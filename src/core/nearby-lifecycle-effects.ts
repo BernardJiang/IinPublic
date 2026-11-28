@@ -10,8 +10,8 @@ export interface NearbyLifecycleEffectsPorts<Runtime> {
   /** Stable identity for the runtime that may run now; null means Nearby is ineligible. */
   identityKey(): string | null;
   createRuntime(identityKey: string): Promise<Runtime | null>;
-  startRuntime(runtime: Runtime): void;
-  stopRuntime(runtime: Runtime): void;
+  startRuntime(runtime: Runtime): Promise<unknown> | void;
+  stopRuntime(runtime: Runtime): Promise<unknown> | void;
   refreshRuntime(runtime: Runtime): Promise<unknown> | void;
   onEvent?(event: NearbyLifecycleEvent): void;
 }
@@ -53,15 +53,15 @@ export class NearbyLifecycleEffects<Runtime> {
         const runtime = await this.ports.createRuntime(identityKey);
         if (!runtime) return null;
         if (generation !== this.generation || this.ports.identityKey() !== identityKey) {
-          this.ports.stopRuntime(runtime);
+          await this.ports.stopRuntime(runtime);
           return null;
         }
         this.runtime = runtime;
         try {
-          this.ports.startRuntime(runtime);
+          await this.ports.startRuntime(runtime);
         } catch (error) {
           this.runtime = null;
-          this.ports.stopRuntime(runtime);
+          await this.ports.stopRuntime(runtime);
           throw error;
         }
         this.setState('running');
@@ -82,13 +82,13 @@ export class NearbyLifecycleEffects<Runtime> {
     return start;
   }
 
-  stop(): void {
+  async stop(): Promise<void> {
     this.generation += 1;
     this.refreshQueued = false;
     const runtime = this.runtime;
     this.runtime = null;
-    if (runtime) this.ports.stopRuntime(runtime);
     this.setState('stopped');
+    if (runtime) await this.ports.stopRuntime(runtime);
   }
 
   refresh(): Promise<void> {

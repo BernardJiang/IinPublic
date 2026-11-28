@@ -47,7 +47,7 @@ describe('NearbyLifecycleEffects', () => {
     });
     const lifecycle = new NearbyLifecycleEffects(host);
     const starting = lifecycle.start();
-    lifecycle.stop();
+    void lifecycle.stop();
     release?.({ id: 'stale' });
 
     await expect(starting).resolves.toBeNull();
@@ -78,8 +78,8 @@ describe('NearbyLifecycleEffects', () => {
     const host = ports();
     const lifecycle = new NearbyLifecycleEffects(host);
     const runtime = await lifecycle.start();
-    lifecycle.stop();
-    lifecycle.stop();
+    await lifecycle.stop();
+    await lifecycle.stop();
 
     expect(host.stopRuntime).toHaveBeenCalledTimes(1);
     expect(host.stopRuntime).toHaveBeenCalledWith(runtime);

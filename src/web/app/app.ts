@@ -509,6 +509,7 @@ export class IinPublicApp {
     talk: (input, onDelivered) => this.deliverTalkToReceiversOverMesh(
       input.talkId, input.talk, input.receivers, input.eligibleIds, onDelivered, input.batched,
     ),
+    resumeNearby: (action) => action === 'start' ? this.nearbyLifecycle.start() : action === 'stop' ? this.nearbyLifecycle.stop() : this.nearbyLifecycle.refresh(),
     log: (message, error) => console.warn(message, error),
   });
   private mailboxPollTimer: ReturnType<typeof setInterval> | undefined;
@@ -1176,14 +1177,14 @@ export class IinPublicApp {
         return user && !isTechSupportUser(user) ? user.id : null;
       },
       createRuntime: (identityKey) => this.createNearbyV3Runtime(identityKey),
-      startRuntime: (runtime) => {
+      startRuntime: (runtime) => this.durableDelivery.nearby.apply('start', this.currentUser?.id, () => {
         (window as unknown as {
           __iinpublicNearbyV3?: () => Record<string, unknown>;
         }).__iinpublicNearbyV3 = () => runtime.diagnostics();
         runtime.start();
-      },
-      stopRuntime: (runtime) => runtime.stop(),
-      refreshRuntime: (runtime) => runtime.service.refresh(),
+      }),
+      stopRuntime: (runtime) => this.durableDelivery.nearby.apply('stop', this.currentUser?.id, () => runtime.stop()),
+      refreshRuntime: (runtime) => this.durableDelivery.nearby.apply('refresh', this.currentUser?.id, () => runtime.service.refresh()),
     });
     this.conversationProjectionEffects = new ConversationProjectionEffects({
       currentUser: () => this.currentUser,
@@ -2387,10 +2388,9 @@ export class IinPublicApp {
   }
 
   private stopNearbyV3(): void {
-    this.nearbyLifecycle.stop();
+    void this.nearbyLifecycle.stop();
   }
 
-  /** My point or travel state changed: reissue my card and redraw me (★) on the map. */
   /**
    * OPEN-108 (REQ-GRAPH-42): tell the device core where the device is, so the events I write carry
    * their blurred cell. A Traveler's events happen at the point they appear at; with location off
@@ -6137,11 +6137,9 @@ export class IinPublicApp {
    * secret and the node answers — copying the WebView worker's core over the first time — otherwise
    * the web worker. Resolved once at start-up, before any log loads.
    */
-  /** Offers made in one moment go to the core as one `graph.offerMany` (step 4, 2026-11-16). */
   private offerBatcher: OfferBatcher | null = null;
   /** Offers of one broadcast of several Talks (both hosts), one `graph.offerMany` per batch. */
   private manyOfferBatcher: OfferBatcher | null = null;
-
   private async resolveCoreHost(nativeNode: NativeNode | null): Promise<void> {
     const workerBridge = this.gunService.isBridgeReady() ? this.gunService.getBridge() : null;
     const worker: CoreRequester | null = workerBridge
@@ -6163,6 +6161,7 @@ export class IinPublicApp {
     this.deviceGraphHost.connect(node ?? worker, this.coreChanges);
     void this.durableDelivery.mailbox.drain().catch(() => undefined);
     void this.durableDelivery.talks.drain().catch(() => undefined);
+    void this.durableDelivery.nearby.drain().catch(() => undefined);
     // Only toward an embedded node, whose page reaches it over the network (the WebView's
     // connection limit, 2026-11-16). The web worker answers over postMessage, where one combined
     // request gains nothing and makes each caller wait for the whole batch: that delay made a taxi
@@ -8391,6 +8390,7 @@ export class IinPublicApp {
         void this.drainMailbox().catch(() => {});
         void this.durableDelivery.mailbox.drain().catch(() => undefined);
         void this.durableDelivery.talks.drain().catch(() => undefined);
+        void this.durableDelivery.nearby.drain().catch(() => undefined);
         this.syncNativeBackgroundAgent();
         void this.replayNativeBackgroundEvents();
       },

@@ -179,8 +179,11 @@ active feature development.
     execution across windows. Response commit, answer outbox, exchange state, retraction and
     incoming acceptance remain graph-host commands, so manual and chatbot answers share the same
     durable ordering and replay protection.
-  - [ ] **E — Nearby and connectivity ownership.** Move desired-state reconciliation, room/peer
+  - [x] **E — Nearby and connectivity ownership.** Move desired-state reconciliation, room/peer
     catch-up, native-background coordination and Nearby start/stop/refresh policy into the host.
+    Nearby start, stop and refresh now commit `nearby.apply` intents before invoking browser/native
+    radio adapters. The lifecycle state machine awaits those effects, failed actions resume after a
+    reload, and host leases prevent concurrent windows from executing the same desired transition.
   - [ ] **F — Web runtime decomposition.** Extract TechSupport, Talk transport, device-graph,
     Nearby/connectivity, startup/session and lifecycle adapter runtimes from `IinPublicApp`.
   - [ ] **G — Typed boundaries and architecture guards.** Validate untrusted payloads, replace
