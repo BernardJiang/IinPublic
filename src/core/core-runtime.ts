@@ -77,6 +77,9 @@ export function coreChangeTargets(request: CoreRequest): CoreChangeTarget[] {
   }
   if (EXCHANGE_WRITES.has(request.name)) targets.add('exchangeState');
   if (GRAPH_WRITES.has(request.name)) targets.add('graphTab');
+  if (request.name === 'domain.execute' || request.name === 'domain.pending' || request.name === 'domain.ack') {
+    targets.add('domainState');
+  }
   return [...targets];
 }
 

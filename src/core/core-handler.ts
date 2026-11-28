@@ -9,7 +9,8 @@ import { PrivateStore } from './private-store';
 import { ExchangeStore } from './exchanges';
 import { commitResponse } from './response-commit';
 import { createAnswerOutbox } from './answer-outbox';
-import { isSerialCoreRequest, type CoreRequest } from './protocol';
+import { CORE_CAPABILITIES, CORE_PROTOCOL_VERSION, isSerialCoreRequest, type CoreRequest } from './protocol';
+import { DomainCommandKernel } from './domain-command-kernel';
 import type { NodeStore } from './device-graph/node-store';
 import { createDeviceGraph } from './device-graph/device-graph';
 import { createReportedLocation, type Locator } from './device-graph/location-graph';
@@ -106,6 +107,7 @@ export function createCoreHandler(store: GraphStore, options: { freshDevice?: bo
   let fresh = options.freshDevice === true;
   const exchanges = new ExchangeStore(store);
   const delivery = new DeliveryStore(store);
+  const domain = new DomainCommandKernel(store);
   const collections = new CollectionStore(store);
   // My created Talks' bodies are read from the graph, not kept twice (`my-talks-bodies.ts`).
   const myTalks = graph.ownTalks && graph.graph
@@ -161,6 +163,14 @@ export function createCoreHandler(store: GraphStore, options: { freshDevice?: bo
       if (request.name !== 'delivery.get') fresh = false; // any write: storage holds something now
     }
     switch (request.name) {
+      case 'core.capabilities':
+        return { protocolVersion: CORE_PROTOCOL_VERSION, features: [...CORE_CAPABILITIES] };
+      case 'domain.execute':
+        return domain.execute(request.command);
+      case 'domain.pending':
+        return domain.pending(request);
+      case 'domain.ack':
+        return domain.ack(request.receipt);
       case 'response.commit':
         if (!graph.graph) throw new Error('this core has no device graph');
         return commitResponse(request.input, { delivery, exchange: graph.graph.exchange, retracted: async (talkId) => (await deletedAt(talkId)) !== null });

@@ -20,8 +20,16 @@ import type { GraphConversationMessage, GraphHostRequest, GraphHostStatus, Graph
 import type { AppAnswerRecord } from './device-graph/sync/app-answers';
 import type { AppChatbotAnswer } from './device-graph/sync/app-chatbot';
 import type { ChatbotView, RememberedAnswer } from './device-graph/answers';
+import type {
+  DomainCommand,
+  DomainExecuteResult,
+  DomainIntent,
+  DomainIntentReceipt,
+} from './domain-command-kernel';
 
-export const CORE_PROTOCOL_VERSION = 1;
+export const CORE_PROTOCOL_VERSION = 2;
+export const CORE_CAPABILITIES = ['live-core-changes', 'domain-command-v1'] as const;
+export type CoreCapability = typeof CORE_CAPABILITIES[number];
 
 /**
  * Who I exchanged what with (`ix/exchanged`, `ix/co`) and, for each of my Talks by the app's id,
@@ -36,6 +44,10 @@ export type GraphOfferRequest = Extract<CoreRequest, { name: 'graph.offer' }>;
 export type GraphOfferResult = { offered: number; known: boolean; sent: string[]; skipped: Record<string, string>; omitted: Record<string, string[]>; /** No keys yet (never linked): offered once a link opens. */ waiting: string[] };
 
 export type CoreRequest =
+  | { name: 'core.capabilities' }
+  | { name: 'domain.execute'; command: DomainCommand }
+  | { name: 'domain.pending'; consumerId: string; limit?: number; leaseMs?: number; now?: number }
+  | { name: 'domain.ack'; receipt: DomainIntentReceipt }
   /** Test builds only: hold each serial request (answers, outcomes) this long, as a busy core does. */
   | { name: 'test.slowSerialQueue'; ms: number }
   /** My answer, committed (its version and records) before it is sent. */
@@ -113,7 +125,11 @@ export type CoreRequest =
   | { name: 'graph.changeRemembered'; key: string; change: { reuse?: 'auto' | 'once' } | { answerText: string } | { forget: true } };
 
 export type CoreResponse<R extends CoreRequest> =
-  R extends { name: 'response.commit' } ? CommittedResponse
+  R extends { name: 'core.capabilities' } ? { protocolVersion: number; features: CoreCapability[] }
+    : R extends { name: 'domain.execute' } ? DomainExecuteResult
+    : R extends { name: 'domain.pending' } ? DomainIntent[]
+    : R extends { name: 'domain.ack' } ? { ok: true; commandCompleted: boolean }
+    : R extends { name: 'response.commit' } ? CommittedResponse
     : R extends { name: 'exchanges.snapshot' } ? ExchangeRecord[]
     : R extends { name: 'exchanges.upsert' } ? { written: number }
       : R extends { name: 'exchanges.removePeers' } ? { removed: number }
@@ -183,4 +199,3 @@ export function isSerialCoreRequest(request: CoreRequest): boolean {
 
 /** How long a caller waits for a serial request (see `isSerialCoreRequest`) before deciding the core is gone. */
 export const SERIAL_CORE_REQUEST_TIMEOUT_MS = 10 * 60_000;
-

@@ -154,11 +154,16 @@ active feature development.
   wiring are feature registrars instead of composition-root policy. The coordinator ratchet is now
   8,732 lines; teardown implementation remains independently owned.
   **Promoted completion plan (2026-11-28; behavior-preserving):**
-  - [ ] **A — Shared host invalidation and live views.** Deliver committed collection, exchange,
+  - [x] **A — Shared host invalidation and live views.** Deliver committed collection, exchange,
     graph-tab and domain-state changes to every browser tab/native window; reconnects force a
-    complete resnapshot.
-  - [ ] **B — Durable domain-command kernel.** Add idempotent commands, persisted external-effect
+    complete resnapshot. `CoreRuntime` is the shared post-commit authority; worker sessions and
+    native device-channel clients receive typed, revisioned invalidations, and collection,
+    exchange and graph projections resnapshot through one host-agnostic source.
+  - [x] **B — Durable domain-command kernel.** Add idempotent commands, persisted external-effect
     intents, acknowledgements, retry state and crash recovery to the device core.
+    Commands are aggregate-serialized and input-fingerprinted; inert intents become claimable only
+    after their command commits. Expiring leases prevent duplicate execution across windows while
+    allowing crash recovery, and acknowledgements preserve retry backoff and terminal state.
   - [ ] **C — Mailbox and conversation ownership.** Move encryption scheduling, mailbox fanout,
     block/attachment/support/DM delivery, conversation projection and ingest decisions into host
     commands.
