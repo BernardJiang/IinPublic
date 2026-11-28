@@ -240,7 +240,6 @@ import { ChatbotReplyEffects } from '../../core/chatbot-reply-effects';
 import { ConversationProjectionEffects } from '../../core/conversation-projection-effects';
 import { ResponseIngestEffects } from '../../core/response-ingest-effects';
 import { ResponseSubmitEffects } from '../../core/response-submit-effects';
-import { NearbyLifecycleEffects } from '../../core/nearby-lifecycle-effects';
 import { TalkBroadcastEffects } from '../../core/talk-broadcast-effects';
 import { RoomSessionEffects, type RoomSessionState } from '../../core/room-session-effects';
 import { planDealFinalization } from '../../core/deal-finalization';
@@ -273,6 +272,7 @@ import { coalesced } from '../services/coalesced-refresh';
 import type { CoreChangeSource } from '../../core/core-runtime';
 import { createDurableDeliveryAdapters } from '../services/durable-delivery-adapters';
 import { TalkTransportRuntime } from '../services/talk-transport-runtime';
+import { NearbyConnectivityRuntime } from '../services/nearby-connectivity-runtime';
 import { AppLifecycleRuntime } from './app-lifecycle-runtime';
 import { DeviceGraphRuntime } from './device-graph-runtime';
 
@@ -417,11 +417,9 @@ export class IinPublicApp {
   /** App-side request throttle; the graph has the same durable 15-minute dedupe. */
   private readonly graphEncounterRequestedAt = new Map<string, number>();
   private readonly graphPlaceVisitRequestedAt = new Map<string, number>();
-  /** Nearby (§3.7): my personal list, the audience of `NEARBY_V3_ROOM_ID`. */
-  /** Race-safe owner of the web Nearby runtime; NearbyV3Service still owns discovery policy. */
-  private readonly nearbyLifecycle: NearbyLifecycleEffects<NearbyV3Runtime>;
+  private readonly nearbyRuntime: NearbyConnectivityRuntime<NearbyV3Runtime>;
   private get nearbyV3(): NearbyV3Runtime | null {
-    return this.nearbyLifecycle.current();
+    return this.nearbyRuntime.current();
   }
   /** Verified direct-link proof when this device shares another device's Nearby count key. */
   private nearbyCountIdentity: NearbyCountIdentity | null = null;
@@ -539,7 +537,6 @@ export class IinPublicApp {
     talk: (input, onDelivered) => this.deliverTalkToReceiversOverMesh(
       input.talkId, input.talk, input.receivers, input.eligibleIds, onDelivered, input.batched,
     ),
-    resumeNearby: (action) => action === 'start' ? this.nearbyLifecycle.start() : action === 'stop' ? this.nearbyLifecycle.stop() : this.nearbyLifecycle.refresh(),
     log: (message, error) => console.warn(message, error),
   });
   private mailboxPollTimer: ReturnType<typeof setInterval> | undefined;
@@ -1205,24 +1202,26 @@ export class IinPublicApp {
       drainDurableWork: () => {
         void this.durableDelivery.mailbox.drain().catch(() => undefined);
         void this.durableDelivery.talks.drain().catch(() => undefined);
-        void this.durableDelivery.nearby.drain().catch(() => undefined);
+        void this.nearbyRuntime.drain().catch(() => undefined);
       },
       log: (message, error) => error === undefined ? console.log(message) : console.warn(message, error),
     });
-    this.nearbyLifecycle = new NearbyLifecycleEffects({
+    this.nearbyRuntime = new NearbyConnectivityRuntime({
+      core: () => this.coreRequest,
       identityKey: () => {
         const user = this.currentUser;
         return user && !isTechSupportUser(user) ? user.id : null;
       },
       createRuntime: (identityKey) => this.createNearbyV3Runtime(identityKey),
-      startRuntime: (runtime) => this.durableDelivery.nearby.apply('start', this.currentUser?.id, () => {
+      startRuntime: (runtime) => {
         (window as unknown as {
           __iinpublicNearbyV3?: () => Record<string, unknown>;
         }).__iinpublicNearbyV3 = () => runtime.diagnostics();
         runtime.start();
-      }),
-      stopRuntime: (runtime) => this.durableDelivery.nearby.apply('stop', this.currentUser?.id, () => runtime.stop()),
-      refreshRuntime: (runtime) => this.durableDelivery.nearby.apply('refresh', this.currentUser?.id, () => runtime.service.refresh()),
+      },
+      stopRuntime: (runtime) => runtime.stop(),
+      refreshRuntime: (runtime) => runtime.service.refresh(),
+      onError: (message, error) => console.warn(message, error),
     });
     this.conversationProjectionEffects = new ConversationProjectionEffects({
       currentUser: () => this.currentUser,
@@ -2334,7 +2333,7 @@ export class IinPublicApp {
   }
 
   private async startNearbyV3(): Promise<void> {
-    await this.nearbyLifecycle.start();
+    await this.nearbyRuntime.start();
   }
 
   /** Reissue immediately when linking or unlinking changes this device's count key. */
@@ -2342,7 +2341,7 @@ export class IinPublicApp {
     const next = await this.identityLinkService.nearbyCountIdentity().catch(() => null);
     const previousKey = this.nearbyCountIdentity?.countKey ?? null;
     this.nearbyCountIdentity = next;
-    if (previousKey !== (next?.countKey ?? null)) await this.nearbyLifecycle.refresh();
+    if (previousKey !== (next?.countKey ?? null)) await this.nearbyRuntime.refresh();
   }
 
   private nearbyV3Config(extensions = BUNDLED_PROTOCOL_MANIFEST_HISTORY.at(-1)?.body.extensions) {
@@ -2426,7 +2425,7 @@ export class IinPublicApp {
   }
 
   private stopNearbyV3(): void {
-    void this.nearbyLifecycle.stop();
+    void this.nearbyRuntime.stop();
   }
 
   /**
@@ -2527,7 +2526,7 @@ export class IinPublicApp {
     this.reportLocationToCore();
     this.recordActivePlaceVisitInGraph();
     if (!this.initialized) return; // boot ends with one refresh (startNearbyV3)
-    void this.nearbyLifecycle.refresh();
+    void this.nearbyRuntime.refresh();
     void this.refreshActiveRooms(); // Place distances follow where I now appear
     const location = this.nearbyPublicPoint();
     const traveler = this.appearsAsTraveler();
@@ -8133,7 +8132,7 @@ export class IinPublicApp {
       setCurrentUser: (user) => { this.currentUser = user; },
       writeCachedUser: (user) => this.writeCachedUser(user),
       refreshStatusBar: () => this.refreshStatusBar(),
-      refreshNearby: () => { void this.nearbyLifecycle.refresh(); },
+      refreshNearby: () => { void this.nearbyRuntime.refresh(); },
       currentRoomId: () => this.currentChatroomId,
       backendApiBase: () => this.getBackendApiBase(),
       renderSupportGreeting: () => this.renderSupportGreeting({ notify: false }),
@@ -8314,7 +8313,7 @@ export class IinPublicApp {
         void this.drainMailbox().catch(() => {});
         void this.durableDelivery.mailbox.drain().catch(() => undefined);
         void this.durableDelivery.talks.drain().catch(() => undefined);
-        void this.durableDelivery.nearby.drain().catch(() => undefined);
+        void this.nearbyRuntime.drain().catch(() => undefined);
       },
       syncBackgroundAgent: () => this.syncNativeBackgroundAgent(),
       replayBackgroundEvents: () => this.replayNativeBackgroundEvents(),

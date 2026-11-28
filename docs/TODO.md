@@ -192,6 +192,8 @@ active feature development.
     lower-level host listener remains a scheduling adapter with no session policy.
     `DeviceGraphRuntime` now owns native-node/worker arbitration, legacy-store migration, live-change
     attachment, durable replay, and core offer batching before returning one connected host.
+    `NearbyConnectivityRuntime` composes lifecycle reconciliation with the durable action journal,
+    so the app supplies radio/runtime adapters without cross-wiring retries back into lifecycle.
   - [ ] **G — Typed boundaries and architecture guards.** Validate untrusted payloads, replace
     coordinator `any` contracts, enforce dependency direction and ratchet `app.ts` after every
     slice.
