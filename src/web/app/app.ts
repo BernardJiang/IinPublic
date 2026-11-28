@@ -272,7 +272,7 @@ import { NEARBY_REPEAT_WINDOW_MS } from '../../core/device-graph/nearby-events';
 import { getMyConversations } from '../ui/my-conversations-storage';
 import { coalesced } from '../services/coalesced-refresh';
 import type { CoreChangeSource } from '../../core/core-runtime';
-import { DurableMailboxTransport } from '../services/durable-mailbox-transport';
+import { createDurableDeliveryAdapters } from '../services/durable-delivery-adapters';
 
 /** Private records that held Talk bodies before the device graph (erased, never read): the SEA
  *  Talk copies (authored, received, their index) and the incoming rows envelope. */
@@ -503,10 +503,13 @@ export class IinPublicApp {
   private protocolManifestController: ProtocolManifestController | null = null;
   private protocolActivationTimer: ReturnType<typeof setTimeout> | null = null;
   private mailboxClient: WebMailboxClient | null = null;
-  private readonly durableMailboxTransport = new DurableMailboxTransport<GunPair>({
+  private readonly durableDelivery = createDurableDeliveryAdapters<GunPair>({
     core: () => this.coreRequest,
-    transport: () => this.ensureMailboxClient(),
-    onError: (message, error) => console.warn(message, error),
+    mailbox: () => this.ensureMailboxClient(),
+    talk: (input, onDelivered) => this.deliverTalkToReceiversOverMesh(
+      input.talkId, input.talk, input.receivers, input.eligibleIds, onDelivered, input.batched,
+    ),
+    log: (message, error) => console.warn(message, error),
   });
   private mailboxPollTimer: ReturnType<typeof setInterval> | undefined;
   private mailboxChangedListener: (() => void) | undefined;
@@ -917,7 +920,7 @@ export class IinPublicApp {
         return pair?.priv ? pair as GunPair : undefined;
       },
       resolveRecipientEpub: (recipientId, knownEpub) => this.resolvePeerEpub(recipientId, knownEpub),
-      transport: () => this.durableMailboxTransport,
+      transport: () => this.durableDelivery.mailbox,
       onEvent: (event) => {
         if (event.type === 'retrying') {
           console.warn(
@@ -1431,8 +1434,12 @@ export class IinPublicApp {
         return local || this.talkService.getTalkWithRetry(talkId, { attempts: 15, gapMs: 100 });
       },
       isExpired: (talk) => this.isTalkExpiredForDelivery(talk),
-      deliver: (talkId, talk, receivers, eligibleIds, onDelivered, batched) =>
-        this.deliverTalkToReceiversOverMesh(talkId, talk, receivers, eligibleIds, onDelivered, batched),
+      deliver: (talkId, talk, receivers, eligibleIds, onDelivered, batched) => this.durableDelivery.talks
+        .deliver({
+          talkId, talk, receivers,
+          ...(eligibleIds ? { eligibleIds } : {}),
+          ...(batched != null ? { batched } : {}),
+        }, onDelivered),
       recordCollectionDelivery: async ({ talkIds, peerIds, talkReceiverIds }) => {
         const roomId = this.chatroomService.getCurrentChatroomId();
         const activeCollection = roomId ? this.ensureMatchCollectionSession(roomId) : undefined;
@@ -3229,13 +3236,13 @@ export class IinPublicApp {
     if (this.isTalkExpiredForDelivery(talk)) {
       throw new Error('Talk expired');
     }
-    // R-f step 7: author-side Gun talks/* mirror removed; body cached in PeerMeshService directly
-    // (deliverTalkToReceiversOverMesh does this itself via mesh.cacheTalkBody).
     const ready = await this.warmMeshConnectionToPeer(peerId, peerName);
     if (!ready) {
       console.warn('Directed mesh send proceeding before peer link reported ready');
     }
-    const ok = await this.deliverTalkToReceiversOverMesh(talkId, talk, [{ userId: peerId, stageName: peerName }]);
+    const ok = await this.durableDelivery.talks.deliver({
+      talkId, talk, receivers: [{ userId: peerId, stageName: peerName }],
+    });
     if (!ok) throw new Error('Mesh talk delivery is not available');
   }
 
@@ -6154,7 +6161,8 @@ export class IinPublicApp {
     }
     this.coreChanges = node ? nativeNode?.changes ?? null : workerBridge;
     this.deviceGraphHost.connect(node ?? worker, this.coreChanges);
-    void this.durableMailboxTransport.drain().catch(() => undefined);
+    void this.durableDelivery.mailbox.drain().catch(() => undefined);
+    void this.durableDelivery.talks.drain().catch(() => undefined);
     // Only toward an embedded node, whose page reaches it over the network (the WebView's
     // connection limit, 2026-11-16). The web worker answers over postMessage, where one combined
     // request gains nothing and makes each caller wait for the whole batch: that delay made a taxi
@@ -6812,12 +6820,6 @@ export class IinPublicApp {
     );
   }
 
-
-  /**
-   * HTTP API lives on the Gun server (port 8080 in single-worker dev/e2e, 8080+N for parallel
-   * Playwright worker N). Derive the port from the current page port so each worker's bundle
-   * talks to its own backend.
-   */
   private getBackendApiBase(): string {
     if (typeof window === 'undefined') {
       // Node/SSR fallback: honour PORT env var so callers running inside a parallel
@@ -7540,12 +7542,9 @@ export class IinPublicApp {
               usesMeshTalkDelivery(this.p2pRuntimeFlags) || preview?.previewUnavailable || !Array.isArray(preview?.eligibleReceiverIds)
                 ? undefined
                 : preview.eligibleReceiverIds;
-            return this.deliverTalkToReceiversOverMesh(
-              tid,
-              talk,
-              receivers,
-              eligibleIds,
-            );
+            return this.durableDelivery.talks.deliver({
+              talkId: tid, talk, receivers, ...(eligibleIds ? { eligibleIds } : {}),
+            });
           }),
         );
         sent += batchResults.filter(Boolean).length;
@@ -8226,7 +8225,7 @@ export class IinPublicApp {
         const release = this.markTalkBroadcastsInFlight([talk.id]);
         void (async () => {
           const receivers = await this.resolveBroadcastReceivers(roomId, this.uiManager.getCurrentChatroomMembers());
-          await this.deliverTalkToReceiversOverMesh(talk.id, talk, receivers);
+          await this.durableDelivery.talks.deliver({ talkId: talk.id, talk, receivers });
         })().catch((error) => {
           console.warn('Background Talk broadcast failed (Talk remains saved):', error);
         }).finally(release);
@@ -8390,7 +8389,8 @@ export class IinPublicApp {
           this.chatroomService.pullMembersFromPeers(this.currentChatroomId);
         }
         void this.drainMailbox().catch(() => {});
-        void this.durableMailboxTransport.drain().catch(() => undefined);
+        void this.durableDelivery.mailbox.drain().catch(() => undefined);
+        void this.durableDelivery.talks.drain().catch(() => undefined);
         this.syncNativeBackgroundAgent();
         void this.replayNativeBackgroundEvents();
       },
@@ -8560,12 +8560,12 @@ export class IinPublicApp {
       chatroomId,
       this.uiManager.getCurrentChatroomMembers(),
     );
-    await this.deliverTalkToReceiversOverMesh(talkId, {
+    await this.durableDelivery.talks.deliver({ talkId, talk: {
       ...talkData,
       id: talkId,
       authorId: this.currentUser.id,
       authorName: this.currentUser.stageName,
-    } as Talk, receivers);
+    } as Talk, receivers });
   }
 
   /**

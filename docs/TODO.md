@@ -171,9 +171,14 @@ active feature development.
     HTTP transport. The core owns cross-window leases, retries and reload recovery; the page is a
     SEA/HTTP adapter. Existing block-signal, attachment, support and ordinary-DM senders all pass
     through this path, while graph-backed conversation projection remains host-authoritative.
-  - [ ] **D — Talk and chatbot ownership.** Move Talk broadcast planning, response orchestration,
+  - [x] **D — Talk and chatbot ownership.** Move Talk broadcast planning, response orchestration,
     exchange recording, retraction, incoming intake and chatbot scheduling into host commands;
     retain WebRTC/IPFS as adapters.
+    Every Talk fanout path now commits one deterministic `mesh.deliver` intent before the page
+    adapter opens links/offers the Talk; failed work resumes after reload without duplicate
+    execution across windows. Response commit, answer outbox, exchange state, retraction and
+    incoming acceptance remain graph-host commands, so manual and chatbot answers share the same
+    durable ordering and replay protection.
   - [ ] **E — Nearby and connectivity ownership.** Move desired-state reconciliation, room/peer
     catch-up, native-background coordination and Nearby start/stop/refresh policy into the host.
   - [ ] **F — Web runtime decomposition.** Extract TechSupport, Talk transport, device-graph,
