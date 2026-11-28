@@ -103,6 +103,20 @@ its ID.
   `phone-path/14` auto exchange (J-AUTO-01..03, the shared journey) and `phone-path/15` starter tags
   (J-TAGS-01: both Contacts show the true 15 tags in common, 6–13 s after deciding); each 3/3
   alone and green inside test:all (18m44s, phone path 362 s beside mass 364 s).
+  **Coverage 2026-11-28:** the four remaining gaps from the list. Journeys written once in
+  `tests/e2e/journeys/` and run on more than one route:
+  - Web: `stage2/99` runs the Place journey (J-PLACE-01..07: another browser finds and enters the
+    Place, the hub lists both, the empty Place stays listed for a user who opens the app later);
+    `journeys/place-journey.ts` is shared with `phone-path/01`. 38 s.
+  - Phone path: `phone-path/19` the Nearby ring on three phone nodes (J-NEARBY-01/02, each Talk
+    ~4.5 s); `phone-path/20` finger swipes on Talks rows checked on the author's side (J-ROW-01: the
+    Like is decided as a match and both get the conversation, a Pass sends nothing; 3/3, 40 s);
+    `phone-path/06` now also verifies the TechSupport greeting's signature (J-SUPPORT-01).
+  - Real phones: `native-app/44` on P30 + C10 (debug 1.0.293), 2.4 min: signed greeting on each
+    phone, rename seen by the other phone, delete an answer (the author withdraws the
+    conversation), finger swipes through CDP touch on the WebView. Passed.
+  Found on the way: a toast over the top Talks row takes the finger's touch, so a swipe there does
+  nothing until it fades (the journey waits it out, as a person would).
 
 - [ ] **OPEN-99 — PH-1 Bluetooth crash loop during the walk (2026-10-31).** From 13:08:45 the
   stack aborted every ~4 s (`startup_timer_expired`, then the Bluetooth HAL) until a reboot; no
@@ -153,8 +167,14 @@ its ID.
      mailbox copy). Acked after the save at first, the ack took 1.55 s to 10 s+ on the phone node
      (its saves wait for the disk and queue), so it is sent on arrival. phone-path/16, 3 runs: 18
      live DMs acked in 4–15 ms, the 3 sent to the stopped phone went to the mailbox and arrived.
-  3. Alice's link to Bob sometimes never reopens after her restart ("WebRTC connection replaced",
-     repeatedly). With (2) the mailbox delivers anyway; the reconnect itself is not investigated.
+     Real phones, debug 1.0.293 (P30 + C10): release smoke passed; native-app/37 (match and chat)
+     passed, the C10 logging its DM acknowledged in 108 ms.
+  3. **Checked 2026-11-28: the link does come back.** Right after Alice's restart both sides dial
+     at once and each cancels the other's attempt ("WebRTC connection replaced (connecting)", once
+     on each side); the next attempt connects. In 6 runs the first message each way after the
+     restart was acknowledged over WebRTC (5–16 ms) ~10–15 s after it; the earlier "never reopens"
+     was the test ending ~3 s after the knock. `phone-path/16` now asserts it: after the mailbox
+     message, a message each way must be acknowledged over the direct link (3/3).
   `phone-path/16` runs (no longer fixme). The web route
   (`cross-platform/x6`, `talks-matching/05`) and `native-app/13` test a receiver whose app keeps
   running (network off), not a stopped app, which is why this was not seen.
