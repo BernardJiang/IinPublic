@@ -194,6 +194,8 @@ active feature development.
     attachment, durable replay, and core offer batching before returning one connected host.
     `NearbyConnectivityRuntime` composes lifecycle reconciliation with the durable action journal,
     so the app supplies radio/runtime adapters without cross-wiring retries back into lifecycle.
+    `StartupSessionRuntime` serializes first-tab identity creation and owns newest-copy selection,
+    validation, repair and durable mirroring for the cold-start user cache.
   - [ ] **G — Typed boundaries and architecture guards.** Validate untrusted payloads, replace
     coordinator `any` contracts, enforce dependency direction and ratchet `app.ts` after every
     slice.
