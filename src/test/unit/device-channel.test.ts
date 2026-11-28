@@ -11,18 +11,33 @@ import { channelCoreRequester, coalesceCollectionUpserts } from '../../web/servi
 import { OfferBatcher } from '../../web/services/offer-batcher';
 import { createCoreHandler } from '../../core/core-handler';
 import { memoryGraphStore } from '../../core/graph-store';
+import { CoreRuntime } from '../../core/core-runtime';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 const TOKEN = 'x'.repeat(40);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function startServer(core: (request: any) => Promise<unknown>, gun: unknown = null, bulkConcurrency = 1) {
+async function startServer(
+  core: (request: any) => Promise<unknown>,
+  gun: unknown = null,
+  bulkConcurrency = 1,
+  runtime?: CoreRuntime,
+) {
   const server = http.createServer((_req, res) => res.end('ok'));
   // As in the node: Gun's WebSocket server is attached first, and answers 400 to any other path.
   const gunWss = new WebSocket.Server({ server, path: '/gun' });
   gunWss.on('connection', (ws) => ws.send('gun-hello'));
-  const channel = attachDeviceChannel(server, { token: TOKEN, core, gun, bulkConcurrency });
+  const channel = attachDeviceChannel(server, {
+    token: TOKEN,
+    core,
+    gun,
+    bulkConcurrency,
+    ...(runtime ? {
+      onCoreChange: (listener) => runtime.onCoreChange(listener),
+      coreSnapshotReset: () => runtime.snapshotReset(),
+    } : {}),
+  });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const clients: DeviceChannel[] = [];
@@ -138,6 +153,26 @@ describe('device channel (one WebSocket between page and node)', () => {
       await channel.request('gun', { op: 'put', path: ['a', 'b'], data: { x: 1 }, timeoutMs: 10 });
       for (let i = 0; i < 50 && !events.length; i++) await sleep(10);
       expect(events).toEqual([expect.objectContaining({ sub: 's1', key: 'b' })]);
+    } finally {
+      await env.stop();
+    }
+  });
+
+  it('multicasts committed core changes to every native window', async () => {
+    const runtime = new CoreRuntime(async () => ({ written: 1 }));
+    const env = await startServer(runtime.request, null, 1, runtime);
+    try {
+      const first = env.client();
+      const second = env.client();
+      const firstChanges: unknown[] = [];
+      const secondChanges: unknown[] = [];
+      first.onCoreChange((change) => firstChanges.push(change));
+      second.onCoreChange((change) => secondChanges.push(change));
+      await Promise.all([first.connect(), second.connect()]);
+      await first.request('core', { name: 'collection.upsert', collection: 'settings', entries: { a: 1 } });
+      for (let i = 0; i < 50 && secondChanges.length < 2; i++) await sleep(10);
+      expect(firstChanges).toContainEqual(expect.objectContaining({ reset: true, targets: ['*'] }));
+      expect(secondChanges).toContainEqual({ revision: 1, targets: ['collection:settings'] });
     } finally {
       await env.stop();
     }

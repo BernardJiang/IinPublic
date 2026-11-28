@@ -6,7 +6,7 @@ import type { MyTalkEntry } from '../ui/my-talks-storage';
 import type { ChatbotTemplate } from '../ui/ui-settings-storage';
 import { CoreCollectionView, sectionEntries, type CollectionCoreLink } from './core-collection-view';
 import type { CoreCollection } from '../../core/collections';
-import type { GunBridge } from './gun-bridge';
+import type { CoreChangeSource } from '../../core/core-runtime';
 import { forgetGraphTalks, graphConversationsForView, graphTalksForView, keepGraphTalks } from './graph-tab-projection';
 
 /** Answer templates the chatbot reuses, by Talk id (and content id). Old key: `chatbotTemplates`. */
@@ -48,12 +48,12 @@ let stopChanges: (() => void) | null = null;
 const changeGeneration = new Map<CoreCollection, number>();
 const refreshing = new Set<CoreCollection>();
 
-export async function connectCoreCollections(link: CollectionCoreLink, bridge?: GunBridge): Promise<void> {
+export async function connectCoreCollections(link: CollectionCoreLink, changes?: CoreChangeSource): Promise<void> {
   await Promise.all(VIEWS.map((view) => view.connect(link)));
   stopChanges?.();
-  stopChanges = bridge?.onCoreCollectionChanged((collection) => {
+  stopChanges = changes?.onCoreChange((change) => {
     for (const view of VIEWS) {
-      if (collection !== '*' && collection !== view.collection) continue;
+      if (!change.targets.includes('*') && !change.targets.includes(`collection:${view.collection}`)) continue;
       const name = view.collection;
       changeGeneration.set(name, (changeGeneration.get(name) ?? 0) + 1);
       if (refreshing.has(name)) continue;
@@ -66,7 +66,7 @@ export async function connectCoreCollections(link: CollectionCoreLink, bridge?: 
             await view.refresh();
           } while (seen !== changeGeneration.get(name));
         } catch (error) {
-          if (!bridge.isClosed()) console.warn(`[${name}] host view refresh failed:`, error);
+          console.warn(`[${name}] host view refresh failed:`, error);
         } finally { refreshing.delete(name); }
       })();
     }

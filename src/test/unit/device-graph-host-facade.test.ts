@@ -46,4 +46,19 @@ describe('DeviceGraphHostFacade', () => {
     expect(request).toHaveBeenCalledTimes(2);
     expect(apply).toHaveBeenLastCalledWith({ version: 2 });
   });
+
+  it('refreshes the graph projection when the connected host invalidates it', async () => {
+    let listener: ((change: { targets: Array<'graphTab' | '*'> }) => void) | undefined;
+    const apply = jest.fn();
+    const request = jest.fn(async () => ({ version: 1 }));
+    const facade = new DeviceGraphHostFacade({ applyTabSnapshot: apply, repeatGapMs: 0 });
+    facade.connect(request, {
+      onCoreChange: (next) => { listener = next as typeof listener; return () => { listener = undefined; }; },
+    });
+    listener?.({ targets: ['graphTab'] });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(request).toHaveBeenCalledWith({ name: 'graph.tabSnapshot' });
+    expect(apply).toHaveBeenCalledWith({ version: 1 });
+  });
 });

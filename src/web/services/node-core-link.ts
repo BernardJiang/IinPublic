@@ -10,6 +10,7 @@
 import { CORE_COLLECTIONS } from '../../core/collections';
 import { isSerialCoreRequest, SERIAL_CORE_REQUEST_TIMEOUT_MS, type CoreRequest } from '../../core/protocol';
 import { DeviceChannel, DeviceChannelUnavailable, coreLane } from './device-channel';
+import type { CoreChangeSource } from '../../core/core-runtime';
 
 export type CoreRequester = (request: CoreRequest) => Promise<any>;
 
@@ -31,7 +32,13 @@ async function shellToken(): Promise<string | null> {
   return null;
 }
 
-export type NativeNode = { token: string; baseUrl: string; core: CoreRequester; channel: DeviceChannel | null };
+export type NativeNode = {
+  token: string;
+  baseUrl: string;
+  core: CoreRequester;
+  channel: DeviceChannel | null;
+  changes: CoreChangeSource | null;
+};
 
 /** How long the page waits for the device channel at start-up before using HTTP alone. */
 const CHANNEL_CONNECT_MS = 4_000;
@@ -122,7 +129,7 @@ export async function resolveNativeNode(baseUrl = typeof window === 'undefined' 
   const core = channelCoreRequester(channel, http);
   try {
     await core({ name: 'delivery.get', objectId: 'probe', recipientId: 'probe' });
-    return { token, baseUrl, core, channel };
+    return { token, baseUrl, core, channel, changes: channel };
   } catch {
     channel?.close();
     return null;

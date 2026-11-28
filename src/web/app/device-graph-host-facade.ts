@@ -1,6 +1,7 @@
 import type { CoreRequest } from '../../core/protocol';
 import type { GraphConversationMessage, GraphTabSnapshot } from '../../core/device-graph/sync/graph-host';
 import type { CoreRequester } from '../services/node-core-link';
+import type { CoreChangeSource } from '../../core/core-runtime';
 
 export interface TalkStatsView {
   responses: number;
@@ -20,12 +21,18 @@ export class DeviceGraphHostFacade {
   private tabRefresh: Promise<void> | null = null;
   private tabRefreshAgain = false;
   private statsGeneration = 0;
+  private stopChanges: (() => void) | null = null;
 
   constructor(private readonly ports: DeviceGraphHostFacadePorts) {}
 
-  connect(requester: CoreRequester | null): void {
+  connect(requester: CoreRequester | null, changes?: CoreChangeSource | null): void {
+    this.stopChanges?.();
+    this.stopChanges = null;
     this.requester = requester;
     this.statsGeneration += 1;
+    this.stopChanges = changes?.onCoreChange((change) => {
+      if (change.targets.includes('graphTab') || change.targets.includes('*')) void this.refreshTabSnapshot();
+    }) ?? null;
   }
 
   current(): CoreRequester | null {

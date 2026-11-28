@@ -19,6 +19,7 @@ import Radisk from 'gun/lib/radisk';
 import { gunGraphStore } from '../../core/graph-store';
 import type { CoreRequest } from '../../core/protocol';
 import { soulLeavesDevice } from '../../core/sharing-policy';
+import { CoreRuntime, type CoreChange } from '../../core/core-runtime';
 
 export function localNodeToken(env: NodeJS.ProcessEnv): string {
   const token = String(env.IINPUBLIC_CORE_TOKEN || env.IINPUBLIC_BACKGROUND_AGENT_TOKEN || '');
@@ -67,6 +68,8 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   resetForTesting: () => Promise<void>;
   /** The same core, for the WebSocket device channel (device-channel.ts). */
   request: (request: CoreRequest) => Promise<unknown>;
+  subscribe: (listener: (change: CoreChange) => void) => () => void;
+  snapshotReset: () => CoreChange;
 } {
   // The node's disk is its Gun's only storage: a miss it reports is final (no cold-load grace).
   const store = () => gunGraphStore(gun, { missWaitMs: 0 });
@@ -85,7 +88,9 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     crypto: seaGraphCrypto(SEA, randomBytes),
     storageUsage: async () => directoryBytes(radata),
   });
-  let handle = createCoreHandler(store(), { freshDevice: freshDataDir(dataDir), allowTestOverrides, logTimings, deviceGraph: deviceGraph() });
+  const runtime = new CoreRuntime(createCoreHandler(store(), {
+    freshDevice: freshDataDir(dataDir), allowTestOverrides, logTimings, deviceGraph: deviceGraph(),
+  }));
   const authorized = (req: express.Request): boolean => token.length >= 32 && req.get('authorization') === `Bearer ${token}`;
 
   app.post('/api/core', async (req, res) => {
@@ -94,7 +99,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
       return;
     }
     try {
-      res.json({ ok: true, value: await handle(req.body?.request as CoreRequest) });
+      res.json({ ok: true, value: await runtime.request(req.body?.request as CoreRequest) });
     } catch (error) {
       res.status(400).json({ ok: false, error: (error as Error).message });
     }
@@ -106,12 +111,14 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     const loopback = (req: express.Request) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(String(req.socket.remoteAddress || ''));
     app.get('/api/debug/device-graph', async (req, res) => {
       if (!loopback(req)) { res.status(403).end(); return; }
-      res.json(await handle({ name: 'deviceGraph.status' }));
+      res.json(await runtime.request({ name: 'deviceGraph.status' }));
     });
   }
 
   return {
-    request: (request: CoreRequest) => handle(request),
+    request: (request: CoreRequest) => runtime.request(request),
+    subscribe: (listener) => runtime.onCoreChange(listener),
+    snapshotReset: () => runtime.snapshotReset(),
     resetForTesting: async () => {
       // A wiped device has nothing in storage either. Left there, the previous user's device id,
       // chain head and events were read back by the next user's core, whose chain then failed its
@@ -129,7 +136,9 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
       const rad = (Radisk as any).has?.[String((gun as any)?._?.opt?.file ?? 'radata')];
       if (rad) rad.disk = {};
       forgetDeviceSouls(gun);
-      handle = createCoreHandler(store(), { freshDevice: true, allowTestOverrides, logTimings, deviceGraph: deviceGraph() });
+      runtime.replace(createCoreHandler(store(), {
+        freshDevice: true, allowTestOverrides, logTimings, deviceGraph: deviceGraph(),
+      }));
     },
   };
 }

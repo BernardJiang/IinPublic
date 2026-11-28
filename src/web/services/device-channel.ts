@@ -11,6 +11,8 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import type { CoreChange, CoreChangeSource } from '../../core/core-runtime';
+
 export type DeviceChannelLane = 'ui' | 'bulk';
 export type DeviceChannelKind = 'core' | 'gun';
 type GunEvent = { sub: string; data: unknown; key: string };
@@ -39,13 +41,14 @@ export function deviceChannelUrl(baseUrl: string): string {
   return url.toString();
 }
 
-export class DeviceChannel {
+export class DeviceChannel implements CoreChangeSource {
   private socket: WebSocket | null = null;
   private session: string | null = null;
   private readonly pending = new Map<number, Pending>();
   private nextId = 0;
   private readyWaiters: Array<{ resolve: (session: string) => void; reject: (error: Error) => void }> = [];
   private readonly gunListeners = new Set<(event: GunEvent) => void>();
+  private readonly coreChangeListeners = new Set<(change: CoreChange) => void>();
   private readonly closeListeners = new Set<() => void>();
   private retryMs = 500;
   private stopped = false;
@@ -78,6 +81,11 @@ export class DeviceChannel {
   onGunEvent(listener: (event: GunEvent) => void): () => void {
     this.gunListeners.add(listener);
     return () => this.gunListeners.delete(listener);
+  }
+
+  onCoreChange(listener: (change: CoreChange) => void): () => void {
+    this.coreChangeListeners.add(listener);
+    return () => this.coreChangeListeners.delete(listener);
   }
 
   /** Called whenever an open session ends (its Gun subscriptions are gone with it). */
@@ -142,6 +150,8 @@ export class DeviceChannel {
       else waiter.reject(new Error(String(frame.error || 'device channel request failed')));
     } else if (frame?.t === 'gun') {
       for (const listener of this.gunListeners) listener({ sub: frame.sub, data: frame.data, key: frame.key });
+    } else if (frame?.t === 'core-change' && frame.change && typeof frame.change === 'object') {
+      for (const listener of this.coreChangeListeners) listener(frame.change as CoreChange);
     } else if (frame?.t === 'ready' && typeof frame.session === 'string') {
       this.session = frame.session;
       this.everReady = true;

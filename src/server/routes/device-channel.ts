@@ -29,6 +29,7 @@ import type { Duplex } from 'stream';
 import WebSocket from 'ws';
 import { closeGunRpcSession, createGunRpcSession, runGunRpc } from '../../core/gun-rpc';
 import type { CoreRequest } from '../../core/protocol';
+import type { CoreChange } from '../../core/core-runtime';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -40,6 +41,8 @@ export type DeviceChannelOptions = {
   token: string;
   core: (request: CoreRequest) => Promise<unknown>;
   gun: unknown;
+  onCoreChange?: (listener: (change: CoreChange) => void) => () => void;
+  coreSnapshotReset?: () => CoreChange;
   /** Bulk requests running at once (default 4). */
   bulkConcurrency?: number;
   backlogLimitBytes?: number;
@@ -109,6 +112,7 @@ export function attachDeviceChannel(server: Server, options: DeviceChannelOption
     let authed = false;
     let session: ReturnType<typeof createGunRpcSession> | null = null;
     const sessionId = crypto.randomBytes(12).toString('hex');
+    let stopCoreChanges: (() => void) | null = null;
     const send = (frame: Record<string, unknown>): void => {
       if (ws.readyState !== WebSocket.OPEN) return;
       if (ws.bufferedAmount > backlogLimit) {
@@ -145,6 +149,9 @@ export function attachDeviceChannel(server: Server, options: DeviceChannelOption
           clearTimeout(authTimer);
           session = createGunRpcSession((event) => send({ t: 'gun', ...event }));
           send({ t: 'ready', session: sessionId });
+          stopCoreChanges = options.onCoreChange?.((change) => send({ t: 'core-change', change })) ?? null;
+          const reset = options.coreSnapshotReset?.();
+          if (reset) send({ t: 'core-change', change: reset });
         } else {
           ws.close(4401, 'auth');
         }
@@ -158,6 +165,8 @@ export function attachDeviceChannel(server: Server, options: DeviceChannelOption
 
     ws.on('close', () => {
       clearTimeout(authTimer);
+      stopCoreChanges?.();
+      stopCoreChanges = null;
       if (session) closeGunRpcSession(session);
       session = null;
     });

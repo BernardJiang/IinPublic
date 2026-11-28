@@ -18,6 +18,7 @@ import { closeGunRpcSession, createGunRpcSession, runGunRpc } from '../gun-rpc';
 import { cancelSharingRead } from '../sharing-interests';
 import { installSharingPolicy } from '../sharing-policy';
 import { coordinateWorker } from './worker-coordinator';
+import { CoreRuntime } from '../core-runtime';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare function importScripts(...urls: string[]): void;
@@ -117,7 +118,7 @@ function waitForIndexedDbWriteDrain(timeoutMs = 8000): Promise<void> {
  * create hook before the instance exists. `radisk: false` must NOT be set — store.js's create hook
  * no-ops on it. */
 let gun: any = null;
-let handleCore: ((request: CoreRequest) => Promise<unknown>) | null = null;
+let coreRuntime: CoreRuntime | null = null;
 installSharingPolicy(Gun);
 
 let initialized: Promise<void> | null = null;
@@ -143,7 +144,7 @@ function initGun(options: { hubUrl?: string; peer?: boolean } = {}): Promise<voi
     }))
     .catch(() => false)
     .then((freshDevice) => {
-      handleCore = createCoreHandler(gunGraphStore(gun), {
+      coreRuntime = new CoreRuntime(createCoreHandler(gunGraphStore(gun), {
         freshDevice,
         allowTestOverrides: process.env.DISABLE_HMR === 'true',
         // Like the phone node: development builds log how long the core's requests take.
@@ -159,6 +160,9 @@ function initGun(options: { hubUrl?: string; peer?: boolean } = {}): Promise<voi
           crypto: seaGraphCrypto((self as any).SEA || (Gun as any).SEA, (length) => crypto.getRandomValues(new Uint8Array(length))),
           storageUsage: async () => (await (navigator as any).storage?.estimate?.())?.usage,
         },
+      }));
+      coreRuntime.onCoreChange((change) => {
+        for (const client of clients.values()) client.emit({ type: 'core-change', change });
       });
     });
   return initialized;
@@ -174,8 +178,6 @@ type Client = {
   emit: (message: any) => void;
 };
 const clients = new Map<string, Client>();
-/** Requests that change who I exchanged what with (`graph.exchangeState`, OPEN-106 step 3). */
-const EXCHANGE_STATE_WRITES = new Set<string>(['response.commit', 'graph.offer', 'graph.offerMany', 'graph.acceptArrival', 'graph.recordOutcome', 'graph.retract', 'graph.answer', 'graph.recordAnswers', 'graph.forgetAnswers']);
 let ownerPub: string | null = null;
 let authenticating = false;
 let authQueue: Promise<unknown> = Promise.resolve();
@@ -266,6 +268,7 @@ coordinateWorker(scope, { disconnect, async receive(clientId, message, emit) {
         }
         await initGun(payload || {});
         emit({ type: 'ready' });
+        if (coreRuntime) emit({ type: 'core-change', change: coreRuntime.snapshotReset() });
         if (hubPeerSeen) emit({ type: 'gun-hi' });
         reply(id, null, { ok: true });
         break;
@@ -300,17 +303,8 @@ coordinateWorker(scope, { disconnect, async receive(clientId, message, emit) {
         break;
       }
       case 'core':
-        if (!handleCore) throw new Error('device core not ready');
-        {
-          const result = await handleCore(payload as CoreRequest);
-          const request = payload as CoreRequest;
-          if (EXCHANGE_STATE_WRITES.has(request.name)) {
-            for (const session of clients.values()) session.emit({ type: 'core-collection-changed', collection: 'exchangeState' });
-          } else if (request.name === 'collection.upsert' || request.name === 'collection.remove') {
-            for (const session of clients.values()) session.emit({ type: 'core-collection-changed', collection: request.collection });
-          }
-          reply(id, null, result);
-        }
+        if (!coreRuntime) throw new Error('device core not ready');
+        reply(id, null, await coreRuntime.request(payload as CoreRequest));
         break;
       case 'put':
         await gunPut(payload.path, payload.data);

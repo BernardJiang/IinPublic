@@ -271,6 +271,7 @@ import { tagAtom } from '../../core/device-graph/exchanged';
 import { NEARBY_REPEAT_WINDOW_MS } from '../../core/device-graph/nearby-events';
 import { getMyConversations } from '../ui/my-conversations-storage';
 import { coalesced } from '../services/coalesced-refresh';
+import type { CoreChangeSource } from '../../core/core-runtime';
 
 /** Private records that held Talk bodies before the device graph (erased, never read): the SEA
  *  Talk copies (authored, received, their index) and the incoming rows envelope. */
@@ -477,6 +478,7 @@ export class IinPublicApp {
     isPlace: isPlaceRoomId,
   });
   private readonly deviceGraphHost: DeviceGraphHostFacade;
+  private coreChanges: CoreChangeSource | null = null;
   private get coreRequest(): CoreRequester | null {
     return this.deviceGraphHost.current();
   }
@@ -6127,11 +6129,6 @@ export class IinPublicApp {
   }
 
   /**
-   * Connects the GUI's exchange view to the device core's log (OPEN-88 part 2, OPEN-91 P1) and loads
-   * it. Waits at most 5 s; a later snapshot still lands, and the open Contacts or Me tab redraws.
-   * Without the worker the view keeps exchanges in memory for this session.
-   */
-  /**
    * Where this device's core runs (OPEN-91 P5): the app's embedded node when the shell provides its
    * secret and the node answers — copying the WebView worker's core over the first time — otherwise
    * the web worker. Resolved once at start-up, before any log loads.
@@ -6142,8 +6139,9 @@ export class IinPublicApp {
   private manyOfferBatcher: OfferBatcher | null = null;
 
   private async resolveCoreHost(nativeNode: NativeNode | null): Promise<void> {
-    const worker: CoreRequester | null = this.gunService.isBridgeReady()
-      ? (request) => this.gunService.getBridge().core(request)
+    const workerBridge = this.gunService.isBridgeReady() ? this.gunService.getBridge() : null;
+    const worker: CoreRequester | null = workerBridge
+      ? (request) => workerBridge.core(request)
       : null;
     const node = nativeNode?.core ?? null;
     if (node && worker) {
@@ -6157,7 +6155,8 @@ export class IinPublicApp {
         console.warn('[core] copying the WebView core to the node failed (retried next start):', error);
       });
     }
-    this.deviceGraphHost.connect(node ?? worker);
+    this.coreChanges = node ? nativeNode?.changes ?? null : workerBridge;
+    this.deviceGraphHost.connect(node ?? worker, this.coreChanges);
     // Only toward an embedded node, whose page reaches it over the network (the WebView's
     // connection limit, 2026-11-16). The web worker answers over postMessage, where one combined
     // request gains nothing and makes each caller wait for the whole batch: that delay made a taxi
@@ -6244,10 +6243,9 @@ export class IinPublicApp {
     const loaded = (async () => {
       for (let attempt = 1; ; attempt++) {
         try {
-          const bridge = this.gunService.isNativeNode() ? undefined : this.gunService.getBridge();
-          await Promise.all([connectExchangeCore(link), connectCoreCollections(collections, bridge)]);
+          await Promise.all([connectExchangeCore(link), connectCoreCollections(collections, this.coreChanges ?? undefined)]);
           // Who I already exchanged what with, from the device graph (OPEN-106 step 3).
-          void connectExchangeState(() => core({ name: 'graph.exchangeState' }), bridge);
+          void connectExchangeState(() => core({ name: 'graph.exchangeState' }), this.coreChanges ?? undefined);
           onExchangeStateChanged(() => this.scheduleStatsViewsRefresh());
           // The Me tab's answers are the graph's; saving and removing them are core requests.
           setGraphAnswerHistorySource(() => core({ name: 'graph.answerHistory' }));

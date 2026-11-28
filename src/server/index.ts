@@ -319,7 +319,13 @@ class IinPublicServer {
       this.deviceCore = deviceCore;
       registerGunRpcRoutes(this.app, this.gun, coreToken);
       // The WebView's one connection for both (the HTTP routes stay as its fallback).
-      attachDeviceChannel(this.server, { token: coreToken, core: deviceCore.request, gun: this.gun });
+      attachDeviceChannel(this.server, {
+        token: coreToken,
+        core: deviceCore.request,
+        gun: this.gun,
+        onCoreChange: deviceCore.subscribe,
+        coreSnapshotReset: deviceCore.snapshotReset,
+      });
     }
 
     const backgroundAgentToken = String(process.env.IINPUBLIC_BACKGROUND_AGENT_TOKEN || '');

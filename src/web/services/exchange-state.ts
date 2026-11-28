@@ -6,7 +6,7 @@
  */
 import { exchangeAtoms, planOffer, type ExchangeAtom } from '../../core/device-graph/exchanged';
 import type { ExchangeStateSnapshot } from '../../core/protocol';
-import type { GunBridge } from './gun-bridge';
+import type { CoreChangeSource } from '../../core/core-runtime';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -75,11 +75,11 @@ export function refreshExchangeState(): Promise<void> {
 }
 
 /** Where the state comes from; it is read now and whenever another tab changes it. */
-export function connectExchangeState(read: Source, bridge?: GunBridge): Promise<void> {
+export function connectExchangeState(read: Source, changes?: CoreChangeSource): Promise<void> {
   source = read;
   stopChanges?.();
-  stopChanges = bridge?.onCoreCollectionChanged((collection) => {
-    if (collection === 'exchangeState' || collection === '*') void refreshExchangeState();
+  stopChanges = changes?.onCoreChange((change) => {
+    if (change.targets.includes('exchangeState') || change.targets.includes('*')) void refreshExchangeState();
   }) ?? null;
   return refreshExchangeState();
 }
