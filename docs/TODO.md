@@ -184,7 +184,7 @@ active feature development.
     Nearby start, stop and refresh now commit `nearby.apply` intents before invoking browser/native
     radio adapters. The lifecycle state machine awaits those effects, failed actions resume after a
     reload, and host leases prevent concurrent windows from executing the same desired transition.
-  - [ ] **F — Web runtime decomposition.** Extract TechSupport, Talk transport, device-graph,
+  - [x] **F — Web runtime decomposition.** Extract TechSupport, Talk transport, device-graph,
     Nearby/connectivity, startup/session and lifecycle adapter runtimes from `IinPublicApp`.
     Talk audience filtering, mesh preparation, graph offers, wait/retry signaling and delivery
     accounting now live in `TalkTransportRuntime`; `IinPublicApp` supplies typed host adapters only.
@@ -196,6 +196,9 @@ active feature development.
     so the app supplies radio/runtime adapters without cross-wiring retries back into lifecycle.
     `StartupSessionRuntime` serializes first-tab identity creation and owns newest-copy selection,
     validation, repair and durable mirroring for the cold-start user cache.
+    `TechSupportRuntime` owns deterministic two-sided support-thread materialization, signed greeting
+    verification, idempotent bootstrap and preview/notification policy behind typed persistence/UI
+    ports. Together these runtimes ratchet `IinPublicApp` from 8,729 to 8,457 lines.
   - [ ] **G — Typed boundaries and architecture guards.** Validate untrusted payloads, replace
     coordinator `any` contracts, enforce dependency direction and ratchet `app.ts` after every
     slice.

@@ -115,14 +115,10 @@ import {
 } from '../../shared/techsupport';
 import {
   renderGreeting,
-  verifyTechSupportGreeting,
   verifySupportAck,
-  type GreetingLocale,
-  type SignedGreeting,
   type SupportAckLocale,
   type SignedSupportAck,
 } from '../../shared/techsupport-greeting';
-import techsupportGreetingBundle from '../../shared/techsupport-greeting.signed.json';
 import techsupportSupportAckBundle from '../../shared/techsupport-support-ack.signed.json';
 import {
   buildSupportFaqEntry,
@@ -194,7 +190,7 @@ import {
   startMatchCollectionSession,
 } from '../services/match-collection-session';
 import { showEncounterLocationPicker } from '../ui/encounter-location-picker';
-import { resolveP2PRuntimeFlags, usesMeshTalkDelivery, type P2PRuntimeFlags, type ConversationTransportMode } from '../../shared/p2p-runtime';
+import { resolveP2PRuntimeFlags, usesMeshTalkDelivery, type P2PRuntimeFlags } from '../../shared/p2p-runtime';
 import { filterTalkPeersByContactPolicy, talkContactPolicyAllowsPeer } from '../../shared/talk-contact-policy';
 import { getTalkIntakeFilters, setTalkIntakeFilters, setTalkIntakeFiltersOwner } from '../ui/talk-intake-filters';
 import { P2PPresenceClient } from '../services/p2p-presence-client';
@@ -276,6 +272,7 @@ import { NearbyConnectivityRuntime } from '../services/nearby-connectivity-runti
 import { AppLifecycleRuntime } from './app-lifecycle-runtime';
 import { DeviceGraphRuntime } from './device-graph-runtime';
 import { DEVICE_LOCAL_CACHED_USER_PATH, StartupSessionRuntime } from './startup-session-runtime';
+import { TechSupportRuntime } from './tech-support-runtime';
 
 /** Private records that held Talk bodies before the device graph (erased, never read): the SEA
  *  Talk copies (authored, received, their index) and the incoming rows envelope. */
@@ -431,7 +428,7 @@ export class IinPublicApp {
   private lastPublicHomeLocation: PublicLocation | null = null;
   /** A Nearby-at-a-pin visit waiting for `chatroomChanged` to commit it. */
   private pendingNearbyTravel: { location: GPSCoordinate; placeId: string; placeName: string } | undefined;
-  private supportBootstrapChecked = false;
+  private readonly techSupportRuntime: TechSupportRuntime;
   /** `${roomId}|${peerId}` → last automatic catch-up send (see catchUpPeerInActiveRoom). */
   private readonly roomCatchupSentAt = new Map<string, number>();
   /** Peer id → a catch-up scheduled because an offer to them failed (see retryOfferLater). */
@@ -454,9 +451,6 @@ export class IinPublicApp {
   private readonly talkBroadcastsInFlight = new Map<string, number>();
   /** Peers whose catch-up skipped an in-flight Talk; re-checked when that broadcast settles. */
   private readonly catchUpDeferredByInFlight = new Map<string, { roomId: string; stageName?: string }>();
-  /** When this session rendered the welcome greeting; null until then. */
-  private supportGreetingTimestamp: string | null = null;
-  private supportGreetingRendered: string | null = null;
   private presenceClient: P2PPresenceClient | null = null;
   /** The hub's either-way block answer per peer, for a minute (every incoming Talk asks). */
   private readonly blockStatusCache = new BlockStatusCache({ fetchStatus: (peerId) => this.fetchBlockStatusEitherWay(peerId) });
@@ -1198,6 +1192,21 @@ export class IinPublicApp {
       void this.deviceSyncService.enqueuePreferencesChange(user.pub || '', user.talkFilters);
     });
     this.uiManager = new UIManager();
+    this.techSupportRuntime = new TechSupportRuntime({
+      currentUser: () => this.currentUser,
+      locale: (user) => getUiLanguagePreference(uiLanguageFromProfile(user.languages)),
+      persistConversation: ({ conversationId, ordinaryUserId, createdAt }) => {
+        const gun = this.gunService.getGun();
+        gun.get(`conversations/${conversationId}`).put({ data: JSON.stringify({ id: conversationId, participants: [TECHSUPPORT_ROOT_USER_ID, ordinaryUserId], createdAt, status: 'active', supportChannel: true }) });
+        gun.get(`users/${ordinaryUserId}`).get('conversations').get(conversationId).put({ conversationId, otherUserId: TECHSUPPORT_ROOT_USER_ID, otherUserName: TECHSUPPORT_STAGE_NAME, createdAt, supportChannel: true, transportMode: 'star-gun' });
+      },
+      addConversation: (record) => this.uiManager.addNewConversation(record),
+      upsertGreeting: (conversationId, message, ordinaryUserId) => this.conversationService.upsertMessageRecord(conversationId, message, { otherUserId: ordinaryUserId }),
+      conversationPreview: (conversationId) => (this.uiManager.getMyConversations() as Record<string, { lastMessage?: string }>)[conversationId]?.lastMessage,
+      updatePreview: (conversationId, text, timestamp) => this.uiManager.updateConversationMessage(conversationId, text, timestamp),
+      notificationsMuted: () => this.uiManager.isSupportNotificationsMuted(),
+      notify: (message) => this.uiManager.showNotification(message, 'info'),
+    });
     this.deviceGraphHost = new DeviceGraphHostFacade({
       applyTabSnapshot: (snapshot) => {
         setGraphTabSnapshot(snapshot);
@@ -3034,7 +3043,7 @@ export class IinPublicApp {
       this.refreshNearbyPoint();
     }
 
-    await this.ensureSupportBootstrapForCurrentUser().catch((error) => {
+    await this.techSupportRuntime.ensureBootstrap().catch((error) => {
       console.warn('Support bootstrap failed:', error);
     });
     this.subscribeToTechSupportRecoveryAnchor();
@@ -4370,7 +4379,7 @@ export class IinPublicApp {
     });
     // The operator answers in the ordinary DM overlay, which needs the conversation record; since
     // TechSupport is Contacts-only it never meets the asker through a room member list.
-    if (payload.askedBy && payload.askedBy !== TECHSUPPORT_ROOT_USER_ID) this.ensureSupportConversationRecord(payload.askedBy);
+    if (payload.askedBy && payload.askedBy !== TECHSUPPORT_ROOT_USER_ID) this.techSupportRuntime.ensureConversation(payload.askedBy);
     console.log('[Support] Ingested pending question', payload.questionKey, 'from', payload.askedBy);
     return true;
   }
@@ -4918,139 +4927,6 @@ export class IinPublicApp {
     if (receipt.withdraw) {
       this.uiManager.markConversationWithdrawn(payload.authorId, payload.talkId, payload.retractedAt);
     }
-  }
-
-  /**
-   * Idempotent materialization of the deterministic TechSupport conversation record — the
-   * one thing both the boot-time bootstrap below and a peer-detail-page "message TechSupport"
-   * click (findOrCreateDirectConversation) need, and both need it to actually exist (not just
-   * compute the id string) before showConversationDetail/sendMessage can use it. Pulled out so
-   * a click that races ahead of ensureSupportBootstrapForCurrentUser's own boot-time call still
-   * gets a real record instead of a "conversation not found" no-op or a fallback conv_pair_ id.
-   * transportMode is always the literal 'star-gun' here (TechSupportConversationTransport.mode),
-   * never this.conversationService.getTransportMode() — that reports the ORDINARY peer transport
-   * ('direct-p2p'), which previously leaked into this record and showed as "Channel transport:
-   * Direct P2P" on TechSupport's own peer-detail page.
-   *
-   * Symmetric by design: the conversation id must be identical on both sides regardless of who
-   * calls this. An earlier version of this method always keyed the id off `this.currentUser.id`
-   * — correct for an ordinary user opening a chat with TechSupport, but wrong when TechSupport's
-   * OWN operator session calls it to reply to that user (peerId is the ordinary user's id here,
-   * not TechSupport's). That mismatch used to leave the operator's `findOrCreateDirectConversation`
-   * call falling through to the generic path, minting an unrelated conv_pair_ id on a different
-   * transport (direct-p2p/WebRTC) — the operator's replies and the user's own messages ended up
-   * in two disconnected conversations that neither side ever saw the other's side of. Deriving the
-   * ordinary-side user id explicitly (from peerId when the caller IS TechSupport, from
-   * currentUser.id otherwise) keeps the id — and therefore the transport, since
-   * WebConversationService.isSupportConversation checks the id's conv_support_ prefix first —
-   * identical on both sides.
-   */
-  private ensureSupportConversationRecord(peerId?: string, peerName?: string): string {
-    if (!this.currentUser) throw new Error('Not logged in');
-    const iAmTechSupport = this.currentUser.id === TECHSUPPORT_ROOT_USER_ID;
-    const ordinaryUserId = iAmTechSupport ? (peerId || '') : this.currentUser.id;
-    if (!ordinaryUserId) throw new Error('Missing peer id for TechSupport conversation');
-    const conversationId = `conv_support_${TECHSUPPORT_ROOT_USER_ID}_${ordinaryUserId}`;
-    const now = new Date().toISOString();
-    const transportMode: ConversationTransportMode = 'star-gun';
-    const gun = this.gunService.getGun();
-
-    // Write the LOCAL contact record first, independent of the greeting below.
-    // hasSupportContact()/Contacts read `myConversations` (via addNewConversation), so
-    // the support contact must appear even if verification fails — the contact row is not
-    // gated on the greeting (K1-3/K6: the support channel is a stuck user's only recourse).
-    gun.get(`conversations/${conversationId}`).put({
-      data: JSON.stringify({
-        id: conversationId,
-        participants: [TECHSUPPORT_ROOT_USER_ID, ordinaryUserId],
-        createdAt: now,
-        status: 'active',
-        supportChannel: true,
-      }),
-    });
-    gun.get(`users/${ordinaryUserId}`).get('conversations').get(conversationId).put({
-      conversationId,
-      otherUserId: TECHSUPPORT_ROOT_USER_ID,
-      otherUserName: TECHSUPPORT_STAGE_NAME,
-      createdAt: now,
-      supportChannel: true,
-      transportMode,
-    });
-    // My own local cache entry — from an ordinary user's perspective the other side is
-    // TechSupport; from TechSupport's own operator session, the other side is this ordinary user.
-    this.uiManager.addNewConversation({
-      conversationId,
-      otherUserId: iAmTechSupport ? ordinaryUserId : TECHSUPPORT_ROOT_USER_ID,
-      otherUserName: iAmTechSupport ? (peerName || ordinaryUserId) : TECHSUPPORT_STAGE_NAME,
-      supportChannel: true,
-      transportMode,
-    });
-    return conversationId;
-  }
-
-  private async ensureSupportBootstrapForCurrentUser(): Promise<void> {
-    if (!this.currentUser || this.supportBootstrapChecked || isTechSupportUser(this.currentUser)) return;
-    // Idempotency no longer needs a localStorage gate: the greeting write below uses a
-    // deterministic message id (a repeat call overwrites the same soul), so the in-memory
-    // flag is a per-session no-op optimization, not persistence.
-    this.supportBootstrapChecked = true;
-    this.supportGreetingTimestamp = new Date().toISOString();
-    await this.renderSupportGreeting({ notify: true });
-  }
-
-  /**
-   * K2 (docs/TODO.md): render the pre-signed, per-locale welcome template — verify against the
-   * compiled DM trust anchors BEFORE rendering. A client that cannot verify shows no greeting at
-   * all (K2-3: silent suppression, never a fabricated/impersonated message). Also called after a
-   * stage-name change so the welcome names the user as they now are (same message id, original
-   * timestamp; the signature covers the template, not the rendered name).
-   */
-  private async renderSupportGreeting(options: { notify: boolean }): Promise<void> {
-    if (!this.currentUser || isTechSupportUser(this.currentUser) || !this.supportGreetingTimestamp) return;
-    const userId = this.currentUser.id;
-    const conversationId = this.ensureSupportConversationRecord();
-    const timestamp = this.supportGreetingTimestamp;
-    const locale = getUiLanguagePreference(uiLanguageFromProfile(this.currentUser.languages)) as GreetingLocale;
-    const bundle = techsupportGreetingBundle.greetings as SignedGreeting[];
-    const entry = bundle.find((g) => g.locale === locale) ?? bundle.find((g) => g.locale === 'en');
-    const verified = entry ? await verifyTechSupportGreeting(entry) : null;
-    if (!verified) return;
-
-    const rendered = renderGreeting(verified.template, this.currentUser.stageName);
-    // Real message, persisted in the receiver's own local Gun only (K2-2) — never
-    // transmitted. The greeting is authored by TechSupport, not "sent" by this device, so
-    // this writes directly through the local-only primitive rather than sendMessage's
-    // peer-notify path.
-    await this.conversationService.upsertMessageRecord(
-      conversationId,
-      {
-        id: `support_welcome_${userId}`,
-        senderId: TECHSUPPORT_ROOT_USER_ID,
-        text: rendered,
-        timestamp,
-        channel: 'public',
-        transport: 'star-gun',
-        greetingLocale: verified.locale,
-        greetingSignature: verified.signature,
-        greetingAuthorPub: verified.authorPub,
-      },
-      { otherUserId: userId },
-    );
-    // On a rename, only refresh the list preview while the greeting is still the latest message.
-    const preview = (this.uiManager.getMyConversations() as Record<string, { lastMessage?: string }>)[conversationId]?.lastMessage;
-    if (options.notify || !preview || preview === this.supportGreetingRendered) {
-      this.uiManager.updateConversationMessage(conversationId, rendered, timestamp);
-    }
-    this.supportGreetingRendered = rendered;
-
-    if (options.notify && !this.uiManager.isSupportNotificationsMuted()) {
-      this.uiManager.showNotification(rendered, 'info');
-    }
-
-    // The verified greeting remains the one TechSupport-authored first contact. Product
-    // education now lives in the local actionable guide and optional reference tour instead
-    // of manufacturing five additional conversation messages for every new user. The signed
-    // legacy tips bundle and verifier remain available for authenticating old stored messages.
   }
 
   /** docs/TODO.md OPEN-29: keeps the local recovery-anchor cache verified/fresh, the same way
@@ -7721,7 +7597,7 @@ export class IinPublicApp {
     // to the generic conv_pair_/direct-p2p path below and the two sides end up in two different,
     // disconnected conversations that neither one ever sees the other's messages in.
     if (peerId === TECHSUPPORT_ROOT_USER_ID || this.currentUser.id === TECHSUPPORT_ROOT_USER_ID) {
-      return this.ensureSupportConversationRecord(peerId, peerName);
+      return this.techSupportRuntime.ensureConversation(peerId, peerName);
     }
     const conversations = getMyConversations();
     const existing = Object.entries(conversations).find(
@@ -8075,7 +7951,7 @@ export class IinPublicApp {
       refreshNearby: () => { void this.nearbyRuntime.refresh(); },
       currentRoomId: () => this.currentChatroomId,
       backendApiBase: () => this.getBackendApiBase(),
-      renderSupportGreeting: () => this.renderSupportGreeting({ notify: false }),
+      renderSupportGreeting: () => this.techSupportRuntime.renderGreeting({ notify: false }),
     });
 
     registerTalkEventHandlers({
