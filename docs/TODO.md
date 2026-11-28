@@ -1,6 +1,6 @@
 # IinPublic TODO
 
-Last reconciled: 2026-11-24.
+Last reconciled: 2026-11-28.
 
 This file contains the current execution focus plus explicitly deferred open work. Completed
 implementation history is in
@@ -29,9 +29,10 @@ its ID.
   Google Play Closed testing (Alpha) awaiting review. The website offers the release APK beside the
   Play .aab. **Since `release-v1` all changes stay local** (owner, 2026-11-24): commit only; no push,
   tag, deploy, Play or APK upload until the owner says otherwise.
-- **Architecture is closed:** device core (OPEN-91), device graph (OPEN-106), signed event chain,
-  trimming and the four tabs from the log (OPEN-108..110). The priority is bug fixes and
-  improvements to existing website and Android features — no new features.
+- **Architecture follow-on promoted:** device core (OPEN-91), device graph (OPEN-106), signed event
+  chain, trimming and the four tabs from the log (OPEN-108..110) remain closed. The owner promoted
+  completion of OPEN-104; new product features remain frozen while this behavior-preserving host
+  ownership and coordinator cleanup is completed.
 - **Health:** `test:all` runs ~23.5 min (~390 Playwright cases + ~3,600 Jest tests). Three clean
   runs in a row on 2026-11-24/25 after the 82 race fix (OPEN-117 closed). Debug 1.0.288 release
   smoke passed on P30 + C10 (2026-11-25).
@@ -152,6 +153,27 @@ active feature development.
   snapshots. Connectivity, direct-conversation/media, Gun forwarding and browser/native lifecycle
   wiring are feature registrars instead of composition-root policy. The coordinator ratchet is now
   8,732 lines; teardown implementation remains independently owned.
+  **Promoted completion plan (2026-11-28; behavior-preserving):**
+  - [ ] **A — Shared host invalidation and live views.** Deliver committed collection, exchange,
+    graph-tab and domain-state changes to every browser tab/native window; reconnects force a
+    complete resnapshot.
+  - [ ] **B — Durable domain-command kernel.** Add idempotent commands, persisted external-effect
+    intents, acknowledgements, retry state and crash recovery to the device core.
+  - [ ] **C — Mailbox and conversation ownership.** Move encryption scheduling, mailbox fanout,
+    block/attachment/support/DM delivery, conversation projection and ingest decisions into host
+    commands.
+  - [ ] **D — Talk and chatbot ownership.** Move Talk broadcast planning, response orchestration,
+    exchange recording, retraction, incoming intake and chatbot scheduling into host commands;
+    retain WebRTC/IPFS as adapters.
+  - [ ] **E — Nearby and connectivity ownership.** Move desired-state reconciliation, room/peer
+    catch-up, native-background coordination and Nearby start/stop/refresh policy into the host.
+  - [ ] **F — Web runtime decomposition.** Extract TechSupport, Talk transport, device-graph,
+    Nearby/connectivity, startup/session and lifecycle adapter runtimes from `IinPublicApp`.
+  - [ ] **G — Typed boundaries and architecture guards.** Validate untrusted payloads, replace
+    coordinator `any` contracts, enforce dependency direction and ratchet `app.ts` after every
+    slice.
+  - [ ] **H — Qualification and closure.** Pass browser, embedded-node, restart/replay,
+    cross-window and final four-phone parity gates; move OPEN-104 evidence to `docs/completed.md`.
 
 - [ ] **OPEN-81 — Match collection outings: prepare Talks, walk through a mall or ride transit,
   collect replies, then review the few people who matter most (started 2026-10-20).** The transport
