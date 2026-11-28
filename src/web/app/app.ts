@@ -72,7 +72,7 @@ import {
 import { DeviceGraphHostFacade } from './device-graph-host-facade';
 import { registerConnectivityEventHandlers } from './connectivity-event-handlers';
 import { registerConversationSessionHandlers } from './conversation-session-handlers';
-import { HostLifecycleHandlers, registerGunUiForwarding } from './host-lifecycle-handlers';
+import { registerGunUiForwarding } from './host-lifecycle-handlers';
 import type { BroadcastAudiencePreview } from '../ui/broadcast-audience-preview';
 import { LocationPrivacy } from '../../shared/location';
 import { isPlaceRoomId, parseAnchorCell } from '../../shared/place-rooms';
@@ -273,6 +273,7 @@ import { coalesced } from '../services/coalesced-refresh';
 import type { CoreChangeSource } from '../../core/core-runtime';
 import { createDurableDeliveryAdapters } from '../services/durable-delivery-adapters';
 import { TalkTransportRuntime } from '../services/talk-transport-runtime';
+import { AppLifecycleRuntime } from './app-lifecycle-runtime';
 
 /** Private records that held Talk bodies before the device graph (erased, never read): the SEA
  *  Talk copies (authored, received, their index) and the incoming rows envelope. */
@@ -8317,51 +8318,33 @@ export class IinPublicApp {
     });
 
     registerGunUiForwarding(this.gunService, this.uiManager);
-    new HostLifecycleHandlers({
-      hasSession: () => Boolean(this.currentUser),
-      recoverForeground: () => {
-        if (!this.currentUser) return;
-        this.userService.setUserStatus(this.currentUser.id, 'online');
-        const settings = loadConnectivitySettings();
-        if (settings.nearbyMode === 'while-open' && !this.nearbyOfflineService) {
-          const pub = this.gunService.getStoredPair()?.pub;
-          if (pub) this.initNearbyOffline(String(pub));
-        }
-        if (this.currentChatroomId && !isLocalOnlyRoomScope(this.currentChatroomId)) {
-          void this.peerMeshService?.resumeRoomConnections().catch((error) => {
-            console.warn('Could not refresh room connections after foregrounding:', error);
-          });
-          this.chatroomService.announceMembershipNow();
-          this.chatroomService.pullMembersFromPeers(this.currentChatroomId);
-        }
+    new AppLifecycleRuntime({
+      session: () => this.currentUser ? { userId: this.currentUser.id, ...(this.currentChatroomId ? { roomId: this.currentChatroomId } : {}) } : null,
+      setStatus: (id, status) => this.userService.setUserStatus(id, status),
+      nearbyActive: () => Boolean(this.nearbyOfflineService),
+      startNearby: () => { const pub = this.gunService.getStoredPair()?.pub; if (pub) this.initNearbyOffline(String(pub)); },
+      stopNearby: () => { this.nearbyOfflineService?.dispose(); this.nearbyOfflineService = null; },
+      resumeRoomConnections: () => this.peerMeshService?.resumeRoomConnections(),
+      announceMembership: () => this.chatroomService.announceMembershipNow(),
+      pullMembers: (roomId) => this.chatroomService.pullMembersFromPeers(roomId),
+      recoverDurableWork: () => {
         void this.drainMailbox().catch(() => {});
         void this.durableDelivery.mailbox.drain().catch(() => undefined);
         void this.durableDelivery.talks.drain().catch(() => undefined);
         void this.durableDelivery.nearby.drain().catch(() => undefined);
-        this.syncNativeBackgroundAgent();
-        void this.replayNativeBackgroundEvents();
       },
-      enterBackground: () => {
-        if (!this.currentUser) return;
-        this.syncNativeBackgroundAgent();
-        this.userService.setUserStatus(this.currentUser.id, 'away');
-        if (loadConnectivitySettings().nearbyMode === 'while-open') {
-          this.nearbyOfflineService?.dispose();
-          this.nearbyOfflineService = null;
-        }
-      },
-      beforeUnload: () => {
-        if (this.gunService.isIdentityPasswordActive()) void this.gunService.lockIdentityNow();
+      syncBackgroundAgent: () => this.syncNativeBackgroundAgent(),
+      replayBackgroundEvents: () => this.replayNativeBackgroundEvents(),
+      lockIdentity: () => this.gunService.isIdentityPasswordActive() ? this.gunService.lockIdentityNow() : undefined,
+      cleanupTimers: () => {
         if (this.mailboxPollTimer) clearInterval(this.mailboxPollTimer);
         this.mailboxPollTimer = undefined;
         if (this.deviceSyncTimer) clearInterval(this.deviceSyncTimer);
         this.deviceSyncTimer = undefined;
-        this.peerMeshService?.leaveRoom();
-        if (this.currentUser && this.currentChatroomId) {
-          this.chatroomService.leaveChatroom(this.currentChatroomId, this.currentUser.id);
-          this.userService.setUserStatus(this.currentUser.id, 'offline');
-        }
       },
+      leavePeerRoom: () => this.peerMeshService?.leaveRoom(),
+      leaveChatroom: (roomId, userId) => this.chatroomService.leaveChatroom(roomId, userId),
+      log: (message, error) => console.warn(`${message}:`, error),
     }).register();
   }
 

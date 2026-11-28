@@ -188,6 +188,8 @@ active feature development.
     Nearby/connectivity, startup/session and lifecycle adapter runtimes from `IinPublicApp`.
     Talk audience filtering, mesh preparation, graph offers, wait/retry signaling and delivery
     accounting now live in `TalkTransportRuntime`; `IinPublicApp` supplies typed host adapters only.
+    `AppLifecycleRuntime` owns foreground recovery, background radio policy and unload cleanup; the
+    lower-level host listener remains a scheduling adapter with no session policy.
   - [ ] **G — Typed boundaries and architecture guards.** Validate untrusted payloads, replace
     coordinator `any` contracts, enforce dependency direction and ratchet `app.ts` after every
     slice.
