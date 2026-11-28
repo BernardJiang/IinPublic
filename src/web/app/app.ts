@@ -45,7 +45,6 @@ import { getAnsweredTalkId } from '../ui/answered-talks';
 import { setGraphChatbotSource } from '../ui/graph-chatbot';
 import { setRememberedAnswersSource } from '../ui/answer-preference-mutations';
 import { getMyTalk, getMyTalks, setMyTalks } from '../ui/my-talks-storage';
-import { receiversExcludingAuthor } from '../../core/broadcast-selection';
 import { invalidateTagPopularity } from '../ui/graph-focus';
 import { isUserScrolling } from '../ui/user-scrolling';
 import { applyTalkRevisionToAnsweredCopy } from '../ui/talk-completion';
@@ -273,6 +272,7 @@ import { getMyConversations } from '../ui/my-conversations-storage';
 import { coalesced } from '../services/coalesced-refresh';
 import type { CoreChangeSource } from '../../core/core-runtime';
 import { createDurableDeliveryAdapters } from '../services/durable-delivery-adapters';
+import { TalkTransportRuntime } from '../services/talk-transport-runtime';
 
 /** Private records that held Talk bodies before the device graph (erased, never read): the SEA
  *  Talk copies (authored, received, their index) and the incoming rows envelope. */
@@ -503,6 +503,33 @@ export class IinPublicApp {
   private protocolManifestController: ProtocolManifestController | null = null;
   private protocolActivationTimer: ReturnType<typeof setTimeout> | null = null;
   private mailboxClient: WebMailboxClient | null = null;
+  private readonly talkTransport = new TalkTransportRuntime({
+    currentUser: () => this.currentUser,
+    currentRoomId: () => this.chatroomService.getCurrentChatroomId(),
+    travelerIds: () => this.roomTravelerIds,
+    intakeFilters: () => getTalkIntakeFilters(),
+    isExpired: (talk) => this.isTalkExpiredForDelivery(talk),
+    ensureMesh: () => this.ensurePeerMeshService(),
+    ensureGraphDelivery: async () => {
+      if (!this.graphLinks?.isRunning()) await this.startGraphLinks();
+      return Boolean(this.coreRequest && this.graphLinks?.isRunning());
+    },
+    offer: (request, together) => {
+      const batcher = together && this.manyOfferBatcher ? this.manyOfferBatcher : this.offerBatcher;
+      const core = this.coreRequest;
+      if (!core) return Promise.resolve(null);
+      return (batcher ? batcher.offer(request) : core(request))
+        .catch((error) => { console.warn(`[graph-link] offer of ${request.talkId} failed:`, error); return null; });
+    },
+    retryLater: (ids) => this.retryOfferLater(ids),
+    resetRetry: (id) => { const retry = this.offerRetries.get(id); if (retry?.attempt) retry.attempt = 0; },
+    noteDelivery: (talkId, recipientId) => this.noteNearbyDelivery(talkId, recipientId),
+    showOutgoing: (ids) => this.uiManager.showExchangeActivity('outgoing', ids),
+    addWaiting: (ids) => { this.graphWaiting.add(ids); this.pushGraphOwedToMesh(); },
+    refreshExchangeState,
+    suppressLedger: () => this.talkLedgerSuppressionDisabledForE2e,
+    unlimitedForTesting: () => this.talkSendQuotaUnlimitedForE2e,
+  });
   private readonly durableDelivery = createDurableDeliveryAdapters<GunPair>({
     core: () => this.coreRequest,
     mailbox: () => this.ensureMailboxClient(),
@@ -6858,87 +6885,7 @@ export class IinPublicApp {
     /** One of several Talks offered together: sent with the others as one `graph.offerMany`. */
     together = false,
   ): Promise<boolean> {
-    const me = this.currentUser;
-    if (!me?.id || members.length === 0) return false;
-    if (this.isTalkExpiredForDelivery(talk)) return false;
-    // Never offer a Talk to someone this user has blocked. The receiver's own block check used to
-    // ask the hub on every Talk and hid this; it is now cached for a minute.
-    const blocked = new Set(me.blockedUserIds ?? []);
-    let receiverIds = members
-      .map((m) => m.userId)
-      .filter((id) => id !== me.id && id !== TECHSUPPORT_ROOT_USER_ID && !blocked.has(id));
-    if (eligibleReceiverIds !== undefined) {
-      const allowed = new Set(eligibleReceiverIds);
-      receiverIds = receiverIds.filter((id) => allowed.has(id));
-    }
-    receiverIds = filterTalkPeersByContactPolicy(
-      receiverIds,
-      getTalkIntakeFilters(),
-      me.knownPeople,
-      this.roomTravelerIds,
-    );
-    receiverIds = receiversExcludingAuthor(receiverIds, (talk as { authorId?: unknown }).authorId);
-    if (receiverIds.length === 0) return false;
-
-    const mesh = this.ensurePeerMeshService();
-    if (!mesh) return false;
-    const chatroomId = this.chatroomService.getCurrentChatroomId();
-    // Nearby keeps its list as the roster: the broadcast loop opens links for queued Talks itself.
-    if (chatroomId && !isPersonalListScope(chatroomId)) {
-      await mesh.joinRoom(chatroomId, [
-        { userId: me.id, stageName: me.stageName },
-        ...members,
-      ]);
-    }
-    // R-f step 7: author-side Gun talks/* mirror removed; body cached in PeerMeshService directly.
-    mesh.cacheTalkBody(talkId, talk as unknown as Record<string, unknown>);
-
-    // OPEN-106: over graph links when they run. The Talk is written once as encrypted nodes and
-    // each recipient's offer waits in our pair log until they are connected (D2). The core decides
-    // per recipient (REQ-LEDGER-16, step 3): someone who has this version, or every part of it, is
-    // skipped; a tag Talk leaves out the tags they have (`omit`, their app trims them); the daily
-    // and weekly send limits apply. There are no Talk frames: it goes over links or stays pending.
-    if (!this.graphLinks?.isRunning()) await this.startGraphLinks();
-    if (!this.coreRequest || !this.graphLinks?.isRunning()) {
-      console.warn(`[graph-link] links are not running: ${talkId} stays pending`);
-      return false;
-    }
-    const offerRequest = {
-      name: 'graph.offer' as const, talkId, recipients: receiverIds, talk: { ...talk, id: talkId, authorId: me.id } as Record<string, unknown>,
-      // What the receiver's intake checks besides the Talk: which broadcast this is.
-      context: { roomId: chatroomId ?? null, broadcastAt: new Date().toISOString(), authorName: me.stageName || me.id },
-      ...(this.talkLedgerSuppressionDisabledForE2e ? { suppress: false } : {}),
-      ...(this.talkSendQuotaUnlimitedForE2e ? { unlimitedForTesting: true } : {}),
-    };
-    const batcher = together && this.manyOfferBatcher ? this.manyOfferBatcher : this.offerBatcher;
-    const offer = await (batcher ? batcher.offer(offerRequest) : this.coreRequest(offerRequest))
-      .catch((error) => { console.warn(`[graph-link] offer of ${talkId} failed:`, error); return null; });
-    if (!offer?.known) {
-      // Nothing was recorded as sent (a busy core timed out, or a storage read missed): offer again
-      // later, or the Talk never reaches them (OPEN-112 a).
-      this.retryOfferLater(receiverIds);
-      return false;
-    }
-    for (const recipientId of offer.sent) {
-      const retry = this.offerRetries.get(recipientId);
-      if (retry && retry.attempt > 0) retry.attempt = 0;
-    }
-    for (const recipientId of offer.sent) this.noteNearbyDelivery(talkId, recipientId);
-    this.peerMeshService?.offeredTo([...offer.sent, ...(offer.waiting ?? [])]);
-    // Sending stays visible without a Broadcast button (OPEN-112): only when it really went out.
-    if (offer.sent.length > 0) this.uiManager.showExchangeActivity('outgoing', offer.sent);
-    if (offer.waiting?.length) {
-      console.log(`[graph-link] ${talkId} waits for a link to ${offer.waiting.length} person(s)`);
-      // Also offers again at once to anyone whose link opened while this offer was in the core.
-      this.graphWaiting.add(offer.waiting);
-      this.pushGraphOwedToMesh();
-    }
-    void refreshExchangeState();
-    const skipped = Object.entries(offer.skipped);
-    if (skipped.length) console.debug(`[exchange] ${talkId} not sent to ${skipped.map(([peer, reason]) => `${peer} (${reason})`).join(', ')}`);
-    console.log(`📡 Mesh talk announcement published: talkId=${talkId} receivers=${offer.sent.length} (suppressed=${skipped.length}, partialFiltered=${Object.keys(offer.omitted).length})`);
-    onSent?.(offer.sent.length);
-    return true;
+    return this.talkTransport.deliver(talkId, talk, members, eligibleReceiverIds, onSent, together);
   }
 
   /**

@@ -186,6 +186,8 @@ active feature development.
     reload, and host leases prevent concurrent windows from executing the same desired transition.
   - [ ] **F — Web runtime decomposition.** Extract TechSupport, Talk transport, device-graph,
     Nearby/connectivity, startup/session and lifecycle adapter runtimes from `IinPublicApp`.
+    Talk audience filtering, mesh preparation, graph offers, wait/retry signaling and delivery
+    accounting now live in `TalkTransportRuntime`; `IinPublicApp` supplies typed host adapters only.
   - [ ] **G — Typed boundaries and architecture guards.** Validate untrusted payloads, replace
     coordinator `any` contracts, enforce dependency direction and ratchet `app.ts` after every
     slice.
