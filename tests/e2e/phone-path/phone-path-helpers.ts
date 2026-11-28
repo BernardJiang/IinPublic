@@ -72,6 +72,8 @@ export type OpenUserOptions = {
   context?: BrowserContext;
   /** The person refused location: no permission and no pinned fix (J-START-04, OPEN-121). */
   denyLocation?: boolean;
+  /** A touch-screen phone (finger gestures through CDP touch events, J-ROW-01). */
+  touch?: boolean;
 };
 
 /** The phone nodes' device-core secret (scripts/e2e-phone-node.mjs). */
@@ -84,13 +86,14 @@ export async function openUser(
   options: OpenUserOptions = {},
 ): Promise<JourneyUser> {
   const coords = options.coords ?? JOURNEY_COORDS;
-  const context = options.context ?? await browser.newContext(options.denyLocation
-    ? { viewport: { width: 480, height: 900 } }
-    : {
-      viewport: { width: 480, height: 900 },
+  const context = options.context ?? await browser.newContext({
+    viewport: { width: 480, height: 900 },
+    ...(options.touch ? { hasTouch: true, isMobile: true } : {}),
+    ...(options.denyLocation ? {} : {
       geolocation: { latitude: coords.latitude, longitude: coords.longitude, accuracy: 10 },
       permissions: ['geolocation'],
-    });
+    }),
+  });
   const page = await context.newPage();
   page.on('console', (msg) => {
     if ((msg.type() === 'error' && process.env.PHONE_PATH_CONSOLE === '1') || process.env.PHONE_PATH_CONSOLE === 'all') {
@@ -258,24 +261,24 @@ export async function returnHome(page: Page): Promise<void> {
 }
 
 /** Member public keys of a room as the HUB sees them (not the phone's local view). */
-export async function hubRoomMembers(request: APIRequestContext, roomId: string): Promise<string[]> {
+export async function hubRoomMembers(request: APIRequestContext, roomId: string, hubUrl = phonePathURL('hub')): Promise<string[]> {
   if (roomId === 'nearby-v3' || roomId.startsWith('place_')) {
     // Nearby and Places are personal lists with no hub roster (§3.7): who the hub would introduce.
     const scope = roomId === 'nearby-v3' ? 'nearby' : `place:${roomId}`;
-    const intro = await request.post(`${phonePathURL('hub')}/api/nearby/v3/introductions`, { data: { point: JOURNEY_COORDS, scope } });
+    const intro = await request.post(`${hubUrl}/api/nearby/v3/introductions`, { data: { point: JOURNEY_COORDS, scope } });
     if (!intro.ok()) return [];
     const body = await intro.json().catch(() => ({})) as { cards?: Array<{ userId?: string }> };
     return (body.cards ?? []).map((card) => String(card.userId || '')).filter(Boolean);
   }
-  const res = await request.get(`${phonePathURL('hub')}/api/chatrooms/${encodeURIComponent(roomId)}/members`);
+  const res = await request.get(`${hubUrl}/api/chatrooms/${encodeURIComponent(roomId)}/members`);
   if (!res.ok()) return [];
   const body = await res.json().catch(() => ({}));
   const list = Array.isArray(body) ? body : body.members || [];
   return list.map((m: any) => String(m?.id || m?.userId || m?.pub || m)).filter(Boolean);
 }
 
-export async function hubListsPlace(request: APIRequestContext, roomId: string): Promise<boolean> {
-  const res = await request.get(`${phonePathURL('hub')}/api/chatrooms`);
+export async function hubListsPlace(request: APIRequestContext, roomId: string, hubUrl = phonePathURL('hub')): Promise<boolean> {
+  const res = await request.get(`${hubUrl}/api/chatrooms`);
   if (!res.ok()) return false;
   const body = await res.json().catch(() => ({}));
   const rooms = Array.isArray(body) ? body : body.chatrooms || body.rooms || [];
@@ -292,8 +295,8 @@ export function memberItem(page: Page, memberId: string) {
 }
 
 /** Room ids in the hub's own "rooms with people" list (`/api/active-rooms`, what the list shows). */
-export async function hubActiveRoomIds(request: APIRequestContext, near = JOURNEY_COORDS): Promise<string[]> {
-  const res = await request.get(`${phonePathURL('hub')}/api/active-rooms?lat=${near.latitude}&lng=${near.longitude}&limit=50`);
+export async function hubActiveRoomIds(request: APIRequestContext, near = JOURNEY_COORDS, hubUrl = phonePathURL('hub')): Promise<string[]> {
+  const res = await request.get(`${hubUrl}/api/active-rooms?lat=${near.latitude}&lng=${near.longitude}&limit=50`);
   if (!res.ok()) return [];
   const body = await res.json().catch(() => ({}));
   return (body.rooms || []).map((room: any) => String(room?.roomId || ''));

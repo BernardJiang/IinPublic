@@ -11,3 +11,8 @@ into the link whose far end had just closed, so the offline mailbox was not used
 own burst of messages took ~9 s to store. Now the receiver acknowledges each DM on arrival
 (`dm-ack`), a DM without an ack in 5 s also goes to the mailbox, and queued saves go together.
 Alice gets the message after her restart.
+
+**The direct link comes back (2026-11-28, OPEN-122 cause 3):** after the mailbox message, Bob and
+then Alice each send until one message is acknowledged over WebRTC (resending every 10 s, at most
+6 tries). In practice the first one is: right after the restart both sides dial at once and cancel
+each other once, then the link connects within ~15 s.

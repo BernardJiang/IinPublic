@@ -25,9 +25,11 @@ const SECONDS = {
   '13-phone-and-browser-talk': 18,
   '14-auto-exchange': 60,
   '15-starter-tags': 66,
-  '16-message-while-offline': 62,
+  '16-message-while-offline': 78,
   '17-location-refused': 12,
   '18-sent-burst-survives-restart': 65,
+  '19-nearby-ring': 50,
+  '20-row-gestures': 40,
 };
 
 export function phonePathShards(files, n) {
