@@ -190,6 +190,8 @@ active feature development.
     accounting now live in `TalkTransportRuntime`; `IinPublicApp` supplies typed host adapters only.
     `AppLifecycleRuntime` owns foreground recovery, background radio policy and unload cleanup; the
     lower-level host listener remains a scheduling adapter with no session policy.
+    `DeviceGraphRuntime` now owns native-node/worker arbitration, legacy-store migration, live-change
+    attachment, durable replay, and core offer batching before returning one connected host.
   - [ ] **G — Typed boundaries and architecture guards.** Validate untrusted payloads, replace
     coordinator `any` contracts, enforce dependency direction and ratchet `app.ts` after every
     slice.

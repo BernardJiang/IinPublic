@@ -254,8 +254,8 @@ import type { SeaSigningPair } from '../../shared/p2p-runtime';
 import { answeredBeforeFor, isDealEligibleTalk, talkRevisionPairKey } from '../../core/talk-rules';
 import { conversationReferencesTalk, isDealMutuallyConfirmed, planRetractionReceipt } from '../../core/retraction';
 import { appStorage, settingsStorage } from '../services/core-storage';
-import { MIGRATION_MARKS, migrateWorkerCoreToNode, resolveNativeNode, type CoreRequester, type NativeNode } from '../services/node-core-link';
-import { OfferBatcher } from '../services/offer-batcher';
+import { MIGRATION_MARKS, resolveNativeNode, type CoreRequester, type NativeNode } from '../services/node-core-link';
+import type { OfferBatcher } from '../services/offer-batcher';
 import { filterVerifiedSupportMessages } from '../ui/verified-support-messages';
 import { GraphWaitingOffers } from '../services/graph-waiting-offers';
 import { GraphLinkBridge } from '../services/graph-link-bridge';
@@ -274,6 +274,7 @@ import type { CoreChangeSource } from '../../core/core-runtime';
 import { createDurableDeliveryAdapters } from '../services/durable-delivery-adapters';
 import { TalkTransportRuntime } from '../services/talk-transport-runtime';
 import { AppLifecycleRuntime } from './app-lifecycle-runtime';
+import { DeviceGraphRuntime } from './device-graph-runtime';
 
 /** Private records that held Talk bodies before the device graph (erased, never read): the SEA
  *  Talk copies (authored, received, their index) and the incoming rows envelope. */
@@ -480,6 +481,7 @@ export class IinPublicApp {
     isPlace: isPlaceRoomId,
   });
   private readonly deviceGraphHost: DeviceGraphHostFacade;
+  private readonly deviceGraphRuntime: DeviceGraphRuntime;
   private coreChanges: CoreChangeSource | null = null;
   private get coreRequest(): CoreRequester | null {
     return this.deviceGraphHost.current();
@@ -1198,6 +1200,14 @@ export class IinPublicApp {
       },
       log: (message, error) => console.warn(message, error),
       repeatGapMs: GRAPH_TAB_REPEAT_GAP_MS,
+    });
+    this.deviceGraphRuntime = new DeviceGraphRuntime(this.deviceGraphHost, {
+      drainDurableWork: () => {
+        void this.durableDelivery.mailbox.drain().catch(() => undefined);
+        void this.durableDelivery.talks.drain().catch(() => undefined);
+        void this.durableDelivery.nearby.drain().catch(() => undefined);
+      },
+      log: (message, error) => error === undefined ? console.log(message) : console.warn(message, error),
     });
     this.nearbyLifecycle = new NearbyLifecycleEffects({
       identityKey: () => {
@@ -6170,37 +6180,10 @@ export class IinPublicApp {
   private manyOfferBatcher: OfferBatcher | null = null;
   private async resolveCoreHost(nativeNode: NativeNode | null): Promise<void> {
     const workerBridge = this.gunService.isBridgeReady() ? this.gunService.getBridge() : null;
-    const worker: CoreRequester | null = workerBridge
-      ? (request) => workerBridge.core(request)
-      : null;
-    const node = nativeNode?.core ?? null;
-    if (node && worker) {
-      // In the background: the node serves from now on, and this copy only adds records the node
-      // lacks. On a phone whose WebView store no longer answers it failed, and was waited for, on
-      // every start (~12 s, Honor FCP 2026-10-30; gui-responsiveness-audit.md).
-      void migrateWorkerCoreToNode(worker, node).then((result) => {
-        if (result.migrated) console.log(`[core] moved to the app's node: ${result.records} record(s) copied from the WebView`);
-      }).catch((error) => {
-        // Not marked done: it runs again at the next start.
-        console.warn('[core] copying the WebView core to the node failed (retried next start):', error);
-      });
-    }
-    this.coreChanges = node ? nativeNode?.changes ?? null : workerBridge;
-    this.deviceGraphHost.connect(node ?? worker, this.coreChanges);
-    void this.durableDelivery.mailbox.drain().catch(() => undefined);
-    void this.durableDelivery.talks.drain().catch(() => undefined);
-    void this.durableDelivery.nearby.drain().catch(() => undefined);
-    // Only toward an embedded node, whose page reaches it over the network (the WebView's
-    // connection limit, 2026-11-16). The web worker answers over postMessage, where one combined
-    // request gains nothing and makes each caller wait for the whole batch: that delay made a taxi
-    // deal's Confirm Deal miss the other side half the time (05-taxi, 2026-11-17).
-    this.offerBatcher = node ? new OfferBatcher({ request: node, maxPerRequest: 20 }) : null;
-    // Several Talks offered together (a catch-up, a broadcast of many) are one `graph.offerMany` on
-    // either host: the core then writes each person's offers in as few log entries as fit, not one
-    // entry, frame and acknowledgement per Talk (stage5 late joiners, 2026-11-22).
-    const core = this.coreRequest;
-    this.manyOfferBatcher = core ? new OfferBatcher({ request: core, maxPerRequest: BATCH_MAX_ITEMS }) : null;
-    console.log(`[core] device core host: ${node ? 'app node' : worker ? 'web worker' : 'none'}`);
+    const connection = this.deviceGraphRuntime.connect(workerBridge, nativeNode);
+    this.coreChanges = connection.changes;
+    this.offerBatcher = connection.offerBatcher;
+    this.manyOfferBatcher = connection.manyOfferBatcher;
     this.coreLocationKey = '';
     this.reportLocationToCore();
     // The chatbot and the Preferences dialog read the device graph (OPEN-106 step 2e v).
