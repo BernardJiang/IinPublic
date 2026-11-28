@@ -147,38 +147,6 @@ its ID.
   before, empty after) across native-app/43 on P30, C10, FRD and PH-1, after a P30 + C10 release
   smoke.
 
-- [ ] **OPEN-122 — A DM to a phone that is off could be lost on the phone route (found 2026-11-27,
-  OPEN-121 coverage work).** `phone-path/16` (J-CHAT-02): Alice and Bob match and chat; Alice's app
-  closes and her phone node stops; Bob sends a message; Alice's node and app start again on the
-  same data. Three causes found in the app logs (`PHONE_PATH_CONSOLE=all`):
-  1. **Fixed 2026-11-27: the sender's own messages were stored slowly and lost on a quick close.**
-     Each sent message's graph write waited for storage to confirm (the phone node's Radisk gathers
-     writes for 1 s, `durable()` waits up to 1.5 s) before the next one began, so six messages sent
-     in 0.3 s took ~9 s to store, and an app closed in that window lost the last ones (they were in
-     the page's queue only; nothing was overwritten). Writes queued behind a running one now go
-     together in one request (`writeConversationMessagesToGraph`, app.ts): the same six are stored
-     ~3.4 s after the first send. `phone-path/18` guards it (3/3; the old code lost 5 messages).
-     With this, `phone-path/16` passes 2 of 3 (the message arrives ~15 s after the restart).
-  2. **Fixed 2026-11-27: a DM sent into a just-closed link counted as delivered.** `sendDm` resolved
-     when the data channel took the frame, so the mailbox was never used. The receiver now sends
-     `dm-ack` (new frame, `p2p-webrtc-session.ts`) when a DM arrives, and the sender waits up to
-     `DM_ACK_TIMEOUT_MS` (5 s) after the channel took it; without the ack the mailbox carries the DM
-     too (the receiver keys messages by id, so it shows once; an older peer that never acks costs a
-     mailbox copy). Acked after the save at first, the ack took 1.55 s to 10 s+ on the phone node
-     (its saves wait for the disk and queue), so it is sent on arrival. phone-path/16, 3 runs: 18
-     live DMs acked in 4–15 ms, the 3 sent to the stopped phone went to the mailbox and arrived.
-     Real phones, debug 1.0.293 (P30 + C10): release smoke passed; native-app/37 (match and chat)
-     passed, the C10 logging its DM acknowledged in 108 ms.
-  3. **Checked 2026-11-28: the link does come back.** Right after Alice's restart both sides dial
-     at once and each cancels the other's attempt ("WebRTC connection replaced (connecting)", once
-     on each side); the next attempt connects. In 6 runs the first message each way after the
-     restart was acknowledged over WebRTC (5–16 ms) ~10–15 s after it; the earlier "never reopens"
-     was the test ending ~3 s after the knock. `phone-path/16` now asserts it: after the mailbox
-     message, a message each way must be acknowledged over the direct link (3/3).
-  `phone-path/16` runs (no longer fixme). The web route
-  (`cross-platform/x6`, `talks-matching/05`) and `native-app/13` test a receiver whose app keeps
-  running (network off), not a stopped app, which is why this was not seen.
-
 ## Paused implementation and field qualification — track, but do not start new features
 
 OPEN-103/OPEN-104 and OPEN-81's remaining adoption work are paused under the maintenance-only
