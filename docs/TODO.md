@@ -164,9 +164,13 @@ active feature development.
     Commands are aggregate-serialized and input-fingerprinted; inert intents become claimable only
     after their command commits. Expiring leases prevent duplicate execution across windows while
     allowing crash recovery, and acknowledgements preserve retry backoff and terminal state.
-  - [ ] **C — Mailbox and conversation ownership.** Move encryption scheduling, mailbox fanout,
+  - [x] **C — Mailbox and conversation ownership.** Move encryption scheduling, mailbox fanout,
     block/attachment/support/DM delivery, conversation projection and ingest decisions into host
     commands.
+    Every outbound encrypted envelope now commits a deterministic `mailbox.deliver` intent before
+    HTTP transport. The core owns cross-window leases, retries and reload recovery; the page is a
+    SEA/HTTP adapter. Existing block-signal, attachment, support and ordinary-DM senders all pass
+    through this path, while graph-backed conversation projection remains host-authoritative.
   - [ ] **D — Talk and chatbot ownership.** Move Talk broadcast planning, response orchestration,
     exchange recording, retraction, incoming intake and chatbot scheduling into host commands;
     retain WebRTC/IPFS as adapters.

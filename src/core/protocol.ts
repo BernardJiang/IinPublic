@@ -46,7 +46,7 @@ export type GraphOfferResult = { offered: number; known: boolean; sent: string[]
 export type CoreRequest =
   | { name: 'core.capabilities' }
   | { name: 'domain.execute'; command: DomainCommand }
-  | { name: 'domain.pending'; consumerId: string; limit?: number; leaseMs?: number; now?: number }
+  | { name: 'domain.pending'; consumerId: string; limit?: number; leaseMs?: number; now?: number; intentId?: string; kinds?: DomainIntent['kind'][] }
   | { name: 'domain.ack'; receipt: DomainIntentReceipt }
   /** Test builds only: hold each serial request (answers, outcomes) this long, as a busy core does. */
   | { name: 'test.slowSerialQueue'; ms: number }

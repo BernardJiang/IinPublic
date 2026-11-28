@@ -165,23 +165,41 @@ export class DomainCommandKernel {
   }
 
   /** Claims ready work in one serialized pass so concurrent windows never receive the same lease. */
-  pending(input: { consumerId: string; limit?: number; leaseMs?: number; now?: number }): Promise<DomainIntent[]> {
+  pending(input: {
+    consumerId: string;
+    limit?: number;
+    leaseMs?: number;
+    now?: number;
+    intentId?: string;
+    kinds?: DomainIntentDraft['kind'][];
+  }): Promise<DomainIntent[]> {
     assertId('consumerId', input.consumerId);
+    if (input.intentId) assertId('intentId', input.intentId);
     const work = this.claimLane.catch(() => undefined).then(() => this.claimPending(input));
     this.claimLane = work;
     return work;
   }
 
-  private async claimPending(input: { consumerId: string; limit?: number; leaseMs?: number; now?: number }): Promise<DomainIntent[]> {
+  private async claimPending(input: {
+    consumerId: string;
+    limit?: number;
+    leaseMs?: number;
+    now?: number;
+    intentId?: string;
+    kinds?: DomainIntentDraft['kind'][];
+  }): Promise<DomainIntent[]> {
     const at = input.now ?? this.now();
     const limit = Math.max(1, Math.min(100, input.limit ?? 20));
     const leaseMs = Math.max(1_000, Math.min(10 * 60_000, input.leaseMs ?? 60_000));
     const claimed: DomainIntent[] = [];
-    const keys = (await this.store.childKeys(DOMAIN_INTENTS_PATH)).sort();
+    const keys = input.intentId
+      ? [encoded(input.intentId)]
+      : (await this.store.childKeys(DOMAIN_INTENTS_PATH)).sort();
     for (const key of keys) {
       if (claimed.length >= limit) break;
       const intent = decode<DomainIntent>(await this.store.get(`${DOMAIN_INTENTS_PATH}/${key}`));
       if (!intent || intent.version !== 1) continue;
+      if (input.kinds?.length && !input.kinds.includes(intent.kind)) continue;
       const available = intent.state === 'pending'
         || (intent.state === 'in-flight' && Number(intent.leaseUntil ?? 0) <= at);
       if (!available || intent.availableAt > at) continue;

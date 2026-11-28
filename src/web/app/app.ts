@@ -272,6 +272,7 @@ import { NEARBY_REPEAT_WINDOW_MS } from '../../core/device-graph/nearby-events';
 import { getMyConversations } from '../ui/my-conversations-storage';
 import { coalesced } from '../services/coalesced-refresh';
 import type { CoreChangeSource } from '../../core/core-runtime';
+import { DurableMailboxTransport } from '../services/durable-mailbox-transport';
 
 /** Private records that held Talk bodies before the device graph (erased, never read): the SEA
  *  Talk copies (authored, received, their index) and the incoming rows envelope. */
@@ -502,6 +503,11 @@ export class IinPublicApp {
   private protocolManifestController: ProtocolManifestController | null = null;
   private protocolActivationTimer: ReturnType<typeof setTimeout> | null = null;
   private mailboxClient: WebMailboxClient | null = null;
+  private readonly durableMailboxTransport = new DurableMailboxTransport<GunPair>({
+    core: () => this.coreRequest,
+    transport: () => this.ensureMailboxClient(),
+    onError: (message, error) => console.warn(message, error),
+  });
   private mailboxPollTimer: ReturnType<typeof setInterval> | undefined;
   private mailboxChangedListener: (() => void) | undefined;
   private readonly incomingTalkBudget = new IncomingTalkBudget(() => this.nearbyV3Config().incomingTalksPerMinute);
@@ -911,7 +917,7 @@ export class IinPublicApp {
         return pair?.priv ? pair as GunPair : undefined;
       },
       resolveRecipientEpub: (recipientId, knownEpub) => this.resolvePeerEpub(recipientId, knownEpub),
-      transport: () => this.ensureMailboxClient(),
+      transport: () => this.durableMailboxTransport,
       onEvent: (event) => {
         if (event.type === 'retrying') {
           console.warn(
@@ -3966,15 +3972,6 @@ export class IinPublicApp {
     void this.drainMailbox().catch(() => {});
   }
 
-  // ─── Encrypted offline mailbox — drain-on-connect (Step 6) ───────────────
-  //
-  // On every roster join / app boot, fetch and decrypt all pending envelopes
-  // addressed to the current user.  Each envelope carries a P2PMeshTalkResponsePayload
-  // encrypted with SEA ECDH (sender's epub, recipient's keypair).  After successful
-  // dispatch through handleMeshTalkResponse (which dedupes on responseId), delete
-  // the envelope from the server (drain-then-delete: a crash before delete causes
-  // re-delivery, which is safe because the handler is idempotent).
-
   private ensureMailboxClient(): WebMailboxClient {
     if (!this.mailboxClient) {
       this.mailboxClient = new WebMailboxClient(this.getBackendApiBase());
@@ -6157,6 +6154,7 @@ export class IinPublicApp {
     }
     this.coreChanges = node ? nativeNode?.changes ?? null : workerBridge;
     this.deviceGraphHost.connect(node ?? worker, this.coreChanges);
+    void this.durableMailboxTransport.drain().catch(() => undefined);
     // Only toward an embedded node, whose page reaches it over the network (the WebView's
     // connection limit, 2026-11-16). The web worker answers over postMessage, where one combined
     // request gains nothing and makes each caller wait for the whole batch: that delay made a taxi
@@ -8392,6 +8390,7 @@ export class IinPublicApp {
           this.chatroomService.pullMembersFromPeers(this.currentChatroomId);
         }
         void this.drainMailbox().catch(() => {});
+        void this.durableMailboxTransport.drain().catch(() => undefined);
         this.syncNativeBackgroundAgent();
         void this.replayNativeBackgroundEvents();
       },
