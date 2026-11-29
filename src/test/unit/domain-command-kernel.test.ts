@@ -49,6 +49,26 @@ describe('DomainCommandKernel', () => {
     await expect(kernel.pending({ consumerId: 'window-c', now: 5_000 })).resolves.toEqual([]);
   });
 
+  it('replays committed work after the host object restarts', async () => {
+    let now = 1_000;
+    const store = memoryGraphStore();
+    const staged = command({ intents: [command().intents[0]!] });
+    const firstHost = new DomainCommandKernel(store, () => now);
+    await firstHost.execute(staged);
+    await expect(firstHost.pending({ consumerId: 'window-a', leaseMs: 1_000, now }))
+      .resolves.toEqual([expect.objectContaining({ intentId: 'cmd-1:0', leaseOwner: 'window-a' })]);
+
+    now = 2_001;
+    const restartedHost = new DomainCommandKernel(store, () => now);
+    const [recovered] = await restartedHost.pending({ consumerId: 'window-b', leaseMs: 1_000, now });
+    expect(recovered).toEqual(expect.objectContaining({ intentId: 'cmd-1:0', attempts: 2 }));
+    await restartedHost.ack({ intentId: recovered!.intentId, consumerId: 'window-b', outcome: 'succeeded' });
+
+    const nextHost = new DomainCommandKernel(store, () => now);
+    await expect(nextHost.execute(staged)).resolves.toEqual(expect.objectContaining({ replayed: true }));
+    await expect(nextHost.pending({ consumerId: 'window-c', now })).resolves.toEqual([]);
+  });
+
   it('applies retry backoff and completes only after every intent is terminal', async () => {
     let now = 10_000;
     const kernel = new DomainCommandKernel(memoryGraphStore(), () => now);
