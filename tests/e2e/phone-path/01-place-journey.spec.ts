@@ -12,24 +12,10 @@
  * Places stayed on the phone and never reached the hub; empty Places were hidden so nobody could
  * enter them; the relay gave up on the hub's slow empty-room member read.
  */
-import { test, expect } from '@playwright/test';
-import {
-  clickAppBarAction,
-  closeUsers,
-  createPlace,
-  currentRoomId,
-  enterRoomFromList,
-  hubActiveRoomIds,
-  hubListsPlace,
-  hubRoomMembers,
-  memberItem,
-  openUser,
-  resetPhonePath,
-  returnHome,
-  userId,
-  waitForRoomRow,
-  type JourneyUser,
-} from './phone-path-helpers';
+import { test } from '@playwright/test';
+import { placeJourney } from '../journeys/place-journey';
+import { closeUsers, openUser, resetPhonePath, type JourneyUser } from './phone-path-helpers';
+import { phonePathURL } from './phone-path-ports';
 
 test.describe('Place journey: phone A creates, phone B and a web user find and enter it', () => {
   let alice: JourneyUser | undefined;
@@ -48,47 +34,13 @@ test.describe('Place journey: phone A creates, phone B and a web user find and e
   test('create → found by others → enter → see each other → leave → still findable', async ({ browser, request }) => {
     alice = await openUser(browser, 'Alice', 'phoneA');
     bob = await openUser(browser, 'Bob', 'phoneB');
-
-    // J-PLACE-01: creating a Place on a phone succeeds and the creator stands in it.
-    const name = `Journey Cafe ${Date.now()}`;
-    const placeId = await createPlace(alice.page, name);
-    await clickAppBarAction(alice.page, '#chatroom-map-view-btn');
-    await expect(alice.page.locator('#chatroom-map')).toHaveClass(/maplibregl-map/, { timeout: 20_000 });
-    await expect(alice.page.locator(`.chatroom-map-marker[data-chatroom-id="${placeId}"]`)).toBeVisible({ timeout: 20_000 });
-
-    // J-PLACE-02: the hub knows the Place (it did not stay on phone A).
-    await expect.poll(() => hubListsPlace(request, placeId), { timeout: 20_000, message: 'hub never listed the Place' }).toBe(true);
-    const aliceId = await userId(alice.page);
-    await expect.poll(() => hubRoomMembers(request, placeId), { timeout: 20_000, message: 'hub never saw Alice in her Place' })
-      .toContain(aliceId);
-    // …and lists it among rooms with people, which is what other users' room lists show.
-    await expect.poll(() => hubActiveRoomIds(request), { timeout: 20_000, message: 'hub active-rooms list lacks the occupied Place' })
-      .toContain(placeId);
-
-    // J-PLACE-03: Bob on another phone finds it and enters it.
-    await enterRoomFromList(bob.page, placeId);
-    const bobId = await userId(bob.page);
-
-    // J-PLACE-04: the hub has both members, and each sees the other in the room's member list.
-    await expect.poll(() => hubRoomMembers(request, placeId), { timeout: 30_000, message: 'hub does not have both members' })
-      .toEqual(expect.arrayContaining([aliceId, bobId]));
-    await expect(memberItem(alice.page, bobId)).toBeAttached({ timeout: 30_000 });
-    await expect(memberItem(bob.page, aliceId)).toBeAttached({ timeout: 30_000 });
-
-    // J-PLACE-05: both leave; the Place is empty but stays listed for Bob…
-    await returnHome(bob.page);
-    await returnHome(alice.page);
-    await waitForRoomRow(bob.page, placeId);
-
-    // …and for Carol, a plain web user on the hub (J-PLACE-06)…
-    carol = await openUser(browser, 'Carol', 'hub');
-    await waitForRoomRow(carol.page, placeId);
-    await clickAppBarAction(carol.page, '#chatroom-map-view-btn');
-    await expect(carol.page.locator('#chatroom-map')).toHaveClass(/maplibregl-map/, { timeout: 20_000 });
-    await expect(carol.page.locator(`.chatroom-map-marker[data-chatroom-id="${placeId}"]`)).toBeVisible({ timeout: 20_000 });
-
-    // …and Bob can enter the empty Place again (J-PLACE-07).
-    await enterRoomFromList(bob.page, placeId);
-    expect(await currentRoomId(bob.page)).toBe(placeId);
+    await placeJourney({
+      request,
+      hubUrl: phonePathURL('hub'),
+      creator: alice.page,
+      finder: bob.page,
+      // Carol is a plain web user on the hub (J-PLACE-06).
+      openLateViewer: async () => (carol = await openUser(browser, 'Carol', 'hub')).page,
+    });
   });
 });

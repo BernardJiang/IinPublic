@@ -33,12 +33,88 @@ its ID.
   chain, trimming and the four tabs from the log (OPEN-108..110) remain closed. OPEN-104's host-owned
   effects, live views, runtime decomposition and final qualification are complete; new product
   features remain frozen under the maintenance-first direction.
+- **Next release, website APK (OPEN-115):** use Play's signed universal APK via `npm run release:website-apk` after the bundle upload.
 - **Health:** `test:all` runs ~23.5 min (~390 Playwright cases + ~3,600 Jest tests). Three clean
-  runs in a row on 2026-11-24/25 after the 82 race fix (OPEN-117 closed). Debug 1.0.288 release
-  smoke passed on P30 + C10 (2026-11-25).
-- **Recommended order:** watch OPEN-99 in later phone runs; the rest of the queue is paused or deferred.
+  runs in a row on 2026-11-24/25 after the 82 race fix (OPEN-117 closed). Debug 1.0.293 smoke passed on P30 + C10; 1.0.292 four-phone settling was 17–30 s.
+- **Recommended order:** continue OPEN-121 test speed and coverage; watch OPEN-99 in later phone runs.
 
 ## Active maintenance queue — website and Android first
+
+- [ ] **OPEN-121 — Faster tests with more coverage (owner, 2026-11-26).** Baseline (test:all
+  2026-11-25): 23.5 min wall; 419 browser results = 128 test-minutes. The critical path is the
+  "light" phase (stages 1–3 + responsiveness, 252 files): 85 test-minutes on 6 workers = 16.1 min,
+  while this Mac has 14 cores / 64 GB (`scale_down_only 6` never scales up). Phone path: 3 shards,
+  5.1 / 5.1 / 8.6 min. Android: release smoke 2.6 min; the full sweep records no step times.
+  Steps, each proven by test:all runs (owner allowed runs for this work):
+  1. **Measure.** A per-spec timing table in test:all from its blob reports; step times in the
+     Android sweeps.
+  2. **Quick speed wins.** Light-phase workers 6 vs 8 vs 10 (two runs each); split the longest
+     files (stage5/14 6.3 min, stage3/00 matrix 6.3, stage5 starter-tags 4.9, mass/06 4.6,
+     stage4/05 taxi 3.6) and start long files first; rebalance phone-path shards by measured time.
+     Target ~15–17 min, green twice.
+  3. **Fewer fixed sleeps.** Specs and helpers hold 741 `afterSync()` (0.2 s), 145 `afterLoad()`
+     (0.3 s), 264 `afterAction()` (0.1 s), 86 `waitForTimeout` (226 s) and 57 raw sleeps (161 s):
+     ~10 test-minutes counting each once, more inside loops (`helpers/talks-matching-flow.ts`
+     alone has 26). Replace with condition waits in the 20 slowest files; a lint rule
+     against new `waitForTimeout` in specs.
+  4. **Coverage.** Bring `docs/testing/journey-coverage.md` up to date (no rows for starter tags /
+     tags in common, auto exchange, row gestures, linked devices, Deals, map tab, DM
+     responsiveness; some "—" already covered, e.g. `native-app/38`). Fill, cheapest first: real
+     phone J-ANS-01, J-SUPPORT-01, J-PLACE-08..12, full J-PROFILE-01; phone path J-NEARBY-02..05,
+     J-START-04, J-CHAT-02; web J-PLACE-02..06, J-ANS-01, J-CHAT-04. More portable core contracts
+     on the phone's Node (5 of 280 candidates). A few key journeys on WebKit (iPhone stand-in).
+     Release smoke pairs the oldest and newest Android (FRD 7 + C10 14).
+  5. **Android sweep.** Step times; run independent phone pairs in parallel; track flaky specs.
+  **Progress 2026-11-26:** step 1 done: test:all prints a per-phase / per-spec timing table
+  against the previous run (`scripts/test-timing-report.mjs`, saved to `test-logs/timing-*.json`);
+  Android sweeps keep their step and spec times in `test-logs/android-sweeps/` (test:all used to
+  delete them with `blob-report/`). Step 2: light 8 workers on 14+ cores (10 failed one cross-user
+  deal wait under load; that wait is now 30 s like the spec's other cross-user waits), the 6-min
+  talk matrix in its own wave-1 lane (it started ~6 min into light and ran alone at its end),
+  phone-path shard times refreshed. Runs: 21m14s (8 workers), 19m23s (10, one failure), 18m38s
+  (lanes; Jest `system-routes` 404, its 3rd test:all one-off, now reports who answered), 18m25s all
+  green. Wave 1 is now paced by stage5 → heavy (6.1 + 4.6 min) and wave 3 by `mass/06`. Step 3
+  began: 7 sleeps before waiting calls left `helpers/talks-matching-flow.ts` (~1 test-minute);
+  next the slowest files' own waits. Step 4 began: `journey-coverage.md` brought up to date.
+  **Where a test's time goes (2026-11-26, timed `bootstrapUser` steps):** fixed sleeps written in
+  specs total only ~6 of 127 test-minutes; creating users is the big cost: 449 users per run ×
+  ~3.8 s (open app 1.9 s + rename and hub check 1.6 s + place 0.3 s) ≈ 29 test-minutes. Of the app's
+  ~2.5 s start, **~1.5 s is the device core answering its first snapshots from an empty store**: the
+  core has a fresh-device shortcut (empty answers, no reads), but the first request the app sends,
+  `deviceGraph.setLocation` (memory only), ends it, so every start-up snapshot reads Gun for missing
+  records. **Fixed 2026-11-26:** the worker host ends freshness on any Gun put (`Gun.on('opt')` →
+  `root.on('put')`, like Gun's lib/erase.js; `createCoreHandler({ storeTouched })`), so the shortcut
+  survives `setLocation` and `collection.eraseRetired` safely. Start-up 2.59 → ~1.0 s; test:all
+  127.8 → 117.7 test-minutes, 18m44s → 17m31s, all e2e green. stage3/24 had its own bootstrap that
+  typed the new name without waiting for the app: with the faster start the name landed while the
+  user was still being made and was lost. The spec now waits for app ready; the app race (a rename
+  typed in the first second or two of a new user's first start is lost) is real but minor.
+  Jest flake found: `nearby-v3-link.test.ts` "opens a link to everyone the graph owes" fails ~1 in
+  10 alone on old and new code (a neighbour outlasts its 5 s close budget).
+  This is a product start-up gain too: every new web user's first start. Also: `pinStableE2eLocation`
+  awaits a full Nearby tick, whose announce swaps wait 15 s per gone neighbour (`SWAP_TIMEOUT_MS`);
+  harmless when specs clear the hub between tests, 29 s when they do not.
+  **Coverage 2026-11-26:** the two newest product paths now run on the phone route:
+  `phone-path/14` auto exchange (J-AUTO-01..03, the shared journey) and `phone-path/15` starter tags
+  (J-TAGS-01: both Contacts show the true 15 tags in common, 6–13 s after deciding); each 3/3
+  alone and green inside test:all (18m44s, phone path 362 s beside mass 364 s).
+  **Coverage 2026-11-28:** the four remaining gaps from the list. Journeys written once in
+  `tests/e2e/journeys/` and run on more than one route:
+  - Web: `stage2/99` runs the Place journey (J-PLACE-01..07: another browser finds and enters the
+    Place, the hub lists both, the empty Place stays listed for a user who opens the app later);
+    `journeys/place-journey.ts` is shared with `phone-path/01`. 38 s.
+    `stage2/99-delete-answer-journey` (J-ANS-01..03) and `stage2/99-talk-match-chat-journey`
+    (J-TALK-01..03, J-CHAT-01, J-CHAT-04 with the slow-save check) run the phone-path/real-phone
+    journey bodies unchanged in two browsers; both 3/3, ~25 s each. Every listed web gap is filled.
+  - Phone path: `phone-path/19` the Nearby ring on three phone nodes (J-NEARBY-01/02, each Talk
+    ~4.5 s); `phone-path/20` finger swipes on Talks rows checked on the author's side (J-ROW-01: the
+    Like is decided as a match and both get the conversation, a Pass sends nothing; 3/3, 40 s);
+    `phone-path/06` now also verifies the TechSupport greeting's signature (J-SUPPORT-01).
+  - Real phones: `native-app/44` on P30 + C10 (debug 1.0.293), 2.4 min: signed greeting on each
+    phone, rename seen by the other phone, delete an answer (the author withdraws the
+    conversation), finger swipes through CDP touch on the WebView. Passed.
+  Found on the way: a toast over the top Talks row takes the finger's touch, so a swipe there does
+  nothing until it fades (the journey waits it out, as a person would).
 
 - [ ] **OPEN-99 — PH-1 Bluetooth crash loop during the walk (2026-10-31).** From 13:08:45 the
   stack aborted every ~4 s (`startup_timer_expired`, then the Bluetooth HAL) until a reboot; no
@@ -65,6 +141,9 @@ its ID.
   had no Nearby-devices permission after the spec's data reset, and the FRD (Android 7) cannot join
   a group by credential, which the beacon requires. Keep OPEN-99 open as an observation; close it if
   no PH-1/C10 Bluetooth abort appears in later runs.
+  **2026-11-26 (debug 1.0.292):** no Bluetooth abort on the C10 or PH-1 (crash buffers cleared
+  before, empty after) across native-app/43 on P30, C10, FRD and PH-1, after a P30 + C10 release
+  smoke.
 
 ## Paused implementation and field qualification — track, but do not start new features
 
@@ -187,9 +266,14 @@ start them unless they become a direct blocker or are explicitly promoted.
   `npm run release:website-apk -- <universal.apk> [--dry-run]` checks the Play signing certificate
   (`PLAY_APP_SIGNING_CERT_SHA256`), package, version and 16 KB alignment, then publishes it
   (`docs/guides/DEPLOY_PRODUCTION.md`). Checked on this Mac with the debug APK (wrong cert and
-  wrong version refused, dry run passes). Left: the owner sets `PLAY_APP_SIGNING_CERT_SHA256` and
-  runs it with the first release's Play APK; the 1.0.286 website APK (our key) moves once by
-  device link (plan B).
+  wrong version refused, dry run passes).
+  2026-11-26: the Play app signing certificate's SHA-256 (from Play's `deployment_cert.der`,
+  `secrets/certificates/`, RSA 4096, `75:18:82:C3:…:F3:C0`; ours is `6b35ab4b…`) is built into the
+  script, and with no path it takes `~/Downloads/<versionCode>.apk`. Dry run on Play's real 1.0.286 "Signed, universal APK" passes. It found two fixes:
+  Play adds a v3.2 hybrid post-quantum (ML-DSA) signer for SDK 37+ that apksigner cannot read on a
+  JDK before 24 (the script then verifies up to SDK 36 and says so), and a "Source Stamp Signer"
+  line that is not an app signer. Left: after the next release's `.aab` upload, download the universal APK
+  and run `npm run release:website-apk`; the 1.0.286 website APK (our key) moves once by device link (plan B).
 
 ### TechSupport identity protocol
 

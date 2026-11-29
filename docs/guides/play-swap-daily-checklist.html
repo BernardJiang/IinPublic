@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swap App Checklist</title>
+<style>
+  @page { size: letter landscape; margin: 10mm; }
+  :root { --ink: #111; --line: #888; --muted: #666; --off: #d9d9d9; --head: #f0f0f0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: #fff; color: var(--ink);
+         font: 11px/1.3 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+  h1 { font-size: 16px; margin: 0 0 2px; }
+  .sub { color: var(--muted); margin: 0 0 8px; }
+  table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+  th, td { border: 1px solid var(--line); padding: 3px 4px; vertical-align: middle; }
+  thead th { background: var(--head); font-weight: 600; text-align: center; }
+  th.app, td.app { width: 150px; text-align: left; }
+  th.note, td.note { width: 120px; text-align: left; color: var(--muted); font-size: 10px; }
+  th.fb, td.fb { width: 44px; text-align: center; }
+  th.day { width: auto; }
+  th.day small { display: block; font-weight: 400; color: var(--muted); }
+  td.box { height: 28px; text-align: center; font-size: 14px; font-weight: 700; }
+  td.app img, td.app .noicon { width: 24px; height: 24px; border-radius: 4px; vertical-align: middle; margin-right: 5px; display: inline-block; }
+  th.app, td.app { width: 170px; }
+  img { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  td.off { background: var(--off); }
+  tr.group td { background: var(--head); font-weight: 600; }
+  .foot { margin-top: 8px; color: var(--muted); font-size: 10px; }
+  .foot b { color: var(--ink); }
+  @media print { body { padding: 0; } }
+</style>
+</head>
+<body>
+<h1>IinPublic test swaps: open each app once a day</h1>
+<p class="sub">Device: C10 tablet, account iinpublic2026. About 20–30 seconds per app. Tick the box each day. Grey = done, no need to open.</p>
+
+<table>
+  <thead id="head"></thead>
+  <tbody id="body"></tbody>
+</table>
+
+<p class="foot"><b>Rules:</b> never uninstall an app or remove the iinpublic2026 account before its last day.
+Never enter payment details (close the prompt). <b>Feedback</b> once, around day 3–7: 2–3 sentences on the app's Play Store page.
+<b>Blank rows:</b> add new swaps (start date + 14 days).</p>
+
+<script>
+  // App icons from Google Play's image server (loaded when the page opens).
+  const icons = {
+    "Veamcast": "YWA4BTCf9gt-90EX331Fk3fdlqHDwoCqrY_UUtVSmbyabx60wW_7tElgkw7HmGK2xeCZKz5lQ3dPlGHzQQFmGaQ",
+    "Jamiyatna (Gam3eyna)": "jF2SjwSnVDwDn7nlAIO7OUiXDkTswG23it6D4EqZlc1p84n9MoKF3h7-hIyfWlM7sshCndxFXQ_g_9nQgOV3DNY",
+    "SIMBAD Scout": "to9wCQv-QRL0-7pi5F1SZt_qNcB_yi0CBJ_O2u8UmRd2LTGkMwALCl8jCu0F-gwFuIm6WhEkDKBL60uQ5vdn",
+    "Arena Forge Pro": "3MQIV95HhGGT4y4YoQNN3kduAgkvO2HpxtCvvomYIFSAmMrHPrp2JK1RE0KfLjLR8_hJBhATbwrcVxb-jEu1",
+    "SnowBump 3D": "pcsb/AEecphbf1deABHYyK2uQJnyo-UYE10sQijjO3HhkMNtAjRuiLC3xTgGLEaZ2WqtRnTat5x57LjEtbElZDIX8vPAdE-G8_s_0Yw",
+    "Runedex": "Q8BAugq_8JxNXD8_duMz4q9-9rowXUhPFmZB_juHN_8xRbJHFKG7fwlCR83f4RYS3NLPlh93o0Lz_wr7itvxrg",
+    "Driver Money": "8hB0N9-07ifY6Zm3WL2NinRbUKsmgB3hlpLfCmVwabujDnsKYxSf2eYBPgQkblr15m4F4AijA9LGlBDQIp2-",
+    "Bankometrik": "pcsb/AEecphZ5aM5fgWXtq1Ba8wzgZq81reMQjl2m9J8wnuGSjsuDwk1oMsxWpICpGiFqqIhDqqp5UBU2T6pAPPXvmeeVxzKyTXdEqQ5w",
+    "MEKNARO": "pcsb/AEecphaDBUueNAzD3ypQvJ49x6B9T5uOGPMgNtsRZ8XqsAwY9g63d4b0GsMMZA8bLag_iX6sbD8aplpPPD4ldKRt3ljMnxBwuw",
+    "Iconmingo": "KTqHZFqBDFHHqqb5W66UAGUpjdkbD2-AZI9FDvHsRYdPXTYz5yOOPNyMyGueOZyd5elp0NuSTUXY_Y9PDVwqgyc",
+    "TUTU Sticker Workshop": "GitKXCxZ6aieqHwaawM_4yq_8QytH_jyzAB4u5QWnh4EMvFmyRWBN1CtwPnSGVL31IijCy8DuVCWNjhN0_Y0xg",
+    "Wagdoku": "UDXA8-yukGQa3aIyCmqqoCU8ojoFQTh6SntJViUfZj79Isy9cYWJ3a1qaeXFTCIBkV583Fuh8uxgfDxcaw_u7w",
+    "Rillbloom": "T-9AtjVOYNGcvlaYvdLvYVpeH0X5hxFbstUuecaUKoG4CbY9bwqzx7mQy9d_vz2sN3txQ_0YoG_394T7PiC8",
+    "Sword & Forge": "3dhi4EdwqdzNYkq8bhp4K4nyTwmyb9X0_GYcJXJfBdNsZMEMjNgfftWuGsQ0YNYu4qH2HkM-nFgrPwAa8AjmB6Q",
+    "BOOM": "RA-zytJA1uHm2oxAgJpWtXVN16YpsKbuEKEtwGcn9-FJlkB8nII-kXSMfFiUysuR4h-35quXGS7NxKXSmo8R",
+    "Duda Inútil": "pcsb/AEecphYeu6oRHl89yGKrRjkeLO1q0TOUKflQ3IYriamX9wrzODqj1unKO27PmtJ1trunpdNEJ_RlVp0H5UwanbR2QU6h9fEn6zci",
+    "GramaCrucis": "pcsb/AEecphammQePb7qQdLYJCNVR4fNSbYU1gj0ArzX--t0AW0Ub-ZM0v3ItShhfPMwaoP9woS2lxJ-y67RGaKRS9x9KCniOkGl-kHdJ",
+    "My Salah & Quran": "GfMds26tOHfEixxp2a8q0Hl6-zef2_1DOVA2nvKOuHNnmHS8iN4ConxeTLpU-ab7H86rw_iNI51yaKXnLOXpnzI",
+    "Kara Yol Yardım": "pcsb/AEecphYmqevz0yOAgsyfQ_GvJ-CXXG4xT3SrMl1NyP2ZkqGjVaSR4Sk9XnxUaI0Y3vIkUwgk5KiM_MBczpyi-qE6Wr8SHXMIZw"
+    };
+  const iconUrl = n => icons[n] ? `https://play-lh.googleusercontent.com/${icons[n]}=w64-h64` : '';
+
+  // Days from Nov 27 to Dec 13, 2026.
+  const days = [];
+  for (let d = new Date(2026, 10, 27); d <= new Date(2026, 11, 13); d.setDate(d.getDate() + 1)) days.push(new Date(d));
+  const wk = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const mo = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+  // Days already done: 'M-D' -> 'all' (every app with a start date on or before that day) or a list of names.
+  const done = {
+    '11-27': 'all',
+    '11-28': { all: true, except: ['Kara Yol Yardım'] },
+    '11-29': 'all',
+  };
+  const key = d => `${d.getMonth() + 1}-${d.getDate()}`;
+  const isDone = (name, d) => {
+    const v = done[key(d)];
+    if (v === 'all') return true;
+    if (v && v.all) return !(v.except || []).includes(name);
+    return Array.isArray(v) && v.includes(name);
+  };
+
+  // [name, last day (month index, day) or null for blank rows, note]
+  const groups = [
+    ['Started Nov 26: keep until Dec 10', [
+      ['Veamcast', [11, 10], ''],
+      ['Jamiyatna (Gam3eyna)', [11, 10], 'Arabic'],
+      ['SIMBAD Scout', [11, 10], 'skip card prompt'],
+      ['Arena Forge Pro', [11, 10], 'Turkish'],
+    ]],
+    ['Started Nov 27: keep until Dec 11', [
+      ['SnowBump 3D', [11, 11], 'game'],
+      ['Runedex', [11, 11], ''],
+      ['Driver Money', [11, 11], ''],
+      ['Bankometrik', [11, 11], 'football scores'],
+      ['MEKNARO', [11, 11], ''],
+      ['Iconmingo', [11, 11], 'drawing'],
+      ['TUTU Sticker Workshop', [11, 11], 'Chinese OK'],
+      ['Wagdoku', [11, 11], 'puzzle'],
+      ['Rillbloom', [11, 11], 'puzzle'],
+      ['Sword & Forge', [11, 11], 'idle game'],
+      ['BOOM', [11, 11], 'video app'],
+      ['Duda Inútil', [11, 11], 'Spanish: vote once'],
+      ['GramaCrucis', [11, 11], 'English crossword'],
+      ['My Salah & Quran', [11, 10], 'TopTier, optional; from Nov 26'],
+    ]],
+    ['Started Nov 29: keep until Dec 13', [
+      ['Kara Yol Yardım', [11, 13], 'roadside app; Turkish'],
+    ]],
+    ['Waiting / new swaps', [
+      ['Rato de Feira', null, 'wait: email added'],
+      ['Palito Apocalipsis', null, 'wait: test live'],
+      ['SEPINDAR', null, 'wait: group approval'],
+      ['', null, ''], ['', null, ''],
+    ]],
+  ];
+
+  const head = document.getElementById('head');
+  head.innerHTML = '<tr><th class="app">App</th><th class="note">Note</th>' +
+    days.map(d => `<th class="day">${d.getDate()}<small>${wk[d.getDay()]}</small></th>`).join('') +
+    '<th class="fb">Feed-back</th></tr>';
+
+  const body = document.getElementById('body');
+  const cols = days.length + 3;
+  for (const [title, apps] of groups) {
+    body.insertAdjacentHTML('beforeend', `<tr class="group"><td colspan="${cols}">${title}</td></tr>`);
+    for (const [name, last, note] of apps) {
+      const end = last ? new Date(2026, last[0], last[1]) : null;
+      const cells = days.map(d => `<td class="box${end && d > end ? ' off' : ''}">${end && isDone(name, d) ? '✓' : ''}</td>`).join('');
+      body.insertAdjacentHTML('beforeend',
+        `<tr><td class="app">${iconUrl(name) ? `<img src="${iconUrl(name)}" alt="">` : '<span class="noicon"></span>'}${name}</td><td class="note">${note}</td>${cells}<td class="fb"></td></tr>`);
+    }
+  }
+  // Month labels on the first day of each month in the header.
+  head.querySelectorAll('th.day').forEach((th, i) => {
+    const d = days[i];
+    if (i === 0 || d.getDate() === 1) th.innerHTML = `${mo[d.getMonth()]} ${d.getDate()}<small>${wk[d.getDay()]}</small>`;
+  });
+</script>
+</body>
+</html>

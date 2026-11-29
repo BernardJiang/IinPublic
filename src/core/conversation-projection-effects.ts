@@ -113,6 +113,11 @@ const syncedMessageOf = (message: ConversationMessage): ProjectedSyncedMessage =
 
 export class ConversationProjectionEffects {
   private readonly graphMessageWrites = new Map<string, Promise<void>>();
+  private readonly graphMessageBatches = new Map<string, {
+    otherUserId: string;
+    imports: Array<Omit<ImportedMessage, 'conversationId' | 'otherUserId'>>;
+    write: Promise<void>;
+  }>();
   private readonly legacyMigrations = new Map<string, Promise<void>>();
   private readonly nameLookupTimeoutMs: number;
   private readonly snapshotTimeoutMs: number;
@@ -302,14 +307,21 @@ export class ConversationProjectionEffects {
     }
     if (!imports.length) return Promise.resolve();
 
+    const waiting = this.graphMessageBatches.get(conversationId);
+    if (waiting && waiting.otherUserId === otherUserId) {
+      waiting.imports.push(...imports);
+      return waiting.write;
+    }
     const previous = this.graphMessageWrites.get(conversationId) ?? Promise.resolve();
+    const batch = { otherUserId, imports: [...imports], write: Promise.resolve() };
     const write = previous.catch(() => undefined).then(async () => {
+      if (this.graphMessageBatches.get(conversationId) === batch) this.graphMessageBatches.delete(conversationId);
       await this.ports.waitForGraphWrite().catch(() => undefined);
-      for (let offset = 0; offset < imports.length; offset += this.messageBatchSize) {
+      for (let offset = 0; offset < batch.imports.length; offset += this.messageBatchSize) {
         await this.ports.recordMessages({
           conversationId,
           otherUserId,
-          messages: imports.slice(offset, offset + this.messageBatchSize),
+          messages: batch.imports.slice(offset, offset + this.messageBatchSize),
         });
       }
       await this.ports.refreshGraph();
@@ -318,6 +330,8 @@ export class ConversationProjectionEffects {
         this.graphMessageWrites.delete(conversationId);
       }
     });
+    batch.write = write;
+    this.graphMessageBatches.set(conversationId, batch);
     this.graphMessageWrites.set(conversationId, write);
     return write;
   }

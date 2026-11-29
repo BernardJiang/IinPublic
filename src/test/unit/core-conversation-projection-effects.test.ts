@@ -141,19 +141,24 @@ describe('ConversationProjectionEffects', () => {
       message({ id: '3' }),
     ]);
     const first = effects.writeMessages('conversation-1', 'peer', imports);
-    const second = effects.writeMessages('conversation-1', 'peer', [imports[0]]);
     await flushTasks();
     expect(host.recordMessages).toHaveBeenCalledTimes(1);
+    const second = effects.writeMessages('conversation-1', 'peer', [imports[0]]);
+    const third = effects.writeMessages('conversation-1', 'peer', [imports[1]]);
 
     releaseFirst?.();
     await first;
     await second;
+    await third;
     expect(host.recordMessages).toHaveBeenCalledTimes(3);
     expect(host.recordMessages).toHaveBeenNthCalledWith(1, expect.objectContaining({
       messages: imports.slice(0, 2),
     }));
     expect(host.recordMessages).toHaveBeenNthCalledWith(2, expect.objectContaining({
       messages: imports.slice(2),
+    }));
+    expect(host.recordMessages).toHaveBeenNthCalledWith(3, expect.objectContaining({
+      messages: imports.slice(0, 2),
     }));
   });
 

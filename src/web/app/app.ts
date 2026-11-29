@@ -481,6 +481,7 @@ export class IinPublicApp {
     return this.deviceGraphHost?.current() ?? null;
   }
   private conversationPreviewUnsubscribers = new Map<string, () => void>();
+
   /** Coalesce tab-projection refreshes caused by bursts of events/roster/message imports. */
   private peerEpubByUserId = new Map<string, string>();
   private talkLedgerSuppressionDisabledForE2e = false;

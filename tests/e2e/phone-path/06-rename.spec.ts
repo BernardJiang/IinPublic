@@ -4,28 +4,12 @@
  * welcome is rewritten under the same message id, and the message subscription used to compare
  * ids only, so the list preview went back to the old name about five seconds later (found by
  * native-app/08 and 09 on real phones, 2026-10-15). Bob, on the other phone, sees the new name
- * in the room's member list.
+ * in the room's member list. The steps are `journeys/profile-support-journey.ts` (native-app/44 runs
+ * them on real phones), which also checks the signed TechSupport greeting first (J-SUPPORT-01).
  */
-import { test, expect, type Page } from '@playwright/test';
-import { SETTINGS_SECTION, openSettingsSection } from '../helpers/settings-nav';
-import {
-  closeUsers,
-  currentRoomId,
-  memberItem,
-  openCurrentRoom,
-  openUser,
-  resetPhonePath,
-  userId,
-  type JourneyUser,
-} from './phone-path-helpers';
-
-function welcomePreview(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    const conversations = ((window as any).__iinpublic_collection?.('myConversations') ?? {});
-    const support = Object.values(conversations).find((c: any) => c?.supportChannel) as any;
-    return String(support?.lastMessage || '');
-  });
-}
+import { test } from '@playwright/test';
+import { renameJourney, supportGreetingJourney } from '../journeys/profile-support-journey';
+import { closeUsers, openUser, resetPhonePath, type JourneyUser } from './phone-path-helpers';
 
 test.describe('Rename on a phone', () => {
   let alice: JourneyUser | undefined;
@@ -44,29 +28,9 @@ test.describe('Rename on a phone', () => {
     test.setTimeout(300_000);
     alice = await openUser(browser, 'Alice', 'phoneA');
     bob = await openUser(browser, 'Bob', 'phoneB');
-    const aliceId = await userId(alice.page);
-    await expect.poll(() => welcomePreview(alice!.page), { timeout: 30_000 }).toContain('Welcome to IinPublic');
-
-    const newName = `Alice Renamed ${Date.now() % 100000}`;
-    await alice.page.locator('.nav-btn[data-view="settings"]').click();
-    await openSettingsSection(alice.page, SETTINGS_SECTION.profile);
-    await alice.page.locator('#settings-stage-name-input').fill(newName);
-    await alice.page.locator('#settings-stage-name-input').dispatchEvent('change');
-    await expect.poll(() => alice!.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.stageName), {
-      timeout: 20_000,
-    }).toBe(newName);
-
-    // The welcome now uses the new name, and still does after several 5 s message polls.
-    await expect.poll(() => welcomePreview(alice!.page), { timeout: 20_000 }).toContain(newName);
-    await alice.page.waitForTimeout(20_000);
-    expect(await welcomePreview(alice.page)).toContain(newName);
-
-    // Bob, in the same room on the other phone, sees Alice under her new name.
-    await expect.poll(async () => (await currentRoomId(alice!.page)) !== '' && (await currentRoomId(alice!.page)) === (await currentRoomId(bob!.page)),
-      { timeout: 30_000, message: 'Alice and Bob are not in the same Nearby room' }).toBe(true);
-    await expect.poll(async () => {
-      await openCurrentRoom(bob!.page);
-      return (await memberItem(bob!.page, aliceId).textContent().catch(() => '')) || '';
-    }, { timeout: 60_000, intervals: [3_000] }).toContain(newName);
+    const [aliceActor, bobActor] = [alice, bob].map((user) => ({ id: user.label, runtime: 'browser' as const, page: user.page }));
+    // J-SUPPORT-01 on the phone route: the greeting is written on the phone, signed.
+    await supportGreetingJourney(aliceActor!);
+    await renameJourney(aliceActor!, bobActor!);
   });
 });

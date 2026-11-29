@@ -21,6 +21,12 @@ export const PHONE_PATH_SPEC_PORTS = {
   hungHubPhone: 18192 + OFFSET,
   /** phone-path/12: a phone whose stored chain is tampered while it is stopped. */
   chainPhone: 18193 + OFFSET,
+  /** phone-path/16: a phone that is stopped while a message is sent to it. */
+  offlineChatPhone: 18194 + OFFSET,
+  /** phone-path/18: a phone restarted right after a burst of messages. */
+  burstPhone: 18195 + OFFSET,
+  /** phone-path/19: the third phone of the Nearby ring. */
+  ringPhone: 18196 + OFFSET,
 } as const;
 
 export type PhonePathOrigin = keyof typeof PHONE_PATH_PORTS;
