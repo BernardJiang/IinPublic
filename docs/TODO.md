@@ -108,6 +108,9 @@ its ID.
   - Web: `stage2/99` runs the Place journey (J-PLACE-01..07: another browser finds and enters the
     Place, the hub lists both, the empty Place stays listed for a user who opens the app later);
     `journeys/place-journey.ts` is shared with `phone-path/01`. 38 s.
+    `stage2/99-delete-answer-journey` (J-ANS-01..03) and `stage2/99-talk-match-chat-journey`
+    (J-TALK-01..03, J-CHAT-01, J-CHAT-04 with the slow-save check) run the phone-path/real-phone
+    journey bodies unchanged in two browsers; both 3/3, ~25 s each. Every listed web gap is filled.
   - Phone path: `phone-path/19` the Nearby ring on three phone nodes (J-NEARBY-01/02, each Talk
     ~4.5 s); `phone-path/20` finger swipes on Talks rows checked on the author's side (J-ROW-01: the
     Like is decided as a match and both get the conversation, a Pass sends nothing; 3/3, 40 s);

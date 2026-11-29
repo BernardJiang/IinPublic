@@ -93,13 +93,13 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-TALK-04 | Non-matching answer → no conversation for either | ✅ `stage3/11` | ✅ `phone-path/04` | ✅ `native-app/38` |
 | J-TALK-05 | Blocked person's Talks stop arriving | ✅ `stage2/15b` | ✅ `phone-path/04` | ✅ `native-app/38` |
 | J-TALK-06 | A phone and a browser offer each other a Talk right after they meet; each arrives | — | ✅ `phone-path/13` | ◐ `native-app/12` setup |
-| J-ANS-01 | Delete my answer from Me: it leaves my Me tab at once; the author's device forgets it and withdraws our conversation ("They deleted their answer") | — | ✅ `phone-path/11` | ✅ `native-app/44` |
+| J-ANS-01 | Delete my answer from Me: it leaves my Me tab at once; the author's device forgets it and withdraws our conversation ("They deleted their answer") | ✅ `stage2/99-delete-answer-journey` | ✅ `phone-path/11` | ✅ `native-app/44` |
 | **Signed log (OPEN-108)** | | | | |
 | J-GRAPH-01 | After an exchange each device's own event chain verifies and each holds the other's signed acknowledgement | ✅ `stage2/97` | ✅ `phone-path/12` | ✅ `native-app/39` |
 | J-GRAPH-02 | One of my own events rewritten in the stopped device's store is reported after restart (first bad seq), never repaired | ✅ `stage2/97` | ✅ `phone-path/12` | ✅ `native-app/39` |
 | **Chat** | | | | |
 | J-CHAT-01 | A message sent appears on the other person's screen | ✅ `stage2/09` | ✅ `phone-path/02` | ✅ `native-app/37` |
-| J-CHAT-04 | Sending never makes anyone wait: own message at once, Send stays free, arrival within 2 s, even during a slow local save | — | ✅ `phone-path/02` | ✅ `native-app/37` |
+| J-CHAT-04 | Sending never makes anyone wait: own message at once, Send stays free, arrival within 2 s, even during a slow local save | ✅ `stage2/99-talk-match-chat-journey` | ✅ `phone-path/02` | ✅ `native-app/37` |
 | J-CHAT-02 | Message to someone offline arrives when they come back | ✅ `cross-platform/x6`, `talks-matching/05` | ✅ `phone-path/16` (receiver's app and node stopped, OPEN-122), `phone-path/18` (sender's burst survives a restart) | ✅ `native-app/13` (receiver offline, app running) |
 | J-CHAT-03 | A sleeping phone is notified and the message is there on wake | — | — | ✅ `native-app/28` |
 | **TechSupport** | | | | |
@@ -126,8 +126,9 @@ cheapest first, each checked on the other user's side:
    C10, 2026-11-28; journey bodies shared with `phone-path/06`, `11`, `20`).
 2. **Phone path:** ~~J-AUTO-01..03, J-TAGS-01~~ (`phone-path/14`, `15`, 2026-11-26); ~~J-START-04~~ (`phone-path/17`), ~~J-CHAT-02~~ (`phone-path/16`, after OPEN-122), ~~J-NEARBY-02~~ (`phone-path/19`, 2026-11-28),
    ~~J-ROW-01~~ (`phone-path/20`).
-3. **Web:** ~~J-PLACE-02..06~~ (`stage2/99`, shared journey `journeys/place-journey.ts`, 2026-11-28), J-ANS-01,
-   J-CHAT-04.
+3. **Web:** ~~J-PLACE-02..06~~ (`stage2/99`, shared journey `journeys/place-journey.ts`, 2026-11-28), ~~J-ANS-01~~
+   (`stage2/99-delete-answer-journey`), ~~J-CHAT-04~~ (`stage2/99-talk-match-chat-journey`), 2026-11-28,
+   the same journey bodies as the phone path and real phones.
 4. **Phone runtime without UI:** more portable core contracts (`npm run test:android:coverage`:
    5 of 280 candidates implemented).
 5. **WebKit:** a few key journeys (start, Talk + match, chat) as the iPhone stand-in.
