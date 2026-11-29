@@ -478,7 +478,9 @@ export class IinPublicApp {
   private readonly deviceGraphRuntime: DeviceGraphRuntime;
   private coreChanges: CoreChangeSource | null = null;
   private get coreRequest(): CoreRequester | null {
-    return this.deviceGraphHost.current();
+    // A few policy-only unit harnesses instantiate the prototype without running the composition
+    // root constructor. Treat that state like a disconnected host instead of dereferencing it.
+    return this.deviceGraphHost?.current() ?? null;
   }
   private conversationPreviewUnsubscribers = new Map<string, () => void>();
   /** Coalesce tab-projection refreshes caused by bursts of events/roster/message imports. */

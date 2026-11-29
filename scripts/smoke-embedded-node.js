@@ -96,6 +96,9 @@ async function main() {
       IINPUBLIC_WEB_ROOT: webRoot,
       IINPUBLIC_PUBLIC_ROOT: publicRoot,
       IINPUBLIC_DATA_DIR: dataDir,
+      // embedded-node chdirs into dataDir before configuring HTTP. Mirror the native shells so
+      // the core worker's Gun imports are served from the application rather than the data dir.
+      IINPUBLIC_NODE_MODULES_ROOT: path.join(repoRoot, 'node_modules'),
       IINPUBLIC_LOOPBACK_ONLY: '1',
       IINPUBLIC_E2E_PORTABLE_CORE: portableCore ? '1' : '0',
       // No hub peer configured: this smoke test only needs the local node to
