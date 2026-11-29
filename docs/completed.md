@@ -1,6 +1,45 @@
 # IinPublic Completed Work
 
-Last updated: 2026-11-26
+Last updated: 2026-11-29
+
+## 2026-11-29 — OPEN-104 closed: host-owned effects and live host views
+
+- The device core is now the shared post-commit authority for revisioned invalidations, complete
+  reconnect snapshots, idempotent domain commands, durable external-effect intents, expiring
+  cross-window leases, acknowledgements, retry state and crash recovery.
+- Mailbox/conversation, Talk/chatbot and Nearby/connectivity effects now commit deterministic host
+  commands or intents before adapters perform SEA, HTTP, WebRTC, IPFS, browser or native work.
+  Reloads resume incomplete effects without allowing multiple windows to execute the same lease.
+- Cohesive web runtimes now own Talk transport, device-graph arbitration and replay,
+  Nearby/connectivity reconciliation, startup/session recovery, TechSupport materialization and app
+  lifecycle policy. `IinPublicApp` remains the composition root and was ratcheted from 8,729 to
+  8,457 lines.
+- Untrusted native background journals are structurally validated before application handlers see
+  them. Architecture guards enforce portable dependency direction, prevent feature runtimes from
+  importing the coordinator, cap explicit coordinator `any` contracts and preserve the line ratchet.
+
+Qualification evidence:
+
+- Typecheck and lint passed. The deterministic in-band run covered 3,884 passing tests (12 skipped),
+  with its one newly exposed coordinator-budget assertion corrected and rerun green; integration
+  covered 141 passing tests (3 skipped).
+- The three-browser smoke/restart matrix passed all 12 exercised cases (6 conditional cases skipped).
+  The real embedded-node production-relay Talk/match/WebRTC gate passed, and focused host tests prove
+  cross-window lease exclusion and replay through a fresh `DomainCommandKernel` instance.
+- The final native gate passed on four independently reset physical phones running 1.0.291 and
+  protocol `iinpublic-p2p-v2`: P30/VOG-L29 (Android 10), C10 (Android 14), Essential PH-1
+  (Android 10) and FRD-L04 (Android 7). Every phone discovered the other three through LAN NSD;
+  ring delivery was 13,940–14,820 ms (p50 14,321 ms, p95 14,820 ms), Android 14 background
+  delivery took 5,629 ms, and the group round trip plus online query passed. Battery readings were
+  snapshots only and are not a drain claim.
+- The successful physical command was
+  `E2E_REAL_ANDROID_FOUR_PHONE_NEARBY=1 NATIVE_APP_ANDROID_SERIALS=<four serials> npx playwright test
+  --config tests/e2e/native-app/playwright.config.ts
+  tests/e2e/native-app/30-android-four-phone-nearby.spec.ts`; result: 1 passed in 3.7 minutes.
+
+The physical qualification intentionally cleared all four app sandboxes to prove independent cold
+bootstrap behavior. That local app data is not recoverable; no repository or account data was
+deleted.
 
 ## 2026-11-26 — OPEN-04 closed: Mac firewall isolation of one peer
 

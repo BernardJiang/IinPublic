@@ -1,6 +1,6 @@
 # IinPublic TODO
 
-Last reconciled: 2026-11-28.
+Last reconciled: 2026-11-29.
 
 This file contains the current execution focus plus explicitly deferred open work. Completed
 implementation history is in
@@ -23,16 +23,16 @@ Run the Android availability preflight before physical-device work. When an issu
 move its outcome and verification evidence to `docs/completed.md`, remove it here, and do not reuse
 its ID.
 
-## Current status (2026-11-24)
+## Current status (2026-11-29)
 
 - **Release:** 1.0.286 is live — deployed to iinpublic.com, tagged `release-v1` (32974e1c), and in
   Google Play Closed testing (Alpha) awaiting review. The website offers the release APK beside the
-  Play .aab. **Since `release-v1` all changes stay local** (owner, 2026-11-24): commit only; no push,
-  tag, deploy, Play or APK upload until the owner says otherwise.
-- **Architecture follow-on promoted:** device core (OPEN-91), device graph (OPEN-106), signed event
-  chain, trimming and the four tabs from the log (OPEN-108..110) remain closed. The owner promoted
-  completion of OPEN-104; new product features remain frozen while this behavior-preserving host
-  ownership and coordinator cleanup is completed.
+  Play .aab. The owner's later directions authorized committing and pushing the promoted architecture
+  work; tag, deploy, Play or APK upload remain separately gated.
+- **Architecture follow-on complete:** device core (OPEN-91), device graph (OPEN-106), signed event
+  chain, trimming and the four tabs from the log (OPEN-108..110) remain closed. OPEN-104's host-owned
+  effects, live views, runtime decomposition and final qualification are complete; new product
+  features remain frozen under the maintenance-first direction.
 - **Health:** `test:all` runs ~23.5 min (~390 Playwright cases + ~3,600 Jest tests). Three clean
   runs in a row on 2026-11-24/25 after the 82 race fix (OPEN-117 closed). Debug 1.0.288 release
   smoke passed on P30 + C10 (2026-11-25).
@@ -68,7 +68,7 @@ its ID.
 
 ## Paused implementation and field qualification — track, but do not start new features
 
-OPEN-103/OPEN-104 and OPEN-81's remaining adoption work are paused under the maintenance-only
+OPEN-103 and OPEN-81's remaining adoption work are paused under the maintenance-only
 direction. Fix an existing privacy or correctness defect if it is verified; otherwise leave their
 remaining implementation scope parked. OPEN-76/77 remain open release or evidence tasks, not
 active feature development.
@@ -77,147 +77,6 @@ active feature development.
   Complete the deferred P2 scope: migrate historical graph copies, review legacy shared roots and
   audiences, and enforce sharing settings consistently at the compatibility boundary without
   reopening hub-visible private relationships.
-
-- [ ] **OPEN-104 — OPEN-91 follow-on: host-owned domain effects and live host views.**
-  Complete deferred P5.4 scope by moving GUI-owned effects (encryption scheduling, transport/fanout,
-  chatbot, Nearby, conversation side effects) into host commands and replacing cached GUI decisions
-  with complete live host-backed view semantics across web/native windows.
-  **Promoted no-phone slice (2026-11-26):** friend-circle block-signal ingest, durable share-state,
-  fan-out, failure isolation and later-contact catch-up moved from `IinPublicApp` into portable
-  `core/block-signal-effects.ts`, behind explicit storage and encrypted-delivery ports. The core
-  boundary test covers the new module; focused tests prove persist-before-send, idempotent ingest,
-  recipient deduplication and catch-up with the original signal id. `app-size-budget.test.ts`
-  ratchets the coordinator so future work must keep extracting rather than regrow it.
-  **Second no-phone slice (2026-11-26):** decrypted-mailbox routing and its acknowledge/retain
-  policy moved into `core/mailbox-envelope.ts`. The web host now supplies only ingest ports;
-  rejected TechSupport questions remain queued, handler failures still retry, and retired graph-only
-  payloads are acknowledged centrally.
-  **Third no-phone slice (2026-11-26):** the fetch/decrypt/dispatch/delete loop moved into
-  `core/mailbox-drain.ts`, including per-envelope failure isolation, authenticated sender-key hints,
-  and explicit drain summaries/events. A failed DELETE is no longer logged as success; it remains a
-  retryable failure. Browser code now supplies transport, key-cache and observability adapters.
-  **Fourth no-phone slice (2026-11-27):** all outbound mailbox encryption/posting now flows through
-  `core/mailbox-delivery.ts`. The core owns bounded retries, server-rejection semantics, deterministic
-  envelope ids, duplicate suppression and per-recipient fan-out isolation; the web host supplies key
-  custody, trusted recipient discovery and transport. DM, attachment, block-signal and TechSupport
-  senders are thin adapters. The coordinator ratchet is now 10,515 lines.
-  **Fifth no-phone slice (2026-11-27):** matched-Talk attachment-share orchestration moved into
-  `core/attachment-share-effects.ts`. The portable core now owns author/block gates, stable-message
-  deduplication, conversation-before-mailbox ordering, per-attachment failure isolation and
-  ingest-before-fetch semantics; the web host supplies SEA encryption, conversation/mailbox
-  transport, durable processed ids, IPFS retrieval and UI refresh. Compatibility wrappers preserve
-  the browser-test surface, and the coordinator ratchet is now 10,450 lines.
-  **Sixth no-phone slice (2026-11-27):** the remaining attachment receive/retraction lifecycle moved
-  into `core/attachment-share-effects.ts`. The core now owns CID in-flight claims, block/key gates,
-  WebRTC-before-content-node retrieval, bounded backoff, fetched-byte completion and stable
-  retraction deduplication; SEA, WebRTC, IPFS storage and rendering remain explicit host ports. The
-  coordinator ratchet is now 10,376 lines.
-  **Seventh no-phone slice (2026-11-27):** chatbot effect orchestration moved into
-  `core/chatbot-reply-effects.ts`. The core now owns per-revision handled state, single-flight
-  bounded template retries, pass-versus-answer dispatch, starter-tag sender replay, failure release
-  and answer recording order; graph queries, response transport and rendering remain host ports.
-  The coordinator ratchet is now 10,343 lines.
-  **Eighth no-phone slice (2026-11-27):** conversation projection moved into
-  `core/conversation-projection-effects.ts`. The core now owns participant normalization and self
-  rejection, bounded display-name lookup, Talk-link projection, plaintext message validation,
-  serialized/batched graph writes, support verification ordering, legacy migration single-flight
-  and bounded device-sync snapshots. UI, transport, signature verification and graph persistence
-  remain host ports. The coordinator ratchet is now 10,196 lines.
-  **Ninth no-phone slice, author half (2026-11-27):** incoming response effects moved into
-  `core/response-ingest-effects.ts`. The core now owns author/contact gates, response idempotency,
-  stale/retraction decisions, exchange ordering, first-match creation and both change-of-mind
-  transitions, including attachment sharing after conversation projection. Decryption, graph
-  reads, conversation storage and notifications remain host ports.
-  **Ninth no-phone slice, responder half (2026-11-27):** response commit/fanout moved into
-  `core/response-submit-effects.ts`. The core now owns completeness and match evaluation,
-  commit-before-send, retraction gates, change-of-mind fanout, queue-release ordering, exchange and
-  ledger recording, and responder-side conversation projection. Crypto, graph links, persistence
-  and rendering remain host ports. The completed response boundary ratchets the coordinator to
-  9,948 lines.
-  **Tenth architecture slice (2026-11-27):** Nearby runtime ownership moved behind
-  `core/nearby-lifecycle-effects.ts`. The state machine now owns startup single-flight, stale-start
-  invalidation, idempotent stop and burst-coalesced refresh while `NearbyV3Service` remains the
-  discovery-policy authority and the web host remains the runtime factory.
-  **Eleventh architecture slice (2026-11-27):** the composition root now delegates cohesive UI feature
-  wiring to `web/app/profile-event-handlers.ts` and `web/app/messaging-event-handlers.ts`. Profile,
-  contact, block/review, stage-name, place-chat and direct-message workflows no longer live inside
-  the monolithic `setupEventHandlers`; session/navigation ownership remains in the app. Together
-  these final slices ratchet the coordinator to 9,588 lines.
-  **Twelfth through seventeenth architecture slices (2026-11-27):** the remaining promoted
-  boundaries are now explicit. `core/talk-broadcast-effects.ts` owns Talk audience, batching,
-  progress and delivery ordering; `web/app/talk-event-handlers.ts` owns authoring and Talk command
-  registration. `core/room-session-effects.ts` owns pure room/travel transitions while the web room
-  adapter retains transport and navigation ports. TechSupport inbox commands and delegate/invite
-  administration have separate registration surfaces. `device-graph-host-facade.ts` centralizes
-  optional-core fallbacks, live stats, conversation reads, delivery writes and coalesced tab
-  snapshots. Connectivity, direct-conversation/media, Gun forwarding and browser/native lifecycle
-  wiring are feature registrars instead of composition-root policy. The coordinator ratchet is now
-  8,732 lines; teardown implementation remains independently owned.
-  **Promoted completion plan (2026-11-28; behavior-preserving):**
-  - [x] **A — Shared host invalidation and live views.** Deliver committed collection, exchange,
-    graph-tab and domain-state changes to every browser tab/native window; reconnects force a
-    complete resnapshot. `CoreRuntime` is the shared post-commit authority; worker sessions and
-    native device-channel clients receive typed, revisioned invalidations, and collection,
-    exchange and graph projections resnapshot through one host-agnostic source.
-  - [x] **B — Durable domain-command kernel.** Add idempotent commands, persisted external-effect
-    intents, acknowledgements, retry state and crash recovery to the device core.
-    Commands are aggregate-serialized and input-fingerprinted; inert intents become claimable only
-    after their command commits. Expiring leases prevent duplicate execution across windows while
-    allowing crash recovery, and acknowledgements preserve retry backoff and terminal state.
-  - [x] **C — Mailbox and conversation ownership.** Move encryption scheduling, mailbox fanout,
-    block/attachment/support/DM delivery, conversation projection and ingest decisions into host
-    commands.
-    Every outbound encrypted envelope now commits a deterministic `mailbox.deliver` intent before
-    HTTP transport. The core owns cross-window leases, retries and reload recovery; the page is a
-    SEA/HTTP adapter. Existing block-signal, attachment, support and ordinary-DM senders all pass
-    through this path, while graph-backed conversation projection remains host-authoritative.
-  - [x] **D — Talk and chatbot ownership.** Move Talk broadcast planning, response orchestration,
-    exchange recording, retraction, incoming intake and chatbot scheduling into host commands;
-    retain WebRTC/IPFS as adapters.
-    Every Talk fanout path now commits one deterministic `mesh.deliver` intent before the page
-    adapter opens links/offers the Talk; failed work resumes after reload without duplicate
-    execution across windows. Response commit, answer outbox, exchange state, retraction and
-    incoming acceptance remain graph-host commands, so manual and chatbot answers share the same
-    durable ordering and replay protection.
-  - [x] **E — Nearby and connectivity ownership.** Move desired-state reconciliation, room/peer
-    catch-up, native-background coordination and Nearby start/stop/refresh policy into the host.
-    Nearby start, stop and refresh now commit `nearby.apply` intents before invoking browser/native
-    radio adapters. The lifecycle state machine awaits those effects, failed actions resume after a
-    reload, and host leases prevent concurrent windows from executing the same desired transition.
-  - [x] **F — Web runtime decomposition.** Extract TechSupport, Talk transport, device-graph,
-    Nearby/connectivity, startup/session and lifecycle adapter runtimes from `IinPublicApp`.
-    Talk audience filtering, mesh preparation, graph offers, wait/retry signaling and delivery
-    accounting now live in `TalkTransportRuntime`; `IinPublicApp` supplies typed host adapters only.
-    `AppLifecycleRuntime` owns foreground recovery, background radio policy and unload cleanup; the
-    lower-level host listener remains a scheduling adapter with no session policy.
-    `DeviceGraphRuntime` now owns native-node/worker arbitration, legacy-store migration, live-change
-    attachment, durable replay, and core offer batching before returning one connected host.
-    `NearbyConnectivityRuntime` composes lifecycle reconciliation with the durable action journal,
-    so the app supplies radio/runtime adapters without cross-wiring retries back into lifecycle.
-    `StartupSessionRuntime` serializes first-tab identity creation and owns newest-copy selection,
-    validation, repair and durable mirroring for the cold-start user cache.
-    `TechSupportRuntime` owns deterministic two-sided support-thread materialization, signed greeting
-    verification, idempotent bootstrap and preview/notification policy behind typed persistence/UI
-    ports. Together these runtimes ratchet `IinPublicApp` from 8,729 to 8,457 lines.
-  - [x] **G — Typed boundaries and architecture guards.** Validate untrusted payloads, replace
-    coordinator `any` contracts, enforce dependency direction and ratchet `app.ts` after every
-    slice.
-    Native background journals are now bounded and structurally parsed before Talk handlers see
-    them; malformed events remain unacknowledged instead of entering application policy. Tests ban
-    web imports from portable core/shared code, ban runtime-to-coordinator imports, cap explicit
-    coordinator `any` contracts at 106, and keep the 8,457-line composition-root ratchet.
-  - [ ] **H — Qualification and closure.** Pass browser, embedded-node, restart/replay,
-    cross-window and final four-phone parity gates; move OPEN-104 evidence to `docs/completed.md`.
-    Automated qualification is complete (2026-11-28): typecheck and lint pass; the deterministic
-    in-band unit run covered 3,884 passing tests (12 skipped) and exposed one coordinator-budget
-    assertion, which was corrected and rerun green; integration has 141 passing tests (3 skipped).
-    The three-browser smoke/restart matrix passed 12 exercised cases (6 conditional cases skipped),
-    the real embedded-node production-relay Talk/match/WebRTC gate passed, and focused host tests
-    prove cross-window lease exclusion plus replay through a fresh `DomainCommandKernel` instance.
-    The arm64 APK was built and installed on four phones. The physical gate's first attempt stopped
-    before app launch when the Essential PH-1 lost Android's package service and then disappeared
-    from USB; the other three phones remain ready. Keep H open until four devices are attached and
-    the ring, background-delivery and group-round-trip assertions pass in one run.
 
 - [ ] **OPEN-81 — Match collection outings: prepare Talks, walk through a mall or ride transit,
   collect replies, then review the few people who matter most (started 2026-10-20).** The transport
