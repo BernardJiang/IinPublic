@@ -208,6 +208,16 @@ active feature development.
     coordinator `any` contracts at 106, and keep the 8,457-line composition-root ratchet.
   - [ ] **H — Qualification and closure.** Pass browser, embedded-node, restart/replay,
     cross-window and final four-phone parity gates; move OPEN-104 evidence to `docs/completed.md`.
+    Automated qualification is complete (2026-11-28): typecheck and lint pass; the deterministic
+    in-band unit run covered 3,884 passing tests (12 skipped) and exposed one coordinator-budget
+    assertion, which was corrected and rerun green; integration has 141 passing tests (3 skipped).
+    The three-browser smoke/restart matrix passed 12 exercised cases (6 conditional cases skipped),
+    the real embedded-node production-relay Talk/match/WebRTC gate passed, and focused host tests
+    prove cross-window lease exclusion plus replay through a fresh `DomainCommandKernel` instance.
+    The arm64 APK was built and installed on four phones. The physical gate's first attempt stopped
+    before app launch when the Essential PH-1 lost Android's package service and then disappeared
+    from USB; the other three phones remain ready. Keep H open until four devices are attached and
+    the ring, background-delivery and group-round-trip assertions pass in one run.
 
 - [ ] **OPEN-81 — Match collection outings: prepare Talks, walk through a mall or ride transit,
   collect replies, then review the few people who matter most (started 2026-10-20).** The transport
