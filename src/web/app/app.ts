@@ -629,8 +629,8 @@ export class IinPublicApp {
     bootstrapPeers: [],
     updatedAt: null,
   };
-  private readonly e2eSeededIncomingClusters: any[] = [];
-  private readonly e2eSeededTagTalks = new Map<string, any>();
+  private readonly e2eSeededIncomingClusters: IncomingTalkClusterWire[] = [];
+  private readonly e2eSeededTagTalks = new Map<string, Record<string, unknown>>();
   /** Incoming rows of Talks that did not come over a graph link (e2e seeds, native replays): memory only. */
   private readonly localIncomingClusters = new Map<string, IncomingTalkClusterWire>();
   /** The incoming list as last shown. */
@@ -3729,7 +3729,6 @@ export class IinPublicApp {
         if (!diag.pongedOrigins.includes(fromUserId)) diag.pongedOrigins.push(fromUserId);
       },
     });
-    (this as any).peerMeshService = this.peerMeshService;
     void this.startGraphLinks();
     return this.peerMeshService;
   }
@@ -4080,7 +4079,7 @@ export class IinPublicApp {
     if (!this.currentUser?.id || typeof bridge?.requestEvents !== 'function') return;
     this.nativeBackgroundReplayRunning = true;
     try {
-      const events = await readNativeBackgroundEvents(bridge) as any[];
+      const events = await readNativeBackgroundEvents(bridge);
       const acknowledged: string[] = [];
       for (const event of events) {
         try {
@@ -4352,11 +4351,11 @@ export class IinPublicApp {
     if (!this.currentUser?.id || !this.isTechSupportOperatorSession()) return false;
     if (payload.kind !== 'support-question-v1' || !payload.questionKey) return false;
     const gun = this.gunService.getGun();
-    const existing = await new Promise<any>((resolve) => {
+    const existing = await new Promise<{ status?: unknown } | null>((resolve) => {
       const timer = setTimeout(() => resolve(null), 700);
-      gun.get('techsupport-inbox').get(payload.questionKey).once((data: any) => {
+      gun.get('techsupport-inbox').get(payload.questionKey).once((data: unknown) => {
         clearTimeout(timer);
-        resolve(data);
+        resolve(data && typeof data === 'object' ? data as { status?: unknown } : null);
       });
     });
     // A question already answered must not regress to pending on a re-ask/replay.
@@ -7536,7 +7535,7 @@ export class IinPublicApp {
   public openSeededTagResponseForE2e(keyword: string): boolean {
     const talk = this.e2eSeededTagTalks.get(String(keyword || '').trim().toLowerCase());
     if (!talk) return false;
-    this.uiManager.showTalkResponseDialog(talk as Talk, { skipAutoAnswer: true });
+    this.uiManager.showTalkResponseDialog(talk as unknown as Talk, { skipAutoAnswer: true });
     return true;
   }
 

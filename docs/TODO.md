@@ -199,9 +199,13 @@ active feature development.
     `TechSupportRuntime` owns deterministic two-sided support-thread materialization, signed greeting
     verification, idempotent bootstrap and preview/notification policy behind typed persistence/UI
     ports. Together these runtimes ratchet `IinPublicApp` from 8,729 to 8,457 lines.
-  - [ ] **G — Typed boundaries and architecture guards.** Validate untrusted payloads, replace
+  - [x] **G — Typed boundaries and architecture guards.** Validate untrusted payloads, replace
     coordinator `any` contracts, enforce dependency direction and ratchet `app.ts` after every
     slice.
+    Native background journals are now bounded and structurally parsed before Talk handlers see
+    them; malformed events remain unacknowledged instead of entering application policy. Tests ban
+    web imports from portable core/shared code, ban runtime-to-coordinator imports, cap explicit
+    coordinator `any` contracts at 106, and keep the 8,457-line composition-root ratchet.
   - [ ] **H — Qualification and closure.** Pass browser, embedded-node, restart/replay,
     cross-window and final four-phone parity gates; move OPEN-104 evidence to `docs/completed.md`.
 
