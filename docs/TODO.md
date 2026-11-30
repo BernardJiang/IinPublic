@@ -7,7 +7,8 @@ implementation history is in
 `docs/completed.md`; product requirements and design decisions are authoritative in
 `docs/specs/iinpublic-technical-specifications.md`. The separate
 `docs/IinPublic Identity & Key Architecture TODO.md` is a design specification and keeps its own
-implementation plan.
+implementation plan. The separate `docs/architecture/architecture-improvements-todo.md` records
+the proposed design and dependency-ordered work for reliability, boundaries and release evidence.
 
 Actions that require the product owner, physical handling, privileged host changes, credentials or
 an outside reviewer are mirrored in `docs/OWNER-TODO.md`. This file remains the canonical issue
@@ -39,6 +40,37 @@ its ID.
 - **Recommended order:** continue OPEN-121 test speed and coverage; watch OPEN-99 in later phone runs.
 
 ## Active maintenance queue — website and Android first
+
+- [ ] **OPEN-121 follow-on — Comprehensive end-to-end qualification (2026-11-29).** Extend the
+  existing test-speed and coverage work below; this is not a claim that the earlier journeys are
+  absent. Use isolated test hubs, reuse shared journeys where practical, assert the outcome on the
+  receiving device or user, and update `docs/testing/journey-coverage.md` with the actual route,
+  version and evidence. Capture failures and exact run commands; skipped cases are not passes.
+  Run Android availability preflight and name devices before any physical test that resets data.
+  - [ ] **Baseline and artifact identity.** Run the full suite on the current merged commit, record
+    its timing, failures and skips, and guard phone-path runs against stale `dist/` artifacts. The
+    guard must identify the source/build mismatch or require a rebuild, including dirty worktrees;
+    do not treat a commit hash alone as proof the build matches modified sources.
+  - [ ] **Recovery and durability.** Add a real-Android stopped-app and stopped-node receiver DM
+    journey (J-CHAT-02); exercise a sender killed during a burst, restart with an unacknowledged
+    durable intent, and Wi-Fi/cellular/offline transitions during delivery. Check eventual delivery
+    once on the receiver and persistence on the sender. Existing phone-path/16 and /18 cover the
+    simulated route; they do not establish stopped-app behavior on physical Android.
+  - [ ] **Cross-platform and compatibility.** Test a phone-created Place discovered by a browser
+    (J-PLACE-06), and phone↔browser Talk, match and DM in both directions. Exercise a current peer
+    with an older peer lacking DM acknowledgements, including mailbox fallback and deduplication;
+    identify and retain the actual old build or a faithful protocol fixture.
+  - [ ] **Existing journey gaps.** Add phone-path and, where meaningful, physical coverage for
+    linked-device handoff/unlink (J-LINK-01), sync-before-erase (J-ERASE-01), deal conversations
+    (J-DEAL-01), DM notification navigation (J-DM-02), and Place refusal/error cases
+    (J-PLACE-08..12). Preserve existing data except in explicitly named destructive test sandboxes.
+  - [ ] **Browser and failure matrix.** Run first start, Talk/match and chat on WebKit; add selected
+    slow/unavailable-hub scenarios, permission denial and reconnect. Record platform prerequisites
+    and skips; browser WebKit is not native iPhone qualification.
+  - [ ] **Repeatability and throughput.** Replace waits with observable conditions in the slowest
+    journeys, track flakes and rebalance shards from measured runs. Require two clean full runs
+    toward the existing 15–17 minute target and retain reports, timing, and failure artifacts.
+    Physical walking/transit and unplugged battery work remain separate owner gates (OPEN-81/76).
 
 - [ ] **OPEN-121 — Faster tests with more coverage (owner, 2026-11-26).** Baseline (test:all
   2026-11-25): 23.5 min wall; 419 browser results = 128 test-minutes. The critical path is the
