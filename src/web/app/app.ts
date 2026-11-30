@@ -1219,7 +1219,6 @@ export class IinPublicApp {
     this.deviceGraphRuntime = new DeviceGraphRuntime(this.deviceGraphHost, {
       drainDurableWork: () => {
         void this.durableDelivery.mailbox.drain().catch(() => undefined);
-        void this.durableDelivery.talks.drain().catch(() => undefined);
         void this.nearbyRuntime.drain().catch(() => undefined);
       },
       log: (message, error) => error === undefined ? console.log(message) : console.warn(message, error),
@@ -8128,7 +8127,6 @@ export class IinPublicApp {
       recoverDurableWork: () => {
         void this.drainMailbox().catch(() => {});
         void this.durableDelivery.mailbox.drain().catch(() => undefined);
-        void this.durableDelivery.talks.drain().catch(() => undefined);
         void this.nearbyRuntime.drain().catch(() => undefined);
       },
       syncBackgroundAgent: () => this.syncNativeBackgroundAgent(),

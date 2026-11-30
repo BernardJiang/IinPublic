@@ -1,3 +1,4 @@
+import { personRowName, type PersonRowSummary } from './person-row-data';
 import { syncListBroadcastEffects } from './list-broadcast-effects';
 import type { MapBroadcastEvent } from './map-broadcast-effects';
 import { getEncounterLocation } from '../services/encounter-location';
@@ -8,7 +9,7 @@ import { getActiveChatroomHierarchy, getFlatChatroomList, type FlatChatroomNode 
 import type { PeerRelationshipStats } from '../../shared/peer-summary-types';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
 import { avatarInnerHtml } from './profile-avatar';
-import { personRowHtml, personRowText, type PersonRowStats } from './person-row';
+import { personRowHtml, personRowText } from './person-row';
 import { sharedTagCounter, sharedTagsChipHtml, similarityCounter } from './tag-graph-view';
 import type { UiTranslationKey } from './ui-translations';
 import { exchangeStatsFor } from '../services/local-peer-derivation';
@@ -86,7 +87,7 @@ type ChatroomsViewDeps = {
   /** Live peer presence is display-only and never changes room headcount. */
   isUserOnline: (userId: string) => boolean;
   /** Each contact's row figures, as Contacts shows them; Nearby person rows use the same (person-row.ts). */
-  personRowSummaries?: () => Map<string, { stats: PersonRowStats; relationship?: string; displayName: string }>;
+  personRowSummaries?: () => Map<string, PersonRowSummary>;
   /** A peer's profile photo already in the session cache (sync, never fetches), or null. */
   getCachedHeadshot?: (userId: string) => string | null;
   /** Fetch (or refresh) a peer's profile photo; non-blocking, called after the roster renders. */
@@ -705,7 +706,7 @@ function renderNearbyPersonRows(members: readonly ChatroomMember[], deps: Chatro
     return personRowHtml({
       kind: 'nearby',
       userId: member.userId,
-      displayName: summary?.displayName || member.stageName,
+      displayName: personRowName(summary, member.stageName),
       headshot: deps.getCachedHeadshot?.(member.userId) ?? null,
       online: deps.isUserOnline(member.userId),
       ...(summary?.relationship ? { relationship: summary.relationship } : {}),
