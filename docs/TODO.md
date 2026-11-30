@@ -71,6 +71,31 @@ its ID.
     journeys, track flakes and rebalance shards from measured runs. Require two clean full runs
     toward the existing 15–17 minute target and retain reports, timing, and failure artifacts.
     Physical walking/transit and unplugged battery work remain separate owner gates (OPEN-81/76).
+  - **Progress 2026-11-29 (Claude, uncommitted at the time of writing).**
+    - Baseline on merged `fe650875`: test:all 22m40s, light 49 failed / 308 passed, heavy-staged 6
+      failed, isolated 1 failed, phone-path 2 of 3 shards blocked by another checkout's nodes on
+      18188/18220. Causes bisected to the dev.codex merge: `c353f9b7` (durable Talk fanout: second
+      broadcast swallowed as a replay or "command id reused"), `f7382f05` (journaled Nearby
+      start/stop: stop never ran on close, stale stops replayed), `a64a2c5c` (Nearby row showed the
+      exchange log's "Unknown" over the card name). Fixed: Talk fanout and Nearby off the journal,
+      `personRowName`. All 73 tests of the 49 failing files pass after the fixes.
+    - Found by the new journeys: the hub's graph relay lost every write on a memory-only Gun, so two
+      phones of one person never linked (fixed, `graph-relay-routes.ts`).
+    - Artifact guard: `scripts/source-fingerprint.cjs` stamps a content hash of the build inputs into
+      `build-id.json`; the phone path refuses a stale `dist/` (`artifact-guard.ts`).
+    - New: phone-path 21 (J-DM-02), 22 (J-DEAL-01), 23 (J-LINK-01, J-ERASE-01), 24 (phone ↔
+      browser both ways), 25 (mixed versions: v1.0.286 DM stand-in); browser-matrix/04 (WebKit both
+      roles vs Chromium; WebKit ↔ WebKit opt-in, cannot connect on one host without TURN);
+      native-app/45 (stopped receiver, killed sender, Wi-Fi off) and the web viewer in native-app/33,
+      written, **not yet run** (the Honor FCP was not connected).
+    - Phone path speed: 52.8 min one at a time → 10.0 min (`scripts/run-phone-path.mjs`, 3 shards;
+      J-ROOM-03 450 → 110 s; starter tags 210 → 67 s).
+    - Full runs after the fixes: run 2 19m14s (one load flake, stage1/83, passes alone; phone path
+      blocked by another checkout's suite on 18180+ — `TEST_ALL_PHONE_PATH_PORT_OFFSET` added), run 3
+      **clean, 21m34s** (phone path 521 s; light 678 s is the critical path, still above the 15–17 min
+      target).
+    - Still owed: the physical runs, a run against the real v1.0.286 bundle, J-PLACE-08..12 on
+      phones, slow-hub runs of the new journeys, and a second clean full run.
 
 - [ ] **OPEN-121 — Faster tests with more coverage (owner, 2026-11-26).** Baseline (test:all
   2026-11-25): 23.5 min wall; 419 browser results = 128 test-minutes. The critical path is the

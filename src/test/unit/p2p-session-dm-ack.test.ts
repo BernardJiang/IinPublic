@@ -54,4 +54,20 @@ describe('DM acknowledgement', () => {
     const alice = session('alice', 'bob');
     await expect(alice.waitForDmAck('msg_3', 20)).resolves.toBe(false);
   });
+
+  describe('a peer from before OPEN-122 (window.__test_legacy_dm_v1)', () => {
+    afterEach(() => { delete (globalThis as any).__test_legacy_dm_v1; });
+
+    it('sends no ack, still keeps the DM, and does not wait for an ack itself', async () => {
+      (globalThis as any).__test_legacy_dm_v1 = true;
+      const bob = session('bob', 'alice');
+      bob.ledgerReady = true;
+      const sent: Array<Record<string, unknown>> = [];
+      bob.sendChannelFrame = async (frame) => { sent.push(frame); };
+      await bob.receiveDm(dm);
+      expect(bob.messages.map((m) => m.id)).toEqual(['msg_1']);
+      expect(sent).toEqual([]);
+      await expect(bob.waitForDmAck('never-acked', 10_000)).resolves.toBe(true);
+    });
+  });
 });

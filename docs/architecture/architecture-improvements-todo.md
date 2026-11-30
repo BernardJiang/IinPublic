@@ -34,6 +34,13 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 - [ ] Trace mailbox, Talk and Nearby commands through capability discovery, journal commit,
   leasing, execution, acknowledgment, retry and restart on both hosts. Verify idempotency and the
   behavior of partial writes and concurrent windows against the documented contract.
+- [ ] **Findings 2026-11-29 (OPEN-121 follow-on baseline).** Three of the journaled adapters broke
+  existing behaviour and were taken off the journal: Talk fanout (ids from Talk + receivers made a
+  second broadcast a silent "replay" or a "command id reused" error; staging made two phones
+  settle 30 starter tags in 158 s instead of 13 s) and Nearby start/stop (a closing page died before
+  its journaled stop ran, and stale stops replayed at the next start). The mailbox journal stays.
+  Still open in the kernel itself: intents are never pruned, `pending()` without an id lists and
+  reads every intent ever written, and one device-wide claim lane serializes every claim.
 - [ ] Investigate whether a transient capability-probe failure or a replacement host can leave a
   cached unsupported result in `src/web/services/durable-mailbox-transport.ts`; distinguish this
   possible risk from a reproduced failure. Review the corresponding adapters as well.

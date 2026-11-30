@@ -32,7 +32,9 @@ export type JourneyUser = {
  * anyone opened while it is taken gets a phone node of their own, stopped when they close.
  */
 const phoneInUse = new Set<string>();
-const OWN_PHONE_PORTS = Array.from({ length: 40 }, (_, i) => 18300 + i);
+/** Each shard (E2E_PHONE_PATH_PORT_OFFSET 0/20/40/…) gets its own 40 ports, so shards running side by side never race for one. */
+const OWN_PHONE_PORT_BASE = 18300 + 2 * (Number(process.env.E2E_PHONE_PATH_PORT_OFFSET) || 0);
+const OWN_PHONE_PORTS = Array.from({ length: 40 }, (_, i) => OWN_PHONE_PORT_BASE + i);
 const freeOwnPhonePorts = [...OWN_PHONE_PORTS];
 
 async function takePhone(origin: PhonePathOrigin): Promise<{ url: string; release: () => Promise<void> }> {
@@ -74,6 +76,8 @@ export type OpenUserOptions = {
   denyLocation?: boolean;
   /** A touch-screen phone (finger gestures through CDP touch events, J-ROW-01). */
   touch?: boolean;
+  /** Run as an app from before DM acknowledgements (v1.0.286; `window.__test_legacy_dm_v1`, phone-path/25). */
+  legacyDmV1?: boolean;
 };
 
 /** The phone nodes' device-core secret (scripts/e2e-phone-node.mjs). */
@@ -110,6 +114,7 @@ export async function openUser(
     });
   }
   if (!options.context) await injectIdbClear(page);
+  if (options.legacyDmV1) await page.addInitScript(() => { (window as any).__test_legacy_dm_v1 = true; });
   // A phone's page reaches its node's device core with the shell's secret (OPEN-91 P5); the hub
   // page (a browser) keeps the web worker's core.
   if (origin !== 'hub') {

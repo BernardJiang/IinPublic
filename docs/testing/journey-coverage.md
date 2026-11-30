@@ -29,6 +29,7 @@ batch of journeys (03–05, 2026-10-14) found three more, and the 2026-10-15 pho
 | A renamed user's TechSupport welcome went back to the old name ~5 s later (web too): the message subscription re-emitted only when the message ids changed, so a rewrite under the same id never arrived | `native-app/08`, `09` on real phones (setup waits for a welcome with the user's name) | `GunMessageStore.subscribeToMessages` signs id + text; `DirectP2PConversationTransport.mergeLiveMessages` replaces a rewritten record; `direct-p2p-conversation-transport.test.ts`, `phone-path/06` |
 | A deleted answer stayed on the Me tab (web too) until the core's forget landed and something else redrew it: the Me list merged the graph's records in a second time, past the page's deletions | `phone-path/11` J-ANS-01 | `answers-view.ts` reads `getFlatAnswerHistory` only (the merge is removed); `answer-history-storage.test.ts` |
 | On phones no Talk reached the device graph (every write failed): the grammar filter used Unicode property escapes (`\p{L}`), which the embedded Node (no full ICU) cannot compile | `native-app/07` on the C10 (1.0.224) | `grammar-filter.ts` uses case mapping and code point blocks; `device-graph.test.ts` (no property escapes in core/shared) |
+| Two phones of one person never linked: the hub's graph relay (`/api/relay/graph/*`) lost every write — a chained Gun put under a new parent never lands on a memory-only Gun — and its chained reads missed records pages wrote at the full path | `phone-path/23` J-LINK-01 (2026-11-29) | `graph-relay-routes.ts` reads/writes the full-path soul; `graph-relay-routes.test.ts` |
 
 ## The four places a journey can run
 
@@ -79,7 +80,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-PLACE-03 | Another user (another phone) finds it in their list and enters | ✅ `stage2/99` | ✅ `phone-path/01` | ✅ `native-app/33` |
 | J-PLACE-04 | Both see each other in the Place | ✅ `stage2/99` | ✅ `phone-path/01` | ✅ `native-app/33` |
 | J-PLACE-05 | Everyone leaves; the empty Place is still listed for others | ✅ `stage2/99` | ✅ `phone-path/01` | ✅ `native-app/33` |
-| J-PLACE-06 | A plain web user sees a Place made on a phone | ✅ `stage2/99` (made in a browser, seen by a user who opens the app later) | ✅ `phone-path/01` | — |
+| J-PLACE-06 | A plain web user sees a Place made on a phone | ✅ `stage2/99` (made in a browser, seen by a user who opens the app later) | ✅ `phone-path/01` | ⏳ `native-app/33` (a Mac browser enters the phone's Place; written 2026-11-29, not yet run) |
 | J-PLACE-07 | An empty Place can be entered again | ✅ `stage2/99` | ✅ `phone-path/01` | ✅ `native-app/33` |
 | J-PLACE-08 | Refusals: too few incoming Friend marks, one Place per person | ✅ `stage1/54` | ✅ `phone-path/03` | — |
 | J-PLACE-09 | Refusals: same name in the cell, cell full | ◐ unit + integration only | ✅ `phone-path/03` | — |
@@ -93,6 +94,8 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-TALK-04 | Non-matching answer → no conversation for either | ✅ `stage3/11` | ✅ `phone-path/04` | ✅ `native-app/38` |
 | J-TALK-05 | Blocked person's Talks stop arriving | ✅ `stage2/15b` | ✅ `phone-path/04` | ✅ `native-app/38` |
 | J-TALK-06 | A phone and a browser offer each other a Talk right after they meet; each arrives | — | ✅ `phone-path/13` | ◐ `native-app/12` setup |
+| J-TALK-07 | Phone ↔ browser: Talk, match and DM, each side writing once | — | ✅ `phone-path/24` (2026-11-29) | — |
+| J-COMPAT-01 | DMs between a current app and one from before DM acks (v1.0.286): mailbox fallback, shown once | — | ✅ `phone-path/25` (protocol stand-in `window.__test_legacy_dm_v1`, 2026-11-29) | — |
 | J-ANS-01 | Delete my answer from Me: it leaves my Me tab at once; the author's device forgets it and withdraws our conversation ("They deleted their answer") | ✅ `stage2/99-delete-answer-journey` | ✅ `phone-path/11` | ✅ `native-app/44` |
 | **Signed log (OPEN-108)** | | | | |
 | J-GRAPH-01 | After an exchange each device's own event chain verifies and each holds the other's signed acknowledgement | ✅ `stage2/97` | ✅ `phone-path/12` | ✅ `native-app/39` |
@@ -100,7 +103,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | **Chat** | | | | |
 | J-CHAT-01 | A message sent appears on the other person's screen | ✅ `stage2/09` | ✅ `phone-path/02` | ✅ `native-app/37` |
 | J-CHAT-04 | Sending never makes anyone wait: own message at once, Send stays free, arrival within 2 s, even during a slow local save | ✅ `stage2/99-talk-match-chat-journey` | ✅ `phone-path/02` | ✅ `native-app/37` |
-| J-CHAT-02 | Message to someone offline arrives when they come back | ✅ `cross-platform/x6`, `talks-matching/05` | ✅ `phone-path/16` (receiver's app and node stopped, OPEN-122), `phone-path/18` (sender's burst survives a restart) | ✅ `native-app/13` (receiver offline, app running) |
+| J-CHAT-02 | Message to someone offline arrives when they come back | ✅ `cross-platform/x6`, `talks-matching/05` | ✅ `phone-path/16` (receiver's app and node stopped, OPEN-122), `phone-path/18` (sender's burst survives a restart) | ✅ `native-app/13` (receiver offline, app running); ⏳ `native-app/45` (receiver force-stopped, sender killed mid-burst, Wi-Fi off; written 2026-11-29, not yet run) |
 | J-CHAT-03 | A sleeping phone is notified and the message is there on wake | — | — | ✅ `native-app/28` |
 | **TechSupport** | | | | |
 | J-SUPPORT-01 | New user gets the signed greeting | ✅ `stage1/03` | ✅ `phone-path/06` | ✅ `native-app/44` (signature verified on each phone) |
@@ -109,13 +112,14 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-AUTO-01..03 | Auto exchange: a Talk switched to Broadcast reaches people with no send step; *Auto* answers it; replies come back (OPEN-112) | ✅ `stage2/98` | ✅ `phone-path/14` | ✅ `native-app/42` |
 | J-TAGS-01 | Starter tags: each person likes some tags; everyone's Contacts list orders the others by tags in common, with the right counts | ✅ `stage5/starter-tags-similar-people`, `stage2/88` | ✅ `phone-path/15` (2 phones) | ✅ `native-app/43` (4 phones) |
 | J-ROW-01 | Talks row gestures: ✕ / swipe left = Pass, tap / swipe right = Like, long-press selects; same on every row | ◐ `stage1/83-incoming-talk-gesture-actions` (own screen) | ✅ `phone-path/20` (finger swipes; the author gets the match, a Pass sends nothing) | ✅ `native-app/44` (CDP touch on the WebView) |
-| J-LINK-01 | Link two devices of one person; both show the link; history moves; unlink supersedes | ✅ `stage1/71`, `stage2/73-identity-link-mutual`, `74-device-handoff-transfer`, `95-device-sync-continuous` | — | ✅ `cross-platform/x3` (website ↔ phone, in `test:android:full`) |
-| J-DEAL-01 | Buy/sell Talks whose prices overlap match and open a deal conversation | ✅ `stage2/87`, `89`, `stage4/04` | — | — |
+| J-LINK-01 | Link two devices of one person; both show the link; history moves; unlink supersedes | ✅ `stage1/71`, `stage2/73-identity-link-mutual`, `74-device-handoff-transfer`, `95-device-sync-continuous` | ✅ `phone-path/23` (two phones; unlink while one is off, 2026-11-29) | ✅ `cross-platform/x3` (website ↔ phone, in `test:android:full`) |
+| J-DEAL-01 | Buy/sell Talks whose prices overlap match and open a deal conversation | ✅ `stage2/87`, `89`, `stage4/04` | ✅ `phone-path/22` (2026-11-29) | — |
 | J-MAP-01 | Map tab: Places and areas at the right spot; tap opens them | ✅ `mass/06`, `stage1/54-chatroom-tree-and-map` | ◐ `phone-path/01` (Place block) | — |
-| J-DM-02 | A DM arriving elsewhere shows a toast that opens it; the inbox lists senders | ✅ `stage2/73-dm-arrival-toast-navigation`, `78-dm-inbox-affordance`, `stage3/79` | — | ◐ `test:android:dm` (timings only) |
+| J-DM-02 | A DM arriving elsewhere shows a toast that opens it; the inbox lists senders | ✅ `stage2/73-dm-arrival-toast-navigation`, `78-dm-inbox-affordance`, `stage3/79` | ✅ `phone-path/21` (2026-11-29) | ◐ `test:android:dm` (timings only) |
 | J-SHELL-01 | Right after launch every tab and AppBar action responds within budget | ✅ `responsiveness/*` | ✅ `phone-path/10` (hung hub) | ✅ `native-app/41` |
 | J-PERM-01 | Permissions asked in one batch; camera / files / location each work or degrade cleanly | — (needs the Android shell) | — | ✅ `native-app/36`, `26`, `35` |
-| J-ERASE-01 | Erase this device: everything local is gone, after offering to sync first | ✅ `stage1/72`, `stage2/72-sync-before-erase` | — | — |
+| J-ERASE-01 | Erase this device: everything local is gone, after offering to sync first | ✅ `stage1/72`, `stage2/72-sync-before-erase` | ✅ `phone-path/23` (handoff to the other phone gates erase; erased phone gets a new identity, 2026-11-29) | — |
+| J-WEBKIT-01 | WebKit user: first start, Talk, match and chat through the UI, writing and answering | ✅ `browser-matrix/04` (with a Chromium peer; WebKit ↔ WebKit opt-in, see its .md) | — | — |
 
 ### Gaps worth filling next (in order; OPEN-121, 2026-11-26)
 

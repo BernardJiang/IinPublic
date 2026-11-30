@@ -8,3 +8,8 @@ sees the empty Place and enters it again.
 
 Opt-in (`E2E_REAL_ANDROID_PLACE_SMOKE=1`) and destructive (clears app data on the two phones named
 in `NATIVE_APP_ANDROID_SERIALS`). Part of `npm run test:android:release-smoke`.
+
+**J-PLACE-06 (2026-11-29):** while both phones are in the Place, a plain Chromium on the Mac opens
+the app from the same LAN hub (the website route), finds the phone-made Place in its list and
+enters it; phone 1 must show the browser user in its member list, and the browser phone 1.
+`E2E_PLACE_SMOKE_WEB_VIEWER=0` leaves this step out.
