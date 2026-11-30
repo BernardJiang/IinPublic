@@ -21,6 +21,7 @@ describe('architecture boundaries', () => {
     const runtimes = [
       'src/web/app/app-lifecycle-runtime.ts',
       'src/web/app/device-graph-runtime.ts',
+      'src/web/app/durable-recovery-runtime.ts',
       'src/web/app/startup-session-runtime.ts',
       'src/web/app/tech-support-runtime.ts',
       'src/web/services/nearby-connectivity-runtime.ts',

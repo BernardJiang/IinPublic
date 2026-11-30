@@ -41,6 +41,17 @@ its ID.
 
 ## Active maintenance queue — website and Android first
 
+- [ ] **Architecture reliability follow-on (2026-11-29).** Implement and qualify the promoted
+  baseline, durable recovery, internal delivery-state and selective boundary work in
+  `docs/architecture/architecture-improvements-todo.md` A–D. Starting baseline at `fe650875`
+  found journal command-ID collisions in browser tests; the light phase had 48 failures and the
+  overall baseline stopped before phone-path completion. Full-input command IDs and recovery fixes
+  are implemented; focused tests, worker lease recovery, embedded-node restart and a two-device
+  stopped-receiver journey pass. The complete post-change suite failed in several phases; two
+  introduced failures passed on individual reruns after a compatibility fix. Keep the item open
+  until the remaining failures, mixed-version and remaining physical gates have evidence.
+  OPEN-103 migration and OPEN-12 runner provisioning remain separately gated.
+
 - [ ] **OPEN-121 follow-on — Comprehensive end-to-end qualification (2026-11-29).** Extend the
   existing test-speed and coverage work below; this is not a claim that the earlier journeys are
   absent. Use isolated test hubs, reuse shared journeys where practical, assert the outcome on the

@@ -60,6 +60,16 @@ describe('TalkTransportRuntime', () => {
     await expect(runtime.deliver('talk-1', talk(), [{ userId: 'peer-1', stageName: 'Peer' }]))
       .resolves.toBe(false);
     expect(host.offer).not.toHaveBeenCalled();
+    await expect(runtime.deliverWithOutcome('talk-1', talk(), [{ userId: 'peer-1', stageName: 'Peer' }]))
+      .resolves.toBe('retry');
+  });
+
+  it('distinguishes an ineligible audience from temporarily unavailable transport', async () => {
+    const runtime = new TalkTransportRuntime(ports());
+    await expect(runtime.deliverWithOutcome('talk-1', talk(), [])).resolves.toBe('not-applicable');
+    const offline = new TalkTransportRuntime(ports({ ensureMesh: () => null }));
+    await expect(offline.deliverWithOutcome('talk-1', talk(), [{ userId: 'peer-1', stageName: 'Peer' }]))
+      .resolves.toBe('retry');
   });
 
   it('schedules retry after an indeterminate core offer', async () => {

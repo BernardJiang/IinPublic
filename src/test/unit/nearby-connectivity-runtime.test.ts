@@ -50,4 +50,29 @@ describe('NearbyConnectivityRuntime', () => {
     expect(createRuntime).toHaveBeenCalledTimes(2);
     expect(startRuntime).toHaveBeenCalledTimes(2);
   });
+
+  it('does not acknowledge a staged start before the matching identity is available', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(1_000);
+      const handle = createCoreHandler(memoryGraphStore());
+      const core: CoreRequester = (request) => handle(request);
+      await core({ name: 'domain.execute', command: {
+        version: 1, commandId: 'staged-start', aggregateId: 'nearby-runtime', kind: 'stage-effects',
+        intents: [{ kind: 'nearby.apply', action: 'start', identityKey: 'user-1' }],
+      } });
+      let identity: string | null = null;
+      const startRuntime = jest.fn();
+      const runtime = new NearbyConnectivityRuntime<Runtime>({
+        core: () => core, identityKey: () => identity, createRuntime: async (id) => ({ id }),
+        startRuntime, stopRuntime: jest.fn(), refreshRuntime: jest.fn(),
+      });
+      await expect(runtime.drain()).rejects.toThrow('identity is not ready');
+      expect(startRuntime).not.toHaveBeenCalled();
+      identity = 'user-1';
+      jest.setSystemTime(5_000);
+      await expect(runtime.drain()).resolves.toBe(1);
+      expect(startRuntime).toHaveBeenCalledTimes(1);
+    } finally { jest.useRealTimers(); }
+  });
 });

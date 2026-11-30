@@ -3,7 +3,10 @@ import type {
   MailboxPostResult,
 } from '../../core/mailbox-delivery';
 import type { DomainIntent } from '../../core/domain-command-kernel';
+import { domainCommandId } from './domain-command-id';
 import type { CoreRequester } from './node-core-link';
+import { DomainCapabilityProbe } from './domain-capability-probe';
+import { DomainClaimOwner } from './domain-claim-owner';
 
 export type DurableMailboxTransportPorts<SenderKey> = {
   core(): CoreRequester | null;
@@ -20,13 +23,17 @@ export type DurableMailboxTransportPorts<SenderKey> = {
 export class DurableMailboxTransport<SenderKey> implements MailboxDeliveryTransport<SenderKey> {
   private readonly consumerId: string;
   private readonly now: () => number;
-  private capability: Promise<boolean> | null = null;
+  private readonly capability = new DomainCapabilityProbe();
+  private readonly owners: DomainClaimOwner;
   private drainPromise: Promise<number> | null = null;
 
   constructor(private readonly ports: DurableMailboxTransportPorts<SenderKey>) {
     this.consumerId = ports.consumerId ?? `mailbox-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    this.owners = new DomainClaimOwner(this.consumerId);
     this.now = ports.now ?? Date.now;
   }
+
+  resetCapability(): void { this.capability.reset(); }
 
   encryptForRecipient(recipientEpub: string, senderKey: SenderKey, payload: unknown): Promise<string> {
     return this.ports.transport().encryptForRecipient(recipientEpub, senderKey, payload);
@@ -42,7 +49,7 @@ export class DurableMailboxTransport<SenderKey> implements MailboxDeliveryTransp
     if (!core || !(await this.supportsDomainCommands(core))) {
       return this.ports.transport().postEnvelope(params);
     }
-    const commandId = this.commandId(params.id, params.recipientId);
+    const commandId = this.commandId(params);
     const executed = await core({
       name: 'domain.execute',
       command: {
@@ -54,18 +61,19 @@ export class DurableMailboxTransport<SenderKey> implements MailboxDeliveryTransp
       },
     });
     const intentId = executed.intentIds[0];
-    if (!intentId) return { stored: true };
+    if (!intentId) return { stored: true, observation: { state: 'unknown' } };
+    const consumerId = this.owners.next();
     const claimed = await core({
       name: 'domain.pending',
-      consumerId: this.consumerId,
+      consumerId,
       intentId,
       kinds: ['mailbox.deliver'],
       leaseMs: 60_000,
     });
     // Another window owns the live lease, or this idempotent command already completed. Either
     // way the durable core, not this caller, now owns eventual delivery.
-    if (!claimed.length) return { stored: true };
-    return this.deliverClaim(core, claimed[0]!, true);
+    if (!claimed.length) return { stored: true, observation: { state: 'journaled' } };
+    return this.deliverClaim(core, claimed[0]!, true, consumerId);
   }
 
   /** Resume envelopes left pending by a reload or a temporary network failure. */
@@ -81,22 +89,23 @@ export class DurableMailboxTransport<SenderKey> implements MailboxDeliveryTransp
   private async drainOnce(limit: number): Promise<number> {
     const core = this.ports.core();
     if (!core || !(await this.supportsDomainCommands(core))) return 0;
+    const consumerId = this.owners.next();
     const intents = await core({
       name: 'domain.pending',
-      consumerId: this.consumerId,
+      consumerId,
       kinds: ['mailbox.deliver'],
       limit,
       leaseMs: 60_000,
     });
     let stored = 0;
     for (const intent of intents) {
-      const result = await this.deliverClaim(core, intent, false);
+      const result = await this.deliverClaim(core, intent, false, consumerId);
       if (result.stored) stored += 1;
     }
     return stored;
   }
 
-  private async deliverClaim(core: CoreRequester, intent: DomainIntent, immediate: boolean): Promise<MailboxPostResult> {
+  private async deliverClaim(core: CoreRequester, intent: DomainIntent, immediate: boolean, consumerId: string): Promise<MailboxPostResult> {
     if (intent.kind !== 'mailbox.deliver') return { stored: false, error: 'not a mailbox intent' };
     const envelope = intent.envelope as {
       id?: unknown;
@@ -115,27 +124,27 @@ export class DurableMailboxTransport<SenderKey> implements MailboxDeliveryTransp
       if (result.stored) {
         await core({
           name: 'domain.ack',
-          receipt: { intentId: intent.intentId, consumerId: this.consumerId, outcome: 'succeeded' },
+          receipt: { intentId: intent.intentId, consumerId, outcome: 'succeeded' },
         });
-        return result;
+        return { ...result, observation: { state: 'mailbox-stored' } };
       }
-      await this.retry(core, intent, result.error || 'mailbox rejected envelope', immediate);
+      await this.retry(core, intent, result.error || 'mailbox rejected envelope', immediate, consumerId);
       return result;
     } catch (error) {
       const message = String((error as Error)?.message || error);
-      await this.retry(core, intent, message, immediate);
+      await this.retry(core, intent, message, immediate, consumerId);
       this.ports.onError?.('[mailbox] durable intent delivery failed', error);
       return { stored: false, error: message };
     }
   }
 
-  private async retry(core: CoreRequester, intent: DomainIntent, error: string, immediate: boolean): Promise<void> {
+  private async retry(core: CoreRequester, intent: DomainIntent, error: string, immediate: boolean, consumerId: string): Promise<void> {
     const backoff = immediate ? 0 : Math.min(60_000, Math.max(3_000, intent.attempts * 3_000));
     await core({
       name: 'domain.ack',
       receipt: {
         intentId: intent.intentId,
-        consumerId: this.consumerId,
+        consumerId,
         outcome: 'retry',
         error,
         retryAt: this.now() + backoff,
@@ -144,20 +153,12 @@ export class DurableMailboxTransport<SenderKey> implements MailboxDeliveryTransp
   }
 
   private supportsDomainCommands(core: CoreRequester): Promise<boolean> {
-    this.capability ??= core({ name: 'core.capabilities' })
-      .then((result) => Array.isArray(result?.features) && result.features.includes('domain-command-v1'))
-      .catch(() => false);
-    return this.capability;
+    return this.capability.supports(core);
   }
 
-  private commandId(envelopeId: string, recipientId: string): string {
-    const raw = `mailbox:${envelopeId}:${recipientId}`.replace(/[^A-Za-z0-9._:@/-]/g, '_');
-    if (raw.length <= 240) return raw;
-    let hash = 2166136261;
-    for (let i = 0; i < raw.length; i++) {
-      hash ^= raw.charCodeAt(i);
-      hash = Math.imul(hash, 16777619);
-    }
-    return `${raw.slice(0, 220)}:${(hash >>> 0).toString(16)}`;
+  private commandId(envelope: { id: string; recipientId: string; ciphertext: string; ttlMs?: number }): string {
+    // The remote mailbox still deduplicates by envelope ID. Distinct ciphertexts for that same
+    // logical envelope need distinct journal commands because the kernel fingerprints all input.
+    return domainCommandId('mailbox', envelope);
   }
 }

@@ -189,6 +189,8 @@ export function createCoreHandler(store: GraphStore, options: {
         return domain.pending(request);
       case 'domain.ack':
         return domain.ack(request.receipt);
+      case 'domain.diagnostics':
+        return domain.diagnostics(request.limit);
       case 'response.commit':
         if (!graph.graph) throw new Error('this core has no device graph');
         return commitResponse(request.input, { delivery, exchange: graph.graph.exchange, retracted: async (talkId) => (await deletedAt(talkId)) !== null });

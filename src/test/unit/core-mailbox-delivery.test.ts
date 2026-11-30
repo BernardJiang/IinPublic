@@ -26,6 +26,17 @@ function setup(overrides: Partial<MailboxDeliveryPorts<TestKey>> = {}) {
 }
 
 describe('mailbox delivery core', () => {
+  it('preserves the distinction between journal acceptance and mailbox storage', async () => {
+    const { service, transport, events } = setup();
+    transport.postEnvelope.mockResolvedValueOnce({ stored: true, observation: { state: 'journaled' } })
+      .mockResolvedValueOnce({ stored: true, observation: { state: 'mailbox-stored' } });
+    const request = { envelopeId: 'observation', recipientId: 'recipient-1', payload: 'hello' };
+    await expect(service.deliver(request)).resolves.toEqual(expect.objectContaining({ observation: { state: 'journaled' } }));
+    await expect(service.deliver(request)).resolves.toEqual(expect.objectContaining({ observation: { state: 'mailbox-stored' } }));
+    expect(events.filter((event) => event.type === 'stored').map((event) => event.observation)).toEqual([
+      { state: 'journaled' }, { state: 'mailbox-stored' },
+    ]);
+  });
   it('resolves, encrypts and stores an envelope', async () => {
     const { service, ports, transport, events } = setup();
 

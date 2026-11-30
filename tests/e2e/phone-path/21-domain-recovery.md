@@ -1,0 +1,6 @@
+# Embedded-node domain recovery
+
+A synthetic intent is committed and leased in a real embedded node, which is stopped and restarted
+on the same data. The test verifies a new consumer reclaims the expired lease exactly once, completes
+it, and sees only aggregate diagnostics. This tests host restart and lease semantics; it does not
+claim delivery to a remote person or cover Android OS process management.

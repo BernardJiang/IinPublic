@@ -4,6 +4,21 @@ import { DurableNearbyActions } from '../../web/services/durable-nearby-actions'
 import type { CoreRequester } from '../../web/services/node-core-link';
 
 describe('DurableNearbyActions', () => {
+  it('does not fall back on transient capability errors and reprobes a replacement host', async () => {
+    const handle = createCoreHandler(memoryGraphStore());
+    const modern = jest.fn((request) => handle(request)) as unknown as CoreRequester;
+    const old = jest.fn().mockRejectedValue(new Error('unknown request')) as unknown as CoreRequester;
+    let core = old;
+    const execute = jest.fn();
+    const runtime = new DurableNearbyActions({ core: () => core, resume: jest.fn() });
+    await runtime.apply('start', undefined, execute);
+    core = modern;
+    await runtime.apply('refresh', undefined, execute);
+    expect(modern).toHaveBeenCalledWith(expect.objectContaining({ name: 'domain.execute' }));
+    core = jest.fn().mockRejectedValue(new Error('bridge closed')) as unknown as CoreRequester;
+    await expect(runtime.apply('stop', undefined, execute)).rejects.toThrow('bridge closed');
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
   it('stages the desired action before invoking its platform adapter', async () => {
     const handle = createCoreHandler(memoryGraphStore());
     const core: CoreRequester = (request) => handle(request);

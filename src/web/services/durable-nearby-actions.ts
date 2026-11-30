@@ -1,5 +1,7 @@
 import type { DomainIntent } from '../../core/domain-command-kernel';
 import type { CoreRequester } from './node-core-link';
+import { DomainCapabilityProbe } from './domain-capability-probe';
+import { DomainClaimOwner } from './domain-claim-owner';
 
 export type NearbyAction = 'start' | 'stop' | 'refresh';
 
@@ -15,14 +17,18 @@ export type DurableNearbyActionPorts = {
 export class DurableNearbyActions {
   private readonly consumerId: string;
   private readonly now: () => number;
-  private capability: Promise<boolean> | null = null;
+  private readonly capability = new DomainCapabilityProbe();
+  private readonly owners: DomainClaimOwner;
   private sequence = 0;
   private drainPromise: Promise<number> | null = null;
 
   constructor(private readonly ports: DurableNearbyActionPorts) {
     this.consumerId = ports.consumerId ?? `nearby-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    this.owners = new DomainClaimOwner(this.consumerId);
     this.now = ports.now ?? Date.now;
   }
+
+  resetCapability(): void { this.capability.reset(); }
 
   async apply(action: NearbyAction, identityKey: string | undefined, execute: () => Promise<unknown> | unknown): Promise<void> {
     const core = this.ports.core();
@@ -43,14 +49,15 @@ export class DurableNearbyActions {
     });
     const intentId = executed.intentIds[0];
     if (!intentId) return;
+    const consumerId = this.owners.next();
     const claimed = await core({
       name: 'domain.pending',
-      consumerId: this.consumerId,
+      consumerId,
       intentId,
       kinds: ['nearby.apply'],
       leaseMs: 60_000,
     });
-    if (claimed.length) await this.executeClaim(core, claimed[0]!, execute, true);
+    if (claimed.length) await this.executeClaim(core, claimed[0]!, execute, true, consumerId);
   }
 
   drain(limit = 20): Promise<number> {
@@ -65,13 +72,14 @@ export class DurableNearbyActions {
   private async drainOnce(limit: number): Promise<number> {
     const core = this.ports.core();
     if (!core || !(await this.supportsDomainCommands(core))) return 0;
+    const consumerId = this.owners.next();
     const intents = await core({
-      name: 'domain.pending', consumerId: this.consumerId, kinds: ['nearby.apply'], limit, leaseMs: 60_000,
+      name: 'domain.pending', consumerId, kinds: ['nearby.apply'], limit, leaseMs: 60_000,
     });
     let completed = 0;
     for (const intent of intents) {
       if (intent.kind !== 'nearby.apply') continue;
-      await this.executeClaim(core, intent, () => this.ports.resume(intent.action, intent.identityKey), false);
+      await this.executeClaim(core, intent, () => this.ports.resume(intent.action, intent.identityKey), false, consumerId);
       completed += 1;
     }
     return completed;
@@ -82,19 +90,20 @@ export class DurableNearbyActions {
     intent: DomainIntent,
     execute: () => Promise<unknown> | unknown,
     immediate: boolean,
+    consumerId: string,
   ): Promise<void> {
     try {
       await execute();
       await core({
         name: 'domain.ack',
-        receipt: { intentId: intent.intentId, consumerId: this.consumerId, outcome: 'succeeded' },
+        receipt: { intentId: intent.intentId, consumerId, outcome: 'succeeded' },
       });
     } catch (error) {
       await core({
         name: 'domain.ack',
         receipt: {
           intentId: intent.intentId,
-          consumerId: this.consumerId,
+          consumerId,
           outcome: 'retry',
           error: String((error as Error)?.message || error),
           retryAt: this.now() + (immediate ? 0 : Math.min(60_000, Math.max(3_000, intent.attempts * 3_000))),
@@ -106,9 +115,6 @@ export class DurableNearbyActions {
   }
 
   private supportsDomainCommands(core: CoreRequester): Promise<boolean> {
-    this.capability ??= core({ name: 'core.capabilities' })
-      .then((result) => Array.isArray(result?.features) && result.features.includes('domain-command-v1'))
-      .catch(() => false);
-    return this.capability;
+    return this.capability.supports(core);
   }
 }

@@ -3,6 +3,7 @@ import type { CoreChangeSource } from '../../core/core-runtime';
 import { migrateWorkerCoreToNode, type CoreRequester, type NativeNode } from '../services/node-core-link';
 import { OfferBatcher } from '../services/offer-batcher';
 import type { DeviceGraphHostFacade } from './device-graph-host-facade';
+import { DurableRecoveryRuntime } from './durable-recovery-runtime';
 
 type WorkerBridge = CoreChangeSource & { core(request: Parameters<CoreRequester>[0]): ReturnType<CoreRequester> };
 
@@ -16,10 +17,13 @@ export type DeviceGraphConnection = {
 
 /** Owns device-core host arbitration, migration, replay, and core request batching. */
 export class DeviceGraphRuntime {
+  private readonly recovery: DurableRecoveryRuntime;
   constructor(
     private readonly facade: DeviceGraphHostFacade,
-    private readonly ports: { drainDurableWork(): void; log(message: string, error?: unknown): void },
-  ) {}
+    private readonly ports: { drainDurableWork(): void; onHostConnected?(): void; log(message: string, error?: unknown): void },
+  ) { this.recovery = new DurableRecoveryRuntime({ recover: ports.drainDurableWork }); }
+
+  stop(): void { this.recovery.stop(); }
 
   connect(workerBridge: WorkerBridge | null, nativeNode: NativeNode | null): DeviceGraphConnection {
     const worker: CoreRequester | null = workerBridge ? (request) => workerBridge.core(request) : null;
@@ -34,7 +38,8 @@ export class DeviceGraphRuntime {
     const changes = node ? nativeNode?.changes ?? null : workerBridge;
     const core = node ?? worker;
     this.facade.connect(core, changes);
-    this.ports.drainDurableWork();
+    this.ports.onHostConnected?.();
+    if (core) this.recovery.start(); else this.recovery.stop();
     const host = node ? 'app-node' : worker ? 'web-worker' : 'none';
     this.ports.log(`[core] device core host: ${host}`);
     return {

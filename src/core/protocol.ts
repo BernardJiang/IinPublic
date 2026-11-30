@@ -25,10 +25,11 @@ import type {
   DomainExecuteResult,
   DomainIntent,
   DomainIntentReceipt,
+  DomainDiagnostics,
 } from './domain-command-kernel';
 
 export const CORE_PROTOCOL_VERSION = 2;
-export const CORE_CAPABILITIES = ['live-core-changes', 'domain-command-v1'] as const;
+export const CORE_CAPABILITIES = ['live-core-changes', 'domain-command-v1', 'domain-diagnostics-v1'] as const;
 export type CoreCapability = typeof CORE_CAPABILITIES[number];
 
 /**
@@ -48,6 +49,7 @@ export type CoreRequest =
   | { name: 'domain.execute'; command: DomainCommand }
   | { name: 'domain.pending'; consumerId: string; limit?: number; leaseMs?: number; now?: number; intentId?: string; kinds?: DomainIntent['kind'][] }
   | { name: 'domain.ack'; receipt: DomainIntentReceipt }
+  | { name: 'domain.diagnostics'; limit?: number }
   /** Test builds only: hold each serial request (answers, outcomes) this long, as a busy core does. */
   | { name: 'test.slowSerialQueue'; ms: number }
   /** My answer, committed (its version and records) before it is sent. */
@@ -129,6 +131,7 @@ export type CoreResponse<R extends CoreRequest> =
     : R extends { name: 'domain.execute' } ? DomainExecuteResult
     : R extends { name: 'domain.pending' } ? DomainIntent[]
     : R extends { name: 'domain.ack' } ? { ok: true; commandCompleted: boolean }
+    : R extends { name: 'domain.diagnostics' } ? DomainDiagnostics
     : R extends { name: 'response.commit' } ? CommittedResponse
     : R extends { name: 'exchanges.snapshot' } ? ExchangeRecord[]
     : R extends { name: 'exchanges.upsert' } ? { written: number }

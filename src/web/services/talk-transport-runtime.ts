@@ -6,6 +6,7 @@ import { filterTalkPeersByContactPolicy } from '../../shared/talk-contact-policy
 import type { Talk, TalkIntakeFilters, User } from '../../shared/types';
 
 type Receiver = { userId: string; stageName: string };
+export type TalkDeliveryOutcome = 'offered' | 'not-applicable' | 'retry';
 type MeshTalkPort = {
   joinRoom(roomId: string, members: Receiver[]): Promise<unknown>;
   cacheTalkBody(talkId: string, talk: Record<string, unknown>): void;
@@ -44,8 +45,20 @@ export class TalkTransportRuntime {
     onSent?: (sentCount: number) => void,
     together = false,
   ): Promise<boolean> {
+    return (await this.deliverWithOutcome(talkId, talk, members, eligibleReceiverIds, onSent, together)) === 'offered';
+  }
+
+  async deliverWithOutcome(
+    talkId: string,
+    talk: Talk,
+    members: Receiver[],
+    eligibleReceiverIds?: string[],
+    onSent?: (sentCount: number) => void,
+    together = false,
+  ): Promise<TalkDeliveryOutcome> {
     const me = this.ports.currentUser();
-    if (!me?.id || members.length === 0 || this.ports.isExpired(talk)) return false;
+    if (!me?.id) return 'retry';
+    if (members.length === 0 || this.ports.isExpired(talk)) return 'not-applicable';
     const blocked = new Set(me.blockedUserIds ?? []);
     let receiverIds = members
       .map((member) => member.userId)
@@ -61,10 +74,10 @@ export class TalkTransportRuntime {
       this.ports.travelerIds(),
     );
     receiverIds = receiversExcludingAuthor(receiverIds, talk.authorId);
-    if (receiverIds.length === 0) return false;
+    if (receiverIds.length === 0) return 'not-applicable';
 
     const mesh = this.ports.ensureMesh();
-    if (!mesh) return false;
+    if (!mesh) return 'retry';
     const roomId = this.ports.currentRoomId();
     if (roomId && !isPersonalListScope(roomId)) {
       await mesh.joinRoom(roomId, [{ userId: me.id, stageName: me.stageName }, ...members]);
@@ -72,7 +85,7 @@ export class TalkTransportRuntime {
     mesh.cacheTalkBody(talkId, talk as unknown as Record<string, unknown>);
     if (!(await this.ports.ensureGraphDelivery())) {
       this.log('warn', `[graph-link] links are not running: ${talkId} stays pending`);
-      return false;
+      return 'retry';
     }
 
     const request: GraphOfferRequest = {
@@ -87,7 +100,7 @@ export class TalkTransportRuntime {
     const offer = await this.ports.offer(request, together);
     if (!offer?.known) {
       this.ports.retryLater(receiverIds);
-      return false;
+      return 'retry';
     }
     offer.sent.forEach((recipientId) => {
       this.ports.resetRetry(recipientId);
@@ -106,7 +119,7 @@ export class TalkTransportRuntime {
     }
     this.log('info', `Mesh Talk offered: talkId=${talkId} receivers=${offer.sent.length} suppressed=${skipped.length}`);
     onSent?.(offer.sent.length);
-    return true;
+    return 'offered';
   }
 
   private log(level: 'debug' | 'info' | 'warn', message: string, error?: unknown): void {

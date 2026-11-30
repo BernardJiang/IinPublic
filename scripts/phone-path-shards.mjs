@@ -30,6 +30,7 @@ const SECONDS = {
   '18-sent-burst-survives-restart': 65,
   '19-nearby-ring': 50,
   '20-row-gestures': 40,
+  '21-domain-recovery': 45,
 };
 
 export function phonePathShards(files, n) {

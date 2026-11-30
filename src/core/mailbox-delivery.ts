@@ -1,6 +1,9 @@
+import type { DeliveryObservation } from './delivery-observation';
+
 export interface MailboxPostResult {
   stored: boolean;
   error?: string;
+  observation?: DeliveryObservation;
 }
 
 export interface MailboxDeliveryTransport<SenderKey> {
@@ -51,6 +54,7 @@ export type MailboxDeliveryEvent =
       envelopeId: string;
       recipientId: string;
       attempts: number;
+      observation?: DeliveryObservation;
     }
   | {
       type: 'failed';
@@ -62,7 +66,7 @@ export type MailboxDeliveryEvent =
     };
 
 export type MailboxDeliveryResult =
-  | { stored: true; envelopeId: string; recipientId: string; attempts: number }
+  | { stored: true; envelopeId: string; recipientId: string; attempts: number; observation?: DeliveryObservation }
   | { stored: false; envelopeId: string; recipientId: string; attempts: number; error: Error };
 
 function deliveryError(error: unknown): Error {
@@ -129,17 +133,17 @@ export class MailboxDeliveryService<SenderKey> {
     const maxAttempts = Number.isFinite(requestedAttempts) && requestedAttempts > 0 ? requestedAttempts : 1;
     const retryDelayMs = Number.isFinite(requestedDelayMs) && requestedDelayMs > 0 ? requestedDelayMs : 0;
     let lastError = new Error('Mailbox delivery failed');
+    let ciphertext: string | undefined;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
-        const recipientEpub = String(request.recipientEpub || '').trim()
-          || String(await this.ports.resolveRecipientEpub(recipientId, request.knownRecipientEpub)).trim();
-        if (!recipientEpub) throw new Error(`Mailbox recipient key not found for ${recipientId}`);
         const transport = this.ports.transport();
-        const ciphertext = await transport.encryptForRecipient(
-          recipientEpub,
-          senderKey,
-          request.payload,
-        );
+        if (ciphertext === undefined) {
+          const recipientEpub = String(request.recipientEpub || '').trim()
+            || String(await this.ports.resolveRecipientEpub(recipientId, request.knownRecipientEpub)).trim();
+          if (!recipientEpub) throw new Error(`Mailbox recipient key not found for ${recipientId}`);
+          // Reuse the prepared ciphertext so a retry represents the same journaled envelope.
+          ciphertext = await transport.encryptForRecipient(recipientEpub, senderKey, request.payload);
+        }
         const postResult = await transport.postEnvelope({
           id: envelopeId,
           recipientId,
@@ -149,8 +153,12 @@ export class MailboxDeliveryService<SenderKey> {
         if (!postResult.stored) {
           throw new Error(`Mailbox rejected envelope: ${postResult.error || 'unknown error'}`);
         }
-        const result: MailboxDeliveryResult = { stored: true, envelopeId, recipientId, attempts: attempt };
-        this.emit({ type: 'stored', context, envelopeId, recipientId, attempts: attempt });
+        const result: MailboxDeliveryResult = {
+          stored: true, envelopeId, recipientId, attempts: attempt,
+          ...(postResult.observation ? { observation: postResult.observation } : {}),
+        };
+        this.emit({ type: 'stored', context, envelopeId, recipientId, attempts: attempt,
+          ...(postResult.observation ? { observation: postResult.observation } : {}) });
         return result;
       } catch (error) {
         lastError = deliveryError(error);

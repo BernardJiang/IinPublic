@@ -27,6 +27,8 @@ export const PHONE_PATH_SPEC_PORTS = {
   burstPhone: 18195 + OFFSET,
   /** phone-path/19: the third phone of the Nearby ring. */
   ringPhone: 18196 + OFFSET,
+  /** phone-path/21: a leased domain intent survives an embedded-node restart. */
+  domainRecoveryPhone: 18197 + OFFSET,
 } as const;
 
 export type PhonePathOrigin = keyof typeof PHONE_PATH_PORTS;

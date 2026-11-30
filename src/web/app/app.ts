@@ -531,7 +531,7 @@ export class IinPublicApp {
   private readonly durableDelivery = createDurableDeliveryAdapters<GunPair>({
     core: () => this.coreRequest,
     mailbox: () => this.ensureMailboxClient(),
-    talk: (input, onDelivered) => this.deliverTalkToReceiversOverMesh(
+    talk: (input, onDelivered) => this.talkTransport.deliverWithOutcome(
       input.talkId, input.talk, input.receivers, input.eligibleIds, onDelivered, input.batched,
     ),
     log: (message, error) => console.warn(message, error),
@@ -1217,11 +1217,8 @@ export class IinPublicApp {
       repeatGapMs: GRAPH_TAB_REPEAT_GAP_MS,
     });
     this.deviceGraphRuntime = new DeviceGraphRuntime(this.deviceGraphHost, {
-      drainDurableWork: () => {
-        void this.durableDelivery.mailbox.drain().catch(() => undefined);
-        void this.durableDelivery.talks.drain().catch(() => undefined);
-        void this.nearbyRuntime.drain().catch(() => undefined);
-      },
+      onHostConnected: () => this.durableDelivery.resetCapabilities(this.nearbyRuntime),
+      drainDurableWork: () => this.durableDelivery.recover(this.nearbyRuntime),
       log: (message, error) => error === undefined ? console.log(message) : console.warn(message, error),
     });
     this.nearbyRuntime = new NearbyConnectivityRuntime({
@@ -4212,7 +4209,7 @@ export class IinPublicApp {
       context: 'conversation-message',
     });
     if (result.stored) {
-      console.log('[Mailbox] Posted DM envelope', wire.id, 'for', recipientUserId);
+      console.log('[Mailbox] DM envelope accepted:', result.observation?.state ?? 'unknown');
       return true;
     }
     // The message exists only on this device until this works, so surface an exhausted delivery.
@@ -6671,10 +6668,8 @@ export class IinPublicApp {
     }
   }
 
-  /**
-   * Sender-driven mesh delivery for all resolved room receivers.
-   */
-  private async deliverTalkToReceiversOverMesh(
+  /** Sender-driven mesh delivery for all resolved room receivers. */
+  public async deliverTalkToReceiversOverMesh(
     talkId: string,
     talk: Talk,
     members: Array<{ userId: string; stageName: string }>,
@@ -8127,14 +8122,13 @@ export class IinPublicApp {
       pullMembers: (roomId) => this.chatroomService.pullMembersFromPeers(roomId),
       recoverDurableWork: () => {
         void this.drainMailbox().catch(() => {});
-        void this.durableDelivery.mailbox.drain().catch(() => undefined);
-        void this.durableDelivery.talks.drain().catch(() => undefined);
-        void this.nearbyRuntime.drain().catch(() => undefined);
+        this.durableDelivery.recover(this.nearbyRuntime);
       },
       syncBackgroundAgent: () => this.syncNativeBackgroundAgent(),
       replayBackgroundEvents: () => this.replayNativeBackgroundEvents(),
       lockIdentity: () => this.gunService.isIdentityPasswordActive() ? this.gunService.lockIdentityNow() : undefined,
       cleanupTimers: () => {
+        this.deviceGraphRuntime.stop();
         if (this.mailboxPollTimer) clearInterval(this.mailboxPollTimer);
         this.mailboxPollTimer = undefined;
         if (this.deviceSyncTimer) clearInterval(this.deviceSyncTimer);
@@ -8399,8 +8393,8 @@ export class IinPublicApp {
   }
 
   public async manualCleanup(): Promise<void> {
-    // Manually trigger cleanup (for E2E tests where beforeunload may not fire)
     console.log('🧹 Manual cleanup called');
+    this.deviceGraphRuntime.stop();
     this.stopNearbyV3();
     if (this.activeRoomsTimer) clearInterval(this.activeRoomsTimer);
     this.activeRoomsTimer = undefined;

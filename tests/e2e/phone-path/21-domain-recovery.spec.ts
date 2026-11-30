@@ -1,0 +1,52 @@
+/** Host restart and lease recovery against the real embedded-node route, using only synthetic data. */
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+import { closeUsers, openUser, resetPhonePath, startPhoneNode, type JourneyUser, type SpecPhoneNode } from './phone-path-helpers';
+import { PHONE_PATH_PORTS, PHONE_PATH_SPEC_PORTS } from './phone-path-ports';
+
+const core = (page: Page, request: object) => page.evaluate((value) => {
+  const app = (window as any).__iinpublic_app?.getApp?.();
+  if (!app?.coreRequest) throw new Error('embedded device core unavailable');
+  return app.coreRequest(value);
+}, request);
+
+test('a leased intent survives an embedded node restart and is reclaimed once', async ({ browser, request }) => {
+  test.setTimeout(240_000);
+  await resetPhonePath(request);
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-domain-recovery-'));
+  let phone: SpecPhoneNode | undefined;
+  let user: JourneyUser | undefined;
+  try {
+    phone = await startPhoneNode(PHONE_PATH_SPEC_PORTS.domainRecoveryPhone, PHONE_PATH_PORTS.hub, dataDir);
+    user = await openUser(browser, 'Recovery', 'phoneA', { baseUrl: phone.url });
+    const capabilities = await core(user.page, { name: 'core.capabilities' });
+    expect(capabilities.features).toContain('domain-diagnostics-v1');
+    await core(user.page, { name: 'domain.execute', command: {
+      version: 1, commandId: 'phone-recovery-test', aggregateId: 'content:test', kind: 'stage-effects',
+      intents: [{ kind: 'content.fetch', cid: 'private-test-cid', sourceUserId: 'private-test-peer' }],
+    } });
+    expect(await core(user.page, { name: 'domain.pending', consumerId: 'old-window', intentId: 'phone-recovery-test:0', leaseMs: 1000 })).toHaveLength(1);
+    const snapshot = await core(user.page, { name: 'domain.diagnostics' });
+    expect(JSON.stringify(snapshot)).not.toMatch(/private-test|old-window/);
+
+    const context = user.context;
+    await user.page.close();
+    await phone.stop();
+    phone = await startPhoneNode(PHONE_PATH_SPEC_PORTS.domainRecoveryPhone, PHONE_PATH_PORTS.hub, dataDir);
+    user = await openUser(browser, 'Recovery', 'phoneA', { baseUrl: phone.url, context });
+    let claimed: any[] = [];
+    await expect.poll(async () => {
+      claimed = await core(user!.page, { name: 'domain.pending', consumerId: 'new-window', intentId: 'phone-recovery-test:0', leaseMs: 1000 });
+      return claimed.length;
+    }, { timeout: 30_000 }).toBe(1);
+    expect(claimed[0].attempts).toBe(2);
+    await core(user.page, { name: 'domain.ack', receipt: { intentId: 'phone-recovery-test:0', consumerId: 'new-window', outcome: 'succeeded' } });
+    expect(await core(user.page, { name: 'domain.pending', consumerId: 'third-window', intentId: 'phone-recovery-test:0' })).toEqual([]);
+  } finally {
+    await closeUsers(user);
+    await phone?.stop();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});

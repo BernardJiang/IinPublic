@@ -20,7 +20,14 @@ export class NearbyConnectivityRuntime<Runtime> {
   constructor(ports: NearbyConnectivityRuntimePorts<Runtime>) {
     this.actions = new DurableNearbyActions({
       core: ports.core,
-      resume: (action) => action === 'start' ? this.start() : action === 'stop' ? this.stop() : this.refresh(),
+      resume: async (action, identityKey) => {
+        const currentIdentity = ports.identityKey();
+        if (identityKey && currentIdentity !== identityKey) throw new Error('Nearby identity is not ready for replay');
+        if (action === 'start') {
+          if (!currentIdentity || !(await this.start())) throw new Error('Nearby runtime is not ready for replay');
+        } else if (action === 'stop') await this.stop();
+        else await this.refresh();
+      },
       ...(ports.onError ? { onError: ports.onError } : {}),
     });
     this.lifecycle = new NearbyLifecycleEffects({
@@ -37,5 +44,6 @@ export class NearbyConnectivityRuntime<Runtime> {
   start(): Promise<Runtime | null> { return this.lifecycle.start(); }
   stop(): Promise<void> { return this.lifecycle.stop(); }
   refresh(): Promise<void> { return this.lifecycle.refresh(); }
+  resetCapability(): void { this.actions.resetCapability(); }
   drain(limit?: number): Promise<number> { return this.actions.drain(limit); }
 }

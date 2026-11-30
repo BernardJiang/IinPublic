@@ -1,0 +1,47 @@
+# Build and qualification provenance: proposed design
+
+Status: design, 2026-11-29. Runner registration and external release actions remain under OPEN-12
+and owner control. This is not a claim that a particular artifact has passed a release gate.
+
+## Current evidence and limitations
+
+`scripts/stamp-build-id.js` places the same short Git commit and timestamp in web and server
+outputs. Embedded startup warns if those IDs differ. It does not hash the working tree, build
+inputs or outputs; a dirty checkout can therefore have the same stamp as a different build of its
+HEAD. `scripts/generate-web-checksums.js` checks web files, but does not prove which source produced
+them. `release.sh` rejects tracked working-tree edits, while untracked input and toolchain identity
+need separate treatment. The phone-path Playwright config expects a prebuilt `dist/`; the npm
+wrapper builds first, whereas a direct Playwright call can run stale files.
+
+## Proposed artifact record
+
+Build from a clean, immutable source snapshot. A machine-readable manifest records the full source
+commit, source-tree content digest, dirty/untracked-input policy, build command, relevant dependency
+lockfile digests, toolchain versions, platform/ABI, configuration identifiers without secrets, and
+SHA-256 digests of each output. Record failures instead of writing a valid-looking manifest if an
+input, digest or command cannot be verified. Sensitive environment values and signing material
+must never be included. Deterministic/reproducible builds require independent verification; do not
+claim reproducibility merely because a manifest exists.
+
+Test reports reference the exact manifest digest, test command, environment, OS/device version,
+start/end times, failures, skips and physical-device inventory. Before tests start, compare the
+manifest with the source snapshot and actual artifacts. For a dirty developer checkout either build
+from an explicitly hashed snapshot or refuse the run; a Git HEAD hash alone is insufficient.
+Distinguish the debug APK tested on a phone from a separately signed production APK/AAB, and verify
+the relationship between them rather than assuming identical packaging or signing.
+
+## Runner and gate design
+
+- Preflight runner availability, named devices, disk and port isolation, prerequisites and test
+  credentials without printing secrets. Reserve devices and label destructive app-data resets.
+- Use isolated workspaces and per-run ports and output paths; preserve prior reports and capture
+  logs, screenshots and traces on failure. Prevent concurrent runs from deleting one another's
+  artifacts. Apply least privilege and bounded retention to potentially sensitive artifacts.
+- Separate fast unit/integration/browser checks, embedded-node and mixed-version journeys, and
+  opt-in physical Android gates. Report each separately, including skipped or unconfigured suites.
+- Preserve independent gates for unplugged battery measurement, real movement/transit and GPS loss,
+  release-key custody restoration, iOS hardware, and independent security review. Simulated phones,
+  WebKit and USB-attached battery snapshots do not satisfy those gates.
+- Only the owner can promote and provision OPEN-12 runners and authorize release, signing, upload,
+  deployment or publication. Existing release checks remain authoritative until this design is
+  implemented and verified.

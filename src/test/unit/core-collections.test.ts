@@ -136,6 +136,14 @@ describe('a fresh device', () => {
     expect(await handle({ name: 'collection.snapshot', collection: 'myTalks' })).toEqual({ t1: { role: 'created' } });
   });
 
+  it('does not retain the fresh shortcut after a capabilities request', async () => {
+    const store = memoryGraphStore();
+    await new CollectionStore(store).upsert('myTalks', { t1: { role: 'created' } });
+    const handle = createCoreHandler(store, { freshDevice: true, storeTouched: () => false });
+    await handle({ name: 'core.capabilities' });
+    expect(await handle({ name: 'collection.snapshot', collection: 'myTalks' })).toEqual({ t1: { role: 'created' } });
+  });
+
   it('a collection never written reads as empty from its parent listing alone', async () => {
     const store = memoryGraphStore();
     await new CollectionStore(store).upsert('myTalks', { t1: {} });

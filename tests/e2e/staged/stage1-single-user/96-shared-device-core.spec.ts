@@ -79,8 +79,26 @@ for (const dedicated of [false, true]) {
       const otherPair = await SEA.pair();
       expect(await a.evaluate((pair) => (window as any).bridge.login(pair).catch((e: Error) => e.message), otherPair)).toContain('Another identity');
 
+      // A leased external effect cannot be claimed by another tab; after the owner closes and
+      // its lease expires, a surviving tab recovers it without exposing the envelope in diagnostics.
+      await core(a, { name: 'domain.execute', command: {
+        version: 1, commandId: 'cross-tab-recovery', aggregateId: 'mailbox:recovery', kind: 'stage-effects',
+        intents: [{ kind: 'mailbox.deliver', recipientId: 'peer-private', envelope: { ciphertext: 'private-envelope' } }],
+      } });
+      expect(await core(a, { name: 'domain.pending', consumerId: 'window-a', intentId: 'cross-tab-recovery:0', leaseMs: 5000 })).toHaveLength(1);
+      expect(await core(b, { name: 'domain.pending', consumerId: 'window-b', intentId: 'cross-tab-recovery:0' })).toHaveLength(0);
+      const diagnostics = await core(b, { name: 'domain.diagnostics' });
+      expect(diagnostics.activeLeases).toBe(1);
+      expect(JSON.stringify(diagnostics)).not.toMatch(/private-envelope|peer-private|window-a/);
+
       // Closing the first page kills the dedicated owner; followers must recover from disk.
       await a.close();
+      let recovered: any[] = [];
+      await expect.poll(async () => {
+        recovered = await core(b, { name: 'domain.pending', consumerId: 'window-b', intentId: 'cross-tab-recovery:0' }).catch(() => []);
+        return recovered.length;
+      }, { timeout: 30_000, intervals: [500, 1000] }).toBe(1);
+      await core(b, { name: 'domain.ack', receipt: { intentId: 'cross-tab-recovery:0', consumerId: 'window-b', outcome: 'succeeded' } });
       await expect.poll(() => snapshot(b).catch(() => null), { timeout: 30_000 }).toEqual(expected);
       await expect.poll(() => c.evaluate(() => (window as any).bridge.getPrivate('shared-test').catch(() => null)), { timeout: 20_000 }).toEqual({ secret: 'same-owner' });
       await b.evaluate(() => (window as any).bridge.put('local/tab-subscription', { value: 'after-close' }));

@@ -18,6 +18,7 @@ describe('DeviceGraphRuntime', () => {
     expect(drainDurableWork).toHaveBeenCalledTimes(1);
     await facade.current()?.({ name: 'deviceGraph.status' });
     expect(core).toHaveBeenCalledWith({ name: 'deviceGraph.status' });
+    runtime.stop();
   });
 
   it('disconnects the facade cleanly when no core host is available', () => {
