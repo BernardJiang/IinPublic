@@ -22,7 +22,8 @@ const repoRoot = path.resolve(__dirname, '..', '..', '..');
  * `npm run test:e2e:phone-path:slow-hub` adds 400 ms to every hub API call, a mobile network's
  * round trip (src/server/middleware/e2e-latency.ts), on top of the hub's own slow Gun reads.
  *
- * Needs a prebuilt dist/ (`npm run build:embedded`); the npm script does that first.
+ * Needs a prebuilt dist/ (`npm run build:embedded`); the npm script does that first. The global
+ * setup (./artifact-guard.ts) refuses to run if dist/ was built from other sources.
  */
 const hubDelay = process.env.E2E_HUB_API_DELAY_MS ? ` E2E_HUB_API_DELAY_MS=${process.env.E2E_HUB_API_DELAY_MS}` : '';
 const reuse = process.env.E2E_REUSE_SERVERS === '1';
@@ -32,6 +33,7 @@ const shard = process.env.PHONE_PATH_SHARD ? `/shard-${process.env.PHONE_PATH_SH
 export default defineConfig({
   testDir: '.',
   testMatch: /.*\.spec\.ts/,
+  globalSetup: require.resolve('./artifact-guard'),
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: 0,

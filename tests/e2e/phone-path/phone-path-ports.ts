@@ -27,6 +27,8 @@ export const PHONE_PATH_SPEC_PORTS = {
   burstPhone: 18195 + OFFSET,
   /** phone-path/19: the third phone of the Nearby ring. */
   ringPhone: 18196 + OFFSET,
+  /** phone-path/23: the second phone of one person (link, handoff, unlink while it is off). */
+  linkPhone: 18197 + OFFSET,
 } as const;
 
 export type PhonePathOrigin = keyof typeof PHONE_PATH_PORTS;

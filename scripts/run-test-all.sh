@@ -414,6 +414,8 @@ run_phone_path() {
     node scripts/stamp-build-id.js
     node scripts/generate-web-checksums.js
     # PHONE_PATH_SHARDS shards (default 3), each with its own hub and two phone nodes 20 ports
+    # apart from TEST_ALL_PHONE_PATH_PORT_OFFSET (default 0; another checkout running its phone path
+    # on 18180+ blocked two shards on 2026-11-29 — move this run with e.g. 100).
     # apart (the suite uses 18180..18199). Its files ran one at a time for ~18 min alone;
     # Playwright shards whole files here (fullyParallel: false), so specs keep their order.
     # Playwright's --shard splits by test count (9/2/7 min here), so files are dealt to shards
@@ -423,7 +425,7 @@ run_phone_path() {
       files="$(node scripts/phone-path-shards.mjs "$i" "$n")"
       [ -z "$files" ] && continue
       # shellcheck disable=SC2086
-      env -u E2E_BLOB -u E2E_STATIC_WEB_ROOT E2E_PHONE_PATH_PORT_OFFSET=$(( (i-1) * 20 )) PHONE_PATH_SHARD="$i" \
+      env -u E2E_BLOB -u E2E_STATIC_WEB_ROOT E2E_PHONE_PATH_PORT_OFFSET=$(( ${TEST_ALL_PHONE_PATH_PORT_OFFSET:-0} + (i-1) * 20 )) PHONE_PATH_SHARD="$i" \
         npx playwright test --config tests/e2e/phone-path/playwright.config.ts $files \
         >"$LOG_DIR/phone-path-$i.log" 2>&1 &
       pids+=($!)
