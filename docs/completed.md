@@ -2,6 +2,31 @@
 
 Last updated: 2026-11-29
 
+## 2026-11-29 — First-start rename and Nearby test reliability
+
+- Settings could render while boot was still joining a room and capture an absent rename callback;
+  editing the name then silently did nothing. UI handlers now register before identity adoption
+  renders Settings, while early emitted events remain buffered until the existing release point.
+- A browser regression holds room initialization open, renames from Settings, completes startup
+  and verifies the name after reload. The updated debug 1.0.293 APK also passed native-app/44 on
+  P30 and C10 (2.8 min), including rename propagation, signed greeting, answer deletion and swipes.
+- The Nearby link test's final graph-owed update is applied before its simulated clock advances;
+  the previously intermittent case passed 12 consecutive isolated runs. Typecheck, lint and the
+  focused profile, startup and coordinator-budget unit suites passed.
+
+## 2026-11-29 — Merged-branch messaging qualification
+
+- The initial phone-path offline-DM failure after merge `c9535f0b` used stale `dist/` assets:
+  the direct Playwright invocation had skipped the required `npm run build:embedded`. Its log
+  showed the old client marking an unacknowledged frame delivered. This was not a valid test of
+  the merged source.
+- After rebuilding, `phone-path/16` and `phone-path/18` both passed (3.0 min). The offline DM
+  fell back to the mailbox, was ingested after restart, and direct delivery resumed both ways;
+  the sender's message burst also survived a quick restart.
+- Debug 1.0.293 built from the merge passed `native-app/37` on the P30 and C10 (1.8 min): Talk,
+  match and P2P chat completed, with the worst measured DM arrival at 226 ms. This physical
+  journey exercises live chat; the stopped-receiver case was qualified on the phone path above.
+
 ## 2026-11-29 — OPEN-104 closed: host-owned effects and live host views
 
 - The device core is now the shared post-commit authority for revisioned invalidations, complete

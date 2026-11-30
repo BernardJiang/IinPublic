@@ -88,9 +88,16 @@ its ID.
   127.8 → 117.7 test-minutes, 18m44s → 17m31s, all e2e green. stage3/24 had its own bootstrap that
   typed the new name without waiting for the app: with the faster start the name landed while the
   user was still being made and was lost. The spec now waits for app ready; the app race (a rename
-  typed in the first second or two of a new user's first start is lost) is real but minor.
-  Jest flake found: `nearby-v3-link.test.ts` "opens a link to everyone the graph owes" fails ~1 in
-  10 alone on old and new code (a neighbour outlasts its 5 s close budget).
+  typed in the first second or two of a new user's first start was lost). **Fixed 2026-11-29:**
+  register handlers before identity adoption renders Settings; a browser regression holds room
+  initialization open, changes the name and checks it again after reload.
+  **Nearby test flake fixed 2026-11-29:** the last asynchronous graph-owed update could start the
+  warm-link timer after the test advanced its clock. Apply that update before advancing time;
+  the formerly flaky case passed 12 consecutive runs.
+  **Eight-user scroll test repaired 2026-11-29:** its retired Global-room query returned zero and
+  timed out after 90 s even with all seven peers visible. It now checks the current Nearby rows and
+  scroll container; two consecutive runs passed in 1.6 min total. The broader speed and coverage
+  plan and full-suite timing target remain open.
   This is a product start-up gain too: every new web user's first start. Also: `pinStableE2eLocation`
   awaits a full Nearby tick, whose announce swaps wait 15 s per gone neighbour (`SWAP_TIMEOUT_MS`);
   harmless when specs clear the hub between tests, 29 s when they do not.
@@ -144,6 +151,10 @@ its ID.
   **2026-11-26 (debug 1.0.292):** no Bluetooth abort on the C10 or PH-1 (crash buffers cleared
   before, empty after) across native-app/43 on P30, C10, FRD and PH-1, after a P30 + C10 release
   smoke.
+  **2026-11-29 inspection:** C10 crash buffer contains a Bluetooth stack abort on 2026-11-28 at
+  21:07:48, the same vendor HAL `LE_SET_EXTENDED_ADVERTISING_ENABLE` assertion. The circumstances
+  and IinPublic's involvement are unknown; the PH-1 buffer contained no Bluetooth abort in the
+  inspected entries. Continue monitoring rather than close this observation.
 
 ## Paused implementation and field qualification — track, but do not start new features
 

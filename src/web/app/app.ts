@@ -1874,6 +1874,8 @@ export class IinPublicApp {
         ? LocationPrivacy.coordinateFromRegion(region) ?? undefined
         : undefined;
     });
+    // Bind Settings callbacks before initializeUser can render the identity.
+    this.setupEventHandlers();
     await this.startupSession.initializeOnce(Boolean(nativeNode), () => this.initializeUser());
     // Scenario 2 (§16): kick off this device's build-attestation credential + the verifier's
     // published keys, both fire-and-forget — WebAttestationService's own doc comment explains
@@ -1887,9 +1889,7 @@ export class IinPublicApp {
     // Join appropriate chatroom
     await this.initializeChatrooms();
 
-    // Setup event handlers
-    this.setupEventHandlers();
-    // Taps made while booting (before these handlers existed) are delivered now, not dropped.
+    // Release taps buffered during boot.
     this.releaseEarlyUiEvents();
     this.ensureMatchCollectionSession(this.chatroomService.getCurrentChatroomId());
 
