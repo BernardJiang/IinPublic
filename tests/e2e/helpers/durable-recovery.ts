@@ -69,3 +69,61 @@ export async function expectTalkAndNearbyRecoveryAfterLostReceipt(core: CoreRequ
   expect(actions).toEqual(['refresh:synthetic-user', 'refresh:synthetic-user']);
   expect(await core({ name: 'domain.pending', consumerId: 'nearby-receipt-audit', kinds: ['nearby.apply'] })).toEqual([]);
 }
+
+/** Keep the adapters across a page/host replacement, injecting transient capability failures. */
+export function capabilityRecoveryJourney(initialHost: CoreRequester) {
+  let host = initialHost;
+  let failProbe = false;
+  let probes = 0;
+  let commits = 0;
+  let effects = 0;
+  const requester = (async (request: any) => {
+    if (request.name === 'core.capabilities') {
+      probes += 1;
+      if (failProbe) { failProbe = false; throw new Error('injected transient probe failure'); }
+    }
+    if (request.name === 'domain.execute') commits += 1;
+    return host(request);
+  }) as CoreRequester;
+  const mailbox = new DurableMailboxTransport({
+    core: () => requester,
+    transport: () => ({
+      encryptForRecipient: async () => 'synthetic',
+      postEnvelope: async () => { effects += 1; return { stored: true }; },
+    }),
+  });
+  const talk = new DurableTalkDelivery({ core: () => requester, deliver: async () => { effects += 1; return true; } });
+  const nearby = new DurableNearbyActions({ core: () => requester, resume: async () => { effects += 1; } });
+  const send = (phase: string) => [
+    () => mailbox.postEnvelope({ id: `probe-${phase}`, recipientId: 'synthetic-peer', ciphertext: 'synthetic' }),
+    () => talk.deliver({
+      talkId: `probe-${phase}`,
+      talk: { id: `probe-${phase}`, title: 'Synthetic', type: 'survey', questions: [] } as unknown as Talk,
+      receivers: [{ userId: 'synthetic-peer', stageName: 'Synthetic' }],
+    }),
+    () => nearby.apply('refresh', 'synthetic-user', () => { effects += 1; }),
+  ];
+  return {
+    async beforeReplacement(): Promise<void> {
+      for (const run of send('before')) {
+        failProbe = true;
+        const priorEffects = effects;
+        await expect(run()).rejects.toThrow('injected transient probe failure');
+        expect(effects).toBe(priorEffects);
+        await run();
+      }
+      expect(commits).toBe(3);
+      expect(effects).toBe(3);
+    },
+    async afterReplacement(replacement: CoreRequester): Promise<void> {
+      host = replacement;
+      mailbox.resetCapability(); talk.resetCapability(); nearby.resetCapability();
+      const priorProbes = probes;
+      const priorCommits = commits;
+      for (const run of send('after')) await run();
+      expect(probes - priorProbes).toBe(3);
+      expect(commits - priorCommits).toBe(3);
+      expect(effects).toBe(6);
+    },
+  };
+}

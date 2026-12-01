@@ -15,6 +15,8 @@ OPEN-91 P6. The tests use actual worker bundles, Gun and IndexedDB in one browse
 - Both named SharedWorker and the Web Locks/BroadcastChannel dedicated-worker fallback are tested.
 - Each worker also journals retries for mailbox, Talk and Nearby when success receipts are lost.
   The endpoint, Talk offer and Nearby runtime action are simulated.
+- The adapters retry transient capability-probe failures without executing an unjournaled effect,
+  then reprobe and journal again after switching to a surviving tab or replacement owner.
 - A test-only worker-script interception injects a partial journal write. After its first intent
   reaches IndexedDB and the worker stops, each worker mode hides the incomplete command and repairs
   it on retry in a new host.

@@ -8,3 +8,5 @@ It also races conflicting v1 command IDs across aggregates and checks that the p
 cannot acknowledge a reclaimed lease.
 Mailbox, Talk and Nearby adapters also retry against the node after their success receipts are
 lost. Their endpoint, offer and runtime actions are simulated; this is not a remote-peer test.
+The adapters also retry transient capability failures and reprobe after node restart. The app's
+periodic replay timer is stopped in this test so it cannot claim the test's synthetic intents.

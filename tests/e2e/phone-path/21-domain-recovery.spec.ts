@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { closeUsers, openUser, resetPhonePath, startPhoneNode, type JourneyUser, type SpecPhoneNode } from './phone-path-helpers';
 import { PHONE_PATH_PORTS, PHONE_PATH_SPEC_PORTS } from './phone-path-ports';
 import type { CoreRequester } from '../../../src/web/services/node-core-link';
-import { expectMailboxRecoveryAfterLostReceipt, expectTalkAndNearbyRecoveryAfterLostReceipt } from '../helpers/durable-recovery';
+import { capabilityRecoveryJourney, expectMailboxRecoveryAfterLostReceipt, expectTalkAndNearbyRecoveryAfterLostReceipt } from '../helpers/durable-recovery';
 
 const core = (page: Page, request: object) => page.evaluate((value) => {
   const app = (window as any).__iinpublic_app?.getApp?.();
@@ -14,7 +14,7 @@ const core = (page: Page, request: object) => page.evaluate((value) => {
   return app.coreRequest(value);
 }, request);
 
-test('an embedded node recovers a leased intent and retries lost effect receipts', async ({ browser, request }) => {
+test('an embedded node recovers leases, capability probes and lost effect receipts', async ({ browser, request }) => {
   test.setTimeout(240_000);
   await resetPhonePath(request);
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-domain-recovery-'));
@@ -23,6 +23,9 @@ test('an embedded node recovers a leased intent and retries lost effect receipts
   try {
     phone = await startPhoneNode(PHONE_PATH_SPEC_PORTS.domainRecoveryPhone, PHONE_PATH_PORTS.hub, dataDir);
     user = await openUser(browser, 'Recovery', 'phoneA', { baseUrl: phone.url });
+    // The test's adapters own these synthetic intents; the app's periodic replay must not claim
+    // them or send their synthetic peers to the hub while a receipt is deliberately withheld.
+    await user.page.evaluate(() => (window as any).__iinpublic_app.getApp().deviceGraphRuntime.stop());
     const capabilities = await core(user.page, { name: 'core.capabilities' });
     expect(capabilities.features).toContain('domain-diagnostics-v1');
     // Existing v1 callers can race across aggregates; the host must accept only one input.
@@ -41,12 +44,15 @@ test('an embedded node recovers a leased intent and retries lost effect receipts
     expect(await core(user.page, { name: 'domain.pending', consumerId: 'old-window', intentId: 'phone-recovery-test:0', leaseMs: 1000 })).toHaveLength(1);
     const snapshot = await core(user.page, { name: 'domain.diagnostics' });
     expect(JSON.stringify(snapshot)).not.toMatch(/private-test|old-window/);
+    const capabilityJourney = capabilityRecoveryJourney(((value: any) => core(user!.page, value)) as CoreRequester);
+    await capabilityJourney.beforeReplacement();
 
     const context = user.context;
     await user.page.close();
     await phone.stop();
     phone = await startPhoneNode(PHONE_PATH_SPEC_PORTS.domainRecoveryPhone, PHONE_PATH_PORTS.hub, dataDir);
     user = await openUser(browser, 'Recovery', 'phoneA', { baseUrl: phone.url, context });
+    await user.page.evaluate(() => (window as any).__iinpublic_app.getApp().deviceGraphRuntime.stop());
     let claimed: any[] = [];
     await expect.poll(async () => {
       claimed = await core(user!.page, { name: 'domain.pending', consumerId: 'new-window', intentId: 'phone-recovery-test:0', leaseMs: 1000 });
@@ -58,6 +64,7 @@ test('an embedded node recovers a leased intent and retries lost effect receipts
     } })).rejects.toThrow('not leased');
     await core(user.page, { name: 'domain.ack', receipt: { intentId: 'phone-recovery-test:0', consumerId: 'new-window', outcome: 'succeeded' } });
     expect(await core(user.page, { name: 'domain.pending', consumerId: 'third-window', intentId: 'phone-recovery-test:0' })).toEqual([]);
+    await capabilityJourney.afterReplacement(((value: any) => core(user!.page, value)) as CoreRequester);
 
     // The real node accepts journal writes; simulated endpoint and runtime effects succeed, but
     // their success receipts cannot reach the core until each adapter retries.

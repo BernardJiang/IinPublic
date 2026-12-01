@@ -92,6 +92,12 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   earlier out-of-band port run passed the worker cases but failed both app cases. Logs are retained
   with the full-run report. Retrying the host intent is verified; actual peer receipt and radio
   behavior are not established by those simulations.
+- All three adapters also passed a transient capability-failure and reprobe journey: shared-worker
+  tab switch and dedicated-worker owner replacement passed together in 2.7 minutes, and the
+  embedded-node restart passed in 2.4 minutes. The synthetic node test stops periodic app replay
+  to prevent competing consumers from claiming its intents; two earlier diagnostic runs stalled
+  after the node restart and were stopped. Logs are retained with the full-run report. The shared
+  worker stayed alive when its page changed, and effects in this test were simulated.
 - Bounded claim rotation now gives later ready intents a turn when earlier ones continually retry.
   The cursor is separate per kind filter, remains local to the host lifetime, and does not affect
   explicit intent-ID claims; regression tests cover interleaved adapters and repeated retries.

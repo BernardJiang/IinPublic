@@ -5,7 +5,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../../helpers/fixtures';
 import { bootstrapUser } from '../../helpers/talks-matching-flow';
 import { waitForAppReady } from '../../helpers/timing';
-import { expectMailboxRecoveryAfterLostReceipt, expectTalkAndNearbyRecoveryAfterLostReceipt } from '../../helpers/durable-recovery';
+import { capabilityRecoveryJourney, expectMailboxRecoveryAfterLostReceipt, expectTalkAndNearbyRecoveryAfterLostReceipt } from '../../helpers/durable-recovery';
 import type { CoreRequester } from '../../../../src/web/services/node-core-link';
 
 const bridgeBundle = buildSync({
@@ -85,6 +85,8 @@ for (const dedicated of [false, true]) {
       const host = ((request: any) => core(a, request)) as CoreRequester;
       await expectMailboxRecoveryAfterLostReceipt(host);
       await expectTalkAndNearbyRecoveryAfterLostReceipt(host);
+      const capabilityJourney = capabilityRecoveryJourney(host);
+      await capabilityJourney.beforeReplacement();
 
       // A leased external effect cannot be claimed by another tab; after the owner closes and
       // its lease expires, a surviving tab recovers it without exposing the envelope in diagnostics.
@@ -113,6 +115,7 @@ for (const dedicated of [false, true]) {
         recovered = await core(b, { name: 'domain.pending', consumerId: 'window-b', intentId: 'cross-tab-recovery:0' }).catch(() => []);
         return recovered.length;
       }, { timeout: 30_000, intervals: [500, 1000] }).toBe(1);
+      await capabilityJourney.afterReplacement(((request: any) => core(b, request)) as CoreRequester);
       await core(b, { name: 'domain.ack', receipt: { intentId: 'cross-tab-recovery:0', consumerId: 'window-b', outcome: 'succeeded' } });
       await expect.poll(() => snapshot(b).catch(() => null), { timeout: 30_000 }).toEqual(expected);
       await expect.poll(() => c.evaluate(() => (window as any).bridge.getPrivate('shared-test').catch(() => null)), { timeout: 20_000 }).toEqual({ secret: 'same-owner' });
