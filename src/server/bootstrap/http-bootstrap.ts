@@ -321,6 +321,7 @@ export function attachGun(server: HttpServer): any {
   const gun = Gun({
     web: server,
     localStorage: false,
+    ...(process.env.E2E_GUN_MEMORY_ONLY === '1' ? { stats: false } : {}),
     ...(embedded.enabled ? { sharingRelayPeers: upstreamHubPeers } : {}),
     // Embedded nodes always persist on-device (Gun-on-device is source of truth).
     radisk: embedded.enabled ? true : !isolatedGun,

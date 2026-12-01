@@ -186,6 +186,10 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   report-tree hashes against the manifest digest, and reverify a passing record. Unit tests cover
   failed commands, changed reports and artifact mutation. The test command is still responsible
   for selecting the measured artifacts; results are not automatically bound by the full runner.
+- An initial real test-evidence preflight rejected the dependency tree after the test server wrote
+  Gun statistics files into its installed package. The memory-only E2E server now disables those
+  statistics for its three Gun instances; a fresh installation and end-to-end verification are
+  still required to show the dependency tree remains unchanged during a journey.
 
 ## A — Establish the baseline and failure contracts
 

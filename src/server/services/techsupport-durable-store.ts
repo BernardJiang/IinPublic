@@ -68,6 +68,7 @@ export class TechSupportDurableStore {
       axe: false,
       multicast: false,
       radisk: true,
+      ...(process.env.E2E_GUN_MEMORY_ONLY === '1' ? { stats: false } : {}),
       file: this.dataDir,
       localStorage: false,
     });
