@@ -161,6 +161,13 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   rows. The harness served public assets and Gun from the working tree, used working-tree
   dependencies and the updated test file, and did not bind the result automatically to the
   manifest. Logs are retained with the local qualification record; this is partial evidence.
+- A second snapshot build from `8c4e9720` used a fresh `npm ci` installation in the snapshot's
+  parent and passed manifest and 47 web-checksum verification. npm reported blocked lifecycle
+  scripts for several dependencies, including native components; this does not demonstrate that
+  the complete runtime is usable. The capture, manifest and combined install/build log are in
+  `test-logs/qualification-8c4e9720/`; its manifest SHA-256 is
+  `2cdd6e7ce6117ca6095b2978aaf265feec8cc47b43bac220bf5e88e466922471`. That run did not measure
+  the dependency tree or bind tests/Android outputs, so it is not release qualification.
 
 ## A — Establish the baseline and failure contracts
 

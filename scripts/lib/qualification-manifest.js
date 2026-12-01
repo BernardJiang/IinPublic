@@ -33,23 +33,32 @@ function validateBuildInputs(before, metadata) {
   if (before.commit && before.commit !== metadata.commit) throw new Error('Commit differs from source capture');
 }
 
-function completeManifest(before, sourceRoot, artifacts, metadata) {
+function completeManifest(before, sourceRoot, artifacts, metadata, inputs = {}) {
   validateBuildInputs(before, metadata);
+  if (Object.values(inputs).some((measurement) => !validMeasurement(measurement))) throw new Error('Invalid input measurement');
   const source = measureQualificationTree(sourceRoot);
   if (source.sha256 !== before.source.sha256) throw new Error('Source changed during build');
   const names = Object.keys(artifacts).sort();
   if (!names.length || names.some((name) => !name || typeof artifacts[name] !== 'string')) throw new Error('Artifacts are required');
   const outputs = Object.fromEntries(names.map((name) => [name, measureQualificationTree(artifacts[name])]));
   if (measureQualificationTree(sourceRoot).sha256 !== source.sha256) throw new Error('Source changed during measurement');
-  return { version: 1, source, outputs, build: { commit: metadata.commit, command: [...metadata.command], execution: metadata.execution || 'declared' } };
+  return { version: 1, source, inputs, outputs, build: { commit: metadata.commit, command: [...metadata.command], execution: metadata.execution || 'declared' } };
 }
 
-function verifyManifest(manifest, sourceRoot, artifacts) {
+function verifyManifest(manifest, sourceRoot, artifacts, dependencies = {}) {
   if (!manifest || manifest.version !== 1 || !validMeasurement(manifest.source) || !validBuild(manifest.build) || !manifest.outputs
     || typeof manifest.outputs !== 'object' || Array.isArray(manifest.outputs)) throw new Error('Invalid manifest');
   const expectedNames = Object.keys(manifest.outputs).sort();
   if (!expectedNames.length || JSON.stringify(expectedNames) !== JSON.stringify(Object.keys(artifacts).sort())) throw new Error('Artifact set differs');
+  const inputs = manifest.inputs || {};
+  if (typeof inputs !== 'object' || Array.isArray(inputs)
+    || JSON.stringify(Object.keys(inputs).sort()) !== JSON.stringify(Object.keys(dependencies).sort())) throw new Error('Dependency set differs');
   if (measureQualificationTree(sourceRoot).sha256 !== manifest.source.sha256) throw new Error('Source differs');
+  for (const name of Object.keys(inputs)) {
+    if (!validMeasurement(inputs[name]) || measureQualificationTree(dependencies[name], { allowInternalSymlinks: true }).sha256 !== inputs[name].sha256) {
+      throw new Error(`Dependency differs: ${name}`);
+    }
+  }
   for (const name of expectedNames) {
     if (!validMeasurement(manifest.outputs[name]) || measureQualificationTree(artifacts[name]).sha256 !== manifest.outputs[name].sha256) {
       throw new Error(`Artifact differs: ${name}`);

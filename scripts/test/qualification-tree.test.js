@@ -32,4 +32,8 @@ test('rejects missing trees, non-directory roots and symbolic links', (t) => {
   assert.throws(() => measureQualificationTree(path.join(root, 'file')), /root must be a directory/);
   fs.symlinkSync('file', path.join(root, 'link'));
   assert.throws(() => measureQualificationTree(root), /Symbolic link/);
+  const internal = measureQualificationTree(root, { allowInternalSymlinks: true });
+  assert.equal(internal.entries.find((entry) => entry.path === 'link').target, 'file');
+  fs.symlinkSync(os.tmpdir(), path.join(root, 'external'));
+  assert.throws(() => measureQualificationTree(root, { allowInternalSymlinks: true }), /External symbolic link/);
 });

@@ -63,7 +63,9 @@ the relationship between them rather than assuming identical packaging or signin
 
 The local runner's retained reports are a first step only. `scripts/lib/qualification-tree.js`
 provides a tested deterministic tree measurement primitive (paths, types, permissions and content;
-links and special files are rejected). `scripts/lib/qualification-manifest.js` adds pre/post tree
+links and special files are rejected for source and output trees). Declared dependency trees may
+contain links that resolve within that same tree; their link targets and contents are measured.
+`scripts/lib/qualification-manifest.js` adds pre/post tree
 comparison, named output measurements, exclusive manifest publication and remeasurement checks.
 `scripts/lib/qualification-source.js` can materialize and measure a specified committed Git
 archive in a new directory, excluding working-tree edits and untracked files and rejecting
@@ -80,12 +82,13 @@ the snapshot, capture record, artifacts and manifest must be outside one another
 ```sh
 node scripts/qualification-evidence.js capture --repo . --snapshot /tmp/source-snapshot --capture /tmp/source-capture.json
 # Build the intended artifacts from the captured source using an independently isolated toolchain.
-node scripts/qualification-evidence.js complete --capture /tmp/source-capture.json --snapshot /tmp/source-snapshot --artifact web=/tmp/web-output --manifest /tmp/build-manifest.json -- npm run build:embedded
-node scripts/qualification-evidence.js verify --repo . --snapshot /tmp/source-snapshot --artifact web=/tmp/web-output --manifest /tmp/build-manifest.json
+node scripts/qualification-evidence.js build --capture /tmp/source-capture.json --snapshot /tmp/source-snapshot --dependency modules=/tmp/node_modules --artifact web=/tmp/web-output --manifest /tmp/build-manifest.json -- node scripts/build-qualification-output.js
+node scripts/qualification-evidence.js verify --repo . --snapshot /tmp/source-snapshot --dependency modules=/tmp/node_modules --artifact web=/tmp/web-output --manifest /tmp/build-manifest.json
 ```
 
-The command after `--` is a declaration recorded in the manifest: this tool does **not** execute
-it when using `complete`. The `build` action in place of `complete` runs that argument-vector
+The example requires an appropriately installed external dependency tree and an absolute
+`IINPUBLIC_BUILD_OUTPUT` environment variable matching the declared output path. The command
+after `--` is only a declaration when using `complete`. The `build` action runs that argument-vector
 command with the snapshot as its working directory, and publishes a manifest only after it exits
 successfully and the snapshot still matches. The opt-in `build:qualification-output` writes web
 and server outputs under an absolute `IINPUBLIC_BUILD_OUTPUT`; an external-output build from the
@@ -98,6 +101,12 @@ outputs are in `/tmp/iinpublic-snapshot-build.SK6x2t`; the capture, manifest and
 also retained in `test-logs/qualification-8f228642/`. The manifest SHA-256 is
 `6a62c32a906ceebbe3daf03539e31c3da08a32bb8cdc024d555f84afadc96222`. The archive's own build
 stamp used its local fallback because the snapshot has no `.git`; the manifest records the commit.
+A second snapshot build from `8c4e9720` used a fresh parent-directory `npm ci` and also passed
+manifest and 47 web-checksum verification. npm blocked several dependency lifecycle scripts,
+including native components; the dependency tree and toolchain were not measured and runtime
+usability was not established. Its capture, manifest and log are retained in
+`test-logs/qualification-8c4e9720/` (manifest SHA-256
+`2cdd6e7ce6117ca6095b2978aaf265feec8cc47b43bac220bf5e88e466922471`).
 The manifest distinguishes `executed` from `declared`; neither proves that a command actually read
 the snapshot or produced the supplied artifacts. Do not put credentials or secret configuration in
 the recorded command. A capture represents the selected commit, not dirty working-tree changes. This local
