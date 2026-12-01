@@ -79,8 +79,15 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   and deduplicates the envelope. The node journey passed in 52 seconds and the full worker spec
   passed all four cases with the static-server setup (1.1 minutes); logs are retained with the
   later full-run report below. An earlier webpack-dev-server run passed the two worker cases but
-  failed the two app-tab cases with API 404s. The separate stopped-receiver journey tests real
+  failed the two app-tab cases with API 404s; its port offset exceeded the bundle's test port band.
+  The separate stopped-receiver journey tests real
   delivery; these checks do not yet inject the combined failure through a real endpoint and receiver.
+- The same three hosts also passed lost-receipt injections for Talk and Nearby adapters, with
+  simulated Talk offers and runtime actions. The embedded-node journey passed in 1.4 minutes;
+  the complete worker spec passed four cases in 1.6 minutes with a supported port offset. An
+  earlier out-of-band port run passed the worker cases but failed both app cases. Logs are retained
+  with the full-run report. Retrying the host intent is verified; actual peer receipt and radio
+  behavior are not established by those simulations.
 - Bounded claim rotation now gives later ready intents a turn when earlier ones continually retry.
   The cursor is separate per kind filter, remains local to the host lifetime, and does not affect
   explicit intent-ID claims; regression tests cover interleaved adapters and repeated retries.

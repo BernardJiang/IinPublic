@@ -13,8 +13,8 @@ OPEN-91 P6. The tests use actual worker bundles, Gun and IndexedDB in one browse
 - Closing the first tab preserves the remaining tabs' data and restores their sessions when the
   storage owner or worker session changes. Deletions and acknowledged writes survive reopening.
 - Both named SharedWorker and the Web Locks/BroadcastChannel dedicated-worker fallback are tested.
-- Each worker also journals a mailbox retry after a simulated endpoint accepts an envelope but its
-  success receipt is lost. The endpoint and its deduplication are simulated.
+- Each worker also journals retries for mailbox, Talk and Nearby when success receipts are lost.
+  The endpoint, Talk offer and Nearby runtime action are simulated.
 - Normal app startup in two tabs preserves identity, both tabs' confirmed edits, and private access
   after the first tab closes. Simultaneous first startup must create only one device identity.
 - An author ledger command in one app tab appears in the other tab's synchronous view without
