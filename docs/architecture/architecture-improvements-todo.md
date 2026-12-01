@@ -70,6 +70,10 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 - Failure injection showed that a thrown replay or receipt could strand other already-claimed
   mailbox, Talk or Nearby intents. The adapters now continue each batch independently; focused
   tests verify later work completes and failed work stays pending or leased for a later retry.
+- A two-process integration test now injects a partial journal write through the native
+  Gun/Radisk storage adapter, restarts the process and verifies that retry repairs the command
+  before either effect can be claimed. Injection through the complete worker and node routes
+  remains outstanding.
 - Bounded claim rotation now gives later ready intents a turn when earlier ones continually retry.
   The cursor is separate per kind filter, remains local to the host lifetime, and does not affect
   explicit intent-ID claims; regression tests cover interleaved adapters and repeated retries.
