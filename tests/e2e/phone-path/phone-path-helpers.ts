@@ -4,7 +4,9 @@
  * call takes the same route it takes on a real phone: WebView → embedded node → hub relay.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
+import * as fs from 'node:fs';
 import * as net from 'node:net';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { injectIdbClear } from '../helpers/clear-database';
@@ -347,7 +349,23 @@ export async function backdatePlace(request: APIRequestContext, roomId: string, 
   expect(found, 'the hub did not know the Place to backdate').toBe(true);
 }
 
-export type SpecPhoneNode = { url: string; stop: () => Promise<void> };
+/**
+ * A spec phone node's data folder: fixed per name and port under $TMPDIR/iinpublic-e2e-phone and
+ * wiped here, so a killed run leaves nothing new behind (owner rule 2026-11-27: no mkdtemp).
+ */
+export function specDataDir(name: string, port: number): string {
+  const dir = path.join(os.tmpdir(), 'iinpublic-e2e-phone', `${name}-${port}`);
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+export type SpecPhoneNode = {
+  url: string;
+  stop: () => Promise<void>;
+  /** The node dies at once (SIGKILL, no shutdown work), like a crash or the OS killing the app. */
+  kill: () => Promise<void>;
+};
 
 /**
  * Start a phone node of the spec's own (scripts/e2e-phone-node.mjs) on `port`, relaying to the hub
@@ -374,8 +392,12 @@ async function freePort(): Promise<number> {
   });
 }
 
-export async function startPhoneNode(requestedPort: number, hubPort: number, dataDir?: string): Promise<SpecPhoneNode> {
-  const repoRoot = path.resolve(__dirname, '..', '..', '..');
+/**
+ * Start a phone node the spec owns. `root` runs another checkout's build instead (its own
+ * scripts/e2e-phone-node.mjs and dist/), e.g. a released version for a mixed-version journey.
+ */
+export async function startPhoneNode(requestedPort: number, hubPort: number, dataDir?: string, root?: string): Promise<SpecPhoneNode> {
+  const repoRoot = root ?? path.resolve(__dirname, '..', '..', '..');
   // A fixed port can be held by something outside the suite (an adb forward to a test phone, a
   // node left by a killed run): the node then died with EADDRINUSE as "exit 7" (2026-11-07).
   // Callers use `url`, so a free port serves as well.
@@ -403,10 +425,10 @@ export async function startPhoneNode(requestedPort: number, hubPort: number, dat
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
-  const stop = async () => {
+  const end = async (signal: NodeJS.Signals) => {
     if (child.exitCode != null) return;
     const exited = new Promise((resolve) => child.once('exit', resolve));
-    child.kill('SIGTERM');
+    child.kill(signal);
     await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 10_000))]);
     if (child.exitCode == null) child.kill('SIGKILL');
     // The port must be free before the node is started again.
@@ -414,5 +436,6 @@ export async function startPhoneNode(requestedPort: number, hubPort: number, dat
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
   };
-  return { url, stop };
+  // SIGUSR2: scripts/e2e-phone-node.mjs SIGKILLs the node itself, then exits.
+  return { url, stop: () => end('SIGTERM'), kill: () => end('SIGUSR2') };
 }

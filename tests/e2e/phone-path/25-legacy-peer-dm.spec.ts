@@ -8,12 +8,24 @@
  *   current → old: Alice gets no ack, so after 5 s her app also queues the DM to the mailbox. Bob
  *     has it live AND from the mailbox, and must show it exactly once — also after his app restarts.
  *   old → current: Bob's DM reaches Alice once; her ack is ignored without harm.
+ *
+ * With PHONE_PATH_LEGACY_ROOT=<checkout of v1.0.286 with `npm run build:embedded` done>, Bob runs the
+ * real released build instead of the stand-in: his phone node and web bundle come from that
+ * checkout (its dist/), against the current hub, and his "restart" stops and starts that node on
+ * the same data.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { waitForMessageVisible } from '../helpers/fast-dm-setup';
 import type { TestActor } from '../helpers/test-actor';
 import { matchIntoConversation, reopenConversationFromContacts } from '../journeys/talk-match-chat-journey';
-import { closeUsers, openUser, resetPhonePath, userId, type JourneyUser } from './phone-path-helpers';
+import {
+  closeUsers, openUser, resetPhonePath, specDataDir, startPhoneNode, userId, type JourneyUser, type OpenUserOptions,
+} from './phone-path-helpers';
+import { PHONE_PATH_PORTS, PHONE_PATH_SPEC_PORTS } from './phone-path-ports';
+
+/** A checkout of the old release with its dist/ built; unset → the protocol stand-in. */
+const LEGACY_ROOT = process.env.PHONE_PATH_LEGACY_ROOT || '';
+const BOB_LABEL = LEGACY_ROOT ? 'Bob (real v1.0.286)' : 'Bob (v1.0.286 DMs)';
 
 const actor = (user: JourneyUser): TestActor => ({ id: user.label, runtime: 'browser', page: user.page });
 
@@ -52,20 +64,33 @@ async function send(page: Page, text: string): Promise<void> {
 test.describe('Mixed versions: a current phone and one without DM acks', () => {
   let alice: JourneyUser | undefined;
   let bob: JourneyUser | undefined;
+  let legacyNode: { url: string; stop: () => Promise<void> } | undefined;
+  let legacyDataDir = '';
+
+  /** Bob's phone: the real old build's node, or phone B with the stand-in flag. */
+  async function openBob(browser: Parameters<typeof openUser>[0], extra: OpenUserOptions = {}): Promise<JourneyUser> {
+    if (!LEGACY_ROOT) return openUser(browser, BOB_LABEL, 'phoneB', { ...extra, legacyDmV1: true });
+    legacyNode = await startPhoneNode(PHONE_PATH_SPEC_PORTS.legacyPhone, PHONE_PATH_PORTS.hub, legacyDataDir, LEGACY_ROOT);
+    const user = await openUser(browser, BOB_LABEL, 'phoneB', { ...extra, baseUrl: legacyNode.url });
+    return { ...user, releasePhone: async () => { await legacyNode?.stop(); legacyNode = undefined; } };
+  }
 
   test.beforeEach(async ({ request }) => {
     await resetPhonePath(request);
+    if (LEGACY_ROOT) legacyDataDir = specDataDir('legacy', PHONE_PATH_SPEC_PORTS.legacyPhone);
   });
 
   test.afterEach(async () => {
     await closeUsers(alice, bob);
     alice = bob = undefined;
+    await legacyNode?.stop();
+    legacyNode = undefined;
   });
 
   test('current → old goes live and by mailbox and shows once; old → current shows once', async ({ browser }) => {
     test.setTimeout(420_000);
     alice = await openUser(browser, 'Alice', 'phoneA');
-    bob = await openUser(browser, 'Bob (v1.0.286 DMs)', 'phoneB', { legacyDmV1: true });
+    bob = await openBob(browser);
     const aliceNotices = dmNotices(alice.page);
     const bobDrains = mailboxDrains(bob.page);
     await matchIntoConversation(actor(alice), actor(bob));
@@ -94,7 +119,7 @@ test.describe('Mixed versions: a current phone and one without DM acks', () => {
     const context = bob.context;
     await bob.page.close();
     await bob.releasePhone?.();
-    bob = await openUser(browser, 'Bob (v1.0.286 DMs)', 'phoneB', { context, legacyDmV1: true });
+    bob = await openBob(browser, { context });
     expect(await userId(bob.page)).toBe(bobId);
     await reopenConversationFromContacts(bob.page, aliceId);
     await waitForMessageVisible(bob.page, toOld, 60_000);

@@ -7,13 +7,11 @@
  * message each way is acknowledged over WebRTC, not left to the mailbox (OPEN-122 cause 3).
  */
 import * as fs from 'node:fs';
-import * as os from 'node:os';
-import * as path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { waitForMessageVisible } from '../helpers/fast-dm-setup';
 import type { TestActor } from '../helpers/test-actor';
 import { reopenConversationFromContacts, talkMatchChatJourney } from '../journeys/talk-match-chat-journey';
-import { closeUsers, openUser, resetPhonePath, startPhoneNode, userId, type JourneyUser, type SpecPhoneNode } from './phone-path-helpers';
+import { closeUsers, openUser, resetPhonePath, startPhoneNode, userId, type JourneyUser, type SpecPhoneNode, specDataDir } from './phone-path-helpers';
 import { PHONE_PATH_PORTS, PHONE_PATH_SPEC_PORTS } from './phone-path-ports';
 
 const actor = (user: JourneyUser): TestActor => ({ id: user.label, runtime: 'browser', page: user.page });
@@ -61,7 +59,7 @@ test.describe('A message to a phone that is off', () => {
 
   test.beforeEach(async ({ request }) => {
     await resetPhonePath(request);
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-phone-offline-chat-'));
+    dataDir = specDataDir('offline-chat', PHONE_PATH_SPEC_PORTS.offlineChatPhone);
   });
 
   test.afterEach(async () => {

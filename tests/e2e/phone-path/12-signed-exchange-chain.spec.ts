@@ -7,13 +7,12 @@
  * real phones native-app/39.
  */
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { tamperRadataDir } from '../helpers/radisk-tamper';
 import { expectSignedExchange, expectTamperReported } from '../journeys/signed-exchange-chain-journey';
 import { talkMatchChatJourney } from '../journeys/talk-match-chat-journey';
-import { closeUsers, openUser, resetPhonePath, startPhoneNode, userId, type JourneyUser, type SpecPhoneNode } from './phone-path-helpers';
+import { closeUsers, openUser, resetPhonePath, startPhoneNode, userId, type JourneyUser, type SpecPhoneNode, specDataDir } from './phone-path-helpers';
 import { PHONE_PATH_PORTS, PHONE_PATH_SPEC_PORTS } from './phone-path-ports';
 
 test.describe('Signed exchange chain on the phone route (OPEN-108)', () => {
@@ -24,7 +23,7 @@ test.describe('Signed exchange chain on the phone route (OPEN-108)', () => {
 
   test.beforeEach(async ({ request }) => {
     await resetPhonePath(request);
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-phone-chain-'));
+    dataDir = specDataDir('chain', PHONE_PATH_SPEC_PORTS.chainPhone);
   });
 
   test.afterEach(async () => {

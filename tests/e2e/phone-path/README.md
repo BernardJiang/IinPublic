@@ -27,8 +27,12 @@ two phone nodes 20 ports apart, and prints every test's duration at the end. One
 suite took 52.8 min (2026-11-29). The global setup (`artifact-guard.ts`) refuses to run when
 `dist/` was built from other sources than those on disk (`PHONE_PATH_ALLOW_STALE_BUILD=1` skips it).
 
-Specs 03 and 05 start extra phone nodes of their own (`startPhoneNode`, ports 18190–18199): one
-whose hub is down, and one restarted on the same data dir.
+Several specs start extra phone nodes of their own (`startPhoneNode`, `PHONE_PATH_SPEC_PORTS`,
+18185–18199): one whose hub is down, one restarted on the same data dir (`specDataDir`, a fixed
+folder under `$TMPDIR/iinpublic-e2e-phone`), one killed outright (`kill()`, SIGKILL, phone-path/26).
+`startPhoneNode(port, hub, dir, root)` runs another checkout's build: phone-path/25 with
+`PHONE_PATH_LEGACY_ROOT=<checkout of v1.0.286, npm run build:embedded done>` puts Bob on the real
+released app instead of the protocol stand-in.
 
 One person, one phone: since OPEN-91 P5 a node is the device's one Gun and core, signed in as one
 owner, so `openUser` never puts two people on the same node. The first person opened on

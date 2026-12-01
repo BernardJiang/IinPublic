@@ -37,6 +37,7 @@ const SECONDS = {
   '23-linked-devices-handoff-erase': 63,
   '24-phone-browser-match-chat': 75,
   '25-legacy-peer-dm': 82,
+  '26-sender-killed-after-burst': 70,
 };
 
 export function phonePathShards(files, n) {
