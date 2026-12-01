@@ -59,9 +59,13 @@ test('runs a build in the snapshot and refuses a failed or source-mutating build
   assert.equal(fs.existsSync(marker), false);
   assert.notEqual(run(...args, 'process.exit(3)').status, 0);
   assert.equal(fs.existsSync(manifest), false);
-  const buildCode = `require('fs').writeFileSync(${JSON.stringify(path.join(output, 'bundle'))}, require('fs').readFileSync('input'))`;
+  const buildCode = `const f=require('fs');f.writeFileSync(${JSON.stringify(path.join(output, 'bundle'))},f.readFileSync('input'));f.writeFileSync(${JSON.stringify(path.join(output, 'build-env.json'))},JSON.stringify({commit:process.env.IINPUBLIC_QUALIFICATION_COMMIT,time:process.env.SOURCE_DATE_EPOCH}))`;
   assert.equal(run(...args, buildCode).status, 0);
   assert.equal(JSON.parse(fs.readFileSync(manifest, 'utf8')).build.execution, 'executed');
+  const buildEnv = JSON.parse(fs.readFileSync(path.join(output, 'build-env.json'), 'utf8'));
+  const captured = JSON.parse(fs.readFileSync(capture, 'utf8'));
+  assert.equal(buildEnv.commit, captured.commit);
+  assert.equal(buildEnv.time, String(captured.commitTime));
   assert.match(JSON.parse(fs.readFileSync(manifest, 'utf8')).build.toolchain.launcher.sha256, /^[a-f0-9]{64}$/);
   const verify = ['verify', '--repo', repo, '--manifest', manifest, '--snapshot', snapshot, '--artifact', `web=${output}`, '--dependency', `modules=${deps}`];
   assert.equal(run(...verify).status, 0);

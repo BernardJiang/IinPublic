@@ -96,7 +96,10 @@ working tree passed web checksum verification and produced the server entry poin
 requires artifacts outside the snapshot. It inherits the caller's environment and does not isolate
 the toolchain. Executed-build records measure the launcher before and after, and record the OS,
 architecture and evidence runner's Node version. Verification checks those again; other system
-programs and inherited environment values are not measured. A snapshot build from commit `8f228642` succeeded and its manifest
+programs and inherited environment values are not measured. For newly executed builds, the tool
+also passes the captured commit and its commit time to the build, and verification checks that
+time against a fresh Git archive. The web and server stamps use that commit and time; those stamps
+remain identifiers rather than trust proofs. A snapshot build from commit `8f228642` succeeded and its manifest
 and web checksums verified; it used the existing working-tree `node_modules` through a symlink in
 the snapshot's parent, so it is not an isolated or release-qualified build. The snapshot and
 outputs are in `/tmp/iinpublic-snapshot-build.SK6x2t`; the capture, manifest and build log are

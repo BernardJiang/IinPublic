@@ -17,6 +17,8 @@ function captureCommittedSource(repo, destination, revision = 'HEAD') {
   const cwd = path.resolve(repo);
   const commit = String(run('git', ['rev-parse', '--verify', `${revision}^{commit}`], { cwd, encoding: 'utf8' })).trim();
   if (!/^[a-f0-9]{40,64}$/.test(commit)) throw new Error('Invalid commit identity');
+  const commitTime = Number(String(run('git', ['show', '-s', '--format=%ct', commit], { cwd, encoding: 'utf8' })).trim());
+  if (!Number.isSafeInteger(commitTime) || commitTime < 0) throw new Error('Invalid commit time');
   // Refuse types that could cause extraction to escape the tree or omit submodule contents.
   const tree = run('git', ['ls-tree', '-r', '-z', '--full-tree', commit], { cwd });
   const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -34,7 +36,7 @@ function captureCommittedSource(repo, destination, revision = 'HEAD') {
   const target = path.resolve(destination);
   fs.mkdirSync(target); // Refuse to reuse or overwrite any existing directory.
   run('tar', ['-xf', '-', '-C', target], { input: archive });
-  return { version: 1, commit, source: measureQualificationTree(target) };
+  return { version: 1, commit, commitTime, source: measureQualificationTree(target) };
 }
 
 module.exports = { captureCommittedSource };

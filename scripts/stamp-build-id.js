@@ -32,6 +32,8 @@ const repoRoot = path.resolve(__dirname, '..');
 const buildOutputRoot = process.env.IINPUBLIC_BUILD_OUTPUT ? path.resolve(process.env.IINPUBLIC_BUILD_OUTPUT) : path.join(repoRoot, 'dist');
 
 function resolveBuildId() {
+  const qualificationCommit = process.env.IINPUBLIC_QUALIFICATION_COMMIT;
+  if (qualificationCommit && /^[a-f0-9]{40,64}$/.test(qualificationCommit)) return qualificationCommit.slice(0, 12);
   try {
     const sha = execSync('git rev-parse --short HEAD', { cwd: repoRoot, stdio: ['ignore', 'pipe', 'ignore'] })
       .toString()

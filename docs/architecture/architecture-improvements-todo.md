@@ -177,6 +177,9 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 - The local workflow now also measures the executed build's launcher and records platform, OS
   release and evidence-runner Node version, checking those on verification. It does not yet bind
   other system tools, environment values or Android artifacts.
+- New executed snapshot builds pass the captured commit and commit time to the build; matching
+  web/server stamps use those values, and verification compares the time with Git. Focused tests
+  passed; the earlier snapshot artifacts used local fallback stamps and were not rebuilt.
 - A build from commit `ad9bdb10` passed source, dependency, launcher and 47 web-checksum
   verification. Its manifest SHA-256 is
   `4b32d0e1e63cbe310c699db907a2b3aafbf6e46403c7073fdb98e6bf4c8f216c`; local records are in

@@ -16,6 +16,7 @@ function validBuild(metadata) {
   return metadata && typeof metadata.commit === 'string' && /^[a-f0-9]{40,64}$/.test(metadata.commit)
     && Array.isArray(metadata.command) && metadata.command.length > 0
     && metadata.command.every((v) => typeof v === 'string' && v.length > 0)
+    && (metadata.sourceDateEpoch === undefined || (Number.isSafeInteger(metadata.sourceDateEpoch) && metadata.sourceDateEpoch >= 0))
     && (metadata.execution === undefined || metadata.execution === 'declared' || metadata.execution === 'executed');
 }
 
@@ -44,6 +45,7 @@ function completeManifest(before, sourceRoot, artifacts, metadata, inputs = {}) 
   if (measureQualificationTree(sourceRoot).sha256 !== source.sha256) throw new Error('Source changed during measurement');
   return { version: 1, source, inputs, outputs, build: {
     commit: metadata.commit, command: [...metadata.command], execution: metadata.execution || 'declared',
+    ...(metadata.sourceDateEpoch !== undefined ? { sourceDateEpoch: metadata.sourceDateEpoch } : {}),
     ...(metadata.toolchain ? { toolchain: metadata.toolchain } : {}),
   } };
 }

@@ -52,6 +52,7 @@ function verifyEvidence(options, manifest) {
   try {
     const committed = captureCommittedSource(options['--repo'], path.join(temp, 'source'), manifest.build.commit);
     if (committed.source.sha256 !== manifest.source.sha256) throw new Error('Source does not match declared commit archive');
+    if (manifest.build.sourceDateEpoch !== undefined && committed.commitTime !== manifest.build.sourceDateEpoch) throw new Error('Source date does not match declared commit');
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 }
 
@@ -90,7 +91,10 @@ function main(args) {
       dependencies = Object.fromEntries(Object.entries(options.dependencies).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
         .map(([name, target]) => [name, measureQualificationTree(target, { allowInternalSymlinks: true })]));
       const executable = measureExecutable(command[0], options['--snapshot']);
-      const result = spawnSync(executable.path, command.slice(1), { cwd: options['--snapshot'], stdio: 'inherit' });
+      if (!Number.isSafeInteger(before.commitTime) || before.commitTime < 0) throw new Error('Committed source time is required for an executed build');
+      metadata.sourceDateEpoch = before.commitTime;
+      const env = { ...process.env, IINPUBLIC_QUALIFICATION_COMMIT: before.commit, SOURCE_DATE_EPOCH: String(before.commitTime) };
+      const result = spawnSync(executable.path, command.slice(1), { cwd: options['--snapshot'], stdio: 'inherit', env });
       if (result.error || result.status !== 0) throw new Error(`Build command failed: ${result.error?.message || result.status}`);
       if (JSON.stringify(measureExecutable(executable.path).measurement) !== JSON.stringify(executable.measurement)) throw new Error('Build executable changed during build');
       metadata.toolchain = { launcher: executable.measurement, platform: process.platform, arch: process.arch, osRelease: os.release(), evidenceNode: process.version };
