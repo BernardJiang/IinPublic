@@ -213,8 +213,13 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   cross-browser, isolated and mass phases passed. Heavy staged passed 12 and failed the known
   taxi-listing case. Phone-path passed 25, failed the signed exchange-chain and automatic
   exchange cases, and skipped two opt-in mixed-version cases. The archived report and phase logs
-  are in `test-logs/run-20261201-000215-21127.ch28Nv/`; the two phone failures need isolated
-  investigation. This was not a clean full-suite result.
+  are in `test-logs/run-20261201-000215-21127.ch28Nv/`. The two phone failures passed in a
+  subsequent isolated run (2.5 minutes; log retained with the full run), so their full-run causes
+  remain unresolved. This was not a clean full-suite result.
+- Follow-up taxi diagnostics waited for the target room and a connected neighbor, then tried the
+  app's peer warm-up path. In both cases the selected Talk still did not appear at the receiver;
+  the diagnostic logs are retained with the full run. Those probes did not fix or establish the
+  cause of the failed finalization case, and the original regression test remains unchanged.
 - Interrupting a separate runner exposed orphaned test servers. Its cleanup now terminates owned
   descendant trees, including phone/build phases, and clears reaped PIDs; a focused test and a
   deliberately interrupted runner both showed its processes exiting and its lock being released.
