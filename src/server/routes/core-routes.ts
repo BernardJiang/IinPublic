@@ -41,8 +41,34 @@ async function directoryBytes(dir: string): Promise<number | undefined> {
   }
 }
 
-/** Longer than radisk's write batch (`until`, 250 ms), so a test wipe never races a queued write. */
+/** Give earlier writes time to enter Radisk's queue before inspecting it. */
 const RADISK_FLUSH_WAIT_MS = 1000;
+
+/**
+ * Radisk's page queue contains the callbacks it invokes after a batched write reaches storage.
+ * A fixed sleep is not a flush: a page may have been queued just before the sleep ended. Observe
+ * those acknowledgments, including batches queued while waiting, before clearing the test store.
+ * This is a test-reset aid, not a general shutdown or durability guarantee.
+ */
+export async function waitForRadiskTestBatches(rad: any, timeoutMs = 15_000): Promise<void> {
+  if (!rad?.disk) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Radisk test reset timed out waiting for queued writes')), timeoutMs);
+  });
+  try {
+    for (;;) {
+      const queues = Object.values(rad.disk).flatMap((page: any) => Array.isArray(page?.Q) ? [page.Q as Array<(error?: unknown) => void>] : []);
+      if (!queues.length) return;
+      const acknowledgments = queues.map((queue) => new Promise<void>((resolve, reject) => {
+        queue.push((error) => error ? reject(new Error(`Radisk test reset write failed: ${String(error)}`)) : resolve());
+      }));
+      await Promise.race([Promise.all(acknowledgments), timeout]);
+    }
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 /** A node whose Gun has never stored anything (no radata yet): snapshots are empty until a write. */
 function freshDataDir(dataDir: string): boolean {
@@ -126,14 +152,15 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
       // them: Gun's memory, radisk's write queue and parsed-file cache, and this node's radata
       // (under its data dir, which the hub's clear of radata under cwd may not reach).
       forgetDeviceSouls(gun);
-      // Writes still queued when the files go would recreate them: let radisk flush first
-      // (it batches for `until`, 250 ms by default).
+      // Writes still queued when the files go can recreate them. The embedded node batches for
+      // one second by default, and a sleep of that duration alone can end before its latest batch.
       await new Promise((resolve) => setTimeout(resolve, RADISK_FLUSH_WAIT_MS));
+      const rad = (Radisk as any).has?.[String((gun as any)?._?.opt?.file ?? 'radata')];
+      await waitForRadiskTestBatches(rad);
       if (fs.existsSync(dataDir)) {
         fs.rmSync(radata, { recursive: true, force: true });
         fs.mkdirSync(radata, { recursive: true });
       }
-      const rad = (Radisk as any).has?.[String((gun as any)?._?.opt?.file ?? 'radata')];
       if (rad) rad.disk = {};
       forgetDeviceSouls(gun);
       runtime.replace(createCoreHandler(store(), {

@@ -44,6 +44,10 @@ test.describe('Signed exchange chain on the phone route (OPEN-108)', () => {
     const bobActor = { id: 'Bob', runtime: 'browser' as const, page: bob.page };
     const [aliceId, bobId] = [await userId(alice.page), await userId(bob.page)];
 
+    // A shared phone must start this journey without the preceding owner's signed events.
+    const initial = await bob.page.evaluate(async () => (window as any).__iinpublic_app.getApp().coreRequest({ name: 'graph.status' }));
+    expect(initial?.chain?.ok).toBe(true);
+
     // A real exchange through the app: Alice's Talk, Bob's matching answer, the conversation.
     await talkMatchChatJourney(aliceActor, bobActor);
     await expectSignedExchange(aliceActor, aliceId, bobActor, bobId);

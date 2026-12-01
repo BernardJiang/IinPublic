@@ -214,8 +214,15 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   taxi-listing case. Phone-path passed 25, failed the signed exchange-chain and automatic
   exchange cases, and skipped two opt-in mixed-version cases. The archived report and phase logs
   are in `test-logs/run-20261201-000215-21127.ch28Nv/`. The two phone failures passed in a
-  subsequent isolated run (2.5 minutes; log retained with the full run), so their full-run causes
-  remain unresolved. This was not a clean full-suite result.
+  subsequent isolated run (2.5 minutes; log retained with the full run). The full-run automatic
+  exchange failure remains unresolved, and this was not a clean full-suite result.
+- The reconnect journey followed by the signed-chain journey reproduced the chain failure: old
+  event IDs returned after the shared test node's reset, and instrumentation found a Radisk batch
+  still queued after the existing one-second wait. The test reset now waits for queued batch
+  acknowledgments and fails on errors or timeout. Unit checks cover a subsequent queued batch and
+  failure paths; the reconnect-then-chain sequence passed in 1.7 minutes with a new initial-chain
+  assertion (`phone-chain-reset-followup.log` in that run directory). This test-only reset aid is
+  not a general node shutdown or durability guarantee, and a new full-suite run is still needed.
 - Follow-up taxi diagnostics waited for the target room and a connected neighbor, then tried the
   app's peer warm-up path. In both cases the selected Talk still did not appear at the receiver;
   the diagnostic logs are retained with the full run. Those probes did not fix or establish the

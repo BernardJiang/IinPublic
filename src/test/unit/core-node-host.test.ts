@@ -4,7 +4,7 @@ import os from 'os';
 import path from 'path';
 import express from 'express';
 import request from 'supertest';
-import { localNodeToken, registerCoreRoutes } from '../../server/routes/core-routes';
+import { localNodeToken, registerCoreRoutes, waitForRadiskTestBatches } from '../../server/routes/core-routes';
 import { createCoreHandler } from '../../core/core-handler';
 import { memoryGraphStore } from '../../core/graph-store';
 import { migrateWorkerCoreToNode, type CoreRequester } from '../../web/services/node-core-link';
@@ -57,6 +57,39 @@ describe('the node core route', () => {
     expect(localNodeToken({ IINPUBLIC_CORE_TOKEN: 'short' })).toBe('');
     expect(localNodeToken({ IINPUBLIC_BACKGROUND_AGENT_TOKEN: TOKEN })).toBe(TOKEN);
     expect(localNodeToken({ IINPUBLIC_CORE_TOKEN: TOKEN, IINPUBLIC_BACKGROUND_AGENT_TOKEN: 'x'.repeat(40) })).toBe(TOKEN);
+  });
+
+  it('waits for queued Radisk writes, including a batch queued while the first flushes', async () => {
+    type Ack = (error?: unknown) => void;
+    const first: Ack[] = [];
+    const second: Ack[] = [];
+    const rad: { disk: Record<string, { Q: Ack[] }> } = { disk: { first: { Q: first } } };
+    let finished = false;
+    const waiting = waitForRadiskTestBatches(rad, 1000).then(() => { finished = true; });
+    expect(first).toHaveLength(1);
+    delete rad.disk.first;
+    rad.disk.second = { Q: second };
+    first[0]!();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(finished).toBe(false);
+    expect(second).toHaveLength(1);
+    delete rad.disk.second;
+    second[0]!();
+    await waiting;
+    expect(finished).toBe(true);
+  });
+
+  it('fails a test reset when a Radisk batch never acknowledges', async () => {
+    await expect(waitForRadiskTestBatches({ disk: { page: { Q: [] } } }, 10)).rejects.toThrow('timed out');
+  });
+
+  it('fails a test reset when a queued Radisk write fails', async () => {
+    const queue: Array<(error?: unknown) => void> = [];
+    const waiting = waitForRadiskTestBatches({ disk: { page: { Q: queue } } }, 1000);
+    queue[0]!('disk error');
+    await expect(waiting).rejects.toThrow('Radisk test reset write failed: disk error');
   });
 });
 
