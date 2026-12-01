@@ -130,11 +130,15 @@ set, or that a test used those artifacts.
 
 The `test` action can run a command after verifying the build manifest and write a separate test
 record containing the manifest digest, command, launcher, environment identifiers, start/end,
-exit status, integrity result and hashes of explicitly named report directories. It checks the
+exit status, integrity result and hashes of explicitly named report directories. With an explicit
+`--playwright-json` path inside a report directory, it also records expected, skip, unexpected and
+flaky counts, requires a newly created valid report, and rejects a run with no expected results or
+unexpected failures. It checks the
 build evidence again afterward, writes a failed record for a failed command or changed evidence,
 and exits nonzero. `verify-test` checks a passing record and its named reports against the current
-manifest and trees. Report contents must carry any pass/fail/skip counts; the tool does not infer
-them or prove that the command selected the named artifacts. Neither record is signed, and neither
+manifest and trees, including any recorded Playwright summary. Other report formats must carry
+their own pass/fail/skip counts. The tool cannot prove that the command selected the named
+artifacts. Neither record is signed, and neither
 action is integrated with the full suite or a release gate.
 
 At commit `ec497241`, a fresh dependency install and snapshot build produced manifest SHA-256

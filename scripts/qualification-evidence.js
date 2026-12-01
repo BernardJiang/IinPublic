@@ -27,7 +27,7 @@ function parseArgs(args) {
       if (at < 1 || at === value.length - 1 || Object.hasOwn(group, name)) throw new Error('Invalid or duplicate named path');
       Object.defineProperty(group, name, { value: value.slice(at + 1), enumerable: true });
     } else {
-      if (!['--repo', '--revision', '--snapshot', '--capture', '--manifest', '--record'].includes(key) || Object.hasOwn(options, key)) throw new Error(`Unknown or duplicate option ${key}`);
+      if (!['--repo', '--revision', '--snapshot', '--capture', '--manifest', '--record', '--playwright-json'].includes(key) || Object.hasOwn(options, key)) throw new Error(`Unknown or duplicate option ${key}`);
       options[key] = value;
     }
   }
@@ -61,17 +61,29 @@ function overlaps(a, b) {
   return !relative || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 }
 
+function playwrightSummary(filename, reports) {
+  const match = Object.entries(reports).find(([, root]) => overlaps(root, filename) && path.resolve(root) !== path.resolve(filename));
+  if (!match) throw new Error('Playwright JSON must be inside a declared report directory');
+  const [report, root] = match;
+  const doc = JSON.parse(fs.readFileSync(filename, 'utf8'));
+  const stats = doc.stats;
+  const keys = ['expected', 'skipped', 'unexpected', 'flaky'];
+  if (!stats || keys.some((key) => !Number.isSafeInteger(stats[key]) || stats[key] < 0) || !Array.isArray(doc.errors)) throw new Error('Invalid Playwright JSON summary');
+  return { format: 'playwright-json', report, path: path.relative(root, filename).split(path.sep).join('/'),
+    ...Object.fromEntries(keys.map((key) => [key, stats[key]])), errors: doc.errors.length };
+}
+
 function main(args) {
   const action = args.shift();
   const { options, command } = parseArgs(args);
   if (action === 'capture') {
     requireOptions(options, ['--repo', '--snapshot', '--capture']);
-    if (command.length || Object.keys(options.artifacts).length || Object.keys(options.dependencies).length || Object.keys(options.reports).length || options['--manifest'] || options['--record']) throw new Error('Unexpected capture arguments');
+    if (command.length || Object.keys(options.artifacts).length || Object.keys(options.dependencies).length || Object.keys(options.reports).length || options['--manifest'] || options['--record'] || options['--playwright-json']) throw new Error('Unexpected capture arguments');
     const capture = captureCommittedSource(options['--repo'], options['--snapshot'], options['--revision']);
     console.log(`Captured ${capture.commit}; record SHA-256 ${writeManifest(options['--capture'], capture)}`);
   } else if (action === 'complete' || action === 'build') {
     requireOptions(options, ['--capture', '--snapshot', '--manifest']);
-    if (options['--repo'] || options['--revision'] || options['--record'] || Object.keys(options.reports).length) throw new Error('Unexpected build arguments');
+    if (options['--repo'] || options['--revision'] || options['--record'] || options['--playwright-json'] || Object.keys(options.reports).length) throw new Error('Unexpected build arguments');
     const before = JSON.parse(fs.readFileSync(options['--capture'], 'utf8'));
     const metadata = { commit: before.commit, command, execution: action === 'build' ? 'executed' : 'declared' };
     validateBuildInputs(before, metadata);
@@ -106,7 +118,7 @@ function main(args) {
     console.log(`Manifest SHA-256 ${writeManifest(options['--manifest'], manifest)}`);
   } else if (action === 'verify') {
     requireOptions(options, ['--repo', '--snapshot', '--manifest']);
-    if (command.length || options['--capture'] || options['--revision'] || options['--record'] || Object.keys(options.reports).length) throw new Error('Unexpected verify arguments');
+    if (command.length || options['--capture'] || options['--revision'] || options['--record'] || options['--playwright-json'] || Object.keys(options.reports).length) throw new Error('Unexpected verify arguments');
     const manifest = JSON.parse(fs.readFileSync(options['--manifest'], 'utf8'));
     verifyEvidence(options, manifest);
     console.log('Measured source and artifact trees match the manifest and committed archive');
@@ -117,7 +129,15 @@ function main(args) {
     const protectedRoots = [options['--snapshot'], ...Object.values(options.artifacts), ...Object.values(options.dependencies)];
     const writable = [options['--record'], ...Object.values(options.reports)];
     if (writable.some((target) => protectedRoots.some((root) => overlaps(root, target) || overlaps(target, root)))) throw new Error('Test records and reports must be outside measured trees');
+    const reportRoots = Object.values(options.reports);
+    if (reportRoots.some((root, index) => reportRoots.slice(index + 1).some((other) => overlaps(root, other) || overlaps(other, root)))
+      || reportRoots.some((root) => overlaps(root, options['--record']))) throw new Error('Report directories and test record must not overlap');
     for (const target of Object.values(options.reports)) if (!fs.statSync(target).isDirectory()) throw new Error('Report directory is required');
+    if (options['--playwright-json']) {
+      const filename = options['--playwright-json'];
+      if (!reportRoots.some((root) => overlaps(root, filename) && path.resolve(root) !== path.resolve(filename))) throw new Error('Playwright JSON must be inside a declared report directory');
+      if (fs.existsSync(filename)) throw new Error('Playwright JSON report already exists');
+    }
     const manifestBytes = fs.readFileSync(options['--manifest']);
     const manifest = JSON.parse(manifestBytes);
     verifyEvidence(options, manifest);
@@ -128,22 +148,26 @@ function main(args) {
     const finishedAt = new Date().toISOString();
     let integrity = 'verified';
     let reports = {};
+    let summary;
     try {
       if (crypto.createHash('sha256').update(fs.readFileSync(options['--manifest'])).digest('hex') !== manifestSha256) throw new Error('Manifest changed');
       if (JSON.stringify(measureExecutable(launcher.path).measurement) !== JSON.stringify(launcher.measurement)) throw new Error('Test launcher changed');
       verifyEvidence(options, manifest);
       reports = Object.fromEntries(Object.entries(options.reports).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
         .map(([name, target]) => [name, measureQualificationTree(target)]));
+      if (options['--playwright-json']) summary = playwrightSummary(options['--playwright-json'], options.reports);
     } catch { integrity = 'failed'; }
-    const passed = !result.error && result.status === 0 && integrity === 'verified';
+    const passed = !result.error && result.status === 0 && integrity === 'verified'
+      && (!summary || (summary.expected > 0 && summary.unexpected === 0 && summary.errors === 0));
     const record = { version: 1, manifestSha256, command, launcher: launcher.measurement,
       platform: process.platform, arch: process.arch, osRelease: os.release(), evidenceNode: process.version,
-      startedAt, finishedAt, exitCode: result.status, signal: result.signal, integrity, result: passed ? 'passed' : 'failed', reports };
+      startedAt, finishedAt, exitCode: result.status, signal: result.signal, integrity, result: passed ? 'passed' : 'failed', reports,
+      ...(summary ? { summary } : {}) };
     console.log(`Test evidence SHA-256 ${writeManifest(options['--record'], record)} (${record.result})`);
     if (!passed) process.exitCode = 1;
   } else if (action === 'verify-test') {
     requireOptions(options, ['--repo', '--snapshot', '--manifest', '--record']);
-    if (command.length || options['--capture'] || options['--revision']) throw new Error('Unexpected verify-test arguments');
+    if (command.length || options['--capture'] || options['--revision'] || options['--playwright-json']) throw new Error('Unexpected verify-test arguments');
     const bytes = fs.readFileSync(options['--manifest']);
     const manifest = JSON.parse(bytes);
     const record = JSON.parse(fs.readFileSync(options['--record'], 'utf8'));
@@ -157,6 +181,13 @@ function main(args) {
     verifyEvidence(options, manifest);
     for (const name of names) {
       if (!validMeasurement(record.reports[name]) || measureQualificationTree(options.reports[name]).sha256 !== record.reports[name].sha256) throw new Error(`Test report differs: ${name}`);
+    }
+    if (record.summary) {
+      const summary = record.summary;
+      if (summary.format !== 'playwright-json' || !Object.hasOwn(options.reports, summary.report) || typeof summary.path !== 'string'
+        || path.isAbsolute(summary.path) || summary.path.split('/').some((part) => !part || part === '.' || part === '..')) throw new Error('Invalid test summary');
+      const actual = playwrightSummary(path.join(options.reports[summary.report], summary.path), options.reports);
+      if (JSON.stringify(actual) !== JSON.stringify(summary) || actual.expected < 1 || actual.unexpected || actual.errors) throw new Error('Test summary differs or has no expected results');
     }
     console.log('Test record, reports and build evidence match');
   } else {

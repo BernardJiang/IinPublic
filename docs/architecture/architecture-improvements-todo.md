@@ -190,6 +190,9 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   report-tree hashes against the manifest digest, and reverify a passing record. Unit tests cover
   failed commands, changed reports and artifact mutation. The test command is still responsible
   for selecting the measured artifacts; results are not automatically bound by the full runner.
+  An optional Playwright JSON summary records expected, skip, unexpected and flaky counts and
+  rejects stale reports, unexpected failures and runs without an expected result. Expected results
+  can include tests marked as expected failures, so the full report still needs review.
 - An initial real test-evidence preflight rejected the dependency tree after the test server wrote
   Gun statistics files into its installed package. The memory-only E2E server now disables those
   statistics for its three Gun instances. A fresh `npm ci` snapshot build at `ec497241` and the
