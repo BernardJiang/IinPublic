@@ -115,7 +115,9 @@ test.describe('Android release smoke: Places on two phones', () => {
       // J-PLACE-06: a website user finds the phone-made Place and enters it; phone 1 sees them.
       webBrowser = await chromium.launch({ headless: process.env.PW_HEADED !== '1' });
       web = await openUser(webBrowser, 'Web', 'hub', {
-        baseUrl: `http://${lanIp()}:${HUB_PORT}`,
+        // 127.0.0.1, not the LAN address: Chromium gives plain http on a LAN IP no WebCrypto (not a
+        // secure context), and the app stays blank. Same hub the phones use.
+        baseUrl: `http://127.0.0.1:${HUB_PORT}`,
         coords: { latitude: RELEASE_HUB_LOCATION.latitude, longitude: RELEASE_HUB_LOCATION.longitude },
       });
       await enterRoomFromList(web.page, placeId);

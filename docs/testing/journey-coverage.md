@@ -80,7 +80,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-PLACE-03 | Another user (another phone) finds it in their list and enters | ✅ `stage2/99` | ✅ `phone-path/01` | ✅ `native-app/33` |
 | J-PLACE-04 | Both see each other in the Place | ✅ `stage2/99` | ✅ `phone-path/01` | ✅ `native-app/33` |
 | J-PLACE-05 | Everyone leaves; the empty Place is still listed for others | ✅ `stage2/99` | ✅ `phone-path/01` | ✅ `native-app/33` |
-| J-PLACE-06 | A plain web user sees a Place made on a phone | ✅ `stage2/99` (made in a browser, seen by a user who opens the app later) | ✅ `phone-path/01` | ⏳ `native-app/33` (a Mac browser enters the phone's Place; written 2026-11-29, not yet run) |
+| J-PLACE-06 | A plain web user sees a Place made on a phone | ✅ `stage2/99` (made in a browser, seen by a user who opens the app later) | ✅ `phone-path/01` | ✅ `native-app/33` (a Mac browser enters the phone's Place; P30 + C10, 2026-11-30) |
 | J-PLACE-07 | An empty Place can be entered again | ✅ `stage2/99` | ✅ `phone-path/01` | ✅ `native-app/33` |
 | J-PLACE-08 | Refusals: too few incoming Friend marks, one Place per person | ✅ `stage1/54` | ✅ `phone-path/03` | — |
 | J-PLACE-09 | Refusals: same name in the cell, cell full | ◐ unit + integration only | ✅ `phone-path/03` | — |

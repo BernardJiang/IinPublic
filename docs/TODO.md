@@ -131,8 +131,12 @@ its ID.
       unit test); mass/04 → 05 now peaks at 206 MB (was 6–8 GB). Open: why those puts carry no
       state after `clear-database` on a memory-only hub.
     - Run 7 with all of the above: **clean, 21m28s** (light 681 s, phone path 526 s, mass 357 s).
-    - Still owed: the physical runs (`native-app/45`, the web viewer in `33`: Honor FCP not
-      connected), J-PLACE-08..12 on phones, the outbox fix above.
+    - Real phones, P30 + C10 on 1.0.293 debug: `native-app/33` passes (the web viewer now opens
+      the hub on 127.0.0.1: on the LAN address Chromium gives plain http no WebCrypto and the page
+      stayed blank). `native-app/45`: the stopped receiver passes; the sender killed after 5
+      messages fails like `phone-path/26` (receiver had 1 of 5 after 4 min); Wi-Fi-off not reached.
+    - Still owed: J-PLACE-08..12 on phones, the outbox fix above (owner approved 2026-11-30), then
+      `native-app/45` again.
 
 - [ ] **OPEN-121 — Faster tests with more coverage (owner, 2026-11-26).** Baseline (test:all
   2026-11-25): 23.5 min wall; 419 browser results = 128 test-minutes. The critical path is the
