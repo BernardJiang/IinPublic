@@ -165,3 +165,17 @@ until expiry when the host cannot accept its receipt. Untargeted claims rotate p
 a full batch of immediately retrying work does not indefinitely hide later intents; the in-memory
 cursor is lost on restart. Older v1 clients can still reuse an owner across attempts, so their late
 receipts cannot always be distinguished from a later lease by that same owner.
+
+## Qualification evidence and remaining gaps
+
+| Failure or transition | Evidence | Remaining qualification |
+| --- | --- | --- |
+| Transient capability probe and replacement | Focused tests exercise all three adapters; definite older-host fallback is also covered. | A probe-failure/replacement sequence has not been demonstrated end to end for every adapter on both hosts. |
+| Partial journal write and host replacement | The kernel test interrupts intent writes and retries after replacement; browser shared/dedicated workers and the embedded-node journey reclaim a lease after the owner exits. | The partial-write injection itself has not been repeated through both real host implementations. |
+| Contention, expiry, backoff and late receipts | Kernel and adapter tests cover competing claims, expired leases, backoff and late receipts; the embedded-node test rejects a previous owner's late receipt. | Older clients that reuse a consumer ID retain an ambiguity across attempts; one older build was tested, not every supported version. |
+| Remote acceptance before a lost receipt | Mailbox unit tests simulate a lost success receipt and repeated post; a stopped-node journey replays the same encrypted envelope and checks one receiver-visible message. | That combination has not been failure-injected on both real hosts for mailbox, Talk and Nearby. Offer acceptance is not peer receipt. |
+| Initiating page exits | Both worker modes stage and lease an intent, close the owner tab and recover it from a surviving tab. | Recovery after all pages close depends on a future active runtime; no background execution is promised. |
+| Physical and long-running behavior | Two Android devices passed the stopped-receiver journey. | Long-run retry throughput and unplugged battery/field measurements remain separate gates. |
+
+These are scoped observations, not a proof of exactly-once delivery. The open B checklist items
+remain open until their host-specific failure cases and mixed-version limits are addressed.
