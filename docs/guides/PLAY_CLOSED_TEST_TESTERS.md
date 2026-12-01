@@ -14,7 +14,7 @@ Started 2026-11-26. Google Play requires a personal developer account to run a c
 | Account for swaps | iinpublic2026@gmail.com (also the feedback address; opted in to IinPublic itself 2026-11-29) |
 | Tester groups on the Alpha track | iinpublic-beta-testers, plus testers-community@googlegroups.com (published 2026-11-28) |
 | Group owner | the owner's personal Google account (needed to pin posts or change group settings) |
-| Progress | Play Console → Dashboard → "testers currently opted-in": **7 of 12** (2026-11-29); tester group has 10 members (2 are our own accounts) |
+| Progress | 2026-11-29: 7 of 12 opted in. **2026-11-30: Dashboard ticks "Have at least 12 testers opted-in"** (the count is no longer shown); the 14-day step is open, so the earliest "Apply for production" is about **2026-12-14**, if 12+ stay opted in every day. Most swap partners' own tests end Dec 10–11: ask them to keep IinPublic until Dec 14. Tester group has 14 members on 11-30 (2 are our own accounts) |
 
 ## Where we posted
 
@@ -41,9 +41,12 @@ visible per person; Play Console only shows the total).
 | SIMBAD Scout (Simbad Kaba) | com.simbadscout | simbad-scout-testers | 11-26 | 12-10 | installed | ❌ not yet | asks for a credit card at start: never enter one, just open it daily; feedback 11-28: sign-in page fails (net::ERR_HTTP_RESPONSE_CODE_FAILURE) |
 | Arena Forge Pro (Zx11 / N. Don) | com.arenaforgepro.game | arenaforgeprotest | 11-26 | 12-10 | installed | ❌ not yet | Turkish |
 | Balak City (BlockmanBTC) | win.balakapp.city | balakcity-testers | 11-26 | — | opted in, can't install | ❌ not yet | "not available for any of your devices"; tell the developer |
-| Şerit Kaçışı (furkan) | com.seritkacisi.game | — (email list) | — | — | waiting for them to add our email | ❌ | sent iinpublic2026 privately 11-26 |
-| ? (vanmhit) | ? | ? | — | — | — | ✅ joined 11-26 | joined our group without a swap we know of; find their app and test it back |
-| ? (joedean3) | ? | ? | — | — | — | ✅ joined 11-28 | joined without a swap we know of (maybe Reddit or Testers Community); find their app and test it back |
+| Şerit Kaçışı (furkan) | com.seritkacisi.game | — (email list) | — | — | on their allowlist, but "not available on your device" | ❌ | 11-30 replied: our Play account is USA; asked them to add the US to the track's countries |
+| ? (vanmhit) | ? | ? | — | — | — | ✅ joined 11-26 | joined our group without a swap we know of; 11-30 emailed from iinpublic2026 asking for their app (not found in AndroidClosedTesting posts or our inboxes) |
+| ? (joedean3) | ? | ? | — | — | — | ✅ joined 11-28 | joined without a swap we know of (maybe Reddit or Testers Community); 11-30 emailed asking for their app |
+| 50Bar (Alex Fong; u/R413 on Reddit = r413.padi) | app.fiftybar | 50bar | 12-01 | 12-15 | joined group + opted in 11-30; install on C10 | ✅ joined 11-29 | Maldives dive-current forecasts; offered in a Reddit reply 11-29 |
+| ? (bezytom = u/bezysoftware on Reddit) | ? | ? | — | — | — | ✅ joined 11-29 | sent a Reddit chat request 11-29 ("joined your test and installed IinPublic"); their app is in that Reddit chat |
+| ? (greenantapps) | ? | ? | — | — | — | ✅ joined 11-29 | three more members with no known swap (maybe Twelve Testers: check its Requests page while signed in); 11-30 emailed each asking for their app |
 | Runedex (Joshua A.) | com.josha.runedex | runedex-testing | 11-27 | 12-11 | opted in, install on phone | ✅ joined 11-27 | [thread](https://groups.google.com/g/androidclosedtesting/c/JOZNdKZqy20) |
 | Driver Money (Belgin Saliev) | com.drivermoney.app | driver-money-eu-test-2026 | 11-27 | 12-11 | opted in, install on phone | ❌ asked 11-27 | [thread](https://groups.google.com/g/androidclosedtesting/c/J7NUC7269sE) |
 | Bankometrik (Dağcan Nural) | com.bankometrik.app | testers-community | 11-27 | 12-11 | opted in, install on phone | ❌ asked 11-27 | [thread](https://groups.google.com/g/androidclosedtesting/c/taco7LYUKAY) |
@@ -51,21 +54,43 @@ visible per person; Play Console only shows the total).
 | Iconmingo (Jules Spitz) | com.iconmingo.app | iconmingo-beta-test | 11-27 | 12-11 | opted in, install on phone | ❌ asked 11-27 | [thread](https://groups.google.com/g/androidclosedtesting/c/Sr08f2gKYtA) |
 | Wagdoku + Rillbloom (Mirkelam Tosun) | com.fidovasoft.wagdoku, com.fidovasoft.rillbloom | fidovasoft-testers | 11-27 | 12-11 | opted in to both, install on phone | ❌ asked 11-27 | one developer = one tester for us; asked in the [Rillbloom thread](https://groups.google.com/g/androidclosedtesting/c/VHLkhJGmIyE) |
 | TUTU Sticker Workshop (陳麗觀) | com.tutustudio.stickerfactory | tutu-sticker-testers | 11-27 | 12-11 | opted in, install on phone | ❌ asked 11-27 | asked in the Rillbloom thread; developer writes Chinese |
-| Sword & Forge (Metehan Gençoğlu) | com.gencoglugames.swordandforge | SwordAndForge | 11-27 | 12-11 | opted in, install on phone | ❌ asked 11-27 | [thread](https://groups.google.com/g/androidclosedtesting/c/p4VOzG_J3ak) |
+| Sword & Forge (Metehan Gençoğlu) | com.gencoglugames.swordandforge | SwordAndForge | 11-27 | 12-11 | opted in, install on phone | ✅ joined 11-29 | [thread](https://groups.google.com/g/androidclosedtesting/c/p4VOzG_J3ak) |
 | BOOM (Support Online) | com.boomhubs.boom | boom-beta-testers | 11-27 | 12-11 | opted in, install on phone | ✅ probably (mariusdom12 joined 11-27; said install link not working yet) | [thread](https://groups.google.com/g/androidclosedtesting/c/D5UTzr7pysA) |
 | Duda Inútil (Sergio del Pozo) | net.azprojs.vayadilema | vaya-dilema-closed-testers | 11-27 | 12-11 | opted in, install on phone | ✅ joined 11-28 | Spanish; [thread](https://groups.google.com/g/androidclosedtesting/c/ePGlvyaoV0I) |
 | GramaCrucis (Jordi Morillo Sells) | com.programadorweb.gramacrucis | gramacrucis-probadores | 11-27 | 12-11 | opted in, install on phone | ❌ asked 11-27 | [thread](https://groups.google.com/g/androidclosedtesting/c/fGn1wT4iZ4o) |
 | Rato de Feira (Alan Martins) | com.vectorbhop.ratodefeira | androidclosedtesting | — | — | waiting for them to add our email | ❌ asked 11-27 | sent iinpublic2026 privately 11-27 |
 | Palito Apocalipsis (Solomy, SANSOLIV Games) | com.sansoliv.palitoapocalipsis | sansoliv-games---testers (join request pending) | — | — | waiting: group approval + test not live | ❌ asked 11-27 | [thread](https://groups.google.com/g/androidclosedtesting/c/WySJoInMQ5E) |
 | Kara Yol Yardım (Orhan Anıl KARA) | com.karayolyardim.karayolyardim_mobile | kara-yol-yardim-test | 11-29 | 12-13 | installed 11-29 | ❌ asked 11-28 | [thread](https://groups.google.com/g/androidclosedtesting/c/N0AwuwMI9vk) |
-| SEPINDAR International Transport | com.sepindar.sepindar_app | sepindar-android-testers (join request pending) | — | — | waiting: group approval | ❌ offered 11-28 | didn't promise to test back; [thread](https://groups.google.com/g/androidclosedtesting/c/IsvpPHDVwTc) |
+| Microbe Arena (Weslr) | de.equbs.microbe | microbe-arena-adult-testers | 12-01 | 12-15 | joined group + opted in 11-30; install on C10 | ? | the group hides posts from non-members ("You don't have permission" until you join); feedback to the developer privately |
+| Korzina (Moldonyan, Twelve Testers) | io.github.andyly00.korzina | moldonyan | 12-01 | 12-15 | joined + opted in 11-30; install on C10, then upload the install screenshot in the session | ? (TT session) | |
+| LaserCost (Laserwelt, Twelve Testers) | de.laserkalk.app | lasercost-tester | 12-01 | 12-15 | joined + opted in 11-30; **not installed: Play shows a $5.49 price** (tell them in the session) | ? (TT session) | use fictional customers |
+| Mayak (Mayak Portal, Twelve Testers) | ua.org.mayakinfo.app | mayak-testers | 12-01 | 12-15 | joined + opted in 11-30; install on C10, upload screenshot | ? (TT session) | no real personal data; wants feedback on navigation, document builder |
+| NotaMe (HV Apps, Twelve Testers) | app.notame | notame-testers | 12-01 | 12-15 | joined + opted in 11-30; **not installed: Play says 18+ only and iinpublic2026 isn't age-verified** | ? (TT session) | |
+| N.E.P. Tune: TTS Studio (GroovyDrop, Twelve Testers) | com.groovydrop.neptune | groovydrop-testers | 12-01 | 12-15 | joined + opted in 11-30; install on C10, upload screenshot | ? (TT session) | |
+| SEPINDAR International Transport | com.sepindar.sepindar_app | sepindar-android-testers (approved 11-30) | 12-01 | 12-15 | opted in 11-30; install on C10 | ❌ offered 11-28 | didn't promise to test back; [thread](https://groups.google.com/g/androidclosedtesting/c/IsvpPHDVwTc) |
 
 Not owed: My Salah & Quran (com.toptierapps.kidsdeen). The TopTier deal is one app.
 
 2026-11-29 reminders posted in all 10 ❌ threads (Arena Forge Pro [thread](https://groups.google.com/g/androidclosedtesting/c/n1Y5DfOMr64), SIMBAD, Driver Money, Bankometrik, MEKNARO, Iconmingo, Rillbloom thread for Wagdoku/Rillbloom + TUTU, Sword & Forge, GramaCrucis, Kara Yol Yardım). Groups asks "I'm not a robot" on some posts in a run; the owner ticks it. Click Post once and wait: a second click posted a duplicate in the Driver Money thread.
 
+**Cut-off: Dec 2.** On 11-30 every swap developer got a private email (Reply to author in their AndroidClosedTesting thread). The 10 who hadn't joined our group (SIMBAD, Arena Forge Pro, Driver Money, Bankometrik, MEKNARO, Iconmingo, Wagdoku/Rillbloom, TUTU, GramaCrucis, Kara Yol Yardım) were told: join by Dec 2 or we stop testing their app. The 7 who had joined (Veamcast, TopTier, SnowBump, Runedex, BOOM, Duda Inútil, Sword & Forge) got a thank-you with their keep-until date. On Dec 3, check Members and grey out the rows of anyone still missing on the checklist.
+
 Add a row for every new swap (Reddit comments, Twelve Testers, new members of our group). Once a
 week, chase the ❌ rows with a short reply in their thread asking them to join our group.
+
+2026-11-30: Korzina, Mayak, N.E.P. Tune, Microbe Arena, Opsetu Preview, 50Bar, SEPINDAR and Kara Yol Yardım (it had gone missing) installed on the C10 over adb. Daily: `bash docs/guides/open-swap-apps.sh` opens every swap app for 15 s. Twelve Testers Day 1 check-ins (screenshot with the clock visible) confirmed 11-30 for Korzina, Mayak, N.E.P. Tune, Microbe Arena and Opsetu Preview; each session wants a fresh screenshot check-in every day for 15 days. For a full-screen game with no status bar, screenshot the recent-apps view, which shows the clock.
+
+Daily Twelve Testers routine: run `bash docs/guides/open-swap-apps.sh` (or `--tt-only` for just these five). It saves `~/Downloads/twelve-testers-screenshots/<date>/<App>.png`; upload each within a few minutes in its session (Choose screenshot → Check screenshot → Confirm check-in):
+
+| App | Session |
+|---|---|
+| Korzina | https://www.twelvetesters.com/dashboard/sessions/cmx41r9lh1zz3qo2sfyc5t2lt |
+| Mayak | https://www.twelvetesters.com/dashboard/sessions/cmx41vzvk2013qo2sqhcmumy7 |
+| N.E.P. Tune (N-E-P-Tune.png) | https://www.twelvetesters.com/dashboard/sessions/cmx41ynfl202eqo2sidsgv7f2 |
+| Microbe-Arena | https://www.twelvetesters.com/dashboard/sessions/cmx41d9cb1zuxqo2sz5jo5pe0 |
+| Preview App (Preview-App.png) | https://www.twelvetesters.com/dashboard/sessions/cmx27qi410w2uqo2sqyo6gvfi |
+| LaserCost (not installed, $5.49) | https://www.twelvetesters.com/dashboard/sessions/cmx41ty3e200aqo2sfu01kx9z |
+| NotaMe (not installed, 18+) | https://www.twelvetesters.com/dashboard/sessions/cmx4201e7203hqo2slgvymgft |
 
 2026-11-27: all 12 apps opted in that day are installed on the C10 tablet (iinpublic2026 signed in),
 along with the 5 earlier ones, so "install on phone" in the rows above is done.
