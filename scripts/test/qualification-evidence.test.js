@@ -23,8 +23,15 @@ test('captures, completes and verifies a local evidence record and detects stale
   assert.equal(run('capture', '--repo', repo, '--snapshot', snapshot, '--capture', capture).status, 0);
   const artifacts = ['--artifact', `web=${output}`];
   assert.equal(run('complete', '--capture', capture, '--snapshot', snapshot, '--manifest', manifest, ...artifacts, '--', 'npm', 'run', 'build').status, 0);
-  assert.equal(run('verify', '--manifest', manifest, '--snapshot', snapshot, ...artifacts).status, 0);
+  assert.equal(run('verify', '--repo', repo, '--manifest', manifest, '--snapshot', snapshot, ...artifacts).status, 0);
   fs.writeFileSync(path.join(output, 'bundle'), 'stale');
-  assert.notEqual(run('verify', '--manifest', manifest, '--snapshot', snapshot, ...artifacts).status, 0);
-  assert.notEqual(run('verify', '--manifest', manifest, '--snapshot', snapshot, ...artifacts, ...artifacts).status, 0);
+  assert.notEqual(run('verify', '--repo', repo, '--manifest', manifest, '--snapshot', snapshot, ...artifacts).status, 0);
+  assert.notEqual(run('verify', '--repo', repo, '--manifest', manifest, '--snapshot', snapshot, ...artifacts, ...artifacts).status, 0);
+  fs.writeFileSync(path.join(output, 'bundle'), 'bundle');
+  fs.writeFileSync(path.join(repo, 'source'), 'different commit');
+  git(repo, 'add', 'source'); git(repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'second');
+  const forged = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  forged.build.commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
+  const forgedPath = path.join(root, 'forged.json'); fs.writeFileSync(forgedPath, JSON.stringify(forged));
+  assert.match(run('verify', '--repo', repo, '--manifest', forgedPath, '--snapshot', snapshot, ...artifacts).stderr, /does not match declared commit/);
 });

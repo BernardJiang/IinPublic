@@ -81,14 +81,15 @@ the snapshot, capture record, artifacts and manifest must be outside one another
 node scripts/qualification-evidence.js capture --repo . --snapshot /tmp/source-snapshot --capture /tmp/source-capture.json
 # Build the intended artifacts from the captured source using an independently isolated toolchain.
 node scripts/qualification-evidence.js complete --capture /tmp/source-capture.json --snapshot /tmp/source-snapshot --artifact web=/tmp/web-output --manifest /tmp/build-manifest.json -- npm run build:embedded
-node scripts/qualification-evidence.js verify --snapshot /tmp/source-snapshot --artifact web=/tmp/web-output --manifest /tmp/build-manifest.json
+node scripts/qualification-evidence.js verify --repo . --snapshot /tmp/source-snapshot --artifact web=/tmp/web-output --manifest /tmp/build-manifest.json
 ```
 
 The command after `--` is a declaration recorded in the manifest: this tool does **not** execute
 it or verify that the build used the snapshot. Do not put credentials or secret configuration in
 that command. A capture represents the selected commit, not dirty working-tree changes. This local
-verification detects changes to measured trees; it does not establish trusted provenance, a clean
-toolchain, a complete dependency set, or that a test used those artifacts.
+verification detects changes to measured trees and compares the source to a fresh archive of the
+declared commit; it does not establish trusted provenance, a clean toolchain, a complete dependency
+set, or that a test used those artifacts.
 
 ## Runner and gate design
 

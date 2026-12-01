@@ -4,6 +4,8 @@
 // Local evidence preparation only. A record made here is not a release qualification: the
 // operator must build from the captured source and supply the exact artifacts independently.
 const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { captureCommittedSource } = require('./lib/qualification-source');
 const { completeManifest, verifyManifest, writeManifest } = require('./lib/qualification-manifest');
 
@@ -46,10 +48,18 @@ function main(args) {
     const manifest = completeManifest(before, options['--snapshot'], options.artifacts, { commit: before.commit, command });
     console.log(`Manifest SHA-256 ${writeManifest(options['--manifest'], manifest)}`);
   } else if (action === 'verify') {
-    requireOptions(options, ['--snapshot', '--manifest']);
-    if (command.length || options['--capture'] || options['--repo'] || options['--revision']) throw new Error('Unexpected verify arguments');
-    verifyManifest(JSON.parse(fs.readFileSync(options['--manifest'], 'utf8')), options['--snapshot'], options.artifacts);
-    console.log('Measured source and artifact trees match the manifest');
+    requireOptions(options, ['--repo', '--snapshot', '--manifest']);
+    if (command.length || options['--capture'] || options['--revision']) throw new Error('Unexpected verify arguments');
+    const manifest = JSON.parse(fs.readFileSync(options['--manifest'], 'utf8'));
+    verifyManifest(manifest, options['--snapshot'], options.artifacts);
+    // Recreate the committed archive independently: an internally consistent capture file alone
+    // cannot establish that its source actually corresponds to its declared Git commit.
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'qualification-verify-'));
+    try {
+      const committed = captureCommittedSource(options['--repo'], path.join(temp, 'source'), manifest.build.commit);
+      if (committed.source.sha256 !== manifest.source.sha256) throw new Error('Source does not match declared commit archive');
+    } finally { fs.rmSync(temp, { recursive: true, force: true }); }
+    console.log('Measured source and artifact trees match the manifest and committed archive');
   } else {
     throw new Error('Use capture, complete or verify');
   }
