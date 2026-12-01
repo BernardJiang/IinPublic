@@ -132,7 +132,12 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   needs work: a diagnostic assertion found no
   source-Talk mapping before confirmation and the receiver reported its answer could not be sent
   because the Talk was not received from that author. Waiting for and explicitly offering that
-  Talk in the Place scenario still failed to establish arrival; no finalization fix is claimed.
+  Talk in the Place scenario still failed to establish arrival, including a 60-second wait. The
+  offer path can record a sent version before the recipient displays it; no cause or finalization
+  fix is established by these observations.
+- Added a tested whole-tree measurement primitive for the provenance work. It rejects symlinks
+  and special files and hashes paths, modes and file contents, but does not freeze a tree or bind a
+  build to its inputs. Manifest creation, verification and stale-artifact rejection remain open.
 
 ## A — Establish the baseline and failure contracts
 

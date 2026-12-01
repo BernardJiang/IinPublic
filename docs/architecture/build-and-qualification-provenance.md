@@ -61,8 +61,11 @@ the relationship between them rather than assuming identical packaging or signin
    establishes what was measured, not that a build is reproducible, a signer is trusted, a
    deployment uses that artifact, or an independent security review passed.
 
-The local runner's retained reports are a first step only. The manifest writer and verifier,
-source/input declaration, APK binding and stale-artifact rejection have not yet been implemented.
+The local runner's retained reports are a first step only. `scripts/lib/qualification-tree.js`
+provides a tested deterministic tree measurement primitive (paths, types, permissions and content;
+links and special files are rejected). It is not connected to the build or a qualification gate and
+does not freeze files while they are being read. The manifest writer and verifier, source/input
+declaration, APK binding and stale-artifact rejection have not yet been implemented.
 
 ## Runner and gate design
 
