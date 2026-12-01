@@ -127,7 +127,10 @@ export async function unlinkWhileAway(
   await openIdentityDevices(a.page);
   await a.page.locator('[data-testid="linked-device-unlink-btn"]').click();
   await a.page.locator('[data-testid="unlink-confirm-btn"]').click();
-  await expect(a.page.locator('[data-testid="linked-device-row"]')).toContainText('Removed');
+  // The tap answers at once (pending); "Removed" once the signed revocation is published, which
+  // takes a while through a slow hub.
+  await expect(a.page.locator('[data-testid="unlink-confirm-btn"]')).toHaveCount(0, { timeout: 3_000 });
+  await expect(a.page.locator('[data-testid="linked-device-row"]')).toContainText('Removed', { timeout: 60_000 });
   await expect(a.page.locator('[data-testid="linked-device-unlink-btn"]')).toHaveCount(0);
 
   const page = await hooks.back();

@@ -371,4 +371,30 @@ describe('openLinkedDevicesDialog (UIManager decomposition cluster #10)', () => 
     const stored = JSON.parse(appStorage.getItem('iinpublic_linked_devices') || '[]');
     expect(stored[0].state).toBe('revocation-pending');
   });
+
+  it('unlink: the confirm tap closes the dialog and shows pending before the revocation is published', async () => {
+    // A slow hub held the publish for many seconds and the dialog with it (phone-path/23, 2026-11-30).
+    mockedProbeLoopbackNode.mockResolvedValue(false);
+    localStorage.setItem('iinpublic_linked_devices', JSON.stringify([
+      { pub: 'pub-peer', stageName: 'Peer', platform: 'web', linkedAt: Date.now(), state: 'linked' },
+    ]));
+    let publish: ((state: 'removed') => void) | undefined;
+    await openLinkedDevicesDialog(baseOpenDeps({
+      identityLinkUnlinker: () => new Promise((resolve) => { publish = resolve; }),
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    document.querySelector('[data-testid="linked-device-unlink-btn"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    document.getElementById('unlink-confirm-btn')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(document.getElementById('unlink-confirm-btn')).toBeNull();
+    expect(JSON.parse(appStorage.getItem('iinpublic_linked_devices') || '[]')[0].state).toBe('revocation-pending');
+
+    const focusedBefore = document.activeElement?.id;
+    publish?.('removed');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(JSON.parse(appStorage.getItem('iinpublic_linked_devices') || '[]')[0].state).toBe('removed');
+    // The redraw after publishing keeps focus in the page (stage1/71: Escape must still close it).
+    expect(document.activeElement?.id).toBe(focusedBefore);
+    expect(document.activeElement).not.toBe(document.body);
+  });
 });
