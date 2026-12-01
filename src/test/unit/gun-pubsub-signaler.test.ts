@@ -1,8 +1,12 @@
 import SEA from 'gun/sea';
+import { HttpRelaySignaler } from '../../web/services/http-relay-signaler';
 import {
   GunPubSubSignaler,
   deriveSignalingSharedKey,
+  handleSignalingFrame,
 } from '../../web/services/gun-pubsub-signaler';
+import { BoundedNonceCache } from '../../shared/p2p-abuse-defense';
+import * as ecdsa from '../../shared/portable-ecdsa';
 import {
   encodeSignalingPayload,
   type PostSignalingBody,
@@ -142,7 +146,106 @@ describe('deriveSignalingSharedKey', () => {
   });
 });
 
+describe('HttpRelaySignaler', () => {
+  it('does not consume a signal returned to a stopped polling generation', async () => {
+    const local = await SEA.pair();
+    const remote = await SEA.pair();
+    const body = await buildSignedBody({ pair: remote, conversationId: 'conv1', recipientPub: local.pub,
+      payload: { type: 'offer', sdp: 'v=0' } });
+    const frame = { ...body, conversationId: 'conv1' };
+    let resolveOld!: (response: Response) => void;
+    const response = () => ({ ok: true, json: async () => ({ frames: [frame] }) }) as Response;
+    const fetch = jest.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }))
+      .mockImplementation(async () => response());
+    const signaler = new HttpRelaySignaler('http://localhost', 60_000);
+    const old = jest.fn();
+    const received = jest.fn();
+    try {
+      const stopOld = signaler.startPolling('conv1', local.pub, old);
+      stopOld();
+      resolveOld(response());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const stopNew = signaler.startPolling('conv1', local.pub, received);
+      await waitUntil(() => received.mock.calls.length > 0);
+      stopNew();
+      expect(old).not.toHaveBeenCalled();
+      expect(received).toHaveBeenCalledTimes(1);
+    } finally { fetch.mockRestore(); }
+  });
+});
+
+describe('signaling verification lifecycle', () => {
+  it('does not consume a nonce if the subscription stops during signature verification', async () => {
+    const local = await SEA.pair();
+    const remote = await SEA.pair();
+    const body = await buildSignedBody({ pair: remote, conversationId: 'conv1', recipientPub: local.pub,
+      payload: { type: 'offer', sdp: 'v=0' } });
+    const frame = { ...body, conversationId: 'conv1' };
+    const nonces = new BoundedNonceCache();
+    const original = ecdsa.portableEcdsaVerify;
+    let entered!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    const wait = new Promise<void>((resolve) => { release = resolve; });
+    const verify = jest.spyOn(ecdsa, 'portableEcdsaVerify').mockImplementationOnce(async (...args) => {
+      entered();
+      await wait;
+      return original(...args);
+    });
+    let active = true;
+    const old = jest.fn();
+    const received = jest.fn();
+    try {
+      const pending = handleSignalingFrame(frame, local.pub, nonces, old, () => active);
+      await started;
+      active = false;
+      release();
+      await pending;
+      expect(old).not.toHaveBeenCalled();
+      await handleSignalingFrame(frame, local.pub, nonces, received);
+      expect(received).toHaveBeenCalledTimes(1);
+    } finally { verify.mockRestore(); }
+  });
+});
+
 describe('GunPubSubSignaler', () => {
+  it('lets a replacement subscription receive a frame still verifying when the old one stops', async () => {
+    const gun = new FakeGunNode();
+    const localPair = await SEA.pair();
+    const remotePair = await SEA.pair();
+    const body = await buildSignedBody({ pair: remotePair, conversationId: 'conv1', recipientPub: localPair.pub,
+      payload: { type: 'offer', sdp: 'v=0' } });
+    const local = new GunPubSubSignaler(gun, localPair.pub, remotePair.pub);
+    const remote = new GunPubSubSignaler(gun, remotePair.pub, localPair.pub);
+    const original = ecdsa.portableEcdsaVerify;
+    let entered!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    const wait = new Promise<void>((resolve) => { release = resolve; });
+    const verify = jest.spyOn(ecdsa, 'portableEcdsaVerify').mockImplementationOnce(async (...args) => {
+      entered();
+      await wait;
+      return original(...args);
+    });
+    const old = jest.fn();
+    const received = jest.fn();
+    try {
+      const stopOld = local.startPolling('conv1', localPair.pub, old);
+      await flush();
+      await remote.post('conv1', body);
+      await started;
+      stopOld();
+      release();
+      await flush();
+      const stopNew = local.startPolling('conv1', localPair.pub, received);
+      await waitUntil(() => received.mock.calls.length > 0);
+      stopNew();
+      expect(old).not.toHaveBeenCalled();
+      expect(received).toHaveBeenCalledTimes(1);
+    } finally { verify.mockRestore(); }
+  });
+
   it('writes a compact one-field frame node keyed by nonce under p2p-signal/sharedKey', async () => {
     const gun = new FakeGunNode();
     const signaler = new GunPubSubSignaler(gun, 'localPub', 'otherPub');

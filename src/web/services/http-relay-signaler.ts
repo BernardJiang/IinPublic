@@ -57,10 +57,12 @@ export class HttpRelaySignaler implements SignalingTransport {
           `${this.apiBase}/api/p2p/signaling-relay/${encodeURIComponent(conversationId)}?${params.toString()}`,
           { cache: 'no-store' },
         );
+        if (stopped) return;
         if (response.ok) {
           const body = (await response.json()) as SignalingRelayResponse;
           for (const frame of body.frames ?? []) {
-            await handleSignalingFrame(frame, localPub, this.nonces, onEnvelope);
+            if (stopped) break;
+            await handleSignalingFrame(frame, localPub, this.nonces, onEnvelope, () => !stopped);
           }
         }
       } catch {

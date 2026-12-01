@@ -271,6 +271,13 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   symlink-resolution override) showed the same six direct-send timeouts and failure artifacts; its
   runner was stopped while cleanup was stuck, before a final report. Both observations are retained
   with the full run and neither proves the underlying WebRTC cause or release readiness.
+- A focused signaling test reproduced a stopped HTTP poll consuming a frame that its replacement
+  needed; another covered a subscription stopping during signature verification. HTTP and Gun
+  signaling now leave the nonce for an active replacement in those cases. The signaling and
+  session unit suites passed 21 tests, type checking and lint passed, and the phone reconnect plus
+  stopped-receiver journey passed together in 2.5 minutes, including direct acknowledgments after
+  restart. The earlier signal trace showed overlapping offer generations; this run does not prove
+  the canceled-poll race was their sole cause. Logs are retained with the full run.
 - Interrupting a separate runner exposed orphaned test servers. Its cleanup now terminates owned
   descendant trees, including phone/build phases, and clears reaped PIDs; a focused test and a
   deliberately interrupted runner both showed its processes exiting and its lock being released.

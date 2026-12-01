@@ -2,6 +2,7 @@ import {
   verifySignedP2PEnvelopeProof,
   p2pSignalingSigningPayload,
   type P2PSignalingEnvelope,
+  type P2PReplayNonceCache,
 } from '../../shared/p2p-runtime';
 import { BoundedNonceCache } from '../../shared/p2p-abuse-defense';
 import {
@@ -51,9 +52,11 @@ type SignalFrameRecord = {
 export async function handleSignalingFrame(
   data: unknown,
   localPub: string,
-  nonces: BoundedNonceCache,
+  nonces: P2PReplayNonceCache,
   onEnvelope: (envelope: P2PSignalingEnvelope, payload: unknown) => void | Promise<void>,
+  active: () => boolean = () => true,
 ): Promise<void> {
+  if (!active()) return;
   if (!data || typeof data !== 'object') return;
   const wire = data as Record<string, unknown>;
   let frame = wire;
@@ -111,9 +114,11 @@ export async function handleSignalingFrame(
       recipientPub,
       signalCiphertext,
     }),
-    nonceCache: nonces,
+    // Verification is asynchronous. A subscription can stop while signature verification is
+    // pending; that retired subscription must not consume the nonce for its replacement.
+    nonceCache: { has: (key) => nonces.has(key), add: (key) => { if (active()) nonces.add(key); } },
   });
-  if (!verification.ok) return;
+  if (!verification.ok || !active()) return;
   let decoded: unknown;
   try {
     decoded = decodeSignalingPayload(signalCiphertext);
@@ -201,7 +206,7 @@ export class GunPubSubSignaler implements SignalingTransport {
         .map()
         .on((data: unknown, key: string) => {
           if (stopped || !key || key.startsWith('_')) return;
-          void this.handleFrame(data, localPub, onEnvelope);
+          void this.handleFrame(data, localPub, onEnvelope, () => !stopped);
         });
     });
 
@@ -219,7 +224,8 @@ export class GunPubSubSignaler implements SignalingTransport {
     data: unknown,
     localPub: string,
     onEnvelope: (envelope: P2PSignalingEnvelope, payload: unknown) => void | Promise<void>,
+    active: () => boolean,
   ): Promise<void> {
-    await handleSignalingFrame(data, localPub, this.nonces, onEnvelope);
+    await handleSignalingFrame(data, localPub, this.nonces, onEnvelope, active);
   }
 }
