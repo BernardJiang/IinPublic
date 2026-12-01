@@ -74,6 +74,13 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   Gun/Radisk storage adapter, restarts the process and verifies that retry repairs the command
   before either effect can be claimed. Injection through the complete worker and node routes
   remains outstanding.
+- A shared mailbox-adapter journey now injects a lost success receipt against the shared worker,
+  elected dedicated worker and embedded node. It verifies retry after a simulated endpoint accepts
+  and deduplicates the envelope. The node journey passed in 52 seconds and the full worker spec
+  passed all four cases with the static-server setup (1.1 minutes); logs are retained with the
+  later full-run report below. An earlier webpack-dev-server run passed the two worker cases but
+  failed the two app-tab cases with API 404s. The separate stopped-receiver journey tests real
+  delivery; these checks do not yet inject the combined failure through a real endpoint and receiver.
 - Bounded claim rotation now gives later ready intents a turn when earlier ones continually retry.
   The cursor is separate per kind filter, remains local to the host lifetime, and does not affect
   explicit intent-ID claims; regression tests cover interleaved adapters and repeated retries.

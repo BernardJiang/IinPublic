@@ -6,3 +6,5 @@ it, and sees only aggregate diagnostics. This tests host restart and lease seman
 claim delivery to a remote person or cover Android OS process management.
 It also races conflicting v1 command IDs across aggregates and checks that the previous owner
 cannot acknowledge a reclaimed lease.
+The mailbox adapter also retries against the node after a simulated endpoint accepts an envelope
+but its success receipt is lost. The endpoint and its deduplication are simulated, not a peer test.

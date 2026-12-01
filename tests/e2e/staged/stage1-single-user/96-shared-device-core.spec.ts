@@ -5,6 +5,8 @@ import type { BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../../helpers/fixtures';
 import { bootstrapUser } from '../../helpers/talks-matching-flow';
 import { waitForAppReady } from '../../helpers/timing';
+import { expectMailboxRecoveryAfterLostReceipt } from '../../helpers/durable-recovery';
+import type { CoreRequester } from '../../../../src/web/services/node-core-link';
 
 const bridgeBundle = buildSync({
   entryPoints: ['src/web/services/gun-bridge.ts'], bundle: true, write: false,
@@ -78,6 +80,9 @@ for (const dedicated of [false, true]) {
       expect(await c.evaluate(() => (window as any).bridge.getPrivate('shared-test'))).toEqual({ secret: 'same-owner' });
       const otherPair = await SEA.pair();
       expect(await a.evaluate((pair) => (window as any).bridge.login(pair).catch((e: Error) => e.message), otherPair)).toContain('Another identity');
+
+      // The real worker journals and retries after a simulated accepting endpoint's receipt is lost.
+      await expectMailboxRecoveryAfterLostReceipt(((request: any) => core(a, request)) as CoreRequester);
 
       // A leased external effect cannot be claimed by another tab; after the owner closes and
       // its lease expires, a surviving tab recovers it without exposing the envelope in diagnostics.

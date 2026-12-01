@@ -5,6 +5,8 @@ import * as path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { closeUsers, openUser, resetPhonePath, startPhoneNode, type JourneyUser, type SpecPhoneNode } from './phone-path-helpers';
 import { PHONE_PATH_PORTS, PHONE_PATH_SPEC_PORTS } from './phone-path-ports';
+import type { CoreRequester } from '../../../src/web/services/node-core-link';
+import { expectMailboxRecoveryAfterLostReceipt } from '../helpers/durable-recovery';
 
 const core = (page: Page, request: object) => page.evaluate((value) => {
   const app = (window as any).__iinpublic_app?.getApp?.();
@@ -12,7 +14,7 @@ const core = (page: Page, request: object) => page.evaluate((value) => {
   return app.coreRequest(value);
 }, request);
 
-test('a leased intent survives an embedded node restart and is reclaimed once', async ({ browser, request }) => {
+test('an embedded node recovers a leased intent and retries a lost mailbox receipt', async ({ browser, request }) => {
   test.setTimeout(240_000);
   await resetPhonePath(request);
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-domain-recovery-'));
@@ -56,6 +58,10 @@ test('a leased intent survives an embedded node restart and is reclaimed once', 
     } })).rejects.toThrow('not leased');
     await core(user.page, { name: 'domain.ack', receipt: { intentId: 'phone-recovery-test:0', consumerId: 'new-window', outcome: 'succeeded' } });
     expect(await core(user.page, { name: 'domain.pending', consumerId: 'third-window', intentId: 'phone-recovery-test:0' })).toEqual([]);
+
+    // The real node accepts the journal writes. Simulate an endpoint that accepted the envelope
+    // but whose success receipt could not reach the core, then retry through the same adapter.
+    await expectMailboxRecoveryAfterLostReceipt(((value: any) => core(user!.page, value)) as CoreRequester);
   } finally {
     await closeUsers(user);
     await phone?.stop();
