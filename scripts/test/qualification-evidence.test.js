@@ -23,6 +23,7 @@ test('captures, completes and verifies a local evidence record and detects stale
   assert.equal(run('capture', '--repo', repo, '--snapshot', snapshot, '--capture', capture).status, 0);
   const artifacts = ['--artifact', `web=${output}`];
   assert.equal(run('complete', '--capture', capture, '--snapshot', snapshot, '--manifest', manifest, ...artifacts, '--', 'npm', 'run', 'build').status, 0);
+  assert.equal(JSON.parse(fs.readFileSync(manifest, 'utf8')).build.execution, 'declared');
   assert.equal(run('verify', '--repo', repo, '--manifest', manifest, '--snapshot', snapshot, ...artifacts).status, 0);
   fs.writeFileSync(path.join(output, 'bundle'), 'stale');
   assert.notEqual(run('verify', '--repo', repo, '--manifest', manifest, '--snapshot', snapshot, ...artifacts).status, 0);
@@ -34,4 +35,35 @@ test('captures, completes and verifies a local evidence record and detects stale
   forged.build.commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
   const forgedPath = path.join(root, 'forged.json'); fs.writeFileSync(forgedPath, JSON.stringify(forged));
   assert.match(run('verify', '--repo', repo, '--manifest', forgedPath, '--snapshot', snapshot, ...artifacts).stderr, /does not match declared commit/);
+});
+
+test('runs a build in the snapshot and refuses a failed or source-mutating build', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qualification-build-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repo = path.join(root, 'repo'); const snapshot = path.join(root, 'source');
+  const capture = path.join(root, 'capture.json'); const manifest = path.join(root, 'manifest.json');
+  const output = path.join(root, 'output');
+  fs.mkdirSync(repo); fs.mkdirSync(output); git(repo, 'init');
+  fs.writeFileSync(path.join(repo, 'input'), 'original');
+  git(repo, 'add', 'input'); git(repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'test');
+  assert.equal(run('capture', '--repo', repo, '--snapshot', snapshot, '--capture', capture).status, 0);
+  const args = ['build', '--capture', capture, '--snapshot', snapshot, '--manifest', manifest, '--artifact', `web=${output}`, '--', process.execPath, '-e'];
+  const invalid = path.join(root, 'invalid.json'); fs.writeFileSync(invalid, JSON.stringify({ version: 1, source: { sha256: 'x' }, commit: 'x' }));
+  const marker = path.join(root, 'must-not-run');
+  const invalidArgs = ['build', '--capture', invalid, '--snapshot', snapshot, '--manifest', manifest, '--artifact', `web=${output}`, '--', process.execPath, '-e'];
+  assert.notEqual(run(...invalidArgs, `require('fs').writeFileSync(${JSON.stringify(marker)}, 'ran')`).status, 0);
+  assert.equal(fs.existsSync(marker), false);
+  const insideArgs = ['build', '--capture', capture, '--snapshot', snapshot, '--manifest', manifest, '--artifact', `web=${snapshot}`, '--', process.execPath, '-e'];
+  assert.notEqual(run(...insideArgs, `require('fs').writeFileSync(${JSON.stringify(marker)}, 'ran')`).status, 0);
+  assert.equal(fs.existsSync(marker), false);
+  assert.notEqual(run(...args, 'process.exit(3)').status, 0);
+  assert.equal(fs.existsSync(manifest), false);
+  const buildCode = `require('fs').writeFileSync(${JSON.stringify(path.join(output, 'bundle'))}, require('fs').readFileSync('input'))`;
+  assert.equal(run(...args, buildCode).status, 0);
+  assert.equal(JSON.parse(fs.readFileSync(manifest, 'utf8')).build.execution, 'executed');
+  assert.equal(run('verify', '--repo', repo, '--manifest', manifest, '--snapshot', snapshot, '--artifact', `web=${output}`).status, 0);
+  const changedManifest = path.join(root, 'changed.json');
+  const changedArgs = ['build', '--capture', capture, '--snapshot', snapshot, '--manifest', changedManifest, '--artifact', `web=${output}`, '--', process.execPath, '-e'];
+  assert.notEqual(run(...changedArgs, `require('fs').writeFileSync('input', 'changed')`).status, 0);
+  assert.equal(fs.existsSync(changedManifest), false);
 });

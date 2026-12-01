@@ -145,8 +145,10 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   writable and is not yet the source used by the build or a substitute for toolchain isolation.
 - A local `qualification-evidence.js` workflow now connects capture, preliminary manifests and
   remeasurement; CLI tests detect changed artifacts and a mismatched declared commit by comparing
-  the source to a fresh Git archive. Its build command is only a declaration, and no test runner
-  or release gate currently depends on this local evidence.
+  the source to a fresh Git archive. Its optional build action executes a command in the measured
+  snapshot and rejects failure or source mutation; the ordinary project build writes inside that
+  tree and needs adaptation. Toolchain isolation, artifact origin and release-gate binding are
+  still missing, and a separately declared command remains distinguishable from an executed one.
 
 ## A — Establish the baseline and failure contracts
 

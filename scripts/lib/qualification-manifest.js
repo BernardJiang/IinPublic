@@ -15,7 +15,8 @@ function validMeasurement(value) {
 function validBuild(metadata) {
   return metadata && typeof metadata.commit === 'string' && /^[a-f0-9]{40,64}$/.test(metadata.commit)
     && Array.isArray(metadata.command) && metadata.command.length > 0
-    && metadata.command.every((v) => typeof v === 'string' && v.length > 0);
+    && metadata.command.every((v) => typeof v === 'string' && v.length > 0)
+    && (metadata.execution === undefined || metadata.execution === 'declared' || metadata.execution === 'executed');
 }
 
 // Call before and after building from an independently isolated source tree. This records what
@@ -24,19 +25,23 @@ function captureInputs(sourceRoot) {
   return { version: 1, source: measureQualificationTree(sourceRoot) };
 }
 
-function completeManifest(before, sourceRoot, artifacts, metadata) {
+function validateBuildInputs(before, metadata) {
   if (!before || before.version !== 1 || !validMeasurement(before.source)) throw new Error('Invalid input capture');
   if (!validBuild(metadata)) {
     throw new Error('A full commit and build command are required');
   }
   if (before.commit && before.commit !== metadata.commit) throw new Error('Commit differs from source capture');
+}
+
+function completeManifest(before, sourceRoot, artifacts, metadata) {
+  validateBuildInputs(before, metadata);
   const source = measureQualificationTree(sourceRoot);
   if (source.sha256 !== before.source.sha256) throw new Error('Source changed during build');
   const names = Object.keys(artifacts).sort();
   if (!names.length || names.some((name) => !name || typeof artifacts[name] !== 'string')) throw new Error('Artifacts are required');
   const outputs = Object.fromEntries(names.map((name) => [name, measureQualificationTree(artifacts[name])]));
   if (measureQualificationTree(sourceRoot).sha256 !== source.sha256) throw new Error('Source changed during measurement');
-  return { version: 1, source, outputs, build: { commit: metadata.commit, command: [...metadata.command] } };
+  return { version: 1, source, outputs, build: { commit: metadata.commit, command: [...metadata.command], execution: metadata.execution || 'declared' } };
 }
 
 function verifyManifest(manifest, sourceRoot, artifacts) {
@@ -63,4 +68,4 @@ function writeManifest(filename, manifest) {
   return crypto.createHash('sha256').update(body).digest('hex');
 }
 
-module.exports = { captureInputs, completeManifest, verifyManifest, writeManifest };
+module.exports = { captureInputs, validateBuildInputs, completeManifest, verifyManifest, writeManifest };

@@ -85,8 +85,14 @@ node scripts/qualification-evidence.js verify --repo . --snapshot /tmp/source-sn
 ```
 
 The command after `--` is a declaration recorded in the manifest: this tool does **not** execute
-it or verify that the build used the snapshot. Do not put credentials or secret configuration in
-that command. A capture represents the selected commit, not dirty working-tree changes. This local
+it when using `complete`. The `build` action in place of `complete` runs that argument-vector
+command with the snapshot as its working directory, and publishes a manifest only after it exits
+successfully and the snapshot still matches. That action requires artifacts outside the snapshot;
+the current project's regular build writes into the source tree and needs adaptation before it can
+use this mode. It inherits the caller's environment and does not record or isolate the toolchain.
+The manifest distinguishes `executed` from `declared`; neither proves that a command actually read
+the snapshot or produced the supplied artifacts. Do not put credentials or secret configuration in
+the recorded command. A capture represents the selected commit, not dirty working-tree changes. This local
 verification detects changes to measured trees and compares the source to a fresh archive of the
 declared commit; it does not establish trusted provenance, a clean toolchain, a complete dependency
 set, or that a test used those artifacts.

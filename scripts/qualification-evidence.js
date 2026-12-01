@@ -6,8 +6,9 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { spawnSync } = require('child_process');
 const { captureCommittedSource } = require('./lib/qualification-source');
-const { completeManifest, verifyManifest, writeManifest } = require('./lib/qualification-manifest');
+const { captureInputs, validateBuildInputs, completeManifest, verifyManifest, writeManifest } = require('./lib/qualification-manifest');
 
 function parseArgs(args) {
   const options = { artifacts: {} };
@@ -41,11 +42,27 @@ function main(args) {
     if (command.length || Object.keys(options.artifacts).length || options['--manifest']) throw new Error('Unexpected capture arguments');
     const capture = captureCommittedSource(options['--repo'], options['--snapshot'], options['--revision']);
     console.log(`Captured ${capture.commit}; record SHA-256 ${writeManifest(options['--capture'], capture)}`);
-  } else if (action === 'complete') {
+  } else if (action === 'complete' || action === 'build') {
     requireOptions(options, ['--capture', '--snapshot', '--manifest']);
-    if (options['--repo'] || options['--revision']) throw new Error('Unexpected complete arguments');
+    if (options['--repo'] || options['--revision']) throw new Error('Unexpected build arguments');
     const before = JSON.parse(fs.readFileSync(options['--capture'], 'utf8'));
-    const manifest = completeManifest(before, options['--snapshot'], options.artifacts, { commit: before.commit, command });
+    const metadata = { commit: before.commit, command, execution: action === 'build' ? 'executed' : 'declared' };
+    validateBuildInputs(before, metadata);
+    if (action === 'build') {
+      if (fs.existsSync(options['--manifest'])) throw new Error('Manifest already exists');
+      if (captureInputs(options['--snapshot']).source.sha256 !== before.source?.sha256) throw new Error('Source differs from capture');
+      if (!Object.keys(options.artifacts).length) throw new Error('Artifacts are required');
+      const sourceRoot = path.resolve(options['--snapshot']);
+      for (const target of [options['--capture'], options['--manifest'], ...Object.values(options.artifacts)]) {
+        const relative = path.relative(sourceRoot, path.resolve(target));
+        if (!relative || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))) {
+          throw new Error('Capture, manifest and artifact paths must be outside the source snapshot');
+        }
+      }
+      const result = spawnSync(command[0], command.slice(1), { cwd: options['--snapshot'], stdio: 'inherit' });
+      if (result.error || result.status !== 0) throw new Error(`Build command failed: ${result.error?.message || result.status}`);
+    }
+    const manifest = completeManifest(before, options['--snapshot'], options.artifacts, metadata);
     console.log(`Manifest SHA-256 ${writeManifest(options['--manifest'], manifest)}`);
   } else if (action === 'verify') {
     requireOptions(options, ['--repo', '--snapshot', '--manifest']);
@@ -61,7 +78,7 @@ function main(args) {
     } finally { fs.rmSync(temp, { recursive: true, force: true }); }
     console.log('Measured source and artifact trees match the manifest and committed archive');
   } else {
-    throw new Error('Use capture, complete or verify');
+    throw new Error('Use capture, build, complete or verify');
   }
 }
 
