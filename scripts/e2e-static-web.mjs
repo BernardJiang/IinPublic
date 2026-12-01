@@ -38,7 +38,7 @@ const DIST_WEB = process.env.E2E_STATIC_WEB_ROOT
   ? path.resolve(PROJECT_ROOT, process.env.E2E_STATIC_WEB_ROOT)
   : path.join(PROJECT_ROOT, 'dist', 'web');
 const PUBLIC_DIR = path.join(PROJECT_ROOT, 'public');
-const GUN_DIR = path.join(PROJECT_ROOT, 'node_modules', 'gun');
+const GUN_DIR = process.env.E2E_GUN_DIR ? path.resolve(process.env.E2E_GUN_DIR) : path.join(PROJECT_ROOT, 'node_modules', 'gun');
 const GUN_PREFIX = '/node_modules/gun/';
 const CACHE_STATIC_ASSETS = process.env.IINPUBLIC_STATIC_CACHE === '1';
 

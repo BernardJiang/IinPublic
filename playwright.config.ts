@@ -268,7 +268,7 @@ export default defineConfig({
   testDir: './tests/e2e',
   // A full run has several concurrent Playwright processes; their attachments must not share
   // the default output directory, which Playwright clears at startup.
-  outputDir: `test-results/${E2E_RUN_ID || 'standalone'}/${E2E_INVOCATION_ID}`,
+  outputDir: `${process.env.E2E_TEST_RESULTS_ROOT || 'test-results'}/${E2E_RUN_ID || 'standalone'}/${E2E_INVOCATION_ID}`,
   // Light run (E2E_SKIP_HEAVY=1) excludes the heavy multi-browser specs; they run in their
   // own low-worker shard. Without the flag, the full set is collected (back-compat). Applies to
   // projects that don't define their own testIgnore; the chromium project re-applies it below.

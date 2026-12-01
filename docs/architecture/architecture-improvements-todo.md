@@ -176,7 +176,16 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   scripts remain unresolved; system toolchain, Android artifacts and test results are not bound.
 - The local workflow now also measures the executed build's launcher and records platform, OS
   release and evidence-runner Node version, checking those on verification. It does not yet bind
-  other system tools, environment values, Android artifacts or test reports.
+  other system tools, environment values or Android artifacts.
+- A build from commit `ad9bdb10` passed source, dependency, launcher and 47 web-checksum
+  verification. Its manifest SHA-256 is
+  `4b32d0e1e63cbe310c699db907a2b3aafbf6e46403c7073fdb98e6bf4c8f216c`; local records are in
+  `test-logs/qualification-ad9bdb10/`. It used the same npm installation with blocked lifecycle
+  scripts and did not attest other system tools or an Android build.
+- The local workflow can run a test with pre/post build-evidence checks, record its exit status and
+  report-tree hashes against the manifest digest, and reverify a passing record. Unit tests cover
+  failed commands, changed reports and artifact mutation. The test command is still responsible
+  for selecting the measured artifacts; results are not automatically bound by the full runner.
 
 ## A — Establish the baseline and failure contracts
 

@@ -115,12 +115,24 @@ alongside source, output and all 47 web checksums. Its manifest SHA-256 is
 `4a38e0005d53799e0a9b169099ce67e34859462efdad4f0c686b0d6f68e20e6f`; records are in
 `test-logs/qualification-0e06ea8e/`. The blocked install scripts, system toolchain and test/Android
 artifact binding remain open.
+Another build from `ad9bdb10` additionally measured and reverified the launcher; its manifest
+SHA-256 is `4b32d0e1e63cbe310c699db907a2b3aafbf6e46403c7073fdb98e6bf4c8f216c`, with records in
+`test-logs/qualification-ad9bdb10/`. The installation and system-toolchain limitations remain.
 The manifest distinguishes `executed` from `declared`; neither proves that a command actually read
 the snapshot or produced the supplied artifacts. Do not put credentials or secret configuration in
 the recorded command. A capture represents the selected commit, not dirty working-tree changes. This local
 verification detects changes to measured trees and compares the source to a fresh archive of the
 declared commit; it does not establish trusted provenance, a clean toolchain, a complete dependency
 set, or that a test used those artifacts.
+
+The `test` action can run a command after verifying the build manifest and write a separate test
+record containing the manifest digest, command, launcher, environment identifiers, start/end,
+exit status, integrity result and hashes of explicitly named report directories. It checks the
+build evidence again afterward, writes a failed record for a failed command or changed evidence,
+and exits nonzero. `verify-test` checks a passing record and its named reports against the current
+manifest and trees. Report contents must carry any pass/fail/skip counts; the tool does not infer
+them or prove that the command selected the named artifacts. Neither record is signed, and neither
+action is integrated with the full suite or a release gate.
 
 ## Runner and gate design
 

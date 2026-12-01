@@ -80,4 +80,4 @@ function writeManifest(filename, manifest) {
   return crypto.createHash('sha256').update(body).digest('hex');
 }
 
-module.exports = { captureInputs, validateBuildInputs, completeManifest, verifyManifest, writeManifest };
+module.exports = { captureInputs, validMeasurement, validateBuildInputs, completeManifest, verifyManifest, writeManifest };
