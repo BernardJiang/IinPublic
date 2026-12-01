@@ -19,6 +19,7 @@ const protocolCustody = require('../src/server/security/protocol-release-key-cus
 const techSupportCustody = require('../src/server/security/techsupport-key-custody');
 
 const ROOT = path.join(__dirname, '..');
+const BUILD_ROOT = process.env.IINPUBLIC_BUILD_OUTPUT ? path.resolve(process.env.IINPUBLIC_BUILD_OUTPUT) : path.join(ROOT, 'dist');
 const DEFAULT_HISTORY_PATH = path.join(ROOT, 'src', 'shared', 'protocol-manifest-history.signed.json');
 
 function usage() {
@@ -95,11 +96,12 @@ function listOption(options, name, fallback) {
 }
 
 function ensureCompiled() {
-  const protocolPath = path.join(ROOT, 'dist', 'server', 'shared', 'protocol-manifest.js');
-  const productionPath = path.join(ROOT, 'dist', 'server', 'shared', 'production-protocol-manifest.js');
-  const roomPath = path.join(ROOT, 'dist', 'server', 'shared', 'active-exchange-room.js');
-  const portablePath = path.join(ROOT, 'dist', 'server', 'shared', 'portable-ecdsa.js');
+  const protocolPath = path.join(BUILD_ROOT, 'server', 'shared', 'protocol-manifest.js');
+  const productionPath = path.join(BUILD_ROOT, 'server', 'shared', 'production-protocol-manifest.js');
+  const roomPath = path.join(BUILD_ROOT, 'server', 'shared', 'active-exchange-room.js');
+  const portablePath = path.join(BUILD_ROOT, 'server', 'shared', 'portable-ecdsa.js');
   if (![protocolPath, productionPath, roomPath, portablePath].every(fs.existsSync)) {
+    if (process.env.IINPUBLIC_BUILD_OUTPUT) throw new Error('External server build is missing protocol verification modules');
     execFileSync('npm', ['run', 'build:server'], { cwd: ROOT, stdio: 'inherit' });
   }
   for (const modulePath of [protocolPath, productionPath, roomPath, portablePath]) {

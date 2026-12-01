@@ -12,6 +12,10 @@ if (!output || !path.isAbsolute(output)) {
   process.exit(1);
 }
 const root = path.resolve(__dirname, '..');
+// The compiled verification modules live outside the source hierarchy and need the same
+// dependency installation as the compiler. This is a convenience, not dependency attestation.
+const dependencyRoot = path.dirname(path.dirname(require.resolve('gun/package.json')));
+const env = { ...process.env, NODE_PATH: [dependencyRoot, process.env.NODE_PATH].filter(Boolean).join(path.delimiter) };
 const steps = [
   [require.resolve('webpack/bin/webpack.js'), '--mode', 'production', '--config', path.join(root, 'webpack.config.js')],
   [path.join(root, 'scripts/add-sri.js')],
@@ -22,7 +26,7 @@ const steps = [
   [path.join(root, 'scripts/generate-web-checksums.js')],
 ];
 for (const args of steps) {
-  const result = spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit' });
+  const result = spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit', env });
   if (result.error || result.status !== 0) {
     console.error(`Qualification build step failed: ${path.basename(args[0])}`);
     process.exit(1);

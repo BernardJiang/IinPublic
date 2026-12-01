@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { spawnSync } = require('child_process');
 const {
   assertPublicHistory,
   extensionsOption,
@@ -12,6 +13,17 @@ const {
   parseOptions,
   verifyProduction,
 } = require('../protocol-manifest-tool');
+
+test('external build verification fails closed when compiled protocol modules are missing', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'protocol-external-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const result = spawnSync(process.execPath, [path.resolve(__dirname, '../protocol-manifest-tool.js'), 'verify-production'], {
+    encoding: 'utf8', env: { ...process.env, IINPUBLIC_BUILD_OUTPUT: dir },
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /External server build is missing protocol verification modules/);
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
 
 test('protocol manifest tool parses explicit sequence/key paths without accepting private CLI values', () => {
   assert.deepEqual(
