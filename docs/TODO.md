@@ -38,8 +38,7 @@ its ID.
 - **Health:** `test:all` runs ~21.5 min (~400 Playwright cases + ~3,600 Jest tests); two clean runs
   in a row 2026-11-29/30 after fixing three dev.codex-merge regressions. Phone path 52.8 → ~9 min
   (3 shards). Wave 1 is paced by light alone (~685 s); wave 3 by the phone path (~525 s). Debug 1.0.293 smoke passed on P30 + C10; 1.0.292 four-phone settling was 17–30 s.
-- **Recommended order:** `native-app/45` on phones with the DM outbox (needs a new debug APK); the
-  physical runs; continue OPEN-121 speed; watch OPEN-99.
+- **Recommended order:** the physical runs (J-PLACE-08..12); continue OPEN-121 speed; watch OPEN-99.
 
 ## Active maintenance queue — website and Android first
 
@@ -146,8 +145,15 @@ its ID.
       the hub on 127.0.0.1: on the LAN address Chromium gives plain http no WebCrypto and the page
       stayed blank). `native-app/45`: the stopped receiver passes; the sender killed after 5
       messages fails like `phone-path/26` (receiver had 1 of 5 after 4 min); Wi-Fi-off not reached.
-    - Still owed: `native-app/45` again with an APK that has the DM outbox; J-PLACE-08..12 on
-      phones.
+    - `native-app/45` on P30 + C10 with the outbox: 1.0.294 — the force-stopped sender had stored 4
+      of 5 and the outbox sent all 4 again (A had 1 of 5 on 1.0.293), but one resend was refused by
+      the mailbox journal: its first copy was journaled before the kill, and a new encryption is
+      other input ("domain command id reused with different input"), so with the receiver offline
+      it would fail every minute. Fixed: an envelope id already journaled counts as stored
+      (`durable-mailbox-transport.ts`, unit test). The spec now checks the messages the sender kept
+      (a force-stop at once can catch one before it is stored). **1.0.295: all 3 parts pass**
+      (kept 2 of 5, both arrived once; Wi-Fi-off passes).
+    - Still owed: J-PLACE-08..12 on phones.
 
 - [ ] **OPEN-121 — Faster tests with more coverage (owner, 2026-11-26).** Baseline (test:all
   2026-11-25): 23.5 min wall; 419 browser results = 128 test-minutes. The critical path is the

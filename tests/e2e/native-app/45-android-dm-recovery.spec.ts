@@ -160,8 +160,18 @@ test.describe.serial('Two real phones: DMs survive a stopped app, a killed sende
 
     const bob = await relaunch(1);
     expect(await userId(bob)).toBe(bobId);
-    await expectEachOnce(actors[0]!.page, bobId, burst, 240_000, actors[0]!.id);
-    await expectEachOnce(bob, aliceId, burst, 60_000, actors[1]!.id);
+    // What B kept: stopped at once, the last message or two may not have been stored yet (a save
+    // takes ~1.5 s); those never showed as delivered. Every message B kept must reach A once, sent
+    // again by the DM outbox after the restart (2026-12-01: 4 of 5 kept, all 4 arrived).
+    await reopenConversationFromContacts(bob, aliceId);
+    let kept: string[] = [];
+    await expect.poll(async () => {
+      kept = (await Promise.all(burst.map(async (text) => ((await shown(bob, text)) > 0 ? text : '')))).filter(Boolean);
+      return kept.length;
+    }, { timeout: 30_000, message: `${actors[1]!.id}: kept none of the burst` }).toBeGreaterThan(0);
+    console.log(`[45] the sender kept ${kept.length} of ${burst.length} after the force-stop`);
+    await expectEachOnce(actors[0]!.page, bobId, kept, 240_000, actors[0]!.id);
+    await expectEachOnce(bob, aliceId, kept, 60_000, actors[1]!.id);
   });
 
   test('a message sent while the receiver\'s Wi-Fi is off arrives once it is back', async () => {

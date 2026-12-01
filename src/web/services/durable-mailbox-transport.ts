@@ -43,16 +43,28 @@ export class DurableMailboxTransport<SenderKey> implements MailboxDeliveryTransp
       return this.ports.transport().postEnvelope(params);
     }
     const commandId = this.commandId(params.id, params.recipientId);
-    const executed = await core({
-      name: 'domain.execute',
-      command: {
-        version: 1,
-        commandId,
-        aggregateId: `mailbox:${params.recipientId}`,
-        kind: 'stage-effects',
-        intents: [{ kind: 'mailbox.deliver', recipientId: params.recipientId, envelope: { ...params } }],
-      },
-    });
+    let executed;
+    try {
+      executed = await core({
+        name: 'domain.execute',
+        command: {
+          version: 1,
+          commandId,
+          aggregateId: `mailbox:${params.recipientId}`,
+          kind: 'stage-effects',
+          intents: [{ kind: 'mailbox.deliver', recipientId: params.recipientId, envelope: { ...params } }],
+        },
+      });
+    } catch (error) {
+      // This envelope id is already journaled, from a copy encrypted before (the DM outbox resends
+      // a message whose first try reached this journal before the app was killed, native-app/45,
+      // 2026-12-01). Encryption differs per copy, so the kernel sees other input; the journaled
+      // copy is delivered by the drain, and refusing this one made every resend fail.
+      if (/domain command id reused with different input/.test(String((error as Error)?.message ?? error))) {
+        return { stored: true };
+      }
+      throw error;
+    }
     const intentId = executed.intentIds[0];
     if (!intentId) return { stored: true };
     const claimed = await core({
