@@ -91,7 +91,13 @@ successfully and the snapshot still matches. The opt-in `build:qualification-out
 and server outputs under an absolute `IINPUBLIC_BUILD_OUTPUT`; an external-output build from the
 working tree passed web checksum verification and produced the server entry point. The build action
 requires artifacts outside the snapshot. It inherits the caller's environment and does not record
-or isolate the toolchain, and the project build has not yet been qualified from a snapshot.
+or isolate the toolchain. A snapshot build from commit `8f228642` succeeded and its manifest
+and web checksums verified; it used the existing working-tree `node_modules` through a symlink in
+the snapshot's parent, so it is not an isolated or release-qualified build. The snapshot and
+outputs are in `/tmp/iinpublic-snapshot-build.SK6x2t`; the capture, manifest and build log are
+also retained in `test-logs/qualification-8f228642/`. The manifest SHA-256 is
+`6a62c32a906ceebbe3daf03539e31c3da08a32bb8cdc024d555f84afadc96222`. The archive's own build
+stamp used its local fallback because the snapshot has no `.git`; the manifest records the commit.
 The manifest distinguishes `executed` from `declared`; neither proves that a command actually read
 the snapshot or produced the supplied artifacts. Do not put credentials or secret configuration in
 the recorded command. A capture represents the selected commit, not dirty working-tree changes. This local

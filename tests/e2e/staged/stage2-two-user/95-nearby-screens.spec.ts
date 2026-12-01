@@ -35,6 +35,9 @@ test.describe('Nearby screens', () => {
     const jerry = await bootstrapUser(browserJerry, 'Jerry', 'Jerry Screens');
     const pageTom = tom.page;
     const pageJerry = jerry.page;
+    // The saved/default browse mode can be Map (including on production bundles); this test
+    // checks the List view's rows, so select it explicitly before making list assertions.
+    await pageTom.getByRole('button', { name: 'List', exact: true }).click();
 
     // My people list (Jerry, not me) and everyone the hub counts online (both of us) are visible
     // directly. Nearby is an internal delivery scope, not a room row.

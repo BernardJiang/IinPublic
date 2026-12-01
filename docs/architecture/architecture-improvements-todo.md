@@ -147,9 +147,20 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   remeasurement; CLI tests detect changed artifacts and a mismatched declared commit by comparing
   the source to a fresh Git archive. Its optional build action executes a command in the measured
   snapshot and rejects failure or source mutation. An opt-in external-output web/server build
-  passed checksum verification from the working tree, but has not yet been run from a captured
-  snapshot. Toolchain isolation, artifact origin and release-gate binding are still missing, and a
+  passed checksum verification from the working tree. Toolchain isolation, artifact origin and
+  release-gate binding are still missing, and a
   separately declared command remains distinguishable from an executed one.
+- The external-output build also ran from the committed `8f228642` snapshot: manifest and source
+  verification passed, along with all 47 web checksums. Its manifest and build log are retained in
+  `test-logs/qualification-8f228642/`. It used the existing working-tree dependencies through a
+  parent-directory symlink and has not bound tests or an Android artifact; it is not a qualified
+  release or proof of reproducibility. The snapshot's embedded build stamp used a local fallback.
+- A two-user Nearby browser journey passed against that snapshot-built web bundle and server in
+  25.6 seconds, and the manifest verified again afterward. Its first run failed because the
+  production bundle opened in Map mode; the test now explicitly selects List before checking
+  rows. The harness served public assets and Gun from the working tree, used working-tree
+  dependencies and the updated test file, and did not bind the result automatically to the
+  manifest. Logs are retained with the local qualification record; this is partial evidence.
 
 ## A — Establish the baseline and failure contracts
 
