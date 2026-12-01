@@ -139,6 +139,10 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   and special files, hash paths, modes and file contents, compare source before and after, and
   detect substituted outputs. They do not freeze a tree, bind a build to its declared inputs or
   integrate with a qualification gate; stale-artifact rejection remains open.
+- A committed-source capture now materializes a Git archive into a fresh directory and measures
+  it, excluding dirty and untracked working-tree files. Tests cover commit selection, refusal to
+  overwrite a snapshot and symlink rejection; a capture of this repository also passed. It remains
+  writable and is not yet the source used by the build or a substitute for toolchain isolation.
 
 ## A — Establish the baseline and failure contracts
 

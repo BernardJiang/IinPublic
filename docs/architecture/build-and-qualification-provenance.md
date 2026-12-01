@@ -65,10 +65,14 @@ The local runner's retained reports are a first step only. `scripts/lib/qualific
 provides a tested deterministic tree measurement primitive (paths, types, permissions and content;
 links and special files are rejected). `scripts/lib/qualification-manifest.js` adds pre/post tree
 comparison, named output measurements, exclusive manifest publication and remeasurement checks.
-These libraries are not connected to the build or a qualification gate, do not freeze files while
-they are being read, and do not establish that the declared commit or command produced the source
-or artifacts. Immutable input capture, a complete input declaration, toolchain and APK binding,
-test-result binding and stale-artifact rejection have not yet been implemented.
+`scripts/lib/qualification-source.js` can materialize and measure a specified committed Git
+archive in a new directory, excluding working-tree edits and untracked files and rejecting
+symlinks and submodules; a capture from this repository was exercised. The resulting directory is
+writable and Git archive attributes may affect its contents. These libraries are not connected to
+the build or a qualification gate, do not freeze files while they are being read, and do not prove
+that the declared command consumed the snapshot or produced the artifacts. Immutable build inputs,
+a complete input declaration, toolchain and APK binding, test-result binding and stale-artifact
+rejection have not yet been implemented.
 
 ## Runner and gate design
 

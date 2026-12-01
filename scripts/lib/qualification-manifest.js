@@ -29,6 +29,7 @@ function completeManifest(before, sourceRoot, artifacts, metadata) {
   if (!validBuild(metadata)) {
     throw new Error('A full commit and build command are required');
   }
+  if (before.commit && before.commit !== metadata.commit) throw new Error('Commit differs from source capture');
   const source = measureQualificationTree(sourceRoot);
   if (source.sha256 !== before.source.sha256) throw new Error('Source changed during build');
   const names = Object.keys(artifacts).sort();
