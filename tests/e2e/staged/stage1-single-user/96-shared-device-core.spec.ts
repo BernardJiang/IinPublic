@@ -81,6 +81,14 @@ for (const dedicated of [false, true]) {
 
       // A leased external effect cannot be claimed by another tab; after the owner closes and
       // its lease expires, a surviving tab recovers it without exposing the envelope in diagnostics.
+      const conflict = await Promise.allSettled(['one', 'two'].map((aggregateId, index) => core(index ? b : a, {
+        name: 'domain.execute', command: {
+          version: 1, commandId: 'cross-tab-conflict', aggregateId, kind: 'stage-effects',
+          intents: [{ kind: 'content.fetch', cid: 'private-cid', sourceUserId: 'private-peer' }],
+        },
+      })));
+      expect(conflict.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+      expect(conflict.filter((result) => result.status === 'rejected')).toHaveLength(1);
       await core(a, { name: 'domain.execute', command: {
         version: 1, commandId: 'cross-tab-recovery', aggregateId: 'mailbox:recovery', kind: 'stage-effects',
         intents: [{ kind: 'mailbox.deliver', recipientId: 'peer-private', envelope: { ciphertext: 'private-envelope' } }],

@@ -23,6 +23,15 @@ test('a leased intent survives an embedded node restart and is reclaimed once', 
     user = await openUser(browser, 'Recovery', 'phoneA', { baseUrl: phone.url });
     const capabilities = await core(user.page, { name: 'core.capabilities' });
     expect(capabilities.features).toContain('domain-diagnostics-v1');
+    // Existing v1 callers can race across aggregates; the host must accept only one input.
+    const conflict = await Promise.allSettled(['one', 'two'].map((aggregateId) => core(user!.page, {
+      name: 'domain.execute', command: {
+        version: 1, commandId: 'phone-recovery-conflict', aggregateId, kind: 'stage-effects',
+        intents: [{ kind: 'content.fetch', cid: 'private-test-cid', sourceUserId: 'private-test-peer' }],
+      },
+    })));
+    expect(conflict.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(conflict.filter((result) => result.status === 'rejected')).toHaveLength(1);
     await core(user.page, { name: 'domain.execute', command: {
       version: 1, commandId: 'phone-recovery-test', aggregateId: 'content:test', kind: 'stage-effects',
       intents: [{ kind: 'content.fetch', cid: 'private-test-cid', sourceUserId: 'private-test-peer' }],
@@ -42,6 +51,9 @@ test('a leased intent survives an embedded node restart and is reclaimed once', 
       return claimed.length;
     }, { timeout: 30_000 }).toBe(1);
     expect(claimed[0].attempts).toBe(2);
+    await expect(core(user.page, { name: 'domain.ack', receipt: {
+      intentId: 'phone-recovery-test:0', consumerId: 'old-window', outcome: 'succeeded',
+    } })).rejects.toThrow('not leased');
     await core(user.page, { name: 'domain.ack', receipt: { intentId: 'phone-recovery-test:0', consumerId: 'new-window', outcome: 'succeeded' } });
     expect(await core(user.page, { name: 'domain.pending', consumerId: 'third-window', intentId: 'phone-recovery-test:0' })).toEqual([]);
   } finally {

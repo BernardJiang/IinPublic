@@ -99,8 +99,13 @@ export class DurableMailboxTransport<SenderKey> implements MailboxDeliveryTransp
     });
     let stored = 0;
     for (const intent of intents) {
-      const result = await this.deliverClaim(core, intent, false, consumerId);
-      if (result.stored) stored += 1;
+      try {
+        const result = await this.deliverClaim(core, intent, false, consumerId);
+        if (result.stored) stored += 1;
+      } catch (error) {
+        // A failed receipt leaves this lease for recovery, but must not strand the rest of the batch.
+        this.ports.onError?.('[mailbox] durable replay failed', error);
+      }
     }
     return stored;
   }
@@ -126,7 +131,7 @@ export class DurableMailboxTransport<SenderKey> implements MailboxDeliveryTransp
           name: 'domain.ack',
           receipt: { intentId: intent.intentId, consumerId, outcome: 'succeeded' },
         });
-        return { ...result, observation: { state: 'mailbox-stored' } };
+        return { ...result, observation: result.observation ?? { state: 'unknown' } };
       }
       await this.retry(core, intent, result.error || 'mailbox rejected envelope', immediate, consumerId);
       return result;

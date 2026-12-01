@@ -79,8 +79,13 @@ export class DurableNearbyActions {
     let completed = 0;
     for (const intent of intents) {
       if (intent.kind !== 'nearby.apply') continue;
-      await this.executeClaim(core, intent, () => this.ports.resume(intent.action, intent.identityKey), false, consumerId);
-      completed += 1;
+      try {
+        await this.executeClaim(core, intent, () => this.ports.resume(intent.action, intent.identityKey), false, consumerId);
+        completed += 1;
+      } catch (error) {
+        // Other intents have already been leased; do not strand them behind one failed replay.
+        this.ports.onError?.('[nearby] durable replay failed', error);
+      }
     }
     return completed;
   }
@@ -109,7 +114,7 @@ export class DurableNearbyActions {
           retryAt: this.now() + (immediate ? 0 : Math.min(60_000, Math.max(3_000, intent.attempts * 3_000))),
         },
       });
-      this.ports.onError?.('[nearby] durable action failed', error);
+      if (immediate) this.ports.onError?.('[nearby] durable action failed', error);
       throw error;
     }
   }

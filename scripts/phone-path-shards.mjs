@@ -31,6 +31,7 @@ const SECONDS = {
   '19-nearby-ring': 50,
   '20-row-gestures': 40,
   '21-domain-recovery': 45,
+  '22-mixed-version-domain': 60,
 };
 
 export function phonePathShards(files, n) {

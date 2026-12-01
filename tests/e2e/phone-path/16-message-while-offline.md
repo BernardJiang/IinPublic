@@ -3,8 +3,9 @@ covers: SPEC-19.4
 
 Alice is on a phone node this spec starts and stops; Bob is on phone B. They match and chat (the
 shared `journeys/talk-match-chat-journey.ts`). Then Alice's app closes and her phone node stops,
-Bob writes to her, and Alice's node and app start again on the same data. The message must be in
-her conversation with Bob.
+Bob writes to her, and Alice's node and app start again on the same data. The test captures the
+encrypted envelope from the isolated hub, verifies Alice receives it, then replays that same
+envelope. Once the replay is acknowledged, her conversation must still contain one copy.
 
 **Found failing 2026-11-27 (OPEN-122), fixed the same day:** Bob's message was counted as delivered
 into the link whose far end had just closed, so the offline mailbox was not used; and the sender's

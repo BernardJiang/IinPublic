@@ -35,7 +35,7 @@ describe('DurableMailboxTransport', () => {
       postEnvelope: jest.fn(async () => ({ stored: true })),
     };
     const transport = new DurableMailboxTransport({ core: () => core, transport: () => raw, consumerId: 'window-a' });
-    await expect(transport.postEnvelope(params)).resolves.toEqual({ stored: true, observation: { state: 'mailbox-stored' } });
+    await expect(transport.postEnvelope(params)).resolves.toEqual({ stored: true, observation: { state: 'unknown' } });
     expect(raw.postEnvelope).toHaveBeenCalledWith(params);
     await expect(core({ name: 'domain.pending', consumerId: 'window-b', kinds: ['mailbox.deliver'] }))
       .resolves.toEqual([]);
@@ -51,7 +51,7 @@ describe('DurableMailboxTransport', () => {
     const transport = new DurableMailboxTransport({ core: () => core, transport: () => raw });
     await transport.postEnvelope(params);
     await expect(transport.postEnvelope({ ...params, ciphertext: 'new-encryption' }))
-      .resolves.toEqual({ stored: true, observation: { state: 'mailbox-stored' } });
+      .resolves.toEqual({ stored: true, observation: { state: 'unknown' } });
     await transport.postEnvelope(params);
     expect(raw.postEnvelope).toHaveBeenCalledTimes(2);
   });
@@ -73,9 +73,25 @@ describe('DurableMailboxTransport', () => {
     };
     const transport = new DurableMailboxTransport({ core: () => core, transport: () => raw });
     await expect(transport.postEnvelope(params)).resolves.toEqual({ stored: false, error: 'connection lost before receipt' });
-    await expect(transport.postEnvelope(params)).resolves.toEqual({ stored: true, observation: { state: 'mailbox-stored' } });
+    await expect(transport.postEnvelope(params)).resolves.toEqual({ stored: true, observation: { state: 'unknown' } });
     expect(raw.postEnvelope).toHaveBeenCalledTimes(2);
     expect(stored.size).toBe(1);
+  });
+
+  it('preserves the transport\'s evidence instead of upgrading it to mailbox storage', async () => {
+    const handle = createCoreHandler(memoryGraphStore());
+    const core: CoreRequester = (request) => handle(request);
+    const raw = {
+      encryptForRecipient: jest.fn(),
+      postEnvelope: jest.fn()
+        .mockResolvedValueOnce({ stored: true, observation: { state: 'journaled' } })
+        .mockResolvedValueOnce({ stored: true, observation: { state: 'mailbox-stored' } }),
+    };
+    const transport = new DurableMailboxTransport({ core: () => core, transport: () => raw });
+    await expect(transport.postEnvelope(params)).resolves.toEqual({ stored: true, observation: { state: 'journaled' } });
+    await expect(transport.postEnvelope({ ...params, id: 'second' })).resolves.toEqual({
+      stored: true, observation: { state: 'mailbox-stored' },
+    });
   });
 
   it('does not let a late receipt acknowledge a newer lease from the same adapter', async () => {
@@ -111,6 +127,28 @@ describe('DurableMailboxTransport', () => {
     } finally {
       clock.mockRestore();
     }
+  });
+
+  it('continues other claimed envelopes when a receipt cannot reach the core', async () => {
+    const handle = createCoreHandler(memoryGraphStore());
+    const core: CoreRequester = (request) => {
+      if (request.name === 'domain.ack' && request.receipt.intentId === 'a:0') {
+        return Promise.reject(new Error('receipt unavailable'));
+      }
+      return handle(request);
+    };
+    for (const id of ['a', 'b']) {
+      await core({ name: 'domain.execute', command: {
+        version: 1, commandId: id, aggregateId: `mailbox:${id}`, kind: 'stage-effects',
+        intents: [{ kind: 'mailbox.deliver', recipientId: id, envelope: { ...params, id, recipientId: id } }],
+      } });
+    }
+    const raw = { encryptForRecipient: jest.fn(), postEnvelope: jest.fn(async () => ({ stored: true })) };
+    const runtime = new DurableMailboxTransport({ core: () => core, transport: () => raw });
+    await expect(runtime.drain()).resolves.toBe(1);
+    expect(raw.postEnvelope).toHaveBeenCalledTimes(2);
+    const report = await core({ name: 'domain.diagnostics' });
+    expect(report.states).toEqual(expect.objectContaining({ 'in-flight': 1, succeeded: 1 }));
   });
 
   it('requeues a rejected post and can resume it later', async () => {

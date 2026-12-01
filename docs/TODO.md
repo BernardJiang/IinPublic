@@ -50,6 +50,8 @@ its ID.
   stopped-receiver journey pass. The complete post-change suite failed in several phases; two
   introduced failures passed on individual reruns after a compatibility fix. Keep the item open
   until the remaining failures, mixed-version and remaining physical gates have evidence.
+  Follow-on work adds per-command concurrency protection, fair batch recovery and duplicate-envelope
+  receiver coverage; a further full-suite run is in progress with isolated, retained reports.
   OPEN-103 migration and OPEN-12 runner provisioning remain separately gated.
 
 - [ ] **OPEN-121 follow-on — Comprehensive end-to-end qualification (2026-11-29).** Extend the

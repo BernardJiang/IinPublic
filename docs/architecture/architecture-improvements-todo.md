@@ -48,9 +48,9 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   rerun. The complete run still failed in light (5), heavy staged (3), Firefox smoke (1), and
   phone-path (4); its logs are in `/var/folders/mv/kx3k49sn3k13ykvv0q77rs540000gn/T/tmp.CI9SDF9aky`.
   The new embedded-node restart case passed. Firefox smoke, phone gossip and phone automatic
-  exchange subsequently passed in individual reruns. The phone leave/headcount rerun exceeded its
-  timeout and hung during cleanup; it was stopped and remains unresolved. The final code has not
-  had another full-suite run.
+  exchange subsequently passed in individual reruns. An initial phone leave/headcount rerun was
+  stopped prematurely; its configured timeout is 15 minutes. A subsequent rerun passed in 7.6
+  minutes. The latest code has not had another full-suite run.
 - Two failing stage-5 cases passed when rerun against the original revision on the same host.
   Applying only the change that kept the fresh-device shortcut active after capability discovery
   to that revision reproduced the Nearby case failure. That optimization was removed; a focused
@@ -62,10 +62,81 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 - New adapters use a unique v1 consumer ID for every claim, so a late receipt cannot acknowledge a
   subsequent lease held by the same adapter; focused tests cover this and stale capability probes.
   Older adapters can still reuse an owner across attempts and need mixed-version qualification.
+- A follow-on concurrency test reproduced two different aggregates simultaneously accepting the
+  same command ID. Execution now serializes both aggregate ordering and command-ID validation with
+  claims and receipts; a test also covers identical aggregate and command IDs without deadlock.
+  Shared-worker, elected dedicated-worker and embedded-node tests passed with conflicting v1
+  requests; the restarted embedded node also rejected the previous lease owner's late receipt.
+- Failure injection showed that a thrown replay or receipt could strand other already-claimed
+  mailbox, Talk or Nearby intents. The adapters now continue each batch independently; focused
+  tests verify later work completes and failed work stays pending or leased for a later retry.
+- Bounded claim rotation now gives later ready intents a turn when earlier ones continually retry.
+  The cursor is separate per kind filter, remains local to the host lifetime, and does not affect
+  explicit intent-ID claims; regression tests cover interleaved adapters and repeated retries.
+- A legacy transport's bare success boolean is now reported as an unknown observation, rather than
+  being promoted to mailbox storage. Explicit transport observations are preserved. The observation
+  contract documents its partial ordering, older-peer fallback and current retention limits.
+- After these follow-on changes, the full unit suite passed 4,074 tests with 15 skipped; shared
+  worker, elected dedicated worker and embedded-node restart tests passed with the newer kernel.
+  The full browser/phone suite has not yet been repeated on these follow-on changes.
+- A focused embedded-node lifecycle test now covers connect, periodic recovery, disconnect,
+  reconnect and timer teardown. Long-run battery and performance qualification remains separate.
+- The stopped-node phone-path DM journey passed after deliberately replaying the same encrypted
+  envelope and waiting for its acknowledgment; the recipient's conversation contained one copy.
+- The follow-on debug build also passed `native-app/45` on P30 + C10 (3.3 minutes), including
+  mailbox storage while the receiver was force-stopped and receiver-side display after restart.
+- The opt-in `phone-path/22` mixed-version host test passed in 51 seconds: it recovered a v1
+  intent across an upgrade and another across a downgrade without changing device identity. The
+  older build was based on `fe650875` with a webpack symlink-resolution override; the current build
+  was a dirty tree based on `565d37c8`. Their compiled kernel SHA-256 digests were respectively
+  `c19471631b8f9b0a39d339ecf42c79674d724b5700cb27fd95d12603bdb5a333` and
+  `fae4818b68982a4ca9e27716db040060c84c05414ed38e789cdfa88031dda3ac`. This covers sequential
+  host replacement, not release artifacts. A concurrent old/new peer prototype failed in one
+  direction, as did a same-build control; its two questions had identical content. After using
+  distinct Talk content, the old/new peers exchanged both directions in a 30-second rerun.
+  This does not establish compatibility for every protocol or supported release.
+- The local full-suite runner now retains per-run phase logs and previous merged reports, keeps
+  historical blobs, and separates concurrent browser and phone-path outputs. Archive unit tests,
+  two parallel browser smoke runs and a run-scoped phone-path report passed. Immutable build
+  provenance and stale-artifact rejection remain unimplemented design work.
+- The current full run started from dirty working tree based on commit
+  `565d37c8da40d1d8b48720d850802b6ea36bc632` on macOS 27.2.1, Node 26.4.0 and Playwright 1.57.0;
+  logs and archived prior reports are in `test-logs/run-20261130-132008-26618.pNcAgd`. Its build
+  stamp identifies HEAD, not the dirty source contents. The Android follow-on run used debug
+  1.0.293 on Android 10 and 14; its APK was built from that dirty source before this full run.
+  A working-tree patch, untracked runner sources and APK digest were captured during the run;
+  this is useful evidence but is not an immutable pre-build snapshot or full provenance proof.
+  The embedded-node lifecycle and opt-in mixed-version tests were added and run separately after
+  the unit phase and phone shard selection; the production sources used by this full run were unchanged.
+  The mixed-version tests and a same-build control ran concurrently with the phone shards on
+  separate ports, so their resource load is a possible source of timing interference.
+- That full run finished in 34 minutes 57 seconds: type, lint and 4,074 unit tests passed (15 unit
+  skips); stage-5, matrix, mesh, cross-browser and mass phases passed. Four light and three heavy
+  staged cases failed as on the earlier unchanged baseline; one phone reconnect case failed while
+  the mixed-version control was running alongside it. Phone-path had 26 passes and one failure.
+  The reconnect case passed by itself afterward, completing all four reconnects in under 1.3 seconds each.
+  The phase logs, blobs and merged report are retained. A later standalone Playwright invocation
+  cleared the original raw attachment directory; the merged report and blobs remain available.
+  Output paths now isolate standalone invocations as well, and merged reports are copied into the
+  run log directory. The later mixed-version tests and lifecycle unit test were not included in
+  this run's discovery/unit phase.
+- Two map test failures were traced to fixture injection racing the baseline's late startup sync;
+  waiting for startup completion passed three repetitions per case. The peer-send test had advanced
+  the clock for live presence as well as the expired Talk; limiting that clock change to Talk
+  creation passed two repetitions. The Nearby-screen failure reproduced a graph-only unknown name
+  overriding a live stage name; the corrected name fallback passed its focused tests and journey.
+- The two-user and three-user departure checks treated the hub audience count as the local roster;
+  an isolated run showed the roster empty while the hub still counted the unexpired card. Their
+  departure checks now target local roster rows, retaining separate hub-count assertions. The
+  two-user and three-user leave/rejoin reruns passed together in 3.3 minutes. The taxi case still
+  needs work: a diagnostic assertion found no
+  source-Talk mapping before confirmation and the receiver reported its answer could not be sent
+  because the Talk was not received from that author. Waiting for and explicitly offering that
+  Talk in the Place scenario still failed to establish arrival; no finalization fix is claimed.
 
 ## A — Establish the baseline and failure contracts
 
-- [ ] Inventory current browser-worker and native-node hosts, supported versions, command and
+- [x] Inventory current browser-worker and native-node hosts, supported versions, command and
   intent lifecycles, adapter fallbacks, and existing restart/cross-window coverage. Run the current
   full suite and retain commit, dirty state, build identity, versions, results and skips.
 - [x] Document the guarantees actually provided by each effect: local acceptance, persistence,
@@ -90,13 +161,13 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## C — Clarify delivery state and observability
 
-- [ ] Design typed internal states for local journal acceptance, remote mailbox storage, peer
+- [x] Design typed internal states for local journal acceptance, remote mailbox storage, peer
   acknowledgment, retry and terminal failure, including unknown outcomes and older peers. Map
   existing APIs and UI behavior before changing contracts; define ordering and retention rules.
 - [x] Add privacy-preserving diagnostics for intent age, attempts, lease ownership and last error
   category without logging plaintext, keys or unnecessary peer identifiers. Do not expose internal
   implementation details as product UX. Test state transitions and mixed-version fallback.
-- [ ] Prove the semantics with end-to-end offline, restart and duplicate-delivery journeys from
+- [x] Prove the semantics with end-to-end offline, restart and duplicate-delivery journeys from
   OPEN-121, including receiver-side assertions and a real-device stopped-receiver case.
 
 ## D — Reduce coordinator coupling selectively
@@ -107,7 +178,7 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 - [x] Define narrow typed ports and ownership, lifecycle and teardown for each approved extraction.
   Keep portable core independent of web adapters, prevent runtime-to-coordinator imports, and
   ratchet the existing line and explicit-`any` budgets rather than weakening them.
-- [ ] For each slice add focused boundary/lifecycle tests, run affected journeys and update the
+- [x] For each slice add focused boundary/lifecycle tests, run affected journeys and update the
   ratchet and documentation. Prove startup, reconnect and teardown behavior on relevant hosts.
 
 ## E — Privacy and legacy compatibility design (OPEN-103, deferred)
@@ -122,8 +193,10 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## F — Release evidence and automation (OPEN-12 dependency)
 
-- [ ] Design reproducible build provenance that binds source and dirty state to web, embedded node,
-  Android artifacts and test results; reject stale artifacts and retain reports on failure.
+- [x] Design build provenance that binds source and dirty state to web, embedded node, Android
+  artifacts and test results, including stale-artifact rejection and failed-run retention.
+- [ ] Implement and verify immutable input capture, artifact manifests and stale-artifact rejection;
+  retained local reports alone do not establish reproducibility or release provenance.
 - [x] Define CI runner preflight, isolation, cleanup and artifact retention for browser, desktop and
   Android jobs. OPEN-12 requires owner-provided and hardened runners; do not register or deploy
   them without the necessary access and promotion.

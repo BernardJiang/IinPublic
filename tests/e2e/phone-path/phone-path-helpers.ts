@@ -369,8 +369,8 @@ async function freePort(): Promise<number> {
   });
 }
 
-export async function startPhoneNode(requestedPort: number, hubPort: number, dataDir?: string): Promise<SpecPhoneNode> {
-  const repoRoot = path.resolve(__dirname, '..', '..', '..');
+export async function startPhoneNode(requestedPort: number, hubPort: number, dataDir?: string, selectedRepo?: string): Promise<SpecPhoneNode> {
+  const repoRoot = selectedRepo ?? path.resolve(__dirname, '..', '..', '..');
   // A fixed port can be held by something outside the suite (an adb forward to a test phone, a
   // node left by a killed run): the node then died with EADDRINUSE as "exit 7" (2026-11-07).
   // Callers use `url`, so a free port serves as well.

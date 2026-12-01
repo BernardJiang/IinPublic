@@ -31,6 +31,9 @@ test.describe('Nearby and Places list/map views', () => {
     });
     await injectIdbClear(page);
     await gotoWebApp(page, webBaseURL());
+    // The interactive shell is ready before Nearby finishes its initial source setup. Wait for
+    // that setup before installing the synthetic map source used by these cases.
+    await page.waitForFunction(() => (window as any).__iinpublicStartupMetrics?.phases?.initialSyncComplete !== undefined, null, { timeout: 60_000 });
     await afterSync();
   });
 

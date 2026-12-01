@@ -126,6 +126,7 @@ function assertCommand(command: DomainCommand): void {
 export class DomainCommandKernel {
   private readonly lanes = new Map<string, Promise<unknown>>();
   private claimLane: Promise<unknown> = Promise.resolve();
+  private readonly claimCursors = new Map<string, string>();
 
   constructor(private readonly store: GraphStore, private readonly now: () => number = Date.now) {}
 
@@ -174,7 +175,10 @@ export class DomainCommandKernel {
 
   execute(command: DomainCommand): Promise<DomainExecuteResult> {
     assertCommand(command);
-    return this.inLane(command.aggregateId, () => this.executeInLane(command));
+    // Aggregate ordering and command-id idempotency are separate concerns. Two aggregates may
+    // submit the same ID concurrently, so serialize both checks with that command's receipts.
+    return this.inLane(`aggregate:${command.aggregateId}`, () =>
+      this.inLane(`command:${command.commandId}`, () => this.executeInLane(command)));
   }
 
   private async executeInLane(command: DomainCommand): Promise<DomainExecuteResult> {
@@ -253,9 +257,20 @@ export class DomainCommandKernel {
     const limit = Math.max(1, Math.min(100, input.limit ?? 20));
     const leaseMs = Math.max(1_000, Math.min(10 * 60_000, input.leaseMs ?? 60_000));
     const claimed: DomainIntent[] = [];
-    const keys = input.intentId
+    let keys = input.intentId
       ? [encoded(input.intentId)]
       : (await this.store.childKeys(DOMAIN_INTENTS_PATH)).sort();
+    // Each adapter's kind filter gets a bounded cursor. Otherwise another adapter can reset its
+    // progress, or repeatedly retrying the first batch can starve later ready work indefinitely.
+    const cursorKey = input.kinds?.length
+      ? (['mailbox.deliver', 'mesh.deliver', 'content.fetch', 'nearby.apply'] as const)
+        .filter((kind) => input.kinds!.includes(kind)).join('|')
+      : '*';
+    const cursor = this.claimCursors.get(cursorKey);
+    if (!input.intentId && cursor) {
+      const start = keys.findIndex((key) => key > cursor);
+      if (start > 0) keys = [...keys.slice(start), ...keys.slice(0, start)];
+    }
     for (const key of keys) {
       if (claimed.length >= limit) break;
       const candidate = decode<DomainIntent>(await this.store.get(`${DOMAIN_INTENTS_PATH}/${key}`));
@@ -263,7 +278,7 @@ export class DomainCommandKernel {
       if (input.kinds?.length && !input.kinds.includes(candidate.kind)) continue;
       if (candidate.state !== 'pending'
         && !(candidate.state === 'in-flight' && Number(candidate.leaseUntil ?? 0) <= at)) continue;
-      const next = await this.inLane(candidate.commandId, async () => {
+      const next = await this.inLane(`command:${candidate.commandId}`, async () => {
         // An acknowledgment can complete while the scan waits for its command lane.
         const intent = await this.readIntent(candidate.intentId);
         if (!intent || intent.version !== 1) return null;
@@ -283,7 +298,10 @@ export class DomainCommandKernel {
         await this.writeIntent(leased);
         return leased;
       });
-      if (next) claimed.push(next);
+      if (next) {
+        claimed.push(next);
+        if (!input.intentId) this.claimCursors.set(cursorKey, key);
+      }
     }
     return claimed;
   }
@@ -293,7 +311,7 @@ export class DomainCommandKernel {
     assertId('consumerId', receipt.consumerId);
     const commandId = receipt.intentId.slice(0, receipt.intentId.lastIndexOf(':'));
     // Claims and receipts for this command share a lane; unrelated commands can complete in parallel.
-    return this.inLane(commandId, () => this.ackInLane(receipt));
+    return this.inLane(`command:${commandId}`, () => this.ackInLane(receipt));
   }
 
   private async ackInLane(receipt: DomainIntentReceipt): Promise<{ ok: true; commandCompleted: boolean }> {

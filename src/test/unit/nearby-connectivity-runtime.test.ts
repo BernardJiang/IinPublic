@@ -67,7 +67,8 @@ describe('NearbyConnectivityRuntime', () => {
         core: () => core, identityKey: () => identity, createRuntime: async (id) => ({ id }),
         startRuntime, stopRuntime: jest.fn(), refreshRuntime: jest.fn(),
       });
-      await expect(runtime.drain()).rejects.toThrow('identity is not ready');
+      await expect(runtime.drain()).resolves.toBe(0);
+      expect((await core({ name: 'domain.diagnostics' })).states.pending).toBe(1);
       expect(startRuntime).not.toHaveBeenCalled();
       identity = 'user-1';
       jest.setSystemTime(5_000);

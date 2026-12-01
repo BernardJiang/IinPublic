@@ -86,6 +86,23 @@ describe('DurableTalkDelivery', () => {
     expect(deliver).toHaveBeenCalledWith(expect.objectContaining({ talkId: 'talk-1' }), undefined);
   });
 
+  it('continues other claimed fanouts when one replay fails', async () => {
+    const handle = createCoreHandler(memoryGraphStore());
+    const core: CoreRequester = (request) => handle(request);
+    for (const id of ['a', 'b']) {
+      await core({ name: 'domain.execute', command: {
+        version: 1, commandId: id, aggregateId: `talk:${id}`, kind: 'stage-effects',
+        intents: [{ kind: 'mesh.deliver', recipientIds: ['p1'], frame: input() as unknown as Record<string, unknown> }],
+      } });
+    }
+    const deliver = jest.fn().mockRejectedValueOnce(new Error('mesh unavailable')).mockResolvedValue('offered');
+    const runtime = new DurableTalkDelivery({ core: () => core, deliver });
+    await expect(runtime.drain()).resolves.toBe(1);
+    expect(deliver).toHaveBeenCalledTimes(2);
+    const report = await core({ name: 'domain.diagnostics' });
+    expect(report.states).toEqual(expect.objectContaining({ pending: 1, succeeded: 1, 'in-flight': 0 }));
+  });
+
   it('keeps a temporarily unavailable fanout pending and completes it on recovery', async () => {
     const handle = createCoreHandler(memoryGraphStore());
     const core: CoreRequester = (request) => handle(request);

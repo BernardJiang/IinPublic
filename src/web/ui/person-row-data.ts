@@ -54,10 +54,10 @@ export function personRowSummaries(input: {
   conversations: Record<string, any>;
   knownPeople: KnownPerson[];
   text: (key: UiTranslationKey) => string;
-}): Map<string, { stats: PersonRowStats; relationship?: string; displayName: string }> {
+}): Map<string, { stats: PersonRowStats; relationship?: string; displayName?: string }> {
   const known = new Map(input.knownPeople.map((entry) => [entry.userId, entry] as const));
   const pruned = getPrunedPeerIds();
-  const rows = new Map<string, { stats: PersonRowStats; relationship?: string; displayName: string }>();
+  const rows = new Map<string, { stats: PersonRowStats; relationship?: string; displayName?: string }>();
   for (const peer of deriveLocalPeers(input)) {
     if (pruned.has(peer.peerId)) continue;
     const person = known.get(peer.peerId);
@@ -69,7 +69,11 @@ export function personRowSummaries(input: {
         received: peer.stats.received.talks,
       },
       ...(person?.labels?.length ? { relationship: formatRelationshipLabel(person, input) } : {}),
-      displayName: buildDisplayName(peer.stageName, person),
+      // A graph-only exchange may have no name yet. Let the Nearby row use its live stage name
+      // in that case, while still honoring an explicitly chosen nickname (even "Unknown").
+      ...(person?.nickname?.trim() || (peer.stageName && peer.stageName !== 'Unknown')
+        ? { displayName: buildDisplayName(peer.stageName, person) }
+        : {}),
     });
   }
   return rows;

@@ -61,6 +61,23 @@ describe('DurableNearbyActions', () => {
     expect(resume).toHaveBeenCalledWith('refresh', 'user-1');
   });
 
+  it('continues other claimed actions when one replay fails', async () => {
+    const handle = createCoreHandler(memoryGraphStore());
+    const core: CoreRequester = (request) => handle(request);
+    for (const [id, action] of [['a', 'start'], ['b', 'refresh']] as const) {
+      await core({ name: 'domain.execute', command: {
+        version: 1, commandId: id, aggregateId: 'nearby', kind: 'stage-effects',
+        intents: [{ kind: 'nearby.apply', action }],
+      } });
+    }
+    const resume = jest.fn().mockRejectedValueOnce(new Error('identity unavailable')).mockResolvedValue(undefined);
+    const runtime = new DurableNearbyActions({ core: () => core, resume });
+    await expect(runtime.drain()).resolves.toBe(1);
+    expect(resume).toHaveBeenCalledTimes(2);
+    const report = await core({ name: 'domain.diagnostics' });
+    expect(report.states).toEqual(expect.objectContaining({ pending: 1, succeeded: 1, 'in-flight': 0 }));
+  });
+
   it('uses the platform adapter directly when an old core lacks commands', async () => {
     const oldCore = jest.fn(async () => { throw new Error('unknown request'); }) as unknown as CoreRequester;
     const execute = jest.fn();

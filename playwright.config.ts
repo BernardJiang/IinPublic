@@ -112,8 +112,9 @@ const SKIP_HEAVY = process.env.E2E_SKIP_HEAVY === '1';
 // run's blob-report/ mid-merge (observed: a light phase that hung ~10h wrote its blob the
 // moment the next day's run started, corrupting that run's merged report). Ad-hoc runs
 // without E2E_RUN_ID keep the flat p<pid>-<ts> layout.
-const E2E_RUN_ID = (process.env.E2E_RUN_ID || '').replace(/[^A-Za-z0-9._-]/g, '');
-const BLOB_OUTPUT_DIR = `blob-report/${E2E_RUN_ID ? `${E2E_RUN_ID}/` : ''}p${process.pid}-${Date.now()}`;
+const E2E_RUN_ID = (process.env.E2E_RUN_ID || '').replace(/[^A-Za-z0-9._-]/g, '').replace(/^\.+$/, '');
+const E2E_INVOCATION_ID = `p${process.pid}-${Date.now()}`;
+const BLOB_OUTPUT_DIR = `blob-report/${E2E_RUN_ID ? `${E2E_RUN_ID}/` : ''}${E2E_INVOCATION_ID}`;
 const SKIP_FIND_SIMILAR = process.env.E2E_SKIP_FIND_SIMILAR === '1';
 const SKIP_MESH_PING = process.env.E2E_SKIP_MESH_PING === '1';
 const SKIP_MESH_BROADCAST = process.env.E2E_SKIP_MESH_BROADCAST === '1';
@@ -265,6 +266,9 @@ const webServers = Array.from({ length: NUM_WORKERS }).flatMap((_, i) => {
 
 export default defineConfig({
   testDir: './tests/e2e',
+  // A full run has several concurrent Playwright processes; their attachments must not share
+  // the default output directory, which Playwright clears at startup.
+  outputDir: `test-results/${E2E_RUN_ID || 'standalone'}/${E2E_INVOCATION_ID}`,
   // Light run (E2E_SKIP_HEAVY=1) excludes the heavy multi-browser specs; they run in their
   // own low-worker shard. Without the flag, the full set is collected (back-compat). Applies to
   // projects that don't define their own testIgnore; the chromium project re-applies it below.

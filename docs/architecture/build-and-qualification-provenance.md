@@ -13,6 +13,14 @@ them. `release.sh` rejects tracked working-tree edits, while untracked input and
 need separate treatment. The phone-path Playwright config expects a prebuilt `dist/`; the npm
 wrapper builds first, whereas a direct Playwright call can run stale files.
 
+The local full-suite runner keeps phase logs in a run-specific directory under `test-logs` and
+preserves earlier merged reports and namespaced blob reports. Every Playwright invocation uses a
+separate attachment directory; phone-path reports and results are also separated by run and shard.
+Each merged full-run report is copied into its run's log directory for later standalone runs.
+These artifacts are not automatically pruned, so an operator must manage disk use and retention of
+potentially sensitive test output. This improves evidence retention but is not a provenance
+manifest, an immutable build, or protection against stale direct Playwright runs.
+
 ## Proposed artifact record
 
 Build from a clean, immutable source snapshot. A machine-readable manifest records the full source
@@ -29,6 +37,32 @@ manifest with the source snapshot and actual artifacts. For a dirty developer ch
 from an explicitly hashed snapshot or refuse the run; a Git HEAD hash alone is insufficient.
 Distinguish the debug APK tested on a phone from a separately signed production APK/AAB, and verify
 the relationship between them rather than assuming identical packaging or signing.
+
+### Proposed verification protocol
+
+1. Materialize a source snapshot and a declared list of build inputs. Capture the full commit,
+   snapshot digest, tracked/untracked policy, lockfile digests, toolchain versions and non-secret
+   configuration identifiers **before** building. A source archive without Git metadata must
+   supply a verifiable snapshot digest; a short commit stamp alone is insufficient.
+2. Build only from that snapshot. Hash the web directory, embedded-node output and each APK/AAB
+   separately after the build, using deterministic path ordering and recording file type and mode.
+   Capture a second source/input digest and fail the record if an input changed during the build.
+   Record signing-certificate fingerprints where applicable, never signing keys or credentials.
+3. Write a versioned manifest atomically only after all required hashes and build commands succeed.
+   Bind each test report to the manifest digest, the exact artifact digest it exercised, the test
+   command and environment, results, skips and device/OS versions. Keep failed build and test logs
+   with the run; do not manufacture a successful manifest for a partial build.
+4. Before qualification, recompute the snapshot/input and artifact digests and reject a missing,
+   malformed or mismatched manifest. A dirty checkout is acceptable only if its complete declared
+   input snapshot was captured and independently checked; ignored configuration and generated
+   inputs must not silently escape the declaration. Tests for edits, untracked files, missing
+   outputs, substituted APKs, failed builds and mid-build changes are required.
+5. Retain manifests and reports according to a documented access and expiry policy. A manifest
+   establishes what was measured, not that a build is reproducible, a signer is trusted, a
+   deployment uses that artifact, or an independent security review passed.
+
+The local runner's retained reports are a first step only. The manifest writer and verifier,
+source/input declaration, APK binding and stale-artifact rejection have not yet been implemented.
 
 ## Runner and gate design
 

@@ -73,6 +73,14 @@ function render(overrides: Record<string, unknown> = {}): void {
 describe('flat Nearby and Places list', () => {
   beforeEach(() => localStorage.clear());
 
+  it('keeps the live Nearby name when an exchange summary has no name', () => {
+    render({
+      nearbyMembers: [{ userId: 'alice', stageName: 'Alice' }],
+      personRowSummaries: () => new Map([['alice', { stats: { totalTalks: 1, matches: 0, sent: 1, received: 0 } }]]),
+    });
+    expect(document.querySelector('[data-testid="nearby-person-row"]')).toHaveTextContent('Alice');
+  });
+
   it('shows Nearby people and custom rooms in one compact browser list', () => {
     render({
       activeRooms: ROOMS,

@@ -10,7 +10,7 @@ import { webBaseURL, e2eTestScreenshotsDir } from '../../helpers/ports';
 import { attachE2eBrowserTabLabel } from '../../helpers/e2e-tab-title';
 import { attachFilteredConsoleLog } from '../../helpers/e2e-console';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
-import { expectNearbyHeadcount } from '../../helpers/nearby-v3';
+import { expectNearbyRoster } from '../../helpers/nearby-v3';
 
 test.describe('Multi-user headcount (3 users: FIFO exit, random re-enter)', () => {
   let browser1: Browser;
@@ -24,7 +24,7 @@ test.describe('Multi-user headcount (3 users: FIFO exit, random re-enter)', () =
   let page3: Page;
 
   async function expectHeadcount(page: Page, expected: number, userName: string): Promise<void> {
-    await expectNearbyHeadcount(page, expected, `${userName} should see Nearby headcount ${expected}`);
+    await expectNearbyRoster(page, expected, `${userName} should see ${expected} people in the Nearby roster`);
   }
 
   async function cleanupUser(page: Page, userName: string): Promise<void> {

@@ -101,7 +101,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | **Chat** | | | | |
 | J-CHAT-01 | A message sent appears on the other person's screen | ✅ `stage2/09` | ✅ `phone-path/02` | ✅ `native-app/37` |
 | J-CHAT-04 | Sending never makes anyone wait: own message at once, Send stays free, arrival within 2 s, even during a slow local save | ✅ `stage2/99-talk-match-chat-journey` | ✅ `phone-path/02` | ✅ `native-app/37` |
-| J-CHAT-02 | Message to someone offline arrives when they come back | ✅ `cross-platform/x6`, `talks-matching/05` | ✅ `phone-path/16` (receiver's app and node stopped, OPEN-122), `phone-path/18` (sender's burst survives a restart) | ✅ `native-app/13` (receiver offline, app running); ✅ `native-app/45` (P30 + C10, force-stopped app and node, debug 1.0.293, 2026-11-29) |
+| J-CHAT-02 | Message to someone offline arrives when they come back | ✅ `cross-platform/x6`, `talks-matching/05` | ✅ `phone-path/16` (receiver's app and node stopped; replayed envelope acknowledged with one visible message), `phone-path/18` (sender's burst survives a restart) | ✅ `native-app/13` (receiver offline, app running); ✅ `native-app/45` (P30 + C10, force-stopped app and node, debug 1.0.293, 2026-11-29) |
 | J-CHAT-03 | A sleeping phone is notified and the message is there on wake | — | — | ✅ `native-app/28` |
 | **TechSupport** | | | | |
 | J-SUPPORT-01 | New user gets the signed greeting | ✅ `stage1/03` | ✅ `phone-path/06` | ✅ `native-app/44` (signature verified on each phone) |

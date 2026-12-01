@@ -170,9 +170,8 @@ RUN_BLOB_DIR="blob-report/$E2E_RUN_ID"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Concurrency guard. Two test:all invocations running at once clobber each other's
-# blob-report/, blob-merged/ and playwright-report/ (each starts with rm -rf) and fight for
-# the same ports — observed to produce phases that fail with "port already used", a merged
-# report built from another run's stale blobs, and a deleted playwright-report/ at the end.
+# blob-merged/ and playwright-report/ and fight for the same ports — observed to produce phases
+# that fail with "port already used" or a merged report built from another run's blobs.
 # ─────────────────────────────────────────────────────────────────────────────
 LOCK_DIR="$ROOT/.test-all.lock"
 acquire_lock() {
@@ -241,14 +240,16 @@ preflight_ports() {
 }
 preflight_ports
 
-LOG_DIR="$(mktemp -d)"
+mkdir -p "$ROOT/test-logs"
+LOG_DIR="$(mktemp -d "$ROOT/test-logs/$E2E_RUN_ID.XXXXXX")" || exit 1
 echo "[test:all] run id: $E2E_RUN_ID"
 echo "[test:all] phase logs: $LOG_DIR"
 echo "[test:all] base port offset: $TEST_ALL_PORT_OFFSET"
 echo "[test:all] detected cores: $CORES (defaults scale from a 10-core tuning baseline; concurrent waves=$CONCURRENT_WAVES)"
 echo "[test:all] workers: light=$LIGHT_WORKERS mass=$MASS_WORKERS stage5=$STAGE5_WORKERS mesh=$MESH_WORKERS heavy=$HEAVY_WORKERS"
-# Old completed runs' blobs are dead weight; this run reads only $RUN_BLOB_DIR.
-rm -rf blob-report blob-merged playwright-report
+# Preserve earlier reports and blobs. This run merges only its own namespaced blobs.
+ARCHIVE_DIR="$LOG_DIR/previous-reports"
+node "$ROOT/scripts/archive-test-all-reports.js" "$ROOT" "$ARCHIVE_DIR" || exit 1
 mkdir -p blob-merged "$RUN_BLOB_DIR"
 start=$(date +%s)
 
@@ -716,6 +717,13 @@ if [ "$merged_zip_count" -gt 0 ] \
   # is cosmetic-only and must never fail the run.
   node "$ROOT/scripts/patch-report-total-time.js" "$ROOT/playwright-report/index.html" "${start}000" "$((dur * 1000))" \
     || echo "[test:all]   (cosmetic: could not patch the report's Total time field — pass/fail counts are unaffected)"
+  # Standalone HTML reporters reuse playwright-report; keep a run-specific copy with its logs.
+  if cp -R "$ROOT/playwright-report" "$LOG_DIR/final-report"; then
+    echo "[test:all] archived HTML report: $LOG_DIR/final-report/index.html"
+  else
+    MERGE_RC=1
+    echo "[test:all] ERROR: could not archive the merged HTML report in $LOG_DIR" >&2
+  fi
 else
   MERGE_RC=1
   if [ "$merged_zip_count" -eq 0 ]; then
@@ -785,7 +793,7 @@ else
   printf '  %-26s %5ss  rc=%s   ─ wave 4 (solo)\n'        "heavy-staged"  "$(phase_time heavy-staged)"  "$RC_HA"
 fi
 [ "${TEST_ALL_PHONE_PATH:-1}" != "0" ] && \
-  printf '  %-26s %5ss  rc=%s   ─ phone path (report: playwright-report-phone-path/)\n' "phone-path" "$(phase_time phone-path)" "$RC_PP"
+  printf '  %-26s %5ss  rc=%s   ─ phone path (report: playwright-report-phone-path/%s/)\n' "phone-path" "$(phase_time phone-path)" "$RC_PP" "$E2E_RUN_ID"
 echo "[test:all] ───────────────────────────────────────────────"
 printf "  blobs: %s  |  TOTAL %dm%ds  |  report: npx playwright show-report\n" \
   "$blob_count" $((dur / 60)) $((dur % 60))

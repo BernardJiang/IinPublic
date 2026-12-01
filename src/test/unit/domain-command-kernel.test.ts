@@ -31,6 +31,38 @@ describe('DomainCommandKernel', () => {
       .rejects.toThrow('command id reused with different input');
   });
 
+  it('rejects concurrent reuse of a command ID across different aggregates', async () => {
+    const base = memoryGraphStore();
+    let release!: () => void;
+    let entered!: () => void;
+    const blocked = new Promise<void>((resolve) => { release = resolve; });
+    const writing = new Promise<void>((resolve) => { entered = resolve; });
+    let blockFirst = true;
+    const store: GraphStore = { ...base, put: async (path, value) => {
+      if (blockFirst && path.startsWith(`${DOMAIN_INTENTS_PATH}/`)) {
+        blockFirst = false;
+        entered();
+        await blocked;
+      }
+      await base.put(path, value);
+    } };
+    const kernel = new DomainCommandKernel(store, () => 1_000);
+    const first = kernel.execute(command({ aggregateId: 'first', intents: [command().intents[0]!] }));
+    await writing;
+    const second = kernel.execute(command({ aggregateId: 'second', intents: [command().intents[0]!] }));
+    const secondResult = second.then(() => 'accepted', (error: Error) => error.message);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    release();
+    await first;
+    expect(await secondResult).toContain('command id reused with different input');
+  });
+
+  it('accepts a command whose ID and aggregate ID are identical', async () => {
+    const kernel = new DomainCommandKernel(memoryGraphStore(), () => 1_000);
+    await expect(kernel.execute(command({ commandId: 'same', aggregateId: 'same', intents: [] })))
+      .resolves.toEqual(expect.objectContaining({ replayed: false }));
+  });
+
   it('leases each intent to one consumer and recovers it after a crashed consumer expires', async () => {
     let now = 1_000;
     const kernel = new DomainCommandKernel(memoryGraphStore(), () => now);
@@ -142,6 +174,50 @@ describe('DomainCommandKernel', () => {
       .resolves.toEqual({ ok: true, commandCompleted: true });
   });
 
+  it('gives later ready intents a turn when early work is repeatedly retried', async () => {
+    const kernel = new DomainCommandKernel(memoryGraphStore(), () => 1_000);
+    for (const id of ['a', 'b', 'c']) {
+      await kernel.execute(command({ commandId: id, aggregateId: id, intents: [command().intents[0]!] }));
+    }
+    const [first] = await kernel.pending({ consumerId: 'runner', limit: 1, now: 1_000 });
+    expect(first?.commandId).toBe('a');
+    await kernel.ack({ intentId: first!.intentId, consumerId: 'runner', outcome: 'retry', retryAt: 1_000 });
+    const [second] = await kernel.pending({ consumerId: 'runner', limit: 1, now: 1_000 });
+    expect(second?.commandId).toBe('b');
+    await kernel.ack({ intentId: second!.intentId, consumerId: 'runner', outcome: 'succeeded' });
+    const [third] = await kernel.pending({ consumerId: 'runner', limit: 1, now: 1_000 });
+    expect(third?.commandId).toBe('c');
+  });
+
+  it('keeps independent rotation for different adapter kinds and targeted claims', async () => {
+    const kernel = new DomainCommandKernel(memoryGraphStore(), () => 1_000);
+    for (const id of ['a', 'b']) {
+      await kernel.execute(command({ commandId: id, aggregateId: id, intents: [command().intents[0]!] }));
+    }
+    await kernel.execute(command({ commandId: 'z', aggregateId: 'z', intents: [{ kind: 'nearby.apply', action: 'refresh' }] }));
+    const [first] = await kernel.pending({ consumerId: 'mailbox', kinds: ['mailbox.deliver'], limit: 1, now: 1_000 });
+    await kernel.ack({ intentId: first!.intentId, consumerId: 'mailbox', outcome: 'retry', retryAt: 1_000 });
+    await kernel.pending({ consumerId: 'nearby', kinds: ['nearby.apply'], limit: 1, now: 1_000 });
+    await kernel.pending({ consumerId: 'target', intentId: 'not-present:0', now: 1_000 });
+    const [next] = await kernel.pending({ consumerId: 'mailbox', kinds: ['mailbox.deliver'], limit: 1, now: 1_000 });
+    expect(next?.commandId).toBe('b');
+  });
+
+  it('reaches work beyond a full batch of repeatedly retrying intents', async () => {
+    const kernel = new DomainCommandKernel(memoryGraphStore(), () => 1_000);
+    for (let index = 0; index < 25; index += 1) {
+      const id = `item-${String(index).padStart(2, '0')}`;
+      await kernel.execute(command({ commandId: id, aggregateId: id, intents: [command().intents[0]!] }));
+    }
+    const batch = await kernel.pending({ consumerId: 'first', kinds: ['mailbox.deliver'], limit: 20, now: 1_000 });
+    expect(batch).toHaveLength(20);
+    for (const intent of batch) {
+      await kernel.ack({ intentId: intent.intentId, consumerId: 'first', outcome: 'retry', retryAt: 1_000 });
+    }
+    const later = await kernel.pending({ consumerId: 'second', kinds: ['mailbox.deliver'], limit: 5, now: 1_000 });
+    expect(later.map((intent) => intent.commandId)).toEqual(['item-20', 'item-21', 'item-22', 'item-23', 'item-24']);
+  });
+
   it('never exposes intents whose command record did not commit', async () => {
     const base = memoryGraphStore();
     const failing: GraphStore = {
@@ -155,6 +231,25 @@ describe('DomainCommandKernel', () => {
     await expect(kernel.execute(command())).rejects.toThrow('disk full');
     expect(await base.childKeys(DOMAIN_INTENTS_PATH)).toHaveLength(2);
     await expect(kernel.pending({ consumerId: 'runner', now: 1_000 })).resolves.toEqual([]);
+  });
+
+  it('repairs partial intent writes on retry after the host restarts', async () => {
+    const base = memoryGraphStore();
+    let failOnce = true;
+    const failing: GraphStore = { ...base, put: async (path, value) => {
+      if (failOnce && path === `${DOMAIN_INTENTS_PATH}/${encodeURIComponent('cmd-1:1')}`) {
+        failOnce = false;
+        throw new Error('disk full');
+      }
+      await base.put(path, value);
+    } };
+    await expect(new DomainCommandKernel(failing, () => 1_000).execute(command())).rejects.toThrow('disk full');
+    await expect(new DomainCommandKernel(base, () => 2_000).pending({ consumerId: 'reader' })).resolves.toEqual([]);
+    const restarted = new DomainCommandKernel(base, () => 2_000);
+    await expect(restarted.execute(command())).resolves.toEqual(expect.objectContaining({ replayed: false }));
+    const intents = await restarted.pending({ consumerId: 'reader' });
+    expect(intents.map((intent) => intent.kind).sort()).toEqual(['mailbox.deliver', 'nearby.apply']);
+    expect(intents.every((intent) => intent.attempts === 1)).toBe(true);
   });
 
   it('is exposed through the versioned core protocol', async () => {
@@ -173,7 +268,7 @@ describe('DomainCommandKernel', () => {
     await kernel.execute(command());
     const [first] = await kernel.pending({ consumerId: 'private-owner', limit: 1, now });
     await kernel.ack({ intentId: first!.intentId, consumerId: 'private-owner', outcome: 'retry', error: 'network secret peer-1' });
-    await kernel.pending({ consumerId: 'private-owner', limit: 1, now });
+    await kernel.pending({ consumerId: 'private-owner', intentId: first!.intentId, now });
     now = 2_000;
     const report = await kernel.diagnostics();
     expect(report).toEqual(expect.objectContaining({

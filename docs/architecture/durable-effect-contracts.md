@@ -6,6 +6,15 @@ worker and native device-node expose the same core protocol; `DeviceGraphHostFac
 currently connected requester to web adapters. The host's `DomainCommandKernel` stores commands
 and intents in the device graph. Page or native-facing adapters perform external effects.
 
+The browser host uses a SharedWorker where available and an elected dedicated worker otherwise;
+ownership, handoff and browser support assumptions are documented in
+`docs/design/device-core-architecture.md`. Android runs the embedded device node on Node 18 and
+the app page in WebView. The supported-device test matrix, including older WebViews, is tracked in
+`docs/testing/android-core-test-plan.md`. The recent stopped-receiver check used Android 10 and 14;
+it is not evidence for every supported OS or browser. A host is the lease authority only for its
+own kernel instance; page adapters execute effects and cannot recover while all suitable pages or
+native adapters are absent.
+
 ```text
 page adapter -> capability probe -> execute command -> write intents -> ready command
                                                               |
@@ -72,8 +81,12 @@ Existing focused evidence lives in `src/test/unit/domain-command-kernel.test.ts`
   partial-input collisions observed in the baseline. Exact inputs remain replayable. Earlier
   command IDs remain drainable; an old and new command can both execute, so remote envelope-ID
   and graph deduplication are still required. Mailbox retries within one call reuse ciphertext.
-- Claim and receipt transitions are serialized within one kernel. Talk's internal outcome now
-  distinguishes an inapplicable audience from retryable transport unavailability. An active page
+- Claim and receipt transitions are serialized per command within one kernel, and command-ID
+  validation is serialized across aggregates. Batched drains isolate per-intent failures; a failed
+  receipt leaves its lease to expire without stranding other claimed work. Untargeted claims rotate
+  through ready work per kind filter so a full retrying batch does not continually hide later work;
+  the cursor is in memory and restarts from the beginning on host replacement. Talk's internal
+  outcome now distinguishes an inapplicable audience from retryable transport unavailability. An active page
   attempts due recovery on connection and every 60 seconds, and foreground recovery still runs
   immediately; the periodic attempt is suspended while hidden and stopped on teardown. This adds
   up to three local core pending queries per active tick, which needs long-running performance and
@@ -86,11 +99,69 @@ Existing focused evidence lives in `src/test/unit/domain-command-kernel.test.ts`
 - `domain.diagnostics` is an opt-in, bounded aggregate scan (at most 500 records). It reports
   counts, lease status, pending age where creation time is known, age since the last update,
   max attempts and coarse error categories; older intents without creation timestamps are counted
-  as unknown rather than assigned invented ages. It
-  it returns no payload, peer identifier, lease-owner name or raw error. A truncated or concurrent
+  as unknown rather than assigned invented ages. It returns no payload, peer identifier,
+  lease-owner name or raw error. A truncated or concurrent
   scan is only a partial, point-in-time observation, not a complete inventory.
 
 The new command IDs cannot make a cross-version or post-consumption replay exactly once, and a
 retry after a new invocation can create another encrypted envelope with the same logical ID. The
 receiving handlers and mailbox must remain idempotent. The stopped-app path passed on two Android
 devices; mixed-version testing, long-run performance and the full post-change suite remain release gates.
+
+## Observation ordering and retention
+
+An observation is evidence from one call, not a persisted, monotonically advancing delivery status.
+`journaled` establishes that a local command exists; it does not say that a lease is currently
+pending, or that the endpoint has received an envelope. `mailbox-stored` is emitted by the HTTP
+mailbox client only when the contacted endpoint returns 201. An embedded endpoint can still be
+forwarding to its hub. A legacy transport that only returns `stored: true` has no corresponding
+endpoint evidence, so the durable wrapper reports `unknown` while preserving the old boolean.
+If a transport supplies its own observation, the wrapper preserves it rather than strengthening it.
+The DM send path still uses the legacy `stored` boolean to decide whether to continue and logs the
+available observation; it does not show the internal state as product UI. Thus a successful boolean
+can represent local journal acceptance rather than confirmed endpoint storage.
+
+`peer-acknowledged` is reserved for arrival at a peer before durable ingestion. It is independent
+of mailbox acceptance: direct and mailbox routes can overlap, and neither observation orders or
+implies the other. `peer-acknowledged`, `retry-scheduled` and `terminal-failure` are reserved
+internal states and are not currently emitted as observations. In particular, a lost receipt and
+a terminal command can both produce an idempotent acknowledgment response and do not establish
+which transition occurred.
+An absent observation from an older caller or transport must be treated as unknown.
+
+The mailbox event and return value retain observations only for their call; there is no observation
+history, total ordering, or reducer that may infer a later state. The host separately retains
+command and intent records, including terminal records, with no automatic compaction in this slice.
+The aggregate diagnostics scan is bounded and can omit records; it is not an audit log or a
+retention guarantee. A future durable history or compaction policy needs its own privacy, expiry,
+mixed-version and replay design.
+
+## Recovery trace in the follow-on implementation
+
+The page's `DeviceGraphRuntime` attaches either a worker requester or an embedded-node requester;
+`DomainCapabilityProbe` asks that particular requester for `domain-command-v1`. A definite legacy
+response selects the existing direct adapter, while a transient probe error is returned to the
+caller rather than cached as unsupported. Reconnection invalidates the probe generation. A missing
+host retains the existing direct fallback, so it is not a journal guarantee.
+
+For a supported host, the three adapters stage a v1 command through `domain.execute`, then ask
+`domain.pending` to lease its intent. The host writes intents before publishing the ready command;
+an incomplete command is not eligible. Claims and receipts use the same command lane, while
+aggregate lanes preserve command ordering. A claim has a bounded lease and an attempt count;
+new adapters give each claim a distinct owner. A different live page, a reconnecting page, or a
+replacement host can claim pending or expired work. The single-kernel lane is not a distributed
+lock for two independent hosts writing the same storage.
+
+| Adapter | Staged data and external action | Receipt and later recovery |
+| --- | --- | --- |
+| `DurableMailboxTransport` | The caller supplies an already encrypted envelope; the adapter stages it before calling the page's mailbox HTTP transport. New command IDs cover its complete persisted input. | A successful post is acknowledged as succeeded. A rejected post or exception is acknowledged for retry when the core is reachable. A lost receipt can leave the old lease until expiry and can cause a duplicate post. |
+| `DurableTalkDelivery` | The Talk, audience and delivery options are staged; the page's mesh/graph adapter offers to eligible recipients. New command IDs cover the persisted input. | A non-applicable audience finishes without claiming an offer; temporary unavailability is retried. A repeated offer still relies on graph/receiver deduplication. |
+| `DurableNearbyActions` | Start, stop and refresh actions and their optional identity are staged before the page/native runtime executes them. | An exception is retried; replay of a start waits for a matching current identity and available runtime. Completion does not imply a peer was discovered. |
+
+`DurableRecoveryRuntime` asks all adapters to drain when a host connects, on foreground recovery,
+and periodically while a page is active. Each adapter coalesces overlapping drains, processes a
+bounded batch, and continues after an individual replay failure. Retrying work can remain leased
+until expiry when the host cannot accept its receipt. Untargeted claims rotate per kind filter so
+a full batch of immediately retrying work does not indefinitely hide later intents; the in-memory
+cursor is lost on restart. Older v1 clients can still reuse an owner across attempts, so their late
+receipts cannot always be distinguished from a later lease by that same owner.

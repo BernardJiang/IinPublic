@@ -14,7 +14,7 @@ import { waitForMessageVisible } from '../helpers/fast-dm-setup';
 import type { TestActor } from '../helpers/test-actor';
 import { reopenConversationFromContacts, talkMatchChatJourney } from '../journeys/talk-match-chat-journey';
 import { closeUsers, openUser, resetPhonePath, startPhoneNode, userId, type JourneyUser, type SpecPhoneNode } from './phone-path-helpers';
-import { PHONE_PATH_PORTS, PHONE_PATH_SPEC_PORTS } from './phone-path-ports';
+import { PHONE_PATH_PORTS, PHONE_PATH_SPEC_PORTS, phonePathURL } from './phone-path-ports';
 
 const actor = (user: JourneyUser): TestActor => ({ id: user.label, runtime: 'browser', page: user.page });
 
@@ -74,7 +74,7 @@ test.describe('A message to a phone that is off', () => {
 
   // OPEN-122 (fixed 2026-11-27): the sender's messages are now stored together, and a DM the
   // channel took but the other app never acknowledged ('dm-ack', on arrival) goes to the mailbox.
-  test('J-CHAT-02: Bob writes while Alice\'s phone is off; she has it once it is back', async ({ browser }) => {
+  test('J-CHAT-02: Bob writes while Alice\'s phone is off; she has it once it is back', async ({ browser, request }) => {
     test.setTimeout(480_000);
     phone = await startPhoneNode(PHONE_PATH_SPEC_PORTS.offlineChatPhone, PHONE_PATH_PORTS.hub, dataDir);
     alice = await openUser(browser, 'Alice', 'phoneA', { baseUrl: phone.url });
@@ -88,6 +88,13 @@ test.describe('A message to a phone that is off', () => {
     await alice.page.close();
     await phone.stop();
 
+    const mailboxUrl = `${phonePathURL('hub')}/api/mailbox/${encodeURIComponent(aliceId)}`;
+    const mailbox = async (): Promise<Array<{ id: string; ciphertext: string }>> => {
+      const response = await request.get(mailboxUrl);
+      expect(response.ok()).toBe(true);
+      return (await response.json()).envelopes ?? [];
+    };
+    const before = new Set((await mailbox()).map((envelope) => envelope.id));
     // Bob writes to her; his own screen shows it at once.
     const text = `written while you were away ${Date.now()}`;
     await reopenConversationFromContacts(bob.page, aliceId);
@@ -96,6 +103,11 @@ test.describe('A message to a phone that is off', () => {
     await bob.page.locator('#send-conversation-message').click();
     await expect(composer).toHaveValue('');
     await waitForMessageVisible(bob.page, text, 10_000);
+    let offlineEnvelope: { id: string; ciphertext: string } | undefined;
+    await expect.poll(async () => {
+      offlineEnvelope = (await mailbox()).find((envelope) => !before.has(envelope.id) && envelope.id.startsWith('mbx_dm_'));
+      return Boolean(offlineEnvelope?.ciphertext);
+    }, { timeout: 90_000, message: 'the hub never stored the offline DM envelope' }).toBe(true);
 
     // Alice's phone comes back on the same data, and the message is in her conversation with Bob.
     const offlineFor = Date.now();
@@ -105,6 +117,17 @@ test.describe('A message to a phone that is off', () => {
     expect(await userId(alice.page)).toBe(aliceId);
     await reopenConversationFromContacts(alice.page, bobId);
     await waitForMessageVisible(alice.page, text, 120_000);
+    await expect.poll(async () => (await mailbox()).some((envelope) => envelope.id === offlineEnvelope!.id), {
+      timeout: 60_000, message: 'the original mailbox envelope was not acknowledged',
+    }).toBe(false);
+    // Simulate a retry after remote acceptance: redeliver the same encrypted envelope and wait
+    // until the receiver acknowledges it, then verify the visible message is still unique.
+    const replay = await request.post(mailboxUrl, { data: offlineEnvelope });
+    expect(replay.status()).toBe(201);
+    await expect.poll(async () => (await mailbox()).some((envelope) => envelope.id === offlineEnvelope!.id), {
+      timeout: 90_000, message: 'the replayed mailbox envelope was not acknowledged',
+    }).toBe(false);
+    await expect(alice.page.locator('#conversation-messages .message-text').filter({ hasText: text })).toHaveCount(1);
     test.info().annotations.push({ type: 'timing', description: `arrived ${Math.round((Date.now() - offlineFor) / 1000)} s after Alice's phone started again` });
 
     // The direct link comes back: a message each way is acknowledged over WebRTC.

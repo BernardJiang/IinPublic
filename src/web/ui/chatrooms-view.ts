@@ -86,7 +86,7 @@ type ChatroomsViewDeps = {
   /** Live peer presence is display-only and never changes room headcount. */
   isUserOnline: (userId: string) => boolean;
   /** Each contact's row figures, as Contacts shows them; Nearby person rows use the same (person-row.ts). */
-  personRowSummaries?: () => Map<string, { stats: PersonRowStats; relationship?: string; displayName: string }>;
+  personRowSummaries?: () => Map<string, { stats: PersonRowStats; relationship?: string; displayName?: string }>;
   /** A peer's profile photo already in the session cache (sync, never fetches), or null. */
   getCachedHeadshot?: (userId: string) => string | null;
   /** Fetch (or refresh) a peer's profile photo; non-blocking, called after the roster renders. */

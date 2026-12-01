@@ -92,7 +92,12 @@ export class DurableTalkDelivery {
     });
     let completed = 0;
     for (const intent of intents) {
-      if (await this.deliverClaim(core, intent, undefined, false, consumerId)) completed += 1;
+      try {
+        if (await this.deliverClaim(core, intent, undefined, false, consumerId)) completed += 1;
+      } catch (error) {
+        // The remaining batch is already leased and must not wait for this intent's expiry.
+        this.ports.onError?.('[talk] durable replay failed', error);
+      }
     }
     return completed;
   }
@@ -136,7 +141,7 @@ export class DurableTalkDelivery {
           retryAt: this.now() + (immediate ? 0 : Math.min(60_000, Math.max(3_000, intent.attempts * 3_000))),
         },
       });
-      this.ports.onError?.('[talk] durable delivery failed', error);
+      if (immediate) this.ports.onError?.('[talk] durable delivery failed', error);
       throw error;
     }
   }

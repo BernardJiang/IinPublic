@@ -27,7 +27,11 @@ const repoRoot = path.resolve(__dirname, '..', '..', '..');
 const hubDelay = process.env.E2E_HUB_API_DELAY_MS ? ` E2E_HUB_API_DELAY_MS=${process.env.E2E_HUB_API_DELAY_MS}` : '';
 const reuse = process.env.E2E_REUSE_SERVERS === '1';
 /** test:all runs the suite in shards side by side (scripts/run-test-all.sh); each keeps its own report and results. */
-const shard = process.env.PHONE_PATH_SHARD ? `/shard-${process.env.PHONE_PATH_SHARD}` : '';
+const shardId = (process.env.PHONE_PATH_SHARD || '').replace(/[^A-Za-z0-9._-]/g, '').replace(/^\.+$/, '');
+const shard = shardId ? `/shard-${shardId}` : '';
+const runId = (process.env.E2E_RUN_ID || '').replace(/[^A-Za-z0-9._-]/g, '').replace(/^\.+$/, '');
+const run = `/${runId || 'standalone'}`;
+const invocation = `/p${process.pid}-${Date.now()}`;
 
 export default defineConfig({
   testDir: '.',
@@ -36,10 +40,10 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   workers: 1,
-  reporter: [['list'], ['html', { open: 'never', outputFolder: `../../../playwright-report-phone-path${shard}` }]],
+  reporter: [['list'], ['html', { open: 'never', outputFolder: `../../../playwright-report-phone-path${run}${shard}${invocation}` }]],
   timeout: 240_000,
   expect: { timeout: 15_000 },
-  outputDir: `../../../test-results/phone-path${shard}`,
+  outputDir: `../../../test-results/phone-path${run}${shard}${invocation}`,
 
   use: {
     actionTimeout: 15_000,
