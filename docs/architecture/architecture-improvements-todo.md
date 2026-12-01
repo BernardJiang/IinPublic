@@ -78,7 +78,8 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   contract documents its partial ordering, older-peer fallback and current retention limits.
 - After these follow-on changes, the full unit suite passed 4,074 tests with 15 skipped; shared
   worker, elected dedicated worker and embedded-node restart tests passed with the newer kernel.
-  The full browser/phone suite has not yet been repeated on these follow-on changes.
+  At that point the full browser/phone suite had not yet been repeated; the later run is recorded
+  below.
 - A focused embedded-node lifecycle test now covers connect, periodic recovery, disconnect,
   reconnect and timer teardown. Long-run battery and performance qualification remains separate.
 - The stopped-node phone-path DM journey passed after deliberately replaying the same encrypted
