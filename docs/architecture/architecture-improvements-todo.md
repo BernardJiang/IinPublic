@@ -255,6 +255,12 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   app's peer warm-up path. In both cases the selected Talk still did not appear at the receiver;
   the diagnostic logs are retained with the full run. Those probes did not fix or establish the
   cause of the failed finalization case, and the original regression test remains unchanged.
+- Another taxi probe found no receiver-side incoming row or recorded Talk arrival after the
+  broadcast, rather than an incoming identifier mismatch. Separately, a mesh unit test reproduced
+  a stale connection completion announcing itself in a new room after its neighbor had been
+  replaced. The mesh now ignores completion and failure callbacks from replaced neighbors; its
+  unit suite and the phone-path reconnect journey passed. The original taxi regression still
+  failed in the follow-up, so its cause remains open. Logs are retained with the full run.
 - Interrupting a separate runner exposed orphaned test servers. Its cleanup now terminates owned
   descendant trees, including phone/build phases, and clears reaped PIDs; a focused test and a
   deliberately interrupted runner both showed its processes exiting and its lock being released.

@@ -819,6 +819,9 @@ export class PeerMeshService {
     void neighbor.session.ensureConnected()
       .finally(() => { neighbor.connecting = false; })
       .then(() => {
+        // A room move, peer restart or foreground refresh can replace this session while its
+        // connection promise is still settling. It must not announce itself in the new room.
+        if (this.neighbors.get(neighbor.userId) !== neighbor) return;
         const newlyConnected = !neighbor.connected;
         const reconnected = newlyConnected && !!neighbor.wasLive;
         if (newlyConnected) console.info(`[mesh] neighbor ${neighbor.userId.slice(0, 8)} ${reconnected ? 'reconnected' : 'connected'} (${Date.now() - startedAt} ms this attempt)`);
@@ -831,6 +834,7 @@ export class PeerMeshService {
         if (newlyConnected) this.notifyNeighborConnected(neighbor.userId);
       })
       .catch((error: unknown) => {
+        if (this.neighbors.get(neighbor.userId) !== neighbor) return;
         // Why a link did not open (knock unanswered, ICE failed, timed out): a failure was silent
         // before, which hid client-to-client links in an offline Wi-Fi Direct group (native-app/30).
         console.info(`[mesh] neighbor ${neighbor.userId.slice(0, 8)} not connected after ${Date.now() - startedAt} ms: ${error instanceof Error ? error.message : String(error)} (${neighbor.session.getState?.() ?? 'unknown'})`);

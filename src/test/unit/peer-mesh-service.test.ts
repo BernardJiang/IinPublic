@@ -124,6 +124,55 @@ async function waitUntil(predicate: () => boolean, timeoutMs = 2_000): Promise<v
 }
 
 describe('PeerMeshService', () => {
+  it('ignores a connection completing after its neighbor was replaced', async () => {
+    const [alicePair, bobPair] = await Promise.all([SEA.pair(), SEA.pair()]) as SeaSigningPair[];
+    const connected = jest.fn();
+    const service = new PeerMeshService(mockGunService(alicePair, { bob: { pub: bobPair.pub } }), {
+      apiBase: 'http://127.0.0.1:8080', localUserId: 'alice', localStageName: 'Alice',
+      createSession: () => { throw new Error('not used'); }, onNeighborConnected: connected,
+    });
+    let finish!: () => void;
+    const old = {
+      userId: 'bob', stageName: 'Bob', pub: bobPair.pub, connected: false,
+      session: { ensureConnected: () => new Promise<void>((resolve) => { finish = resolve; }),
+        getState: () => 'connected', setOnRemoteMeshFrame: jest.fn(), sendMeshFrame: jest.fn(), dispose: jest.fn() },
+    };
+    (service as any).currentRoomId = 'old-room';
+    (service as any).neighbors.set('bob', old);
+    (service as any).connectNeighbor(old);
+    (service as any).dropNeighbor('bob');
+    (service as any).currentRoomId = 'new-room';
+    (service as any).neighbors.set('bob', { ...old, connected: false });
+    finish();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(connected).not.toHaveBeenCalled();
+    service.leaveRoom();
+  });
+
+  it('ignores a failed connection from a replaced neighbor', async () => {
+    const [alicePair, bobPair] = await Promise.all([SEA.pair(), SEA.pair()]) as SeaSigningPair[];
+    const reconnected = jest.fn();
+    const service = new PeerMeshService(mockGunService(alicePair, { bob: { pub: bobPair.pub } }), {
+      apiBase: 'http://127.0.0.1:8080', localUserId: 'alice', localStageName: 'Alice',
+      createSession: () => { throw new Error('not used'); }, onNeighborReconnected: reconnected,
+    });
+    let fail!: (error: Error) => void;
+    const old = {
+      userId: 'bob', stageName: 'Bob', pub: bobPair.pub, connected: false, wasLive: true,
+      session: { ensureConnected: () => new Promise<void>((_resolve, reject) => { fail = reject; }),
+        getState: () => 'connected', setOnRemoteMeshFrame: jest.fn(), sendMeshFrame: jest.fn(), dispose: jest.fn() },
+    };
+    (service as any).currentRoomId = 'old-room';
+    (service as any).neighbors.set('bob', old);
+    (service as any).connectNeighbor(old);
+    (service as any).dropNeighbor('bob');
+    (service as any).neighbors.set('bob', { ...old, connected: false });
+    fail(new Error('old session stopped'));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(reconnected).not.toHaveBeenCalled();
+    service.leaveRoom();
+  });
+
   it('does not drop a personal neighbor when a superseded connect promise has a live replacement', async () => {
     const [alicePair, bobPair] = await Promise.all([SEA.pair(), SEA.pair()]) as SeaSigningPair[];
     const unreachable = jest.fn();
