@@ -142,7 +142,10 @@ and report checks; its test-record SHA-256 is
 retained in `test-logs/qualification-ec497241/`. The server and static harness were launched
 separately against those snapshot paths and are not automatically attested by the record; npm
 blocked several dependency lifecycle scripts, and the result is not release qualification. Gun's
-startup banner precedes the JSON report and must be stripped before parsing it.
+startup banner precedes the first JSON report and must be stripped before parsing it. A repeat
+using Playwright's JSON output-file setting passed one test with no skips and produced a directly
+parseable report; its independently verified test-record SHA-256 is
+`5cac51ef82dbe7f60b841a19bb5149bdd3d31bd381e8eb76a2d0cdc4a30b5730`.
 
 ## Runner and gate design
 

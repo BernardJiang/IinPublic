@@ -194,7 +194,10 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   `799f3649c5691dfc57d68d6ac6b86dd5497f2192b5fd4a9081d97c134bc0a1c3` and the test-record
   SHA-256 is `811c15f5f7bb758e848e2ce51f4acfbaa3d616454aca9be2f480de4341a291bd`.
   Records and the Playwright report are in `test-logs/qualification-ec497241/`; Gun's startup
-  banner precedes the JSON report, so it needs stripping before JSON parsing. The server and static
+  banner precedes the first JSON report, so it needs stripping before JSON parsing. A repeat used
+  Playwright's JSON output-file setting and passed with one test and no skips; its independently
+  verified record SHA-256 is `5cac51ef82dbe7f60b841a19bb5149bdd3d31bd381e8eb76a2d0cdc4a30b5730`,
+  with a directly parseable report retained in `reports2/`. The server and static
   harness were launched separately against the snapshot/output/dependency paths and are not
   automatically bound in the test record. Blocked npm lifecycle scripts, remaining system tools,
   full-suite results, Android artifacts and independent review remain unqualified.
