@@ -168,6 +168,15 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   `test-logs/qualification-8c4e9720/`; its manifest SHA-256 is
   `2cdd6e7ce6117ca6095b2978aaf265feec8cc47b43bac220bf5e88e466922471`. That run did not measure
   the dependency tree or bind tests/Android outputs, so it is not release qualification.
+- A subsequent build from commit `0e06ea8e` reused that freshly installed dependency tree after
+  checking that its lockfile matched the captured commit. It measured 69,752 dependency entries
+  before and after the build, then verified source, dependencies, output and all 47 web checksums.
+  The capture, manifest and logs are in `test-logs/qualification-0e06ea8e/` (manifest SHA-256
+  `4a38e0005d53799e0a9b169099ce67e34859462efdad4f0c686b0d6f68e20e6f`). The blocked install
+  scripts remain unresolved; system toolchain, Android artifacts and test results are not bound.
+- The local workflow now also measures the executed build's launcher and records platform, OS
+  release and evidence-runner Node version, checking those on verification. It does not yet bind
+  other system tools, environment values, Android artifacts or test reports.
 
 ## A — Establish the baseline and failure contracts
 

@@ -42,7 +42,10 @@ function completeManifest(before, sourceRoot, artifacts, metadata, inputs = {}) 
   if (!names.length || names.some((name) => !name || typeof artifacts[name] !== 'string')) throw new Error('Artifacts are required');
   const outputs = Object.fromEntries(names.map((name) => [name, measureQualificationTree(artifacts[name])]));
   if (measureQualificationTree(sourceRoot).sha256 !== source.sha256) throw new Error('Source changed during measurement');
-  return { version: 1, source, inputs, outputs, build: { commit: metadata.commit, command: [...metadata.command], execution: metadata.execution || 'declared' } };
+  return { version: 1, source, inputs, outputs, build: {
+    commit: metadata.commit, command: [...metadata.command], execution: metadata.execution || 'declared',
+    ...(metadata.toolchain ? { toolchain: metadata.toolchain } : {}),
+  } };
 }
 
 function verifyManifest(manifest, sourceRoot, artifacts, dependencies = {}) {

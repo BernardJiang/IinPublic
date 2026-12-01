@@ -93,8 +93,10 @@ command with the snapshot as its working directory, and publishes a manifest onl
 successfully and the snapshot still matches. The opt-in `build:qualification-output` writes web
 and server outputs under an absolute `IINPUBLIC_BUILD_OUTPUT`; an external-output build from the
 working tree passed web checksum verification and produced the server entry point. The build action
-requires artifacts outside the snapshot. It inherits the caller's environment and does not record
-or isolate the toolchain. A snapshot build from commit `8f228642` succeeded and its manifest
+requires artifacts outside the snapshot. It inherits the caller's environment and does not isolate
+the toolchain. Executed-build records measure the launcher before and after, and record the OS,
+architecture and evidence runner's Node version. Verification checks those again; other system
+programs and inherited environment values are not measured. A snapshot build from commit `8f228642` succeeded and its manifest
 and web checksums verified; it used the existing working-tree `node_modules` through a symlink in
 the snapshot's parent, so it is not an isolated or release-qualified build. The snapshot and
 outputs are in `/tmp/iinpublic-snapshot-build.SK6x2t`; the capture, manifest and build log are
@@ -107,6 +109,12 @@ including native components; the dependency tree and toolchain were not measured
 usability was not established. Its capture, manifest and log are retained in
 `test-logs/qualification-8c4e9720/` (manifest SHA-256
 `2cdd6e7ce6117ca6095b2978aaf265feec8cc47b43bac220bf5e88e466922471`).
+The next build, from `0e06ea8e`, reused that installation after checking its lockfile against the
+captured commit. It measured the 69,752-entry dependency tree before and after, and verified it
+alongside source, output and all 47 web checksums. Its manifest SHA-256 is
+`4a38e0005d53799e0a9b169099ce67e34859462efdad4f0c686b0d6f68e20e6f`; records are in
+`test-logs/qualification-0e06ea8e/`. The blocked install scripts, system toolchain and test/Android
+artifact binding remain open.
 The manifest distinguishes `executed` from `declared`; neither proves that a command actually read
 the snapshot or produced the supplied artifacts. Do not put credentials or secret configuration in
 the recorded command. A capture represents the selected commit, not dirty working-tree changes. This local

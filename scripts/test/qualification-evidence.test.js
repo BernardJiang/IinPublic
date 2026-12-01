@@ -62,11 +62,20 @@ test('runs a build in the snapshot and refuses a failed or source-mutating build
   const buildCode = `require('fs').writeFileSync(${JSON.stringify(path.join(output, 'bundle'))}, require('fs').readFileSync('input'))`;
   assert.equal(run(...args, buildCode).status, 0);
   assert.equal(JSON.parse(fs.readFileSync(manifest, 'utf8')).build.execution, 'executed');
+  assert.match(JSON.parse(fs.readFileSync(manifest, 'utf8')).build.toolchain.launcher.sha256, /^[a-f0-9]{64}$/);
   const verify = ['verify', '--repo', repo, '--manifest', manifest, '--snapshot', snapshot, '--artifact', `web=${output}`, '--dependency', `modules=${deps}`];
   assert.equal(run(...verify).status, 0);
   fs.writeFileSync(path.join(deps, 'module'), 'changed');
   assert.match(run(...verify).stderr, /Dependency differs/);
   fs.writeFileSync(path.join(deps, 'module'), 'dependency');
+  if (process.platform !== 'win32') {
+    const launcher = path.join(root, 'launcher'); const launcherManifest = path.join(root, 'launcher.json');
+    fs.writeFileSync(launcher, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const launchArgs = ['build', '--capture', capture, '--snapshot', snapshot, '--manifest', launcherManifest, '--artifact', `web=${output}`, '--', launcher];
+    assert.equal(run(...launchArgs).status, 0);
+    fs.writeFileSync(launcher, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    assert.match(run('verify', '--repo', repo, '--manifest', launcherManifest, '--snapshot', snapshot, '--artifact', `web=${output}`).stderr, /launcher or platform differs/);
+  }
   const depChangedManifest = path.join(root, 'dep-changed.json');
   const depChangedArgs = ['build', '--capture', capture, '--snapshot', snapshot, '--manifest', depChangedManifest, '--artifact', `web=${output}`, '--dependency', `modules=${deps}`, '--', process.execPath, '-e'];
   assert.match(run(...depChangedArgs, `require('fs').writeFileSync(${JSON.stringify(path.join(deps, 'module'))}, 'mutated')`).stderr, /Dependency changed during build/);

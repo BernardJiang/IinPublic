@@ -10,6 +10,7 @@ const { spawnSync } = require('child_process');
 const { captureCommittedSource } = require('./lib/qualification-source');
 const { captureInputs, validateBuildInputs, completeManifest, verifyManifest, writeManifest } = require('./lib/qualification-manifest');
 const { measureQualificationTree } = require('./lib/qualification-tree');
+const { measureExecutable } = require('./lib/qualification-toolchain');
 
 function parseArgs(args) {
   const options = { artifacts: {}, dependencies: {} };
@@ -65,8 +66,11 @@ function main(args) {
       }
       dependencies = Object.fromEntries(Object.entries(options.dependencies).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
         .map(([name, target]) => [name, measureQualificationTree(target, { allowInternalSymlinks: true })]));
-      const result = spawnSync(command[0], command.slice(1), { cwd: options['--snapshot'], stdio: 'inherit' });
+      const executable = measureExecutable(command[0], options['--snapshot']);
+      const result = spawnSync(executable.path, command.slice(1), { cwd: options['--snapshot'], stdio: 'inherit' });
       if (result.error || result.status !== 0) throw new Error(`Build command failed: ${result.error?.message || result.status}`);
+      if (JSON.stringify(measureExecutable(executable.path).measurement) !== JSON.stringify(executable.measurement)) throw new Error('Build executable changed during build');
+      metadata.toolchain = { launcher: executable.measurement, platform: process.platform, arch: process.arch, osRelease: os.release(), evidenceNode: process.version };
       for (const [name, target] of Object.entries(options.dependencies)) {
         if (measureQualificationTree(target, { allowInternalSymlinks: true }).sha256 !== dependencies[name].sha256) throw new Error(`Dependency changed during build: ${name}`);
       }
@@ -78,6 +82,14 @@ function main(args) {
     if (command.length || options['--capture'] || options['--revision']) throw new Error('Unexpected verify arguments');
     const manifest = JSON.parse(fs.readFileSync(options['--manifest'], 'utf8'));
     verifyManifest(manifest, options['--snapshot'], options.artifacts, options.dependencies);
+    if (manifest.build.toolchain) {
+      const toolchain = manifest.build.toolchain;
+      if (toolchain.platform !== process.platform || toolchain.arch !== process.arch
+        || toolchain.osRelease !== os.release() || toolchain.evidenceNode !== process.version
+        || JSON.stringify(measureExecutable(manifest.build.command[0], options['--snapshot']).measurement) !== JSON.stringify(toolchain.launcher)) {
+        throw new Error('Build launcher or platform differs');
+      }
+    }
     // Recreate the committed archive independently: an internally consistent capture file alone
     // cannot establish that its source actually corresponds to its declared Git commit.
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'qualification-verify-'));
