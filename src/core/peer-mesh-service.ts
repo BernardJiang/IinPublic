@@ -557,8 +557,7 @@ export class PeerMeshService {
     const wasInactive = this.currentRoomId === null;
     const roomChanged = this.currentRoomId !== null && this.currentRoomId !== roomId;
     if (roomChanged) {
-      for (const neighbor of this.neighbors.values()) neighbor.session.dispose?.();
-      this.neighbors.clear();
+      for (const userId of [...this.neighbors.keys()]) this.dropNeighbor(userId);
       this.currentRoomMembers.clear();
       this.currentRoomMemberIds.clear();
       this.manifestReadyPeerIds.clear();
@@ -607,12 +606,7 @@ export class PeerMeshService {
         // takes ~30–40 s), and as initiator we would not re-offer until it did. Remove the old
         // session so reconciliation creates a fresh transport, including fresh fallback state.
         const neighbor = this.neighbors.get(member.userId);
-        if (neighbor) {
-          neighbor.session.dispose?.();
-          this.neighbors.delete(member.userId);
-          this.manifestReadyPeerIds.delete(member.userId);
-          this.manifestRejectedPeerIds.delete(member.userId);
-        }
+        if (neighbor) this.dropNeighbor(member.userId);
         rosterChanged = true;
       }
       this.currentRoomMembers.set(member.userId, next);
@@ -904,8 +898,7 @@ export class PeerMeshService {
     this.currentRoomId = null;
     this.currentRoomMemberIds.clear();
     this.currentRoomMembers.clear();
-    for (const neighbor of this.neighbors.values()) neighbor.session.dispose?.();
-    this.neighbors.clear();
+    for (const userId of [...this.neighbors.keys()]) this.dropNeighbor(userId);
     this.seen.clear();
     this.verifyingFrameIds.clear();
     this.manifestReadyPeerIds.clear();
@@ -927,8 +920,7 @@ export class PeerMeshService {
    */
   async resumeRoomConnections(): Promise<void> {
     if (!this.currentRoomId) return;
-    for (const neighbor of this.neighbors.values()) neighbor.session.dispose?.();
-    this.neighbors.clear();
+    for (const userId of [...this.neighbors.keys()]) this.dropNeighbor(userId);
     this.manifestReadyPeerIds.clear();
     this.manifestRejectedPeerIds.clear();
     await this.reconcileNeighbors();

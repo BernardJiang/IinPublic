@@ -261,6 +261,16 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   replaced. The mesh now ignores completion and failure callbacks from replaced neighbors; its
   unit suite and the phone-path reconnect journey passed. The original taxi regression still
   failed in the follow-up, so its cause remains open. Logs are retained with the full run.
+- Room changes, leaving, peer restarts and foreground connection refreshes now notify graph links
+  before dropping neighbor sessions. Graph links serialize an in-flight open, close and replacement
+  open, cancel stale queued opens, and do not let a stalled key lookup block a replacement. The two
+  focused suites (30 tests), type checking, lint, phone reconnect, and the Talk/chat plus reconnect-
+  delivery journeys passed. The taxi case still failed before a received Talk was available. The
+  offline-message journey delivered and deduplicated the mailbox message but failed to restore its
+  direct WebRTC link after six attempts. A separate baseline build at `52acd21d` (using a Webpack
+  symlink-resolution override) showed the same six direct-send timeouts and failure artifacts; its
+  runner was stopped while cleanup was stuck, before a final report. Both observations are retained
+  with the full run and neither proves the underlying WebRTC cause or release readiness.
 - Interrupting a separate runner exposed orphaned test servers. Its cleanup now terminates owned
   descendant trees, including phone/build phases, and clears reaped PIDs; a focused test and a
   deliberately interrupted runner both showed its processes exiting and its lock being released.

@@ -124,6 +124,24 @@ async function waitUntil(predicate: () => boolean, timeoutMs = 2_000): Promise<v
 }
 
 describe('PeerMeshService', () => {
+  it('notifies graph links when a room change or leave disposes neighbors', async () => {
+    const [alicePair, bobPair] = await Promise.all([SEA.pair(), SEA.pair()]) as SeaSigningPair[];
+    const disconnected = jest.fn();
+    const service = new PeerMeshService(mockGunService(alicePair, { bob: { pub: bobPair.pub } }), {
+      apiBase: 'http://127.0.0.1:8080', localUserId: 'alice', localStageName: 'Alice',
+      onNeighborDisconnected: disconnected,
+      createSession: () => ({ ensureConnected: jest.fn(async () => undefined),
+        setOnRemoteMeshFrame: jest.fn(), sendMeshFrame: jest.fn(), dispose: jest.fn() }),
+    });
+    const members = [{ userId: 'bob', stageName: 'Bob', pub: bobPair.pub }];
+    await service.joinRoom('first-room', members);
+    await service.joinRoom('second-room', members);
+    expect(disconnected).toHaveBeenCalledTimes(1);
+    expect(disconnected).toHaveBeenLastCalledWith('bob');
+    service.leaveRoom();
+    expect(disconnected).toHaveBeenCalledTimes(2);
+  });
+
   it('ignores a connection completing after its neighbor was replaced', async () => {
     const [alicePair, bobPair] = await Promise.all([SEA.pair(), SEA.pair()]) as SeaSigningPair[];
     const connected = jest.fn();
@@ -486,11 +504,13 @@ describe('PeerMeshService', () => {
     const [alicePair, bobPair] = await Promise.all([SEA.pair(), SEA.pair()]) as SeaSigningPair[];
     const users = { alice: { pub: alicePair.pub }, bob: { pub: bobPair.pub } };
     const dispose = jest.fn();
+    const disconnected = jest.fn();
     const ensureConnected = jest.fn(async () => undefined);
     const alice = new PeerMeshService(mockGunService(alicePair, users), {
       apiBase: 'http://127.0.0.1:8080',
       localUserId: 'alice',
       localStageName: 'Alice',
+      onNeighborDisconnected: disconnected,
       createSession: () => ({
         ensureConnected,
         getState: () => 'connected',
@@ -510,6 +530,7 @@ describe('PeerMeshService', () => {
     // Bob's app restarted.
     await alice.joinRoom('global', [{ userId: 'bob', stageName: 'Bob', epoch: 'run-2' }]);
     expect(dispose).toHaveBeenCalledTimes(1);
+    expect(disconnected).toHaveBeenCalledWith('bob');
     expect(ensureConnected.mock.calls.length).toBeGreaterThan(callsBefore);
     alice.leaveRoom();
   });
@@ -518,10 +539,12 @@ describe('PeerMeshService', () => {
     const [alicePair, bobPair] = await Promise.all([SEA.pair(), SEA.pair()]) as SeaSigningPair[];
     const users = { alice: { pub: alicePair.pub }, bob: { pub: bobPair.pub } };
     const disposals: jest.Mock[] = [];
+    const disconnected = jest.fn();
     const alice = new PeerMeshService(mockGunService(alicePair, users), {
       apiBase: 'http://127.0.0.1:8080',
       localUserId: 'alice',
       localStageName: 'Alice',
+      onNeighborDisconnected: disconnected,
       createSession: () => {
         const dispose = jest.fn();
         disposals.push(dispose);
@@ -546,6 +569,7 @@ describe('PeerMeshService', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(disposals[0]).toHaveBeenCalledTimes(1);
+    expect(disconnected).toHaveBeenCalledWith('bob');
     expect(disposals).toHaveLength(2);
     expect(alice.getDiagnostics().connectedNeighborCount).toBe(1);
     alice.leaveRoom();

@@ -9,6 +9,112 @@ import { GraphLinkBridge } from '../../web/services/graph-link-bridge';
 const pair = { pub: 'p', priv: 'q', epub: 'e', epriv: 'f' };
 
 describe('GraphLinkBridge', () => {
+  test('a disconnect during open closes the old link before opening the replacement', async () => {
+    const calls: string[] = [];
+    let finishFirst!: () => void;
+    let started!: () => void;
+    const opening = new Promise<void>((resolve) => { started = resolve; });
+    const core = jest.fn(async (request: any) => {
+      if (request.name === 'graph.pull') return new Promise(() => undefined);
+      calls.push(request.name);
+      if (request.name === 'graph.open' && calls.filter((name) => name === 'graph.open').length === 1) {
+        started();
+        await new Promise<void>((resolve) => { finishFirst = resolve; });
+      }
+      return {};
+    });
+    const onOpened = jest.fn();
+    const bridge = new GraphLinkBridge({ core: core as any, mesh: () => null,
+      keys: async () => ({ pub: 'bp', epub: 'be' }), onEvent: () => undefined, onOpened });
+    await bridge.start({ userId: 'me', pair });
+    const first = bridge.open('bob');
+    await opening;
+    bridge.close('bob');
+    const second = bridge.open('bob');
+    finishFirst();
+    expect(await first).toBe(false);
+    expect(await second).toBe(true);
+    expect(calls).toEqual(['graph.identity', 'graph.open', 'graph.close', 'graph.open']);
+    expect(onOpened).toHaveBeenCalledTimes(1);
+    bridge.stop();
+  });
+
+  test('a second disconnect cancels an open waiting for an earlier close', async () => {
+    let finishClose!: () => void;
+    let closeStarted!: () => void;
+    const started = new Promise<void>((resolve) => { closeStarted = resolve; });
+    const calls: string[] = [];
+    const core = jest.fn(async (request: any) => {
+      if (request.name === 'graph.pull') return new Promise(() => undefined);
+      calls.push(request.name);
+      if (request.name === 'graph.close') {
+        closeStarted();
+        await new Promise<void>((resolve) => { finishClose = resolve; });
+      }
+      return {};
+    });
+    const bridge = new GraphLinkBridge({ core: core as any, mesh: () => null,
+      keys: async () => ({ pub: 'bp', epub: 'be' }), onEvent: () => undefined });
+    await bridge.start({ userId: 'me', pair });
+    await bridge.open('bob');
+    bridge.close('bob');
+    await started;
+    const replacement = bridge.open('bob');
+    bridge.close('bob');
+    finishClose();
+    expect(await replacement).toBe(false);
+    expect(calls).toEqual(['graph.identity', 'graph.open', 'graph.close']);
+    bridge.stop();
+  });
+
+  test('a stalled key lookup does not block a replacement connection', async () => {
+    let releaseKeys!: (keys: { pub: string; epub: string }) => void;
+    let lookups = 0;
+    const core = jest.fn(async (request: any) => request.name === 'graph.pull' ? new Promise(() => undefined) : {});
+    const bridge = new GraphLinkBridge({ core: core as any, mesh: () => null,
+      keys: async () => ++lookups === 1 ? new Promise((resolve) => { releaseKeys = resolve; }) : { pub: 'bp', epub: 'be' },
+      onEvent: () => undefined });
+    await bridge.start({ userId: 'me', pair });
+    const first = bridge.open('bob');
+    bridge.close('bob');
+    const replacement = bridge.open('bob');
+    const outcome = await Promise.race([replacement, new Promise<'blocked'>((resolve) => setTimeout(() => resolve('blocked'), 100))]);
+    releaseKeys({ pub: 'bp', epub: 'be' });
+    expect(await first).toBe(false);
+    expect(outcome).toBe(true);
+    expect(core.mock.calls.filter(([request]) => request.name === 'graph.open')).toHaveLength(1);
+    bridge.stop();
+  });
+
+  test('stopping while a link opens prevents it surviving a later restart', async () => {
+    let finishFirst!: () => void;
+    let openStarted!: () => void;
+    const started = new Promise<void>((resolve) => { openStarted = resolve; });
+    const calls: string[] = [];
+    const core = jest.fn(async (request: any) => {
+      if (request.name === 'graph.pull') return new Promise(() => undefined);
+      calls.push(request.name);
+      if (request.name === 'graph.open' && calls.filter((name) => name === 'graph.open').length === 1) {
+        openStarted();
+        await new Promise<void>((resolve) => { finishFirst = resolve; });
+      }
+      return {};
+    });
+    const bridge = new GraphLinkBridge({ core: core as any, mesh: () => null,
+      keys: async () => ({ pub: 'bp', epub: 'be' }), onEvent: () => undefined });
+    await bridge.start({ userId: 'me', pair });
+    const first = bridge.open('bob');
+    await started;
+    bridge.stop();
+    await bridge.start({ userId: 'me', pair });
+    const replacement = bridge.open('bob');
+    finishFirst();
+    expect(await first).toBe(false);
+    expect(await replacement).toBe(true);
+    expect(calls).toEqual(['graph.identity', 'graph.open', 'graph.identity', 'graph.close', 'graph.open']);
+    bridge.stop();
+  });
+
   test('frames for a link that is still opening are sent when it opens', async () => {
     let finishOpen: () => void = () => undefined;
     let openStarted: () => void = () => undefined;

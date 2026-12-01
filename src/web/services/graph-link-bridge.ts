@@ -31,6 +31,9 @@ export class GraphLinkBridge {
   private pullAck: number | undefined;
   private readonly opened = new Set<string>();
   private readonly opening = new Map<string, Promise<boolean>>();
+  private readonly openingTokens = new Map<string, object>();
+  private readonly openingInCore = new Set<object>();
+  private readonly closing = new Map<string, { done: Promise<void>; generation: number }>();
   private readonly heard = new Map<string, string[]>();
   private flushScheduled = false;
   /** Frames the mesh refused for an open link, oldest first, and since when (see `hold`). */
@@ -63,6 +66,7 @@ export class GraphLinkBridge {
 
   stop(): void {
     this.running = false;
+    for (const userId of new Set([...this.opened, ...this.opening.keys(), ...this.closing.keys()])) this.close(userId);
     this.unsent.clear();
     for (const userId of [...this.keysWait.keys()]) this.clearKeysWait(userId);
     if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null; }
@@ -76,6 +80,11 @@ export class GraphLinkBridge {
   /** A direct neighbor connected. */
   open(userId: string): Promise<boolean> {
     if (!this.running) return Promise.resolve(false);
+    const closing = this.closing.get(userId);
+    if (closing) {
+      const generation = closing.generation;
+      return closing.done.then(() => closing.generation === generation ? this.open(userId) : false);
+    }
     if (this.opened.has(userId)) return Promise.resolve(true);
     return this.startOpen(userId);
   }
@@ -87,25 +96,26 @@ export class GraphLinkBridge {
    */
   reopen(userId: string): Promise<boolean> {
     if (!this.running) return Promise.resolve(false);
-    if (!this.opened.has(userId)) return this.open(userId);
-    this.opened.delete(userId);
-    this.unsent.delete(userId);
-    const closed = this.options.core({ name: 'graph.close', peerUserId: userId }).catch(() => undefined);
-    return this.startOpen(userId, closed);
+    this.close(userId);
+    return this.open(userId);
   }
 
-  private startOpen(userId: string, after?: Promise<unknown>): Promise<boolean> {
+  private startOpen(userId: string): Promise<boolean> {
     let pending = this.opening.get(userId);
     if (!pending) {
+      const token = {};
+      this.openingTokens.set(userId, token);
       pending = (async () => {
         try {
-          if (after) await after;
           const keys = await this.options.keys(userId);
+          if (!this.running || this.openingTokens.get(userId) !== token) return false;
           if (!keys?.pub || !keys.epub) {
             this.openWhenKeysKnown(userId);
             return false;
           }
+          this.openingInCore.add(token);
           await this.options.core({ name: 'graph.open', peerUserId: userId, pub: keys.pub, epub: keys.epub });
+          if (!this.running || this.openingTokens.get(userId) !== token) return false;
           this.opened.add(userId);
           this.clearKeysWait(userId);
           try { this.options.onOpened?.(userId); } catch { /* the app's follow-up must not undo the open */ }
@@ -114,7 +124,9 @@ export class GraphLinkBridge {
           this.options.log?.(`[graph-link] open ${userId.slice(0, 8)} failed: ${(error as Error).message}`);
           return false;
         } finally {
-          this.opening.delete(userId);
+          if (this.opening.get(userId) === pending) this.opening.delete(userId);
+          this.openingInCore.delete(token);
+          if (this.openingTokens.get(userId) === token) this.openingTokens.delete(userId);
         }
       })();
       this.opening.set(userId, pending);
@@ -156,8 +168,25 @@ export class GraphLinkBridge {
   close(userId: string): void {
     this.unsent.delete(userId);
     this.clearKeysWait(userId);
-    if (!this.opened.delete(userId)) return;
-    void this.options.core({ name: 'graph.close', peerUserId: userId }).catch(() => undefined);
+    const opened = this.opened.delete(userId);
+    const pending = this.opening.get(userId);
+    const token = this.openingTokens.get(userId);
+    this.openingTokens.delete(userId);
+    const closing = this.closing.get(userId);
+    if (closing) { closing.generation += 1; return; }
+    const inCore = !!token && this.openingInCore.has(token);
+    // A key lookup that has not sent graph.open can be detached immediately. Otherwise a hung
+    // lookup would hold every later connection to this person behind it.
+    if (pending && !inCore && this.opening.get(userId) === pending) this.opening.delete(userId);
+    if (!opened && !inCore) return;
+    // A close must follow any in-flight open, including one already sent to the core. New opens
+    // wait for this barrier, so an old close cannot tear down the replacement connection.
+    const state = { done: Promise.resolve(), generation: 0 };
+    state.done = (async () => {
+      if (pending && inCore) await pending.catch(() => false);
+      await this.options.core({ name: 'graph.close', peerUserId: userId }).catch(() => undefined);
+    })().finally(() => { if (this.closing.get(userId) === state) this.closing.delete(userId); });
+    this.closing.set(userId, state);
   }
 
   /** A `graph-gun` frame arrived: hand it to the core (batched per tick, opened first if needed). */
