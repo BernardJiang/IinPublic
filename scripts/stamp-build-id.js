@@ -29,6 +29,7 @@ const path = require('path');
 const { execSync } = require('child_process');
 
 const repoRoot = path.resolve(__dirname, '..');
+const buildOutputRoot = process.env.IINPUBLIC_BUILD_OUTPUT ? path.resolve(process.env.IINPUBLIC_BUILD_OUTPUT) : path.join(repoRoot, 'dist');
 
 function resolveBuildId() {
   try {
@@ -74,10 +75,10 @@ const stamp = {
   builtAt: resolveBuiltAt(),
 };
 
-const webOk = writeStamp(path.join(repoRoot, 'dist', 'web'), 'dist/web');
+const webOk = writeStamp(path.join(buildOutputRoot, 'web'), 'dist/web');
 // Matches src/server/tsconfig.json outDir (../../dist/server) + rootDir (src),
 // so src/server/index.ts -> dist/server/server/index.js.
-const serverOk = writeStamp(path.join(repoRoot, 'dist', 'server', 'server'), 'dist/server/server');
+const serverOk = writeStamp(path.join(buildOutputRoot, 'server', 'server'), 'dist/server/server');
 
 if (!webOk || !serverOk) {
   console.error('[stamp-build-id] one or both build outputs are missing — run build:web and build:server first.');

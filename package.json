@@ -46,6 +46,7 @@
     "test:add-sri": "node --test scripts/test/add-sri.test.js",
     "test:stage-autoupdate-manifest": "node --test scripts/test/stage-autoupdate-manifest.test.js",
     "build:embedded": "npm run build:web && node scripts/add-sri.js && npm run build:server && node scripts/stamp-build-id.js && node scripts/generate-web-checksums.js",
+    "build:qualification-output": "node scripts/build-qualification-output.js",
     "build:production": "npm run build:embedded",
     "release": "bash scripts/release.sh",
     "release:website-apk": "bash scripts/publish-website-apk.sh",

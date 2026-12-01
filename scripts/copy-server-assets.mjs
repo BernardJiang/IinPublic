@@ -3,16 +3,17 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const outputRoot = process.env.IINPUBLIC_BUILD_OUTPUT ? resolve(process.env.IINPUBLIC_BUILD_OUTPUT) : resolve(projectRoot, 'dist');
 const assets = [
   {
     source: 'src/server/security/google-hardware-attestation-roots.pem',
-    destination: 'dist/server/server/security/google-hardware-attestation-roots.pem',
+    destination: 'server/server/security/google-hardware-attestation-roots.pem',
   },
 ];
 
 for (const asset of assets) {
   const source = resolve(projectRoot, asset.source);
-  const destination = resolve(projectRoot, asset.destination);
+  const destination = resolve(outputRoot, asset.destination);
   await mkdir(dirname(destination), { recursive: true });
   await copyFile(source, destination);
 }

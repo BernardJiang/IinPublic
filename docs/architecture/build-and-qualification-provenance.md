@@ -87,9 +87,11 @@ node scripts/qualification-evidence.js verify --repo . --snapshot /tmp/source-sn
 The command after `--` is a declaration recorded in the manifest: this tool does **not** execute
 it when using `complete`. The `build` action in place of `complete` runs that argument-vector
 command with the snapshot as its working directory, and publishes a manifest only after it exits
-successfully and the snapshot still matches. That action requires artifacts outside the snapshot;
-the current project's regular build writes into the source tree and needs adaptation before it can
-use this mode. It inherits the caller's environment and does not record or isolate the toolchain.
+successfully and the snapshot still matches. The opt-in `build:qualification-output` writes web
+and server outputs under an absolute `IINPUBLIC_BUILD_OUTPUT`; an external-output build from the
+working tree passed web checksum verification and produced the server entry point. The build action
+requires artifacts outside the snapshot. It inherits the caller's environment and does not record
+or isolate the toolchain, and the project build has not yet been qualified from a snapshot.
 The manifest distinguishes `executed` from `declared`; neither proves that a command actually read
 the snapshot or produced the supplied artifacts. Do not put credentials or secret configuration in
 the recorded command. A capture represents the selected commit, not dirty working-tree changes. This local
