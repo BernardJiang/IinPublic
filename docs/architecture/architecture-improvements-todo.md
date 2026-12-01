@@ -208,6 +208,16 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   harness were launched separately against the snapshot/output/dependency paths and are not
   automatically bound in the test record. Blocked npm lifecycle scripts, remaining system tools,
   full-suite results, Android artifacts and independent review remain unqualified.
+- The full suite at commit `9547fa23` finished in 33 minutes 28 seconds. Type, lint and 4,077
+  unit tests passed (15 unit skips). Light passed 347 (22 skips); stage-5, matrix, mesh,
+  cross-browser, isolated and mass phases passed. Heavy staged passed 12 and failed the known
+  taxi-listing case. Phone-path passed 25, failed the signed exchange-chain and automatic
+  exchange cases, and skipped two opt-in mixed-version cases. The archived report and phase logs
+  are in `test-logs/run-20261201-000215-21127.ch28Nv/`; the two phone failures need isolated
+  investigation. This was not a clean full-suite result.
+- Interrupting a separate runner exposed orphaned test servers. Its cleanup now terminates owned
+  descendant trees, including phone/build phases, and clears reaped PIDs; a focused test and a
+  deliberately interrupted runner both showed its processes exiting and its lock being released.
 
 ## A — Establish the baseline and failure contracts
 

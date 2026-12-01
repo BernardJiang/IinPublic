@@ -36,6 +36,7 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+source "$ROOT/scripts/lib/terminate-process-tree.sh"
 set -a; [ -f .env.local ] && . ./.env.local; set +a
 
 # Defaults below (6/4/3/4/2) were tuned for correctness on the current staged E2E suite.
@@ -256,11 +257,12 @@ start=$(date +%s)
 WAVE_PIDS=()
 PHASE_ORDER=()
 cleanup() {
-  [ -n "${HB_PID:-}" ] && kill "$HB_PID" 2>/dev/null
-  for pid in "${WAVE_PIDS[@]:-}"; do kill "$pid" 2>/dev/null; done
-  # Overlapped static checks (TEST_ALL_PREFIX_OVERLAP=1) may still be running.
-  for pid in "${P_TYPE:-}" "${P_LINT:-}" "${P_JEST:-}"; do
-    [ -n "$pid" ] && kill "$pid" 2>/dev/null
+  local pid parent_pid
+  # A finished job's PID can be recycled. Only terminate roots still parented by this runner.
+  for pid in "${HB_PID:-}" "${WAVE_PIDS[@]:-}" "${PP_PID:-}" "${P_TYPE:-}" "${P_LINT:-}" "${P_JEST:-}" "${P_BSRV:-}" "${P_BWEB:-}"; do
+    [ -n "$pid" ] || continue
+    parent_pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d '[:space:]')
+    [ "$parent_pid" = "$$" ] && terminate_process_tree "$pid"
   done
   wait 2>/dev/null
 }
@@ -313,7 +315,7 @@ start_lane() {
 
 HB_PID=""
 wait_wave() {
-  local label="$1"
+  local label="$1" i pid
   echo "[test:all] wave '$label' running (${#WAVE_PIDS[@]} phases)…"
   # Heartbeat: phases write only to their log files, so without this the terminal is silent
   # for many minutes and a long serial phase looks hung. Every 60s print, per still-running
@@ -323,14 +325,22 @@ wait_wave() {
     while sleep 60; do
       for name in "${PHASE_ORDER[@]}"; do
         [ -f "$LOG_DIR/$name.rc" ] && continue
-        ps=$(cat "$LOG_DIR/$name.start" 2>/dev/null || echo 0)
+        if [ ! -f "$LOG_DIR/$name.start" ]; then
+          echo "[test:all]     … $name (queued)"
+          continue
+        fi
+        ps=$(cat "$LOG_DIR/$name.start")
         last="$(tail -c 4000 "$LOG_DIR/$name.log" 2>/dev/null | grep -E '\S' | tail -1 | tr -d '\r' | cut -c1-110)"
         echo "[test:all]     … $name ($(( $(date +%s) - ps ))s): ${last:-starting servers}"
       done
     done
   ) &
   HB_PID=$!
-  for pid in "${WAVE_PIDS[@]}"; do wait "$pid"; done
+  for i in "${!WAVE_PIDS[@]}"; do
+    pid="${WAVE_PIDS[$i]}"
+    wait "$pid"
+    unset "WAVE_PIDS[$i]"
+  done
   kill "$HB_PID" 2>/dev/null; wait "$HB_PID" 2>/dev/null; HB_PID=""
   for name in "${PHASE_ORDER[@]}"; do
     local d rc b
@@ -370,18 +380,18 @@ npm run build:server >"$LOG_DIR/build-server.log" 2>&1 & P_BSRV=$!
 # build the production bundle into dist/web while the other phases run (phone-path, below).
 DISABLE_HMR=true npx webpack --mode development --config webpack.config.js --output-path dist/web-dev \
                      >"$LOG_DIR/build-web.log" 2>&1 & P_BWEB=$!
-wait "$P_BSRV"; RC_BSRV=$?
-wait "$P_BWEB"; RC_BWEB=$?
+wait "$P_BSRV"; RC_BSRV=$?; P_BSRV=""
+wait "$P_BWEB"; RC_BWEB=$?; P_BWEB=""
 if [ "$RC_BSRV" -ne 0 ] || [ "$RC_BWEB" -ne 0 ]; then
   echo "[test:all] BUILD FAILED — cannot run E2E"
-  kill "$P_TYPE" "$P_LINT" "$P_JEST" 2>/dev/null
+  cleanup
   echo "--- build-server.log ---"; cat "$LOG_DIR/build-server.log"
   echo "--- build-web.log ---";    cat "$LOG_DIR/build-web.log"; exit 1
 fi
 if [ "$PREFIX_OVERLAP" != "1" ]; then
-  wait "$P_TYPE"; RC_TYPE=$?
-  wait "$P_LINT"; RC_LINT=$?
-  wait "$P_JEST"; RC_JEST=$?
+  wait "$P_TYPE"; RC_TYPE=$?; P_TYPE=""
+  wait "$P_LINT"; RC_LINT=$?; P_LINT=""
+  wait "$P_JEST"; RC_JEST=$?; P_JEST=""
 fi
 p0_dur=$(( $(date +%s) - p0_start ))
 if [ "$PREFIX_OVERLAP" = "1" ]; then
@@ -619,7 +629,7 @@ if [ "${TEST_ALL_PHONE_PATH:-1}" != "0" ]; then
   if ! [ -f "$LOG_DIR/phone-path.rc" ]; then
     echo "[test:all] waiting for phone-path…"
   fi
-  wait "$PP_PID"
+  wait "$PP_PID"; PP_PID=""
   RC_PP=$(cat "$LOG_DIR/phone-path.rc" 2>/dev/null || echo 1)
   printf '[test:all]   ◀ %-20s %4ss  rc=%s\n' phone-path "$(cat "$LOG_DIR/phone-path.time" 2>/dev/null || echo '?')" "$RC_PP"
 fi
@@ -628,9 +638,9 @@ fi
 # already collected in phase 0). By now they have almost certainly finished; if
 # jest is somehow still running the wait is real time we'd have spent anyway.
 if [ "$PREFIX_OVERLAP" = "1" ]; then
-  wait "$P_TYPE"; RC_TYPE=$?
-  wait "$P_LINT"; RC_LINT=$?
-  wait "$P_JEST"; RC_JEST=$?
+  wait "$P_TYPE"; RC_TYPE=$?; P_TYPE=""
+  wait "$P_LINT"; RC_LINT=$?; P_LINT=""
+  wait "$P_JEST"; RC_JEST=$?; P_JEST=""
   echo "[test:all] static checks collected: type=$RC_TYPE lint=$RC_LINT jest=$RC_JEST"
 fi
 
