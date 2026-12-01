@@ -17,6 +17,7 @@ import { resolveEmbeddedNodeConfig } from '../../shared/embedded-node-config';
 import { CONFIG } from '../../shared/config';
 import { installTransientSignalStoreFilter } from '../services/transient-signal-store-filter';
 import { installGunWireCounter, requestCounter } from '../services/runtime-profiler';
+import { installGunConsoleGuard } from './gun-console-guard';
 
 /** Origin the browser's MapLibre client fetches style/tile data from (chatroom map view).
  * Must be CSP connect-src allowed or the map fails with "could not be loaded" despite a
@@ -290,7 +291,14 @@ export function resolveUpstreamHubPeers(
   return embedded.hubGunPeers;
 }
 
+let gunConsoleGuarded = false;
+
 export function attachGun(server: HttpServer): any {
+  // Gun's "chain not yet supported" warning dumps the whole graph per call (gun-console-guard.ts).
+  if (!gunConsoleGuarded) {
+    installGunConsoleGuard();
+    gunConsoleGuarded = true;
+  }
   const e2eMemoryOnly =
     process.env.E2E_GUN_MEMORY_ONLY === '1' || process.env.E2E_GUN_MEMORY_ONLY === 'true';
   const devGunFresh = process.env.DEV_GUN_FRESH === '1';
