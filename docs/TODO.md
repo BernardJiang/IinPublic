@@ -38,8 +38,8 @@ its ID.
 - **Health:** `test:all` runs ~21.5 min (~400 Playwright cases + ~3,600 Jest tests); two clean runs
   in a row 2026-11-29/30 after fixing three dev.codex-merge regressions. Phone path 52.8 → ~9 min
   (3 shards). Wave 1 is paced by light alone (~685 s); wave 3 by the phone path (~525 s). Debug 1.0.293 smoke passed on P30 + C10; 1.0.292 four-phone settling was 17–30 s.
-- **Recommended order:** the DM outbox (OPEN-121 follow-on finding, a message shown as sent can be
-  lost by a crash); the physical runs; continue OPEN-121 speed; watch OPEN-99.
+- **Recommended order:** `native-app/45` on phones with the DM outbox (needs a new debug APK); the
+  physical runs; continue OPEN-121 speed; watch OPEN-99.
 
 ## Active maintenance queue — website and Android first
 
@@ -107,13 +107,13 @@ its ID.
       Bob's phone node and page from v1.0.286 against the current hub: passed (DMs both ways, each
       shown once, also after the old app restarts).
     - New `phone-path/26`: the sender's node is killed (SIGKILL) 3.5 s after a burst to a stopped
-      receiver; after both restart each message arrives once. Passes alone with the normal hub;
-      opt-in (`E2E_PHONE_PATH_CRASH=1`) until the outbox fix below, since it fails under load.
+      receiver; after both restart each message arrives once. Runs by default since the DM outbox
+      (2026-12-01); it was opt-in before.
     - Slow hub (400 ms per call) on 21–26: 21, 22, 24, 25 pass. 23 failed: Unlink kept its confirm
       dialog open until the revocation was published through the hub — fixed, the tap now closes
       it and shows "pending" at once, and focus stays in the page after the later redraw
       (`linked-devices-dialog.ts`, unit tests; stage1/71 caught the focus loss in run 5).
-    - **Found, open — a DM shown as sent can be lost by a crash:**
+    - **Found 2026-11-30, fixed 2026-12-01 — a DM shown as sent could be lost by a crash:**
       1. Killed 1.2 s after a burst, the sender kept 1 of 5 messages it had on screen: a burst
          takes ~3 s to store (each save waits for the one before; the node's disk gathers writes
          for 1 s). `PHONE_PATH_KILL_AFTER_MS=1200` on `phone-path/26` reproduces it.
@@ -121,8 +121,19 @@ its ID.
          runs). Under load (test:all run 5) the sender kept only 2 of 5 even at 3.5 s. Nothing durable says a message is undelivered until the mailbox journal entry,
          which is written only after the recipient's key lookup and encryption
          (`core/mailbox-delivery.ts` → `DurableMailboxTransport.postEnvelope`); the per-message
-         delivery state is in memory. Proposed fix: an outbox record written with the message
-         itself and re-sent at start until acknowledged or mailed.
+         delivery state is in memory.
+      Fix (2026-12-01): **DM outbox** (`core/dm-outbox.ts`, `web/services/dm-outbox-hooks.ts`). The
+      "still to deliver" record (wire + plaintext) is stored in the same `graph.recordMessages`
+      write as the message, under `mine/dm-outbox` (never sent to the hub). It is cleared once the
+      other app acks or the mailbox stored it, and re-sent at start and every minute until then
+      (quietly: no repeated "delivery failed" toast). A message shows as sent or queued only once
+      it is stored on the sender's phone. Second cause found on the way: each save waited ~1.5 s
+      for the graph-tab refresh and held the next save behind it (3 s per save); the refresh now
+      runs on its own (`conversation-projection-effects.ts`). Results: `phone-path/26` passes at
+      3.5 s (five stored by ~2.9 s), on the slow hub 2 of 2, full phone path 33/33 (558 s).
+      Left as is: a save still waits ~1.5 s for storage to confirm (the node's 1 s disk delay plus
+      the trip), so a kill 1.2 s after a burst keeps 1 of 5 — those never showed as delivered.
+      Shortening the delay would slow the starter exchange (owner 2026-11-30: keep it).
     - **Hub out of memory, fixed:** runs 5 and 6 lost `mass/05` (its hub stopped answering). The
       hub hit its 8 GB heap: when mass/05 seeds users mass/04 made on the same hub, Gun receives
       puts without a state and prints `chain not yet supported for …` with its whole chain context
@@ -135,8 +146,8 @@ its ID.
       the hub on 127.0.0.1: on the LAN address Chromium gives plain http no WebCrypto and the page
       stayed blank). `native-app/45`: the stopped receiver passes; the sender killed after 5
       messages fails like `phone-path/26` (receiver had 1 of 5 after 4 min); Wi-Fi-off not reached.
-    - Still owed: J-PLACE-08..12 on phones, the outbox fix above (owner approved 2026-11-30), then
-      `native-app/45` again.
+    - Still owed: `native-app/45` again with an APK that has the DM outbox; J-PLACE-08..12 on
+      phones.
 
 - [ ] **OPEN-121 — Faster tests with more coverage (owner, 2026-11-26).** Baseline (test:all
   2026-11-25): 23.5 min wall; 419 browser results = 128 test-minutes. The critical path is the

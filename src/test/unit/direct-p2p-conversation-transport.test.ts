@@ -71,7 +71,7 @@ describe('DirectP2PConversationTransport (P2P-H)', () => {
       id: wire.id,
       senderId: 'alice',
       text: 'hello',
-    }));
+    }), expect.objectContaining({ conversationId: 'conv1', otherUserId: 'bob', senderId: 'alice', text: 'hello', wire }));
 
     buildSpy.mockRestore();
   });
@@ -128,6 +128,7 @@ describe('DirectP2PConversationTransport (P2P-H)', () => {
       'conv1',
       'bob',
       expect.objectContaining({ id: 'bafy-auto-share-msg', text: 'ipfs://bafy...' }),
+      expect.objectContaining({ wire: expect.objectContaining({ id: 'bafy-auto-share-msg' }) }),
     );
 
     buildSpy.mockRestore();
@@ -155,7 +156,7 @@ describe('DirectP2PConversationTransport (P2P-H)', () => {
     await waitForMockCall(sendDm);
     await waitForMockCall(onUndeliverable);
     expect(sendDm).toHaveBeenCalled();
-    expect(onUndeliverable).toHaveBeenCalledWith(wire, 'conv1', 'bob', undefined);
+    expect(onUndeliverable).toHaveBeenCalledWith(wire, 'conv1', 'bob', undefined, {});
     buildSpy.mockRestore();
   });
 
@@ -174,7 +175,7 @@ describe('DirectP2PConversationTransport (P2P-H)', () => {
     await transport.sendMessage('conv1', 'alice', 'hello', { otherUserId: 'bob' });
     await waitForMockCall(onUndeliverable);
     expect(waitForDmAck).toHaveBeenCalledWith(wire.id, expect.any(Number));
-    expect(onUndeliverable).toHaveBeenCalledWith(wire, 'conv1', 'bob', undefined);
+    expect(onUndeliverable).toHaveBeenCalledWith(wire, 'conv1', 'bob', undefined, {});
     buildSpy.mockRestore();
   });
 
@@ -318,7 +319,7 @@ describe('DirectP2PConversationTransport (P2P-H)', () => {
       await transport.sendMessage('conv1', 'alice', 'hello', { otherUserId: 'bob' });
       await waitForMockCall(onUndeliverable);
 
-      expect(onUndeliverable).toHaveBeenCalledWith(wire, 'conv1', 'bob', 'epub_bob');
+      expect(onUndeliverable).toHaveBeenCalledWith(wire, 'conv1', 'bob', 'epub_bob', {});
     });
   });
 
@@ -379,7 +380,7 @@ describe('DirectP2PConversationTransport (P2P-H)', () => {
 
       await transport.sendMessage('conv1', 'alice', 'hello', { otherUserId: 'bob' });
       await jest.advanceTimersByTimeAsync(0);
-      expect(onUndeliverable).toHaveBeenCalledWith(wire, 'conv1', 'bob', undefined);
+      expect(onUndeliverable).toHaveBeenCalledWith(wire, 'conv1', 'bob', undefined, {});
 
       failLink(new Error('WebRTC connection timeout'));
       await jest.advanceTimersByTimeAsync(20_000);
@@ -550,5 +551,121 @@ describe('DirectP2PConversationTransport (P2P-H)', () => {
     const keys = transport as unknown as { getUserEpub: (id: string) => Promise<string | undefined> };
     expect(await keys.getUserEpub('bob')).toBe('epub_bob');
     expect(getPublicUser).toHaveBeenCalledTimes(2);
+  });
+
+  // 2026-11-30 (phone-path/26, native-app/45): a phone killed right after Send kept the message but
+  // never delivered it, because what was still to deliver lived only in memory.
+  describe('DM outbox', () => {
+    const setUp = (sendDm: () => Promise<undefined>, acked: boolean, mailboxAccepts: boolean) => {
+      const transport = new DirectP2PConversationTransport(mockGun);
+      jest.spyOn(transport as unknown as { sessionFor: () => Promise<unknown> }, 'sessionFor').mockResolvedValue({
+        sendDm,
+        waitForDmAck: jest.fn(async () => acked),
+        setLedgerHooks: jest.fn(),
+        setOnRemoteDm: jest.fn(),
+      });
+      jest.spyOn(transport as unknown as { hasOpenLink: () => boolean }, 'hasOpenLink').mockReturnValue(true);
+      const onUndeliverable = jest.fn(async () => mailboxAccepts);
+      transport.setUndeliverableHandler(onUndeliverable);
+      const outboxDone = jest.fn(async (_ids: string[]) => undefined);
+      const listOutbox = jest.fn(async () => [] as any[]);
+      transport.setMessageLogHooks({ recordMessage: graphRecord, listMessages: graphList, listOutbox, outboxDone });
+      return { transport, onUndeliverable, outboxDone, listOutbox };
+    };
+    let buildSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      buildSpy = jest.spyOn(GunMessageStore.prototype, 'buildMessage').mockResolvedValue(wire);
+    });
+
+    afterEach(() => {
+      buildSpy.mockRestore();
+      jest.useRealTimers();
+    });
+
+    it('saves the "still to deliver" record with the message and clears it once the other app acks', async () => {
+      const { transport, outboxDone } = setUp(async () => undefined, true, true);
+      await transport.sendMessage('conv1', 'alice', 'hello', { otherUserId: 'bob' });
+      expect(graphRecord.mock.calls[0]![3]).toEqual(expect.objectContaining({ otherUserId: 'bob', wire }));
+      await jest.advanceTimersByTimeAsync(0);
+      expect(outboxDone).toHaveBeenCalledWith([wire.id]);
+      transport.stopOutboxResend();
+    });
+
+    it('clears it once the mailbox stored the message, and keeps it when the mailbox did not', async () => {
+      const mailed = setUp(() => Promise.reject(new Error('no link')), false, true);
+      await mailed.transport.sendMessage('conv1', 'alice', 'hello', { otherUserId: 'bob' });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mailed.outboxDone).toHaveBeenCalledWith([wire.id]);
+
+      const failed = setUp(() => Promise.reject(new Error('no link')), false, false);
+      await failed.transport.sendMessage('conv1', 'alice', 'hello', { otherUserId: 'bob' });
+      await jest.advanceTimersByTimeAsync(10_000);
+      expect(failed.onUndeliverable).toHaveBeenCalled();
+      expect(failed.outboxDone).not.toHaveBeenCalled();
+    });
+
+    it('does not clear a record before the write holding it is done', async () => {
+      let finishSave: () => void = () => undefined;
+      graphRecord.mockImplementation(() => new Promise<void>((resolve) => { finishSave = resolve; }));
+      const { transport, outboxDone } = setUp(async () => undefined, true, true);
+      const sending = transport.sendMessage('conv1', 'alice', 'hello', { otherUserId: 'bob' });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(outboxDone).not.toHaveBeenCalled();
+      finishSave();
+      await sending;
+      await jest.advanceTimersByTimeAsync(0);
+      expect(outboxDone).toHaveBeenCalledWith([wire.id]);
+    });
+
+    it('does not show a message as sent before it is stored on this phone', async () => {
+      let finishSave: () => void = () => undefined;
+      graphRecord.mockImplementation(() => new Promise<void>((resolve) => { finishSave = resolve; }));
+      const { transport } = setUp(async () => undefined, true, true);
+      const state = () => (transport as unknown as { liveMessagesByConversation: Map<string, Array<{ deliveryState?: string }>> })
+        .liveMessagesByConversation.get('conv1')?.[0]?.deliveryState;
+      const sending = transport.sendMessage('conv1', 'alice', 'hello', { otherUserId: 'bob', messageId: wire.id });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(state()).toBe('sending');
+      finishSave();
+      await sending;
+      await jest.advanceTimersByTimeAsync(0);
+      expect(state()).toBe('sent');
+    });
+
+    it('sends what is still to deliver again at start and every minute, quietly, until it is done', async () => {
+      const { transport, onUndeliverable, outboxDone, listOutbox } = setUp(
+        () => Promise.reject(new Error('no link')), false, false,
+      );
+      const record = {
+        conversationId: 'conv1', otherUserId: 'bob', senderId: 'alice', text: 'hello', channel: 'public',
+        wire, createdAt: Date.now() - 5_000,
+      };
+      listOutbox.mockResolvedValue([record]);
+
+      expect(await transport.resendOutbox()).toBe(1);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(onUndeliverable).toHaveBeenLastCalledWith(wire, 'conv1', 'bob', undefined, { quiet: true });
+      expect(outboxDone).not.toHaveBeenCalled();
+
+      onUndeliverable.mockResolvedValue(true);
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(onUndeliverable).toHaveBeenCalledTimes(2);
+      expect(outboxDone).toHaveBeenCalledWith([wire.id]);
+      transport.stopOutboxResend();
+    });
+
+    it('leaves a message whose delivery is under way to that delivery', async () => {
+      const { transport, onUndeliverable, listOutbox } = setUp(() => new Promise<undefined>(() => undefined), true, false);
+      await transport.sendMessage('conv1', 'alice', 'hello', { otherUserId: 'bob' });
+      listOutbox.mockResolvedValue([{
+        conversationId: 'conv1', otherUserId: 'bob', senderId: 'alice', text: 'hello', channel: 'public',
+        wire, createdAt: Date.now(),
+      }]);
+      expect(await transport.resendOutbox()).toBe(0);
+      transport.stopOutboxResend();
+      expect(onUndeliverable).not.toHaveBeenCalled();
+    });
   });
 });

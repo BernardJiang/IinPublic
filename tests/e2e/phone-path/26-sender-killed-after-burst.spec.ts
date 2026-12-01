@@ -22,11 +22,12 @@ const shownTexts = (page: Page) => page.locator('#conversation-messages .message
 const drainNow = (page: Page) => page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.drainMailbox?.());
 const BURST = 5;
 /**
- * After the last message shows: after the saves land (~3 s for a burst: each save waits for the one
- * before it, and the node's disk gathers writes for 1 s), before the 5 s ack timeout queues any
- * mailbox copy, so everything Bob gets is sent after Alice's restart. A kill 1.2 s after the burst
- * lost 4 of 5 messages Alice had on screen (2026-11-30, open in docs/TODO.md);
- * PHONE_PATH_KILL_AFTER_MS=1200 shows it.
+ * After the last message shows: after the saves land (~2.9 s for a burst of five on the phone path:
+ * a save waits for storage to confirm, about 1.5 s with the node's disk gathering writes for 1 s,
+ * and the next save follows it), before the 5 s ack timeout queues any mailbox copy, so everything
+ * Bob gets is sent by the DM outbox after Alice's restart. Killed sooner, Alice keeps only what was
+ * stored (PHONE_PATH_KILL_AFTER_MS=1200: 1 of 5); those not stored never showed as delivered.
+ * PHONE_PATH_DEBUG_LOG=<file> notes the save times.
  */
 const KILL_AFTER_MS = Number(process.env.PHONE_PATH_KILL_AFTER_MS) || 3_500;
 
@@ -55,14 +56,16 @@ test.describe('The sender is killed right after a burst', () => {
   });
 
   test('every message the sender still has after the crash reaches the receiver once', async ({ browser }) => {
-    // Opt-in until the DM outbox lands (docs/TODO.md, OPEN-121 follow-on, 2026-11-30): a burst takes
-    // seconds to store and nothing durable marks a message undelivered before its mailbox journal
-    // entry, so a crash loses messages under load (2 of 5 kept in test:all run 5) or on a slow hub.
-    test.skip(process.env.E2E_PHONE_PATH_CRASH !== '1', 'known open bug: set E2E_PHONE_PATH_CRASH=1 to run');
+    // Was opt-in until the DM outbox (core/dm-outbox.ts, 2026-12-01): nothing durable marked a
+    // message undelivered before its mailbox journal entry, and each save also waited ~1.5 s for a
+    // graph refresh, so a crash lost messages (2 of 5 kept in test:all run 5).
     test.setTimeout(420_000);
     alicePhone = await startPhoneNode(PHONE_PATH_SPEC_PORTS.crashSenderPhone, PHONE_PATH_PORTS.hub, aliceDir);
     bobPhone = await startPhoneNode(PHONE_PATH_SPEC_PORTS.crashReceiverPhone, PHONE_PATH_PORTS.hub, bobDir);
     alice = await openUser(browser, 'Alice', 'phoneA', { baseUrl: alicePhone.url });
+    const debugLog = process.env.PHONE_PATH_DEBUG_LOG;
+    const note = (line: string) => { if (debugLog) fs.appendFileSync(debugLog, `${new Date().toISOString()} ${line}\n`); };
+    alice.page.on('console', (m) => { if (/\[dm-(save|outbox)\]/.test(m.text())) note(`[alice] ${m.text()}`); });
     bob = await openUser(browser, 'Bob', 'phoneB', { baseUrl: bobPhone.url });
     const { aliceId, bobId } = await matchIntoConversation(actor(alice), actor(bob));
 
@@ -85,7 +88,9 @@ test.describe('The sender is killed right after a burst', () => {
     await expect.poll(async () => (await shownTexts(alice!.page)).filter((t) => t.includes(String(stamp))).length, {
       timeout: 15_000,
     }).toBe(BURST);
+    note(`all ${BURST} shown; killing in ${KILL_AFTER_MS} ms`);
     await new Promise((resolve) => setTimeout(resolve, KILL_AFTER_MS));
+    note('killed');
     const aliceContext = alice.context;
     await alicePhone.kill();
     await alice.page.close();
@@ -100,7 +105,8 @@ test.describe('The sender is killed right after a burst', () => {
       const shown = await shownTexts(alice!.page);
       kept = burst.filter((text) => shown.includes(text));
       return kept.length;
-    }, { timeout: 30_000, message: 'the sender lost messages it had shown before the crash' }).toBe(BURST);
+    }, { timeout: 30_000, message: 'the sender lost messages it had shown before the crash' }).toBe(BURST)
+      .finally(() => note(`sender kept ${kept.length} of ${BURST}`));
 
     // Bob's phone comes back: he gets each kept message once.
     bobPhone = await startPhoneNode(PHONE_PATH_SPEC_PORTS.crashReceiverPhone, PHONE_PATH_PORTS.hub, bobDir);

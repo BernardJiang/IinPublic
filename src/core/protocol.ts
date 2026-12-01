@@ -159,6 +159,8 @@ export type CoreResponse<R extends CoreRequest> =
                           : R extends { name: 'graph.answer' } ? { sent: boolean; eventId?: string; reason?: string }
                           : R extends { name: 'graph.sendMessage' } ? { eventId: string }
                           : R extends { name: 'graph.recordMessages' } ? { recorded: number; eventIds: Record<string, string> }
+                          : R extends { name: 'graph.dmOutbox' } ? Array<import('./dm-outbox').DmOutboxEntry & { messageId: string }>
+                          : R extends { name: 'graph.dmOutboxDone' } ? { removed: number }
                           : R extends { name: 'graph.recordEncounter' | 'graph.recordVisit' } ? { eventId: string }
                           : R extends { name: 'graph.recordNearbyScope' } ? { updatedAt: number; members: number }
                           : R extends { name: 'graph.recordConversation' } ? { updatedAt: number; talks: number }

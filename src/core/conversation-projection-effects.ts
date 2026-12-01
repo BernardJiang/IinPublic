@@ -324,7 +324,10 @@ export class ConversationProjectionEffects {
           messages: batch.imports.slice(offset, offset + this.messageBatchSize),
         });
       }
-      await this.ports.refreshGraph();
+      // Stored is done: the read-model refresh (~1.5 s on the phone path) runs on its own. Waiting
+      // for it made each save 3 s and held the next message's save behind it, so a phone killed
+      // 3.5 s after a burst of five kept one (phone-path/26, 2026-12-01).
+      void Promise.resolve(this.ports.refreshGraph()).catch((error) => this.ports.onFailure?.('message-import', error));
     }).finally(() => {
       if (this.graphMessageWrites.get(conversationId) === write) {
         this.graphMessageWrites.delete(conversationId);

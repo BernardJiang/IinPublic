@@ -35,14 +35,35 @@ export type ConversationLogMessage = {
   talkId?: string;
 };
 
+/** A sent DM still to deliver, saved with the message itself (`src/core/dm-outbox.ts`). */
+export type DmOutboxRecord = {
+  conversationId: string;
+  otherUserId: string;
+  senderId: string;
+  text: string;
+  channel: string;
+  talkId?: string;
+  wire: ConversationMessageWire;
+  createdAt: number;
+};
+
 export type ConversationMessageLogHooks = {
+  /** `outbox`: a DM I send, saved in the same write with its "still to deliver" record. */
   recordMessage(
     conversationId: string,
     otherUserId: string,
     message: ConversationLogMessage,
+    outbox?: DmOutboxRecord,
   ): Promise<void>;
   listMessages(conversationId: string, otherUserId: string, limit?: number): Promise<ConversationLogMessage[]>;
+  /** The DMs still to deliver, oldest first. */
+  listOutbox?(): Promise<DmOutboxRecord[]>;
+  /** These DMs were acknowledged or mailed. */
+  outboxDone?(messageIds: string[]): Promise<void>;
 };
+
+/** How often DMs still to deliver are tried again while the app runs (first try at start). */
+export const DM_OUTBOX_RESEND_MS = 60_000;
 
 const within = <T>(work: Promise<T>, timeoutMs: number): Promise<T> =>
   new Promise<T>((resolve, reject) => {
@@ -72,6 +93,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
     conversationId: string,
     recipientUserId: string,
     recipientEpub?: string,
+    options?: { quiet?: boolean },
   ) => boolean | void | Promise<boolean | void>;
   private ledgerHooks: {
     getLedgerState?: () => LedgerState;
@@ -171,6 +193,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
       conversationId: string,
       recipientUserId: string,
       recipientEpub?: string,
+      options?: { quiet?: boolean },
     ) => boolean | void | Promise<boolean | void>,
   ): void {
     this.onUndeliverable = handler;
@@ -360,8 +383,55 @@ export class DirectP2PConversationTransport implements ConversationTransport {
     conversationId: string,
     otherUserId: string,
     message: ConversationLogMessage,
+    outbox?: DmOutboxRecord,
   ): Promise<void> {
-    await this.requireMessageLog().recordMessage(conversationId, otherUserId, message);
+    if (outbox) await this.requireMessageLog().recordMessage(conversationId, otherUserId, message, outbox);
+    else await this.requireMessageLog().recordMessage(conversationId, otherUserId, message);
+  }
+
+  /** DMs being delivered now: a resend leaves them to the delivery already under way. */
+  private readonly deliveriesInFlight = new Set<string>();
+  private outboxTimer: ReturnType<typeof setInterval> | undefined;
+  private outboxRun: Promise<number> | undefined;
+
+  /**
+   * Send again every DM saved as still to deliver (a phone killed right after Send, or a send
+   * that failed): now, then every `DM_OUTBOX_RESEND_MS` while the app runs. The recipient keeps
+   * messages by id, so one that did arrive before still shows once. Resolves with how many were
+   * started this time.
+   */
+  resendOutbox(): Promise<number> {
+    if (!this.outboxTimer) {
+      this.outboxTimer = setInterval(() => void this.resendOutbox(), DM_OUTBOX_RESEND_MS);
+      (this.outboxTimer as { unref?: () => void }).unref?.();
+    }
+    if (this.outboxRun) return this.outboxRun;
+    const run = (async () => {
+      const hooks = this.messageLogHooks;
+      if (!hooks?.listOutbox) return 0;
+      const pending = await hooks.listOutbox().catch((error) => {
+        console.warn('[dm-outbox] could not read the DMs still to deliver:', error);
+        return [] as DmOutboxRecord[];
+      });
+      let started = 0;
+      for (const record of pending) {
+        if (this.deliveriesInFlight.has(record.wire.id)) continue;
+        started += 1;
+        console.info(`[dm-outbox] sending ${record.wire.id} again (saved ${Math.round((Date.now() - record.createdAt) / 1000)} s ago, not yet delivered)`);
+        this.deliver(record.wire, record.conversationId, record.senderId, record.text, record.channel, {
+          otherUserId: record.otherUserId,
+          ...(record.talkId ? { talkId: record.talkId } : {}),
+        }, Promise.resolve(), { quiet: true });
+      }
+      return started;
+    })().finally(() => { this.outboxRun = undefined; });
+    this.outboxRun = run;
+    return run;
+  }
+
+  stopOutboxResend(): void {
+    if (this.outboxTimer) clearInterval(this.outboxTimer);
+    this.outboxTimer = undefined;
   }
 
   private async loggedMessages(
@@ -656,8 +726,11 @@ export class DirectP2PConversationTransport implements ConversationTransport {
       const prevSeen = this.lastSeenFromOther.get(`${conversationId}:${senderId}`);
       if (prevSeen) wire.prevSeen = prevSeen;
       const otherUserId = opts?.otherUserId ?? await this.resolveOtherUserId(conversationId, senderId);
+      const talkId = opts?.talkId && opts.talkId !== 'direct' ? opts.talkId : undefined;
       // Start the immutable event write before delivery, but do not make a fast link wait for the
       // device-core queue. If it fails, sendMessage still rejects and removes the optimistic echo.
+      // The "still to deliver" record is in the same write, so a phone that dies before delivery
+      // ends sends it again at its next start (resendOutbox).
       saved = this.recordPlaintextMessage(conversationId, otherUserId, {
         id: wire.id,
         senderId,
@@ -665,14 +738,26 @@ export class DirectP2PConversationTransport implements ConversationTransport {
         timestamp: wire.timestamp,
         channel: channel as Message['channel'],
         ...(opts?.isFromChatbot ? { isFromChatbot: true } : {}),
-        ...(opts?.talkId && opts.talkId !== 'direct' ? { talkId: opts.talkId } : {}),
+        ...(talkId ? { talkId } : {}),
+      }, {
+        conversationId,
+        otherUserId,
+        senderId,
+        text,
+        channel,
+        ...(talkId ? { talkId } : {}),
+        wire,
+        createdAt: Date.now(),
       });
+      opts = { ...opts, otherUserId };
     } catch (error) {
       this.removeLiveMessage(conversationId, messageId);
       throw error;
     }
 
-    this.deliver(wire, conversationId, senderId, text, channel, opts);
+    const savingSince = Date.now();
+    void saved.then(() => console.info(`[dm-save] ${wire.id} stored in ${Date.now() - savingSince} ms`), () => undefined);
+    this.deliver(wire, conversationId, senderId, text, channel, opts, saved);
 
     try {
       await saved;
@@ -682,16 +767,37 @@ export class DirectP2PConversationTransport implements ConversationTransport {
     }
   }
 
-  /** Delivery runs on its own, so neither a slow link nor a slow save holds up the other. */
+  /**
+   * Delivery runs on its own, so neither a slow link nor a slow save holds up the other. `saved`:
+   * the write holding the message's outbox record, removed once it was acked or mailed.
+   */
   private deliver(
     wire: ConversationMessageWire,
     conversationId: string,
     senderId: string,
     text: string,
     channel: string,
-    opts?: SendMessageOptions,
+    opts: SendMessageOptions | undefined,
+    saved: Promise<void>,
+    resend: { quiet?: boolean } = {},
   ): void {
     console.log(`📤 Message sent in conversation ${conversationId} (${channel}, ${this.mode})`);
+    this.deliveriesInFlight.add(wire.id);
+    let settled = false;
+    const delivered = (): void => {
+      if (settled) return;
+      settled = true;
+      const done = this.messageLogHooks?.outboxDone;
+      if (!done) return;
+      void saved.then(() => done([wire.id])).catch((error) => {
+        console.warn(`[dm-outbox] ${wire.id} delivered, but its outbox record stays (it will be sent once more):`, error);
+      });
+    };
+    // Not shown as sent or queued before it is stored here: a crash in between would lose it on
+    // this phone after it looked delivered.
+    const showState = (state: 'sent' | 'queued' | 'failed'): void => {
+      void saved.then(() => this.recordDeliveryState(conversationId, wire, state), () => undefined);
+    };
     void (async () => {
       // Where a delivery is, if it is slow: the WebView cannot otherwise tell a stalled key
       // lookup from a link that never connects (native-app/37 on real phones, 2026-10-26).
@@ -714,7 +820,9 @@ export class DirectP2PConversationTransport implements ConversationTransport {
               conversationId,
               recipientUserId,
               this.gunStore.knownEpub(recipientUserId),
+              resend,
             );
+            if (accepted !== false) delivered();
             return accepted !== false;
           } catch (resolveErr) {
             console.warn(`Direct P2P mailbox fallback skipped (no recipient) for ${conversationId}:`, resolveErr);
@@ -722,7 +830,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
           }
         })();
         void mailbox.then((accepted) => {
-          if (!directSent) this.recordDeliveryState(conversationId, wire, accepted ? 'queued' : 'failed');
+          if (!directSent) showState(accepted ? 'queued' : 'failed');
         });
         return mailbox;
       };
@@ -748,7 +856,8 @@ export class DirectP2PConversationTransport implements ConversationTransport {
           return;
         }
         directSent = true;
-        this.recordDeliveryState(conversationId, wire, 'sent');
+        delivered();
+        showState('sent');
         console.info(`[dm-notify] ${wire.id} delivered over WebRTC in ${Date.now() - startedAt} ms`);
       } catch (err) {
         console.warn(
@@ -761,6 +870,8 @@ export class DirectP2PConversationTransport implements ConversationTransport {
       } finally {
         if (grace) clearTimeout(grace);
         clearTimeout(slow);
+        // A mailbox post still running keeps the message in flight until it ends.
+        void (mailbox ?? Promise.resolve(false)).finally(() => this.deliveriesInFlight.delete(wire.id));
       }
     })();
   }
