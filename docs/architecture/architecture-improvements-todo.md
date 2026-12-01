@@ -188,8 +188,16 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   for selecting the measured artifacts; results are not automatically bound by the full runner.
 - An initial real test-evidence preflight rejected the dependency tree after the test server wrote
   Gun statistics files into its installed package. The memory-only E2E server now disables those
-  statistics for its three Gun instances; a fresh installation and end-to-end verification are
-  still required to show the dependency tree remains unchanged during a journey.
+  statistics for its three Gun instances. A fresh `npm ci` snapshot build at `ec497241` and the
+  Nearby browser journey then passed with source, dependencies, launcher, artifacts and report
+  reverified; the report shows one pass and no skips. The manifest SHA-256 is
+  `799f3649c5691dfc57d68d6ac6b86dd5497f2192b5fd4a9081d97c134bc0a1c3` and the test-record
+  SHA-256 is `811c15f5f7bb758e848e2ce51f4acfbaa3d616454aca9be2f480de4341a291bd`.
+  Records and the Playwright report are in `test-logs/qualification-ec497241/`; Gun's startup
+  banner precedes the JSON report, so it needs stripping before JSON parsing. The server and static
+  harness were launched separately against the snapshot/output/dependency paths and are not
+  automatically bound in the test record. Blocked npm lifecycle scripts, remaining system tools,
+  full-suite results, Android artifacts and independent review remain unqualified.
 
 ## A — Establish the baseline and failure contracts
 

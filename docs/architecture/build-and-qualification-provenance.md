@@ -134,6 +134,16 @@ manifest and trees. Report contents must carry any pass/fail/skip counts; the to
 them or prove that the command selected the named artifacts. Neither record is signed, and neither
 action is integrated with the full suite or a release gate.
 
+At commit `ec497241`, a fresh dependency install and snapshot build produced manifest SHA-256
+`799f3649c5691dfc57d68d6ac6b86dd5497f2192b5fd4a9081d97c134bc0a1c3`. A two-user Nearby browser
+journey then passed (one pass, zero skips), with pre/post source, dependency, launcher, artifact
+and report checks; its test-record SHA-256 is
+`811c15f5f7bb758e848e2ce51f4acfbaa3d616454aca9be2f480de4341a291bd`. The records and report are
+retained in `test-logs/qualification-ec497241/`. The server and static harness were launched
+separately against those snapshot paths and are not automatically attested by the record; npm
+blocked several dependency lifecycle scripts, and the result is not release qualification. Gun's
+startup banner precedes the JSON report and must be stripped before parsing it.
+
 ## Runner and gate design
 
 - Preflight runner availability, named devices, disk and port isolation, prerequisites and test
