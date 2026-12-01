@@ -95,7 +95,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-TALK-05 | Blocked person's Talks stop arriving | ✅ `stage2/15b` | ✅ `phone-path/04` | ✅ `native-app/38` |
 | J-TALK-06 | A phone and a browser offer each other a Talk right after they meet; each arrives | — | ✅ `phone-path/13` | ◐ `native-app/12` setup |
 | J-TALK-07 | Phone ↔ browser: Talk, match and DM, each side writing once | — | ✅ `phone-path/24` (2026-11-29) | — |
-| J-COMPAT-01 | DMs between a current app and one from before DM acks (v1.0.286): mailbox fallback, shown once | — | ✅ `phone-path/25` (protocol stand-in `window.__test_legacy_dm_v1`, 2026-11-29) | — |
+| J-COMPAT-01 | DMs between a current app and one from before DM acks (v1.0.286): mailbox fallback, shown once | — | ✅ `phone-path/25` (protocol stand-in `window.__test_legacy_dm_v1`, 2026-11-29; the real v1.0.286 build with `PHONE_PATH_LEGACY_ROOT`, passed 2026-11-30) | — |
 | J-ANS-01 | Delete my answer from Me: it leaves my Me tab at once; the author's device forgets it and withdraws our conversation ("They deleted their answer") | ✅ `stage2/99-delete-answer-journey` | ✅ `phone-path/11` | ✅ `native-app/44` |
 | **Signed log (OPEN-108)** | | | | |
 | J-GRAPH-01 | After an exchange each device's own event chain verifies and each holds the other's signed acknowledgement | ✅ `stage2/97` | ✅ `phone-path/12` | ✅ `native-app/39` |
@@ -103,7 +103,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | **Chat** | | | | |
 | J-CHAT-01 | A message sent appears on the other person's screen | ✅ `stage2/09` | ✅ `phone-path/02` | ✅ `native-app/37` |
 | J-CHAT-04 | Sending never makes anyone wait: own message at once, Send stays free, arrival within 2 s, even during a slow local save | ✅ `stage2/99-talk-match-chat-journey` | ✅ `phone-path/02` | ✅ `native-app/37` |
-| J-CHAT-02 | Message to someone offline arrives when they come back | ✅ `cross-platform/x6`, `talks-matching/05` | ✅ `phone-path/16` (receiver's app and node stopped, OPEN-122), `phone-path/18` (sender's burst survives a restart) | ✅ `native-app/13` (receiver offline, app running); ⏳ `native-app/45` (receiver force-stopped, sender killed mid-burst, Wi-Fi off; written 2026-11-29, not yet run) |
+| J-CHAT-02 | Message to someone offline arrives when they come back | ✅ `cross-platform/x6`, `talks-matching/05` | ✅ `phone-path/16` (receiver's app and node stopped, OPEN-122), `phone-path/18` (sender's burst survives a restart), `phone-path/26` (sender killed outright after a burst to a stopped receiver; each message arrives once after both restart) | ✅ `native-app/13` (receiver offline, app running); ⏳ `native-app/45` (receiver force-stopped, sender killed mid-burst, Wi-Fi off; written 2026-11-29, not yet run) |
 | J-CHAT-03 | A sleeping phone is notified and the message is there on wake | — | — | ✅ `native-app/28` |
 | **TechSupport** | | | | |
 | J-SUPPORT-01 | New user gets the signed greeting | ✅ `stage1/03` | ✅ `phone-path/06` | ✅ `native-app/44` (signature verified on each phone) |

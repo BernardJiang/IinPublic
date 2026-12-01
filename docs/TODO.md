@@ -1,6 +1,6 @@
 # IinPublic TODO
 
-Last reconciled: 2026-11-29.
+Last reconciled: 2026-11-30.
 
 This file contains the current execution focus plus explicitly deferred open work. Completed
 implementation history is in
@@ -35,9 +35,11 @@ its ID.
   effects, live views, runtime decomposition and final qualification are complete; new product
   features remain frozen under the maintenance-first direction.
 - **Next release, website APK (OPEN-115):** use Play's signed universal APK via `npm run release:website-apk` after the bundle upload.
-- **Health:** `test:all` runs ~23.5 min (~390 Playwright cases + ~3,600 Jest tests). Three clean
-  runs in a row on 2026-11-24/25 after the 82 race fix (OPEN-117 closed). Debug 1.0.293 smoke passed on P30 + C10; 1.0.292 four-phone settling was 17–30 s.
-- **Recommended order:** continue OPEN-121 test speed and coverage; watch OPEN-99 in later phone runs.
+- **Health:** `test:all` runs ~21.5 min (~400 Playwright cases + ~3,600 Jest tests); two clean runs
+  in a row 2026-11-29/30 after fixing three dev.codex-merge regressions. Phone path 52.8 → ~9 min
+  (3 shards). Wave 1 is paced by light alone (~685 s); wave 3 by the phone path (~525 s). Debug 1.0.293 smoke passed on P30 + C10; 1.0.292 four-phone settling was 17–30 s.
+- **Recommended order:** the DM outbox (OPEN-121 follow-on finding, a message shown as sent can be
+  lost by a crash); the physical runs; continue OPEN-121 speed; watch OPEN-99.
 
 ## Active maintenance queue — website and Android first
 
@@ -94,8 +96,43 @@ its ID.
       blocked by another checkout's suite on 18180+ — `TEST_ALL_PHONE_PATH_PORT_OFFSET` added), run 3
       **clean, 21m34s** (phone path 521 s; light 678 s is the critical path, still above the 15–17 min
       target).
-    - Still owed: the physical runs, a run against the real v1.0.286 bundle, J-PLACE-08..12 on
-      phones, slow-hub runs of the new journeys, and a second clean full run.
+  - **Progress 2026-11-30 (Claude).**
+    - Second clean full run: run 4 **21m27s**, all phases green (run 3 21m34s) — two clean runs in
+      a row. Then heavy-staged moved behind the talk matrix (behind stage5 that lane ran 697 s,
+      longer than light; run 5: matrix 383 + heavy 275, light 685). Five phone-path shards were
+      tried and reverted: slower (613 s against 525) and mass's hub stopped answering. Light (~680 s, ~81 test-min on 8 workers)
+      is the floor; most of it is creating users (456 × ~3.8 s ≈ 38 test-min). Fixed sleeps in the
+      slowest light files are negative checks ("no conversation forms") worth ~1 s of wall time.
+    - Real old build: `phone-path/25` with `PHONE_PATH_LEGACY_ROOT=<v1.0.286 checkout, built>` runs
+      Bob's phone node and page from v1.0.286 against the current hub: passed (DMs both ways, each
+      shown once, also after the old app restarts).
+    - New `phone-path/26`: the sender's node is killed (SIGKILL) 3.5 s after a burst to a stopped
+      receiver; after both restart each message arrives once. Passes alone with the normal hub;
+      opt-in (`E2E_PHONE_PATH_CRASH=1`) until the outbox fix below, since it fails under load.
+    - Slow hub (400 ms per call) on 21–26: 21, 22, 24, 25 pass. 23 failed: Unlink kept its confirm
+      dialog open until the revocation was published through the hub — fixed, the tap now closes
+      it and shows "pending" at once, and focus stays in the page after the later redraw
+      (`linked-devices-dialog.ts`, unit tests; stage1/71 caught the focus loss in run 5).
+    - **Found, open — a DM shown as sent can be lost by a crash:**
+      1. Killed 1.2 s after a burst, the sender kept 1 of 5 messages it had on screen: a burst
+         takes ~3 s to store (each save waits for the one before; the node's disk gathers writes
+         for 1 s). `PHONE_PATH_KILL_AFTER_MS=1200` on `phone-path/26` reproduces it.
+      2. Slow hub, killed 3.5 s after: the sender kept all 5, the receiver never got any (2 of 4
+         runs). Under load (test:all run 5) the sender kept only 2 of 5 even at 3.5 s. Nothing durable says a message is undelivered until the mailbox journal entry,
+         which is written only after the recipient's key lookup and encryption
+         (`core/mailbox-delivery.ts` → `DurableMailboxTransport.postEnvelope`); the per-message
+         delivery state is in memory. Proposed fix: an outbox record written with the message
+         itself and re-sent at start until acknowledged or mailed.
+    - **Hub out of memory, fixed:** runs 5 and 6 lost `mass/05` (its hub stopped answering). The
+      hub hit its 8 GB heap: when mass/05 seeds users mass/04 made on the same hub, Gun receives
+      puts without a state and prints `chain not yet supported for …` with its whole chain context
+      (the full graph, ~9,000 lines) — 1,981 times in seconds, held in memory as unwritten pipe
+      output. A console guard keeps one line per 10 s (`server/bootstrap/gun-console-guard.ts`,
+      unit test); mass/04 → 05 now peaks at 206 MB (was 6–8 GB). Open: why those puts carry no
+      state after `clear-database` on a memory-only hub.
+    - Run 7 with all of the above: **clean, 21m28s** (light 681 s, phone path 526 s, mass 357 s).
+    - Still owed: the physical runs (`native-app/45`, the web viewer in `33`: Honor FCP not
+      connected), J-PLACE-08..12 on phones, the outbox fix above.
 
 - [ ] **OPEN-121 — Faster tests with more coverage (owner, 2026-11-26).** Baseline (test:all
   2026-11-25): 23.5 min wall; 419 browser results = 128 test-minutes. The critical path is the
@@ -212,6 +249,9 @@ its ID.
   21:07:48, the same vendor HAL `LE_SET_EXTENDED_ADVERTISING_ENABLE` assertion. The circumstances
   and IinPublic's involvement are unknown; the PH-1 buffer contained no Bluetooth abort in the
   inspected entries. Continue monitoring rather than close this observation.
+  **2026-11-30 inspection:** another C10 Bluetooth stack abort at 10:22:06 (`Done waiting for debug
+  information after HCI timeout (LE_CREATE_CONNECTION_CANCEL)`); IinPublic 1.0.293 installed, not
+  running at inspection, so whether it ran at 10:22 is unknown. P30 and FRD crash buffers: none.
 
 ## Paused implementation and field qualification — track, but do not start new features
 
