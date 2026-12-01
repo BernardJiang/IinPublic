@@ -143,10 +143,17 @@ export async function pinLocation(page: Page, coords: { latitude: number; longit
 export async function closeUsers(...users: Array<JourneyUser | undefined>): Promise<void> {
   for (const user of users) {
     if (!user) continue;
-    await user.page.evaluate(() => Promise.race([
-      (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.(),
-      new Promise((resolve) => window.setTimeout(resolve, 5_000)),
-    ])).catch(() => {});
+    // A page that is closing or frozen may never start its own timer. Keep the deadline in the
+    // test process so a stuck evaluation cannot prevent context and phone cleanup indefinitely.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        user.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {}),
+        new Promise<void>((resolve) => { timer = setTimeout(resolve, 5_000); }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     await user.context.close().catch(() => {});
     await user.releasePhone?.().catch(() => {});
   }

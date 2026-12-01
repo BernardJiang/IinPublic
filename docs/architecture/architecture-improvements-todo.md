@@ -264,6 +264,10 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 - Interrupting a separate runner exposed orphaned test servers. Its cleanup now terminates owned
   descendant trees, including phone/build phases, and clears reaped PIDs; a focused test and a
   deliberately interrupted runner both showed its processes exiting and its lock being released.
+- A phone-path cleanup deadline previously depended on a timer inside the page; a frozen page
+  could prevent it firing. The deadline now runs in the test process. A synthetic never-settling
+  page evaluation confirmed that context cleanup continued after five seconds. This does not make
+  context shutdown itself bounded.
 
 ## A — Establish the baseline and failure contracts
 
