@@ -63,9 +63,12 @@ the relationship between them rather than assuming identical packaging or signin
 
 The local runner's retained reports are a first step only. `scripts/lib/qualification-tree.js`
 provides a tested deterministic tree measurement primitive (paths, types, permissions and content;
-links and special files are rejected). It is not connected to the build or a qualification gate and
-does not freeze files while they are being read. The manifest writer and verifier, source/input
-declaration, APK binding and stale-artifact rejection have not yet been implemented.
+links and special files are rejected). `scripts/lib/qualification-manifest.js` adds pre/post tree
+comparison, named output measurements, exclusive manifest publication and remeasurement checks.
+These libraries are not connected to the build or a qualification gate, do not freeze files while
+they are being read, and do not establish that the declared commit or command produced the source
+or artifacts. Immutable input capture, a complete input declaration, toolchain and APK binding,
+test-result binding and stale-artifact rejection have not yet been implemented.
 
 ## Runner and gate design
 

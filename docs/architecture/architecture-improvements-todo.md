@@ -135,9 +135,10 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   Talk in the Place scenario still failed to establish arrival, including a 60-second wait. The
   offer path can record a sent version before the recipient displays it; no cause or finalization
   fix is established by these observations.
-- Added a tested whole-tree measurement primitive for the provenance work. It rejects symlinks
-  and special files and hashes paths, modes and file contents, but does not freeze a tree or bind a
-  build to its inputs. Manifest creation, verification and stale-artifact rejection remain open.
+- Added tested whole-tree measurement and preliminary manifest libraries. They reject symlinks
+  and special files, hash paths, modes and file contents, compare source before and after, and
+  detect substituted outputs. They do not freeze a tree, bind a build to its declared inputs or
+  integrate with a qualification gate; stale-artifact rejection remains open.
 
 ## A — Establish the baseline and failure contracts
 
