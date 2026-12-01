@@ -74,6 +74,22 @@ that the declared command consumed the snapshot or produced the artifacts. Immut
 a complete input declaration, toolchain and APK binding, test-result binding and stale-artifact
 rejection have not yet been implemented.
 
+The local evidence tool can exercise those primitives explicitly (paths below are examples;
+the snapshot, capture record, artifacts and manifest must be outside one another):
+
+```sh
+node scripts/qualification-evidence.js capture --repo . --snapshot /tmp/source-snapshot --capture /tmp/source-capture.json
+# Build the intended artifacts from the captured source using an independently isolated toolchain.
+node scripts/qualification-evidence.js complete --capture /tmp/source-capture.json --snapshot /tmp/source-snapshot --artifact web=/tmp/web-output --manifest /tmp/build-manifest.json -- npm run build:embedded
+node scripts/qualification-evidence.js verify --snapshot /tmp/source-snapshot --artifact web=/tmp/web-output --manifest /tmp/build-manifest.json
+```
+
+The command after `--` is a declaration recorded in the manifest: this tool does **not** execute
+it or verify that the build used the snapshot. Do not put credentials or secret configuration in
+that command. A capture represents the selected commit, not dirty working-tree changes. This local
+verification detects changes to measured trees; it does not establish trusted provenance, a clean
+toolchain, a complete dependency set, or that a test used those artifacts.
+
 ## Runner and gate design
 
 - Preflight runner availability, named devices, disk and port isolation, prerequisites and test

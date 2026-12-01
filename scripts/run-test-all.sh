@@ -364,7 +364,7 @@ JEST_WORKERS_ARG=""
 [ "$PREFIX_OVERLAP" = "1" ] && JEST_WORKERS_ARG="--maxWorkers=50%"
 npm run test:type    >"$LOG_DIR/type.log" 2>&1 & P_TYPE=$!
 npm run lint         >"$LOG_DIR/lint.log" 2>&1 & P_LINT=$!
-(npm run test:techsupport-key && npx jest --forceExit $JEST_WORKERS_ARG) >"$LOG_DIR/jest.log" 2>&1 & P_JEST=$!
+(npm run test:techsupport-key && npm run test:qualification-evidence && npx jest --forceExit $JEST_WORKERS_ARG) >"$LOG_DIR/jest.log" 2>&1 & P_JEST=$!
 npm run build:server >"$LOG_DIR/build-server.log" 2>&1 & P_BSRV=$!
 # The development bundle goes to dist/web-dev (E2E_STATIC_WEB_ROOT), so the phone-path phase can
 # build the production bundle into dist/web while the other phases run (phone-path, below).

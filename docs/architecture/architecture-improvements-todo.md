@@ -143,6 +143,9 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   it, excluding dirty and untracked working-tree files. Tests cover commit selection, refusal to
   overwrite a snapshot and symlink rejection; a capture of this repository also passed. It remains
   writable and is not yet the source used by the build or a substitute for toolchain isolation.
+- A local `qualification-evidence.js` workflow now connects capture, preliminary manifests and
+  remeasurement; a CLI test detects changed artifacts. Its build command is only a declaration,
+  and no test runner or release gate currently depends on this local evidence.
 
 ## A — Establish the baseline and failure contracts
 
