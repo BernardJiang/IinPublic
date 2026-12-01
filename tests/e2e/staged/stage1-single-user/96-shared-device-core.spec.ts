@@ -132,6 +132,89 @@ for (const dedicated of [false, true]) {
   });
 }
 
+for (const dedicated of [false, true]) test(`${dedicated ? 'a dedicated' : 'a shared'} worker repairs a partial journal write after restart`, async ({ browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext();
+  await context.route('**/core-test.html', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Core recovery test</title>' }));
+  let injected = false;
+  // Intercept only this test's first worker script; production worker code has no fault hook.
+  await context.route('**/core-worker.js*', async (route) => {
+    const response = await route.fetch();
+    if (injected) { await route.fulfill({ response }); return; }
+    injected = true;
+    const prefix = `
+      self.addEventListener('connect', (event) => {
+        event.ports[0].addEventListener('message', (message) => {
+          if (message.data?.type === 'test-stop-partial-worker') self.close();
+        });
+      });
+      const realImportScripts = self.importScripts.bind(self);
+      self.importScripts = (...urls) => {
+        realImportScripts(...urls);
+        if (!urls.some((url) => url.endsWith('/gun/gun.js'))) return;
+        self.Gun.on('create', function(root) {
+          this.to.next(root);
+          const gun = root.$, get = gun.get.bind(gun), index = 'local/domainIntents';
+          let firstWritten;
+          const firstDone = new Promise((resolve) => { firstWritten = resolve; });
+          gun.get = (soul) => {
+            const chain = get(soul);
+            if (soul === index + '/worker-partial%3A1') return {
+              put: (_value, cb) => { firstDone.then(() => cb({err: 'injected write failure'})); return chain; },
+            };
+            if (soul !== index) return chain;
+            return new Proxy(chain, {get(target, key) {
+              if (key !== 'put') return Reflect.get(target, key);
+              return (value, cb) => target.put(value, (ack) => {
+                if (!ack?.err && value['worker-partial%3A0']) firstWritten();
+                cb(ack);
+              });
+            }});
+          };
+        });
+      };
+    `;
+    await route.fulfill({ response, body: prefix + await response.text() });
+  });
+  try {
+    const first = await client(context, baseURL!, dedicated);
+    expect(injected).toBe(true);
+    const command = {
+      version: 1, commandId: 'worker-partial', aggregateId: 'worker-partial', kind: 'stage-effects',
+      intents: [
+        { kind: 'mailbox.deliver', recipientId: 'synthetic-peer', envelope: { ciphertext: 'synthetic' } },
+        { kind: 'nearby.apply', action: 'refresh' },
+      ],
+    };
+    await expect(core(first, { name: 'domain.execute', command })).rejects.toThrow('injected write failure');
+    // Confirm the first record actually reached IndexedDB before terminating the worker.
+    await expect.poll(() => first.evaluate(async () => new Promise<boolean>((resolve) => {
+      const opened = indexedDB.open('gun-idb');
+      opened.onerror = () => resolve(false);
+      opened.onsuccess = () => {
+        const db = opened.result;
+        const read = db.transaction('nodes', 'readonly').objectStore('nodes').getAll();
+        read.onerror = () => { db.close(); resolve(false); };
+        read.onsuccess = () => { const found = JSON.stringify(read.result).includes('local/domainIntents/worker-partial%3A0'); db.close(); resolve(found); };
+      };
+    })), { timeout: 15_000 }).toBe(true);
+    await first.evaluate(async (isDedicated) => {
+      const bridge = (window as any).bridge;
+      if (!isDedicated) {
+        bridge.worker.postMessage({ type: 'test-stop-partial-worker' });
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      bridge.terminate();
+    }, dedicated);
+    await first.close();
+    const restarted = await client(context, baseURL!, dedicated);
+    expect(await core(restarted, { name: 'domain.pending', consumerId: 'reader' })).toEqual([]);
+    expect((await core(restarted, { name: 'domain.execute', command })).replayed).toBe(false);
+    const recovered = await core(restarted, { name: 'domain.pending', consumerId: 'reader' });
+    expect(recovered.map((item: any) => item.kind).sort()).toEqual(['mailbox.deliver', 'nearby.apply']);
+  } finally { await context.close(); }
+});
+
 // The raw worker cases above isolate storage races. This case uses normal custody/auth startup.
 test('two app tabs keep the same identity and both confirmed edits after the first tab closes', async ({ browser }) => {
   const { context, page: a } = await bootstrapUser(browser, 'CoreTabs', 'Core Tabs Owner');

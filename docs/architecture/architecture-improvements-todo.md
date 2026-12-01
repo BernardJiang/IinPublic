@@ -72,8 +72,12 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   tests verify later work completes and failed work stays pending or leased for a later retry.
 - A two-process integration test injects a partial journal write through the embedded core HTTP
   route and native Gun/Radisk adapter, restarts the process and verifies that retry repairs the
-  command before either effect can be claimed. It does not boot the complete embedded app;
-  injection through the browser-worker host remains outstanding.
+  command before either effect can be claimed. Shared and dedicated worker tests also inject a
+  partial write, confirm the first intent reached IndexedDB and retry after host replacement; both
+  passed in 17 seconds with the exact intent-record check (`worker-partial-journal-recovery.log`
+  with the full-run report). The complete six-case worker spec also passed in 1.9 minutes before
+  that check was tightened. The node test does not boot the complete embedded app, and these do
+  not cover every storage-failure mode.
 - A shared mailbox-adapter journey now injects a lost success receipt against the shared worker,
   elected dedicated worker and embedded node. It verifies retry after a simulated endpoint accepts
   and deduplicates the envelope. The node journey passed in 52 seconds and the full worker spec
