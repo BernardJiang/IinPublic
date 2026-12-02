@@ -4,6 +4,7 @@
     "active-exchange-room.test.ts",
     "active-rooms.test.ts",
     "answer-history-storage.test.ts",
+    "app-lifecycle-runtime.test.ts",
     "app-update-reminder-view.test.ts",
     "attachment-metadata.test.ts",
     "authoritative-data-invariants.test.ts",
@@ -23,6 +24,7 @@
     "chatroom-map-geojson.test.ts",
     "chatroom-map-locations.test.ts",
     "closest-match.test.ts",
+    "coalesced-refresh.test.ts",
     "connection-manager.test.ts",
     "connectivity-binding-store.test.ts",
     "connectivity-binding.test.ts",
@@ -34,35 +36,47 @@
     "conversation-reconcile.test.ts",
     "conversation-wakeup.test.ts",
     "core-attachment-exchange.test.ts",
+    "core-attachment-share-effects.test.ts",
+    "core-block-signal-effects.test.ts",
+    "core-chatbot-reply-effects.test.ts",
     "core-chatbot-reply.test.ts",
+    "core-conversation-projection-effects.test.ts",
     "core-conversation-state.test.ts",
     "core-deal-finalization.test.ts",
-    "core-mailbox-envelope.test.ts",
+    "core-declined-retry.test.ts",
+    "core-mailbox-delivery.test.ts",
+    "core-mailbox-drain.test.ts",
     "core-my-talk-rules.test.ts",
+    "core-nearby-lifecycle-effects.test.ts",
     "core-pair-response-crypto.test.ts",
+    "core-response-ingest-effects.test.ts",
     "core-response-ingest.test.ts",
     "core-response-rules.test.ts",
+    "core-response-submit-effects.test.ts",
     "core-retraction.test.ts",
+    "core-room-session-effects.test.ts",
+    "core-runtime.test.ts",
     "core-sharing-audience.test.ts",
-    "core-sharing-interests.test.ts",
-    "core-sharing-policy.test.ts",
+    "core-sharing-interests-index.test.ts",
     "core-tag-stats.test.ts",
+    "core-talk-broadcast-effects.test.ts",
     "core-talk-intake.test.ts",
     "core-talk-rules.test.ts",
     "deal-confirmation-merge.test.ts",
     "delivery-reason-labels.test.ts",
     "dev-stage-env.test.ts",
+    "device-graph-host-facade.test.ts",
+    "device-graph-runtime.test.ts",
     "device-handoff.test.ts",
     "device-sync-authorization.test.ts",
     "device-sync-importer.test.ts",
     "direct-talk-delivery-outbox.test.ts",
+    "domain-command-kernel.test.ts",
+    "durable-mailbox-transport.test.ts",
     "embedded-gun-browser-storage.test.ts",
     "embedded-node-config.test.ts",
     "embedded-node-runtime-gaps.test.ts",
     "exact-chatbot-memory.test.ts",
-    "exchange-activity-rows.test.ts",
-    "tag-like-exchanges-now.test.ts",
-    "core-declined-retry.test.ts",
     "financial-data-guard.test.ts",
     "find-similar.test.ts",
     "flattened-answer-keys.test.ts",
@@ -70,11 +84,12 @@
     "friend-mark.test.ts",
     "graph-answer-history.test.ts",
     "graph-link-bridge.test.ts",
+    "graph-pull-buffer.test.ts",
     "graph-size-report.test.ts",
+    "graph-waiting-offers.test.ts",
     "gun-message-store.test.ts",
     "handoff-protocol.test.ts",
     "identity-custody-store.test.ts",
-    "incoming-talk-budget.test.ts",
     "incoming-talk-ids.test.ts",
     "intake-filter-reasons.test.ts",
     "local-private-conversation-metadata-repository.test.ts",
@@ -87,9 +102,10 @@
     "mesh-frame-policy.test.ts",
     "mesh-response-step4.test.ts",
     "message-content-filter.test.ts",
+    "messaging-event-handlers.test.ts",
     "my-most-recent-location-talk.test.ts",
-    "native-last-location.test.ts",
     "native-password-free-custody.test.ts",
+    "nearby-connectivity-runtime.test.ts",
     "nearby-discovery-policy.test.ts",
     "nearby-offline.test.ts",
     "nearby-rooms.test.ts",
@@ -118,14 +134,15 @@
     "peer-discovery-providers.test.ts",
     "peer-headshot-cache.test.ts",
     "peer-talk-delivery.test.ts",
+    "person-row-name.test.ts",
     "place-descriptor.test.ts",
     "place-lifecycle.test.ts",
     "platform-capability-matrix.test.ts",
     "platform-connectivity-adapter.test.ts",
     "portable-core-contracts.test.ts",
-    "portable-ecdsa.test.ts",
     "portable-sha256.test.ts",
     "profile-avatar.test.ts",
+    "profile-event-handlers.test.ts",
     "profile-privacy.test.ts",
     "protocol-manifest.test.ts",
     "public-location.test.ts",
@@ -137,19 +154,24 @@
     "semver-compare.test.ts",
     "settings-section-template.test.ts",
     "signaling-transport.test.ts",
+    "startup-session-runtime.test.ts",
     "survey-completeness.test.ts",
     "tag-opposite-pairs.test.ts",
     "tag-similarity.test.ts",
     "talk-completion-pipeline.test.ts",
     "talk-contact-policy.test.ts",
     "talk-content-id.test.ts",
+    "talk-delivery.test.ts",
     "talk-engine.test.ts",
     "talk-intake-filters.test.ts",
     "talk-list-metadata.test.ts",
+    "talk-path-length.test.ts",
     "talk-stats.test.ts",
     "talk-templates.test.ts",
+    "talk-transport-runtime.test.ts",
     "talk-types.test.ts",
     "talk-wake.test.ts",
+    "tech-support-runtime.test.ts",
     "techsupport-faq.test.ts",
     "techsupport-trust-anchors.test.ts",
     "techsupport-unblockable.test.ts",
@@ -168,6 +190,10 @@
   "excluded": [
     {
       "file": "actionable-guide-storage.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "adaptive-redraw.test.ts",
       "reason": "needs a DOM test environment"
     },
     {
@@ -191,6 +217,10 @@
       "reason": "fails under the portable runtime in host Node as embedded Node 18: Android framework nearby adapter › starts vendor-independent sources and emits unauthenticated upgrade candidates: rejects.toThrow: expected the rejection ReferenceError: crypto is not defined to match \"not ready\""
     },
     {
+      "file": "answer-outbox.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "answered-talks.test.ts",
       "reason": "needs a DOM test environment"
     },
@@ -211,12 +241,24 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "app-mailbox-delivery-wiring.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "app-permissions-settings.test.ts",
       "reason": "fails under the portable runtime in headless Chromium: Settings → App permissions › is shown only when the native shell reports permission status: Cannot set property window of #<Window> which has only a getter"
     },
     {
       "file": "app-shell-controls.test.ts",
       "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "app-size-budget.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
+      "file": "architecture-boundaries.test.ts",
+      "reason": "imports a Node built-in"
     },
     {
       "file": "attachment-hydration.test.ts",
@@ -295,6 +337,10 @@
       "reason": "does not bundle for chrome61: Could not resolve \"crypto\""
     },
     {
+      "file": "composition-event-handlers.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "connectivity-settings.test.ts",
       "reason": "uses the DOM or browser globals"
     },
@@ -335,8 +381,20 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "core-mailbox-envelope.test.ts",
+      "reason": "test ids differ from host Jest: mailbox envelopes › acknowledges passive or retired payloads without a host effect: {\"kind\":\"talk-wake-v1\"}"
+    },
+    {
       "file": "core-node-host.test.ts",
-      "reason": "imports server code"
+      "reason": "imports a Node built-in"
+    },
+    {
+      "file": "core-sharing-interests.test.ts",
+      "reason": "fails under the portable runtime in host Node as embedded Node 18: device read interests at the network boundary › rejects unsolicited public records and accepts only requested ancestor fields: setTimeout.each is not a function"
+    },
+    {
+      "file": "core-sharing-policy.test.ts",
+      "reason": "fails under the portable runtime in host Node as embedded Node 18: the sharing policy › rejects remote private injection before real Gun storage, including batched network messages: setTimeout.each is not a function"
     },
     {
       "file": "core-storage.test.ts",
@@ -357,6 +415,10 @@
     {
       "file": "deterministic-connectivity-harness.test.ts",
       "reason": "imports host test helpers"
+    },
+    {
+      "file": "device-channel.test.ts",
+      "reason": "imports a Node built-in"
     },
     {
       "file": "device-core-exchanges.test.ts",
@@ -423,6 +485,10 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "device-graph-ram-cache.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
       "file": "device-graph-redact.test.ts",
       "reason": "imports a Node built-in"
     },
@@ -464,7 +530,7 @@
     },
     {
       "file": "direct-p2p-conversation-transport.test.ts",
-      "reason": "fails under the portable runtime in host Node as embedded Node 18: DirectP2PConversationTransport (P2P-H) › starts the private-history write first, shows the message without waiting for it, and resolves once it is durable: Cannot read properties of undefined (reading '0')"
+      "reason": "fails under the portable runtime in host Node as embedded Node 18: DirectP2PConversationTransport (P2P-H) › starts the graph write first, shows an inbound message without waiting, and resolves once durable: Cannot read properties of undefined (reading '0')"
     },
     {
       "file": "dirty-word-editor.test.ts",
@@ -472,6 +538,10 @@
     },
     {
       "file": "downloads-routes.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
+      "file": "durable-store-dir.test.ts",
       "reason": "imports a Node built-in"
     },
     {
@@ -515,6 +585,10 @@
       "reason": "uses jest.mock (module mocks stay host-only)"
     },
     {
+      "file": "exchange-activity-rows.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "fetch-with-timeout.test.ts",
       "reason": "fails under the portable runtime in headless Chromium: (file failed to load): global is not defined"
     },
@@ -531,6 +605,10 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "graph-focus-collection.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "graph-focus-map.test.ts",
       "reason": "needs a DOM test environment"
     },
@@ -539,8 +617,24 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "graph-relay-routes.test.ts",
+      "reason": "uses require()"
+    },
+    {
+      "file": "graph-tab-projection.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "graph-traversal.test.ts",
       "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "gun-chain-warning-compact.test.ts",
+      "reason": "imports server code"
+    },
+    {
+      "file": "gun-console-guard.test.ts",
+      "reason": "imports server code"
     },
     {
       "file": "gun-pubsub-signaler.test.ts",
@@ -559,8 +653,16 @@
       "reason": "imports a Node built-in"
     },
     {
+      "file": "host-lifecycle-handlers.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "http-bootstrap-static.test.ts",
       "reason": "imports server code"
+    },
+    {
+      "file": "icon-legend-dialog.test.ts",
+      "reason": "needs a DOM test environment"
     },
     {
       "file": "identity-link-fragment.test.ts",
@@ -589,6 +691,10 @@
     {
       "file": "identity-password-free-custody.test.ts",
       "reason": "does not bundle for chrome61: Could not resolve \"node:crypto\""
+    },
+    {
+      "file": "incoming-talk-budget.test.ts",
+      "reason": "uses the DOM or browser globals"
     },
     {
       "file": "incoming-talk-notification.test.ts",
@@ -633,6 +739,10 @@
     {
       "file": "local-private-conversation-repository.test.ts",
       "reason": "fails under the portable runtime in headless Chromium: LocalPrivateConversationRepository › stores and subscribes through private Gun without touching the public graph: setImmediate is not defined"
+    },
+    {
+      "file": "local-read-scope.test.ts",
+      "reason": "needs a DOM test environment"
     },
     {
       "file": "local-statistics.test.ts",
@@ -687,12 +797,20 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "my-talks-read-cache.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "native-attestation-bridge.test.ts",
       "reason": "uses the DOM or browser globals"
     },
     {
       "file": "native-background-events.test.ts",
       "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "native-last-location.test.ts",
+      "reason": "fakes the IinPublicNearby bridge, which the app WebView owns"
     },
     {
       "file": "navigate-to-answer.test.ts",
@@ -763,6 +881,10 @@
       "reason": "does not bundle for chrome61: Could not resolve \"node:crypto\""
     },
     {
+      "file": "p2p-session-dm-ack.test.ts",
+      "reason": "uses the DOM or browser globals"
+    },
+    {
       "file": "p2p-session-fresh-offer.test.ts",
       "reason": "fails under the portable runtime in headless Chromium: P2P session: a fresh offer from a rebuilt connection (OPEN-74) › answers a new offer on a fresh connection while the old one still looks connected: setImmediate is not defined"
     },
@@ -795,6 +917,10 @@
       "reason": "imports server code"
     },
     {
+      "file": "portable-ecdsa.test.ts",
+      "reason": "fails under the portable runtime in headless Chromium: portable-ecdsa — WebCrypto and pure-JS signatures are interchangeable (Honor FRD start-up freeze, 2026-11-09) › a signature made by either path verifies on the other, including high-S WebCrypto signatures: Buffer is not defined"
+    },
+    {
       "file": "presence-durable-row.test.ts",
       "reason": "imports server code"
     },
@@ -823,11 +949,19 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "render-rows-keyed.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "resolve-chatroom-title.test.ts",
       "reason": "uses jest.mock (module mocks stay host-only)"
     },
     {
       "file": "return-home-button.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "room-event-handlers.test.ts",
       "reason": "needs a DOM test environment"
     },
     {
@@ -839,6 +973,10 @@
       "reason": "imports server code"
     },
     {
+      "file": "serial-core-request.test.ts",
+      "reason": "uses require()"
+    },
+    {
       "file": "settings-section-view.test.ts",
       "reason": "needs a DOM test environment"
     },
@@ -847,12 +985,16 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "source-fingerprint.test.ts",
+      "reason": "uses require()"
+    },
+    {
       "file": "stage0-fixture.test.ts",
       "reason": "imports a Node built-in"
     },
     {
       "file": "starter-interest-tags.test.ts",
-      "reason": "needs a DOM test environment"
+      "reason": "uses require()"
     },
     {
       "file": "starter-talk-seeds.test.ts",
@@ -868,6 +1010,10 @@
     },
     {
       "file": "status-bar.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "status-links.test.ts",
       "reason": "needs a DOM test environment"
     },
     {
@@ -903,6 +1049,10 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "tag-like-exchanges-now.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "talk-broadcast-toggle.test.ts",
       "reason": "needs a DOM test environment"
     },
@@ -935,6 +1085,10 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "talk-event-handlers.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "talk-form-processor.test.ts",
       "reason": "needs a DOM test environment"
     },
@@ -948,6 +1102,10 @@
     },
     {
       "file": "talk-revision.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "talk-row-actions.test.ts",
       "reason": "needs a DOM test environment"
     },
     {
@@ -985,6 +1143,10 @@
     {
       "file": "techsupport-delegate.test.ts",
       "reason": "imports host test helpers"
+    },
+    {
+      "file": "techsupport-event-handlers.test.ts",
+      "reason": "needs a DOM test environment"
     },
     {
       "file": "techsupport-faq-bundle.test.ts",
@@ -1083,6 +1245,10 @@
       "reason": "imports server code"
     },
     {
+      "file": "user-scrolling.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "user-service-public-read.test.ts",
       "reason": "imports server code"
     },
@@ -1119,6 +1285,10 @@
       "reason": "does not bundle for chrome61: Could not resolve \"dgram\""
     },
     {
+      "file": "web-device-graph-message-cache.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "web-device-handoff-service.test.ts",
       "reason": "uses jest.mock (module mocks stay host-only)"
     },
@@ -1148,7 +1318,7 @@
     },
     {
       "file": "web-user-service.test.ts",
-      "reason": "fails under the portable runtime in headless Chromium: WebUserService › saves a block to private data without waiting for a hung hub: global is not defined"
+      "reason": "fails under the portable runtime in headless Chromium: WebUserService › a rename updates the API record too, after any sync still in flight: global is not defined"
     },
     {
       "file": "wifi-direct-link.test.ts",
