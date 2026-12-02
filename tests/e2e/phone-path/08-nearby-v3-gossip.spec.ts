@@ -7,7 +7,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { closeUsers, openUser, resetPhonePath, userId, type JourneyUser } from './phone-path-helpers';
-import { expectNearbyRefreshRecovery, expectNearbyStopRecovery } from '../helpers/nearby-receipt-recovery';
+import { expectNearbyRefreshRecovery, expectNearbyStartRecovery, expectNearbyStopRecovery } from '../helpers/nearby-receipt-recovery';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Diagnostics = {
@@ -55,6 +55,12 @@ test.describe('Nearby v3: personal lists and a gossip swap between two phones', 
     if (process.env.E2E_INJECT_NEARBY_STOP_FAILURE === '1') {
       expect(await alice.page.evaluate(() => (window as any).__iinpublic_app.getApp().gunService.isNativeNode())).toBe(true);
       await expectNearbyStopRecovery(alice.page);
+      await expect.poll(async () => (await diagnostics(alice!))?.list.map((entry) => entry.userId) ?? [],
+        { timeout: 60_000 }).toContain(bobId);
+    }
+    if (process.env.E2E_INJECT_NEARBY_START_RECEIPT_LOSS === '1') {
+      expect(await alice.page.evaluate(() => (window as any).__iinpublic_app.getApp().gunService.isNativeNode())).toBe(true);
+      await expectNearbyStartRecovery(alice.page);
       await expect.poll(async () => (await diagnostics(alice!))?.list.map((entry) => entry.userId) ?? [],
         { timeout: 60_000 }).toContain(bobId);
     }

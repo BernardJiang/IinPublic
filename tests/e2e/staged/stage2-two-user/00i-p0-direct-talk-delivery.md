@@ -12,6 +12,7 @@ and checks that the receiver has one matching Talk cluster.
 With `E2E_INJECT_NEARBY_RECEIPT_LOSS=1`, it instead tests a real Nearby refresh after a lost
 receipt and a failed replay; this can likewise be run in either worker mode.
 `E2E_INJECT_NEARBY_STOP_FAILURE=1` tests a failed stop and real retry in either mode.
+`E2E_INJECT_NEARBY_START_RECEIPT_LOSS=1` tests a real start followed by a lost receipt and retry.
 
 ## Flow
 

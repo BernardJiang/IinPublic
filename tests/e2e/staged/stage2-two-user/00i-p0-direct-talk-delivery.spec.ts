@@ -17,7 +17,7 @@ import { gunBaseURL, isMeshTalkDeliveryE2e } from '../../helpers/ports';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { openCurrentChatroom } from '../../helpers/chatroom-nav';
 import { expectTalkReceiptRecovery, loseNextTalkReceipt } from '../../helpers/talk-receipt-recovery';
-import { expectNearbyRefreshRecovery, expectNearbyStopRecovery } from '../../helpers/nearby-receipt-recovery';
+import { expectNearbyRefreshRecovery, expectNearbyStartRecovery, expectNearbyStopRecovery } from '../../helpers/nearby-receipt-recovery';
 
 test.describe('Pair-direct talk delivery over Gun mesh', () => {
   let browserTom: Browser;
@@ -63,7 +63,8 @@ test.describe('Pair-direct talk delivery over Gun mesh', () => {
       await openCurrentChatroom(pageJerry);
       await afterSync();
 
-      if (process.env.E2E_INJECT_NEARBY_RECEIPT_LOSS === '1' || process.env.E2E_INJECT_NEARBY_STOP_FAILURE === '1') {
+      if (process.env.E2E_INJECT_NEARBY_RECEIPT_LOSS === '1' || process.env.E2E_INJECT_NEARBY_STOP_FAILURE === '1'
+        || process.env.E2E_INJECT_NEARBY_START_RECEIPT_LOSS === '1') {
         const mode = await pageTom.evaluate(() => {
           const bridge = (window as any).__iinpublic_app.getApp().gunService.bridge;
           return { shared: Boolean(bridge.sharedWorker), dedicated: bridge.worker instanceof Worker && Boolean(navigator.locks) };
@@ -76,6 +77,7 @@ test.describe('Pair-direct talk delivery over Gun mesh', () => {
         await expect.poll(list, { timeout: 60_000 }).toContain(peerId);
         if (process.env.E2E_INJECT_NEARBY_RECEIPT_LOSS === '1') await expectNearbyRefreshRecovery(pageTom);
         if (process.env.E2E_INJECT_NEARBY_STOP_FAILURE === '1') await expectNearbyStopRecovery(pageTom);
+        if (process.env.E2E_INJECT_NEARBY_START_RECEIPT_LOSS === '1') await expectNearbyStartRecovery(pageTom);
         await expect.poll(list, { timeout: 30_000 }).toContain(peerId);
       }
 

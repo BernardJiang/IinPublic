@@ -95,3 +95,58 @@ export async function expectNearbyStopRecovery(page: Page): Promise<void> {
   }, { timeout: 60_000 }).toBe(true);
   await page.evaluate(async () => { await (window as any).__iinpublic_app.getApp().nearbyRuntime.start(); });
 }
+
+/** Lose the start receipt after the real start and verify that the same intent is replayed. */
+export async function expectNearbyStartRecovery(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const app = (window as any).__iinpublic_app.getApp();
+    await app.nearbyRuntime.stop();
+    const host = app.deviceGraphHost;
+    const current = host.current.bind(host);
+    const create = app.createNearbyV3Runtime.bind(app);
+    (window as any).__nearbyStartIntent = '';
+    (window as any).__nearbyStartAcked = false;
+    (window as any).__nearbyStarts = 0;
+    (window as any).__nearbyStartReclaims = 0;
+    app.createNearbyV3Runtime = async (...args: any[]) => {
+      const runtime = await create(...args);
+      if (runtime) {
+        const start = runtime.start.bind(runtime);
+        runtime.start = (...startArgs: any[]) => {
+          (window as any).__nearbyStarts += 1;
+          return start(...startArgs);
+        };
+      }
+      return runtime;
+    };
+    host.current = () => {
+      const core = current();
+      if (!core) return core;
+      return async (value: any) => {
+        if (value.name === 'domain.ack' && value.receipt?.outcome === 'succeeded'
+          && String(value.receipt?.intentId || '').startsWith('nearby:start:')
+          && !(window as any).__nearbyStartIntent) {
+          (window as any).__nearbyStartIntent = value.receipt.intentId;
+          throw new Error('injected lost Nearby start receipt');
+        }
+        const result = await core(value);
+        if (value.name === 'domain.pending' && Array.isArray(result)
+          && result.some((intent: any) => intent.intentId === (window as any).__nearbyStartIntent)) {
+          (window as any).__nearbyStartReclaims += 1;
+        }
+        if (value.name === 'domain.ack' && value.receipt?.outcome === 'succeeded'
+          && value.receipt?.intentId === (window as any).__nearbyStartIntent) {
+          (window as any).__nearbyStartAcked = true;
+        }
+        return result;
+      };
+    };
+    await app.nearbyRuntime.start();
+  });
+  await expect.poll(async () => {
+    await page.evaluate(() => (window as any).__iinpublic_app.getApp().nearbyRuntime.drain());
+    return page.evaluate(() => Boolean((window as any).__nearbyStartIntent)
+      && (window as any).__nearbyStartAcked && (window as any).__nearbyStarts >= 2
+      && (window as any).__nearbyStartReclaims >= 1);
+  }, { timeout: 60_000 }).toBe(true);
+}

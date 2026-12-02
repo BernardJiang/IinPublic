@@ -17,3 +17,5 @@ first replay fails. The same embedded-node intent must be reclaimed again and ac
 after a successful real refresh, while her Nearby list still includes Bob.
 With `E2E_INJECT_NEARBY_STOP_FAILURE=1`, the first stop fails; the original intent must retry
 against the same runtime and be acknowledged after a real stop, before Nearby restarts.
+With `E2E_INJECT_NEARBY_START_RECEIPT_LOSS=1`, the test loses a receipt after a real start,
+then verifies the original intent is reclaimed and acknowledged after another successful start.

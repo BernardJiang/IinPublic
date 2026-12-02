@@ -20,6 +20,11 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- Real Nearby start recovery after a lost success receipt passed on SharedWorker, dedicated
+  Worker/Web Locks and embedded-node hosts. Each test observed the original intent reclaimed,
+  another real start and eventual acknowledgment, then verified the peer was visible again.
+  These focused runs used separately built web assets; they do not cover owner replacement
+  during the effect or all mixed-version combinations.
 - Nearby stop recovery had a separate failure: the lifecycle discarded its runtime before a
   failed stop, so replay could acknowledge a no-op. Failed stops now retain their runtime,
   overlapping stop attempts share one operation, and replacement waits for cleanup. A focused
