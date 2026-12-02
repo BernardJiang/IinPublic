@@ -78,7 +78,7 @@ test.describe('Hard crash recovery: SIGKILL B, A sends offline, B relaunches fro
       bootstrapUser(browserA, 'CrashA', 'CrashA'),
       bootstrapOnPage(pageB, 'CrashB'),
     ]);
-    const pageA = a.page;
+    let pageA = a.page;
     const userIdA = await pageA.evaluate(
       () => String((window as any).__iinpublic_app?.getApp?.()?.currentUser?.id || ''),
     );
@@ -162,6 +162,17 @@ test.describe('Hard crash recovery: SIGKILL B, A sends offline, B relaunches fro
     mark('B SIGKILLed');
 
     const mailboxPosts: string[] = [];
+    const replaceOwner = process.env.E2E_OWNER_REPLACEMENT_RECOVERY === '1';
+    let survivor: Page | undefined;
+    if (replaceOwner) {
+      survivor = await a.context.newPage();
+      if (process.env.E2E_FORCE_DEDICATED_WORKER === '1') {
+        await survivor.addInitScript(() => Object.defineProperty(window, 'SharedWorker', { value: undefined, configurable: true }));
+      }
+      await gotoAppReady(survivor, webAppURLStableChatroom());
+      await expect.poll(() => survivor!.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.id))
+        .toBe(userIdA);
+    }
     expect(await pageA.evaluate(() => Boolean((window as any).__iinpublic_app.getApp().gunService.bridge.sharedWorker)))
       .toBe(process.env.E2E_FORCE_DEDICATED_WORKER !== '1');
     if (process.env.E2E_FORCE_DEDICATED_WORKER === '1') {
@@ -170,11 +181,13 @@ test.describe('Hard crash recovery: SIGKILL B, A sends offline, B relaunches fro
         return bridge.worker instanceof Worker && Boolean(navigator.locks);
       })).toBe(true);
     }
-    pageA.on('request', (request) => {
+    const observePosts = (page: Page) => page.on('request', (request) => {
       if (request.method() !== 'POST' || new URL(request.url()).pathname !== `/api/mailbox/${encodeURIComponent(userIdB)}`) return;
       try { mailboxPosts.push(String(request.postDataJSON()?.id || '')); } catch { /* not an envelope */ }
     });
-    await pageA.evaluate(() => {
+    observePosts(pageA);
+    if (survivor) observePosts(survivor);
+    await pageA.evaluate((holdReceipt) => {
       const host = (window as any).__iinpublic_app.getApp().deviceGraphHost;
       const current = host.current.bind(host);
       (window as any).__lostMailboxReceipt = '';
@@ -182,16 +195,20 @@ test.describe('Hard crash recovery: SIGKILL B, A sends offline, B relaunches fro
         const core = current();
         if (!core) return core;
         return async (value: any) => {
+          if (holdReceipt && value.name === 'domain.pending' && value.kinds?.includes('mailbox.deliver')) {
+            value = { ...value, leaseMs: 1000 };
+          }
           if (value.name === 'domain.ack' && value.receipt?.outcome === 'succeeded'
             && String(value.receipt?.intentId || '').startsWith('mailbox-v2:')
             && !(window as any).__lostMailboxReceipt) {
             (window as any).__lostMailboxReceipt = value.receipt.intentId;
+            if (holdReceipt) return new Promise(() => {});
             throw new Error('injected lost mailbox success receipt');
           }
           return core(value);
         };
       };
-    });
+    }, replaceOwner);
 
     // ── 4. While B is dead, A sends 2 DMs (→ local Gun + offline mailbox) ──────
     // Fire both without serializing: each `sendMessage` first tries WebRTC `ensureConnected`
@@ -202,9 +219,43 @@ test.describe('Hard crash recovery: SIGKILL B, A sends offline, B relaunches fro
       sendConversationMessage(pageA, conversationId, userIdA, MSG_2),
     ]);
     await expect.poll(() => pageA.evaluate(() => (window as any).__lostMailboxReceipt), { timeout: 30_000 }).not.toBe('');
+    if (survivor) {
+      const originalIntent = await pageA.evaluate(() => (window as any).__lostMailboxReceipt);
+      await survivor.evaluate((intentId) => {
+        const app = (window as any).__iinpublic_app.getApp();
+        const host = app.deviceGraphHost;
+        const bridge = app.gunService.bridge;
+        const recover = bridge.recover.bind(bridge);
+        (window as any).__ownerWorkerResets = 0;
+        bridge.recover = (...args: any[]) => {
+          (window as any).__ownerWorkerResets += 1;
+          return recover(...args);
+        };
+        const current = host.current.bind(host);
+        (window as any).__ownerRecoveryIntent = intentId;
+        (window as any).__ownerRecoveryClaimed = false;
+        host.current = () => {
+          const core = current();
+          if (!core) return core;
+          return async (value: any) => {
+            const result = await core(value);
+            if (value.name === 'domain.pending' && Array.isArray(result)
+              && result.some((entry: any) => entry.intentId === (window as any).__ownerRecoveryIntent)) {
+              (window as any).__ownerRecoveryClaimed = true;
+            }
+            return result;
+          };
+        };
+      }, originalIntent);
+      await pageA.close();
+      pageA = survivor;
+    }
     await expect.poll(async () => {
-      await pageA.evaluate(() => (window as any).__iinpublic_app.getApp().durableDelivery.mailbox.drain());
-      return mailboxPosts.some((id, index) => id && mailboxPosts.indexOf(id) !== index);
+      await pageA.evaluate(() => (window as any).__iinpublic_app.getApp().durableDelivery.mailbox.drain()).catch(() => {});
+      const reclaimed = !replaceOwner || await pageA.evaluate(() => (window as any).__ownerRecoveryClaimed);
+      const ownerChanged = !replaceOwner || process.env.E2E_FORCE_DEDICATED_WORKER !== '1'
+        || await pageA.evaluate(() => (window as any).__ownerWorkerResets > 0);
+      return reclaimed && ownerChanged && mailboxPosts.some((id, index) => id && mailboxPosts.indexOf(id) !== index);
     }, { timeout: 60_000, message: 'the accepted mailbox envelope was not retried' }).toBe(true);
     const retriedEnvelopeId = mailboxPosts.find((id, index) => id && mailboxPosts.indexOf(id) !== index)!;
     const hasRetriedEnvelope = async () => {

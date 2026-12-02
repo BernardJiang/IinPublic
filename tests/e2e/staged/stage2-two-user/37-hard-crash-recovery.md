@@ -46,6 +46,10 @@ which is what makes B "the same user" after the crash.
    posted again and remains in the hub mailbox before B restarts. With
    `E2E_FORCE_DEDICATED_WORKER=1`, the sender instead runs a dedicated Worker with Web Locks,
    exercising the elected-worker fallback against the same real mailbox.
+   With `E2E_OWNER_REPLACEMENT_RECOVERY=1`, a second sender tab stays open, the first tab closes
+   after hub acceptance while its success receipt is held, and the surviving tab reclaims the
+   same intent after a test-shortened lease. In dedicated mode the test also requires an owner
+   reset before the retry.
 4. Relaunch B from the SAME `userDataDir`.
 5. Assertions:
    - `currentUser.id === userIdB` and stage name unchanged → same user survived the crash.

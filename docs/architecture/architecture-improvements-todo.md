@@ -20,6 +20,11 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- Cross-tab real-mailbox recovery passed in both browser worker modes after the first sender tab
+  closed between hub acceptance and its held success receipt. A surviving tab reclaimed the same
+  intent after a test-shortened lease, retried the envelope and the restarted receiver
+  acknowledged it and showed one copy. The dedicated-worker run also observed the owner-reset
+  notification. This does not establish the same real-effect scenario for Talk or Nearby.
 - Real Nearby start recovery after a lost success receipt passed on SharedWorker, dedicated
   Worker/Web Locks and embedded-node hosts. Each test observed the original intent reclaimed,
   another real start and eventual acknowledgment, then verified the peer was visible again.
