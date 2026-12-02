@@ -52,7 +52,7 @@ export async function expectTalkAndNearbyRecoveryAfterLostReceipt(core: CoreRequ
     receivers: [{ userId: 'synthetic-peer', stageName: 'Synthetic' }],
   };
   await expect(talk.deliver(input)).rejects.toThrow('injected lost receipt');
-  await expect(talk.deliver(input)).resolves.toBe(true);
+  await expect(talk.drain()).resolves.toBe(1);
   expect(offers).toBe(2);
   expect(await core({ name: 'domain.pending', consumerId: 'talk-receipt-audit', kinds: ['mesh.deliver'] })).toEqual([]);
 
@@ -60,12 +60,12 @@ export async function expectTalkAndNearbyRecoveryAfterLostReceipt(core: CoreRequ
   const loseNearbyReceipt = loseNextSuccessReceipt(core);
   const nearby = new DurableNearbyActions({
     core: () => loseNearbyReceipt,
-    resume: async (action, identity) => { actions.push(`${action}:${identity}`); },
+    resume: async (action, identity) => { actions.push(`${action}:${identity}`); return 'applied'; },
     consumerId: 'nearby-receipt-test', now: () => 100,
   });
   await expect(nearby.apply('refresh', 'synthetic-user', () => { actions.push('refresh:synthetic-user'); }))
-    .rejects.toThrow('injected lost receipt');
-  await expect(nearby.drain()).resolves.toBe(1);
+    .resolves.toBeUndefined();
+  await expect.poll(() => nearby.drain(), { timeout: 30_000 }).toBe(1);
   expect(actions).toEqual(['refresh:synthetic-user', 'refresh:synthetic-user']);
   expect(await core({ name: 'domain.pending', consumerId: 'nearby-receipt-audit', kinds: ['nearby.apply'] })).toEqual([]);
 }
@@ -93,7 +93,8 @@ export function capabilityRecoveryJourney(initialHost: CoreRequester) {
     }),
   });
   const talk = new DurableTalkDelivery({ core: () => requester, deliver: async () => { effects += 1; return true; } });
-  const nearby = new DurableNearbyActions({ core: () => requester, resume: async () => { effects += 1; } });
+  let journalErrors = 0;
+  const nearby = new DurableNearbyActions({ core: () => requester, resume: async () => { effects += 1; return 'applied'; }, onError: () => { journalErrors += 1; } });
   const send = (phase: string) => [
     () => mailbox.postEnvelope({ id: `probe-${phase}`, recipientId: 'synthetic-peer', ciphertext: 'synthetic' }),
     () => talk.deliver({
@@ -105,15 +106,21 @@ export function capabilityRecoveryJourney(initialHost: CoreRequester) {
   ];
   return {
     async beforeReplacement(): Promise<void> {
-      for (const run of send('before')) {
-        failProbe = true;
-        const priorEffects = effects;
-        await expect(run()).rejects.toThrow('injected transient probe failure');
-        expect(effects).toBe(priorEffects);
-        await run();
-      }
-      expect(commits).toBe(3);
-      expect(effects).toBe(3);
+      const [sendMailbox, sendTalk, sendNearby] = send('before');
+      failProbe = true;
+      await expect(sendMailbox()).rejects.toThrow('injected transient probe failure');
+      expect(effects).toBe(0);
+      await sendMailbox();
+      failProbe = true;
+      await expect(sendTalk()).rejects.toThrow('injected transient probe failure');
+      expect(effects).toBe(2); // The immediate offer can precede a failed journal probe.
+      await sendTalk();
+      failProbe = true;
+      await expect(sendNearby()).resolves.toBeUndefined();
+      await expect.poll(() => journalErrors).toBe(1);
+      await sendNearby();
+      await expect.poll(() => commits).toBe(3);
+      expect(effects).toBe(5);
     },
     async afterReplacement(replacement: CoreRequester): Promise<void> {
       host = replacement;
@@ -122,8 +129,8 @@ export function capabilityRecoveryJourney(initialHost: CoreRequester) {
       const priorCommits = commits;
       for (const run of send('after')) await run();
       expect(probes - priorProbes).toBe(3);
-      expect(commits - priorCommits).toBe(3);
-      expect(effects).toBe(6);
+      await expect.poll(() => commits - priorCommits).toBe(3);
+      expect(effects).toBe(8);
     },
   };
 }
