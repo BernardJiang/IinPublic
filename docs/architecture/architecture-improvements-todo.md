@@ -20,6 +20,11 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- The remaining staged taxi failure was traced to its test entering a legacy area room before
+  late startup reconciliation. That reconciliation intentionally migrates legacy rooms to Nearby.
+  The test now waits for the initial-sync milestone and verifies the intended Talk actually
+  arrives before answering it; the focused scenario passed in 42 seconds. This is one targeted
+  rerun, not a replacement for the full qualification suite.
 - The starting contract and failure-injection inventory is in `durable-effect-contracts.md`.
   A full baseline was started at `fe650875`; its unit phase passed 4,034 tests with 15 skips,
   but the light browser phase failed 48 tests and logs include command-ID reuse in Talk and mailbox

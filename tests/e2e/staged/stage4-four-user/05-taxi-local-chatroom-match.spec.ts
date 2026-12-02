@@ -36,7 +36,7 @@ import { test, expect } from '../../helpers/fixtures';
 import { clearGunForStage4Spec } from '../../helpers/e2e-stage-pipeline';
 import { afterSync, afterAction, delay, headless } from '../../helpers/timing';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
-import { bootstrapUser, waitForTabActive } from '../../helpers/talks-matching-flow';
+import { bootstrapUser, waitForIncomingTalkId, waitForTabActive } from '../../helpers/talks-matching-flow';
 import {
   clickBroadcastUntilBulkAck,
   completeTalkInAppByAnswerIds,
@@ -572,7 +572,7 @@ test.describe('Taxi: confirming one deal does not disable an unrelated simultane
   });
 
   test('Adam has two listings; confirming a deal on one leaves the other enabled', async () => {
-    test.setTimeout(120_000);
+    test.setTimeout(180_000);
     const LISTING1_TITLE = 'Driver A - Downtown listing';
     const LISTING2_TITLE = 'Driver A - Harbor listing';
 
@@ -590,6 +590,14 @@ test.describe('Taxi: confirming one deal does not disable an unrelated simultane
     contextAlice = alice.context;
     pageAlice = alice.page;
 
+    // The app becomes navigable before its initial room/privacy reconciliation finishes.
+    // Wait for that reconciliation to be scheduled before entering the legacy area room.
+    await Promise.all([pageAdam, pageAlice].map((page) => page.waitForFunction(
+      () => window.__iinpublicStartupMetrics?.phases.initialSyncComplete !== undefined,
+      undefined,
+      { timeout: 60_000 },
+    )));
+
     const [adamId, aliceId] = await Promise.all([getCurrentUserId(pageAdam), getCurrentUserId(pageAlice)]);
     expect(adamId).toBeTruthy();
     expect(aliceId).toBeTruthy();
@@ -600,6 +608,8 @@ test.describe('Taxi: confirming one deal does not disable an unrelated simultane
     // join the room before Adam broadcasts so his audience check sees Alice already present.
     await Promise.all([ensureInLocalRoom(pageAdam), ensureInLocalRoom(pageAlice)]);
     await clickBroadcastUntilBulkAck(pageAdam);
+    // A successful local offer does not prove arrival; answer only the Talk Alice actually got.
+    await waitForIncomingTalkId(pageAlice, listing1.talkId, { timeout: 60_000 });
 
     // Alice manually answers ONLY Adam's Downtown listing, matching ADAM_ALICE_QUESTIONS'
     // question chain end to end — Adam's Harbor listing never receives any response at all.
