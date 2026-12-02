@@ -11,3 +11,7 @@ square:
    Bob counts one more answered swap.
 
 One-sided lists (Bob does not list Alice) are covered by `src/test/unit/nearby-v3-link.test.ts`.
+
+With `E2E_INJECT_NEARBY_RECEIPT_LOSS=1`, Alice drops a successful refresh receipt, then the
+first replay fails. The same embedded-node intent must be reclaimed again and acknowledged only
+after a successful real refresh, while her Nearby list still includes Bob.

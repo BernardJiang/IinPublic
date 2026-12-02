@@ -18,6 +18,24 @@ export class NearbyConnectivityRuntime<Runtime> {
   private readonly lifecycle: NearbyLifecycleEffects<Runtime>;
 
   constructor(ports: NearbyConnectivityRuntimePorts<Runtime>) {
+    // Normal refreshes and journal replays share one execution queue. A replay must report the
+    // real platform result, rather than the lifecycle's intentionally contained UI error.
+    let refreshTail: Promise<void> = Promise.resolve();
+    const refreshRuntime = (runtime: Runtime): Promise<void> => {
+      const identity = ports.identityKey();
+      const run = refreshTail.then(async () => {
+        if (!identity || ports.identityKey() !== identity
+          || this.lifecycle.current() !== runtime || this.lifecycle.state() !== 'running') {
+          throw new Error('Nearby runtime is not ready for refresh');
+        }
+        await ports.refreshRuntime(runtime);
+        if (ports.identityKey() !== identity || this.lifecycle.current() !== runtime) {
+          throw new Error('Nearby runtime changed during refresh');
+        }
+      });
+      refreshTail = run.catch(() => undefined);
+      return run;
+    };
     this.actions = new DurableNearbyActions({
       core: ports.core,
       resume: async (action, identityKey) => {
@@ -26,7 +44,11 @@ export class NearbyConnectivityRuntime<Runtime> {
         if (action === 'start') {
           if (!currentIdentity || !(await this.start())) throw new Error('Nearby runtime is not ready for replay');
         } else if (action === 'stop') await this.stop();
-        else await this.refresh();
+        else {
+          const runtime = this.lifecycle.current();
+          if (!runtime) throw new Error('Nearby runtime is not ready for refresh');
+          await refreshRuntime(runtime);
+        }
       },
       ...(ports.onError ? { onError: ports.onError } : {}),
     });
@@ -35,7 +57,7 @@ export class NearbyConnectivityRuntime<Runtime> {
       createRuntime: ports.createRuntime,
       startRuntime: (runtime) => this.actions.apply('start', ports.identityKey() ?? undefined, () => ports.startRuntime(runtime)),
       stopRuntime: (runtime) => this.actions.apply('stop', ports.identityKey() ?? undefined, () => ports.stopRuntime(runtime)),
-      refreshRuntime: (runtime) => this.actions.apply('refresh', ports.identityKey() ?? undefined, () => ports.refreshRuntime(runtime)),
+      refreshRuntime: (runtime) => this.actions.apply('refresh', ports.identityKey() ?? undefined, () => refreshRuntime(runtime)),
     });
   }
 
