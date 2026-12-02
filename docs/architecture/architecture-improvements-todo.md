@@ -20,6 +20,9 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- A full run at `9602fb18` stopped without a final report. Its matrix and stage-5 phases had
+  passed; other phases were still in progress when output ended. Logs are in
+  `test-logs/run-20261201-175742-33277.URvusA/`. It does not establish a full-suite result.
 - The two-browser direct Talk journey was run with a lost success receipt in both SharedWorker
   and dedicated Worker/Web Locks modes. Each run verified the same intent was reclaimed, a real
   offer was attempted again, and the receiver retained one matching Talk cluster. The tests ran
