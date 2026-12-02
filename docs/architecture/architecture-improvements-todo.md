@@ -20,6 +20,11 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- The two-browser direct Talk journey was run with a lost success receipt in both SharedWorker
+  and dedicated Worker/Web Locks modes. Each run verified the same intent was reclaimed, a real
+  offer was attempted again, and the receiver retained one matching Talk cluster. The tests ran
+  on separate ports while the `9602fb18` full suite was active; their resource load may have
+  affected that run's timing. Embedded-node real-Talk and Nearby effect recovery remain open.
 - The browser hard-crash/lost-mailbox-receipt journey also passed with SharedWorker disabled:
   it asserts a dedicated Worker and Web Locks are present, observes a real accepted envelope
   retried after a lost success receipt, and verifies receiver acknowledgment and one copy after
