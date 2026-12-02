@@ -20,11 +20,30 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- The post-merge hybrid starts Talk offers and Nearby effects in parallel with journal writes.
+  New intents use the existing lease and state fields, with an additive atomic initial-lease core
+  capability and a versioned command namespace. A new broadcast gets its own command; a retry
+  retains its original intent. On older cores without that capability the effects run directly.
+  Nearby reconciles replay against the current page's desired state and abandons a superseded
+  stop rather than switching off a surviving page. Journal failures are reported to diagnostics;
+  a process killed before persistence can still have performed an unrecorded effect.
+- Focused hybrid checks passed for parallel execution, atomic reservation, old-core fallback,
+  repeated broadcasts, stalled writes, stale Nearby stops and identity mismatch. Talk and Nearby
+  owner replacement passed in SharedWorker and elected dedicated Worker; the embedded-node
+  starter-tag and leave journeys passed in about 1.1 and 1.3 minutes respectively. These timings
+  are not physical-phone measurements. The complete Jest run passed 4,133 tests with 15 skips;
+  Jest reported a worker requiring forced exit. Physical-device and full combined qualification
+  remain open.
+- Pre-hybrid Talk and Nearby intents remain in the journal and are deliberately excluded from
+  automatic hybrid replay. They have not been deleted or silently acknowledged; a safe migration
+  and retention policy, including mixed-version coordination, remains open. The hybrid's Nearby
+  desired state is currently reconstructed per page, not a persisted globally ordered state;
+  concurrent pages with conflicting desired states need further qualification.
+
 - Merge baseline: Talk delivery and Nearby lifecycle run directly, as in `dev.claude`, while the
   existing core event log, domain journal and mailbox journal remain. Historical `mesh.deliver`
-  and `nearby.apply` intents are left intact and are not drained by this baseline; they require a
-  versioned, stale-safe hybrid recovery policy before reactivation. The journal adapters and their
-  focused tests remain available for that follow-on, but are not active in the app.
+  and `nearby.apply` intents were left intact and not drained by that baseline. The later hybrid
+  activates new versioned adapters but does not automatically replay or delete those older intents.
 
 - Full suite at `ce983530`: type, lint, all 4,101 unit tests (15 skipped), qualification
   evidence and every browser/mass phase passed. Phone-path had 26 passes, two opt-in mixed-version
