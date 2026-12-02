@@ -20,6 +20,17 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- Real Talk recovery after an owner tab closes passed with SharedWorker and elected dedicated
+  Worker. The test holds the success receipt after a real offer, shortens the lease, and checks
+  the surviving tab reclaims and acknowledges the original intent while the receiver shows one
+  copy. The dedicated-worker run exposed a missing graph identity after core replacement; host
+  resets now restart graph links and discard stale polling results. Focused bridge and facade
+  tests, type checking and lint passed. Nearby owner replacement and mixed versions remain open.
+- The full run on `43501884` exposed a test-only lock collision: the phone-port preflight test
+  launched a nested runner in the active runner's workspace. Its isolated temporary workspace
+  fix passed while the outer runner held its lock. That full run is not a qualification pass;
+  its remaining phases continued on the original commit.
+
 - The full run at `24c8a814` passed type, lint, 4,098 unit tests (15 skipped), light
   (349 passed, 22 skipped), stage-5, matrix, heavy staged, mesh, cross-browser, isolated and
   mass. Its phone shards did not start: another checkout's phone-path servers occupied the
@@ -32,7 +43,7 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   closed between hub acceptance and its held success receipt. A surviving tab reclaimed the same
   intent after a test-shortened lease, retried the envelope and the restarted receiver
   acknowledged it and showed one copy. The dedicated-worker run also observed the owner-reset
-  notification. This does not establish the same real-effect scenario for Talk or Nearby.
+  notification. This does not establish the same real-effect scenario for Nearby.
 - Real Nearby start recovery after a lost success receipt passed on SharedWorker, dedicated
   Worker/Web Locks and embedded-node hosts. Each test observed the original intent reclaimed,
   another real start and eventual acknowledgment, then verified the peer was visible again.
