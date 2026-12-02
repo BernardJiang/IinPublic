@@ -11,6 +11,7 @@ success receipt after the real offer, verifies the same intent is reclaimed and 
 and checks that the receiver has one matching Talk cluster.
 With `E2E_INJECT_NEARBY_RECEIPT_LOSS=1`, it instead tests a real Nearby refresh after a lost
 receipt and a failed replay; this can likewise be run in either worker mode.
+`E2E_INJECT_NEARBY_STOP_FAILURE=1` tests a failed stop and real retry in either mode.
 
 ## Flow
 

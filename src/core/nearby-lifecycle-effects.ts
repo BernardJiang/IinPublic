@@ -23,6 +23,8 @@ export class NearbyLifecycleEffects<Runtime> {
   private startPromise: Promise<Runtime | null> | null = null;
   private refreshPromise: Promise<void> | null = null;
   private refreshQueued = false;
+  private readonly pendingStops = new Set<Runtime>();
+  private readonly stopPromises = new Map<Runtime, Promise<void>>();
 
   constructor(private readonly ports: NearbyLifecycleEffectsPorts<Runtime>) {}
 
@@ -40,6 +42,19 @@ export class NearbyLifecycleEffects<Runtime> {
     this.ports.onEvent?.({ type: 'state', state });
   }
 
+  private stopRuntime(runtime: Runtime): Promise<void> {
+    this.pendingStops.add(runtime);
+    const inFlight = this.stopPromises.get(runtime);
+    if (inFlight) return inFlight;
+    const work = Promise.resolve().then(() => this.ports.stopRuntime(runtime)).then(() => {
+      this.pendingStops.delete(runtime);
+    }).finally(() => {
+      if (this.stopPromises.get(runtime) === work) this.stopPromises.delete(runtime);
+    });
+    this.stopPromises.set(runtime, work);
+    return work;
+  }
+
   start(): Promise<Runtime | null> {
     if (this.runtime) return Promise.resolve(this.runtime);
     if (this.startPromise) return this.startPromise;
@@ -50,10 +65,15 @@ export class NearbyLifecycleEffects<Runtime> {
 
     const start = (async () => {
       try {
+        // Do not create a replacement while a previous runtime still needs to be stopped.
+        if (this.pendingStops.size) {
+          await Promise.all([...this.pendingStops].map((pending) => this.stopRuntime(pending)));
+        }
+        if (generation !== this.generation || this.ports.identityKey() !== identityKey) return null;
         const runtime = await this.ports.createRuntime(identityKey);
         if (!runtime) return null;
         if (generation !== this.generation || this.ports.identityKey() !== identityKey) {
-          await this.ports.stopRuntime(runtime);
+          await this.stopRuntime(runtime);
           return null;
         }
         this.runtime = runtime;
@@ -61,7 +81,7 @@ export class NearbyLifecycleEffects<Runtime> {
           await this.ports.startRuntime(runtime);
         } catch (error) {
           this.runtime = null;
-          await this.ports.stopRuntime(runtime);
+          await this.stopRuntime(runtime);
           throw error;
         }
         this.setState('running');
@@ -88,7 +108,8 @@ export class NearbyLifecycleEffects<Runtime> {
     const runtime = this.runtime;
     this.runtime = null;
     this.setState('stopped');
-    if (runtime) await this.ports.stopRuntime(runtime);
+    if (runtime) this.pendingStops.add(runtime);
+    await Promise.all([...this.pendingStops].map((pending) => this.stopRuntime(pending)));
   }
 
   refresh(): Promise<void> {

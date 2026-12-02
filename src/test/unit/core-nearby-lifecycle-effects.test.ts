@@ -86,6 +86,35 @@ describe('NearbyLifecycleEffects', () => {
     expect(lifecycle.state()).toBe('stopped');
   });
 
+  it('retries a failed stop before creating a replacement runtime', async () => {
+    const stopRuntime = jest.fn().mockRejectedValueOnce(new Error('radio busy')).mockResolvedValue(undefined);
+    const createRuntime = jest.fn(async (id: string) => ({ id }));
+    const host = ports({ stopRuntime, createRuntime });
+    const lifecycle = new NearbyLifecycleEffects(host);
+    const original = await lifecycle.start();
+    await expect(lifecycle.stop()).rejects.toThrow('radio busy');
+    expect(lifecycle.state()).toBe('stopped');
+    expect(await lifecycle.start()).toBeTruthy();
+    expect(stopRuntime).toHaveBeenCalledTimes(2);
+    expect(stopRuntime).toHaveBeenNthCalledWith(2, original);
+    expect(createRuntime).toHaveBeenCalledTimes(2);
+    expect(stopRuntime.mock.invocationCallOrder[1]).toBeLessThan(createRuntime.mock.invocationCallOrder[1]!);
+  });
+
+  it('coalesces concurrent stop attempts for the same runtime', async () => {
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => { release = resolve; });
+    const stopRuntime = jest.fn(() => blocked);
+    const lifecycle = new NearbyLifecycleEffects(ports({ stopRuntime }));
+    await lifecycle.start();
+    const first = lifecycle.stop();
+    const second = lifecycle.stop();
+    await Promise.resolve();
+    expect(stopRuntime).toHaveBeenCalledTimes(1);
+    release();
+    await Promise.all([first, second]);
+  });
+
   it('coalesces refresh bursts with one trailing refresh', async () => {
     let release: (() => void) | undefined;
     const host = ports({

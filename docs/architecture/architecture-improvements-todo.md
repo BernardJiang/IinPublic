@@ -20,6 +20,13 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- Nearby stop recovery had a separate failure: the lifecycle discarded its runtime before a
+  failed stop, so replay could acknowledge a no-op. Failed stops now retain their runtime,
+  overlapping stop attempts share one operation, and replacement waits for cleanup. A focused
+  kernel test reproduced the loss before the fix; 21 lifecycle and adapter tests, type checking
+  and lint passed. Real Nearby journeys on SharedWorker, dedicated Worker/Web Locks and
+  embedded-node hosts each injected a failed stop, observed a retry of the original intent and
+  confirmed the peer reappeared after restart. The host tests used separately built web assets.
 - The real Nearby refresh lost-receipt journey also passed on SharedWorker and dedicated Worker
   with Web Locks. In each, the first replay was forced to fail; the original intent was reclaimed
   again and acknowledged after a real successful refresh, with the peer still visible. The

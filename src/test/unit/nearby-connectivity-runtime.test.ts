@@ -150,4 +150,28 @@ describe('NearbyConnectivityRuntime', () => {
     await expect(replay).resolves.toBe(1);
     expect(refreshRuntime).toHaveBeenCalledTimes(2);
   });
+
+  it('retries a failed stop against the runtime that still needs stopping', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(1_000);
+      const handle = createCoreHandler(memoryGraphStore());
+      const core: CoreRequester = (request) => handle(request);
+      const stopRuntime = jest.fn().mockRejectedValueOnce(new Error('radio busy')).mockResolvedValue(undefined);
+      const runtime = new NearbyConnectivityRuntime<Runtime>({
+        core: () => core, identityKey: () => 'user-1', createRuntime: async (id) => ({ id }),
+        startRuntime: jest.fn(), stopRuntime, refreshRuntime: jest.fn(),
+      });
+      await runtime.start();
+      await core({ name: 'domain.execute', command: {
+        version: 1, commandId: 'retry-stop', aggregateId: 'nearby-runtime', kind: 'stage-effects',
+        intents: [{ kind: 'nearby.apply', action: 'stop', identityKey: 'user-1' }],
+      } });
+      await expect(runtime.drain()).resolves.toBe(0);
+      jest.setSystemTime(5_000);
+      await runtime.drain();
+      expect(stopRuntime).toHaveBeenCalledTimes(2);
+      expect(stopRuntime).toHaveBeenNthCalledWith(2, { id: 'user-1' });
+    } finally { jest.useRealTimers(); }
+  });
 });

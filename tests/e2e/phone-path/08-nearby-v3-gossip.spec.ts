@@ -7,7 +7,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { closeUsers, openUser, resetPhonePath, userId, type JourneyUser } from './phone-path-helpers';
-import { expectNearbyRefreshRecovery } from '../helpers/nearby-receipt-recovery';
+import { expectNearbyRefreshRecovery, expectNearbyStopRecovery } from '../helpers/nearby-receipt-recovery';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Diagnostics = {
@@ -50,6 +50,13 @@ test.describe('Nearby v3: personal lists and a gossip swap between two phones', 
       await expectNearbyRefreshRecovery(alice.page);
       await expect.poll(async () => (await diagnostics(alice!))?.list.map((entry) => entry.userId) ?? [],
         { timeout: 30_000 }).toContain(bobId);
+    }
+
+    if (process.env.E2E_INJECT_NEARBY_STOP_FAILURE === '1') {
+      expect(await alice.page.evaluate(() => (window as any).__iinpublic_app.getApp().gunService.isNativeNode())).toBe(true);
+      await expectNearbyStopRecovery(alice.page);
+      await expect.poll(async () => (await diagnostics(alice!))?.list.map((entry) => entry.userId) ?? [],
+        { timeout: 60_000 }).toContain(bobId);
     }
 
     const before = (await diagnostics(bob))!.stats.answered;

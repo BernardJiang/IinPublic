@@ -53,3 +53,45 @@ export async function expectNearbyRefreshRecovery(page: Page): Promise<void> {
       && (window as any).__nearbyRefreshes >= 3 && (window as any).__nearbyReclaims >= 2);
   }, { timeout: 60_000 }).toBe(true);
 }
+
+/** Fail the first real stop and require the original intent to retry before restarting. */
+export async function expectNearbyStopRecovery(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const app = (window as any).__iinpublic_app.getApp();
+    const host = app.deviceGraphHost;
+    const current = host.current.bind(host);
+    const runtime = app.nearbyV3;
+    const stop = runtime.stop.bind(runtime);
+    (window as any).__nearbyStopIntent = '';
+    (window as any).__nearbyStopAcked = false;
+    (window as any).__nearbyStops = 0;
+    runtime.stop = (...args: any[]) => {
+      (window as any).__nearbyStops += 1;
+      if ((window as any).__nearbyStops === 1) throw new Error('injected Nearby stop failure');
+      return stop(...args);
+    };
+    host.current = () => {
+      const core = current();
+      if (!core) return core;
+      return async (value: any) => {
+        const result = await core(value);
+        if (value.name === 'domain.execute' && String(value.command?.commandId || '').startsWith('nearby:stop:')
+          && !(window as any).__nearbyStopIntent) {
+          (window as any).__nearbyStopIntent = result.intentIds?.[0] || '';
+        }
+        if (value.name === 'domain.ack' && value.receipt?.outcome === 'succeeded'
+          && value.receipt?.intentId === (window as any).__nearbyStopIntent) {
+          (window as any).__nearbyStopAcked = true;
+        }
+        return result;
+      };
+    };
+    try { await app.nearbyRuntime.stop(); } catch { /* the injected failure leaves the intent pending */ }
+  });
+  await expect.poll(async () => {
+    await page.evaluate(() => (window as any).__iinpublic_app.getApp().nearbyRuntime.drain());
+    return page.evaluate(() => Boolean((window as any).__nearbyStopIntent)
+      && (window as any).__nearbyStopAcked && (window as any).__nearbyStops === 2);
+  }, { timeout: 60_000 }).toBe(true);
+  await page.evaluate(async () => { await (window as any).__iinpublic_app.getApp().nearbyRuntime.start(); });
+}
