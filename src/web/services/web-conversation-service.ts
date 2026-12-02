@@ -677,6 +677,7 @@ export class WebConversationService {
     const dealConfirmedBy = alreadyConfirmedBy.includes(userId)
       ? alreadyConfirmedBy
       : [...alreadyConfirmedBy, userId];
+    let savedConfirmations = dealConfirmedBy;
 
     if (existing?.otherUserId) {
       await this.metadataRepository.upsert(userId, {
@@ -688,6 +689,7 @@ export class WebConversationService {
       });
       const updated = await this.metadataRepository.get(userId, conversationId);
       if (updated) {
+        savedConfirmations = parseDealConfirmedBy(updated.dealConfirmedByJson);
         void (this.transport as DirectCapableTransport).syncConversationControl?.(
           conversationId,
           userId,
@@ -700,7 +702,7 @@ export class WebConversationService {
       }
     }
 
-    return dealConfirmedBy;
+    return savedConfirmations;
   }
 
   /** Encrypted-mailbox wake-up fallback when the short-lived public control record was missed. */

@@ -20,6 +20,18 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- The full suite at `0d74eb85` ran in 30 minutes. Type, lint and 4,091 unit tests passed
+  (15 skipped); stage-5, matrix, heavy staged, mesh, cross-browser, isolated and phone-path
+  phases passed. Phone-path had 27 passes and two opt-in mixed-version skips. Light passed
+  348, skipped 22 and failed one deal-confirmation assertion; mass passed three and failed
+  a layout tour after its test server became unreachable. Logs and reports are retained in
+  `test-logs/run-20261201-160254-91026.HrI2U6/`. This is not a clean full-suite result.
+- Concurrent conversation metadata updates could each read a stale confirmation list and then
+  overwrite one another inside the otherwise serialized private repository. Confirmation sets
+  now merge inside the write queue, and the caller receives the persisted set. A focused test
+  reproduced the loss before the fix and covers concurrent, stale and malformed updates; existing
+  peer-authentication merge tests, type checking and lint passed. The failed two-user scenario
+  passed on a separate build with the fix, but this does not prove the race caused that failure.
 - The remaining staged taxi failure was traced to its test entering a legacy area room before
   late startup reconciliation. That reconciliation intentionally migrates legacy rooms to Nearby.
   The test now waits for the initial-sync milestone and verifies the intended Talk actually

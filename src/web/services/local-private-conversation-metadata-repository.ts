@@ -44,6 +44,24 @@ function parseRecords(value: unknown): Record<string, LocalConversationMetadata>
   }
 }
 
+/** Deal confirmations are irreversible; merge at the serialized write, not at the caller's read. */
+function mergeConfirmations(existing: unknown, incoming: unknown): string | undefined {
+  const parse = (value: unknown): string[] | undefined => {
+    if (typeof value !== 'string') return undefined;
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (!Array.isArray(parsed)) return undefined;
+      return parsed.filter((id): id is string => typeof id === 'string' && id.length > 0);
+    } catch {
+      return undefined;
+    }
+  };
+  const previous = parse(existing);
+  const next = parse(incoming);
+  if (!previous && !next) return undefined;
+  return JSON.stringify([...new Set([...(previous ?? []), ...(next ?? [])])]);
+}
+
 /** Owner-private conversation/contact metadata. Public Gun is never used by this repository. */
 export class LocalPrivateConversationMetadataRepository {
   constructor(private readonly gun: WebGunService) {}
@@ -73,7 +91,12 @@ export class LocalPrivateConversationMetadataRepository {
   async upsert(ownerUserId: string, record: LocalConversationMetadata): Promise<void> {
     await this.mutate(ownerUserId, (records) => {
       const existing = records[record.conversationId] || {};
-      records[record.conversationId] = { ...existing, ...record } as LocalConversationMetadata;
+      const confirmations = mergeConfirmations(existing.dealConfirmedByJson, record.dealConfirmedByJson);
+      records[record.conversationId] = {
+        ...existing,
+        ...record,
+        ...(confirmations !== undefined ? { dealConfirmedByJson: confirmations } : {}),
+      } as LocalConversationMetadata;
       return records;
     });
   }
