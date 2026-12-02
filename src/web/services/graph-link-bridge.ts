@@ -27,6 +27,7 @@ const GRAPH_LINK_KEYS_ATTEMPTS = 12;
 
 export class GraphLinkBridge {
   private running = false;
+  private loopGeneration = 0;
   /** The last `graph.pull` batch handled (sent back as `ack`). */
   private pullAck: number | undefined;
   private readonly opened = new Set<string>();
@@ -59,13 +60,15 @@ export class GraphLinkBridge {
     await this.options.core({ name: 'graph.identity', userId: identity.userId, pair: identity.pair });
     if (!this.running) {
       this.running = true;
-      void this.loop();
+      void this.loop(++this.loopGeneration);
     }
     for (const userId of this.options.mesh()?.liveNeighborIds() ?? []) void this.open(userId);
   }
 
   stop(): void {
     this.running = false;
+    this.loopGeneration += 1;
+    this.pullAck = undefined;
     for (const userId of new Set([...this.opened, ...this.opening.keys(), ...this.closing.keys()])) this.close(userId);
     this.unsent.clear();
     for (const userId of [...this.keysWait.keys()]) this.clearKeysWait(userId);
@@ -253,12 +256,13 @@ export class GraphLinkBridge {
     this.scheduleRetry();
   }
 
-  private async loop(): Promise<void> {
-    while (this.running) {
+  private async loop(generation: number): Promise<void> {
+    while (this.running && generation === this.loopGeneration) {
       try {
         // `ack`: what I handled; a pull answer that came too late (the core was busy past the bridge's
         // timeout) is handed out again instead of lost with its arrivals (starter-tags spec, run 6).
         const { out, events, seq } = await this.options.core({ name: 'graph.pull', waitMs: 20_000, ...(this.pullAck !== undefined ? { ack: this.pullAck } : {}) });
+        if (!this.running || generation !== this.loopGeneration) return;
         if (typeof seq === 'number') this.pullAck = seq;
         const mesh = this.options.mesh();
         for (const { to, raw } of out) {
@@ -274,6 +278,7 @@ export class GraphLinkBridge {
           try { this.options.onEvent(event); } catch (error) { this.options.log?.(`[graph-link] event handler failed: ${(error as Error).message}`); }
         }
       } catch (error) {
+        if (!this.running || generation !== this.loopGeneration) return;
         const message = (error as Error).message || String(error);
         // The page is going away (or the worker retired): its core link will not come back.
         if (/bridge closed|terminated/i.test(message)) { this.running = false; return; }

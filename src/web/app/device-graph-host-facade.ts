@@ -11,6 +11,7 @@ export interface TalkStatsView {
 
 export interface DeviceGraphHostFacadePorts {
   applyTabSnapshot(snapshot: GraphTabSnapshot): void;
+  onHostReset?(): void;
   log?(message: string, error?: unknown): void;
   repeatGapMs?: number;
 }
@@ -31,6 +32,7 @@ export class DeviceGraphHostFacade {
     this.requester = requester;
     this.statsGeneration += 1;
     this.stopChanges = changes?.onCoreChange((change) => {
+      if (change.reset) this.ports.onHostReset?.();
       if (change.targets.includes('graphTab') || change.targets.includes('*')) void this.refreshTabSnapshot();
     }) ?? null;
   }

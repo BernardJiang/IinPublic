@@ -61,4 +61,19 @@ describe('DeviceGraphHostFacade', () => {
     expect(request).toHaveBeenCalledWith({ name: 'graph.tabSnapshot' });
     expect(apply).toHaveBeenCalledWith({ version: 1 });
   });
+  it('signals host resets only while subscribed to that host', () => {
+    let listener: ((change: any) => void) | undefined;
+    const onHostReset = jest.fn();
+    const facade = new DeviceGraphHostFacade({ applyTabSnapshot: jest.fn(), onHostReset });
+    facade.connect(jest.fn() as any, {
+      onCoreChange: (next) => { listener = next; return () => { listener = undefined; }; },
+    });
+    listener?.({ revision: 1, targets: [] });
+    expect(onHostReset).not.toHaveBeenCalled();
+    listener?.({ revision: 0, targets: [], reset: true });
+    expect(onHostReset).toHaveBeenCalledTimes(1);
+    facade.connect(null);
+    expect(listener).toBeUndefined();
+  });
+
 });

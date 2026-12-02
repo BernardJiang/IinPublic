@@ -1209,6 +1209,11 @@ export class IinPublicApp {
       notify: (message) => this.uiManager.showNotification(message, 'info'),
     });
     this.deviceGraphHost = new DeviceGraphHostFacade({
+      onHostReset: () => {
+        if (!this.graphLinks) return;
+        this.graphLinks.stop();
+        void this.startGraphLinks();
+      },
       applyTabSnapshot: (snapshot) => {
         setGraphTabSnapshot(snapshot);
         if (typeof window !== 'undefined') (window as any).__iinpublic_graph_tab_snapshot = () => snapshot;

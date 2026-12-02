@@ -9,6 +9,38 @@ import { GraphLinkBridge } from '../../web/services/graph-link-bridge';
 const pair = { pub: 'p', priv: 'q', epub: 'e', epriv: 'f' };
 
 describe('GraphLinkBridge', () => {
+  test('a restarted host gets its identity and links back without processing the old pull', async () => {
+    const calls: string[] = [];
+    const events: unknown[] = [];
+    let finishOldPull!: (value: unknown) => void;
+    let pulls = 0;
+    const core = jest.fn(async (request: any) => {
+      calls.push(request.name);
+      if (request.name === 'graph.pull') {
+        pulls += 1;
+        if (pulls === 1) return new Promise((resolve) => { finishOldPull = resolve; });
+        return new Promise(() => undefined);
+      }
+      return {};
+    });
+    const bridge = new GraphLinkBridge({ core: core as any,
+      mesh: () => ({ liveNeighborIds: () => ['bob'], sendGraphGun: async () => true }),
+      keys: async () => ({ pub: 'bp', epub: 'be' }), onEvent: (event) => events.push(event) });
+    await bridge.start({ userId: 'me', pair });
+    await bridge.open('bob');
+    bridge.stop();
+    await bridge.start({ userId: 'me', pair });
+    await bridge.open('bob');
+    finishOldPull({ out: [], events: [{ type: 'stale' }], seq: 7 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls.filter((name) => name === 'graph.identity')).toHaveLength(2);
+    expect(calls.filter((name) => name === 'graph.open')).toHaveLength(2);
+    expect(pulls).toBe(2);
+    expect(events).toEqual([]);
+    bridge.stop();
+  });
+
   test('a disconnect during open closes the old link before opening the replacement', async () => {
     const calls: string[] = [];
     let finishFirst!: () => void;
