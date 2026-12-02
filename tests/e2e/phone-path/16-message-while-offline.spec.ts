@@ -95,6 +95,32 @@ test.describe('A message to a phone that is off', () => {
       return (await response.json()).envelopes ?? [];
     };
     const before = new Set((await mailbox()).map((envelope) => envelope.id));
+    const mailboxPosts: string[] = [];
+    bob.page.on('request', (outbound) => {
+      if (outbound.method() !== 'POST' || new URL(outbound.url()).pathname !== new URL(mailboxUrl).pathname) return;
+      try { mailboxPosts.push(String(outbound.postDataJSON()?.id || '')); } catch { /* not an envelope */ }
+    });
+    // Drop one success receipt after the real mailbox has accepted the envelope. The journal
+    // must retry the same ciphertext, and the recipient must still see only one message.
+    await bob.page.evaluate(() => {
+      const app = (window as any).__iinpublic_app.getApp();
+      const host = app.deviceGraphHost;
+      const current = host.current.bind(host);
+      (window as any).__lostMailboxReceipt = '';
+      host.current = () => {
+        const core = current();
+        if (!core) return core;
+        return async (value: any) => {
+          if (value.name === 'domain.ack' && value.receipt?.outcome === 'succeeded'
+            && String(value.receipt?.intentId || '').startsWith('mailbox-v2:')
+            && !(window as any).__lostMailboxReceipt) {
+            (window as any).__lostMailboxReceipt = value.receipt.intentId;
+            throw new Error('injected lost mailbox success receipt');
+          }
+          return core(value);
+        };
+      };
+    });
     // Bob writes to her; his own screen shows it at once.
     const text = `written while you were away ${Date.now()}`;
     await reopenConversationFromContacts(bob.page, aliceId);
@@ -108,6 +134,13 @@ test.describe('A message to a phone that is off', () => {
       offlineEnvelope = (await mailbox()).find((envelope) => !before.has(envelope.id) && envelope.id.startsWith('mbx_dm_'));
       return Boolean(offlineEnvelope?.ciphertext);
     }, { timeout: 90_000, message: 'the hub never stored the offline DM envelope' }).toBe(true);
+    await expect.poll(() => bob!.page.evaluate(() => (window as any).__lostMailboxReceipt), {
+      timeout: 30_000, message: 'the injected mailbox success receipt was not reached',
+    }).not.toBe('');
+    await expect.poll(async () => {
+      await bob!.page.evaluate(() => (window as any).__iinpublic_app.getApp().durableDelivery.mailbox.drain());
+      return mailboxPosts.filter((id) => id === offlineEnvelope!.id).length;
+    }, { timeout: 60_000, message: 'the accepted envelope was not retried after the lost receipt' }).toBeGreaterThanOrEqual(2);
 
     // Alice's phone comes back on the same data, and the message is in her conversation with Bob.
     const offlineFor = Date.now();

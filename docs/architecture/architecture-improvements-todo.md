@@ -20,6 +20,19 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- The full suite at `31e4d6dd` passed type, lint, 4,092 unit tests (15 skipped), light
+  (349 passed, 22 skipped), stage-5, matrix, heavy staged, mesh, cross-browser, isolated,
+  and phone-path (27 passed, two opt-in mixed-version skips). Mass failed its layout tour
+  after the hub exited. Its identified server process grew from about 190 MB to 8.8 GB during
+  the heavy-contact workload and aborted in V8 out-of-memory handling. Logs are in
+  `test-logs/run-20261201-163638-4682.Oorpvb/`; the full suite is not green. An independent
+  512 MB-limited hub handled 500 seeded users and four rounds of 500 profile reads at about
+  180 MB RSS, so those reads alone do not reproduce the crash.
+- On the embedded-node phone path, an actual encrypted offline DM now loses its first success
+  receipt after the hub accepts it. The sender retries the same envelope and the restarted
+  receiver shows one message; a subsequent replay also remains deduplicated. This focused test
+  passed in 1.7 minutes. It covers a real mailbox and receiver, not the browser-worker host or
+  an OS-level storage failure.
 - The full suite at `0d74eb85` ran in 30 minutes. Type, lint and 4,091 unit tests passed
   (15 skipped); stage-5, matrix, heavy staged, mesh, cross-browser, isolated and phone-path
   phases passed. Phone-path had 27 passes and two opt-in mixed-version skips. Light passed
