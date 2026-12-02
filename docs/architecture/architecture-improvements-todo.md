@@ -20,6 +20,11 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- The browser hard-crash/lost-mailbox-receipt journey also passed with SharedWorker disabled:
+  it asserts a dedicated Worker and Web Locks are present, observes a real accepted envelope
+  retried after a lost success receipt, and verifies receiver acknowledgment and one copy after
+  restart. This exercises the dedicated host with one sender page; owner replacement during the
+  real-mailbox journey and real Talk/Nearby side effects remain separate coverage gaps.
 - The full suite at `1aa6d4fd` passed type, lint, 4,092 unit tests (15 skipped), light
   (349 passed, 22 skipped), stage-5, matrix, mesh, cross-browser, isolated, mass and
   phone-path (27 passed, two opt-in mixed-version skips). The patched mass server emitted the
@@ -33,7 +38,7 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 - A SharedWorker sender's browser hard-crash journey now also drops a success receipt after real
   mailbox acceptance, verifies that the same envelope is retried and stored, and checks its
   acknowledgment and single-copy messages after the recipient restarts. The focused journey
-  passed; this does not cover elected dedicated-worker real-mailbox recovery.
+  passed; the dedicated-worker follow-up is recorded above.
 - The repeated mass-server OOM was reproduced on a single test server after the route-exchange,
   heavy-user and layout-tour sequence. A 512 MB-capped run with V8 allocation sampling showed
   Gun's unsupported-chain diagnostic formatting the full cyclic message and internal graph;

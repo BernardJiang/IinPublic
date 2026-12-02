@@ -43,7 +43,9 @@ which is what makes B "the same user" after the crash.
    A's local Gun and queued to B's encrypted offline mailbox. (Sends run concurrently so the
    two 10s WebRTC connect timeouts overlap rather than serialize.) The test verifies A uses a
    SharedWorker, drops one success receipt after hub acceptance and checks the same envelope is
-   posted again and remains in the hub mailbox before B restarts.
+   posted again and remains in the hub mailbox before B restarts. With
+   `E2E_FORCE_DEDICATED_WORKER=1`, the sender instead runs a dedicated Worker with Web Locks,
+   exercising the elected-worker fallback against the same real mailbox.
 4. Relaunch B from the SAME `userDataDir`.
 5. Assertions:
    - `currentUser.id === userIdB` and stage name unchanged → same user survived the crash.

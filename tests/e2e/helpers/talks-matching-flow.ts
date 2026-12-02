@@ -440,6 +440,11 @@ export async function bootstrapUser(
     geolocation: { latitude: location.latitude, longitude: location.longitude, accuracy: 10 },
     permissions: ['geolocation'],
   });
+  if (process.env.E2E_FORCE_DEDICATED_WORKER === '1') {
+    await context.addInitScript(() => {
+      Object.defineProperty(window, 'SharedWorker', { value: undefined, configurable: true });
+    });
+  }
   await context.addInitScript(({ latitude, longitude }) => {
     (window as Window & { __test_location?: { latitude: number; longitude: number; accuracy: number } }).__test_location = {
       latitude,

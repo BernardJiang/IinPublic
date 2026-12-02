@@ -163,7 +163,13 @@ test.describe('Hard crash recovery: SIGKILL B, A sends offline, B relaunches fro
 
     const mailboxPosts: string[] = [];
     expect(await pageA.evaluate(() => Boolean((window as any).__iinpublic_app.getApp().gunService.bridge.sharedWorker)))
-      .toBe(true);
+      .toBe(process.env.E2E_FORCE_DEDICATED_WORKER !== '1');
+    if (process.env.E2E_FORCE_DEDICATED_WORKER === '1') {
+      expect(await pageA.evaluate(() => {
+        const bridge = (window as any).__iinpublic_app.getApp().gunService.bridge;
+        return bridge.worker instanceof Worker && Boolean(navigator.locks);
+      })).toBe(true);
+    }
     pageA.on('request', (request) => {
       if (request.method() !== 'POST' || new URL(request.url()).pathname !== `/api/mailbox/${encodeURIComponent(userIdB)}`) return;
       try { mailboxPosts.push(String(request.postDataJSON()?.id || '')); } catch { /* not an envelope */ }
