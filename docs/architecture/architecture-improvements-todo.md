@@ -20,6 +20,11 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- On `d36e69b3`, the complete Jest run passed 4,101 tests (15 skipped), and all 14
+  qualification-evidence tests passed. Jest reported a worker that required forced exit. A real
+  dedicated-worker Talk owner-replacement journey also passed with capability invalidation.
+  These separate checks do not replace a full run on the final commit.
+
 - A core-owner reset now also invalidates durable capability caches, even when the requester's
   identity stays the same. A focused old-to-new host test verifies that the replacement is
   reprobed and a Talk is journaled instead of using the old host's unsupported fallback.
