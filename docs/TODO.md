@@ -38,7 +38,7 @@ its ID.
 - **Health:** `test:all` runs ~21.5 min (~400 Playwright cases + ~3,600 Jest tests); two clean runs
   in a row 2026-11-29/30 after fixing three dev.codex-merge regressions. Phone path 52.8 → ~9 min
   (3 shards). Wave 1 is paced by light alone (~685 s); wave 3 by the phone path (~525 s). Debug 1.0.293 smoke passed on P30 + C10; 1.0.292 four-phone settling was 17–30 s.
-- **Recommended order:** the physical runs (J-PLACE-08..12); continue OPEN-121 speed; watch OPEN-99.
+- **Recommended order:** decide the running-app Place refresh (below); continue OPEN-121 speed; watch OPEN-99.
 
 ## Active maintenance queue — website and Android first
 
@@ -153,7 +153,12 @@ its ID.
       (`durable-mailbox-transport.ts`, unit test). The spec now checks the messages the sender kept
       (a force-stop at once can catch one before it is stored). **1.0.295: all 3 parts pass**
       (kept 2 of 5, both arrived once; Wi-Fi-off passes).
-    - Still owed: J-PLACE-08..12 on phones.
+    - **J-PLACE-08..12 on phones (2026-12-01):** new `native-app/46-android-place-refusals`
+      passes 4/4 on P30 + C10 (3.0 min; runs in the phone sweep after 33). Finding: a running app
+      fetches the Place catalogue only at start, after its own create and when a new Place shows
+      up, so an expired Place stays in its list and map until the app reopens (spec §4.2 says only
+      live Places are listed and drawn). Owner call: refresh it while running (e.g. every 10 min or
+      when the room list opens; the hub checks creator credit per Place on that call) or accept.
 
 - [ ] **OPEN-121 — Faster tests with more coverage (owner, 2026-11-26).** Baseline (test:all
   2026-11-25): 23.5 min wall; 419 browser results = 128 test-minutes. The critical path is the
@@ -175,7 +180,7 @@ its ID.
   4. **Coverage.** Bring `docs/testing/journey-coverage.md` up to date (no rows for starter tags /
      tags in common, auto exchange, row gestures, linked devices, Deals, map tab, DM
      responsiveness; some "—" already covered, e.g. `native-app/38`). Fill, cheapest first: real
-     phone J-ANS-01, J-SUPPORT-01, J-PLACE-08..12, full J-PROFILE-01; phone path J-NEARBY-02..05,
+     phone J-ANS-01, J-SUPPORT-01, ~~J-PLACE-08..12~~ (`native-app/46`), full J-PROFILE-01; phone path J-NEARBY-02..05,
      J-START-04, J-CHAT-02; web J-PLACE-02..06, J-ANS-01, J-CHAT-04. More portable core contracts
      on the phone's Node (5 of 280 candidates). A few key journeys on WebKit (iPhone stand-in).
      Release smoke pairs the oldest and newest Android (FRD 7 + C10 14).
