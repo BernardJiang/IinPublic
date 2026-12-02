@@ -20,6 +20,11 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- Full run on `50b0f1c1` was interrupted after both worker-owner cases failed in their shared
+  recovery helper, which still assumed effects wait for the capability probe. The helper was
+  updated for parallel execution; shared-worker, elected-worker and embedded-node versions then
+  passed individually. Other phases of the interrupted run do not form a full qualification.
+
 - The post-merge hybrid starts Talk offers and Nearby effects in parallel with journal writes.
   New intents use the existing lease and state fields, with an additive atomic initial-lease core
   capability and a versioned command namespace. A new broadcast gets its own command; a retry
