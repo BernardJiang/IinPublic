@@ -7,12 +7,16 @@ it('recovers mailbox and Nearby independently and resets the mailbox capability'
     talk: async () => true, log: jest.fn(),
   });
   const mailbox = jest.spyOn(adapters.mailbox, 'drain').mockRejectedValue(new Error('unavailable'));
+  const talks = jest.spyOn(adapters.talks, 'drain').mockResolvedValue(0);
   const nearby = { drain: jest.fn().mockResolvedValue(0) };
+  const resetTalks = jest.spyOn(adapters.talks, 'resetCapability');
   const reset = jest.spyOn(adapters.mailbox, 'resetCapability');
   adapters.resetCapabilities(nearby);
   adapters.recover(nearby);
   await Promise.resolve();
   expect(reset).toHaveBeenCalledTimes(1);
+  expect(resetTalks).toHaveBeenCalledTimes(1);
+  expect(talks).toHaveBeenCalledTimes(1);
   expect(mailbox).toHaveBeenCalledTimes(1);
   expect(nearby.drain).toHaveBeenCalledTimes(1);
 });

@@ -63,6 +63,27 @@ describe('DomainCommandKernel', () => {
       .resolves.toEqual(expect.objectContaining({ replayed: false }));
   });
 
+  it('atomically reserves new work and lets another consumer reclaim it after expiry', async () => {
+    let now = 1_000;
+    const kernel = new DomainCommandKernel(memoryGraphStore(), () => now);
+    await kernel.execute(command({ intents: [command().intents[0]!] }), { consumerId: 'sender', leaseMs: 1000 });
+    await expect(kernel.pending({ consumerId: 'other', now })).resolves.toEqual([]);
+    now = 2_000;
+    await expect(kernel.pending({ consumerId: 'other', now })).resolves.toEqual([
+      expect.objectContaining({ intentId: 'cmd-1:0', attempts: 2, leaseOwner: 'other' }),
+    ]);
+  });
+
+  it('filters new recovery work without leasing legacy commands', async () => {
+    const kernel = new DomainCommandKernel(memoryGraphStore(), () => 1_000);
+    await kernel.execute(command({ commandId: 'legacy', intents: [command().intents[0]!] }));
+    await kernel.execute(command({ commandId: 'new:v3', intents: [command().intents[0]!] }));
+    const onlyNew = await kernel.pending({ consumerId: 'new-client', commandPrefix: 'new:', now: 1_000 });
+    expect(onlyNew.map((intent) => intent.commandId)).toEqual(['new:v3']);
+    const legacy = await kernel.pending({ consumerId: 'old-client', now: 1_000 });
+    expect(legacy.map((intent) => intent.commandId)).toEqual(['legacy']);
+  });
+
   it('leases each intent to one consumer and recovers it after a crashed consumer expires', async () => {
     let now = 1_000;
     const kernel = new DomainCommandKernel(memoryGraphStore(), () => now);
@@ -256,7 +277,7 @@ describe('DomainCommandKernel', () => {
     const core = createCoreHandler(memoryGraphStore());
     await expect(core({ name: 'core.capabilities' })).resolves.toEqual({
       protocolVersion: 2,
-      features: ['live-core-changes', 'domain-command-v1', 'domain-diagnostics-v1'],
+      features: ['live-core-changes', 'domain-command-v1', 'domain-diagnostics-v1', 'domain-initial-lease-v1'],
     });
     await expect(core({ name: 'domain.execute', command: command({ intents: [] }) }))
       .resolves.toEqual(expect.objectContaining({ replayed: false, intentIds: [] }));

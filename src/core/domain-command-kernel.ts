@@ -173,15 +173,19 @@ export class DomainCommandKernel {
     return result;
   }
 
-  execute(command: DomainCommand): Promise<DomainExecuteResult> {
+  execute(command: DomainCommand, initialLease?: { consumerId: string; leaseMs: number }): Promise<DomainExecuteResult> {
     assertCommand(command);
+    if (initialLease) {
+      assertId('consumerId', initialLease.consumerId);
+      if (!Number.isFinite(initialLease.leaseMs)) throw new Error('leaseMs is invalid');
+    }
     // Aggregate ordering and command-id idempotency are separate concerns. Two aggregates may
     // submit the same ID concurrently, so serialize both checks with that command's receipts.
     return this.inLane(`aggregate:${command.aggregateId}`, () =>
-      this.inLane(`command:${command.commandId}`, () => this.executeInLane(command)));
+      this.inLane(`command:${command.commandId}`, () => this.executeInLane(command, initialLease)));
   }
 
-  private async executeInLane(command: DomainCommand): Promise<DomainExecuteResult> {
+  private async executeInLane(command: DomainCommand, initialLease?: { consumerId: string; leaseMs: number }): Promise<DomainExecuteResult> {
     const inputJson = canonicalDomainJson(command);
     const inputHash = fingerprint(inputJson);
     const existing = await this.readCommand(command.commandId);
@@ -204,8 +208,9 @@ export class DomainCommandKernel {
       intentId: `${command.commandId}:${index}`,
       commandId: command.commandId,
       index,
-      state: 'pending',
-      attempts: 0,
+      state: initialLease ? 'in-flight' : 'pending',
+      attempts: initialLease ? 1 : 0,
+      ...(initialLease ? { leaseOwner: initialLease.consumerId, leaseUntil: this.now() + Math.max(1_000, Math.min(600_000, initialLease.leaseMs)) } : {}),
       availableAt: this.now(),
       createdAt: timestamp,
       updatedAt: timestamp,
@@ -237,6 +242,7 @@ export class DomainCommandKernel {
     now?: number;
     intentId?: string;
     kinds?: DomainIntentDraft['kind'][];
+    commandPrefix?: string;
   }): Promise<DomainIntent[]> {
     assertId('consumerId', input.consumerId);
     if (input.intentId) assertId('intentId', input.intentId);
@@ -252,6 +258,7 @@ export class DomainCommandKernel {
     now?: number;
     intentId?: string;
     kinds?: DomainIntentDraft['kind'][];
+    commandPrefix?: string;
   }): Promise<DomainIntent[]> {
     const at = input.now ?? this.now();
     const limit = Math.max(1, Math.min(100, input.limit ?? 20));
@@ -276,6 +283,7 @@ export class DomainCommandKernel {
       const candidate = decode<DomainIntent>(await this.store.get(`${DOMAIN_INTENTS_PATH}/${key}`));
       if (!candidate || candidate.version !== 1) continue;
       if (input.kinds?.length && !input.kinds.includes(candidate.kind)) continue;
+      if (input.commandPrefix && !candidate.commandId.startsWith(input.commandPrefix)) continue;
       if (candidate.state !== 'pending'
         && !(candidate.state === 'in-flight' && Number(candidate.leaseUntil ?? 0) <= at)) continue;
       const next = await this.inLane(`command:${candidate.commandId}`, async () => {

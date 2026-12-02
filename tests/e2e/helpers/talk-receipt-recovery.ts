@@ -18,11 +18,14 @@ export async function loseNextTalkReceipt(page: Page, holdForReplacement = false
       const core = current();
       if (!core) return core;
       return async (value: any) => {
+        if (holdReceipt && value.name === 'domain.execute' && value.initialLease) {
+          value = { ...value, initialLease: { ...value.initialLease, leaseMs: 1000 } };
+        }
         if (holdReceipt && value.name === 'domain.pending' && value.kinds?.includes('mesh.deliver')) {
           value = { ...value, leaseMs: 1000 };
         }
         if (value.name === 'domain.ack' && value.receipt?.outcome === 'succeeded'
-          && String(value.receipt?.intentId || '').startsWith('talk-delivery-v2:')
+          && String(value.receipt?.intentId || '').startsWith('talk-delivery-v3:')
           && !(window as any).__lostTalkReceipt) {
           (window as any).__lostTalkReceipt = value.receipt.intentId;
           if (holdReceipt) return new Promise(() => {});

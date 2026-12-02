@@ -29,7 +29,7 @@ import type {
 } from './domain-command-kernel';
 
 export const CORE_PROTOCOL_VERSION = 2;
-export const CORE_CAPABILITIES = ['live-core-changes', 'domain-command-v1', 'domain-diagnostics-v1'] as const;
+export const CORE_CAPABILITIES = ['live-core-changes', 'domain-command-v1', 'domain-diagnostics-v1', 'domain-initial-lease-v1'] as const;
 export type CoreCapability = typeof CORE_CAPABILITIES[number];
 
 /**
@@ -46,8 +46,8 @@ export type GraphOfferResult = { offered: number; known: boolean; sent: string[]
 
 export type CoreRequest =
   | { name: 'core.capabilities' }
-  | { name: 'domain.execute'; command: DomainCommand }
-  | { name: 'domain.pending'; consumerId: string; limit?: number; leaseMs?: number; now?: number; intentId?: string; kinds?: DomainIntent['kind'][] }
+  | { name: 'domain.execute'; command: DomainCommand; initialLease?: { consumerId: string; leaseMs: number } }
+  | { name: 'domain.pending'; consumerId: string; limit?: number; leaseMs?: number; now?: number; intentId?: string; kinds?: DomainIntent['kind'][]; commandPrefix?: string }
   | { name: 'domain.ack'; receipt: DomainIntentReceipt }
   | { name: 'domain.diagnostics'; limit?: number }
   /** Test builds only: hold each serial request (answers, outcomes) this long, as a busy core does. */

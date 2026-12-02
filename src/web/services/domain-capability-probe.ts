@@ -2,6 +2,8 @@ import type { CoreRequester } from './node-core-link';
 
 /** Cache only a definitive response for each host; transient bridge failures must be retried. */
 export class DomainCapabilityProbe {
+  constructor(private readonly feature = 'domain-command-v1') {}
+
   private responses = new WeakMap<CoreRequester, Promise<boolean>>();
   private generation = 0;
 
@@ -16,7 +18,7 @@ export class DomainCapabilityProbe {
     const generation = this.generation;
     const probe = core({ name: 'core.capabilities' }).then((result) => {
       if (!result || !Array.isArray(result.features)) throw new Error('Invalid core capabilities response');
-      return result.features.includes('domain-command-v1');
+      return result.features.includes(this.feature);
     }).catch((error: unknown) => {
       // Older core handlers explicitly reject this request; disconnection and timeouts are not
       // evidence of an old host and must not silently bypass the journal.

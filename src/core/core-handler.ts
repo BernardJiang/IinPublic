@@ -184,7 +184,7 @@ export function createCoreHandler(store: GraphStore, options: {
       case 'core.capabilities':
         return { protocolVersion: CORE_PROTOCOL_VERSION, features: [...CORE_CAPABILITIES] };
       case 'domain.execute':
-        return domain.execute(request.command);
+        return domain.execute(request.command, request.initialLease);
       case 'domain.pending':
         return domain.pending(request);
       case 'domain.ack':

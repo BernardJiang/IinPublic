@@ -27,7 +27,7 @@ export type DurableTalkDeliveryPorts = {
 export class DurableTalkDelivery {
   private readonly consumerId: string;
   private readonly now: () => number;
-  private readonly capability = new DomainCapabilityProbe();
+  private readonly capability = new DomainCapabilityProbe('domain-initial-lease-v1');
   private readonly owners: DomainClaimOwner;
   private drainPromise: Promise<number> | null = null;
 
@@ -40,38 +40,37 @@ export class DurableTalkDelivery {
   resetCapability(): void { this.capability.reset(); }
 
   async deliver(input: TalkDeliveryInput, onDelivered?: (count: number) => void): Promise<boolean> {
+    // Delivery and persistence start together. A successful return still waits for the journal;
+    // if persistence fails, the remote outcome may be unknown to the caller.
+    const effect = Promise.resolve().then(() => this.ports.deliver(input, onDelivered));
     const core = this.ports.core();
-    if (!core || !(await this.supportsDomainCommands(core))) {
-      const result = await this.ports.deliver(input, onDelivered);
-      return result === true || result === 'offered';
+    const staging = (async () => {
+      if (!core || !(await this.supportsDomainCommands(core))) return null;
+      const consumerId = this.owners.next();
+      const commandId = this.commandId(input, consumerId);
+      const executed = await core({
+        name: 'domain.execute', initialLease: { consumerId, leaseMs: 120_000 }, command: {
+          version: 1, commandId, aggregateId: `talk:${input.talkId}`, kind: 'stage-effects',
+          intents: [{ kind: 'mesh.deliver', recipientIds: input.receivers.map((receiver) => receiver.userId), frame: input as unknown as Record<string, unknown> }],
+        },
+      });
+      const intentId = executed.intentIds[0];
+      if (!intentId) throw new Error('Talk delivery intent was not recorded');
+      const intent = { kind: 'mesh.deliver', intentId, attempts: 1, frame: input } as unknown as DomainIntent;
+      return { core, consumerId, intent };
+    })();
+    const [saved, sent] = await Promise.allSettled([staging, effect]);
+    if (saved.status === 'rejected') throw saved.reason;
+    if (!saved.value) {
+      if (sent.status === 'rejected') throw sent.reason;
+      return sent.value === true || sent.value === 'offered';
     }
-    const commandId = this.commandId(input);
-    const executed = await core({
-      name: 'domain.execute',
-      command: {
-        version: 1,
-        commandId,
-        aggregateId: `talk:${input.talkId}`,
-        kind: 'stage-effects',
-        intents: [{
-          kind: 'mesh.deliver',
-          recipientIds: input.receivers.map((receiver) => receiver.userId),
-          frame: input as unknown as Record<string, unknown>,
-        }],
-      },
-    });
-    const intentId = executed.intentIds[0];
-    if (!intentId) return true;
-    const consumerId = this.owners.next();
-    const claimed = await core({
-      name: 'domain.pending',
-      consumerId,
-      intentId,
-      kinds: ['mesh.deliver'],
-      leaseMs: 120_000,
-    });
-    if (!claimed.length) return true;
-    return this.deliverClaim(core, claimed[0]!, onDelivered, true, consumerId);
+    if (!saved.value.intent) {
+      if (sent.status === 'rejected') throw sent.reason;
+      return sent.value === true || sent.value === 'offered';
+    }
+    return this.deliverClaim(saved.value.core, saved.value.intent, undefined, true, saved.value.consumerId,
+      () => sent.status === 'fulfilled' ? Promise.resolve(sent.value) : Promise.reject(sent.reason));
   }
 
   drain(limit = 10): Promise<number> {
@@ -88,7 +87,7 @@ export class DurableTalkDelivery {
     if (!core || !(await this.supportsDomainCommands(core))) return 0;
     const consumerId = this.owners.next();
     const intents = await core({
-      name: 'domain.pending', consumerId, kinds: ['mesh.deliver'], limit, leaseMs: 120_000,
+      name: 'domain.pending', consumerId, kinds: ['mesh.deliver'], commandPrefix: 'talk-delivery-v3:', limit, leaseMs: 120_000,
     });
     let completed = 0;
     for (const intent of intents) {
@@ -108,11 +107,12 @@ export class DurableTalkDelivery {
     onDelivered: ((count: number) => void) | undefined,
     immediate: boolean,
     consumerId: string,
+    execute?: () => Promise<boolean | TalkDeliveryOutcome>,
   ): Promise<boolean> {
     if (intent.kind !== 'mesh.deliver') return false;
     const input = intent.frame as unknown as TalkDeliveryInput;
     try {
-      const result = await this.ports.deliver(input, onDelivered);
+      const result = await (execute ? execute() : this.ports.deliver(input, onDelivered));
       if (result === false || result === 'retry') {
         await core({
           name: 'domain.ack',
@@ -150,9 +150,9 @@ export class DurableTalkDelivery {
     return this.capability.supports(core);
   }
 
-  private commandId(input: TalkDeliveryInput): string {
+  private commandId(input: TalkDeliveryInput, operation: string): string {
     // Cover every field stored in the intent, not only the Talk version and receiver IDs. The
     // graph offer remains responsible for suppressing duplicate delivery to the same recipient.
-    return domainCommandId('talk-delivery', input);
+    return domainCommandId('talk-delivery', { input, operation }).replace('talk-delivery-v2:', 'talk-delivery-v3:');
   }
 }
