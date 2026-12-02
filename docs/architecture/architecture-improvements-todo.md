@@ -20,6 +20,14 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- The repeated mass-server OOM was reproduced on a single test server after the route-exchange,
+  heavy-user and layout-tour sequence. A 512 MB-capped run with V8 allocation sampling showed
+  Gun's unsupported-chain diagnostic formatting the full cyclic message and internal graph;
+  most sampled allocations came from Node's object formatter. The existing install-time Gun
+  patch now replaces that diagnostic with one bounded warning, without changing Gun's existing
+  behavior of ignoring the unsupported update. The same three-case sequence passed under the
+  512 MB cap, emitted the warning, and was observed around 216 MB RSS during the prior growth
+  point. The source of the unsupported update and a clean full-suite rerun remain open.
 - The full suite at `31e4d6dd` passed type, lint, 4,092 unit tests (15 skipped), light
   (349 passed, 22 skipped), stage-5, matrix, heavy staged, mesh, cross-browser, isolated,
   and phone-path (27 passed, two opt-in mixed-version skips). Mass failed its layout tour
