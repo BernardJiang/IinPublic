@@ -12,7 +12,8 @@ with the release capacity (never the public hub), both phones reset once, four p
    block inside the map. Four Mac browsers on the same hub fill the cell to five Places; phone 2's
    sixth is refused ("already has 5 rooms") and is on neither the hub nor the phone.
 3. **J-PLACE-11** — with nobody inside, phone 1's Place is aged 31 days on the hub and both phone
-   nodes. The hub and phone 2 stop listing it, it leaves phone 2's list and map, and phone 1 (its
+   nodes. The hub and phone 2 stop listing it; phone 2's running app (catalogue refetched every
+   30 s here, 10 min in the app) drops it from its list and map, and phone 1 (its
    creator) still finds it under its own key.
 4. **J-PLACE-10** — the hub is stopped; phone 2's new Place fails with "Could not create room: …
    reach the network" and its node keeps nothing new.

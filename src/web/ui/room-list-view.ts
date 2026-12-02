@@ -94,6 +94,11 @@ export function placesMissingFromCatalogue(
     isPlaceRoomId(roomId) && !catalogueIds.has(roomId) && !alreadyRefreshedFor.has(roomId));
 }
 
+/** Whether a running app should refetch the Place catalogue (expired Places drop out of it). */
+export function placeCatalogueDue(lastAttemptAt: number, nowMs: number, intervalMs: number): boolean {
+  return nowMs - lastAttemptAt >= intervalMs;
+}
+
 /** How many empty Places "Places near you" lists (docs/design/nearby-and-place-chatrooms.md §4.2). */
 export const EMPTY_PLACES_NEAR_LIMIT = 5;
 

@@ -13,7 +13,7 @@
  *      phone 1's Place; both phones show the Place's block on the map, in the creators' cell. Four
  *      Mac browsers fill the cell to 5 Places; phone 2's sixth is refused and kept nowhere.
  *   3. J-PLACE-11: phone 1's Place is aged 31 days; the hub and phone 2's node stop listing it, and
- *      once phone 2 reopens the app its list and map drop it, and phone 1 (its creator) still finds it under its own key.
+ *      phone 2's running app drops it from its list and map, and phone 1 (its creator) still finds it under its own key.
  *   4. J-PLACE-10: the hub is stopped; phone 2's new Place fails with a clear error and nothing is
  *      kept on the phone.
  *
@@ -53,6 +53,7 @@ const RUN = process.env.E2E_REAL_ANDROID_PLACE_REFUSALS === '1';
 const HUB_PORT = Number(process.env.E2E_PLACE_REFUSALS_HUB_PORT || '9179');
 const HUB = `http://127.0.0.1:${HUB_PORT}`;
 const DEVICES = resolveAndroidMatrixDevices(process.env.NATIVE_APP_ANDROID_SERIALS || '');
+const CATALOGUE_MS = 30_000;
 const COORDS = { latitude: RELEASE_HUB_LOCATION.latitude, longitude: RELEASE_HUB_LOCATION.longitude };
 
 function lanIp(): string {
@@ -202,7 +203,8 @@ test.describe('Two real phones: Place refusals, expiry and the map', () => {
     await clickAppBarAction(two.window, '#create-custom-chatroom-btn');
     await expect(notification(two.window, /at least 3 people.*Friend.*0 Friend marks/i)).toBeVisible({ timeout: 30_000 });
     await expect(two.window.locator('[data-testid="custom-room-name-input"]')).toHaveCount(0);
-    await setPlaceMinFriendMarks(two, 0);
+    // Back to no minimum, with the running app's Place catalogue refetched every 30 s, not 10 min.
+    await setPlaceMinFriendMarks(two, 0, undefined, { e2e_place_catalogue_ms: String(CATALOGUE_MS) });
 
     // Phone 1's second Place is refused by the hub, through its node, with the first one's name.
     firstName = `Corner Shop ${Date.now()}`;
@@ -282,14 +284,13 @@ test.describe('Two real phones: Place refusals, expiry and the map', () => {
     await expect.poll(() => hubPlaceIds(), { timeout: 30_000, message: 'the hub still lists the expired Place' }).not.toContain(firstId);
     await expect.poll(() => phonePlaceIds(two.window), { timeout: 60_000, message: 'phone 2 still lists the expired Place' })
       .not.toContain(firstId);
-    // A running app fetches the Place catalogue at start, after its own create and when a new
-    // Place shows up, so it keeps an expired Place it already had until it reopens (found on
-    // P30 + C10, 2026-12-01; docs/TODO.md). Reopen phone 2's page, as a person reopening the app.
-    await setPlaceMinFriendMarks(two, 0);
+    // Phone 2's app keeps running: it refetches the Place catalogue on a timer (10 min, 30 s here),
+    // so the expired Place leaves its list without a restart (found on P30 + C10, 2026-12-01: it
+    // used to stay until the app reopened).
     await expect.poll(async () => {
       await openRoomList(two.window);
       return roomRow(two.window, firstId).count();
-    }, { timeout: 60_000, message: 'phone 2 still shows the expired Place in its list' }).toBe(0);
+    }, { timeout: CATALOGUE_MS + 60_000, message: 'phone 2 still shows the expired Place in its list' }).toBe(0);
     await openMap(two.window);
     await expect.poll(
       () => two.window.locator(`.chatroom-map-marker[data-chatroom-id="${firstId}"]`).count(),

@@ -85,7 +85,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-PLACE-08 | Refusals: too few incoming Friend marks, one Place per person | ✅ `stage1/54` | ✅ `phone-path/03` | ✅ `native-app/46` (P30 + C10, 2026-12-01) |
 | J-PLACE-09 | Refusals: same name in the cell, cell full | ◐ unit + integration only | ✅ `phone-path/03` | ✅ `native-app/46` (4 Mac browsers fill the cell) |
 | J-PLACE-10 | Hub unreachable while creating → clear error, nothing kept locally | ◐ integration only | ✅ `phone-path/03` | ✅ `native-app/46` (hub stopped) |
-| J-PLACE-11 | A Place with no visits for 30 days disappears from lists and the map | ◐ unit only | ✅ `phone-path/03` (lists + map marker removal) | ✅ `native-app/46` (list + map after the app reopens; a running app keeps it, see TODO) |
+| J-PLACE-11 | A Place with no visits for 30 days disappears from lists and the map | ◐ unit only | ✅ `phone-path/03` (lists + map marker removal) | ✅ `native-app/46` (list + map of a running app; catalogue refetched every 10 min) |
 | J-PLACE-12 | The Place shows on the map as a block at the right spot | ◐ `stage1/54-chatroom-tree-and-map` | ✅ `phone-path/01` | ✅ `native-app/46` (block inside the map on both phones, anchored in the creators' cell) |
 | **Talks** | | | | |
 | J-TALK-01 | Write and broadcast a Talk in the room | ✅ many (`talks-matching/*`, `stage2/*`) | ✅ `phone-path/02` | ✅ `native-app/07` |

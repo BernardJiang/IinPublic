@@ -33,17 +33,20 @@ export async function startReleaseCapacityHub(port: number): Promise<ChildProces
 
 /** Reload the WebView with the page's Friend-mark minimum for a new Place set to `marks`, and put
  *  the GPS fix back. The hub keeps its own rule (lowered to 0 in `startReleaseCapacityHub`). */
-export async function setPlaceMinFriendMarks(user: AndroidUser, marks: number, location = RELEASE_HUB_LOCATION): Promise<void> {
+export async function setPlaceMinFriendMarks(
+  user: AndroidUser, marks: number, location = RELEASE_HUB_LOCATION, extraQuery: Record<string, string> = {},
+): Promise<void> {
   // Wait for the reload itself before probing the page: a probe during the navigation throws
   // "Execution context was destroyed", which ends the poll instead of retrying it.
   await Promise.all([
     // The reload's own load event: the URL may already carry this value (a second call).
     user.window.waitForEvent('load', { timeout: 60_000 }),
-    user.window.evaluate((value) => {
+    user.window.evaluate(({ value, extra }) => {
       const url = new URL(window.location.href);
       url.searchParams.set('e2e_place_min_friends', String(value));
+      for (const [key, v] of Object.entries(extra)) url.searchParams.set(key, v);
       window.location.replace(url.toString());
-    }, marks).catch(() => undefined),
+    }, { value: marks, extra: extraQuery }).catch(() => undefined),
   ]);
   await user.window.waitForLoadState('domcontentloaded');
   await waitForAppReady(user.window, 150_000);

@@ -38,7 +38,7 @@ its ID.
 - **Health:** `test:all` runs ~21.5 min (~400 Playwright cases + ~3,600 Jest tests); two clean runs
   in a row 2026-11-29/30 after fixing three dev.codex-merge regressions. Phone path 52.8 → ~9 min
   (3 shards). Wave 1 is paced by light alone (~685 s); wave 3 by the phone path (~525 s). Debug 1.0.293 smoke passed on P30 + C10; 1.0.292 four-phone settling was 17–30 s.
-- **Recommended order:** decide the running-app Place refresh (below); continue OPEN-121 speed; watch OPEN-99.
+- **Recommended order:** continue OPEN-121 speed; watch OPEN-99.
 
 ## Active maintenance queue — website and Android first
 
@@ -157,8 +157,8 @@ its ID.
       passes 4/4 on P30 + C10 (3.0 min; runs in the phone sweep after 33). Finding: a running app
       fetches the Place catalogue only at start, after its own create and when a new Place shows
       up, so an expired Place stays in its list and map until the app reopens (spec §4.2 says only
-      live Places are listed and drawn). Owner call: refresh it while running (e.g. every 10 min or
-      when the room list opens; the hub checks creator credit per Place on that call) or accept.
+      live Places are listed and drawn). Owner (2026-12-01): refetch every 10 min — done
+      (`CONFIG.PLACE_CATALOGUE_REFRESH_MS`, `?e2e_place_catalogue_ms=`); 46 checks a running app.
 
 - [ ] **OPEN-121 — Faster tests with more coverage (owner, 2026-11-26).** Baseline (test:all
   2026-11-25): 23.5 min wall; 419 browser results = 128 test-minutes. The critical path is the
