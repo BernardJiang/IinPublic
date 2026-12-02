@@ -150,3 +150,71 @@ export async function expectNearbyStartRecovery(page: Page): Promise<void> {
       && (window as any).__nearbyStartReclaims >= 1);
   }, { timeout: 60_000 }).toBe(true);
 }
+
+/** Hold a real start receipt so another tab must reclaim it after this owner closes. */
+export async function holdNearbyStartReceipt(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const app = (window as any).__iinpublic_app.getApp();
+    await app.nearbyRuntime.stop();
+    const host = app.deviceGraphHost;
+    const current = host.current.bind(host);
+    (window as any).__nearbyOwnerIntent = '';
+    host.current = () => {
+      const core = current();
+      if (!core) return core;
+      return async (value: any) => {
+        if (value.name === 'domain.pending' && value.kinds?.includes('nearby.apply')) value = { ...value, leaseMs: 1000 };
+        if (value.name === 'domain.ack' && value.receipt?.outcome === 'succeeded'
+          && String(value.receipt?.intentId || '').startsWith('nearby:start:')
+          && !(window as any).__nearbyOwnerIntent) {
+          (window as any).__nearbyOwnerIntent = value.receipt.intentId;
+          return new Promise(() => {});
+        }
+        return core(value);
+      };
+    };
+    void app.nearbyRuntime.start();
+  });
+}
+
+/** Track the same intent and host reset on the surviving tab. */
+export async function observeNearbyOwnerRecovery(page: Page, intentId: string): Promise<void> {
+  await page.evaluate((id) => {
+    const app = (window as any).__iinpublic_app.getApp();
+    const host = app.deviceGraphHost;
+    const current = host.current.bind(host);
+    const bridge = app.gunService.bridge;
+    const recover = bridge.recover.bind(bridge);
+    const start = app.nearbyRuntime.start.bind(app.nearbyRuntime);
+    (window as any).__nearbyOwnerClaimed = false;
+    (window as any).__nearbyOwnerAcked = false;
+    (window as any).__nearbyOwnerStarts = 0;
+    (window as any).__nearbyOwnerResets = 0;
+    app.nearbyRuntime.start = (...args: any[]) => { (window as any).__nearbyOwnerStarts += 1; return start(...args); };
+    bridge.recover = (...args: any[]) => { (window as any).__nearbyOwnerResets += 1; return recover(...args); };
+    host.current = () => {
+      const core = current();
+      if (!core) return core;
+      return async (value: any) => {
+        const result = await core(value);
+        if (value.name === 'domain.pending' && Array.isArray(result)
+          && result.some((intent: any) => intent.intentId === id)) (window as any).__nearbyOwnerClaimed = true;
+        if (value.name === 'domain.ack' && value.receipt?.outcome === 'succeeded'
+          && value.receipt?.intentId === id) (window as any).__nearbyOwnerAcked = true;
+        return result;
+      };
+    };
+  }, intentId);
+}
+
+export async function expectNearbyOwnerRecovery(page: Page, dedicated: boolean): Promise<void> {
+  await expect.poll(async () => {
+    await page.evaluate(() => (window as any).__iinpublic_app.getApp().nearbyRuntime.drain()).catch(() => {});
+    return page.evaluate((needReset) => ({
+      claimed: (window as any).__nearbyOwnerClaimed,
+      acked: (window as any).__nearbyOwnerAcked,
+      started: (window as any).__nearbyOwnerStarts > 0,
+      reset: !needReset || (window as any).__nearbyOwnerResets > 0,
+    }), dedicated);
+  }, { timeout: 60_000 }).toEqual({ claimed: true, acked: true, started: true, reset: true });
+}
