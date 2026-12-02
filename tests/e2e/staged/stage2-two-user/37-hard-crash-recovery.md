@@ -41,7 +41,9 @@ which is what makes B "the same user" after the crash.
 2. **SIGKILL** B's chromium process; wait for the context `close` event to confirm death.
 3. While B is dead, A sends 2 DMs. WebRTC delivery fails (peer gone), so each is persisted to
    A's local Gun and queued to B's encrypted offline mailbox. (Sends run concurrently so the
-   two 10s WebRTC connect timeouts overlap rather than serialize.)
+   two 10s WebRTC connect timeouts overlap rather than serialize.) The test verifies A uses a
+   SharedWorker, drops one success receipt after hub acceptance and checks the same envelope is
+   posted again and remains in the hub mailbox before B restarts.
 4. Relaunch B from the SAME `userDataDir`.
 5. Assertions:
    - `currentUser.id === userIdB` and stage name unchanged → same user survived the crash.
@@ -51,7 +53,8 @@ which is what makes B "the same user" after the crash.
      to disk, whereas the authoritative Gun graph (IndexedDB) is restored and the app rehydrates
      the list from it.
    - Both offline messages arrive after B's mailbox drain (≤3s poll loop), read from the durable
-     message store via `subscribeToMessages`.
+     message store via `subscribeToMessages`. The retried envelope is acknowledged and each
+     message appears once in the conversation snapshot.
    - B sends a post-reconnect reply in the same conversation, and A receives it.
    - The chatrooms nav shell is rendered → clean boot, no wedged empty state.
 

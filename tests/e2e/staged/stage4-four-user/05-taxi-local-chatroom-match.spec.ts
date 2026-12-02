@@ -125,6 +125,13 @@ async function createRideTalk(
 
 /** Enters the San Diego area room (not Global) — the "local chatroom" from the scenario. */
 async function ensureInLocalRoom(page: Page): Promise<void> {
+  // Initial privacy reconciliation migrates legacy area rooms to Nearby. Let startup schedule
+  // that work before this test deliberately selects an area room.
+  await page.waitForFunction(
+    () => window.__iinpublicStartupMetrics?.phases.initialSyncComplete !== undefined,
+    undefined,
+    { timeout: 60_000 },
+  );
   await page.click('.nav-btn[data-view="chatrooms"]');
   await waitForTabActive(page, 'chatrooms');
   const inDetail = await page.locator('#chatroom-members-list').isVisible().catch(() => false);
@@ -589,14 +596,6 @@ test.describe('Taxi: confirming one deal does not disable an unrelated simultane
     const alice = await bootstrapUser(browserAlice, 'Alice', 'Alice');
     contextAlice = alice.context;
     pageAlice = alice.page;
-
-    // The app becomes navigable before its initial room/privacy reconciliation finishes.
-    // Wait for that reconciliation to be scheduled before entering the legacy area room.
-    await Promise.all([pageAdam, pageAlice].map((page) => page.waitForFunction(
-      () => window.__iinpublicStartupMetrics?.phases.initialSyncComplete !== undefined,
-      undefined,
-      { timeout: 60_000 },
-    )));
 
     const [adamId, aliceId] = await Promise.all([getCurrentUserId(pageAdam), getCurrentUserId(pageAlice)]);
     expect(adamId).toBeTruthy();

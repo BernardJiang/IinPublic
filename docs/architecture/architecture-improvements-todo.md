@@ -20,6 +20,20 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- The full suite at `1aa6d4fd` passed type, lint, 4,092 unit tests (15 skipped), light
+  (349 passed, 22 skipped), stage-5, matrix, mesh, cross-browser, isolated, mass and
+  phone-path (27 passed, two opt-in mixed-version skips). The patched mass server emitted the
+  bounded warning and remained around 220 MB at the former crash point. Heavy staged passed 12
+  and failed one taxi case when startup reconciliation moved a test-selected legacy room back
+  to Nearby. The shared taxi room helper now waits for the initial-sync milestone; that case
+  passed in a targeted rerun. Logs and reports are in
+  `test-logs/run-20261201-172121-20442.RqgapD/`; the complete run is not green. The targeted
+  taxi and browser-recovery follow-ups ran concurrently with the phone shards on separate ports,
+  so their resource load is a possible timing influence on those shards.
+- A SharedWorker sender's browser hard-crash journey now also drops a success receipt after real
+  mailbox acceptance, verifies that the same envelope is retried and stored, and checks its
+  acknowledgment and single-copy messages after the recipient restarts. The focused journey
+  passed; this does not cover elected dedicated-worker real-mailbox recovery.
 - The repeated mass-server OOM was reproduced on a single test server after the route-exchange,
   heavy-user and layout-tour sequence. A 512 MB-capped run with V8 allocation sampling showed
   Gun's unsupported-chain diagnostic formatting the full cyclic message and internal graph;
