@@ -7,31 +7,39 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-// Seconds per file, from test:all 2026-11-26 (OPEN-121 run 1, three shards beside mass).
+// Seconds per file, from `npm run test:e2e:phone-path` 2026-11-29 (three shards side by side, after
+// the Nearby leave fix and Talk delivery off the journal: 52.8 min one at a time → 10 min). A file
+// missing here counts as 60 s.
 const SECONDS = {
-  '01-place-journey': 50,
-  '02-talk-match-chat-journey': 45,
-  '03-place-refusals-and-expiry': 193,
-  '04-mismatch-block-leave': 202,
-  '05-restart-keeps-identity': 25,
+  '01-place-journey': 48,
+  '02-talk-match-chat-journey': 46,
+  '03-place-refusals-and-expiry': 206,
+  '04-mismatch-block-leave': 210,
+  '05-restart-keeps-identity': 29,
   '06-rename': 45,
-  '07-mesh-reconnect-delivery': 23,
-  '07b-reconnect-from-either-side': 23,
-  '08-nearby-v3-gossip': 19,
-  '09-tag-graph-tour': 42,
-  '10-hung-hub-responsiveness': 102,
-  '11-delete-answer': 42,
-  '12-signed-exchange-chain': 52,
-  '13-phone-and-browser-talk': 18,
-  '14-auto-exchange': 60,
-  '15-starter-tags': 66,
-  '16-message-while-offline': 78,
-  '17-location-refused': 12,
-  '18-sent-burst-survives-restart': 65,
-  '19-nearby-ring': 50,
-  '20-row-gestures': 40,
+  '07-mesh-reconnect-delivery': 28,
+  '07b-reconnect-from-either-side': 25,
+  '08-nearby-v3-gossip': 21,
+  '09-tag-graph-tour': 44,
+  '10-hung-hub-responsiveness': 109,
+  '11-delete-answer': 44,
+  '12-signed-exchange-chain': 58,
+  '13-phone-and-browser-talk': 19,
+  '14-auto-exchange': 59,
+  '15-starter-tags': 67,
+  '16-message-while-offline': 62,
+  '17-location-refused': 11,
+  '18-sent-burst-survives-restart': 56,
+  '19-nearby-ring': 43,
+  '20-row-gestures': 43,
   '21-domain-recovery': 45,
   '22-mixed-version-domain': 60,
+  '21-dm-toast-and-inbox': 43,
+  '22-deal-match': 46,
+  '23-linked-devices-handoff-erase': 63,
+  '24-phone-browser-match-chat': 75,
+  '25-legacy-peer-dm': 82,
+  '26-sender-killed-after-burst': 70,
 };
 
 export function phonePathShards(files, n) {

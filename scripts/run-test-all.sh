@@ -438,7 +438,10 @@ run_phone_path() {
     node scripts/add-sri.js
     node scripts/stamp-build-id.js
     node scripts/generate-web-checksums.js
-    # PHONE_PATH_SHARDS shards (default 3), each with its own hub and two phone nodes 20 ports
+    # PHONE_PATH_SHARDS shards (default 3; 5 were tried 2026-11-30 to finish beside mass's 354 s:
+    # the phone path got slower, 525 → 613 s, and mass's hub stopped answering — too much load), each with its own hub and two phone nodes 20 ports
+    # apart from TEST_ALL_PHONE_PATH_PORT_OFFSET (default 0; another checkout running its phone path
+    # on 18180+ blocked two shards on 2026-11-29 — move this run with e.g. 100).
     # apart (the suite uses 18180..18199). Its files ran one at a time for ~18 min alone;
     # Playwright shards whole files here (fullyParallel: false), so specs keep their order.
     # Playwright's --shard splits by test count (9/2/7 min here), so files are dealt to shards
@@ -467,7 +470,7 @@ run_phone_path() {
 PHONE_PATH_OVERLAP="${TEST_ALL_PHONE_PATH_OVERLAP:-1}"
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Wave 1: light, and beside it one lane of stage5 then heavy-staged (different port offsets).
+# Wave 1: light, and beside it a stage5 lane and a matrix-then-heavy-staged lane (own port offsets).
 # light is the long pole (~20 min); stage5 (~12) + heavy-staged (~6) fit in its shadow, where
 # heavy-staged used to hold wave 2 open alone for ~4 min (2026-11-16).
 # ─────────────────────────────────────────────────────────────────────────────
@@ -496,12 +499,14 @@ lane_heavy-staged() {
 start_phase light 0 \
   env E2E_SKIP_HEAVY=1 PW_WORKERS="$LIGHT_WORKERS" npx playwright test
 maybe_wait 1
+# heavy-staged follows the talk matrix (one ~6-min test, 1 worker), not stage5: behind stage5 that
+# lane ran 697 s, longer than light; behind the matrix it ends with light (2026-11-30).
+start_lane stage5
 if [ "$SEQUENTIAL_TAIL" != "1" ]; then
-  start_lane stage5 heavy-staged
+  start_lane matrix heavy-staged
 else
-  start_lane stage5
+  start_lane matrix
 fi
-start_lane matrix
 wait_wave 1
 RC_LIGHT=$(cat "$LOG_DIR/light.rc"); RC_S5=$(cat "$LOG_DIR/stage5.rc"); RC_MATRIX=$(cat "$LOG_DIR/matrix.rc")
 
@@ -801,7 +806,7 @@ printf '  %-26s %5ss  rc=%s   ┐ wave 1 (%s)\n' "light"      "$(phase_time ligh
 printf '  %-26s %5ss  rc=%s   │ (own lane, offset 100)\n' "matrix"   "$(phase_time matrix)"  "$RC_MATRIX"
 printf '  %-26s %5ss  rc=%s   │\n'                      "stage5"     "$(phase_time stage5)"  "$RC_S5"
 if [ "$SEQUENTIAL_TAIL" != "1" ]; then
-  printf '  %-26s %5ss  rc=%s   ┘ (after stage5, same lane)\n' "heavy-staged" "$(phase_time heavy-staged)" "$RC_HA"
+  printf '  %-26s %5ss  rc=%s   ┘ (after matrix, same lane)\n' "heavy-staged" "$(phase_time heavy-staged)" "$RC_HA"
   printf '  %-26s %5ss  rc=%s   ┐ wave 2 (%s, tail folded)\n' "mesh-batch" "$(phase_time mesh-batch)" "$RC_MESH" "$(wave_label)"
   printf '  %-26s %5ss  rc=%s   │\n'                      "mesh-isolated" "$(phase_time mesh-isolated)" "$RC_MESHISO"
   printf '  %-26s %5ss  rc=%s   │\n'                      "find-similar"  "$(phase_time find-similar)"  "$RC_FS"

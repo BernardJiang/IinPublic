@@ -6,8 +6,6 @@
  * (same id, same name, listed once) — not a stranger and not a duplicate — and so must the hub.
  */
 import * as fs from 'node:fs';
-import * as os from 'node:os';
-import * as path from 'node:path';
 import { test, expect } from '@playwright/test';
 import {
   closeUsers,
@@ -21,8 +19,7 @@ import {
   startPhoneNode,
   userId,
   type JourneyUser,
-  type SpecPhoneNode,
-} from './phone-path-helpers';
+  type SpecPhoneNode, specDataDir } from './phone-path-helpers';
 import { PHONE_PATH_PORTS, PHONE_PATH_SPEC_PORTS } from './phone-path-ports';
 
 test.describe('Restart on a phone keeps the identity', () => {
@@ -33,7 +30,7 @@ test.describe('Restart on a phone keeps the identity', () => {
 
   test.beforeEach(async ({ request }) => {
     await resetPhonePath(request);
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-phone-restart-'));
+    dataDir = specDataDir('restart', PHONE_PATH_SPEC_PORTS.restartPhone);
   });
 
   test.afterEach(async () => {

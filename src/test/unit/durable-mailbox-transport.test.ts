@@ -221,4 +221,22 @@ describe('DurableMailboxTransport', () => {
     await expect(transport.drain()).resolves.toBe(1);
     expect(raw.postEnvelope).toHaveBeenCalledWith({ ...params, id: 'env-old' });
   });
+
+  // native-app/45 (2026-12-01): the DM outbox resent a message whose first copy was already
+  // journaled before the app was killed; the new copy's ciphertext differs.
+  it('journals a newly encrypted copy of the same envelope without a command collision', async () => {
+    const handle = createCoreHandler(memoryGraphStore());
+    const core: CoreRequester = (request) => handle(request);
+    const raw = {
+      encryptForRecipient: jest.fn(async () => 'ciphertext'),
+      postEnvelope: jest.fn()
+        .mockResolvedValueOnce({ stored: false, error: 'offline' })
+        .mockResolvedValue({ stored: true }),
+    };
+    const transport = new DurableMailboxTransport({ core: () => core, transport: () => raw, consumerId: 'window-a' });
+    await expect(transport.postEnvelope(params)).resolves.toEqual({ stored: false, error: 'offline' });
+    await expect(transport.postEnvelope({ ...params, ciphertext: '{"ct":"same message, new encryption"}' }))
+      .resolves.toEqual({ stored: true, observation: { state: 'unknown' } });
+    expect(raw.postEnvelope).toHaveBeenCalledTimes(2);
+  });
 });

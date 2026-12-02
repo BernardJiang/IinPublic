@@ -408,4 +408,40 @@ describe('chat messages as chained graph events', () => {
       expect.objectContaining({ userId: 'adam-m5', roles: ['sender'] }),
     ]);
   });
+
+  // 2026-11-30 (phone-path/26): a DM's "still to deliver" record is stored with the message, kept
+  // until delivery is done, and never sent to the hub.
+  it('keeps the DM outbox record with the message until it is marked done', async () => {
+    const userId = 'adam-ob';
+    const pair = (await (SEA as any).pair()) as SeaPair;
+    keys.set(userId, { pub: pair.pub, epub: pair.epub });
+    const gun = (Gun as any)({ peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
+    const toHub: string[] = [];
+    gun._.opt.peers[HUB] = { id: HUB, url: HUB, wire: { send: (raw: unknown) => { toHub.push(String(raw)); } } };
+    const store = gunNodeStore(gun, { missWaitMs: 60, readWaitMs: 10 });
+    const graph = createDeviceGraph(store, { randomBytes: (n) => new Uint8Array(randomBytes(n)) });
+    const host = createGraphHost({ gun, store, graph, crypto });
+    await host.handle({ name: 'graph.identity', userId, pair });
+    devices.push({ userId, pair, gun, store, graph, host, sync: host.sync()! } as any);
+
+    const wire = { id: 'msg-ob-1', senderId: userId, text: 'SEA{"ct":"x"}', timestamp: new Date().toISOString() };
+    const outbox = {
+      v: 1 as const, conversationId: 'c-ob', otherUserId: 'eve-ob', senderId: userId, text: 'see you at 5',
+      channel: 'public', wireJson: JSON.stringify(wire), createdAt: Date.now(),
+    };
+    await host.handle({
+      name: 'graph.recordMessages', conversationId: 'c-ob', otherUserId: 'eve-ob',
+      messages: [{ sourceMessageId: wire.id, senderId: userId, text: 'see you at 5', when: Date.now(), outbox }],
+    });
+
+    expect(await host.handle({ name: 'graph.dmOutbox' })).toEqual([{ ...outbox, messageId: wire.id }]);
+    // The record is not part of the message event.
+    const [event] = await host.handle({ name: 'graph.conversationMessages', conversationId: 'c-ob' }) as Array<Record<string, unknown>>;
+    expect(event).toEqual(expect.objectContaining({ sourceMessageId: wire.id, text: 'see you at 5' }));
+    expect(JSON.stringify(event)).not.toContain('wireJson');
+
+    expect(await host.handle({ name: 'graph.dmOutboxDone', messageIds: [wire.id] })).toEqual({ removed: 1 });
+    expect(await host.handle({ name: 'graph.dmOutbox' })).toEqual([]);
+    expect(toHub.join('\n')).not.toContain('dm-outbox');
+  });
 });

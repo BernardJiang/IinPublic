@@ -11,6 +11,7 @@ import { allSituations } from '../answers';
 import { answerKey, type AnswerSetEntry } from '../keys';
 import { answeredAtoms } from '../exchanged';
 import { putKeyed, readKeyed } from '../keyed-buckets';
+import { dmOutboxSoul, liveDmOutboxEntries, serializeDmOutboxEntry, type DmOutboxEntry } from '../../dm-outbox';
 import { verifyChain } from '../chain';
 import { readIndex } from '../index-buckets';
 import { parseEventId } from '../event-id';
@@ -58,7 +59,11 @@ export type GraphHostRequest =
   /** Upsert mutable conversation membership and link it to the Talks that created/scoped it. */
   | { name: 'graph.recordConversation'; conversationId: string; otherUserId: string; talkIds?: string[]; startedAt?: number }
   /** Idempotently mirror already-decrypted transport messages into immutable local events. */
-  | { name: 'graph.recordMessages'; conversationId: string; otherUserId: string; messages: Array<Omit<ImportedMessage, 'conversationId' | 'otherUserId'>> }
+  | { name: 'graph.recordMessages'; conversationId: string; otherUserId: string; messages: Array<Omit<ImportedMessage, 'conversationId' | 'otherUserId'> & { outbox?: DmOutboxEntry }> }
+  /** Sent DMs not yet acknowledged or in the mailbox (`core/dm-outbox.ts`), oldest first. */
+  | { name: 'graph.dmOutbox' }
+  /** These sent DMs were acknowledged or mailed: stop resending them. */
+  | { name: 'graph.dmOutboxDone'; messageIds: string[] }
   /** Newest-first events involving one person, from the rebuildable person-history index. */
   | { name: 'graph.personHistory'; userId: string; limit?: number; beforeEventId?: string }
   /** Newest-first immutable messages in one conversation. */
@@ -572,7 +577,8 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
           if (!userId) throw new Error('graph identity not set');
           let recorded = 0;
           const eventIds: Record<string, string> = {};
-          for (const message of request.messages.slice(0, 200)) {
+          const outbox: Record<string, string> = {};
+          for (const { outbox: pending, ...message } of request.messages.slice(0, 200)) {
             const result = await graph.messages.importMessage(userId, {
               ...message,
               conversationId: request.conversationId,
@@ -580,11 +586,27 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
             });
             eventIds[message.sourceMessageId] = result.eventId;
             if (result.created) recorded += 1;
+            if (pending) outbox[message.sourceMessageId] = serializeDmOutboxEntry(pending);
           }
+          // The "still to deliver" record goes to storage with the message (dm-outbox.ts).
+          if (Object.keys(outbox).length) await putKeyed(store, dmOutboxSoul(graph.prefix), outbox);
           // Recorded means stored: with the RAM copy's write-behind a reload right after sending
           // lost my own last message (e2e stage2/29, 2026-11-23). Bounded by the store.
-          if (recorded) await options.store.durable?.();
+          if (recorded || Object.keys(outbox).length) await options.store.durable?.();
           return { recorded, eventIds };
+        }
+        case 'graph.dmOutbox': {
+          const { entries, expired } = liveDmOutboxEntries(await readKeyed(store, dmOutboxSoul(graph.prefix)), Date.now());
+          if (expired.length) await putKeyed(store, dmOutboxSoul(graph.prefix), Object.fromEntries(expired.map((id) => [id, null])));
+          return entries;
+        }
+        case 'graph.dmOutboxDone': {
+          const ids = request.messageIds.filter((id) => typeof id === 'string' && id);
+          if (ids.length) {
+            await putKeyed(store, dmOutboxSoul(graph.prefix), Object.fromEntries(ids.map((id) => [id, null])));
+            await options.store.durable?.();
+          }
+          return { removed: ids.length };
         }
         case 'graph.personHistory': {
           return (await eventPage(

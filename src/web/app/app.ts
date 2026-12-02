@@ -33,7 +33,7 @@ import { NearbyV3Runtime, FetchNearbyV3Hub } from '../services/nearby-v3-runtime
 import type { NearbyCountIdentity } from '../../shared/nearby-v3-card';
 import { nearbyV3AttestorKeysFromManifest, nearbyV3ConfigFromManifest } from '../../shared/nearby-v3-config';
 import { IncomingTalkBudget } from '../../shared/incoming-talk-budget';
-import { placesMissingFromCatalogue } from '../ui/room-list-view';
+import { placeCatalogueDue, placesMissingFromCatalogue } from '../ui/room-list-view';
 import { ACTIVE_ROOMS_PAGE } from '../../shared/active-rooms';
 import { loadQuietSettings, QUIET_SETTINGS_EVENT } from '../services/quiet-settings-store';
 import { QUIET_GPS_REFRESH_MS, quietStateFor, shouldRefreshQuietGps, type QuietState } from '../../shared/quiet-places';
@@ -269,6 +269,7 @@ import type { CoreChangeSource } from '../../core/core-runtime';
 import { createDurableDeliveryAdapters } from '../services/durable-delivery-adapters';
 import { TalkTransportRuntime } from '../services/talk-transport-runtime';
 import { NearbyConnectivityRuntime } from '../services/nearby-connectivity-runtime';
+import { dmOutboxEntryOf, dmOutboxHooks } from '../services/dm-outbox-hooks';
 import { AppLifecycleRuntime } from './app-lifecycle-runtime';
 import { DeviceGraphRuntime } from './device-graph-runtime';
 import { DEVICE_LOCAL_CACHED_USER_PATH, StartupSessionRuntime } from './startup-session-runtime';
@@ -396,8 +397,8 @@ export class IinPublicApp {
   private travelNearbyPoint: (GPSCoordinate & { placeId: string; placeName: string }) | undefined;
   private activeRoomsTimer: ReturnType<typeof setInterval> | undefined;
   private activeRoomsLimit = ACTIVE_ROOMS_PAGE;
-  /** Places seen in the room list that already triggered a catalogue refresh (one try each). */
-  private catalogueRefreshInFlightForPlaces = new Set<string>();
+  private catalogueRefreshInFlightForPlaces = new Set<string>(); // Places that triggered a catalogue refresh (one try each)
+  private placeCatalogueAt = 0; // last catalogue fetch; refetched every CONFIG.PLACE_CATALOGUE_REFRESH_MS
   private activeRoomsRefreshTimer: ReturnType<typeof setTimeout> | undefined;
   /** Quiet places / schedule / "Quiet now" (shared/quiet-places.ts), re-checked every minute. */
   private quietState: QuietState = { active: false };
@@ -697,11 +698,9 @@ export class IinPublicApp {
       this.uiManager.updateConversationTransportMode(conversationId, mode, fallbackReason);
     });
     // Phase 4: queue undeliverable DMs to the recipient's offline mailbox.
-    this.conversationService.setMessageUndeliverableHandler((wire, conversationId, recipientUserId, recipientEpub) => {
-      return this.postConversationMessageToMailbox(wire, conversationId, recipientUserId, recipientEpub);
-    });
+    this.conversationService.setMessageUndeliverableHandler((...args) => this.postConversationMessageToMailbox(...args));
     this.conversationService.setMessageLogHooks({
-      recordMessage: async (conversationId, otherUserId, message) => {
+      recordMessage: async (conversationId, otherUserId, message, outbox) => {
         const me = this.currentUser?.id;
         if (!me) throw new Error('Current user is unavailable');
         await this.writeConversationMessagesToGraph(conversationId, otherUserId, [{
@@ -714,8 +713,10 @@ export class IinPublicApp {
             ? { channel: message.channel }
             : {}),
           ...(message.isFromChatbot ? { isFromChatbot: true } : {}),
+          ...(outbox ? { outbox: dmOutboxEntryOf(outbox) } : {}),
         }]);
       },
+      ...dmOutboxHooks(() => this.coreRequest ?? undefined, () => this.currentUser?.id),
       listMessages: async (conversationId, otherUserId, limit = 500) => {
         const core = this.coreRequest;
         const me = this.currentUser?.id;
@@ -2414,7 +2415,7 @@ export class IinPublicApp {
         new Set(this.uiManager.getCustomChatroomIds()),
         this.catalogueRefreshInFlightForPlaces,
       );
-      if (unknownPlaces.length > 0) {
+      if (unknownPlaces.length > 0 || placeCatalogueDue(this.placeCatalogueAt, Date.now(), CONFIG.PLACE_CATALOGUE_REFRESH_MS)) {
         unknownPlaces.forEach((roomId) => this.catalogueRefreshInFlightForPlaces.add(roomId));
         try {
           if (await this.refreshCustomChatroomsFromServer()) {
@@ -2627,10 +2628,10 @@ export class IinPublicApp {
   }
 
   private async refreshCustomChatroomsFromServer(): Promise<boolean> {
+    this.placeCatalogueAt = Date.now(); // a failed fetch also waits for the next interval
     try {
       const base = this.getBackendApiBase();
-      // Our own key keeps our expired Place listed for us.
-      const creatorPub = this.gunService.getStoredPair()?.pub;
+      const creatorPub = this.gunService.getStoredPair()?.pub; // keeps our own expired Place listed for us
       // Under a busy hub this endpoint checks creator credit for every Place before replying.
       // The generic 5 s UI timeout repeatedly aborted discovery in the 20-person journey.
       const res = await fetchWithTimeout(
@@ -3057,9 +3058,8 @@ export class IinPublicApp {
     this.initDirectTalkDeliverySubscriptions();
     // Step 6: drain mailbox on app boot + retry any failed mailbox POSTs.
     void this.drainMailbox().catch(() => {});
-    this.startMailboxPolling();
-    this.resumeDeviceSyncForLinkedPeers();
-    this.startDeviceSyncLoop();
+    this.startMailboxPolling(); void this.conversationService.resendOutbox().catch((e) => console.warn('[dm-outbox] resend failed:', e)); // core/dm-outbox.ts
+    this.resumeDeviceSyncForLinkedPeers(); this.startDeviceSyncLoop();
   }
 
   /** K7-adjacent WP5 wiring: resumes watching every already-linked peer for a mutual device-sync
@@ -4187,7 +4187,7 @@ export class IinPublicApp {
     wire: import('../services/gun-message-store').ConversationMessageWire,
     conversationId: string,
     recipientUserId: string,
-    knownEpub?: string,
+    knownEpub?: string, options: { quiet?: boolean } = {}, // quiet: an outbox resend, retried each minute
   ): Promise<boolean> {
     if (this.mailboxFallbackDisabledForE2e) return false;
     if (!this.currentUser?.id || !recipientUserId || recipientUserId === this.currentUser.id) return false;
@@ -4215,7 +4215,7 @@ export class IinPublicApp {
     // The message exists only on this device until this works, so surface an exhausted delivery.
     if (result.attempts > 0) {
       console.warn('[Mailbox] Gave up posting DM', wire.id, 'for', recipientUserId, result.error);
-      this.uiManager.showNotification(this.uiText('conversationDeliveryFailed'), 'error');
+      if (!options.quiet) this.uiManager.showNotification(this.uiText('conversationDeliveryFailed'), 'error');
     }
     return false;
   }

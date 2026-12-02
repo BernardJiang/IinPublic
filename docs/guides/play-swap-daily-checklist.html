@@ -69,9 +69,9 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
     };
   const iconUrl = n => icons[n] ? `https://play-lh.googleusercontent.com/${icons[n]}=w64-h64` : '';
 
-  // Days from Nov 27 to Dec 13, 2026.
+  // Days from Nov 27 to Dec 15, 2026.
   const days = [];
-  for (let d = new Date(2026, 10, 27); d <= new Date(2026, 11, 13); d.setDate(d.getDate() + 1)) days.push(new Date(d));
+  for (let d = new Date(2026, 10, 27); d <= new Date(2026, 11, 15); d.setDate(d.getDate() + 1)) days.push(new Date(d));
   const wk = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   const mo = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
@@ -80,6 +80,8 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
     '11-27': 'all',
     '11-28': { all: true, except: ['Kara Yol Yardım'] },
     '11-29': 'all',
+    '11-30': 'all',
+    '12-1': 'all',
   };
   const key = d => `${d.getMonth() + 1}-${d.getDate()}`;
   const isDone = (name, d) => {
@@ -116,10 +118,22 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
     ['Started Nov 29: keep until Dec 13', [
       ['Kara Yol Yardım', [11, 13], 'roadside app; Turkish'],
     ]],
+    ['Start Dec 1: keep until Dec 15', [
+      ['50Bar', [11, 15], 'dive currents; install first'],
+      ['SEPINDAR', [11, 15], 'no real data; install first'],
+      ['Microbe Arena', [11, 15], 'game; install first'],
+      ['Korzina', [11, 15], 'Twelve Testers; shopping list'],
+      ['LaserCost', [11, 15], 'PAUSED 12-1: paid ($5.49), owner won\'t pay; note sent'],
+      ['Mayak', [11, 15], 'Twelve Testers; no real personal data'],
+      ['NotaMe', [11, 15], 'PAUSED 12-1: 18+ age check, owner won\'t verify; note sent'],
+      ['N.E.P. Tune', [11, 15], 'Twelve Testers; text-to-speech'],
+      ['Preview App', [11, 14], 'Twelve Testers (Opsetu)'],
+      ['Dance Feed', [11, 15], 'Twelve Testers (Silvershadoww); sign-in screen is enough'],
+    ]],
     ['Waiting / new swaps', [
       ['Rato de Feira', null, 'wait: email added'],
       ['Palito Apocalipsis', null, 'wait: test live'],
-      ['SEPINDAR', null, 'wait: group approval'],
+      ['ChaseChess', null, 'wait: instructions from Questorch-dev'],
       ['', null, ''], ['', null, ''],
     ]],
   ];

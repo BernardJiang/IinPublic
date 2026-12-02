@@ -178,7 +178,7 @@ async function main() {
         fail(`GET /api/test/portable-core returned ${core.statusCode}: ${core.body}`);
       } else {
         const body = JSON.parse(core.body);
-        if (body.runtime !== 'embedded-node' || body.report?.failed !== 0 || body.report?.total !== 6) {
+        if (body.runtime !== 'embedded-node' || body.report?.failed !== 0 || body.report?.total !== 5) { // src/shared/portable-core-contracts.ts (6 until Nearby v2 left, 2026-10-19)
           fail(`portable core report is invalid: ${core.body}`);
         } else {
           console.log(`[smoke] embedded Node portable core -> ${body.report.passed}/${body.report.total} PASS`);

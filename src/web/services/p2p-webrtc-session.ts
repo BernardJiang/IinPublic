@@ -95,6 +95,16 @@ type DmWirePayload = {
 };
 
 /**
+ * Test-only stand-in for an app released before OPEN-122 (v1.0.286, the Play/website build of
+ * 2026-11-23): it sends no 'dm-ack', ignores one it receives and counts a DM as delivered once the
+ * channel takes it. Set `window.__test_legacy_dm_v1 = true` before the app loads
+ * (phone-path/25, mixed-version DMs, OPEN-121 follow-on).
+ */
+function legacyDmPeerForTest(): boolean {
+  return (globalThis as { __test_legacy_dm_v1?: unknown }).__test_legacy_dm_v1 === true;
+}
+
+/**
  * The receiver's app has this DM (OPEN-122). Without it the sender counted a DM as delivered once
  * the data channel took the frame, so one sent into a link whose far end had just closed never went
  * to the mailbox. An older peer ignores the frame type.
@@ -1554,7 +1564,7 @@ export class P2PConversationSession {
 
   /** Whether the peer acknowledged this DM (stored it) within `timeoutMs`. */
   waitForDmAck(id: string, timeoutMs: number): Promise<boolean> {
-    if (this.dmAcked.has(id)) return Promise.resolve(true);
+    if (legacyDmPeerForTest() || this.dmAcked.has(id)) return Promise.resolve(true);
     return new Promise((resolve) => {
       const waiters = this.dmAckWaiters.get(id) ?? [];
       const done = (acked: boolean) => {
@@ -1579,7 +1589,7 @@ export class P2PConversationSession {
     // It reached this app: tell the sender at once, which otherwise also queues it to the mailbox
     // (OPEN-122). Acked on arrival, not after the save: a phone's save waits for its disk and its
     // queue, which held acks past 10 s while the app was running and had the message.
-    if (message.id) void this.sendChannelFrame({ type: 'dm-ack', id: message.id }).catch(() => undefined);
+    if (message.id && !legacyDmPeerForTest()) void this.sendChannelFrame({ type: 'dm-ack', id: message.id }).catch(() => undefined);
     if (!this.ledgerReady && this.config.getLedgerState) await this.waitForLedgerReady();
     await this.ingestWireMessage(message);
   }

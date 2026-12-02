@@ -400,6 +400,8 @@ export function createCoreHandler(store: GraphStore, options: {
       case 'graph.recordNearbyScope':
       case 'graph.recordConversation':
       case 'graph.recordMessages':
+      case 'graph.dmOutbox':
+      case 'graph.dmOutboxDone':
       case 'graph.personHistory':
       case 'graph.conversationMessages':
       case 'graph.talkPeople':

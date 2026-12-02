@@ -45,6 +45,32 @@ export function formatRelationshipLabel(
     .join(', ');
 }
 
+export type PersonRowSummary = {
+  stats: PersonRowStats;
+  relationship?: string;
+  displayName: string;
+  /** The user's own label for this contact, when set. */
+  nickname?: string;
+  /** The contact's stage name as the exchange log knows it; absent when it has none. */
+  stageName?: string;
+};
+
+/**
+ * The name a row shows when another source also names the person (the Nearby list's signed card):
+ * my nickname, else the name the exchange log knows, else that other source's name. The exchange
+ * log often has no name for someone I only sent a Talk to; its "Unknown" must not replace the
+ * card's name (stage2/95-nearby-screens, 2026-11-29).
+ */
+export function personRowName(summary: PersonRowSummary | undefined, otherName: string): string {
+  return summary?.nickname || (isRealName(summary?.stageName) ? summary!.stageName! : '') || (isRealName(otherName) ? String(otherName).trim() : '') || summary?.displayName || 'Unknown';
+}
+
+/** A name someone chose, not empty and not the "Unknown" placeholder records are written with. */
+function isRealName(name: unknown): boolean {
+  const trimmed = String(name || '').trim();
+  return trimmed !== '' && trimmed !== 'Unknown';
+}
+
 /**
  * Each contact's row figures exactly as Contacts shows them (same derivation): the Nearby list
  * draws its person rows from this so both tabs agree (person-row.ts).
@@ -54,10 +80,10 @@ export function personRowSummaries(input: {
   conversations: Record<string, any>;
   knownPeople: KnownPerson[];
   text: (key: UiTranslationKey) => string;
-}): Map<string, { stats: PersonRowStats; relationship?: string; displayName?: string }> {
+}): Map<string, PersonRowSummary> {
   const known = new Map(input.knownPeople.map((entry) => [entry.userId, entry] as const));
   const pruned = getPrunedPeerIds();
-  const rows = new Map<string, { stats: PersonRowStats; relationship?: string; displayName?: string }>();
+  const rows = new Map<string, PersonRowSummary>();
   for (const peer of deriveLocalPeers(input)) {
     if (pruned.has(peer.peerId)) continue;
     const person = known.get(peer.peerId);
@@ -69,11 +95,9 @@ export function personRowSummaries(input: {
         received: peer.stats.received.talks,
       },
       ...(person?.labels?.length ? { relationship: formatRelationshipLabel(person, input) } : {}),
-      // A graph-only exchange may have no name yet. Let the Nearby row use its live stage name
-      // in that case, while still honoring an explicitly chosen nickname (even "Unknown").
-      ...(person?.nickname?.trim() || (peer.stageName && peer.stageName !== 'Unknown')
-        ? { displayName: buildDisplayName(peer.stageName, person) }
-        : {}),
+      displayName: buildDisplayName(peer.stageName, person),
+      ...(String(person?.nickname || '').trim() ? { nickname: String(person!.nickname).trim() } : {}),
+      ...(isRealName(peer.stageName) ? { stageName: String(peer.stageName).trim() } : {}),
     });
   }
   return rows;

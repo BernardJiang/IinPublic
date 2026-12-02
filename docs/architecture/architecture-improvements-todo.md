@@ -20,6 +20,12 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- Merge baseline: Talk delivery and Nearby lifecycle run directly, as in `dev.claude`, while the
+  existing core event log, domain journal and mailbox journal remain. Historical `mesh.deliver`
+  and `nearby.apply` intents are left intact and are not drained by this baseline; they require a
+  versioned, stale-safe hybrid recovery policy before reactivation. The journal adapters and their
+  focused tests remain available for that follow-on, but are not active in the app.
+
 - Full suite at `ce983530`: type, lint, all 4,101 unit tests (15 skipped), qualification
   evidence and every browser/mass phase passed. Phone-path had 26 passes, two opt-in mixed-version
   skips and one failure: automatic exchange timed out waiting for a starter-tag marker during
@@ -451,6 +457,13 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 - [ ] Trace mailbox, Talk and Nearby commands through capability discovery, journal commit,
   leasing, execution, acknowledgment, retry and restart on both hosts. Verify idempotency and the
   behavior of partial writes and concurrent windows against the documented contract.
+- [ ] **Findings 2026-11-29 (OPEN-121 follow-on baseline).** Three of the journaled adapters broke
+  existing behaviour and were taken off the journal: Talk fanout (ids from Talk + receivers made a
+  second broadcast a silent "replay" or a "command id reused" error; staging made two phones
+  settle 30 starter tags in 158 s instead of 13 s) and Nearby start/stop (a closing page died before
+  its journaled stop ran, and stale stops replayed at the next start). The mailbox journal stays.
+  A later branch restored journaling with fixes and recovery tests; the merge baseline uses direct
+  effects while the hybrid design addresses latency, shutdown and stale-action safety.
 - [x] Investigate whether a transient capability-probe failure or a replacement host can leave a
   cached unsupported result in `src/web/services/durable-mailbox-transport.ts`; distinguish this
   possible risk from a reproduced failure. Review the corresponding adapters as well.

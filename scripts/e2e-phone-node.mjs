@@ -85,6 +85,10 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
     child.kill(signal);
   });
 }
+// A crash, not a shutdown: the node gets SIGKILL and runs no exit handler (phone-path/26).
+process.on('SIGUSR2', () => {
+  child.kill('SIGKILL');
+});
 child.on('exit', (code, signal) => {
   cleanup();
   process.exit(code ?? (signal ? 1 : 0));

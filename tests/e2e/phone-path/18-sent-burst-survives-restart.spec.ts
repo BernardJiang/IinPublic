@@ -7,12 +7,10 @@
  * before the next began, so a burst of six took ~9 s to store and a restart lost the last ones.
  */
 import * as fs from 'node:fs';
-import * as os from 'node:os';
-import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { TestActor } from '../helpers/test-actor';
 import { reopenConversationFromContacts, talkMatchChatJourney } from '../journeys/talk-match-chat-journey';
-import { closeUsers, openUser, resetPhonePath, startPhoneNode, userId, type JourneyUser, type SpecPhoneNode } from './phone-path-helpers';
+import { closeUsers, openUser, resetPhonePath, startPhoneNode, userId, type JourneyUser, type SpecPhoneNode, specDataDir } from './phone-path-helpers';
 import { PHONE_PATH_PORTS, PHONE_PATH_SPEC_PORTS } from './phone-path-ports';
 
 const actor = (user: JourneyUser): TestActor => ({ id: user.label, runtime: 'browser', page: user.page });
@@ -26,7 +24,7 @@ test.describe('Sent messages survive a restart', () => {
 
   test.beforeEach(async ({ request }) => {
     await resetPhonePath(request);
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-phone-burst-'));
+    dataDir = specDataDir('burst', PHONE_PATH_SPEC_PORTS.burstPhone);
   });
 
   test.afterEach(async () => {

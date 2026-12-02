@@ -46,7 +46,10 @@ export class NearbyLifecycleEffects<Runtime> {
     this.pendingStops.add(runtime);
     const inFlight = this.stopPromises.get(runtime);
     if (inFlight) return inFlight;
-    const work = Promise.resolve().then(() => this.ports.stopRuntime(runtime)).then(() => {
+    let result: Promise<unknown> | unknown;
+    try { result = this.ports.stopRuntime(runtime); }
+    catch (error) { result = Promise.reject(error); }
+    const work = Promise.resolve(result).then(() => {
       this.pendingStops.delete(runtime);
     }).finally(() => {
       if (this.stopPromises.get(runtime) === work) this.stopPromises.delete(runtime);

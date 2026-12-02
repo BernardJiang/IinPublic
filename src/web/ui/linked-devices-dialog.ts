@@ -285,6 +285,8 @@ export async function openLinkedDevicesDialog(
       return null;
     },
     unlink: async (pub: string) => {
+      // Pending at once, so the dialog can redraw before the revocation is published.
+      saveLinkedDeviceRecords(listRecords().map((row) => row.pub === pub ? { ...row, state: 'revocation-pending' } : row));
       const state = deps.identityLinkUnlinker
         ? await deps.identityLinkUnlinker(pub)
         : 'revocation-pending';
@@ -988,11 +990,20 @@ export function showLinkedDevicesDialog(
     };
     modal.querySelector('#unlink-cancel')?.addEventListener('click', cancel);
     modal.querySelector('#unlink-confirm-btn')?.addEventListener('click', async () => {
-      await deps.unlink(pub);
+      // The tap answers at once: local trust is denied before any network call, and the signed
+      // revocation publishes through the hub, which can take many seconds on a slow network
+      // (phone-path/23 with a 400 ms hub, 2026-11-30). The row shows "pending" until it lands.
+      const done = deps.unlink(pub);
       deactivate();
       modal.remove();
       render();
       (overlay.querySelector('#link-a-device-btn') as HTMLElement | null)?.focus();
+      await done.catch(() => undefined);
+      if (!overlay.isConnected) return;
+      // The redraw replaces the focused button; keep focus in the page so Escape still closes it.
+      const hadFocus = overlay.contains(document.activeElement);
+      render();
+      if (hadFocus) (overlay.querySelector('#link-a-device-btn') as HTMLElement | null)?.focus();
     });
     deactivate = activateModalAccessibility(modal, {
       initialFocus: modal.querySelector('#unlink-cancel') as HTMLElement | null,

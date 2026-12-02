@@ -42,9 +42,12 @@ type DirectCapableTransport = ConversationTransport & {
       conversationId: string,
       recipientUserId: string,
       recipientEpub?: string,
+      options?: { quiet?: boolean },
     ) => boolean | void | Promise<boolean | void>,
   ): void;
   setMessageLogHooks?(hooks: ConversationMessageLogHooks): void;
+  resendOutbox?(): Promise<number>;
+  stopOutboxResend?(): void;
   ingestMessageWire?(
     conversationId: string,
     localUserId: string,
@@ -325,9 +328,19 @@ export class WebConversationService {
       conversationId: string,
       recipientUserId: string,
       recipientEpub?: string,
+      options?: { quiet?: boolean },
     ) => boolean | void | Promise<boolean | void>,
   ): void {
     (this.transport as DirectCapableTransport).setUndeliverableHandler?.(handler);
+  }
+
+  /** Send again the DMs saved as still to deliver (now, then every minute); see the transport. */
+  resendOutbox(): Promise<number> {
+    return (this.transport as DirectCapableTransport).resendOutbox?.() ?? Promise.resolve(0);
+  }
+
+  stopOutboxResend(): void {
+    (this.transport as DirectCapableTransport).stopOutboxResend?.();
   }
 
   /** OPEN-110: ordinary-DM durable state lives in the device event graph. */

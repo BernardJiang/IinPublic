@@ -48,13 +48,18 @@ export async function reopenConversationFromContacts(page: TestActor['page'], pe
   await expect(overlay).toBeVisible({ timeout: 20_000 });
 }
 
-export async function talkMatchChatJourney(
+/**
+ * J-ROOM-01 .. J-TALK-03: both in the same Nearby room and seeing each other, A broadcasts a
+ * Talk, B answers it as a match, both get the conversation with the direct link up, and both have
+ * it open. Shared by the full journey below and journeys that start from a match
+ * (dm-toast-journey.ts, phone-path/25).
+ */
+export async function matchIntoConversation(
   alice: TestActor,
   bob: TestActor,
+  lap: (name: string) => void = () => undefined,
   options: { afterBroadcast?: (title: string) => Promise<void> } = {},
-): Promise<{ timings: Record<string, number> }> {
-  const timings: Record<string, number> = {};
-  const lap = (() => { let last = Date.now(); return (name: string) => { timings[name] = Date.now() - last; last = Date.now(); }; })();
+): Promise<{ conversationId: string; aliceId: string; bobId: string }> {
   const [aliceId, bobId] = [await userId(alice.page), await userId(bob.page)];
 
   await expect.poll(async () => (await currentRoomId(alice.page)) === (await currentRoomId(bob.page)) && (await currentRoomId(bob.page)) !== '',
@@ -87,6 +92,13 @@ export async function talkMatchChatJourney(
     reopenConversationFromContacts(bob.page, aliceId),
   ]);
   lap('matchAndP2P');
+  return { conversationId, aliceId, bobId };
+}
+
+export async function talkMatchChatJourney(alice: TestActor, bob: TestActor, options: { afterBroadcast?: (title: string) => Promise<void> } = {}): Promise<{ timings: Record<string, number> }> {
+  const timings: Record<string, number> = {};
+  const lap = (() => { let last = Date.now(); return (name: string) => { timings[name] = Date.now() - last; last = Date.now(); }; })();
+  await matchIntoConversation(alice, bob, lap, options);
 
   const hello = `hello from ${alice.id} ${Date.now()}`;
   const composer = alice.page.locator('#conversation-message-input');

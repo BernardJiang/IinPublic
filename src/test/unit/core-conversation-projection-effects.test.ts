@@ -162,6 +162,20 @@ describe('ConversationProjectionEffects', () => {
     }));
   });
 
+  // phone-path/26 (2026-12-01): waiting for the ~1.5 s refresh made each DM save 3 s and held the
+  // next one behind it, so a phone killed 3.5 s after five messages kept one.
+  it('a message write is done once stored, without waiting for the graph refresh', async () => {
+    const host = ports({ refreshGraph: jest.fn(() => new Promise<void>(() => undefined)) });
+    const effects = new ConversationProjectionEffects(host);
+    const [first, second] = effects.messageImports('peer', [message({ id: '1' }), message({ id: '2' })]);
+
+    await effects.writeMessages('conversation-1', 'peer', [first!]);
+    await effects.writeMessages('conversation-1', 'peer', [second!]);
+
+    expect(host.recordMessages).toHaveBeenCalledTimes(2);
+    expect(host.refreshGraph).toHaveBeenCalledTimes(2);
+  });
+
   it('verifies support rows before importing them', async () => {
     const host = ports({
       verifySupportMessages: jest.fn(async (messages) => messages.slice(0, 1)),

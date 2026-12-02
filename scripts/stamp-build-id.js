@@ -23,6 +23,10 @@
  * UI build-id should not block the node from serving) if they don't match.
  *
  * Run via `npm run build:embedded` (after build:web + build:server).
+ *
+ * The stamp also carries `sourceHash` (scripts/source-fingerprint.cjs): the hash of the build inputs
+ * when the stamp is written. Run it right after the builds; sources edited between a build and its
+ * stamp are not detected.
  */
 const fs = require('fs');
 const path = require('path');
@@ -72,9 +76,18 @@ function writeStamp(targetDir, label) {
   return true;
 }
 
+// The content of every build input as built (OPEN-121 follow-on): a test run compares it with the
+// sources it is about to test, since a commit hash says nothing about a dirty worktree.
+const { computeSourceFingerprint } = require('./source-fingerprint.cjs');
+const source = computeSourceFingerprint(repoRoot);
+
 const stamp = {
   buildId: resolveBuildId(),
   builtAt: resolveBuiltAt(),
+  sourceHash: source.sourceHash,
+  sourceFiles: source.files,
+  sourceDirty: source.dirty,
+  commit: source.commit,
 };
 
 const webOk = writeStamp(path.join(buildOutputRoot, 'web'), 'dist/web');
