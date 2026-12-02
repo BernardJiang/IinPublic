@@ -151,11 +151,11 @@ export async function expectNearbyStartRecovery(page: Page): Promise<void> {
   }, { timeout: 60_000 }).toBe(true);
 }
 
-/** Hold a real start receipt so another tab must reclaim it after this owner closes. */
-export async function holdNearbyStartReceipt(page: Page): Promise<void> {
-  await page.evaluate(async () => {
+/** Hold a real receipt so another tab must reclaim it after this owner closes. */
+export async function holdNearbyReceipt(page: Page, action: 'start' | 'stop' | 'refresh'): Promise<void> {
+  await page.evaluate(async (action) => {
     const app = (window as any).__iinpublic_app.getApp();
-    await app.nearbyRuntime.stop();
+    if (action === 'start') await app.nearbyRuntime.stop();
     const host = app.deviceGraphHost;
     const current = host.current.bind(host);
     (window as any).__nearbyOwnerIntent = '';
@@ -165,7 +165,7 @@ export async function holdNearbyStartReceipt(page: Page): Promise<void> {
       return async (value: any) => {
         if (value.name === 'domain.pending' && value.kinds?.includes('nearby.apply')) value = { ...value, leaseMs: 1000 };
         if (value.name === 'domain.ack' && value.receipt?.outcome === 'succeeded'
-          && String(value.receipt?.intentId || '').startsWith('nearby:start:')
+          && String(value.receipt?.intentId || '').startsWith(`nearby:${action}:`)
           && !(window as any).__nearbyOwnerIntent) {
           (window as any).__nearbyOwnerIntent = value.receipt.intentId;
           return new Promise(() => {});
@@ -173,24 +173,25 @@ export async function holdNearbyStartReceipt(page: Page): Promise<void> {
         return core(value);
       };
     };
-    void app.nearbyRuntime.start();
-  });
+    void app.nearbyRuntime[action]();
+  }, action);
 }
 
 /** Track the same intent and host reset on the surviving tab. */
-export async function observeNearbyOwnerRecovery(page: Page, intentId: string): Promise<void> {
-  await page.evaluate((id) => {
+export async function observeNearbyOwnerRecovery(page: Page, intentId: string, action: 'start' | 'stop' | 'refresh'): Promise<void> {
+  await page.evaluate(({ id, action }) => {
     const app = (window as any).__iinpublic_app.getApp();
     const host = app.deviceGraphHost;
     const current = host.current.bind(host);
     const bridge = app.gunService.bridge;
     const recover = bridge.recover.bind(bridge);
-    const start = app.nearbyRuntime.start.bind(app.nearbyRuntime);
+    const target = action === 'refresh' ? app.nearbyV3.service : app.nearbyRuntime;
+    const effect = target[action].bind(target);
     (window as any).__nearbyOwnerClaimed = false;
     (window as any).__nearbyOwnerAcked = false;
-    (window as any).__nearbyOwnerStarts = 0;
+    (window as any).__nearbyOwnerEffects = 0;
     (window as any).__nearbyOwnerResets = 0;
-    app.nearbyRuntime.start = (...args: any[]) => { (window as any).__nearbyOwnerStarts += 1; return start(...args); };
+    target[action] = (...args: any[]) => { (window as any).__nearbyOwnerEffects += 1; return effect(...args); };
     bridge.recover = (...args: any[]) => { (window as any).__nearbyOwnerResets += 1; return recover(...args); };
     host.current = () => {
       const core = current();
@@ -204,7 +205,7 @@ export async function observeNearbyOwnerRecovery(page: Page, intentId: string): 
         return result;
       };
     };
-  }, intentId);
+  }, { id: intentId, action });
 }
 
 export async function expectNearbyOwnerRecovery(page: Page, dedicated: boolean): Promise<void> {
@@ -213,8 +214,8 @@ export async function expectNearbyOwnerRecovery(page: Page, dedicated: boolean):
     return page.evaluate((needReset) => ({
       claimed: (window as any).__nearbyOwnerClaimed,
       acked: (window as any).__nearbyOwnerAcked,
-      started: (window as any).__nearbyOwnerStarts > 0,
+      applied: (window as any).__nearbyOwnerEffects > 0,
       reset: !needReset || (window as any).__nearbyOwnerResets > 0,
     }), dedicated);
-  }, { timeout: 60_000 }).toEqual({ claimed: true, acked: true, started: true, reset: true });
+  }, { timeout: 60_000 }).toEqual({ claimed: true, acked: true, applied: true, reset: true });
 }
