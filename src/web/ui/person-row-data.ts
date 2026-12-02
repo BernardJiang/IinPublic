@@ -48,7 +48,7 @@ export function formatRelationshipLabel(
 export type PersonRowSummary = {
   stats: PersonRowStats;
   relationship?: string;
-  displayName: string;
+  displayName?: string;
   /** The user's own label for this contact, when set. */
   nickname?: string;
   /** The contact's stage name as the exchange log knows it; absent when it has none. */
@@ -95,7 +95,8 @@ export function personRowSummaries(input: {
         received: peer.stats.received.talks,
       },
       ...(person?.labels?.length ? { relationship: formatRelationshipLabel(person, input) } : {}),
-      displayName: buildDisplayName(peer.stageName, person),
+      ...(person?.nickname?.trim() || isRealName(peer.stageName)
+        ? { displayName: buildDisplayName(peer.stageName, person) } : {}),
       ...(String(person?.nickname || '').trim() ? { nickname: String(person!.nickname).trim() } : {}),
       ...(isRealName(peer.stageName) ? { stageName: String(peer.stageName).trim() } : {}),
     });
