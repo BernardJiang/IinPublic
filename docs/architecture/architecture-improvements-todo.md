@@ -20,6 +20,14 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- A kernel-backed test reproduced a Nearby recovery bug: replay called the lifecycle's
+  error-containing refresh method, so a failed or unavailable refresh could be acknowledged as
+  complete. Replays now execute the real refresh through the same serialized queue as ordinary
+  refreshes and keep the original intent retryable when the runtime, identity or effect fails.
+  Focused lifecycle and adapter tests, type checking and lint passed. An embedded-node Nearby
+  journey also dropped a real refresh receipt, injected a failed replay, then verified the same
+  intent was reclaimed again and acknowledged only after a successful refresh; the peer remained
+  on the Nearby list. The test used a separately built web bundle and host phone-like nodes.
 - A full run at `9602fb18` stopped without a final report. Its matrix and stage-5 phases had
   passed; other phases were still in progress when output ended. Logs are in
   `test-logs/run-20261201-175742-33277.URvusA/`. It does not establish a full-suite result.
