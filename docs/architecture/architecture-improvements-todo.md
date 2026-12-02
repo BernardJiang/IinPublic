@@ -26,6 +26,10 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   348, skipped 22 and failed one deal-confirmation assertion; mass passed three and failed
   a layout tour after its test server became unreachable. Logs and reports are retained in
   `test-logs/run-20261201-160254-91026.HrI2U6/`. This is not a clean full-suite result.
+  A Node out-of-memory abort was recorded at approximately the time the server became
+  unreachable, but its identity as that server was not established. A subsequent isolated
+  run of the heavy-user stress case followed by the layout tour passed both in 2.2 minutes;
+  the run does not explain the full-run failure.
 - Concurrent conversation metadata updates could each read a stale confirmation list and then
   overwrite one another inside the otherwise serialized private repository. Confirmation sets
   now merge inside the write queue, and the caller receives the persisted set. A focused test
