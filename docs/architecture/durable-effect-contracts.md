@@ -1,6 +1,28 @@
 # Durable effects: current behavior and failure boundaries
 
-Baseline: 2026-11-29, source commit `fe650875`, before the architecture follow-on changes.
+## Current hybrid (2026-12-02)
+
+The sections marked historical below describe earlier implementations and measurements. The
+current Talk and Nearby adapters start the external action alongside the journal write. They use
+existing intent state and lease fields with an additive `domain-initial-lease-v1` capability, so a
+new intent is reserved atomically as it is written. A new intentional Talk broadcast has a fresh
+command ID; retries retain the same intent. Mailbox delivery remains journal-first.
+
+A Talk call waits for the journal result before returning; the offer may already have happened if
+that result fails. Nearby returns after the local effect and reports later journal failures through
+its error port. A process killed before the parallel write finishes can perform an effect without a
+recoverable intent. Neither journal acceptance nor an offer proves that a peer received or saved it.
+
+New Talk and Nearby recovery claims only the new versioned command namespace. Earlier pending
+intents are retained, not automatically replayed or deleted; their migration remains open. Older
+hosts without the atomic-lease capability run these effects directly. Nearby reconciles recovery
+against the current page's reconstructed desired state and abandons superseded actions; this is
+not a persisted globally ordered desired-state record across competing pages. A matching identity
+must be available before an intent can be reconciled. Mixed-version coordination, conflicting
+page desires, physical-phone performance, and a full run on the integrated commit remain open.
+
+
+Historical baseline: 2026-11-29, source commit `fe650875`, before the architecture follow-on changes.
 This describes observed code contracts, not an independent assurance of delivery. The browser
 worker and native device-node expose the same core protocol; `DeviceGraphHostFacade` supplies the
 currently connected requester to web adapters. The host's `DomainCommandKernel` stores commands
@@ -62,7 +84,7 @@ are distinct observations and must not be collapsed into a single durable-delive
   and before receipt, and while a lease is held. Restart or expire the lease and assert bounded,
   deduplicated recovery on the browser-worker and native-node paths.
 - Exercise two consumers, lease expiry, retry backoff and rejected/unknown receipts; assert no
-  uncommitted work executes and no failed attempt is represented as remote confirmation.
+  an uncommitted effect is not represented as durably recorded and no failed attempt is represented as remote confirmation.
 - Record actual states and error categories without ciphertext, plaintext, keys or peer IDs in
   diagnostic output. Verify offline, restart and mixed-version behavior on the receiver's side.
 
@@ -71,7 +93,7 @@ Existing focused evidence lives in `src/test/unit/domain-command-kernel.test.ts`
 `durable-nearby-actions.test.ts`; the earlier four-phone and restart results are recorded in
 `docs/completed.md`. Those tests do not by themselves establish every failure case above.
 
-## Follow-on implementation under qualification
+## Historical follow-on implementation (2026-11-29)
 
 - Capability probes now share in-flight work, cache definitive answers per requester, retry
   transient failures, and reset on host reconnection. Only an explicit unknown-request response
@@ -166,7 +188,7 @@ a full batch of immediately retrying work does not indefinitely hide later inten
 cursor is lost on restart. Older v1 clients can still reuse an owner across attempts, so their late
 receipts cannot always be distinguished from a later lease by that same owner.
 
-## Qualification evidence and remaining gaps
+## Historical qualification evidence and remaining gaps
 
 | Failure or transition | Evidence | Remaining qualification |
 | --- | --- | --- |
