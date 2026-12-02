@@ -20,6 +20,14 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- Full suite at `ce983530`: type, lint, all 4,101 unit tests (15 skipped), qualification
+  evidence and every browser/mass phase passed. Phone-path had 26 passes, two opt-in mixed-version
+  skips and one failure: automatic exchange timed out waiting for a starter-tag marker during
+  setup. The same built journey passed once in isolation and then three consecutive repeats;
+  this does not establish its root cause or make the full run green. Logs are in
+  `test-logs/run-20261202-074958-86121.JG7A0r/` and `/tmp/iinpublic-auto-exchange-repeat-ce983530.log`.
+  Investigate the intermittent starter-tag setup and rerun qualification on a clean commit.
+
 - On `d36e69b3`, the complete Jest run passed 4,101 tests (15 skipped), and all 14
   qualification-evidence tests passed. Jest reported a worker that required forced exit. A real
   dedicated-worker Talk owner-replacement journey also passed with capability invalidation.
