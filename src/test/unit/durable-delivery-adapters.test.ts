@@ -22,3 +22,34 @@ it('recovers each durable adapter independently and resets capabilities on recon
   expect(talks).toHaveBeenCalledTimes(1);
   expect(nearby.drain).toHaveBeenCalledTimes(1);
 });
+
+it('reprobes a replaced host even when its requester keeps the same identity', async () => {
+  const { DeviceGraphHostFacade } = await import('../../web/app/device-graph-host-facade');
+  const { createCoreHandler } = await import('../../core/core-handler');
+  const { memoryGraphStore } = await import('../../core/graph-store');
+  const handle = createCoreHandler(memoryGraphStore());
+  let modern = false;
+  const core = jest.fn(async (request: any) => {
+    if (!modern) throw new Error('unknown request');
+    return handle(request);
+  });
+  let listener: ((change: any) => void) | undefined;
+  const nearby = { resetCapability: jest.fn() };
+  const facade = new DeviceGraphHostFacade({
+    applyTabSnapshot: jest.fn(), onHostReset: () => adapters.resetCapabilities(nearby),
+  });
+  const adapters = createDurableDeliveryAdapters({
+    core: () => facade.current(),
+    mailbox: () => ({ encryptForRecipient: async () => '', postEnvelope: async () => ({ stored: true }) }),
+    talk: async () => true, log: jest.fn(),
+  });
+  facade.connect(core as any, { onCoreChange: (next) => { listener = next; return () => { listener = undefined; }; } });
+  const input = { talkId: 'id', talk: { id: 'id', title: 'test', type: 'survey', questions: [] }, receivers: [] } as any;
+  await adapters.talks.deliver(input);
+  expect(core.mock.calls.some(([request]) => request.name === 'domain.execute')).toBe(false);
+  modern = true;
+  listener?.({ revision: 0, targets: [], reset: true });
+  await adapters.talks.deliver(input);
+  expect(core.mock.calls.some(([request]) => request.name === 'domain.execute')).toBe(true);
+  expect(nearby.resetCapability).toHaveBeenCalledTimes(1);
+});
