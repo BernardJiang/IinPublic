@@ -171,6 +171,14 @@ describe('DurableTalkDelivery', () => {
     expect(deliver).toHaveBeenCalledTimes(1);
   });
 
+  it('delivers directly on a core that lacks atomic initial leases', async () => {
+    const core = jest.fn(async () => ({ protocolVersion: 2, features: ['domain-command-v1'] })) as unknown as CoreRequester;
+    const deliver = jest.fn(async () => true);
+    const runtime = new DurableTalkDelivery({ core: () => core, deliver });
+    await expect(runtime.deliver(input())).resolves.toBe(true);
+    expect(core).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'domain.execute' }));
+  });
+
   it('falls back before staging when an old core has no command capability', async () => {
     const oldCore = jest.fn(async () => { throw new Error('unknown request'); }) as unknown as CoreRequester;
     const deliver = jest.fn(async () => false);

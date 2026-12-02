@@ -43,8 +43,8 @@ export class DurableTalkDelivery {
     // Delivery and persistence start together. A successful return still waits for the journal;
     // if persistence fails, the remote outcome may be unknown to the caller.
     const effect = Promise.resolve().then(() => this.ports.deliver(input, onDelivered));
-    const core = this.ports.core();
     const staging = (async () => {
+      const core = this.ports.core();
       if (!core || !(await this.supportsDomainCommands(core))) return null;
       const consumerId = this.owners.next();
       const commandId = this.commandId(input, consumerId);

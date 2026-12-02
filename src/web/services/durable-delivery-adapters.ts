@@ -12,14 +12,14 @@ export function createDurableDeliveryAdapters<SenderKey>(ports: {
 }): {
   mailbox: DurableMailboxTransport<SenderKey>;
   talks: DurableTalkDelivery;
-  resetCapabilities(nearby?: unknown): void;
+  resetCapabilities(nearby: { resetCapability(): void }): void;
   recover(nearby: { drain(): Promise<number> }): void;
 } {
   const mailbox = new DurableMailboxTransport({ core: ports.core, transport: ports.mailbox, onError: ports.log });
   const talks = new DurableTalkDelivery({ core: ports.core, deliver: ports.talk, onError: ports.log });
   return {
     mailbox, talks,
-    resetCapabilities: () => { mailbox.resetCapability(); talks.resetCapability(); },
+    resetCapabilities: (nearby) => { mailbox.resetCapability(); talks.resetCapability(); nearby.resetCapability(); },
     recover: (nearby) => {
       void mailbox.drain().catch(() => undefined);
       void talks.drain().catch(() => undefined);

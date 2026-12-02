@@ -106,11 +106,8 @@ test.describe('Pair-direct talk delivery over Gun mesh', () => {
         await observeNearbyOwnerRecovery(survivor, intentId, action);
         await pageTom.close();
         pageTom = survivor;
-        await expectNearbyOwnerRecovery(pageTom, process.env.E2E_FORCE_DEDICATED_WORKER === '1');
-        if (action === 'stop') {
-          expect(await pageTom.evaluate(() => (window as any).__iinpublic_app.getApp().nearbyRuntime.state())).toBe('stopped');
-          await pageTom.evaluate(() => (window as any).__iinpublic_app.getApp().nearbyRuntime.start());
-        }
+        await expectNearbyOwnerRecovery(pageTom, process.env.E2E_FORCE_DEDICATED_WORKER === '1', action);
+        if (action === 'stop') expect(await pageTom.evaluate(() => (window as any).__iinpublic_app.getApp().nearbyRuntime.state())).toBe('running');
         await expect.poll(() => pageTom.evaluate(() => ((window as any).__iinpublicNearbyV3?.()?.list ?? [])
           .map((entry: any) => entry.userId)), { timeout: 60_000 }).toContain(peerId);
       }

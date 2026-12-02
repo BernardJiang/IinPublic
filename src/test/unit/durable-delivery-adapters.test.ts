@@ -8,7 +8,7 @@ it('recovers mailbox and Nearby independently and resets the mailbox capability'
   });
   const mailbox = jest.spyOn(adapters.mailbox, 'drain').mockRejectedValue(new Error('unavailable'));
   const talks = jest.spyOn(adapters.talks, 'drain').mockResolvedValue(0);
-  const nearby = { drain: jest.fn().mockResolvedValue(0) };
+  const nearby = { drain: jest.fn().mockResolvedValue(0), resetCapability: jest.fn() };
   const resetTalks = jest.spyOn(adapters.talks, 'resetCapability');
   const reset = jest.spyOn(adapters.mailbox, 'resetCapability');
   adapters.resetCapabilities(nearby);

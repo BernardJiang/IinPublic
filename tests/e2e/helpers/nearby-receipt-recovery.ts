@@ -26,7 +26,7 @@ export async function expectNearbyRefreshRecovery(page: Page): Promise<void> {
       if (!core) return core;
       return async (value: any) => {
         if (value.name === 'domain.ack' && value.receipt?.outcome === 'succeeded'
-          && String(value.receipt?.intentId || '').startsWith('nearby:refresh:')
+          && String(value.receipt?.intentId || '').startsWith('nearby-v3:refresh:')
           && !(window as any).__nearbyReceipt) {
           (window as any).__nearbyReceipt = value.receipt.intentId;
           throw new Error('injected lost Nearby refresh receipt');
@@ -75,7 +75,7 @@ export async function expectNearbyStopRecovery(page: Page): Promise<void> {
       if (!core) return core;
       return async (value: any) => {
         const result = await core(value);
-        if (value.name === 'domain.execute' && String(value.command?.commandId || '').startsWith('nearby:stop:')
+        if (value.name === 'domain.execute' && String(value.command?.commandId || '').startsWith('nearby-v3:stop:')
           && !(window as any).__nearbyStopIntent) {
           (window as any).__nearbyStopIntent = result.intentIds?.[0] || '';
         }
@@ -96,7 +96,7 @@ export async function expectNearbyStopRecovery(page: Page): Promise<void> {
   await page.evaluate(async () => { await (window as any).__iinpublic_app.getApp().nearbyRuntime.start(); });
 }
 
-/** Lose the start receipt after the real start and verify that the same intent is replayed. */
+/** Lose the start receipt and verify the original intent is reconciled with the running runtime. */
 export async function expectNearbyStartRecovery(page: Page): Promise<void> {
   await page.evaluate(async () => {
     const app = (window as any).__iinpublic_app.getApp();
@@ -124,7 +124,7 @@ export async function expectNearbyStartRecovery(page: Page): Promise<void> {
       if (!core) return core;
       return async (value: any) => {
         if (value.name === 'domain.ack' && value.receipt?.outcome === 'succeeded'
-          && String(value.receipt?.intentId || '').startsWith('nearby:start:')
+          && String(value.receipt?.intentId || '').startsWith('nearby-v3:start:')
           && !(window as any).__nearbyStartIntent) {
           (window as any).__nearbyStartIntent = value.receipt.intentId;
           throw new Error('injected lost Nearby start receipt');
@@ -146,7 +146,8 @@ export async function expectNearbyStartRecovery(page: Page): Promise<void> {
   await expect.poll(async () => {
     await page.evaluate(() => (window as any).__iinpublic_app.getApp().nearbyRuntime.drain());
     return page.evaluate(() => Boolean((window as any).__nearbyStartIntent)
-      && (window as any).__nearbyStartAcked && (window as any).__nearbyStarts >= 2
+      && (window as any).__nearbyStartAcked && (window as any).__nearbyStarts >= 1
+      && (window as any).__iinpublic_app.getApp().nearbyRuntime.state() === 'running'
       && (window as any).__nearbyStartReclaims >= 1);
   }, { timeout: 60_000 }).toBe(true);
 }
@@ -163,9 +164,10 @@ export async function holdNearbyReceipt(page: Page, action: 'start' | 'stop' | '
       const core = current();
       if (!core) return core;
       return async (value: any) => {
+        if (value.name === 'domain.execute' && value.initialLease) value = { ...value, initialLease: { ...value.initialLease, leaseMs: 1000 } };
         if (value.name === 'domain.pending' && value.kinds?.includes('nearby.apply')) value = { ...value, leaseMs: 1000 };
         if (value.name === 'domain.ack' && value.receipt?.outcome === 'succeeded'
-          && String(value.receipt?.intentId || '').startsWith(`nearby:${action}:`)
+          && String(value.receipt?.intentId || '').startsWith(`nearby-v3:${action}:`)
           && !(window as any).__nearbyOwnerIntent) {
           (window as any).__nearbyOwnerIntent = value.receipt.intentId;
           return new Promise(() => {});
@@ -185,7 +187,7 @@ export async function observeNearbyOwnerRecovery(page: Page, intentId: string, a
     const current = host.current.bind(host);
     const bridge = app.gunService.bridge;
     const recover = bridge.recover.bind(bridge);
-    const target = action === 'refresh' ? app.nearbyV3.service : app.nearbyRuntime;
+    const target = action === 'refresh' ? app.nearbyV3.service : app.nearbyRuntime.lifecycle;
     const effect = target[action].bind(target);
     (window as any).__nearbyOwnerClaimed = false;
     (window as any).__nearbyOwnerAcked = false;
@@ -200,7 +202,7 @@ export async function observeNearbyOwnerRecovery(page: Page, intentId: string, a
         const result = await core(value);
         if (value.name === 'domain.pending' && Array.isArray(result)
           && result.some((intent: any) => intent.intentId === id)) (window as any).__nearbyOwnerClaimed = true;
-        if (value.name === 'domain.ack' && value.receipt?.outcome === 'succeeded'
+        if (value.name === 'domain.ack' && value.receipt?.outcome === (action === 'stop' ? 'abandoned' : 'succeeded')
           && value.receipt?.intentId === id) (window as any).__nearbyOwnerAcked = true;
         return result;
       };
@@ -208,7 +210,7 @@ export async function observeNearbyOwnerRecovery(page: Page, intentId: string, a
   }, { id: intentId, action });
 }
 
-export async function expectNearbyOwnerRecovery(page: Page, dedicated: boolean): Promise<void> {
+export async function expectNearbyOwnerRecovery(page: Page, dedicated: boolean, action: 'start' | 'stop' | 'refresh'): Promise<void> {
   await expect.poll(async () => {
     await page.evaluate(() => (window as any).__iinpublic_app.getApp().nearbyRuntime.drain()).catch(() => {});
     return page.evaluate((needReset) => ({
@@ -217,5 +219,5 @@ export async function expectNearbyOwnerRecovery(page: Page, dedicated: boolean):
       applied: (window as any).__nearbyOwnerEffects > 0,
       reset: !needReset || (window as any).__nearbyOwnerResets > 0,
     }), dedicated);
-  }, { timeout: 60_000 }).toEqual({ claimed: true, acked: true, applied: true, reset: true });
+  }, { timeout: 60_000 }).toEqual({ claimed: true, acked: true, applied: action !== 'stop', reset: true });
 }
