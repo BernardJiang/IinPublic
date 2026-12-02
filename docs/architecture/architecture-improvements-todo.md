@@ -20,6 +20,15 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- A core-owner reset now also invalidates durable capability caches, even when the requester's
+  identity stays the same. A focused old-to-new host test verifies that the replacement is
+  reprobed and a Talk is journaled instead of using the old host's unsupported fallback.
+- The `43501884` full run completed every browser and phone-path phase successfully, including
+  27 phone-path passes and two opt-in mixed-version skips. Type and lint passed; the runner's
+  qualification command failed on the nested-lock test before Jest could start. The isolated
+  lock-test fix passed separately. Logs are in `test-logs/run-20261202-071744-68656.52SwDt/`.
+  This is not a green full-suite qualification run and tested an earlier commit.
+
 - Nearby start, stop and refresh owner-replacement journeys passed with both SharedWorker and
   elected dedicated Worker. After each real effect and held success receipt, the surviving tab
   reclaimed the original intent after a test-shortened lease, applied and acknowledged it, and
