@@ -48,7 +48,11 @@ export async function reopenConversationFromContacts(page: TestActor['page'], pe
   await expect(overlay).toBeVisible({ timeout: 20_000 });
 }
 
-export async function talkMatchChatJourney(alice: TestActor, bob: TestActor): Promise<{ timings: Record<string, number> }> {
+export async function talkMatchChatJourney(
+  alice: TestActor,
+  bob: TestActor,
+  options: { afterBroadcast?: (title: string) => Promise<void> } = {},
+): Promise<{ timings: Record<string, number> }> {
   const timings: Record<string, number> = {};
   const lap = (() => { let last = Date.now(); return (name: string) => { timings[name] = Date.now() - last; last = Date.now(); }; })();
   const [aliceId, bobId] = [await userId(alice.page), await userId(bob.page)];
@@ -66,6 +70,7 @@ export async function talkMatchChatJourney(alice: TestActor, bob: TestActor): Pr
   await goToChatrooms(alice.page);
   await openCurrentRoom(alice.page);
   await clickBroadcastUntilBulkAck(alice.page);
+  await options.afterBroadcast?.(title);
   lap('broadcast');
 
   await openIncomingTalkModal(bob.page, title);

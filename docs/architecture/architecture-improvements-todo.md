@@ -24,12 +24,14 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
   and dedicated Worker/Web Locks modes. Each run verified the same intent was reclaimed, a real
   offer was attempted again, and the receiver retained one matching Talk cluster. The tests ran
   on separate ports while the `9602fb18` full suite was active; their resource load may have
-  affected that run's timing. Embedded-node real-Talk and Nearby effect recovery remain open.
+  affected that run's timing. The same assertion passed on an embedded-node phone journey after
+  correcting an initial test checkout that served a development page; Nearby real-effect
+  recovery remains open.
 - The browser hard-crash/lost-mailbox-receipt journey also passed with SharedWorker disabled:
   it asserts a dedicated Worker and Web Locks are present, observes a real accepted envelope
   retried after a lost success receipt, and verifies receiver acknowledgment and one copy after
   restart. This exercises the dedicated host with one sender page; owner replacement during the
-  real-mailbox journey and real Talk/Nearby side effects remain separate coverage gaps.
+  real-mailbox journey and real Nearby side effects remain separate coverage gaps.
 - The full suite at `1aa6d4fd` passed type, lint, 4,092 unit tests (15 skipped), light
   (349 passed, 22 skipped), stage-5, matrix, mesh, cross-browser, isolated, mass and
   phone-path (27 passed, two opt-in mixed-version skips). The patched mass server emitted the

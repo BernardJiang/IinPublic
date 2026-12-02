@@ -16,6 +16,7 @@ import {
 import { gunBaseURL, isMeshTalkDeliveryE2e } from '../../helpers/ports';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { openCurrentChatroom } from '../../helpers/chatroom-nav';
+import { expectTalkReceiptRecovery, loseNextTalkReceipt } from '../../helpers/talk-receipt-recovery';
 
 test.describe('Pair-direct talk delivery over Gun mesh', () => {
   let browserTom: Browser;
@@ -72,37 +73,7 @@ test.describe('Pair-direct talk delivery over Gun mesh', () => {
         });
         if (process.env.E2E_FORCE_DEDICATED_WORKER === '1') expect(worker.dedicated).toBe(true);
         else expect(worker.shared).toBe(true);
-        await pageTom.evaluate(() => {
-          const app = (window as any).__iinpublic_app.getApp();
-          const host = app.deviceGraphHost;
-          const current = host.current.bind(host);
-          const deliver = app.talkTransport.deliverWithOutcome.bind(app.talkTransport);
-          (window as any).__lostTalkReceipt = '';
-          (window as any).__talkDeliveryAttempts = 0;
-          (window as any).__talkReceiptReclaims = 0;
-          app.talkTransport.deliverWithOutcome = (...args: any[]) => {
-            (window as any).__talkDeliveryAttempts += 1;
-            return deliver(...args);
-          };
-          host.current = () => {
-            const core = current();
-            if (!core) return core;
-            return async (value: any) => {
-              if (value.name === 'domain.ack' && value.receipt?.outcome === 'succeeded'
-                && String(value.receipt?.intentId || '').startsWith('talk-delivery-v2:')
-                && !(window as any).__lostTalkReceipt) {
-                (window as any).__lostTalkReceipt = value.receipt.intentId;
-                throw new Error('injected lost Talk success receipt');
-              }
-              const result = await core(value);
-              if (value.name === 'domain.pending' && Array.isArray(result)
-                && result.some((intent: any) => intent.intentId === (window as any).__lostTalkReceipt)) {
-                (window as any).__talkReceiptReclaims += 1;
-              }
-              return result;
-            };
-          };
-        });
+        await loseNextTalkReceipt(pageTom);
       }
       await clickBroadcastUntilBulkAck(pageTom);
 
@@ -114,16 +85,7 @@ test.describe('Pair-direct talk delivery over Gun mesh', () => {
       await waitForIncomingTalkClusterOnLocalGun(pageJerry, title, { timeout: 60_000, polling: 500 });
       const talkId = await findIncomingTalkIdByTitle(pageJerry, title);
       if (process.env.E2E_INJECT_TALK_RECEIPT_LOSS === '1') {
-        await expect.poll(() => pageTom.evaluate(() => (window as any).__lostTalkReceipt), { timeout: 30_000 }).not.toBe('');
-        await expect.poll(async () => {
-          await pageTom.evaluate(() => (window as any).__iinpublic_app.getApp().durableDelivery.talks.drain());
-          return pageTom.evaluate(() => (window as any).__talkDeliveryAttempts >= 2
-            && (window as any).__talkReceiptReclaims >= 1);
-        }, { timeout: 60_000 }).toBe(true);
-        await expect.poll(() => pageJerry.evaluate(async (expected) => {
-          const rows = await (window as any).__iinpublic_app.getApp().getLocalIncomingClustersForE2e();
-          return rows.filter((row: any) => String(row.title || '') === expected).length;
-        }, title), { timeout: 30_000 }).toBe(1);
+        await expectTalkReceiptRecovery(pageTom, pageJerry, title);
       }
 
       // The receiver's durable write ACK clears the author's encrypted local outbox. Ordinary

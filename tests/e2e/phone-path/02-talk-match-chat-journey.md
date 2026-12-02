@@ -6,6 +6,10 @@ see each other in it. Alice writes and broadcasts a flow Talk; Bob receives it a
 matching answer; both get the conversation and the direct P2P channel connects; a message Alice
 sends appears on Bob's screen.
 
+With `E2E_INJECT_TALK_RECEIPT_LOSS=1`, the sender drops a success receipt after a real offer;
+the test verifies that the embedded host reclaims and retries that intent and that Bob retains
+one matching Talk before answering.
+
 It then checks that sending never makes anyone wait (J-CHAT-04,
 `tests/e2e/journeys/dm-speed-journey.ts`): in both directions the composer clears and Send stays
 free at once, the sender sees the message within 500 ms and the receiver within 2 s, including
