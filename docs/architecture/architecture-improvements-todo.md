@@ -20,6 +20,11 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- The real Nearby refresh lost-receipt journey also passed on SharedWorker and dedicated Worker
+  with Web Locks. In each, the first replay was forced to fail; the original intent was reclaimed
+  again and acknowledged after a real successful refresh, with the peer still visible. The
+  embedded-node journey passed again using the same test helper. Dedicated-worker owner
+  replacement and real start/stop effects are not covered by these tests.
 - A kernel-backed test reproduced a Nearby recovery bug: replay called the lifecycle's
   error-containing refresh method, so a failed or unavailable refresh could be acknowledged as
   complete. Replays now execute the real refresh through the same serialized queue as ordinary

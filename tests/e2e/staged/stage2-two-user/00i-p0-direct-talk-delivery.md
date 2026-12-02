@@ -9,6 +9,8 @@ For lost-receipt recovery, run this spec with `E2E_INJECT_TALK_RECEIPT_LOSS=1`; 
 `E2E_FORCE_DEDICATED_WORKER=1` to exercise a dedicated Worker with Web Locks. The test drops a
 success receipt after the real offer, verifies the same intent is reclaimed and attempted again,
 and checks that the receiver has one matching Talk cluster.
+With `E2E_INJECT_NEARBY_RECEIPT_LOSS=1`, it instead tests a real Nearby refresh after a lost
+receipt and a failed replay; this can likewise be run in either worker mode.
 
 ## Flow
 
