@@ -20,6 +20,14 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- The full run at `24c8a814` passed type, lint, 4,098 unit tests (15 skipped), light
+  (349 passed, 22 skipped), stage-5, matrix, heavy staged, mesh, cross-browser, isolated and
+  mass. Its phone shards did not start: another checkout's phone-path servers occupied the
+  fixed ports. Logs are in `test-logs/run-20261201-213613-99766.jc0kqs/`; this is not a clean
+  full-suite result. The runner now offsets phone shard ports with the main run offset by default
+  (or `TEST_ALL_PHONE_PATH_PORT_OFFSET` when explicitly set), validates the full phone port
+  plan and checks it during preflight. Port-plan and occupied-port tests passed, as did an
+  isolated phone-path journey on the new offset while the other checkout used the old band.
 - Cross-tab real-mailbox recovery passed in both browser worker modes after the first sender tab
   closed between hub acceptance and its held success receipt. A surviving tab reclaimed the same
   intent after a test-shortened lease, retried the envelope and the restarted receiver

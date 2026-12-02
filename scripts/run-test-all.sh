@@ -37,6 +37,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 source "$ROOT/scripts/lib/terminate-process-tree.sh"
+source "$ROOT/scripts/lib/phone-path-port-plan.sh"
 set -a; [ -f .env.local ] && . ./.env.local; set +a
 
 # Defaults below (6/4/3/4/2) were tuned for correctness on the current staged E2E suite.
@@ -121,6 +122,16 @@ if ! [[ "$TEST_ALL_PORT_OFFSET" =~ ^[0-9]+$ ]]; then
   exit 1
 fi
 TEST_ALL_PORT_OFFSET=$((10#$TEST_ALL_PORT_OFFSET))
+PHONE_PATH_BASE_OFFSET="${TEST_ALL_PHONE_PATH_PORT_OFFSET:-$TEST_ALL_PORT_OFFSET}"
+PHONE_PATH_SHARD_COUNT="${PHONE_PATH_SHARDS:-3}"
+if [ "${TEST_ALL_PHONE_PATH:-1}" != "0" ]; then
+  if ! phone_path_validate_plan "$PHONE_PATH_BASE_OFFSET" "$PHONE_PATH_SHARD_COUNT"; then
+    echo "[test:all] ABORT: invalid phone-path offset or shard count (offset=$PHONE_PATH_BASE_OFFSET shards=$PHONE_PATH_SHARD_COUNT)."
+    exit 1
+  fi
+  PHONE_PATH_BASE_OFFSET=$((10#$PHONE_PATH_BASE_OFFSET))
+  PHONE_PATH_SHARD_COUNT=$((10#$PHONE_PATH_SHARD_COUNT))
+fi
 
 # Waves run their phases CONCURRENTLY by default (each phase on its own port band with its
 # own servers): sequential phases measured 36+ minutes wall clock on a 14-core machine while
@@ -207,7 +218,7 @@ preflight_ports() {
   local band0=$LIGHT_WORKERS
   [ "$MESH_WORKERS"  -gt "$band0" ] && band0=$MESH_WORKERS
   [ "$HEAVY_WORKERS" -gt "$band0" ] && band0=$HEAVY_WORKERS
-  local ports=() spec relative_off off n i
+  local ports=() spec relative_off off n i p
   local bands=( "0:$band0" "100:$MASS_WORKERS" "200:$STAGE5_WORKERS" "300:1" "400:$HEAVY_WORKERS" )
   [ "$CROSS_BROWSER_PHASE" = "1" ] && bands+=( "500:1" )
   for spec in "${bands[@]}"; do
@@ -221,9 +232,11 @@ preflight_ports() {
       ports+=( $((8080+off+i)) $((3001+off+i)) )
     done
   done
+  if [ "${TEST_ALL_PHONE_PATH:-1}" != "0" ]; then
+    while IFS= read -r p; do ports+=( "$p" ); done < <(phone_path_list_ports "$PHONE_PATH_BASE_OFFSET" "$PHONE_PATH_SHARD_COUNT")
+  fi
   local listeners busy=""
   listeners="$(lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null || true)"
-  local p
   for p in "${ports[@]}"; do
     if printf '%s\n' "$listeners" | grep -q ":$p (LISTEN)"; then busy="$busy $p"; fi
   done
@@ -246,6 +259,7 @@ LOG_DIR="$(mktemp -d "$ROOT/test-logs/$E2E_RUN_ID.XXXXXX")" || exit 1
 echo "[test:all] run id: $E2E_RUN_ID"
 echo "[test:all] phase logs: $LOG_DIR"
 echo "[test:all] base port offset: $TEST_ALL_PORT_OFFSET"
+echo "[test:all] phone-path base port offset: $PHONE_PATH_BASE_OFFSET"
 echo "[test:all] detected cores: $CORES (defaults scale from a 10-core tuning baseline; concurrent waves=$CONCURRENT_WAVES)"
 echo "[test:all] workers: light=$LIGHT_WORKERS mass=$MASS_WORKERS stage5=$STAGE5_WORKERS mesh=$MESH_WORKERS heavy=$HEAVY_WORKERS"
 # Preserve earlier reports and blobs. This run merges only its own namespaced blobs.
@@ -403,8 +417,8 @@ fi
 # ─────────────────────────────────────────────────────────────────────────────
 # Phone-path journeys (tests/e2e/phone-path, docs/testing/journey-coverage.md) — the Android
 # route without a phone: browser → phone-like embedded node (relay mode, no WebCrypto, release
-# capacity) → hub. One worker, ~17 min of specs, on fixed ports 18180–18199 (no overlap with the
-# phase bands), its own report at playwright-report-phone-path/. TEST_ALL_PHONE_PATH=0 skips it.
+# capacity) → hub. One worker per shard; port bands begin at 18180 plus the test-all base offset,
+# or TEST_ALL_PHONE_PATH_PORT_OFFSET when explicitly supplied. TEST_ALL_PHONE_PATH=0 skips it.
 #
 # It runs beside wave 3 (TEST_ALL_PHONE_PATH_OVERLAP=1, default since 2026-11-15): run last
 # and alone it added ~21 min to a ~57 min run while the machine was mostly idle. It needs the
@@ -429,12 +443,13 @@ run_phone_path() {
     # Playwright shards whole files here (fullyParallel: false), so specs keep their order.
     # Playwright's --shard splits by test count (9/2/7 min here), so files are dealt to shards
     # by their measured seconds instead, longest first (scripts/phone-path-shards.mjs).
-    local n="${PHONE_PATH_SHARDS:-3}" i pids=() rc=0 files
+    local n="$PHONE_PATH_SHARD_COUNT" i pids=() rc=0 files offset
     for (( i=1; i<=n; i++ )); do
       files="$(node scripts/phone-path-shards.mjs "$i" "$n")"
       [ -z "$files" ] && continue
+      offset=$(phone_path_shard_offset "$PHONE_PATH_BASE_OFFSET" "$i")
       # shellcheck disable=SC2086
-      env -u E2E_BLOB -u E2E_STATIC_WEB_ROOT E2E_PHONE_PATH_PORT_OFFSET=$(( (i-1) * 20 )) PHONE_PATH_SHARD="$i" \
+      env -u E2E_BLOB -u E2E_STATIC_WEB_ROOT E2E_PHONE_PATH_PORT_OFFSET="$offset" PHONE_PATH_SHARD="$i" \
         npx playwright test --config tests/e2e/phone-path/playwright.config.ts $files \
         >"$LOG_DIR/phone-path-$i.log" 2>&1 &
       pids+=($!)
@@ -564,7 +579,7 @@ fi
 # beside wave 2's five phases its 02 chat channel failed to connect twice running, while it
 # passes alone and mass passed beside it in every run (2026-11-15).
 if [ "${TEST_ALL_PHONE_PATH:-1}" != "0" ] && [ "$PHONE_PATH_OVERLAP" = "1" ]; then
-  echo "[test:all]   ▶ phone-path (beside wave 3, ${PHONE_PATH_SHARDS:-3} shards on ports 18180+)"
+  echo "[test:all]   ▶ phone-path (beside wave 3, $PHONE_PATH_SHARD_COUNT shards starting at port $((18180 + 10#$PHONE_PATH_BASE_OFFSET)))"
   run_phone_path &
   PP_PID=$!
 fi

@@ -161,6 +161,9 @@ parseable report; its independently verified test-record SHA-256 is
 - Use isolated workspaces and per-run ports and output paths; preserve prior reports and capture
   logs, screenshots and traces on failure. Prevent concurrent runs from deleting one another's
   artifacts. Apply least privilege and bounded retention to potentially sensitive artifacts.
+  The local full-suite runner applies its base offset to phone-path ports too, supports an explicit
+  phone offset, and preflights all reserved phone ports when `lsof` is available. Distinct offsets
+  do not isolate CPU, memory, physical devices or a shared checkout's generated assets.
 - Separate fast unit/integration/browser checks, embedded-node and mixed-version journeys, and
   opt-in physical Android gates. Report each separately, including skipped or unconfigured suites.
 - Preserve independent gates for unplugged battery measurement, real movement/transit and GPS loss,
