@@ -20,6 +20,17 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- Full hybrid run at `b3a51695`: type, lint, 4,133 unit tests (15 skipped), all browser,
+  cross-browser and mass phases passed. Phone-path had 32 passes, two skips and two failures:
+  automatic-exchange setup found no starter tag, and the offline-message journey delivered and
+  acknowledged the mailbox message but failed to re-establish direct WebRTC within six attempts.
+  The automatic-exchange journey and its preceding phone/browser journey passed three paired
+  reruns; the failure snapshot contained a Talk from that preceding journey, suggesting reset
+  isolation needs investigation. The offline-message journey passed in an isolated rerun. These
+  reruns do not make the full run green or establish either root cause. Evidence is in
+  `test-logs/run-20261202-123805-24579.RNe2oD/`, `/tmp/iinpublic-phone-reset-sequence.log`, and
+  `/tmp/iinpublic-hybrid-offline-rerun.log`. Fix and qualify test isolation and direct reconnect.
+
 - Full run on `50b0f1c1` was interrupted after both worker-owner cases failed in their shared
   recovery helper, which still assumed effects wait for the capability probe. The helper was
   updated for parallel execution; shared-worker, elected-worker and embedded-node versions then
