@@ -68,7 +68,8 @@ visible per person; Play Console only shows the total).
 | NotaMe (HV Apps, Twelve Testers) | app.notame | notame-testers | 12-01 | 12-15 | joined + opted in 11-30; **not installed: Play says 18+ only and iinpublic2026 isn't age-verified** | ✅ joined our group 12-01 (hugo.va…); hasn't installed IinPublic yet | |
 | N.E.P. Tune: TTS Studio (GroovyDrop, Twelve Testers) | com.groovydrop.neptune | groovydrop-testers | 12-01 | 12-15 | installed 11-30; TT check-ins 11-30, 12-01 | ✅ joined + installed + checks in daily (TT session) | |
 | Preview App (Opsetu, Twelve Testers) | in.opsetu.preview | — | 11-30 | 12-14 | installed; TT check-ins 11-30, 12-01 (session is a day ahead) | ❌ not joined our test yet (TT reminder sent 12-01) | Shopify store preview app |
-| ChaseChess (u/Questorch-dev on Reddit) | ? | ? | — | — | — | ? offered | 12-01 replied to our r/alphaandbetausers post offering a 14-day swap; the owner answers on Reddit (blocked for Claude's browser) |
+| ChaseChess (u/Questorch-dev on Reddit) | ? | ? | — | — | — | ? offered | 12-01 replied to our r/alphaandbetausers post offering a 14-day swap; the owner sent our email address and waits for their test instructions |
+| Dance Feed (Silvershadoww, Twelve Testers) | app.dancefeed.mobile | android-test-group-for-dance-feed | 12-01 | 12-15 | joined group + opted in + installed on C10 12-01; TT Day 1 check-in done; in open-swap-apps.sh as `tt` | ❌ not joined our test yet (TT session) | 16+; opens to a sign-in screen. The session's "Install from Play Store" link is an internal-test link that says "not invited": use the closed-test opt-in https://play.google.com/apps/testing/app.dancefeed.mobile instead. [session](https://www.twelvetesters.com/dashboard/sessions/cmx5lei840re4qd2sk1zht5mu) |
 | SEPINDAR International Transport | com.sepindar.sepindar_app | sepindar-android-testers (approved 11-30) | 12-01 | 12-15 | opted in 11-30; install on C10 | ❌ offered 11-28 | didn't promise to test back; [thread](https://groups.google.com/g/androidclosedtesting/c/IsvpPHDVwTc) |
 
 Not owed: My Salah & Quran (com.toptierapps.kidsdeen). The TopTier deal is one app.
@@ -94,6 +95,7 @@ Daily Twelve Testers routine: run `bash docs/guides/open-swap-apps.sh` (or `--tt
 | Microbe-Arena | https://www.twelvetesters.com/dashboard/sessions/cmx41d9cb1zuxqo2sz5jo5pe0 |
 | Preview App (Preview-App.png) | https://www.twelvetesters.com/dashboard/sessions/cmx27qi410w2uqo2sqyo6gvfi |
 | LaserCost (not installed, $5.49) | https://www.twelvetesters.com/dashboard/sessions/cmx41ty3e200aqo2sfu01kx9z |
+| Dance Feed (Dance-Feed.png, from 12-01) | https://www.twelvetesters.com/dashboard/sessions/cmx5lei840re4qd2sk1zht5mu |
 | NotaMe (not installed, 18+) | https://www.twelvetesters.com/dashboard/sessions/cmx4201e7203hqo2slgvymgft |
 
 2026-11-27: all 12 apps opted in that day are installed on the C10 tablet (iinpublic2026 signed in),

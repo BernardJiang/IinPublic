@@ -48,6 +48,7 @@ io.github.andyly00.korzina|Korzina|1215|tt
 ua.org.mayakinfo.app|Mayak|1215|tt
 com.groovydrop.neptune|N.E.P. Tune|1215|tt
 in.opsetu.preview|Preview App|1214|tt
+app.dancefeed.mobile|Dance Feed|1215|tt
 de.equbs.microbe|Microbe Arena|1215|ttfull
 "
 
