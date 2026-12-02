@@ -20,18 +20,19 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
-- Nearby start owner-replacement journeys passed with both SharedWorker and elected dedicated
-  Worker. After a real start and held success receipt, the surviving tab reclaimed the original
-  intent after a test-shortened lease, applied start, acknowledged it and rediscovered the peer.
-  The dedicated run also observed the worker reset. This covers start, not every Nearby effect
-  or mixed-version combination.
+- Nearby start, stop and refresh owner-replacement journeys passed with both SharedWorker and
+  elected dedicated Worker. After each real effect and held success receipt, the surviving tab
+  reclaimed the original intent after a test-shortened lease, applied and acknowledged it, and
+  rediscovered the peer. Stop replay also verified the survivor changed from running to stopped
+  before restart. Dedicated-worker runs observed the host reset. Mixed-version combinations
+  remain open.
 
 - Real Talk recovery after an owner tab closes passed with SharedWorker and elected dedicated
   Worker. The test holds the success receipt after a real offer, shortens the lease, and checks
   the surviving tab reclaims and acknowledges the original intent while the receiver shows one
   copy. The dedicated-worker run exposed a missing graph identity after core replacement; host
   resets now restart graph links and discard stale polling results. Focused bridge and facade
-  tests, type checking and lint passed. Other Nearby effects and mixed versions remain open.
+  tests, type checking and lint passed. Mixed versions remain open.
 - The full run on `43501884` exposed a test-only lock collision: the phone-port preflight test
   launched a nested runner in the active runner's workspace. Its isolated temporary workspace
   fix passed while the outer runner held its lock. That full run is not a qualification pass;
