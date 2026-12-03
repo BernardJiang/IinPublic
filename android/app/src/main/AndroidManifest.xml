@@ -31,6 +31,12 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <!-- CHANGE_WIFI_STATE implies a *required* android.hardware.wifi, which Play Console flagged
+         (release 1.0.285) as hiding the app from devices without Wi-Fi. Wi-Fi, Wi-Fi Direct and
+         Wi-Fi Aware only power the offline Nearby mesh; the app works over cellular without them. -->
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi.direct" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi.aware" android:required="false" />
 
     <application
         android:allowBackup="false"
