@@ -82,6 +82,7 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
     '11-29': 'all',
     '11-30': 'all',
     '12-1': 'all',
+    '12-2': 'all',
   };
   const key = d => `${d.getMonth() + 1}-${d.getDate()}`;
   const isDone = (name, d) => {
@@ -130,10 +131,12 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
       ['Preview App', [11, 14], 'Twelve Testers (Opsetu)'],
       ['Dance Feed', [11, 15], 'Twelve Testers (Silvershadoww); sign-in screen is enough'],
     ]],
+    ['Start Dec 2: keep until Dec 16', [
+      ['ChaseChess', [11, 16], 'chess; play a few minutes daily (QUESTORCH)'],
+    ]],
     ['Waiting / new swaps', [
       ['Rato de Feira', null, 'wait: email added'],
       ['Palito Apocalipsis', null, 'wait: test live'],
-      ['ChaseChess', null, 'wait: instructions from Questorch-dev'],
       ['', null, ''], ['', null, ''],
     ]],
   ];

@@ -42,6 +42,7 @@ net.azprojs.vayadilema|Duda Inútil|1211|-
 com.programadorweb.gramacrucis|GramaCrucis|1211|-
 com.karayolyardim.karayolyardim_mobile|Kara Yol Yardım|1213|-
 app.fiftybar|50Bar|1215|-
+com.questorch.chasechess|ChaseChess|1216|-
 com.sepindar.sepindar_app|SEPINDAR|1215|-
 com.iinpublic.app|IinPublic (ours)|1231|-
 io.github.andyly00.korzina|Korzina|1215|tt
