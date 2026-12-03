@@ -47,7 +47,6 @@
     "core-mailbox-delivery.test.ts",
     "core-mailbox-drain.test.ts",
     "core-my-talk-rules.test.ts",
-    "core-nearby-lifecycle-effects.test.ts",
     "core-pair-response-crypto.test.ts",
     "core-response-ingest-effects.test.ts",
     "core-response-ingest.test.ts",
@@ -71,8 +70,13 @@
     "device-sync-authorization.test.ts",
     "device-sync-importer.test.ts",
     "direct-talk-delivery-outbox.test.ts",
+    "domain-capability-probe.test.ts",
     "domain-command-kernel.test.ts",
+    "durable-delivery-adapters.test.ts",
     "durable-mailbox-transport.test.ts",
+    "durable-nearby-actions.test.ts",
+    "durable-recovery-runtime.test.ts",
+    "durable-talk-delivery.test.ts",
     "embedded-gun-browser-storage.test.ts",
     "embedded-node-config.test.ts",
     "embedded-node-runtime-gaps.test.ts",
@@ -383,6 +387,10 @@
     {
       "file": "core-mailbox-envelope.test.ts",
       "reason": "test ids differ from host Jest: mailbox envelopes › acknowledges passive or retired payloads without a host effect: {\"kind\":\"talk-wake-v1\"}"
+    },
+    {
+      "file": "core-nearby-lifecycle-effects.test.ts",
+      "reason": "fails under the portable runtime in host Node as embedded Node 18: NearbyLifecycleEffects › retries a failed stop before creating a replacement runtime: Cannot read properties of undefined (reading '1')"
     },
     {
       "file": "core-node-host.test.ts",
@@ -898,7 +906,7 @@
     },
     {
       "file": "peer-mesh-service.test.ts",
-      "reason": "fails under the portable runtime in headless Chromium: PeerMeshService › does not drop a personal neighbor when a superseded connect promise has a live replacement: setImmediate is not defined"
+      "reason": "fails under the portable runtime in headless Chromium: PeerMeshService › ignores a connection completing after its neighbor was replaced: setImmediate is not defined"
     },
     {
       "file": "peer-name-cache.test.ts",
@@ -907,6 +915,10 @@
     {
       "file": "person-picker-dialogs.test.ts",
       "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "person-row-data.test.ts",
+      "reason": "uses jest.mock, jest.mocked (module mocks stay host-only)"
     },
     {
       "file": "place-chat-client.test.ts",
