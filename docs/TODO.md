@@ -189,6 +189,13 @@ its ID.
     lines for the `⏱ bootstrap` steps in `test-timing-report.mjs`. **Open:** a reopen within ~1 s
     of a first start still takes ~1.8 s (records not yet on disk wait out not-found reads);
     stage2/97 failed once under light load (16/16 alone at 8 workers).
+  - **Fixed 2026-12-03 (Claude) — Erase this device left the person's data on a phone.** The
+    erase cleared the WebView's storage and the keystore, but a phone (or desktop app) keeps the
+    person's records in the embedded node's store, so the next identity on that phone listed the
+    previous person's Talks (phone-path/23 now checks it; it failed before the fix). Now one wipe:
+    the node's former e2e-only `resetForTesting` is `wipe()`, which the page calls through
+    `POST /api/core/erase` (shell secret) before it clears anything; it also makes the background
+    agent forget the keys and journal. A node that does not confirm fails the erase.
 
 - [ ] **OPEN-121 — Faster tests with more coverage (owner, 2026-11-26).** Baseline (test:all
   2026-11-25): 23.5 min wall; 419 browser results = 128 test-minutes. The critical path is the

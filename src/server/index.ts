@@ -230,7 +230,7 @@ class IinPublicServer {
   }
 
   /** The device core on an embedded node (OPEN-91 P5); absent on the hub. */
-  private deviceCore: { resetForTesting: () => Promise<void> } | null = null;
+  private deviceCore: { wipe: () => Promise<void> } | null = null;
 
   private clearForTesting(): void {
     this.broadcastTagPopularityStore.resetForTesting();
@@ -255,7 +255,7 @@ class IinPublicServer {
         // from the ephemeral graph on purpose, so it needs its own explicit reset too.
         await this.presenceStore.resetForTesting();
         // An embedded node is a device: a wipe must also forget its owner (OPEN-91 P5 core).
-        await this.deviceCore?.resetForTesting();
+        await this.deviceCore?.wipe();
         await this.publishPublicBootstrap();
       },
       nodeEnv: process.env.NODE_ENV,
@@ -315,7 +315,10 @@ class IinPublicServer {
 
     const coreToken = localNodeToken(process.env);
     if (isLoopbackEmbeddedNode(process.env) && coreToken) {
-      const deviceCore = registerCoreRoutes(this.app, this.gun, coreToken, process.env.IINPUBLIC_DATA_DIR || process.cwd());
+      const deviceCore = registerCoreRoutes(this.app, this.gun, coreToken, process.env.IINPUBLIC_DATA_DIR || process.cwd(), {
+        // Created below; read at wipe time.
+        alsoWipe: async () => { await this.backgroundTalkAgent?.forget(); },
+      });
       this.deviceCore = deviceCore;
       registerGunRpcRoutes(this.app, this.gun, coreToken);
       // The WebView's one connection for both (the HTTP routes stay as its fallback).

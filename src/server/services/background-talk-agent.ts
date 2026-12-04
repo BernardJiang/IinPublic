@@ -61,6 +61,14 @@ export class BackgroundTalkAgent {
     if (identityChanged) await this.loadJournal();
   }
 
+  /** Erase this device: drop the person's keys, settings and events, and their journal file. */
+  async forget(): Promise<void> {
+    this.pair = null;
+    this.config = null;
+    this.events = [];
+    await fs.rm(this.journalPath, { force: true });
+  }
+
   status(): BackgroundTalkAgentStatus {
     return {
       provisioned: !!this.pair && !!this.config,

@@ -95,9 +95,15 @@ export function forgetDeviceSouls(gun: any): void {
 /** How long a wipe waits for requests still running in the old core. */
 const CORE_SETTLE_WAIT_MS = 10_000;
 
-/** The node's device core. `resetForTesting` is a wiped device (e2e clear-database). */
-export function registerCoreRoutes(app: express.Application, gun: unknown, token: string, dataDir: string): {
-  resetForTesting: () => Promise<void>;
+/**
+ * The node's device core. `wipe` empties it: Settings → Erase this device (`POST /api/core/erase`,
+ * from the page's `eraseDeviceStorage`) and the e2e clear-database both use it.
+ */
+export function registerCoreRoutes(app: express.Application, gun: unknown, token: string, dataDir: string, options: {
+  /** Anything else on this node that holds the person's data (the background agent). */
+  alsoWipe?: () => Promise<void>;
+} = {}): {
+  wipe: () => Promise<void>;
   /** The same core, for the WebSocket device channel (device-channel.ts). */
   request: (request: CoreRequest) => Promise<unknown>;
   subscribe: (listener: (change: CoreChange) => void) => () => void;
@@ -125,6 +131,22 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   }));
   const authorized = (req: express.Request): boolean => token.length >= 32 && req.get('authorization') === `Bearer ${token}`;
 
+  // Erase this device: the WebView's storage is not where a phone keeps the person's records, the
+  // node's disk is. Without this, the next identity on the phone listed the previous person's Talks
+  // (phone-path/23, 2026-12-03).
+  app.post('/api/core/erase', async (req, res) => {
+    if (!authorized(req)) {
+      res.status(404).end();
+      return;
+    }
+    try {
+      await wipe();
+      res.json({ ok: true });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: (error as Error).message });
+    }
+  });
+
   app.post('/api/core', async (req, res) => {
     if (!authorized(req)) {
       res.status(404).end();
@@ -151,29 +173,32 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     request: (request: CoreRequest) => runtime.request(request),
     subscribe: (listener) => runtime.onCoreChange(listener),
     snapshotReset: () => runtime.snapshotReset(),
-    resetForTesting: async () => {
-      // A wiped device has nothing in storage either. Left there, the previous user's device id,
-      // chain head and events were read back by the next user's core, whose chain then failed its
-      // signature check at seq 0 (phone-path 12 after any spec on the same phone). Three places hold
-      // them: Gun's memory, radisk's write queue and parsed-file cache, and this node's radata
-      // (under its data dir, which the hub's clear of radata under cwd may not reach).
-      // The old core's running requests finish first, or their writes land after the wipe.
-      await runtime.settled(CORE_SETTLE_WAIT_MS);
-      forgetDeviceSouls(gun);
-      // Writes still queued when the files go can recreate them. The embedded node batches for
-      // one second by default, and a sleep of that duration alone can end before its latest batch.
-      await new Promise((resolve) => setTimeout(resolve, RADISK_FLUSH_WAIT_MS));
-      const rad = (Radisk as any).has?.[String((gun as any)?._?.opt?.file ?? 'radata')];
-      await waitForRadiskTestBatches(rad);
-      if (fs.existsSync(dataDir)) {
-        fs.rmSync(radata, { recursive: true, force: true });
-        fs.mkdirSync(radata, { recursive: true });
-      }
-      if (rad) rad.disk = {};
-      forgetDeviceSouls(gun);
-      runtime.replace(createCoreHandler(store(), {
-        freshDevice: true, allowTestOverrides, logTimings, deviceGraph: deviceGraph(),
-      }));
-    },
+    wipe,
   };
+
+  async function wipe(): Promise<void> {
+    // A wiped device has nothing in storage either. Left there, the previous user's device id,
+    // chain head and events were read back by the next user's core, whose chain then failed its
+    // signature check at seq 0 (phone-path 12 after any spec on the same phone). Three places hold
+    // them: Gun's memory, radisk's write queue and parsed-file cache, and this node's radata
+    // (under its data dir, which the hub's clear of radata under cwd may not reach).
+    // The old core's running requests finish first, or their writes land after the wipe.
+    await runtime.settled(CORE_SETTLE_WAIT_MS);
+    forgetDeviceSouls(gun);
+    // Writes still queued when the files go can recreate them. The embedded node batches for
+    // one second by default, and a sleep of that duration alone can end before its latest batch.
+    await new Promise((resolve) => setTimeout(resolve, RADISK_FLUSH_WAIT_MS));
+    const rad = (Radisk as any).has?.[String((gun as any)?._?.opt?.file ?? 'radata')];
+    await waitForRadiskTestBatches(rad);
+    if (fs.existsSync(dataDir)) {
+      fs.rmSync(radata, { recursive: true, force: true });
+      fs.mkdirSync(radata, { recursive: true });
+    }
+    if (rad) rad.disk = {};
+    forgetDeviceSouls(gun);
+    runtime.replace(createCoreHandler(store(), {
+      freshDevice: true, allowTestOverrides, logTimings, deviceGraph: deviceGraph(),
+    }));
+    await options.alsoWipe?.();
+  }
 }

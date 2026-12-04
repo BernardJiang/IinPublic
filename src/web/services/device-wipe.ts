@@ -7,11 +7,13 @@
  *
  * Legacy key custody lives in localStorage; password-protected/browser-v3 custody lives
  * in dedicated IndexedDB databases; native custody lives behind an OS-keystore bridge.
- * All of them, plus Gun radata and caches, are cleared before the caller reloads.
+ * All of them, plus Gun radata, the embedded node's device core (phones, desktop) and caches, are
+ * cleared before the caller reloads.
  */
 import { IDENTITY_CUSTODY_DATABASE_NAME } from './identity-custody-store';
 import { PASSWORD_FREE_CUSTODY_DATABASE_NAME } from './identity-password-free-custody-store';
 import { detectNativeCustodyBridge } from '../../shared/native-custody-bridge';
+import { eraseNodeCore } from './node-core-link';
 
 export interface EraseHooks {
   /** Best-effort signed link revocations for any linked identities, while online. */
@@ -37,6 +39,9 @@ export async function eraseDeviceStorage(): Promise<void> {
       }
     }
   }
+  // On a phone or desktop app the person's records are in the embedded node's store, not the
+  // page's. Wiped first, while the page still holds the shell's secret; a refusal fails the erase.
+  await eraseNodeCore();
   try {
     localStorage.clear();
   } catch {

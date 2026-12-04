@@ -136,6 +136,21 @@ export async function resolveNativeNode(baseUrl = typeof window === 'undefined' 
   }
 }
 
+/**
+ * Settings → Erase this device on a phone or desktop app: the person's records live in the embedded
+ * node's store, which clearing the page's storage does not reach. Resolves false when this device
+ * has no node (a browser); throws when the node does not confirm, so the erase fails rather than
+ * reloading onto the previous person's data.
+ */
+export async function eraseNodeCore(baseUrl = typeof window === 'undefined' ? '' : window.location.origin): Promise<boolean> {
+  const token = await shellToken();
+  if (!token) return false;
+  const response = await fetch(`${baseUrl}/api/core/erase`, { method: 'POST', headers: { authorization: `Bearer ${token}` } });
+  const answer = await response.json().catch(() => null) as { ok?: boolean; error?: string } | null;
+  if (!response.ok || !answer?.ok) throw new Error(answer?.error || `the device core did not erase (${response.status})`);
+  return true;
+}
+
 /** A requester for the node's core, or null when this device has none. */
 export async function nodeCoreRequester(baseUrl?: string): Promise<CoreRequester | null> {
   return (await resolveNativeNode(baseUrl))?.core ?? null;

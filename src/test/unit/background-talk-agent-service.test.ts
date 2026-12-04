@@ -119,6 +119,11 @@ describe('BackgroundTalkAgent encrypted mailbox cycle', () => {
     expect(restored.listEvents()).toHaveLength(1);
     await restored.acknowledge([events[0]!.id]);
     expect(restored.listEvents()).toEqual([]);
+
+    // Erase this device: the keys, settings, events and journal file all go.
+    await agent.forget();
+    expect(agent.status()).toEqual({ provisioned: false, enabled: false, pendingEvents: 0 });
+    await expect(fs.stat(path.join(directory, 'journal.sea'))).rejects.toThrow();
   });
 
   test('does not delete the incoming Talk when durable relay fails', async () => {

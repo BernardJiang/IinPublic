@@ -49,3 +49,38 @@ describe('native custody device wipe', () => {
     expect(localStorage.getItem('identity-owned-data')).toBe('present');
   });
 });
+
+describe('embedded node device core wipe (phones, desktop)', () => {
+  const token = 't'.repeat(64);
+  afterEach(() => {
+    delete (window as any).__IINPUBLIC_LOCAL_NODE_TOKEN__;
+    delete (globalThis as any).fetch;
+  });
+
+  it('asks the node to erase its core with the shell secret before clearing the page (phone-path/23)', async () => {
+    (window as any).__IINPUBLIC_LOCAL_NODE_TOKEN__ = token;
+    const calls: Array<{ url: string; auth: string | undefined; storedThen: string | null }> = [];
+    (globalThis as any).fetch = jest.fn(async (url: string, init: any) => {
+      calls.push({ url, auth: init?.headers?.authorization, storedThen: localStorage.getItem('identity-owned-data') });
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    });
+    localStorage.setItem('identity-owned-data', 'present');
+    await eraseDeviceStorage();
+    expect(calls).toEqual([{ url: `${window.location.origin}/api/core/erase`, auth: `Bearer ${token}`, storedThen: 'present' }]);
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('fails closed, keeping the page as it was, when the node does not confirm', async () => {
+    (window as any).__IINPUBLIC_LOCAL_NODE_TOKEN__ = token;
+    (globalThis as any).fetch = jest.fn(async () => ({ ok: false, status: 500, json: async () => ({ ok: false, error: 'disk busy' }) }));
+    localStorage.setItem('identity-owned-data', 'present');
+    await expect(eraseDeviceStorage()).rejects.toThrow('disk busy');
+    expect(localStorage.getItem('identity-owned-data')).toBe('present');
+  });
+
+  it('does not call any node in a browser (no shell secret)', async () => {
+    (globalThis as any).fetch = jest.fn();
+    await eraseDeviceStorage();
+    expect((globalThis as any).fetch).not.toHaveBeenCalled();
+  });
+});
