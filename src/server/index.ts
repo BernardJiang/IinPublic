@@ -40,6 +40,7 @@ import { registerLocalLinkRoutes } from './routes/local-link-routes';
 import { BackgroundTalkAgent } from './services/background-talk-agent';
 import { registerBackgroundAgentRoutes } from './routes/background-agent-routes';
 import { localNodeToken, registerCoreRoutes } from './routes/core-routes';
+import { registerHubReachDebugRoute } from './routes/hub-reach-debug-routes';
 import { registerGunRpcRoutes } from './routes/gun-rpc-routes';
 import { attachDeviceChannel } from './routes/device-channel';
 
@@ -99,6 +100,8 @@ class IinPublicServer {
   private hubRelayClient?: EmbeddedHubRelayClient;
   private lanGunDiscovery?: LanGunDiscovery;
   private backgroundTalkAgent?: BackgroundTalkAgent;
+  /** A phone/desktop node: the hub that `/api/debug/hub-reach` probes. */
+  private hubReachDebugUrl = '';
 
   private mailboxStore = new MailboxStore();
   private mailboxSweepTimer: ReturnType<typeof setInterval> | undefined;
@@ -143,6 +146,7 @@ class IinPublicServer {
       this.hubRelayClient = new EmbeddedHubRelayClient({
         upstreamHubBaseUrl: embedded.upstreamHubBaseUrl,
       });
+      this.hubReachDebugUrl = embedded.upstreamHubBaseUrl;
     }
     this.logStartupSchemaDiagnostics();
     void this.publishPublicBootstrap();
@@ -321,6 +325,7 @@ class IinPublicServer {
       });
       this.deviceCore = deviceCore;
       registerGunRpcRoutes(this.app, this.gun, coreToken);
+      if (this.hubReachDebugUrl) registerHubReachDebugRoute(this.app, this.hubReachDebugUrl, coreToken);
       // The WebView's one connection for both (the HTTP routes stay as its fallback).
       attachDeviceChannel(this.server, {
         token: coreToken,

@@ -16,6 +16,7 @@ import android.net.wifi.p2p.nsd.WifiP2pDnsSdServiceRequest
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
@@ -57,7 +58,26 @@ class WifiDirectGroupController(
         /** Neither join path reports "gave up" (wpa_supplicant stops after ~30 s with no
          *  broadcast), so the controller fails the join itself. */
         private const val JOIN_TIMEOUT_MS = 35_000L
+
+        /**
+         * After Wi-Fi turns on, discovery waits this long so the phone can rejoin its saved network
+         * first. A peer scan holds the radio: on the PH-1 (one radio) Wi-Fi did not scan at all
+         * while one ran, so the phone stayed on mobile data, could not reach a LAN hub, went
+         * "offline", and scanned again (native-app/12 failed often on PH-1, 2026-11-09 to
+         * 2026-12-04; Wi-Fi rejoined 2 s after the app's P2P client was removed).
+         */
+        const val STA_REJOIN_GRACE_MS = 15_000L
+
+        /** How long a discovery round should still wait for Wi-Fi to rejoin; 0 = run it now. */
+        fun rejoinGraceRemainingMs(nowMs: Long, wifiEnabledAtMs: Long): Long {
+            if (wifiEnabledAtMs <= 0L) return 0L
+            val since = nowMs - wifiEnabledAtMs
+            return if (since in 0 until STA_REJOIN_GRACE_MS) STA_REJOIN_GRACE_MS - since else 0L
+        }
     }
+
+    /** When Wi-Fi (and with it P2P) last turned on in this process; 0 = not seen turning on. */
+    private var wifiEnabledAtMs = 0L
 
     private val handler = Handler(Looper.getMainLooper())
     private val manager: WifiP2pManager? = context.getSystemService(WifiP2pManager::class.java)
@@ -103,6 +123,8 @@ class WifiDirectGroupController(
                 WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION -> {
                     val enabled = intent.getIntExtra(WifiP2pManager.EXTRA_WIFI_STATE, -1) == WifiP2pManager.WIFI_P2P_STATE_ENABLED
                     if (!enabled && state != "idle") { clearGroup(); setState("failed", "p2p-disabled") }
+                    // A real turn-on, not the state replayed when the receiver registers at start-up.
+                    if (enabled && !isInitialStickyBroadcast) wifiEnabledAtMs = SystemClock.elapsedRealtime()
                 }
                 WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> refreshPeers()
                 WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> {
@@ -289,6 +311,8 @@ class WifiDirectGroupController(
         val ch = channel ?: return
         serviceRequest?.let { m.removeServiceRequest(ch, it, null) }
         serviceRequest = null
+        // The last round's peer scan runs on (up to ~2 min) unless stopped, and holds the radio.
+        runCatching { m.stopPeerDiscovery(ch, null) }
         advertised?.let { m.removeLocalService(ch, it, null) }
         advertised = null
         lastAdvertisedTxt = null
@@ -312,6 +336,12 @@ class WifiDirectGroupController(
             // An owner nobody joined keeps scanning peers so it can spot another owner and merge.
             if (state == "owner" && group?.clientList.isNullOrEmpty()) m.discoverPeers(ensureChannel(), serviceListener("owner-scan"))
             handler.postDelayed(serviceDiscoveryRound, next)
+            return
+        }
+        // Wi-Fi just came back: let it rejoin its network before a peer scan takes the radio.
+        val grace = rejoinGraceRemainingMs(SystemClock.elapsedRealtime(), wifiEnabledAtMs)
+        if (grace > 0L) {
+            handler.postDelayed(serviceDiscoveryRound, grace)
             return
         }
         val ch = ensureChannel()

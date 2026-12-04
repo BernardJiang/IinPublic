@@ -305,7 +305,13 @@ test.describe('Native app: Android real-hardware lifecycle and network resilienc
           try {
             const res = await fetch(`/api/mailbox/${encodeURIComponent(id)}`);
             const body = await res.json();
-            return { status: res.status, count: body.count, ms: Math.round(performance.now() - t) };
+            // How the node itself reaches the hub right now: fresh TCP, fresh-socket HTTP, and the
+            // pooled fetch its hub calls use (shell token, like the page's own core calls).
+            const w = window as any;
+            const token = w.__IINPUBLIC_LOCAL_NODE_TOKEN__ || w.IinPublicBackground?.localNodeToken?.() || '';
+            const reach = await fetch('/api/debug/hub-reach', { headers: { authorization: `Bearer ${token}` } })
+              .then((r) => (r.ok ? r.json() : r.status)).catch((e) => String(e));
+            return { status: res.status, count: body.count, ms: Math.round(performance.now() - t), reach };
           } catch (e) { return { error: String(e), ms: Math.round(performance.now() - t) }; }
         }, androidId).catch((e) => ({ evalError: String(e).slice(0, 80) }));
         const hubCount = await fetch(`http://127.0.0.1:${HUB_GUN_PORT}/api/mailbox/${encodeURIComponent(androidId)}`)

@@ -195,7 +195,17 @@ its ID.
     previous person's Talks (phone-path/23 now checks it; it failed before the fix). Now one wipe:
     the node's former e2e-only `resetForTesting` is `wipe()`, which the page calls through
     `POST /api/core/erase` (shell secret) before it clears anything; it also makes the background
-    agent forget the keys and journal. A node that does not confirm fails the erase.
+    agent forget the keys and journal. A node that does not confirm fails the erase. Real phone:
+    native-app/18 adds a Talk before the erase and checks it is gone after (PH-1, 2026-12-04).
+  - **Fixed 2026-12-04 (Claude) — a phone stayed off its Wi-Fi for a minute after Wi-Fi came
+    back** (native-app/12 "Wi-Fi disconnect/reconnect" failed often on PH-1 since
+    2026-11-09). Not the app's sockets: a fresh TCP connect from the node to the hub also timed out
+    (new token-only `GET /api/debug/hub-reach`). Logcat: with Wi-Fi off the phone moved to LTE;
+    on Wi-Fi on, the app's offline Nearby started a Wi-Fi Direct peer scan within 0.5 s, and the
+    one radio ran no Wi-Fi scan at all until the app's P2P client was removed ~70 s later (Wi-Fi
+    rejoined 2 s after). `WifiDirectGroupController` now waits 15 s after a Wi-Fi turn-on before a
+    discovery round (`STA_REJOIN_GRACE_MS`, `WifiDirectRejoinGraceTest`) and stops the last peer
+    scan when discovery stops. After: 6/6 passed (before: 2 of the last 6 runs failed).
 
 - [ ] **OPEN-121 — Faster tests with more coverage (owner, 2026-11-26).** Baseline (test:all
   2026-11-25): 23.5 min wall; 419 browser results = 128 test-minutes. The critical path is the
