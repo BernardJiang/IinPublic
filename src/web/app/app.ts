@@ -3042,7 +3042,7 @@ export class IinPublicApp {
       this.refreshNearbyPoint();
     }
 
-    await this.techSupportRuntime.ensureBootstrap().catch((error) => {
+    void this.techSupportRuntime.ensureBootstrap().catch((error) => {
       console.warn('Support bootstrap failed:', error);
     });
     this.subscribeToTechSupportRecoveryAnchor();

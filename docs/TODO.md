@@ -172,6 +172,23 @@ its ID.
       up, so an expired Place stays in its list and map until the app reopens (spec §4.2 says only
       live Places are listed and drawn). Owner (2026-12-01): refetch every 10 min — done
       (`CONFIG.PLACE_CATALOGUE_REFRESH_MS`, `?e2e_place_catalogue_ms=`); 46 checks a running app.
+  - **Progress 2026-12-03 (Claude) — start-up and test speed.** A new web user's start had grown
+    1.0 → 2.5 s unnoticed (`initialSyncComplete`): (1) the core's fresh-device shortcut ended at the
+    first request, now `core.capabilities`, so every start-up snapshot read an empty store for
+    ~1.5 s; it now stays fresh through the probe and `domain.pending` on a host that sees outside
+    writes (`storeTouched`, the web worker; the phone node keeps the old rule). Codex's 2026-11-30
+    note said this broke a stage-5 Nearby case; with it, stage 5 passed 6/6 and 14+15 passed alone
+    (one earlier 14/15 failure ran beside another spec's load). (2) Start awaited the support
+    greeting's encrypted save (~0.7 s); not awaited now. New user start ~0.3 s idle. (3) The hub's
+    public user read waited 600 + 500 ms in a row (missing profile, then age verification); the
+    age read now runs beside the others (1.1 → 0.6 s, also for peers resolving keys). (4) A rename
+    is sent to the API beside its Gun write, with the stored keys. Test side: `waitForAppReady`
+    polls every ≤200 ms, `bootstrapUser` lost its fixed 300/100 ms waits. Per user 5.0 → 2.4 s;
+    light 756 → 580 s, 89 → 67 test-min, 360/360 passed; phone path 34 passed. Guards:
+    `responsiveness/06-startup-budget` (median start ≤ 2.0 s new, ≤ 2.5 s returning) and over-budget
+    lines for the `⏱ bootstrap` steps in `test-timing-report.mjs`. **Open:** a reopen within ~1 s
+    of a first start still takes ~1.8 s (records not yet on disk wait out not-found reads);
+    stage2/97 failed once under light load (16/16 alone at 8 workers).
 
 - [ ] **OPEN-121 — Faster tests with more coverage (owner, 2026-11-26).** Baseline (test:all
   2026-11-25): 23.5 min wall; 419 browser results = 128 test-minutes. The critical path is the

@@ -3,7 +3,7 @@ import {clearGunDatabases, injectIdbClear, maybeClearGunDatabases, gotoWebApp} f
 import { ensureWindowFitsViewport } from './browser-window';
 import { attachE2eBrowserTabLabel } from './e2e-tab-title';
 import { attachFilteredConsoleLog } from './e2e-console';
-import { afterLoad, afterNav, afterSync, E2E_ASSERT_TIMEOUT_MS } from './timing';
+import { afterNav, afterSync, E2E_ASSERT_TIMEOUT_MS } from './timing';
 import { gunBaseURL, isDirectTalkDeliveryE2e, webAppURLStableChatroom } from './ports';
 import {
   TECHSUPPORT_HEADSHOT,
@@ -120,7 +120,7 @@ export async function expectTechSupportGreetingReceived(page: Page, stageName?: 
           },
           { techSupportId: TECHSUPPORT_ROOT_USER_ID, name: stageName || '', tips: onboardingTips },
         ),
-      { timeout: E2E_ASSERT_TIMEOUT_MS },
+      { timeout: E2E_ASSERT_TIMEOUT_MS, intervals: BOOTSTRAP_POLL_INTERVALS },
     )
     .toBe(true);
 }
@@ -405,6 +405,10 @@ export async function pinStableE2eLocation(
   }, { lat: coords.latitude, lng: coords.longitude });
 }
 
+/** Polls in `bootstrapUser`: each runs once per user (~450 users per test:all), so the default
+ * 100/250/500/1000 ms steps cost up to a second each time the awaited state lands late. */
+const BOOTSTRAP_POLL_INTERVALS = [50, 100, 150, 200];
+
 /** A named step when inside a test (it shows in reports and timings); a plain call otherwise. */
 async function timedStep(title: string, body: () => Promise<void>): Promise<void> {
   try {
@@ -460,7 +464,6 @@ export async function bootstrapUser(
     await injectIdbClear(page);
     await gotoWebApp(page, appUrl, appReadyTimeoutMs);
     await ensureWindowFitsViewport(page, 640, 1000);
-    await afterLoad();
   });
   await timedStep('⏱ bootstrap: name + hub barrier', async () => {
     await page.click('.nav-btn[data-view="settings"]');
@@ -469,11 +472,10 @@ export async function bootstrapUser(
     await page.waitForSelector('#settings-stage-name-input', { timeout: appReadyTimeoutMs ?? E2E_ASSERT_TIMEOUT_MS });
     await page.fill('#settings-stage-name-input', stageName);
     await page.locator('#settings-stage-name-input').blur();
-    await afterNav();
     await expect
       .poll(
         () => page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.stageName ?? ''),
-        { timeout: appReadyTimeoutMs ?? E2E_ASSERT_TIMEOUT_MS },
+        { timeout: appReadyTimeoutMs ?? E2E_ASSERT_TIMEOUT_MS, intervals: BOOTSTRAP_POLL_INTERVALS },
       )
       .toBe(stageName);
     // Rename barrier: peers resolve this user's name through the hub's public user record
@@ -497,7 +499,7 @@ export async function bootstrapUser(
               return '';
             }
           }),
-        { timeout: appReadyTimeoutMs ?? E2E_ASSERT_TIMEOUT_MS },
+        { timeout: appReadyTimeoutMs ?? E2E_ASSERT_TIMEOUT_MS, intervals: BOOTSTRAP_POLL_INTERVALS },
       )
       .toBe(stageName);
     await expectCurrentUserIsOrdinaryUser(page, stageName);

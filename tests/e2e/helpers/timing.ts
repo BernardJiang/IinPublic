@@ -83,7 +83,9 @@ export async function waitForAppReady(
           const hasNav = Boolean(document.querySelector('.bottom-nav .nav-btn[data-view="chatrooms"]'));
           return hasUser && initialized && hasNav;
         }),
-      { timeout: timeoutMs, intervals: [200, 400, 800, 1200] },
+      // Short and flat: a new user's app is ready ~1 s after load, and the old 200/400/800/1200 ms
+      // steps saw it only at 1.4 s, or 2.6 s if it was ready at 1.5 s (every bootstrap, 2026-12-03).
+      { timeout: timeoutMs, intervals: [50, 100, 150, 200] },
     )
     .toBe(true);
 }

@@ -136,11 +136,29 @@ describe('a fresh device', () => {
     expect(await handle({ name: 'collection.snapshot', collection: 'myTalks' })).toEqual({ t1: { role: 'created' } });
   });
 
-  it('does not retain the fresh shortcut after a capabilities request', async () => {
+  it('a host that cannot see other writes (the phone node) ends the fresh state at the capability probe', async () => {
     const store = memoryGraphStore();
     await new CollectionStore(store).upsert('myTalks', { t1: { role: 'created' } });
-    const handle = createCoreHandler(store, { freshDevice: true, storeTouched: () => false });
+    const handle = createCoreHandler(store, { freshDevice: true });
     await handle({ name: 'core.capabilities' });
+    expect(await handle({ name: 'collection.snapshot', collection: 'myTalks' })).toEqual({ t1: { role: 'created' } });
+  });
+
+  // 2026-12-03: the probe and the durable adapters' claim come first; ending the fresh state on
+  // them made every new web user's start-up snapshots wait ~1.5 s on an empty store.
+  it('a watched host stays fresh through the capability probe and the claim of pending work', async () => {
+    const store = memoryGraphStore();
+    const childKeys = jest.spyOn(store, 'childKeys');
+    let touched = false;
+    const handle = createCoreHandler(store, { freshDevice: true, storeTouched: () => touched });
+    expect(await handle({ name: 'core.capabilities' })).toMatchObject({ features: expect.any(Array) });
+    expect(await handle({ name: 'domain.pending', consumerId: 'adapter-1' } as any)).toEqual([]);
+    expect(await handle({ name: 'collection.snapshot', collection: 'myTalks' })).toEqual({});
+    expect(await handle({ name: 'exchanges.snapshot' })).toEqual([]);
+    expect(childKeys).not.toHaveBeenCalled();
+    // Something arriving by another path (a Gun put) still ends it.
+    await new CollectionStore(store).upsert('myTalks', { t1: { role: 'created' } });
+    touched = true;
     expect(await handle({ name: 'collection.snapshot', collection: 'myTalks' })).toEqual({ t1: { role: 'created' } });
   });
 

@@ -101,6 +101,15 @@ const OFFER_MANY_CONCURRENCY = 3;
  */
 const LEAVES_STORE_UNTOUCHED = new Set<string>(['delivery.get', 'deviceGraph.setLocation']);
 
+/**
+ * Also kept fresh, but only by a host that reports writes reaching storage by other paths
+ * (`storeTouched`): the app's first requests are the capability probe and the durable adapters'
+ * claim of pending work. Ending the fresh state on them made every new web user's start-up
+ * snapshots wait ~1.5 s for records that were never written (2026-12-03). A host without
+ * `storeTouched` (the phone node) still ends it there.
+ */
+const LEAVES_WATCHED_STORE_UNTOUCHED = new Set<string>(['core.capabilities', 'domain.pending']);
+
 export function createCoreHandler(store: GraphStore, options: {
   freshDevice?: boolean;
   /** True once anything reached the store by another path than this handler (a host's Gun put). */
@@ -177,8 +186,11 @@ export function createCoreHandler(store: GraphStore, options: {
       if (request.name === 'private.keys') return [];
       // Nothing retired to erase in an empty store; the app sends this at start-up (OPEN-121).
       if (request.name === 'collection.eraseRetired') return { erased: 0 };
+      const watched = Boolean(options.storeTouched);
+      // No durable work is pending in an empty store.
+      if (watched && request.name === 'domain.pending') return [];
       // Any other request may write: storage holds something now.
-      if (!LEAVES_STORE_UNTOUCHED.has(request.name)) fresh = false;
+      if (!LEAVES_STORE_UNTOUCHED.has(request.name) && !(watched && LEAVES_WATCHED_STORE_UNTOUCHED.has(request.name))) fresh = false;
     }
     switch (request.name) {
       case 'core.capabilities':
