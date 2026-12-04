@@ -120,7 +120,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-SHELL-01 | Right after launch every tab and AppBar action responds within budget | ✅ `responsiveness/*` | ✅ `phone-path/10` (hung hub) | ✅ `native-app/41` |
 | J-PERM-01 | Permissions asked in one batch; camera / files / location each work or degrade cleanly | — (needs the Android shell) | — | ✅ `native-app/36`, `26`, `35` |
 | J-ERASE-01 | Erase this device: everything local is gone, after offering to sync first | ✅ `stage1/72`, `stage2/72-sync-before-erase` | ✅ `phone-path/23` (handoff to the other phone gates erase; erased phone gets a new identity, 2026-11-29; and lists none of the old person's Talks — the node's store was not wiped before 2026-12-03) | — |
-| J-WEBKIT-01 | WebKit user: first start, Talk, match and chat through the UI, writing and answering | ✅ `browser-matrix/04` (with a Chromium peer; WebKit ↔ WebKit opt-in, see its .md) | — | — |
+| J-WEBKIT-01 | WebKit user: first start, Talk, match and chat through the UI, writing and answering | ✅ `browser-matrix/04` (with a Chromium peer, and WebKit ↔ WebKit through the hub's TURN relay with a local TURN server, 2026-12-03; `npm run test:e2e:mixed-browsers`, not in test:all) | — | — |
 
 ### Gaps worth filling next (in order; OPEN-121, 2026-11-26)
 
@@ -134,9 +134,11 @@ cheapest first, each checked on the other user's side:
 3. **Web:** ~~J-PLACE-02..06~~ (`stage2/99`, shared journey `journeys/place-journey.ts`, 2026-11-28), ~~J-ANS-01~~
    (`stage2/99-delete-answer-journey`), ~~J-CHAT-04~~ (`stage2/99-talk-match-chat-journey`), 2026-11-28,
    the same journey bodies as the phone path and real phones.
-4. **Phone runtime without UI:** more portable core contracts (`npm run test:android:coverage`:
-   5 of 280 candidates implemented).
-5. **WebKit:** a few key journeys (start, Talk + match, chat) as the iPhone stand-in.
+4. **Phone runtime without UI:** the unit files themselves run on phones (200 files, 1,866 tests,
+   2026-12-03; `docs/testing/android-core-test-plan.md`); what stays host-only is listed with a
+   reason in `src/test/support/portable-jest/suites.json`.
+5. ~~**WebKit:** a few key journeys (start, Talk + match, chat) as the iPhone stand-in~~ (`browser-matrix/04`;
+   WebKit ↔ WebKit through TURN since 2026-12-03).
 
 ## Rules for new tests
 

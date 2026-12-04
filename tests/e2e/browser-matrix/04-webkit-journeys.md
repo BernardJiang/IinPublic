@@ -6,10 +6,13 @@ through the UI against a Chromium peer, twice: once writing the Talk, once answe
 checks the broadcast, the matching answer, the conversation and the direct link, a message on the
 other screen and the DM speed checks. (`00-chromium-webkit-talk` uses a shortcut match.)
 
-**WebKit ↔ WebKit is opt-in (`E2E_WEBKIT_PAIR=1`) and skipped by default.** Two headless WebKit
-instances on one host never connected their WebRTC link (2026-11-29, every attempt timed out after
-~9 s): WebKit offers only mDNS-hidden host candidates and has no switch to show real ones, and the
-test hub has no TURN server. It needs a TURN server or two hosts. A skip is not a pass.
+**WebKit ↔ WebKit goes through a TURN relay (2026-12-03).** Two headless WebKits on one host never
+connect directly (WebKit offers only mDNS-hidden host candidates, with no switch to show real ones).
+The third test starts a TURN server on loopback (`tests/e2e/helpers/local-turn-server.ts`, node-turn)
+that checks credentials the way production coturn does (`use-auth-secret`). In mixed-browser runs
+the hub mints them (`TURN_SHARED_SECRET`/`TURN_SERVER_HOST` from playwright.config.ts), and the
+pages fetch them (`?e2e_hub_turn=1`, e2e builds only). The test fails if the hub has no TURN server
+configured or if no relay allocation was ever made, so it also covers the app's TURN path.
 
 Desktop WebKit stands in for an iPhone only; it is not native iPhone qualification (OPEN-21).
 

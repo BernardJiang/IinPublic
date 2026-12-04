@@ -336,7 +336,10 @@ async function resolveDefaultIceServers(apiBase: string): Promise<RTCIceServer[]
   // fetch would only add latency and a network dependency E2E specs don't need.
   const e2eOverride = typeof process !== 'undefined' ? process.env.E2E_WEBRTC_ICE_SERVERS : undefined;
   const sameMachineE2e = typeof process !== 'undefined' && process.env.DISABLE_HMR === 'true';
-  if ((e2eOverride && e2eOverride.trim()) || sameMachineE2e) return base;
+  // …unless the spec asks for the hub's TURN path (`?e2e_hub_turn=1`, e2e builds only): two WebKits
+  // on one host connect only through a relay (browser-matrix/04, with a local TURN server).
+  const hubTurnE2e = sameMachineE2e && typeof location !== 'undefined' && /[?&]e2e_hub_turn=1\b/.test(String(location.search || ''));
+  if ((e2eOverride && e2eOverride.trim()) || (sameMachineE2e && !hubTurnE2e)) return base;
 
   const now = Date.now();
   if (cachedTurnServer && cachedTurnServer.expiresAtMs > now) {
