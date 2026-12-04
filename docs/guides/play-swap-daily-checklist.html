@@ -25,6 +25,7 @@
   th.app, td.app { width: 170px; }
   img { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   td.off { background: var(--off); }
+  tr.stopped td.app, tr.stopped td.note { color: #999; text-decoration: line-through; }
   tr.group td { background: var(--head); font-weight: 600; }
   .foot { margin-top: 8px; color: var(--muted); font-size: 10px; }
   .foot b { color: var(--ink); }
@@ -71,7 +72,7 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
 
   // Days from Nov 27 to Dec 15, 2026.
   const days = [];
-  for (let d = new Date(2026, 10, 27); d <= new Date(2026, 11, 15); d.setDate(d.getDate() + 1)) days.push(new Date(d));
+  for (let d = new Date(2026, 10, 27); d <= new Date(2026, 11, 17); d.setDate(d.getDate() + 1)) days.push(new Date(d));
   const wk = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   const mo = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
@@ -83,6 +84,7 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
     '11-30': 'all',
     '12-1': 'all',
     '12-2': 'all',
+    '12-3': 'all',
   };
   const key = d => `${d.getMonth() + 1}-${d.getDate()}`;
   const isDone = (name, d) => {
@@ -92,32 +94,44 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
     return Array.isArray(v) && v.includes(name);
   };
 
+  // First day each app was opened (month index, day); no ticks before it. Apps not listed
+  // started on or before the first column.
+  const starts = {
+    'Kara Yol Yardım': [10, 29],
+    '50Bar': [10, 30], 'SEPINDAR': [10, 30], 'Microbe Arena': [10, 30], 'Korzina': [10, 30],
+    'LaserCost': [10, 30], 'Mayak': [10, 30], 'NotaMe': [10, 30], 'N.E.P. Tune': [10, 30],
+    'Preview App': [10, 30],
+    'Dance Feed': [11, 1],
+    'ChaseChess': [11, 2],
+    'Kalesar': [11, 3],
+  };
+
   // [name, last day (month index, day) or null for blank rows, note]
   const groups = [
-    ['Started Nov 26: keep until Dec 10', [
-      ['Veamcast', [11, 10], ''],
-      ['Jamiyatna (Gam3eyna)', [11, 10], 'Arabic'],
-      ['SIMBAD Scout', [11, 10], 'skip card prompt'],
-      ['Arena Forge Pro', [11, 10], 'Turkish'],
+    ['Started Nov 26: keep until Dec 14 (extended from Dec 10)', [
+      ['Veamcast', [11, 14], ''],
+      ['Jamiyatna (Gam3eyna)', [11, 14], 'Arabic'],
+      ['SIMBAD Scout', [11, 3], 'STOPPED 12-3: never joined our test; skip card prompt'],
+      ['Arena Forge Pro', [11, 3], 'STOPPED 12-3: never joined our test; Turkish'],
     ]],
-    ['Started Nov 27: keep until Dec 11', [
-      ['SnowBump 3D', [11, 11], 'game'],
-      ['Runedex', [11, 11], ''],
-      ['Driver Money', [11, 11], ''],
-      ['Bankometrik', [11, 11], 'football scores'],
-      ['MEKNARO', [11, 11], ''],
-      ['Iconmingo', [11, 11], 'drawing'],
-      ['TUTU Sticker Workshop', [11, 11], 'Chinese OK'],
-      ['Wagdoku', [11, 11], 'puzzle'],
-      ['Rillbloom', [11, 11], 'puzzle'],
-      ['Sword & Forge', [11, 11], 'idle game'],
-      ['BOOM', [11, 11], 'video app'],
-      ['Duda Inútil', [11, 11], 'Spanish: vote once'],
-      ['GramaCrucis', [11, 11], 'English crossword'],
-      ['My Salah & Quran', [11, 10], 'TopTier, optional; from Nov 26'],
+    ['Started Nov 27: keep until Dec 14 (extended from Dec 11)', [
+      ['SnowBump 3D', [11, 14], 'game'],
+      ['Runedex', [11, 14], ''],
+      ['Driver Money', [11, 3], 'STOPPED 12-3: never joined our test'],
+      ['Bankometrik', [11, 3], 'STOPPED 12-3: never joined our test; football scores'],
+      ['MEKNARO', [11, 3], 'STOPPED 12-3: never joined our test'],
+      ['Iconmingo', [11, 3], 'STOPPED 12-3: never joined our test; drawing'],
+      ['TUTU Sticker Workshop', [11, 14], 'Chinese OK'],
+      ['Wagdoku', [11, 3], 'STOPPED 12-3: never joined our test; puzzle'],
+      ['Rillbloom', [11, 3], 'STOPPED 12-3: never joined our test; puzzle'],
+      ['Sword & Forge', [11, 14], 'idle game'],
+      ['BOOM', [11, 14], 'video app'],
+      ['Duda Inútil', [11, 14], 'Spanish: vote once'],
+      ['GramaCrucis', [11, 3], 'STOPPED 12-3: never joined our test; English crossword'],
+      ['My Salah & Quran', [11, 14], 'TopTier, optional; from Nov 26'],
     ]],
     ['Started Nov 29: keep until Dec 13', [
-      ['Kara Yol Yardım', [11, 13], 'roadside app; Turkish'],
+      ['Kara Yol Yardım', [11, 3], 'STOPPED 12-3: never joined our test; roadside app; Turkish'],
     ]],
     ['Start Dec 1: keep until Dec 15', [
       ['50Bar', [11, 15], 'dive currents; install first'],
@@ -133,6 +147,9 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
     ]],
     ['Start Dec 2: keep until Dec 16', [
       ['ChaseChess', [11, 16], 'chess; play a few minutes daily (QUESTORCH)'],
+    ]],
+    ['Start Dec 3: keep until Dec 17', [
+      ['Kalesar', [11, 17], 'BY GameWorks (SnowBump); tower defense, Turkish/English'],
     ]],
     ['Waiting / new swaps', [
       ['Rato de Feira', null, 'wait: email added'],
@@ -152,9 +169,13 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
     body.insertAdjacentHTML('beforeend', `<tr class="group"><td colspan="${cols}">${title}</td></tr>`);
     for (const [name, last, note] of apps) {
       const end = last ? new Date(2026, last[0], last[1]) : null;
-      const cells = days.map(d => `<td class="box${end && d > end ? ' off' : ''}">${end && isDone(name, d) ? '✓' : ''}</td>`).join('');
+      const start = starts[name] ? new Date(2026, starts[name][0], starts[name][1]) : null;
+      const cells = days.map(d => {
+        const off = (end && d > end) || (start && d < start);
+        return `<td class="box${off ? ' off' : ''}">${end && !off && isDone(name, d) ? '✓' : ''}</td>`;
+      }).join('');
       body.insertAdjacentHTML('beforeend',
-        `<tr><td class="app">${iconUrl(name) ? `<img src="${iconUrl(name)}" alt="">` : '<span class="noicon"></span>'}${name}</td><td class="note">${note}</td>${cells}<td class="fb"></td></tr>`);
+        `<tr${note.startsWith('STOPPED') ? ' class="stopped"' : ''}><td class="app">${iconUrl(name) ? `<img src="${iconUrl(name)}" alt="">` : '<span class="noicon"></span>'}${name}</td><td class="note">${note}</td>${cells}<td class="fb"></td></tr>`);
     }
   }
   // Month labels on the first day of each month in the header.

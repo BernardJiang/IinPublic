@@ -22,27 +22,28 @@ SHOTS="$HOME/Downloads/twelve-testers-screenshots/$(date +%Y-%m-%d)"
 #                                          ttfull (Twelve Testers, full-screen app: screenshot the
 #                                          recent-apps view, which shows the clock)
 APPS="
-com.veamcast.mobile|Veamcast|1210|-
-com.toptierapps.dawwara|Jamiyatna (Gam3eyna)|1210|-
-com.simbadscout|SIMBAD Scout|1210|-
-com.arenaforgepro.game|Arena Forge Pro|1210|-
-com.toptierapps.kidsdeen|My Salah & Quran|1210|-
-com.bygameworks.snowbump|SnowBump 3D|1211|-
-com.josha.runedex|Runedex|1211|-
-com.drivermoney.app|Driver Money|1211|-
-com.bankometrik.app|Bankometrik|1211|-
-lt.meknaro.app|MEKNARO|1211|-
-com.iconmingo.app|Iconmingo|1211|-
-com.tutustudio.stickerfactory|TUTU Sticker Workshop|1211|-
-com.fidovasoft.wagdoku|Wagdoku|1211|-
-com.fidovasoft.rillbloom|Rillbloom|1211|-
-com.gencoglugames.swordandforge|Sword & Forge|1211|-
-com.boomhubs.boom|BOOM|1211|-
-net.azprojs.vayadilema|Duda Inútil|1211|-
-com.programadorweb.gramacrucis|GramaCrucis|1211|-
-com.karayolyardim.karayolyardim_mobile|Kara Yol Yardım|1213|-
+com.veamcast.mobile|Veamcast|1214|-
+com.toptierapps.dawwara|Jamiyatna (Gam3eyna)|1214|-
+com.simbadscout|SIMBAD Scout|1203|-
+com.arenaforgepro.game|Arena Forge Pro|1203|-
+com.toptierapps.kidsdeen|My Salah & Quran|1214|-
+com.bygameworks.snowbump|SnowBump 3D|1214|-
+com.josha.runedex|Runedex|1214|-
+com.drivermoney.app|Driver Money|1203|-
+com.bankometrik.app|Bankometrik|1203|-
+lt.meknaro.app|MEKNARO|1203|-
+com.iconmingo.app|Iconmingo|1203|-
+com.tutustudio.stickerfactory|TUTU Sticker Workshop|1214|-
+com.fidovasoft.wagdoku|Wagdoku|1203|-
+com.fidovasoft.rillbloom|Rillbloom|1203|-
+com.gencoglugames.swordandforge|Sword & Forge|1214|-
+com.boomhubs.boom|BOOM|1214|-
+net.azprojs.vayadilema|Duda Inútil|1214|-
+com.programadorweb.gramacrucis|GramaCrucis|1203|-
+com.karayolyardim.karayolyardim_mobile|Kara Yol Yardım|1203|-
 app.fiftybar|50Bar|1215|-
 com.questorch.chasechess|ChaseChess|1216|-
+com.bygameworks.kingdomdefense|Kalesar: Castle Defense|1217|-
 com.sepindar.sepindar_app|SEPINDAR|1215|-
 com.iinpublic.app|IinPublic (ours)|1231|-
 io.github.andyly00.korzina|Korzina|1215|tt
