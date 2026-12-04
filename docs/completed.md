@@ -12674,3 +12674,11 @@ shared scenario together, surfaced broadcast errors, and stabilized the localize
 The four-user taxi test now budgets for its sequential bootstraps. Focused browser checks and a
 full local dirty-tree run passed; skips and unresolved intermittent causes are recorded in
 `docs/architecture/architecture-improvements-todo.md`.
+
+## 2026-12-03 — Partial journal write recovery
+
+Prevented a current host from claiming an orphan or mismatched intent after an incomplete command
+write, and wait for failed write batches to settle before a retry. Real Radisk and both browser
+worker modes passed restart tests, and embedded-node, mixed-version and full local suite checks
+passed. Older-host behavior, orphan retention and uncertain late-write availability remain open;
+see `docs/architecture/architecture-improvements-todo.md`.

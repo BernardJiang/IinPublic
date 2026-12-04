@@ -61,6 +61,11 @@ its ID.
   A subsequent full dirty-tree run passed on 2026-12-03, including those browser phases and
   phone-path; see `test-logs/run-20261203-215930-95490.8qwG49/` and the architecture backlog
   for skips, teardown warning and remaining compatibility/physical qualification.
+  The follow-on audit fixed a reproduced orphan-intent claim after partial journal writes;
+  focused real-host checks, opt-in mixed-version journeys and a full dirty-tree run passed.
+  A later aggregate-only diagnostic addition passed focused host and mixed-version checks; it
+  was not included in that full run. See `test-logs/run-20261203-224710-14190.xCZgHY/` and the
+  architecture backlog for limits.
 
 - [ ] **OPEN-121 follow-on — Comprehensive end-to-end qualification (2026-11-29).** Extend the
   existing test-speed and coverage work below; this is not a claim that the earlier journeys are

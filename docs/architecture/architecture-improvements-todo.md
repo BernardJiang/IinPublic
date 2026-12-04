@@ -20,6 +20,33 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- On 2026-12-03, a focused test reproduced a partial-write bug: if intent writes succeeded but
+  the command record failed, a later shorter command using the same ID could make an extra old
+  intent claimable. Claims now require the committed ID/index and matching canonical effect
+  payload; a failed write batch settles before the command lane accepts another attempt. This
+  also blocks dispatch of an overwritten mismatched payload. Inert orphan records remain on disk,
+  and old hosts do not enforce the new checks. A late, uncertain storage write may still overwrite
+  a valid intent and prevent its recovery; this fix does not guarantee availability or repair.
+- Focused kernel and adapter tests passed 52 cases; the real Radisk restart integration passed both
+  the prior partial-write test and the new shorter-command/orphan test. Shared and dedicated worker
+  restart tests passed both cases. The embedded-node recovery journey and two opt-in mixed-version
+  journeys passed using current dirty build `b47a401c` plus the kernel change and the previously
+  built `fe650875` legacy test artifact (`/tmp/iinpublic-kernel-phone-20261203.log`). This covers
+  the tested upgrade/downgrade and peer exchange, not old-host enforcement of the new check.
+- Full `npm run test:all` on that dirty tree passed in 27m25s: type, lint, 4,142 unit tests
+  (15 skipped), light (351 passed, 22 skipped), stage-5, matrix, heavy staged, mesh,
+  cross-browser, isolated, mass and phone-path (34 passed, two mixed-version skips). Jest reported
+  a worker requiring forced exit. Logs and reports are in
+  `test-logs/run-20261203-224710-14190.xCZgHY/`. The test build was local and is not release
+  provenance or physical-device qualification. That run preceded the diagnostic addition below.
+- Aggregate diagnostics now count uncommitted and mismatched records within the bounded scan
+  without returning identifiers or payloads. A normal in-progress write can temporarily appear
+  uncommitted, and older hosts omit the new field. Focused kernel, adapter and Radisk tests passed
+  54 cases, type checking and lint passed, and both worker modes passed restart and diagnostic
+  checks. Embedded-node recovery and the same two mixed-version journeys passed again on the
+  final code (`/tmp/iinpublic-domain-diagnostics-phone.log`). The additional diagnostic change
+  has not had a separate full-suite run.
+
 - Full `npm run test:all` on 2026-12-03, on the dirty tree based on `70b1d729` including the
   Nearby lifecycle and browser-test follow-ups, passed in 26m54s. Type and lint passed; Jest
   passed 4,138 tests with 15 skipped and reported a worker needing forced exit. Light passed

@@ -13,7 +13,7 @@ const express = require('express');
 const request = require('supertest');
 const path = require('path');
 const { gunGraphStore } = require('./src/core/graph-store.ts');
-const { DOMAIN_INTENTS_PATH } = require('./src/core/domain-command-kernel.ts');
+const { DOMAIN_COMMANDS_PATH, DOMAIN_INTENTS_PATH } = require('./src/core/domain-command-kernel.ts');
 const { registerCoreRoutes } = require('./src/server/routes/core-routes.ts');
 const [directory, phase] = process.argv.slice(1);
 const gun = makeGun({ file: path.join(directory, 'radata'), peers: [], multicast: false, axe: false, localStorage: false, until: 50, stats: false });
@@ -38,6 +38,19 @@ if (phase === 'interrupt') {
     return chain;
   };
 }
+if (phase === 'orphan') {
+  const get = gun.get.bind(gun);
+  gun.get = (soul) => {
+    const chain = get(soul);
+    if (soul === DOMAIN_COMMANDS_PATH + '/' + encodeURIComponent('partial-test')) {
+      return new Proxy(chain, { get(target, key) {
+        if (key !== 'put') return Reflect.get(target, key);
+        return (_value, cb) => { cb({ err: 'injected command failure' }); return chain; };
+      } });
+    }
+    return chain;
+  };
+}
 const store = gunGraphStore(gun, { missWaitMs: 0 });
 const token = 'a'.repeat(64);
 const app = express();
@@ -56,13 +69,13 @@ const command = {
   ],
 };
 (async () => {
-  if (phase === 'interrupt') {
+  if (phase === 'interrupt' || phase === 'orphan') {
     let error = '';
     try { await core({ name: 'domain.execute', command }); } catch (e) { error = e.message; }
     process.stdout.write(JSON.stringify({ error, written: await store.childKeys(DOMAIN_INTENTS_PATH) }));
   } else {
     const before = await core({ name: 'domain.pending', consumerId: 'reader' });
-    const result = await core({ name: 'domain.execute', command });
+    const result = await core({ name: 'domain.execute', command: phase === 'restart-shorter' ? { ...command, intents: [command.intents[0]] } : command });
     const after = await core({ name: 'domain.pending', consumerId: 'reader' });
     process.stdout.write(JSON.stringify({ before: before.length, replayed: result.replayed, kinds: after.map((i) => i.kind).sort() }));
   }
@@ -79,6 +92,19 @@ describe('domain journal with Radisk', () => {
     try {
       expect(run('interrupt')).toEqual({ error: 'injected write failure', written: ['partial-test%3A0'] });
       expect(run('restart')).toEqual({ before: 0, replayed: false, kinds: ['mailbox.deliver', 'nearby.apply'] });
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  }, 65_000);
+
+  it('does not recover an old extra intent after a shorter command commits', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'domain-radisk-orphan-'));
+    const run = (phase: string) => JSON.parse(execFileSync(process.execPath, ['--require', 'tsx/cjs', '-e', SCRIPT, directory, phase], {
+      cwd: path.resolve(__dirname, '../../..'), encoding: 'utf8', timeout: 30_000,
+    }));
+    try {
+      expect(run('orphan')).toEqual({ error: 'injected command failure', written: ['partial-test%3A0', 'partial-test%3A1'] });
+      expect(run('restart-shorter')).toEqual({ before: 0, replayed: false, kinds: ['mailbox.deliver'] });
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
     }

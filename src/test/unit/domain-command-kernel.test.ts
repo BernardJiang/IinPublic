@@ -252,6 +252,69 @@ describe('DomainCommandKernel', () => {
     await expect(kernel.execute(command())).rejects.toThrow('disk full');
     expect(await base.childKeys(DOMAIN_INTENTS_PATH)).toHaveLength(2);
     await expect(kernel.pending({ consumerId: 'runner', now: 1_000 })).resolves.toEqual([]);
+    expect((await kernel.diagnostics()).invalidRecords).toEqual({ uncommitted: 2, mismatched: 0 });
+  });
+
+  it('does not claim leftover intents absent from a later committed command', async () => {
+    const base = memoryGraphStore();
+    const failing: GraphStore = { ...base, put: async (path, value) => {
+      if (path.startsWith(`${DOMAIN_COMMANDS_PATH}/`)) throw new Error('disk full');
+      await base.put(path, value);
+    } };
+    await expect(new DomainCommandKernel(failing, () => 1_000).execute(command())).rejects.toThrow('disk full');
+    const restarted = new DomainCommandKernel(base, () => 2_000);
+    await restarted.execute(command({ intents: [command().intents[0]!] }));
+    const claimed = await restarted.pending({ consumerId: 'runner' });
+    expect(claimed.map((intent) => intent.intentId)).toEqual(['cmd-1:0']);
+    await expect(restarted.pending({ consumerId: 'other', intentId: 'cmd-1:1' })).resolves.toEqual([]);
+    expect((await restarted.diagnostics()).invalidRecords).toEqual({ uncommitted: 0, mismatched: 1 });
+  });
+
+  it('does not claim an intent whose stored payload differs from the committed command', async () => {
+    const store = memoryGraphStore();
+    const kernel = new DomainCommandKernel(store, () => 1_000);
+    await kernel.execute(command({ intents: [command().intents[0]!] }));
+    const path = `${DOMAIN_INTENTS_PATH}/${encodeURIComponent('cmd-1:0')}`;
+    const intent = JSON.parse(String((await store.get(path))?.json));
+    intent.envelope = { ciphertext: 'stale' };
+    await store.put(path, { json: JSON.stringify(intent) });
+    await expect(kernel.pending({ consumerId: 'runner' })).resolves.toEqual([]);
+    const report = await kernel.diagnostics();
+    expect(report.invalidRecords).toEqual({ uncommitted: 0, mismatched: 1 });
+    expect(JSON.stringify(report)).not.toContain('stale');
+  });
+
+  it('waits for all failed-command writes to settle before accepting a retry', async () => {
+    const base = memoryGraphStore();
+    let release!: () => void;
+    let entered!: () => void;
+    const blocked = new Promise<void>((resolve) => { release = resolve; });
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    let failing = true;
+    const store: GraphStore = { ...base, put: async (path, value) => {
+      if (failing && path === `${DOMAIN_INTENTS_PATH}/${encodeURIComponent('cmd-1:0')}`) {
+        entered();
+        await blocked;
+      } else if (failing && path === `${DOMAIN_INTENTS_PATH}/${encodeURIComponent('cmd-1:1')}`) {
+        throw new Error('disk full');
+      }
+      await base.put(path, value);
+    } };
+    const kernel = new DomainCommandKernel(store, () => 1_000);
+    const first = kernel.execute(command()).then(() => 'ok', () => 'failed');
+    await started;
+    let finished = false;
+    void first.then(() => { finished = true; });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const finishedBeforeRelease = finished;
+    failing = false;
+    const retry = kernel.execute(command({ intents: [{ kind: 'mailbox.deliver', recipientId: 'p1', envelope: { ciphertext: 'new' } }] }));
+    release();
+    expect(await first).toBe('failed');
+    expect(finishedBeforeRelease).toBe(false);
+    await retry;
+    const [intent] = await kernel.pending({ consumerId: 'runner' });
+    expect(intent).toEqual(expect.objectContaining({ envelope: { ciphertext: 'new' } }));
   });
 
   it('repairs partial intent writes on retry after the host restarts', async () => {

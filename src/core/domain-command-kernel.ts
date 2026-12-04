@@ -63,6 +63,8 @@ export type DomainDiagnostics = {
   oldestPendingAgeMs: number | null;
   unknownPendingAgeCount: number;
   oldestPendingSinceUpdateMs: number | null;
+  /** Optional for older hosts; counts only within the bounded scan, without identifiers. */
+  invalidRecords?: { uncommitted: number; mismatched: number };
   errors: { timeout: number; network: number; other: number };
 };
 
@@ -111,6 +113,26 @@ function decode<T>(node: Record<string, unknown> | null): T | null {
   catch { return null; }
 }
 
+const intentMetadata = new Set([
+  'version', 'intentId', 'commandId', 'index', 'state', 'attempts', 'availableAt',
+  'leaseOwner', 'leaseUntil', 'lastError', 'createdAt', 'updatedAt',
+]);
+
+/** Only a committed command can authorize this exact persisted effect. */
+function matchesCommittedIntent(command: CommandRecord, intent: DomainIntent): boolean {
+  if (!Array.isArray(command.intentIds) || !Number.isInteger(intent.index) || intent.index < 0
+    || command.intentIds[intent.index] !== intent.intentId) return false;
+  try {
+    const input = JSON.parse(command.inputJson) as DomainCommand;
+    const expected = Array.isArray(input.intents) ? input.intents[intent.index] : undefined;
+    if (!expected || typeof expected !== 'object') return false;
+    const draft = Object.fromEntries(Object.entries(intent).filter(([key]) => !intentMetadata.has(key)));
+    return canonicalDomainJson(draft) === canonicalDomainJson(expected);
+  } catch {
+    return false;
+  }
+}
+
 function assertId(name: string, value: string): void {
   if (!/^[A-Za-z0-9._:@/-]{1,240}$/.test(value)) throw new Error(`${name} is invalid`);
 }
@@ -139,6 +161,7 @@ export class DomainCommandKernel {
       states: { pending: 0, 'in-flight': 0, succeeded: 0, abandoned: 0 },
       activeLeases: 0, expiredLeases: 0, distinctLeaseOwners: 0, maxAttempts: 0,
       oldestPendingAgeMs: null, unknownPendingAgeCount: 0, oldestPendingSinceUpdateMs: null,
+      invalidRecords: { uncommitted: 0, mismatched: 0 },
       errors: { timeout: 0, network: 0, other: 0 },
     };
     const owners = new Set<string>();
@@ -146,7 +169,8 @@ export class DomainCommandKernel {
       const intent = decode<DomainIntent>(await this.store.get(`${DOMAIN_INTENTS_PATH}/${key}`));
       if (!intent || intent.version !== 1 || !Object.prototype.hasOwnProperty.call(result.states, intent.state)) continue;
       const command = await this.readCommand(intent.commandId);
-      if (!command || !command.intentIds.includes(intent.intentId)) continue;
+      if (!command) { result.invalidRecords!.uncommitted += 1; continue; }
+      if (!matchesCommittedIntent(command, intent)) { result.invalidRecords!.mismatched += 1; continue; }
       result.scanned += 1;
       result.states[intent.state] += 1;
       result.maxAttempts = Math.max(result.maxAttempts, Number(intent.attempts) || 0);
@@ -217,7 +241,9 @@ export class DomainCommandKernel {
     }));
     // Intents are inert until their ready command record exists. A crash between these writes and
     // the command write leaves harmless records that the same idempotent retry overwrites.
-    await Promise.all(intents.map((intent) => this.writeIntent(intent)));
+    const writes = await Promise.allSettled(intents.map((intent) => this.writeIntent(intent)));
+    const failed = writes.find((write): write is PromiseRejectedResult => write.status === 'rejected');
+    if (failed) throw failed.reason;
     const record: CommandRecord = {
       version: 1,
       commandId: command.commandId,
@@ -294,7 +320,9 @@ export class DomainCommandKernel {
           || (intent.state === 'in-flight' && Number(intent.leaseUntil ?? 0) <= at);
         if (!available || intent.availableAt > at) return null;
         const command = await this.readCommand(intent.commandId);
-        if (!command || command.state !== 'ready') return null;
+        // A failed earlier write may leave extra intents behind. A subsequent command
+        // with the same ID can only authorize the intents in its committed record.
+        if (!command || command.state !== 'ready' || !matchesCommittedIntent(command, intent)) return null;
         const leased: DomainIntent = {
           ...intent,
           state: 'in-flight',

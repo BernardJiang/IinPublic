@@ -135,7 +135,7 @@ for (const dedicated of [false, true]) {
   });
 }
 
-for (const dedicated of [false, true]) test(`${dedicated ? 'a dedicated' : 'a shared'} worker repairs a partial journal write after restart`, async ({ browser, baseURL }) => {
+for (const dedicated of [false, true]) for (const orphan of [false, true]) test(`${dedicated ? 'a dedicated' : 'a shared'} worker ${orphan ? 'ignores an extra uncommitted intent' : 'repairs a partial journal write'} after restart`, async ({ browser, baseURL }) => {
   test.setTimeout(120_000);
   const context = await browser.newContext();
   await context.route('**/core-test.html', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Core recovery test</title>' }));
@@ -162,7 +162,11 @@ for (const dedicated of [false, true]) test(`${dedicated ? 'a dedicated' : 'a sh
           const firstDone = new Promise((resolve) => { firstWritten = resolve; });
           gun.get = (soul) => {
             const chain = get(soul);
-            if (soul === index + '/worker-partial%3A1') return {
+            if (${orphan} && soul === 'local/domainCommands/worker-partial') return new Proxy(chain, {get(target, key) {
+              if (key !== 'put') return Reflect.get(target, key);
+              return (_value, cb) => { cb({err: 'injected write failure'}); return chain; };
+            }});
+            if (!${orphan} && soul === index + '/worker-partial%3A1') return {
               put: (_value, cb) => { firstDone.then(() => cb({err: 'injected write failure'})); return chain; },
             };
             if (soul !== index) return chain;
@@ -190,17 +194,17 @@ for (const dedicated of [false, true]) test(`${dedicated ? 'a dedicated' : 'a sh
       ],
     };
     await expect(core(first, { name: 'domain.execute', command })).rejects.toThrow('injected write failure');
-    // Confirm the first record actually reached IndexedDB before terminating the worker.
-    await expect.poll(() => first.evaluate(async () => new Promise<boolean>((resolve) => {
+    // Confirm the relevant record actually reached IndexedDB before terminating the worker.
+    await expect.poll(() => first.evaluate(async (index) => new Promise<boolean>((resolve) => {
       const opened = indexedDB.open('gun-idb');
       opened.onerror = () => resolve(false);
       opened.onsuccess = () => {
         const db = opened.result;
         const read = db.transaction('nodes', 'readonly').objectStore('nodes').getAll();
         read.onerror = () => { db.close(); resolve(false); };
-        read.onsuccess = () => { const found = JSON.stringify(read.result).includes('local/domainIntents/worker-partial%3A0'); db.close(); resolve(found); };
+        read.onsuccess = () => { const found = JSON.stringify(read.result).includes('local/domainIntents/worker-partial%3A' + index); db.close(); resolve(found); };
       };
-    })), { timeout: 15_000 }).toBe(true);
+    }), orphan ? 1 : 0), { timeout: 15_000 }).toBe(true);
     await first.evaluate(async (isDedicated) => {
       const bridge = (window as any).bridge;
       if (!isDedicated) {
@@ -212,9 +216,16 @@ for (const dedicated of [false, true]) test(`${dedicated ? 'a dedicated' : 'a sh
     await first.close();
     const restarted = await client(context, baseURL!, dedicated);
     expect(await core(restarted, { name: 'domain.pending', consumerId: 'reader' })).toEqual([]);
-    expect((await core(restarted, { name: 'domain.execute', command })).replayed).toBe(false);
+    const committed = orphan ? { ...command, intents: command.intents.slice(0, 1) } : command;
+    expect((await core(restarted, { name: 'domain.execute', command: committed })).replayed).toBe(false);
     const recovered = await core(restarted, { name: 'domain.pending', consumerId: 'reader' });
-    expect(recovered.map((item: any) => item.kind).sort()).toEqual(['mailbox.deliver', 'nearby.apply']);
+    expect(recovered.map((item: any) => item.kind).sort()).toEqual(orphan ? ['mailbox.deliver'] : ['mailbox.deliver', 'nearby.apply']);
+    if (orphan) {
+      expect(await core(restarted, { name: 'domain.pending', consumerId: 'other', intentId: 'worker-partial:1' })).toEqual([]);
+      const diagnostics = await core(restarted, { name: 'domain.diagnostics' });
+      expect(diagnostics.invalidRecords).toEqual({ uncommitted: 0, mismatched: 1 });
+      expect(JSON.stringify(diagnostics)).not.toContain('worker-partial');
+    }
   } finally { await context.close(); }
 });
 
