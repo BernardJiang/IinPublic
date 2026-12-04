@@ -1014,11 +1014,19 @@ export async function touchSwipeTalkRow(
   const x0 = box.x + box.width / 2;
   const y0 = box.y + box.height / 2;
   const step = direction === 'left' ? -10 : 10;
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] });
-  for (let i = 1; i <= 10; i++) {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + i * step, y: y0 }] });
-    await page.waitForTimeout(16);
+  // The welcome toast lands just after start-up (2026-12-03) and can sit over the row: a finger
+  // swipe went to the toast and was cancelled (stage1/83). Toasts let the gesture through, as for
+  // the mouse gestures.
+  const release = await ensurePointOnRow(page, row, x0, y0);
+  try {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] });
+    for (let i = 1; i <= 10; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + i * step, y: y0 }] });
+      await page.waitForTimeout(16);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally {
+    await release();
+    await cdp.detach().catch(() => undefined);
   }
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await cdp.detach().catch(() => undefined);
 }
