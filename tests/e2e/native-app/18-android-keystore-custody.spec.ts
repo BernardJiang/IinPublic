@@ -172,6 +172,16 @@ for (const serial of SERIALS) {
         expect(conflict).toContain('conflict');
         expect((await readBridge(user))!.read.pair).toEqual(originalPair);
 
+        // A record of this person in the device core, which on a phone is the embedded node's
+        // store, not the WebView's: the erase must remove it too (node wipe, 2026-12-03).
+        const markerId = `erase-marker-${Date.now()}`;
+        await user.window.evaluate((id) => {
+          (window as any).__iinpublic_collection_edit('myTalks', { set: { [id]: { title: 'Selling a bike before erase' } } });
+        }, markerId);
+        await expect.poll(() => user!.window.evaluate((id) => Boolean(((window as any).__iinpublic_collection?.('myTalks') ?? {})[id]), markerId),
+          { timeout: 20_000 }).toBe(true);
+        await user.window.waitForTimeout(2_000);
+
         // The user-visible erase flow must clear the OS bridge before reloading. The new boot
         // creates an unrelated SEA identity in native custody, never a lingering v1 WebView copy.
         await openEraseDevice(user.window);
@@ -182,6 +192,9 @@ for (const serial of SERIALS) {
         const afterErasePair = (await readBridge(user))!.read.pair;
         expect(afterErasePair.pub).not.toBe(originalPair.pub);
         expect(await user.window.evaluate(() => localStorage.getItem('iinpublic_key_custody_v1'))).toBeNull();
+        await user.window.waitForTimeout(3_000);
+        expect(await user.window.evaluate((id) => Boolean(((window as any).__iinpublic_collection?.('myTalks') ?? {})[id]), markerId),
+          'the erased phone still lists the previous person\'s Talk').toBe(false);
 
         // Preserve the exact installed APK in shell-owned temp storage so uninstall/reinstall
         // tests package semantics without another multi-minute USB transfer.

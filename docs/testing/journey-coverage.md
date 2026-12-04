@@ -119,7 +119,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-DM-02 | A DM arriving elsewhere shows a toast that opens it; the inbox lists senders | ✅ `stage2/73-dm-arrival-toast-navigation`, `78-dm-inbox-affordance`, `stage3/79` | ✅ `phone-path/21` (2026-11-29) | ◐ `test:android:dm` (timings only) |
 | J-SHELL-01 | Right after launch every tab and AppBar action responds within budget | ✅ `responsiveness/*` | ✅ `phone-path/10` (hung hub) | ✅ `native-app/41` |
 | J-PERM-01 | Permissions asked in one batch; camera / files / location each work or degrade cleanly | — (needs the Android shell) | — | ✅ `native-app/36`, `26`, `35` |
-| J-ERASE-01 | Erase this device: everything local is gone, after offering to sync first | ✅ `stage1/72`, `stage2/72-sync-before-erase` | ✅ `phone-path/23` (handoff to the other phone gates erase; erased phone gets a new identity, 2026-11-29; and lists none of the old person's Talks — the node's store was not wiped before 2026-12-03) | — |
+| J-ERASE-01 | Erase this device: everything local is gone, after offering to sync first | ✅ `stage1/72`, `stage2/72-sync-before-erase` | ✅ `phone-path/23` (handoff to the other phone gates erase; erased phone gets a new identity, 2026-11-29; and lists none of the old person's Talks — the node's store was not wiped before 2026-12-03) | ✅ `native-app/18` (a Talk added before the erase is gone after, 2026-12-04) |
 | J-WEBKIT-01 | WebKit user: first start, Talk, match and chat through the UI, writing and answering | ✅ `browser-matrix/04` (with a Chromium peer, and WebKit ↔ WebKit through the hub's TURN relay with a local TURN server, 2026-12-03; `npm run test:e2e:mixed-browsers`, not in test:all) | — | — |
 
 ### Gaps worth filling next (in order; OPEN-121, 2026-11-26)
