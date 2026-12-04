@@ -46,7 +46,9 @@
     "core-declined-retry.test.ts",
     "core-mailbox-delivery.test.ts",
     "core-mailbox-drain.test.ts",
+    "core-mailbox-envelope.test.ts",
     "core-my-talk-rules.test.ts",
+    "core-nearby-lifecycle-effects.test.ts",
     "core-pair-response-crypto.test.ts",
     "core-response-ingest-effects.test.ts",
     "core-response-ingest.test.ts",
@@ -57,6 +59,8 @@
     "core-runtime.test.ts",
     "core-sharing-audience.test.ts",
     "core-sharing-interests-index.test.ts",
+    "core-sharing-interests.test.ts",
+    "core-sharing-policy.test.ts",
     "core-tag-stats.test.ts",
     "core-talk-broadcast-effects.test.ts",
     "core-talk-intake.test.ts",
@@ -69,6 +73,7 @@
     "device-handoff.test.ts",
     "device-sync-authorization.test.ts",
     "device-sync-importer.test.ts",
+    "direct-p2p-conversation-transport.test.ts",
     "direct-talk-delivery-outbox.test.ts",
     "domain-capability-probe.test.ts",
     "domain-command-kernel.test.ts",
@@ -385,24 +390,8 @@
       "reason": "needs a DOM test environment"
     },
     {
-      "file": "core-mailbox-envelope.test.ts",
-      "reason": "test ids differ from host Jest: mailbox envelopes › acknowledges passive or retired payloads without a host effect: {\"kind\":\"talk-wake-v1\"}"
-    },
-    {
-      "file": "core-nearby-lifecycle-effects.test.ts",
-      "reason": "fails under the portable runtime in host Node as embedded Node 18: NearbyLifecycleEffects › retries a failed stop before creating a replacement runtime: Cannot read properties of undefined (reading '1')"
-    },
-    {
       "file": "core-node-host.test.ts",
       "reason": "imports a Node built-in"
-    },
-    {
-      "file": "core-sharing-interests.test.ts",
-      "reason": "fails under the portable runtime in host Node as embedded Node 18: device read interests at the network boundary › rejects unsolicited public records and accepts only requested ancestor fields: setTimeout.each is not a function"
-    },
-    {
-      "file": "core-sharing-policy.test.ts",
-      "reason": "fails under the portable runtime in host Node as embedded Node 18: the sharing policy › rejects remote private injection before real Gun storage, including batched network messages: setTimeout.each is not a function"
     },
     {
       "file": "core-storage.test.ts",
@@ -535,10 +524,6 @@
     {
       "file": "device-wipe-native-custody.test.ts",
       "reason": "needs a DOM test environment"
-    },
-    {
-      "file": "direct-p2p-conversation-transport.test.ts",
-      "reason": "fails under the portable runtime in host Node as embedded Node 18: DirectP2PConversationTransport (P2P-H) › starts the graph write first, shows an inbound message without waiting, and resolves once durable: Cannot read properties of undefined (reading '0')"
     },
     {
       "file": "dirty-word-editor.test.ts",
@@ -954,7 +939,7 @@
     },
     {
       "file": "remote-gun-rpc.test.ts",
-      "reason": "fails under the portable runtime in host Node as embedded Node 18: RemoteGun over the device Gun RPC › writes and reads back a node, and reports a missing one as undefined: Cannot read properties of undefined (reading 'name')"
+      "reason": "fails under the portable runtime in headless Chromium: RemoteGun over the device Gun RPC › writes and reads back a node, and reports a missing one as undefined: Cannot read properties of undefined (reading 'name')"
     },
     {
       "file": "render-list-progressively.test.ts",

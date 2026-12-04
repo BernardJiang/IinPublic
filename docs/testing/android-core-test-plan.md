@@ -168,6 +168,15 @@ stats dashboard) where a phone adds nothing. The order:
    - Coverage floor: `src/test/support/portable-jest/coverage-floor.json`; the host step fails on
      any drop below it. Every sweep ends with a per-phone coverage table
      (`playwright-report-android/coverage.md`).
+   - **Grown (2026-12-03): 194 files, 1,820 tests.** Three runtime gaps kept core files host-only:
+     the fake-timer restore left a bound copy of `setTimeout` without Gun's `setTimeout.each`, so
+     any later file loading Gun threw (`core-sharing-policy`, `core-sharing-interests`: what may
+     leave the device now runs on phones); `jest.fn` had no `mock.invocationCallOrder`
+     (`core-nearby-lifecycle-effects`); and `%p` titles were JSON, not Jest's pretty-format, so ids
+     differed (`core-mailbox-envelope`). `direct-p2p-conversation-transport` came along. Of the
+     other failures under the phone runtimes, all but those import page code (`src/web/`) that only
+     the WebView runs, where `crypto`, `CustomEvent` and HKDF exist; their embedded-Node failures do
+     not reach phones.
 2. **Two-phone journeys behind `TestActor` (done 2026-10-18):** `tests/e2e/journeys/` holds the
    bodies; phone-path/02 and /04 run them with host phone nodes and native-app/37 and /38 with two
    real phones (talk → answer → match → P2P chat; mismatch; block; leave). Planned scope: Talk delivery, answering, matching, the resulting

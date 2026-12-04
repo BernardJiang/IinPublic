@@ -79,6 +79,20 @@ function show(value: unknown): string {
   }
 }
 
+/** Jest's `%p` in a test title: pretty-format, one level deep (`{"a": 1, "b": [Object]}`). */
+function showTitleValue(value: unknown, depth = 0): string {
+  if (typeof value === 'string') return JSON.stringify(value);
+  if (value === null || value === undefined || typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (typeof value === 'bigint') return `${value}n`;
+  if (typeof value === 'function') return `[Function ${value.name || 'anonymous'}]`;
+  if (Array.isArray(value)) return depth >= 1 ? '[Array]' : `[${value.map((item) => showTitleValue(item, depth + 1)).join(', ')}]`;
+  if (typeof value === 'object') {
+    if (depth >= 1) return '[Object]';
+    return `{${Object.keys(value as object).sort().map((key) => `${JSON.stringify(key)}: ${showTitleValue((value as Record<string, unknown>)[key], depth + 1)}`).join(', ')}}`;
+  }
+  return String(value);
+}
+
 function clip(text: string): string {
   return text.length > 600 ? `${text.slice(0, 600)}…` : text;
 }
@@ -92,6 +106,7 @@ function formatEachName(template: string, args: unknown[], index: number): strin
     if (flag === 'd' || flag === 'i') return String(flag === 'i' ? Math.trunc(Number(value)) : Number(value));
     if (flag === 'f') return String(Number(value));
     if (flag === 's') return typeof value === 'string' ? value : show(value);
+    if (flag === 'p') return showTitleValue(value);
     return show(value);
   });
   if (args.length === 1 && args[0] && typeof args[0] === 'object' && !Array.isArray(args[0])) {

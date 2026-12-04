@@ -15,7 +15,7 @@ type MockResult = { type: 'return' | 'throw' | 'incomplete'; value: unknown };
 
 export type PortableMock = AnyFn & {
   _isMockFunction: true;
-  mock: { calls: unknown[][]; results: MockResult[]; instances: unknown[]; contexts: unknown[]; lastCall: unknown[] | undefined };
+  mock: { calls: unknown[][]; results: MockResult[]; instances: unknown[]; contexts: unknown[]; invocationCallOrder: number[]; lastCall: unknown[] | undefined };
   getMockName(): string;
   mockName(name: string): PortableMock;
   getMockImplementation(): AnyFn | undefined;
@@ -43,6 +43,24 @@ export const realTimers = {
   now: () => realTimers.Date.now(),
 };
 
+// The global functions themselves, put back by useRealTimers. Not the bound copies above: Gun hangs
+// helpers on the global `setTimeout` (`setTimeout.each`, `.turn`, `.hold`), and a bound copy left in
+// its place after one file's fake timers made every later file that loads Gun throw
+// "setTimeout.each is not a function" (core-sharing-policy, core-sharing-interests; 2026-12-03).
+const originalTimers = {
+  setTimeout: globalThis.setTimeout,
+  clearTimeout: globalThis.clearTimeout,
+  setInterval: globalThis.setInterval,
+  clearInterval: globalThis.clearInterval,
+};
+/** A fake timer function that keeps what libraries hung on the real one. */
+function withOwnProps<T extends AnyFn>(fake: T, real: unknown): T {
+  for (const key of Object.keys(real as object)) (fake as any)[key] = (real as any)[key];
+  return fake;
+}
+
+let invocationOrder = 0;
+
 const allMocks = new Set<PortableMock>();
 const restorers = new Map<PortableMock, () => void>();
 // The file a mock belongs to: the one loading (registration) or running when it was made.
@@ -61,10 +79,11 @@ export function fn(implementation?: AnyFn): PortableMock {
   let impl: AnyFn | undefined = implementation;
   let onceQueue: AnyFn[] = [];
   let name = 'jest.fn()';
-  const state: PortableMock['mock'] = { calls: [], results: [], instances: [], contexts: [], lastCall: undefined };
+  const state: PortableMock['mock'] = { calls: [], results: [], instances: [], contexts: [], invocationCallOrder: [], lastCall: undefined };
 
   const mock = function (this: unknown, ...args: unknown[]) {
     state.calls.push(args);
+    state.invocationCallOrder.push(++invocationOrder);
     state.lastCall = args;
     state.instances.push(this);
     state.contexts.push(this);
@@ -100,7 +119,7 @@ export function fn(implementation?: AnyFn): PortableMock {
     mockRejectedValueOnce: (value: unknown) => chain(() => { onceQueue.push(() => Promise.reject(value)); }),
     mockReturnThis: () => chain(() => { impl = function (this: unknown) { return this; }; }),
     mockClear: () => chain(() => {
-      state.calls = []; state.results = []; state.instances = []; state.contexts = []; state.lastCall = undefined;
+      state.calls = []; state.results = []; state.instances = []; state.contexts = []; state.invocationCallOrder = []; state.lastCall = undefined;
     }),
     mockReset: () => chain(() => {
       mock.mockClear();
@@ -233,8 +252,8 @@ export const timers = {
     if (clock) { clock.now = start; clock.timers.clear(); return; }
     clock = { now: start, timers: new Map(), nextId: 1, nextOrder: 0 };
     const g = globalThis as any;
-    g.setTimeout = (callback: AnyFn, delay?: unknown, ...args: unknown[]) => schedule(callback, delay, args, false);
-    g.setInterval = (callback: AnyFn, delay?: unknown, ...args: unknown[]) => schedule(callback, delay, args, true);
+    g.setTimeout = withOwnProps((callback: AnyFn, delay?: unknown, ...args: unknown[]) => schedule(callback, delay, args, false), originalTimers.setTimeout);
+    g.setInterval = withOwnProps((callback: AnyFn, delay?: unknown, ...args: unknown[]) => schedule(callback, delay, args, true), originalTimers.setInterval);
     g.clearTimeout = cancel;
     g.clearInterval = cancel;
     g.Date = makeFakeDate();
@@ -253,10 +272,10 @@ export const timers = {
     if (!clock) return;
     clock = null;
     const g = globalThis as any;
-    g.setTimeout = realTimers.setTimeout;
-    g.setInterval = realTimers.setInterval;
-    g.clearTimeout = realTimers.clearTimeout;
-    g.clearInterval = realTimers.clearInterval;
+    g.setTimeout = originalTimers.setTimeout;
+    g.setInterval = originalTimers.setInterval;
+    g.clearTimeout = originalTimers.clearTimeout;
+    g.clearInterval = originalTimers.clearInterval;
     g.Date = realTimers.Date;
     if (fakedPerformance) {
       if (performanceNowDescriptor) Object.defineProperty(g.performance, 'now', performanceNowDescriptor);
