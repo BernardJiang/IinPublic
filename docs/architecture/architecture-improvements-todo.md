@@ -20,6 +20,38 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- Full `npm run test:all` on 2026-12-03, on the dirty tree based on `70b1d729` including the
+  Nearby lifecycle and browser-test follow-ups, passed in 26m54s. Type and lint passed; Jest
+  passed 4,138 tests with 15 skipped and reported a worker needing forced exit. Light passed
+  349 with 22 skipped, stage-5 passed six, matrix passed one, heavy staged passed 12, and mesh,
+  cross-browser, isolated and mass passed. Phone-path passed 34 with two mixed-version skips.
+  Logs and reports are in `test-logs/run-20261203-215930-95490.8qwG49/`. This is a passing
+  local dirty-tree run, not immutable artifact provenance or physical-device qualification.
+  The preceding browser signed-chain and participant-name failures did not recur; their causes
+  remain unproven. Three isolated repeats each of the signed-chain and taxi cases passed.
+- The localized conversation fixture now observes its completed render before asynchronous live
+  conversation loading replaces it. The Dealmaker positive and buyer-regression halves share one
+  test because the latter needs the former's live pages; broadcast failures are no longer swallowed.
+  The taxi journey has a larger overall budget for its four sequential bootstraps while retaining
+  its bounded match checks. The combined Dealmaker, settings and 20-user cases passed focused
+  headless checks and the full run.
+
+- On 2026-12-03, a focused lifecycle reproduction showed that a stop during an in-flight
+  Nearby start could return a stale runtime and leave startup effects active after the stop.
+  Concurrent starts now share the in-flight start, and a stale or identity-changed completion
+  is cleaned up after any earlier stop. A failing start also waits for an in-flight stop before
+  cleaning up again. The lifecycle, Nearby wrapper and durable-action suites passed 23 tests;
+  type checking and lint passed. This does not establish cross-page desired-state ordering.
+- A full `npm run test:all` on a dirty tree based on `70b1d729`, with the successful-start
+  race fix but before the follow-up failing-start cleanup, ran for 31 minutes. Type, lint,
+  4,137 unit tests (15 skipped), matrix, mesh, cross-browser, isolated, mass and phone-path
+  passed; phone-path had 34 passes and two skips. Jest reported a worker requiring forced exit.
+  Light failed settings greeting and browser signed-chain tamper detection; stage-5 failed a
+  participant-name setup timeout; heavy staged failed two matching timeouts and a test that
+  referenced a prior test's page after the worker restarted. Logs and reports are in
+  `test-logs/run-20261203-204248-63327.7SrO4E/`. This is not a green full run, and it did not
+  test the final failing-start follow-up. Investigate failures and repeat qualification.
+
 - Full hybrid run at `b3a51695`: type, lint, 4,133 unit tests (15 skipped), all browser,
   cross-browser and mass phases passed. Phone-path had 32 passes, two skips and two failures:
   automatic-exchange setup found no starter tag, and the offline-message journey delivered and

@@ -54,6 +54,13 @@ its ID.
   Follow-on work adds per-command concurrency protection, fair batch recovery and duplicate-envelope
   receiver coverage; a further full-suite run is in progress with isolated, retained reports.
   OPEN-103 migration and OPEN-12 runner provisioning remain separately gated.
+  On 2026-12-03 a Nearby start/stop race was fixed and focused checks passed. A full run on
+  the preceding version of that fix passed type, lint, 4,137 unit tests and phone-path (34 passed,
+  two skipped), but light, stage-5 and heavy staged failed; the final failing-start cleanup was
+  checked separately. See the architecture backlog and `test-logs/run-20261203-204248-63327.7SrO4E/`.
+  A subsequent full dirty-tree run passed on 2026-12-03, including those browser phases and
+  phone-path; see `test-logs/run-20261203-215930-95490.8qwG49/` and the architecture backlog
+  for skips, teardown warning and remaining compatibility/physical qualification.
 
 - [ ] **OPEN-121 follow-on — Comprehensive end-to-end qualification (2026-11-29).** Extend the
   existing test-speed and coverage work below; this is not a claim that the earlier journeys are

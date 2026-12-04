@@ -12660,3 +12660,17 @@ soul fix. Android is no longer treated as an unshipped browser-profile stand-in.
   one cross-runtime match in a seven-node ring. The physical run passed in 5.0 minutes.
 - Physical WebView setup now supports deterministic serial-specific CDP attachment and removes
   accumulated high-volume test/Gun caches while retaining SEA custody and user preferences.
+
+## 2026-12-03 — Nearby startup cancellation
+
+Fixed stale Nearby startup completing after stop or identity change, including failed startup
+overlapping a pending stop. Three focused suites passed 23 tests; type and lint passed. Full
+qualification remains open; see `docs/architecture/architecture-improvements-todo.md`.
+
+## 2026-12-03 — Browser test reliability
+
+Removed the live-page dependency between separately scheduled Dealmaker tests by keeping the
+shared scenario together, surfaced broadcast errors, and stabilized the localized-message fixture.
+The four-user taxi test now budgets for its sequential bootstraps. Focused browser checks and a
+full local dirty-tree run passed; skips and unresolved intermittent causes are recorded in
+`docs/architecture/architecture-improvements-todo.md`.

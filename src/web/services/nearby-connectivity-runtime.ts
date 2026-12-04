@@ -3,7 +3,7 @@ import { DurableNearbyActions } from './durable-nearby-actions';
 import type { CoreRequester } from './node-core-link';
 
 export interface NearbyConnectivityRuntimePorts<Runtime> {
-  /** Kept for callers; Nearby actions are not journaled (see the class comment). */
+  /** Optional durable journal; local Nearby effects do not wait for it. */
   core?(): CoreRequester | null;
   identityKey(): string | null;
   createRuntime(identityKey: string): Promise<Runtime | null>;

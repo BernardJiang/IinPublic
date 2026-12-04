@@ -292,6 +292,9 @@ test.describe('Taxi driver ↔ passenger matching in a local chatroom (§GG)', (
   });
 
   test('Adam+Alice auto-match in the local room; Eve+Bob never match anyone', async () => {
+    // Four sequential app bootstraps precede room entry and the bounded match checks.
+    // Give setup its own budget under the concurrent full-suite workload.
+    test.setTimeout(240_000);
     const adam = await bootstrapUser(browsers.adam, 'Adam', 'Adam');
     contextAdam = adam.context;
     pageAdam = adam.page;

@@ -341,7 +341,7 @@ test.describe('UI navigation and settings shell', () => {
     await p.evaluate(() => {
       document.querySelectorAll('.notification').forEach((notification) => notification.remove());
     });
-    await p.evaluate(() => {
+    const renderedGreeting = await p.evaluate(async () => {
       const ui = (window as any).__iinpublic_app?.getApp?.()?.uiManager;
       const conversationId = 'localized_support_conversation';
       (window as any).__localizedPreviousConversations = (window as any).__iinpublic_collection?.('myConversations') ?? {};
@@ -362,11 +362,12 @@ test.describe('UI navigation and settings shell', () => {
         new Date().toISOString(),
       );
       ui?.showConversationDetail?.(conversationId);
-      ui?.displayConversationMessages?.(conversationId, [{
+      await ui?.displayConversationMessages?.(conversationId, [{
         text: greetingText,
         timestamp: new Date().toISOString(),
         isOwnMessage: false,
       }]);
+      return document.querySelector('#conversation-messages')?.textContent ?? '';
     });
     await expect(p.locator('.notification').filter({ hasText: 'TechSupport 支持频道已就绪。' })).toBeVisible();
     await expect(p.locator('#conversation-detail-overlay')).toBeVisible();
@@ -377,7 +378,9 @@ test.describe('UI navigation and settings shell', () => {
     await expect(p.locator('#conversation-health-status')).toContainText('最近确认通信');
     await expect(p.locator('#conversation-message-input')).toHaveAttribute('placeholder', '输入消息...');
     await expect(p.locator('#send-conversation-message')).toHaveText('发送');
-    await expect(p.locator('#conversation-messages')).toContainText('欢迎来到 IinPublic，Ming');
+    // The fixture render and the asynchronously loaded conversation can race. Verify
+    // the fixture's render before the real subscription replaces its message list.
+    expect(renderedGreeting).toContain('欢迎来到 IinPublic，Ming');
     // Two-toast visible cap (see above): show and check each localized message on its own.
     const conversationToasts: Array<[string, string | null, 'error' | 'success', string]> = [
       ['formatAnswerProcessFailed', '测试失败', 'error', '无法处理回答：测试失败'],
