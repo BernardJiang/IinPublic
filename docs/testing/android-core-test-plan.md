@@ -177,6 +177,10 @@ stats dashboard) where a phone adds nothing. The order:
      other failures under the phone runtimes, all but those import page code (`src/web/`) that only
      the WebView runs, where `crypto`, `CustomEvent` and HKDF exist; their embedded-Node failures do
      not reach phones.
+   - **200 files, 1,866 tests (2026-12-03, later).** The phone bundle gives test files `global`
+     and `setImmediate` as Jest does (`process-shim.ts`); six files came in, among them the
+     core's `peer-mesh-service`. App code may not use either (`portable-jest-shim-scope.test.ts`),
+     so the shim cannot hide a WebView gap. `Buffer` stays out: app code falls back to it.
 2. **Two-phone journeys behind `TestActor` (done 2026-10-18):** `tests/e2e/journeys/` holds the
    bodies; phone-path/02 and /04 run them with host phone nodes and native-app/37 and /38 with two
    real phones (talk → answer → match → P2P chat; mismatch; block; leave). Planned scope: Talk delivery, answering, matching, the resulting
