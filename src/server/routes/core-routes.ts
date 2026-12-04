@@ -80,14 +80,20 @@ function freshDataDir(dataDir: string): boolean {
 }
 
 /**
- * Forgets the device's own records in this Gun's memory. Emptying `gun._.graph` is not enough: each
- * soul's chain keeps its last value (`gun._.next[soul]`) and answers reads from it.
+ * Forgets the device's own records in this Gun's memory: the graph and each soul's chain, which
+ * keeps its last value (`gun._.next[soul]`) and answers reads from it. The clear route empties the
+ * graph before the wipe waits for disk batches, and anything written or read back during that wait
+ * went into the graph again, so both are swept here.
  */
-function forgetDeviceSouls(gun: any): void {
-  const next = gun?._?.next;
-  if (!next || typeof next !== 'object') return;
-  for (const soul of Object.keys(next)) if (!soulLeavesDevice(soul)) delete next[soul];
+export function forgetDeviceSouls(gun: any): void {
+  for (const map of [gun?._?.graph, gun?._?.next]) {
+    if (!map || typeof map !== 'object') continue;
+    for (const soul of Object.keys(map)) if (!soulLeavesDevice(soul)) delete map[soul];
+  }
 }
+
+/** How long a wipe waits for requests still running in the old core. */
+const CORE_SETTLE_WAIT_MS = 10_000;
 
 /** The node's device core. `resetForTesting` is a wiped device (e2e clear-database). */
 export function registerCoreRoutes(app: express.Application, gun: unknown, token: string, dataDir: string): {
@@ -151,6 +157,8 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
       // signature check at seq 0 (phone-path 12 after any spec on the same phone). Three places hold
       // them: Gun's memory, radisk's write queue and parsed-file cache, and this node's radata
       // (under its data dir, which the hub's clear of radata under cwd may not reach).
+      // The old core's running requests finish first, or their writes land after the wipe.
+      await runtime.settled(CORE_SETTLE_WAIT_MS);
       forgetDeviceSouls(gun);
       // Writes still queued when the files go can recreate them. The embedded node batches for
       // one second by default, and a sleep of that duration alone can end before its latest batch.

@@ -90,15 +90,42 @@ export function coreChangeTargets(request: CoreRequest): CoreChangeTarget[] {
 export class CoreRuntime implements CoreChangeSource {
   private revision = 0;
   private readonly listeners = new Set<(change: CoreChange) => void>();
+  private readonly inFlight = new Set<Promise<unknown>>();
 
   constructor(private handler: CoreHandler) {}
 
   request = async (request: CoreRequest): Promise<unknown> => {
-    const result = await this.handler(request);
-    const targets = coreChangeTargets(request);
-    if (targets.length) this.emit({ revision: ++this.revision, targets });
-    return result;
+    const pending = this.handler(request);
+    this.inFlight.add(pending);
+    try {
+      const result = await pending;
+      const targets = coreChangeTargets(request);
+      if (targets.length) this.emit({ revision: ++this.revision, targets });
+      return result;
+    } finally {
+      this.inFlight.delete(pending);
+    }
   };
+
+  /**
+   * Resolves once every request already started has finished (or failed), or after `timeoutMs`.
+   * A device wipe waits for it: a write still running in the old core landed after the wipe and
+   * the next user's core read the previous user back (phone-path/14 after /13 under test:all load).
+   */
+  async settled(timeoutMs: number): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (this.inFlight.size > 0) {
+      const left = deadline - Date.now();
+      if (left <= 0) return false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        Promise.allSettled([...this.inFlight]),
+        new Promise((resolve) => { timer = setTimeout(resolve, left); }),
+      ]);
+      if (timer) clearTimeout(timer);
+    }
+    return true;
+  }
 
   replace(handler: CoreHandler): void {
     this.handler = handler;

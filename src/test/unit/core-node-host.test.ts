@@ -4,7 +4,7 @@ import os from 'os';
 import path from 'path';
 import express from 'express';
 import request from 'supertest';
-import { localNodeToken, registerCoreRoutes, waitForRadiskTestBatches } from '../../server/routes/core-routes';
+import { forgetDeviceSouls, localNodeToken, registerCoreRoutes, waitForRadiskTestBatches } from '../../server/routes/core-routes';
 import { createCoreHandler } from '../../core/core-handler';
 import { memoryGraphStore } from '../../core/graph-store';
 import { migrateWorkerCoreToNode, type CoreRequester } from '../../web/services/node-core-link';
@@ -111,3 +111,18 @@ describe('moving the core from the WebView worker to the node', () => {
     expect(await migrateWorkerCoreToNode(requester(worker), requester(node))).toEqual({ migrated: false, records: 0 });
   });
 });
+
+// 2026-12-02 (phone-path/14 after /13 under test:all): the clear route empties `gun._.graph`, then
+// the wipe waits a second for disk batches; the old core's records that came back into the graph in
+// that second were never swept, and the next user's core started as the previous user.
+describe('forgetDeviceSouls', () => {
+  it('drops device-only souls from both the graph and the chain cache, keeping shared ones', () => {
+    const graph: Record<string, unknown> = { 'local/identity': {}, 'users/u1': {} };
+    const next: Record<string, unknown> = { 'local/identity': {}, 'users/u1': {} };
+    forgetDeviceSouls({ _: { graph, next } });
+    expect(Object.keys(graph)).toEqual(['users/u1']);
+    expect(Object.keys(next)).toEqual(['users/u1']);
+    expect(() => forgetDeviceSouls({})).not.toThrow();
+  });
+});
+

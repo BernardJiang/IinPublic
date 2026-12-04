@@ -114,11 +114,19 @@ async function wakeAndUnlock(serial: string): Promise<void> {
  * run splits the radio between the access point and the group channel, so drop it with a Wi-Fi
  * toggle before this run starts.
  */
-async function dropLeftoverWifiDirectGroup(serial: string): Promise<void> {
+async function dropLeftoverWifiDirectGroup(serial: string, always = false): Promise<void> {
   const p2p = await adb(serial, 'dumpsys', 'wifip2p').catch(() => '');
-  if (!/groupFormed: true/.test(p2p)) return;
-  console.log(`[four-phone-nearby] ${serial}: dropping a leftover Wi-Fi Direct group`);
-  await adb(serial, 'svc', 'wifi', 'disable');
+  if (!always && !/groupFormed: true/.test(p2p)) return;
+  console.log(`[four-phone-nearby] ${serial}: ${always ? 'restarting Wi-Fi for a clean LAN' : 'dropping a leftover Wi-Fi Direct group'}`);
+  try {
+    await adb(serial, 'svc', 'wifi', 'disable');
+  } catch (error) {
+    // Honor FRD (EMUI, Android 7) kills `svc wifi` (exit 137) and keeps Wi-Fi on; a plain restart
+    // is a nicety there, while a leftover group still has to go.
+    if (!always) throw error;
+    console.log(`[four-phone-nearby] ${serial}: this phone refuses a Wi-Fi restart over adb; continuing`);
+    return;
+  }
   await new Promise((resolve) => setTimeout(resolve, 3_000));
   await adb(serial, 'svc', 'wifi', 'enable');
   await expect.poll(async () => /inet \d/.test(await adb(serial, 'ip', '-4', 'addr', 'show', 'wlan0').catch(() => '')), {
@@ -310,7 +318,11 @@ test.describe('Native app: four Android phones in one current Nearby room (OPEN-
 
     for (const device of available) {
       await wakeAndUnlock(device.serial);
-      await dropLeftoverWifiDirectGroup(device.serial);
+      // The online run follows the offline Wi-Fi Direct run in the sweep. PH-1 (Android 10), a group
+      // client there and with no group left, still had a stuck mDNS service: its NSD (even in a newly
+      // started app) found none of the three phones that found it, until Wi-Fi was restarted
+      // (1.0.300 sweep, 2026-12-03). Restart Wi-Fi on every phone so each starts with a clean LAN.
+      await dropLeftoverWifiDirectGroup(device.serial, !OFFLINE_WIFI_DIRECT);
       batteryBefore[device.serial] = await readBattery(device.serial);
     }
     if (PRESERVE_APP_DATA) {
