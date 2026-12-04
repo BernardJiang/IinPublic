@@ -146,3 +146,25 @@ function patchRadiskJson() {
 
 main();
 patchRadiskJson();
+
+/** Gun's unsupported-chain warning otherwise formats the entire cyclic runtime graph. */
+function patchGunChainWarning() {
+  const target = path.join(targetRoot, 'node_modules', 'gun', 'gun.js');
+  const marker = 'IinPublic bounded unsupported-chain warning';
+  if (!fs.existsSync(target)) {
+    console.warn(`[patch-gun-radix] ${target} not found — gun not installed yet? skipping.`);
+    return;
+  }
+  let source = fs.readFileSync(target, 'utf8');
+  if (source.includes(marker)) return;
+  const find = 'console.log("chain not yet supported for", tmp, \'...\', msg, cat);';
+  const replacement = '/* ' + marker + ' */ if(!Gun._iinpublicChainWarning){ Gun._iinpublicChainWarning = true; console.warn("Gun ignored an unsupported chain update"); }';
+  if (!source.includes(find)) {
+    throw new Error('[patch-gun-radix] Gun unsupported-chain warning anchor not found; review the installed Gun version.');
+  }
+  source = source.replace(find, replacement);
+  fs.writeFileSync(target, source);
+  console.log('[patch-gun-radix] bounded Gun unsupported-chain warning in', target);
+}
+
+patchGunChainWarning();

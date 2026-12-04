@@ -7,8 +7,9 @@
  * Every step is checked on the receiving side. All traffic takes the phone route (WebView →
  * embedded node → hub relay), which no browser spec covers.
  */
-import { test } from '@playwright/test';
-import { expectDeviceGraph, expectGraphAnswerHistory, expectGraphEvent } from '../helpers/device-graph';
+import { expect, test } from '@playwright/test';
+import { deviceGraphStatus, expectDeviceGraph, expectGraphAnswerHistory, expectGraphEvent } from '../helpers/device-graph';
+import { expectTalkReceiptRecovery, loseNextTalkReceipt } from '../helpers/talk-receipt-recovery';
 import { talkMatchChatJourney } from '../journeys/talk-match-chat-journey';
 import { closeUsers, openUser, resetPhonePath, type JourneyUser } from './phone-path-helpers';
 
@@ -29,12 +30,25 @@ test.describe('Talk journey: phone A broadcasts, phone B answers, they match and
     test.setTimeout(300_000);
     alice = await openUser(browser, 'Alice', 'phoneA');
     bob = await openUser(browser, 'Bob', 'phoneB');
+    if (process.env.E2E_INJECT_TALK_RECEIPT_LOSS === '1') {
+      expect(await alice.page.evaluate(() => (window as any).__iinpublic_app.getApp().gunService.isNativeNode())).toBe(true);
+      await loseNextTalkReceipt(alice.page);
+    }
+    // clear-database does not wipe a phone node's device core, so a rerun on the same nodes
+    // starts with the Talks an earlier run wrote: count the new one.
+    const talksBefore = Number((await deviceGraphStatus(alice.page))?.talks ?? 0);
     // OPEN-106: both phones write their Talks and answers into the device graph.
     // The journey body is shared with native-app/37 (real phones): tests/e2e/journeys/.
-    await talkMatchChatJourney({ id: 'Alice', runtime: 'browser', page: alice.page }, { id: 'Bob', runtime: 'browser', page: bob.page });
+    await talkMatchChatJourney(
+      { id: 'Alice', runtime: 'browser', page: alice.page },
+      { id: 'Bob', runtime: 'browser', page: bob.page },
+      process.env.E2E_INJECT_TALK_RECEIPT_LOSS === '1'
+        ? { afterBroadcast: (title) => expectTalkReceiptRecovery(alice!.page, bob!.page, title) }
+        : {},
+    );
 
     // The device graph holds Alice's Talk.
-    await expectDeviceGraph(alice.page, 'Alice', { talks: 1 });
+    await expectDeviceGraph(alice.page, 'Alice', { talks: talksBefore + 1 });
     // The Talk reached the responder over a graph link, and the answer came back over it.
     await expectGraphEvent(bob.page, 'Bob', 'talk');
     await expectGraphEvent(alice.page, 'Alice', 'answer');

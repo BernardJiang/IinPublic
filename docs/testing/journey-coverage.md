@@ -29,6 +29,7 @@ batch of journeys (03–05, 2026-10-14) found three more, and the 2026-10-15 pho
 | A renamed user's TechSupport welcome went back to the old name ~5 s later (web too): the message subscription re-emitted only when the message ids changed, so a rewrite under the same id never arrived | `native-app/08`, `09` on real phones (setup waits for a welcome with the user's name) | `GunMessageStore.subscribeToMessages` signs id + text; `DirectP2PConversationTransport.mergeLiveMessages` replaces a rewritten record; `direct-p2p-conversation-transport.test.ts`, `phone-path/06` |
 | A deleted answer stayed on the Me tab (web too) until the core's forget landed and something else redrew it: the Me list merged the graph's records in a second time, past the page's deletions | `phone-path/11` J-ANS-01 | `answers-view.ts` reads `getFlatAnswerHistory` only (the merge is removed); `answer-history-storage.test.ts` |
 | On phones no Talk reached the device graph (every write failed): the grammar filter used Unicode property escapes (`\p{L}`), which the embedded Node (no full ICU) cannot compile | `native-app/07` on the C10 (1.0.224) | `grammar-filter.ts` uses case mapping and code point blocks; `device-graph.test.ts` (no property escapes in core/shared) |
+| Two phones of one person never linked: the hub's graph relay (`/api/relay/graph/*`) lost every write — a chained Gun put under a new parent never lands on a memory-only Gun — and its chained reads missed records pages wrote at the full path | `phone-path/23` J-LINK-01 (2026-11-29) | `graph-relay-routes.ts` reads/writes the full-path soul; `graph-relay-routes.test.ts` |
 
 ## The four places a journey can run
 
@@ -59,12 +60,12 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-START-01 | Fresh install opens, an identity is made, app is usable | ✅ `stage0/*`, `platform-smoke/00` | ✅ every phone-path spec | ✅ `native-app/05` |
 | J-START-02 | Restart keeps the same identity | ✅ `platform-smoke/01` | ✅ `phone-path/05` | ✅ `native-app/12` |
 | J-START-03 | Location given → placed in the right Nearby room | ✅ `stage1/27` | ✅ `phone-path/02` | ✅ `native-app/30` |
-| J-START-04 | Location refused → still usable | ✅ `platform-smoke/02` (opt-in, production bundle) | — | ✅ `native-app/35` (re-ask from Settings, OPEN-54) |
-| J-PROFILE-01 | Rename → the welcome and other people show the new name | ◐ `native-app/08` setup | ✅ `phone-path/06` | ◐ `native-app/08`, `09` setup |
+| J-START-04 | Location refused → still usable | ✅ `platform-smoke/02` (opt-in, production bundle) | ✅ `phone-path/17` | ✅ `native-app/35` (re-ask from Settings, OPEN-54) |
+| J-PROFILE-01 | Rename → the welcome and other people show the new name | ◐ `native-app/08` setup | ✅ `phone-path/06` | ✅ `native-app/44` |
 | **Rooms** | | | | |
 | J-ROOM-01 | Two people nearby share one room and see each other in it | ✅ `stage2/01` | ✅ `phone-path/02` | ✅ `native-app/30` |
 | J-NEARBY-01 | Several people nearby each have all the others on their own list | ✅ `stage4/07` | ◐ `phone-path/08` (two people) | ✅ `native-app/30` |
-| J-NEARBY-02 | Each person's Talk reaches the next person in a ring | ✅ `stage4/07` | — | ✅ `native-app/30` |
+| J-NEARBY-02 | Each person's Talk reaches the next person in a ring | ✅ `stage4/07` | ✅ `phone-path/19` (three phones) | ✅ `native-app/30` |
 | J-NEARBY-03 | A Talk sent to a backgrounded phone is there when it comes back | — (needs the Android shell) | — | ✅ `native-app/30` |
 | J-NEARBY-04 | Three people send Talks at once; each receives the other two | ✅ `stage3/81` | — | ✅ `native-app/13` (1.0.186) |
 | J-NEARBY-05 | A Talk sent while someone is offline arrives when they return; the others carry on | ◐ `stage3/81` (browser offline may keep WebRTC up) | — | ✅ `native-app/13` (1.0.186) |
@@ -72,48 +73,70 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-NEARBY-08 | Audience shapes (OPEN-86): everyone fits; sparse nearest-C with no page 2; exactly R = C; crowded area pages inside it; green/yellow map dots; travel and a larger area restart at group 1; a Place shows occupancy − me | ✅ `stage5/15`, `stage5/14` | — | ✅ `native-app/30` with `E2E_NEARBY_AREA_SIZES=neighborhood,regional`, offline Wi-Fi Direct and online (1.0.190) |
 | J-NEARBY-09 | One tag per page reaches exactly that page (5 Nearby pages, 2 Place pages, 2 pages after travel); each person likes it, the author collects exactly those likes, nobody else holds it | ✅ `stage5/14` | — | — |
 | J-NEARBY-07 | Online dots (Contacts, room members) come from the hub's card heartbeats; "Online now" filter | ✅ `stage4/08` (dots), unit (filter) | — | ✅ `native-app/30` (1.0.187: query through the phone's node) |
-| J-ROOM-03 | Leaving a room updates everyone else's headcount | ✅ `stage2/01`, `stage2/42`, `43` | ✅ `phone-path/04` | — |
+| J-ROOM-03 | Leaving a room updates everyone else's headcount | ✅ `stage2/01`, `stage2/42`, `43` | ✅ `phone-path/04` | ✅ `native-app/38` |
 | **Places** | | | | |
-| J-PLACE-01 | Create a Place; the creator stands in it | ✅ `stage1/54-place-creation-rules` | ✅ `phone-path/01` | ✅ `native-app/33` |
-| J-PLACE-02 | The hub has the Place and lists it as a room with people | — | ✅ `phone-path/01` | ✅ `native-app/33` |
-| J-PLACE-03 | Another user (another phone) finds it in their list and enters | — | ✅ `phone-path/01` | ✅ `native-app/33` |
-| J-PLACE-04 | Both see each other in the Place | — | ✅ `phone-path/01` | ✅ `native-app/33` |
-| J-PLACE-05 | Everyone leaves; the empty Place is still listed for others | ◐ `stage1/54` (creator only) | ✅ `phone-path/01` | ✅ `native-app/33` |
-| J-PLACE-06 | A plain web user sees a Place made on a phone | — | ✅ `phone-path/01` | — |
-| J-PLACE-07 | An empty Place can be entered again | ◐ `stage1/54` | ✅ `phone-path/01` | ✅ `native-app/33` |
-| J-PLACE-08 | Refusals: too few incoming Friend marks, one Place per person | ✅ `stage1/54` | ✅ `phone-path/03` | — |
-| J-PLACE-09 | Refusals: same name in the cell, cell full | ◐ unit + integration only | ✅ `phone-path/03` | — |
-| J-PLACE-10 | Hub unreachable while creating → clear error, nothing kept locally | ◐ integration only | ✅ `phone-path/03` | — |
-| J-PLACE-11 | A Place with no visits for 30 days disappears from lists and the map | ◐ unit only | ✅ `phone-path/03` (lists + map marker removal) | — |
-| J-PLACE-12 | The Place shows on the map as a block at the right spot | ◐ `stage1/54-chatroom-tree-and-map` | ✅ `phone-path/01` | — |
+| J-PLACE-01 | Create a Place; the creator stands in it | ✅ `stage1/54-place-creation-rules`, `stage2/99` | ✅ `phone-path/01` | ✅ `native-app/33` |
+| J-PLACE-02 | The hub has the Place and lists it as a room with people | ✅ `stage2/99` | ✅ `phone-path/01` | ✅ `native-app/33` |
+| J-PLACE-03 | Another user (another phone) finds it in their list and enters | ✅ `stage2/99` | ✅ `phone-path/01` | ✅ `native-app/33` |
+| J-PLACE-04 | Both see each other in the Place | ✅ `stage2/99` | ✅ `phone-path/01` | ✅ `native-app/33` |
+| J-PLACE-05 | Everyone leaves; the empty Place is still listed for others | ✅ `stage2/99` | ✅ `phone-path/01` | ✅ `native-app/33` |
+| J-PLACE-06 | A plain web user sees a Place made on a phone | ✅ `stage2/99` (made in a browser, seen by a user who opens the app later) | ✅ `phone-path/01` | ✅ `native-app/33` (a Mac browser enters the phone's Place; P30 + C10, 2026-11-30) |
+| J-PLACE-07 | An empty Place can be entered again | ✅ `stage2/99` | ✅ `phone-path/01` | ✅ `native-app/33` |
+| J-PLACE-08 | Refusals: too few incoming Friend marks, one Place per person | ✅ `stage1/54` | ✅ `phone-path/03` | ✅ `native-app/46` (P30 + C10, 2026-12-01) |
+| J-PLACE-09 | Refusals: same name in the cell, cell full | ◐ unit + integration only | ✅ `phone-path/03` | ✅ `native-app/46` (4 Mac browsers fill the cell) |
+| J-PLACE-10 | Hub unreachable while creating → clear error, nothing kept locally | ◐ integration only | ✅ `phone-path/03` | ✅ `native-app/46` (hub stopped) |
+| J-PLACE-11 | A Place with no visits for 30 days disappears from lists and the map | ◐ unit only | ✅ `phone-path/03` (lists + map marker removal) | ✅ `native-app/46` (list + map of a running app; catalogue refetched every 10 min) |
+| J-PLACE-12 | The Place shows on the map as a block at the right spot | ◐ `stage1/54-chatroom-tree-and-map` | ✅ `phone-path/01` | ✅ `native-app/46` (block inside the map on both phones, anchored in the creators' cell) |
 | **Talks** | | | | |
 | J-TALK-01 | Write and broadcast a Talk in the room | ✅ many (`talks-matching/*`, `stage2/*`) | ✅ `phone-path/02` | ✅ `native-app/07` |
 | J-TALK-02 | The other person receives it and answers | ✅ many | ✅ `phone-path/02` | ✅ `native-app/37` |
 | J-TALK-03 | Matching answer → both get a conversation | ✅ many | ✅ `phone-path/02` | ✅ `native-app/37` |
-| J-TALK-04 | Non-matching answer → no conversation for either | ✅ `stage3/11` | ✅ `phone-path/04` | — |
-| J-TALK-05 | Blocked person's Talks stop arriving | ✅ `stage2/15b` | ✅ `phone-path/04` | — |
-| J-ANS-01 | Delete my answer from Me: it leaves my Me tab at once; the author's device forgets it and withdraws our conversation ("They deleted their answer") | — | ✅ `phone-path/11` | — |
+| J-TALK-04 | Non-matching answer → no conversation for either | ✅ `stage3/11` | ✅ `phone-path/04` | ✅ `native-app/38` |
+| J-TALK-05 | Blocked person's Talks stop arriving | ✅ `stage2/15b` | ✅ `phone-path/04` | ✅ `native-app/38` |
+| J-TALK-06 | A phone and a browser offer each other a Talk right after they meet; each arrives | — | ✅ `phone-path/13` | ◐ `native-app/12` setup |
+| J-TALK-07 | Phone ↔ browser: Talk, match and DM, each side writing once | — | ✅ `phone-path/24` (2026-11-29) | — |
+| J-COMPAT-01 | DMs between a current app and one from before DM acks (v1.0.286): mailbox fallback, shown once | — | ✅ `phone-path/25` (protocol stand-in `window.__test_legacy_dm_v1`, 2026-11-29; the real v1.0.286 build with `PHONE_PATH_LEGACY_ROOT`, passed 2026-11-30) | — |
+| J-ANS-01 | Delete my answer from Me: it leaves my Me tab at once; the author's device forgets it and withdraws our conversation ("They deleted their answer") | ✅ `stage2/99-delete-answer-journey` | ✅ `phone-path/11` | ✅ `native-app/44` |
+| **Signed log (OPEN-108)** | | | | |
+| J-GRAPH-01 | After an exchange each device's own event chain verifies and each holds the other's signed acknowledgement | ✅ `stage2/97` | ✅ `phone-path/12` | ✅ `native-app/39` |
+| J-GRAPH-02 | One of my own events rewritten in the stopped device's store is reported after restart (first bad seq), never repaired | ✅ `stage2/97` | ✅ `phone-path/12` | ✅ `native-app/39` |
+| J-GRAPH-03 | A leased domain intent survives host restart, is reclaimed once and exposes only aggregate diagnostics | ✅ `stage1/96` (shared and elected dedicated workers) | ✅ `phone-path/21` (embedded-node restart, 2026-11-29) | — |
 | **Chat** | | | | |
 | J-CHAT-01 | A message sent appears on the other person's screen | ✅ `stage2/09` | ✅ `phone-path/02` | ✅ `native-app/37` |
-| J-CHAT-04 | Sending never makes anyone wait: own message at once, Send stays free, arrival within 2 s, even during a slow local save | — | ✅ `phone-path/02` | ✅ `native-app/37` |
-| J-CHAT-02 | Message to someone offline arrives when they come back | ✅ `cross-platform/x6`, `talks-matching/05` | — | ✅ `native-app/13` |
+| J-CHAT-04 | Sending never makes anyone wait: own message at once, Send stays free, arrival within 2 s, even during a slow local save | ✅ `stage2/99-talk-match-chat-journey` | ✅ `phone-path/02` | ✅ `native-app/37` |
+| J-CHAT-02 | Message to someone offline arrives when they come back | ✅ `cross-platform/x6`, `talks-matching/05` | ✅ `phone-path/16` (receiver's app and node stopped, OPEN-122), `phone-path/18` (sender's burst survives a restart), `phone-path/26` (sender killed outright after a burst to a stopped receiver; each message arrives once after both restart) | ✅ `native-app/13` (receiver offline, app running); ✅ `native-app/45` (receiver force-stopped, sender killed mid-burst, Wi-Fi off; P30 + C10 on 1.0.295 with the DM outbox, 2026-12-01) |
 | J-CHAT-03 | A sleeping phone is notified and the message is there on wake | — | — | ✅ `native-app/28` |
 | **TechSupport** | | | | |
-| J-SUPPORT-01 | New user gets the signed greeting | ✅ `stage1/03` | — | ◐ `native-app/08` (support conversation) |
+| J-SUPPORT-01 | New user gets the signed greeting | ✅ `stage1/03` | ✅ `phone-path/06` | ✅ `native-app/44` (signature verified on each phone) |
 
-### Gaps worth filling next (in order)
+| **Added 2026-11-26 (OPEN-121): features newer than this matrix** | | | | |
+| J-AUTO-01..03 | Auto exchange: a Talk switched to Broadcast reaches people with no send step; *Auto* answers it; replies come back (OPEN-112) | ✅ `stage2/98` | ✅ `phone-path/14` | ✅ `native-app/42` |
+| J-TAGS-01 | Starter tags: each person likes some tags; everyone's Contacts list orders the others by tags in common, with the right counts | ✅ `stage5/starter-tags-similar-people`, `stage2/88` | ✅ `phone-path/15` (2 phones) | ✅ `native-app/43` (4 phones) |
+| J-ROW-01 | Talks row gestures: ✕ / swipe left = Pass, tap / swipe right = Like, long-press selects; same on every row | ◐ `stage1/83-incoming-talk-gesture-actions` (own screen) | ✅ `phone-path/20` (finger swipes; the author gets the match, a Pass sends nothing) | ✅ `native-app/44` (CDP touch on the WebView) |
+| J-LINK-01 | Link two devices of one person; both show the link; history moves; unlink supersedes | ✅ `stage1/71`, `stage2/73-identity-link-mutual`, `74-device-handoff-transfer`, `95-device-sync-continuous` | ✅ `phone-path/23` (two phones; unlink while one is off, 2026-11-29) | ✅ `cross-platform/x3` (website ↔ phone, in `test:android:full`) |
+| J-DEAL-01 | Buy/sell Talks whose prices overlap match and open a deal conversation | ✅ `stage2/87`, `89`, `stage4/04` | ✅ `phone-path/22` (2026-11-29) | — |
+| J-MAP-01 | Map tab: Places and areas at the right spot; tap opens them | ✅ `mass/06`, `stage1/54-chatroom-tree-and-map` | ◐ `phone-path/01` (Place block) | — |
+| J-DM-02 | A DM arriving elsewhere shows a toast that opens it; the inbox lists senders | ✅ `stage2/73-dm-arrival-toast-navigation`, `78-dm-inbox-affordance`, `stage3/79` | ✅ `phone-path/21` (2026-11-29) | ◐ `test:android:dm` (timings only) |
+| J-SHELL-01 | Right after launch every tab and AppBar action responds within budget | ✅ `responsiveness/*` | ✅ `phone-path/10` (hung hub) | ✅ `native-app/41` |
+| J-PERM-01 | Permissions asked in one batch; camera / files / location each work or degrade cleanly | — (needs the Android shell) | — | ✅ `native-app/36`, `26`, `35` |
+| J-ERASE-01 | Erase this device: everything local is gone, after offering to sync first | ✅ `stage1/72`, `stage2/72-sync-before-erase` | ✅ `phone-path/23` (handoff to the other phone gates erase; erased phone gets a new identity, 2026-11-29) | — |
+| J-WEBKIT-01 | WebKit user: first start, Talk, match and chat through the UI, writing and answering | ✅ `browser-matrix/04` (with a Chromium peer; WebKit ↔ WebKit opt-in, see its .md) | — | — |
 
-1. ~~**J-START-04 (location refused)** on a real phone~~ — `native-app/35` (2026-10-15).
-2. ~~**J-ROOM-02 (split/promote) on the phone path.**~~ Retired 2026-10-20: Nearby v3 has no
-   shared rooms to split (OPEN-70); J-NEARBY-01–03 replace it.
-3. ~~**J-PLACE-12 (map block)** and **J-PLACE-11 on the map** — only the lists are checked.~~
-   Covered in `phone-path/01` and `phone-path/03` (2026-10-31).
-4. ~~**Real phone ◐ rows** (J-TALK-02/03, J-CHAT-01): answer and match through the UI on two phones
-   instead of the shortcut in `native-app/12`.~~ Covered in `native-app/37` (2026-10-31).
-5. ~~A phone lists Places it learned from LAN neighbours even when its hub has never had them.~~
-   Decided 2026-10-15 (product owner): yes, a phone lists them — that is how Places work offline.
-   The release smoke now `pm clear`s both phones when it finishes (`--keep-data` skips that), so
-   the smoke Place no longer stays on the shared phones.
+### Gaps worth filling next (in order; OPEN-121, 2026-11-26)
+
+The October list is done (J-START-04, J-PLACE-11/12, real-phone J-TALK-02/03, J-CHAT-01). Next,
+cheapest first, each checked on the other user's side:
+
+1. **Real phone:** ~~J-ANS-01, J-SUPPORT-01, J-PROFILE-01, J-ROW-01~~ (`native-app/44`, P30 +
+   C10, 2026-11-28; journey bodies shared with `phone-path/06`, `11`, `20`).
+2. **Phone path:** ~~J-AUTO-01..03, J-TAGS-01~~ (`phone-path/14`, `15`, 2026-11-26); ~~J-START-04~~ (`phone-path/17`), ~~J-CHAT-02~~ (`phone-path/16`, after OPEN-122), ~~J-NEARBY-02~~ (`phone-path/19`, 2026-11-28),
+   ~~J-ROW-01~~ (`phone-path/20`).
+3. **Web:** ~~J-PLACE-02..06~~ (`stage2/99`, shared journey `journeys/place-journey.ts`, 2026-11-28), ~~J-ANS-01~~
+   (`stage2/99-delete-answer-journey`), ~~J-CHAT-04~~ (`stage2/99-talk-match-chat-journey`), 2026-11-28,
+   the same journey bodies as the phone path and real phones.
+4. **Phone runtime without UI:** more portable core contracts (`npm run test:android:coverage`:
+   5 of 280 candidates implemented).
+5. **WebKit:** a few key journeys (start, Talk + match, chat) as the iPhone stand-in.
 
 ## Rules for new tests
 
@@ -147,6 +170,15 @@ phone-path journeys, then on real phones: fresh-install boot and Talk commit
 (`native-app/05`, `07`) and the two-phone Place journey (`native-app/33`). About 15–25 minutes.
 It **clears IinPublic app data** on the named phones — the phones are shared, so always name them.
 `--plan` prints the steps without running them. A failure means: do not upload.
+
+`npm run release` runs this as its step 6 (owner 2026-11-16), after the signed builds and before
+anything is pushed or deployed: it installs the debug APK of the release commit on the two phones
+named in `RELEASE_ANDROID_SERIALS` (env or `.env.local`) and skips phone-path (test:all ran it).
+Preflight stops the release at once if those phones are not on adb; `--no-android` skips the step
+with a warning.
+
+Starter tags on 2–6 phones (`native-app/43`, not part of the smoke, about 20–30 minutes):
+`E2E_REAL_ANDROID_STARTER_TAGS=1 NATIVE_APP_ANDROID_SERIALS=<a>,<b>,<c>,<d>`.
 
 ## Exploratory runs (weekly, or after a large UI change)
 

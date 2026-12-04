@@ -325,6 +325,11 @@ button:focus:not(:focus-visible) {
   flex-shrink: 0;
 }
 
+/* Phone width, no Back on this screen: the slot gives its room to the middle (app-bar-overflow.ts). */
+.app-bar-left.is-empty {
+  display: none;
+}
+
 .app-bar-back-btn {
   width: 36px;
   height: 36px;
@@ -497,6 +502,41 @@ button:focus:not(:focus-visible) {
   }
 }
 
+/* Contacts: at most two rows. Row 1 (always): Filters ▾ · name · sort. Row 2: the four filters
+   (behind "Filters ▾" on phones). The focus chip, when set, takes its own line. */
+.contacts-action-bar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+}
+
+.contacts-action-bar > .filter-bar-toggle { grid-row: 1; grid-column: 1; }
+.contacts-action-bar > #contacts-filter-name { grid-row: 1; grid-column: 2; }
+.contacts-action-bar > #contacts-sort-order { grid-row: 1; grid-column: 3; }
+
+.contacts-action-bar .focus-chip:not([hidden]) {
+  grid-column: 1 / -1;
+}
+
+.contacts-action-bar .filter-bar-content,
+.contacts-action-bar .filter-bar-content.open {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.contacts-action-bar .form-input {
+  padding: 6px 8px;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 767px) {
+  .contacts-action-bar .filter-bar-content:not(.open) {
+    display: none;
+  }
+}
+
 .header-btn {
   background: none;
   border: none;
@@ -553,7 +593,69 @@ button:focus:not(:focus-visible) {
   display: none;
 }
 
+/* Two lines in the AppBar's middle: counts, then the same scope's links to other tabs
+   (status-links.ts). The links line is hidden when a tab has none. */
+.header-status-lines {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  max-width: 100%;
+  gap: 1px;
+}
+
+.header-status-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.header-status-links[hidden] {
+  display: none;
+}
+
+.header-status-links {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.header-status-links .status-scope-links,
+.header-status-links .place-graph-links {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 10px;
+  margin: 0;
+}
+
+.header-status-links .graph-link {
+  margin-left: 0;
+  font-size: 0.8rem;
+}
+
+#me-status-text {
+  cursor: help;
+}
+
+/* A view's title (Me, Settings) stays whole; the headcount beside it shortens first. */
+#me-status-text,
+#settings-status-text {
+  flex-shrink: 0;
+}
+
 /* The selected folder/detail heading already names the scope; the AppBar shows changing counts. */
+#status-bar-text[data-collection-link] {
+  cursor: pointer;
+}
+
 #status-bar-text {
   display: inline-flex;
   align-items: center;
@@ -1516,8 +1618,7 @@ button:focus:not(:focus-visible) {
   background: var(--bg-subtle);
 }
 
-.nearby-browser-list .chatroom-item,
-.nearby-browser-list .nearby-person-item {
+.nearby-browser-list .chatroom-item {
   display: flex;
   align-items: center;
   min-height: 58px;
@@ -1531,8 +1632,7 @@ button:focus:not(:focus-visible) {
   transition: background 0.2s ease;
 }
 
-.nearby-browser-list .chatroom-item:hover,
-.nearby-browser-list .nearby-person-item:hover {
+.nearby-browser-list .chatroom-item:hover {
   transform: none;
   background: var(--bg-subtle);
 }
@@ -1891,6 +1991,86 @@ button:focus:not(:focus-visible) {
   padding: 8px;
 }
 
+/* One person row on Contacts and in the Nearby list (person-row.ts): avatar, name + online dot,
+   then at most two lines (meta line, tags-in-common chip). */
+.person-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 8px;
+  background: var(--surface);
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.person-row:hover {
+  background: var(--bg-subtle);
+}
+
+.person-row-avatar-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.person-row .person-row-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--gradient-accent);
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  font-size: 1.1em;
+  overflow: hidden;
+  margin: 0;
+}
+
+.person-row-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.person-row-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.person-row .person-row-name {
+  font-weight: 700;
+  font-size: 1em;
+  color: var(--text-primary);
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.person-row .person-row-name-dm {
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.person-row .person-row-meta {
+  font-size: 0.85em;
+  color: var(--text-secondary);
+  margin-top: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.person-row-arrow {
+  color: #999;
+  flex-shrink: 0;
+}
+
 .chatroom-member-item {
   display: flex;
   align-items: center;
@@ -1947,8 +2127,9 @@ button:focus:not(:focus-visible) {
   color: var(--success);
 }
 
-/* Broadcast sent: highlight members who received the broadcast */
-.chatroom-member-item.broadcast-sent-to {
+/* Sent: highlight the people my Talks or answer just went to (automatic exchange) */
+.chatroom-member-item.broadcast-sent-to,
+.nearby-person-item.broadcast-sent-to {
   background: var(--success-soft) !important;
   border-radius: var(--radius-md);
   transition: background 0.3s ease;
@@ -1966,8 +2147,9 @@ button:focus:not(:focus-visible) {
   content: 'Matched';
 }
 
-/* Flash when new talk received from this user */
-.chatroom-member-item.flash-new-talk {
+/* Flash when a Talk or an answer arrives from this person */
+.chatroom-member-item.flash-new-talk,
+.nearby-person-item.flash-new-talk {
   animation: flashMember 1s ease-out;
 }
 
@@ -2085,35 +2267,6 @@ button:focus:not(:focus-visible) {
 
 .settings-jump-menu-chevron {
   color: var(--text-tertiary);
-}
-
-.status-bar-actions #broadcast-talk-btn {
-  margin: 0;
-  padding: 12px 14px;
-  background: var(--gradient-success);
-  color: white;
-  border: none;
-  border-radius: var(--radius-md);
-  font-size: 0.98em;
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  box-shadow: 0 4px 12px rgba(5, 150, 105, 0.3);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-
-.status-bar-actions #broadcast-talk-btn:hover {
-  background: var(--gradient-success-hover);
-  transform: translateY(-2px);
-  box-shadow: 0 6px 16px rgba(5, 150, 105, 0.4);
-}
-
-.status-bar-actions #broadcast-talk-btn:active {
-  transform: translateY(0);
-  box-shadow: 0 2px 8px rgba(5, 150, 105, 0.3);
 }
 
 /* Talks View */
@@ -2285,14 +2438,63 @@ button:focus:not(:focus-visible) {
   transform: translateX(4px) scale(0.98);
 }
 
-/* Row gestures (incoming: down = retain, left = Ignore/Pass, right = Like for tags;
- * outgoing: left = delete):
+/* Row gestures, the same on every row: left = Pass (undo on my own row), right or down = Like:
  * `.talk-gesture-live` suspends the row's own hover/active transition while a drag is in
  * progress so the row tracks the pointer 1:1, then removing it lets the base transition
  * animate the snap-back on release. The hint classes preview the color of the
  * retain/Ignore/delete outcome before the commit threshold is reached. */
 .talk-list-item.talk-gesture-live {
   transition: none;
+}
+
+/* A sideways finger swipe belongs to the row (a pan the browser would cancel otherwise);
+ * scrolling the list up and down still works. */
+#talks-list .talk-list-item {
+  touch-action: pan-y;
+  position: relative;
+}
+
+/* The row's one ✕ (owner 2026-11-21): Pass, or undo on my own row. Top right of a card, the end
+ * of a tag pill. Quiet until hovered so a list of rows does not read as a list of buttons. */
+.talk-row-pass {
+  flex: 0 0 auto;
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 1.05rem;
+  line-height: 22px;
+  text-align: center;
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.talk-row-pass:hover,
+.talk-row-pass:focus-visible {
+  opacity: 1;
+  background: var(--bg-muted);
+  color: var(--text-primary, inherit);
+}
+
+/* A tap on a tag that is already mine points at its ✕ (undo). */
+.talk-row-pass.talk-row-pass-hint {
+  opacity: 1;
+  background: var(--accent-soft, var(--bg-muted));
+  color: var(--text-primary, inherit);
+  outline: 2px solid var(--accent, currentColor);
+}
+
+.talk-tag-chip .talk-row-pass {
+  width: 18px;
+  height: 18px;
+  line-height: 18px;
+  font-size: 0.95rem;
+  margin-left: 0;
+  margin-right: -4px;
 }
 
 .talk-list-item.talk-gesture-hint-copy {
@@ -2311,8 +2513,8 @@ button:focus:not(:focus-visible) {
   background: #dcfce7 !important;
 }
 
-.talk-list-item[data-role="incoming"].talk-gesture-hint-ignore::after,
-.talk-list-item[data-role="incoming"].talk-gesture-hint-like::after {
+.talk-list-item.talk-gesture-hint-ignore::after,
+.talk-list-item.talk-gesture-hint-like::after {
   content: attr(data-gesture-label);
   font-size: 0.75rem;
   font-weight: 700;
@@ -2348,32 +2550,6 @@ button:focus:not(:focus-visible) {
 .talk-tag-broadcast-toggle {
   padding: 1px 4px;
   background: var(--surface);
-}
-
-.match-collection-card {
-  display: grid;
-  gap: 6px;
-}
-
-.match-collection-label {
-  font-weight: 650;
-}
-
-.match-collection-summary {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 0.88rem;
-}
-
-.match-collection-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-.match-collection-actions .btn {
-  min-height: 44px;
 }
 
 /* Me tab — merged-by-question answer rows */
@@ -5751,6 +5927,10 @@ body.iinpublic-debug .conversation-health-status {
 .tag-graph-shared { font-size: 0.8em; color: var(--accent); }
 .tag-graph-empty { color: var(--text-tertiary); text-align: center; margin: 8px 0; }
 .contact-item-shared-tags { font-size: 0.8em; color: var(--accent); font-weight: 700; margin-top: 4px; }
+.contact-similarity-rank { color: var(--success); }
+/* A tag's popularity among the people I exchanged with (OPEN-113): plain text, not a link. */
+.tag-popularity { font-size: 0.8em; color: var(--text-secondary); margin-left: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.talk-tag-chip .tag-popularity { display: inline-flex; align-items: center; min-height: 32px; font-size: 0.875rem; }
 
 /* Talks rows without per-row buttons (owner design 2026-10-24). */
 .talk-tag-chip-flow { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
@@ -5788,12 +5968,11 @@ body.iinpublic-debug .conversation-health-status {
 #graph-place-panel .place-graph-links { gap: 12px; margin: 18px 0; }
 #graph-place-panel .graph-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 1em; white-space: normal; }
 #graph-place-panel button { min-height: 44px; padding: 8px 14px; }
-#place-detail-graph-links { padding: 0 16px; }
 body[data-graph-place-active] [data-appbar-view="chatrooms"],
 body[data-graph-place-active] #back-to-chatrooms { display: none !important; }
 .contact-item,
 .answer-talk-item { -webkit-touch-callout: none; user-select: none; }
-.talks-tap-hint { font-size: 0.8em; color: var(--text-tertiary); margin: 2px 2px 8px; }
+.talks-direction-count { color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
 .talks-direction-divider {
   display: flex;
   align-items: center;
@@ -5840,3 +6019,16 @@ body[data-graph-place-active] #back-to-chatrooms { display: none !important; }
   .chatroom-map-connection-label { min-height: 44px; min-width: 44px; }
   .chatroom-map-member-profile { min-height: 44px; }
 }
+
+/* Nearby list: person rows are cards like Contacts (person-row.ts), inset in the section. */
+.nearby-browser-people #nearby-browser-members {
+  padding: 8px 8px 0;
+}
+
+/* "What the icons mean" (OPEN-116 e, icon-legend-dialog.ts) */
+.icon-legend-section { margin: 0 0 14px; }
+.icon-legend-heading { margin: 0 0 6px; font-size: 0.9em; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
+.icon-legend-list { margin: 0; display: grid; gap: 6px; }
+.icon-legend-row { display: grid; grid-template-columns: 6.5em 1fr; gap: 10px; align-items: baseline; }
+.icon-legend-icon { margin: 0; font-weight: 600; white-space: nowrap; text-align: right; }
+.icon-legend-meaning { margin: 0; font-size: 0.92em; }

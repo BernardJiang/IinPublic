@@ -7,6 +7,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { closeUsers, openUser, resetPhonePath, userId, type JourneyUser } from './phone-path-helpers';
+import { expectNearbyRefreshRecovery, expectNearbyStartRecovery, expectNearbyStopRecovery } from '../helpers/nearby-receipt-recovery';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Diagnostics = {
@@ -43,6 +44,26 @@ test.describe('Nearby v3: personal lists and a gossip swap between two phones', 
     await expect.poll(async () => (await diagnostics(bob!))?.list.map((entry) => entry.userId) ?? [],
       { timeout: 90_000, message: 'Bob should list Alice' }).toEqual([aliceId]);
     expect((await diagnostics(alice))!.list[0]!.distanceMeters).toBe(0);
+
+    if (process.env.E2E_INJECT_NEARBY_RECEIPT_LOSS === '1') {
+      expect(await alice.page.evaluate(() => (window as any).__iinpublic_app.getApp().gunService.isNativeNode())).toBe(true);
+      await expectNearbyRefreshRecovery(alice.page);
+      await expect.poll(async () => (await diagnostics(alice!))?.list.map((entry) => entry.userId) ?? [],
+        { timeout: 30_000 }).toContain(bobId);
+    }
+
+    if (process.env.E2E_INJECT_NEARBY_STOP_FAILURE === '1') {
+      expect(await alice.page.evaluate(() => (window as any).__iinpublic_app.getApp().gunService.isNativeNode())).toBe(true);
+      await expectNearbyStopRecovery(alice.page);
+      await expect.poll(async () => (await diagnostics(alice!))?.list.map((entry) => entry.userId) ?? [],
+        { timeout: 60_000 }).toContain(bobId);
+    }
+    if (process.env.E2E_INJECT_NEARBY_START_RECEIPT_LOSS === '1') {
+      expect(await alice.page.evaluate(() => (window as any).__iinpublic_app.getApp().gunService.isNativeNode())).toBe(true);
+      await expectNearbyStartRecovery(alice.page);
+      await expect.poll(async () => (await diagnostics(alice!))?.list.map((entry) => entry.userId) ?? [],
+        { timeout: 60_000 }).toContain(bobId);
+    }
 
     const before = (await diagnostics(bob))!.stats.answered;
     await alice.page.evaluate(() => (window as any).__iinpublic_app.getApp().nearbyV3.service.gossipNow());

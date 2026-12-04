@@ -22,12 +22,18 @@ import { currentRoomId, memberItem, openCurrentRoom, stageName, userId } from '.
 
 const MATCH_ANSWER = 'Yes match';
 
-async function reopenConversationFromContacts(page: TestActor['page'], peerId: string): Promise<void> {
+export async function reopenConversationFromContacts(page: TestActor['page'], peerId: string): Promise<void> {
   const overlay = page.locator('#conversation-detail-overlay');
   if (await overlay.isVisible().catch(() => false)) {
     await page.locator('#back-from-conversation').click();
   }
-  await page.locator('.nav-btn[data-view="contacts"]').click();
+  // A person view left open (it lies over the lists and the bottom bar) goes back first too.
+  for (let i = 0; i < 3 && await page.locator('#peer-detail-overlay').isVisible().catch(() => false); i++) {
+    await page.locator('#back-from-peer-detail').click();
+  }
+  // Clicked in the page: a person view's sort buttons can lie over the bottom bar at this size and
+  // take a pointer click (seen in phone-path/16), as native-app/43 also found on phones.
+  await page.locator('.nav-btn[data-view="contacts"]').evaluate((element) => (element as HTMLElement).click());
   await expect(page.locator('.nav-btn[data-view="contacts"].active')).toBeVisible({ timeout: 20_000 });
   const row = page
     .locator(`#contacts-list .contact-item[data-contact-user-id="${peerId}"]`)
@@ -42,9 +48,18 @@ async function reopenConversationFromContacts(page: TestActor['page'], peerId: s
   await expect(overlay).toBeVisible({ timeout: 20_000 });
 }
 
-export async function talkMatchChatJourney(alice: TestActor, bob: TestActor): Promise<{ timings: Record<string, number> }> {
-  const timings: Record<string, number> = {};
-  const lap = (() => { let last = Date.now(); return (name: string) => { timings[name] = Date.now() - last; last = Date.now(); }; })();
+/**
+ * J-ROOM-01 .. J-TALK-03: both in the same Nearby room and seeing each other, A broadcasts a
+ * Talk, B answers it as a match, both get the conversation with the direct link up, and both have
+ * it open. Shared by the full journey below and journeys that start from a match
+ * (dm-toast-journey.ts, phone-path/25).
+ */
+export async function matchIntoConversation(
+  alice: TestActor,
+  bob: TestActor,
+  lap: (name: string) => void = () => undefined,
+  options: { afterBroadcast?: (title: string) => Promise<void> } = {},
+): Promise<{ conversationId: string; aliceId: string; bobId: string }> {
   const [aliceId, bobId] = [await userId(alice.page), await userId(bob.page)];
 
   await expect.poll(async () => (await currentRoomId(alice.page)) === (await currentRoomId(bob.page)) && (await currentRoomId(bob.page)) !== '',
@@ -56,10 +71,11 @@ export async function talkMatchChatJourney(alice: TestActor, bob: TestActor): Pr
   lap('sameRoom');
 
   const title = `Journey talk ${Date.now()}`;
-  await createSimpleFlowTalk(alice.page, title, MATCH_ANSWER, 'No mismatch', { sendToChatroom: false });
+  await createSimpleFlowTalk(alice.page, title, MATCH_ANSWER, 'No mismatch', { isPublic: false });
   await goToChatrooms(alice.page);
   await openCurrentRoom(alice.page);
   await clickBroadcastUntilBulkAck(alice.page);
+  await options.afterBroadcast?.(title);
   lap('broadcast');
 
   await openIncomingTalkModal(bob.page, title);
@@ -76,6 +92,13 @@ export async function talkMatchChatJourney(alice: TestActor, bob: TestActor): Pr
     reopenConversationFromContacts(bob.page, aliceId),
   ]);
   lap('matchAndP2P');
+  return { conversationId, aliceId, bobId };
+}
+
+export async function talkMatchChatJourney(alice: TestActor, bob: TestActor, options: { afterBroadcast?: (title: string) => Promise<void> } = {}): Promise<{ timings: Record<string, number> }> {
+  const timings: Record<string, number> = {};
+  const lap = (() => { let last = Date.now(); return (name: string) => { timings[name] = Date.now() - last; last = Date.now(); }; })();
+  await matchIntoConversation(alice, bob, lap, options);
 
   const hello = `hello from ${alice.id} ${Date.now()}`;
   const composer = alice.page.locator('#conversation-message-input');

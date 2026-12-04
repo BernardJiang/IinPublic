@@ -18,7 +18,9 @@ covers: SPEC-3.7, OPEN-87
    the receiver's chatbot answers every broadcast tag: a Like matches, a Pass passes.
 4. **Feedback.** The chatbot's matches come back to the sender, and the receiver keeps the
    sender's tags. Either way, Contacts sorted by **Most tags in common** shows the true overlap
-   for everyone a user exchanged with.
+   for everyone on either one's Nearby list now. Likes are exchanged as they are made (OPEN-112),
+   so someone who was on a list only while the likes were being made shows at most that overlap.
+   The top row is "#1 most alike".
 5. **Who is most similar.** The spec prints the 6×6 overlap matrix and each user's Contacts
    order, plus who is most similar overall (including people outside the user's exchanges).
 
@@ -41,6 +43,7 @@ Headed runs stay open on Contacts for 3 minutes at the end.
 | `STARTER_SIMILAR_HOLD_MS` | `180000` headed, `0` in CI | How long the windows stay open at the end |
 | `STARTER_SIMILAR_USERS` | `6` | Fewer users (2–6) for a quicker debugging run |
 | `STARTER_SIMILAR_LIKES` | `30` | Tags each user likes |
+| `STARTER_SIMILAR_SHOTS_DIR` | unset | Save each user's Nearby map + list, Contacts (top, filters open, people), Talks and Me as PNGs here at the end, pass or fail |
 
 The six windows sit side by side in one row (640 px each, 3,840 px in all).
 

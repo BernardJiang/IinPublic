@@ -8,7 +8,7 @@ import {
   starterTagTalk,
   starterTagsFor,
 } from '../../shared/starter-tags';
-import { getMyTalks, patchMyTalk } from './my-talks-storage';
+import { getMyTalk, patchMyTalk } from './my-talks-storage';
 import type { KnownPerson } from '../../shared/types';
 import type { MyTalkMap } from './my-talks-storage';
 import type { UiLanguage } from './ui-translations';
@@ -77,10 +77,10 @@ function contactName(id: StarterPracticeContactId, locale: UiLanguage): string {
 function contactDescription(id: StarterPracticeContactId, locale: UiLanguage): string {
   const zh = locale === 'zh';
   const descriptions: Record<StarterPracticeContactId, [string, string]> = {
-    'tag-guide': ['Sends simple and paired Tag Talks', '发送简单标签和成对标签话题'],
-    'flow-guide': ['Sends step-by-step Flow Talks', '发送分步流程话题'],
-    'survey-guide': ['Sends Survey Talks', '发送问卷话题'],
-    'route-guide': ['Sends branching Route Talks', '发送分支路线话题'],
+    'tag-guide': ['Practice bot, not a person: sample Tag Talks to answer. Tap to try them.', '练习机器人，不是真人：可以回答的标签话题示例。点按试试。'],
+    'flow-guide': ['Practice bot, not a person: a step-by-step Flow Talk. Tap to try it.', '练习机器人，不是真人：一个分步流程话题。点按试试。'],
+    'survey-guide': ['Practice bot, not a person: a Survey Talk. Tap to try it.', '练习机器人，不是真人：一个问卷话题。点按试试。'],
+    'route-guide': ['Practice bot, not a person: a branching Route Talk. Tap to try it.', '练习机器人，不是真人：一个分支路线话题。点按试试。'],
   };
   return descriptions[id][zh ? 1 : 0];
 }
@@ -302,13 +302,19 @@ export function starterSeedsFor(
   userId: string,
   locale: UiLanguage,
   state: { myTalks: MyTalkMap; conversations: Record<string, any>; knownPeople: KnownPerson[]; incoming?: any[] },
-): { contacts: StarterPracticeContact[]; clusters: any[] } {
+): { contacts: StarterPracticeContact[]; clusters: any[]; slots: Map<string, any> } {
   const eligible = isStarterContactEligible(state.myTalks, state.conversations, state.knownPeople);
   const contacts = getStarterPracticeContacts(userId, locale, eligible);
   // Once a real person has sent the same tag, theirs is the row: answering it must reach them.
   const sentByPeople = new Set((state.incoming || []).map((cluster) => String(cluster?.identityKey || '')));
-  const interests = starterInterestClusters(userId, locale, eligible).filter((cluster) => !sentByPeople.has(cluster.identityKey));
-  return { contacts, clusters: [...interests, ...starterIncomingTalkClusters(contacts)] };
+  // Someone still on the demo contacts is still starting out: an identity enrolled before the
+  // starter tags (or a new version of them) gets them too, even after making a Talk of its own.
+  const interestsEligible = eligible || contacts.length > 0;
+  const allInterests = starterInterestClusters(userId, locale, interestsEligible);
+  const interests = allInterests.filter((cluster) => !sentByPeople.has(cluster.identityKey));
+  // The person's row keeps the starter tag's place (group, order, passed by a Like below it).
+  const slots = new Map(allInterests.filter((cluster) => sentByPeople.has(cluster.identityKey)).map((cluster) => [cluster.identityKey, cluster]));
+  return { contacts, clusters: [...interests, ...starterIncomingTalkClusters(contacts)], slots };
 }
 
 /** The starter Talk a list row stands for, by talk id or identity key. */
@@ -326,7 +332,23 @@ export function findStarterTalk(clusters: any[], talkId: string, identityKeyFall
  */
 export function adoptLikedStarterTag(talk: any, author: { id: string; name: string }): void {
   if (!isStarterTagTalk(talk) || !author.id) return;
-  const entry = getMyTalks()[talk.id];
+  const entry = getMyTalk(talk.id);
   if (!entry?.fullTalk) return;
   patchMyTalk(talk.id, { fullTalk: detachStarterTagTalk(entry.fullTalk, author) });
+}
+
+/**
+ * A tag a person sent that is also a starter tag stays in the starter list where that tag sits:
+ * its group, its order and the pass-by-Like-below all apply, while answering it still reaches
+ * the person (it is not a starter cluster, so no delivery is skipped).
+ */
+export function placeInStarterSlot(cluster: any, slots: Map<string, any>): any {
+  const slot = slots.get(String(cluster?.identityKey || ''));
+  if (!slot || cluster?.isAnswered) return cluster;
+  return { ...cluster, starterSlot: true, starterTagId: slot.starterTagId, starterGroup: slot.starterGroup, starterSlotAt: slot.updatedAt };
+}
+
+/** Where an incoming row sorts by time: a starter slot sorts with the starter list. */
+export function incomingSortTime(cluster: any): number {
+  return new Date(cluster?.starterSlotAt || cluster?.updatedAt || 0).getTime();
 }

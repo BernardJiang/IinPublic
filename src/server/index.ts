@@ -41,6 +41,7 @@ import { BackgroundTalkAgent } from './services/background-talk-agent';
 import { registerBackgroundAgentRoutes } from './routes/background-agent-routes';
 import { localNodeToken, registerCoreRoutes } from './routes/core-routes';
 import { registerGunRpcRoutes } from './routes/gun-rpc-routes';
+import { attachDeviceChannel } from './routes/device-channel';
 
 /**
  * Create the HTTP(S) server the app listens on.
@@ -229,7 +230,7 @@ class IinPublicServer {
   }
 
   /** The device core on an embedded node (OPEN-91 P5); absent on the hub. */
-  private deviceCore: { resetForTesting: () => void } | null = null;
+  private deviceCore: { resetForTesting: () => Promise<void> } | null = null;
 
   private clearForTesting(): void {
     this.broadcastTagPopularityStore.resetForTesting();
@@ -254,7 +255,7 @@ class IinPublicServer {
         // from the ephemeral graph on purpose, so it needs its own explicit reset too.
         await this.presenceStore.resetForTesting();
         // An embedded node is a device: a wipe must also forget its owner (OPEN-91 P5 core).
-        this.deviceCore?.resetForTesting();
+        await this.deviceCore?.resetForTesting();
         await this.publishPublicBootstrap();
       },
       nodeEnv: process.env.NODE_ENV,
@@ -314,8 +315,17 @@ class IinPublicServer {
 
     const coreToken = localNodeToken(process.env);
     if (isLoopbackEmbeddedNode(process.env) && coreToken) {
-      this.deviceCore = registerCoreRoutes(this.app, this.gun, coreToken, process.env.IINPUBLIC_DATA_DIR || process.cwd());
+      const deviceCore = registerCoreRoutes(this.app, this.gun, coreToken, process.env.IINPUBLIC_DATA_DIR || process.cwd());
+      this.deviceCore = deviceCore;
       registerGunRpcRoutes(this.app, this.gun, coreToken);
+      // The WebView's one connection for both (the HTTP routes stay as its fallback).
+      attachDeviceChannel(this.server, {
+        token: coreToken,
+        core: deviceCore.request,
+        gun: this.gun,
+        onCoreChange: deviceCore.subscribe,
+        coreSnapshotReset: deviceCore.snapshotReset,
+      });
     }
 
     const backgroundAgentToken = String(process.env.IINPUBLIC_BACKGROUND_AGENT_TOKEN || '');

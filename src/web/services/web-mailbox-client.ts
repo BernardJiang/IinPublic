@@ -101,7 +101,7 @@ export class WebMailboxClient {
     recipientId: string;
     ciphertext: string;
     ttlMs?: number;
-  }): Promise<{ stored: boolean; error?: string }> {
+  }): Promise<import('../../core/mailbox-delivery').MailboxPostResult> {
     try {
       const res = await boundedFetch(
         `${this.apiBase}/api/mailbox/${encodeURIComponent(params.recipientId)}`,
@@ -115,7 +115,7 @@ export class WebMailboxClient {
           }),
         },
       );
-      if (res.status === 201) return { stored: true };
+      if (res.status === 201) return { stored: true, observation: { state: 'mailbox-stored' } };
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       return { stored: false, error: body.error ?? `HTTP ${res.status}` };
     } catch (err) {

@@ -29,7 +29,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const WEB_DIR = path.join(ROOT, 'dist', 'web');
+const WEB_DIR = path.join(process.env.IINPUBLIC_BUILD_OUTPUT ? path.resolve(process.env.IINPUBLIC_BUILD_OUTPUT) : path.join(ROOT, 'dist'), 'web');
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const INDEX_PATH = path.join(WEB_DIR, 'index.html');
 

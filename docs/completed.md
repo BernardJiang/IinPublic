@@ -1,6 +1,659 @@
 # IinPublic Completed Work
 
-Last updated: 2026-11-06
+Last updated: 2026-11-29
+
+## 2026-11-29 — First-start rename and Nearby test reliability
+
+- Settings could render while boot was still joining a room and capture an absent rename callback;
+  editing the name then silently did nothing. UI handlers now register before identity adoption
+  renders Settings, while early emitted events remain buffered until the existing release point.
+- A browser regression holds room initialization open, renames from Settings, completes startup
+  and verifies the name after reload. The updated debug 1.0.293 APK also passed native-app/44 on
+  P30 and C10 (2.8 min), including rename propagation, signed greeting, answer deletion and swipes.
+- The Nearby link test's final graph-owed update is applied before its simulated clock advances;
+  the previously intermittent case passed 12 consecutive isolated runs. Typecheck, lint and the
+  focused profile, startup and coordinator-budget unit suites passed.
+
+## 2026-11-29 — Merged-branch messaging qualification
+
+- The initial phone-path offline-DM failure after merge `c9535f0b` used stale `dist/` assets:
+  the direct Playwright invocation had skipped the required `npm run build:embedded`. Its log
+  showed the old client marking an unacknowledged frame delivered. This was not a valid test of
+  the merged source.
+- After rebuilding, `phone-path/16` and `phone-path/18` both passed (3.0 min). The offline DM
+  fell back to the mailbox, was ingested after restart, and direct delivery resumed both ways;
+  the sender's message burst also survived a quick restart.
+- Debug 1.0.293 built from the merge passed `native-app/37` on the P30 and C10 (1.8 min): Talk,
+  match and P2P chat completed, with the worst measured DM arrival at 226 ms. This physical
+  journey exercises live chat; the stopped-receiver case was qualified on the phone path above.
+
+## 2026-11-29 — OPEN-104 closed: host-owned effects and live host views
+
+- The device core is now the shared post-commit authority for revisioned invalidations, complete
+  reconnect snapshots, idempotent domain commands, durable external-effect intents, expiring
+  cross-window leases, acknowledgements, retry state and crash recovery.
+- Mailbox/conversation, Talk/chatbot and Nearby/connectivity effects now commit deterministic host
+  commands or intents before adapters perform SEA, HTTP, WebRTC, IPFS, browser or native work.
+  Reloads resume incomplete effects without allowing multiple windows to execute the same lease.
+- Cohesive web runtimes now own Talk transport, device-graph arbitration and replay,
+  Nearby/connectivity reconciliation, startup/session recovery, TechSupport materialization and app
+  lifecycle policy. `IinPublicApp` remains the composition root and was ratcheted from 8,729 to
+  8,457 lines.
+- Untrusted native background journals are structurally validated before application handlers see
+  them. Architecture guards enforce portable dependency direction, prevent feature runtimes from
+  importing the coordinator, cap explicit coordinator `any` contracts and preserve the line ratchet.
+
+Qualification evidence:
+
+- Typecheck and lint passed. The deterministic in-band run covered 3,884 passing tests (12 skipped),
+  with its one newly exposed coordinator-budget assertion corrected and rerun green; integration
+  covered 141 passing tests (3 skipped).
+- The three-browser smoke/restart matrix passed all 12 exercised cases (6 conditional cases skipped).
+  The real embedded-node production-relay Talk/match/WebRTC gate passed, and focused host tests prove
+  cross-window lease exclusion and replay through a fresh `DomainCommandKernel` instance.
+- The final native gate passed on four independently reset physical phones running 1.0.291 and
+  protocol `iinpublic-p2p-v2`: P30/VOG-L29 (Android 10), C10 (Android 14), Essential PH-1
+  (Android 10) and FRD-L04 (Android 7). Every phone discovered the other three through LAN NSD;
+  ring delivery was 13,940–14,820 ms (p50 14,321 ms, p95 14,820 ms), Android 14 background
+  delivery took 5,629 ms, and the group round trip plus online query passed. Battery readings were
+  snapshots only and are not a drain claim.
+- The successful physical command was
+  `E2E_REAL_ANDROID_FOUR_PHONE_NEARBY=1 NATIVE_APP_ANDROID_SERIALS=<four serials> npx playwright test
+  --config tests/e2e/native-app/playwright.config.ts
+  tests/e2e/native-app/30-android-four-phone-nearby.spec.ts`; result: 1 passed in 3.7 minutes.
+
+The physical qualification intentionally cleared all four app sandboxes to prove independent cold
+bootstrap behavior. That local app data is not recoverable; no repository or account data was
+deleted.
+
+## 2026-11-28 — OPEN-122 closed: a DM to a phone that is off is no longer lost
+
+- Two fixes (`9247c717` burst saves stored together, `6eb59012` dm-ack with mailbox fallback); the
+  third suspected cause (link never reopens after a restart) was a test-timing artifact, and
+  `phone-path/16` now asserts the link comes back (`96916de6`).
+- **OPEN-122 — A DM to a phone that is off could be lost on the phone route (found 2026-11-27,
+  OPEN-121 coverage work).** `phone-path/16` (J-CHAT-02): Alice and Bob match and chat; Alice's app
+  closes and her phone node stops; Bob sends a message; Alice's node and app start again on the
+  same data. Three causes found in the app logs (`PHONE_PATH_CONSOLE=all`):
+  1. **Fixed 2026-11-27: the sender's own messages were stored slowly and lost on a quick close.**
+     Each sent message's graph write waited for storage to confirm (the phone node's Radisk gathers
+     writes for 1 s, `durable()` waits up to 1.5 s) before the next one began, so six messages sent
+     in 0.3 s took ~9 s to store, and an app closed in that window lost the last ones (they were in
+     the page's queue only; nothing was overwritten). Writes queued behind a running one now go
+     together in one request (`writeConversationMessagesToGraph`, app.ts): the same six are stored
+     ~3.4 s after the first send. `phone-path/18` guards it (3/3; the old code lost 5 messages).
+     With this, `phone-path/16` passes 2 of 3 (the message arrives ~15 s after the restart).
+  2. **Fixed 2026-11-27: a DM sent into a just-closed link counted as delivered.** `sendDm` resolved
+     when the data channel took the frame, so the mailbox was never used. The receiver now sends
+     `dm-ack` (new frame, `p2p-webrtc-session.ts`) when a DM arrives, and the sender waits up to
+     `DM_ACK_TIMEOUT_MS` (5 s) after the channel took it; without the ack the mailbox carries the DM
+     too (the receiver keys messages by id, so it shows once; an older peer that never acks costs a
+     mailbox copy). Acked after the save at first, the ack took 1.55 s to 10 s+ on the phone node
+     (its saves wait for the disk and queue), so it is sent on arrival. phone-path/16, 3 runs: 18
+     live DMs acked in 4–15 ms, the 3 sent to the stopped phone went to the mailbox and arrived.
+     Real phones, debug 1.0.293 (P30 + C10): release smoke passed; native-app/37 (match and chat)
+     passed, the C10 logging its DM acknowledged in 108 ms.
+  3. **Checked 2026-11-28: the link does come back.** Right after Alice's restart both sides dial
+     at once and each cancels the other's attempt ("WebRTC connection replaced (connecting)", once
+     on each side); the next attempt connects. In 6 runs the first message each way after the
+     restart was acknowledged over WebRTC (5–16 ms) ~10–15 s after it; the earlier "never reopens"
+     was the test ending ~3 s after the knock. `phone-path/16` now asserts it: after the mailbox
+     message, a message each way must be acknowledged over the direct link (3/3).
+  `phone-path/16` runs (no longer fixme). The web route
+  (`cross-platform/x6`, `talks-matching/05`) and `native-app/13` test a receiver whose app keeps
+  running (network off), not a stopped app, which is why this was not seen.
+
+## 2026-11-26 — OPEN-04 closed: Mac firewall isolation of one peer
+
+- The native-app/18 PF scenario passed on the Mac mini (26.7 s): with the PF rule on, the
+  `127.0.0.1` browser peer's marker reached the hub and the `127.0.0.2` peer's did not; after the
+  rule was removed the isolated peer's marker arrived and its SEA public key was unchanged.
+- First run had failed before any rule: macOS puts only `127.0.0.1` on lo0, so the isolated page
+  never loaded. The spec now checks for the alias up front and names the command
+  (`sudo ifconfig lo0 alias 127.0.0.2 up`, lasts until reboot).
+
+## 2026-11-25 — OPEN-03 closed: the Mac app survives a real sleep/wake
+
+- `npm run test:e2e:macos-sleep-wake` passed on the Mac mini (desktop 1.0.291): the host slept 33 s
+  (power log: Software Sleep 23:51:59, Wake 23:52:32 by the timer), and after wake the app kept its
+  exact SEA public key and joined a fresh room the hub listed it in.
+- The app needed no change; the scenario did (it last ran before OPEN-91/106):
+  - The hub check wrote a Gun marker and waited for it in the hub's snapshot. The desktop node talks
+    to the hub by explicit HTTP calls only, so that write never arrives; it now joins a fresh room
+    before and after the sleep and reads the hub's member list.
+  - `macos-sleep-wake-cycle.sh` judged the sleep 2 s after `pmset sleepnow`, but the host sleeps
+    ~3–5 s later; it now waits for a Sleep then a Wake entry in `pmset -g log`. A USB device (the
+    phones) can wake the host after 2–19 s, so the length is reported, not required.
+  - Playwright's page target detaches on system suspend and never re-attaches while the window lives
+    on (the main process saw only power suspend/resume, no close or renderer loss); after wake the
+    checks run in the window through the main process. `E2E_MACOS_SLEEP_DRY=1` runs the scenario
+    with a 40 s wait instead.
+  - Cleanup could throw over a still-flushing profile and hide the result; it retries and never
+    throws.
+
+## 2026-11-25 — OPEN-120 closed: four phones settle within a minute
+
+- Cause: the one-at-a-time answer queue held each answer for its send and conversation (~11–14 s an
+  answer), so the first phone to finish deciding had its tags reach the others one every ~14 s.
+  Fixed in `7d90189a` (an answer releases the queue once its writes are done).
+- native-app/43 on P30, C10, FRD and PH-1, six runs with the fix (1.0.290 ×3, 1.0.291 ×3): worst
+  phone per run 61, 25, 32, 26, 30, 54 s after deciding (was 49, 176, 72, 134 s on 1.0.289); 23 of
+  24 phone results within the 1-min target, the 61 s one 1 s over (the PH-1's ~5 s commit under load
+  plus one WebRTC reconnect). Deciding 35–50 s; every overlap exact.
+
+Previous text:
+
+- [ ] **OPEN-120 — Four phones settle slower than three (2026-11-25).** native-app/43 on 1.0.289:
+  three phones settled 2–25 s after deciding (one 71 s); with the PH-1 as a fourth, Contacts settled
+  7–56 s in run 1 and 3 but 149 s (P30) and 176 s (FRD) in run 2, and FRD 72 s in run 3 — over the
+  owner's 1-min target for four phones. Deciding stayed 34–45 s; every overlap was exact.
+  **Cause (2026-11-25, per-phone consoles):** not the radio — a receiver got each answer within a
+  second of its sending. Tags that arrive while a phone is still deciding are answered later through
+  the one-at-a-time answer queue (`TalkCompletionPipeline`), and each answer held it ~11–14 s: the
+  commit, then the send (it waits for the link to the author), then re-creating the same
+  conversation, each ~4–6 s on a busy core. The first phone to finish deciding has its tags stuck in
+  everyone else's queue (one tag every ~13.7 s; FRD 134 s on 1.0.289). Tags arriving after deciding
+  go through the chatbot path, which never queued. **Fix (debug 1.0.290):** an answer
+  releases the queue once its writes are done; its send and conversation finish beside the next one
+  (a later answer to the same Talk still waits for it). Four phones, three runs: settled 12–61 s
+  (51/35/61/18, 24/14/25/12, 30/17/32/12). The 61 s: the PH-1 still answers ~one every 5 s (the
+  commit on a busy core) plus one 14 s WebRTC reconnect. Unit: `talk-completion-pipeline.test.ts`.
+- 2026-11-26 recheck (debug 1.0.292, after the OPEN-119 node-store cleanup): native-app/43 on P30,
+  C10, FRD and PH-1 passed; phones decided in 35–40 s and settled 17, 29, 29, 30 s after deciding,
+  every Contacts list matching the true tags in common. Release smoke on P30 + C10 passed too.
+
+## 2026-11-25 — OPEN-111 closed: (b) the Nearby projection write no longer fails
+
+- (b) `[graph] Nearby scope projection was not recorded: storage did not acknowledge write …` (108
+  times in 10 HR runs on 2026-11-11): 0 times in 3 HR runs alone (`--repeat-each=3`) and in all four
+  test:all runs of 2026-11-24/25 (every phase log searched); no "did not acknowledge write" at all.
+  The only projection warning in those runs was one `conversation projection … Device core bridge
+  closed` — a page closing at test teardown. On phones it cannot time out: the node core's store
+  confirms a write once it is in RAM (write-behind, `cacheInRam`, 2026-11-21), and six phone console
+  logs from native-app/43 had none. (a) and (c) were fixed 2026-11-24.
+
+Previous text:
+
+- [ ] **OPEN-111 — Delivery/storage findings from the stage5 HR flake hunt (2026-11-11).**
+  The HR flake itself was the Talks-tab counts, not delivery: overlapping `needTalkStats` requests
+  let an older read (3 outcomes) land after a newer one (4); only the newest is shown now (20/20
+  runs, was ~1 in 10). Found on the way, not fixed:
+  (a) is fixed (`docs/completed.md`, 2026-11-24).
+  (b) `[graph] Nearby scope projection was not recorded: storage did not acknowledge write for
+  local/mine/nearby/nearby-v3/members` — 108 times in 10 HR runs, on every user. The Nearby list
+  projection (2026-11-09) fails its write under e2e load; find out whether it also fails on phones.
+  (c) is fixed (`docs/completed.md`, 2026-11-24).
+
+## 2026-11-25 — OPEN-101 closed: DM defects not seen on three phones, the mailbox fallback forced
+
+- debug 1.0.287–1.0.289 on P30, C10, FRD. `test:android:dm` in four directions: each message
+  received once in 2–13 s, longest freeze ≤ 241 ms; `--hung-hub` kept the composer responsive.
+- native-app/12 on FRD (3/3): with Wi-Fi off, WebRTC failed ("WebRTC connection failed/timeout"),
+  the message was queued to the mailbox and arrived when the phone reconnected — the (b) path,
+  forced; background/foreground and force-stop identity passed. native-app/13 three-phone offline
+  resync passed.
+- (c) undecryptable-message retry and (e) the WebRTC replacement handoff keep their unit coverage;
+  neither was seen on 2026-11-11 or today. (d) the P30 death 12 s after launch was not seen in
+  ~20 launches today. Reopen with a log if any returns.
+
+Previous text:
+
+- [ ] **OPEN-101 — Open DM defects from the 2026-10-31 timing session.** (a) Private saves are
+  slow because every private write shares one queue and each DM rewrites and re-encrypts the whole
+  conversation; FRD-L04 took 7.9 s for one write and saw repeated main-thread stalls of about 1 s.
+  **Phone-free repair 2026-11-05:** native-core private writes now serialize per record instead of
+  sharing one device-wide queue, so a conversation save cannot wait behind unrelated owner-private
+  bookkeeping; same-record ordering is preserved. Conversation history now uses a small manifest
+  plus bounded encrypted segments (32 messages by default), so the common append re-encrypts only
+  the final segment instead of the whole retained history. Existing v1 envelopes migrate lazily on
+  their next append, with focused migration, pruning, and bounded-write coverage.
+  (b) "hi 12" (P30, 16:36; probably the slow read fixed under OPEN-102, not proven) was saved, but the mailbox refused it with `epub not found` although the
+  sender had just used that key. It reached FRD only about 30 minutes later, after the direct link
+  reconnected and the phones synced. The key is now passed through, posting retries 5 times, and a
+  successfully decrypted mailbox wrapper seeds the DM key cache immediately; this path has not been
+  re-proven on phones. Outgoing messages now show and persist sender-local `sending`, `sent`, `queued`,
+  or `failed` state: `sent` means the direct channel accepted the message and `queued` means the
+  mailbox accepted it; neither is presented as a recipient read receipt. (c) A received message can
+  stay undecrypted. Since 2026-11-01 it shows "This message could not be decrypted." instead of raw
+  `SEA{...}` (not yet on a phone). The message subscription now retries unchanged ciphertext with
+  bounded backoff when its peer key arrives, and no longer lets a stale initial private-store read
+  overwrite a newer live message; focused unit coverage passes. Phone proof remains. (d) P30's app died 12 s after launch at
+  16:51:30 with no crash record, and a local `/health` once took about 3 s; causes unknown.
+  (e) DM sessions reported `WebRTC connection replaced` around start-up. A send now follows a
+  coordinated replacement connection within its original deadline instead of treating that
+  internal handoff as a delivery failure; phone proof remains. (f) `getUserPub` gave up on
+  the first missing peer record instead of retrying; fixed in 1.0.215 with a unit test.
+  **Phone run 2026-11-11, app 1.0.246 (DMs now in the device graph, OPEN-110):** FCP-AN10 ↔ P30
+  `test:android:dm` both ways, each message received exactly once; `native-app/12` (lifecycle +
+  network loss, mailbox after WebRTC timeout) 3/3 on FCP; `native-app/13` three-phone offline
+  catch-up and `native-app/37` match → chat passed. (a) no longer applies: ordinary DMs are not in
+  the private history segments any more. (b)(c)(e) were not reproduced but were not forced either;
+  (d) is still unexplained.
+  **Phone run 2026-11-25, debug 1.0.287 (P30, C10, FRD):** `test:android:dm` P30→C10, C10→P30,
+  FRD→C10, C10→FRD each received once in 2–13 s, longest freeze ≤ 241 ms; `--hung-hub` FRD→P30 kept
+  the composer responsive (freeze 99 ms). (b)(c)(e) still not forced; (d) not seen.
+
+## 2026-11-25 — OPEN-113 and OPEN-114 closed after the phone runs
+
+- **Phones:** P30, C10 and FRD (PH-1 off USB), debug 1.0.287–1.0.289. native-app/43 passed four
+  times: each phone decided 60 starter tags in 35–46 s; Contacts settled 2–25 s after deciding, once
+  71 s on FRD (the only time over the 1-min target). Release smoke on P30 + C10 passed.
+- **OPEN-113 phone look:** Contacts and Talks were right; Me showed 👥 but no #rank (the tag face was
+  drawn without its Talk ids) → fixed c827e3c9 with a unit test, seen on phones in 1.0.288.
+- **OPEN-113 scrolling question:** a live redraw never moved the list (scrollTop and the top row the
+  same on all three phones; Contacts restores its scroll already), but on FRD (Android 7) replacing
+  Me's rows stopped a fling: 1,870 px without redraws, 1,503 px with them, every time. Contacts/Me
+  redraws now wait while a finger is down or a list scrolled in the last 0.7 s
+  (`src/web/ui/user-scrolling.ts`); on 1.0.289 the fling reached 1,870 px with exchanges every
+  200 ms, and the redraw came ~1 s after the finger lifted.
+- **OPEN-114:** its open work (test:all + phones, a phone measurement) is done; BLE, UDP multicast,
+  storage cost and the stale remembered reads moved to OPEN-119 (deferred, new work).
+
+Previous text of the two items:
+
+- [ ] **OPEN-114 — Talk exchange that scales: batched pair log, own link frames, content once
+  (owner, 2026-11-14).** A tag exchange cost ~1.6 s a Talk (one signed entry per Talk per person,
+  the receiver pulling each Talk node by node over the link, a fixed Gun wait on every read); under
+  load it surfaced as one-sided "in common" counts. Owner design: on connect two people set up their
+  pair's event chain; strangers send each other everything in one go, people met before send only
+  the difference; small data goes together in one transmission; any network (cellular, Wi-Fi,
+  Wi-Fi Direct, BLE); no work repeated across the many people one exchanges with.
+  Done in code 2026-11-14 (spec §31.9, §31.9a, REQ-GRAPH-50..52): step 1 batched entries + the
+  version in the offer + reads from Gun's graph (560350a9); steps 2–3 own link frames (`hi`, `log`,
+  `ack`, `cp`, `part`, `want`/`blob`) and content blobs made once per version (ee809cc4). Unit
+  benchmark: 1590 → 65 ms a Talk; 0.2 frames a Talk; intake limit counts people, not Talks (d6661891).
+  Open: test:all + phones; a phone measurement; remembered local reads (20 ms a Talk) read stale
+  records in stage1/04 and stage4/05 — cause not found, off;
+  a BLE transport (frames already split to its size); UDP multicast for content only as an optional
+  route on Android Wi-Fi (researched: not on web, iOS needs an entitlement, lossy in crowds); local
+  storage is the next cost. 2026-11-15 (REQ-GRAPH-53): a Talk read once per step and passed on, a
+  root-only "do I have it" check (the root is written last), folder links only for a new bucket, no
+  stored blob (made again from the nodes): ~142 → ~96 reads and ~50 → ~36 writes a Talk, 65 → 62 ms
+  (time is bound by chains of dependent reads, not their count).
+  **Phones 2026-11-25 (debug 1.0.287/1.0.288, P30 + C10 + FRD; PH-1 off USB):** native-app/43 passed
+  twice: deciding 36–38 s and 35–46 s, settled 19–22 s and 12/45/71 s after deciding (FRD's 71 s once
+  over the 1-min target). DM, release smoke (phone-path 19/19, one-phone, two-phone Place) passed.
+
+- [ ] **OPEN-113 — Live tag statistics in Contacts, Talks and Me (owner, 2026-11-14).** One model,
+  three views, all from what this device holds (people I exchanged with; no hub counts):
+  - Model (`src/core/tag-graph.ts` + a pure `tag-stats`): per tag — who likes it, who passed it,
+    popularity rank; per person — tags in common, similarity (shared ÷ union of liked tags), rank.
+    A tag I liked counts as mine whether or not I share it (today `mine` needs an active, not
+    disabled, Talk — wrong now that copies start private, OPEN-112).
+  - Contacts: each person's relationship with me (in common, % alike, "#1 most like you"),
+    "Most like me" order. Talks: each tag row shows likes · passes · popularity rank. Me: my tag
+    rows show how many people share each and its rank.
+  - Views redraw when an exchange arrives (no tap). Hard rule: no new buttons in views.
+  Done in code 2026-11-14 (spec §6.1b): model + Contacts chip + Talks/Me popularity + live redraw;
+  unit tests, stage5 starter-tags checks the #1 rank. Open: a phone look at the three tabs; whether
+  redrawing Contacts/Me on every exchange burst disturbs someone scrolling (debounced 600 ms).
+  Also done: sending/receiving animation without the Broadcast button (spec §6.1a).
+  **Phone look 2026-11-25 (1.0.287, 3 phones):** Contacts "15 in common · 33% alike · #1 most alike"
+  and Talks "👥 N #rank" correct; Me showed 👥 but no #rank (face drawn without Talk ids) → fixed in
+  `answers-view.ts` with a unit test; seen on phones in 1.0.288. Still open: the scrolling question.
+
+## 2026-11-25 — OPEN-117 closed: three clean test:all runs in a row
+
+- After the 82 race fix (2fb05b99) and the ⋯-aware AppBar clicks (7c28df11), test:all ran fully
+  green three times in a row (runs 2–4, 23.4–23.5 min each, no failed and no flaky cases).
+  `14-contacts-relationship` and taxi 05 did not fail in any of the four runs since 2026-11-24.
+  If one of them comes back, open a new item and find its race as for 82.
+
+## 2026-11-24 — OPEN-117 first findings: stage3 82 race fixed; ⋯-aware AppBar clicks in specs
+
+- `82-tag-graph-tour` (and its phone-path twin 09) failed under test:all load at "a person → our
+  Talks": the person page drew its "💬 our Talks" link once, from the exchanges known at that moment;
+  when Ann opened Cy's page before their exchange record landed, the link never appeared. The
+  person page's tags section now redraws on `onExchangesChanged` (once per frame, only while shown,
+  `tag-graph-view.ts`), as its history section already did. Unit test in `graph-traversal.test.ts`
+  (fails without the fix).
+- test:all run 1 also failed stage5 14 and phone-path 09 on OPEN-118's phone AppBar rules (Meet new
+  people and 🏷️ Tags fold under ⋯): 25 direct AppBar clicks in specs now go through
+  `clickAppBarActionAt` (`tests/e2e/helpers/list-row-actions.ts`), which opens ⋯ when needed.
+- test:all run 2: every phase rc=0, 23.5 min.
+
+## 2026-11-24 — OPEN-112 automatic Talk exchange closed
+
+- (b) and (c): see the entries below. (a), Talks missing when a link opens with many owed: not
+  reproduced on 2026-11-24. stage5 `00d-super-user-20-broadcast` passed 8/8 with 4 parallel workers
+  and 20/20 with 10; `starter-tags-similar-people` passed 4/4 with 4 parallel workers (5.0 min each,
+  no core request over 45 s). The 2026-11-13/15 misses (5 of ~12 runs under test:all load) came
+  before the failed-offer retry (2026-11-15), batched catch-ups (2026-11-23) and the waiting-offer
+  re-check (OPEN-111 a, today); which one closed it is not known. 00d now dumps, on a miss, Alice's
+  record of what she sent Tom and both graph event logs (be4ee4ca). Reopen if that dump fires;
+  remaining load-only failures are OPEN-117.
+- The issue as it stood when closed:
+
+  - [ ] **OPEN-112 — Automatic Talk exchange, no Broadcast button (owner, 2026-11-13).** Users only
+    decide which Talks are public (Broadcast On); each public Talk goes to everyone on my list
+    (capped at room capacity) and the chatbot answers. Spec §6.1a. Done in code: catch-up no longer
+    needs a Broadcast in the room, create/edit/switch-on offer at once, editor box is "Public",
+    edits keep the choice, capture drafts start private, T1 toast on publish, button removed.
+    Phone check passed 2026-11-13 on 1.0.247, C10 + FRD (native-app/42, browser twin stage2/98):
+    publish → arrival 30 s with no tap → match 11 s; the other's chatbot answered a Talk with nobody
+    tapping → match 49 s. Note: a question a pair already exchanged is not offered again
+    (REQ-LEDGER-16), and one author reaches a person with at most 10 distinct Talks a day.
+    Open: (a) when a link opens with many public Talks owed (stage5/00d: 20 at once), 1–4 sometimes
+    never arrived (5 of ~12 runs, all while the machine was busy; 0 of 6 when idle). No receiving-limit
+    declines were logged (`[intake]` warning added). Next: find where they stop (sender's pair log vs
+    receiver's intake). 2026-11-15: an offer that failed before anything was recorded as sent (a busy
+    core timing out, a storage read missing) was never made again until the next catch-up trigger; it
+    is now retried with backoff (`retryOfferLater`, 5 s → 60 s, 6 tries). Not proven to be this gap:
+    00d passed 6/6 (with stage2/98) and in the 2026-11-15 test:all, where no offer failed. The same
+    test:all failed stage5 starter-tags on load: Fay's core requests timed out (45 s, 70 outcome
+    records + 15 delivery records lost) and her shared counts with two people stayed short; it
+    passes alone (8.9 min). Next: why one browser's core queue backs up over 45 s under load.
+    (b) and (c) are done (`docs/completed.md`, 2026-11-24).
+
+## 2026-11-24 — OPEN-118 phone AppBar headcount whole; ℹ️ always under ⋯
+
+- At 390 px the Me AppBar showed "1. My answers" and Talks "0 nearby · 1 …". Causes in
+  `syncAppBarOverflow` (`app-bar-overflow.ts`): it measured the headcount after CSS had shrunk it
+  (scrollWidth 11 px), so it kept buttons inline; it left out the fixed ✉️ inbox button; it ran only
+  on resize and tab switches, before the headcount arrived. Now it measures natural widths (flex
+  rows summed), counts the fixed buttons, reflows when the middle's text or a Back button changes
+  (MutationObserver, once per frame), gives the middle up to 70% on bars under 480 px, and drops the
+  empty Back slot there.
+- Owner rules (2026-11-24): on a phone the full headcount wins over buttons, but the most important
+  action stays inline (Map on Nearby, ➕ on Talks); ℹ️ "What the icons mean" always sits under ⋯
+  (`data-appbar-menu-only`). Unit tests in `app-bar-overflow.test.ts`; stage1 52 updated to these
+  rules (headcount drawn whole at 390/320), 53 opens ⋯ for List at 360. stage1 00/50/52/53/59 and
+  cross-platform x4 pass (26/26). Left as is: Me at 390 keeps 🎚️ inline beside "My answers", so
+  its headcount shows "0 nearby · 1 on…"; Settings at 390 had and has no room for the headcount
+  beside "Feature and filter controls".
+
+## 2026-11-24 — OPEN-111 (a) waiting offer re-checked; OPEN-112 (b) audience dialog removed
+
+- **OPEN-111 (a):** an offer that came back `waiting` (no keys yet) after the person's link had
+  already opened was not offered again until they reconnected: `onOpened` had fired while the offer
+  was still in the core and found nobody waiting. The waiting set is now `GraphWaitingOffers`
+  (`src/web/services/graph-waiting-offers.ts`): adding a person whose link is already open
+  (`GraphLinkBridge.isOpen`) offers again at once, at most once per 5 s per person so a core that
+  keeps answering `waiting` cannot loop. Unit test `graph-waiting-offers.test.ts` covers the race.
+  stage5 `00d-super-user-20-broadcast` and `route-hr-hiring-match-detection` pass (2/2); neither
+  run hit a `waiting` answer, so the race itself is proven only by the unit test.
+- **OPEN-112 (b):** every `broadcastTalk` is automatic since the Broadcast button went, so the
+  audience-confirm dialog could not open. Removed `broadcast-audience-dialog.ts` and its test,
+  `confirmBroadcastAudience`, `getSenderOmittedBroadcastPreviews` and its tests, and the dialog
+  check in stage1 `00-ui-navigation-settings`. The preview lookup in the broadcast path only ever
+  held Talks not being sent, so it never narrowed a receiver list; it is gone too. stage1 00 and
+  stage2 00i / 15b pass (12/12).
+
+## 2026-11-24 — OPEN-116 GUI defects from the starter screenshots closed
+
+- A fresh 6-user `starter-tags-similar-people` run with `STARTER_SIMILAR_SHOTS_DIR` (current code)
+  showed (a)–(d) already fixed, mostly by 5d2c6966 and 8cc1edb4 (2026-11-16): the status line reads
+  "5 nearby · 6 online" on every tab (the 0 came from a failed hub heartbeat that was never
+  retried); Contacts filters fit in two rows with sort; every person row is the name plus at most
+  two lines (relationship · matches · talks · ↑sent ↓received, then the tags-in-common chip);
+  the Nearby list's met here / Talks here / answered links sit at the top (now in the AppBar), and
+  its rows use the same `person-row.ts` renderer as Contacts; "Answered quest…" and the second
+  speech-bubble icon on Me are gone (DM inbox is ✉️, 💬 means Talks).
+- (e) Done: "ℹ️ What the icons mean" is an AppBar action on Nearby, Contacts, Talks and Me (into ⋯
+  on a phone) that lists every row icon with its meaning, in English and Chinese
+  (`src/web/ui/icon-legend-dialog.ts`; unit test `icon-legend-dialog.test.ts`). Checked in the
+  browser at 640 px and 390 px.
+
+## 2026-11-24 — TODO reconciliation: finished sub-goals moved from TODO.md
+
+Moved verbatim when `docs/TODO.md` was reconciled with the 2026-11-24 status summary. The parent
+issues stay open in `docs/TODO.md` for their remaining gates.
+
+### OPEN-81 — Match collection outings: finished sub-goals (G1–G6, parts of G7 and G8)
+
+  - [x] **G1 — Durable outing identity and evidence (first slice, 2026-10-20).** Add a bounded,
+    versioned local collection-session store; snapshot the active scope, selected Talk ids and
+    blurred public point; associate each intended peer + Talk delivery with the active outing; keep
+    late match/mismatch/ignore results attached after Stop or process restart; stamp the existing
+    local exchange projection with the collection id. Focused unit tests cover delayed replies,
+    receiver narrowing, repeated encounters and corrupt storage.
+  - [x] **G2 — One Start/Stop collection control (2026-10-21).** Put the control beside the current Nearby/Place
+    group, show elapsed time / people reached / replies / matches, restore an active outing after a
+    restart, and make Broadcast clearly feed it. Starting a new outing ends the previous one; Stop
+    freezes the send/location context but continues accepting late replies.
+    The restored card now reports elapsed/reached/replies/pending/matches, has a primary Broadcast
+    action using the existing audited send path, and opens the latest outing review. Starting a new
+    outing still ends the previous one; late replies continue to attach after Stop.
+  - [x] **G3 — Correct place and time semantics (2026-10-21).** Snapshot a freshly confirmed, privacy-blurred
+    location at send time rather than relying on `Talk.authorLocation` from Talk creation; retain
+    distance-at-encounter; handle indoor/no-GPS and subway movement without pretending the reading
+    is precise; define when a moving outing rolls to a new area. Each send now records GPS,
+    traveler, Place or unavailable explicitly; only the public snapped cell is stored. Encounter
+    distance uses the peer's public Nearby card, and a changed public cell starts a new area segment
+    inside the same outing.
+  - [x] **G4 — Materialized outing review (2026-10-21).** Add a collection detail screen with reached, pending,
+    matched, mismatched and late counts; preserve repeated peer + Talk outcomes instead of the
+    current latest-only `peerId::talkId` projection; link each person to their replies and chat;
+    allow pin, dismiss and private notes. Review preserves the repeated outcome timeline, exposes
+    late/location evidence, links each row to the existing replies + DM view, and persists local-only
+    pin/dismiss/note state.
+  - [x] **G5 — Importance-aware ranking (2026-10-21).** Let the author mark Talks/questions as important or
+    must-have, then rank within this outing by must-have failures, weighted answer strength,
+    matched-Talk breadth, trust/relationship, distance-at-encounter and freshness. Reuse the
+    weighted `find-similar` primitives rather than the Contacts tab's current fixed relevance
+    formula. Explain the top reasons and never silently hide candidates. Talk and question editors
+    now persist Normal/Important/Must-have weights; outing ranking uses shared `matchScore`, hard
+    failures, breadth, relationship history, blurred encounter distance and freshness. The default
+    review includes every person and explains its leading signals; pin/dismiss are explicit.
+  - [x] **G6 — Real background collection (2026-10-21, code gate).** Move the minimum receive/match/outbox/session work out
+    of the Android WebView into the foreground-service path, survive screen-off and process death,
+    reconcile without duplicate outcomes, and disclose vendor battery restrictions. "Always" mode
+    must resume the exact active outing; "While open" must say collection is paused.
+    - [x] The reviewed boundary is now implemented: Android keeps approved policy in a
+      Keystore-encrypted store, reads the SEA pair through an app-internal custody method (never the
+      new WebView bridge), and provisions a bearer-protected loopback processor in the embedded
+      foreground node. It decrypts Talk mailbox bodies/responses, enforces room/intake/contact/age/
+      block policy, uses only exact pre-approved auto-answers, durably relays the response outbox,
+      classifies matches and binds late responses to the snapshotted outing.
+    - [x] Reconciliation is encrypted, persistent and idempotent: the native processor journals
+      before mailbox acknowledgement; WebView resume replays through the existing Talk/ledger
+      handlers and acknowledges only completed events. The active room, outing associations and
+      policy survive ordinary Android process recreation. Rejected/blocked mail is consumed rather
+      than waking repeatedly; unsupported non-Talk mail remains for the foreground UI.
+    - [x] Product disclosure distinguishes **Always — background Talk exchange** from **While open —
+      pauses in background**, states that a persistent notification is used, and warns that vendor
+      battery savers can still delay/stop delivery unless unrestricted battery use is allowed.
+      Host SEA-cycle, authorization, durable-relay, policy, mailbox-relay and packaged-mobile gates
+      pass. Physical screen-off/process-death bench paths now pass on P30, C10, PH-1 and Honor
+      FRD-L04 (2026-10-28); carried-field and real vendor battery behavior remain open under G7.
+  - G7 — Qualification gate (finished parts):
+    - [x] Deterministic host gates (2026-10-21): 498-person delivery/storage/review and a 16-client
+      moving outing with pending, cold-start, delayed and repeated cases
+      (`match-collection-scale.test.ts`, `match-collection-outing-model.ts`).
+    - [x] Automated physical Android bench matrix (2026-10-21, app 1.0.187): P30/C10/PH-1
+      Wi-Fi-off catch-up; P30 cellular-only ↔ C10 Wi-Fi; four-phone online ring; and a C10 receiver
+      with Activity closed, screen off, forced Doze and killed process. Android restarted the
+      foreground service, returned the exact approved encrypted answer in 5.727 s after the outing
+      had stopped, and WebView resume reconciled it exactly once. See
+      `docs/testing/android-match-collection-g7.md`. **2026-10-28 regression:** repaired native
+      Gun RPC acknowledgement stalls and connection-replacement races; the 1.0.199 four-phone
+      ring (3.7 min) and P30/C10/PH-1 offline catch-up (2.6 min) pass again. Native screen-off
+      process recovery, late reply and exact replay pass with all four phones as receivers:
+      P30 6.153 s, C10 5.626 s, PH-1 6.313 s, Honor FRD-L04 5.895 s. Every run retains one
+      outing result, the exact whole-Talk/selected-tag responder identities and zero pending events.
+  - G8 — Adoption and abuse edges (finished parts):
+    - [x] Cold-start pending pairs are measured in the 16-client model; review has a default-visible
+      **Needs follow-up** filter and opens the person's existing replies/chat directly.
+    - [x] The OPEN-70 starter credit/block-count defenses are complete: 12 distinct incoming Friend
+      marks, fewer than three received blocks, one lifetime Place, and continuing lifecycle checks.
+      Optional stronger Place defenses remain a separate owner decision; iOS remains unsupported
+      until its separate native qualification exists.
+
+### OPEN-76 — Physical transport, radio and battery measurements: automatable parts A–D
+
+  - [x] **Automatable A — Measurement harness:** add per-provider scan-window/duty-cycle counters,
+    logical-delivery and wire-byte/duplicate accounting, timer overrides, and retained JSON evidence.
+  - [x] **Automatable B — Physical bench matrix:** on at least three attached phones, isolate BLE
+    discovery, exercise 30 s / 10 min / 30 min schedules, and run online↔offline Talk exchange with
+    Wi-Fi STA + Wi-Fi Direct concurrency across PH-1, P30, C10 and Honor where supported.
+    Completed on P30, C10 and PH-1 on 2026-10-22. The supported Honor FCP-AN10 closeout then passed
+    the complete three-phone offline Wi-Fi Direct journey with P30 and C10 (ring Talks plus Honor
+    background delivery); the old Honor Android 7 remains unable to join a credentialed group. The
+    hardware run used accelerated windows while deterministic tests cover the production 30 s /
+    10 min / 30 min caps.
+  - [x] **Automatable C — Tune from evidence:** select production discovery timers and adjust the
+    mesh ACK timeout only if the measurements justify it; wire `NearbyCandidateRegistry` route
+    selection only if duplicate hardware routes are observed.
+    Retained 30 s / 10 min / 30 min and the 3 s ACK: 306 sent and 306 received frames produced zero
+    duplicate frames and zero duplicate Talk bodies, so neither ACK inflation nor route-selection
+    wiring is justified. Native idempotence reduced P30 BLE advertiser starts from 67 to 4 per
+    ~200 s mixed run. **2026-10-27 follow-up:** fixed conflicting scan policies in the discovery
+    tick and advertisement refresh. The P30/C10 mixed-nearby bench passed with native P30 scan
+    starts reduced from 19 to 3 over comparable ~200 s windows; all four Talk bodies arrived
+    without duplicate accepted bodies. Both online owner/client regression tests pass. This
+    removes the repeated scan-toggle defect, but does not establish real unplugged energy use;
+    timers and the ACK timeout remain unchanged. See the transport report for limitations.
+  - [x] **Automatable D — Regression/reporting:** add focused deterministic tests, rerun the relevant
+    Android matrix, and append the measurements and limitations to the transport report.
+
+### OPEN-111 (c) — answer's place link ~12 s late (fixed 2026-11-11)
+
+- A manual answer recorded my exchange only after `sendToAuthor` committed it to the author's log,
+  so when the first link to the author waited out the 10 s WebRTC connect, the answer's 📍 place link
+  showed ~12 s late (stage3 82 tag-graph-tour failed on it every run). Fixed the same day: the sends
+  run while the exchange is recorded, and the answer still waits for them before a match
+  conversation; 82 passes again.
+
+### OPEN-112 (c) — copies stay private; no Talk sent back to its author (done 2026-11-13)
+
+- Copies stay as received (private) until the copier switches them on (owner, 2026-11-13); a Talk is
+  never sent back to its author (copies used to return to the author, mass/06).
+
+### Already recorded here, now removed from TODO.md
+
+- OPEN-79 delegate roster watcher (see 2026-11-06 entry) and the E2E spec tagging backlog (see
+  2026-11-06 entry).
+
+## 2026-11-11 — OPEN-92 and OPEN-96 closed on 1.0.246
+
+- **OPEN-92 (Android message Send and navigation responsiveness):** the remaining FCP-AN10 gate
+  passed on app 1.0.246. `npm run test:android:dm` FCP → P30: own message 11 ms, Send ready, Back
+  1 ms, tab 2 ms, longest freeze 23 ms, received once in 24.8 s; P30 → FCP: 36 ms, 2 ms, 26 ms,
+  48 ms, received once in 27.9 s. `native-app/37` (J-CHAT-04) on FCP + P30: own message 36 ms,
+  worst arrival 107 ms. C10 excluded as before. The ~25 s arrivals in the DM check (first message
+  after launch, link still opening) are inside its 60 s budget but slow; watch them.
+- **OPEN-96 (field delivery gaps from the 2026-10-31 walk):** (a) a late answer whose send failed is
+  kept in the device core's answer outbox (`local/answerOutbox`) and resent when an identity or link
+  arrives, also after a restart (`f469391d`, `src/core/answer-outbox.ts`, unit tests). (b) The
+  10-minute delay came from the hub mailbox path, which no longer carries Talks or answers; a stalled
+  graph link is retried within 30 s. (c) The outing pending count was fixed on 2026-11-02. Phone
+  proof on 1.0.246: `native-app/37` (broadcast → answer → match → chat) on FCP + P30,
+  `native-app/13` three-phone offline catch-up (FRD offline) and `native-app/12` lifecycle and
+  network loss 3/3 on FCP all passed. Not done: a field walk rerun; reopen if a walk loses an answer.
+
+## 2026-11-11 — OPEN-110 one log, four tab projections closed
+
+- Talks, Contacts, DM history, Nearby/Place lists and Me now derive their durable relationships and
+  history from the device graph. `graph.tabSnapshot` owns the bounded tab projections; direct
+  traversal remains available through person history, Talk→people and conversation-message indexes.
+- Talk edits remain immutable replacement events. The stable first Talk event stays the identity;
+  current content and full `re` lineage are projected together, so contacts, answers, conversations,
+  Places and statistics never need to point at a mutable or retired copy.
+- Ordinary direct DMs now write plaintext to the immutable graph before completing the send. The DM
+  screen, preview subscription and reconnect digest/backfill all read `ix/conv`; WebRTC and encrypted
+  mailbox envelopes carry delivery only. Sender-local delivery state remains in memory.
+- Mixed-release safety is ordered import-then-delete: every old encrypted ordinary-DM row must decrypt
+  and be idempotently recorded through `graph.recordMessages` before its private history manifest and
+  segments are cleared. A failed/undecryptable import retains the cache and retries next time. Support
+  conversation synthetic records keep their separate authenticated local storage.
+- Contacts are graph exchange/conversation peers with editable relationship/UI overlays. Nearby
+  scopes are mutable graph projections linked to Person nodes and immutable encounter/visit events.
+  Traversal works Person/Contact↔Talk/conversation/Place, Talk→people, and Me→Talks/people/places.
+- Verification for the closure slice: TypeScript passed; targeted ESLint passed; 57 focused graph,
+  reconciliation, transport, projection and private-repository tests passed; web and server production
+  builds passed (webpack emitted only the existing bundle-size warnings). The prior authorized
+  four-phone sweep passed 18/20; its two failures were the separately tracked Nearby radio/permission
+  convergence cases, not graph projection or DM-log failures. Design record:
+  `docs/design/open-110-log-tab-projection.md`.
+- **Correction 2026-11-11 (Claude, `c22ac0f6`, `5c5005bd`):** on the full suite, the "graph wins"
+  Talk and conversation overlay failed 17 e2e specs. The snapshot is read after the app's own write
+  and is not refreshed for my Talk writes, and it used graph ids where the app has its own. Deleted
+  Talks came back, edits showed the old version, a copied Talk was listed twice, and conversations
+  lost their Talk links (threads, deal finalising, withdrawals). TechSupport was also listed twice in
+  Contacts and the e2e greeting check failed. Now the app's `myTalks` / `myConversations` row wins and
+  is stored whole; the graph fills in what it lacks; the snapshot carries app Talk ids; a Talk the
+  app removed stays hidden until the graph drops it; the newer last message wins. Graph people known
+  only through support channels are not Contacts. Making the graph the owner again needs a snapshot
+  refreshed (or patched) on every own-Talk write.
+
+## 2026-11-08 — OPEN-108 signed event chain and OPEN-109 trimming closed
+
+- OPEN-108's last two items landed: the live locator (`9b50fb94` — the page reports its fix to
+  the device core through `deviceGraph.setLocation`; the web worker and a phone's node both stamp
+  my events with the blurred cell; location off or a fix older than an hour stamps nothing) and
+  the e2e on the phone path and real phones (`3b2eaf31`, journey J-GRAPH-01/02 in
+  `tests/e2e/journeys/signed-exchange-chain-journey.ts`).
+- Verification: `phone-path/12-signed-exchange-chain` 3/3; `native-app/39-android-signed-exchange-chain`
+  passed on P30 + FRD-L04 (2.4 min) and on C10 + FRD-L04 (3.1 min): after a real Talk exchange each
+  phone's chain verifies and each holds the other's signed acknowledgement, and an event rewritten
+  in the stopped app's radata (via `run-as`) is reported after relaunch at its seq, reason `sig`.
+  Jest 3,709 passed. The web part (stage2/97) passed on 2026-11-06.
+- Found on the way: the core handler never forwarded `graph.recordEncounter`, `graph.recordVisit`,
+  `graph.sendMessage` and `graph.trimLog` to the graph host (declared, unreachable from the page);
+  now forwarded.
+
+The issue records as they stood:
+
+- [x] **OPEN-108 — The event log as a signed chain; exchanges both people sign (owner direction
+  2026-11-05; spec §31.13 REQ-GRAPH-40..45).** The system is one log of ask and answer events (who,
+  where, when, how) on Gun; Talks are structured series of them; the user and the chatbot both
+  write them; the four tabs are views of it. History cannot be changed; the present and future stay
+  free (a change or deletion is a new event). Review 2026-11-05 against OPEN-106's code: events and
+  content are a git-like DAG and each pair log is numbered, hash-linked and signed, but my own events
+  are not chained or signed, the receiver's acknowledgement is an unsigned `read: { n }`, the two
+  sides of an exchange are not linked by hash, and answers and Talk versions carry no `where`.
+  - [x] Device chain: `seq`, `prev`, `sig` on every event I write; `ix/head`; canonical hashing
+    shared with the pair log (`keys.ts` `canonicalJson`); unit tests for order, tamper and a gap.
+    Done 2026-11-06 (`99149fcf`): `device-graph/chain.ts` + 9 tests; other-authored (`by`) records
+    and pre-sequenced events from my other devices never consume my seq.
+  - [x] Verification in the index rebuild: `chainBreaks` and the first bad `seq` in the graph
+    status; never rewritten. A phone and a browser verify the same chain (no ICU-only code, see the
+    2026-11-05 grammar-filter bug).
+    Done 2026-11-06 (`944b0ad3`): `rebuildIndexes({ chain })` returns the verification (fromDay
+    rejected); `graph.status.chain` reports `chainBreaks`/`firstBadSeq`; deliberate full walk per
+    status call (a head-keyed cache would hide tampering — OPEN-109 checkpoints are the cost bound).
+  - [x] `where` (blurred cell) on my answers and Talk versions; `mode` / `link` everywhere they are known.
+    Done 2026-11-06 (`1bef6767`): locator hook stamps all my events (Talk create/edit/delete, my
+    answers/deletions) with the blurred cell + private gps sidecar, signed by the chain.
+    Live locator wired 2026-11-08 (`9b50fb94`): the page reports its fix to the core
+    (`deviceGraph.setLocation`: real GPS, a Traveler's point, or null with location off), which
+    both the web worker and a phone's node use; a fix older than an hour stamps nothing. The core
+    handler now also forwards `graph.recordEncounter/recordVisit/sendMessage/trimLog` (declared,
+    but unreachable from the page before).
+  - [x] Signed acknowledgement `ack: { n, hash, when, sig }` in the pair head; the sender keeps
+    acknowledgements (`ix/ack/<peer>`); `reEntry` on answer entries; the arrival event keeps the
+    sender's entry `{ n, hash, when }`. Shared time = both signed times; skew over 10 min shown.
+    Done 2026-11-06 (`5fa208ae`): legacy `read` still written/cleared for old peers; skew exposed
+    at `status(peer).lastAck.skewMs` — GUI skew display lands with the E2E slice.
+  - [x] Redaction: erase a deleted record's content on request, keep its event and hash.
+    Done 2026-11-06 (`74919395`): `redactEvent` + `deviceGraph.redact` core request; chain still
+    verifies; shared q//a/ records never cleared.
+  - [x] E2e: two people exchange, each side proves the other's signed entry and acknowledgement;
+    a tampered local event is reported after restart (web, phone path, real phones).
+    **Web part done 2026-11-06** (`edd5eaea`, stage2/97-signed-exchange-chain, passes ~50 s).
+    **Phone path done 2026-11-08**: `phone-path/12-signed-exchange-chain` (journey J-GRAPH-01/02,
+    `tests/e2e/journeys/signed-exchange-chain-journey.ts`; tamper in the stopped node's radata),
+    3/3. Real phones: `native-app/39-android-signed-exchange-chain` (tamper via `run-as`), in the
+    Android sweep's two-person journey step.
+
+- [x] **OPEN-109 — Trim old history with signed checkpoints (spec §31.13 REQ-GRAPH-46..48).** Done
+  2026-11-06: checkpoints `0028493d`, history trimming `5c951863`, pair-log trimming `6c64e3a5`.
+  - [x] Signed checkpoint `cp/<seq>` `{ seq, hash, when, counts }`, chained like an event;
+    verification starts from the newest.
+    Done 2026-11-06 (`0028493d`): `writeCheckpoint` + `prevCp` chain; `verifyChain` scopes from
+    `ix/cp` (reason `cp` on checkpoint tamper); `graph.status.chain.fromSeq`.
+  - [x] Trimming from 90% down to 80%: whole days, oldest first; their events, index entries that
+    point only to them, unreferenced content. Kept: the last 30 days, my active Talks, anything an
+    open conversation, a confirmed deal or an unacknowledged log entry points to, the chatbot's
+    remembered answers.
+    Done 2026-11-06 (`5c951863`): `trimHistory`; fail-closed on unreadable owed logs; rebuild after.
+  - [x] Pair logs trimmed only below the other person's signed acknowledgement, with a checkpoint
+    entry they can verify.
+    Done 2026-11-06 (`6c64e3a5`): `trimLog` + signed `cp` in the pair head; readers behind it
+    verify the signature and fast-forward. Auto-trigger policy is a later product decision.
+  - [x] Tests: a store filled past 90% trims to 80% and still verifies; nothing kept above is lost;
+    the indexes rebuild from what remains. Covered by `device-graph-trim.test.ts` (`5c951863`).
+
 
 ## 2026-11-06 — OPEN-79 delegate roster watcher: log read, cache fallback caught in the act
 

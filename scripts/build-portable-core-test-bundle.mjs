@@ -95,6 +95,9 @@ const NODE_BUILTINS = /from ['"](node:|fs|path|os|crypto|child_process|http|http
 // (docs/testing/android-core-test-plan.md: scale tests stay host-side).
 const HOST_ONLY_BY_DESIGN = {
   'nearby-gossip-personal-lists.test.ts': 'scale simulation: host-only by design',
+  // In the app WebView, IinPublicNearby is Android's own Java bridge: the test cannot replace it
+  // and reads the phone's real GPS fix instead (native-app/34 on P30, C10, PH-1, 2026-12-01).
+  'native-last-location.test.ts': 'fakes the IinPublicNearby bridge, which the app WebView owns',
 };
 
 // Single tests skipped on phones (reported as skipped, so their ids still match the host): timing
@@ -236,4 +239,4 @@ async function select() {
 if (process.argv.includes('--select')) await select();
 const { included } = JSON.parse(await readFile(suitesPath, 'utf8'));
 await Promise.all([contractBundles(), jestBuild(included, 'webview'), jestBuild(included, 'node')]);
-process.stdout.write(`[android-core] built portable bundles (6+ contracts, ${included.length} Jest files) in ${path.relative(repoRoot, outputDirectory)}\n`);
+process.stdout.write(`[android-core] built portable bundles (5 contracts, ${included.length} Jest files) in ${path.relative(repoRoot, outputDirectory)}\n`);

@@ -42,6 +42,18 @@ function parseAllowedSegments(rest: unknown): string[] | null {
   return segments;
 }
 
+/**
+ * The record lives at the full path as ONE soul, the way pages write it
+ * (`gun.get('identity-links/<a>/<b>')`, WebGunService.put) and the soul Gun gives a node it creates
+ * through a chain. Not a chained `get(root).get(a).get(b)`: on a memory-only Gun (the hub in tests and
+ * in its default ephemeral mode) a chained put under a parent nobody wrote yet waits for a storage
+ * lookup that never answers, so relay writes were lost and reads waited 3 s for nothing; a chained
+ * read also misses records pages wrote at the root soul (phone-path/23, 2026-11-29).
+ */
+function relaySoul(segments: string[]): string {
+  return segments.join('/');
+}
+
 export function registerGraphRelayRoutes(
   app: express.Application,
   { gunService, hubRelayClient }: RegisterGraphRelayRoutesDeps,
@@ -52,7 +64,7 @@ export function registerGraphRelayRoutes(
       res.status(400).json({ error: 'unsupported relay path' });
       return;
     }
-    let data = await gunService.getPath(segments).catch(() => undefined);
+    let data = await gunService.getOptional(relaySoul(segments)).catch(() => null);
     if ((data === undefined || data === null) && hubRelayClient) {
       data = await hubRelayClient.getGraphBlob(segments).catch(() => null);
     }
@@ -66,7 +78,7 @@ export function registerGraphRelayRoutes(
       return;
     }
     const data = (req.body || {}).data ?? null;
-    await gunService.putPath(segments, data).catch(() => undefined);
+    gunService.putFast(relaySoul(segments), data);
     if (hubRelayClient) await hubRelayClient.putGraphBlob(segments, data).catch(() => undefined);
     res.json({ ok: true });
   });

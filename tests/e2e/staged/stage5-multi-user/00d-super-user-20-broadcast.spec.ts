@@ -111,6 +111,8 @@ test.describe('Super user: 20 talks completed by Tom', () => {
     await ensureChatroomList(pageTechSupport);
     await openCurrentChatroom(pageTechSupport);
     await afterNav();
+    // Lifts the daily send limit (TALK_SEND_DAILY) so earlier runs on this hub cannot use it up.
+    await pageTechSupport.evaluate(() => (window as any).__iinpublic_app.getApp().setTalkLedgerQuotaUnlimitedForE2e(true));
 
     console.log('\n📍 STEP 2–3: Alice creates 10 tags + 10 talks');
     const tagPayloads = TAG_NAMES.map((title) => ({
@@ -174,10 +176,48 @@ test.describe('Super user: 20 talks completed by Tom', () => {
     );
     expect(tomUserId.length, 'Tom user id for end-of-flow checks').toBeGreaterThan(0);
 
+    // Exchange is automatic (OPEN-112): Alice's 20 public Talks go to Tom as soon as he is on her
+    // Nearby list, with no Broadcast step. The arrival check below waits for all 20.
+
+
     console.log('\n📍 STEP 6–7: Tom completes all 20 talks through the app completion path');
 
     await pageTom.click('.nav-btn[data-view="talks"]');
     await waitForTabActive(pageTom, 'talks');
+    // An answer given before the Talk reaches Tom's device graph is dropped (OPEN-106): wait for
+    // all 20 to arrive first.
+    const wanted = createdTalks.map((talk) => String(talk.talkId));
+    // OPEN-112 (a): on a miss, show where each missing Talk stopped — did Alice record it as sent
+    // to Tom (her exchange state), and what did Tom's graph link log about arrivals.
+    const dumpArrivalState = async (): Promise<void> => {
+      const alice = await pageTechSupport.evaluate(async (tom) => {
+        const w = window as any;
+        const state = await w.__iinpublic_app?.getApp?.()?.getExchangesForE2e?.([]).catch(() => null);
+        const talks = Object.fromEntries(Object.entries(state?.talks ?? {}).map(([id, v]: [string, any]) => [id, { version: v?.versionId, sentToTom: v?.sent?.[tom] ?? null }]));
+        const events = (w.__iinpublic_graph_events ?? []).slice(-60);
+        return { talks, tomExchanged: state?.peers?.[tom]?.exchanged?.length ?? 0, events };
+      }, tomUserId).catch((error) => ({ error: String(error) }));
+      const tom = await pageTom.evaluate(() => {
+        const w = window as any;
+        return { events: (w.__iinpublic_graph_events ?? []).slice(-80) };
+      }).catch((error) => ({ error: String(error) }));
+      console.log(`[00d arrival dump] alice=${JSON.stringify(alice)}`);
+      console.log(`[00d arrival dump] tom=${JSON.stringify(tom)}`);
+    };
+    await expect
+      .poll(
+        async () => {
+          const held: string[] = await pageTom.evaluate(async () => {
+            const clusters = (await (window as any).__iinpublic_app?.getApp?.()?.getLocalIncomingClustersForE2e?.()) ?? [];
+            return clusters.flatMap((c: any) => [String(c?.latestTalkId || '').split('__')[0], ...Object.keys(c?.talkIds || {}).map((k) => k.split('__')[0])]);
+          });
+          const missing = createdTalks.filter((talk) => !held.includes(String(talk.talkId))).map((talk) => talk.talkData?.title);
+          return missing.length === 0 ? 'ok' : `arrived ${wanted.length - missing.length}/20; missing ${missing.join(', ')}`;
+        },
+        { message: 'all 20 of Alice\'s Talks should reach Tom', timeout: 90_000, intervals: [1_000] },
+      )
+      .toBe('ok')
+      .catch(async (error) => { await dumpArrivalState(); throw error; });
     await completeTalksInAppByAnswerIds(
       pageTom,
       createdTalks.map((talk) => ({
@@ -192,7 +232,7 @@ test.describe('Super user: 20 talks completed by Tom', () => {
     await afterLoad();
     await pageTechSupport.click('.nav-btn[data-view="talks"]');
     await afterLoad();
-    await expect(pageTechSupport.locator('#talks-stats-strip')).toContainText(/20 outgoing/i, { timeout: 15_000 });
+    await expect(pageTechSupport.locator('#talks-count-out')).toHaveText('20', { timeout: 15_000 });
     await expect
       .poll(
         async () => {

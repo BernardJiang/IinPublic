@@ -314,9 +314,10 @@ try {
       // 28 and 33 run on the first two phones (28's sleeper must be the Android 12+ second one);
       // with four phones, 09 runs at the same time on the other two with its own hub port (8878). 09 is
       // the only one of the three that launches the macOS app.
-      const twoPhoneSteps = [nativeStep('sleeping notification, then two-phone Place lifecycle', [
+      const twoPhoneSteps = [nativeStep('sleeping notification, then two-phone Place lifecycle and refusals', [
         'tests/e2e/native-app/28-android-sleeping-receiver-notification.spec.ts',
         'tests/e2e/native-app/33-android-place-smoke.spec.ts',
+        'tests/e2e/native-app/46-android-place-refusals.spec.ts',
       ], {
         ...commonEnv,
         NATIVE_APP_ANDROID_SERIALS: firstTwo.join(','),
@@ -324,6 +325,7 @@ try {
         NATIVE_APP_ANDROID_SLEEPER: firstTwo[1],
         E2E_REAL_ANDROID_SLEEP_NOTIFY: '1',
         E2E_REAL_ANDROID_PLACE_SMOKE: '1',
+        E2E_REAL_ANDROID_PLACE_REFUSALS: '1',
       })];
 
       // TechSupport gates sign as the real TechSupport identity; without its keys in .env.local
@@ -381,9 +383,11 @@ try {
       const busyForCellular = new Set([cellular, wifiPeer, sims[1]].filter(Boolean));
       const idle = serials.filter((serial) => !busyForCellular.has(serial));
       const journeyPair = idle.length >= 2 ? idle.slice(0, 2) : firstTwo;
-      const journeyStep = nativeStep(`two-person journeys on ${journeyPair.join(' and ')}: match and chat, mismatch, block, leave`, [
+      const journeyStep = nativeStep(`two-person journeys on ${journeyPair.join(' and ')}: match and chat, mismatch, block, leave, signed chain`, [
         'tests/e2e/native-app/37-android-talk-match-chat-journey.spec.ts',
         'tests/e2e/native-app/38-android-mismatch-block-leave.spec.ts',
+        // OPEN-108: the signed exchange chain and the tamper report (also phone-path/12).
+        'tests/e2e/native-app/39-android-signed-exchange-chain.spec.ts',
       ], {
         ...commonEnv,
         NATIVE_APP_ANDROID_SERIALS: journeyPair.join(','),

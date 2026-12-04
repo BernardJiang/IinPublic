@@ -1,13 +1,13 @@
-import { computeTalkIdFromTalkData } from '../../shared/cid';
+import { buildTalkIdentityKey, computeTalkIdFromTalkData } from '../../shared/cid';
 import type { GPSCoordinate, User } from '../../shared/types';
 import { answeredTalkIdsByContent } from './answered-talks';
 import { getFlatAnswerHistory, getTalkContentKey } from './answer-history-storage';
 import { resolveExpiresAtMs } from './broadcast-audience-preview';
 import type { CreatorReplyRow } from './creator-replies-view';
-import { getMyTalks } from './my-talks-storage';
+import { getMyTalks, readMyTalks } from './my-talks-storage';
 import { uncopyIncomingTalk } from './quick-incoming-talk-actions';
 import { avatarInnerHtml } from './profile-avatar';
-import { renderListProgressively } from './render-list-progressively';
+import { renderRowsKeyed, type FlowRuns } from './render-rows-keyed';
 import { getPinnedIds, pinnedFirst, toggleListItemPin } from './list-pins';
 import { filterIncomingTalkClusters, getTalkIntakeFilters } from './talk-intake-filters';
 import { formatTalkExpiryTone, getIncomingQuestionCount } from './talk-list-metadata';
@@ -22,6 +22,11 @@ import {
   type TalkToolbarAction,
 } from './tag-tap-mode';
 import { STARTER_TAGS_CONTACT_ID } from '../../shared/starter-tags';
+import { incomingSortTime } from './starter-talk-seeds';
+import type { TalkRowIntent } from './talks-row-gestures';
+
+/** A starter interest tag row, the local one or a person's copy in its place. */
+const isStarterTagRow = (cluster: any): boolean => cluster?.starterContactId === STARTER_TAGS_CONTACT_ID || cluster?.starterSlot === true;
 import type { UiTranslationKey } from './ui-translations';
 import { answersLinkHtml, peopleLinkHtml, peopleWhoExchanged, bindGraphLinks, clearTalksFocus, getTalksFocus, peopleWhoLike, placeLinkHtml, placesOf, syncFocusChip, tagFaceHtml, tagText } from './graph-focus';
 import { settingsStorage } from '../services/core-storage';
@@ -29,6 +34,8 @@ import { readExchanges } from '../services/exchange-view';
 import { TALKS_TAB_STATE_KEY } from './talks-tab-state';
 
 const TALKS_FIRST_CHUNK_SIZE = 25;
+// Consecutive tag chips side by side, as `flowTagChips` lays them out.
+const TALK_CHIP_FLOW: FlowRuns = { itemClass: 'talk-tag-chip', wrapperClass: 'talk-tag-chip-flow', groupedAfterClass: 'starter-tag-group-heading', groupedClass: 'is-grouped' };
 
 type TalkStatsMap = Record<string, { responses: number; matches: number; ignores: number }>;
 type PersonTarget = { type: 'person'; id: string; name: string };
@@ -89,6 +96,8 @@ export type DisplayTalksListDeps = {
   getMyConversations: () => Record<string, any>;
   formatReasonCounts: (counts: Record<string, number>) => string;
   displayContextualStatistics: (elementId: string, prefix?: string) => void;
+  /** A tip shown once per device (then never again), e.g. how to tap a tag. */
+  showTipOnce?: (key: string, message: string) => void;
   /** People I exchanged answers on this Talk's content with (the device graph's exchange index). */
   getCoExchangedPeople: (talk: any, excludePeerIds: Set<string>) => Array<{ id: string; name: string }>;
   formatTalkDistanceFromAuthor: (location: { latitude?: number; longitude?: number } | null | undefined) => string;
@@ -111,40 +120,94 @@ export type DisplayTalksListDeps = {
 
 /** Owns Talks-tab filtering, rendering, delegated events, and progressive-render lifecycle. */
 /**
- * What a tag row does (owner design 2026-10-24). `tap` is a plain tap: an incoming tag is liked
- * and moves to Outgoing (liking a starter tag also passes the starter tags scrolled past above it),
- * a liked tag in Outgoing is passed — the way back from a regretted Like — and a passed tag is
- * liked again; a tag I created ignores taps. `like` / `pass` come from the toolbar for a selected
- * row (Pass removes a tag I created).
+ * Like or Pass a Talks row — the same on every row (owner design 2026-11-21). Like is a tap, a
+ * swipe right or down, or the AppBar's ♡; Pass is the row's ✕, a swipe left, or the AppBar's ✕.
+ * - Incoming tag (Pair-tag too): Like likes it and moves it to Outgoing; liking a starter tag also
+ *   passes the starter tags scrolled past above it. Pass passes that tag only.
+ * - Incoming Flow / Survey / Route: Like opens it to answer; Pass ignores it.
+ * - My own row (Outgoing): Pass is undo — a liked tag is passed, a copy is removed, a Talk I made
+ *   is deleted. Like does nothing there (a tap on a card opens it, as before).
+ * - A passed row: Like takes it back; Pass does nothing.
  */
-function actOnTagRow(chip: HTMLElement, intent: 'tap' | 'like' | 'pass', deps: DisplayTalksListDeps): void {
-  if (chip.getAttribute('aria-busy') === 'true') return;
-  const talkId = chip.dataset.talkId || '';
-  const identityKey = chip.dataset.identityKey || undefined;
-  const role = chip.dataset.role || '';
-  if (!talkId) return;
+export function actOnTalkRow(row: HTMLElement, intent: TalkRowIntent, deps: DisplayTalksListDeps): void {
+  if (row.getAttribute('aria-busy') === 'true') return;
+  const talkId = row.dataset.talkId || '';
+  const identityKey = row.dataset.identityKey || undefined;
+  const role = row.dataset.role || '';
+  const isTag = row.classList.contains('talk-tag-chip');
+  if (!talkId && !identityKey) return;
   if (role === 'ignored') {
-    if (intent !== 'pass') deps.quickAnswerIncomingTag(talkId, undefined, true);
+    if (intent !== 'like') return;
+    if (isTag) deps.quickAnswerIncomingTag(talkId, undefined, true);
+    else deps.restoreIgnoredTalk(talkId);
     return;
   }
   if (role === 'copied' || role === 'created') {
-    if (intent === 'like' || (intent === 'tap' && role === 'created')) return;
-    flyTagChips([{ chip, direction: 'pass' }], () => {
-      if (role === 'copied') deps.quickIgnoreIncomingTalk(talkId, undefined);
-      else deps.deleteMyTalk(talkId);
-    });
+    if (!talkId) return;
+    if (intent !== 'pass') {
+      // Already mine: a tap points at the ✕ (undo) instead of doing nothing (phone-path 10).
+      if (isTag) hintRowPass(row);
+      return;
+    }
+    const undo = (): void => {
+      if (role === 'created') deps.deleteMyTalk(talkId);
+      else if (isTag) deps.quickIgnoreIncomingTalk(talkId, undefined);
+      else uncopyIncomingTalk(talkId, { showNotification: deps.showNotification, t: deps.t, refreshTalksList: () => displayTalksList(deps) });
+    };
+    if (isTag) flyTagChips([{ chip: row, direction: 'pass' }], undo);
+    else undo();
     return;
   }
-  const like = intent !== 'pass';
-  const passedAbove = like ? starterChipsScrolledPast(chip) : [];
+  if (!isTag) {
+    if (intent === 'like') deps.showTalkDetail(talkId, identityKey);
+    else deps.quickIgnoreIncomingTalk(talkId, identityKey);
+    return;
+  }
+  // Liked or passed a moment ago, waiting for the list to redraw: nothing more to do.
+  if (row.dataset.decided === 'true') return;
+  const like = intent === 'like';
+  // A tag I already decided myself is never passed by a Like below it: someone's copy of it can
+  // arrive and sit undecided for a moment before the chatbot answers it (browser starter-tags,
+  // 2026-11-22: Dee's liked Thrillers was passed by her next Like).
+  const decided = decidedTagIdentities();
+  const passedAbove = like ? starterChipsScrolledPast(row).filter((chip) => !decided.has(chip.dataset.identityKey || '')) : [];
+  // Decided now, on the page too: until the list redraws, these chips must not count as unanswered.
+  for (const chip of [...passedAbove, row]) chip.dataset.decided = 'true';
   flyTagChips([
     ...passedAbove.map((above) => ({ chip: above, direction: 'pass' as const })),
-    { chip, direction: like ? 'like' as const : 'pass' as const },
+    { chip: row, direction: like ? 'like' as const : 'pass' as const },
   ], () => {
     for (const above of passedAbove) deps.quickIgnoreIncomingTalk(above.dataset.talkId || '', above.dataset.identityKey || undefined);
     if (like) deps.quickAnswerIncomingTag(talkId, identityKey, true);
     else deps.quickIgnoreIncomingTalk(talkId, identityKey);
   });
+}
+
+/** Content identities of the tags I liked or passed myself. */
+function decidedTagIdentities(): Set<string> {
+  const decided = new Set<string>();
+  for (const entry of Object.values<any>(readMyTalks())) {
+    const talk = entry?.fullTalk;
+    if (String(talk?.type || '').toLowerCase() !== 'tag' || !['copied', 'ignored', 'created'].includes(String(entry?.role || ''))) continue;
+    try { decided.add(buildTalkIdentityKey(talk)); } catch { /* not a tag we can key */ }
+  }
+  return decided;
+}
+
+const ROW_PASS_HINT_MS = 900;
+
+/** Briefly highlights a row's ✕: the answer to a tap on a tag that is already mine. */
+function hintRowPass(row: HTMLElement): void {
+  const pass = row.querySelector<HTMLElement>('.talk-row-pass');
+  if (!pass) return;
+  pass.classList.add('talk-row-pass-hint');
+  window.setTimeout(() => pass.classList.remove('talk-row-pass-hint'), ROW_PASS_HINT_MS);
+}
+
+/** A swipe on a row (talks-row-gestures.ts), with the deps of the latest render. */
+export function actOnTalkRowFromGesture(row: HTMLElement, intent: TalkRowIntent): void {
+  const deps = getDocumentState().latestDeps;
+  if (deps) actOnTalkRow(row, intent, deps);
 }
 
 /** A toolbar action on the long-press-selected row. */
@@ -157,12 +220,7 @@ function actOnSelectedRow(action: TalkToolbarAction, deps: DisplayTalksListDeps)
     return;
   }
   clearTalkRowSelection();
-  if (row.classList.contains('talk-tag-chip')) {
-    actOnTagRow(row, action, deps);
-    return;
-  }
-  // An incoming Flow/Survey/Route: Pass ignores it.
-  deps.quickIgnoreIncomingTalk(row.dataset.talkId || '', row.dataset.identityKey || undefined);
+  actOnTalkRow(row, action, deps);
 }
 
 export function displayTalksList(deps: DisplayTalksListDeps): void {
@@ -183,8 +241,13 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
     const label = deps.t('unpinItem');
     return `<span class="talk-pin-badge" data-testid="talk-pin-badge" data-pin-id="${escapeHtml(pinKey)}" role="img" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">📌</span>`;
   };
+  // One ✕ per row, top right (owner 2026-11-21): Pass on an incoming row, undo on my own row.
+  const passButtonHtml = (undo: boolean): string => {
+    const label = deps.t(undo ? 'talksRowUndo' : 'talksTagPass');
+    return `<button type="button" class="talk-row-pass" data-testid="talk-row-pass" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">×</button>`;
+  };
   // A non-tag talk is copied into My Talks (and so re-broadcast) only by the user's own choice:
-  // this toggle, or dragging the row down. Same look as the pin; ✓ once copied.
+  // this toggle. Same look as the pin; ✓ once copied.
   const copyButtonHtml = (talkId: string, identityKey: string): string => {
     const copied = myTalks[talkId]?.role === 'copied';
     const label = deps.t(copied ? 'talksRemoveCopy' : 'talksCopyToMyTalks');
@@ -426,16 +489,16 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
         .sort((a: any, b: any) => {
           if (a.isAnswered !== b.isAnswered) return a.isAnswered ? 1 : -1;
           if (deps.talksOutSortMode === 'title') return String(a.title || '').localeCompare(String(b.title || ''));
-          if (deps.talksOutSortMode === 'oldest') return new Date(a.updatedAt || 0).getTime() - new Date(b.updatedAt || 0).getTime();
-          return new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime();
+          if (deps.talksOutSortMode === 'oldest') return incomingSortTime(a) - incomingSortTime(b);
+          return incomingSortTime(b) - incomingSortTime(a);
         })
     : [];
-  // One combined summary line instead of two (app-bar direction counts + a separate
-  // "Stats: ..." row below) — direction counts prefix the same response/match line.
-  deps.displayContextualStatistics(
-    'talks-stats-strip',
-    deps.tf('talksStatusSummary', { incoming: inEntries.length, outgoing: filteredOutEntries.length }) + ' · ',
-  );
+  // The In / Out boxes carry their counts; the other tabs' numbers are the AppBar's links
+  // (status-links.ts), so there is no stats line inside the view (owner, 2026-11-16).
+  const inCount = document.getElementById('talks-count-in');
+  if (inCount) inCount.textContent = String(inEntries.length);
+  const outCount = document.getElementById('talks-count-out');
+  if (outCount) outCount.textContent = String(filteredOutEntries.length);
   const talksIncomingCheckbox = document.getElementById('talks-filter-incoming') as HTMLInputElement | null;
   if (talksIncomingCheckbox) talksIncomingCheckbox.checked = deps.talksShowIncoming;
   const talksOutgoingCheckbox = document.getElementById('talks-filter-outgoing') as HTMLInputElement | null;
@@ -556,13 +619,14 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                   : '➡️';
                 if (talkTypeLower === 'tag') {
                   return `
-      <div class="talk-list-item talk-tag-chip talk-tag-out is-liked ${disabled ? 'talk-broadcast-disabled' : 'talk-broadcast-enabled'}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(`out:${talkId}`)}" data-role="${talk.role || 'created'}" data-talk-type="tag" role="button" tabindex="0" aria-label="${escapeHtml(`${deps.t('talksTagLiked')}: ${talk.title || ''}`)}">
+      <div class="talk-list-item talk-tag-chip talk-tag-out is-liked ${disabled ? 'talk-broadcast-disabled' : 'talk-broadcast-enabled'}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(`out:${talkId}`)}" data-role="${talk.role || 'created'}" data-talk-type="tag" data-pass-label="${escapeHtml(deps.t('talksRowUndo'))}" role="button" tabindex="0" aria-label="${escapeHtml(`${deps.t('talksTagLiked')}: ${talk.title || ''}`)}">
         ${tagFace({ state: 'liked', talk, talkId, suffixHtml: tagAnswerSuffix(talk) })}
         <label class="talk-icon-badge talk-tag-broadcast-toggle" title="${escapeHtml(deps.t(disabled ? 'talksBroadcastOff' : 'talksBroadcastOn'))}">
           <input type="checkbox" class="talk-broadcast-toggle-checkbox" data-talk-id="${talkId}" ${disabled ? '' : 'checked'} aria-label="${escapeHtml(deps.t(disabled ? 'talksBroadcastOff' : 'talksBroadcastOn'))}">
           <span aria-hidden="true">📣</span>
         </label>
         ${pinButtonHtml(`out:${talkId}`)}
+        ${passButtonHtml(true)}
       </div>
     `;
                 }
@@ -578,7 +642,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                 // its own row button. matchedLine stays visible on the row: it's the interactive
                 // N3 click-to-DM affordance, not decorative detail.
                 return `
-      <div class="talk-list-item talk-direction-out talk-type-${escapeHtml(talkTypeLower || 'flow')} ${disabled ? 'talk-broadcast-disabled' : 'talk-broadcast-enabled'}${outByChatbot ? ' talk-answered-by-chatbot' : ''}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(`out:${talkId}`)}" data-role="${talk.role || 'created'}" data-talk-type="${escapeHtml(talkTypeLower || 'flow')}"${outByChatbot ? ' data-answered-by="chatbot"' : ''} style="border-right:5px solid ${outByChatbot ? 'var(--chatbot-accent, #7c5cd6)' : typeAccent};background:${outByChatbot ? 'var(--chatbot-soft, #f1ecfb)' : 'var(--surface)'};">
+      <div class="talk-list-item talk-direction-out talk-type-${escapeHtml(talkTypeLower || 'flow')} ${disabled ? 'talk-broadcast-disabled' : 'talk-broadcast-enabled'}${outByChatbot ? ' talk-answered-by-chatbot' : ''}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(`out:${talkId}`)}" data-role="${talk.role || 'created'}" data-talk-type="${escapeHtml(talkTypeLower || 'flow')}" data-pass-label="${escapeHtml(deps.t('talksRowUndo'))}"${outByChatbot ? ' data-answered-by="chatbot"' : ''} style="border-right:5px solid ${outByChatbot ? 'var(--chatbot-accent, #7c5cd6)' : typeAccent};background:${outByChatbot ? 'var(--chatbot-soft, #f1ecfb)' : 'var(--surface)'};">
         <div class="talk-item-header">
           <label class="talk-icon-badge" title="${disabled ? deps.t('talksBroadcastOff') : deps.t('talksBroadcastOn')}">
             <input type="checkbox" class="talk-broadcast-toggle-checkbox" data-talk-id="${talkId}" ${disabled ? '' : 'checked'}>
@@ -587,7 +651,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           ${outChatbotBadge}
           <div class="talk-item-title">${escapeHtml(talk.title)}${tagAnswerSuffix(talk)}</div>
           ${pinButtonHtml(`out:${talkId}`)}
-          <span class="talk-item-chevron" aria-hidden="true">›</span>
+          ${passButtonHtml(true)}
         </div>
         <div class="talk-item-status-line" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;">
           <span class="talk-item-status-summary" style="font-size:0.85em;color:#666;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(statsLine)} · ${escapeHtml(deps.formatTalkRelativeTime(new Date(talk.lastInteraction || 0)))}</span>
@@ -722,9 +786,10 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                 const heading = starterHeadings.get(identityKey);
                 return `${heading ? `
       <div class="starter-tag-group-heading" data-testid="starter-tag-group-heading" data-starter-group="${escapeHtml(heading.id)}"><span aria-hidden="true">${escapeHtml(heading.icon)}</span> ${escapeHtml(heading.label)}</div>` : ''}
-      <div class="talk-list-item talk-tag-chip talk-tag-in ${isAnswered ? 'talk-incoming-answered' : 'talk-incoming-new'}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(pinKey)}" data-identity-key="${escapeHtml(identityKey)}" data-role="incoming" data-incoming-type="tag"${cluster?.starterContactId === STARTER_TAGS_CONTACT_ID ? ' data-starter-tag="true"' : ''}${cluster?.starterGroup?.id ? ` data-starter-group="${escapeHtml(cluster.starterGroup.id)}"` : ''} data-pass-label="${escapeHtml(deps.t('talksTagPass'))}" data-like-label="${escapeHtml(deps.t('talksTagLike'))}" role="button" tabindex="0" aria-label="${escapeHtml(cluster?.title || deps.t('talksIncomingFallback'))}">
+      <div class="talk-list-item talk-tag-chip talk-tag-in ${isAnswered ? 'talk-incoming-answered' : 'talk-incoming-new'}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(pinKey)}" data-identity-key="${escapeHtml(identityKey)}" data-role="incoming" data-incoming-type="tag"${isStarterTagRow(cluster) ? ' data-starter-tag="true"' : ''}${cluster?.starterGroup?.id ? ` data-starter-group="${escapeHtml(cluster.starterGroup.id)}"` : ''} data-pass-label="${escapeHtml(deps.t('talksTagPass'))}" data-like-label="${escapeHtml(deps.t('talksTagLike'))}" role="button" tabindex="0" aria-label="${escapeHtml(cluster?.title || deps.t('talksIncomingFallback'))}">
         ${tagFace({ state: 'open', talk: cluster?.latestTalk || cluster, talkId: String(talkId) })}
         ${pinButtonHtml(pinKey)}
+        ${passButtonHtml(false)}
       </div>${identityKey === lastStarterKey ? `
       <div class="starter-tag-create-prompt" data-testid="starter-tag-create-prompt">
         <div class="starter-tag-create-title">✨ ${escapeHtml(deps.t('starterCreatePromptTitle'))}</div>
@@ -733,16 +798,10 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
       </div>` : ''}
     `;
               }
-              // Row is a single tap target (opens the talk to answer, with the details below
-              // already visible rather than a separate popup). 📋 or drag down retains it in My Talks,
-              // a left swipe ignores this content; right swipe is intentionally reserved for
-              // the complete one-tap Like answer available only to Tag/Pair-tag rows.
-              // Long-press still reaches the exact
-              // same .talk-item-details/showDetailsPopupFor content the ℹ️ button used to
-              // (full sender identity + co-exchanged people), nothing dropped, just a different
-              // trigger. Row 2 now carries what fit in the freed-up space: time, sender count,
-              // location, question progress — the "quick glance" subset of the popup's fuller
-              // detail set.
+              // Row is a single tap target (opens the talk to answer). A swipe right or down opens it
+              // too, a swipe left or the row's ✕ passes it, 📋 keeps it in My Talks, and a long-press
+              // shows the details popup (sender identity, co-exchanged people) and selects the row.
+              // Row 2 carries the quick glance: time, sender count, location, question progress.
               const questionProgressText = (incomingType === 'flow' || incomingType === 'route') && questionCount > 0
                 ? `Q1/${questionCount}`
                 : questionCount > 0 ? `${questionCount} Q` : '';
@@ -763,14 +822,14 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                 ? `<span class="talk-badge talk-badge-chatbot" data-testid="talk-answered-by-chatbot" title="${escapeHtml(deps.t('talksAnsweredByChatbot'))}">🤖<span class="visually-hidden"> ${escapeHtml(deps.t('talksAnsweredByChatbot'))}</span></span>`
                 : '';
               return `
-      <div class="talk-list-item talk-direction-in talk-type-${escapeHtml(incomingType)} ${isAnswered ? 'talk-incoming-answered' : 'talk-incoming-new'}${byChatbot ? ' talk-answered-by-chatbot' : ''}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(pinKey)}" data-identity-key="${escapeHtml(identityKey)}" data-role="incoming" data-incoming-type="${escapeHtml(incomingType)}"${byChatbot ? ' data-answered-by="chatbot"' : ''} data-ignore-label="${escapeHtml(deps.t('talksIgnore'))}" style="border-left:5px solid ${byChatbot ? 'var(--chatbot-accent, #7c5cd6)' : typeAccent};background:${byChatbot ? 'var(--chatbot-soft, #f1ecfb)' : 'var(--accent-soft)'};">
+      <div class="talk-list-item talk-direction-in talk-type-${escapeHtml(incomingType)} ${isAnswered ? 'talk-incoming-answered' : 'talk-incoming-new'}${byChatbot ? ' talk-answered-by-chatbot' : ''}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(pinKey)}" data-identity-key="${escapeHtml(identityKey)}" data-role="incoming" data-incoming-type="${escapeHtml(incomingType)}"${byChatbot ? ' data-answered-by="chatbot"' : ''} data-ignore-label="${escapeHtml(deps.t('talksIgnore'))}" data-like-label="${escapeHtml(deps.t('talksAnswerAction'))}" style="border-left:5px solid ${byChatbot ? 'var(--chatbot-accent, #7c5cd6)' : typeAccent};background:${byChatbot ? 'var(--chatbot-soft, #f1ecfb)' : isAnswered ? 'var(--bg-muted)' : 'var(--accent-soft)'};">
         <div class="talk-item-header">
           <span class="talk-icon-badge" title="${escapeHtml(deps.formatTalkType(String(cluster?.type || 'flow')))}" aria-hidden="true">📥 ${typeIcon}</span>
           ${chatbotBadge}
           <button type="button" class="talk-item-title view-talk-btn" data-talk-id="${talkId}" data-identity-key="${escapeHtml(identityKey)}" style="${titleStyle}background:none;border:none;padding:0;text-align:left;cursor:pointer;font:inherit;">${escapeHtml(cluster?.title || deps.t('talksIncomingFallback'))}</button>
           ${copyButtonHtml(talkId, identityKey)}
           ${pinButtonHtml(pinKey)}
-          <span class="talk-item-chevron" aria-hidden="true">›</span>
+          ${passButtonHtml(false)}
         </div>
         <div class="talk-item-status-line" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;">
           <span class="talk-item-status-summary" style="${metaStyle}font-size:0.85em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(row2Parts.join(' · '))}</span>
@@ -844,7 +903,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
     }));
     const inRows: MergedTalkRow[] = inEntries.map((cluster: any) => ({
       direction: 'in' as const,
-      sortTime: new Date(cluster?.updatedAt || 0).getTime(),
+      sortTime: incomingSortTime(cluster),
       needsAnswer: !cluster?.isAnswered,
       pinKey: incomingPinKey(cluster, deps.pickIncomingRowTalkId(cluster)),
       payload: cluster,
@@ -863,7 +922,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
     starterHeadings = starterGroupHeadings(inPayloads);
     // The last starter interest tag carries the "Create my tag" prompt, just above the Tag Guide demo.
     lastStarterKey = String([...inPayloads].reverse()
-      .find((cluster: any) => cluster?.starterContactId === STARTER_TAGS_CONTACT_ID)?.identityKey || '');
+      .find(isStarterTagRow)?.identityKey || '');
     const renderMergedRow = (row: MergedTalkRow): string =>
       row.direction === 'divider'
         ? `<div class="talks-direction-divider" data-testid="talks-direction-divider" role="separator"><span>${escapeHtml(deps.t('talksOutgoingSection'))}</span></div>`
@@ -871,11 +930,15 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
 
     // mergedRows is guaranteed non-empty here — the outer `filteredOutEntries.length
     // === 0 && inEntries.length === 0` check above already handled the true-empty case.
-    const hasTagChips = mergedRows.some((row) => String(row.payload?.type || row.payload?.[1]?.type || '').toLowerCase() === 'tag');
-    renderListProgressively(talksList, mergedRows, {
+    // The row gestures are a one-time tip, not a line kept in the list (owner, 2026-11-16). A new
+    // key since the gestures changed (2026-11-21), so people who saw the old tip see this one.
+    deps.showTipOnce?.('talksGestureHint', deps.t('talksTapHint'));
+    // Unchanged rows keep their nodes; only new or changed rows are parsed (C10, 2026-11-22).
+    renderRowsKeyed(talksList, mergedRows, {
       firstChunkSize: TALKS_FIRST_CHUNK_SIZE,
       renderRow: renderMergedRow,
-      prefixHtml: hasTagChips ? `<div class="talks-tap-hint" data-testid="talks-tap-hint">${escapeHtml(deps.t('talksTapHint'))}</div>` : '',
+      prefixHtml: '',
+      flow: TALK_CHIP_FLOW,
       onFirstChunkRendered: () => { flowTagChips(talksList); reapplyTalkRowSelection(); },
       onRemainderRendered: () => { flowTagChips(talksList); reapplyTalkRowSelection(); },
       isStale,
@@ -906,10 +969,10 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
         const currentDeps = documentState.latestDeps || deps;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          actOnTagRow(chip, 'tap', currentDeps);
+          actOnTalkRow(chip, 'like', currentDeps);
         } else if (e.key === 'Delete' || e.key === 'Backspace') {
           e.preventDefault();
-          actOnTagRow(chip, 'pass', currentDeps);
+          actOnTalkRow(chip, 'pass', currentDeps);
         }
       });
       document.body.addEventListener('click', (e) => {
@@ -935,12 +998,21 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           e.stopPropagation();
           return;
         }
-        // A plain tap on a tag acts at once (see actOnTagRow).
-        const tappedChip = target.closest('#talks-list .talk-tag-chip') as HTMLElement | null;
-        if (tappedChip) {
+        // The row's ✕: Pass, or undo on my own row (see actOnTalkRow).
+        const passButton = target.closest('#talks-list .talk-row-pass') as HTMLElement | null;
+        const passRow = passButton?.closest('.talk-list-item') as HTMLElement | null;
+        if (passRow) {
           e.preventDefault();
           e.stopPropagation();
-          actOnTagRow(tappedChip, 'tap', currentDeps);
+          actOnTalkRow(passRow, 'pass', currentDeps);
+          return;
+        }
+        // A plain tap on a tag likes it at once (see actOnTalkRow); graph links inside go on.
+        const tappedChip = target.closest('#talks-list .talk-tag-chip') as HTMLElement | null;
+        if (tappedChip && !target.closest('.graph-link')) {
+          e.preventDefault();
+          e.stopPropagation();
+          actOnTalkRow(tappedChip, 'like', currentDeps);
           return;
         }
 
@@ -1062,7 +1134,12 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
     }
     if (talksScrollContainer.dataset.talksScrollBound !== '1') {
       talksScrollContainer.dataset.talksScrollBound = '1';
-      talksScrollContainer.addEventListener('scroll', () => deps.persistTalksTabState(), { passive: true });
+      // A scroll fires many events: save once it settles, not on each one.
+      let scrollSave: ReturnType<typeof setTimeout> | undefined;
+      talksScrollContainer.addEventListener('scroll', () => {
+        clearTimeout(scrollSave);
+        scrollSave = setTimeout(() => deps.persistTalksTabState(), 400);
+      }, { passive: true });
     }
   }
 

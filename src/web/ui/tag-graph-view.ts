@@ -5,6 +5,7 @@
  * first, and leads to the Me rows and Talks we share. Configured once by the peer controller.
  */
 import { sharedTagCount, tagsOfPeer, type TagGraphInput } from '../../core/tag-graph';
+import { personSimilarity, type PersonSimilarity } from '../../core/tag-stats';
 import {
   configureGraphPersonPage,
   configureTagGraphSource,
@@ -19,11 +20,14 @@ import {
   tagKeyword,
 } from './graph-focus';
 import { readLocalTalkExchanges } from '../services/local-peer-derivation';
+import { onExchangesChanged } from '../services/exchange-view';
 import { escapeHtml } from './ui-formatters';
 import type { UiTranslationKey } from './ui-translations';
 
 export type TagGraphViewDeps = {
   graphInput: () => TagGraphInput;
+  /** Values that change whenever the input does: the graph is rebuilt only then. */
+  graphInputKey?: () => readonly unknown[];
   /** Reopens a person page — stepping back along the graph to one (graph-focus.ts). */
   openPerson?: (peerId: string, name: string) => void;
   /** The best known display name (Contacts, conversations, peer cache) over a stored placeholder. */
@@ -35,7 +39,7 @@ let configured: TagGraphViewDeps | null = null;
 
 export function configureTagGraphView(deps: TagGraphViewDeps): void {
   configured = deps;
-  configureTagGraphSource(deps.graphInput);
+  configureTagGraphSource(deps.graphInput, deps.graphInputKey);
   if (deps.openPerson) configureGraphPersonPage(deps.openPerson);
 }
 
@@ -62,16 +66,40 @@ export function sharedTagCounter(): (peerId: string) => number {
   };
 }
 
-/** "🏷️ N in common" under a Contacts row; nothing when no tag is shared. */
-export function sharedTagsChipHtml(count: number, template: string): string {
+/** Each person's similarity to me against one graph snapshot (OPEN-113), memoized per render. */
+export function similarityCounter(): (peerId: string) => PersonSimilarity {
+  const graph = currentTagGraph();
+  const table = graph ? personSimilarity(graph) : new Map<string, PersonSimilarity>();
+  return (peerId) => table.get(peerId) ?? { shared: 0, score: 0, rank: 0 };
+}
+
+/**
+ * "🏷️ N in common · 60% alike · #1 most alike" under a Contacts row (OPEN-113): the person's
+ * relationship with me from the tag graph; nothing when no tag is shared. The rank shows for the
+ * three most alike.
+ */
+export function sharedTagsChipHtml(
+  count: number,
+  template: string,
+  similarity?: PersonSimilarity,
+  text?: { alike: string; mostAlike: string },
+): string {
   if (count <= 0) return '';
-  return `<div class="contact-item-shared-tags" data-testid="contact-shared-tags" data-shared-tags="${count}">🏷️ ${escapeHtml(fill(template, count))}</div>`;
+  const percent = similarity ? Math.round(similarity.score * 100) : 0;
+  const alike = similarity && text ? ` · ${escapeHtml(text.alike.replace('{percent}', String(percent)))}` : '';
+  const rank = similarity && text && similarity.rank > 0 && similarity.rank <= 3
+    ? ` · <span class="contact-similarity-rank">${escapeHtml(text.mostAlike.replace('{rank}', String(similarity.rank)))}</span>`
+    : '';
+  const data = similarity ? ` data-similarity="${percent}" data-similarity-rank="${similarity.rank}"` : '';
+  return `<div class="contact-item-shared-tags" data-testid="contact-shared-tags" data-shared-tags="${count}"${data}>🏷️ ${escapeHtml(fill(template, count))}${alike}${rank}</div>`;
 }
 
 /**
  * A person's tags inside the person view, the ones I like too first. Each tag opens the people
  * who like it; the heading leads to the Me rows of the tags we share and to the Talks we exchanged.
  */
+let stopPeerTagsWatch: (() => void) | null = null;
+
 export function renderPeerTagsInto(container: HTMLElement, peerId: string, peerName = ''): void {
   const deps = configured;
   const graph = currentTagGraph();
@@ -108,6 +136,23 @@ export function renderPeerTagsInto(container: HTMLElement, peerId: string, peerN
     openMeFocus({ label: `♡ ${name}`, talkIds: shared.flatMap((tag) => tag.talkIds) }));
   section.querySelector('[data-testid="peer-talks-link"]')?.addEventListener('click', () =>
     openPeerTalks(peerId, `💬 ${name}`));
+  // An exchange recorded after the page opened (Talks still arriving) shows its 💬 link and counts:
+  // drawn once, the page kept "no Talks" until reopened (stage3 82 under test:all load, OPEN-117).
+  stopPeerTagsWatch?.();
+  let scheduled = false;
+  const stop = onExchangesChanged(() => {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(() => {
+      scheduled = false;
+      if (!section.isConnected) { stop(); return; }
+      const holder = document.createElement('div');
+      renderPeerTagsInto(holder, peerId, peerName);
+      const fresh = holder.firstElementChild;
+      if (fresh) section.replaceWith(fresh);
+    });
+  });
+  stopPeerTagsWatch = stop;
 }
 
 /** "Met in 📍 Nearby": where I exchanged with this person (most recently), a link to that place. */

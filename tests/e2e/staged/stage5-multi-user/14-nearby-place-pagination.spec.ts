@@ -4,7 +4,8 @@
  * Capacity C = 3. The first user pages through all 13 other people in Nearby with one tag Talk per
  * page ("page1" … "page5"), creates a Place that five others enter ("custompage1", "custompage2"),
  * then travels to Los Angeles ("LAPage1", "LApage2"). Each tag reaches exactly the people on that
- * page, who like it; the author collects exactly those likes; nobody else holds it.
+ * page, who like it; the author collects exactly those likes; nobody else gets it from the author
+ * (a liker's public copy may reach people off the page).
  * The deliberate headed pauses make this suitable as both an E2E gate and a visual demo.
  */
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
@@ -22,6 +23,7 @@ import { webAppURLStableChatroom } from '../../helpers/ports';
 import { completeTalkInAppByAnswerIds } from '../../helpers/talk-demo-ui';
 import type { TestActor } from '../../helpers/test-actor';
 import { createTagTalk } from '../../journeys/nearby-ring-journey';
+import { clickAppBarActionAt } from '../../helpers/list-row-actions';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -150,19 +152,21 @@ async function expectFreshPage(
 type Person = { page: Page; name: string; userId: string };
 
 /** Incoming Talk titles on this device's own local graph (exact titles, not substrings). */
-const incomingTalks = (page: Page): Promise<Array<{ title: string; talkId: string }>> => page.evaluate(async () => {
+const incomingTalks = (page: Page): Promise<Array<{ title: string; talkId: string; senders: string[] }>> => page.evaluate(async () => {
   const app = (window as any).__iinpublic_app?.getApp?.();
   const clusters = (await app?.getLocalIncomingClustersForE2e?.()) ?? [];
-  return clusters.map((cluster: { title?: string; latestTalkId?: string }) => ({
+  return clusters.map((cluster: { title?: string; latestTalkId?: string; senders?: Record<string, { senderId?: string }> }) => ({
     title: String(cluster.title || ''),
     talkId: String(cluster.latestTalkId || '').split('__')[0] || '',
+    // Who sent it: the author, or someone who liked it (a liked tag is the liker's public copy).
+    senders: Object.values(cluster.senders ?? {}).map((sender) => String(sender?.senderId || '')).filter(Boolean),
   }));
 });
 
 /**
  * The first user's Talk exchanges with the people on their current page (Nearby or Place). Each
  * exchange: create a tag, broadcast, every person on the page receives and likes it, the author
- * collects exactly those likes, nobody else holds that tag, and the author then disables it before
+ * collects exactly those likes, nobody else gets that tag from the author, and the author then disables it before
  * the next exchange. A broadcast carries all of the author's active Talks and each
  * new audience catches up on them (§3.7), so without disabling, an older tag would follow the
  * author to the next page; disabled, every tag stays with exactly the page it was sent to.
@@ -198,12 +202,11 @@ class TalkExchanges {
 
     // Every person on the page receives the tag and likes it.
     await Promise.all(recipients.map(async (person) => {
-      let talkId = '';
-      await expect.poll(async () => {
-        talkId = (await incomingTalks(person.page)).find((entry) => entry.title === title)?.talkId ?? '';
-        return talkId;
-      }, { timeout: 120_000, intervals: [1_000, 2_000], message: `${person.name} should receive ${title}` }).not.toBe('');
-      expect(talkId).toBe(talk.talkId);
+      // From the author (the row may also hold a liker's public copy of the same tag, and then name
+      // that copy as its latest Talk): open the author's own Talk.
+      await expect.poll(async () => (await incomingTalks(person.page)).find((entry) => entry.title === title)?.senders.includes(this.author.userId) ?? false,
+        { timeout: 120_000, intervals: [1_000, 2_000], message: `${person.name} should receive ${title} from its author` }).toBe(true);
+      const talkId = talk.talkId;
       const talkData = await person.page.evaluate((id) =>
         (window as any).__iinpublic_app?.getApp?.()?.talkService?.getTalkWithRetry?.(id, { attempts: 30, gapMs: 250 }) ?? null, talkId);
       expect(talkData, `${person.name} should open ${title}`).toBeTruthy();
@@ -224,24 +227,28 @@ class TalkExchanges {
     // Done with this page: disable the tag on the Talks tab so it cannot follow me to the next one.
     await this.disable(talk.talkId, title);
 
-    // Nobody else holds this tag, and no earlier tag reached anyone outside its own page. (A
-    // disabled tag is retracted, so a person on its page may no longer hold it; that is fine.)
+    // The author's tag reached nobody else, and no earlier tag of the author's reached anyone outside
+    // its own page. Tags are all public (owner, 2026-11-23): each person on the page who liked it
+    // offers their own copy to their list, so someone outside may hold it — but from a liker, never
+    // from the author. (A disabled tag is retracted, so a person on its page may no longer hold it.)
     await page.waitForTimeout(5_000);
+    const authorId = this.author.userId;
     const holdings = await Promise.all(this.people.slice(1).map(async (person) => ({
       person,
-      titles: new Set((await incomingTalks(person.page)).map((entry) => entry.title)),
+      rows: new Map((await incomingTalks(person.page)).map((entry) => [entry.title, entry.senders])),
     })));
-    const holders = holdings.filter(({ titles }) => titles.has(title)).map(({ person }) => person.userId).sort();
-    expect(holders, `only the people on this page should hold ${title}`).toEqual([...pageIds].sort());
+    const fromAuthorOutside = (tag: string, page: Set<string>) => holdings
+      .filter(({ person, rows }) => !page.has(person.userId) && (rows.get(tag) ?? []).includes(authorId))
+      .map(({ person }) => person.name);
+    expect(fromAuthorOutside(title, new Set(pageIds)), `only the people on this page get ${title} from its author`).toEqual([]);
     for (const [earlier, itsPage] of this.sent) {
       if (earlier === title) continue;
-      const leaked = holdings
-        .filter(({ person, titles }) => titles.has(earlier) && !itsPage.has(person.userId))
-        .map(({ person }) => person.name);
-      expect(leaked, `${earlier} (disabled) must not reach anyone outside its own page`).toEqual([]);
+      expect(fromAuthorOutside(earlier, itsPage), `${earlier} (disabled) must not reach anyone outside its own page from its author`).toEqual([]);
     }
+    const viaLikers = holdings.filter(({ person, rows }) => !pageIds.includes(person.userId) && rows.has(title)).map(({ person }) => person.name);
+    if (viaLikers.length) console.log(`[20-user demo] ${title}: ${viaLikers.join(', ')} hold it from someone who liked it`);
     console.log(`[20-user demo] ${title}: ${recipients.map((person) => person.name).join(', ')} liked it `
-      + `(${Date.now() - startedAt} ms); nobody else holds it; disabled`);
+      + `(${Date.now() - startedAt} ms); nobody else has it from the author; disabled`);
   }
 
   /**
@@ -451,7 +458,7 @@ test.describe('20-user San Diego/Los Angeles Nearby and Place pagination demo', 
       await visualPause(first);
       if (index === nearbyPageSizes.length - 1) break;
 
-      await first.locator('[data-testid="nearby-meet-new-people-action"]').click();
+      await clickAppBarActionAt(first, '[data-testid="nearby-meet-new-people-action"]');
       await expect(first.locator('[data-testid="nearby-meet-confirm"]')).toHaveCount(0);
     }
 
@@ -460,7 +467,7 @@ test.describe('20-user San Diego/Los Angeles Nearby and Place pagination demo', 
 
     // The first user creates the Place through the real UI while still visible.
     const roomName = `Capacity Three Room ${Date.now()}`;
-    await first.locator('#create-custom-chatroom-btn').click();
+    await clickAppBarActionAt(first, '#create-custom-chatroom-btn');
     await expect(first.locator('[data-testid="custom-room-name-input"]')).toBeVisible();
     await first.locator('[data-testid="custom-room-name-input"]').fill(roomName);
     await visualPause(first);
@@ -504,11 +511,12 @@ test.describe('20-user San Diego/Los Angeles Nearby and Place pagination demo', 
     const firstPlacePage = await expectFreshPage(() => placeNames(first), 3, placeSeen);
     console.log(`[20-user demo] Place page 1: ${firstPlacePage.join(', ')}`);
     await expect(first.locator('[data-testid="nearby-group-bar"]')).toHaveCount(0);
-    await expect(first.locator('[data-testid="nearby-meet-new-people-action"]')).toBeVisible();
+    // Offered here (inline, or under ⋯ when the phone bar keeps only the headcount and one action).
+    await expect(first.locator('[data-testid="nearby-meet-new-people-action"]')).not.toHaveCSS('display', 'none');
     await exchanges.run('custompage1', 3);
     await visualPause(first);
 
-    await first.locator('[data-testid="nearby-meet-new-people-action"]').click();
+    await clickAppBarActionAt(first, '[data-testid="nearby-meet-new-people-action"]');
     await expect(first.locator('[data-testid="nearby-meet-confirm"]')).toHaveCount(0);
     const secondPlacePage = await expectFreshPage(() => placeNames(first), 2, placeSeen);
     console.log(`[20-user demo] Place page 2: ${secondPlacePage.join(', ')}`);
@@ -531,7 +539,7 @@ test.describe('20-user San Diego/Los Angeles Nearby and Place pagination demo', 
     await outsider.locator('[data-testid="chatroom-map-view-btn"]').click();
     await expect(outsider.locator(`.chatroom-map-marker[data-chatroom-id="${placeId}"] .chatroom-map-marker-count`))
       .toHaveText('6', { timeout: 60_000 });
-    await outsider.locator('[data-testid="chatroom-list-view-btn"]').click();
+    await clickAppBarActionAt(outsider, '[data-testid="chatroom-list-view-btn"]');
 
     // The first user travels to Los Angeles: a new area, group 1, and six people there (R = 6 > C).
     await first.evaluate((point) =>
@@ -548,7 +556,7 @@ test.describe('20-user San Diego/Los Angeles Nearby and Place pagination demo', 
       expect(names.every((name) => LOS_ANGELES_NAMES.includes(name))).toBe(true);
       await exchanges.run(title, 3);
       await visualPause(first);
-      if (index === 0) await first.locator('[data-testid="nearby-meet-new-people-action"]').click();
+      if (index === 0) await clickAppBarActionAt(first, '[data-testid="nearby-meet-new-people-action"]');
     }
     expect([...laSeen].sort()).toEqual([...LOS_ANGELES_NAMES].sort());
   });

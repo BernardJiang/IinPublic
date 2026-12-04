@@ -12,12 +12,14 @@ import type express from 'express';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import crypto from 'crypto';
 import { createCoreHandler } from '../../core/core-handler';
-import { gunNodeStore } from '../../core/device-graph/node-store';
+import { hostDeviceGraphNodeStore } from '../../core/device-graph/node-store';
 import { seaGraphCrypto } from '../../core/device-graph/sync/sea-crypto';
 import SEA from 'gun/sea';
+import Radisk from 'gun/lib/radisk';
 import { gunGraphStore } from '../../core/graph-store';
 import type { CoreRequest } from '../../core/protocol';
 import { soulLeavesDevice } from '../../core/sharing-policy';
+import { CoreRuntime, type CoreChange } from '../../core/core-runtime';
 
 export function localNodeToken(env: NodeJS.ProcessEnv): string {
   const token = String(env.IINPUBLIC_CORE_TOKEN || env.IINPUBLIC_BACKGROUND_AGENT_TOKEN || '');
@@ -36,6 +38,35 @@ async function directoryBytes(dir: string): Promise<number | undefined> {
     return total;
   } catch {
     return undefined;
+  }
+}
+
+/** Give earlier writes time to enter Radisk's queue before inspecting it. */
+const RADISK_FLUSH_WAIT_MS = 1000;
+
+/**
+ * Radisk's page queue contains the callbacks it invokes after a batched write reaches storage.
+ * A fixed sleep is not a flush: a page may have been queued just before the sleep ended. Observe
+ * those acknowledgments, including batches queued while waiting, before clearing the test store.
+ * This is a test-reset aid, not a general shutdown or durability guarantee.
+ */
+export async function waitForRadiskTestBatches(rad: any, timeoutMs = 15_000): Promise<void> {
+  if (!rad?.disk) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Radisk test reset timed out waiting for queued writes')), timeoutMs);
+  });
+  try {
+    for (;;) {
+      const queues = Object.values(rad.disk).flatMap((page: any) => Array.isArray(page?.Q) ? [page.Q as Array<(error?: unknown) => void>] : []);
+      if (!queues.length) return;
+      const acknowledgments = queues.map((queue) => new Promise<void>((resolve, reject) => {
+        queue.push((error) => error ? reject(new Error(`Radisk test reset write failed: ${String(error)}`)) : resolve());
+      }));
+      await Promise.race([Promise.all(acknowledgments), timeout]);
+    }
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -59,14 +90,23 @@ function forgetDeviceSouls(gun: any): void {
 }
 
 /** The node's device core. `resetForTesting` is a wiped device (e2e clear-database). */
-export function registerCoreRoutes(app: express.Application, gun: unknown, token: string, dataDir: string): { resetForTesting: () => void } {
+export function registerCoreRoutes(app: express.Application, gun: unknown, token: string, dataDir: string): {
+  resetForTesting: () => Promise<void>;
+  /** The same core, for the WebSocket device channel (device-channel.ts). */
+  request: (request: CoreRequest) => Promise<unknown>;
+  subscribe: (listener: (change: CoreChange) => void) => () => void;
+  snapshotReset: () => CoreChange;
+} {
   // The node's disk is its Gun's only storage: a miss it reports is final (no cold-load grace).
   const store = () => gunGraphStore(gun, { missWaitMs: 0 });
   const allowTestOverrides = process.env.E2E_GUN_MEMORY_ONLY === '1';
+  // Debug builds log how long the core's requests take (a phone's node-stdio.log).
+  const logTimings = process.env.NODE_ENV !== 'production';
   const randomBytes = (length: number) => new Uint8Array(crypto.randomBytes(length));
   const radata = path.join(dataDir, 'radata');
   const deviceGraph = () => ({
-    nodeStore: gunNodeStore(gun, { missWaitMs: 0 }),
+    // The same node store as the browser worker's (RAM copy in front of the disk).
+    nodeStore: hostDeviceGraphNodeStore(gun, { cacheInRam: true }),
     randomBytes,
     log: (message: string) => console.warn(message),
     // OPEN-106 step 3: direct links carry the graph through this Gun.
@@ -74,7 +114,9 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     crypto: seaGraphCrypto(SEA, randomBytes),
     storageUsage: async () => directoryBytes(radata),
   });
-  let handle = createCoreHandler(store(), { freshDevice: freshDataDir(dataDir), allowTestOverrides, deviceGraph: deviceGraph() });
+  const runtime = new CoreRuntime(createCoreHandler(store(), {
+    freshDevice: freshDataDir(dataDir), allowTestOverrides, logTimings, deviceGraph: deviceGraph(),
+  }));
   const authorized = (req: express.Request): boolean => token.length >= 32 && req.get('authorization') === `Bearer ${token}`;
 
   app.post('/api/core', async (req, res) => {
@@ -83,7 +125,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
       return;
     }
     try {
-      res.json({ ok: true, value: await handle(req.body?.request as CoreRequest) });
+      res.json({ ok: true, value: await runtime.request(req.body?.request as CoreRequest) });
     } catch (error) {
       res.status(400).json({ ok: false, error: (error as Error).message });
     }
@@ -95,14 +137,35 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     const loopback = (req: express.Request) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(String(req.socket.remoteAddress || ''));
     app.get('/api/debug/device-graph', async (req, res) => {
       if (!loopback(req)) { res.status(403).end(); return; }
-      res.json(await handle({ name: 'deviceGraph.status' }));
+      res.json(await runtime.request({ name: 'deviceGraph.status' }));
     });
   }
 
   return {
-    resetForTesting: () => {
+    request: (request: CoreRequest) => runtime.request(request),
+    subscribe: (listener) => runtime.onCoreChange(listener),
+    snapshotReset: () => runtime.snapshotReset(),
+    resetForTesting: async () => {
+      // A wiped device has nothing in storage either. Left there, the previous user's device id,
+      // chain head and events were read back by the next user's core, whose chain then failed its
+      // signature check at seq 0 (phone-path 12 after any spec on the same phone). Three places hold
+      // them: Gun's memory, radisk's write queue and parsed-file cache, and this node's radata
+      // (under its data dir, which the hub's clear of radata under cwd may not reach).
       forgetDeviceSouls(gun);
-      handle = createCoreHandler(store(), { freshDevice: true, allowTestOverrides, deviceGraph: deviceGraph() });
+      // Writes still queued when the files go can recreate them. The embedded node batches for
+      // one second by default, and a sleep of that duration alone can end before its latest batch.
+      await new Promise((resolve) => setTimeout(resolve, RADISK_FLUSH_WAIT_MS));
+      const rad = (Radisk as any).has?.[String((gun as any)?._?.opt?.file ?? 'radata')];
+      await waitForRadiskTestBatches(rad);
+      if (fs.existsSync(dataDir)) {
+        fs.rmSync(radata, { recursive: true, force: true });
+        fs.mkdirSync(radata, { recursive: true });
+      }
+      if (rad) rad.disk = {};
+      forgetDeviceSouls(gun);
+      runtime.replace(createCoreHandler(store(), {
+        freshDevice: true, allowTestOverrides, logTimings, deviceGraph: deviceGraph(),
+      }));
     },
   };
 }

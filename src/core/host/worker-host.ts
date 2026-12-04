@@ -11,13 +11,14 @@
  */
 import { gunGraphStore } from '../graph-store';
 import { createCoreHandler } from '../core-handler';
-import { gunNodeStore } from '../device-graph/node-store';
+import { hostDeviceGraphNodeStore } from '../device-graph/node-store';
 import { seaGraphCrypto } from '../device-graph/sync/sea-crypto';
 import type { CoreRequest } from '../protocol';
 import { closeGunRpcSession, createGunRpcSession, runGunRpc } from '../gun-rpc';
 import { cancelSharingRead } from '../sharing-interests';
 import { installSharingPolicy } from '../sharing-policy';
 import { coordinateWorker } from './worker-coordinator';
+import { CoreRuntime } from '../core-runtime';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare function importScripts(...urls: string[]): void;
@@ -117,11 +118,23 @@ function waitForIndexedDbWriteDrain(timeoutMs = 8000): Promise<void> {
  * create hook before the instance exists. `radisk: false` must NOT be set — store.js's create hook
  * no-ops on it. */
 let gun: any = null;
-let handleCore: ((request: CoreRequest) => Promise<unknown>) | null = null;
+let coreRuntime: CoreRuntime | null = null;
 installSharingPolicy(Gun);
 
 let initialized: Promise<void> | null = null;
 let hubPeerSeen = false;
+// Anything entering this Gun (a local write, the profile, a peer's data, a read from storage) ends
+// the core's fresh-device shortcut: its empty answers are true only while nothing is stored.
+// Registered like Gun's own lib/erase.js, before the instance exists, and passed on (OPEN-121).
+let storeTouched = false;
+Gun.on('opt', function (this: any, root: any) {
+  this.to.next(root);
+  if (root.once) return;
+  root.on('put', function (this: any, msg: any) {
+    storeTouched = true;
+    this.to.next(msg);
+  });
+});
 function initGun(options: { hubUrl?: string; peer?: boolean } = {}): Promise<void> {
   if (initialized) {
     if (options.peer && options.hubUrl) gun.opt({ peers: [options.hubUrl], sharingRelayPeers: [options.hubUrl] });
@@ -143,13 +156,16 @@ function initGun(options: { hubUrl?: string; peer?: boolean } = {}): Promise<voi
     }))
     .catch(() => false)
     .then((freshDevice) => {
-      handleCore = createCoreHandler(gunGraphStore(gun), {
+      coreRuntime = new CoreRuntime(createCoreHandler(gunGraphStore(gun), {
         freshDevice,
+        storeTouched: () => storeTouched,
         allowTestOverrides: process.env.DISABLE_HMR === 'true',
+        // Like the phone node: development builds log how long the core's requests take.
+        logTimings: process.env.NODE_ENV !== 'production',
         // OPEN-106: the device graph. A miss there is final: a false miss only rewrites identical
         // content.
         deviceGraph: {
-          nodeStore: gunNodeStore(gun, { missWaitMs: 0 }),
+          nodeStore: hostDeviceGraphNodeStore(gun, { cacheInRam: true }),
           randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
           log: (message) => console.warn(message),
           // OPEN-106 step 3: direct links carry the graph through this Gun.
@@ -157,6 +173,9 @@ function initGun(options: { hubUrl?: string; peer?: boolean } = {}): Promise<voi
           crypto: seaGraphCrypto((self as any).SEA || (Gun as any).SEA, (length) => crypto.getRandomValues(new Uint8Array(length))),
           storageUsage: async () => (await (navigator as any).storage?.estimate?.())?.usage,
         },
+      }));
+      coreRuntime.onCoreChange((change) => {
+        for (const client of clients.values()) client.emit({ type: 'core-change', change });
       });
     });
   return initialized;
@@ -172,8 +191,6 @@ type Client = {
   emit: (message: any) => void;
 };
 const clients = new Map<string, Client>();
-/** Requests that change who I exchanged what with (`graph.exchangeState`, OPEN-106 step 3). */
-const EXCHANGE_STATE_WRITES = new Set<string>(['response.commit', 'graph.offer', 'graph.acceptArrival', 'graph.recordOutcome', 'graph.retract', 'graph.answer', 'graph.recordAnswers', 'graph.forgetAnswers']);
 let ownerPub: string | null = null;
 let authenticating = false;
 let authQueue: Promise<unknown> = Promise.resolve();
@@ -264,6 +281,7 @@ coordinateWorker(scope, { disconnect, async receive(clientId, message, emit) {
         }
         await initGun(payload || {});
         emit({ type: 'ready' });
+        if (coreRuntime) emit({ type: 'core-change', change: coreRuntime.snapshotReset() });
         if (hubPeerSeen) emit({ type: 'gun-hi' });
         reply(id, null, { ok: true });
         break;
@@ -298,17 +316,8 @@ coordinateWorker(scope, { disconnect, async receive(clientId, message, emit) {
         break;
       }
       case 'core':
-        if (!handleCore) throw new Error('device core not ready');
-        {
-          const result = await handleCore(payload as CoreRequest);
-          const request = payload as CoreRequest;
-          if (EXCHANGE_STATE_WRITES.has(request.name)) {
-            for (const session of clients.values()) session.emit({ type: 'core-collection-changed', collection: 'exchangeState' });
-          } else if (request.name === 'collection.upsert' || request.name === 'collection.remove') {
-            for (const session of clients.values()) session.emit({ type: 'core-collection-changed', collection: request.collection });
-          }
-          reply(id, null, result);
-        }
+        if (!coreRuntime) throw new Error('device core not ready');
+        reply(id, null, await coreRuntime.request(payload as CoreRequest));
         break;
       case 'put':
         await gunPut(payload.path, payload.data);

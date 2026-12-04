@@ -84,7 +84,13 @@ async function main() {
     return;
   }
 
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-embedded-smoke-'));
+  // One fixed directory per port (wiped at start, removed on exit), not a new temp dir per run.
+  const dataDir = path.join(os.tmpdir(), 'iinpublic-e2e-phone', `embedded-smoke-${PORT}`);
+  fs.rmSync(dataDir, { recursive: true, force: true });
+  fs.mkdirSync(dataDir, { recursive: true });
+  process.on('exit', () => {
+    try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch { /* best effort */ }
+  });
 
   const child = spawn(process.execPath, [nodeEntry], {
     env: {
@@ -96,6 +102,9 @@ async function main() {
       IINPUBLIC_WEB_ROOT: webRoot,
       IINPUBLIC_PUBLIC_ROOT: publicRoot,
       IINPUBLIC_DATA_DIR: dataDir,
+      // embedded-node chdirs into dataDir before configuring HTTP. Mirror the native shells so
+      // the core worker's Gun imports are served from the application rather than the data dir.
+      IINPUBLIC_NODE_MODULES_ROOT: path.join(repoRoot, 'node_modules'),
       IINPUBLIC_LOOPBACK_ONLY: '1',
       IINPUBLIC_E2E_PORTABLE_CORE: portableCore ? '1' : '0',
       // No hub peer configured: this smoke test only needs the local node to
@@ -169,7 +178,7 @@ async function main() {
         fail(`GET /api/test/portable-core returned ${core.statusCode}: ${core.body}`);
       } else {
         const body = JSON.parse(core.body);
-        if (body.runtime !== 'embedded-node' || body.report?.failed !== 0 || body.report?.total !== 6) {
+        if (body.runtime !== 'embedded-node' || body.report?.failed !== 0 || body.report?.total !== 5) { // src/shared/portable-core-contracts.ts (6 until Nearby v2 left, 2026-10-19)
           fail(`portable core report is invalid: ${core.body}`);
         } else {
           console.log(`[smoke] embedded Node portable core -> ${body.report.passed}/${body.report.total} PASS`);

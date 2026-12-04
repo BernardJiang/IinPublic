@@ -2,6 +2,7 @@ const path = require('path');
 const fs = require('fs');
 const HtmlWebpackPlugin = require('html-webpack-plugin');
 const webpack = require('webpack');
+const buildOutputRoot = process.env.IINPUBLIC_BUILD_OUTPUT ? path.resolve(process.env.IINPUBLIC_BUILD_OUTPUT) : path.resolve(__dirname, 'dist');
 
 // LAN HTTPS: if a self-signed dev cert exists (certs/dev-*.pem, from
 // scripts/gen-dev-cert.sh), serve the dev UI over https so other devices load
@@ -78,13 +79,13 @@ module.exports = {
   // filesystem cache an unchanged (or lightly changed) tree rebuilds in seconds instead
   // of a full ts-loader pass. Safe because `version` covers every env var whose value is
   // compiled into the bundle, and buildDependencies invalidates on config edits.
-  cache: {
+  cache: process.env.IINPUBLIC_BUILD_OUTPUT ? false : {
     type: 'filesystem',
     version: BUNDLED_ENV_KEYS.map((k) => `${k}=${process.env[k] || ''}`).join('&'),
     buildDependencies: { config: [__filename] },
   },
   output: {
-    path: path.resolve(__dirname, 'dist/web'),
+    path: path.join(buildOutputRoot, 'web'),
     filename: '[name].js',
     clean: true,
   },
@@ -289,7 +290,7 @@ module.exports = {
       resourceRegExp: /^(ws|bufferutil|utf-8-validate|supports-color|@peculiar\/webcrypto|crypto)$/,
       contextRegExp: /gun/,
     }),
-    new webpack.ContextReplacementPlugin(/gun/, path.resolve(__dirname, 'node_modules/gun'), {}),
+    new webpack.ContextReplacementPlugin(/gun/, path.dirname(require.resolve('gun/package.json')), {}),
   ],
   ignoreWarnings: [
     // Suppress Gun.js dynamic require warnings

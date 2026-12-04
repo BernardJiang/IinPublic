@@ -1,13 +1,14 @@
 # IinPublic TODO
 
-Last reconciled: 2026-11-06.
+Last reconciled: 2026-11-30.
 
 This file contains the current execution focus plus explicitly deferred open work. Completed
 implementation history is in
 `docs/completed.md`; product requirements and design decisions are authoritative in
 `docs/specs/iinpublic-technical-specifications.md`. The separate
 `docs/IinPublic Identity & Key Architecture TODO.md` is a design specification and keeps its own
-implementation plan.
+implementation plan. The separate `docs/architecture/architecture-improvements-todo.md` records
+the proposed design and dependency-ordered work for reliability, boundaries and release evidence.
 
 Actions that require the product owner, physical handling, privileged host changes, credentials or
 an outside reviewer are mirrored in `docs/OWNER-TODO.md`. This file remains the canonical issue
@@ -23,191 +24,285 @@ Run the Android availability preflight before physical-device work. When an issu
 move its outcome and verification evidence to `docs/completed.md`, remove it here, and do not reuse
 its ID.
 
-## Current status (2026-11-06)
+## Current status (2026-11-29)
 
-- OPEN-106 (the device graph) is closed; details in `docs/completed.md`. OPEN-105 and OPEN-107 are
-  also closed and migrated here. Production runs 1.0.225 (VPS on `dev`, 2026-11-05); phones under
-  test run 1.0.231. OPEN-93 is closed: the exact preserved-identity airplane-mode check and the
-  three-phone client-to-client relay both pass. Next by owner direction: OPEN-108 (signed event
-  chain), OPEN-109 (trimming), OPEN-110 (all four tabs from the log).
-
-## Earlier status (2026-11-02)
-
-- The repository is at 1.0.207. The last documented production website deployment is 1.0.200;
-  Android 1.0.205 responsiveness checks are documented on P30, PH-1, and FRD-L04. Do not infer
-  that 1.0.207 is installed on phones or deployed to the website from version metadata alone.
-- The web, server, shared core, and Android paths are implemented and have extensive unit,
-  integration, browser, and physical-device coverage. Recent stalled-hub responsiveness tests
-  passed 28/28 twice, and Android 1.0.205 measurements showed prompt tap reactions on three
-  phones. This does not close the owner-reported two-phone offline discovery or DM journey.
-- The canonical full gate is **green** as of 2026-11-02: typecheck and lint passed; Jest passed
-  3,600 tests with 15 intentional skips; and the merged Playwright run passed 389 cases with
-  26 intentional skips and no unexpected or flaky outcomes. All E2E phases returned `rc=0`:
-  light, stage5, mesh-batch, mesh-isolated, find-similar, cross-browser, isolated,
-  heavy-staged, mass, and the physical C10 phone path. OPEN-94 is complete; repair details and
-  the 44m03s canonical-run evidence are recorded in `docs/completed.md`.
-- The two UI size-budget suites mentioned in the earlier responsiveness audit now pass locally
-  (4 tests on 2026-10-30); they are not current blockers.
-- Device-core privacy and host-command work has substantial focused validation. OPEN-91 is now
-  closed as the architecture-delivery umbrella; deferred expansion is tracked as OPEN-103 and
-  OPEN-104. The walking/transit and unplugged battery gates remain unverified under OPEN-81.
+- **Release:** 1.0.286 is live — deployed to iinpublic.com, tagged `release-v1` (32974e1c), and in
+  Google Play Closed testing (Alpha) awaiting review. The website offers the release APK beside the
+  Play .aab. The owner's later directions authorized committing and pushing the promoted architecture
+  work; tag, deploy, Play or APK upload remain separately gated.
+- **Architecture follow-on complete:** device core (OPEN-91), device graph (OPEN-106), signed event
+  chain, trimming and the four tabs from the log (OPEN-108..110) remain closed. OPEN-104's host-owned
+  effects, live views, runtime decomposition and final qualification are complete; new product
+  features remain frozen under the maintenance-first direction.
+- **Next release, website APK (OPEN-115):** use Play's signed universal APK via `npm run release:website-apk` after the bundle upload.
+- **Health:** `test:all` runs ~21.5 min (~400 Playwright cases + ~3,600 Jest tests); two clean runs
+  in a row 2026-11-29/30 after fixing three dev.codex-merge regressions. Phone path 52.8 → ~9 min
+  (3 shards). Wave 1 is paced by light alone (~685 s); wave 3 by the phone path (~525 s). Debug 1.0.293 smoke passed on P30 + C10; 1.0.292 four-phone settling was 17–30 s.
+- **Recommended order:** continue OPEN-121 speed; watch OPEN-99.
 
 ## Active maintenance queue — website and Android first
 
-- [ ] **OPEN-108 — The event log as a signed chain; exchanges both people sign (owner direction
-  2026-11-05; spec §31.13 REQ-GRAPH-40..45).** The system is one log of ask and answer events (who,
-  where, when, how) on Gun; Talks are structured series of them; the user and the chatbot both
-  write them; the four tabs are views of it. History cannot be changed; the present and future stay
-  free (a change or deletion is a new event). Review 2026-11-05 against OPEN-106's code: events and
-  content are a git-like DAG and each pair log is numbered, hash-linked and signed, but my own events
-  are not chained or signed, the receiver's acknowledgement is an unsigned `read: { n }`, the two
-  sides of an exchange are not linked by hash, and answers and Talk versions carry no `where`.
-  - [x] Device chain: `seq`, `prev`, `sig` on every event I write; `ix/head`; canonical hashing
-    shared with the pair log (`keys.ts` `canonicalJson`); unit tests for order, tamper and a gap.
-    Done 2026-11-06 (`99149fcf`): `device-graph/chain.ts` + 9 tests; other-authored (`by`) records
-    and pre-sequenced events from my other devices never consume my seq.
-  - [x] Verification in the index rebuild: `chainBreaks` and the first bad `seq` in the graph
-    status; never rewritten. A phone and a browser verify the same chain (no ICU-only code, see the
-    2026-11-05 grammar-filter bug).
-    Done 2026-11-06 (`944b0ad3`): `rebuildIndexes({ chain })` returns the verification (fromDay
-    rejected); `graph.status.chain` reports `chainBreaks`/`firstBadSeq`; deliberate full walk per
-    status call (a head-keyed cache would hide tampering — OPEN-109 checkpoints are the cost bound).
-  - [x] `where` (blurred cell) on my answers and Talk versions; `mode` / `link` everywhere they are known.
-    Done 2026-11-06 (`1bef6767`): locator hook stamps all my events (Talk create/edit/delete, my
-    answers/deletions) with the blurred cell + private gps sidecar, signed by the chain.
-    Remaining: wire a live locator into the web worker host (page-provided fix → worker).
-  - [x] Signed acknowledgement `ack: { n, hash, when, sig }` in the pair head; the sender keeps
-    acknowledgements (`ix/ack/<peer>`); `reEntry` on answer entries; the arrival event keeps the
-    sender's entry `{ n, hash, when }`. Shared time = both signed times; skew over 10 min shown.
-    Done 2026-11-06 (`5fa208ae`): legacy `read` still written/cleared for old peers; skew exposed
-    at `status(peer).lastAck.skewMs` — GUI skew display lands with the E2E slice.
-  - [x] Redaction: erase a deleted record's content on request, keep its event and hash.
-    Done 2026-11-06 (`74919395`): `redactEvent` + `deviceGraph.redact` core request; chain still
-    verifies; shared q//a/ records never cleared.
-  - [ ] E2e: two people exchange, each side proves the other's signed entry and acknowledgement;
-    a tampered local event is reported after restart (web, phone path, real phones).
-    **Web part done 2026-11-06** (`edd5eaea`, stage2/97-signed-exchange-chain, passes ~50 s).
-    Remaining: phone path and real phones.
+- [ ] **Architecture reliability follow-on (2026-11-29).** Implement and qualify the promoted
+  baseline, durable recovery, internal delivery-state and selective boundary work in
+  `docs/architecture/architecture-improvements-todo.md` A–D. Starting baseline at `fe650875`
+  found journal command-ID collisions in browser tests; the light phase had 48 failures and the
+  overall baseline stopped before phone-path completion. Full-input command IDs and recovery fixes
+  are implemented; focused tests, worker lease recovery, embedded-node restart and a two-device
+  stopped-receiver journey pass. The complete post-change suite failed in several phases; two
+  introduced failures passed on individual reruns after a compatibility fix. Keep the item open
+  until the remaining failures, mixed-version and remaining physical gates have evidence.
+  Follow-on work adds per-command concurrency protection, fair batch recovery and duplicate-envelope
+  receiver coverage; a further full-suite run is in progress with isolated, retained reports.
+  OPEN-103 migration and OPEN-12 runner provisioning remain separately gated.
 
-- [x] **OPEN-109 — Trim old history with signed checkpoints (spec §31.13 REQ-GRAPH-46..48).** Done
-  2026-11-06: checkpoints `0028493d`, history trimming `5c951863`, pair-log trimming `6c64e3a5`.
-  - [x] Signed checkpoint `cp/<seq>` `{ seq, hash, when, counts }`, chained like an event;
-    verification starts from the newest.
-    Done 2026-11-06 (`0028493d`): `writeCheckpoint` + `prevCp` chain; `verifyChain` scopes from
-    `ix/cp` (reason `cp` on checkpoint tamper); `graph.status.chain.fromSeq`.
-  - [x] Trimming from 90% down to 80%: whole days, oldest first; their events, index entries that
-    point only to them, unreferenced content. Kept: the last 30 days, my active Talks, anything an
-    open conversation, a confirmed deal or an unacknowledged log entry points to, the chatbot's
-    remembered answers.
-    Done 2026-11-06 (`5c951863`): `trimHistory`; fail-closed on unreadable owed logs; rebuild after.
-  - [x] Pair logs trimmed only below the other person's signed acknowledgement, with a checkpoint
-    entry they can verify.
-    Done 2026-11-06 (`6c64e3a5`): `trimLog` + signed `cp` in the pair head; readers behind it
-    verify the signature and fast-forward. Auto-trigger policy is a later product decision.
-  - [x] Tests: a store filled past 90% trims to 80% and still verifies; nothing kept above is lost;
-    the indexes rebuild from what remains. Covered by `device-graph-trim.test.ts` (`5c951863`).
+- [ ] **OPEN-121 follow-on — Comprehensive end-to-end qualification (2026-11-29).** Extend the
+  existing test-speed and coverage work below; this is not a claim that the earlier journeys are
+  absent. Use isolated test hubs, reuse shared journeys where practical, assert the outcome on the
+  receiving device or user, and update `docs/testing/journey-coverage.md` with the actual route,
+  version and evidence. Capture failures and exact run commands; skipped cases are not passes.
+  Run Android availability preflight and name devices before any physical test that resets data.
+  - [ ] **Baseline and artifact identity.** Run the full suite on the current merged commit, record
+    its timing, failures and skips, and guard phone-path runs against stale `dist/` artifacts. The
+    guard must identify the source/build mismatch or require a rebuild, including dirty worktrees;
+    do not treat a commit hash alone as proof the build matches modified sources.
+  - [ ] **Recovery and durability.** Add a real-Android stopped-app and stopped-node receiver DM
+    journey (J-CHAT-02); exercise a sender killed during a burst, restart with an unacknowledged
+    durable intent, and Wi-Fi/cellular/offline transitions during delivery. Check eventual delivery
+    once on the receiver and persistence on the sender. Existing phone-path/16 and /18 cover the
+    simulated route; they do not establish stopped-app behavior on physical Android.
+  - [ ] **Cross-platform and compatibility.** Test a phone-created Place discovered by a browser
+    (J-PLACE-06), and phone↔browser Talk, match and DM in both directions. Exercise a current peer
+    with an older peer lacking DM acknowledgements, including mailbox fallback and deduplication;
+    identify and retain the actual old build or a faithful protocol fixture.
+  - [ ] **Existing journey gaps.** Add phone-path and, where meaningful, physical coverage for
+    linked-device handoff/unlink (J-LINK-01), sync-before-erase (J-ERASE-01), deal conversations
+    (J-DEAL-01), DM notification navigation (J-DM-02), and Place refusal/error cases
+    (J-PLACE-08..12). Preserve existing data except in explicitly named destructive test sandboxes.
+  - [ ] **Browser and failure matrix.** Run first start, Talk/match and chat on WebKit; add selected
+    slow/unavailable-hub scenarios, permission denial and reconnect. Record platform prerequisites
+    and skips; browser WebKit is not native iPhone qualification.
+  - [ ] **Repeatability and throughput.** Replace waits with observable conditions in the slowest
+    journeys, track flakes and rebalance shards from measured runs. Require two clean full runs
+    toward the existing 15–17 minute target and retain reports, timing, and failure artifacts.
+    Physical walking/transit and unplugged battery work remain separate owner gates (OPEN-81/76).
+  - **Progress 2026-11-29 (Claude, uncommitted at the time of writing).**
+    - Baseline on merged `fe650875`: test:all 22m40s, light 49 failed / 308 passed, heavy-staged 6
+      failed, isolated 1 failed, phone-path 2 of 3 shards blocked by another checkout's nodes on
+      18188/18220. Causes bisected to the dev.codex merge: `c353f9b7` (durable Talk fanout: second
+      broadcast swallowed as a replay or "command id reused"), `f7382f05` (journaled Nearby
+      start/stop: stop never ran on close, stale stops replayed), `a64a2c5c` (Nearby row showed the
+      exchange log's "Unknown" over the card name). Fixed: Talk fanout and Nearby off the journal,
+      `personRowName`. All 73 tests of the 49 failing files pass after the fixes.
+    - Found by the new journeys: the hub's graph relay lost every write on a memory-only Gun, so two
+      phones of one person never linked (fixed, `graph-relay-routes.ts`).
+    - Artifact guard: `scripts/source-fingerprint.cjs` stamps a content hash of the build inputs into
+      `build-id.json`; the phone path refuses a stale `dist/` (`artifact-guard.ts`).
+    - New: phone-path 21 (J-DM-02), 22 (J-DEAL-01), 23 (J-LINK-01, J-ERASE-01), 24 (phone ↔
+      browser both ways), 25 (mixed versions: v1.0.286 DM stand-in); browser-matrix/04 (WebKit both
+      roles vs Chromium; WebKit ↔ WebKit opt-in, cannot connect on one host without TURN);
+      native-app/45 (stopped receiver, killed sender, Wi-Fi off) and the web viewer in native-app/33,
+      written, **not yet run** (the Honor FCP was not connected).
+    - Phone path speed: 52.8 min one at a time → 10.0 min (`scripts/run-phone-path.mjs`, 3 shards;
+      J-ROOM-03 450 → 110 s; starter tags 210 → 67 s).
+    - Full runs after the fixes: run 2 19m14s (one load flake, stage1/83, passes alone; phone path
+      blocked by another checkout's suite on 18180+ — `TEST_ALL_PHONE_PATH_PORT_OFFSET` added), run 3
+      **clean, 21m34s** (phone path 521 s; light 678 s is the critical path, still above the 15–17 min
+      target).
+  - **Progress 2026-11-30 (Claude).**
+    - Second clean full run: run 4 **21m27s**, all phases green (run 3 21m34s) — two clean runs in
+      a row. Then heavy-staged moved behind the talk matrix (behind stage5 that lane ran 697 s,
+      longer than light; run 5: matrix 383 + heavy 275, light 685). Five phone-path shards were
+      tried and reverted: slower (613 s against 525) and mass's hub stopped answering. Light (~680 s, ~81 test-min on 8 workers)
+      is the floor; most of it is creating users (456 × ~3.8 s ≈ 38 test-min). Fixed sleeps in the
+      slowest light files are negative checks ("no conversation forms") worth ~1 s of wall time.
+    - Real old build: `phone-path/25` with `PHONE_PATH_LEGACY_ROOT=<v1.0.286 checkout, built>` runs
+      Bob's phone node and page from v1.0.286 against the current hub: passed (DMs both ways, each
+      shown once, also after the old app restarts).
+    - New `phone-path/26`: the sender's node is killed (SIGKILL) 3.5 s after a burst to a stopped
+      receiver; after both restart each message arrives once. Runs by default since the DM outbox
+      (2026-12-01); it was opt-in before.
+    - Slow hub (400 ms per call) on 21–26: 21, 22, 24, 25 pass. 23 failed: Unlink kept its confirm
+      dialog open until the revocation was published through the hub — fixed, the tap now closes
+      it and shows "pending" at once, and focus stays in the page after the later redraw
+      (`linked-devices-dialog.ts`, unit tests; stage1/71 caught the focus loss in run 5).
+    - **Found 2026-11-30, fixed 2026-12-01 — a DM shown as sent could be lost by a crash:**
+      1. Killed 1.2 s after a burst, the sender kept 1 of 5 messages it had on screen: a burst
+         takes ~3 s to store (each save waits for the one before; the node's disk gathers writes
+         for 1 s). `PHONE_PATH_KILL_AFTER_MS=1200` on `phone-path/26` reproduces it.
+      2. Slow hub, killed 3.5 s after: the sender kept all 5, the receiver never got any (2 of 4
+         runs). Under load (test:all run 5) the sender kept only 2 of 5 even at 3.5 s. Nothing durable says a message is undelivered until the mailbox journal entry,
+         which is written only after the recipient's key lookup and encryption
+         (`core/mailbox-delivery.ts` → `DurableMailboxTransport.postEnvelope`); the per-message
+         delivery state is in memory.
+      Fix (2026-12-01): **DM outbox** (`core/dm-outbox.ts`, `web/services/dm-outbox-hooks.ts`). The
+      "still to deliver" record (wire + plaintext) is stored in the same `graph.recordMessages`
+      write as the message, under `mine/dm-outbox` (never sent to the hub). It is cleared once the
+      other app acks or the mailbox stored it, and re-sent at start and every minute until then
+      (quietly: no repeated "delivery failed" toast). A message shows as sent or queued only once
+      it is stored on the sender's phone. Second cause found on the way: each save waited ~1.5 s
+      for the graph-tab refresh and held the next save behind it (3 s per save); the refresh now
+      runs on its own (`conversation-projection-effects.ts`). Results: `phone-path/26` passes at
+      3.5 s (five stored by ~2.9 s), on the slow hub 2 of 2, full phone path 33/33 (558 s).
+      Left as is: a save still waits ~1.5 s for storage to confirm (the node's 1 s disk delay plus
+      the trip), so a kill 1.2 s after a burst keeps 1 of 5 — those never showed as delivered.
+      Shortening the delay would slow the starter exchange (owner 2026-11-30: keep it).
+    - **Hub out of memory, fixed:** runs 5 and 6 lost `mass/05` (its hub stopped answering). The
+      hub hit its 8 GB heap: when mass/05 seeds users mass/04 made on the same hub, Gun receives
+      puts without a state and prints `chain not yet supported for …` with its whole chain context
+      (the full graph, ~9,000 lines) — 1,981 times in seconds, held in memory as unwritten pipe
+      output. A console guard keeps one line per 10 s (`server/bootstrap/gun-console-guard.ts`,
+      unit test); mass/04 → 05 now peaks at 206 MB (was 6–8 GB). Open: why those puts carry no
+      state after `clear-database` on a memory-only hub.
+    - Run 7 with all of the above: **clean, 21m28s** (light 681 s, phone path 526 s, mass 357 s).
+    - Real phones, P30 + C10 on 1.0.293 debug: `native-app/33` passes (the web viewer now opens
+      the hub on 127.0.0.1: on the LAN address Chromium gives plain http no WebCrypto and the page
+      stayed blank). `native-app/45`: the stopped receiver passes; the sender killed after 5
+      messages fails like `phone-path/26` (receiver had 1 of 5 after 4 min); Wi-Fi-off not reached.
+    - `native-app/45` on P30 + C10 with the outbox: 1.0.294 — the force-stopped sender had stored 4
+      of 5 and the outbox sent all 4 again (A had 1 of 5 on 1.0.293), but one resend was refused by
+      the mailbox journal: its first copy was journaled before the kill, and a new encryption is
+      other input ("domain command id reused with different input"), so with the receiver offline
+      it would fail every minute. Fixed: an envelope id already journaled counts as stored
+      (`durable-mailbox-transport.ts`, unit test). The spec now checks the messages the sender kept
+      (a force-stop at once can catch one before it is stored). **1.0.295: all 3 parts pass**
+      (kept 2 of 5, both arrived once; Wi-Fi-off passes).
+    - **J-PLACE-08..12 on phones (2026-12-01):** new `native-app/46-android-place-refusals`
+      passes 4/4 on P30 + C10 (3.0 min; runs in the phone sweep after 33). Finding: a running app
+      fetches the Place catalogue only at start, after its own create and when a new Place shows
+      up, so an expired Place stays in its list and map until the app reopens (spec §4.2 says only
+      live Places are listed and drawn). Owner (2026-12-01): refetch every 10 min — done
+      (`CONFIG.PLACE_CATALOGUE_REFRESH_MS`, `?e2e_place_catalogue_ms=`); 46 checks a running app.
 
-- [ ] **OPEN-110 — All four tabs read the one log (spec §31.13 REQ-GRAPH-49, §31.12 #16).** Me already
-  reads the graph. Still outside it: chat messages (own Gun message store), Nearby encounters and
-  Place visits (hub cards and Place records), the Talks tab's `myTalks`, and Contacts'
-  `myConversations`, `dealTalkByConversation` and `needKeyByConversation`.
-  - [ ] Chat messages as events (`conv`, `text`), in the pair log, with the DM transport as notify.
-    **Graph-core half done 2026-11-06** (`0f4fe730`): `sendMessage` writes + exchanges chained
-    message events, receiver's private copy, `ix/conv` + `ix/convs` indexes, `graph.sendMessage`
-    request; two latent Gun-store chain bugs fixed en route. Remaining: the DM view reads the log
-    and the old Gun message store is demoted to notify, then removed.
-  - [ ] Nearby encounters and Place visits as events (`with`, `place`, `where`).
-    **Graph-core half done 2026-11-06** (`766b7dcb`): `recordEncounter`/`recordVisit` chained
-    events, `place`/`outing` state nodes, `ix/cell` index with one shared shape rule for
-    write/rebuild/trim, 15-min repeat dedupe, host requests. Remaining: wire the live
-    Nearby/Places flows to call them.
-  - [ ] Talks tab from the graph indexes; `myTalks` reduced to device-local display state, then removed.
-  - [ ] Contacts from people, exchanges and conversation events; the deal and key maps as events or
-    indexes. Collections left only for settings and device-local state.
-
-- [ ] **OPEN-96 — Field delivery gaps from the 2026-10-31 walk.** Retest first on the current build: the
-  OPEN-100 memory crash may explain (a) and (b), but a clean rerun has not shown that. After that
-  crash Android delayed the background service's restart by about 35 minutes, and "Stopping
-  service due to app idle" followed, so a crash can also pause background delivery. (a) A late auto-answer was
-  lost: PH-1 recorded `walk-late` as outcome match/answeredBy chatbot, but P30's ledger and outing
-  never received it, more than 45 minutes later with both online. The PH-1 process had died at
-  airplane-mode-on, and the phone was then rebooted, so isolate whether that caused it.
-  (b) P30's Nearby list was empty after `walk-return`'s 13:29:50 Broadcast; replies arrived
-  10 minutes later (13:39:39, 13:40:15), exactly once. Likely tied to the FRD crash loop and hub
-  timeouts, but the logs from that minute were overwritten. (c) The outing review reports
-  0 pending although journey-bob's `walk-late` reply never arrived.
-  **Phone-free repair 2026-11-02:** rebroadcasting the same peer/Talk pair in a later outing no
-  longer deletes the earlier outing's delivery association, so its pending count stays honest.
-  Native reply reconciliation now uses the journaled original outing id instead of whichever
-  outing is newest when the WebView resumes. Deterministic unit coverage exercises both paths.
-  The lost delivery and ten-minute field delay still require the carried rerun.
+- [ ] **OPEN-121 — Faster tests with more coverage (owner, 2026-11-26).** Baseline (test:all
+  2026-11-25): 23.5 min wall; 419 browser results = 128 test-minutes. The critical path is the
+  "light" phase (stages 1–3 + responsiveness, 252 files): 85 test-minutes on 6 workers = 16.1 min,
+  while this Mac has 14 cores / 64 GB (`scale_down_only 6` never scales up). Phone path: 3 shards,
+  5.1 / 5.1 / 8.6 min. Android: release smoke 2.6 min; the full sweep records no step times.
+  Steps, each proven by test:all runs (owner allowed runs for this work):
+  1. **Measure.** A per-spec timing table in test:all from its blob reports; step times in the
+     Android sweeps.
+  2. **Quick speed wins.** Light-phase workers 6 vs 8 vs 10 (two runs each); split the longest
+     files (stage5/14 6.3 min, stage3/00 matrix 6.3, stage5 starter-tags 4.9, mass/06 4.6,
+     stage4/05 taxi 3.6) and start long files first; rebalance phone-path shards by measured time.
+     Target ~15–17 min, green twice.
+  3. **Fewer fixed sleeps.** Specs and helpers hold 741 `afterSync()` (0.2 s), 145 `afterLoad()`
+     (0.3 s), 264 `afterAction()` (0.1 s), 86 `waitForTimeout` (226 s) and 57 raw sleeps (161 s):
+     ~10 test-minutes counting each once, more inside loops (`helpers/talks-matching-flow.ts`
+     alone has 26). Replace with condition waits in the 20 slowest files; a lint rule
+     against new `waitForTimeout` in specs.
+  4. **Coverage.** Bring `docs/testing/journey-coverage.md` up to date (no rows for starter tags /
+     tags in common, auto exchange, row gestures, linked devices, Deals, map tab, DM
+     responsiveness; some "—" already covered, e.g. `native-app/38`). Fill, cheapest first: real
+     phone J-ANS-01, J-SUPPORT-01, ~~J-PLACE-08..12~~ (`native-app/46`), full J-PROFILE-01; phone path J-NEARBY-02..05,
+     J-START-04, J-CHAT-02; web J-PLACE-02..06, J-ANS-01, J-CHAT-04. More portable core contracts
+     on the phone's Node (5 of 280 candidates). A few key journeys on WebKit (iPhone stand-in).
+     Release smoke pairs the oldest and newest Android (FRD 7 + C10 14).
+  5. **Android sweep.** Step times; run independent phone pairs in parallel; track flaky specs.
+  **Progress 2026-11-26:** step 1 done: test:all prints a per-phase / per-spec timing table
+  against the previous run (`scripts/test-timing-report.mjs`, saved to `test-logs/timing-*.json`);
+  Android sweeps keep their step and spec times in `test-logs/android-sweeps/` (test:all used to
+  delete them with `blob-report/`). Step 2: light 8 workers on 14+ cores (10 failed one cross-user
+  deal wait under load; that wait is now 30 s like the spec's other cross-user waits), the 6-min
+  talk matrix in its own wave-1 lane (it started ~6 min into light and ran alone at its end),
+  phone-path shard times refreshed. Runs: 21m14s (8 workers), 19m23s (10, one failure), 18m38s
+  (lanes; Jest `system-routes` 404, its 3rd test:all one-off, now reports who answered), 18m25s all
+  green. Wave 1 is now paced by stage5 → heavy (6.1 + 4.6 min) and wave 3 by `mass/06`. Step 3
+  began: 7 sleeps before waiting calls left `helpers/talks-matching-flow.ts` (~1 test-minute);
+  next the slowest files' own waits. Step 4 began: `journey-coverage.md` brought up to date.
+  **Where a test's time goes (2026-11-26, timed `bootstrapUser` steps):** fixed sleeps written in
+  specs total only ~6 of 127 test-minutes; creating users is the big cost: 449 users per run ×
+  ~3.8 s (open app 1.9 s + rename and hub check 1.6 s + place 0.3 s) ≈ 29 test-minutes. Of the app's
+  ~2.5 s start, **~1.5 s is the device core answering its first snapshots from an empty store**: the
+  core has a fresh-device shortcut (empty answers, no reads), but the first request the app sends,
+  `deviceGraph.setLocation` (memory only), ends it, so every start-up snapshot reads Gun for missing
+  records. **Fixed 2026-11-26:** the worker host ends freshness on any Gun put (`Gun.on('opt')` →
+  `root.on('put')`, like Gun's lib/erase.js; `createCoreHandler({ storeTouched })`), so the shortcut
+  survives `setLocation` and `collection.eraseRetired` safely. Start-up 2.59 → ~1.0 s; test:all
+  127.8 → 117.7 test-minutes, 18m44s → 17m31s, all e2e green. stage3/24 had its own bootstrap that
+  typed the new name without waiting for the app: with the faster start the name landed while the
+  user was still being made and was lost. The spec now waits for app ready; the app race (a rename
+  typed in the first second or two of a new user's first start was lost). **Fixed 2026-11-29:**
+  register handlers before identity adoption renders Settings; a browser regression holds room
+  initialization open, changes the name and checks it again after reload.
+  **Nearby test flake fixed 2026-11-29:** the last asynchronous graph-owed update could start the
+  warm-link timer after the test advanced its clock. Apply that update before advancing time;
+  the formerly flaky case passed 12 consecutive runs.
+  **Eight-user scroll test repaired 2026-11-29:** its retired Global-room query returned zero and
+  timed out after 90 s even with all seven peers visible. It now checks the current Nearby rows and
+  scroll container; two consecutive runs passed in 1.6 min total. The broader speed and coverage
+  plan and full-suite timing target remain open.
+  This is a product start-up gain too: every new web user's first start. Also: `pinStableE2eLocation`
+  awaits a full Nearby tick, whose announce swaps wait 15 s per gone neighbour (`SWAP_TIMEOUT_MS`);
+  harmless when specs clear the hub between tests, 29 s when they do not.
+  **Coverage 2026-11-26:** the two newest product paths now run on the phone route:
+  `phone-path/14` auto exchange (J-AUTO-01..03, the shared journey) and `phone-path/15` starter tags
+  (J-TAGS-01: both Contacts show the true 15 tags in common, 6–13 s after deciding); each 3/3
+  alone and green inside test:all (18m44s, phone path 362 s beside mass 364 s).
+  **Coverage 2026-11-28:** the four remaining gaps from the list. Journeys written once in
+  `tests/e2e/journeys/` and run on more than one route:
+  - Web: `stage2/99` runs the Place journey (J-PLACE-01..07: another browser finds and enters the
+    Place, the hub lists both, the empty Place stays listed for a user who opens the app later);
+    `journeys/place-journey.ts` is shared with `phone-path/01`. 38 s.
+    `stage2/99-delete-answer-journey` (J-ANS-01..03) and `stage2/99-talk-match-chat-journey`
+    (J-TALK-01..03, J-CHAT-01, J-CHAT-04 with the slow-save check) run the phone-path/real-phone
+    journey bodies unchanged in two browsers; both 3/3, ~25 s each. Every listed web gap is filled.
+  - Phone path: `phone-path/19` the Nearby ring on three phone nodes (J-NEARBY-01/02, each Talk
+    ~4.5 s); `phone-path/20` finger swipes on Talks rows checked on the author's side (J-ROW-01: the
+    Like is decided as a match and both get the conversation, a Pass sends nothing; 3/3, 40 s);
+    `phone-path/06` now also verifies the TechSupport greeting's signature (J-SUPPORT-01).
+  - Real phones: `native-app/44` on P30 + C10 (debug 1.0.293), 2.4 min: signed greeting on each
+    phone, rename seen by the other phone, delete an answer (the author withdraws the
+    conversation), finger swipes through CDP touch on the WebView. Passed.
+  Found on the way: a toast over the top Talks row takes the finger's touch, so a swipe there does
+  nothing until it fades (the journey waits it out, as a person would).
 
 - [ ] **OPEN-99 — PH-1 Bluetooth crash loop during the walk (2026-10-31).** From 13:08:45 the
   stack aborted every ~4 s (`startup_timer_expired`, then the Bluetooth HAL) until a reboot; no
   crash in the 30 minutes after it. Storage was fine (72% free). IinPublic's involvement is
   unknown: the planned force-stop test was not run before the reboot. Treat as an observation
   unless it recurs with a BLE-using Always mode.
-
-  - [x] Spec tagging backlog closed 2026-11-06 — all 331 E2E specs now carry valid `covers:`
-    SPEC anchors (0 untagged, 0 unresolvable); details in `docs/completed.md`.
-
-- [ ] **OPEN-92 — Message Send and navigation responsiveness on Android (reported
-  2026-10-29).** Earlier freezes were fixed in `bd7427e8`, `2846414a` and 1.0.202/1.0.203. On
-  2026-10-31 the owner asked for an instant local message and a Send button that never blocks, and
-  reported delays of 10 s or more and a lost message. App 1.0.214 changes the send path: the message
-  shows and the composer clears at once; encryption and delivery no longer wait for the local save
-  (one shared private-write queue took 0.6 s on P30 and 7.9 s on FRD-L04); the mailbox goes at
-  once when no direct link is open; a failed save returns the text to the composer. Measured with
-  `npm run test:android:dm -- <a> <b> --no-launch`, P30 ↔ FRD, both directions, link connected:
-  own message 69–335 ms, arrival 0.4–0.8 s, exactly once. Own message on FRD misses the script's
-  200 ms budget (about 300 ms). The owner confirmed 1.0.214 feels fast, including the first message.
-  J-CHAT-04 (`tests/e2e/journeys/dm-speed-journey.ts`) now guards this inside `native-app/37`, so the
-  Android sweep runs it: it passed on PH-1 + FRD-L04, app 1.0.217 (own message 56 ms, worst arrival
-  178 ms, with a 4 s slow-save case), and in `phone-path/02`. **Remaining gate:** FCP-AN10 when
-  attached. C10 is excluded.
-
-- [ ] **OPEN-101 — Open DM defects from the 2026-10-31 timing session.** (a) Private saves are
-  slow because every private write shares one queue and each DM rewrites and re-encrypts the whole
-  conversation; FRD-L04 took 7.9 s for one write and saw repeated main-thread stalls of about 1 s.
-  **Phone-free repair 2026-11-05:** native-core private writes now serialize per record instead of
-  sharing one device-wide queue, so a conversation save cannot wait behind unrelated owner-private
-  bookkeeping; same-record ordering is preserved. Conversation history now uses a small manifest
-  plus bounded encrypted segments (32 messages by default), so the common append re-encrypts only
-  the final segment instead of the whole retained history. Existing v1 envelopes migrate lazily on
-  their next append, with focused migration, pruning, and bounded-write coverage.
-  (b) "hi 12" (P30, 16:36; probably the slow read fixed under OPEN-102, not proven) was saved, but the mailbox refused it with `epub not found` although the
-  sender had just used that key. It reached FRD only about 30 minutes later, after the direct link
-  reconnected and the phones synced. The key is now passed through, posting retries 5 times, and a
-  successfully decrypted mailbox wrapper seeds the DM key cache immediately; this path has not been
-  re-proven on phones. Outgoing messages now show and persist sender-local `sending`, `sent`, `queued`,
-  or `failed` state: `sent` means the direct channel accepted the message and `queued` means the
-  mailbox accepted it; neither is presented as a recipient read receipt. (c) A received message can
-  stay undecrypted. Since 2026-11-01 it shows "This message could not be decrypted." instead of raw
-  `SEA{...}` (not yet on a phone). The message subscription now retries unchanged ciphertext with
-  bounded backoff when its peer key arrives, and no longer lets a stale initial private-store read
-  overwrite a newer live message; focused unit coverage passes. Phone proof remains. (d) P30's app died 12 s after launch at
-  16:51:30 with no crash record, and a local `/health` once took about 3 s; causes unknown.
-  (e) DM sessions reported `WebRTC connection replaced` around start-up. A send now follows a
-  coordinated replacement connection within its original deadline instead of treating that
-  internal handoff as a delivery failure; phone proof remains. (f) `getUserPub` gave up on
-  the first missing peer record instead of retrying; fixed in 1.0.215 with a unit test.
+  **2026-11-25 (debug 1.0.289, PH-1 back on USB):** no Bluetooth abort on the PH-1 in 3 × native-app/43
+  on four phones and a 30-min screen-off soak (crash buffer empty, 146k logcat lines). The soak did
+  not load its radio much: offline, the PH-1 advertised once and stopped; only the P30 advertised
+  throughout, restarting its advertiser 26 times in 31 min (a new payload per id rotation). New
+  evidence: the C10's own Bluetooth stack (`com.android.bluetooth`) aborted 6 times 11-16..11-24
+  on vendor-HAL assertions (`LE_CREATE_CONNECTION_CANCEL` ×2, `LE_ENERGY_INFO`,
+  `LE_SET_EXTENDED_ADVERTISING_ENABLE` ×2 — "is the HAL sending commands, but not handling the
+  events"). IinPublic opens no LE connections; whether its advertiser restarts reach those HALs is
+  unproven. Possible hardening: change the advertised data in place (`AdvertisingSet
+  .setAdvertisingData`, API 26+) instead of stop/start per rotation.
+  **Hardening (debug 1.0.291):** on Android 8+ the presence beacon is one advertising
+  set (`BlePresenceAdvertisingSet.kt`, loaded by name for Android 7's verifier) whose data is
+  replaced in place; a refused update starts it over; Android 7 keeps the old path. Same air
+  format (legacy, non-connectable, ~250 ms, medium power). Phones, offline 20 min: P30 and PH-1
+  each 1 advertise start and 2 in-place updates (two 15-min id rotations), each saw the other's
+  current id within 3 s and both earlier ids; no Bluetooth crash. Diagnostics now report
+  `bleAdvertise.updates` / `inPlace`. The C10 and FRD start no beacon offline, by design: the C10
+  had no Nearby-devices permission after the spec's data reset, and the FRD (Android 7) cannot join
+  a group by credential, which the beacon requires. Keep OPEN-99 open as an observation; close it if
+  no PH-1/C10 Bluetooth abort appears in later runs.
+  **2026-11-26 (debug 1.0.292):** no Bluetooth abort on the C10 or PH-1 (crash buffers cleared
+  before, empty after) across native-app/43 on P30, C10, FRD and PH-1, after a P30 + C10 release
+  smoke.
+  **2026-11-29 inspection:** C10 crash buffer contains a Bluetooth stack abort on 2026-11-28 at
+  21:07:48, the same vendor HAL `LE_SET_EXTENDED_ADVERTISING_ENABLE` assertion. The circumstances
+  and IinPublic's involvement are unknown; the PH-1 buffer contained no Bluetooth abort in the
+  inspected entries. Continue monitoring rather than close this observation.
+  **2026-11-30 inspection:** another C10 Bluetooth stack abort at 10:22:06 (`Done waiting for debug
+  information after HCI timeout (LE_CREATE_CONNECTION_CANCEL)`); IinPublic 1.0.293 installed, not
+  running at inspection, so whether it ran at 10:22 is unknown. P30 and FRD crash buffers: none.
 
 ## Paused implementation and field qualification — track, but do not start new features
 
-OPEN-103/OPEN-104 and OPEN-81's remaining adoption work are paused under the maintenance-only
+OPEN-103 and OPEN-81's remaining adoption work are paused under the maintenance-only
 direction. Fix an existing privacy or correctness defect if it is verified; otherwise leave their
-remaining implementation scope parked. OPEN-76/77/79 remain open release or evidence tasks, not
+remaining implementation scope parked. OPEN-76/77 remain open release or evidence tasks, not
 active feature development.
 
 - [ ] **OPEN-103 — OPEN-91 follow-on: sharing-policy compatibility migration and legacy audiences.**
   Complete the deferred P2 scope: migrate historical graph copies, review legacy shared roots and
   audiences, and enforce sharing settings consistently at the compatibility boundary without
   reopening hub-visible private relationships.
-
-- [ ] **OPEN-104 — OPEN-91 follow-on: host-owned domain effects and live host views.**
-  Complete deferred P5.4 scope by moving GUI-owned effects (encryption scheduling, transport/fanout,
-  chatbot, Nearby, conversation side effects) into host commands and replacing cached GUI decisions
-  with complete live host-backed view semantics across web/native windows.
 
 - [ ] **OPEN-81 — Match collection outings: prepare Talks, walk through a mall or ride transit,
   collect replies, then review the few people who matter most (started 2026-10-20).** The transport
@@ -216,80 +311,12 @@ active feature development.
   replies and Contacts. The shipping gate is one continuous, resumable workflow with an honest
   summary and useful ranking. Do not call the use case ready from the 498-person simulation alone:
   physical qualification currently covers four phones, including the native background agent, but
-  literal walking/transit qualification is still outstanding.
-  - [x] **G1 — Durable outing identity and evidence (first slice, 2026-10-20).** Add a bounded,
-    versioned local collection-session store; snapshot the active scope, selected Talk ids and
-    blurred public point; associate each intended peer + Talk delivery with the active outing; keep
-    late match/mismatch/ignore results attached after Stop or process restart; stamp the existing
-    local exchange projection with the collection id. Focused unit tests cover delayed replies,
-    receiver narrowing, repeated encounters and corrupt storage.
-  - [x] **G2 — One Start/Stop collection control (2026-10-21).** Put the control beside the current Nearby/Place
-    group, show elapsed time / people reached / replies / matches, restore an active outing after a
-    restart, and make Broadcast clearly feed it. Starting a new outing ends the previous one; Stop
-    freezes the send/location context but continues accepting late replies.
-    The restored card now reports elapsed/reached/replies/pending/matches, has a primary Broadcast
-    action using the existing audited send path, and opens the latest outing review. Starting a new
-    outing still ends the previous one; late replies continue to attach after Stop.
-  - [x] **G3 — Correct place and time semantics (2026-10-21).** Snapshot a freshly confirmed, privacy-blurred
-    location at send time rather than relying on `Talk.authorLocation` from Talk creation; retain
-    distance-at-encounter; handle indoor/no-GPS and subway movement without pretending the reading
-    is precise; define when a moving outing rolls to a new area. Each send now records GPS,
-    traveler, Place or unavailable explicitly; only the public snapped cell is stored. Encounter
-    distance uses the peer's public Nearby card, and a changed public cell starts a new area segment
-    inside the same outing.
-  - [x] **G4 — Materialized outing review (2026-10-21).** Add a collection detail screen with reached, pending,
-    matched, mismatched and late counts; preserve repeated peer + Talk outcomes instead of the
-    current latest-only `peerId::talkId` projection; link each person to their replies and chat;
-    allow pin, dismiss and private notes. Review preserves the repeated outcome timeline, exposes
-    late/location evidence, links each row to the existing replies + DM view, and persists local-only
-    pin/dismiss/note state.
-  - [x] **G5 — Importance-aware ranking (2026-10-21).** Let the author mark Talks/questions as important or
-    must-have, then rank within this outing by must-have failures, weighted answer strength,
-    matched-Talk breadth, trust/relationship, distance-at-encounter and freshness. Reuse the
-    weighted `find-similar` primitives rather than the Contacts tab's current fixed relevance
-    formula. Explain the top reasons and never silently hide candidates. Talk and question editors
-    now persist Normal/Important/Must-have weights; outing ranking uses shared `matchScore`, hard
-    failures, breadth, relationship history, blurred encounter distance and freshness. The default
-    review includes every person and explains its leading signals; pin/dismiss are explicit.
-  - [x] **G6 — Real background collection (2026-10-21, code gate).** Move the minimum receive/match/outbox/session work out
-    of the Android WebView into the foreground-service path, survive screen-off and process death,
-    reconcile without duplicate outcomes, and disclose vendor battery restrictions. "Always" mode
-    must resume the exact active outing; "While open" must say collection is paused.
-    - [x] The reviewed boundary is now implemented: Android keeps approved policy in a
-      Keystore-encrypted store, reads the SEA pair through an app-internal custody method (never the
-      new WebView bridge), and provisions a bearer-protected loopback processor in the embedded
-      foreground node. It decrypts Talk mailbox bodies/responses, enforces room/intake/contact/age/
-      block policy, uses only exact pre-approved auto-answers, durably relays the response outbox,
-      classifies matches and binds late responses to the snapshotted outing.
-    - [x] Reconciliation is encrypted, persistent and idempotent: the native processor journals
-      before mailbox acknowledgement; WebView resume replays through the existing Talk/ledger
-      handlers and acknowledges only completed events. The active room, outing associations and
-      policy survive ordinary Android process recreation. Rejected/blocked mail is consumed rather
-      than waking repeatedly; unsupported non-Talk mail remains for the foreground UI.
-    - [x] Product disclosure distinguishes **Always — background Talk exchange** from **While open —
-      pauses in background**, states that a persistent notification is used, and warns that vendor
-      battery savers can still delay/stop delivery unless unrestricted battery use is allowed.
-      Host SEA-cycle, authorization, durable-relay, policy, mailbox-relay and packaged-mobile gates
-      pass. Physical screen-off/process-death bench paths now pass on P30, C10, PH-1 and Honor
-      FRD-L04 (2026-10-28); carried-field and real vendor battery behavior remain open under G7.
+  literal walking/transit qualification is still outstanding. G1–G6 and the finished parts of
+  G7/G8 are in `docs/completed.md` (2026-11-24); only the items below remain.
   - [ ] **G7 — Qualification gate.** Add a deterministic 498-person model for ranking and storage,
     a 10–20 simulated-client outing, and physical Android runs for walking movement, subway/no-GPS,
     Wi-Fi ↔ cellular ↔ offline transitions, screen-off, restart, delayed replies and repeated
     encounters. Keep the existing four-phone test, but do not use it as the crowd-scale claim.
-    - [x] Deterministic host gates (2026-10-21): 498-person delivery/storage/review and a 16-client
-      moving outing with pending, cold-start, delayed and repeated cases
-      (`match-collection-scale.test.ts`, `match-collection-outing-model.ts`).
-    - [x] Automated physical Android bench matrix (2026-10-21, app 1.0.187): P30/C10/PH-1
-      Wi-Fi-off catch-up; P30 cellular-only ↔ C10 Wi-Fi; four-phone online ring; and a C10 receiver
-      with Activity closed, screen off, forced Doze and killed process. Android restarted the
-      foreground service, returned the exact approved encrypted answer in 5.727 s after the outing
-      had stopped, and WebView resume reconciled it exactly once. See
-      `docs/testing/android-match-collection-g7.md`. **2026-10-28 regression:** repaired native
-      Gun RPC acknowledgement stalls and connection-replacement races; the 1.0.199 four-phone
-      ring (3.7 min) and P30/C10/PH-1 offline catch-up (2.6 min) pass again. Native screen-off
-      process recovery, late reply and exact replay pass with all four phones as receivers:
-      P30 6.153 s, C10 5.626 s, PH-1 6.313 s, Honor FRD-L04 5.895 s. Every run retains one
-      outing result, the exact whole-Talk/selected-tag responder identities and zero pending events.
     - [ ] Carried field gate: literal walking movement, a transit/subway route with genuine no-GPS,
       physical repeated encounters and broader vendor battery behavior. Fixed coordinates, radio
       toggles and simulated reconnects do not qualify those real-world conditions.
@@ -299,17 +326,11 @@ active feature development.
       outing mid-run (13:08:08) and it was reopened by editing its record over USB; `walk-return`
       took 10 minutes; journey-bob's `walk-late` reply never arrived, with the PH-1 rebooted and
       its app opened by hand during that step; distance walked and GPS loss were not recorded.
-      See OPEN-96 and OPEN-99; OPEN-95, OPEN-97, OPEN-98, OPEN-100 and OPEN-102 are complete. Rerun after OPEN-96. Transit remains not run.
+      See OPEN-99; OPEN-95, OPEN-96 (closed 2026-11-11 on phone journeys, no walk), OPEN-97, OPEN-98, OPEN-100 and OPEN-102 are complete. Rerun after OPEN-96. Transit remains not run.
   - [ ] **G8 — Adoption and abuse edges.** Measure the cold-start case where receivers lack saved
     auto-answers, add actionable pending states, carry the completed starter credit/block-count
     policy into launch review, and treat iOS as unsupported until its native background/discovery
     work is qualified.
-    - [x] Cold-start pending pairs are measured in the 16-client model; review has a default-visible
-      **Needs follow-up** filter and opens the person's existing replies/chat directly.
-    - [x] The OPEN-70 starter credit/block-count defenses are complete: 12 distinct incoming Friend
-      marks, fewer than three received blocks, one lifetime Place, and continuing lifecycle checks.
-      Optional stronger Place defenses remain a separate owner decision; iOS remains unsupported
-      until its separate native qualification exists.
 - [ ] **OPEN-76 — Physical transport, radio and battery measurements (carried over from OPEN-40
   G2.5 and its P1 discovery item on 2026-10-20).** The 2026-10-18/20 rounds
   (`docs/testing/android-transport-measurements.md`) cover hub, LAN, offline Wi-Fi Direct, mobile
@@ -320,6 +341,7 @@ active feature development.
   `cacheReceivedTalk` (~0.6 s) dominate accepting a Talk, and the mesh ACK wait
   (`DEFAULT_MESH_ACK_TIMEOUT_MS`, 3 s) is shorter than a phone's ~3.7 s round trip, so a slow
   receiver gets one redundant re-flood (deduplicated). Tune with the measurements, not before.
+  Automatable parts A–D are done (`docs/completed.md`, 2026-11-24).
   - [ ] **Owner overnight run, 2026-10-31 23:17 to 2026-11-01 10:11 (11 h 54 min, 1.0.217): not a
     pass.** No active hour was run (screen on 3 to 4 min per phone). P30 gave no result: Huawei
     scheduled power off (about 00:30, back about 08:00), so the app was gone by morning. PH-1: 89%
@@ -344,30 +366,6 @@ active feature development.
     `send ENETUNREACH 224.0.0.251:5353`: bonjour-service throws mDNS send errors unless given an
     error callback. `LanGunDiscovery` now passes one. The error reaches logcat (tag `nodejs`) but
     not `node-stdio.log`, and Android then delayed the service restart by over an hour.
-  - [x] **Automatable A — Measurement harness:** add per-provider scan-window/duty-cycle counters,
-    logical-delivery and wire-byte/duplicate accounting, timer overrides, and retained JSON evidence.
-  - [x] **Automatable B — Physical bench matrix:** on at least three attached phones, isolate BLE
-    discovery, exercise 30 s / 10 min / 30 min schedules, and run online↔offline Talk exchange with
-    Wi-Fi STA + Wi-Fi Direct concurrency across PH-1, P30, C10 and Honor where supported.
-    Completed on P30, C10 and PH-1 on 2026-10-22. The supported Honor FCP-AN10 closeout then passed
-    the complete three-phone offline Wi-Fi Direct journey with P30 and C10 (ring Talks plus Honor
-    background delivery); the old Honor Android 7 remains unable to join a credentialed group. The
-    hardware run used accelerated windows while deterministic tests cover the production 30 s /
-    10 min / 30 min caps.
-  - [x] **Automatable C — Tune from evidence:** select production discovery timers and adjust the
-    mesh ACK timeout only if the measurements justify it; wire `NearbyCandidateRegistry` route
-    selection only if duplicate hardware routes are observed.
-    Retained 30 s / 10 min / 30 min and the 3 s ACK: 306 sent and 306 received frames produced zero
-    duplicate frames and zero duplicate Talk bodies, so neither ACK inflation nor route-selection
-    wiring is justified. Native idempotence reduced P30 BLE advertiser starts from 67 to 4 per
-    ~200 s mixed run. **2026-10-27 follow-up:** fixed conflicting scan policies in the discovery
-    tick and advertisement refresh. The P30/C10 mixed-nearby bench passed with native P30 scan
-    starts reduced from 19 to 3 over comparable ~200 s windows; all four Talk bodies arrived
-    without duplicate accepted bodies. Both online owner/client regression tests pass. This
-    removes the repeated scan-toggle defect, but does not establish real unplugged energy use;
-    timers and the ACK timeout remain unchanged. See the transport report for limitations.
-  - [x] **Automatable D — Regression/reporting:** add focused deterministic tests, rerun the relevant
-    Android matrix, and append the measurements and limitations to the transport report.
   - [ ] **Owner action:** perform the long unplugged battery run after the automated harness is
     ready; procedure and acceptance evidence are tracked in `docs/OWNER-TODO.md`.
 - [ ] **OPEN-77 — Protocol release key custody (operator action, carried over from OPEN-40 on
@@ -375,10 +373,6 @@ active feature development.
   verify restoration, and remove the working copies from the development machine when the release
   ceremony no longer needs them. K3 signed M3 and is spent; K4 signs M4, which must commit a newly
   generated K5. Do not call custody production-ready merely because the local encrypted files exist.
-- [x] **OPEN-79 — Delegate roster watcher: log read 2026-11-06.** 20 days of samples show the
-  cache fallback serving 42% of roster reads (6,050 catches, 612 transitions) with zero
-  incorrect rosters — the catch criterion is met and OPEN-32's root cause is now quantified;
-  evidence in `docs/completed.md`.
 
 OPEN-13 and the website/Android portion of OPEN-06 were completed on physical Android hardware on
 2026-09-20; evidence is in `docs/completed.md`.
@@ -393,6 +387,41 @@ Wi-Fi interruption, offline resynchronization, and Android Keystore custody are 
 The following IDs remain open for traceability, but website/Android work takes precedence. Do not
 start them unless they become a direct blocker or are explicitly promoted.
 
+### Android distribution channels
+
+- [ ] **OPEN-119 — Exchange transport and storage beyond OPEN-114 (deferred, new work).** Split out
+  of OPEN-114 when it closed (2026-11-25). A BLE transport (link frames are already split to its
+  size); UDP multicast for content only, as an optional route on Android Wi-Fi (researched: not on
+  web, iOS needs an entitlement, lossy in crowds); local storage as the next cost.
+  Remembered local reads: settled 2026-11-25 — the off-by-default `remembersReads` (answered repeat
+  reads from Gun's own graph objects, which Gun changes and `.off()` deletes) was replaced on
+  2026-11-21 by the RAM node cache (`cacheInRam`, own copies, evicted on any write), on in every
+  host; the unused option was removed.
+
+- [ ] **OPEN-115 — Website APK and Play install cannot replace each other (deferred).** Since
+  2026-11-24 every release offers the signed `.apk` on iinpublic.com beside the Play `.aab`. Both
+  use `applicationId "com.iinpublic.app"`, but the website copy is signed with
+  `secrets/android-release.keystore` and the Play copy with Google's managed app-signing key, so a
+  phone with one installed rejects the other (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`) until it is
+  uninstalled, which loses that phone's local identity, keys and contacts unless it was linked to
+  another device first. Options (`docs/guides/DEPLOY_PRODUCTION.md`, "Android distribution channel
+  strategy"): a separate `applicationId` for the website build (plan A), a guided device-link
+  migration before switching (plan B), or uploading our own key to Play so both copies share one
+  certificate. Deferred by the product owner 2026-11-24.
+  **2026-11-25 owner decision: the website offers Play's own signed universal APK** (same
+  certificate as the Play install). Done locally: `npm run release` no longer publishes our APK;
+  `npm run release:website-apk -- <universal.apk> [--dry-run]` checks the Play signing certificate
+  (`PLAY_APP_SIGNING_CERT_SHA256`), package, version and 16 KB alignment, then publishes it
+  (`docs/guides/DEPLOY_PRODUCTION.md`). Checked on this Mac with the debug APK (wrong cert and
+  wrong version refused, dry run passes).
+  2026-11-26: the Play app signing certificate's SHA-256 (from Play's `deployment_cert.der`,
+  `secrets/certificates/`, RSA 4096, `75:18:82:C3:…:F3:C0`; ours is `6b35ab4b…`) is built into the
+  script, and with no path it takes `~/Downloads/<versionCode>.apk`. Dry run on Play's real 1.0.286 "Signed, universal APK" passes. It found two fixes:
+  Play adds a v3.2 hybrid post-quantum (ML-DSA) signer for SDK 37+ that apksigner cannot read on a
+  JDK before 24 (the script then verifies up to SDK 36 and says so), and a "Source Stamp Signer"
+  line that is not an app signer. Left: after the next release's `.aab` upload, download the universal APK
+  and run `npm run release:website-apk`; the 1.0.286 website APK (our key) moves once by device link (plan B).
+
 ### TechSupport identity protocol
 
 - [ ] **OPEN-28 — Split TechSupport authority by role (deferred).** Introduce a versioned identity
@@ -402,18 +431,6 @@ start them unless they become a direct blocker or are explicitly promoted.
   issuing delegates, or signing identity continuity. Deliberately deferred by the product owner
   2026-09-22: OPEN-27/29/30 must not depend on this, and it adds real protocol complexity (a new
   versioned identity format, more trust-anchor categories) that isn't worth taking on yet.
-
-### macOS-native host testing
-
-- [ ] **OPEN-03 — Test Mac sleep/wake recovery (deferred).** The opt-in native-app scenario and
-  bounded `pmset` helper are implemented (`npm run test:e2e:macos-sleep-wake`), but this Mac's
-  current user lacks the required noninteractive `pmset` sudo permission. No physical sleep was
-  requested.
-
-- [ ] **OPEN-04 — Exercise temporary Mac firewall isolation (deferred).** The opt-in scenario and
-  loopback/port-scoped PF helper are implemented (`npm run test:e2e:macos-firewall`) with
-  trap-based cleanup, but this Mac's current user lacks noninteractive `pfctl` sudo permission. No
-  firewall rules were changed.
 
 ### Other desktop platforms
 
@@ -439,10 +456,12 @@ start them unless they become a direct blocker or are explicitly promoted.
 Do not start these until the required iPhone/nearby-transport hardware, owner access, or external
 review capacity is available and the issue is promoted after the website/Android queue.
 
-- [ ] **OPEN-26 — Complete other-platform custody adapters and review (deferred).** Accept the
-  Xcode license, compile and run the existing iOS Keychain adapter (`AppleCustodyBridge.swift`),
-  select reviewed credential-store providers for Windows/Linux, and obtain the external custody
-  security review. The website and Android custody boundary is complete under OPEN-06.
+- [ ] **OPEN-26 — Complete other-platform custody adapters and review (deferred).** The iOS
+  Keychain adapter (`AppleCustodyBridge.swift`) compiles since 2026-11-25 (a type error in `read`
+  fixed) and passes `npm run check:apple-custody` (iOS type-check + the real handler against the
+  macOS Keychain, 13 checks). Still to do: run it in an iOS shell (OPEN-21), select reviewed
+  credential-store providers for Windows/Linux, and obtain the external custody security review.
+  The website and Android custody boundary is complete under OPEN-06.
 
 - [ ] **OPEN-21 — Add iPhone native-shell coverage (deferred).** Build an iOS shell, add
   clean-profile and automation support, and include it in the central matrix when suitable
@@ -455,6 +474,20 @@ review capacity is available and the issue is promoted after the website/Android
 - [ ] **OPEN-23 — Prototype BLE discovery and route upgrade (deferred).** Measure throughput,
   battery use, background behavior, and upgrade to a high-bandwidth route. Do not select BLE as a
   Gun data transport until measurements demonstrate a product need.
+  **Android measurements 2026-11-25 (debug 1.0.291, C10 Android 14 + PH-1 Android 10, offline):**
+  discovery from a cold launch: beacons on 15–25 s after launch (app start), each phone saw the
+  other 0–9 s after both beacons were on (one 26 s), 3 runs. Background: with Nearby "while the
+  app is open" (the default) the screen going off stops discovery by design (beacons 1–2 % of
+  30 min); with "Always" both beacons ran the whole 30 min screen-off (C10 211 scan results, saw
+  the PH-1 2 s before the end; the PH-1's page last saw the C10 179 s before the end although its
+  radio counted 1,341 results — one sample, maybe the WebView throttled while the screen was off).
+  Battery (C10 on USB, `batterystats` estimate, 30 min screen-off): the app 4.4 mAh with the beacon
+  off, 3.3 mAh with it on all the time — mostly the node's wakelock; the beacon's own cost is below
+  the estimate's noise (~7–9 mAh/h ≈ 0.2 %/h of 5000 mAh). A real drain number needs an unplugged
+  run. Route upgrade: native-app/30 offline (`E2E_NEARBY_OFFLINE_WIFI_DIRECT=1`, 2 phones) passed —
+  found over BLE only, the PH-1 hosted a Wi-Fi Direct group, the C10 joined by credential, Talks in
+  3.2–5.5 s (p50 4.3 s), background delivery OK. Not measured: BLE data throughput (no BLE data
+  transport; DEFERRED-08), iPhone.
 
 - [ ] **OPEN-24 — Maintain the physical-device certification matrix (deferred).** Keep at least two
   iPhones, two Android devices, and one desktop node across supported OS ranges. Cover foreground,

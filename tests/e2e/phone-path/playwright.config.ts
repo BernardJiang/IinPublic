@@ -22,22 +22,30 @@ const repoRoot = path.resolve(__dirname, '..', '..', '..');
  * `npm run test:e2e:phone-path:slow-hub` adds 400 ms to every hub API call, a mobile network's
  * round trip (src/server/middleware/e2e-latency.ts), on top of the hub's own slow Gun reads.
  *
- * Needs a prebuilt dist/ (`npm run build:embedded`); the npm script does that first.
+ * Needs a prebuilt dist/ (`npm run build:embedded`); the npm script does that first. The global
+ * setup (./artifact-guard.ts) refuses to run if dist/ was built from other sources.
  */
 const hubDelay = process.env.E2E_HUB_API_DELAY_MS ? ` E2E_HUB_API_DELAY_MS=${process.env.E2E_HUB_API_DELAY_MS}` : '';
 const reuse = process.env.E2E_REUSE_SERVERS === '1';
+/** test:all runs the suite in shards side by side (scripts/run-test-all.sh); each keeps its own report and results. */
+const shardId = (process.env.PHONE_PATH_SHARD || '').replace(/[^A-Za-z0-9._-]/g, '').replace(/^\.+$/, '');
+const shard = shardId ? `/shard-${shardId}` : '';
+const runId = (process.env.E2E_RUN_ID || '').replace(/[^A-Za-z0-9._-]/g, '').replace(/^\.+$/, '');
+const run = `/${runId || 'standalone'}`;
+const invocation = `/p${process.pid}-${Date.now()}`;
 
 export default defineConfig({
   testDir: '.',
   testMatch: /.*\.spec\.ts/,
+  globalSetup: require.resolve('./artifact-guard'),
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: 0,
   workers: 1,
-  reporter: [['list'], ['html', { open: 'never', outputFolder: '../../../playwright-report-phone-path' }]],
+  reporter: [['list'], ['html', { open: 'never', outputFolder: `../../../playwright-report-phone-path${run}${shard}${invocation}` }]],
   timeout: 240_000,
   expect: { timeout: 15_000 },
-  outputDir: '../../../test-results/phone-path',
+  outputDir: `../../../test-results/phone-path${run}${shard}${invocation}`,
 
   use: {
     actionTimeout: 15_000,
@@ -59,6 +67,8 @@ export default defineConfig({
       url: `http://127.0.0.1:${PHONE_PATH_PORTS.hub}/health`,
       timeout: 120_000,
       reuseExistingServer: reuse,
+      // SIGTERM, not Playwright's default SIGKILL, so the hub removes its temp store dirs (durable-store-dir.ts).
+      gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
       stdout: process.env.PHONE_PATH_SERVER_LOGS === '1' ? 'pipe' : 'ignore',
     },
     {

@@ -64,7 +64,7 @@ process.env.PW_WORKERS = String(NUM_WORKERS);
  * single-worker debug keeps 5 min. Helpers use E2E_ASSERT_TIMEOUT_MS (10s) for polls — fail fast.
  */
 const E2E_TEST_TIMEOUT_MS = NUM_WORKERS >= 4 ? 120_000 : 300_000;
-const FORCE_HEADLESS = !!process.env.CI || NUM_WORKERS >= 4;
+const FORCE_HEADLESS = !!process.env.CI || process.env.PW_HEADLESS === '1' || NUM_WORKERS >= 4;
 // E2E_VIDEO=off disables failure videos explicitly (e.g. CPU-constrained sandboxes where
 // recording overhead pushes specs past their runtime budget).
 const VIDEO_MODE: 'off' | 'retain-on-failure' =
@@ -100,6 +100,9 @@ const HEAVY_SPEC_PATTERNS = [
   /staged\/stage2-two-user\/01-login-two-users-headcount\.spec\.ts/,
   /staged\/stage3-three-user\/02-multi-user-headcount\.spec\.ts/,
   /staged\/stage3-three-user\/09-four-types-chatbot\.spec\.ts/,
+  // One 6-minute test: in the light run it started ~6 min in (files go in name order) and ran
+  // alone at the end. test:all gives it its own lane from the start of wave 1 (OPEN-121).
+  /staged\/stage3-three-user\/00-three-user-talk-matrix\.spec\.ts/,
 ];
 const SKIP_HEAVY = process.env.E2E_SKIP_HEAVY === '1';
 
@@ -109,8 +112,9 @@ const SKIP_HEAVY = process.env.E2E_SKIP_HEAVY === '1';
 // run's blob-report/ mid-merge (observed: a light phase that hung ~10h wrote its blob the
 // moment the next day's run started, corrupting that run's merged report). Ad-hoc runs
 // without E2E_RUN_ID keep the flat p<pid>-<ts> layout.
-const E2E_RUN_ID = (process.env.E2E_RUN_ID || '').replace(/[^A-Za-z0-9._-]/g, '');
-const BLOB_OUTPUT_DIR = `blob-report/${E2E_RUN_ID ? `${E2E_RUN_ID}/` : ''}p${process.pid}-${Date.now()}`;
+const E2E_RUN_ID = (process.env.E2E_RUN_ID || '').replace(/[^A-Za-z0-9._-]/g, '').replace(/^\.+$/, '');
+const E2E_INVOCATION_ID = `p${process.pid}-${Date.now()}`;
+const BLOB_OUTPUT_DIR = `blob-report/${E2E_RUN_ID ? `${E2E_RUN_ID}/` : ''}${E2E_INVOCATION_ID}`;
 const SKIP_FIND_SIMILAR = process.env.E2E_SKIP_FIND_SIMILAR === '1';
 const SKIP_MESH_PING = process.env.E2E_SKIP_MESH_PING === '1';
 const SKIP_MESH_BROADCAST = process.env.E2E_SKIP_MESH_BROADCAST === '1';
@@ -243,6 +247,8 @@ const webServers = Array.from({ length: NUM_WORKERS }).flatMap((_, i) => {
       timeout: 120 * 1000,
       // Must spawn with E2E_GUN_MEMORY_ONLY + CHATROOM_* ; reusing a manually started dev:server ignores those env vars and keeps e2e flaky.
       reuseExistingServer: process.env.E2E_REUSE_SERVERS === '1',
+      // SIGTERM, not Playwright's default SIGKILL, so the hub removes its temp store dirs (durable-store-dir.ts).
+      gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
     },
     {
       // E2E_STATIC_WEB=1: serve the pre-built dist/web/ bundle with a tiny dependency-free
@@ -260,6 +266,9 @@ const webServers = Array.from({ length: NUM_WORKERS }).flatMap((_, i) => {
 
 export default defineConfig({
   testDir: './tests/e2e',
+  // A full run has several concurrent Playwright processes; their attachments must not share
+  // the default output directory, which Playwright clears at startup.
+  outputDir: `${process.env.E2E_TEST_RESULTS_ROOT || 'test-results'}/${E2E_RUN_ID || 'standalone'}/${E2E_INVOCATION_ID}`,
   // Light run (E2E_SKIP_HEAVY=1) excludes the heavy multi-browser specs; they run in their
   // own low-worker shard. Without the flag, the full set is collected (back-compat). Applies to
   // projects that don't define their own testIgnore; the chromium project re-applies it below.

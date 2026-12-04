@@ -417,7 +417,9 @@ export async function launchAndroidUserViaAdb(options: LaunchAndroidUserOptions 
   let lastError: unknown;
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
-      return await attachAndroidProcess(serial);
+      const user = await attachAndroidProcess(serial);
+      await waitForAndroidPageDrawing(serial, user.window);
+      return user;
     } catch (error) {
       lastError = error;
       if (attempt < 3) {
@@ -587,6 +589,38 @@ export async function closeAndroidUser(user: AndroidUser | undefined): Promise<v
   await sleepAndroidScreen(user.deviceSerial);
 }
 
+/**
+ * Playwright's clicks wait until the target is "stable" over two animation frames, so on a page
+ * that is not drawing every click stalls for its whole timeout. After a screen-off, the Honor
+ * FCP-AN10 (Android 17) kept its WebView hidden and frameless for 10 s to over a minute after
+ * KEYCODE_WAKEUP (2026-11-09: native-app/07, 06 and 33 failed on it, never on the other phones).
+ * Wait until the page is visible and drawing, waking the screen again while it is not.
+ */
+export async function waitForAndroidPageDrawing(serial: string, page: Page, timeoutMs = 60_000): Promise<void> {
+  const startedAt = Date.now();
+  for (;;) {
+    const state = await page.evaluate(() => new Promise<{ frames: number; visible: boolean }>((resolve) => {
+      let frames = 0;
+      const done = () => resolve({ frames, visible: document.visibilityState === 'visible' });
+      const timer = setTimeout(done, 600);
+      const tick = () => { frames += 1; if (frames >= 3) { clearTimeout(timer); done(); } else requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    })).catch(() => ({ frames: 0, visible: false }));
+    // The debug build's 16 KB warning sits over a drawing page and holds focus (Android 16+).
+    if (await dismissAndroidCompatWarning(serial).catch(() => false)) continue;
+    if (state.visible && state.frames >= 3) {
+      const waited = Date.now() - startedAt;
+      if (waited > 2_000) console.log(`[android] ${serial}: page started drawing ${waited} ms after launch`);
+      return;
+    }
+    if (Date.now() - startedAt > timeoutMs) {
+      throw new Error(`${serial}: the app page was not drawing ${timeoutMs} ms after launch (screen off or locked?)`);
+    }
+    await wakeAndroidScreen(serial);
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+}
+
 /** Turn the screen off now (it stays off until something wakes it). */
 export async function sleepAndroidScreen(serial: string): Promise<void> {
   await settleWithin(
@@ -603,4 +637,35 @@ export async function wakeAndroidScreen(serial: string): Promise<void> {
   for (const args of [['input', 'keyevent', 'KEYCODE_WAKEUP'], ['wm', 'dismiss-keyguard']]) {
     await settleWithin(execFileAsync('adb', ['-s', serial, 'shell', ...args], { timeout: 5_000 }), 6_000);
   }
+}
+
+/**
+ * Android 16+ shows debuggable builds an "Android app compatibility" warning at launch (our
+ * libnode/libnative-lib/libc++_shared are not 16 KB aligned). It is a system overlay (window
+ * "android", owner uid 1000) that takes focus, and on the Honor FCP (Android 17) the first-launch
+ * permission sheet behind it times out after ~1.5 s and reports every permission denied (spec 36,
+ * 2026-11-10). "Don't show again" does not survive `pm clear`. BACK closes it at once and leaves
+ * the sheet up; a UI dump to find its button was too slow (1 of 3 runs). Returns whether it was up.
+ */
+export async function dismissAndroidCompatWarning(serial: string): Promise<boolean> {
+  if (!/ u0 android\}/.test(await androidFocusedWindow(serial).catch(() => ''))) return false;
+  await execFileAsync('adb', ['-s', serial, 'shell', 'input', 'keyevent', 'KEYCODE_BACK'], { timeout: 15_000 });
+  return true;
+}
+
+/**
+ * The focused window line (`mCurrentFocus=Window{… <package>/<activity>}`) of the display that has
+ * one. Asks for the current displays (`dumpsys window displays`; Android 7 lists the focus under
+ * `windows` instead), never the whole `dumpsys window`: after any app froze, that dump starts with
+ * a "LAST ANR" section holding the focus from the moment of the freeze (C10, 2026-11-08: a launcher
+ * ANR made a showing permission dialog read as the launcher). Some phones (Huawei P30) list a
+ * virtual display first whose focus is always null, so the first non-null line wins.
+ */
+export async function androidFocusedWindow(serial: string): Promise<string> {
+  for (const section of ['displays', 'windows']) {
+    const { stdout } = await execFileAsync('adb', ['-s', serial, 'shell', 'dumpsys', 'window', section], { timeout: 15_000 });
+    const lines = stdout.split('\n').filter((l) => /mCurrentFocus=/.test(l));
+    if (lines.length) return (lines.find((l) => !/mCurrentFocus=null/.test(l)) ?? lines[0]!).trim();
+  }
+  return '';
 }

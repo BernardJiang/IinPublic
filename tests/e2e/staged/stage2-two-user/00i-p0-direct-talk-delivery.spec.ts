@@ -1,7 +1,7 @@
 import { chromium, Browser } from '@playwright/test';
 import { test, expect } from '../../helpers/fixtures';
 import { clearGunForStage2Spec } from '../../helpers/e2e-stage-pipeline';
-import { afterSync } from '../../helpers/timing';
+import { afterSync, gotoAppReady } from '../../helpers/timing';
 import {
   bootstrapUser,
   waitForIncomingTalkClusterOnLocalGun,
@@ -13,9 +13,11 @@ import {
   completeTalkInAppByAnswerIds,
   findIncomingTalkIdByTitle,
 } from '../../helpers/talk-demo-ui';
-import { gunBaseURL, isMeshTalkDeliveryE2e } from '../../helpers/ports';
+import { gunBaseURL, isMeshTalkDeliveryE2e, webAppURLStableChatroom } from '../../helpers/ports';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { openCurrentChatroom } from '../../helpers/chatroom-nav';
+import { expectTalkOwnerRecovery, expectTalkReceiptRecovery, loseNextTalkReceipt, observeTalkOwnerRecovery } from '../../helpers/talk-receipt-recovery';
+import { expectNearbyRefreshRecovery, expectNearbyStartRecovery, expectNearbyStopRecovery, holdNearbyReceipt, observeNearbyOwnerRecovery, expectNearbyOwnerRecovery } from '../../helpers/nearby-receipt-recovery';
 
 test.describe('Pair-direct talk delivery over Gun mesh', () => {
   let browserTom: Browser;
@@ -35,12 +37,12 @@ test.describe('Pair-direct talk delivery over Gun mesh', () => {
   });
 
   test('delivers talk to receiver local Gun without server incoming-talks inbox', async () => {
-    test.setTimeout(120_000);
+    test.setTimeout(240_000);
     const title = `Pair-direct mesh talk ${Date.now()}`;
 
     const tom = await bootstrapUser(browserTom, 'Tom', 'Tom P0');
     const jerry = await bootstrapUser(browserJerry, 'Jerry', 'Jerry P0');
-    const pageTom = tom.page;
+    let pageTom = tom.page;
     const pageJerry = jerry.page;
 
     try {
@@ -61,11 +63,87 @@ test.describe('Pair-direct talk delivery over Gun mesh', () => {
       await openCurrentChatroom(pageJerry);
       await afterSync();
 
-      await createSimpleFlowTalk(pageTom, title, 'Yes', 'No', { sendToChatroom: false });
+      if (process.env.E2E_INJECT_NEARBY_RECEIPT_LOSS === '1' || process.env.E2E_INJECT_NEARBY_STOP_FAILURE === '1'
+        || process.env.E2E_INJECT_NEARBY_START_RECEIPT_LOSS === '1') {
+        const mode = await pageTom.evaluate(() => {
+          const bridge = (window as any).__iinpublic_app.getApp().gunService.bridge;
+          return { shared: Boolean(bridge.sharedWorker), dedicated: bridge.worker instanceof Worker && Boolean(navigator.locks) };
+        });
+        if (process.env.E2E_FORCE_DEDICATED_WORKER === '1') expect(mode.dedicated).toBe(true);
+        else expect(mode.shared).toBe(true);
+        const peerId = await pageJerry.evaluate(() => String((window as any).__iinpublic_app.getApp().currentUser.id));
+        const list = () => pageTom.evaluate(() => ((window as any).__iinpublicNearbyV3?.()?.list ?? [])
+          .map((entry: any) => entry.userId));
+        await expect.poll(list, { timeout: 60_000 }).toContain(peerId);
+        if (process.env.E2E_INJECT_NEARBY_RECEIPT_LOSS === '1') await expectNearbyRefreshRecovery(pageTom);
+        if (process.env.E2E_INJECT_NEARBY_STOP_FAILURE === '1') await expectNearbyStopRecovery(pageTom);
+        if (process.env.E2E_INJECT_NEARBY_START_RECEIPT_LOSS === '1') await expectNearbyStartRecovery(pageTom);
+        await expect.poll(list, { timeout: 30_000 }).toContain(peerId);
+      }
+
+      if (process.env.E2E_NEARBY_OWNER_REPLACEMENT === '1') {
+        const action = process.env.E2E_NEARBY_OWNER_ACTION === 'stop' ? 'stop'
+          : process.env.E2E_NEARBY_OWNER_ACTION === 'refresh' ? 'refresh' : 'start';
+        const mode = await pageTom.evaluate(() => {
+          const bridge = (window as any).__iinpublic_app.getApp().gunService.bridge;
+          return { shared: Boolean(bridge.sharedWorker), dedicated: bridge.worker instanceof Worker && Boolean(navigator.locks) };
+        });
+        if (process.env.E2E_FORCE_DEDICATED_WORKER === '1') expect(mode.dedicated).toBe(true);
+        else expect(mode.shared).toBe(true);
+        const userId = await pageTom.evaluate(() => (window as any).__iinpublic_app.getApp().currentUser.id);
+        const peerId = await pageJerry.evaluate(() => (window as any).__iinpublic_app.getApp().currentUser.id);
+        const survivor = await tom.context.newPage();
+        if (process.env.E2E_FORCE_DEDICATED_WORKER === '1') {
+          await survivor.addInitScript(() => Object.defineProperty(window, 'SharedWorker', { value: undefined, configurable: true }));
+        }
+        await gotoAppReady(survivor, webAppURLStableChatroom());
+        await expect.poll(() => survivor.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.id)).toBe(userId);
+        await expect.poll(() => survivor.evaluate(() => (window as any).__iinpublic_app.getApp().nearbyRuntime.state()),
+          { timeout: 30_000 }).toBe('running');
+        await holdNearbyReceipt(pageTom, action);
+        await expect.poll(() => pageTom.evaluate(() => (window as any).__nearbyOwnerIntent), { timeout: 60_000 }).not.toBe('');
+        const intentId = await pageTom.evaluate(() => (window as any).__nearbyOwnerIntent);
+        await observeNearbyOwnerRecovery(survivor, intentId, action);
+        await pageTom.close();
+        pageTom = survivor;
+        await expectNearbyOwnerRecovery(pageTom, process.env.E2E_FORCE_DEDICATED_WORKER === '1', action);
+        if (action === 'stop') expect(await pageTom.evaluate(() => (window as any).__iinpublic_app.getApp().nearbyRuntime.state())).toBe('running');
+        await expect.poll(() => pageTom.evaluate(() => ((window as any).__iinpublicNearbyV3?.()?.list ?? [])
+          .map((entry: any) => entry.userId)), { timeout: 60_000 }).toContain(peerId);
+      }
+
+      await createSimpleFlowTalk(pageTom, title, 'Yes', 'No', { isPublic: false });
       await goToChatrooms(pageTom);
       await openCurrentChatroom(pageTom);
       await afterSync();
-      await clickBroadcastUntilBulkAck(pageTom);
+      const replaceOwner = process.env.E2E_TALK_OWNER_REPLACEMENT === '1';
+      if (process.env.E2E_INJECT_TALK_RECEIPT_LOSS === '1' || replaceOwner) {
+        const worker = await pageTom.evaluate(() => {
+          const bridge = (window as any).__iinpublic_app.getApp().gunService.bridge;
+          return { shared: Boolean(bridge.sharedWorker), dedicated: bridge.worker instanceof Worker && Boolean(navigator.locks) };
+        });
+        if (process.env.E2E_FORCE_DEDICATED_WORKER === '1') expect(worker.dedicated).toBe(true);
+        else expect(worker.shared).toBe(true);
+        await loseNextTalkReceipt(pageTom, replaceOwner);
+      }
+      if (replaceOwner) {
+        const userId = await pageTom.evaluate(() => (window as any).__iinpublic_app.getApp().currentUser.id);
+        const survivor = await tom.context.newPage();
+        if (process.env.E2E_FORCE_DEDICATED_WORKER === '1') {
+          await survivor.addInitScript(() => Object.defineProperty(window, 'SharedWorker', { value: undefined, configurable: true }));
+        }
+        await gotoAppReady(survivor, webAppURLStableChatroom());
+        await expect.poll(() => survivor.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.id))
+          .toBe(userId);
+        const broadcast = clickBroadcastUntilBulkAck(pageTom).catch(() => {});
+        await expect.poll(() => pageTom.evaluate(() => (window as any).__lostTalkReceipt), { timeout: 60_000 }).not.toBe('');
+        const intentId = await pageTom.evaluate(() => (window as any).__lostTalkReceipt);
+        await observeTalkOwnerRecovery(survivor, intentId);
+        await pageTom.close();
+        pageTom = survivor;
+        await broadcast;
+        await expectTalkOwnerRecovery(pageTom, process.env.E2E_FORCE_DEDICATED_WORKER === '1');
+      } else await clickBroadcastUntilBulkAck(pageTom);
 
       const jerryId = await pageJerry.evaluate(() =>
         String(window.__iinpublic_app?.getApp?.()?.currentUser?.id || ''),
@@ -74,6 +152,15 @@ test.describe('Pair-direct talk delivery over Gun mesh', () => {
 
       await waitForIncomingTalkClusterOnLocalGun(pageJerry, title, { timeout: 60_000, polling: 500 });
       const talkId = await findIncomingTalkIdByTitle(pageJerry, title);
+      if (process.env.E2E_INJECT_TALK_RECEIPT_LOSS === '1') {
+        await expectTalkReceiptRecovery(pageTom, pageJerry, title);
+      }
+      if (replaceOwner) {
+        await expect.poll(() => pageJerry.evaluate(async (expected) => {
+          const rows = await (window as any).__iinpublic_app.getApp().getLocalIncomingClustersForE2e();
+          return rows.filter((row: any) => String(row.title || '') === expected).length;
+        }, title), { timeout: 60_000 }).toBe(1);
+      }
 
       // The receiver's durable write ACK clears the author's encrypted local outbox. Ordinary
       // Talk bodies never enter the hub mailbox, and each endpoint remains within K=12 links.

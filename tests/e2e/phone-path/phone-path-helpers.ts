@@ -4,6 +4,9 @@
  * call takes the same route it takes on a real phone: WebView → embedded node → hub relay.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as net from 'node:net';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { injectIdbClear } from '../helpers/clear-database';
@@ -31,7 +34,9 @@ export type JourneyUser = {
  * anyone opened while it is taken gets a phone node of their own, stopped when they close.
  */
 const phoneInUse = new Set<string>();
-const OWN_PHONE_PORTS = Array.from({ length: 40 }, (_, i) => 18300 + i);
+/** Each shard (E2E_PHONE_PATH_PORT_OFFSET 0/20/40/…) gets its own 40 ports, so shards running side by side never race for one. */
+const OWN_PHONE_PORT_BASE = 18300 + 2 * (Number(process.env.E2E_PHONE_PATH_PORT_OFFSET) || 0);
+const OWN_PHONE_PORTS = Array.from({ length: 40 }, (_, i) => OWN_PHONE_PORT_BASE + i);
 const freeOwnPhonePorts = [...OWN_PHONE_PORTS];
 
 async function takePhone(origin: PhonePathOrigin): Promise<{ url: string; release: () => Promise<void> }> {
@@ -69,6 +74,12 @@ export type OpenUserOptions = {
   baseUrl?: string;
   /** Reuse a browser context (the same WebView storage), e.g. after the phone node restarted. */
   context?: BrowserContext;
+  /** The person refused location: no permission and no pinned fix (J-START-04, OPEN-121). */
+  denyLocation?: boolean;
+  /** A touch-screen phone (finger gestures through CDP touch events, J-ROW-01). */
+  touch?: boolean;
+  /** Run as an app from before DM acknowledgements (v1.0.286; `window.__test_legacy_dm_v1`, phone-path/25). */
+  legacyDmV1?: boolean;
 };
 
 /** The phone nodes' device-core secret (scripts/e2e-phone-node.mjs). */
@@ -83,8 +94,11 @@ export async function openUser(
   const coords = options.coords ?? JOURNEY_COORDS;
   const context = options.context ?? await browser.newContext({
     viewport: { width: 480, height: 900 },
-    geolocation: { latitude: coords.latitude, longitude: coords.longitude, accuracy: 10 },
-    permissions: ['geolocation'],
+    ...(options.touch ? { hasTouch: true, isMobile: true } : {}),
+    ...(options.denyLocation ? {} : {
+      geolocation: { latitude: coords.latitude, longitude: coords.longitude, accuracy: 10 },
+      permissions: ['geolocation'],
+    }),
   });
   const page = await context.newPage();
   page.on('console', (msg) => {
@@ -102,6 +116,7 @@ export async function openUser(
     });
   }
   if (!options.context) await injectIdbClear(page);
+  if (options.legacyDmV1) await page.addInitScript(() => { (window as any).__test_legacy_dm_v1 = true; });
   // A phone's page reaches its node's device core with the shell's secret (OPEN-91 P5); the hub
   // page (a browser) keeps the web worker's core.
   if (origin !== 'hub') {
@@ -116,7 +131,7 @@ export async function openUser(
   await page.goto(`${baseUrl}/?${query.toString()}`);
   await page.waitForLoadState('load');
   await waitForAppReady(page, 60_000);
-  await pinLocation(page, coords);
+  if (!options.denyLocation) await pinLocation(page, coords);
   return { label, origin, context, page, ...(origin !== 'hub' ? { nodeUrl: baseUrl } : {}), ...(phone ? { releasePhone: phone.release } : {}) };
 }
 
@@ -135,10 +150,17 @@ export async function pinLocation(page: Page, coords: { latitude: number; longit
 export async function closeUsers(...users: Array<JourneyUser | undefined>): Promise<void> {
   for (const user of users) {
     if (!user) continue;
-    await user.page.evaluate(() => Promise.race([
-      (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.(),
-      new Promise((resolve) => window.setTimeout(resolve, 5_000)),
-    ])).catch(() => {});
+    // A page that is closing or frozen may never start its own timer. Keep the deadline in the
+    // test process so a stuck evaluation cannot prevent context and phone cleanup indefinitely.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        user.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {}),
+        new Promise<void>((resolve) => { timer = setTimeout(resolve, 5_000); }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     await user.context.close().catch(() => {});
     await user.releasePhone?.().catch(() => {});
   }
@@ -200,10 +222,16 @@ export async function createPlace(page: Page, name: string): Promise<string> {
   });
   await clickAppBarAction(page, '#create-custom-chatroom-btn');
   await page.locator('[data-testid="custom-room-name-input"]').fill(name);
+  // A phone node can still have the creator in an earlier Place (the spec before, or a repeat):
+  // that one already looks like a Place, so only a different one is the new Place (J-PLACE-09 got
+  // the old id half the time and expected Bob to join it).
+  const before = await currentRoomId(page);
   const startedAt = Date.now();
   await page.locator('[data-testid="custom-room-submit-btn"]').click();
-  await expect.poll(() => currentRoomId(page), { timeout: ROOM_MOVE_TIMEOUT_MS, message: `creator never entered Place "${name}"` })
-    .toMatch(/^place_b[a-z2-7]+$/);
+  await expect.poll(async () => {
+    const room = await currentRoomId(page);
+    return /^place_b[a-z2-7]+$/.test(room) && room !== before;
+  }, { timeout: ROOM_MOVE_TIMEOUT_MS, message: `creator never entered Place "${name}"` }).toBe(true);
   recordTiming('create Place → creator inside', startedAt);
   return currentRoomId(page);
 }
@@ -247,24 +275,24 @@ export async function returnHome(page: Page): Promise<void> {
 }
 
 /** Member public keys of a room as the HUB sees them (not the phone's local view). */
-export async function hubRoomMembers(request: APIRequestContext, roomId: string): Promise<string[]> {
+export async function hubRoomMembers(request: APIRequestContext, roomId: string, hubUrl = phonePathURL('hub')): Promise<string[]> {
   if (roomId === 'nearby-v3' || roomId.startsWith('place_')) {
     // Nearby and Places are personal lists with no hub roster (§3.7): who the hub would introduce.
     const scope = roomId === 'nearby-v3' ? 'nearby' : `place:${roomId}`;
-    const intro = await request.post(`${phonePathURL('hub')}/api/nearby/v3/introductions`, { data: { point: JOURNEY_COORDS, scope } });
+    const intro = await request.post(`${hubUrl}/api/nearby/v3/introductions`, { data: { point: JOURNEY_COORDS, scope } });
     if (!intro.ok()) return [];
     const body = await intro.json().catch(() => ({})) as { cards?: Array<{ userId?: string }> };
     return (body.cards ?? []).map((card) => String(card.userId || '')).filter(Boolean);
   }
-  const res = await request.get(`${phonePathURL('hub')}/api/chatrooms/${encodeURIComponent(roomId)}/members`);
+  const res = await request.get(`${hubUrl}/api/chatrooms/${encodeURIComponent(roomId)}/members`);
   if (!res.ok()) return [];
   const body = await res.json().catch(() => ({}));
   const list = Array.isArray(body) ? body : body.members || [];
   return list.map((m: any) => String(m?.id || m?.userId || m?.pub || m)).filter(Boolean);
 }
 
-export async function hubListsPlace(request: APIRequestContext, roomId: string): Promise<boolean> {
-  const res = await request.get(`${phonePathURL('hub')}/api/chatrooms`);
+export async function hubListsPlace(request: APIRequestContext, roomId: string, hubUrl = phonePathURL('hub')): Promise<boolean> {
+  const res = await request.get(`${hubUrl}/api/chatrooms`);
   if (!res.ok()) return false;
   const body = await res.json().catch(() => ({}));
   const rooms = Array.isArray(body) ? body : body.chatrooms || body.rooms || [];
@@ -281,8 +309,8 @@ export function memberItem(page: Page, memberId: string) {
 }
 
 /** Room ids in the hub's own "rooms with people" list (`/api/active-rooms`, what the list shows). */
-export async function hubActiveRoomIds(request: APIRequestContext, near = JOURNEY_COORDS): Promise<string[]> {
-  const res = await request.get(`${phonePathURL('hub')}/api/active-rooms?lat=${near.latitude}&lng=${near.longitude}&limit=50`);
+export async function hubActiveRoomIds(request: APIRequestContext, near = JOURNEY_COORDS, hubUrl = phonePathURL('hub')): Promise<string[]> {
+  const res = await request.get(`${hubUrl}/api/active-rooms?lat=${near.latitude}&lng=${near.longitude}&limit=50`);
   if (!res.ok()) return [];
   const body = await res.json().catch(() => ({}));
   return (body.rooms || []).map((room: any) => String(room?.roomId || ''));
@@ -328,19 +356,71 @@ export async function backdatePlace(request: APIRequestContext, roomId: string, 
   expect(found, 'the hub did not know the Place to backdate').toBe(true);
 }
 
-export type SpecPhoneNode = { url: string; stop: () => Promise<void> };
+/**
+ * A spec phone node's data folder: fixed per name and port under $TMPDIR/iinpublic-e2e-phone and
+ * wiped here, so a killed run leaves nothing new behind (owner rule 2026-11-27: no mkdtemp).
+ */
+export function specDataDir(name: string, port: number): string {
+  const dir = path.join(os.tmpdir(), 'iinpublic-e2e-phone', `${name}-${port}`);
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+export type SpecPhoneNode = {
+  url: string;
+  stop: () => Promise<void>;
+  /** The node dies at once (SIGKILL, no shutdown work), like a crash or the OS killing the app. */
+  kill: () => Promise<void>;
+};
 
 /**
  * Start a phone node of the spec's own (scripts/e2e-phone-node.mjs) on `port`, relaying to the hub
  * on `hubPort`. With `dataDir`, its data survives `stop()`, so starting it again is an app restart.
  */
-export async function startPhoneNode(port: number, hubPort: number, dataDir?: string): Promise<SpecPhoneNode> {
-  const repoRoot = path.resolve(__dirname, '..', '..', '..');
+/** Whether nothing listens on this port, on loopback or on all addresses. */
+async function portIsFree(port: number): Promise<boolean> {
+  const tryListen = (host: string) => new Promise<boolean>((resolve) => {
+    const server = net.createServer();
+    server.once('error', () => resolve(false));
+    server.listen({ port, host, exclusive: true }, () => server.close(() => resolve(true)));
+  });
+  return (await tryListen('127.0.0.1')) && (await tryListen('::'));
+}
+
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen({ port: 0, host: '127.0.0.1' }, () => {
+      const { port } = server.address() as net.AddressInfo;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+/**
+ * Start a phone node the spec owns. `root` runs another checkout's build instead (its own
+ * scripts/e2e-phone-node.mjs and dist/), e.g. a released version for a mixed-version journey.
+ */
+export async function startPhoneNode(requestedPort: number, hubPort: number, dataDir?: string, root?: string): Promise<SpecPhoneNode> {
+  const repoRoot = root ?? path.resolve(__dirname, '..', '..', '..');
+  // A fixed port can be held by something outside the suite (an adb forward to a test phone, a
+  // node left by a killed run): the node then died with EADDRINUSE as "exit 7" (2026-11-07).
+  // Callers use `url`, so a free port serves as well.
+  let port = requestedPort;
+  if (!(await portIsFree(port))) {
+    port = await freePort();
+    console.warn(`[phone-path] port ${requestedPort} is in use; starting the phone node on ${port}`);
+  }
+  const logs = process.env.PHONE_PATH_SERVER_LOGS === '1';
   const child: ChildProcess = spawn(process.execPath, ['scripts/e2e-phone-node.mjs', String(port), String(hubPort)], {
     cwd: repoRoot,
     env: { ...process.env, ...(dataDir ? { PHONE_NODE_DATA_DIR: dataDir } : {}) },
-    stdio: process.env.PHONE_PATH_SERVER_LOGS === '1' ? 'inherit' : 'ignore',
+    stdio: logs ? 'inherit' : ['ignore', 'ignore', 'pipe'],
   });
+  let stderrTail = '';
+  child.stderr?.on('data', (chunk: Buffer) => { stderrTail = (stderrTail + chunk.toString()).slice(-2_000); });
   const url = `http://127.0.0.1:${port}`;
   const deadline = Date.now() + 120_000;
   for (;;) {
@@ -348,14 +428,14 @@ export async function startPhoneNode(port: number, hubPort: number, dataDir?: st
     if (up) break;
     if (child.exitCode != null || Date.now() > deadline) {
       child.kill('SIGKILL');
-      throw new Error(`phone node on ${port} did not start (exit ${child.exitCode})`);
+      throw new Error(`phone node on ${port} did not start (exit ${child.exitCode})${stderrTail ? `:\n${stderrTail.trim().split('\n').slice(-8).join('\n')}` : ''}`);
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
-  const stop = async () => {
+  const end = async (signal: NodeJS.Signals) => {
     if (child.exitCode != null) return;
     const exited = new Promise((resolve) => child.once('exit', resolve));
-    child.kill('SIGTERM');
+    child.kill(signal);
     await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 10_000))]);
     if (child.exitCode == null) child.kill('SIGKILL');
     // The port must be free before the node is started again.
@@ -363,5 +443,6 @@ export async function startPhoneNode(port: number, hubPort: number, dataDir?: st
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
   };
-  return { url, stop };
+  // SIGUSR2: scripts/e2e-phone-node.mjs SIGKILLs the node itself, then exits.
+  return { url, stop: () => end('SIGTERM'), kill: () => end('SIGUSR2') };
 }

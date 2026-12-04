@@ -1,11 +1,5 @@
-import { User, GPSCoordinate, Talk, type Tag, type KnownPerson, type IpfsAttachment, InteractionKind } from '../../shared/types';
-import {
-  BLOCK_SIGNAL_PAYLOAD_KIND,
-  recordBlockSignal,
-  recordSharedBlockSignal as mergeSharedBlockSignal,
-  resolveSharedSignalsForContact,
-  type BlockSignalPayload,
-} from '../../shared/block-signal';
+import { User, GPSCoordinate, Talk, type IpfsAttachment, InteractionKind } from '../../shared/types';
+import type { BlockSignalPayload } from '../../shared/block-signal';
 import { restoreLastTab } from '../ui/app-shell-controls';
 import {
   deriveBackendApiBaseFromLocation,
@@ -22,7 +16,6 @@ import { WebAttestationService } from '../services/web-attestation-service';
 import { OFFICIAL_APPLICATION_ID, OFFICIAL_SIGNING_IDENTITY_HASH } from '../../shared/official-build-credential';
 import { addSyncedMessage, mergeMessagesWithSynced, type SyncedMessage } from '../services/web-device-sync-message-cache';
 import { showDeviceSyncConflictDialog } from '../ui/device-sync-conflict-dialog';
-import { showMatchCollectionReviewDialog } from '../ui/match-collection-review-dialog';
 import { readLinkedDeviceRecords } from '../ui/linked-devices-dialog';
 import {
   WebChatroomService,
@@ -40,7 +33,7 @@ import { NearbyV3Runtime, FetchNearbyV3Hub } from '../services/nearby-v3-runtime
 import type { NearbyCountIdentity } from '../../shared/nearby-v3-card';
 import { nearbyV3AttestorKeysFromManifest, nearbyV3ConfigFromManifest } from '../../shared/nearby-v3-config';
 import { IncomingTalkBudget } from '../../shared/incoming-talk-budget';
-import { placesMissingFromCatalogue } from '../ui/room-list-view';
+import { placeCatalogueDue, placesMissingFromCatalogue } from '../ui/room-list-view';
 import { ACTIVE_ROOMS_PAGE } from '../../shared/active-rooms';
 import { loadQuietSettings, QUIET_SETTINGS_EVENT } from '../services/quiet-settings-store';
 import { QUIET_GPS_REFRESH_MS, quietStateFor, shouldRefreshQuietGps, type QuietState } from '../../shared/quiet-places';
@@ -52,9 +45,13 @@ import { getAnsweredTalkId } from '../ui/answered-talks';
 import { setGraphChatbotSource } from '../ui/graph-chatbot';
 import { setRememberedAnswersSource } from '../ui/answer-preference-mutations';
 import { getMyTalk, getMyTalks, setMyTalks } from '../ui/my-talks-storage';
+import { invalidateTagPopularity } from '../ui/graph-focus';
+import { isUserScrolling } from '../ui/user-scrolling';
 import { applyTalkRevisionToAnsweredCopy } from '../ui/talk-completion';
-import { recordTalksBroadcastInRoom, talksBroadcastInRoom } from '../ui/broadcast-room-record';
 import { getUnsentBroadcastTalkIdsForReceiver } from '../ui/broadcast-delivery-selection';
+import { DeclinedRetry } from '../../core/declined-retry';
+import { BlockSignalEffects } from '../../core/block-signal-effects';
+import { BATCH_MAX_ITEMS } from '../../core/device-graph/sync/batch-limits';
 import { loadConnectivitySettings, routePreferencesFromSettings, saveConnectivitySettings, takeLegacyPrivacyMigration, type ConnectivitySettings, backgroundTalkAgentEnabled } from '../ui/connectivity-settings';
 import { ConnectionManager, type NetworkInterface } from '../../shared/connection-manager';
 import { WebConversationService } from '../services/web-conversation-service';
@@ -64,12 +61,23 @@ import { MapMatchView } from '../services/map-match-view';
 import { exchangeMapMatchSource } from '../services/map-match-source';
 import type { MapMatchSource } from '../../shared/map-matches';
 import { UIManager } from '../ui/ui-manager';
+import { registerProfileEventHandlers } from './profile-event-handlers';
+import { registerMessagingEventHandlers } from './messaging-event-handlers';
+import { registerTalkEventHandlers } from './talk-event-handlers';
+import { registerRoomEventHandlers, type CustomRoomRequest } from './room-event-handlers';
+import {
+  registerTechSupportDelegateHandlers,
+  registerTechSupportInboxHandlers,
+} from './techsupport-event-handlers';
+import { DeviceGraphHostFacade } from './device-graph-host-facade';
+import { registerConnectivityEventHandlers } from './connectivity-event-handlers';
+import { registerConversationSessionHandlers } from './conversation-session-handlers';
+import { registerGunUiForwarding } from './host-lifecycle-handlers';
 import type { BroadcastAudiencePreview } from '../ui/broadcast-audience-preview';
 import { LocationPrivacy } from '../../shared/location';
 import { isPlaceRoomId, parseAnchorCell } from '../../shared/place-rooms';
 import { MAX_LIVE_PLACES_PER_CELL } from '../../shared/place-lifecycle';
 import { createSignedPlaceDescriptor } from '../../shared/place-descriptor';
-import { createSignedFriendMark } from '../../shared/friend-mark';
 import {
   ROOM_CREATE_MAX_BLOCKS_EXCLUSIVE,
   ROOM_CREATE_MIN_FRIEND_MARKS,
@@ -78,7 +86,6 @@ import {
   CONTACTS_ONLY_SCOPE_ID,
   isLocalOnlyRoomScope,
   NEARBY_V3_ROOM_ID,
-  hasNoHubRoster,
   hasRoomChat,
   isPersonalListScope,
   isCatchUpRecipient,
@@ -96,8 +103,8 @@ import {
 import { pickLatestTalkIdFromIncomingCluster } from '../../shared/incoming-talk-ids';
 import { graphAnswerHistoryTalkIds, refreshGraphAnswerHistory, setGraphAnswerHistorySource } from '../ui/graph-answer-history';
 import { getFlatAnswerHistory, getTalkContentKey, setAnswerHistoryCore, setFlatAnswerHistory, upsertFlatAnswerHistory } from '../ui/answer-history-storage';
-import { FlowCapture, TalkAutofix, buildRevisedTalkDraft, checkIfMatch } from '../../shared/talk-engine';
-import { computeTalkIdFromTalkData, computeResponseId, canonicalSerialize, computeCIDv1 } from '../../shared/cid';
+import { checkIfMatch } from '../../shared/talk-engine';
+import { computeTalkIdFromTalkData } from '../../shared/cid';
 import { getDevStageZeroMaxGlobalMembers, isDevStageZero, isDevStageZeroSelfHeal } from '../dev-stage-env';
 import { purgeDevStageZeroGraph } from '../dev-stage-seeds';
 import {
@@ -108,14 +115,10 @@ import {
 } from '../../shared/techsupport';
 import {
   renderGreeting,
-  verifyTechSupportGreeting,
   verifySupportAck,
-  type GreetingLocale,
-  type SignedGreeting,
   type SupportAckLocale,
   type SignedSupportAck,
 } from '../../shared/techsupport-greeting';
-import techsupportGreetingBundle from '../../shared/techsupport-greeting.signed.json';
 import techsupportSupportAckBundle from '../../shared/techsupport-support-ack.signed.json';
 import {
   buildSupportFaqEntry,
@@ -187,7 +190,7 @@ import {
   startMatchCollectionSession,
 } from '../services/match-collection-session';
 import { showEncounterLocationPicker } from '../ui/encounter-location-picker';
-import { resolveP2PRuntimeFlags, usesMeshTalkDelivery, type P2PRuntimeFlags, type ConversationTransportMode } from '../../shared/p2p-runtime';
+import { resolveP2PRuntimeFlags, usesMeshTalkDelivery, type P2PRuntimeFlags } from '../../shared/p2p-runtime';
 import { filterTalkPeersByContactPolicy, talkContactPolicyAllowsPeer } from '../../shared/talk-contact-policy';
 import { getTalkIntakeFilters, setTalkIntakeFilters, setTalkIntakeFiltersOwner } from '../ui/talk-intake-filters';
 import { P2PPresenceClient } from '../services/p2p-presence-client';
@@ -227,29 +230,50 @@ import { deriveLocalPeers } from '../services/local-peer-derivation';
 import { connectExchangeCore, upsertExchange } from '../services/exchange-view';
 import type { CoreRequest } from '../../core/protocol';
 import type { CoreCollection } from '../../core/collections';
-import { decideResponseIngest } from '../../core/response-ingest';
 import { decideIncomingTalk, talkExpiresAtMs } from '../../core/talk-intake';
 import { chatbotWillAct, decideChatbotReply, type ChatbotReplyDecision } from '../../core/chatbot-reply';
+import { ChatbotReplyEffects } from '../../core/chatbot-reply-effects';
+import { ConversationProjectionEffects } from '../../core/conversation-projection-effects';
+import { ResponseIngestEffects } from '../../core/response-ingest-effects';
+import { ResponseSubmitEffects } from '../../core/response-submit-effects';
+import { TalkBroadcastEffects } from '../../core/talk-broadcast-effects';
+import { RoomSessionEffects, type RoomSessionState } from '../../core/room-session-effects';
 import { planDealFinalization } from '../../core/deal-finalization';
-import { classifyMailboxPayload, mailboxSenderId } from '../../core/mailbox-envelope';
+import { drainMailboxEnvelopes } from '../../core/mailbox-drain';
+import { MailboxDeliveryService, mailboxEnvelopeId } from '../../core/mailbox-delivery';
 import { authorOutcomeFor, exchangeRecordFor } from '../../core/exchange-recording';
-import { attachmentShareKeyPayload, attachmentShareMessageId, attachmentSharePayload, parseAttachmentShareMessageText, type AttachmentShareMessagePayload } from '../../core/attachment-share';
+import { attachmentShareKeyPayload, attachmentSharePayload, type AttachmentShareMessagePayload } from '../../core/attachment-share';
+import { AttachmentShareEffects, type MailboxAttachmentSharePayload } from '../../core/attachment-share-effects';
 import { decodePairResponse, encryptPairResponse, firstKeyHint, pairSecret, type PairResponseContent, type SeaPort } from '../../core/pair-response-crypto';
 import type { SeaSigningPair } from '../../shared/p2p-runtime';
-import { answeredBeforeFor, isDealEligibleTalk, matchScoreParamsFor, talkRevisionPairKey } from '../../core/talk-rules';
-import { isIgnoreAnswerSet, isResponseComplete } from '../../core/response-rules';
+import { answeredBeforeFor, isDealEligibleTalk, talkRevisionPairKey } from '../../core/talk-rules';
 import { conversationReferencesTalk, isDealMutuallyConfirmed, planRetractionReceipt } from '../../core/retraction';
 import { appStorage, settingsStorage } from '../services/core-storage';
-import { MIGRATION_MARKS, migrateWorkerCoreToNode, resolveNativeNode, type CoreRequester, type NativeNode } from '../services/node-core-link';
+import { MIGRATION_MARKS, resolveNativeNode, type CoreRequester, type NativeNode } from '../services/node-core-link';
+import type { OfferBatcher } from '../services/offer-batcher';
+import { filterVerifiedSupportMessages } from '../ui/verified-support-messages';
+import { GraphWaitingOffers } from '../services/graph-waiting-offers';
 import { GraphLinkBridge } from '../services/graph-link-bridge';
-import type { GraphEvent } from '../../core/device-graph/sync/graph-host';
+import type { GraphConversationMessage, GraphEvent } from '../../core/device-graph/sync/graph-host';
+import { setGraphTabSnapshot } from '../services/graph-tab-projection';
 import { restoreCreatorReplyFilterState } from '../ui/creator-replies-view';
 import { connectCoreCollections, dealTalkByConversationView, needKeyByConversationView } from '../services/core-views';
 import { getPinnedIds } from '../ui/list-pins';
 import { markStartupPhase } from '../performance/startup-metrics';
 import { filterTalkForRecipient } from '../../shared/tag-identity';
 import { tagAtom } from '../../core/device-graph/exchanged';
+import { NEARBY_REPEAT_WINDOW_MS } from '../../core/device-graph/nearby-events';
 import { getMyConversations } from '../ui/my-conversations-storage';
+import { coalesced } from '../services/coalesced-refresh';
+import type { CoreChangeSource } from '../../core/core-runtime';
+import { createDurableDeliveryAdapters } from '../services/durable-delivery-adapters';
+import { TalkTransportRuntime } from '../services/talk-transport-runtime';
+import { NearbyConnectivityRuntime } from '../services/nearby-connectivity-runtime';
+import { dmOutboxEntryOf, dmOutboxHooks } from '../services/dm-outbox-hooks';
+import { AppLifecycleRuntime } from './app-lifecycle-runtime';
+import { DeviceGraphRuntime } from './device-graph-runtime';
+import { DEVICE_LOCAL_CACHED_USER_PATH, StartupSessionRuntime } from './startup-session-runtime';
+import { TechSupportRuntime } from './tech-support-runtime';
 
 /** Private records that held Talk bodies before the device graph (erased, never read): the SEA
  *  Talk copies (authored, received, their index) and the incoming rows envelope. */
@@ -257,23 +281,11 @@ const OLD_TALK_COPY_KEY = /^(talks\/|receivedTalks\/|receivedTalkIndex$|incoming
 /** OPEN-38: how long after its last heartbeat a still-joined member keeps receiving queued Talks. */
 const LAPSED_MEMBER_DELIVERY_MS = 12 * 60 * 60_000;
 
-type MailboxAttachmentSharePayload = {
-  kind: 'ipfs-conversation-share-v1';
-  conversationId: string;
-  messageId: string;
-  senderId: string;
-  senderName: string;
-  recipientId: string;
-  recipientName: string;
-  text: string;
-  timestamp: string;
-};
-
 /**
  * Phase 4: an ordinary DM queued to the recipient's offline mailbox because WebRTC
  * delivery failed. The `wire` is already SEA-ECDH-encrypted between the two users
- * (the mailbox additionally wraps it); on drain the recipient writes it idempotently
- * into local Gun via `conversationService.upsertMessageRecord`.
+ * (the mailbox additionally wraps it); on drain the recipient decrypts it and writes the
+ * plaintext idempotently into the immutable device graph.
  */
 type MailboxConversationMessagePayload = {
   kind: 'conversation-message-v1';
@@ -301,6 +313,14 @@ type MailboxSupportQuestionPayload = {
 
 /** Debounce for automatic same-room catch-up to one peer (link flaps, roster heartbeats). */
 const ROOM_CATCHUP_MIN_INTERVAL_MS = 10_000;
+/** How long after the last like or Broadcast switch my public Talks are exchanged (OPEN-112). */
+const PUBLISH_EXCHANGE_SETTLE_MS = 3_000;
+/** The longest a run of likes waits before its first batch goes out. */
+const PUBLISH_EXCHANGE_MAX_WAIT_MS = 6_000;
+/** Catch-ups owed to several people within this long go out as one broadcast. */
+const CATCH_UP_GATHER_MS = 250;
+/** The pause before the tabs' projection is read again when it was asked for during a read. */
+const GRAPH_TAB_REPEAT_GAP_MS = 1_500;
 /** How often online dots (Contacts, conversations, room members) are asked again. */
 const PRESENCE_REFRESH_MS = 60_000;
 /** On a phone the native mailbox watch wakes a drain; the page's own drain is a safety net. */
@@ -332,8 +352,12 @@ function manifestRoomCheckpoint(controller: { roomCheckpoint(baseline: RoomProto
   return capacity === null ? checkpoint : { ...checkpoint, chatroomCapacity: capacity };
 }
 
+/** How long a Broadcast waits for a fresh location fix before using the confirmed one. */
+const BROADCAST_FIX_WAIT_MS = 3_000;
+
 export class IinPublicApp {
   private gunService: WebGunService;
+  private readonly startupSession: StartupSessionRuntime;
   private userService: WebUserService;
   private chatroomService: WebChatroomService;
   private placeChatClient: PlaceChatClient;
@@ -357,13 +381,9 @@ export class IinPublicApp {
   );
   private currentUser?: User;
   private currentLocation?: GPSCoordinate;
-  private currentChatroomId?: string;
+  private currentChatroomId: string | undefined;
   /** Gun .map().on may replay the same response node; avoid duplicate match UI/conversations. */
   private processedTalkResponseKeys = new Set<string>();
-  /** One auto chatbot reply per announcer for the same content-hash talk id (same qa_* = same talk; keys are not author-based talk identity). */
-  private chatbotAutoReplySentForPair = new Set<string>();
-  /** Bounded retries for template races (announcement can arrive before manual answer persistence finishes). */
-  private chatbotAutoReplyRetryCountByPair = new Map<string, number>();
   private subscribedMemberCountRoomIds = new Set<string>();
   private stageZeroLastMemberCounts = new Map<string, number>();
   private stageZeroRepairInFlight = false;
@@ -377,8 +397,8 @@ export class IinPublicApp {
   private travelNearbyPoint: (GPSCoordinate & { placeId: string; placeName: string }) | undefined;
   private activeRoomsTimer: ReturnType<typeof setInterval> | undefined;
   private activeRoomsLimit = ACTIVE_ROOMS_PAGE;
-  /** Places seen in the room list that already triggered a catalogue refresh (one try each). */
-  private catalogueRefreshInFlightForPlaces = new Set<string>();
+  private catalogueRefreshInFlightForPlaces = new Set<string>(); // Places that triggered a catalogue refresh (one try each)
+  private placeCatalogueAt = 0; // last catalogue fetch; refetched every CONFIG.PLACE_CATALOGUE_REFRESH_MS
   private activeRoomsRefreshTimer: ReturnType<typeof setTimeout> | undefined;
   /** Quiet places / schedule / "Quiet now" (shared/quiet-places.ts), re-checked every minute. */
   private quietState: QuietState = { active: false };
@@ -388,8 +408,19 @@ export class IinPublicApp {
   /** Room members marked as Travelers (for the "Residents only" Talk audience). */
   private roomTravelerIds: ReadonlySet<string> = new Set();
   private nearbyPointShownKey = '';
-  /** Nearby (§3.7): my personal list, the audience of `NEARBY_V3_ROOM_ID`. */
-  private nearbyV3: NearbyV3Runtime | null = null;
+  /** The fix last reported to the device core (REQ-GRAPH-42), so an unchanged one is not resent. */
+  private coreLocationKey = '';
+  /** The current location write settles before encounter/visit events use it. */
+  private coreLocationWrite: Promise<void> = Promise.resolve();
+  /** Serialize the local presence events so event ids and their chain are committed in order. */
+  private graphPresenceWrites: Promise<void> = Promise.resolve();
+  /** App-side request throttle; the graph has the same durable 15-minute dedupe. */
+  private readonly graphEncounterRequestedAt = new Map<string, number>();
+  private readonly graphPlaceVisitRequestedAt = new Map<string, number>();
+  private readonly nearbyRuntime: NearbyConnectivityRuntime<NearbyV3Runtime>;
+  private get nearbyV3(): NearbyV3Runtime | null {
+    return this.nearbyRuntime.current();
+  }
   /** Verified direct-link proof when this device shares another device's Nearby count key. */
   private nearbyCountIdentity: NearbyCountIdentity | null = null;
   /** The latest Nearby broadcast, for "Sent to N of M". */
@@ -398,20 +429,60 @@ export class IinPublicApp {
   private lastPublicHomeLocation: PublicLocation | null = null;
   /** A Nearby-at-a-pin visit waiting for `chatroomChanged` to commit it. */
   private pendingNearbyTravel: { location: GPSCoordinate; placeId: string; placeName: string } | undefined;
-  private supportBootstrapChecked = false;
+  private readonly techSupportRuntime: TechSupportRuntime;
   /** `${roomId}|${peerId}` → last automatic catch-up send (see catchUpPeerInActiveRoom). */
   private readonly roomCatchupSentAt = new Map<string, number>();
+  /** Peer id → a catch-up scheduled because an offer to them failed (see retryOfferLater). */
+  private readonly offerRetries = new Map<string, { timer: ReturnType<typeof setTimeout> | undefined; attempt: number }>();
+  private publishExchangeTimer: ReturnType<typeof setTimeout> | undefined;
+  private publishExchangeFirstAt = 0;
+  /** Catch-ups owed to several people, gathered for a moment and sent as one broadcast. */
+  private readonly pendingCatchUps = new Map<string, { roomId: string; stageName?: string; talkIds: string[] }>();
+  private catchUpFlushTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Re-offers a Talk someone's receiving limit turned away (`core/declined-retry.ts`). */
+  private readonly declinedRetry = new DeclinedRetry((peerId) => {
+    // The core forgot the send; read the exchange state again so what is owed includes it.
+    void refreshExchangeState().then(() => {
+      const roomId = this.currentChatroomId;
+      console.info(`[intake] offering again to ${peerId.slice(0, 8)} after a decline: ${getUnsentBroadcastTalkIdsForReceiver(peerId).length} owed`);
+      if (roomId) this.catchUpPeerInActiveRoom(peerId, roomId, undefined, { ignoreInterval: true });
+    });
+  });
   /** Talk id → deliberate broadcasts still resolving receivers/delivering; catch-up waits for them. */
   private readonly talkBroadcastsInFlight = new Map<string, number>();
   /** Peers whose catch-up skipped an in-flight Talk; re-checked when that broadcast settles. */
   private readonly catchUpDeferredByInFlight = new Map<string, { roomId: string; stageName?: string }>();
-  /** When this session rendered the welcome greeting; null until then. */
-  private supportGreetingTimestamp: string | null = null;
-  private supportGreetingRendered: string | null = null;
   private presenceClient: P2PPresenceClient | null = null;
   /** The hub's either-way block answer per peer, for a minute (every incoming Talk asks). */
   private readonly blockStatusCache = new BlockStatusCache({ fetchStatus: (peerId) => this.fetchBlockStatusEitherWay(peerId) });
+  /** Portable policy/effect workflow; Gun/SEA/mailbox stay behind its host-facing ports. */
+  private readonly blockSignalEffects: BlockSignalEffects;
+  /** Portable encrypted-mailbox sender; this page supplies key custody and network adapters. */
+  private readonly mailboxDelivery: MailboxDeliveryService<GunPair>;
+  /** Portable matched-attachment send/ingest policy; crypto, IPFS and UI remain host ports. */
+  private readonly attachmentShareEffects: AttachmentShareEffects;
+  /** Portable chatbot scheduling/idempotency; graph, transport and rendering are host ports. */
+  private readonly chatbotReplyEffects: ChatbotReplyEffects;
+  /** Portable conversation/message projection; storage, transport and rendering are host ports. */
+  private readonly conversationProjectionEffects: ConversationProjectionEffects;
+  /** Portable author-side response/match orchestration; UI, graph and transport are host ports. */
+  private readonly responseIngestEffects: ResponseIngestEffects;
+  /** Portable responder-side commit/fanout orchestration; crypto, graph and UI are host ports. */
+  private readonly responseSubmitEffects: ResponseSubmitEffects;
+  /** Portable Talk audience/batching/delivery orchestration; transports and UI remain host ports. */
+  private readonly talkBroadcastEffects: TalkBroadcastEffects;
+  private readonly roomSessionEffects = new RoomSessionEffects({
+    isNearby: isNearbyRoomId,
+    isPlace: isPlaceRoomId,
+  });
+  private readonly deviceGraphHost: DeviceGraphHostFacade;
+  private readonly deviceGraphRuntime: DeviceGraphRuntime;
+  private coreChanges: CoreChangeSource | null = null;
+  private get coreRequest(): CoreRequester | null {
+    return this.deviceGraphHost?.current() ?? null;
+  }
   private conversationPreviewUnsubscribers = new Map<string, () => void>();
+  /** Coalesce tab-projection refreshes caused by bursts of events/roster/message imports. */
   private peerEpubByUserId = new Map<string, string>();
   private talkLedgerSuppressionDisabledForE2e = false;
   private talkSendQuotaUnlimitedForE2e = false;
@@ -430,6 +501,41 @@ export class IinPublicApp {
   private protocolManifestController: ProtocolManifestController | null = null;
   private protocolActivationTimer: ReturnType<typeof setTimeout> | null = null;
   private mailboxClient: WebMailboxClient | null = null;
+  private readonly talkTransport = new TalkTransportRuntime({
+    currentUser: () => this.currentUser,
+    currentRoomId: () => this.chatroomService.getCurrentChatroomId(),
+    travelerIds: () => this.roomTravelerIds,
+    intakeFilters: () => getTalkIntakeFilters(),
+    isExpired: (talk) => this.isTalkExpiredForDelivery(talk),
+    ensureMesh: () => this.ensurePeerMeshService(),
+    ensureGraphDelivery: async () => {
+      if (!this.graphLinks?.isRunning()) await this.startGraphLinks();
+      return Boolean(this.coreRequest && this.graphLinks?.isRunning());
+    },
+    offer: (request, together) => {
+      const batcher = together && this.manyOfferBatcher ? this.manyOfferBatcher : this.offerBatcher;
+      const core = this.coreRequest;
+      if (!core) return Promise.resolve(null);
+      return (batcher ? batcher.offer(request) : core(request))
+        .catch((error) => { console.warn(`[graph-link] offer of ${request.talkId} failed:`, error); return null; });
+    },
+    retryLater: (ids) => this.retryOfferLater(ids),
+    resetRetry: (id) => { const retry = this.offerRetries.get(id); if (retry?.attempt) retry.attempt = 0; },
+    noteDelivery: (talkId, recipientId) => this.noteNearbyDelivery(talkId, recipientId),
+    showOutgoing: (ids) => this.uiManager.showExchangeActivity('outgoing', ids),
+    addWaiting: (ids) => { this.graphWaiting.add(ids); this.pushGraphOwedToMesh(); },
+    refreshExchangeState,
+    suppressLedger: () => this.talkLedgerSuppressionDisabledForE2e,
+    unlimitedForTesting: () => this.talkSendQuotaUnlimitedForE2e,
+  });
+  private readonly durableDelivery = createDurableDeliveryAdapters<GunPair>({
+    core: () => this.coreRequest,
+    mailbox: () => this.ensureMailboxClient(),
+    talk: (input, onDelivered) => this.talkTransport.deliverWithOutcome(
+      input.talkId, input.talk, input.receivers, input.eligibleIds, onDelivered, input.batched,
+    ),
+    log: (message, error) => console.warn(message, error),
+  });
   private mailboxPollTimer: ReturnType<typeof setInterval> | undefined;
   private mailboxChangedListener: (() => void) | undefined;
   private readonly incomingTalkBudget = new IncomingTalkBudget(() => this.nearbyV3Config().incomingTalksPerMinute);
@@ -482,8 +588,6 @@ export class IinPublicApp {
   private fetchedAttachmentBytesByCid = new Map<string, Uint8Array>();
   /** Cached object URLs for decrypted shared attachments, keyed by cid (L5 image preview). */
   private attachmentObjectUrlByCid = new Map<string, string>();
-  /** cids with an in-flight fetch loop, so overlapping message-update callbacks don't stack. */
-  private attachmentFetchInFlight = new Set<string>();
   private static readonly ATTACHMENT_SHARE_SENT_KEY = 'iinpublic_ipfs_share_sent_ids';
   public initialized = false;
   /**
@@ -526,8 +630,8 @@ export class IinPublicApp {
     bootstrapPeers: [],
     updatedAt: null,
   };
-  private readonly e2eSeededIncomingClusters: any[] = [];
-  private readonly e2eSeededTagTalks = new Map<string, any>();
+  private readonly e2eSeededIncomingClusters: IncomingTalkClusterWire[] = [];
+  private readonly e2eSeededTagTalks = new Map<string, Record<string, unknown>>();
   /** Incoming rows of Talks that did not come over a graph link (e2e seeds, native replays): memory only. */
   private readonly localIncomingClusters = new Map<string, IncomingTalkClusterWire>();
   /** The incoming list as last shown. */
@@ -594,8 +698,42 @@ export class IinPublicApp {
       this.uiManager.updateConversationTransportMode(conversationId, mode, fallbackReason);
     });
     // Phase 4: queue undeliverable DMs to the recipient's offline mailbox.
-    this.conversationService.setMessageUndeliverableHandler((wire, conversationId, recipientUserId, recipientEpub) => {
-      return this.postConversationMessageToMailbox(wire, conversationId, recipientUserId, recipientEpub);
+    this.conversationService.setMessageUndeliverableHandler((...args) => this.postConversationMessageToMailbox(...args));
+    this.conversationService.setMessageLogHooks({
+      recordMessage: async (conversationId, otherUserId, message, outbox) => {
+        const me = this.currentUser?.id;
+        if (!me) throw new Error('Current user is unavailable');
+        await this.writeConversationMessagesToGraph(conversationId, otherUserId, [{
+          sourceMessageId: message.id,
+          senderId: message.senderId,
+          text: message.text,
+          when: new Date(message.timestamp).getTime(),
+          ...(message.talkId ? { talkId: message.talkId } : {}),
+          ...(message.channel === 'public' || message.channel === 'known' || message.channel === 'mutual'
+            ? { channel: message.channel }
+            : {}),
+          ...(message.isFromChatbot ? { isFromChatbot: true } : {}),
+          ...(outbox ? { outbox: dmOutboxEntryOf(outbox) } : {}),
+        }]);
+      },
+      ...dmOutboxHooks(() => this.coreRequest ?? undefined, () => this.currentUser?.id),
+      listMessages: async (conversationId, otherUserId, limit = 500) => {
+        const core = this.coreRequest;
+        const me = this.currentUser?.id;
+        if (!core || !me) throw new Error('Device graph is unavailable');
+        const rows = await core({ name: 'graph.conversationMessages', conversationId, limit }) as GraphConversationMessage[];
+        return rows
+          .filter((row) => row.otherUserId === otherUserId)
+          .map((row) => ({
+            id: row.sourceMessageId || row.eventId,
+            senderId: row.direction === 'sent' ? me : row.otherUserId,
+            text: row.text,
+            timestamp: new Date(row.when).toISOString(),
+            ...(row.channel ? { channel: row.channel } : {}),
+            ...(row.isFromChatbot ? { isFromChatbot: true } : {}),
+            ...(row.talkId ? { talkId: row.talkId } : {}),
+          }));
+      },
     });
     if (!this.ledgerService) return;
     const ledger = this.ledgerService;
@@ -729,116 +867,28 @@ export class IinPublicApp {
     });
   }
 
-  private async buildAttachmentSharePayload(params: {
-    conversationId: string;
-    talkId: string;
-    authorId: string;
-    recipientId: string;
-    attachment: IpfsAttachment;
-  }): Promise<AttachmentShareMessagePayload> {
-    // The share message is the core's (src/core/attachment-share.ts); the key goes encrypted.
-    const keyCiphertext = await this.encryptPairTalkResponsePayload(
-      params.recipientId,
-      attachmentShareKeyPayload(params.talkId, params.authorId, params.attachment),
-    );
-    return attachmentSharePayload(params, keyCiphertext, new Date().toISOString());
-  }
-
-  private formatAttachmentShareMessageText(payload: AttachmentShareMessagePayload): string {
-    return `IPFS_SHARE:${JSON.stringify(payload)}`;
-  }
-
   private async maybeFetchSharedAttachmentBytes(
     sharePayload: AttachmentShareMessagePayload,
     senderUserId: string,
     attempts = 6,
   ): Promise<void> {
-    const cid = String(sharePayload.cid || '').trim();
-    if (!cid || this.fetchedAttachmentBytesByCid.has(cid)) return;
-
-    // De-dupe overlapping fetches: loadConversation re-fires per message update, so several
-    // callbacks race for the same cid; only run one fetch loop per cid at a time.
-    if (this.attachmentFetchInFlight.has(cid)) return;
-    this.attachmentFetchInFlight.add(cid);
-
-    // Same block gate as talk delivery (resolveBlockStatusEitherWay) — a blocked-by peer's
-    // shared attachment is never decrypted/ingested. See that method's doc comment.
-    if (await this.resolveBlockStatusEitherWay(senderUserId)) {
-      this.attachmentFetchInFlight.delete(cid);
-      return;
-    }
-
-    const pair = this.gunService.getStoredPair();
-    if (!pair?.priv) { this.attachmentFetchInFlight.delete(cid); return; }
-
-    try {
-      const senderEpub = await this.resolvePeerEpub(senderUserId);
-      if (sharePayload.enc === 'sea-pair') {
-        const secret = await this.getPairTalkResponseSecret(senderUserId, senderEpub);
-        const keyPayloadRaw = await getSEA().decrypt(sharePayload.keyCiphertext, secret);
-        if (!keyPayloadRaw) {
-          throw new Error('Attachment share key decrypt failed');
-        }
-      }
-
-      // Primary retrieval (no server/gateway): pull the bytes from the sender over the DM
-      // WebRTC DataChannel. The recipient's DM session can start cold (they never sent in this
-      // conversation), so retry each pass — the request connects the session, the sender serves
-      // its own block, and onAttachmentBytes stores the result. The content-node read is a
-      // secondary attempt for the same cid.
-      for (let i = 0; i < attempts && !this.fetchedAttachmentBytesByCid.has(cid); i += 1) {
-        if (this.currentUser?.id && senderUserId && sharePayload.conversationId) {
-          await this.conversationService
-            .requestAttachment(sharePayload.conversationId, this.currentUser.id, senderUserId, cid)
-            .catch(() => { /* session not ready yet — the next pass retries */ });
-        }
-        if (this.fetchedAttachmentBytesByCid.has(cid)) break;
-        let bytes: Uint8Array | null = null;
-        try {
-          bytes = await this.contentNodeService.fetchAttachmentBytes({
-            cid,
-            enc: sharePayload.enc,
-            senderEpub,
-            recipientPair: pair as GunPair,
-          });
-        } catch {
-          /* unreachable yet — retry below */
-        }
-        if (bytes) {
-          this.fetchedAttachmentBytesByCid.set(cid, bytes);
-          // The share message likely already rendered as a card; re-render so the now-available
-          // bytes appear as an image preview / working Download in the open conversation.
-          this.uiManager.refreshOpenConversationForAttachment();
-          return;
-        }
-        if (i < attempts - 1) await new Promise((resolve) => setTimeout(resolve, 1500 * (i + 1)));
-      }
-    } finally {
-      this.attachmentFetchInFlight.delete(cid);
-    }
+    await this.attachmentShareEffects.fetchSharedAttachmentBytes(
+      sharePayload,
+      senderUserId,
+      attempts,
+    );
   }
 
   private async postAttachmentShareToMailbox(payload: MailboxAttachmentSharePayload): Promise<void> {
     if (!this.currentUser?.id) return;
-    const mailbox = this.ensureMailboxClient();
-    const pair = this.gunService.getStoredPair();
-    if (!pair?.priv) return;
-    try {
-      const recipientEpub = await this.resolvePeerEpub(payload.recipientId);
-      if (!recipientEpub) return;
-      const ciphertext = await mailbox.encryptForRecipient(
-        recipientEpub,
-        pair as import('../sea-gun').GunPair,
-        payload,
-      );
-      const envelopeId = `mbx_share_${payload.messageId}`;
-      await mailbox.postEnvelope({
-        id: envelopeId,
-        recipientId: payload.recipientId,
-        ciphertext,
-      });
-    } catch (err) {
-      console.warn('[Mailbox] Failed to post attachment-share envelope:', err);
+    const result = await this.mailboxDelivery.deliver({
+      envelopeId: mailboxEnvelopeId.attachmentShare(payload.messageId),
+      recipientId: payload.recipientId,
+      payload,
+      context: 'attachment-share',
+    });
+    if (!result.stored && result.attempts > 0) {
+      console.warn('[Mailbox] Failed to post attachment-share envelope:', result.error);
     }
   }
 
@@ -850,197 +900,28 @@ export class IinPublicApp {
     responderName: string;
     talkData: any;
   }): Promise<void> {
-    if (!this.currentUser?.id || this.currentUser.id !== params.authorId) return;
-    const attachments = this.getTalkAttachmentsForShare(params.talkData);
-    if (attachments.length === 0) return;
-    // Courtesy/efficiency check, not the security boundary (that's the receive-side gate in
-    // maybeFetchSharedAttachmentBytes/ingestAttachmentShareFromMailbox) — skip encrypting and
-    // publishing to IPFS for a peer we already know is blocked either-way.
-    if (await this.resolveBlockStatusEitherWay(params.responderId)) return;
-
-    for (const attachment of attachments) {
-      try {
-        const messageId = await attachmentShareMessageId(
-          params.conversationId,
-          params.talkId,
-          params.authorId,
-          attachment.cid,
-        );
-        if (this.attachmentShareSentIds.has(messageId)) continue;
-
-        const sharePayload = await this.buildAttachmentSharePayload({
-          conversationId: params.conversationId,
-          talkId: params.talkId,
-          authorId: params.authorId,
-          recipientId: params.responderId,
-          attachment,
-        });
-        const messageText = this.formatAttachmentShareMessageText(sharePayload);
-        const timestamp = new Date().toISOString();
-        await this.conversationService.sendMessage(
-          params.conversationId,
-          params.authorId,
-          messageText,
-          {
-            otherUserId: params.responderId,
-            messageId,
-            channel: 'known',
-          },
-        );
-        await this.postAttachmentShareToMailbox({
-          kind: 'ipfs-conversation-share-v1',
-          conversationId: params.conversationId,
-          messageId,
-          senderId: params.authorId,
-          senderName: this.currentUser.stageName,
-          recipientId: params.responderId,
-          recipientName: params.responderName,
-          text: messageText,
-          timestamp,
-        });
-        this.attachmentShareSentIds.add(messageId);
-      } catch (err) {
-        console.warn('[L5] autoShareMatchedTalkAttachments failed:', err);
-      }
-    }
-
-    this.persistAttachmentShareSentIds();
+    await this.attachmentShareEffects.autoShareMatchedTalkAttachments({
+      ...params,
+      attachments: this.getTalkAttachmentsForShare(params.talkData),
+    });
   }
 
   private async ingestAttachmentShareFromMailbox(payload: MailboxAttachmentSharePayload): Promise<void> {
-    if (!this.currentUser?.id) return;
-    if (payload.kind !== 'ipfs-conversation-share-v1') return;
-    const messageId = String(payload.messageId || '').trim();
-    if (!messageId) return;
-    if (this.attachmentShareSentIds.has(messageId)) return;
-    // The actual enforcement boundary (a modified sender client could skip the send-side check
-    // in autoShareMatchedTalkAttachments) — never create a message record for, or fetch bytes
-    // from, a blocked-either-way sender.
-    if (await this.resolveBlockStatusEitherWay(payload.senderId)) return;
-
-    await this.conversationService.upsertMessageRecord(
-      payload.conversationId,
-      {
-        id: messageId,
-        senderId: payload.senderId,
-        text: payload.text,
-        timestamp: payload.timestamp,
-        channel: 'pair',
-        transport: this.conversationService.getTransportMode(),
-      },
-      { otherUserId: this.currentUser.id },
-    );
-    const sharePayload = parseAttachmentShareMessageText(payload.text);
-    if (sharePayload) {
-      void this.maybeFetchSharedAttachmentBytes(sharePayload, payload.senderId).catch((err) => {
-        console.warn('[L5] mailbox attachment fetch failed:', err);
-      });
-    }
-    this.attachmentShareSentIds.add(messageId);
-    this.persistAttachmentShareSentIds();
+    await this.attachmentShareEffects.ingestAttachmentShareFromMailbox(payload);
   }
 
-  /**
-   * Receive side of the friend-circle block signal (src/shared/block-signal.ts). Records only
-   * the opaque signalId, never the sender's identity — recordReceivedBlockSignal's on-device
-   * tally is what user-detail-view.ts's threshold check reads. Rides the existing mailbox
-   * drain loop, no new polling.
-   */
-  private async ingestBlockSignalFromMailbox(payload: BlockSignalPayload): Promise<void> {
-    if (!this.currentUser?.id) return;
-    const targetIdentity = String(payload.targetIdentity || '').trim();
-    const signalId = String(payload.signalId || '').trim();
-    if (!targetIdentity || !signalId) return;
-    await this.userService.recordReceivedBlockSignal(this.currentUser.id, targetIdentity, signalId);
-    // Reflect immediately in the in-memory currentUser so a profile view opened right after
-    // this drain sees the updated tally without waiting for a separate reload.
-    this.currentUser.receivedBlockSignals = recordBlockSignal(
-      this.currentUser.receivedBlockSignals,
-      targetIdentity,
-      signalId,
-    );
-  }
-
-  /** One pairwise mailbox-encrypted send — the atomic unit both fanOutBlockSignal and
-   *  resendSharedBlockSignalsToNewContact loop over. No one-to-many encryption primitive
+  /** One pairwise mailbox-encrypted send — the atomic unit BlockSignalEffects loops over for
+   *  both initial fan-out and later contact catch-up. No one-to-many encryption primitive
    *  exists in this codebase (see web-mailbox-client.ts's doc comment), so every "notify N
    *  contacts" case is N calls to this. Best-effort: caller decides whether one failure stops
    *  the rest (it doesn't, in both current callers). */
   private async sendBlockSignalPayload(payload: BlockSignalPayload, recipientId: string): Promise<void> {
-    const pair = this.gunService.getStoredPair();
-    if (!pair?.priv) return;
-    const recipientEpub = await this.resolvePeerEpub(recipientId);
-    if (!recipientEpub) return;
-    const mailbox = this.ensureMailboxClient();
-    const ciphertext = await mailbox.encryptForRecipient(
-      recipientEpub,
-      pair as import('../sea-gun').GunPair,
-      payload,
-    );
-    await mailbox.postEnvelope({
-      id: `blocksig_${payload.signalId}_${recipientId}`,
+    await this.mailboxDelivery.deliverOrThrow({
+      envelopeId: mailboxEnvelopeId.blockSignal(payload.signalId, recipientId),
       recipientId,
-      ciphertext,
+      payload,
+      context: 'block-signal',
     });
-  }
-
-  /**
-   * Send side of the friend-circle block signal (src/shared/block-signal.ts) — fans out to an
-   * already-resolved recipient list (the UI layer picked 'all contacts' or one contact-group,
-   * see contacts-view.ts's block-notify modal; resolveContactGroupUserIds already excludes
-   * blocked users). Also PERSISTS the share as this account's current status for that target
-   * (recordSharedBlockSignal) — a block-share is a status, not a one-time push: when a contact
-   * is later added or relabeled into a matching group, resendSharedBlockSignalsToNewContact
-   * catches them up using this same persisted signalId.
-   */
-  private async fanOutBlockSignal(targetIdentity: string, groupId: string, recipientUserIds: string[]): Promise<void> {
-    if (!this.currentUser?.id) return;
-    const signalId = `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-    const payload: BlockSignalPayload = {
-      kind: BLOCK_SIGNAL_PAYLOAD_KIND,
-      targetIdentity,
-      at: new Date().toISOString(),
-      signalId,
-    };
-    // Persist the status FIRST, unconditionally — a group can legitimately have zero CURRENT
-    // members (e.g. shared with 'coworker' before any contact is labeled that yet). The status
-    // must still be recorded so resendSharedBlockSignalsToNewContact can catch up whoever
-    // qualifies later; only the immediate send loop below is skippable when there's no one to
-    // send to right now.
-    await this.userService.recordSharedBlockSignal(this.currentUser.id, targetIdentity, groupId, signalId);
-    this.currentUser.sharedBlockSignals = mergeSharedBlockSignal(
-      this.currentUser.sharedBlockSignals, targetIdentity, groupId, signalId,
-    );
-    if (recipientUserIds.length === 0) return;
-    for (const recipientId of recipientUserIds) {
-      try {
-        await this.sendBlockSignalPayload(payload, recipientId);
-      } catch (err) {
-        console.warn('[BlockSignal] fan-out to contact failed (best-effort):', recipientId, err);
-      }
-    }
-  }
-
-  /**
-   * "Block is a status, not a one-time notification": called from the 'saveKnownPerson'
-   * handler whenever a contact is added or relabeled. Checks this account's persisted share
-   * scopes (sharedBlockSignals) against the contact's CURRENT labels and re-sends any match —
-   * e.g. Tom relabeled 'coworker' now receives a block-share that was scoped to 'coworker'
-   * before Tom was ever added, using the ORIGINAL signalId (so if Tom happens to already have
-   * it from some other path, his recordBlockSignal dedup is a no-op, not a double-count).
-   */
-  private async resendSharedBlockSignalsToNewContact(contact: KnownPerson): Promise<void> {
-    const matches = resolveSharedSignalsForContact(this.currentUser?.sharedBlockSignals, contact);
-    for (const { targetIdentity, signalId } of matches) {
-      try {
-        await this.sendBlockSignalPayload(
-          { kind: BLOCK_SIGNAL_PAYLOAD_KIND, targetIdentity, at: new Date().toISOString(), signalId },
-          contact.userId,
-        );
-      } catch (err) {
-        console.warn('[BlockSignal] catch-up resend failed (best-effort):', contact.userId, targetIdentity, err);
-      }
-    }
   }
 
   private async markSharedAttachmentLinksDead(params: {
@@ -1051,49 +932,56 @@ export class IinPublicApp {
     attachments: IpfsAttachment[];
     retractedAt: number;
   }): Promise<void> {
-    if (!this.currentUser?.id || params.attachments.length === 0) return;
-
-    for (const attachment of params.attachments) {
-      try {
-        const messageId = await computeCIDv1({
-          kind: 'ipfs-auto-share-retracted-v1',
-          conversationId: params.conversationId,
-          talkRef: `${params.talkId}::${params.authorId}`,
-          cid: attachment.cid,
-        });
-        if (this.attachmentShareSentIds.has(messageId)) continue;
-        const messageText = `IPFS_SHARE_RETRACTED:${JSON.stringify({
-          kind: 'ipfs-auto-share-retracted-v1',
-          talkId: params.talkId,
-          authorId: params.authorId,
-          cid: attachment.cid,
-          link: `ipfs://${attachment.cid}`,
-          retractedAt: params.retractedAt,
-          note: 'Link is now marked dead in this conversation. Remote copies may still exist.',
-        })}`;
-        await this.conversationService.sendMessage(
-          params.conversationId,
-          this.currentUser.id,
-          messageText,
-          {
-            otherUserId: params.conversationPeerId,
-            messageId,
-            channel: 'known',
-          },
-        );
-        this.attachmentShareSentIds.add(messageId);
-      } catch (err) {
-        console.warn('[L5] markSharedAttachmentLinksDead failed:', err);
-      }
-    }
-
-    this.persistAttachmentShareSentIds();
+    await this.attachmentShareEffects.markSharedAttachmentLinksDead(params);
   }
 
   constructor() {
     this.gunService = new WebGunService();
+    this.startupSession = new StartupSessionRuntime({
+      storage: localStorage,
+      durableMirrorReady: () => this.gunService.isBridgeReady() || this.gunService.isNativeNode(),
+      readMirror: (path) => this.gunService.getDeviceLocal(path),
+      writeMirror: (path, value) => this.gunService.putDeviceLocal(path, value),
+    });
     this.userService = new WebUserService(this.gunService);
     this.userService.setCurrentUserProvider(() => this.currentUser);
+    this.mailboxDelivery = new MailboxDeliveryService<GunPair>({
+      senderKey: () => {
+        const pair = this.gunService.getStoredPair();
+        return pair?.priv ? pair as GunPair : undefined;
+      },
+      resolveRecipientEpub: (recipientId, knownEpub) => this.resolvePeerEpub(recipientId, knownEpub),
+      transport: () => this.durableDelivery.mailbox,
+      onEvent: (event) => {
+        if (event.type === 'retrying') {
+          console.warn(
+            `[Mailbox] Retrying ${event.context} envelope`,
+            event.envelopeId,
+            'for',
+            event.recipientId,
+            event.error,
+          );
+        }
+      },
+    });
+    this.blockSignalEffects = new BlockSignalEffects({
+      currentUser: () => this.currentUser,
+      recordReceived: (userId, targetIdentity, signalId) =>
+        this.userService.recordReceivedBlockSignal(userId, targetIdentity, signalId),
+      recordShared: (userId, targetIdentity, groupId, signalId) =>
+        this.userService.recordSharedBlockSignal(userId, targetIdentity, groupId, signalId),
+      deliver: (payload, recipientId) => this.sendBlockSignalPayload(payload, recipientId),
+      deliveryFailed: (context, recipientId, targetIdentity, error) => {
+        console.warn(
+          context === 'fan-out'
+            ? '[BlockSignal] fan-out to contact failed (best-effort):'
+            : '[BlockSignal] catch-up resend failed (best-effort):',
+          recipientId,
+          ...(context === 'catch-up' ? [targetIdentity] : []),
+          error,
+        );
+      },
+    });
     this.chatroomService = new WebChatroomService(this.gunService);
     this.placeChatClient = new PlaceChatClient(() => this.getBackendApiBase());
     // Membership heartbeats must always carry the CURRENT stage name — a captured snapshot
@@ -1113,6 +1001,132 @@ export class IinPublicApp {
     });
     this.conversationService = new WebConversationService(this.gunService);
     this.contentNodeService = new WebContentNodeService();
+    this.attachmentShareEffects = new AttachmentShareEffects({
+      currentUser: () => this.currentUser,
+      isBlockedEitherWay: (peerId) => this.resolveBlockStatusEitherWay(peerId),
+      hasProcessed: (messageId) => this.attachmentShareSentIds.has(messageId),
+      markProcessed: (messageId) => this.attachmentShareSentIds.add(messageId),
+      persistProcessed: () => this.persistAttachmentShareSentIds(),
+      buildPayload: async (params) => {
+        const keyCiphertext = await this.encryptPairTalkResponsePayload(
+          params.recipientId,
+          attachmentShareKeyPayload(params.talkId, params.authorId, params.attachment),
+        );
+        return attachmentSharePayload(params, keyCiphertext, params.sharedAt);
+      },
+      sendConversationMessage: ({ conversationId, senderId, recipientId, messageId, text }) =>
+        this.conversationService.sendMessage(conversationId, senderId, text, {
+          otherUserId: recipientId,
+          messageId,
+          channel: 'known',
+        }),
+      postMailbox: (payload) => this.postAttachmentShareToMailbox(payload),
+      ingestConversationMessage: (payload) => this.conversationService.ingestOrdinaryMessageWire(
+        payload.conversationId,
+        {
+          id: payload.messageId,
+          senderId: payload.senderId,
+          text: payload.text,
+          timestamp: payload.timestamp,
+          channel: 'pair',
+          transport: this.conversationService.getTransportMode(),
+        },
+        payload.senderId,
+      ),
+      hasFetched: (cid) => this.fetchedAttachmentBytesByCid.has(cid),
+      canDecryptAttachments: () => Boolean(this.gunService.getStoredPair()?.priv),
+      resolveSenderEpub: (senderId) => this.resolvePeerEpub(senderId),
+      verifyKeyCiphertext: async (payload, senderId, senderEpub) => {
+        const secret = await this.getPairTalkResponseSecret(senderId, senderEpub);
+        return Boolean(await getSEA().decrypt(payload.keyCiphertext, secret));
+      },
+      requestAttachment: ({ conversationId, recipientId, senderId, cid }) =>
+        this.conversationService.requestAttachment(conversationId, recipientId, senderId, cid),
+      fetchAttachmentBytes: (payload, senderEpub) => {
+        const pair = this.gunService.getStoredPair();
+        if (!pair?.priv) return Promise.resolve(null);
+        return this.contentNodeService.fetchAttachmentBytes({
+          cid: payload.cid,
+          enc: payload.enc,
+          senderEpub,
+          recipientPair: pair as GunPair,
+        });
+      },
+      storeFetched: (cid, bytes) => this.fetchedAttachmentBytesByCid.set(cid, bytes),
+      attachmentFetched: () => this.uiManager.refreshOpenConversationForAttachment(),
+      sleep: (delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs)),
+      onFailure: (context, error) => {
+        console.warn(
+          context === 'auto-share'
+            ? '[L5] autoShareMatchedTalkAttachments failed:'
+            : context === 'retraction'
+              ? '[L5] markSharedAttachmentLinksDead failed:'
+              : '[L5] mailbox attachment fetch failed:',
+          error,
+        );
+      },
+    });
+    this.chatbotReplyEffects = new ChatbotReplyEffects({
+      currentUserId: () => this.currentUser?.id,
+      decide: ({ talkId, talkData, authorId }) =>
+        this.chatbotReplyDecision(talkId, talkData, authorId),
+      recordPass: ({ talkId, talkData, authorId }) => {
+        const question = talkData.questions[0];
+        this.uiManager.recordChatbotAnsweredTalk(
+          { ...talkData, id: talkId, authorId },
+          [{ questionId: question.id, answerId: 'ignore', answerText: 'ignore' }],
+          'mismatch',
+          true,
+        );
+      },
+      resolveAnswers: async ({ talkId, talkData }, graphAnswers) => {
+        let template = this.chatbotTemplateFor(talkId, talkData);
+        if (!template && talkData) {
+          const built = graphAnswers ?? (await this.uiManager.chatbotAnswersFor(talkData, talkId)).answers;
+          if (built?.length) template = { answers: built, talkData };
+        }
+        return template?.answers ?? null;
+      },
+      submitAnswer: ({ talkId, talkData, authorId, authorName }, answers) => {
+        void this.submitTalkResponsePairDirect({
+          talkId,
+          talkData,
+          answers,
+          isChatbotResponse: true,
+          authorId,
+          authorName,
+          isAutoResponse: true,
+        });
+      },
+      classifyOutcome: async ({ talkData }, answers) => checkIfMatch(
+        talkData,
+        answers,
+        await this.resolveResponderSelfTagForAnswers(talkData, answers),
+      ) ? 'match' : 'mismatch',
+      recordAnswer: ({ talkId, talkData, authorId }, answers, outcome) =>
+        this.uiManager.recordChatbotAnsweredTalk(
+          { ...talkData, id: talkId, authorId },
+          answers,
+          outcome,
+        ),
+      incomingRows: async () => this.coreRequest
+        ? await this.coreRequest({ name: 'graph.incoming' }).catch(() => []) as Array<Record<string, any>>
+        : [],
+      talkBody: async (talkId) => this.coreRequest
+        ? await this.coreRequest({ name: 'graph.talkBody', talkId }).catch(() => null) as Record<string, any> | null
+        : null,
+      schedule: (task, delayMs) => { setTimeout(task, delayMs); },
+      onEvent: (event) => {
+        if (event.type === 'passed') {
+          console.log('🤖 Chatbot passed a tag the user passed before', event);
+        } else if (event.type === 'triggered') {
+          console.log('🤖 Chatbot auto-reply triggered', event);
+        } else {
+          console.log(`🤖 Chatbot auto-reply skipped: ${event.reason}`, event);
+        }
+      },
+      onFailure: (error) => console.warn('🤖 Chatbot auto-reply failed:', error),
+    });
     this.attestationService = new WebAttestationService(this.getBackendApiBase());
     // Scenario 2 (§16): every direct-p2p handshake evaluates a remote peer's presented
     // buildTrustCredential against our own pinned official identity, using whatever this
@@ -1179,6 +1193,349 @@ export class IinPublicApp {
       void this.deviceSyncService.enqueuePreferencesChange(user.pub || '', user.talkFilters);
     });
     this.uiManager = new UIManager();
+    this.techSupportRuntime = new TechSupportRuntime({
+      currentUser: () => this.currentUser,
+      locale: (user) => getUiLanguagePreference(uiLanguageFromProfile(user.languages)),
+      persistConversation: ({ conversationId, ordinaryUserId, createdAt }) => {
+        const gun = this.gunService.getGun();
+        gun.get(`conversations/${conversationId}`).put({ data: JSON.stringify({ id: conversationId, participants: [TECHSUPPORT_ROOT_USER_ID, ordinaryUserId], createdAt, status: 'active', supportChannel: true }) });
+        gun.get(`users/${ordinaryUserId}`).get('conversations').get(conversationId).put({ conversationId, otherUserId: TECHSUPPORT_ROOT_USER_ID, otherUserName: TECHSUPPORT_STAGE_NAME, createdAt, supportChannel: true, transportMode: 'star-gun' });
+      },
+      addConversation: (record) => this.uiManager.addNewConversation(record),
+      upsertGreeting: (conversationId, message, ordinaryUserId) => this.conversationService.upsertMessageRecord(conversationId, message, { otherUserId: ordinaryUserId }),
+      conversationPreview: (conversationId) => (this.uiManager.getMyConversations() as Record<string, { lastMessage?: string }>)[conversationId]?.lastMessage,
+      updatePreview: (conversationId, text, timestamp) => this.uiManager.updateConversationMessage(conversationId, text, timestamp),
+      notificationsMuted: () => this.uiManager.isSupportNotificationsMuted(),
+      notify: (message) => this.uiManager.showNotification(message, 'info'),
+    });
+    this.deviceGraphHost = new DeviceGraphHostFacade({
+      onHostReset: () => { this.durableDelivery.resetCapabilities(this.nearbyRuntime); if (this.graphLinks) { this.graphLinks.stop(); void this.startGraphLinks(); } },
+      applyTabSnapshot: (snapshot) => {
+        setGraphTabSnapshot(snapshot);
+        if (typeof window !== 'undefined') (window as any).__iinpublic_graph_tab_snapshot = () => snapshot;
+      },
+      log: (message, error) => console.warn(message, error),
+      repeatGapMs: GRAPH_TAB_REPEAT_GAP_MS,
+    });
+    this.deviceGraphRuntime = new DeviceGraphRuntime(this.deviceGraphHost, {
+      onHostConnected: () => this.durableDelivery.resetCapabilities(this.nearbyRuntime),
+      drainDurableWork: () => this.durableDelivery.recover(this.nearbyRuntime),
+      log: (message, error) => error === undefined ? console.log(message) : console.warn(message, error),
+    });
+    this.nearbyRuntime = new NearbyConnectivityRuntime({
+      core: () => this.coreRequest,
+      identityKey: () => {
+        const user = this.currentUser;
+        return user && !isTechSupportUser(user) ? user.id : null;
+      },
+      createRuntime: (identityKey) => this.createNearbyV3Runtime(identityKey),
+      startRuntime: (runtime) => {
+        (window as unknown as {
+          __iinpublicNearbyV3?: () => Record<string, unknown>;
+        }).__iinpublicNearbyV3 = () => runtime.diagnostics();
+        runtime.start();
+      },
+      stopRuntime: (runtime) => runtime.stop(),
+      refreshRuntime: (runtime) => runtime.service.refresh(),
+      onError: (message, error) => console.warn(message, error),
+    });
+    this.conversationProjectionEffects = new ConversationProjectionEffects({
+      currentUser: () => this.currentUser,
+      transportMode: () => this.conversationService.getTransportMode(),
+      resolveOtherUserName: async (userId) => {
+        try {
+          const publicUser = await this.gunService.getPublicUser(userId);
+          if (publicUser?.stageName) return publicUser.stageName;
+        } catch {
+          /* try the full private/public user record */
+        }
+        try {
+          return (await this.userService.getUser(userId))?.stageName || undefined;
+        } catch {
+          return undefined;
+        }
+      },
+      upsertConversation: (conversation) => this.uiManager.addNewConversation(conversation as any),
+      recordConversation: async (projection) => {
+        if (!this.coreRequest) return;
+        await this.coreRequest({ name: 'graph.recordConversation', ...projection });
+      },
+      applyDealConfirmations: (conversationId, confirmations) =>
+        this.uiManager.applyDealConfirmedBy(conversationId, confirmations),
+      maybeFinalizeDeal: (confirmations, otherUserId, conversationId) =>
+        this.maybeFinalizeConfirmedDeal(confirmations as any, otherUserId, conversationId),
+      verifySupportMessages: (messages, stageName) =>
+        filterVerifiedSupportMessages(messages, stageName),
+      readLegacyMessages: (conversationId, currentUserId, otherUserId) =>
+        this.conversationService.readLegacyOrdinaryMessages(
+          conversationId,
+          currentUserId,
+          otherUserId,
+        ),
+      clearLegacyMessages: (conversationId) =>
+        this.conversationService.clearLegacyOrdinaryMessages(conversationId),
+      waitForGraphWrite: () => this.coreLocationWrite,
+      recordMessages: async ({ conversationId, otherUserId, messages }) => {
+        if (!this.coreRequest) throw new Error('Device graph is unavailable');
+        await this.coreRequest({
+          name: 'graph.recordMessages',
+          conversationId,
+          otherUserId,
+          messages,
+        });
+      },
+      subscribeToMessages: (conversationId, listener, currentUserId, otherUserId) =>
+        this.conversationService.subscribeToMessages(
+          conversationId,
+          listener,
+          currentUserId,
+          otherUserId,
+        ),
+      refreshGraph: () => this.refreshGraphTabSnapshot(),
+      onFailure: (context, error) => {
+        console.warn(
+          context === 'conversation'
+            ? '[graph] conversation projection was not recorded:'
+            : context === 'legacy-migration'
+              ? '[graph] legacy DM cutover deferred:'
+              : '[graph] conversation message import failed:',
+          error,
+        );
+      },
+    });
+    this.responseIngestEffects = new ResponseIngestEffects({
+      currentUser: () => this.currentUser,
+      acceptsResponder: (responderId) => Boolean(this.currentUser) && talkContactPolicyAllowsPeer(
+        responderId,
+        getTalkIntakeFilters(),
+        this.currentUser!.knownPeople,
+        this.roomTravelerIds,
+      ),
+      hasProcessed: (key) => this.processedTalkResponseKeys.has(key),
+      markProcessed: (key) => this.processedTalkResponseKeys.add(key),
+      resolveTalk: (talkId) => this.resolveMeshTalkData(talkId),
+      decrypt: (payload) => this.decryptPairTalkResponsePayload(payload),
+      responseState: async (talkId, responderId) => {
+        if (!this.coreRequest) return { prior: null, retractedAt: null };
+        const [prior, retractedAt] = await Promise.all([
+          this.coreRequest({ name: 'graph.outcome', talkId, responderId }).catch(() => null),
+          this.coreRequest({ name: 'graph.deletedAt', talkId }).catch(() => null),
+        ]);
+        return { prior, retractedAt };
+      },
+      recordExchange: ({ peerId, peerName, talkId, talkData, outcome, meta }) =>
+        this.recordLocalTalkExchange(peerId, peerName, talkId, talkData, outcome, meta),
+      createConversation: (input) => this.conversationService.createConversation({
+        userId1: input.currentUserId,
+        userName1: input.currentUserName,
+        userId2: input.responderId,
+        userName2: input.responderName,
+        talkId: input.talkId,
+        respondedByBotForUser1: input.respondedByBot,
+        respondedByBotForUser2: false,
+        dealEligible: input.dealEligible,
+        ...(input.matchScore !== undefined ? { matchScore: input.matchScore } : {}),
+        ...(input.matchTotal !== undefined ? { matchTotal: input.matchTotal } : {}),
+      }),
+      recordDealTalk: (conversationId, talkId, talkData) =>
+        this.recordMyDealTalkForConversation(conversationId, talkId, talkData),
+      recordNeed: (conversationId, talkData) =>
+        this.recordConversationNeedKey(conversationId, talkData),
+      showSafetyToast: () => this.uiManager.maybeShowMatchSafetyToast(),
+      upsertConversation: (view) => this.uiManager.addNewConversation(view as any),
+      transportMode: () => this.conversationService.getTransportMode(),
+      showFirstMatch: ({ conversationId, responderName, talkTitle }) =>
+        this.uiManager.showNotification(
+          this.uiManager.formatTalkMatched(responderName, talkTitle),
+          'success',
+          { conversationId },
+        ),
+      showNowMatch: ({ responderName, changedAt }) => this.uiManager.showNotification(
+        `${responderName} changed their answer — now a match · ${new Date(changedAt).toLocaleTimeString()}`,
+        'success',
+      ),
+      showNoLongerMatch: ({ responderName, changedAt }) => this.uiManager.showNotification(
+        `${responderName} changed their answer — no longer a match · ${new Date(changedAt).toLocaleTimeString()}`,
+        'info',
+      ),
+      markConversationEnded: (responderId, talkId, changedAt) =>
+        this.uiManager.markConversationEnded(responderId, talkId, changedAt),
+      shareAttachments: (params) => this.autoShareMatchedTalkAttachments(params),
+      setMemberMatched: (responderId) => this.uiManager.setMemberMatched(responderId),
+      onEvent: (event) => {
+        const { payload } = event;
+        if (event.type === 'received') {
+          console.log(`[RESP-INGEST] talk=${String(payload.talkId).slice(-8)} from=${String(payload.responderId).slice(0, 8)} v=${payload.version ?? 1}`);
+        } else if (event.type === 'missing-talk') {
+          console.warn(`[RESP-INGEST] no Talk ${String(payload.talkId).slice(-8)} for the answer from ${String(payload.responderId).slice(0, 8)}: dropped`);
+        } else if (event.type === 'rejected') {
+          console.debug(`[RESP-INGEST] discarded (${event.reason}) from ${payload.responderId} v=${payload.version ?? 1}`);
+        } else {
+          console.debug(`[Step9] Version bump from ${payload.responderId}: v${event.priorVersion}→v${event.version}, outcome unchanged`);
+        }
+      },
+    });
+    this.responseSubmitEffects = new ResponseSubmitEffects({
+      currentUser: () => {
+        if (!this.currentUser) return undefined;
+        return {
+          id: this.currentUser.id,
+          stageName: this.currentUser.stageName,
+          ...(this.gunService.getStoredPair()?.epub
+            ? { epub: this.gunService.getStoredPair()!.epub }
+            : {}),
+        };
+      },
+      acceptsAuthor: (authorId) => Boolean(this.currentUser) && talkContactPolicyAllowsPeer(
+        authorId,
+        getTalkIntakeFilters(),
+        this.currentUser!.knownPeople,
+        this.roomTravelerIds,
+      ),
+      resolveSelfTag: (talkData, answers) =>
+        this.resolveResponderSelfTagForAnswers(talkData, answers),
+      shouldSkipDelivery: (params, isMatch) => process.env.DISABLE_HMR === 'true'
+        && params.talkData?.e2eLocalOnlyReject === true
+        && !isMatch,
+      encrypt: (authorId, content, authorEpub) =>
+        this.encryptPairTalkResponsePayload(authorId, content, authorEpub),
+      commit: async (input) => {
+        if (!this.coreRequest) throw new Error('Device graph is unavailable');
+        return this.coreRequest({ name: 'response.commit', input });
+      },
+      ensureGraphLinks: async () => {
+        if (!this.graphLinks?.isRunning()) await this.startGraphLinks();
+      },
+      sendGraphAnswer: async (params) => {
+        if (!this.coreRequest) return { sent: false, reason: 'no device core' };
+        return this.coreRequest({ name: 'graph.answer', ...params });
+      },
+      showExchangeActivity: (authorId) =>
+        this.uiManager.showExchangeActivity('outgoing', [authorId]),
+      recordDelivery: (responseId, authorId) => this.coreDelivery({
+        name: 'delivery.record',
+        input: {
+          objectId: responseId,
+          recipientId: authorId,
+          objectKind: 'talk-response',
+          state: 'sent',
+        },
+      }),
+      isRetracted: async (talkId) => (await this.deviceGraphHost.deletedAt(talkId)) !== null,
+      otherSenders: (talkId, authorId) => this.otherSendersOf(talkId, authorId),
+      refreshExchangeState: () => refreshExchangeState(),
+      recordAnsweredLedger: ({ talkId, responseId, outcome }) => this.ledgerEmit(
+        InteractionKind.TALK_ANSWERED,
+        { talkId, responseId, outcome },
+      ),
+      answeredRow: (talkData) => this.answeredRowFor(talkData),
+      recordExchange: ({ peerId, peerName, talkId, talkData, outcome, meta }) =>
+        this.recordLocalTalkExchange(peerId, peerName, talkId, talkData, outcome, meta),
+      createConversation: (params) => this.conversationService.createConversation({
+        userId1: params.currentUserId,
+        userName1: params.currentUserName,
+        userId2: params.authorId,
+        userName2: params.authorName,
+        talkId: params.talkId,
+        respondedByBotForUser1: false,
+        respondedByBotForUser2: params.respondedByBot,
+        dealEligible: params.dealEligible,
+        ...(params.matchScore !== undefined ? { matchScore: params.matchScore } : {}),
+        ...(params.matchTotal !== undefined ? { matchTotal: params.matchTotal } : {}),
+      }),
+      recordNeed: (conversationId, talkData) =>
+        this.recordConversationNeedKey(conversationId, talkData),
+      resolveResponderSourceTalkId: (talkData, answers) =>
+        this.resolveResponderSourceTalkIdForAnswers(talkData, answers),
+      recordDealTalk: (conversationId, talkId, talkData) =>
+        this.recordMyDealTalkForConversation(conversationId, talkId, talkData),
+      showSafetyToast: () => this.uiManager.maybeShowMatchSafetyToast(),
+      upsertConversation: (view) => this.uiManager.addNewConversation(view as any),
+      transportMode: () => this.conversationService.getTransportMode(),
+      setMemberMatched: (authorId) => this.uiManager.setMemberMatched(authorId),
+      recordMatchLedger: ({ talkId, conversationId, otherUserId }) => this.ledgerEmit(
+        InteractionKind.MATCH_CREATED,
+        { talkId, conversationId, otherUserId },
+      ),
+      onEvent: (event) => {
+        if (event.type === 'incomplete') {
+          console.log('⏸️ Talk response incomplete (survey, not all questions answered) — not submitting:', {
+            talkId: event.talkId,
+            answered: event.answered,
+          });
+        } else if (event.type === 'encryption-failed') {
+          console.warn(`[Step9] Failed to encrypt response for ${event.authorId}:`, event.error);
+        } else if (event.type === 'delivery-failed') {
+          console.warn(`[graph-link] answer to ${event.authorId.slice(0, 8)} failed:`, event.error);
+        } else if (event.type === 'not-sent') {
+          console.warn(`[graph-link] answer to ${event.authorId.slice(0, 8)} not sent: ${event.reason}`);
+        } else if (event.type === 'sent') {
+          console.log(`[RESP-SEND] talk=${event.talkId.slice(-8)} to=${event.authorId.slice(0, 8)} v=${event.version} graph=${event.sent}`);
+        } else if (event.type === 'fanout') {
+          console.log(`[Step9] Change-of-mind fanout to additional sender ${event.authorId}`);
+        } else {
+          console.debug(`[Step10] Skipping response send — talk ${event.talkId} retracted by ${event.authorId}`);
+        }
+      },
+    });
+    this.talkBroadcastEffects = new TalkBroadcastEffects({
+      currentUserId: () => this.currentUser?.id,
+      currentRoomId: () => this.chatroomService.getCurrentChatroomId(),
+      broadcastableTalkIds: () => this.uiManager.getBroadcastableTalkIds(),
+      resolveReceivers: (chatroomId, members) => this.resolveBroadcastReceivers(chatroomId, members),
+      resolveTalk: async (talkId) => {
+        const local = this.uiManager.getBroadcastTalkPayload(talkId);
+        return local || this.talkService.getTalkWithRetry(talkId, { attempts: 15, gapMs: 100 });
+      },
+      isExpired: (talk) => this.isTalkExpiredForDelivery(talk),
+      deliver: (talkId, talk, receivers, eligibleIds, onDelivered, batched) => this.durableDelivery.talks
+        .deliver({
+          talkId, talk, receivers,
+          ...(eligibleIds ? { eligibleIds } : {}),
+          ...(batched != null ? { batched } : {}),
+        }, onDelivered),
+      recordCollectionDelivery: async ({ talkIds, peerIds, talkReceiverIds }) => {
+        const roomId = this.chatroomService.getCurrentChatroomId();
+        const activeCollection = roomId ? this.ensureMatchCollectionSession(roomId) : undefined;
+        const location = activeCollection && roomId
+          ? await this.matchCollectionSendLocation(roomId)
+          : undefined;
+        const peerPoints = activeCollection
+          ? Object.fromEntries(this.nearbyV3?.service.entries().map((entry) => [entry.card.userId, entry.card.point]) ?? [])
+          : undefined;
+        recordMatchCollectionDelivery({
+          talkIds,
+          peerIds,
+          ...(talkReceiverIds ? { talkReceiverIds } : {}),
+          ...(location ? { location } : {}),
+          ...(peerPoints ? { peerPoints } : {}),
+        });
+      },
+      syncBackgroundAgent: () => this.syncNativeBackgroundAgent(),
+      markInFlight: (talkIds) => this.markTalkBroadcastsInFlight(talkIds),
+      startProgress: (roomId, talkIds, total, recipientIds) =>
+        this.startNearbyBroadcastProgress(roomId, talkIds, total, recipientIds),
+      emitBroadcast: (talkId, recipientCount, chatroomIds) => this.ledgerEmit(
+        InteractionKind.TALK_BROADCAST,
+        { talkId, recipientCount, chatroomIds },
+      ),
+      setBulkAck: (sent, total) => this.uiManager.setBroadcastBulkAck(sent, total),
+      notify: (kind, detail, sent, total) => {
+        if (kind === 'progress') this.uiManager.showNotification(this.uiManager.formatBroadcastInProgress(), 'info');
+        else if (kind === 'success') this.uiManager.showNotification(this.uiManager.formatBroadcastSent(sent ?? 0, total ?? 0), 'success');
+        else if (kind === 'failure') this.uiManager.showNotification(this.uiManager.formatBroadcastFailed(detail || 'unknown error'), 'error');
+        else if (kind === 'no-room') this.uiManager.showNotification(this.uiManager.formatBroadcastNoChatroom(), 'error');
+        else if (kind === 'group-success') this.uiManager.showNotification(this.uiManager.formatBroadcastGroupSent(), 'success');
+        else this.uiManager.showNotification(this.uiManager.formatBroadcastFailed(detail || 'delivery failed'), 'error');
+      },
+      log: (level, message, error) => {
+        if (level === 'error') console.error(message, error);
+        else if (level === 'warn') console.warn(message);
+        else console.info(message);
+      },
+      batchSize: BATCH_MAX_ITEMS,
+      excludedUserIds: [TECHSUPPORT_ROOT_USER_ID],
+    });
     this.releaseEarlyUiEvents = bufferEmitsUntilReleased(this.uiManager);
     // A link change can move my Nearby count key; that audience refresh runs in the background so
     // the linked-devices dialog never waits on the hub (stage2/73 timed out on "Removed").
@@ -1212,14 +1569,6 @@ export class IinPublicApp {
         return result;
       },
       isLinked: (pub) => this.identityLinkService.isLinked(pub),
-    });
-    this.uiManager.setSupportDelegateInviteHooks({
-      createInvite: () => this.handleCreateTechSupportDelegateInvite(),
-      submitInviteCode: (code) => this.handleSubmitTechSupportDelegateRequest(code),
-      previewInviteTarget: (userId) => this.previewTargetedDelegateInviteTarget(userId),
-      sendTargetedInvite: (userId) => this.handleSendTargetedDelegateInvite(userId),
-      acceptTargetedInvite: () => this.handleRespondToTargetedDelegateInvite(true),
-      declineTargetedInvite: () => this.handleRespondToTargetedDelegateInvite(false),
     });
     this.uiManager.setDeviceSyncHooks({
       stateFor: (pub) => this.deviceSyncService.peerState(pub),
@@ -1523,14 +1872,9 @@ export class IinPublicApp {
         ? LocationPrivacy.coordinateFromRegion(region) ?? undefined
         : undefined;
     });
-    // Two first-ever tabs can finish SEA custody together, then both observe no app user id.
-    // Keep the read/create/cache operation under one origin lock so the second tab adopts the
-    // first one's user record. Storage ownership alone cannot serialize these GUI-side effects.
-    if (!nativeNode && typeof navigator !== 'undefined' && navigator.locks) {
-      await navigator.locks.request('iinpublic-device-user-initialization', () => this.initializeUser());
-    } else {
-      await this.initializeUser();
-    }
+    // Bind Settings callbacks before initializeUser can render the identity.
+    this.setupEventHandlers();
+    await this.startupSession.initializeOnce(Boolean(nativeNode), () => this.initializeUser());
     // Scenario 2 (§16): kick off this device's build-attestation credential + the verifier's
     // published keys, both fire-and-forget — WebAttestationService's own doc comment explains
     // why this never gates app usability (native bridge call + two network round trips, and the
@@ -1543,9 +1887,7 @@ export class IinPublicApp {
     // Join appropriate chatroom
     await this.initializeChatrooms();
 
-    // Setup event handlers
-    this.setupEventHandlers();
-    // Taps made while booting (before these handlers existed) are delivered now, not dropped.
+    // Release taps buffered during boot.
     this.releaseEarlyUiEvents();
     this.ensureMatchCollectionSession(this.chatroomService.getCurrentChatroomId());
 
@@ -1927,8 +2269,14 @@ export class IinPublicApp {
       const point = this.nearbyPublicPoint();
       return point ? { source: 'traveler', point } : { source: 'unavailable' };
     }
+    // A Broadcast does not wait long for a fresh fix: the one the app already confirmed stands in
+    // (a browser's location prompt nobody answered held every Broadcast, native-app/06).
+    const confirmed = this.locationConfirmed ? this.currentLocation : undefined;
     try {
-      const fix = await readDeviceLocation();
+      const fix = await Promise.race([
+        readDeviceLocation(),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('no fresh fix in time')), BROADCAST_FIX_WAIT_MS)),
+      ]).catch((error) => { if (confirmed) return confirmed; throw error; });
       const point = publicLocationFor(fix, this.effectiveNearbyMode());
       return point ? { source: 'gps', point } : { source: 'unavailable' };
     } catch {
@@ -1936,16 +2284,16 @@ export class IinPublicApp {
     }
   }
 
-  private async startNearbyV3(): Promise<void> {
+  private async createNearbyV3Runtime(identityKey: string): Promise<NearbyV3Runtime | null> {
     const user = this.currentUser;
-    if (this.nearbyV3 || !user || isTechSupportUser(user)) return;
+    if (!user || user.id !== identityKey || isTechSupportUser(user)) return null;
     const countIdentity = await this.identityLinkService.nearbyCountIdentity().catch(() => null);
-    if (this.nearbyV3 || this.currentUser !== user) return;
+    if (this.currentUser !== user) return null;
     this.nearbyCountIdentity = countIdentity;
     const mesh = this.ensurePeerMeshService();
-    if (!mesh) return;
+    if (!mesh) return null;
     const extensions = BUNDLED_PROTOCOL_MANIFEST_HISTORY.at(-1)?.body.extensions;
-    this.nearbyV3 = new NearbyV3Runtime({
+    const runtime = new NearbyV3Runtime({
       gunService: this.gunService,
       mesh,
       apiBase: () => this.getBackendApiBase(),
@@ -1976,9 +2324,10 @@ export class IinPublicApp {
         this.uiManager.setNearbyCount(nearby, scope === 'nearby' ? NEARBY_V3_ROOM_ID : scope.slice('place:'.length));
         this.uiManager.setNearbyOnline(online);
       },
-      onRoster: (members) => {
+      onRoster: (members, entries) => {
         const scopeId = this.currentChatroomId;
         if (!scopeId || !isPersonalListScope(scopeId)) return;
+        this.recordNearbyRosterInGraph(members, entries.map((entry) => entry.card.userId));
         // Like a shared room's roster, the roster includes me.
         const me = this.currentUser;
         const roster = me ? [...members, { userId: me.id, stageName: me.stageName || me.id, isTraveler: this.appearsAsTraveler() }] : members;
@@ -1989,9 +2338,11 @@ export class IinPublicApp {
         this.applyChatroomMemberCount(scopeId, isPlaceRoomId(scopeId) ? people + 1 : people);
       },
     });
-    const runtime = this.nearbyV3;
-    (window as unknown as { __iinpublicNearbyV3?: () => Record<string, unknown> }).__iinpublicNearbyV3 = () => runtime.diagnostics();
-    runtime.start();
+    return runtime;
+  }
+
+  private async startNearbyV3(): Promise<void> {
+    await this.nearbyRuntime.start();
   }
 
   /** Reissue immediately when linking or unlinking changes this device's count key. */
@@ -1999,7 +2350,7 @@ export class IinPublicApp {
     const next = await this.identityLinkService.nearbyCountIdentity().catch(() => null);
     const previousKey = this.nearbyCountIdentity?.countKey ?? null;
     this.nearbyCountIdentity = next;
-    if (previousKey !== (next?.countKey ?? null)) await this.nearbyV3?.service.refresh();
+    if (previousKey !== (next?.countKey ?? null)) await this.nearbyRuntime.refresh();
   }
 
   private nearbyV3Config(extensions = BUNDLED_PROTOCOL_MANIFEST_HISTORY.at(-1)?.body.extensions) {
@@ -2064,7 +2415,7 @@ export class IinPublicApp {
         new Set(this.uiManager.getCustomChatroomIds()),
         this.catalogueRefreshInFlightForPlaces,
       );
-      if (unknownPlaces.length > 0) {
+      if (unknownPlaces.length > 0 || placeCatalogueDue(this.placeCatalogueAt, Date.now(), CONFIG.PLACE_CATALOGUE_REFRESH_MS)) {
         unknownPlaces.forEach((roomId) => this.catalogueRefreshInFlightForPlaces.add(roomId));
         try {
           if (await this.refreshCustomChatroomsFromServer()) {
@@ -2083,14 +2434,108 @@ export class IinPublicApp {
   }
 
   private stopNearbyV3(): void {
-    this.nearbyV3?.stop();
-    this.nearbyV3 = null;
+    void this.nearbyRuntime.stop();
   }
 
-  /** My point or travel state changed: reissue my card and redraw me (★) on the map. */
+  /**
+   * OPEN-108 (REQ-GRAPH-42): tell the device core where the device is, so the events I write carry
+   * their blurred cell. A Traveler's events happen at the point they appear at; with location off
+   * (Contacts only) or no real fix yet, the core is told there is none.
+   */
+  private reportLocationToCore(): void {
+    const core = this.coreRequest;
+    if (!core) return;
+    const travel = this.travelModeActive ? this.travelNearbyPoint : undefined;
+    const fix = travel ?? (this.locationConfirmed ? this.currentLocation : undefined);
+    const shared = fix && publicLocationPrecisionMeters(this.effectiveNearbyMode()) !== null;
+    const point = shared
+      ? {
+        latitude: fix.latitude,
+        longitude: fix.longitude,
+        ...(Number.isFinite(fix.accuracy) ? { accuracy: fix.accuracy } : {}),
+        source: (travel || usesSelfDefinedEncounterLocation() ? 'traveler' : 'gps') as 'gps' | 'traveler',
+      }
+      : null;
+    const key = JSON.stringify(point);
+    if (key === this.coreLocationKey) return;
+    this.coreLocationKey = key;
+    this.coreLocationWrite = core({ name: 'deviceGraph.setLocation', point })
+      .then(() => undefined)
+      .catch(() => { if (this.coreLocationKey === key) this.coreLocationKey = ''; });
+  }
+
+  /**
+   * The live Nearby/Place roster is mutable projection state. Each person it shows also leaves a
+   * bounded immutable encounter event, so Person → location and cell → people can be rebuilt from
+   * the graph even after that roster changes. The core performs the authoritative dedupe; this
+   * throttle prevents every roster repaint from crossing the worker/native bridge.
+   */
+  private recordNearbyRosterInGraph(
+    members: ReadonlyArray<{ userId: string }>,
+    rankedUserIds: readonly string[] = members.map((member) => member.userId),
+  ): void {
+    const core = this.coreRequest;
+    const me = this.currentUser?.id;
+    if (!core || !me) return;
+    const scopeId = this.currentChatroomId;
+    if (!scopeId || !isPersonalListScope(scopeId)) return;
+    const now = Date.now();
+    const due = [...new Set(members.map((member) => String(member.userId || '').trim()))]
+      .filter((peerId) => peerId && peerId !== me)
+      .filter((peerId) => now - (this.graphEncounterRequestedAt.get(peerId) ?? -Infinity) >= NEARBY_REPEAT_WINDOW_MS);
+    for (const peerId of due) this.graphEncounterRequestedAt.set(peerId, now);
+    const locationReady = this.coreLocationWrite;
+    this.graphPresenceWrites = this.graphPresenceWrites.then(async () => {
+      await locationReady;
+      const kind = isPlaceRoomId(scopeId) ? 'place'
+        : this.appearsAsTraveler() ? 'travel'
+          : scopeId === NEARBY_V3_ROOM_ID ? 'home' : 'nearby';
+      await core({
+        name: 'graph.recordNearbyScope',
+        scopeId,
+        kind,
+        members: [...new Set(rankedUserIds.map(String))]
+          .filter((userId) => userId && userId !== me)
+          .map((userId) => ({ userId, online: true })),
+      });
+      for (const peerId of due) {
+        try {
+          await core({ name: 'graph.recordEncounter', personUserId: peerId });
+        } catch (error) {
+          if (this.graphEncounterRequestedAt.get(peerId) === now) this.graphEncounterRequestedAt.delete(peerId);
+          console.warn(`[graph] Nearby encounter for ${peerId.slice(0, 8)} was not recorded:`, error);
+        }
+      }
+      await this.refreshGraphTabSnapshot();
+    }).catch((error) => console.warn('[graph] Nearby scope projection was not recorded:', error));
+  }
+
+  /** Record the active Place independently from its mutable roster/list projection. */
+  private recordActivePlaceVisitInGraph(): void {
+    const core = this.coreRequest;
+    const placeId = this.currentChatroomId;
+    if (!core || !placeId || !isPlaceRoomId(placeId)) return;
+    const now = Date.now();
+    if (now - (this.graphPlaceVisitRequestedAt.get(placeId) ?? -Infinity) < NEARBY_REPEAT_WINDOW_MS) return;
+    this.graphPlaceVisitRequestedAt.set(placeId, now);
+    const locationReady = this.coreLocationWrite;
+    const placeName = this.getChatroomDisplayName(placeId);
+    this.graphPresenceWrites = this.graphPresenceWrites.then(async () => {
+      await locationReady;
+      try {
+        await core({ name: 'graph.recordVisit', placeId, placeName });
+      } catch (error) {
+        if (this.graphPlaceVisitRequestedAt.get(placeId) === now) this.graphPlaceVisitRequestedAt.delete(placeId);
+        console.warn(`[graph] Place visit for ${placeId} was not recorded:`, error);
+      }
+    });
+  }
+
   private refreshNearbyPoint(): void {
+    this.reportLocationToCore();
+    this.recordActivePlaceVisitInGraph();
     if (!this.initialized) return; // boot ends with one refresh (startNearbyV3)
-    this.nearbyV3?.refresh();
+    void this.nearbyRuntime.refresh();
     void this.refreshActiveRooms(); // Place distances follow where I now appear
     const location = this.nearbyPublicPoint();
     const traveler = this.appearsAsTraveler();
@@ -2183,10 +2628,10 @@ export class IinPublicApp {
   }
 
   private async refreshCustomChatroomsFromServer(): Promise<boolean> {
+    this.placeCatalogueAt = Date.now(); // a failed fetch also waits for the next interval
     try {
       const base = this.getBackendApiBase();
-      // Our own key keeps our expired Place listed for us.
-      const creatorPub = this.gunService.getStoredPair()?.pub;
+      const creatorPub = this.gunService.getStoredPair()?.pub; // keeps our own expired Place listed for us
       // Under a busy hub this endpoint checks creator credit for every Place before replying.
       // The generic 5 s UI timeout repeatedly aborted discovery in the 20-person journey.
       const res = await fetchWithTimeout(
@@ -2261,7 +2706,7 @@ export class IinPublicApp {
         localStorage.removeItem('gun/');
         if ((this.gunService.isBridgeReady() || this.gunService.isNativeNode())) {
           void this.gunService.putDeviceLocal(IinPublicApp.DEVICE_LOCAL_USER_ID_PATH, null).catch(() => {});
-          void this.gunService.putDeviceLocal(IinPublicApp.DEVICE_LOCAL_CACHED_USER_PATH, null).catch(() => {});
+          void this.gunService.putDeviceLocal(DEVICE_LOCAL_CACHED_USER_PATH, null).catch(() => {});
         }
       }
     }
@@ -2294,7 +2739,7 @@ export class IinPublicApp {
     let isNewUser = false;
 
     if (existingUserId) {
-      const cached = await this.readNewestCachedUser(existingUserId);
+      const cached = await this.startupSession.readNewestCachedUser(existingUserId);
       if (cached) {
         // Instant path: render from the last-known copy of this identity's own record — no
         // network wait at all. A decentralized app has no excuse to be slower to open than a
@@ -2379,69 +2824,8 @@ export class IinPublicApp {
     });
   }
 
-  private static readonly CACHED_USER_STORAGE = 'iinpublic_cached_user_v1';
-
-  /** Last-known copy of this device's own user record, for an instant cold-boot render. */
-  /** Path of the IndexedDB-backed mirror of the cached user record — see writeCachedUser. */
-  private static readonly DEVICE_LOCAL_CACHED_USER_PATH = 'device-local/cached-user';
-
-  /**
-   * The newer of the two copies of my own record: localStorage and its IndexedDB mirror. A hard
-   * kill can lose the localStorage write of a recent change (a new stage name) while an older
-   * copy survives there, so the cache alone would bring the old name back.
-   */
-  private async readNewestCachedUser(expectedUserId: string): Promise<User | null> {
-    let mirrored: string | null = null;
-    if ((this.gunService.isBridgeReady() || this.gunService.isNativeNode())) {
-      try {
-        const node = await this.gunService.getDeviceLocal(IinPublicApp.DEVICE_LOCAL_CACHED_USER_PATH);
-        mirrored = node && typeof node === 'object' && typeof node.json === 'string' ? node.json : null;
-      } catch {
-        // Best-effort: the localStorage copy alone, as before.
-      }
-    }
-    const local = (() => {
-      try { return localStorage.getItem(IinPublicApp.CACHED_USER_STORAGE); } catch { return null; }
-    })();
-    const cachedAt = (raw: string | null): number => {
-      try { return raw ? Number(JSON.parse(raw)?.cachedAt) || 0 : -1; } catch { return -1; }
-    };
-    const newest = cachedAt(mirrored) > cachedAt(local) ? mirrored : local;
-    if (newest && newest !== local) {
-      try { localStorage.setItem(IinPublicApp.CACHED_USER_STORAGE, newest); } catch { /* best effort */ }
-    }
-    return this.readCachedUser(expectedUserId, newest);
-  }
-
-  private readCachedUser(expectedUserId: string, rawRecord?: string | null): User | null {
-    try {
-      const raw = rawRecord !== undefined ? rawRecord : localStorage.getItem(IinPublicApp.CACHED_USER_STORAGE);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      delete parsed.cachedAt;
-      if (!parsed || parsed.id !== expectedUserId || typeof parsed.stageName !== 'string' || !parsed.stageName) return null;
-      if (typeof parsed.createdAt === 'string') parsed.createdAt = new Date(parsed.createdAt);
-      if (typeof parsed.lastActive === 'string') parsed.lastActive = new Date(parsed.lastActive);
-      return parsed as User;
-    } catch {
-      return null;
-    }
-  }
-
   private writeCachedUser(user: User): void {
-    // A partial record cached here crashed the next boot (no stageName — seen on the C10 tablet).
-    if (!user?.id || typeof user.stageName !== 'string' || !user.stageName) return;
-    const json = JSON.stringify({ ...user, cachedAt: Date.now() });
-    try {
-      localStorage.setItem(IinPublicApp.CACHED_USER_STORAGE, json);
-    } catch {
-      // Best-effort only — a full cache means the next cold boot waits on the network instead.
-    }
-    // Mirrored where a hard kill does not lose it (as persistUserId does for the id): a stage
-    // name changed seconds before a crash came back as the old one (e2e stage2/37 under load).
-    if ((this.gunService.isBridgeReady() || this.gunService.isNativeNode())) {
-      void this.gunService.putDeviceLocal(IinPublicApp.DEVICE_LOCAL_CACHED_USER_PATH, { json }).catch(() => {});
-    }
+    this.startupSession.writeCachedUser(user);
   }
 
   /** Gun path for the IndexedDB-backed durable mirror of `iinpublic_user_id` — see persistUserId. */
@@ -2658,7 +3042,7 @@ export class IinPublicApp {
       this.refreshNearbyPoint();
     }
 
-    await this.ensureSupportBootstrapForCurrentUser().catch((error) => {
+    await this.techSupportRuntime.ensureBootstrap().catch((error) => {
       console.warn('Support bootstrap failed:', error);
     });
     this.subscribeToTechSupportRecoveryAnchor();
@@ -2674,9 +3058,8 @@ export class IinPublicApp {
     this.initDirectTalkDeliverySubscriptions();
     // Step 6: drain mailbox on app boot + retry any failed mailbox POSTs.
     void this.drainMailbox().catch(() => {});
-    this.startMailboxPolling();
-    this.resumeDeviceSyncForLinkedPeers();
-    this.startDeviceSyncLoop();
+    this.startMailboxPolling(); void this.conversationService.resendOutbox().catch((e) => console.warn('[dm-outbox] resend failed:', e)); // core/dm-outbox.ts
+    this.resumeDeviceSyncForLinkedPeers(); this.startDeviceSyncLoop();
   }
 
   /** K7-adjacent WP5 wiring: resumes watching every already-linked peer for a mutual device-sync
@@ -2837,13 +3220,13 @@ export class IinPublicApp {
     if (this.isTalkExpiredForDelivery(talk)) {
       throw new Error('Talk expired');
     }
-    // R-f step 7: author-side Gun talks/* mirror removed; body cached in PeerMeshService directly
-    // (deliverTalkToReceiversOverMesh does this itself via mesh.cacheTalkBody).
     const ready = await this.warmMeshConnectionToPeer(peerId, peerName);
     if (!ready) {
       console.warn('Directed mesh send proceeding before peer link reported ready');
     }
-    const ok = await this.deliverTalkToReceiversOverMesh(talkId, talk, [{ userId: peerId, stageName: peerName }]);
+    const ok = await this.durableDelivery.talks.deliver({
+      talkId, talk, receivers: [{ userId: peerId, stageName: peerName }],
+    });
     if (!ok) throw new Error('Mesh talk delivery is not available');
   }
 
@@ -3272,7 +3655,7 @@ export class IinPublicApp {
         void this.resolveBlockStatusEitherWay(userId).catch(() => undefined);
         // The graph link first: it brings their keys, which a waiting offer needs (the catch-up
         // offers this room's Talks again).
-        const waited = this.graphWaitingPeers.delete(userId);
+        const waited = this.graphWaiting.take(userId);
         const opened = this.graphLinks?.open(userId).catch(() => false) ?? Promise.resolve(false);
         void opened.then(() => {
           if (waited) this.pushGraphOwedToMesh();
@@ -3280,6 +3663,7 @@ export class IinPublicApp {
         });
       },
       onNeighborDisconnected: (userId) => this.graphLinks?.close(userId),
+      onNeighborReconnected: (userId) => { void this.graphLinks?.reopen(userId).catch(() => false); },
       onGraphGun: (fromUserId, _fromPub, raw) => this.graphLinks?.hear(fromUserId, raw),
       knockPeer: async (peer) => { await this.nearbyV3?.knock(peer); },
       onNearbyGossip: async (fromUserId, fromPub, message) => this.nearbyV3?.handleGossip(fromUserId, fromPub, message) ?? null,
@@ -3343,7 +3727,6 @@ export class IinPublicApp {
         if (!diag.pongedOrigins.includes(fromUserId)) diag.pongedOrigins.push(fromUserId);
       },
     });
-    (this as any).peerMeshService = this.peerMeshService;
     void this.startGraphLinks();
     return this.peerMeshService;
   }
@@ -3395,6 +3778,31 @@ export class IinPublicApp {
    * a phone). Catch-up skips them, so a roster change meanwhile does not send the same Talk in
    * parallel (OPEN-51). Returns the release to call when that broadcast settles.
    */
+  /**
+   * An offer failed before anything was recorded as sent: run these people's catch-up again later,
+   * backing off (5 s doubling to 60 s, at most 6 tries in a row). The catch-up offers only what the
+   * exchange state still lists as owed, so a Talk that did go out is not sent twice.
+   */
+  private retryOfferLater(peerIds: readonly string[]): void {
+    for (const peerId of new Set(peerIds)) {
+      const pending = this.offerRetries.get(peerId);
+      // One retry at a time per person; it covers every Talk owed to them.
+      if (pending?.timer) continue;
+      const attempt = (pending?.attempt ?? 0) + 1;
+      if (attempt > 6) { console.warn(`[graph-link] offers to ${peerId.slice(0, 8)} keep failing: waiting for the next catch-up`); continue; }
+      const timer = setTimeout(() => {
+        const entry = this.offerRetries.get(peerId);
+        if (entry) entry.timer = undefined;
+        const roomId = this.currentChatroomId;
+        if (!roomId) return;
+        console.info(`[graph-link] offering again to ${peerId.slice(0, 8)} after a failed offer (try ${attempt})`);
+        void refreshExchangeState().then(() => this.catchUpPeerInActiveRoom(peerId, roomId, undefined, { ignoreInterval: true }));
+      }, Math.min(60_000, 5_000 * 2 ** (attempt - 1)));
+      (timer as { unref?: () => void }).unref?.();
+      this.offerRetries.set(peerId, { timer, attempt });
+    }
+  }
+
   private markTalkBroadcastsInFlight(talkIds: readonly string[]): () => void {
     for (const talkId of talkIds) this.talkBroadcastsInFlight.set(talkId, (this.talkBroadcastsInFlight.get(talkId) ?? 0) + 1);
     let released = false;
@@ -3417,6 +3825,23 @@ export class IinPublicApp {
     };
   }
 
+  /**
+   * Automatic exchange (OPEN-112): offer my public Talks to everyone on my current list now, after
+   * a Talk is created, edited or switched to Broadcast On. Each person gets only what they are owed.
+   */
+  private exchangeWithCurrentList(): void {
+    const roomId = this.currentChatroomId;
+    if (!roomId) return;
+    const people = new Map<string, string | undefined>();
+    for (const member of this.uiManager.getCurrentChatroomMembers()) people.set(member.userId, member.stageName);
+    for (const entry of this.nearbyV3?.service.entries() ?? []) {
+      if (!people.has(entry.card.userId)) people.set(entry.card.userId, undefined);
+    }
+    for (const [userId, stageName] of people) {
+      this.catchUpPeerInActiveRoom(userId, roomId, stageName, { ignoreInterval: true });
+    }
+  }
+
   private catchUpPeerInActiveRoom(
     userId: string,
     roomId: string,
@@ -3436,8 +3861,9 @@ export class IinPublicApp {
     const key = `${roomId}|${peerId}`;
     const now = Date.now();
     if (!options.ignoreInterval && now - (this.roomCatchupSentAt.get(key) ?? 0) < ROOM_CATCHUP_MIN_INTERVAL_MS) return;
-    const broadcastHere = talksBroadcastInRoom(roomId);
-    const candidates = getUnsentBroadcastTalkIdsForReceiver(peerId).filter((talkId) => broadcastHere.has(talkId));
+    // Automatic exchange (OPEN-112): every Talk I keep public (Broadcast On) is owed to each person
+    // on my current list, capped at the room's capacity. No Broadcast tap is needed.
+    const candidates = getUnsentBroadcastTalkIdsForReceiver(peerId);
     // A Talk still being broadcast is left to that broadcast; re-check this peer when it settles.
     if (candidates.some((talkId) => this.talkBroadcastsInFlight.has(talkId))) {
       this.catchUpDeferredByInFlight.set(peerId, { roomId, ...(stageName ? { stageName } : {}) });
@@ -3445,13 +3871,37 @@ export class IinPublicApp {
     const talkIds = candidates.filter((talkId) => !this.talkBroadcastsInFlight.has(talkId));
     if (talkIds.length === 0) return;
     this.roomCatchupSentAt.set(key, now);
-    this.uiManager.emit('broadcastTalk', {
-      chatroomId: roomId,
-      members: [{ userId: peerId, stageName: stageName || peerId }],
-      talkIds,
-      automatic: true,
-      catchUp: true,
-    });
+    // Gathered for a moment: everyone owed something now goes out in one broadcast, each Talk
+    // offered once to all its receivers, instead of one broadcast per person (five-phone starter
+    // tags, 2026-11-21: 4 people × 30 likes were 120 separate offers, each writing the Talk again).
+    this.pendingCatchUps.set(peerId, { roomId, ...(stageName ? { stageName } : {}), talkIds });
+    this.catchUpFlushTimer ??= setTimeout(() => this.flushCatchUps(), CATCH_UP_GATHER_MS);
+  }
+
+  private flushCatchUps(): void {
+    this.catchUpFlushTimer = undefined;
+    const byRoom = new Map<string, Array<[string, { stageName?: string; talkIds: string[] }]>>();
+    for (const [peerId, pending] of this.pendingCatchUps) {
+      const list = byRoom.get(pending.roomId) ?? [];
+      list.push([peerId, pending]);
+      byRoom.set(pending.roomId, list);
+    }
+    this.pendingCatchUps.clear();
+    for (const [roomId, peers] of byRoom) {
+      if (this.currentChatroomId !== roomId) continue;
+      const talkReceiverIds: Record<string, string[]> = {};
+      for (const [peerId, { talkIds }] of peers) {
+        for (const talkId of talkIds) (talkReceiverIds[talkId] ??= []).push(peerId);
+      }
+      this.uiManager.emit('broadcastTalk', {
+        chatroomId: roomId,
+        members: peers.map(([userId, { stageName }]) => ({ userId, stageName: stageName || userId })),
+        talkIds: Object.keys(talkReceiverIds),
+        talkReceiverIds,
+        automatic: true,
+        catchUp: true,
+      });
+    }
   }
 
   private syncPeerMeshRoom(
@@ -3511,15 +3961,6 @@ export class IinPublicApp {
     // Also retry failed mailbox POSTs now that network may be available.
     void this.drainMailbox().catch(() => {});
   }
-
-  // ─── Encrypted offline mailbox — drain-on-connect (Step 6) ───────────────
-  //
-  // On every roster join / app boot, fetch and decrypt all pending envelopes
-  // addressed to the current user.  Each envelope carries a P2PMeshTalkResponsePayload
-  // encrypted with SEA ECDH (sender's epub, recipient's keypair).  After successful
-  // dispatch through handleMeshTalkResponse (which dedupes on responseId), delete
-  // the envelope from the server (drain-then-delete: a crash before delete causes
-  // re-delivery, which is safe because the handler is idempotent).
 
   private ensureMailboxClient(): WebMailboxClient {
     if (!this.mailboxClient) {
@@ -3636,7 +4077,7 @@ export class IinPublicApp {
     if (!this.currentUser?.id || typeof bridge?.requestEvents !== 'function') return;
     this.nativeBackgroundReplayRunning = true;
     try {
-      const events = await readNativeBackgroundEvents(bridge) as any[];
+      const events = await readNativeBackgroundEvents(bridge);
       const acknowledged: string[] = [];
       for (const event of events) {
         try {
@@ -3682,10 +4123,8 @@ export class IinPublicApp {
 
   /**
    * Drain all envelopes addressed to the current user from the server mailbox.
-   * Decrypt each and dispatch:
-   *   - talk-body payloads (R-a step 7 fallback) → handleMeshTalkBody
-   *   - talk-response payloads → handleMeshTalkResponse
-   * Then delete each envelope (drain-then-delete; re-delivery on crash is safe — handlers dedup).
+   * The portable core owns decrypt/dispatch/acknowledgement and per-envelope retry isolation;
+   * this adapter supplies the browser transport, local handlers, key cache, and logging.
    */
   private async drainMailbox(): Promise<void> {
     if (this.mailboxDrainPromise) return this.mailboxDrainPromise;
@@ -3701,81 +4140,40 @@ export class IinPublicApp {
     const pair = this.gunService.getStoredPair();
     if (!pair?.priv) return; // keypair not ready
 
-    const envelopes = await mailbox.fetchEnvelopes(this.currentUser.id);
-    if (!envelopes.length) return;
-
-    console.log(`[Mailbox] Draining ${envelopes.length} envelope(s) for user ${this.currentUser.id}`);
-    for (const envelope of envelopes) {
-      try {
-        let senderEpubHint = '';
-        try {
-          const wrapper = JSON.parse(envelope.ciphertext) as { senderEpub?: unknown };
-          senderEpubHint = typeof wrapper.senderEpub === 'string' ? wrapper.senderEpub.trim() : '';
-        } catch {
-          /* malformed wrappers are handled by decryptEnvelope below */
+    await drainMailboxEnvelopes({
+      recipientId: this.currentUser.id,
+      recipientKey: pair as import('../sea-gun').GunPair,
+      transport: mailbox,
+      handlers: {
+        ingestConversationMessage: (payload) => this.ingestConversationMessageFromMailbox(
+          payload as MailboxConversationMessagePayload,
+        ),
+        ingestAttachmentShare: (payload) => this.ingestAttachmentShareFromMailbox(
+          payload as MailboxAttachmentSharePayload,
+        ),
+        ingestSupportQuestion: (payload) => this.ingestSupportQuestionFromMailbox(
+          payload as MailboxSupportQuestionPayload,
+        ),
+        ingestBlockSignal: async (payload) => {
+          await this.blockSignalEffects.ingest(payload as BlockSignalPayload);
+        },
+      },
+      rememberSenderKey: (senderId, senderEpub) => {
+        this.peerEpubByUserId.set(senderId, senderEpub);
+        this.gunService.rememberRosterEpub(senderId, senderEpub);
+      },
+      onEvent: (event) => {
+        if (event.type === 'batch') {
+          console.log(`[Mailbox] Draining ${event.count} envelope(s) for user ${event.recipientId}`);
+        } else if (event.type === 'retained') {
+          console.warn('[Mailbox] Support question was not ingested — leaving envelope queued', event.envelopeId);
+        } else if (event.type === 'acknowledged') {
+          console.log('[Mailbox] Drained and deleted envelope', event.envelopeId);
+        } else {
+          console.warn('[Mailbox] Failed to drain envelope', event.envelopeId, '— will retry on next connect:', event.error);
         }
-        const payload = await mailbox.decryptEnvelope<
-          | P2PMeshTalkResponsePayload
-          | MailboxAttachmentSharePayload
-          | MailboxConversationMessagePayload
-          | MailboxSupportQuestionPayload
-          | BlockSignalPayload
-        >(
-          envelope.ciphertext,
-          pair as import('../sea-gun').GunPair,
-        );
-        if (senderEpubHint) {
-          const senderId = mailboxSenderId(payload);
-          if (senderId) {
-            this.peerEpubByUserId.set(senderId, senderEpubHint);
-            // The mailbox wrapper already proved which encryption key produced this envelope.
-            // Seed the message store's shared key cache too; otherwise the inner DM wire can be
-            // persisted immediately but remain undecryptable while a redundant public-user
-            // lookup races or is unavailable offline.
-            this.gunService.rememberRosterEpub(senderId, senderEpubHint);
-          }
-        }
-        // The kind is the core's call (src/core/mailbox-envelope.ts); each goes to its handler.
-        switch (classifyMailboxPayload(payload)) {
-          case 'wake':
-            // OPEN-38: the direct scheduler delivers the queued Talk now that this page runs.
-            break;
-          case 'conversation-message':
-            await this.ingestConversationMessageFromMailbox(payload as MailboxConversationMessagePayload);
-            break;
-          case 'attachment-share':
-            await this.ingestAttachmentShareFromMailbox(payload as MailboxAttachmentSharePayload);
-            break;
-          case 'support-question': {
-            const ingested = await this.ingestSupportQuestionFromMailbox(payload as MailboxSupportQuestionPayload);
-            if (!ingested) {
-              // OPEN-107: a delegate can temporarily lose its operator state while the grant
-              // relay is unreachable. Keep the encrypted question queued until a verified
-              // operator session actually materializes it; returning normally used to delete it.
-              console.warn('[Mailbox] Support question was not ingested — leaving envelope queued', envelope.id);
-              continue;
-            }
-            break;
-          }
-          case 'block-signal':
-            await this.ingestBlockSignalFromMailbox(payload as BlockSignalPayload);
-            break;
-          case 'talk-body':
-            // Talks travel only over graph links now (OPEN-106): an old envelope is dropped.
-            break;
-          case 'talk-retraction':
-          case 'talk-response':
-            // Answers and retractions travel only over graph links now (OPEN-106).
-            break;
-        }
-        // Delete only after handler completes without throwing.
-        await mailbox.deleteEnvelope(this.currentUser.id, envelope.id);
-        console.log('[Mailbox] Drained and deleted envelope', envelope.id);
-      } catch (err) {
-        console.warn('[Mailbox] Failed to drain envelope', envelope.id, '— will retry on next connect:', err);
-        // Leave envelope on server for re-delivery.
-      }
-    }
+      },
+    });
   }
 
   /**
@@ -3789,51 +4187,42 @@ export class IinPublicApp {
     wire: import('../services/gun-message-store').ConversationMessageWire,
     conversationId: string,
     recipientUserId: string,
-    knownEpub?: string,
-    attempt = 1,
+    knownEpub?: string, options: { quiet?: boolean } = {}, // quiet: an outbox resend, retried each minute
   ): Promise<boolean> {
     if (this.mailboxFallbackDisabledForE2e) return false;
     if (!this.currentUser?.id || !recipientUserId || recipientUserId === this.currentUser.id) return false;
-    const mailbox = this.ensureMailboxClient();
-    const pair = this.gunService.getStoredPair();
-    if (!pair?.priv) return false;
-    try {
-      const recipientEpub = await this.resolvePeerEpub(recipientUserId, knownEpub);
-      if (!recipientEpub) throw new Error(`epub not found for ${recipientUserId}`);
-      const payload: MailboxConversationMessagePayload = {
-        kind: 'conversation-message-v1',
-        conversationId,
-        senderId: wire.senderId,
-        recipientUserId,
-        senderName: this.currentUser.stageName,
-        wire,
-      };
-      const ciphertext = await mailbox.encryptForRecipient(recipientEpub, pair as import('../sea-gun').GunPair, payload);
-      const result = await mailbox.postEnvelope({
-        id: `mbx_dm_${conversationId}_${wire.id}`,
-        recipientId: recipientUserId,
-        ciphertext,
-      });
-      if (!result.stored) throw new Error(`server rejected envelope: ${result.error}`);
-      console.log('[Mailbox] Posted DM envelope', wire.id, 'for', recipientUserId);
+    const payload: MailboxConversationMessagePayload = {
+      kind: 'conversation-message-v1',
+      conversationId,
+      senderId: wire.senderId,
+      recipientUserId,
+      senderName: this.currentUser.stageName,
+      wire,
+    };
+    const result = await this.mailboxDelivery.deliver({
+      envelopeId: mailboxEnvelopeId.conversationMessage(conversationId, wire.id),
+      recipientId: recipientUserId,
+      payload,
+      ...(knownEpub ? { knownRecipientEpub: knownEpub } : {}),
+      maxAttempts: DM_MAILBOX_POST_ATTEMPTS,
+      retryDelayMs: DM_MAILBOX_POST_RETRY_MS,
+      context: 'conversation-message',
+    });
+    if (result.stored) {
+      console.log('[Mailbox] DM envelope accepted:', result.observation?.state ?? 'unknown');
       return true;
-    } catch (err) {
-      // The message exists only on this device until this works, so one failure must not end it.
-      if (attempt >= DM_MAILBOX_POST_ATTEMPTS) {
-        console.warn('[Mailbox] Gave up posting DM', wire.id, 'for', recipientUserId, err);
-        this.uiManager.showNotification(this.uiText('conversationDeliveryFailed'), 'error');
-        return false;
-      }
-      console.warn('[Mailbox] Retrying DM post', wire.id, err);
-      await new Promise<void>((resolve) => setTimeout(resolve, DM_MAILBOX_POST_RETRY_MS * attempt));
-      return this.postConversationMessageToMailbox(wire, conversationId, recipientUserId, knownEpub, attempt + 1);
     }
+    // The message exists only on this device until this works, so surface an exhausted delivery.
+    if (result.attempts > 0) {
+      console.warn('[Mailbox] Gave up posting DM', wire.id, 'for', recipientUserId, result.error);
+      if (!options.quiet) this.uiManager.showNotification(this.uiText('conversationDeliveryFailed'), 'error');
+    }
+    return false;
   }
 
   /**
    * Phase 4: drain handler for an offline DM — writes the wire idempotently into the
-   * recipient's local Gun (same pair-private path the live transport uses), so the UI
-   * renders it via the existing conversation subscription.
+   * recipient's immutable graph log (the same path as a live DataChannel wire).
    */
   private async ingestConversationMessageFromMailbox(payload: MailboxConversationMessagePayload): Promise<void> {
     if (!this.currentUser?.id) return;
@@ -3845,10 +4234,10 @@ export class IinPublicApp {
       ...(payload.senderName ? { senderUserName: payload.senderName } : {}),
       createdAt: payload.wire.timestamp,
     });
-    await this.conversationService.upsertMessageRecord(
+    await this.conversationService.ingestOrdinaryMessageWire(
       payload.conversationId,
       payload.wire,
-      { otherUserId: payload.senderId },
+      payload.senderId,
     );
     console.log('[Mailbox] Ingested offline DM', payload.wire.id, 'in', payload.conversationId);
   }
@@ -3873,9 +4262,7 @@ export class IinPublicApp {
   private async postSupportQuestionToMailbox(entry: SupportInboxEntry): Promise<void> {
     if (this.mailboxFallbackDisabledForE2e) return;
     if (!this.currentUser?.id) return;
-    const mailbox = this.ensureMailboxClient();
-    const pair = this.gunService.getStoredPair();
-    if (!pair?.priv) return;
+    if (!this.mailboxDelivery.hasSenderKey()) return;
 
     const payload: MailboxSupportQuestionPayload = {
       kind: 'support-question-v1',
@@ -3935,23 +4322,20 @@ export class IinPublicApp {
       }
     }
 
-    await Promise.all(recipients.map(async ({ id, epub }) => {
-      try {
-        const ciphertext = await mailbox.encryptForRecipient(epub, pair as import('../sea-gun').GunPair, payload);
-        const result = await mailbox.postEnvelope({
-          id: `mbx_support_${entry.questionKey}_${entry.askedBy}_${id}`,
-          recipientId: id,
-          ciphertext,
-        });
-        if (result.stored) {
-          console.log('[Mailbox] Posted support question envelope for', entry.questionKey, 'to', id);
-        } else {
-          console.warn('[Mailbox] Server rejected support question envelope for', id, ':', result.error);
-        }
-      } catch (err) {
-        console.warn('[Mailbox] postSupportQuestionToMailbox failed for', id, ':', err);
+    const results = await this.mailboxDelivery.fanOut(recipients.map(({ id, epub }) => ({
+      envelopeId: mailboxEnvelopeId.supportQuestion(entry.questionKey, entry.askedBy, id),
+      recipientId: id,
+      recipientEpub: epub,
+      payload,
+      context: 'support-question',
+    })));
+    for (const result of results) {
+      if (result.stored) {
+        console.log('[Mailbox] Posted support question envelope for', entry.questionKey, 'to', result.recipientId);
+      } else if (result.attempts > 0) {
+        console.warn('[Mailbox] Failed to post support question envelope for', result.recipientId, ':', result.error);
       }
-    }));
+    }
   }
 
   /**
@@ -3965,11 +4349,11 @@ export class IinPublicApp {
     if (!this.currentUser?.id || !this.isTechSupportOperatorSession()) return false;
     if (payload.kind !== 'support-question-v1' || !payload.questionKey) return false;
     const gun = this.gunService.getGun();
-    const existing = await new Promise<any>((resolve) => {
+    const existing = await new Promise<{ status?: unknown } | null>((resolve) => {
       const timer = setTimeout(() => resolve(null), 700);
-      gun.get('techsupport-inbox').get(payload.questionKey).once((data: any) => {
+      gun.get('techsupport-inbox').get(payload.questionKey).once((data: unknown) => {
         clearTimeout(timer);
-        resolve(data);
+        resolve(data && typeof data === 'object' ? data as { status?: unknown } : null);
       });
     });
     // A question already answered must not regress to pending on a re-ask/replay.
@@ -3992,7 +4376,7 @@ export class IinPublicApp {
     });
     // The operator answers in the ordinary DM overlay, which needs the conversation record; since
     // TechSupport is Contacts-only it never meets the asker through a room member list.
-    if (payload.askedBy && payload.askedBy !== TECHSUPPORT_ROOT_USER_ID) this.ensureSupportConversationRecord(payload.askedBy);
+    if (payload.askedBy && payload.askedBy !== TECHSUPPORT_ROOT_USER_ID) this.techSupportRuntime.ensureConversation(payload.askedBy);
     console.log('[Support] Ingested pending question', payload.questionKey, 'from', payload.askedBy);
     return true;
   }
@@ -4299,195 +4683,7 @@ export class IinPublicApp {
       isChatbotResponse?: boolean;
     } = {},
   ): Promise<void> {
-    if (!this.currentUser?.id || payload.authorId !== this.currentUser.id) return;
-    if (!talkContactPolicyAllowsPeer(
-      payload.responderId,
-      getTalkIntakeFilters(),
-      this.currentUser.knownPeople,
-      this.roomTravelerIds,
-    )) return;
-    console.log(`[RESP-INGEST] talk=${String(payload.talkId).slice(-8)} from=${String(payload.responderId).slice(0, 8)} v=${payload.version ?? 1}`);
-    const dedupeKey = `mesh-response::${payload.talkId}::${payload.responseId}::v${payload.version ?? 1}`;
-    if (this.processedTalkResponseKeys.has(dedupeKey)) return;
-    const talkData = await this.resolveMeshTalkData(payload.talkId);
-    if (!talkData) return;
-    const decrypted = Array.isArray(context.answers)
-      ? {
-          answers: context.answers,
-          responderName: context.responderName || payload.responderId,
-          isChatbotResponse: context.isChatbotResponse === true,
-        }
-      : await this.decryptPairTalkResponsePayload(payload);
-
-    // The decision is the core's (src/core/response-ingest.ts); this method carries it out.
-    const [prior, retractedAt] = this.coreRequest
-      ? await Promise.all([
-        this.coreRequest({ name: 'graph.outcome', talkId: payload.talkId, responderId: payload.responderId }).catch(() => null),
-        this.coreRequest({ name: 'graph.deletedAt', talkId: payload.talkId }).catch(() => null),
-      ])
-      : [null, null];
-    const decision = decideResponseIngest({
-      talkData,
-      answers: decrypted.answers,
-      ...(prior ? { prior } : {}),
-      ...(retractedAt !== null ? { retractedAt } : {}),
-      responderId: payload.responderId,
-      authorId: this.currentUser.id,
-      talkId: payload.talkId,
-      responseId: payload.responseId,
-      ...(payload.version !== undefined ? { version: payload.version } : {}),
-      ...(payload.respondedAt ? { respondedAt: payload.respondedAt } : {}),
-      submittedAt: payload.submittedAt,
-    });
-    if (decision.kind === 'reject') {
-      console.debug(`[RESP-INGEST] discarded (${decision.reason}) from ${payload.responderId} v=${payload.version ?? 1}`);
-      return;
-    }
-    const incomingVersion = decision.version;
-    const incomingRespondedAt = decision.respondedAt;
-
-    if (decision.kind !== 'first') {
-      const isMatch = decision.isMatch;
-      // Accepted: add to dedupeKey set, record exchange, and handle outcome flip.
-      this.processedTalkResponseKeys.add(dedupeKey);
-      this.recordLocalTalkExchange(
-        payload.responderId,
-        decrypted.responderName,
-        payload.talkId,
-        talkData,
-        isMatch ? 'match' : 'mismatch',
-        {
-          responseId: payload.responseId,
-          version: incomingVersion,
-          respondedAt: incomingRespondedAt,
-          answers: decrypted.answers,
-          ...(context.collectionSessionId ? { collectionSessionId: context.collectionSessionId } : {}),
-        },
-      );
-
-      const changedAt = incomingRespondedAt;
-
-      if (decision.kind === 'now-match') {
-        // ignore → match: create conversation. No auto-disable here — matches aren't
-        // exclusive; the talk only disables once a Deal is mutually confirmed (see the
-        // deal-confirmation flow).
-        this.uiManager.showNotification(
-          `${decrypted.responderName} changed their answer — now a match · ${new Date(changedAt).toLocaleTimeString()}`,
-          'success',
-        );
-        const conversationId = await this.conversationService.createConversation({
-          userId1: this.currentUser.id,
-          userName1: this.currentUser.stageName,
-          userId2: payload.responderId,
-          userName2: decrypted.responderName,
-          talkId: payload.talkId,
-          respondedByBotForUser1: !!decrypted.isChatbotResponse,
-          respondedByBotForUser2: false,
-          dealEligible: isDealEligibleTalk(talkData),
-          ...matchScoreParamsFor(talkData, decrypted.answers),
-        });
-        this.recordMyDealTalkForConversation(conversationId, payload.talkId, talkData);
-        this.recordConversationNeedKey(conversationId, talkData);
-        this.uiManager.maybeShowMatchSafetyToast();
-        this.uiManager.addNewConversation({
-          conversationId,
-          otherUserId: payload.responderId,
-          otherUserName: decrypted.responderName,
-          talkId: payload.talkId,
-          respondedByBot: !!decrypted.isChatbotResponse,
-          transportMode: this.conversationService.getTransportMode(),
-          changeOfMindAt: changedAt,
-          dealEligible: isDealEligibleTalk(talkData),
-          ...matchScoreParamsFor(talkData, decrypted.answers),
-        });
-        await this.autoShareMatchedTalkAttachments({
-          conversationId,
-          talkId: payload.talkId,
-          authorId: this.currentUser.id,
-          responderId: payload.responderId,
-          responderName: decrypted.responderName,
-          talkData,
-        });
-        this.uiManager.setMemberMatched(payload.responderId);
-      } else if (decision.kind === 'no-longer-match') {
-        // match → ignore: mark conversation ended with status 'ignored'
-        this.uiManager.showNotification(
-          `${decrypted.responderName} changed their answer — no longer a match · ${new Date(changedAt).toLocaleTimeString()}`,
-          'info',
-        );
-        this.uiManager.markConversationEnded(
-          payload.responderId,
-          payload.talkId,
-          changedAt,
-        );
-      } else {
-        // Outcome unchanged (both match or both not-match) — version bumped but no flip
-        console.debug(`[Step9] Version bump from ${payload.responderId}: v${decision.priorVersion}→v${incomingVersion}, outcome unchanged`);
-      }
-      return;
-    }
-
-    // No prior entry — first receipt (original flow from step 8)
-    this.processedTalkResponseKeys.add(dedupeKey);
-    const isMatch = decision.isMatch;
-    // R-2: pass responseId/version/respondedAt for forward-compat (steps 8–11)
-    this.recordLocalTalkExchange(
-      payload.responderId,
-      decrypted.responderName,
-      payload.talkId,
-      talkData,
-      isMatch ? 'match' : 'mismatch',
-      {
-        responseId: payload.responseId,
-        version: incomingVersion,
-        respondedAt: incomingRespondedAt,
-        answers: decrypted.answers,
-        ...(context.collectionSessionId ? { collectionSessionId: context.collectionSessionId } : {}),
-      },
-    );
-    if (!isMatch) return;
-    // No auto-disable here — matches aren't exclusive; multiple candidates can all form
-    // conversations for the same talk. The talk only disables once a Deal is mutually
-    // confirmed (see the deal-confirmation flow).
-    const conversationId = await this.conversationService.createConversation({
-      userId1: this.currentUser.id,
-      userName1: this.currentUser.stageName,
-      userId2: payload.responderId,
-      userName2: decrypted.responderName,
-      talkId: payload.talkId,
-      respondedByBotForUser1: !!decrypted.isChatbotResponse,
-      respondedByBotForUser2: false,
-      dealEligible: isDealEligibleTalk(talkData),
-      ...matchScoreParamsFor(talkData, decrypted.answers),
-    });
-    this.recordMyDealTalkForConversation(conversationId, payload.talkId, talkData);
-    this.recordConversationNeedKey(conversationId, talkData);
-    this.uiManager.maybeShowMatchSafetyToast();
-    this.uiManager.addNewConversation({
-      conversationId,
-      otherUserId: payload.responderId,
-      otherUserName: decrypted.responderName,
-      talkId: payload.talkId,
-      respondedByBot: !!decrypted.isChatbotResponse,
-      transportMode: this.conversationService.getTransportMode(),
-      dealEligible: isDealEligibleTalk(talkData),
-      ...matchScoreParamsFor(talkData, decrypted.answers),
-    });
-    // Match! toast after the conversation exists so clicking it navigates there (rule N6).
-    this.uiManager.showNotification(
-      this.uiManager.formatTalkMatched(decrypted.responderName, talkData.title),
-      'success',
-      { conversationId },
-    );
-    await this.autoShareMatchedTalkAttachments({
-      conversationId,
-      talkId: payload.talkId,
-      authorId: this.currentUser.id,
-      responderId: payload.responderId,
-      responderName: decrypted.responderName,
-      talkData,
-    });
-    this.uiManager.setMemberMatched(payload.responderId);
+    await this.responseIngestEffects.ingest(payload, context);
   }
 
   /**
@@ -4728,139 +4924,6 @@ export class IinPublicApp {
     if (receipt.withdraw) {
       this.uiManager.markConversationWithdrawn(payload.authorId, payload.talkId, payload.retractedAt);
     }
-  }
-
-  /**
-   * Idempotent materialization of the deterministic TechSupport conversation record — the
-   * one thing both the boot-time bootstrap below and a peer-detail-page "message TechSupport"
-   * click (findOrCreateDirectConversation) need, and both need it to actually exist (not just
-   * compute the id string) before showConversationDetail/sendMessage can use it. Pulled out so
-   * a click that races ahead of ensureSupportBootstrapForCurrentUser's own boot-time call still
-   * gets a real record instead of a "conversation not found" no-op or a fallback conv_pair_ id.
-   * transportMode is always the literal 'star-gun' here (TechSupportConversationTransport.mode),
-   * never this.conversationService.getTransportMode() — that reports the ORDINARY peer transport
-   * ('direct-p2p'), which previously leaked into this record and showed as "Channel transport:
-   * Direct P2P" on TechSupport's own peer-detail page.
-   *
-   * Symmetric by design: the conversation id must be identical on both sides regardless of who
-   * calls this. An earlier version of this method always keyed the id off `this.currentUser.id`
-   * — correct for an ordinary user opening a chat with TechSupport, but wrong when TechSupport's
-   * OWN operator session calls it to reply to that user (peerId is the ordinary user's id here,
-   * not TechSupport's). That mismatch used to leave the operator's `findOrCreateDirectConversation`
-   * call falling through to the generic path, minting an unrelated conv_pair_ id on a different
-   * transport (direct-p2p/WebRTC) — the operator's replies and the user's own messages ended up
-   * in two disconnected conversations that neither side ever saw the other's side of. Deriving the
-   * ordinary-side user id explicitly (from peerId when the caller IS TechSupport, from
-   * currentUser.id otherwise) keeps the id — and therefore the transport, since
-   * WebConversationService.isSupportConversation checks the id's conv_support_ prefix first —
-   * identical on both sides.
-   */
-  private ensureSupportConversationRecord(peerId?: string, peerName?: string): string {
-    if (!this.currentUser) throw new Error('Not logged in');
-    const iAmTechSupport = this.currentUser.id === TECHSUPPORT_ROOT_USER_ID;
-    const ordinaryUserId = iAmTechSupport ? (peerId || '') : this.currentUser.id;
-    if (!ordinaryUserId) throw new Error('Missing peer id for TechSupport conversation');
-    const conversationId = `conv_support_${TECHSUPPORT_ROOT_USER_ID}_${ordinaryUserId}`;
-    const now = new Date().toISOString();
-    const transportMode: ConversationTransportMode = 'star-gun';
-    const gun = this.gunService.getGun();
-
-    // Write the LOCAL contact record first, independent of the greeting below.
-    // hasSupportContact()/Contacts read `myConversations` (via addNewConversation), so
-    // the support contact must appear even if verification fails — the contact row is not
-    // gated on the greeting (K1-3/K6: the support channel is a stuck user's only recourse).
-    gun.get(`conversations/${conversationId}`).put({
-      data: JSON.stringify({
-        id: conversationId,
-        participants: [TECHSUPPORT_ROOT_USER_ID, ordinaryUserId],
-        createdAt: now,
-        status: 'active',
-        supportChannel: true,
-      }),
-    });
-    gun.get(`users/${ordinaryUserId}`).get('conversations').get(conversationId).put({
-      conversationId,
-      otherUserId: TECHSUPPORT_ROOT_USER_ID,
-      otherUserName: TECHSUPPORT_STAGE_NAME,
-      createdAt: now,
-      supportChannel: true,
-      transportMode,
-    });
-    // My own local cache entry — from an ordinary user's perspective the other side is
-    // TechSupport; from TechSupport's own operator session, the other side is this ordinary user.
-    this.uiManager.addNewConversation({
-      conversationId,
-      otherUserId: iAmTechSupport ? ordinaryUserId : TECHSUPPORT_ROOT_USER_ID,
-      otherUserName: iAmTechSupport ? (peerName || ordinaryUserId) : TECHSUPPORT_STAGE_NAME,
-      supportChannel: true,
-      transportMode,
-    });
-    return conversationId;
-  }
-
-  private async ensureSupportBootstrapForCurrentUser(): Promise<void> {
-    if (!this.currentUser || this.supportBootstrapChecked || isTechSupportUser(this.currentUser)) return;
-    // Idempotency no longer needs a localStorage gate: the greeting write below uses a
-    // deterministic message id (a repeat call overwrites the same soul), so the in-memory
-    // flag is a per-session no-op optimization, not persistence.
-    this.supportBootstrapChecked = true;
-    this.supportGreetingTimestamp = new Date().toISOString();
-    await this.renderSupportGreeting({ notify: true });
-  }
-
-  /**
-   * K2 (docs/TODO.md): render the pre-signed, per-locale welcome template — verify against the
-   * compiled DM trust anchors BEFORE rendering. A client that cannot verify shows no greeting at
-   * all (K2-3: silent suppression, never a fabricated/impersonated message). Also called after a
-   * stage-name change so the welcome names the user as they now are (same message id, original
-   * timestamp; the signature covers the template, not the rendered name).
-   */
-  private async renderSupportGreeting(options: { notify: boolean }): Promise<void> {
-    if (!this.currentUser || isTechSupportUser(this.currentUser) || !this.supportGreetingTimestamp) return;
-    const userId = this.currentUser.id;
-    const conversationId = this.ensureSupportConversationRecord();
-    const timestamp = this.supportGreetingTimestamp;
-    const locale = getUiLanguagePreference(uiLanguageFromProfile(this.currentUser.languages)) as GreetingLocale;
-    const bundle = techsupportGreetingBundle.greetings as SignedGreeting[];
-    const entry = bundle.find((g) => g.locale === locale) ?? bundle.find((g) => g.locale === 'en');
-    const verified = entry ? await verifyTechSupportGreeting(entry) : null;
-    if (!verified) return;
-
-    const rendered = renderGreeting(verified.template, this.currentUser.stageName);
-    // Real message, persisted in the receiver's own local Gun only (K2-2) — never
-    // transmitted. The greeting is authored by TechSupport, not "sent" by this device, so
-    // this writes directly through the local-only primitive rather than sendMessage's
-    // peer-notify path.
-    await this.conversationService.upsertMessageRecord(
-      conversationId,
-      {
-        id: `support_welcome_${userId}`,
-        senderId: TECHSUPPORT_ROOT_USER_ID,
-        text: rendered,
-        timestamp,
-        channel: 'public',
-        transport: 'star-gun',
-        greetingLocale: verified.locale,
-        greetingSignature: verified.signature,
-        greetingAuthorPub: verified.authorPub,
-      },
-      { otherUserId: userId },
-    );
-    // On a rename, only refresh the list preview while the greeting is still the latest message.
-    const preview = (this.uiManager.getMyConversations() as Record<string, { lastMessage?: string }>)[conversationId]?.lastMessage;
-    if (options.notify || !preview || preview === this.supportGreetingRendered) {
-      this.uiManager.updateConversationMessage(conversationId, rendered, timestamp);
-    }
-    this.supportGreetingRendered = rendered;
-
-    if (options.notify && !this.uiManager.isSupportNotificationsMuted()) {
-      this.uiManager.showNotification(rendered, 'info');
-    }
-
-    // The verified greeting remains the one TechSupport-authored first contact. Product
-    // education now lives in the local actionable guide and optional reference tour instead
-    // of manufacturing five additional conversation messages for every new user. The signed
-    // legacy tips bundle and verifier remain available for authenticating old stored messages.
   }
 
   /** docs/TODO.md OPEN-29: keeps the local recovery-anchor cache verified/fresh, the same way
@@ -5804,11 +5867,11 @@ export class IinPublicApp {
    */
   private async chatbotReplyDecision(talkId: string, talkData: any, authorId: string): Promise<ChatbotReplyDecision & { answers?: any[] | null }> {
     const asks = !!authorId && authorId !== this.currentUser?.id && this.uiManager.getChatbotEnabled()
-      && !this.chatbotAutoReplySentForPair.has(talkRevisionPairKey(talkId, authorId, talkData));
+      && !this.chatbotReplyEffects.isHandled(talkId, authorId, talkData);
     const graph = asks ? await this.uiManager.chatbotAnswersFor(talkData, talkId) : { answers: null, passed: false, answered: false };
     const decision = decideChatbotReply(authorId, this.currentUser?.id, {
       enabled: () => this.uiManager.getChatbotEnabled(),
-      handled: () => this.chatbotAutoReplySentForPair.has(talkRevisionPairKey(talkId, authorId, talkData)),
+      handled: () => this.chatbotReplyEffects.isHandled(talkId, authorId, talkData),
       contentId: () => computeTalkIdFromTalkData(talkData),
       // This version answered already (the graph; an edit is a new version), or this content
       // for this sender (the app's map).
@@ -5823,6 +5886,17 @@ export class IinPublicApp {
    * When chatbot is on and we have a saved template for this talk, reply once per announcer
    * (e.g. Bob re-broadcasts the same talk Tom created — Jerry auto-replies on first receipt, not only on Gun replay).
    */
+  /**
+   * A starter interest tag decided on its Talks row: people who already sent me the same tag are
+   * merged into that row, and the decision answered only the local starter. Their Talk arrived
+   * while I was undecided, so the chatbot waited and gave up; now it knows my answer, so let it
+   * answer each of them (a like matches, a pass is passed quietly). Without this a tag in common
+   * was never exchanged between us (starter-tags spec under load; 1.0.248 phones).
+   */
+  private async answerSendersOfStarterTag(starterTalk: any): Promise<void> {
+    await this.chatbotReplyEffects.answerSendersOfStarterTag(starterTalk);
+  }
+
   private async maybeAutoChatbotReplyToAnnouncer(
     talkId: string,
     talkData: any,
@@ -5830,52 +5904,10 @@ export class IinPublicApp {
     authorName: string,
     known?: ChatbotReplyDecision & { answers?: any[] | null },
   ): Promise<void> {
-    const pairKey = talkRevisionPairKey(talkId, authorId, talkData);
-    const decision = known ?? await this.chatbotReplyDecision(talkId, talkData, authorId);
-    if (decision.act === 'skip') {
-      if (decision.reason !== 'self') console.log(`🤖 Chatbot auto-reply skipped: ${decision.reason}`, { talkId, authorId });
-      return;
-    }
-    const contentId = decision.contentId;
-    if (decision.act === 'pass') {
-      // A tag the user passed, sent again by someone: pass it again. A pass is a talk-level
-      // opt-out, so nothing goes back to the sender — only the user's list records it (🤖).
-      this.chatbotAutoReplySentForPair.add(pairKey);
-      const question = talkData.questions[0];
-      console.log('🤖 Chatbot passed a tag the user passed before', { talkId, authorId });
-      this.uiManager.recordChatbotAnsweredTalk(
-        { ...talkData, id: talkId, authorId },
-        [{ questionId: question.id, answerId: 'ignore', answerText: 'ignore' }],
-        'mismatch',
-        true,
-      );
-      return;
-    }
-    if (decision.act === 'wait') {
-      const retries = this.chatbotAutoReplyRetryCountByPair.get(pairKey) ?? 0;
-      // My own answers reach the device graph a moment after they are saved (a Talk I just made
-      // writes its self-answers after the Talk itself): ask again for about ten seconds.
-      if (retries < 20) {
-        this.chatbotAutoReplyRetryCountByPair.set(pairKey, retries + 1);
-        setTimeout(() => {
-          void this.maybeAutoChatbotReplyToAnnouncer(talkId, talkData, authorId, authorName);
-        }, 500);
-      } else {
-        this.chatbotAutoReplyRetryCountByPair.delete(pairKey);
-        console.log('🤖 Chatbot auto-reply skipped: no reusable template', {
-          talkId,
-          contentId,
-          authorId,
-          retries,
-        });
-      }
-      return;
-    }
-    this.chatbotAutoReplyRetryCountByPair.delete(pairKey);
-    this.chatbotAutoReplySentForPair.add(pairKey);
-
-    console.log('🤖 Chatbot auto-reply triggered', { talkId, contentId, authorId, authorName });
-    await this.tryChatbotReply(talkId, talkData, authorId, authorName, decision.answers ?? null);
+    await this.chatbotReplyEffects.reply(
+      { talkId, talkData, authorId, authorName },
+      known,
+    );
   }
 
   /** Load full talk for an incoming mesh/local announcement. */
@@ -5885,6 +5917,11 @@ export class IinPublicApp {
 
   public isMeshTalkDeliveryEnabled(): boolean {
     return usesMeshTalkDelivery(this.p2pRuntimeFlags);
+  }
+
+  /** E2E: my public Talks still owed to this person. */
+  public __e2eUnsentFor(peerId: string): string[] {
+    return getUnsentBroadcastTalkIdsForReceiver(peerId);
   }
 
   public async getLocalIncomingClustersForE2e(): Promise<any[]> {
@@ -5942,47 +5979,25 @@ export class IinPublicApp {
    * recovery, and the response still goes out over the mesh or the mailbox without it.
    */
   private async coreDelivery(request: Extract<CoreRequest, { name: 'delivery.putSentResponse' | 'delivery.record' }>): Promise<void> {
-    if (!this.coreRequest) {
-      console.warn(`[delivery] device core unavailable, not stored: ${request.name}`);
-      return;
-    }
-    try {
-      await this.coreRequest(request);
-    } catch (error) {
-      console.warn(`[delivery] device core write failed: ${request.name}`, error);
-    }
+    await this.deviceGraphHost.writeDelivery(request);
   }
 
-  /**
-   * Connects the GUI's exchange view to the device core's log (OPEN-88 part 2, OPEN-91 P1) and loads
-   * it. Waits at most 5 s; a later snapshot still lands, and the open Contacts or Me tab redraws.
-   * Without the worker the view keeps exchanges in memory for this session.
-   */
   /**
    * Where this device's core runs (OPEN-91 P5): the app's embedded node when the shell provides its
    * secret and the node answers — copying the WebView worker's core over the first time — otherwise
    * the web worker. Resolved once at start-up, before any log loads.
    */
-  private coreRequest: CoreRequester | null = null;
-
+  private offerBatcher: OfferBatcher | null = null;
+  /** Offers of one broadcast of several Talks (both hosts), one `graph.offerMany` per batch. */
+  private manyOfferBatcher: OfferBatcher | null = null;
   private async resolveCoreHost(nativeNode: NativeNode | null): Promise<void> {
-    const worker: CoreRequester | null = this.gunService.isBridgeReady()
-      ? (request) => this.gunService.getBridge().core(request)
-      : null;
-    const node = nativeNode?.core ?? null;
-    if (node && worker) {
-      // In the background: the node serves from now on, and this copy only adds records the node
-      // lacks. On a phone whose WebView store no longer answers it failed, and was waited for, on
-      // every start (~12 s, Honor FCP 2026-10-30; gui-responsiveness-audit.md).
-      void migrateWorkerCoreToNode(worker, node).then((result) => {
-        if (result.migrated) console.log(`[core] moved to the app's node: ${result.records} record(s) copied from the WebView`);
-      }).catch((error) => {
-        // Not marked done: it runs again at the next start.
-        console.warn('[core] copying the WebView core to the node failed (retried next start):', error);
-      });
-    }
-    this.coreRequest = node ?? worker;
-    console.log(`[core] device core host: ${node ? 'app node' : worker ? 'web worker' : 'none'}`);
+    const workerBridge = this.gunService.isBridgeReady() ? this.gunService.getBridge() : null;
+    const connection = this.deviceGraphRuntime.connect(workerBridge, nativeNode);
+    this.coreChanges = connection.changes;
+    this.offerBatcher = connection.offerBatcher;
+    this.manyOfferBatcher = connection.manyOfferBatcher;
+    this.coreLocationKey = '';
+    this.reportLocationToCore();
     // The chatbot and the Preferences dialog read the device graph (OPEN-106 step 2e v).
     const chatbotCore = this.coreRequest;
     setGraphChatbotSource(chatbotCore ? (request) => chatbotCore(request) : null);
@@ -6022,7 +6037,7 @@ export class IinPublicApp {
     try {
       const copied = await this.gunService.copyPrivateFromWorker(6_000);
       const bridge = this.gunService.getBridge();
-      for (const path of [IinPublicApp.DEVICE_LOCAL_USER_ID_PATH, IinPublicApp.DEVICE_LOCAL_CACHED_USER_PATH]) {
+      for (const path of [IinPublicApp.DEVICE_LOCAL_USER_ID_PATH, DEVICE_LOCAL_CACHED_USER_PATH]) {
         const value = await bounded(bridge.get(path), path).catch(() => null);
         if (!value || typeof value !== 'object' || await this.gunService.getDeviceLocal(path)) continue;
         const { _: _meta, ...rest } = value as Record<string, unknown>;
@@ -6056,11 +6071,10 @@ export class IinPublicApp {
     const loaded = (async () => {
       for (let attempt = 1; ; attempt++) {
         try {
-          const bridge = this.gunService.isNativeNode() ? undefined : this.gunService.getBridge();
-          await Promise.all([connectExchangeCore(link), connectCoreCollections(collections, bridge)]);
+          await Promise.all([connectExchangeCore(link), connectCoreCollections(collections, this.coreChanges ?? undefined)]);
           // Who I already exchanged what with, from the device graph (OPEN-106 step 3).
-          void connectExchangeState(() => core({ name: 'graph.exchangeState' }), bridge);
-          onExchangeStateChanged(() => this.scheduleTalksListRefresh());
+          void connectExchangeState(() => core({ name: 'graph.exchangeState' }), this.coreChanges ?? undefined);
+          onExchangeStateChanged(() => this.scheduleStatsViewsRefresh());
           // The Me tab's answers are the graph's; saving and removing them are core requests.
           setGraphAnswerHistorySource(() => core({ name: 'graph.answerHistory' }));
           setAnswerHistoryCore((request) => core(request));
@@ -6122,6 +6136,8 @@ export class IinPublicApp {
     // A new exchange brings a pruned person back; the cap is checked again shortly after.
     unprunePeer(peerId);
     this.scheduleContactsPrune();
+    // Live statistics (OPEN-113): the open tab recounts with this exchange in.
+    this.scheduleStatsViewsRefresh();
     const collectionTag = meta?.direction === 'received'
       ? null
       : meta?.collectionSessionId
@@ -6147,8 +6163,14 @@ export class IinPublicApp {
     // How I decided an answer to my Talk (the next one from them is compared with it).
     const decided = authorOutcomeFor(input);
     if (!decided || !this.coreRequest) return;
+    // The Talks tab's counts are read from these outcomes, so draw it again once this one is stored:
+    // the redraw above can run while the write still waits in the core's queue, and the counts then
+    // showed one answer fewer until something else redrew the list.
     void this.coreRequest({ name: 'graph.recordOutcome', ...decided })
-      .then(() => refreshExchangeState())
+      .then(() => {
+        this.scheduleTalksListRefresh();
+        return refreshExchangeState();
+      })
       .catch((error) => console.warn('[exchange] outcome record failed:', error));
   }
 
@@ -6255,11 +6277,39 @@ export class IinPublicApp {
    * our pair log for them yet. They are a reason to link (as the owed are); the room catch-up offers
    * the Talk again when the link opens (offline Wi-Fi Direct clients, native-app/30, 2026-11-05).
    */
-  private graphWaitingPeers = new Set<string>();
+  /** Offers waiting for a link (no keys yet); offered again when it opens (OPEN-111 a). */
+  private readonly graphWaiting = new GraphWaitingOffers({
+    isOpen: (userId) => this.graphLinks?.isOpen(userId) ?? false,
+    onReady: (userId) => {
+      this.pushGraphOwedToMesh();
+      const roomId = this.currentChatroomId;
+      if (roomId) this.catchUpPeerInActiveRoom(userId, roomId, undefined, { ignoreInterval: true });
+    },
+  });
 
   /** The people the mesh should link to for my log: owed entries, and offers waiting for keys. */
   private pushGraphOwedToMesh(): void {
-    this.peerMeshService?.setGraphOwed([...new Set([...this.graphOwedPeers, ...this.graphWaitingPeers])]);
+    this.peerMeshService?.setGraphOwed([...new Set([...this.graphOwedPeers, ...this.graphWaiting.peers()])]);
+  }
+
+  /** Load the graph-owned read model used synchronously by the four tab renderers. */
+  /** The Talks list's response counts for these Talks of mine, from the device graph (`ix/outcome`). */
+  private async applyTalkStats(talkIds: string[]): Promise<void> {
+    if (!talkIds.length) return;
+    const statsMap = await this.deviceGraphHost.talkStats(talkIds);
+    if (!statsMap) return;
+    this.uiManager.setTalkStats(statsMap);
+    this.refreshStatusBar();
+  }
+
+  /**
+   * The tabs' projection read again. A snapshot reads every Talk, conversation and person, and every
+   * graph event asks for one: calls made during a read coalesce into one more read after a short
+   * pause, not a read per event back to back (that kept a phone's core at 100 % for minutes during
+   * the five-phone starter tags, 2026-11-21).
+   */
+  private refreshGraphTabSnapshot(): Promise<void> {
+    return this.deviceGraphHost.refreshTabSnapshot();
   }
 
   private async startGraphLinks(): Promise<void> {
@@ -6285,10 +6335,14 @@ export class IinPublicApp {
           (page.__iinpublic_graph_events ||= []).push({ ...event, at: Date.now() });
         }
       },
+      // A link that opened after the neighbor connected (their keys came late): what waited for it
+      // is offered now, as on connect — else it waited until they reconnected (native-app/12).
+      onOpened: (peerUserId) => { this.graphWaiting.opened(peerUserId); },
       log: (message) => console.warn(message),
     });
     try {
       await this.graphLinks.start({ userId, pair: { pub: pair.pub, priv: pair.priv, epub: pair.epub, epriv: pair.epriv } });
+      await this.refreshGraphTabSnapshot();
       if (typeof window !== 'undefined') {
         (window as any).__iinpublic_graph_status = () => this.coreRequest?.({ name: 'graph.status' }) ?? null;
         (window as any).__iinpublic_graph_answer_history = () => this.coreRequest?.({ name: 'graph.answerHistory' }) ?? [];
@@ -6312,6 +6366,8 @@ export class IinPublicApp {
    * list and chatbot as one that arrived in a Talk frame, under its graph id (OPEN-106 step 2e).
    */
   private handleGraphEvent(event: GraphEvent): void {
+    if (event.type === 'declined') { this.declinedRetry.declined(event.from); return; }
+    if (event.type !== 'owed') void this.refreshGraphTabSnapshot();
     if (event.type === 'owed') { this.graphOwedPeers = event.peers; this.pushGraphOwedToMesh(); return; }
     if (event.type === 'answer') { this.handleGraphAnswer(event); return; }
     if (event.type === 'answer-deleted') { this.handleGraphAnswerDeleted(event.appTalkId ?? event.talkId, event.from); return; }
@@ -6335,8 +6391,15 @@ export class IinPublicApp {
     const contacts = this.currentUser?.knownPeople;
     // A Talk my intake refuses is declined to its author (their record of passing it to me goes,
     // so it can come again once my filters or my age verification allow it).
-    const decline = () => { void this.coreRequest?.({ name: 'graph.declineArrival', talkId: event.talkId, from: event.from }).catch(() => undefined); };
-    if (!(Array.isArray(contacts) && contacts.some((known) => known?.userId === event.from)) && !this.incomingTalkBudget.tryAdmit(Date.now())) { decline(); return; }
+    const decline = () => {
+      void this.coreRequest?.({ name: 'graph.declineArrival', talkId: event.talkId, from: event.from })
+        .catch((error) => console.warn(`[intake] decline of ${event.talkId} to ${event.from.slice(0, 8)} failed: the author still counts it sent`, error));
+    };
+    if (!(Array.isArray(contacts) && contacts.some((known) => known?.userId === event.from)) && !this.incomingTalkBudget.tryAdmitFrom(event.from, Date.now())) {
+      console.warn(`[intake] receiving limit full: declined ${event.talkId} from ${event.from}`);
+      decline();
+      return;
+    }
     const authorName = String(context.authorName || talk.authorName || 'Unknown');
     const payload = {
       roomId: typeof context.roomId === 'string' ? context.roomId : '',
@@ -6357,7 +6420,11 @@ export class IinPublicApp {
     if (!diag.received.some((r) => r.talkId === appTalkId && r.authorId === event.from)) diag.received.push({ talkId: appTalkId, authorId: event.from });
     const omit = Array.isArray(context.omit) ? context.omit.map(String) : [];
     void this.handleMeshTalkBody(payload, { graphArrival: { omit } })
-      .then((accepted) => { if (!accepted) decline(); })
+      .then((accepted) => {
+        if (accepted) return;
+        console.info(`[intake] not accepted: declined ${event.talkId} from ${event.from.slice(0, 8)}`);
+        decline();
+      })
       .catch((error) => console.warn('[graph-link] incoming Talk failed:', error));
   }
 
@@ -6389,6 +6456,29 @@ export class IinPublicApp {
    * withdrawn, unless our deal on it was confirmed by both.
    */
   private talksListRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * Live statistics (OPEN-113): an exchange changed who likes which tag, so whichever of Talks,
+   * Contacts or Me is open redraws with the new counts (debounced; no tap).
+   */
+  private statsViewsRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  private scheduleStatsViewsRefresh(): void {
+    invalidateTagPopularity();
+    this.scheduleTalksListRefresh();
+    if (this.statsViewsRefreshTimer) return;
+    const redraw = (): void => {
+      // Never mid-scroll: replacing the rows stops a fling (user-scrolling.ts). Try again shortly.
+      if (isUserScrolling()) {
+        this.statsViewsRefreshTimer = setTimeout(redraw, 300);
+        return;
+      }
+      this.statsViewsRefreshTimer = null;
+      invalidateTagPopularity();
+      if (document.getElementById('contacts-view')?.classList.contains('active')) this.uiManager.displayContactsList();
+      if (document.getElementById('me-view')?.classList.contains('active')) this.uiManager.displayAnswersList();
+    };
+    this.statsViewsRefreshTimer = setTimeout(redraw, 600);
+  }
+
   private scheduleTalksListRefresh(): void {
     if (this.talksListRefreshTimer) return;
     this.talksListRefreshTimer = setTimeout(() => {
@@ -6417,6 +6507,8 @@ export class IinPublicApp {
     const me = this.currentUser?.id;
     const context = event.context ?? {};
     if (!me || !event.answers) return;
+    // Receiving stays visible (OPEN-112): an answer to my Talk just arrived from this person.
+    if (event.from) this.uiManager.showExchangeActivity('incoming', [event.from]);
     const at = new Date(event.when ?? Date.now()).toISOString();
     const payload = {
       responseId: typeof context.responseId === 'string' ? context.responseId : event.eventId,
@@ -6537,54 +6629,19 @@ export class IinPublicApp {
    * Auto-reply to a talk using saved template (chatbot). Puts response to Gun and creates
    * responder's conversation so the author will receive the match and see bot icon.
    */
-  private async tryChatbotReply(
+  public async tryChatbotReply(
     talkId: string,
     talkData: any,
     authorId: string,
     authorName: string,
     graphAnswers: any[] | null = null,
-  ): Promise<void> {
-    let template = this.chatbotTemplateFor(talkId, talkData);
-    if (!template && talkData) {
-      const built = graphAnswers ?? (await this.uiManager.chatbotAnswersFor(talkData, talkId)).answers;
-      if (built && built.length > 0) {
-        template = { answers: built, talkData };
-      }
-    }
-    if (!template || !this.currentUser?.id) {
-      console.log('🤖 Chatbot reply aborted: missing template or user', {
-        talkId,
-        hasTemplate: !!template,
-        hasUser: !!this.currentUser?.id,
-      });
-      return;
-    }
-
-    void this.submitTalkResponsePairDirect({
-      talkId,
-      talkData,
-      answers: template.answers,
-      isChatbotResponse: true,
-      authorId,
-      authorName,
-      isAutoResponse: true,
-    });
-    // Keep a visible record: the talk leaves the unanswered inbox and shows as answered by 🤖,
-    // reviewable and re-answerable later like any answered talk.
-    const outcome = checkIfMatch(
-      talkData,
-      template.answers,
-      await this.resolveResponderSelfTagForAnswers(talkData, template.answers),
-    ) ? 'match' : 'mismatch';
-    this.uiManager.recordChatbotAnsweredTalk({ ...talkData, id: talkId, authorId }, template.answers, outcome);
+  ): Promise<boolean> {
+    return this.chatbotReplyEffects.tryReply(
+      { talkId, talkData, authorId, authorName },
+      graphAnswers,
+    );
   }
 
-
-  /**
-   * HTTP API lives on the Gun server (port 8080 in single-worker dev/e2e, 8080+N for parallel
-   * Playwright worker N). Derive the port from the current page port so each worker's bundle
-   * talks to its own backend.
-   */
   private getBackendApiBase(): string {
     if (typeof window === 'undefined') {
       // Node/SSR fallback: honour PORT env var so callers running inside a parallel
@@ -6611,78 +6668,18 @@ export class IinPublicApp {
     }
   }
 
-  /**
-   * Sender-driven mesh delivery for all resolved room receivers.
-   */
-  private async deliverTalkToReceiversOverMesh(
+  /** Sender-driven mesh delivery for all resolved room receivers. */
+  public async deliverTalkToReceiversOverMesh(
     talkId: string,
     talk: Talk,
     members: Array<{ userId: string; stageName: string }>,
     eligibleReceiverIds?: string[],
+    /** How many people this offer actually reached (0 when everyone had it already). */
+    onSent?: (sentCount: number) => void,
+    /** One of several Talks offered together: sent with the others as one `graph.offerMany`. */
+    together = false,
   ): Promise<boolean> {
-    const me = this.currentUser;
-    if (!me?.id || members.length === 0) return false;
-    if (this.isTalkExpiredForDelivery(talk)) return false;
-    // Never offer a Talk to someone this user has blocked. The receiver's own block check used to
-    // ask the hub on every Talk and hid this; it is now cached for a minute.
-    const blocked = new Set(me.blockedUserIds ?? []);
-    let receiverIds = members
-      .map((m) => m.userId)
-      .filter((id) => id !== me.id && id !== TECHSUPPORT_ROOT_USER_ID && !blocked.has(id));
-    if (eligibleReceiverIds !== undefined) {
-      const allowed = new Set(eligibleReceiverIds);
-      receiverIds = receiverIds.filter((id) => allowed.has(id));
-    }
-    receiverIds = filterTalkPeersByContactPolicy(
-      receiverIds,
-      getTalkIntakeFilters(),
-      me.knownPeople,
-      this.roomTravelerIds,
-    );
-    if (receiverIds.length === 0) return false;
-
-    const mesh = this.ensurePeerMeshService();
-    if (!mesh) return false;
-    const chatroomId = this.chatroomService.getCurrentChatroomId();
-    // Nearby keeps its list as the roster: the broadcast loop opens links for queued Talks itself.
-    if (chatroomId && !isPersonalListScope(chatroomId)) {
-      await mesh.joinRoom(chatroomId, [
-        { userId: me.id, stageName: me.stageName },
-        ...members,
-      ]);
-    }
-    // R-f step 7: author-side Gun talks/* mirror removed; body cached in PeerMeshService directly.
-    mesh.cacheTalkBody(talkId, talk as unknown as Record<string, unknown>);
-
-    // OPEN-106: over graph links when they run. The Talk is written once as encrypted nodes and
-    // each recipient's offer waits in our pair log until they are connected (D2). The core decides
-    // per recipient (REQ-LEDGER-16, step 3): someone who has this version, or every part of it, is
-    // skipped; a tag Talk leaves out the tags they have (`omit`, their app trims them); the daily
-    // and weekly send limits apply. There are no Talk frames: it goes over links or stays pending.
-    if (!this.graphLinks?.isRunning()) await this.startGraphLinks();
-    if (!this.coreRequest || !this.graphLinks?.isRunning()) {
-      console.warn(`[graph-link] links are not running: ${talkId} stays pending`);
-      return false;
-    }
-    const offer = await this.coreRequest({
-      name: 'graph.offer', talkId, recipients: receiverIds, talk: { ...talk, id: talkId, authorId: me.id } as Record<string, unknown>,
-      // What the receiver's intake checks besides the Talk: which broadcast this is.
-      context: { roomId: chatroomId ?? null, broadcastAt: new Date().toISOString(), authorName: me.stageName || me.id },
-      ...(this.talkLedgerSuppressionDisabledForE2e ? { suppress: false } : {}),
-      ...(this.talkSendQuotaUnlimitedForE2e ? { unlimitedForTesting: true } : {}),
-    }).catch((error) => { console.warn(`[graph-link] offer of ${talkId} failed:`, error); return null; });
-    if (!offer?.known) return false;
-    for (const recipientId of offer.sent) this.noteNearbyDelivery(talkId, recipientId);
-    if (offer.waiting?.length) {
-      for (const recipientId of offer.waiting) this.graphWaitingPeers.add(recipientId);
-      this.pushGraphOwedToMesh();
-      console.log(`[graph-link] ${talkId} waits for a link to ${offer.waiting.length} person(s)`);
-    }
-    void refreshExchangeState();
-    const skipped = Object.entries(offer.skipped);
-    if (skipped.length) console.debug(`[exchange] ${talkId} not sent to ${skipped.map(([peer, reason]) => `${peer} (${reason})`).join(', ')}`);
-    console.log(`📡 Mesh talk announcement published: talkId=${talkId} receivers=${offer.sent.length} (suppressed=${skipped.length}, partialFiltered=${Object.keys(offer.omitted).length})`);
-    return true;
+    return this.talkTransport.deliver(talkId, talk, members, eligibleReceiverIds, onSent, together);
   }
 
   /**
@@ -6821,11 +6818,14 @@ export class IinPublicApp {
      *  opt-out, distinct from any of the asker's own provided answers): the sender must
      *  receive nothing at all. Local bookkeeping above still runs as normal. */
     withholdFromSender?: boolean;
-  }): Promise<void> {
+  }, releaseLine?: () => void): Promise<void> {
     console.log('📝 User completed talk:', data);
     // Starter contacts are local demo senders. Their Talks exercise the normal Answer/Copy
     // UI and local Q&A memory, but there is no remote identity to deliver a response to.
-    if (data.talkData?.starterContactId) return;
+    if (data.talkData?.starterContactId) {
+      void this.answerSendersOfStarterTag(data.talkData);
+      return;
+    }
     const isChatbot = !!data.isChatbotResponse;
     const locallyLooksLikeMatch =
       !!data.talkData &&
@@ -6849,9 +6849,11 @@ export class IinPublicApp {
           respondedAt: new Date().toISOString(),
         },
       );
-      const pairKey = talkRevisionPairKey(data.talkId, String(data.talkData.authorId), data.talkData);
-      this.chatbotAutoReplySentForPair.add(pairKey);
-      this.chatbotAutoReplyRetryCountByPair.delete(pairKey);
+      this.chatbotReplyEffects.markHandled(
+        data.talkId,
+        String(data.talkData.authorId),
+        data.talkData,
+      );
       return;
     }
 
@@ -6888,9 +6890,11 @@ export class IinPublicApp {
     // A manual response already handled this sender/talk pair. Do not let later Gun replays
     // or duplicate room announcements trigger a chatbot follow-up to the same announcer.
     if (!isChatbot && this.currentUser?.id && data.talkData?.authorId) {
-      const pairKey = talkRevisionPairKey(data.talkId, String(data.talkData.authorId), data.talkData);
-      this.chatbotAutoReplySentForPair.add(pairKey);
-      this.chatbotAutoReplyRetryCountByPair.delete(pairKey);
+      this.chatbotReplyEffects.markHandled(
+        data.talkId,
+        String(data.talkData.authorId),
+        data.talkData,
+      );
     }
 
     // The receiver picked the dedicated Ignore choice — a talk-level opt-out, not one of
@@ -6921,6 +6925,7 @@ export class IinPublicApp {
           ? data.talkData.authorName
           : undefined) || String(data.talkData.authorName || 'Unknown'),
         isAutoResponse: !data.answers.some((a: any) => a?.mode === 'manual'),
+        ...(releaseLine ? { releaseLine } : {}),
       });
     }
     // If no authorId (e.g. self-test or malformed talk), no-op: mesh delivery requires an author.
@@ -6955,231 +6960,10 @@ export class IinPublicApp {
     authorId: string;
     authorName: string;
     isAutoResponse: boolean;
+    /** Called once my writes are done: the answer queue may start the next answer (OPEN-120). */
+    releaseLine?: () => void;
   }): Promise<void> {
-    if (!this.currentUser?.id) return;
-    if (!talkContactPolicyAllowsPeer(
-      params.authorId,
-      getTalkIntakeFilters(),
-      this.currentUser.knownPeople,
-      this.roomTravelerIds,
-    )) return;
-    // docs/TODO.md §W Gap 2 completeness note: a survey response that hasn't answered every
-    // question is not yet "done" on the responder's side — the sender must not receive it and
-    // must go on treating it as not-yet-answered (no ledger write, no mesh send). This is the
-    // structural backstop at the single submission chokepoint (both the real completion path
-    // via handleTalkCompleted and the chatbot-replay path via tryChatbotReply funnel through
-    // here) — talk-response-dialog.ts's per-type flows are the primary fix and should never
-    // actually reach this with a short answer set for survey anymore.
-    if (!isResponseComplete(params.talkData, params.answers)) {
-      console.log('⏸️ Talk response incomplete (survey, not all questions answered) — not submitting:', {
-        talkId: params.talkId,
-        answered: params.answers.length,
-      });
-      return;
-    }
-    // The canonical match decision (both the manual-click path via handleTalkCompleted and
-    // the chatbot's auto-reply path via tryChatbotReply funnel through here) — resolving my
-    // own selfTag here is what makes the preference-set veto authoritative regardless of how
-    // the answers were chosen, not just an optimization the chatbot's findAutoAnswer short-circuits.
-    const isMatch = checkIfMatch(
-      params.talkData,
-      params.answers,
-      await this.resolveResponderSelfTagForAnswers(params.talkData, params.answers),
-    );
-    const isIgnore = isIgnoreAnswerSet(params.answers);
-    // R-1: CIDv1 response id — REQ-LEDGER-04/12 (replaces resp_<ts>_<rand> non-deterministic id)
-    const responseContentJson = canonicalSerialize(params.answers);
-    let responseId = await computeResponseId({
-      talkId: params.talkId,
-      responderId: this.currentUser.id,
-      responseContentJson,
-    });
-    const submittedAt = new Date().toISOString();
-
-    // Step 9: monotonic version bump (REQ-LEDGER-04). The core commits each answer against my
-    // last answer to that author's Talk (`response.commit`, `ix/responded`); the primary author's
-    // commit sets these.
-    let isContentChange = false;
-    let newVersion = 1;
-
-    const skipE2eLocalOnlyReject =
-      process.env.DISABLE_HMR === 'true' &&
-      params.talkData?.e2eLocalOnlyReject === true &&
-      !isMatch;
-
-    // Helper: send mesh+mailbox to a single target authorId
-    const sentResponseByAuthor = new Map<string, { talkId: string; responseId: string; version: number }>();
-    const sendToAuthor = async (
-      targetAuthorId: string,
-      targetAuthorName: string,
-      targetEpub?: string,
-      targetTalkId = params.talkId,
-    ): Promise<void> => {
-      // Change-of-mind fanout can include every prior sender of identical content.
-      // Re-check each target so a historic stranger edge cannot bypass the current
-      // contacts-only preference through that secondary delivery path.
-      if (!talkContactPolicyAllowsPeer(
-        targetAuthorId,
-        getTalkIntakeFilters(),
-        this.currentUser?.knownPeople,
-        this.roomTravelerIds,
-      )) return;
-      const authorEpub = targetEpub ?? firstKeyHint(
-        targetAuthorId === params.authorId ? params.talkData?.authorEpub : undefined,
-        targetAuthorId === params.authorId ? params.talkData?.senderEpub : undefined,
-      );
-      let payloadCiphertext: string;
-      try {
-        payloadCiphertext = await this.encryptPairTalkResponsePayload(targetAuthorId, {
-          responderName: this.currentUser!.stageName,
-          authorName: targetAuthorName,
-          answers: params.answers,
-          isChatbotResponse: params.isChatbotResponse,
-          transportMode: 'mesh-p2p',
-        }, authorEpub);
-      } catch (err) {
-        console.warn(`[Step9] Failed to encrypt response for ${targetAuthorId}:`, err);
-        return;
-      }
-      const committed = await this.coreRequest!({ name: 'response.commit', input: {
-        talkId: targetTalkId, talkData: params.talkData, answers: params.answers,
-        authorId: targetAuthorId, authorName: targetAuthorName, authorEpub,
-        responderId: this.currentUser!.id, responderEpub: this.gunService.getStoredPair()?.epub,
-        payloadCiphertext, submittedAt,
-        selfTag: await this.resolveResponderSelfTagForAnswers(params.talkData, params.answers),
-      } });
-      const meshPayload = committed.payload;
-      const targetResponseId = meshPayload.responseId;
-      const targetVersion = meshPayload.version!;
-      if (targetAuthorId === params.authorId) {
-        responseId = targetResponseId;
-        newVersion = targetVersion;
-        isContentChange = committed.isContentChange;
-      }
-      // OPEN-106: an answer is an answer event in our pair log, read by the author when connected.
-      // There is no response frame or mailbox: a Talk that did not come over a graph link cannot be
-      // answered (every Talk does since the Talk frames were removed).
-      if (!this.graphLinks?.isRunning()) await this.startGraphLinks();
-      const sent = this.coreRequest && this.graphLinks?.isRunning()
-        ? await this.coreRequest({
-          name: 'graph.answer', talkId: targetTalkId, authorId: targetAuthorId,
-          answers: params.answers.map((a: any) => ({ questionId: String(a.questionId), answerId: String(a.answerId) })),
-          mode: params.isChatbotResponse ? 'chatbot' : 'manual',
-          context: {
-            responderName: this.currentUser!.stageName, isChatbotResponse: params.isChatbotResponse,
-            responseId: targetResponseId, version: targetVersion, submittedAt: meshPayload.submittedAt, respondedAt: meshPayload.respondedAt,
-          },
-        }).then((result) => result.sent).catch((error) => { console.warn('[graph-link] answer failed:', error); return false; })
-        : false;
-      if (sent) {
-        await this.coreDelivery({ name: 'delivery.record', input: {
-          objectId: targetResponseId,
-          recipientId: targetAuthorId,
-          objectKind: 'talk-response',
-          state: 'sent',
-        } });
-      }
-      console.log(`[RESP-SEND] talk=${targetTalkId.slice(-8)} to=${targetAuthorId.slice(0, 8)} v=${targetVersion} graph=${sent}`);
-      sentResponseByAuthor.set(targetAuthorId, {
-        talkId: targetTalkId,
-        responseId: targetResponseId,
-        version: targetVersion,
-      });
-    };
-
-    if (!skipE2eLocalOnlyReject) {
-      // Step 10: a Talk its author deleted is not answered (dead inbox).
-      const deleted = async (talkId: string) => this.coreRequest
-        ? (await this.coreRequest({ name: 'graph.deletedAt', talkId }).catch(() => null)) !== null
-        : false;
-      if (await deleted(params.talkId)) {
-        console.debug(`[Step10] Skipping response send — talk ${params.talkId} retracted by ${params.authorId}`);
-      } else {
-        // Send to the primary author
-        await sendToAuthor(params.authorId, params.authorName);
-      }
-
-      // Step 9.1: change-of-mind fanout — a different answer than last time also goes to everyone
-      // else who sent me this content (the other senders on its incoming row).
-      if (isContentChange) {
-        for (const sender of this.otherSendersOf(params.talkId, params.authorId)) {
-          if (await deleted(sender.talkId)) {
-            console.debug(`[Step10] Skipping fanout to retracted-talk sender ${sender.senderId}`);
-            continue;
-          }
-          console.log(`[Step9] Change-of-mind fanout to additional sender ${sender.senderId}`);
-          try {
-            await sendToAuthor(sender.senderId, sender.senderName || 'Unknown', undefined, sender.talkId);
-          } catch (err) {
-            console.warn(`[Step9] Fanout to ${sender.senderId} failed:`, err);
-          }
-        }
-      }
-    }
-    void refreshExchangeState();
-
-    // Step 7: client-side stats POST removed (server route dies in phase B).
-    this.ledgerEmit(InteractionKind.TALK_ANSWERED, {
-      talkId: params.talkId,
-      responseId,
-      outcome: isMatch ? 'match' : isIgnore ? 'ignore' : 'mismatch',
-    });
-
-    this.recordLocalTalkExchange(
-      params.authorId,
-      params.authorName,
-      params.localTalkId ?? this.answeredRowFor(params.talkData) ?? params.talkId,
-      params.talkData,
-      isMatch ? 'match' : 'mismatch',
-      {
-        responseId,
-        version: newVersion,
-        respondedAt: submittedAt,
-        answers: params.answers,
-        direction: 'received',
-      },
-    );
-
-    if (!isMatch) return;
-    const conversationId = await this.conversationService.createConversation({
-      userId1: this.currentUser.id,
-      userName1: this.currentUser.stageName,
-      userId2: params.authorId,
-      userName2: params.authorName,
-      talkId: params.talkId,
-      respondedByBotForUser1: false,
-      respondedByBotForUser2: params.isChatbotResponse,
-      dealEligible: isDealEligibleTalk(params.talkData),
-      ...matchScoreParamsFor(params.talkData, params.answers),
-    });
-    this.recordConversationNeedKey(conversationId, params.talkData);
-    // docs/TODO.md §JJ residual gap: on THIS (responder) side of the match, params.talkData is
-    // the OTHER side's talk, not mine — recordMyDealTalkForConversation needs my own talkId,
-    // resolved from chatbot memory rather than known directly the way the author-side call
-    // sites above already know it from payload.talkId.
-    const responderSourceTalkId = await this.resolveResponderSourceTalkIdForAnswers(params.talkData, params.answers);
-    if (responderSourceTalkId) {
-      this.recordMyDealTalkForConversation(conversationId, responderSourceTalkId, params.talkData);
-    }
-    this.uiManager.maybeShowMatchSafetyToast();
-    this.uiManager.addNewConversation({
-      conversationId,
-      otherUserId: params.authorId,
-      otherUserName: params.authorName,
-      talkId: params.talkId,
-      respondedByBot: false,
-      transportMode: this.conversationService.getTransportMode(),
-      dealEligible: isDealEligibleTalk(params.talkData),
-      ...matchScoreParamsFor(params.talkData, params.answers),
-    });
-    this.uiManager.setMemberMatched(params.authorId);
-    this.ledgerEmit(InteractionKind.MATCH_CREATED, {
-      talkId: params.talkId,
-      conversationId,
-      otherUserId: params.authorId,
-    });
-    // No auto-withdraw here — a match doesn't close the listing anymore; only a mutually
-    // confirmed Deal does (see the deal-confirmation flow).
+    await this.responseSubmitEffects.submit(params);
   }
 
   /**
@@ -7191,6 +6975,10 @@ export class IinPublicApp {
    * qualifying Pair-tag ancestor.
    */
   private async resolveResponderSelfTagForAnswers(talkData: any, answers: any[]): Promise<string | undefined> {
+    // My side only matters against a Pair-tag question (`reciprocalTagContext`, checkIfMatch): a
+    // Talk without one skips the lookup, which walks every Talk of mine (every starter-tag answer
+    // asked it, ~1500 storage reads a minute on a phone, 2026-11-21).
+    if (!Array.isArray(talkData?.questions) || !talkData.questions.some((q: any) => q?.reciprocalTagContext)) return undefined;
     const lastAnswer = answers?.[answers.length - 1];
     const question = talkData?.questions?.find((q: any) => q.id === lastAnswer?.questionId);
     if (!question?.text) return undefined;
@@ -7210,10 +6998,16 @@ export class IinPublicApp {
    * active listing" fallback.
    */
   private async resolveResponderSourceTalkIdForAnswers(talkData: any, answers: any[]): Promise<string | undefined> {
-    const lastAnswer = answers?.[answers.length - 1];
-    const question = talkData?.questions?.find((q: any) => q.id === lastAnswer?.questionId);
-    if (!question?.text) return undefined;
-    return this.uiManager.getMySourceTalkIdForQuestionText(question.text, talkData?.language);
+    // Last answered question first. A deal Talk ends with its Pair tag ("Sell" on a driver's Talk),
+    // the same word on every listing and never a question of mine ("Buy" on mine), so the
+    // questions before it are asked too (e2e taxi §JJ).
+    for (const answer of [...(answers ?? [])].reverse()) {
+      const question = talkData?.questions?.find((q: any) => q.id === answer?.questionId);
+      if (!question?.text) continue;
+      const source = await this.uiManager.getMySourceTalkIdForQuestionText(question.text, talkData?.language);
+      if (source) return source;
+    }
+    return undefined;
   }
 
   /** Resolve full talk using the receiver-owned local incoming-talk index. */
@@ -7379,6 +7173,20 @@ export class IinPublicApp {
       suppress: false, unlimitedForTesting: true,
     });
     if (!result.known) throw new Error(`offerTalkForE2e: ${talkId} could not be written to the graph`);
+    // As a broadcast does for someone whose link is not open yet: open it and offer again, for a
+    // while. Before, a waiting recipient was reported as offered and never got the Talk.
+    let waiting: string[] = result.waiting ?? [];
+    for (let attempt = 0; waiting.length && attempt < 15; attempt += 1) {
+      await Promise.all(waiting.map((id) => this.graphLinks?.open(id).catch(() => false)));
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      const again = await this.coreRequest({
+        name: 'graph.offer', talkId, recipients: waiting, talk: body,
+        context: { roomId: this.chatroomService.getCurrentChatroomId() ?? null, broadcastAt: new Date().toISOString(), authorName: me.stageName || me.id },
+        suppress: false, unlimitedForTesting: true,
+      });
+      waiting = again.waiting ?? [];
+    }
+    if (waiting.length) console.warn(`[graph-link] offerTalkForE2e: ${talkId} still waits for a link to ${waiting.length} person(s)`);
     return recipients;
   }
 
@@ -7393,6 +7201,16 @@ export class IinPublicApp {
     if (!this.currentUser) throw new Error('App not ready for E2E broadcast delivery');
     const chatroomId = this.chatroomService.getCurrentChatroomId();
     if (!chatroomId) throw new Error('No current chatroom for E2E broadcast delivery');
+    // Talks an e2e editor helper created private only to time their sending (`__e2eHeldTalkIds`)
+    // become public here, quietly: this delivery is their send (OPEN-112). Talks a spec switched
+    // off itself are not listed and stay private.
+    const held = (window as unknown as { __e2eHeldTalkIds?: string[] }).__e2eHeldTalkIds;
+    if (Array.isArray(held) && held.length > 0) {
+      const mine = getMyTalks();
+      for (const talkId of held) if (mine[talkId]?.disabled) mine[talkId].disabled = false;
+      setMyTalks(mine);
+      (window as unknown as { __e2eHeldTalkIds?: string[] }).__e2eHeldTalkIds = [];
+    }
     const members = this.uiManager.getCurrentChatroomMembers();
     let broadcastableIds = this.uiManager.getBroadcastableTalkIds();
     if (broadcastableIds.length === 0) {
@@ -7411,8 +7229,6 @@ export class IinPublicApp {
       this.uiManager.setBroadcastBulkAck(0, targetCount);
       return { talksSent: 0, receivers: targetCount };
     }
-    // Same as the Broadcast button: these Talks are now owed to anyone who links into this room.
-    recordTalksBroadcastInRoom(chatroomId, broadcastableIds, Object.keys(getMyTalks()));
     const activeCollection = this.ensureMatchCollectionSession(chatroomId);
     const collectionLocation = activeCollection
       ? await this.matchCollectionSendLocation(chatroomId)
@@ -7466,12 +7282,9 @@ export class IinPublicApp {
               usesMeshTalkDelivery(this.p2pRuntimeFlags) || preview?.previewUnavailable || !Array.isArray(preview?.eligibleReceiverIds)
                 ? undefined
                 : preview.eligibleReceiverIds;
-            return this.deliverTalkToReceiversOverMesh(
-              tid,
-              talk,
-              receivers,
-              eligibleIds,
-            );
+            return this.durableDelivery.talks.deliver({
+              talkId: tid, talk, receivers, ...(eligibleIds ? { eligibleIds } : {}),
+            });
           }),
         );
         sent += batchResults.filter(Boolean).length;
@@ -7718,15 +7531,16 @@ export class IinPublicApp {
   public openSeededTagResponseForE2e(keyword: string): boolean {
     const talk = this.e2eSeededTagTalks.get(String(keyword || '').trim().toLowerCase());
     if (!talk) return false;
-    this.uiManager.showTalkResponseDialog(talk as Talk, { skipAutoAnswer: true });
+    this.uiManager.showTalkResponseDialog(talk as unknown as Talk, { skipAutoAnswer: true });
     return true;
   }
 
-  private async refreshIncomingTalkClustersFromLocalGun(): Promise<void> {
+  /** One read of the list at a time; a burst of arrivals shares one more read (`coalesced`). */
+  private readonly refreshIncomingTalkClustersFromLocalGun = coalesced(async (): Promise<void> => {
     if (!this.currentUser?.id) return;
     // Read only: rows are never written back (that once made a write/refresh loop on phones).
     this.applyIncomingTalkClusters(await this.collectIncomingRows());
-  }
+  }, 1_500);
 
   /** These rows replace the shown rows with the same content; the others stay. */
   private mergeIncomingClusterIntoUi(clusters: any[]): void {
@@ -7778,7 +7592,7 @@ export class IinPublicApp {
     // to the generic conv_pair_/direct-p2p path below and the two sides end up in two different,
     // disconnected conversations that neither one ever sees the other's messages in.
     if (peerId === TECHSUPPORT_ROOT_USER_ID || this.currentUser.id === TECHSUPPORT_ROOT_USER_ID) {
-      return this.ensureSupportConversationRecord(peerId, peerName);
+      return this.techSupportRuntime.ensureConversation(peerId, peerName);
     }
     const conversations = getMyConversations();
     const existing = Object.entries(conversations).find(
@@ -7804,86 +7618,7 @@ export class IinPublicApp {
   }
 
   private async ingestConversationRecords(conversations: any[]): Promise<void> {
-    if (!this.currentUser) return;
-
-    for (const conversationData of conversations) {
-      // Gun stores otherUserId/otherUserName; legacy or other sources may use userId1/userId2
-      const otherUserId =
-        conversationData.otherUserId ??
-        (conversationData.userId1 === this.currentUser.id
-          ? conversationData.userId2
-          : conversationData.userId1);
-      const otherUserName =
-        conversationData.otherUserName ??
-        (conversationData.userId1 === this.currentUser.id
-          ? conversationData.userName2
-          : conversationData.userName1);
-
-      // Never ingest a conversation whose other participant resolves to the local user.
-      // A content-collision (two authors, identical content-addressed talkId) can produce
-      // a `conv_<a>_<b>_<talkId>` record whose participants array, read back from the
-      // shared Gun node, leaves otherUserId ambiguous; guarding self here keeps the user
-      // out of their own contacts list.
-      if (!otherUserId || otherUserId === this.currentUser.id) continue;
-
-      let resolvedOtherUserName = otherUserName ?? 'Unknown';
-      if (
-        !resolvedOtherUserName ||
-        resolvedOtherUserName === 'Unknown' ||
-        resolvedOtherUserName === 'Someone'
-      ) {
-        // A display name is not worth holding a conversation open for: opening a DM used to wait
-        // here on hub/Gun lookups with no overall bound (gui-responsiveness-audit.md F2). The
-        // placeholder stays if neither answers within the budget; the record updates later.
-        const lookupName = async (): Promise<string | undefined> => {
-          try {
-            const publicUser = await this.gunService.getPublicUser(otherUserId);
-            if (publicUser?.stageName) return publicUser.stageName;
-          } catch {
-            /* try the full record */
-          }
-          try {
-            return (await this.userService.getUser(otherUserId))?.stageName || undefined;
-          } catch {
-            return undefined;
-          }
-        };
-        const found = await Promise.race([
-          lookupName(),
-          new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 2_500)),
-        ]);
-        if (found) resolvedOtherUserName = found;
-      }
-
-      this.uiManager.addNewConversation({
-        conversationId: conversationData.conversationId,
-        otherUserId,
-        otherUserName: resolvedOtherUserName,
-        talkId: conversationData.talkId,
-        relatedTalkIds: conversationData.relatedTalkIds,
-        relatedTalkIdsJson: conversationData.relatedTalkIdsJson,
-        respondedByBot: conversationData.respondedByBot,
-        supportChannel: conversationData.supportChannel,
-        transportMode:
-          conversationData.transportMode ?? this.conversationService.getTransportMode(),
-        transportFallbackReason: conversationData.transportFallbackReason,
-        dealEligible: conversationData.dealEligible === true,
-        ...(conversationData.matchScore !== undefined ? { matchScore: conversationData.matchScore } : {}),
-        ...(conversationData.matchTotal !== undefined ? { matchTotal: conversationData.matchTotal } : {}),
-      });
-
-      if (typeof conversationData.dealConfirmedByJson === 'string') {
-        try {
-          const dealConfirmedBy = JSON.parse(conversationData.dealConfirmedByJson);
-          if (Array.isArray(dealConfirmedBy)) {
-            const mergedConfirmations = this.uiManager.applyDealConfirmedBy(conversationData.conversationId, dealConfirmedBy);
-            this.maybeFinalizeConfirmedDeal(mergedConfirmations, otherUserId, conversationData.conversationId);
-          }
-        } catch {
-          /* malformed sync payload — ignore, next sync tick will retry */
-        }
-      }
-    }
+    await this.conversationProjectionEffects.ingestRecords(conversations);
   }
 
   private subscribeToUserConversations(): void {
@@ -7904,32 +7639,70 @@ export class IinPublicApp {
     if (!this.currentUser || this.conversationPreviewUnsubscribers.has(conversationId)) return;
     const conversation = this.uiManager.getMyConversations()[conversationId];
     if (!conversation?.otherUserId) return;
-    const unsubscribe = this.conversationService.subscribeToMessages(
+    let disposed = false;
+    let unsubscribe: () => void = () => undefined;
+    this.conversationPreviewUnsubscribers.set(conversationId, () => {
+      disposed = true;
+      unsubscribe();
+    });
+    const subscribe = () => {
+      if (disposed || !this.currentUser) return;
+      unsubscribe = this.conversationService.subscribeToMessages(
+        conversationId,
+        (messages) => {
+          // Support/device-sync compatibility records still enter the graph here. Ordinary direct
+          // DMs are already graph events before this live notification fires (idempotent either way).
+          if (conversationId.startsWith('conv_support_')) {
+            this.recordConversationMessagesInGraph(conversationId, String(conversation.otherUserId), messages);
+          }
+          this.uiManager.syncConversationMessageSummary(conversationId, messages, this.currentUser!.id);
+          void this.deviceSyncService.enqueueMessagesForConversation(
+            conversationId,
+            this.currentUser!.pub || this.currentUser!.id,
+            messages.map((message: any): SyncedMessage => ({
+              id: String(message.id),
+              senderId: String(message.senderId),
+              text: String(message.text ?? ''),
+              timestamp: (message.timestamp instanceof Date ? message.timestamp : new Date(message.timestamp)).toISOString(),
+              ...(message.talkId ? { talkId: String(message.talkId) } : {}),
+              ...(message.channel ? { channel: message.channel } : {}),
+            })),
+          ).catch(() => {});
+        },
+        this.currentUser.id,
+        conversation.otherUserId,
+      );
+    };
+    if (conversationId.startsWith('conv_support_')) {
+      subscribe();
+      return;
+    }
+    void this.migrateLegacyOrdinaryMessageHistory(conversationId, String(conversation.otherUserId))
+      .catch((error) => console.warn('[graph] legacy DM cutover deferred:', error))
+      .finally(subscribe);
+  }
+
+  /** Compatibility importer for support/device-sync batches; ordinary DMs write the graph directly. */
+  private recordConversationMessagesInGraph(conversationId: string, otherUserId: string, messages: readonly any[]): void {
+    this.conversationProjectionEffects.recordConversationMessages(
       conversationId,
-      (messages) => {
-        this.uiManager.syncConversationMessageSummary(conversationId, messages, this.currentUser!.id);
-        // Runs continuously in the background for every conversation (not just the currently
-        // open thread), so this is the one place that reliably observes every message this
-        // device ever decrypts for any of its own conversations — see WebDeviceSyncService's
-        // own doc comment for why the `messages` device-sync category needs plaintext (already
-        // decrypted here) rather than raw Gun ciphertext.
-        void this.deviceSyncService.enqueueMessagesForConversation(
-          conversationId,
-          this.currentUser!.pub || this.currentUser!.id,
-          messages.map((message: any): SyncedMessage => ({
-            id: String(message.id),
-            senderId: String(message.senderId),
-            text: String(message.text ?? ''),
-            timestamp: (message.timestamp instanceof Date ? message.timestamp : new Date(message.timestamp)).toISOString(),
-            ...(message.talkId ? { talkId: String(message.talkId) } : {}),
-            ...(message.channel ? { channel: message.channel } : {}),
-          })),
-        ).catch(() => {});
-      },
-      this.currentUser.id,
-      conversation.otherUserId,
+      otherUserId,
+      messages,
     );
-    this.conversationPreviewUnsubscribers.set(conversationId, unsubscribe);
+  }
+
+  /** Import every pre-cutover plaintext row before deleting that conversation's old cache. */
+  private migrateLegacyOrdinaryMessageHistory(conversationId: string, otherUserId: string): Promise<void> {
+    return this.conversationProjectionEffects.migrateLegacyHistory(conversationId, otherUserId);
+  }
+
+  /** Serialized graph write shared by live delivery, mailbox ingestion, and legacy import. */
+  private writeConversationMessagesToGraph(
+    conversationId: string,
+    otherUserId: string,
+    imports: Parameters<ConversationProjectionEffects['writeMessages']>[2],
+  ): Promise<void> {
+    return this.conversationProjectionEffects.writeMessages(conversationId, otherUserId, imports);
   }
 
   /**
@@ -7937,37 +7710,13 @@ export class IinPublicApp {
    * WebDeviceSyncService's one-time backfill at link/sync-activation time (see
    * `backfillExistingDataToPeer`). Wraps the ongoing `subscribeToMessages` API — the only message
    * read surface `WebConversationService` exposes — in a promise that resolves on its first
-   * callback firing rather than duplicating GunMessageStore's decrypt logic here.
+   * callback firing so the same graph-backed read path serves device sync too.
    */
   private snapshotLocalMessagesForSync(conversationId: string, otherUserId: string): Promise<SyncedMessage[]> {
-    return new Promise((resolve) => {
-      if (!this.currentUser) {
-        resolve([]);
-        return;
-      }
-      let settled = false;
-      const finish = (messages: SyncedMessage[]) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        unsubscribe();
-        resolve(messages);
-      };
-      const timer = setTimeout(() => finish([]), 5_000);
-      const unsubscribe = this.conversationService.subscribeToMessages(
-        conversationId,
-        (messages) => finish(messages.map((message: any): SyncedMessage => ({
-          id: String(message.id),
-          senderId: String(message.senderId),
-          text: String(message.text ?? ''),
-          timestamp: (message.timestamp instanceof Date ? message.timestamp : new Date(message.timestamp)).toISOString(),
-          ...(message.talkId ? { talkId: String(message.talkId) } : {}),
-          ...(message.channel ? { channel: message.channel } : {}),
-        }))),
-        this.currentUser.id,
-        otherUserId,
-      );
-    });
+    return this.conversationProjectionEffects.snapshotLocalMessages(
+      conversationId,
+      otherUserId,
+    ) as Promise<SyncedMessage[]>;
   }
 
   /**
@@ -8019,1672 +7768,378 @@ export class IinPublicApp {
     );
   }
 
+  private roomSessionState(): RoomSessionState {
+    return {
+      currentRoomId: this.currentChatroomId,
+      travelModeActive: this.travelModeActive,
+      travelHomeRoomId: this.travelHomeChatroomId,
+      travelRoomId: this.travelChatroomId,
+      travelNearbyPoint: this.travelNearbyPoint,
+      pendingNearbyTravel: this.pendingNearbyTravel,
+    };
+  }
+
+  private commitRoomSessionState(state: RoomSessionState): void {
+    this.currentChatroomId = state.currentRoomId;
+    this.travelModeActive = state.travelModeActive;
+    this.travelHomeChatroomId = state.travelHomeRoomId;
+    this.travelChatroomId = state.travelRoomId;
+    this.travelNearbyPoint = state.travelNearbyPoint;
+    this.pendingNearbyTravel = state.pendingNearbyTravel;
+  }
+
+  private subscribeRoomSession(roomId: string): void {
+    this.subscribeToMessages(roomId);
+    this.chatroomService.subscribeToMembers(roomId, (members) => {
+      if (!this.currentUser) return;
+      this.harvestRosterEpubs(members);
+      this.observeNearbyRoomRoster(roomId, members);
+      this.uiManager.updateChatroomMembers(members, this.currentUser.id);
+      this.syncPeerMeshRoom(roomId, members);
+      this.uiManager.updateStatusBar(
+        this.currentUser.stageName,
+        this.getChatroomDisplayName(roomId),
+        this.countRoomMembers(members),
+        this.uiManager.getTotalMatches(),
+      );
+    });
+  }
+
+  private async createCustomRoom(payload: CustomRoomRequest): Promise<void> {
+    if (!this.currentUser) return;
+    if (!this.locationConfirmed || !this.currentLocation) {
+      this.uiManager.showNotification(this.uiManager.formatChatroomCreateFailed('location required'), 'error');
+      return;
+    }
+    const anchorCell = LocationPrivacy.blurLocation(this.currentLocation).region;
+    const anchor = parseAnchorCell(anchorCell);
+    const pair = this.gunService.getStoredPair();
+    if (!anchor || !pair?.pub || !pair?.priv) {
+      this.uiManager.showNotification(this.uiManager.formatChatroomCreateFailed('signing identity unavailable'), 'error');
+      return;
+    }
+    try {
+      const descriptor = await createSignedPlaceDescriptor({
+        name: payload.name,
+        placeType: payload.type,
+        ...(payload.description != null ? { description: payload.description } : {}),
+        location: { latitude: anchor.latitude, longitude: anchor.longitude },
+        pair,
+      });
+      const response = await fetchWithTimeout(`${this.getBackendApiBase()}/api/chatrooms`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: payload.name,
+          type: payload.type,
+          createdBy: this.currentUser.id,
+          anchorCell,
+          descriptor,
+          ...(payload.description != null ? { description: payload.description } : {}),
+          ...(payload.businessInfo != null ? { businessInfo: payload.businessInfo } : {}),
+        }),
+      }, 10_000);
+      const text = await response.text();
+      let created: any = null;
+      if (text) {
+        try { created = JSON.parse(text); } catch { created = null; }
+      }
+      if (!response.ok) {
+        this.showPlaceCreateRefusal(response.status, text);
+        return;
+      }
+      const createdId = String(created?.id || '').trim();
+      if (createdId) {
+        this.uiManager.upsertCustomChatroomFromServer({
+          id: createdId,
+          name: String(created?.name || payload.name),
+          type: created?.type === 'business' ? 'business' : 'custom',
+          description: String(created?.description || payload.description || ''),
+          createdBy: String(created?.createdBy || this.currentUser.id),
+          ...(created?.createdAt != null ? { createdAt: created.createdAt } : {}),
+          ...(created?.businessInfo != null || payload.businessInfo != null
+            ? { businessInfo: created?.businessInfo ?? payload.businessInfo! }
+            : {}),
+          ...(created?.location != null ? { location: created.location } : {}),
+        });
+        this.uiManager.showChatroomDetail(createdId);
+      }
+      void this.refreshCustomChatroomsFromServer().then(() => this.subscribeToAllChatroomMemberCounts());
+      this.uiManager.showNotification(this.uiManager.formatChatroomCreated(created?.name || payload.name), 'success');
+    } catch (error) {
+      this.uiManager.showNotification(this.uiManager.formatChatroomCreateFailed((error as Error).message), 'error');
+    }
+  }
+
   private setupEventHandlers(): void {
     // Handle UI events
 
-    this.uiManager.on('contactsCapChanged', () => this.scheduleContactsPrune(0));
-    this.uiManager.on('connectivitySettingsChanged', (settings: ConnectivitySettings) => {
-      const mesh = this.ensurePeerMeshService();
-      mesh?.updateForwardingSettings(settings.forwarding);
-      if (mesh) this.uiManager.updateConnectivityDiagnostics(mesh.getForwardingDiagnostics());
-      const bridge = readNearbyOfflineBridge();
-      const scope = this.activeExchangeRoomController?.getScope();
-      if (bridge && scope) bridge.setNearbyExchangeMode?.(settings.nearbyMode, scope.roomId);
-      if (settings.nearbyMode === 'off') {
-        this.nearbyOfflineService?.dispose();
-        this.nearbyOfflineService = null;
-      } else if (!this.nearbyOfflineService) {
-        const pub = this.gunService.getStoredPair()?.pub;
-        if (pub) this.initNearbyOffline(String(pub));
-      }
-      void this.applyNearbyPrivacyMode(settings).catch((error) => {
-        this.uiManager.showNotification(`Could not change nearby audience: ${(error as Error).message}`, 'error');
-      });
-      this.syncNativeBackgroundAgent();
-    });
-
-    this.uiManager.on('conversationAdded', (data: { conversationId: string }) => {
-      this.refreshStatusBar();
-      this.ensureConversationPreviewSubscription(data.conversationId);
-      void this.refreshConversationPresence();
-      const conversation = this.uiManager.getMyConversations()[data.conversationId];
-      // supportChannel excluded — see getLocalConversationsSnapshot's identical filter above for why.
-      if (conversation && conversation.supportChannel !== true && this.currentUser) {
-        void this.deviceSyncService.enqueueConversationChange(
-          this.currentUser.pub || this.currentUser.id,
-          { ...conversation, conversationId: data.conversationId },
-        ).catch(() => {});
-      }
-    });
-
-    // Spec §30.2 deal confirmation: a match on a deal-eligible (Pair-tag) talk isn't exclusive
-    // on its own (several compatible candidates can each hold an open conversation) — the
-    // talk only disables, and other open candidates get marked "no longer available" on this
-    // device, once BOTH participants have confirmed here.
-    this.uiManager.on('confirmDeal', async (data: { conversationId: string }) => {
-      if (!this.currentUser?.id) return;
-      const conversation = this.uiManager.getMyConversations()[data.conversationId] as any;
-      if (!conversation) return;
-      const dealConfirmedBy = await this.conversationService.confirmDeal(data.conversationId, this.currentUser.id);
-      const mergedConfirmations = this.uiManager.applyDealConfirmedBy(data.conversationId, dealConfirmedBy);
-      this.maybeFinalizeConfirmedDeal(mergedConfirmations, conversation.otherUserId, data.conversationId);
-    });
-
-    this.uiManager.on('updateTalkFilters', async (filters: any) => {
-      if (!this.currentUser) return;
-      this.currentUser.talkFilters = filters;
-      this.writeCachedUser(this.currentUser);
-      try {
-        await this.userService.updateTalkFilters(this.currentUser.id, filters);
-      } catch (error) {
-        console.warn('Failed to persist talk filters:', error);
-      }
-    });
-
-    this.uiManager.on('setCreditVisibility', async (data: { visible: boolean }) => {
-      if (!this.currentUser) return;
-      this.currentUser.reputation.isHidden = !data.visible;
-      try {
-        await this.userService.updateReputationVisibility(this.currentUser.id, !data.visible);
-      } catch (error) {
-        console.warn('Failed to persist credit visibility:', error);
-      }
-    });
-
-    this.uiManager.on(
-      'saveKnownPerson',
-      async (data: { userId: string; labels: any[]; nickname?: string; customLabel?: string; rating?: number; notes?: string }) => {
-        if (!this.currentUser) return;
-        try {
-          const extras = {
-            ...(data.customLabel ? { customLabel: data.customLabel } : {}),
-            ...(typeof data.rating === 'number' ? { rating: data.rating } : {}),
-            ...(data.notes ? { notes: data.notes } : {}),
-          };
-          const existing = this.currentUser.knownPeople?.find((known) => known.userId === data.userId);
-          const target = await this.userService.getUser(data.userId);
-          if (existing?.identityPub && target.pub && existing.identityPub !== target.pub) {
-            throw new Error('Contact identity key changed; remove and verify the contact before adding again');
-          }
-          const liveIdentityPub = listP2PSessions().find((session) => session.getOtherUserId() === data.userId)?.otherPub;
-          const identityPub = existing?.identityPub ?? target.pub ?? liveIdentityPub;
-          if (!identityPub) throw new Error('Cannot add Contact until the peer identity is verified');
-          const identityEpub = existing?.identityEpub ?? target.epub;
-          await this.userService.addKnownPerson(
-            this.currentUser.id,
-            data.userId,
-            data.labels,
-            data.nickname,
-            {
-              ...extras,
-              identityPub,
-              ...(identityEpub ? { identityEpub } : {}),
-            },
-          );
-          const pair = this.gunService.getStoredPair();
-          if (pair?.pub && pair?.priv && target.pub) {
-            const friendMark = await createSignedFriendMark({
-              markerUserId: this.currentUser.id,
-              targetUserId: data.userId,
-              targetPub: target.pub,
-              active: data.labels.includes('friend'),
-              pair,
-            });
-            await this.userService.setFriendMark(friendMark);
-          }
-          const currentEntry = this.currentUser.knownPeople?.find((known) => known.userId === data.userId);
-          if (currentEntry) {
-            currentEntry.identityPub = identityPub;
-            if (identityEpub) currentEntry.identityEpub = identityEpub;
-            currentEntry.identityPinnedAt ??= new Date();
-          }
-          // "Block is a status, not a one-time notification" — a contact added or relabeled
-          // into a group scope this account already shared a block with catches up now.
-          void this.resendSharedBlockSignalsToNewContact({
-            userId: data.userId,
-            labels: data.labels,
-            addedAt: new Date(),
-            ...extras,
-          }).catch((err) => console.warn('[BlockSignal] catch-up on saveKnownPerson failed:', err));
-        } catch (error) {
-          console.warn('Failed to save known person:', error);
+    registerConnectivityEventHandlers({
+      ui: this.uiManager,
+      pruneContacts: () => this.scheduleContactsPrune(0),
+      applySettings: async (settings) => {
+        const mesh = this.ensurePeerMeshService();
+        mesh?.updateForwardingSettings(settings.forwarding);
+        if (mesh) this.uiManager.updateConnectivityDiagnostics(mesh.getForwardingDiagnostics());
+        const bridge = readNearbyOfflineBridge();
+        const scope = this.activeExchangeRoomController?.getScope();
+        if (bridge && scope) bridge.setNearbyExchangeMode?.(settings.nearbyMode, scope.roomId);
+        if (settings.nearbyMode === 'off') {
+          this.nearbyOfflineService?.dispose();
+          this.nearbyOfflineService = null;
+        } else if (!this.nearbyOfflineService) {
+          const pub = this.gunService.getStoredPair()?.pub;
+          if (pub) this.initNearbyOffline(String(pub));
         }
-      },
-    );
-
-    this.uiManager.on('submitPeerReview', async (data: { userId: string; rating: number }) => {
-      try {
-        await this.userService.submitPeerReview(data.userId, data.rating);
-      } catch (error) {
-        console.warn('Failed to submit peer review:', error);
-      }
-    });
-
-    this.uiManager.on('vouchAgeVerified', async (data: { userId: string }) => {
-      try {
-        await this.userService.vouchAgeVerified(data.userId);
-        this.uiManager.showNotification(this.uiManager.formatAgeVoteSubmitted(), 'success');
-      } catch (error) {
-        console.warn('Failed to vouch age:', error);
-      }
-    });
-
-    this.uiManager.on(
-      'setUserBlocked',
-      async (data: {
-        userId: string;
-        blocked: boolean;
-        notify?: { groupId: string; recipientUserIds: string[] };
-      }) => {
-        if (!this.currentUser) return;
-        try {
-          const blockedUserIds = data.blocked
-            ? await this.userService.blockUser(this.currentUser.id, data.userId)
-            : await this.userService.unblockUser(this.currentUser.id, data.userId);
-          this.blockStatusCache.invalidate(data.userId);
-          this.currentUser.blockedUserIds = blockedUserIds;
-          this.writeCachedUser(this.currentUser);
-          this.uiManager.adoptSessionUser(this.currentUser);
-          this.uiManager.showNotification(
-            this.uiManager.formatUserBlockChanged(data.blocked),
-            'success',
-          );
-          // Opt-in friend-circle notification (src/shared/block-signal.ts) — the UI layer
-          // already resolved which group and current members to notify; skipped entirely
-          // when the blocker declined or when unblocking.
-          if (data.blocked && data.notify && data.notify.recipientUserIds.length > 0) {
-            const { groupId, recipientUserIds } = data.notify;
-            void this.fanOutBlockSignal(data.userId, groupId, recipientUserIds).catch((err) => {
-              console.warn('[BlockSignal] fan-out failed:', err);
-            });
-          }
-        } catch (error) {
-          console.warn('Failed to update block state:', error);
-        }
-      },
-    );
-
-    // Handle stage name changes
-    this.uiManager.onStageNameChange = async (userId: string, newStageName: string) => {
-      try {
-        await this.userService.updateStageName(userId, newStageName);
-
-        // Update current user object. The local write above is the save: confirm now and
-        // publish to the hub in the background (gui-responsiveness-audit.md F3 — this used to
-        // wait ~13.5 s for the hub on a hung network before saying anything).
-        if (this.currentUser && this.currentUser.id === userId) {
-          this.currentUser.stageName = newStageName;
-          this.writeCachedUser(this.currentUser);
-          // Refresh the UI to show the new name
-          this.uiManager.showMainInterface(this.currentUser);
-          this.refreshStatusBar();
-
-          // Nearby: my card carries my name; reissue it and tell the nearest person now.
-          this.nearbyV3?.refresh();
-          // Update the stage name in the current Place so others can see it
-          const roomId = this.currentChatroomId;
-          if (roomId && !hasNoHubRoster(roomId)) {
-            const gun = this.gunService.getGun();
-            gun.get('chatrooms').get(roomId).get('users').get(userId).put({
-              stageName: newStageName,
-            });
-            // Restart the membership heartbeat with the new name — its ~30s beats re-put the
-            // member record with the name captured at heartbeat start and would otherwise
-            // clobber this write back to the old name (peers' rosters then stay stale forever).
-            this.chatroomService.refreshMembershipStageName(roomId, userId, newStageName);
-          }
-          const pair = this.gunService.getStoredPair();
-          const published = { ...this.currentUser };
-          void (async () => {
-            await this.userService.syncPublicUserForRelay({
-              ...published,
-              ...(pair?.pub ? { pub: pair.pub } : {}),
-              ...(pair?.epub ? { epub: pair.epub } : {}),
-            });
-            await this.renderSupportGreeting({ notify: false });
-            if (roomId && !hasNoHubRoster(roomId)) {
-              await fetchWithTimeout(
-                `${this.getBackendApiBase()}/api/chatrooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(userId)}`,
-                {
-                  method: 'PATCH',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ stageName: newStageName, lastSeen: new Date().toISOString() }),
-                },
-              ).catch(() => undefined);
-            }
-          })().catch((error) => console.warn('Publishing the new stage name failed (kept locally):', error));
-        }
-
-        this.uiManager.showNotification(this.uiManager.formatStageNameUpdated(), 'success');
-      } catch (error) {
-        console.error('Failed to update stage name:', error);
-        throw error;
-      }
-    };
-
-    this.uiManager.onProfileChange = async (
-      userId: string,
-      updates: {
-        headshot?: string;
-        languages: string[];
-        profile: Array<{ id: string; question: string; answer: string; isAuto: boolean; answeredAt: Date }>;
-        interests: Tag[];
-      },
-    ) => {
-      const previousUser = this.currentUser;
-      try {
-        // Apply the change at once (local-first); the writes below take up to ~1 s even locally,
-        // and the screen used to wait for them (gui-responsiveness-audit.md F3).
-        if (previousUser && previousUser.id === userId) {
-          const applied: User = {
-            ...previousUser,
-            languages: updates.languages,
-            profile: updates.profile,
-            interests: updates.interests,
-            ...(updates.headshot ? { headshot: updates.headshot } : {}),
-          };
-          if (!updates.headshot) delete (applied as Partial<User>).headshot;
-          this.currentUser = applied;
-          this.uiManager.showMainInterface(applied);
-        }
-        // Start from the user already in memory: re-reading it from Gun cost up to 8 s per
-        // missing sub-record before the save even began.
-        const updatedUser = await this.userService.updateProfileFoundation(
-          userId,
-          updates,
-          previousUser?.id === userId ? previousUser : undefined,
-        );
-        if (this.currentUser && this.currentUser.id === userId) {
-          // A name change can finish while this profile save is in flight. Keep the latest
-          // session fields instead of replacing them with the snapshot captured at entry.
-          this.currentUser = {
-            ...this.currentUser,
-            languages: updatedUser.languages,
-            profile: updatedUser.profile,
-            interests: updatedUser.interests,
-            ...(updatedUser.headshot ? { headshot: updatedUser.headshot } : {}),
-          };
-          if (!updatedUser.headshot) delete (this.currentUser as Partial<User>).headshot;
-          this.writeCachedUser(this.currentUser);
-          this.uiManager.showMainInterface(this.currentUser);
-          this.refreshStatusBar();
-        }
-        this.uiManager.showNotification(this.uiManager.formatProfileUpdated(), 'success');
-      } catch (error) {
-        console.error('Failed to update profile foundation:', error);
-        // Not saved: put back what was there, so the screen does not claim a change that failed.
-        if (previousUser && this.currentUser?.id === userId) {
-          this.currentUser = {
-            ...this.currentUser,
-            languages: previousUser.languages,
-            profile: previousUser.profile,
-            interests: previousUser.interests,
-            ...(previousUser.headshot ? { headshot: previousUser.headshot } : {}),
-          };
-          if (!previousUser.headshot) delete (this.currentUser as Partial<User>).headshot;
-          this.uiManager.showMainInterface(this.currentUser);
-        }
-        throw error;
-      }
-    };
-
-    // Handle "Send Talk" button click on user - now opens conversation if exists
-    this.uiManager.on('sendTalkToUser', async (data: { userId: string }) => {
-      console.log('👤 User clicked:', data.userId);
-
-      // Check if conversation exists with this user
-      const conversations = getMyConversations();
-      const existingEntry = Object.entries(conversations).find(
-        ([, conv]: [string, any]) => conv?.otherUserId === data.userId,
-      );
-
-      if (existingEntry) {
-        const [conversationId] = existingEntry;
-        console.log('💬 Opening existing conversation:', conversationId);
-        this.uiManager.showConversationDetail(conversationId);
-      } else {
-        // No conversation yet - show notification
-        this.uiManager.showNotification(
-          this.uiManager.formatMatchToStartConversation(),
-          'info',
-        );
-      }
-    });
-
-    this.uiManager.on(
-      'createTalk',
-      async (
-        talkData: Partial<Talk> & {
-          selfAnswers?: Array<{ questionId: string; answerId: string }>;
-          mediaFile?: File;
-          // docs/TODO.md §Y1 — set only when the Talk Editor was opened on a copied-but-not-
-          // yet-owned talk and the user made a real content edit. Routes through the same
-          // revise-mints-new-id + originalAuthorId-transfer path §V built for DM shorthand,
-          // instead of an ordinary from-scratch talk.
-          reviseSourceTalk?: Talk;
-        },
-      ) => {
-      try {
-        console.log('📝 Creating talk:', talkData);
-
-        // Optional media: upload the file to IPFS and attach it so the link is auto-shared
-        // to each matcher. Bytes never ride the talk broadcast — only the link does.
-        const { mediaFile, reviseSourceTalk, ...talkFields } = talkData;
-        let ipfsAttachments = talkFields.ipfsAttachments;
-        if (mediaFile) {
-          this.uiManager.showNotification(this.uiManager.formatMediaShareUploading(mediaFile.name), 'info');
-          const pendingTalkId = `talk-media:${this.currentUser!.id}:${Date.now()}`;
-          const attachment = await this.publishMediaFileToIpfs(mediaFile, pendingTalkId);
-          ipfsAttachments = [...(ipfsAttachments ?? []), attachment];
-        }
-
-        // TODO §X: blurred by default (docs/TODO.md) — never the precise coordinate.
-        const authorLocation = this.confirmedLocationForTalks();
-
-        // Create the talk
-        const talk = reviseSourceTalk
-          ? await this.talkService.createTalk({
-              ...buildRevisedTalkDraft(reviseSourceTalk, talkFields.questions ?? [], this.currentUser!.id, {
-                ...(talkFields.title !== undefined ? { title: talkFields.title } : {}),
-                ...(talkFields.type !== undefined ? { type: talkFields.type } : {}),
-                ...(talkFields.language !== undefined ? { language: talkFields.language } : {}),
-                ...(talkFields.tags !== undefined ? { tags: talkFields.tags } : {}),
-                ...(talkFields.isAdult !== undefined ? { isAdult: talkFields.isAdult } : {}),
-                ...(talkFields.expiresAt !== undefined ? { expiresAt: talkFields.expiresAt } : {}),
-                ...(talkFields.locationRadiusMiles !== undefined ? { locationRadiusMiles: talkFields.locationRadiusMiles } : {}),
-                ...(talkFields.matchThreshold !== undefined ? { matchThreshold: talkFields.matchThreshold } : {}),
-                ...(talkFields.collectionImportance !== undefined ? { collectionImportance: talkFields.collectionImportance } : {}),
-              }),
-              ...(ipfsAttachments ? { ipfsAttachments } : {}),
-              ...(authorLocation ? { authorLocation } : {}),
-            })
-          : await this.talkService.createTalk({
-              ...talkFields,
-              ...(ipfsAttachments ? { ipfsAttachments } : {}),
-              authorId: this.currentUser!.id,
-              ...(authorLocation ? { authorLocation } : {}),
-            });
-
-        if (reviseSourceTalk) {
-          this.uiManager.applyTalkRevisionPolicy(reviseSourceTalk.id);
-        }
-
-        if (Array.isArray(talk.ipfsAttachments) && talk.ipfsAttachments.length > 0) {
-          await this.ensureContentNodeInitialized();
-          this.contentNodeService.pinTalkAttachments(talk.id, talk.ipfsAttachments);
-        }
-
-        console.log('✅ Talk created:', talk);
-
-        // Phase E: ledger hook — TALK_CREATED
-        this.ledgerEmit(InteractionKind.TALK_CREATED, {
-          talkId: talk.id,
-          title: talk.title,
-          type: talk.type,
-          language: talk.language,
-        });
-
-        this.uiManager.saveCreatedTalk(talk, {
-          selfAnswers: talkData.selfAnswers ?? [],
-        });
-
-        // Deliver to the current room over mesh — fire-and-forget. deliverTalkToReceiversOverMesh
-        // already treats delivery as eventually-consistent (its own flood/ack retry loop falls
-        // back to an encrypted mailbox for any recipient that doesn't ACK in time — see its own
-        // doc comments), so awaiting it here only meant the "talk created" success notification
-        // sat blocked for however long that retry loop took, up to ~9s+ of pure ack-waiting per
-        // room member before this even reaches the mailbox fallback. The talk is already
-        // genuinely created and saved locally the moment createTalk() above resolved; delivering
-        // it to the room is a background concern, not a precondition for reporting success.
-        const wantSendToChatroom = (talkData as { sendToChatroom?: boolean }).sendToChatroom !== false;
-        const chatroomId = this.chatroomService.getCurrentChatroomId();
-        if (chatroomId && wantSendToChatroom) {
-          recordTalksBroadcastInRoom(chatroomId, [talk.id], Object.keys(getMyTalks()));
-          const releaseInFlight = this.markTalkBroadcastsInFlight([talk.id]);
-          void (async () => {
-            const receivers = await this.resolveBroadcastReceivers(
-              chatroomId,
-              this.uiManager.getCurrentChatroomMembers(),
-            );
-            await this.deliverTalkToReceiversOverMesh(talk.id, talk, receivers);
-            console.log('📢 Talk broadcasted to chatroom:', chatroomId);
-          })().catch((error) => {
-            console.warn('Background talk broadcast failed (non-fatal — talk is already saved):', error);
-          }).finally(releaseInFlight);
-        }
-
-        let createdMode: 'sent' | 'saved-only' | 'needs-room' = 'sent';
-        if (!wantSendToChatroom) {
-          createdMode = 'saved-only';
-        } else if (!chatroomId) {
-          createdMode = 'needs-room';
-        }
-        this.uiManager.showNotification(this.uiManager.formatTalkCreated(createdMode), 'success');
-      } catch (error) {
-        console.error('Failed to create talk:', error);
-        this.uiManager.showNotification(this.uiManager.formatTalkCreateFailed((error as Error).message), 'error');
-      }
-    });
-
-    // docs/TODO.md §V — Auto Linear Capture: a DM capture session just closed (terminator
-    // line, or any non-captured message sent while one was active). Assemble whatever was
-    // gathered into a real Talk — a new draft in the plain DM thread, or an appended question
-    // on the existing talk if this session started inside that talk's thread. Deliberately
-    // does NOT auto-broadcast to the current chatroom (unlike the Talk Editor's `createTalk`
-    // handler above) — FR-TK-7's own wording is "a linear talk draft ... to reuse and
-    // broadcast later," not immediately, and a DM capture has no chatroom context to begin
-    // with.
-    this.uiManager.on(
-      'finalizeCaptureSession',
-      async (data: { conversationId: string; scopeTalkId: string | undefined; lines: string[] }) => {
-        try {
-          const authorLocation = this.confirmedLocationForTalks();
-
-          if (data.scopeTalkId) {
-            // Append case: extend the existing talk's question chain, then mint a new talk
-            // (editing-mints-a-new-id policy) and retire the predecessor per the user's
-            // delete/keep-disabled preference.
-            const oldTalk = await this.talkService.getTalk(data.scopeTalkId);
-            if (!oldTalk) return;
-            const appended = FlowCapture.buildCapturedQuestions(data.lines, oldTalk.questions.length);
-            if (appended.length === 0) return;
-            const mergedQuestions = TalkAutofix.fix({
-              ...oldTalk,
-              questions: [...oldTalk.questions, ...appended],
-            }).talk.questions;
-            const draft = buildRevisedTalkDraft(oldTalk, mergedQuestions, this.currentUser!.id);
-            const newTalk = await this.talkService.createTalk({
-              ...draft,
-              ...(authorLocation ? { authorLocation } : {}),
-            });
-            this.uiManager.saveCreatedTalk(newTalk, { selfAnswers: [] });
-            this.uiManager.applyTalkRevisionPolicy(data.scopeTalkId);
-            this.uiManager.showNotification(this.uiManager.formatCaptureTalkAppended(), 'success');
-          } else {
-            // New-draft case: the plain DM thread.
-            const assembled = FlowCapture.assembleCapturedTalk(data.lines);
-            if (!assembled) return;
-            const newTalk = await this.talkService.createTalk({
-              ...assembled,
-              authorId: this.currentUser!.id,
-              ...(authorLocation ? { authorLocation } : {}),
-            });
-            this.uiManager.saveCreatedTalk(newTalk, { selfAnswers: [] });
-            this.uiManager.showNotification(this.uiManager.formatCaptureTalkCreated(), 'success');
-          }
-        } catch (error) {
-          console.error('Failed to finalize captured talk:', error);
-          this.uiManager.showNotification(this.uiManager.formatTalkCreateFailed((error as Error).message), 'error');
-        }
-      },
-    );
-
-    this.uiManager.on(
-      'startMatchCollection',
-      (data: { label?: string; scopeId?: string }) => {
-        const scopeId = String(data.scopeId || this.chatroomService.getCurrentChatroomId() || '').trim();
-        if (!scopeId) return;
-        setMatchCollectionEnabled(true);
-        const point = this.nearbyPublicPoint();
-        startMatchCollectionSession({
-          label: String(data.label || this.uiText('matchCollectionDefaultLabel')),
-          scopeId,
-          talkIds: this.uiManager.getBroadcastableTalkIds(),
-          ...(point ? { point } : {}),
-        });
+        await this.applyNearbyPrivacyMode(settings);
         this.syncNativeBackgroundAgent();
-        this.uiManager.showChatroomList();
-        this.uiManager.showNotification(this.uiText('matchCollectionStarted'), 'success');
       },
-    );
-    this.uiManager.on('endMatchCollection', () => {
-      setMatchCollectionEnabled(false);
-      if (!endMatchCollectionSession()) return;
-      this.syncNativeBackgroundAgent();
-      this.uiManager.showChatroomList();
-      this.uiManager.showNotification(this.uiText('matchCollectionEnded'), 'success');
-    });
-    this.uiManager.on('matchCollectionSettingChanged', (data: { enabled?: boolean }) => {
-      const enabled = data.enabled === true;
-      setMatchCollectionEnabled(enabled);
-      if (enabled) this.ensureMatchCollectionSession(this.chatroomService.getCurrentChatroomId());
-      else endMatchCollectionSession();
-      this.syncNativeBackgroundAgent();
-    });
-    this.uiManager.on('broadcastMatchCollection', () => {
-      this.uiManager.broadcastTalksFromCurrentRoom();
-    });
-    this.uiManager.on('reviewMatchCollection', (data: { sessionId?: string }) => {
-      const sessionId = String(data.sessionId || '').trim();
-      if (!sessionId) return;
-      showMatchCollectionReviewDialog({
-        sessionId,
-        text: (key) => this.uiText(key),
-        openPerson: (peerId) => this.uiManager.openUserConversationFirst(peerId, peerId),
-      });
+      setMatchCollection: (enabled) => {
+        setMatchCollectionEnabled(enabled);
+        if (enabled) this.ensureMatchCollectionSession(this.chatroomService.getCurrentChatroomId());
+        else endMatchCollectionSession();
+        this.syncNativeBackgroundAgent();
+      },
     });
 
-    // Broadcast broadcastable OUT talks: server register + Gun announce (current chatroom only)
-    this.uiManager.on(
-      'broadcastTalk',
-      async (data: {
-        chatroomId: string;
-        members: Array<{ userId: string; stageName: string }>;
-        talkIds?: string[];
-        /** docs/TODO.md §W Gap 1: per-talk narrower receiver list, when the caller has one. */
-        talkReceiverIds?: Record<string, string[]>;
-        broadcastTargetTags?: string[];
-        broadcastMaxDistanceMiles?: number;
-        automatic?: boolean;
-        /** Background catch-up to a newly linked same-room peer: no toasts, no bulk-ack change. */
-        catchUp?: boolean;
-      }) => {
-        let releaseInFlight = (): void => {};
-        try {
-          const chatroomId = data.chatroomId || this.chatroomService.getCurrentChatroomId();
-          if (!chatroomId || !this.currentUser) {
-            this.uiManager.showNotification(this.uiManager.formatBroadcastNoChatroom(), 'error');
-            return;
-          }
-          const broadcastableIds = Array.isArray(data.talkIds) && data.talkIds.length > 0
-            ? data.talkIds
-            : this.uiManager.getBroadcastableTalkIds();
-          console.log(`📢 broadcastTalk: ${broadcastableIds.length} broadcastable ids, members=${data.members?.length ?? 0}`);
-          if (broadcastableIds.length === 0) {
-            // UI already shows this notification when broadcastableCount === 0; skip duplicate to avoid double toast
-            const receivers = await this.resolveBroadcastReceivers(chatroomId, data.members ?? []);
-            this.uiManager.setBroadcastBulkAck(0, receivers.length);
-            return;
-          }
-
-          // Show the audience-confirmation modal immediately: its content (sender-omitted
-          // previews) is built entirely from localStorage/in-memory state and doesn't need
-          // receivers or talk payloads resolved first — both of those can take several
-          // seconds on a slow/real device (resolveBroadcastReceivers does a network fetch
-          // with up to a 5s timeout plus Gun-observation retries; getTalkWithRetry below is
-          // a per-talk retry loop up to 1.5s each). Blocking the modal on that work made
-          // every broadcast tap feel unresponsive for no reason — confirm first, only pay
-          // the slow cost after the user has actually said yes.
-          const previews: BroadcastAudiencePreview[] = [];
-          const previewTalkIds = new Set(broadcastableIds);
-          const senderOmittedPreviews = this.uiManager
-            .getSenderOmittedBroadcastPreviews()
-            .filter((preview) => !previewTalkIds.has(preview.talkId));
-          const audiencePreviews = [...previews, ...senderOmittedPreviews];
-          if (!data.automatic && !(await this.uiManager.confirmBroadcastAudience(audiencePreviews))) {
-            this.uiManager.showNotification(this.uiManager.formatBroadcastCancelled(), 'info');
-            return;
-          }
-          // A deliberate broadcast is what makes these Talks owed to anyone who links into this
-          // room later (catchUpPeerInActiveRoom); it never carries them into another room.
-          // (A plain Broadcast tap arrives as `automatic` — it only skips the confirm dialog.)
-          if (!data.catchUp) {
-            recordTalksBroadcastInRoom(chatroomId, broadcastableIds, Object.keys(getMyTalks()));
-            releaseInFlight = this.markTalkBroadcastsInFlight(broadcastableIds);
-          }
-
-          // Immediate feedback before the slow work below (resolving receivers, fetching
-          // talk payloads) — without this, a tap that shows nothing for a few seconds reads
-          // as "nothing happened," and the user taps Broadcast again.
-          if (!data.catchUp) this.uiManager.showNotification(this.uiManager.formatBroadcastInProgress(), 'info');
-
-          // A catch-up is owed only to the peer that just linked; the room roster would re-send the
-          // same Talk to everyone on every reconnect (OPEN-50).
-          const receivers = data.catchUp
-            ? (data.members ?? []).filter((member) =>
-              !!member.userId && member.userId !== this.currentUser!.id && member.userId !== TECHSUPPORT_ROOT_USER_ID)
-            : await this.resolveBroadcastReceivers(chatroomId, data.members ?? []);
-          const activeCollection = this.ensureMatchCollectionSession(chatroomId);
-          const collectionLocation = activeCollection
-            ? await this.matchCollectionSendLocation(chatroomId)
-            : undefined;
-          const peerPoints = activeCollection
-            ? Object.fromEntries(this.nearbyV3?.service.entries().map((entry) => [entry.card.userId, entry.card.point]) ?? [])
-            : undefined;
-          recordMatchCollectionDelivery({
-            talkIds: broadcastableIds,
-            peerIds: receivers.map((receiver) => receiver.userId),
-            ...(data.talkReceiverIds ? { talkReceiverIds: data.talkReceiverIds } : {}),
-            ...(collectionLocation ? { location: collectionLocation } : {}),
-            ...(peerPoints ? { peerPoints } : {}),
-          });
-          this.syncNativeBackgroundAgent();
-          const targetCount = receivers.length;
-          console.log(`📢 broadcastTalk: ${targetCount} receivers resolved`);
-          if (!data.catchUp) this.startNearbyBroadcastProgress(chatroomId, broadcastableIds, targetCount, receivers.map((receiver) => receiver.userId));
-          if (targetCount === 0) {
-            console.warn(
-              '⚠️ broadcastTalk: no receivers resolved (no other active members in this chatroom).',
-            );
-          }
-          let sent = 0;
-          // Resolve all talk payloads first (sync from localStorage, no awaits)
-          const talkPayloads: Array<{ tid: string; talk: Talk }> = [];
-          for (const talkId of broadcastableIds) {
-            // Prefer OUT row fullTalk (localStorage) — Gun getTalk often lags for 20 talks; skipping
-            // register + Gun put for most ids leaves Tom with a single IN cluster (e2e poll sees 1).
-            let talk = this.uiManager.getBroadcastTalkPayload(talkId);
-            if (!talk) {
-              talk = await this.talkService.getTalkWithRetry(talkId, { attempts: 15, gapMs: 100 });
-            }
-            if (!talk) { console.warn(`📢 broadcastTalk: skipping ${talkId} (no talk data)`); continue; }
-            const tid = String(talk.id || talkId);
-            talk = { ...talk, id: tid, authorId: talk.authorId || this.currentUser!.id };
-            if (this.isTalkExpiredForDelivery(talk)) {
-              console.warn(`📢 broadcastTalk: skipping ${talkId} (expired)`);
-              continue;
-            }
-            talkPayloads.push({ tid, talk: talk as Talk });
-          }
-          // Phase 1: deliver in small parallel batches (direct mesh in P2P mode, legacy HTTP in star mode).
-          // Fully sequential was very slow (20 round-trips); full parallel can spike the server.
-          const REGISTER_BATCH = 5;
-          const registeredTalkIds: string[] = [];
-          const previewByTalkId = new Map(audiencePreviews.map((p) => [p.talkId, p]));
-          const broadcastableSnapshot = new Set(broadcastableIds);
-          for (let i = 0; i < talkPayloads.length; i += REGISTER_BATCH) {
-            const batch = talkPayloads.slice(i, i + REGISTER_BATCH);
-            const batchResults = await Promise.all(
-              batch.map(async ({ tid, talk }) => {
-                if (!broadcastableSnapshot.has(tid)) return false;
-                const preview = previewByTalkId.get(tid);
-                let eligibleIds =
-                  usesMeshTalkDelivery(this.p2pRuntimeFlags) &&
-                  !preview?.previewUnavailable &&
-                  Array.isArray(preview?.eligibleReceiverIds)
-                    ? preview.eligibleReceiverIds
-                    : undefined;
-                // docs/TODO.md §W Gap 1: further narrow to receivers who don't already have
-                // this specific talk, when the caller supplied that per-talk information —
-                // fixes the room-wide "any member still needs it" batch re-attempting
-                // delivery to a receiver who already has it.
-                const perTalkReceiverIds = data.talkReceiverIds?.[tid];
-                if (perTalkReceiverIds !== undefined) {
-                  const allowed = new Set(perTalkReceiverIds);
-                  eligibleIds = (eligibleIds ?? receivers.map((r) => r.userId)).filter((id) => allowed.has(id));
-                }
-                const ok = await this.deliverTalkToReceiversOverMesh(
-                  tid,
-                  talk,
-                  receivers,
-                  eligibleIds,
-                );
-                if (ok) registeredTalkIds.push(tid);
-                return ok;
-              }),
-            );
-            sent += batchResults.filter(Boolean).length;
-          }
-          const broadcastableNowForGun = new Set(registeredTalkIds);
-          // Phase E: ledger hook — TALK_BROADCAST (one event per broadcasted talk)
-          for (const { tid } of talkPayloads.filter(({ tid }) => broadcastableNowForGun.has(tid))) {
-            this.ledgerEmit(InteractionKind.TALK_BROADCAST, {
-              talkId: tid,
-              recipientCount: sent,
-              chatroomIds: [chatroomId],
-            });
-          }
-
-          if (data.catchUp) {
-            console.info(`[catch-up] sent ${broadcastableIds.length} talk(s) to ${sent}/${targetCount} newly linked peer(s) in ${chatroomId}`);
-          } else {
-            this.uiManager.setBroadcastBulkAck(sent, targetCount);
-            this.uiManager.showNotification(this.uiManager.formatBroadcastSent(sent, targetCount), 'success');
-          }
-        } catch (error) {
-          console.error('Broadcast talks failed:', error);
-          this.uiManager.showNotification(this.uiManager.formatBroadcastFailed((error as Error).message), 'error');
-        } finally {
-          releaseInFlight();
+    registerConversationSessionHandlers({
+      ui: this.uiManager,
+      conversations: this.conversationService,
+      currentUser: () => this.currentUser,
+      onConversationAdded: (conversationId) => {
+        this.refreshStatusBar();
+        this.ensureConversationPreviewSubscription(conversationId);
+        void this.refreshConversationPresence();
+        const conversation = this.uiManager.getMyConversations()[conversationId];
+        if (conversation && conversation.supportChannel !== true && this.currentUser) {
+          void this.deviceSyncService.enqueueConversationChange(
+            this.currentUser.pub || this.currentUser.id,
+            { ...conversation, conversationId },
+          ).catch(() => {});
         }
       },
-    );
-
-    // docs/TODO.md §U — broadcast a single talk to a contact group, online or not. The
-    // group-picker dialog already resolved *who* (client-side only, per-recipient); delivery
-    // reuses the exact same deliverTalkToReceiversOverMesh path every other broadcast already
-    // uses — mesh-flood to whoever's online, mailbox fallback (48h/72h TTL) for the rest —
-    // nothing new to build for the "online or not, deferred, dropped after timeout" half of
-    // the ask (docs/TODO.md §U's own research finding). No chatroomId/eligibleIds narrowing:
-    // the resolved member list already IS the intended recipient set.
-    this.uiManager.on(
-      'broadcastToContactGroup',
-      async (data: { talkId: string; members: Array<{ userId: string; stageName: string }> }) => {
-        try {
-          if (data.members.length === 0) return;
-          let talk = this.uiManager.getBroadcastTalkPayload(data.talkId);
-          if (!talk) {
-            talk = await this.talkService.getTalkWithRetry(data.talkId, { attempts: 15, gapMs: 100 });
-          }
-          if (!talk) {
-            this.uiManager.showNotification(this.uiManager.formatBroadcastFailed('talk not found'), 'error');
-            return;
-          }
-          talk = { ...talk, authorId: talk.authorId || this.currentUser!.id };
-          if (this.isTalkExpiredForDelivery(talk)) {
-            this.uiManager.showNotification(this.uiManager.formatBroadcastFailed('talk expired'), 'error');
-            return;
-          }
-          const ok = await this.deliverTalkToReceiversOverMesh(data.talkId, talk, data.members);
-          if (ok) {
-            this.ledgerEmit(InteractionKind.TALK_BROADCAST, {
-              talkId: data.talkId,
-              recipientCount: data.members.length,
-              chatroomIds: [],
-            });
-          }
-          this.uiManager.showNotification(
-            ok ? this.uiManager.formatBroadcastGroupSent() : this.uiManager.formatBroadcastFailed('delivery failed'),
-            ok ? 'success' : 'error',
-          );
-        } catch (error) {
-          console.error('Broadcast to contact group failed:', error);
-          this.uiManager.showNotification(this.uiManager.formatBroadcastFailed((error as Error).message), 'error');
-        }
+      confirmDeal: async (conversationId) => {
+        if (!this.currentUser?.id) return;
+        const conversation = this.uiManager.getMyConversations()[conversationId] as any;
+        if (!conversation) return;
+        const confirmedBy = await this.conversationService.confirmDeal(conversationId, this.currentUser.id);
+        const merged = this.uiManager.applyDealConfirmedBy(conversationId, confirmedBy);
+        this.maybeFinalizeConfirmedDeal(merged, conversation.otherUserId, conversationId);
       },
-    );
-
-    this.uiManager.on('updateTalk', async (data: Partial<Talk> & {
-      id: string;
-      title: string;
-      type: string;
-      questions: any[];
-      selfAnswers?: Array<{ questionId: string; answerId: string }>;
-    }) => {
-      try {
-        const updatedTalk = await this.talkService.updateTalk(data.id, {
-          title: data.title,
-          type: data.type as Talk['type'],
-          questions: data.questions,
-          language: data.language || 'en',
-          tags: data.tags || [],
-          ...(data.isAdult !== undefined ? { isAdult: data.isAdult } : {}),
-          ...(data.expiresAt !== undefined ? { expiresAt: data.expiresAt } : {}),
-          ...(data.locationRadiusMiles !== undefined ? { locationRadiusMiles: data.locationRadiusMiles } : {}),
-          ...(data.matchThreshold !== undefined ? { matchThreshold: data.matchThreshold } : {}),
-        });
-        if (Array.isArray(updatedTalk.ipfsAttachments) && updatedTalk.ipfsAttachments.length > 0) {
-          await this.ensureContentNodeInitialized();
-          this.contentNodeService.pinTalkAttachments(updatedTalk.id, updatedTalk.ipfsAttachments);
-        }
-        this.uiManager.saveCreatedTalk(updatedTalk, { selfAnswers: data.selfAnswers ?? [] });
-        this.uiManager.showNotification(this.uiManager.formatTalkUpdated(), 'success');
-        this.uiManager.displayTalksList();
-        // Phase F: emit TALK_SUPERSEDED so peers know this talk was revised.
-        // Since we update in-place (same ID), oldTalkId === newTalkId; the ledger
-        // captures the edit event for chatbot differential answering (REQ-CHATBOT-03).
-        this.ledgerEmit(InteractionKind.TALK_SUPERSEDED, {
-          oldTalkId: data.id,
-          newTalkId: data.id,
-        });
-      } catch (error) {
-        console.error('Failed to update talk:', error);
-        this.uiManager.showNotification(this.uiManager.formatTalkUpdateFailed((error as Error).message), 'error');
-      }
+      isBlocked: (peerId) => this.resolveBlockStatusEitherWay(peerId),
+      publishMedia: (file, conversationId) => this.publishMediaFileToIpfs(file, conversationId),
+      findOrCreate: (peerId, peerName) => this.findOrCreateDirectConversation(peerId, peerName),
+      ingestSnapshot: (records) => this.ingestConversationRecords(records),
     });
 
-    // Phase F: TALK_WITHDRAWN — emitted when user deletes or disables a talk (REQ-LEDGER-13)
-    // Grace window default: 24h (configurable via TALK_WITHDRAWN_GRACE_MS env var if available)
-    this.uiManager.on('withdrawTalk', (data: { talkId: string }) => {
-      const gracePeriodMs =
-        (typeof process !== 'undefined' && process.env && Number(process.env['TALK_WITHDRAWN_GRACE_MS']) > 0)
-          ? Number(process.env['TALK_WITHDRAWN_GRACE_MS'])
-          : 24 * 60 * 60 * 1000; // 24 hours default
-      this.ledgerEmit(InteractionKind.TALK_WITHDRAWN, {
-        talkId: data.talkId,
-        gracePeriodMs,
-      });
+    registerProfileEventHandlers({
+      ui: this.uiManager,
+      users: this.userService,
+      gun: this.gunService,
+      chatrooms: this.chatroomService,
+      blockSignals: this.blockSignalEffects,
+      blockStatus: this.blockStatusCache,
+      currentUser: () => this.currentUser,
+      setCurrentUser: (user) => { this.currentUser = user; },
+      writeCachedUser: (user) => this.writeCachedUser(user),
+      refreshStatusBar: () => this.refreshStatusBar(),
+      refreshNearby: () => { void this.nearbyRuntime.refresh(); },
+      currentRoomId: () => this.currentChatroomId,
+      backendApiBase: () => this.getBackendApiBase(),
+      renderSupportGreeting: () => this.techSupportRuntime.renderGreeting({ notify: false }),
     });
 
-    // Step 10: TALK_RETRACTED — hard retraction on delete or tag-uncheck.
-    // Emits the audit-feed event, writes the local tombstone, floods the mesh frame,
-    // and posts mailbox envelopes to all known responders (outcomes + exchanged).
-    this.uiManager.on('retractTalk', (data: { talkId: string; retractedAt: number }) => {
-      void this.handleRetractTalk(data.talkId, data.retractedAt);
-    });
-
-    this.uiManager.on(
-      'demandFullTalk',
-      async (data: {
-        talkId: string;
-        identityKeyFallback?: string;
-        callback: (fullTalk: any) => void;
-      }) => {
-        try {
-          let talk: Talk | null = null;
-          const id = (data.talkId || '').trim();
-          if (id) talk = await this.resolveMeshTalkData(id);
-          if (!talk && data.identityKeyFallback) {
-            talk = await this.loadFullTalkViaIncomingIdentity(data.identityKeyFallback);
-          }
-          data.callback(talk);
-        } catch (error) {
-          console.error('Failed to get full talk:', error);
-          data.callback(null);
-        }
+    registerTalkEventHandlers({
+      ui: this.uiManager,
+      talks: this.talkService,
+      currentUser: () => this.currentUser,
+      authorLocation: () => this.confirmedLocationForTalks(),
+      publishMediaFile: (file, talkId) => this.publishMediaFileToIpfs(file, talkId),
+      pinAttachments: async (talkId, attachments) => {
+        await this.ensureContentNodeInitialized();
+        this.contentNodeService.pinTalkAttachments(talkId, attachments);
       },
-    );
-
-    this.uiManager.on(
-      'demandFullTalkByIdentity',
-      async (data: { identityKey: string; callback: (fullTalk: any) => void }) => {
-        if (!this.currentUser?.id) {
-          data.callback(null);
-          return;
-        }
-        try {
-          const talk = await this.loadFullTalkViaIncomingIdentity(data.identityKey);
-          data.callback(talk);
-        } catch (error) {
-          console.error('demandFullTalkByIdentity failed:', error);
-          data.callback(null);
-        }
+      broadcastCreated: (talk) => {
+        const roomId = this.chatroomService.getCurrentChatroomId();
+        if (!roomId) return false;
+        const release = this.markTalkBroadcastsInFlight([talk.id]);
+        void (async () => {
+          const receivers = await this.resolveBroadcastReceivers(roomId, this.uiManager.getCurrentChatroomMembers());
+          await this.durableDelivery.talks.deliver({ talkId: talk.id, talk, receivers });
+        })().catch((error) => {
+          console.warn('Background Talk broadcast failed (Talk remains saved):', error);
+        }).finally(release);
+        return true;
       },
-    );
-
-    this.uiManager.on('loadTalkForEdit', async (data: { talkId: string }) => {
-      try {
-        // My own Talk as I last saved it: the graph's version of an edit is written a moment after
-        // the save, and reading it in between reopened the editor on the old text (stage1/05).
-        const own = getMyTalks()[data.talkId]?.fullTalk;
-        const talk = own && Array.isArray(own.questions) ? { ...own, id: data.talkId } : await this.talkService.getTalk(data.talkId);
-        if (talk) {
-          this.uiManager.showTalkEditorDialog(talk);
-        } else {
-          this.uiManager.showNotification(this.uiManager.formatTalkNotFound(), 'error');
-        }
-      } catch (error) {
-        console.error('Failed to load talk:', error);
-        this.uiManager.showNotification(this.uiManager.formatTalkLoadFailed((error as Error).message), 'error');
-      }
-    });
-
-    this.uiManager.on('needIncomingTalkClusters', () => {
-      void this.refreshIncomingTalkClustersFromLocalGun();
-    });
-
-    this.uiManager.on('needTalkStats', async (data: { talkIds: string[] }) => {
-      if (data.talkIds.length === 0) {
-        this.uiManager.setTalkStats({});
-        this.uiManager.displayTalksList();
-        return;
-      }
-      const statsMap: Record<string, { responses: number; matches: number; ignores: number }> = {};
-      // Each answer to my Talks as I decided it, from the device graph (`ix/outcome`).
-      const outcomes = this.coreRequest
-        ? await this.coreRequest({ name: 'graph.outcomes', talkIds: data.talkIds }).catch(() => ({} as Record<string, Record<string, string>>))
-        : {};
-      for (const talkId of data.talkIds) {
-        const rows = Object.values(outcomes[talkId] ?? {});
-        statsMap[talkId] = {
-          responses: rows.length,
-          matches: rows.filter((outcome) => outcome === 'matched').length,
-          ignores: rows.filter((outcome) => outcome === 'ignored').length,
-        };
-      }
-      this.uiManager.setTalkStats(statsMap);
-      // Refresh status bar so match count is shown
-      this.refreshStatusBar();
-    });
-
-    this.uiManager.on(
-      'talkCompleted',
-      async (data: { talkId: string; localTalkId?: string; answers: any[]; talkData?: any; isChatbotResponse?: boolean }) => {
-        // One at a time, but the author's key is fetched before joining the line
-        // (talk-completion-pipeline.ts; gui-responsiveness-audit.md F7).
+      emitLedger: (kind, content) => this.ledgerEmit(kind, content),
+      exchangeCurrentList: () => this.exchangeWithCurrentList(),
+      schedulePublishedExchange: () => {
+        const now = Date.now();
+        if (this.publishExchangeTimer) clearTimeout(this.publishExchangeTimer);
+        else this.publishExchangeFirstAt = now;
+        const delay = Math.min(
+          PUBLISH_EXCHANGE_SETTLE_MS,
+          Math.max(0, this.publishExchangeFirstAt + PUBLISH_EXCHANGE_MAX_WAIT_MS - now),
+        );
+        this.publishExchangeTimer = setTimeout(() => {
+          this.publishExchangeTimer = undefined;
+          this.exchangeWithCurrentList();
+        }, delay);
+      },
+      retractTalk: (talkId, retractedAt) => this.handleRetractTalk(talkId, retractedAt),
+      resolveFullTalk: (talkId) => this.resolveMeshTalkData(talkId),
+      loadFullTalkByIdentity: (identityKey) => this.loadFullTalkViaIncomingIdentity(identityKey),
+      refreshIncoming: () => this.refreshIncomingTalkClustersFromLocalGun(),
+      applyStats: (talkIds) => this.applyTalkStats(talkIds),
+      completeTalk: async (data) => {
         const authorId = String(data.talkData?.authorId || '');
         const keyReady = authorId && authorId !== this.currentUser?.id && !data.isChatbotResponse
           ? this.resolvePeerEpub(authorId, firstKeyHint(data.talkData?.authorEpub, data.talkData?.senderEpub))
           : Promise.resolve();
-        const completion = this.talkCompletions.submit(String(data.talkId || ''), keyReady, () => this.handleTalkCompleted(data));
+        const completion = this.talkCompletions.submit(
+          String(data.talkId || ''),
+          keyReady,
+          (release) => this.handleTalkCompleted(data, release),
+        );
         (globalThis as any).__iinpublic_lastTalkCompletion = completion;
-        try {
-          await completion;
-          this.syncNativeBackgroundAgent();
-        } catch (error) {
-          console.error('Failed to handle talk completion:', error);
-        }
+        await completion;
       },
+      syncBackgroundAgent: () => this.syncNativeBackgroundAgent(),
+    });
+
+    this.uiManager.on(
+      'broadcastTalk',
+      (data: {
+        chatroomId: string;
+        members: Array<{ userId: string; stageName: string }>;
+        talkIds?: string[];
+        talkReceiverIds?: Record<string, string[]>;
+        broadcastTargetTags?: string[];
+        broadcastMaxDistanceMiles?: number;
+        automatic?: boolean;
+        catchUp?: boolean;
+      }) => this.talkBroadcastEffects.broadcastRoom(data),
     );
 
     this.uiManager.on(
-      'answerQuestion',
-      async (data: { conversationId: string; questionId: string; answerId: string }) => {
-        try {
-          const result = await this.talkService.processAnswer(
-            data.conversationId,
-            data.questionId,
-            data.answerId,
-            this.currentUser!.id,
-          );
-
-          this.uiManager.updateConversation(data.conversationId, result);
-
-          if (result.isComplete) {
-            this.uiManager.showTalkCompletion(data.conversationId, result.outcome);
-          }
-        } catch (error) {
-          this.uiManager.showNotification(
-            this.uiManager.formatAnswerProcessFailed((error as Error).message),
-            'error',
-          );
-        }
-      },
+      'broadcastToContactGroup',
+      (data: { talkId: string; members: Array<{ userId: string; stageName: string }> }) =>
+        this.talkBroadcastEffects.broadcastGroup(data),
     );
 
-    this.uiManager.on('sendMessage', async (data: { conversationId: string; message: string; onPersisted?: () => void; onError?: () => void }) => {
-      try {
-        console.log('📤 Sending chatroom message');
-
-        // For now, broadcast message to the chatroom
-        const chatroomId = this.chatroomService.getCurrentChatroomId();
-        if (!chatroomId) {
-          this.uiManager.showNotification(this.uiManager.formatNotInChatroom(), 'error');
-          data.onError?.();
-          return;
-        }
-
-        // Create a simple message object
-        const message = {
-          id: `msg_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-          text: data.message,
-          senderId: this.currentUser!.id,
-          senderName: this.currentUser!.stageName,
-          timestamp: new Date().toISOString(),
-        };
-
-        const stored = await this.placeChatClient.send(chatroomId, message);
-        data.onPersisted?.();
-        // The next bounded poll dedupes this id; render immediately for responsive sending.
-        this.uiManager.displayChatroomMessage({ ...stored, isOwnMessage: true });
-
-        console.log('✅ Chatroom message sent');
-        this.uiManager.showNotification(this.uiManager.formatMessageSent(), 'success');
-      } catch (error) {
-        data.onError?.();
-        console.error('Failed to send message:', error);
-        this.uiManager.showNotification(
-          this.uiManager.formatMessageSendFailed((error as Error).message),
-          'error',
-        );
-      }
+    registerMessagingEventHandlers({
+      ui: this.uiManager,
+      chatrooms: this.chatroomService,
+      placeChat: this.placeChatClient,
+      conversations: this.conversationService,
+      currentUser: () => this.currentUser,
+      graphMessages: (conversationId) => this.currentUser?.id
+        ? this.deviceGraphHost.conversationMessages(conversationId)
+        : Promise.resolve([]),
+      recordSupportMessages: (conversationId, otherUserId, messages) =>
+        this.recordConversationMessagesInGraph(conversationId, otherUserId, messages),
+      fetchSharedAttachment: (payload, senderId) =>
+        this.maybeFetchSharedAttachmentBytes(payload, senderId),
+      handleSupportQuestion: (conversationId, id, message) =>
+        this.handleSupportQuestion(conversationId, id, message),
+      recordConversationLedger: (conversationId, id) => this.ledgerEmit(
+        InteractionKind.CONVERSATION_MSG,
+        { conversationId, messageId: id, seq: Date.now() },
+      ),
     });
 
-    // Handle conversation message loading
-    this.uiManager.on('loadConversation', async (data: { conversationId: string }) => {
-      try {
-        console.log('📖 Loading conversation:', data.conversationId);
-        const conversation = this.uiManager.getMyConversations()[data.conversationId] as any;
-        const otherUserId = conversation?.otherUserId ? String(conversation.otherUserId) : undefined;
-
-        // Subscribe to messages for this conversation (pass myUserId for prevSeen DAG tracking)
-        this.conversationService.subscribeToMessages(data.conversationId, (liveMessages) => {
-          console.log('📨 Received conversation messages:', liveMessages);
-          // A conversation this device only knows about via device-sync (see
-          // WebDeviceSyncService's `messages` category) has no live Gun messages at all — the
-          // pair path is keyed by the two ORIGINAL participant ids, not this device's — so its
-          // history lives only in the synced-plaintext cache. Live copies win any id collision.
-          const messages = mergeMessagesWithSynced(data.conversationId, liveMessages);
-          this.uiManager.displayConversationMessages(data.conversationId, messages);
-          for (const message of messages) {
-            const sharePayload = parseAttachmentShareMessageText(String(message.text || ''));
-            if (!sharePayload) continue;
-            if (!message.senderId || message.senderId === this.currentUser?.id) continue;
-            void this.maybeFetchSharedAttachmentBytes(sharePayload, String(message.senderId)).catch((err) => {
-              console.warn('[L5] conversation attachment fetch failed:', err);
-            });
-          }
-          // Reconcile the preview through the durable read cursor. This subscription can replay
-          // an already-read batch after the conversation closes; blindly marking its last message
-          // unread would resurrect a badge that the user just cleared.
-          const currentUserId = this.currentUser?.id;
-          if (currentUserId) {
-            this.uiManager.syncConversationMessageSummary(
-              data.conversationId,
-              messages,
-              currentUserId,
-            );
-          }
-        }, this.currentUser?.id, otherUserId);
-      } catch (error) {
-        console.error('Failed to load conversation:', error);
-        this.uiManager.showNotification(
-          this.uiManager.formatConversationLoadFailed((error as Error).message),
-          'error',
-        );
-      }
+    registerTechSupportInboxHandlers({
+      ui: this.uiManager,
+      answer: (input) => this.handleAnswerSupportQuestion(input),
+    });
+    registerTechSupportDelegateHandlers({
+      ui: this.uiManager,
+      issue: (input) => this.handleIssueTechSupportDelegate(input),
+      revoke: (delegatePub) => this.handleRevokeTechSupportDelegate(delegatePub),
+      toggleOptIn: (nextOptedIn) => this.handleToggleTechSupportDelegateOptIn(nextOptedIn),
+      createInvite: () => this.handleCreateTechSupportDelegateInvite(),
+      submitInviteCode: (code) => this.handleSubmitTechSupportDelegateRequest(code),
+      previewInviteTarget: (userId) => this.previewTargetedDelegateInviteTarget(userId),
+      sendTargetedInvite: (userId) => this.handleSendTargetedDelegateInvite(userId),
+      respondToTargetedInvite: (accept) => this.handleRespondToTargetedDelegateInvite(accept),
     });
 
-    // Handle sending conversation messages
-    this.uiManager.on(
-      'sendConversationMessage',
-      async (data: { conversationId: string; message: string; talkId?: string; onPersisted?: () => void; onError?: () => void }) => {
-        let conversation: ReturnType<typeof this.uiManager.getMyConversations>[string] | undefined;
-        let otherUserId: string | undefined;
-        const messageId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-        try {
-          console.log('📤 Sending conversation message');
-          conversation = this.uiManager.getMyConversations()[data.conversationId];
-          otherUserId = conversation?.otherUserId
-            ? String(conversation.otherUserId)
-            : undefined;
-
-          await this.conversationService.sendMessage(
-            data.conversationId,
-            this.currentUser!.id,
-            data.message,
-            {
-              messageId,
-              ...(otherUserId ? { otherUserId } : {}),
-              // Per-talk thread scope (redesign §5) — omitted for the DM thread.
-              ...(data.talkId ? { talkId: data.talkId } : {}),
-            },
-          );
-
-        } catch (error) {
-          data.onError?.();
-          console.error('Failed to send conversation message:', error);
-          this.uiManager.showNotification(
-            this.uiManager.formatMessageSendFailed((error as Error).message),
-            'error',
-          );
-          return;
-        }
-
-        data.onPersisted?.();
-        console.log('✅ Conversation message sent');
-        if (conversation?.supportChannel === true || otherUserId === TECHSUPPORT_ROOT_USER_ID) {
-          // The message is already stored. A support-service failure must not tell the
-          // composer the send failed or invite a duplicate retry.
-          void this.handleSupportQuestion(data.conversationId, messageId, data.message)
-            .catch((error) => console.warn('Support follow-up failed after message send:', error));
-        }
-
-        // Phase E: ledger hook — CONVERSATION_MSG
-        this.ledgerEmit(InteractionKind.CONVERSATION_MSG, {
-          conversationId: data.conversationId,
-          messageId,
-          seq: Date.now(),
-        });
+    registerRoomEventHandlers({
+      ui: this.uiManager,
+      chatrooms: this.chatroomService,
+      session: this.roomSessionEffects,
+      contactsOnlyRoomId: CONTACTS_ONLY_SCOPE_ID,
+      currentUser: () => this.currentUser,
+      state: () => this.roomSessionState(),
+      commitState: (state) => this.commitRoomSessionState(state),
+      persistRoom: (roomId) => settingsStorage.setItem('iinpublic_last_chatroom', roomId),
+      persistTravel: () => this.persistTravelModeStateToStorage(),
+      subscribeRoom: (roomId) => this.subscribeRoomSession(roomId),
+      activateRoom: (roomId) => this.activateRoomExchange(roomId),
+      isLocalOnly: isLocalOnlyRoomScope,
+      refreshNearbyPoint: () => this.refreshNearbyPoint(),
+      syncBackgroundAgent: () => this.syncNativeBackgroundAgent(),
+      resolveHomeRoom: () => this.resolveAutomaticNearbyRoom(),
+      updateLocation: () => this.updateLocationAndMaybeSwitch(),
+      locationConfirmed: () => this.locationConfirmed,
+      locationText: (kind) => this.uiText(kind === 'refreshing' ? 'locationRefreshing' : 'locationRefreshed'),
+      requestLocationPermission: async () => {
+        const bridge = (window as unknown as {
+          IinPublicNearby?: { requestLocationPermission?: () => void };
+        }).IinPublicNearby;
+        if (typeof bridge?.requestLocationPermission === 'function') bridge.requestLocationPermission();
+        else await this.updateLocationAndMaybeSwitch();
+        if (this.currentUser) this.uiManager.refreshSettingsViewIfActive(this.currentUser);
       },
-    );
-
-    // docs/TODO.md K5, design note §Item 5 — the TechSupport-inbox answer control (only ever
-    // rendered inside a TechSupport-root session, ui-manager.ts's renderSettingsView).
-    this.uiManager.on(
-      'answerSupportQuestion',
-      async (data: { questionKey: string; question: string; answer: string; conversationId: string; askedBy: string }) => {
-        try {
-          await this.handleAnswerSupportQuestion(data);
-        } catch (error) {
-          console.error('Failed to answer support question:', error);
-          this.uiManager.showNotification(
-            this.uiManager.formatMessageSendFailed((error as Error).message),
-            'error',
-          );
-        }
+      onLocationGranted: async () => {
+        try { this.applyRealGpsFix(await readDeviceLocation()); }
+        catch { this.handleGpsFixUnavailable(); }
+        finally { if (this.currentUser) this.uiManager.refreshSettingsViewIfActive(this.currentUser); }
       },
-    );
-
-    // docs/TODO.md K7 — master's Delegates panel: issue/revoke a co-operator grant.
-    this.uiManager.on(
-      'issueTechSupportDelegate',
-      async (data: { delegateUserId: string; label: string; ttlDays: number }) => {
-        try {
-          await this.handleIssueTechSupportDelegate(data);
-        } catch (error) {
-          console.error('Failed to issue TechSupport delegate grant:', error);
-          this.uiManager.showNotification(this.uiManager.formatMessageSendFailed((error as Error).message), 'error');
-        }
-      },
-    );
-    this.uiManager.on('revokeTechSupportDelegate', async (delegatePub: string) => {
-      try {
-        await this.handleRevokeTechSupportDelegate(delegatePub);
-      } catch (error) {
-        console.error('Failed to revoke TechSupport delegate grant:', error);
-        this.uiManager.showNotification(this.uiManager.formatMessageSendFailed((error as Error).message), 'error');
-      }
-    });
-    // docs/TODO.md K7 — an eligible ordinary user's own opt-in toggle in the Me tab.
-    this.uiManager.on('toggleTechSupportDelegateOptIn', (nextOptedIn: boolean) => {
-      void this.handleToggleTechSupportDelegateOptIn(nextOptedIn);
-    });
-
-    // Share a link to any media file in a DM: upload the bytes to IPFS and send only the
-    // link (an IPFS_SHARE card), never the raw bytes over the DM channel.
-    this.uiManager.on(
-      'shareConversationMedia',
-      async (data: { conversationId: string; file: File }) => {
-        try {
-          if (!this.currentUser) throw new Error('Not logged in');
-          const conversation = this.uiManager.getMyConversations()[data.conversationId];
-          const otherUserId = conversation?.otherUserId ? String(conversation.otherUserId) : undefined;
-          // Courtesy/efficiency check (the real enforcement boundary is receive-side, see
-          // maybeFetchSharedAttachmentBytes/ingestAttachmentShareFromMailbox) — don't even
-          // upload to IPFS for a peer we already know is blocked either-way.
-          if (otherUserId && await this.resolveBlockStatusEitherWay(otherUserId)) {
-            this.uiManager.showNotification(this.uiManager.formatMediaShareBlockedRecipient(), 'error');
-            return;
-          }
-          this.uiManager.showNotification(this.uiManager.formatMediaShareUploading(data.file.name), 'info');
-          const attachment = await this.publishMediaFileToIpfs(data.file, data.conversationId);
-          const payload: AttachmentShareMessagePayload = {
-            kind: 'ipfs-auto-share-v1',
-            conversationId: data.conversationId,
-            talkId: `dm-media:${data.conversationId}`,
-            authorId: this.currentUser.id,
-            cid: attachment.cid,
-            link: `ipfs://${attachment.cid}`,
-            name: attachment.name,
-            mimeType: attachment.mimeType,
-            sizeBytes: attachment.sizeBytes,
-            enc: attachment.enc,
-            keyCiphertext: 'public',
-            sharedAt: new Date().toISOString(),
-          };
-          await this.conversationService.sendMessage(
-            data.conversationId,
-            this.currentUser.id,
-            this.formatAttachmentShareMessageText(payload),
-            {
-              messageId: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
-              ...(otherUserId ? { otherUserId } : {}),
-            },
-          );
-        } catch (error) {
-          console.error('Failed to share media link:', error);
-          this.uiManager.showNotification(
-            this.uiManager.formatMessageSendFailed((error as Error).message),
-            'error',
-          );
-        }
-      },
-    );
-
-    // Direct message from peer detail overlay — find or create a conversation then send
-    this.uiManager.on(
-      'sendDirectMessage',
-      async (data: { peerId: string; peerName: string; text: string; resolve: () => void; reject: (e: unknown) => void }) => {
-        try {
-          if (!this.currentUser) throw new Error('Not logged in');
-          const conversationId = await this.findOrCreateDirectConversation(data.peerId, data.peerName);
-          await this.conversationService.sendMessage(conversationId, this.currentUser.id, data.text, {
-            otherUserId: data.peerId,
-          });
-          data.resolve();
-        } catch (error) {
-          console.error('Failed to send direct message:', error);
-          this.uiManager.showNotification(this.uiManager.formatMessageSendFailed((error as Error).message), 'error');
-          data.reject(error);
-        }
-      },
-    );
-
-    // Conversation-first user click (rule N2a): resolve the peer's default DM
-    // conversation, creating it on first contact.
-    this.uiManager.on(
-      'openDirectConversation',
-      async (data: { peerId: string; peerName: string; resolve: (id: string) => void; reject: (e: unknown) => void }) => {
-        try {
-          if (!this.currentUser) throw new Error('Not logged in');
-          data.resolve(await this.findOrCreateDirectConversation(data.peerId, data.peerName));
-        } catch (error) {
-          console.warn('openDirectConversation failed:', error);
-          data.reject(error);
-        }
-      },
-    );
-
-    this.uiManager.on('needConversationSync', async () => {
-      if (!this.currentUser) return;
-      try {
-        const snapshot = await this.conversationService.getUserConversationsSnapshot(this.currentUser.id);
-        await this.ingestConversationRecords(snapshot);
-      } catch (error) {
-        console.warn('Conversation sync snapshot failed:', error);
-      }
-    });
-
-    // Settings → Refresh Location: say it started, and say how it ended — it used to show nothing
-    // for seconds, and nothing at all when the room did not change (gui-responsiveness-audit.md F11).
-    this.uiManager.on('requestLocationUpdate', async () => {
-      this.uiManager.showNotification(this.uiText('locationRefreshing'), 'info');
-      const roomBefore = this.currentChatroomId;
-      try {
-        await this.updateLocationAndMaybeSwitch();
-      } catch {
-        return; // updateLocationAndMaybeSwitch already showed the failure
-      }
-      if (this.locationConfirmed && !this.travelModeActive && this.currentChatroomId === roomBefore) {
-        this.uiManager.showNotification(this.uiText('locationRefreshed'), 'success');
-      }
-    });
-    // Android: the location sheet (first launch, or "Use my location") was answered with a grant.
-    window.addEventListener('iinpublic-location-granted', () => {
-      void readDeviceLocation()
-        .then((fix) => this.applyRealGpsFix(fix))
-        .catch(() => this.handleGpsFixUnavailable())
-        .finally(() => { if (this.currentUser) this.uiManager.refreshSettingsViewIfActive(this.currentUser); });
-    });
-    // OPEN-54: Settings → "Use my location". The Android shell asks the OS again (or opens the
-    // app's settings once Android stops showing the dialog); a browser re-asks through geolocation.
-    this.uiManager.on('requestLocationPermission', async () => {
-      const bridge = (window as unknown as { IinPublicNearby?: { requestLocationPermission?: () => void } }).IinPublicNearby;
-      if (typeof bridge?.requestLocationPermission === 'function') {
-        bridge.requestLocationPermission();
-        return;
-      }
-      await this.updateLocationAndMaybeSwitch();
-      if (this.currentUser) this.uiManager.refreshSettingsViewIfActive(this.currentUser);
-    });
-
-    // §3.7 "Meeting new people in groups": swap the whole group for the next one, or go back.
-    this.uiManager.on('nearbyMeetNewPeople', () => {
-      void this.nearbyV3?.service.meetNewPeople().catch((error: unknown) => console.warn('Meet new people failed:', error));
-    });
-    this.uiManager.on('nearbyBackToFirstGroup', () => {
-      void this.nearbyV3?.service.backToFirstGroup().catch((error: unknown) => console.warn('Back to group 1 failed:', error));
-    });
-
-    this.uiManager.on('travelNearbyAtPoint', (point: { latitude: number; longitude: number }) => {
-      const latitude = Number(point?.latitude);
-      const longitude = Number(point?.longitude);
-      if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90
-        || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) return;
-      this.beginNearbyTravel(
+      meetNewPeople: async () => { await this.nearbyV3?.service.meetNewPeople(); },
+      backToFirstGroup: async () => { await this.nearbyV3?.service.backToFirstGroup(); },
+      beginNearbyTravel: ({ latitude, longitude }) => this.beginNearbyTravel(
         { latitude, longitude, accuracy: 0, timestamp: new Date() },
         'map-point',
         'Selected map point',
-      );
-    });
-
-    this.uiManager.on('returnHomeFromTravel', async () => {
-      if (!this.currentUser) return;
-      const home = await this.resolveAutomaticNearbyRoom();
-      this.travelModeActive = false;
-      this.travelChatroomId = undefined;
-      this.travelNearbyPoint = undefined;
-      this.pendingNearbyTravel = undefined;
-      this.travelHomeChatroomId = home;
-      this.persistTravelModeStateToStorage();
-      this.uiManager.setTravelModeState({ active: false });
-      this.refreshNearbyPoint();
-      if (this.currentChatroomId !== home) {
-        await this.chatroomService.switchChatroom(this.currentUser.id, home, this.currentUser.stageName);
-        this.currentChatroomId = home;
-        settingsStorage.setItem('iinpublic_last_chatroom', home);
-        this.subscribeToMessages(home);
-        this.uiManager.setCurrentChatroomId(home);
-        this.chatroomService.subscribeToMembers(home, (members) => {
-          this.harvestRosterEpubs(members);
-          this.observeNearbyRoomRoster(home, members);
-          this.uiManager.updateChatroomMembers(members, this.currentUser!.id);
-          // Like every other room switch: without it the mesh stayed in the Place, so Nearby
-          // (personal mode) never came back and the list never searched again (native-app/38).
-          this.syncPeerMeshRoom(home, members);
-          const chatroomName = this.getChatroomDisplayName(home);
-          this.uiManager.updateStatusBar(
-            this.currentUser!.stageName,
-            chatroomName,
-            this.countRoomMembers(members),
-            this.uiManager.getTotalMatches(),
-          );
-        });
-        if (!isLocalOnlyRoomScope(home)) await this.activateRoomExchange(home);
-      }
-      this.uiManager.showNotification(this.uiManager.formatTravelReturnedHome(), 'success');
-      this.chatroomService.announceMembershipNow();
-    });
-
-    this.uiManager.on(
-      'createCustomChatroom',
-      async (payload: {
-        type: 'business' | 'custom';
-        name: string;
-        description?: string;
-        businessInfo?: { headline?: string };
-      }) => {
-        if (!this.currentUser) return;
-        // Custom rooms are local: anchored to the creator's blurred ~1 km cell (confirmed GPS only).
-        if (!this.locationConfirmed || !this.currentLocation) {
-          this.uiManager.showNotification(this.uiManager.formatChatroomCreateFailed('location required'), 'error');
-          return;
-        }
-        const anchorCell = LocationPrivacy.blurLocation(this.currentLocation).region;
-        const anchor = parseAnchorCell(anchorCell);
-        const pair = this.gunService.getStoredPair();
-        if (!anchor || !pair?.pub || !pair?.priv) {
-          this.uiManager.showNotification(this.uiManager.formatChatroomCreateFailed('signing identity unavailable'), 'error');
-          return;
-        }
-        const base = this.getBackendApiBase();
-        try {
-          const descriptor = await createSignedPlaceDescriptor({
-            name: payload.name,
-            placeType: payload.type,
-            ...(payload.description != null ? { description: payload.description } : {}),
-            location: { latitude: anchor.latitude, longitude: anchor.longitude },
-            pair,
-          });
-          const res = await fetchWithTimeout(`${base}/api/chatrooms`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              name: payload.name,
-              type: payload.type,
-              createdBy: this.currentUser.id,
-              anchorCell,
-              descriptor,
-              ...(payload.description != null ? { description: payload.description } : {}),
-              ...(payload.businessInfo != null ? { businessInfo: payload.businessInfo } : {}),
-            }),
-          }, 10_000);
-          const text = await res.text();
-          let created: {
-            id?: string;
-            name?: string;
-            type?: string;
-            description?: string;
-            createdBy?: string;
-            createdAt?: string;
-            businessInfo?: { headline?: string };
-            location?: { latitude: number; longitude: number };
-          } | null = null;
-          if (text) {
-            try {
-              created = JSON.parse(text) as {
-                id?: string;
-                name?: string;
-                type?: string;
-                description?: string;
-                createdBy?: string;
-                createdAt?: string;
-                businessInfo?: { headline?: string };
-                location?: { latitude: number; longitude: number };
-              };
-            } catch {
-              created = null;
-            }
-          }
-          if (!res.ok) {
-            this.showPlaceCreateRefusal(res.status, text);
-            return;
-          }
-          const createdId = String(created?.id || '').trim();
-          if (createdId) {
-            this.uiManager.upsertCustomChatroomFromServer({
-              id: createdId,
-              name: String(created?.name || payload.name),
-              type: created?.type === 'business' ? 'business' : 'custom',
-              description: String(created?.description || payload.description || ''),
-              createdBy: String(created?.createdBy || this.currentUser.id),
-              ...(created?.createdAt != null ? { createdAt: created.createdAt } : {}),
-              ...(created?.businessInfo != null || payload.businessInfo != null
-                ? { businessInfo: created?.businessInfo ?? payload.businessInfo! }
-                : {}),
-              ...(created?.location != null ? { location: created.location } : {}),
-            });
-            this.uiManager.showChatroomDetail(createdId);
-          }
-          void this.refreshCustomChatroomsFromServer().then(() => {
-            this.subscribeToAllChatroomMemberCounts();
-          });
-          this.uiManager.showNotification(this.uiManager.formatChatroomCreated(created?.name || payload.name), 'success');
-        } catch (e) {
-          this.uiManager.showNotification(this.uiManager.formatChatroomCreateFailed((e as Error).message), 'error');
-        }
+      ),
+      createCustomRoom: (payload) => this.createCustomRoom(payload),
+      notifySwitchFailed: (user) => {
+        const language = getUiLanguagePreference(uiLanguageFromProfile(user.languages));
+        this.uiManager.showNotification(uiText(language, 'chatroomSwitchFailed'), 'warning');
       },
-    );
-
-    this.uiManager.on('chatroomChanged', async (requestedChatroomId: string) => {
-      if (!this.currentUser) {
-        return;
-      }
-      const nearbyTravelRequest = this.pendingNearbyTravel && isNearbyRoomId(requestedChatroomId)
-        ? this.pendingNearbyTravel
-        : undefined;
-      const chatroomId = requestedChatroomId;
-      // Contacts only is a fallback, never a room a tap enters (OPEN-53): a click on the row
-      // rendered before Nearby resolved must not pull the user back out of their real room.
-      if (chatroomId === CONTACTS_ONLY_SCOPE_ID
-        && this.currentChatroomId
-        && this.currentChatroomId !== CONTACTS_ONLY_SCOPE_ID) {
-        this.uiManager.showChatroomDetail(this.currentChatroomId);
-        return;
-      }
-      const previousChatroomId = this.currentChatroomId;
-      const isSameRoom = previousChatroomId === chatroomId;
-
-      if (!isSameRoom) {
-        try {
-          if (this.currentChatroomId) {
-            console.log(`🔄 User switching from chatroom ${this.currentChatroomId} to ${chatroomId}`);
-
-            await this.chatroomService.switchChatroom(
-              this.currentUser.id,
-              chatroomId,
-              this.currentUser.stageName,
-            );
-          } else {
-            // App lost track of room (race / fresh UI) while user opened a room — align service with UI.
-            const svcId = this.chatroomService.getCurrentChatroomId();
-            if (svcId && svcId !== chatroomId) {
-              await this.chatroomService.switchChatroom(
-                this.currentUser.id,
-                chatroomId,
-                this.currentUser.stageName,
-              );
-            } else if (!svcId) {
-              await this.chatroomService.joinChatroom(
-                chatroomId,
-                this.currentUser.id,
-                this.currentUser.stageName,
-              );
-            }
-          }
-        } catch (error) {
-          if (previousChatroomId) this.uiManager.setCurrentChatroomId(previousChatroomId);
-          const language = getUiLanguagePreference(uiLanguageFromProfile(this.currentUser.languages));
-          this.uiManager.showNotification(uiText(language, 'chatroomSwitchFailed'), 'warning');
-          if (nearbyTravelRequest) this.pendingNearbyTravel = undefined;
-          console.warn(`Chatroom switch to ${chatroomId} was rejected:`, error);
-          return;
-        }
-
-        this.currentChatroomId = chatroomId;
-        settingsStorage.setItem('iinpublic_last_chatroom', chatroomId);
-
-        this.subscribeToMessages(chatroomId);
-            console.log(`✅ Switched to ${chatroomId}`);
-        // Switching rooms changes the audience only. Existing Talks never follow the user or
-        // auto-send to newcomers; broadcasting in the new room is always a deliberate action.
-      } else {
-        // Same room: ensure app id matches (e.g. first time opening detail after join)
-        this.currentChatroomId = chatroomId;
-      }
-
-      this.uiManager.setCurrentChatroomId(chatroomId);
-      // A deliberate Place or Nearby-at-a-pin selection is travel; Nearby at my own point is
-      // home. Commit only after the switch succeeds, so a rejected destination cannot leave
-      // navigation or the Return-to-Nearby target pointing at a false room.
-      const continuingNearbyTravel = this.travelModeActive && this.travelNearbyPoint != null && isNearbyRoomId(chatroomId);
-      if (nearbyTravelRequest || continuingNearbyTravel) {
-        if (!this.travelModeActive && previousChatroomId && !isPlaceRoomId(previousChatroomId)) {
-          this.travelHomeChatroomId = previousChatroomId;
-        }
-        this.travelModeActive = true;
-        this.travelChatroomId = chatroomId;
-        if (nearbyTravelRequest) {
-          this.travelNearbyPoint = {
-            ...nearbyTravelRequest.location,
-            placeId: nearbyTravelRequest.placeId,
-            placeName: nearbyTravelRequest.placeName,
-          };
-        }
-        this.pendingNearbyTravel = undefined;
-      } else if (isPlaceRoomId(chatroomId)) {
-        if (!this.travelModeActive && previousChatroomId && !isPlaceRoomId(previousChatroomId)) {
-          this.travelHomeChatroomId = previousChatroomId;
-        }
-        this.travelModeActive = true;
-        this.travelChatroomId = chatroomId;
-        this.travelNearbyPoint = undefined;
-      } else {
-        this.travelModeActive = false;
-        this.travelHomeChatroomId = chatroomId;
-        this.travelChatroomId = undefined;
-        this.travelNearbyPoint = undefined;
-      }
-      this.persistTravelModeStateToStorage();
-      this.uiManager.setTravelModeState({
-        active: this.travelModeActive,
-        ...(this.travelHomeChatroomId ? { homeChatroomId: this.travelHomeChatroomId } : {}),
-      });
-      this.refreshNearbyPoint();
-
-      // subscribeToMembers reuses the Gun listener when chatroomId is unchanged (see WebChatroomService)
-      this.chatroomService.subscribeToMembers(chatroomId, (members) => {
-        this.harvestRosterEpubs(members);
-        this.observeNearbyRoomRoster(chatroomId, members);
-        this.uiManager.updateChatroomMembers(members, this.currentUser!.id);
-        this.syncPeerMeshRoom(chatroomId, members);
-        const chatroomName = this.getChatroomDisplayName(chatroomId);
-        this.uiManager.updateStatusBar(
-          this.currentUser!.stageName,
-          chatroomName,
-          this.countRoomMembers(members),
-          this.uiManager.getTotalMatches(),
-        );
-      });
-      // A fresh install starts in the local Contacts-only scope, so no active-room controller
-      // exists yet. The first manual Place/Nearby move must create and start the exchange runtime;
-      // otherwise the UI and server roster show the new room while presence, mailbox scoping,
-      // LAN discovery, and Wi-Fi Direct remain silently bound to no public room.
-      if (!isLocalOnlyRoomScope(chatroomId)) await this.activateRoomExchange(chatroomId);
-      this.syncNativeBackgroundAgent();
     });
 
-    // Handle Gun.js real-time updates
-    this.gunService.on('newMessage', (message: any) => {
-      this.uiManager.displayNewMessage(message);
-    });
-
-    this.gunService.on('newTalk', (conversation: any) => {
-      this.uiManager.displayIncomingTalk(conversation);
-    });
-
-    this.gunService.on('chatroomUpdate', (update: any) => {
-      this.uiManager.updateChatroomInfo(update);
-    });
-
-    // Handle visibility changes (for offline/online status). Android's Activity lifecycle also
-    // dispatches `iinpublic-native-resume`: several WebViews do not emit visibilitychange after
-    // HOME even though onResume ran, which otherwise leaves stale WebRTC sessions untouched.
-    let lastForegroundRecoveryAt = 0;
-    let foregroundRecoveryRunning = false;
-    let foregroundRecoveryQueued = false;
-    let foregroundRecoveryScheduled = false;
-    const recoverAfterForeground = () => {
-      if (!this.currentUser) return;
-      if (foregroundRecoveryRunning) {
-        foregroundRecoveryQueued = true;
-        return;
-      }
-      const now = Date.now();
-      if (now - lastForegroundRecoveryAt < 500) {
-        foregroundRecoveryQueued = true;
-        return;
-      }
-      lastForegroundRecoveryAt = now;
-      foregroundRecoveryRunning = true;
-      try {
-        this.userService.setUserStatus(this.currentUser.id, 'online');
-        const settings = loadConnectivitySettings();
-        if (settings.nearbyMode === 'while-open' && !this.nearbyOfflineService) {
-          const pub = this.gunService.getStoredPair()?.pub;
-          if (pub) this.initNearbyOffline(String(pub));
-        }
-        // Android can freeze a background WebView while its WebRTC objects still report
-        // "connected". Rebuild only the bounded room transports on foreground and drain any
-        // encrypted fallback that accumulated meanwhile. Without this, an author's durable
-        // direct-Talk outbox can keep retrying a stale session indefinitely after the receiver
-        // returns, even though both phones still show the same room.
-        if (this.currentChatroomId && !isLocalOnlyRoomScope(this.currentChatroomId)) {
-          void this.peerMeshService?.resumeRoomConnections().catch((error) => {
-            console.warn('Could not refresh room connections after foregrounding:', error);
-          });
-          this.chatroomService.announceMembershipNow();
-          this.chatroomService.pullMembersFromPeers(this.currentChatroomId);
-        }
+    registerGunUiForwarding(this.gunService, this.uiManager);
+    new AppLifecycleRuntime({
+      session: () => this.currentUser ? { userId: this.currentUser.id, ...(this.currentChatroomId ? { roomId: this.currentChatroomId } : {}) } : null,
+      setStatus: (id, status) => this.userService.setUserStatus(id, status),
+      nearbyActive: () => Boolean(this.nearbyOfflineService),
+      startNearby: () => { const pub = this.gunService.getStoredPair()?.pub; if (pub) this.initNearbyOffline(String(pub)); },
+      stopNearby: () => { this.nearbyOfflineService?.dispose(); this.nearbyOfflineService = null; },
+      resumeRoomConnections: () => this.peerMeshService?.resumeRoomConnections(),
+      announceMembership: () => this.chatroomService.announceMembershipNow(),
+      pullMembers: (roomId) => this.chatroomService.pullMembersFromPeers(roomId),
+      recoverDurableWork: () => {
         void this.drainMailbox().catch(() => {});
-            this.syncNativeBackgroundAgent();
-        void this.replayNativeBackgroundEvents();
-      } finally {
-        foregroundRecoveryRunning = false;
-        if (foregroundRecoveryQueued) {
-          foregroundRecoveryQueued = false;
-          queueMicrotask(() => recoverAfterForeground());
-        }
-      }
-    };
-    const scheduleForegroundRecovery = () => {
-      if (foregroundRecoveryScheduled) return;
-      foregroundRecoveryScheduled = true;
-      const run = () => {
-        foregroundRecoveryScheduled = false;
-        recoverAfterForeground();
-      };
-      // Android can dispatch onResume while the WebView is painting its restored screen.
-      // Let navigation taps paint before local policy preparation and transport refresh.
-      if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => window.setTimeout(run, 0));
-      } else {
-        window.setTimeout(run, 0);
-      }
-    };
-    window.addEventListener('iinpublic-native-resume', scheduleForegroundRecovery);
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) {
-        this.syncNativeBackgroundAgent();
-        this.userService.setUserStatus(this.currentUser!.id, 'away');
-        if (loadConnectivitySettings().nearbyMode === 'while-open') {
-          this.nearbyOfflineService?.dispose();
-          this.nearbyOfflineService = null;
-        }
-      } else {
-        scheduleForegroundRecovery();
-      }
-    });
-
-    // Handle beforeunload to cleanup
-    window.addEventListener('beforeunload', () => {
-      // A protected identity must not remain reachable from service references during a
-      // normal navigation/close boundary. JavaScript cannot await unload work reliably,
-      // but lockIdentityNow clears the pair and direct Gun authentication synchronously
-      // before its best-effort worker logout. Only do this when an identity password is
-      // actually configured: beforeunload can fire without the page truly being torn down
-      // (bfcache restores, some browsers' speculative unload timing) and unconditionally
-      // nulling out the ordinary (non-password-protected) identity's in-memory SEA pair on
-      // every such event — with nothing re-establishing it afterward — left the app running
-      // with no keypair and every send failing with "No SEA keypair — call
-      // ensureKeypairAndAuth first" until an actual full reload.
-      if (this.gunService.isIdentityPasswordActive()) {
-        void this.gunService.lockIdentityNow();
-      }
-      if (this.mailboxPollTimer) clearInterval(this.mailboxPollTimer);
-      this.mailboxPollTimer = undefined;
-      if (this.deviceSyncTimer) clearInterval(this.deviceSyncTimer);
-      this.deviceSyncTimer = undefined;
-      this.peerMeshService?.leaveRoom();
-      if (this.currentUser && this.currentChatroomId) {
-        // Mark user as inactive in current chatroom (for member count)
-        this.chatroomService.leaveChatroom(this.currentChatroomId, this.currentUser.id);
-        // Set user status to offline
-        this.userService.setUserStatus(this.currentUser.id, 'offline');
-      }
-    });
+        this.durableDelivery.recover(this.nearbyRuntime);
+      },
+      syncBackgroundAgent: () => this.syncNativeBackgroundAgent(),
+      replayBackgroundEvents: () => this.replayNativeBackgroundEvents(),
+      lockIdentity: () => this.gunService.isIdentityPasswordActive() ? this.gunService.lockIdentityNow() : undefined,
+      cleanupTimers: () => {
+        this.deviceGraphRuntime.stop();
+        if (this.mailboxPollTimer) clearInterval(this.mailboxPollTimer);
+        this.mailboxPollTimer = undefined;
+        if (this.deviceSyncTimer) clearInterval(this.deviceSyncTimer);
+        this.deviceSyncTimer = undefined;
+      },
+      leavePeerRoom: () => this.peerMeshService?.leaveRoom(),
+      leaveChatroom: (roomId, userId) => this.chatroomService.leaveChatroom(roomId, userId),
+      log: (message, error) => console.warn(`${message}:`, error),
+    }).register();
   }
+
 
   // Public methods for UI interaction
   public getCurrentUser(): User | undefined {
@@ -9770,6 +8225,7 @@ export class IinPublicApp {
       const newLocation = nextLocation || (encounter ? encounterLocationCoordinate(encounter) : gpsFix!);
       this.currentLocation = newLocation;
       this.locationConfirmed = true;
+      this.reportLocationToCore();
 
       if (this.currentUser) {
         await this.userService.updateUserLocation(this.currentUser.id, this.publicHomeLocation());
@@ -9826,12 +8282,12 @@ export class IinPublicApp {
       chatroomId,
       this.uiManager.getCurrentChatroomMembers(),
     );
-    await this.deliverTalkToReceiversOverMesh(talkId, {
+    await this.durableDelivery.talks.deliver({ talkId, talk: {
       ...talkData,
       id: talkId,
       authorId: this.currentUser.id,
       authorName: this.currentUser.stageName,
-    } as Talk, receivers);
+    } as Talk, receivers });
   }
 
   /**
@@ -9937,13 +8393,16 @@ export class IinPublicApp {
   }
 
   public async manualCleanup(): Promise<void> {
-    // Manually trigger cleanup (for E2E tests where beforeunload may not fire)
     console.log('🧹 Manual cleanup called');
+    this.deviceGraphRuntime.stop();
     this.stopNearbyV3();
     if (this.activeRoomsTimer) clearInterval(this.activeRoomsTimer);
     this.activeRoomsTimer = undefined;
     if (this.quietTimer) clearInterval(this.quietTimer);
     if (this.quietGpsTimer) clearInterval(this.quietGpsTimer);
+    this.declinedRetry.stop();
+    if (this.publishExchangeTimer) clearTimeout(this.publishExchangeTimer);
+    this.publishExchangeTimer = undefined;
     this.quietTimer = undefined;
     this.quietGpsTimer = undefined;
     if (this.incomingApiRefreshTimer) {

@@ -533,7 +533,7 @@ The system defines exactly four talk types, arranged from simplest to most compl
 | **survey** | Star graph (height 1) | Root + each independent current question/choices | Exact known-context match |
 | **route** | DAG / general tree | Rolling active-parent context/answer + current question/choices | Exact known-context match |
 
-**Tag** — *The Atom of Interest.* Isolated node with a single keyword or short phrase; no question mark. The receiver chooses Pass or Like directly: left swipe mirrors Pass and right swipe mirrors Like. Like records match/interested and retains the tag for later broadcast; Pass moves it to the recoverable Ignored list. Pair-tags use the same interaction. Its root context still commits to the tag/question and complete choices.
+**Tag** — *The Atom of Interest.* Isolated node with a single keyword or short phrase; no question mark. The receiver chooses Pass or Like directly: a left swipe or the row's ✕ is Pass; a tap, a right swipe or a down swipe is Like (the same gestures on every Talks row; on a Flow, Survey or Route, Like opens it to answer, and on my own row ✕ is undo). Like records match/interested and retains the tag for later broadcast; Pass moves it to the recoverable Ignored list. Pair-tags use the same interaction. Its root context still commits to the tag/question and complete choices.
 
 **Flow** — *The Linear Thread.* Questions are presented in strict sequence. `C1 = H(ROOT, Frame(Q1))`; each later context is `Cn = H(Cn-1, Answer(n-1), Frame(Qn))`. Only the immediately preceding hash and answer are processed, while the hash transitively commits to the complete earlier path.
 
@@ -880,6 +880,47 @@ export function deriveNearbyCounts(viewer: Presence, live: Presence[], C: number
   };
 }
 ```
+
+### 6.1a Automatic Talk exchange (OPEN-112, 2026-11-13)
+
+There is no Broadcast button. The user only decides which Talks are public; the app and the
+chatbot do the rest, for every pair of people on each other's list.
+
+- **Public = Broadcast On.** Each of my Talks has the Broadcast On/Off toggle (Talks tab row, My
+  Talks dialog). The Talk editor's "Public" box sets it for a new Talk (`isPublic`, default on);
+  an edit keeps the Talk's current choice. Talks assembled from a DM capture start private.
+- **Audience = my current list,** capped at the room capacity `C` (Nearby, or the Place I am in).
+  A person enters the audience by being on *my* list; a link opened from their side alone does not
+  count (`isCatchUpRecipient`, §3.7 of the Nearby design).
+- **When it goes out:** every public, unexpired Talk is owed to each person on my list who does
+  not have that version yet (`getUnsentBroadcastTalkIdsForReceiver`). It is offered when a link
+  to them comes up, when my list changes, and at once when I create a public Talk, edit one, or
+  switch one to Broadcast On (`exchangeWithCurrentList`, `publishTalk`). An edit is a new version
+  and is owed again. Switching a Talk off withdraws and retracts it as before.
+- **Answering:** the receiver's chatbot answers from saved rules and templates (on by default);
+  a Talk it cannot answer waits in that person's Incoming list. Responses, matches and the
+  resulting conversation follow as before.
+- **Copies stay as received:** a Talk I copy (the Copy action, or copy-on-answer) starts private
+  (Broadcast Off) and goes nowhere until I switch it on (owner, 2026-11-13). Switched on, it goes to
+  the people on *my* list; it keeps its original author (§Y1) and is never offered back to that
+  author (`receiversExcludingAuthor`).
+- The T1 safety toast (§7.4) fires when a Talk becomes public (created public or switched on).
+- **Sending and receiving stay visible** (owner, 2026-11-13): when my Talks or my answer actually
+  reach people, their rows light up (`broadcast-sent-to`, 2.5 s) and the map rings out from me;
+  when a Talk or an answer arrives, the sender's row flashes and the map rings in
+  (`UIManager.showExchangeActivity`). Nothing plays for an attempt that sent nothing.
+
+### 6.1b Live tag statistics (OPEN-113, 2026-11-14)
+
+One model, three views, all from what this device exchanged (no hub counts): `src/core/tag-graph.ts`
+(who likes and who passed each tag; a tag I like is mine whether I share it or not) and
+`src/core/tag-stats.ts` (`tagPopularity`: likes, passes, rank by likes; `personSimilarity`: tags in
+common, % alike = shared ÷ union of liked tags, rank by tags in common then % alike).
+- **Contacts:** every person row: "🏷️ N in common · X% alike · #k most alike" (rank for the top 3).
+- **Talks and Me:** every rated tag shows "#rank · ✕ passes" next to its 👥 likes (one tag face).
+- The open tab redraws when an exchange arrives (`scheduleStatsViewsRefresh`).
+- The contact-group send (Contacts ⋯ → broadcast to a group) is unchanged: it is a deliberate
+  send to known people, outside the room.
 
 ### 6.2 Bulk Send Architecture (Batched Delivery)
 
@@ -4830,11 +4871,29 @@ A single horizontal bar directly under the OS chrome, replacing the current `top
 - **Left** — a contextual control: the screen title when at a list root, or a **back icon** (`‹` / chevron) when inside a sub-view (chatroom detail, peer detail, conversation, contact detail). The text "‹ Back" buttons (`#back-to-chatrooms`, `#back-to-contacts-list`, `#talks-nav-back`, `#back-from-peer-detail`, `#back-from-conversation`) all collapse into this one left-corner icon.
 - **Center** — the status / context line (single line, truncates with ellipsis). On Chatrooms it
   shows only changing counts (`N users · M matches`); the selected folder or detail heading already
-  names the scope, so the AppBar does not repeat the static `📍 Nearby` label. Other tabs reuse their
+  names the scope, so the AppBar does not repeat the static `📍 Nearby` label. Tapping it opens
+  Contacts narrowed to the current match collection's people. Other tabs reuse their
   existing per-view status text (`#contacts-status-text`, etc.).
 - **Right** — a row of **action icons**, contextual to the screen. Icons render inline until they no longer fit; overflow collapses into a single **`⋯` (more) button** that opens a small menu with the remaining actions and their labels.
 
 Every screen uses the same component so spacing, height, icon size, and the overflow behavior are identical everywhere.
+
+**Hard rule — no extra buttons inside views (owner, 2026-11-09).** A screen's actions live in the
+AppBar's right zone (or its `⋯` menu); a view's body holds content only — rows, the filter
+disclosure, and form fields on Settings pages. Never add a card or section with its own action
+buttons in the middle of a list or page. A new action is an AppBar icon, or a tap on something
+already shown (a row, the status line). Example: the match collection's Start/Broadcast/Review/Stop
+card was removed — Broadcast is the existing AppBar icon and fills the current collection, the
+Chatrooms status line opens Contacts narrowed to the collection's people (`📣 <label>` chip), and
+collecting on/off is the Settings switch.
+
+**One exception: the Talks row ✕ (owner, 2026-11-21).** Each Talks row carries one small ✕ at its
+top right (the end of a tag pill): Pass on an incoming row, undo on my own row (pass a liked tag,
+remove a copy, delete a Talk I made). Nothing else is added to rows. The row gestures are the same
+on every row, incoming and outgoing, every type: swipe left or ✕ = Pass; a tap, swipe right or
+swipe down = Like (a tag is liked; a Flow, Survey or Route opens to answer); long-press selects the
+row for the AppBar's ✕ ♡ 📌 and shows its details. A two-finger sideways trackpad swipe works like a
+swipe; rows are `touch-action: pan-y`, so a finger swipe is the row's, not a page pan.
 
 ##### 2. Chatrooms tab
 
@@ -5046,7 +5105,7 @@ Banners and toasts: at ≥ 768 toasts stack top-right (max 3 visible, newest on 
 | Camera capture | `settings-camera-capture-modal`, `settings-camera-capture`, `settings-camera-cancel` | S | live `<video>` preview, Capture, Cancel; permission-denied ⇒ status text + error toast, modal never opens | Capture (→ Photo preview) · Cancel | bottom sheet; video letterboxed |
 | Photo preview | `settings-photo-preview-modal`, `-confirm`, `-cancel` | S | image preview, Save, Cancel | Save · Cancel | bottom sheet |
 | Talk Editor | `#talk-editor-modal` | XL | title (req), language select, type radios ×4 (tag/flow/survey/route — switching swaps question area), tag-like checkbox (tag only), questions container + Add Question, route DAG editor (`route-branch-*`), expiration (forever/1y/1M/1w/1d), location radius (anywhere/10/100/1000 mi), Send-to-Chatroom checkbox (create only), 🔞 adult checkbox, validation-error + autofix banners | Cancel · Create/Save (validation blocks submit, errors shown inline) | full-screen takeover; route editor scrolls internally |
-| Talk Response | tag-row `talk-tag-in-pass` / `talk-tag-in-like`; `#talk-response-modal`, `close-response-btn`, `back-question-btn` for other types | M | tag/Pair-tag: direct Pass/Like icons, with left/right swipe shortcuts and no manual-answer mode; flow/route: one question per step with answer buttons + Back; survey: sequential questions; review screen (620): pre-filled radios, "(pre-filled)" tags, superseded banner, Edit-manually + Confirm | Tag direct decision; other types Submit path · close · scrim | Tag stays inline; other answer options full-width |
+| Talk Response | tag-row `talk-tag-in-pass` / `talk-tag-in-like`; `#talk-response-modal`, `close-response-btn`, `back-question-btn` for other types | M | tag/Pair-tag: tap / swipe right or down = Like, ✕ / swipe left = Pass, no manual-answer mode; flow/route: one question per step with answer buttons + Back; survey: sequential questions; review screen (620): pre-filled radios, "(pre-filled)" tags, superseded banner, Edit-manually + Confirm | Tag direct decision; other types Submit path · close · scrim | Tag stays inline; other answer options full-width |
 | Survey stats | `survey-stats-button` opens | L | per-question response counts/funnel | close · scrim | full-screen takeover |
 | My Talks | `close-my-talks-modal` | L | per-talk cards: role + type badges, last interaction, talk id, broadcast enable/disable toggle | `✕` · scrim | full-screen takeover |
 | Preferences (My Answers) | `close-preferences-modal` | L | per answered question: answer select (all options) + mode select (ask again / auto once / always auto / skip) | `✕` · scrim | full-screen takeover |
@@ -7450,7 +7509,7 @@ All under `ix/`, private, rebuildable (REQ-GRAPH-02). Each answers one screen re
 | `ix/answered/<talkId>` | `→ev` my latest answer | "already answered" | `answeredTalkByContent` |
 | `ix/exchanged/<peer>` | `{ <atom>: →ev }` an atom is a situation's context hash, or a tag Talk's tag word (the same tag in anyone's Talk); it passed between us: my offer, their Talk I accepted (a tag Talk's tags only once answered), or an answer either way | REQ-LEDGER-16 suppression (`exchanged.ts`): a Talk is not sent to a person who has this version or every atom of it; a tag Talk leaves out the tags they have (`omit`) | `talkLedger` exchanged and sent sets |
 | `ix/co/<peer>` | `{ <atom>: →ev }` an answer passed on it | the Talks list's "also exchanged with" | `talkLedger` exchanged entries with an answer |
-| `ix/sent-day/<peer>/<yyyy-mm-dd>` | `{ <talkId>: true }` | the send limit: 10 distinct Talks per person per UTC day, 50 per week | `talkLedger` edge counters |
+| `ix/sent-day/<peer>/<yyyy-mm-dd>` | `{ <talkId>: true }` | the send limit: 1000 distinct Talks per person per UTC day, 7000 in the last 7 days; starter tags count (owner 2026-11-17) | `talkLedger` edge counters |
 | `ix/outcome/<talkId>` and `/<responder>` | `{ <responder>: 'matched' \| 'ignored' }`; `{ outcome, version, responseId, respondedAt }` | how I decided each answer to my Talk: statistics, the change-of-mind and stale-answer rule | `talkLedger` outcomes |
 | `ix/responded/<talkId>/<author>` | `{ outcome, version, responseId, respondedAt }` | my answer's version (REQ-LEDGER-04) | `talkLedger` responder entries |
 | `ix/person/<pub>/ev/<eventId>` | `→ev` | Contacts history | copied names in logs |
@@ -7486,13 +7545,61 @@ Content and event souls are written by exact soul only and are never linked into
 | `local/` | every class above | never directly |
 | `~<myPub>/…` (signed) | the content and events I share: `rev/` (with its `q/`, `a/`), `s/`, offer, answer, retraction and message events | to the pair named in the event, over the pair's link only |
 
-- **REQ-GRAPH-30:** A shared record is written once in my signed space and read by each receiver
-  through Gun sync (design §"Proposed flow": per-Talk key `K`, per-pair grant). A receiver copies
-  what it verified into its own `local/` graph by the same keys.
-- **REQ-GRAPH-31:** On connect, each side subscribes to its pairs' grants and the souls they point to.
-  Gun sends nothing a peer did not ask for.
-- **REQ-GRAPH-32:** An outgoing audience filter SHALL send a pair's souls only on that pair's link and
-  SHALL NOT relay other people's souls (Gun floods by default).
+- **REQ-GRAPH-30 (OPEN-114, 2026-11-14):** Gun is each device's store; it does not sync between
+  devices. What I send one person goes into our pair log, and the log travels in link frames (§31.9a).
+  A Talk version's steps are one content blob, encrypted once with a random key and named by the
+  SHA-256 of its ciphertext; each pair's offer carries the version's head and `{ h, k }`. A receiver
+  copies what it verified into its own `local/` graph by the same keys.
+- **REQ-GRAPH-31:** On connect, each side says where it stands (`hi`: the entry it needs next, its own
+  last entry); each then pushes the other what it lacks. Nothing is sent while two people are apart.
+- **REQ-GRAPH-32:** Frames go only on that pair's link (the pair tag is a hash of the pair secret) and
+  are never relayed. The hub carries none.
+- **REQ-GRAPH-50 — batching (OPEN-114):** what I queue for one person while an entry is being written
+  SHALL go into the next entry together (`{ batch }`, at most 64 items or ~64 KB), so one signature,
+  hash and encryption cover them. An entry over 4 KB is stored as its own node behind an encrypted
+  pointer (a log block holds 256 entries and stays under one Radisk file).
+- **REQ-GRAPH-51 — content once (OPEN-114):** a receiver SHALL ask (`want`) only for content it holds
+  neither as a structure (by structure key: one read of its root, which is written last so it stands
+  for the whole structure) nor as a blob, all of a pass in one frame; content offered by several
+  people at once SHALL be fetched from one of them. A blob is named `h = sha256(k, steps)` with the
+  version's key `k`, so only someone given `k` can tell what a name stands for; it is applied only
+  when it decrypts to content of that name. A blob is never stored: the sender keeps the version's
+  `{ h, k }` and makes the blob again from the Talk's own nodes when asked (no second copy on disk).
+- **REQ-GRAPH-53 — one record per fact, read once per step (OPEN-114):** Gun keeps individual
+  records (one per question, answer, event and index entry; owner rule 2026-11-15). A step that has
+  a Talk in hand (just received, read or answered) SHALL pass it on rather than read it again; a
+  list's folder link SHALL be written only when a new bucket starts (trimming says when it removed
+  one).
+- **REQ-GRAPH-52 — any link (OPEN-114):** frames are strings over any link that carries strings
+  (WebRTC, LAN, Wi-Fi Direct, BLE). A frame larger than the link carries (`frameMaxChars`, default
+  60 000) goes in `part`s and is put back together. Every frame names the sender's last entry, so any
+  frame that gets through tells the receiver what it misses; entries not acknowledged are sent again
+  while the link is up, backing off.
+
+#### 31.9a Link frames (OPEN-114)
+
+| Frame | Fields | Meaning |
+|---|---|---|
+| `hi` | `next`, `head` | I need your entry `next`; my last entry is `head`. Answered with `log` (and a fresh `ack`). |
+| `log` | `from`, `e[]` | My entries from `from` on, each the stored ciphertext (signed and encrypted, REQ-GRAPH-34). |
+| `ack` | `n`, `hash`, `when`, `sig` | I applied your log up to `n` (signed, REQ-GRAPH-43). Checked in its own queue. |
+| `cp` | `n`, `hash`, `when`, `sig` | My log starts after `n` (signed checkpoint after a trim, REQ-GRAPH-48). |
+| `want` / `blob` | `w[]` of `{ h, talk, v }` / `{ h: c }` | Content asked for (each with the Talk version it belongs to) / sent. |
+| `part` | `id`, `i`, `count`, `d` | One piece of a frame larger than the link carries. |
+
+Every frame also carries `gx` (frame version), `p` (pair tag) and `h` (the sender's last entry).
+Measured (two devices, real Gun and SEA, unit benchmark 2026-11-14): one Talk exchanged both ways cost
+~1.6 s with Gun sync over the link (one entry per Talk, the receiver pulling each Talk node by node at
+400 ms a read); with frames, batching and content once, 300 Talks cost 65 ms a Talk and 0.2 frames a
+Talk (20 ms with remembered local reads, which are off: two e2e specs read stale records with them).
+What is left is local storage: ~50 writes and ~140 reads per Talk, each read waiting Gun's read wait.
+After REQ-GRAPH-53 (2026-11-15): ~36 writes and ~96 reads per Talk, 62 ms a Talk; one "Tennis" tag
+sent and liked writes 5.1 KB on the author's device and 5.8 KB on the receiver's (was 5.9 and 6.0)
+and sends 3.9 KB between them. Ten people offering the same 30 tags to one person: 549 → 314 KB on the links.
+UDP broadcast/multicast (researched 2026-11-14) is not used: browsers have none, iOS needs a
+restricted entitlement, carriers drop it, and Wi-Fi sends it unacknowledged at the lowest rate (RFC
+9119). Content blobs are named by hash and encrypted, so a later multicast or relay route can carry
+them without changing what a pair sends.
 - **REQ-GRAPH-33:** No key of a guessable hash (`q/`, `a/`, `s/`, `rev/`) appears in clear on the
   wire. Shared souls use random tags; hashes travel only inside encrypted values.
 - Shared values are encrypted (owner decision 2026-11-03, §31.12 #8): each shared record is
@@ -7543,7 +7650,7 @@ removes my answers with core requests (`graph.recordAnswers`, `graph.forgetAnswe
 | REQ-LEDGER-01, -02 (typed `kind`, per-user `seq` chain, JSON `content`) | D6: no types; D4: no JSON bodies | Replaced by §31.5. The signed `prev` chain is kept, on every event of a device (§31.13, REQ-GRAPH-40). |
 | REQ-LEDGER-03 (any field change → new talkId), REQ-LEDGER-11a (title/routing edits keep the id), REQ-CHATBOT-03 (content edits are new Talks) | Three rules for edits, and none for built-in values | One rule (§31.3, D14): every edit is a new event of the same Talk; context hashes decide what is answered again. |
 | REQ-LEDGER-05 (repeat receipt writes nothing) | D7: record who, when, where of a repeat | REQ-GRAPH-22. |
-| REQ-LEDGER-06 (delta sync of `seq` over the DataChannel) | D3, D4: Gun sync | REQ-GRAPH-30, -31. |
+| REQ-LEDGER-06 (delta sync of `seq` over the DataChannel) | D3, D4: Gun sync | REQ-GRAPH-30, -31 (since OPEN-114, the pair log in link frames, §31.9a). |
 | REQ-LEDGER-09 (`ledger/<userId>/index/…`) | | §31.8 indexes. |
 | REQ-LEDGER-12 (CIDv1 for `talkId` and all content addresses) | D16: a Talk is an event | Talk ids are event ids; content keys are SHA-256 hex. |
 | REQ-LEDGER-14 (`questionId` includes options) | D11: the question is the key, choices are not | `q/<key>`; choices are in the context hash. `Question.cidId` is retired. |

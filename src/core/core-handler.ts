@@ -8,10 +8,12 @@ import { DeliveryStore } from './delivery';
 import { PrivateStore } from './private-store';
 import { ExchangeStore } from './exchanges';
 import { commitResponse } from './response-commit';
-import type { CoreRequest } from './protocol';
+import { createAnswerOutbox } from './answer-outbox';
+import { CORE_CAPABILITIES, CORE_PROTOCOL_VERSION, isSerialCoreRequest, type CoreRequest } from './protocol';
+import { DomainCommandKernel } from './domain-command-kernel';
 import type { NodeStore } from './device-graph/node-store';
 import { createDeviceGraph } from './device-graph/device-graph';
-import type { Locator } from './device-graph/location-graph';
+import { createReportedLocation, type Locator } from './device-graph/location-graph';
 import { createStorageBudget } from './device-graph/storage-budget';
 import { appTalkOf, createGraphHost } from './device-graph/sync/graph-host';
 import { createAppAnswers, type AppAnswers } from './device-graph/sync/app-answers';
@@ -42,16 +44,17 @@ export type DeviceGraphOptions = {
   storageUsage?: () => Promise<number | undefined>;
   /**
    * Where the device is, as the host knows it (REQ-GRAPH-42): my Talk versions and answers are
-   * stamped with its blurred cell. Hosts without geolocation leave it unset (the web worker host
-   * gets its locator from the page in a follow-up).
+   * stamped with its blurred cell. Hosts without geolocation of their own leave it unset and the
+   * page reports its fixes instead (`deviceGraph.setLocation`).
    */
   locate?: Locator;
 };
 
-function deviceGraphGate(options: DeviceGraphOptions | undefined, localTalk?: (appTalkId: string) => Promise<Record<string, any> | undefined>) {
+function deviceGraphGate(options: DeviceGraphOptions | undefined, localTalk?: (appTalkId: string) => Promise<Record<string, any> | undefined>, reportedLocate?: Locator) {
   if (!options) return { graph: undefined, ownTalks: undefined, host: undefined, appAnswers: undefined };
   const budget = options.storageUsage ? createStorageBudget({ usage: options.storageUsage }) : undefined;
-  const graph = createDeviceGraph(options.nodeStore, { randomBytes: options.randomBytes, ...(budget ? { budget } : {}), ...(options.locate ? { locate: options.locate } : {}) });
+  const locate = options.locate ?? reportedLocate;
+  const graph = createDeviceGraph(options.nodeStore, { randomBytes: options.randomBytes, ...(budget ? { budget } : {}), ...(locate ? { locate } : {}) });
   // Exact GPS points older than 30 days are erased at start and once a day (spec §31.7).
   if (options.gun) {
     const sweep = () => { void graph.location.sweep().catch((error) => options.log?.(`[device-graph] GPS sweep failed: ${(error as Error).message}`)); };
@@ -80,17 +83,45 @@ function deviceGraphGate(options: DeviceGraphOptions | undefined, localTalk?: (a
  * was never written waits out the not-found grace period, which held every new device's first
  * boot by 1.5 s or more under load (e2e stage2/95, stage2/37).
  */
-export function createCoreHandler(store: GraphStore, options: { freshDevice?: boolean; allowTestOverrides?: boolean; deviceGraph?: DeviceGraphOptions } = {}): (request: CoreRequest) => Promise<unknown> {
+/** The record a serial request writes: requests for the same one run in order (`isSerialCoreRequest`). */
+function serialLaneOf(request: CoreRequest): string {
+  if (request.name === 'response.commit') return `answer:${request.input.talkId}|${request.input.authorId}`;
+  if (request.name === 'graph.recordOutcome') return `outcome:${request.talkId}|${request.responderId}`;
+  if (request.name === 'delivery.record') return `delivery:${request.input.objectId}|${request.input.recipientId}`;
+  return request.name;
+}
+
+/** How many offers of one `graph.offerMany` run side by side. */
+const OFFER_MANY_CONCURRENCY = 3;
+
+/**
+ * Requests that write nothing to storage, so a fresh device stays fresh through them. The app
+ * sends `deviceGraph.setLocation` (memory only) before its start-up snapshots; ending the fresh
+ * state there made every new user's start-up snapshots read an empty store for ~1.5 s (OPEN-121).
+ */
+const LEAVES_STORE_UNTOUCHED = new Set<string>(['delivery.get', 'deviceGraph.setLocation']);
+
+export function createCoreHandler(store: GraphStore, options: {
+  freshDevice?: boolean;
+  /** True once anything reached the store by another path than this handler (a host's Gun put). */
+  storeTouched?: () => boolean;
+  allowTestOverrides?: boolean;
+  logTimings?: boolean;
+  deviceGraph?: DeviceGraphOptions;
+} = {}): (request: CoreRequest) => Promise<unknown> {
   // A Talk only the app has is answered from the body its `myTalks` entry keeps (`app-answers.ts`).
   // Through My Talks' bodies: once such a Talk is also my graph Talk (a copy I sent), its stored
   // entry keeps only what the graph does not give back, and the body comes from the graph.
+  // Where the device is, as the page reports it (REQ-GRAPH-42), unless the host has its own locator.
+  const reportedLocation = createReportedLocation();
   const graph = deviceGraphGate(options.deviceGraph, async (appTalkId) => {
     const entry = await (myTalks ? myTalks.get(appTalkId) : collections.get('myTalks', appTalkId)) as { fullTalk?: Record<string, any> } | undefined;
     return entry?.fullTalk;
-  });
+  }, reportedLocation.locate);
   let fresh = options.freshDevice === true;
   const exchanges = new ExchangeStore(store);
   const delivery = new DeliveryStore(store);
+  const domain = new DomainCommandKernel(store);
   const collections = new CollectionStore(store);
   // My created Talks' bodies are read from the graph, not kept twice (`my-talks-bodies.ts`).
   const myTalks = graph.ownTalks && graph.graph
@@ -122,15 +153,44 @@ export function createCoreHandler(store: GraphStore, options: { freshDevice?: bo
     if (!soul) return null;
     return Number((await nodeStore.get(soul))?.when ?? 0) || Date.now();
   }
+  // `graph.answer` goes through the answer outbox (`answer-outbox.ts`, OPEN-96 a).
+  const answerOutbox = createAnswerOutbox({
+    delivery,
+    send: async (request) => {
+      if (!graph.host) throw new Error('this core has no graph links');
+      return graph.host.handle(request) as Promise<{ sent: boolean; eventId?: string; reason?: string }>;
+    },
+    ...(options.deviceGraph?.log ? { log: options.deviceGraph.log } : {}),
+  });
+  /** Send counts per person for the `graph.offerMany` in progress (read once per batch). */
+  let offerSendCounts: Map<string, Promise<{ today: Set<string>; week: number }>> | undefined;
+  /** `graph.offerMany` requests running (they overlap): inside one, offers return once queued (their
+   * log entries wait for the batch). A flag saved and restored per request was turned off by the
+   * first to finish while another still held its entries: that one then waited for itself. */
+  let offerManyRunning = 0;
   const execute = async (request: CoreRequest): Promise<unknown> => {
+    if (fresh && options.storeTouched?.()) fresh = false;
     if (fresh) {
       if (request.name === 'exchanges.snapshot') return [];
       if (request.name === 'collection.snapshot') return {};
       if (request.name === 'private.get' || request.name === 'device.get') return null;
       if (request.name === 'private.keys') return [];
-      if (request.name !== 'delivery.get') fresh = false; // any write: storage holds something now
+      // Nothing retired to erase in an empty store; the app sends this at start-up (OPEN-121).
+      if (request.name === 'collection.eraseRetired') return { erased: 0 };
+      // Any other request may write: storage holds something now.
+      if (!LEAVES_STORE_UNTOUCHED.has(request.name)) fresh = false;
     }
     switch (request.name) {
+      case 'core.capabilities':
+        return { protocolVersion: CORE_PROTOCOL_VERSION, features: [...CORE_CAPABILITIES] };
+      case 'domain.execute':
+        return domain.execute(request.command, request.initialLease);
+      case 'domain.pending':
+        return domain.pending(request);
+      case 'domain.ack':
+        return domain.ack(request.receipt);
+      case 'domain.diagnostics':
+        return domain.diagnostics(request.limit);
       case 'response.commit':
         if (!graph.graph) throw new Error('this core has no device graph');
         return commitResponse(request.input, { delivery, exchange: graph.graph.exchange, retracted: async (talkId) => (await deletedAt(talkId)) !== null });
@@ -160,9 +220,45 @@ export function createCoreHandler(store: GraphStore, options: { freshDevice?: bo
       }
       case 'deviceGraph.status':
         return graph.ownTalks ? { enabled: true, ...(await graph.ownTalks.status()), bodies: myTalks?.status() } : null;
+      case 'deviceGraph.setLocation':
+        reportedLocation.set(request.point);
+        return { ok: true };
       case 'deviceGraph.redact':
         // Erase the record's content (spec §31.13); the event and its hash stay.
         return graph.graph && nodeStore ? redactEvent(nodeStore, souls, request.eventId) : null;
+      case 'graph.offerMany': {
+        // Many Talks, each to its own recipients, in one request: the page says what to offer once
+        // and this core fans it out (a newcomer's catch-up, a batch of likes). One at a time,
+        // giving the event loop back between them, so a request someone waits on is not held up.
+        // A few at a time (each is a chain of storage reads that mostly waits), and each person's
+        // send counts are read once for the whole batch (five-phone starter tags, 2026-11-21: 30
+        // likes to 4 people took over 2 minutes on a C10, one offer after another).
+        const results: unknown[] = new Array(request.offers.length);
+        const counts = new Map<string, Promise<{ today: Set<string>; week: number }>>();
+        const previous = offerSendCounts;
+        offerSendCounts = counts;
+        offerManyRunning += 1;
+        try {
+          let next = 0;
+          const worker = async () => {
+            while (next < request.offers.length) {
+              const index = next++;
+              results[index] = await execute({ ...request.offers[index]!, name: 'graph.offer' })
+                .catch((error: unknown) => ({ error: String((error as Error)?.message || error) }));
+              await new Promise((resolve) => setTimeout(resolve, 0));
+            }
+          };
+          // My log entries wait until all are offered: each person gets them in as few entries as fit
+          // (graph-sync `holdOut`), not one entry, frame and acknowledgement per Talk.
+          const all = () => Promise.all(Array.from({ length: Math.min(OFFER_MANY_CONCURRENCY, request.offers.length) }, worker));
+          const sync = graph.host?.sync();
+          await (sync ? sync.holdOut(all) : all());
+        } finally {
+          offerSendCounts = previous;
+          offerManyRunning -= 1;
+        }
+        return { results };
+      }
       case 'graph.offer': {
         // My Talk as the app keys it (`myTalks`), written into the graph first if it is not yet.
         const sync = graph.host?.sync();
@@ -188,18 +284,32 @@ export function createCoreHandler(store: GraphStore, options: { freshDevice?: bo
         const skipped: Record<string, string> = {};
         const groups = new Map<string, { omit: string[]; recipients: string[] }>();
         const waiting: string[] = [];
-        for (const recipient of new Set(request.recipients)) {
+        // Each recipient's checks are independent reads: all at once, then grouped in order.
+        const sendCounts = offerSendCounts;
+        const plans = await Promise.all([...new Set(request.recipients)].map(async (recipient) => {
           const had = suppress ? await exchange.has(recipient, atoms.map((a) => a.atom)) : new Set<string>();
           const sentVersion = typeof sentTo[recipient] === 'string' ? sentTo[recipient] as string : undefined;
           let plan: OfferPlan = planOffer({ versionId: current.versionId, sentVersion, atoms, has: (atom) => had.has(atom) });
           if (plan.send) {
-            const limit = await exchange.withinLimit(recipient, talkId, unlimited);
+            let counts: { today: Set<string>; week: number } | undefined;
+            if (sendCounts && !unlimited) {
+              let pending = sendCounts.get(recipient);
+              if (!pending) { pending = exchange.sendCounts(recipient); sendCounts.set(recipient, pending); }
+              counts = await pending;
+            }
+            const limit = await exchange.withinLimit(recipient, talkId, unlimited, counts);
             if (!limit.send) plan = limit;
+            // Counted now, so the next Talk in this batch sees it (the limit counts distinct Talks).
+            else if (counts && !counts.today.has(talkId)) { counts.today.add(talkId); counts.week += 1; }
           }
-          if (!plan.send) { skipped[recipient] = plan.reason; continue; }
           // No keys yet (never linked): nothing can go in our pair log. The app asks for a link and
           // offers again once it opens (its room catch-up).
-          if (!(await sync.knows(recipient))) { waiting.push(recipient); continue; }
+          const knows = plan.send ? await sync.knows(recipient) : false;
+          return { recipient, plan, knows };
+        }));
+        for (const { recipient, plan, knows } of plans) {
+          if (!plan.send) { skipped[recipient] = plan.reason; continue; }
+          if (!knows) { waiting.push(recipient); continue; }
           const omit = plan.omit ?? [];
           const group = groups.get(omit.join(',')) ?? { omit, recipients: [] };
           group.recipients.push(recipient);
@@ -209,9 +319,13 @@ export function createCoreHandler(store: GraphStore, options: { freshDevice?: bo
         const sent: string[] = [];
         const omitted: Record<string, string[]> = {};
         for (const { omit, recipients } of groups.values()) {
-          offered += await sync.offerTalk(talkId, recipients, { ...(request.context ?? {}), ...(omit.length ? { omit } : {}) });
+          // Recorded once the offers are in the log; inside a `graph.offerMany` that is after the
+          // whole batch is queued (`offerManyRunning`), so this request does not wait for it.
+          offered += await sync.offerTalk(talkId, recipients, { ...(request.context ?? {}), ...(omit.length ? { omit } : {}) }, {
+            detach: offerManyRunning > 0,
+            afterWritten: () => Promise.all(recipients.map((recipient) => exchange.recordOffer(recipient, talkId, current.versionId, atoms, omit))),
+          });
           for (const recipient of recipients) {
-            await exchange.recordOffer(recipient, talkId, current.versionId, atoms, omit);
             sent.push(recipient);
             if (omit.length) omitted[recipient] = omit;
           }
@@ -264,13 +378,36 @@ export function createCoreHandler(store: GraphStore, options: { freshDevice?: bo
         if (!sync) return { sent: 0 };
         return { sent: await sync.sendTalkDeletion(talkId, deletionId) };
       }
+      // Graph-host requests, the encounter/visit/message/trim ones included (declared, but not
+      // forwarded until 2026-11-08: only graph-host's own tests could reach them).
       case 'graph.identity':
-      case 'graph.open':
+      case 'graph.open': {
+        if (!graph.host) throw new Error('this core has no graph links');
+        const result = await graph.host.handle(request);
+        // An identity or a link can be what a waiting answer lacked (OPEN-96 a).
+        void answerOutbox.resend();
+        return result;
+      }
+      case 'graph.answer':
+        if (!graph.host) throw new Error('this core has no graph links');
+        return answerOutbox.send(request);
       case 'graph.close':
       case 'graph.hear':
       case 'graph.pull':
       case 'graph.status':
-      case 'graph.answer':
+      case 'graph.recordEncounter':
+      case 'graph.recordVisit':
+      case 'graph.recordNearbyScope':
+      case 'graph.recordConversation':
+      case 'graph.recordMessages':
+      case 'graph.dmOutbox':
+      case 'graph.dmOutboxDone':
+      case 'graph.personHistory':
+      case 'graph.conversationMessages':
+      case 'graph.talkPeople':
+      case 'graph.tabSnapshot':
+      case 'graph.sendMessage':
+      case 'graph.trimLog':
         if (!graph.host) throw new Error('this core has no graph links');
         return graph.host.handle(request);
       case 'collection.remove': {
@@ -285,6 +422,8 @@ export function createCoreHandler(store: GraphStore, options: { freshDevice?: bo
         return { ok: !!graph.appAnswers };
       case 'graph.forgetAnswers':
         // My answers to a Talk are removed: a deletion event, sent to its author when it was sent.
+        // An answer still waiting to be sent is not sent any more.
+        await answerOutbox.forget(request.talkId);
         return graph.appAnswers ? graph.appAnswers.forget(request.talkId, request.senders ?? []) : { deleted: 0, sent: 0 };
       case 'collection.eraseRetired':
         return { erased: await collections.eraseRetired() };
@@ -296,6 +435,8 @@ export function createCoreHandler(store: GraphStore, options: { freshDevice?: bo
           const arrived = await graph.graph!.arrivals.read(request.talkId);
           if (arrived) await graph.graph!.exchange.recordArrival(request.from, arrived.versionId, exchangeAtoms(appTalkOf(arrived as Record<string, any>)));
         }
+        // An answer waiting for this Talk to read as received can go now.
+        void answerOutbox.resend();
         return { ok: true };
       case 'graph.declineArrival': {
         const sync = graph.host?.sync();
@@ -308,7 +449,14 @@ export function createCoreHandler(store: GraphStore, options: { freshDevice?: bo
         return incoming ? incoming.rows() : [];
       case 'graph.talkBody': {
         if (!graph.graph) return null;
-        const own = graph.ownTalks ? await graph.ownTalks.graphTalkId(request.talkId) : undefined;
+        let own = graph.ownTalks ? await graph.ownTalks.graphTalkId(request.talkId) : undefined;
+        if (!own && graph.ownTalks) {
+          // A Talk I just created whose entry the core has, but not yet written into the graph (that
+          // follows the collection write): written now, as an offer does (real-phone release smoke
+          // 07, 2026-11-23: the read right after creating it found nothing).
+          const stored = await (myTalks ? myTalks.get(request.talkId) : collections.get('myTalks', request.talkId)) as Record<string, any> | undefined;
+          if (stored?.role === 'created' && Array.isArray(stored.fullTalk?.questions)) own = await graph.ownTalks.ensure({ ...stored, talkId: request.talkId });
+        }
         const talk = own ? await graph.graph.talks.read(own) : await graph.graph.arrivals.read(request.talkId);
         return talk ? { ...appTalkOf(talk), id: request.talkId } : null;
       }
@@ -355,13 +503,50 @@ export function createCoreHandler(store: GraphStore, options: { freshDevice?: bo
   };
   // Answer commits and outcome records go one at a time: a stale tab cannot overwrite a newer one.
   // Other requests keep their concurrency; no network/transport work holds this lock.
-  let answerQueue: Promise<unknown> = Promise.resolve();
+  const serialLanes = new Map<string, Promise<unknown>>();
+  let serialDelayMs = 0;
+  // Debug builds (`logTimings`): how long each kind of request takes, summed every 30 s into the log, so a slow
+  // exchange on a phone shows which requests the core spends its time on.
+  const timings = options.logTimings === true ? new Map<string, { count: number; total: number; max: number }>() : undefined;
+  let timingsTimer: ReturnType<typeof setTimeout> | undefined;
+  const timed = (request: CoreRequest, run: () => Promise<unknown>): Promise<unknown> => {
+    if (!timings) return run();
+    const started = Date.now();
+    const done = () => {
+      const ms = Date.now() - started;
+      const row = timings.get(request.name) ?? { count: 0, total: 0, max: 0 };
+      row.count += 1; row.total += ms; row.max = Math.max(row.max, ms);
+      timings.set(request.name, row);
+      timingsTimer ??= setTimeout(() => {
+        timingsTimer = undefined;
+        const rows = [...timings].sort((a, b) => b[1].total - a[1].total).slice(0, 12)
+          .map(([name, r]) => `${name} ${r.count}× avg ${Math.round(r.total / r.count)} max ${r.max} ms`);
+        timings.clear();
+        console.log(`[core-timing] last 30 s: ${rows.join(' · ')}`);
+      }, 30_000);
+    };
+    const result = run();
+    result.then(done, done);
+    return result;
+  };
   return (request) => {
-    const serial = request.name === 'response.commit' || request.name === 'graph.recordOutcome'
-      || (request.name === 'delivery.record' && request.input.objectKind === 'talk-response');
-    if (!serial) return execute(request);
-    const result = answerQueue.then(() => execute(request));
-    answerQueue = result.catch(() => undefined);
+    if (request.name === 'test.slowSerialQueue') {
+      if (options.allowTestOverrides !== true) return Promise.reject(new Error('test.slowSerialQueue: test builds only'));
+      serialDelayMs = Math.max(0, Number(request.ms) || 0);
+      return Promise.resolve({ ok: true });
+    }
+    if (!isSerialCoreRequest(request)) return timed(request, () => execute(request));
+    // One lane per Talk and person (or per response and recipient): what must not overtake is a
+    // newer write to the same record. One lane for everything held every answer behind every other
+    // (five-phone starter tags, 2026-11-21: 2–3 s each, a dozen a minute on a C10).
+    const lane = serialLaneOf(request);
+    const previous = serialLanes.get(lane) ?? Promise.resolve();
+    const result = previous
+      .then(() => (serialDelayMs ? new Promise((resolve) => setTimeout(resolve, serialDelayMs)) : undefined))
+      .then(() => timed(request, () => execute(request)));
+    const settled = result.catch(() => undefined);
+    serialLanes.set(lane, settled);
+    void settled.then(() => { if (serialLanes.get(lane) === settled) serialLanes.delete(lane); });
     return result;
   };
 }

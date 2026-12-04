@@ -1,21 +1,20 @@
 /**
- * Talk exchange by Gun sync (spec §31.9, REQ-GRAPH-30..35; design: docs/design/device-graph.md,
- * "Talk exchange by Gun sync"). The direct link between two people (WebRTC, LAN, Wi-Fi Direct) is
- * a Gun peer of the device core's Gun, so Gun itself carries the graph; the hub never does (D1, D3).
+ * Talk exchange between two people (spec §31.9, REQ-GRAPH-30..35; design: docs/design/device-graph.md,
+ * OPEN-114). Gun is each device's store; between devices the pair log travels in our own frames over
+ * any direct link that carries strings (WebRTC, LAN, Wi-Fi Direct, later BLE), never via the hub.
  *
- * What travels, all encrypted (owner decision 2026-11-03):
- * - A Talk version is written once, as nodes, under a random tag and a random key `K`
- *   (`wire-names.ts`). Each step is two values: `ref` (ids, choice keys, routing; no text) and
- *   `text`. A receiver that already holds a question and its choices skips the text (D4, D5).
  * - Everything I send one person goes into that pair's log, encrypted with the pair secret (ECDH of
- *   our keys): an offer (the version's tag and `K`), my answer to their Talk (keys only), my deletion
- *   of a Talk or an answer. Entries are numbered from 0, each carries the hash of the one before
- *   and my signature, so the receiver can prove order and completeness (REQ-GRAPH-34).
+ *   our keys): offers (each carrying its Talk version), my answers to their Talks, deletions,
+ *   declines, chat messages. Entries are numbered from 0, each carries the hash of the one before and
+ *   my signature, so the receiver can prove order and completeness (REQ-GRAPH-34).
+ * - What I queue for one person while an entry is being written goes into the next entry together
+ *   (`{ batch }`): a first meeting's catch-up is a few entries, not one per Talk (OPEN-114).
+ * - Frames: `hi` (where each side stands), `log` (entries, pushed), `ack` (signed, REQ-GRAPH-43),
+ *   `cp` (a signed checkpoint after a trim, REQ-GRAPH-48), `want`/`blob` (a Talk version's content,
+ *   asked for in `w`, never stored: made again from the Talk's nodes) and `part` (a frame larger than
+ *   the link carries, in pieces). What they have not acknowledged is sent again while the link is up.
  *
- * Nothing is sent while two people are apart (D2): on connect each side subscribes to the other's
- * log head and reads the entries it has not applied (REQ-GRAPH-31); Gun answers only what is asked.
- * The outgoing audience filter (`sharing-policy.ts`, `audience.ts`) keeps every soul on its pair's
- * link (REQ-GRAPH-32).
+ * Nothing is sent while two people are apart (D2): the log waits on my device until their link opens.
  */
 import { getKeyedMany, putKeyed, readKeyed } from '../keyed-buckets';
 import { portableSha256Hex } from '../../../shared/portable-sha256';
@@ -28,16 +27,59 @@ import type { createTalkGraph, EventIds } from '../talk-events';
 import type { EventChainSigner } from '../chain';
 import { putEvent } from '../events';
 import { addToIndex } from '../index-buckets';
-import { gunNodeStore, link, linkSoul, type GraphNode, type NodeStore } from '../node-store';
-import { GRAPH_SCHEMA_VERSION, graphSouls, talkStructureKey, talkStructureOf, type StructureQuestion, type TalkStructure } from '../talk-structure';
+import { link, linkSoul, type GraphNode, type NodeStore } from '../node-store';
+import { GRAPH_SCHEMA_VERSION, graphSouls, readTalkStructure, talkStructureKey, talkStructureOf, talkStructureStored, type StructureQuestion, type TalkStructure } from '../talk-structure';
 import { personIdOf, personSoul, personWrites } from '../people-graph';
 import { parseEventId } from '../event-id';
+import { MESSAGE_CONV_MAX, MESSAGE_TEXT_MAX } from '../message-events';
 import { createGraphAudience } from './audience';
 import { LOG_BLOCK, graphWireSouls, pairTagOf } from './wire-names';
 
+import { BATCH_MAX_CHARS, BATCH_MAX_ITEMS, INLINE_ENTRY_MAX_CHARS } from './batch-limits';
+
+export { BATCH_MAX_CHARS, BATCH_MAX_ITEMS, INLINE_ENTRY_MAX_CHARS };
+/** A block field naming a large entry's own node. Encrypted like every graph value (the sharing
+ * policy sends nothing else on a `g/` soul); `{ ptr: n }` names entry `n`. */
+/** Frames (OPEN-114): our own, carried by any link that carries strings. */
+const FRAME_VERSION = 1;
+/** The largest frame sent in one piece unless the link says less (the mesh's graph frames carry 256 KB). */
+export const FRAME_MAX_CHARS = 60_000;
+/** A frame larger than this is refused; parts of one frame at most, and how long a partial one waits. */
+const FRAME_RAW_MAX = 256 * 1024;
+const FRAME_PARTS_MAX = 4_096;
+const FRAME_PARTS_TTL_MS = 120_000;
+
+/** Content asked for and not arrived is asked for again after this long. */
+const CONTENT_ASK_AGAIN_MS = 5_000;
+/** Content blobs (OPEN-114): how many one `want` names, and how many received blobs a device keeps
+ * in memory until applied. A blob is never stored: the sender makes it again from the Talk's own
+ * graph nodes when someone asks (the version's key is stored, `sync/version/<id>`). */
+const WANT_MAX = 512;
+const BLOBS_IN_MEMORY = 4_000;
+
+/** Items of one batch entry applied side by side (each a Talk's arrival or an answer). */
+const BATCH_APPLY_PARALLEL = 32;
+
+/** The Talk a log body is about (items about one Talk are applied in order). */
+function talkOfBody(body: LogBody): string | undefined {
+  if ('offer' in body) return body.offer.talkId;
+  if ('answer' in body) return body.answer.talkId;
+  if ('deleted' in body) return body.deleted.talkId;
+  if ('deletedAnswer' in body) return body.deletedAnswer.talkId;
+  if ('declined' in body) return body.declined.talkId;
+  if ('message' in body) return `conv:${body.message.conv}`;
+  return undefined;
+}
+
+const isPointer = (value: unknown, n: number): boolean => !!value && typeof value === 'object' && (value as { ptr?: unknown }).ptr === n;
+/** A pointer's ciphertext is short; an entry's never is. */
+const POINTER_MAX_CHARS = 200;
+
 /** A chat message body is small and well-formed: bounded text, a sane conv id, a real event id. */
-export const MESSAGE_TEXT_MAX = 4000;
-export const MESSAGE_CONV_MAX = 200;
+/** While someone owes me an acknowledgement over an open link, my head is sent again: first after
+ * this many ms, doubling up to the max. */
+export const OWED_RESEND_MS = 3_000;
+export const OWED_RESEND_MAX_MS = 30_000;
 const validMessage = (message: { conv?: unknown; text?: unknown; eventId?: unknown }): message is { conv: string; text: string; eventId: string; re?: string } =>
   typeof message.conv === 'string' && message.conv.length > 0 && message.conv.length <= MESSAGE_CONV_MAX && !message.conv.includes('/')
   && typeof message.text === 'string' && message.text.length <= MESSAGE_TEXT_MAX
@@ -65,7 +107,20 @@ export type PeerKeys = { pub: string; epub: string };
 
 /** What a log entry carries. No `kind`: what it is follows from the field present (REQ-GRAPH-20). */
 export type LogBody =
-  | { offer: { talkId: string; versionId: string; talkTag: string; key: string; context?: Record<string, unknown> } }
+  /** A Talk version offered. `talk` carries the version itself (OPEN-114): the receiver needs no
+   * read of mine. An offer without it (older devices) names wire nodes to read (`talkTag`, `key`). */
+  | { offer: {
+    talkId: string; versionId: string;
+    /** The version's head fields (ids, structure key, title, meta) and where its steps are: a
+     * content blob made once per version, named by its hash `h`, encrypted with `k` (OPEN-114). The
+     * receiver asks for the blob only when it does not hold that structure already. */
+    head?: Record<string, unknown>; content?: { h: string; k: string };
+    /** Step 1 of OPEN-114 carried the whole version here; still read. */
+    talk?: VersionBody;
+    talkTag?: string; key?: string; context?: Record<string, unknown>;
+  } }
+  /** Several bodies in one entry (OPEN-114), applied in order. */
+  | { batch: LogBody[] }
   | { answer: { talkId: string; versionId?: string; eventId: string; when: number; device: string; mode: string; set: Record<string, AnswerSetEntry>; replaces?: string; context?: Record<string, unknown>;
     /** The offer log entry this answer replies to (`n` and hash), linking the exchange's sides (REQ-GRAPH-44). */
     reEntry?: { n: number; hash: string } } }
@@ -79,9 +134,12 @@ export type LogBody =
 
 type LogEntry = { n: number; prev: string; when: number; by: string; body: LogBody; sig: string };
 
+/** One Talk version as it travels: its head fields and each step's ids (`ref`) and text. */
+export type VersionBody = { head: Record<string, unknown>; steps: Array<{ ref: Record<string, unknown>; text: { q: string; a: Record<string, string> } }> };
+
 export type GraphSyncEvents = {
   /** A Talk (or a new version of one) arrived from this person and is stored. */
-  onTalk?: (talkId: string, fromUserId: string, context?: Record<string, unknown>) => void;
+  onTalk?: (talkId: string, fromUserId: string, context?: Record<string, unknown>, applied?: { versionId: string; talk: any }) => void;
   onTalkDeleted?: (talkId: string, fromUserId: string) => void;
   /** Someone answered (or changed their answer to) my Talk. */
   onAnswer?: (talkId: string, fromUserId: string, eventId: string, context?: Record<string, unknown>) => void;
@@ -124,8 +182,10 @@ export function createGraphSync(options: {
   prefix?: string;
   now?: () => number;
   log?: (message: string) => void;
-  /** How long a read of the other person's souls waits for their link to answer. */
+  /** Unused since OPEN-114 (nothing is read over a link); kept so callers need not change. */
   remoteReadMs?: number;
+  /** The largest frame a link carries in one piece unless `open` says otherwise. */
+  frameMaxChars?: number;
 }) {
   const { gun, store, me, crypto, graph } = options;
   const prefix = options.prefix ?? 'local/';
@@ -141,22 +201,36 @@ export function createGraphSync(options: {
    */
   const owedSoul = `${prefix}sync/owed`;
   const owed = new Map<string, number>();
-  // Reads of the other person's souls go over the link, so they wait longer than local reads.
-  // On a phone a read crosses page → frame → the other page → its core and back, often over 1.5 s.
-  const remote = gunNodeStore(gun, { readWaitMs: options.remoteReadMs ?? 400, missWaitMs: options.remoteReadMs ?? 4000, getTimeoutMs: 12_000 });
   const mine = graphWireSouls(me.userId);
+  /** A large entry's own node, under the pair's part. */
+  const entrySoul = (senderUserId: string, pairTag: string, n: number) => `${graphWireSouls(senderUserId).head(pairTag).slice(0, -'/head'.length)}/e/${n}`;
+  const frameMaxDefault = options.frameMaxChars ?? FRAME_MAX_CHARS;
 
   type Link = {
-    peer: any; keys: PeerKeys; secret: string; pairTag: string; off?: () => void;
+    keys: PeerKeys; secret: string; pairTag: string;
+    /** The largest frame this link carries; a larger one goes in parts (a BLE link sets a small one). */
+    frameMax: number;
     processing?: Promise<void> | undefined; again?: boolean;
-    /** A stalled log (an entry or its Talk not readable yet) is read again after this many ms. */
+    /** A stalled log (an entry missing) is asked for again after this many ms. */
     retryMs?: number | undefined; retryTimer?: ReturnType<typeof setTimeout> | undefined;
     lastError?: string | undefined;
-    /** The `read` value last written to my head for this pair. */
-    readMarked?: number;
-    /** Log blocks with a live subscription: a once-read lease expires, and later writes to the
-     * same block would then be refused as unasked-for and never fetched again from the cache. */
-    watched?: Map<string, any>;
+    /** Their entries that arrived and are not applied yet, by number (ciphertext). */
+    pending: Map<number, string>;
+    /** The last entry their frames named (their head), and my own last entry with them. */
+    theirHead?: number;
+    myHead: number;
+    /** The last of my entries their signed acknowledgement covers. */
+    theirAck?: number;
+    /** The acknowledgement I last sent them, and when I last asked them for an entry. */
+    ackSent?: number | undefined; asked?: { next: number; at: number } | undefined;
+    /** Their entries decrypted already (a scan for missing content reads them before applying). */
+    decoded: Map<number, LogEntry>;
+    /** Content I asked them for, and when. */
+    wanted: Map<string, number>;
+    /** Frames that arrive in parts, by id. */
+    parts: Map<string, { count: number; got: Map<number, string>; at: number }>;
+    /** While they owe me an acknowledgement: my entries are sent again after this many ms. */
+    owedMs?: number | undefined; owedTimer?: ReturnType<typeof setTimeout> | undefined;
   };
   const links = new Map<string, Link>();
   const secrets = new Map<string, { keys: PeerKeys; secret: string; pairTag: string }>();
@@ -193,107 +267,349 @@ export function createGraphSync(options: {
     return plain as T;
   }
 
-  // ---- sending -------------------------------------------------------------------------------
-
-  /** Append one entry to my log for this person. Serialized per person; returns its number. */
-  function append(peerUserId: string, body: LogBody): Promise<number> {
-    return serial(`out:${peerUserId}`, async () => {
-      const { secret, pairTag } = await pairWith(peerUserId);
-      const stateSoul = `${prefix}sync/out/${encodeURIComponent(peerUserId)}`;
-      const state = await store.get(stateSoul);
-      const n = typeof state?.n === 'number' ? state.n + 1 : 0;
-      const unsigned = { n, prev: typeof state?.hash === 'string' ? state.hash : '', when: now(), by: me.userId, body };
-      const entry: LogEntry = { ...unsigned, sig: await crypto.sign(signedPart(unsigned), me.pair.priv) };
-      const hash = entryHash(entry);
-      const [cipher, head] = await Promise.all([encryptJson(entry, secret), encryptJson({ n, hash }, secret)]);
-      await Promise.all([
-        store.put(mine.logBlock(pairTag, Math.floor(n / LOG_BLOCK)), { [String(n)]: cipher }),
-        store.put(mine.head(pairTag), { head }),
-        store.put(stateSoul, { n, hash }),
-        store.put(owedSoul, { [peerUserId]: n }),
-      ]);
-      owed.set(peerUserId, n);
-      options.events?.onOwedChange?.([...owed.keys()]);
-      return n;
-    });
+  /** One entry of my own log with this pair, inline or in its own node. */
+  async function readMyEntry(pairTag: string, secret: string, n: number): Promise<LogEntry | undefined> {
+    const block = await store.get(mine.logBlock(pairTag, Math.floor(n / LOG_BLOCK))).catch(() => null);
+    const entry = await decryptJson<LogEntry>(block?.[String(n)], secret).catch(() => undefined);
+    if (!isPointer(entry, n)) return entry;
+    return decryptJson<LogEntry>((await store.get(entrySoul(me.userId, pairTag, n)).catch(() => null))?.c, secret).catch(() => undefined);
   }
 
-  /** The wire nodes of one version of my Talk, written once; returns its tag and key. */
-  async function publishVersion(talkId: string, versionId: string): Promise<{ talkTag: string; key: string }> {
-    return serial(`version:${versionId}`, async () => {
-      const recordSoul = `${prefix}sync/version/${versionId}`;
-      const known = await store.get(recordSoul);
-      if (typeof known?.tag === 'string' && typeof known.key === 'string') return { talkTag: known.tag, key: known.key };
-      const talk = await graph.talks.readVersion(talkId, versionId);
-      const event = await store.get(souls.event(versionId));
-      if (!talk || !event) throw new Error(`no version ${versionId} of Talk ${talkId}`);
-      const talkTag = crypto.randomHex(16);
-      const key = crypto.randomHex(32);
-      const structure = talkStructureOf(talk);
-      const head: Record<string, unknown> = {
-        talkId, versionId, when: Number(event.when), device: String(event.device ?? ''),
-        revKey: talkStructureKey(structure), n: structure.questions.length,
-        type: structure.type, language: structure.language, grammar: structure.grammar,
-        title: talk.title, isAdult: talk.isAdult,
-      };
-      const previous = linkSoul(event.re);
-      if (previous) head.previousVersionId = previous.slice(souls.event('').length);
-      if (structure.matchThreshold !== undefined) head.matchThreshold = structure.matchThreshold;
-      if (structure.collectionImportance) head.collectionImportance = structure.collectionImportance;
-      if (talk.expiresAt !== undefined) head.expiresAt = talk.expiresAt;
-      if (talk.locationRadiusMiles !== undefined) head.locationRadiusMiles = talk.locationRadiusMiles;
-      if (talk.meta) head.meta = talk.meta;
-      const steps = await Promise.all(structure.questions.map(async (question, i): Promise<[string, GraphNode]> => {
-        const { text, answers, ...rest } = question;
-        const ref = {
-          ...rest,
-          qKey: questionKey({ text, language: structure.language, selection: question.answerSelectionMode || 'single' }),
-          answers: answers.map(({ text: answerText, ...a }) => ({ ...a, aKey: answerKey(answerText) })),
-        };
-        const texts = { q: text, a: Object.fromEntries(answers.map((a) => [a.id, a.text])) };
-        return [mine.talkStep(talkTag, i), { ref: await encryptJson(ref, key), text: await encryptJson(texts, key) }];
-      }));
-      await Promise.all([
-        ...steps.map(([soul, node]) => store.put(soul, node)),
-        (async () => store.put(mine.talk(talkTag), { head: await encryptJson(head, key) }))(),
-      ]);
-      await store.put(recordSoul, { tag: talkTag, key, talk: talkId });
-      return { talkTag, key };
+  // ---- sending -------------------------------------------------------------------------------
+
+  /**
+   * Append to my log for this person; resolves with the entry's number. Bodies that arrive while
+   * an entry is being written wait and go into the next entry together (OPEN-114, `{ batch }`).
+   */
+  const pendingOut = new Map<string, Array<{ body: LogBody; size: number; resolve: (n: number) => void; reject: (error: unknown) => void }>>();
+  function append(peerUserId: string, body: LogBody): Promise<number> {
+    return new Promise<number>((resolve, reject) => {
+      const queue = pendingOut.get(peerUserId) ?? [];
+      queue.push({ body, size: JSON.stringify(body).length, resolve, reject });
+      pendingOut.set(peerUserId, queue);
+      if ('answer' in body) noteAnswerHeld(peerUserId);
+      // Held (a many-offer request, or answers to a batch that just arrived): written when the hold
+      // ends, or now when a full entry is waiting.
+      // A chat message is never held (and takes what waits with it).
+      if (isHeld(peerUserId) && queue.length < BATCH_MAX_ITEMS && !('message' in body)) return;
+      if (!flushing.has(peerUserId)) startFlush(peerUserId);
     });
+  }
+  /** People whose queue has a write started (it takes whatever is queued when it runs). */
+  const flushing = new Set<string>();
+  function startFlush(peerUserId: string): void {
+    flushing.add(peerUserId);
+    void serial(`out:${peerUserId}`, () => flushOut(peerUserId));
+  }
+
+  /**
+   * Holds (OPEN-114): writing an entry takes a few ms, so items made a moment apart (the 30 offers of
+   * one catch-up, a run of chatbot answers) each found the queue empty and went one per entry, each
+   * its own frame and acknowledgement (stage5 late joiners, 2026-11-22: 1.0 items per entry). Nothing
+   * here waits for a person: a hold lasts while the machine is still producing the batch.
+   * - `holdOut(fn)`: my queues are not written while `fn` runs (one request offering many Talks),
+   *   at most OUT_HOLD_MAX_MS.
+   * - Answers to a batch of offers that just arrived from someone wait until as many answers are
+   *   queued as offers came, or none came for ANSWER_IDLE_MS since the last one, at most
+   *   ANSWER_HOLD_MAX_MS after the batch arrived. A single offer (a like just made) is never held.
+   */
+  let outHolds = 0;
+  const answerHolds = new Map<string, { expected: number; idle?: ReturnType<typeof setTimeout>; cap: ReturnType<typeof setTimeout> }>();
+  /** Each answer is a few reads, a signature and (in the app) a chatbot walk: on a slow phone well
+   * over 300 ms apart, which ended a shorter hold between them. */
+  const ANSWER_IDLE_MS = 1_000;
+  const ANSWER_HOLD_MAX_MS = 3_000;
+  const isHeld = (peerUserId: string): boolean => outHolds > 0 || answerHolds.has(peerUserId);
+  function releaseQueues(): void {
+    for (const peerUserId of pendingOut.keys()) {
+      if (!isHeld(peerUserId) && !flushing.has(peerUserId)) startFlush(peerUserId);
+    }
+  }
+  /** A hold ends by this time even while `fn` still runs: something `fn` waits for may itself wait
+   * for an entry of mine to be written (an ordinary offer made meanwhile), and a hold without an end
+   * stopped that core for good (stage5 late joiners, 2026-11-22: every offer timed out). */
+  const OUT_HOLD_MAX_MS = 5_000;
+  async function holdOut<T>(fn: () => Promise<T>): Promise<T> {
+    outHolds += 1;
+    let held = true;
+    const release = () => {
+      if (!held) return;
+      held = false;
+      clearTimeout(timer);
+      outHolds -= 1;
+      if (outHolds === 0) releaseQueues();
+    };
+    const timer = setTimeout(release, OUT_HOLD_MAX_MS);
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  }
+  function endAnswerHold(peerUserId: string): void {
+    const hold = answerHolds.get(peerUserId);
+    if (!hold) return;
+    if (hold.idle) clearTimeout(hold.idle);
+    clearTimeout(hold.cap);
+    answerHolds.delete(peerUserId);
+    if (pendingOut.has(peerUserId) && !isHeld(peerUserId) && !flushing.has(peerUserId)) startFlush(peerUserId);
+  }
+  function holdAnswersFor(peerUserId: string, offers: number): void {
+    const hold = answerHolds.get(peerUserId);
+    if (hold) { hold.expected += offers; return; }
+    const cap = setTimeout(() => endAnswerHold(peerUserId), ANSWER_HOLD_MAX_MS);
+    // Until the first answer only the cap applies: the app reads the Talk and asks its chatbot first.
+    answerHolds.set(peerUserId, { expected: offers, cap });
+  }
+  function noteAnswerHeld(peerUserId: string): void {
+    const hold = answerHolds.get(peerUserId);
+    if (!hold) return;
+    hold.expected -= 1;
+    if (hold.idle) clearTimeout(hold.idle);
+    if (hold.expected <= 0) { endAnswerHold(peerUserId); return; }
+    hold.idle = setTimeout(() => endAnswerHold(peerUserId), ANSWER_IDLE_MS);
+  }
+
+  /** How full my entries are (diagnostics): entries written, items in them, the largest batch,
+   * items by kind (offer, answer, …) and entries by size (1, 2–9, 10–63, 64+ items). */
+  const batching = { entries: 0, items: 0, largest: 0, kinds: {} as Record<string, number>, sizes: { one: 0, few: 0, many: 0, full: 0 } };
+
+  async function flushOut(peerUserId: string): Promise<void> {
+    const queue = pendingOut.get(peerUserId) ?? [];
+    const take: typeof queue = [];
+    let chars = 0;
+    while (queue.length && take.length < BATCH_MAX_ITEMS && (take.length === 0 || chars + queue[0]!.size <= BATCH_MAX_CHARS)) {
+      const item = queue.shift()!;
+      take.push(item);
+      chars += item.size;
+    }
+    flushing.delete(peerUserId);
+    if (!queue.length) pendingOut.delete(peerUserId);
+    else if (!isHeld(peerUserId) || queue.length >= BATCH_MAX_ITEMS) startFlush(peerUserId);
+    if (!take.length) return;
+    try {
+      const n = await writeEntry(peerUserId, take.length === 1 ? take[0]!.body : { batch: take.map((item) => item.body) });
+      batching.entries += 1;
+      batching.items += take.length;
+      batching.largest = Math.max(batching.largest, take.length);
+      for (const item of take) {
+        const kind = Object.keys(item.body)[0] ?? '?';
+        batching.kinds[kind] = (batching.kinds[kind] ?? 0) + 1;
+      }
+      const size = take.length;
+      batching.sizes[size === 1 ? 'one' : size < 10 ? 'few' : size < BATCH_MAX_ITEMS ? 'many' : 'full'] += 1;
+      for (const item of take) item.resolve(n);
+    } catch (error) {
+      for (const item of take) item.reject(error);
+    }
+  }
+
+  /** Write one entry to my log for this person (inside its `out:` queue). */
+  async function writeEntry(peerUserId: string, body: LogBody): Promise<number> {
+    const { secret, pairTag } = await pairWith(peerUserId);
+    const stateSoul = `${prefix}sync/out/${encodeURIComponent(peerUserId)}`;
+    const state = await store.get(stateSoul);
+    const n = typeof state?.n === 'number' ? state.n + 1 : 0;
+    const unsigned = { n, prev: typeof state?.hash === 'string' ? state.hash : '', when: now(), by: me.userId, body };
+    const entry: LogEntry = { ...unsigned, sig: await crypto.sign(signedPart(unsigned), me.pair.priv) };
+    const hash = entryHash(entry);
+    const [cipher, head] = await Promise.all([encryptJson(entry, secret), encryptJson({ n, hash }, secret)]);
+    // A large entry is its own node, written before the block names it.
+    const large = cipher.length > INLINE_ENTRY_MAX_CHARS;
+    if (large) await store.put(entrySoul(me.userId, pairTag, n), { c: cipher });
+    await Promise.all([
+      store.put(mine.logBlock(pairTag, Math.floor(n / LOG_BLOCK)), { [String(n)]: large ? await encryptJson({ ptr: n }, secret) : cipher }),
+      store.put(mine.head(pairTag), { head }),
+      store.put(stateSoul, { n, hash }),
+      store.put(owedSoul, { [peerUserId]: n }),
+    ]);
+    owed.set(peerUserId, n);
+    options.events?.onOwedChange?.([...owed.keys()]);
+    const link = links.get(peerUserId);
+    // Pushed at once when we are linked; otherwise it waits in my log until they say hello.
+    if (link) {
+      link.myHead = n;
+      sendFrame(peerUserId, link, { t: 'log', from: n, e: [cipher] });
+      link.owedMs = undefined;
+      resendWhileOwed(peerUserId, link);
+    }
+    return n;
+  }
+
+  /**
+   * A frame can be lost while the link stays up (a connection replaced under it). While they owe me
+   * an acknowledgement, send what they have not acknowledged again, backing off.
+   */
+  function resendWhileOwed(peerUserId: string, link: Link): void {
+    if (link.owedTimer || !owed.has(peerUserId)) return;
+    link.owedMs = Math.min(OWED_RESEND_MAX_MS, link.owedMs ? link.owedMs * 2 : OWED_RESEND_MS);
+    link.owedTimer = setTimeout(() => {
+      link.owedTimer = undefined;
+      if (links.get(peerUserId) !== link || !owed.has(peerUserId)) { link.owedMs = undefined; return; }
+      void sendLog(peerUserId, link, (link.theirAck ?? -1) + 1).catch(() => undefined).finally(() => resendWhileOwed(peerUserId, link));
+    }, link.owedMs);
+    (link.owedTimer as { unref?: () => void }).unref?.();
+  }
+
+  /** One version of my Talk as it travels inside an offer (OPEN-114), built once per version. */
+  const versionBodies = new Map<string, Promise<VersionBody>>();
+  function versionBody(talkId: string, versionId: string, read?: Awaited<ReturnType<typeof graph.talks.read>>): Promise<VersionBody> {
+    const known = versionBodies.get(versionId);
+    if (known) return known;
+    const built = (async (): Promise<VersionBody> => {
+      // The caller's read of this version, when it has one: the structure is not read again.
+      const [talk, event] = await Promise.all([
+        read && read.versionId === versionId ? read : graph.talks.readVersion(talkId, versionId),
+        store.get(souls.event(versionId)),
+      ]);
+      if (!talk || !event) throw new Error(`no version ${versionId} of Talk ${talkId}`);
+      const structure = talkStructureOf(talk);
+      const head = versionHead(talkId, versionId, talk, structure, event);
+      const steps = structure.questions.map((question) => {
+        const { text, answers, ...rest } = question;
+        return {
+          ref: {
+            ...rest,
+            qKey: questionKey({ text, language: structure.language, selection: question.answerSelectionMode || 'single' }),
+            answers: answers.map(({ text: answerText, ...a }) => ({ ...a, aKey: answerKey(answerText) })),
+          } as Record<string, unknown>,
+          text: { q: text, a: Object.fromEntries(answers.map((a) => [a.id, a.text])) },
+        };
+      });
+      return { head, steps };
+    })();
+    versionBodies.set(versionId, built);
+    built.catch(() => versionBodies.delete(versionId));
+    // Bounded: a device offering thousands of versions keeps the newest.
+    if (versionBodies.size > 2_000) versionBodies.delete(versionBodies.keys().next().value!);
+    return built;
+  }
+
+  /**
+   * One version as offers carry it (OPEN-114): its head, and where its steps are: a content blob
+   * encrypted with a random key `k` and named `h`, a hash of `k` and the steps (so only someone
+   * given `k` can tell what content a name stands for). Every person it is offered to gets the same
+   * name; only the small offer differs per pair. Only `{ h, k }` is stored: the blob is made again
+   * from the Talk's own nodes when someone asks for it (no second copy of the Talk on disk).
+   */
+  const versionContents = new Map<string, Promise<{ head: Record<string, unknown>; content: { h: string; k: string } }>>();
+  /** Blobs received and not yet applied, by name. */
+  const blobs = new Map<string, string>();
+  const versionKeySoul = (versionId: string) => `${prefix}sync/version/${versionId}`;
+  const contentName = (k: string, plain: string) => portableSha256Hex(`${k}\n${plain}`);
+  function rememberBlob(h: string, c: string): void {
+    blobs.delete(h);
+    blobs.set(h, c);
+    if (blobs.size > BLOBS_IN_MEMORY) blobs.delete(blobs.keys().next().value!);
+  }
+  function versionContent(talkId: string, versionId: string, read?: Awaited<ReturnType<typeof graph.talks.read>>) {
+    const known = versionContents.get(versionId);
+    if (known) return known;
+    const made = (async () => {
+      const [record, { head, steps }] = await Promise.all([store.get(versionKeySoul(versionId)), versionBody(talkId, versionId, read)]);
+      const plain = JSON.stringify(steps);
+      // A name made the old way (a hash of a stored blob, before 2026-11-15) is replaced.
+      if (typeof record?.h === 'string' && typeof record.k === 'string' && contentName(record.k, plain) === record.h) return { head, content: { h: record.h, k: record.k } };
+      const k = crypto.randomHex(32);
+      const h = contentName(k, plain);
+      await store.put(versionKeySoul(versionId), { h, k });
+      return { head, content: { h, k } };
+    })();
+    versionContents.set(versionId, made);
+    made.catch(() => versionContents.delete(versionId));
+    if (versionContents.size > 2_000) versionContents.delete(versionContents.keys().next().value!);
+    return made;
+  }
+
+  /**
+   * Content being fetched, by structure key: the same Talk offered by several people at once (as
+   * everyone's starter tags are) is asked for from one of them; the others' offers wait for it.
+   */
+  const fetching = new Map<string, { from: string; at: number; waiting: Set<string> }>();
+
+  /** The blob of my version someone asked for, made again from its nodes; only under the name I gave it. */
+  async function servedContent(want: { h: string; talk: string; v: string }): Promise<string | undefined> {
+    // A version offered since start-up has its name and key at hand; else they are read.
+    const offered = await versionContents.get(want.v)?.catch(() => undefined);
+    const record = offered?.content ?? await store.get(versionKeySoul(want.v)).catch(() => null);
+    if (record?.h !== want.h || typeof record.k !== 'string') return undefined;
+    const { steps } = await versionBody(want.talk, want.v).catch(() => ({ steps: undefined }));
+    if (!steps) return undefined;
+    const plain = JSON.stringify(steps);
+    if (contentName(record.k, plain) !== want.h) return undefined;
+    return crypto.encrypt(plain, record.k);
+  }
+
+  function versionHead(talkId: string, versionId: string, talk: any, structure: TalkStructure, event: GraphNode): Record<string, unknown> {
+    const head: Record<string, unknown> = {
+      talkId, versionId, when: Number(event.when), device: String(event.device ?? ''),
+      revKey: talkStructureKey(structure), n: structure.questions.length,
+      type: structure.type, language: structure.language, grammar: structure.grammar,
+      title: talk.title, isAdult: talk.isAdult,
+    };
+    const previous = linkSoul(event.re);
+    if (previous) head.previousVersionId = previous.slice(souls.event('').length);
+    if (structure.matchThreshold !== undefined) head.matchThreshold = structure.matchThreshold;
+    if (structure.collectionImportance) head.collectionImportance = structure.collectionImportance;
+    if (talk.expiresAt !== undefined) head.expiresAt = talk.expiresAt;
+    if (talk.locationRadiusMiles !== undefined) head.locationRadiusMiles = talk.locationRadiusMiles;
+    if (talk.meta) head.meta = talk.meta;
+    return head;
   }
 
   // ---- receiving -----------------------------------------------------------------------------
 
-  /** Read one version of their Talk from its wire nodes (asking their link for what is missing). */
-  async function fetchVersion(fromUserId: string, offer: { talkId: string; versionId: string; talkTag: string; key: string }) {
-    const theirs = graphWireSouls(fromUserId);
-    const headNode = await remote.get(theirs.talk(offer.talkTag));
-    const head = await decryptJson<any>(headNode?.head, offer.key);
+  /** A version carried inside the offer (OPEN-114): no read of theirs. */
+  function inlineVersion(offer: { talkId: string; versionId: string; talk: VersionBody }) {
+    const { head, steps } = offer.talk;
+    if (!head || head.talkId !== offer.talkId || head.versionId !== offer.versionId || !Array.isArray(steps) || steps.length !== Number(head.n)) return undefined;
+    const questions: StructureQuestion[] = steps.map(({ ref, text }) => {
+      const { qKey: _qKey, answers, ...rest } = ref as any;
+      return { ...rest, text: text.q, answers: (answers as any[]).map(({ aKey: _aKey, ...a }) => ({ ...a, text: text.a[a.id] })) };
+    });
+    return versionFrom(head as any, questions, offer.talkId);
+  }
+
+  /**
+   * What an offer needs and I have neither as a stored structure nor as a received blob: one read
+   * of the structure's root (written last, so it stands for the whole structure).
+   */
+  async function missingContent(body: LogBody): Promise<{ h: string; rev: string; talk: string; v: string } | undefined> {
+    if (!('offer' in body) || !body.offer.content || !body.offer.head) return undefined;
+    if (blobs.has(body.offer.content.h)) return undefined;
+    const rev = typeof body.offer.head.revKey === 'string' ? body.offer.head.revKey : undefined;
+    if (rev && await talkStructureStored(store, rev, prefix).catch(() => false)) return undefined;
+    return { h: body.offer.content.h, rev: rev ?? body.offer.content.h, talk: body.offer.talkId, v: body.offer.versionId };
+  }
+
+  /**
+   * An offer's version: from its blob when I received one (no read), else from the structure I
+   * hold (read once, here; `held` tells the arrival not to read it again).
+   */
+  async function contentVersion(offer: { talkId: string; versionId: string; head: any; content: { h: string; k: string } }) {
+    const { head, content } = offer;
     if (!head || head.talkId !== offer.talkId || head.versionId !== offer.versionId) return undefined;
-    const questions: StructureQuestion[] = [];
-    for (let i = 0; i < Number(head.n); i += 1) {
-      const node = await remote.get(theirs.talkStep(offer.talkTag, i));
-      const ref = await decryptJson<any>(node?.ref, offer.key);
-      if (!ref) return undefined;
-      // Text is decrypted only for a question or choice this device has not stored (D5).
-      let texts: { q: string; a: Record<string, string> } | undefined;
-      const known = await store.get(souls.question(ref.qKey));
-      const answerTexts: Record<string, string> = {};
-      for (const answer of ref.answers as Array<{ id: string; aKey: string }>) {
-        const stored = await store.get(souls.answer(answer.aKey));
-        if (typeof stored?.text === 'string') answerTexts[answer.id] = stored.text;
+    const c = blobs.get(content.h);
+    if (c) {
+      const plain = await crypto.decrypt(c, content.k).catch(() => undefined);
+      const text = typeof plain === 'string' ? plain : plain === undefined || plain === null ? undefined : JSON.stringify(plain);
+      if (text === undefined || contentName(content.k, text) !== content.h) {
+        // Not what the name says: dropped, asked for again.
+        blobs.delete(content.h);
+        throw new Error(`content ${content.h.slice(0, 8)} of Talk ${offer.talkId} did not match its name`);
       }
-      if (typeof known?.text !== 'string' || Object.keys(answerTexts).length !== ref.answers.length) {
-        texts = await decryptJson(node?.text, offer.key);
-        if (!texts) return undefined;
-      }
-      const { qKey: _qKey, answers, ...rest } = ref;
-      questions.push({
-        ...rest,
-        text: texts ? texts.q : String(known!.text),
-        answers: (answers as any[]).map(({ aKey: _aKey, ...a }) => ({ ...a, text: texts ? texts.a[a.id] : answerTexts[a.id] })),
-      });
+      let steps: unknown;
+      try { steps = JSON.parse(text); } catch { return undefined; }
+      if (!Array.isArray(steps)) return undefined;
+      const version = inlineVersion({ talkId: offer.talkId, versionId: offer.versionId, talk: { head, steps } });
+      return version && { ...version, held: false };
     }
+    const structure = typeof head.revKey === 'string' ? await readTalkStructure(store, head.revKey, prefix).catch(() => undefined) : undefined;
+    if (!structure || talkStructureKey(structure) !== head.revKey) throw new Error(`content ${content.h.slice(0, 8)} of Talk ${offer.talkId} has not arrived yet`);
+    return { ...versionFrom(head, structure.questions, offer.talkId), held: true };
+  }
+
+  function versionFrom(head: any, questions: StructureQuestion[], talkId: string) {
     const structure: TalkStructure = { type: head.type, language: head.language, grammar: head.grammar, questions };
     if (head.matchThreshold !== undefined) structure.matchThreshold = head.matchThreshold;
     if (head.collectionImportance) structure.collectionImportance = head.collectionImportance;
@@ -302,26 +618,45 @@ export function createGraphSync(options: {
     if (head.locationRadiusMiles !== undefined) talk.locationRadiusMiles = head.locationRadiusMiles;
     if (head.meta && typeof head.meta === 'object') talk.meta = head.meta;
     // The structure must hash to what the signed head says (its integrity rides on the log).
-    if (talkStructureKey(talkStructureOf(talk)) !== head.revKey) throw new Error(`Talk ${offer.talkId} does not match its structure key`);
+    if (talkStructureKey(talkStructureOf(talk)) !== head.revKey) throw new Error(`Talk ${talkId} does not match its structure key`);
     return { head, talk };
   }
 
-  async function apply(fromUserId: string, keys: PeerKeys, entry: LogEntry, link: string): Promise<void> {
-    const body = entry.body;
+  async function applyBody(fromUserId: string, keys: PeerKeys, entry: LogEntry, link: string, body: LogBody): Promise<void> {
+    if ('batch' in body) {
+      for (const item of Array.isArray(body.batch) ? body.batch : []) await applyBody(fromUserId, keys, entry, link, item);
+      return;
+    }
     if ('offer' in body) {
-      const fetched = await fetchVersion(fromUserId, body.offer);
+      // The version travels inside the offer; an older device's offer (wire nodes to read) is not
+      // supported any more (no backward compatibility, OPEN-114).
+      const fetched = body.offer.content && body.offer.head
+        ? await contentVersion(body.offer as { talkId: string; versionId: string; head: any; content: { h: string; k: string } })
+        : body.offer.talk ? inlineVersion(body.offer as { talkId: string; versionId: string; talk: VersionBody }) : undefined;
+      if (!fetched && !body.offer.talk && !body.offer.content) { options.log?.(`[graph-sync] offer of ${body.offer.talkId} from an older device skipped`); return; }
       if (!fetched) throw new Error(`Talk ${body.offer.talkId} has not arrived yet`);
       const { head, talk } = fetched;
+      const held = 'held' in fetched && fetched.held === true;
       const result = await graph.arrivals.receive({
         talkId: body.offer.talkId, versionId: body.offer.versionId,
         ...(head.previousVersionId ? { previousVersionId: head.previousVersionId } : {}),
         authorId: fromUserId, authorPub: keys.pub, when: Number(head.when), device: String(head.device), talk,
+        // Read in full from my store just now: the arrival does not look at it again.
+        ...(held ? { structureHeld: true } : {}),
       }, {
         userId: fromUserId, pub: keys.pub, link,
         // The log entry that carried the offer, so the answer can name it back (REQ-GRAPH-44).
         entry: { n: entry.n, hash: entryHash(entry), when: Number(entry.when) },
       });
-      if (!result.ignored) options.events?.onTalk?.(body.offer.talkId, fromUserId, body.offer.context);
+      // The version just applied goes with the event: the host need not read it back.
+      if (!result.ignored) options.events?.onTalk?.(body.offer.talkId, fromUserId, body.offer.context, { versionId: body.offer.versionId, talk });
+      // Others' offers of this same content were waiting for it: they can go now.
+      const rev = typeof body.offer.head?.revKey === 'string' ? body.offer.head.revKey : undefined;
+      const waited = rev ? fetching.get(rev) : undefined;
+      if (rev && waited) {
+        fetching.delete(rev);
+        for (const peer of waited.waiting) if (peer !== fromUserId) void catchUp(peer);
+      }
       else if (result.ignored === 'grammar') options.log?.(`[graph-sync] ignored Talk ${body.offer.talkId}: ${talkGrammarErrors(talk).length} grammar errors`);
     } else if ('answer' in body) {
       const answer = body.answer;
@@ -386,12 +721,188 @@ export function createGraphSync(options: {
       putEvent(store, souls, eventId, event, options.chain),
       ...(conv ? [] : [store.put(convSoul, { with: link(personSoul(prefix, fromUserId)), startedAt: when })]),
       addToIndex(store, souls.index(`conv/${encodeURIComponent(message.conv)}`), { key: eventId, target: souls.event(eventId), when }, 'day'),
+      addToIndex(store, souls.index(`person/${encodeURIComponent(fromUserId)}/ev`), { key: eventId, target: souls.event(eventId), when }),
       store.put(souls.index('convs'), { [message.conv]: when }),
       ...(message.eventId ? [store.put(seenSoul, { [message.eventId]: link(souls.event(eventId)) })] : []),
     ]);
   }
 
-  /** Apply every entry of their log I have not applied, in order, proving the chain. */
+  // ---- frames --------------------------------------------------------------------------------
+  //
+  // OPEN-114: the pair log travels in our own frames, not as Gun messages. Any link that carries a
+  // string (WebRTC, LAN, Wi-Fi Direct, later BLE) carries them; a frame over the link's size goes in
+  // parts. Entries are already signed and encrypted; a frame adds only the pair tag and numbers.
+  //   hi   { next, head }        the entry of yours I need next, and my last entry
+  //   log  { from, e: [...] }    my entries from `from` on (ciphertext as stored)
+  //   ack  { n, hash, when, sig } I applied your entries up to n (signed, REQ-GRAPH-43)
+  //   cp   { n, hash, when, sig } my log starts after n (signed checkpoint after a trim, REQ-GRAPH-48)
+  //   part { id, i, count, d }   one part of a larger frame
+
+  function sendFrame(peerUserId: string, link: Link, frame: Record<string, unknown>): void {
+    // Every frame says my last entry (`h`): any frame that gets through tells them what they miss.
+    const raw = JSON.stringify({ gx: FRAME_VERSION, p: link.pairTag, h: link.myHead, ...frame });
+    if (raw.length <= link.frameMax) { outbox.push({ to: peerUserId, raw }); wake?.(); return; }
+    const size = Math.max(64, link.frameMax - 160);
+    const id = crypto.randomHex(8);
+    const count = Math.ceil(raw.length / size);
+    for (let i = 0; i < count; i += 1) {
+      outbox.push({ to: peerUserId, raw: JSON.stringify({ gx: FRAME_VERSION, t: 'part', id, i, count, d: raw.slice(i * size, (i + 1) * size) }) });
+    }
+    wake?.();
+  }
+
+  async function myOutState(peerUserId: string): Promise<{ n: number; hash: string }> {
+    const state = await store.get(`${prefix}sync/out/${encodeURIComponent(peerUserId)}`);
+    return { n: typeof state?.n === 'number' ? state.n : -1, hash: typeof state?.hash === 'string' ? state.hash : '' };
+  }
+
+  async function myInState(peerUserId: string): Promise<{ next: number; hash: string; sub?: number; broken?: string }> {
+    const state = await store.get(`${prefix}sync/in/${encodeURIComponent(peerUserId)}`);
+    return {
+      next: typeof state?.next === 'number' ? state.next : 0,
+      hash: typeof state?.hash === 'string' ? state.hash : '',
+      ...(typeof state?.sub === 'number' ? { sub: state.sub } : {}),
+      ...(typeof state?.broken === 'string' ? { broken: state.broken } : {}),
+    };
+  }
+
+  /** The stored ciphertext of my entry n with this pair (the entry itself, not a pointer). */
+  async function myEntryCipher(pairTag: string, secret: string, n: number): Promise<string | undefined> {
+    const block = await store.get(mine.logBlock(pairTag, Math.floor(n / LOG_BLOCK))).catch(() => null);
+    const stored = block?.[String(n)];
+    if (typeof stored !== 'string') return undefined;
+    if (stored.length <= POINTER_MAX_CHARS && isPointer(await decryptJson(stored, secret).catch(() => undefined), n)) {
+      const own = (await store.get(entrySoul(me.userId, pairTag, n)).catch(() => null))?.c;
+      return typeof own === 'string' ? own : undefined;
+    }
+    return stored;
+  }
+
+  /** Send them my entries from `from` on, in frames up to the link's size (a checkpoint first when
+   * the start was trimmed). */
+  async function sendLog(peerUserId: string, link: Link, from: number): Promise<void> {
+    const { n: last } = await myOutState(peerUserId);
+    if (from > last) return;
+    let start = Math.max(0, from);
+    if (!(await myEntryCipher(link.pairTag, link.secret, start))) {
+      const head = await store.get(mine.head(link.pairTag)).catch(() => null);
+      const cp = await decryptJson<{ n: number; hash: string; when: number; sig: string }>(head?.cp, link.secret).catch(() => undefined);
+      if (!cp || cp.n < start) return; // not stored and not trimmed: nothing I can send
+      sendFrame(peerUserId, link, { t: 'cp', n: cp.n, hash: cp.hash, when: cp.when, sig: cp.sig });
+      start = cp.n + 1;
+    }
+    let batch: string[] = [];
+    let batchFrom = start;
+    let chars = 0;
+    for (let n = start; n <= last; n += 1) {
+      const cipher = await myEntryCipher(link.pairTag, link.secret, n);
+      if (cipher === undefined) break;
+      if (batch.length && chars + cipher.length > link.frameMax - 200) {
+        sendFrame(peerUserId, link, { t: 'log', from: batchFrom, e: batch });
+        batch = []; chars = 0; batchFrom = n;
+      }
+      batch.push(cipher);
+      chars += cipher.length;
+    }
+    if (batch.length) sendFrame(peerUserId, link, { t: 'log', from: batchFrom, e: batch });
+  }
+
+  async function sendHello(peerUserId: string, link: Link): Promise<void> {
+    const [inState, outState] = await Promise.all([myInState(peerUserId), myOutState(peerUserId)]);
+    link.asked = { next: inState.next, at: now() };
+    sendFrame(peerUserId, link, { t: 'hi', next: inState.next, head: outState.n });
+  }
+
+  /** A frame from their link. */
+  async function handleFrame(peerUserId: string, link: Link, frame: any): Promise<void> {
+    if (frame.t === 'part') {
+      const { id, i, count, d } = frame;
+      if (typeof id !== 'string' || typeof i !== 'number' || typeof count !== 'number' || typeof d !== 'string' || count < 1 || count > FRAME_PARTS_MAX || i < 0 || i >= count) return;
+      const held = link.parts.get(id) ?? { count, got: new Map<number, string>(), at: now() };
+      held.got.set(i, d);
+      link.parts.set(id, held);
+      for (const [other, value] of link.parts) if (now() - value.at > FRAME_PARTS_TTL_MS) link.parts.delete(other);
+      if (held.got.size < held.count) return;
+      link.parts.delete(id);
+      let whole: any;
+      try { whole = JSON.parse(Array.from({ length: held.count }, (_, k) => held.got.get(k) ?? '').join('')); } catch { return; }
+      if (whole?.gx === FRAME_VERSION && whole.t !== 'part') await handleFrame(peerUserId, link, whole);
+      return;
+    }
+    if (frame.p !== link.pairTag) return; // another pair's frame: never mine
+    if (typeof frame.h === 'number' && frame.h > (link.theirHead ?? -1)) {
+      link.theirHead = frame.h;
+      if (frame.t !== 'log' && frame.t !== 'hi') void catchUp(peerUserId);
+    }
+    if (frame.t === 'hi') {
+      if (typeof frame.head === 'number') link.theirHead = Math.max(link.theirHead ?? -1, frame.head);
+      // They may have lost my acknowledgement: send it again, then what they still need.
+      link.ackSent = undefined;
+      await sendLog(peerUserId, link, typeof frame.next === 'number' ? frame.next : 0);
+      void catchUp(peerUserId);
+      return;
+    }
+    if (frame.t === 'log') {
+      if (typeof frame.from !== 'number' || !Array.isArray(frame.e)) return;
+      frame.e.forEach((cipher: unknown, i: number) => { if (typeof cipher === 'string') link.pending.set(frame.from + i, cipher); });
+      link.theirHead = Math.max(link.theirHead ?? -1, frame.from + frame.e.length - 1);
+      void catchUp(peerUserId);
+      return;
+    }
+    if (frame.t === 'ack') { await checkRead(peerUserId, link, frame); return; }
+    if (frame.t === 'want') {
+      // Content of my Talks they need, each named with the Talk version it belongs to (`w`; `h` is
+      // every frame's head): made again from the graph, sent in as few frames as the link carries.
+      const wants = (Array.isArray(frame.w) ? frame.w : [])
+        .filter((w: any): w is { h: string; talk: string; v: string } => !!w && typeof w.h === 'string' && typeof w.talk === 'string' && typeof w.v === 'string')
+        .slice(0, WANT_MAX);
+      let batch: Record<string, string> = {};
+      let chars = 0;
+      // Made side by side (each a read at most and an encryption), sent in the order asked.
+      const made = await Promise.all(wants.map((want: { h: string; talk: string; v: string }) => servedContent(want).catch(() => undefined)));
+      for (const [i, want] of wants.entries()) {
+        const h = want.h;
+        const c = made[i];
+        if (!c) continue;
+        if (chars && chars + c.length > link.frameMax - 200) { sendFrame(peerUserId, link, { t: 'blob', b: batch }); batch = {}; chars = 0; }
+        batch[h] = c;
+        chars += c.length;
+      }
+      if (chars) sendFrame(peerUserId, link, { t: 'blob', b: batch });
+      return;
+    }
+    if (frame.t === 'blob') {
+      // Content I asked for (only that): checked against its name when applied, with the offer's key.
+      let fresh = false;
+      for (const [h, c] of Object.entries(frame.b ?? {})) {
+        if (typeof c !== 'string' || !link.wanted.has(h)) continue;
+        rememberBlob(h, c);
+        link.wanted.delete(h);
+        fresh = true;
+      }
+      if (fresh) { link.asked = undefined; void catchUp(peerUserId); }
+      return;
+    }
+    if (frame.t === 'cp') { await applyCheckpoint(peerUserId, link, frame); void catchUp(peerUserId); }
+  }
+
+  /** A checkpoint they signed after trimming (REQ-GRAPH-48): when I am behind it I start from it. */
+  async function applyCheckpoint(peerUserId: string, link: Link, cp: any): Promise<void> {
+    const stateSoul = `${prefix}sync/in/${encodeURIComponent(peerUserId)}`;
+    const state = await myInState(peerUserId);
+    if (state.broken || typeof cp.n !== 'number' || state.next > cp.n) return;
+    const ok = typeof cp.hash === 'string' && typeof cp.when === 'number' && typeof cp.sig === 'string'
+      && await crypto.verify(cp.sig, canonicalJson({ n: cp.n, hash: cp.hash, when: cp.when }), link.keys.pub).catch(() => false);
+    if (!ok) {
+      const broken = `checkpoint ${cp.n} has a bad signature`;
+      await store.put(stateSoul, { broken });
+      options.log?.(`[graph-sync] log from ${peerUserId} broken: ${broken}`);
+      return;
+    }
+    await store.put(stateSoul, { next: cp.n + 1, hash: cp.hash, sub: null });
+  }
+
+  /** Apply every entry of theirs that arrived, in order, proving the chain. */
   function catchUp(peerUserId: string): Promise<void> {
     const link = links.get(peerUserId);
     if (!link) return Promise.resolve();
@@ -406,12 +917,16 @@ export function createGraphSync(options: {
           return true;
         });
       } while (link.again && links.get(peerUserId) === link);
-      await checkRead(peerUserId, link).catch(() => undefined);
       if (link.retryTimer) { clearTimeout(link.retryTimer); link.retryTimer = undefined; }
       if (stalled && links.get(peerUserId) === link) {
-        // Not waiting for their next write: try again, backing off up to 30 s while the link is up.
+        // An entry is missing (a frame lost) or could not be applied: ask again, backing off.
         link.retryMs = Math.min(30_000, (link.retryMs ?? 500) * 2);
-        link.retryTimer = setTimeout(() => { link.retryTimer = undefined; void catchUp(peerUserId); }, link.retryMs);
+        link.retryTimer = setTimeout(() => {
+          link.retryTimer = undefined;
+          if (links.get(peerUserId) !== link) return;
+          link.asked = undefined;
+          void catchUp(peerUserId);
+        }, link.retryMs);
         (link.retryTimer as { unref?: () => void }).unref?.();
       } else {
         link.retryMs = undefined;
@@ -420,119 +935,139 @@ export function createGraphSync(options: {
     return link.processing;
   }
 
-  /** Returns true when the log is stalled: there is more to apply that could not be read yet. */
+  /** Returns true when the log is stalled: they have more than I could apply. */
   async function readLog(peerUserId: string, link: Link): Promise<boolean> {
-    const theirs = graphWireSouls(peerUserId);
     const stateSoul = `${prefix}sync/in/${encodeURIComponent(peerUserId)}`;
-    const headNode = await remote.get(theirs.head(link.pairTag));
-    const head = await decryptJson<{ n: number; hash: string }>(headNode?.head, link.secret);
-    if (!head) return false;
-    let state = await store.get(stateSoul);
-    if (typeof state?.broken === 'string') return false;
-    let next = typeof state?.next === 'number' ? state.next : 0;
-    let prev = typeof state?.hash === 'string' ? state.hash : '';
-    // A checkpoint the log owner signed after trimming (REQ-GRAPH-48): when I am behind it I can
-    // start from it — nothing below the other person's last acknowledgement is on the wire anymore.
-    const cp = await decryptJson<{ n: number; hash: string; when: number; sig: string }>(headNode?.cp, link.secret);
-    if (cp && typeof cp.n === 'number' && next <= cp.n) {
-      const ok = typeof cp.hash === 'string' && typeof cp.when === 'number' && typeof cp.sig === 'string'
-        && await crypto.verify(cp.sig, canonicalJson({ n: cp.n, hash: cp.hash, when: cp.when }), link.keys.pub).catch(() => false);
-      if (!ok) {
-        const broken = `checkpoint ${cp.n} has a bad signature`;
-        await store.put(stateSoul, { broken });
-        options.log?.(`[graph-sync] log from ${peerUserId} broken: ${broken}`);
-        return false;
-      }
-      next = cp.n + 1;
-      prev = cp.hash;
-      await store.put(stateSoul, { next, hash: prev });
-      state = { next, hash: prev };
+    let state = await myInState(peerUserId);
+    if (state.broken) return false;
+    let next = state.next;
+    let prev = state.hash;
+    for (const n of [...link.pending.keys()]) if (n < next) { link.pending.delete(n); link.decoded.delete(n); }
+    const decode = async (n: number): Promise<LogEntry | undefined> => {
+      const known = link.decoded.get(n);
+      if (known) return known;
+      const entry = await decryptJson<LogEntry>(link.pending.get(n), link.secret);
+      if (entry) link.decoded.set(n, entry);
+      return entry;
+    };
+    // Content the waiting entries need and I lack: asked for all at once, before applying any.
+    const missing = new Map<string, { rev: string; talk: string; v: string }>();
+    // Entries below this were checked just now: the loop below does not check them again.
+    let scanned = next;
+    for (let n = next; link.pending.has(n) && missing.size < WANT_MAX; n += 1, scanned = n) {
+      const entry = await decode(n);
+      if (!entry) break;
+      const items = 'batch' in entry.body && Array.isArray(entry.body.batch) ? entry.body.batch : [entry.body];
+      for (const item of items) { const need = await missingContent(item); if (need) missing.set(need.h, need); }
     }
+    const ask = [...missing].filter(([h, { rev }]) => {
+      // Being fetched from someone else: wait for it rather than ask again.
+      const elsewhere = fetching.get(rev);
+      if (elsewhere && elsewhere.from !== peerUserId && now() - elsewhere.at < CONTENT_ASK_AGAIN_MS) { elsewhere.waiting.add(peerUserId); return false; }
+      if (now() - (link.wanted.get(h) ?? 0) <= CONTENT_ASK_AGAIN_MS) return false;
+      fetching.set(rev, { from: peerUserId, at: now(), waiting: elsewhere?.waiting ?? new Set() });
+      return true;
+    }).map(([h, { talk, v }]) => ({ h, talk, v }));
+    if (ask.length) {
+      for (const { h } of ask) link.wanted.set(h, now());
+      sendFrame(peerUserId, link, { t: 'want', w: ask });
+    }
+    // How far I applied is saved once the entries applied are in storage (`durable`), never before,
+    // and before any acknowledgement: with the RAM copy's write-behind a reload could keep the
+    // position (and tell them they need not resend) yet lose the messages it covers (stage2/29).
+    let saved = next;
+    const saveProgress = async (): Promise<void> => {
+      if (next === saved) return;
+      await store.durable?.();
+      await store.put(stateSoul, { next, hash: prev, sub: null });
+      saved = next;
+    };
     try {
-      return await readEntries();
-    } finally {
-      // My head says how far I applied their log: their device stops wanting a link for it.
-      await markRead(link, next - 1, prev).catch(() => undefined);
-    }
-    async function readEntries(): Promise<boolean> {
-    while (next <= head!.n) {
-      const blockSoul = theirs.logBlock(link.pairTag, Math.floor(next / LOG_BLOCK));
-      link.watched ||= new Map();
-      if (!link.watched.has(blockSoul)) {
-        const chain = gun.get(blockSoul);
-        chain.on(() => { void catchUp(peerUserId); });
-        link.watched.set(blockSoul, chain);
-      }
-      const block = await remote.get(blockSoul);
-      const entry = await decryptJson<LogEntry>(block?.[String(next)], link.secret);
-      if (!entry) return true; // not arrived yet: tried again shortly
-      const broken = entry.n !== next ? `entry ${next} is numbered ${entry.n}`
-        : entry.prev !== prev ? `entry ${next} does not follow entry ${next - 1}`
-          : entry.by !== peerUserId ? `entry ${next} names another author`
-            : !(await crypto.verify(entry.sig, signedPart(entry), link.keys.pub)) ? `entry ${next} has a bad signature` : '';
-      if (broken) {
-        // The timeline cannot be proven past this point: stop, keep what was applied, report.
-        await store.put(stateSoul, { broken });
-        options.log?.(`[graph-sync] log from ${peerUserId} broken: ${broken}`);
-        return false;
-      }
-      await apply(peerUserId, link.keys, entry, 'webrtc');
-      prev = entryHash(entry);
-      next += 1;
-      await store.put(stateSoul, { next, hash: prev });
-      state = { next, hash: prev };
-    }
-    return false;
-    }
-  }
-
-  /**
-   * Write how far I applied their log into my head for this pair, once per new value (REQ-GRAPH-43):
-   * a signed acknowledgement (`ack`, naming the entry's hash) for modern peers, and the unsigned
-   * `read` for peers from before acknowledgements.
-   */
-  async function markRead(link: Link, n: number, hash: string): Promise<void> {
-    if (n < 0 || link.readMarked === n) return;
-    link.readMarked = n;
-    const ack = { n, hash, when: now() };
-    const signed = { ...ack, sig: await crypto.sign(canonicalJson(ack), me.pair.priv) };
-    await store.put(mine.head(link.pairTag), {
-      read: await encryptJson({ n }, link.secret),
-      ack: await encryptJson(signed, link.secret),
-    });
-  }
-
-  /**
-   * Their head says how far they applied my log: clear what they owe me nothing more for. A signed
-   * acknowledgement counts only when its signature verifies and its hash is my entry `n`'s hash;
-   * the unsigned legacy `read` is still honoured for peers from before acknowledgements.
-   */
-  async function checkRead(peerUserId: string, link: Link): Promise<void> {
-    const want = owed.get(peerUserId);
-    if (want === undefined) return;
-    const node = gun._.graph?.[graphWireSouls(peerUserId).head(link.pairTag)];
-    const ack = await decryptJson<{ n: number; hash: string; when: number; sig: string }>(node?.ack, link.secret).catch(() => undefined);
-    if (typeof ack?.n === 'number' && typeof ack.hash === 'string' && typeof ack.when === 'number' && typeof ack.sig === 'string'
-      && await crypto.verify(ack.sig, canonicalJson({ n: ack.n, hash: ack.hash, when: ack.when }), link.keys.pub).catch(() => false)) {
-      // The hash must commit to my own entry: read it back from my log and re-hash it.
-      const block = await store.get(mine.logBlock(link.pairTag, Math.floor(ack.n / LOG_BLOCK))).catch(() => null);
-      const entry = await decryptJson<LogEntry>(block?.[String(ack.n)], link.secret).catch(() => undefined);
-      if (entry && entryHash(entry) === ack.hash) {
-        await store.put(souls.index(`ack/${encodeURIComponent(peerUserId)}`), { [String(ack.n)]: JSON.stringify(ack) });
-        lastAcks.set(peerUserId, { n: ack.n, when: ack.when, skewMs: ack.when - Number(entry.when) });
-        if (ack.n >= want && owed.get(peerUserId) === want) {
-          owed.delete(peerUserId);
-          await store.put(owedSoul, { [peerUserId]: null });
-          options.events?.onOwedChange?.([...owed.keys()]);
+      while (link.pending.has(next)) {
+        const entry = await decode(next);
+        if (!entry) { link.pending.delete(next); break; }
+        // Its content has not arrived: wait for it (the blob frame starts the next pass).
+        const items0 = 'batch' in entry.body && Array.isArray(entry.body.batch) ? entry.body.batch : [entry.body];
+        const lacking = next < scanned
+          ? items0.some((item) => 'offer' in item && !!item.offer.content && missing.has(item.offer.content.h) && !blobs.has(item.offer.content.h))
+          : (await Promise.all(items0.map((item) => missingContent(item)))).some(Boolean);
+        if (lacking) return true;
+        const broken = entry.n !== next ? `entry ${next} is numbered ${entry.n}`
+          : entry.prev !== prev ? `entry ${next} does not follow entry ${next - 1}`
+            : entry.by !== peerUserId ? `entry ${next} names another author`
+              : !(await crypto.verify(entry.sig, signedPart(entry), link.keys.pub)) ? `entry ${next} has a bad signature` : '';
+        if (broken) {
+          // The timeline cannot be proven past this point: stop, keep what was applied, report.
+          await store.put(stateSoul, { broken });
+          options.log?.(`[graph-sync] log from ${peerUserId} broken: ${broken}`);
+          return false;
         }
+        // Items about different Talks are applied side by side, BATCH_APPLY_PARALLEL at a time;
+        // items about the same Talk keep their order. When one fails, the ones before it are not
+        // applied again on the retry (`sub`: how many of entry `next` are applied).
+        const items = 'batch' in entry.body && Array.isArray(entry.body.batch) ? entry.body.batch : [entry.body];
+        // Several Talks at once: my answers to them go back together (see `holdAnswersFor`).
+        const offers = items.filter((item) => 'offer' in item).length;
+        if (offers > 1) holdAnswersFor(peerUserId, offers);
+        for (let start = state.sub ?? 0; start < items.length; start += BATCH_APPLY_PARALLEL) {
+          const groups = new Map<string, LogBody[]>();
+          items.slice(start, start + BATCH_APPLY_PARALLEL).forEach((item, i) => {
+            const key = talkOfBody(item) ?? `#${start + i}`;
+            groups.set(key, [...(groups.get(key) ?? []), item]);
+          });
+          const results = await Promise.allSettled([...groups.values()].map(async (group) => {
+            for (const item of group) await applyBody(peerUserId, link.keys, entry, 'webrtc', item);
+          }));
+          const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+          if (failed) {
+            await saveProgress().catch(() => undefined);
+            if (start > 0) await store.put(stateSoul, { sub: start }).catch(() => undefined);
+            throw failed.reason;
+          }
+        }
+        link.pending.delete(next);
+        link.decoded.delete(next);
+        prev = entryHash(entry);
+        next += 1;
+        state = { next, hash: prev };
       }
-      return; // a modern peer's `ack` speaks; a tampered one clears nothing
+    } finally {
+      await saveProgress().catch(() => undefined);
+      await sendAck(peerUserId, link, next - 1, prev).catch(() => undefined);
     }
-    const read = await decryptJson<{ n: number }>(node?.read, link.secret).catch(() => undefined);
-    if (typeof read?.n !== 'number' || read.n < want || owed.get(peerUserId) !== want) return;
-    owed.delete(peerUserId);
-    await store.put(owedSoul, { [peerUserId]: null });
-    options.events?.onOwedChange?.([...owed.keys()]);
+    if ((link.theirHead ?? -1) < next) return false;
+    // Something of theirs is missing: ask for it (once per entry, until the retry).
+    if (!link.asked || link.asked.next !== next) await sendHello(peerUserId, link);
+    return true;
+  }
+
+  /** Tell them how far I applied their log, once per new value (REQ-GRAPH-43, signed). */
+  async function sendAck(peerUserId: string, link: Link, n: number, hash: string): Promise<void> {
+    if (n < 0 || link.ackSent === n) return;
+    link.ackSent = n;
+    const ack = { n, hash, when: now() };
+    sendFrame(peerUserId, link, { t: 'ack', ...ack, sig: await crypto.sign(canonicalJson(ack), me.pair.priv) });
+  }
+
+  /**
+   * Their acknowledgement of my log: it counts only when its signature verifies and its hash is my
+   * entry `n`'s hash. What they acknowledged they owe me nothing more for.
+   */
+  async function checkRead(peerUserId: string, link: Link, ack: any): Promise<void> {
+    if (typeof ack?.n !== 'number' || typeof ack.hash !== 'string' || typeof ack.when !== 'number' || typeof ack.sig !== 'string') return;
+    if (!(await crypto.verify(ack.sig, canonicalJson({ n: ack.n, hash: ack.hash, when: ack.when }), link.keys.pub).catch(() => false))) return;
+    // The hash must commit to my own entry: read it back from my log and re-hash it.
+    const entry = await readMyEntry(link.pairTag, link.secret, ack.n);
+    if (!entry || entryHash(entry) !== ack.hash) return;
+    await store.put(souls.index(`ack/${encodeURIComponent(peerUserId)}`), { [String(ack.n)]: JSON.stringify({ n: ack.n, hash: ack.hash, when: ack.when, sig: ack.sig }) });
+    lastAcks.set(peerUserId, { n: ack.n, when: ack.when, skewMs: ack.when - Number(entry.when) });
+    link.theirAck = Math.max(link.theirAck ?? -1, ack.n);
+    const want = owed.get(peerUserId);
+    if (want !== undefined && ack.n >= want) {
+      owed.delete(peerUserId);
+      await store.put(owedSoul, { [peerUserId]: null });
+      options.events?.onOwedChange?.([...owed.keys()]);
+    }
   }
 
   // ---- links ---------------------------------------------------------------------------------
@@ -549,24 +1084,20 @@ export function createGraphSync(options: {
     /** People my log has entries for that they have not read yet. */
     owed: (): string[] => [...owed.keys()],
 
-    /** A direct link to this person is up: make it a Gun peer and catch up on their log. */
-    async open(peerUserId: string): Promise<void> {
+    /**
+     * A direct link to this person is up (any transport that carries strings). `frameMaxChars`: the
+     * largest frame it carries in one piece (a BLE link passes a small one; larger frames go in parts).
+     */
+    async open(peerUserId: string, linkOptions: { frameMaxChars?: number } = {}): Promise<void> {
       if (links.has(peerUserId)) return;
       const pair = await pairWith(peerUserId);
-      const peer: any = {
-        id: `graph:${peerUserId}`,
-        graphUserId: peerUserId,
-        wire: { send: (raw: string) => { outbox.push({ to: peerUserId, raw }); wake?.(); } },
-      };
-      const link: Link = { peer, ...pair };
+      const link: Link = { ...pair, frameMax: Math.max(256, linkOptions.frameMaxChars ?? frameMaxDefault), pending: new Map(), decoded: new Map(), wanted: new Map(), parts: new Map(), myHead: (await myOutState(peerUserId)).n };
       links.set(peerUserId, link);
-      root.opt.mesh.hi(peer);
-      // A live subscription to their head: Gun asks their link, and later writes arrive by themselves.
-      const chain = gun.get(graphWireSouls(peerUserId).head(pair.pairTag));
-      const listener = () => { void catchUp(peerUserId); };
-      chain.on(listener);
-      link.off = () => chain.off();
-      await catchUp(peerUserId);
+      // Say where we stand: they send what I miss, and I send what they miss when they say theirs.
+      await sendHello(peerUserId, link);
+      const inState = await myInState(peerUserId);
+      await sendAck(peerUserId, link, inState.next - 1, inState.hash).catch(() => undefined);
+      resendWhileOwed(peerUserId, link);
     },
 
     /** The link went down. */
@@ -575,16 +1106,22 @@ export function createGraphSync(options: {
       if (!link) return;
       links.delete(peerUserId);
       if (link.retryTimer) clearTimeout(link.retryTimer);
-      for (const chain of link.watched?.values() ?? []) chain.off();
-      link.off?.();
-      root.opt.mesh.bye(link.peer);
-      delete root.opt.peers[link.peer.id];
+      if (link.owedTimer) clearTimeout(link.owedTimer);
     },
 
-    /** A Gun message from this person's link. */
+    /** A frame from this person's link (anything else is ignored). */
     hear(peerUserId: string, raw: string): void {
       const link = links.get(peerUserId);
-      if (link) root.opt.mesh.hear(raw, link.peer);
+      if (!link || typeof raw !== 'string' || raw.length > FRAME_RAW_MAX) return;
+      let frame: any;
+      try { frame = JSON.parse(raw); } catch { return; }
+      if (!frame || frame.gx !== FRAME_VERSION) return;
+      // Acknowledgements are checked in their own queue: a slow check (a busy device's signature
+      // check) must not hold up the entries and requests behind it (e2e 05-mailbox).
+      void serial(`${frame.t === 'ack' ? 'ack' : 'in'}:${peerUserId}`, () => handleFrame(peerUserId, link, frame)).catch((error) => {
+        link.lastError = (error as Error).message;
+        options.log?.(`[graph-sync] ${peerUserId}: frame failed: ${link.lastError}`);
+      });
     },
 
     /** Gun messages to send over links; waits up to `waitMs` when there are none. */
@@ -615,19 +1152,40 @@ export function createGraphSync(options: {
       return !!keys?.pub && !!keys.epub;
     },
 
-    async offerTalk(talkId: string, recipients: string[], context?: Record<string, unknown>): Promise<number> {
-      const talk = await graph.talks.read(talkId);
-      if (!talk) throw new Error(`no Talk ${talkId}`);
-      const { talkTag, key } = await publishVersion(talkId, talk.versionId);
+    async offerTalk(talkId: string, recipients: string[], context?: Record<string, unknown>,
+      /** `detach`: return once the offers are queued (inside `holdOut`, where they are written only
+       * when the hold ends); `afterWritten` runs once they are in the log, either way. */
+      opts: { detach?: boolean; afterWritten?: (sent: string[]) => Promise<unknown> } = {}): Promise<number> {
+      // Which version is my latest: one read. The Talk itself is read only for a version whose
+      // offer is not made yet (a Talk offered to many people is read once, not once per offer).
+      const mine = await store.get(souls.mine(`talk/${talkId}`));
+      if (mine?.deleted === true) throw new Error(`no Talk ${talkId}`);
+      const latest = linkSoul(mine?.latest);
+      const latestId = latest ? latest.slice(souls.event('').length) : talkId;
+      const read = versionContents.has(latestId) ? undefined : await graph.talks.read(talkId);
+      if (!versionContents.has(latestId) && !read) throw new Error(`no Talk ${talkId}`);
+      const talk = { versionId: read?.versionId ?? latestId };
+      // The offer names the version's content blob (OPEN-114): made once, whoever it goes to.
+      const { head, content } = await versionContent(talkId, talk.versionId, read);
       // The version each person was last sent, in keyed buckets (`keyed-buckets.ts`).
       const sentSoul = `${prefix}sync/sent/${talkId}`;
       const sent = await getKeyedMany(store, sentSoul, recipients);
       const fresh = [...new Set(recipients)].filter((id) => id !== me.userId && sent[id] !== talk.versionId);
-      await audience.grant(talkTag, fresh, now());
-      for (const peerUserId of fresh) {
-        await append(peerUserId, { offer: { talkId, versionId: talk.versionId, talkTag, key, ...(context ? { context } : {}) } });
-        await putKeyed(store, sentSoul, { [peerUserId]: talk.versionId });
-      }
+      // One entry per person; offers made at the same time share it (`append`).
+      const written = (async () => {
+        await Promise.all(fresh.map((peerUserId) => append(peerUserId, { offer: { talkId, versionId: talk.versionId, head, content, ...(context ? { context } : {}) } })));
+        // Only a hint for the next offer (skip who has this version): the offers are in the pair logs
+        // already. A write the store never acknowledges (Gun in a busy browser stalls some for over
+        // 8 s) must not fail them — at worst the version is offered again and the receiver, holding
+        // it, ignores it (stage5 starter-tags sent 28 of 30, 2026-11-15).
+        if (fresh.length) {
+          await putKeyed(store, sentSoul, Object.fromEntries(fresh.map((peerUserId) => [peerUserId, talk.versionId])))
+            .catch((error) => console.warn(`[graph-sync] who was sent ${talkId} was not recorded:`, error));
+        }
+        if (opts.afterWritten) await opts.afterWritten(fresh);
+      })();
+      if (opts.detach) written.catch((error) => options.log?.(`[graph-sync] offer of ${talkId} failed: ${(error as Error)?.message || error}`));
+      else await written;
       return fresh.length;
     },
 
@@ -645,8 +1203,7 @@ export function createGraphSync(options: {
       if (ackN < 1) return { trimmed: 0 };
       const { secret, pairTag } = await pairWith(peerUserId);
       // The boundary entry is the last trimmed one: its hash is what the checkpoint commits to.
-      const boundaryBlock = await store.get(mine.logBlock(pairTag, Math.floor((ackN - 1) / LOG_BLOCK)));
-      const boundary = await decryptJson<LogEntry>(boundaryBlock?.[String(ackN - 1)], secret);
+      const boundary = await readMyEntry(pairTag, secret, ackN - 1);
       if (!boundary) return { trimmed: 0 };
       const cp = { n: ackN - 1, hash: entryHash(boundary), when: now() };
       const sig = await crypto.sign(canonicalJson(cp), me.pair.priv);
@@ -661,7 +1218,19 @@ export function createGraphSync(options: {
         fields[String(n)] = null;
         blocks.set(block, fields);
       }
-      await Promise.all([...blocks].map(([block, fields]) => store.put(mine.logBlock(pairTag, block), fields)));
+      // A large entry's own node goes too (OPEN-114).
+      const pointers: number[] = [];
+      for (const block of blocks.keys()) {
+        const node = await store.get(mine.logBlock(pairTag, block)).catch(() => null);
+        for (const [key, value] of Object.entries(node ?? {})) {
+          if (!/^\d+$/.test(key) || Number(key) >= ackN || typeof value !== 'string' || value.length > POINTER_MAX_CHARS) continue;
+          if (isPointer(await decryptJson(value, secret).catch(() => undefined), Number(key))) pointers.push(Number(key));
+        }
+      }
+      await Promise.all([
+        ...[...blocks].map(([block, fields]) => store.put(mine.logBlock(pairTag, block), fields)),
+        ...pointers.map((n) => store.put(entrySoul(me.userId, pairTag, n), { c: null })),
+      ]);
       // The ack index only needs its newest key: drop the ones the trim made useless. Housekeeping,
       // not correctness — best-effort, never fails the trim.
       store.put(souls.index(`ack/${encodeURIComponent(peerUserId)}`),
@@ -705,9 +1274,13 @@ export function createGraphSync(options: {
         putEvent(store, souls, eventId, event, options.chain, { ownBy: personSoul(prefix, me.userId) }),
         ...(known ? [] : [store.put(convSoul, { with: link(personSoul(prefix, peerUserId)), startedAt: when })]),
         addToIndex(store, souls.index(`conv/${encodeURIComponent(conv)}`), { key: eventId, target: souls.event(eventId), when }, 'day'),
+        addToIndex(store, souls.index(`person/${encodeURIComponent(peerUserId)}/ev`), { key: eventId, target: souls.event(eventId), when }),
         store.put(souls.index('convs'), { [conv]: when }),
       ]);
       await append(peerUserId, { message: { conv, text, eventId, ...(re ? { re } : {}) } });
+      // Sent means stored: with the RAM copy's write-behind a reload right after sending lost my
+      // own message (e2e stage2/29, 2026-11-23). Bounded by the store.
+      await store.durable?.();
       return { eventId };
     },
 
@@ -722,7 +1295,8 @@ export function createGraphSync(options: {
       if (!author) throw new Error(`Talk ${talkId} has no author on this device`);
       const set = await graph.answers.answerSet(answerEventId);
       if (!set) throw new Error(`answer ${answerEventId} has no answer set`);
-      const received = await graph.arrivals.read(talkId);
+      // Which version I answered and the arrival that brought it: the Talk itself is not read.
+      const received = await graph.arrivals.latest(talkId);
       // Name the offer's log entry this answer replies to, so the author can link the sides
       // (REQ-GRAPH-44): the arrival of the version answered carries it.
       let reEntry: { n: number; hash: string } | undefined;
@@ -795,17 +1369,16 @@ export function createGraphSync(options: {
       const lastAck = lastAcks.get(peerUserId);
       if (lastAck) status.lastAck = lastAck;
       if (link) {
-        const theirs = graphWireSouls(peerUserId);
-        const graphNode = (soul: string) => gun._.graph?.[soul];
-        const head = await decryptJson<{ n: number }>(graphNode(theirs.head(link.pairTag))?.head, link.secret).catch(() => undefined);
-        if (head) status.theirHead = head.n;
-        const read = await decryptJson<{ n: number }>(graphNode(theirs.head(link.pairTag))?.read, link.secret).catch(() => undefined);
-        if (read) status.theirRead = read.n;
-        status.theirBlock = Object.keys(graphNode(theirs.logBlock(link.pairTag, 0)) || {}).filter((k) => k !== '_');
+        if (link.theirHead !== undefined) status.theirHead = link.theirHead;
+        if (link.theirAck !== undefined) status.theirRead = link.theirAck;
+        status.theirBlock = [...link.pending.keys()].map(String);
       }
       return status;
     },
 
     openLinks: () => [...links.keys()],
+    /** My log entries are not written while `fn` runs: what it queues goes in as few entries as fit. */
+    holdOut,
+    batching: () => ({ ...batching, kinds: { ...batching.kinds }, sizes: { ...batching.sizes } }),
   };
 }

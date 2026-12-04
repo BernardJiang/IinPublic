@@ -36,7 +36,7 @@ import { test, expect } from '../../helpers/fixtures';
 import { clearGunForStage4Spec } from '../../helpers/e2e-stage-pipeline';
 import { afterSync, afterAction, delay, headless } from '../../helpers/timing';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
-import { bootstrapUser, waitForTabActive } from '../../helpers/talks-matching-flow';
+import { bootstrapUser, waitForIncomingTalkId, waitForTabActive } from '../../helpers/talks-matching-flow';
 import {
   clickBroadcastUntilBulkAck,
   completeTalkInAppByAnswerIds,
@@ -125,6 +125,13 @@ async function createRideTalk(
 
 /** Enters the San Diego area room (not Global) — the "local chatroom" from the scenario. */
 async function ensureInLocalRoom(page: Page): Promise<void> {
+  // Initial privacy reconciliation migrates legacy area rooms to Nearby. Let startup schedule
+  // that work before this test deliberately selects an area room.
+  await page.waitForFunction(
+    () => window.__iinpublicStartupMetrics?.phases.initialSyncComplete !== undefined,
+    undefined,
+    { timeout: 60_000 },
+  );
   await page.click('.nav-btn[data-view="chatrooms"]');
   await waitForTabActive(page, 'chatrooms');
   const inDetail = await page.locator('#chatroom-members-list').isVisible().catch(() => false);
@@ -354,7 +361,8 @@ test.describe('Taxi driver ↔ passenger matching in a local chatroom (§GG)', (
 async function isOwnTalkDisabled(page: Page, title: string): Promise<boolean> {
   return page.evaluate((needle: string) => {
     const talks = ((window as any).__iinpublic_collection?.('myTalks') ?? {});
-    return Object.values(talks).some((t: any) => t?.title === needle && t?.disabled === true);
+    // My own Talk, not a copy of the other side's same-titled tag (copies start private, OPEN-112).
+    return Object.values(talks).some((t: any) => t?.title === needle && t?.role === 'created' && t?.disabled === true);
   }, title);
 }
 
@@ -571,7 +579,7 @@ test.describe('Taxi: confirming one deal does not disable an unrelated simultane
   });
 
   test('Adam has two listings; confirming a deal on one leaves the other enabled', async () => {
-    test.setTimeout(120_000);
+    test.setTimeout(180_000);
     const LISTING1_TITLE = 'Driver A - Downtown listing';
     const LISTING2_TITLE = 'Driver A - Harbor listing';
 
@@ -599,6 +607,8 @@ test.describe('Taxi: confirming one deal does not disable an unrelated simultane
     // join the room before Adam broadcasts so his audience check sees Alice already present.
     await Promise.all([ensureInLocalRoom(pageAdam), ensureInLocalRoom(pageAlice)]);
     await clickBroadcastUntilBulkAck(pageAdam);
+    // A successful local offer does not prove arrival; answer only the Talk Alice actually got.
+    await waitForIncomingTalkId(pageAlice, listing1.talkId, { timeout: 60_000 });
 
     // Alice manually answers ONLY Adam's Downtown listing, matching ADAM_ALICE_QUESTIONS'
     // question chain end to end — Adam's Harbor listing never receives any response at all.

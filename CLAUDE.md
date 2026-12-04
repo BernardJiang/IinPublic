@@ -200,7 +200,7 @@ Tests live in `tests/e2e/`. Each spec has a companion `.md` with a plain-English
 **Parallel isolation:** each Playwright worker gets its own Gun server on `8080+N` and webpack dev server on `3001+N`. `parallelSlot()` in `helpers/ports.ts` maps a worker to its port pair. Run `PW_WORKERS=N` to enable.
 
 **Key helpers** (`tests/e2e/helpers/`):
-- `timing.ts` — `afterSync()` (600ms), `afterAction()` (100ms), `afterLoad()` (1s); use these instead of raw `wait()`
+- `timing.ts` — `afterSync()` (200 ms), `afterAction()` (100 ms), `afterLoad()` (300 ms) in the default short mode; prefer waiting for the condition itself (`expect.poll`, a locator) over any fixed wait (OPEN-121)
 - `talks-matching-flow.ts` — `bootstrapUser`, `openIncomingTalkModal`, `waitForResponseModalClosed`, `resetTalksMatchingSession`, `finalCleanupPages`
 - `talks-matching-browsers.ts` — `launchThreeBrowsers` / `shutdownThreeBrowsers`
 - `clear-database.ts` — `clearGunDatabases()` (in-memory server clear via `POST /api/test/clear-database` + per-worker radata clear)
@@ -224,6 +224,14 @@ Tests live in `tests/e2e/`. Each spec has a companion `.md` with a plain-English
 - `user3-network` — three-user social graph
 
 ## Key invariants
+
+- **No extra buttons inside views (owner hard rule, 2026-11-09).** Actions go in the AppBar (right
+  zone or `⋯`), or on a tap of something already shown (a row, the status line). Never add a card or
+  section with its own buttons in the middle of a list or page. Spec §1 "One top bar per screen".
+  One exception (owner, 2026-11-21): each Talks row carries a single small ✕ (Pass; undo on my own
+  row), nothing more. Row gestures are the same on every row: swipe left / ✕ = Pass, tap / swipe
+  right / swipe down = Like (a Flow/Survey/Route opens to answer), long-press = select for ✕ ♡ 📌
+  (`src/web/ui/talks-row-gestures.ts`, `actOnTalkRow` in `talks-list-view.ts`).
 
 - **Match logic is in `src/shared/talk-engine.ts`** — never duplicate it in routes or UI.
 - **TechSupport is the built-in first user and counts as exactly 1 in every headcount** (status bar, room badges) — see spec `docs/specs/iinpublic-technical-specifications.md` §19.7.1 (merged from the former `docs/design/techsupport-bootstrap-contract.md`, now in `docs/archive/consolidated-2026-07-29/`).

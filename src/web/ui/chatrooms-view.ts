@@ -1,3 +1,4 @@
+import { personRowName, type PersonRowSummary } from './person-row-data';
 import { syncListBroadcastEffects } from './list-broadcast-effects';
 import type { MapBroadcastEvent } from './map-broadcast-effects';
 import { getEncounterLocation } from '../services/encounter-location';
@@ -8,23 +9,19 @@ import { getActiveChatroomHierarchy, getFlatChatroomList, type FlatChatroomNode 
 import type { PeerRelationshipStats } from '../../shared/peer-summary-types';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
 import { avatarInnerHtml } from './profile-avatar';
+import { personRowHtml, personRowText } from './person-row';
+import { sharedTagCounter, sharedTagsChipHtml, similarityCounter } from './tag-graph-view';
 import type { UiTranslationKey } from './ui-translations';
 import { exchangeStatsFor } from '../services/local-peer-derivation';
 import { getChatroomMapLocation } from '../../shared/chatroom-map-locations';
 import { getLocationChatroomPath } from '../../shared/location-to-chatroom';
 import { isPlaceRoomId } from '../../shared/place-rooms';
-import { CONTACTS_ONLY_SCOPE_ID, isNearbyRoomId, isPersonalListScope, NEARBY_V3_ROOM_ID } from '../../shared/nearby-rooms';
-import { bindGraphLinks, openMapMe, placeLinksHtml, renderGraphPlaceView } from './graph-focus';
+import { CONTACTS_ONLY_SCOPE_ID, isNearbyRoomId, isPersonalListScope } from '../../shared/nearby-rooms';
+import { bindGraphLinks, openMapMe, renderGraphPlaceView } from './graph-focus';
 import { getL1TileInfo, parseTileId, tileBounds, tileCenter, TILE_BOTTOM_LAYER } from '../../shared/room-tiles';
 import type { ChatroomMapLocation } from '../../shared/chatroom-map-locations';
 import { renderChatroomMap, type ChatroomMapRoom, type MapUserDots, type RoomMemberCardSource } from './chatroom-map-view';
 import { hideTransientMapHint, showTransientMapHint } from './transient-map-hint';
-import {
-  formatMatchCollectionDuration,
-  getActiveMatchCollectionSession,
-  getLatestMatchCollectionSession,
-  summarizeMatchCollectionSession,
-} from '../services/match-collection-session';
 
 type ChatroomMember = {
   userId: string;
@@ -89,6 +86,8 @@ type ChatroomsViewDeps = {
   formatDate: (date: Date) => string;
   /** Live peer presence is display-only and never changes room headcount. */
   isUserOnline: (userId: string) => boolean;
+  /** Each contact's row figures, as Contacts shows them; Nearby person rows use the same (person-row.ts). */
+  personRowSummaries?: () => Map<string, PersonRowSummary>;
   /** A peer's profile photo already in the session cache (sync, never fetches), or null. */
   getCachedHeadshot?: (userId: string) => string | null;
   /** Fetch (or refresh) a peer's profile photo; non-blocking, called after the roster renders. */
@@ -106,52 +105,6 @@ type ChatroomsViewDeps = {
   onChatroomDetailOpened?: (chatroomId: string) => void;
 };
 
-export function syncStatusBroadcastButtonVisibility(currentChatroom: string): void {
-  const button = document.getElementById('broadcast-talk-btn') as HTMLButtonElement | null;
-  if (!button) return;
-  button.disabled = !currentChatroom;
-}
-
-function formatMatchCollectionText(template: string, values: Record<string, string | number>): string {
-  return Object.entries(values).reduce(
-    (result, [key, value]) => result.replaceAll(`{${key}}`, String(value)),
-    template,
-  );
-}
-
-function renderMatchCollectionCard(deps: ChatroomsViewDeps): string {
-  const active = getActiveMatchCollectionSession();
-  const session = active ?? getLatestMatchCollectionSession();
-  const summary = session ? summarizeMatchCollectionSession(session.id) : null;
-  const title = active
-    ? deps.text('matchCollectionActiveTitle')
-    : session
-      ? deps.text('matchCollectionFinishedTitle')
-      : deps.text('matchCollectionTitle');
-  const summaryText = session && summary
-    ? formatMatchCollectionText(
-        deps.text(active ? 'matchCollectionActiveSummary' : 'matchCollectionFinishedSummary'),
-        {
-          elapsed: formatMatchCollectionDuration(summary.elapsedMs),
-          people: summary.reached,
-          replies: summary.replies,
-          pending: summary.pending,
-          matches: summary.matches,
-        },
-      )
-    : deps.text('matchCollectionHelp');
-  return `<section class="chatroom-flat-section match-collection-card" data-testid="match-collection-card"${session ? ` data-session-id="${deps.escapeHtml(session.id)}"` : ''}>
-    <h2 class="chatroom-flat-heading">${deps.escapeHtml(title)}</h2>
-    ${session ? `<div class="match-collection-label">${deps.escapeHtml(session.label)}</div>` : ''}
-    <p class="match-collection-summary" data-testid="match-collection-card-summary">${deps.escapeHtml(summaryText)}</p>
-    <div class="match-collection-actions">
-      ${active ? `<button type="button" class="btn primary-btn" data-testid="match-collection-broadcast">${deps.escapeHtml(deps.text('matchCollectionBroadcast'))}</button>` : `<button type="button" class="btn primary-btn" data-testid="match-collection-start">${deps.escapeHtml(deps.text('matchCollectionStart'))}</button>`}
-      ${session ? `<button type="button" class="btn" data-testid="match-collection-review">${deps.escapeHtml(deps.text('matchCollectionReview'))}</button>` : ''}
-      ${active ? `<button type="button" class="btn" data-testid="match-collection-stop">${deps.escapeHtml(deps.text('matchCollectionStop'))}</button>` : ''}
-    </div>
-  </section>`;
-}
-
 export function markChatroomMemberMatched(
   userId: string,
   matchedUserIds: Set<string>,
@@ -167,14 +120,33 @@ export function markChatroomMemberMatched(
   if (status) status.textContent = matchedText;
 }
 
+/** A person's rows: a room member row or a Nearby/Place person row. */
+function personRows(userId: string): HTMLElement[] {
+  const safe = userId.replace(/["\\]/g, '\\$&');
+  return Array.from(document.querySelectorAll<HTMLElement>(
+    `.chatroom-member-item[data-user-id="${safe}"], .nearby-person-item[data-user-id="${safe}"]`,
+  ));
+}
+
+function flashRows(userIds: readonly string[], className: string, ms: number): void {
+  for (const userId of new Set(userIds)) {
+    for (const item of personRows(userId)) {
+      item.classList.remove(className);
+      void item.offsetWidth;
+      item.classList.add(className);
+      setTimeout(() => item.classList.remove(className), ms);
+    }
+  }
+}
+
+/** Something arrived from this person (a Talk or an answer). */
 export function flashChatroomMemberForNewTalk(authorId: string): void {
-  const item = document.getElementById('chatroom-members-list')
-    ?.querySelector(`.chatroom-member-item[data-user-id="${authorId}"]`);
-  if (!item) return;
-  item.classList.remove('flash-new-talk');
-  void (item as HTMLElement).offsetWidth;
-  item.classList.add('flash-new-talk');
-  setTimeout(() => item.classList.remove('flash-new-talk'), 1000);
+  flashRows([authorId], 'flash-new-talk', 1000);
+}
+
+/** My Talks or my answer just went to these people (automatic exchange, OPEN-112). */
+export function flashChatroomMembersSentTo(userIds: readonly string[]): void {
+  flashRows(userIds, 'broadcast-sent-to', 2500);
 }
 
 function customRoomIcon(type: string): string {
@@ -393,12 +365,10 @@ export function renderChatroomList(deps: ChatroomsViewDeps): void {
       ${renderSelfRow(deps)}
       <div id="nearby-browser-members">
         ${nearbyPeople.length
-          ? nearbyPeople.map((member) => renderOrdinaryMemberRow(member, deps, true)).join('')
+          ? renderNearbyPersonRows(nearbyPeople, deps)
           : `<p class="chatroom-flat-empty">${deps.text('chatroomNoOtherUsers')}</p>`}
       </div>
-      ${placeLinksHtml(deps.currentChatroom || NEARBY_V3_ROOM_ID, currentNode?.name || '', deps)}
     </section>
-    ${renderMatchCollectionCard(deps)}
     ${showRoomsSection ? `<section class="chatroom-flat-section nearby-browser-rooms" data-testid="rooms-near-you-section">
         <h2 class="chatroom-flat-heading">${deps.text('roomListNearHeading')}</h2>
         ${renderRoomListHeader(sort, deps.text, showRoomsSection)}
@@ -411,20 +381,6 @@ export function renderChatroomList(deps: ChatroomsViewDeps): void {
   renderGraphPlaceView();
   bindSelfRow(chatroomList);
   syncNearbyPagingActions(deps, nearbyPeople.length);
-
-  chatroomList.querySelector<HTMLButtonElement>('[data-testid="match-collection-start"]')?.addEventListener('click', () => {
-    deps.emit('startMatchCollection', { scopeId: deps.currentChatroom });
-  });
-  chatroomList.querySelector<HTMLButtonElement>('[data-testid="match-collection-broadcast"]')?.addEventListener('click', () => {
-    deps.emit('broadcastMatchCollection', {});
-  });
-  chatroomList.querySelector<HTMLButtonElement>('[data-testid="match-collection-review"]')?.addEventListener('click', () => {
-    const sessionId = chatroomList.querySelector<HTMLElement>('[data-testid="match-collection-card"]')?.dataset.sessionId;
-    if (sessionId) deps.emit('reviewMatchCollection', { sessionId });
-  });
-  chatroomList.querySelector<HTMLButtonElement>('[data-testid="match-collection-stop"]')?.addEventListener('click', () => {
-    deps.emit('endMatchCollection', {});
-  });
 
   document.getElementById('room-list-sort')?.addEventListener('change', (event) => {
     setRoomListSort((event.currentTarget as HTMLSelectElement).value as ActiveRoomSort);
@@ -560,7 +516,6 @@ export function showChatroomDetail(deps: ChatroomsViewDeps, chatroomId: string):
   const listContainer = document.getElementById('chatroom-list-container');
   const detailContainer = document.getElementById('chatroom-detail-container');
   const createRoomButton = document.getElementById('create-custom-chatroom-btn');
-  const broadcastButton = document.getElementById('broadcast-talk-btn');
   const nearbyMeetButton = document.getElementById('nearby-meet-new-people-btn');
   const nearbyBackButton = document.getElementById('nearby-back-to-first-group-btn');
 
@@ -568,7 +523,6 @@ export function showChatroomDetail(deps: ChatroomsViewDeps, chatroomId: string):
   // Keep flex column layout from CSS (#chatroom-detail-container) so #chatroom-members-list can scroll.
   if (detailContainer) detailContainer.style.display = 'flex';
   if (createRoomButton) createRoomButton.style.display = 'none';
-  if (broadcastButton) broadcastButton.style.display = 'inline-flex';
   if (nearbyMeetButton) nearbyMeetButton.style.display = 'none';
   if (nearbyBackButton) nearbyBackButton.style.display = 'none';
   document.body.dataset.chatroomDetail = 'open';
@@ -595,7 +549,6 @@ export function showChatroomDetail(deps: ChatroomsViewDeps, chatroomId: string):
   renderCustomRoomMetadata(deps, custom);
 
   deps.setCurrentChatroom(chatroomId);
-  syncStatusBroadcastButtonVisibility(chatroomId);
 
   const ownerBar = document.getElementById('chatroom-owner-bar');
   if (ownerBar) {
@@ -617,14 +570,9 @@ export function updateChatroomMembers(
   currentUserId: string,
 ): void {
   const chatroomMembersList = document.getElementById('chatroom-members-list');
-  const detail = document.getElementById('chatroom-detail-container');
-  let links = document.getElementById('place-detail-graph-links');
-  if (detail && !links) {
-    links = document.createElement('div');
-    links.id = 'place-detail-graph-links';
-    detail.insertBefore(links, chatroomMembersList);
-  }
-  if (links) links.innerHTML = placeLinksHtml(deps.currentChatroom, deps.customChatrooms.find((room) => room.id === deps.currentChatroom)?.name || '', deps);
+  // A Place's "met here / Talks here / answered here" links are the AppBar's second line
+  // (status-links.ts), not a line inside the view (owner, 2026-11-16).
+  document.getElementById('place-detail-graph-links')?.remove();
   const chatroomStatus = document.getElementById('current-chatroom-status');
   // TechSupport is a built-in Contact only. Filter legacy rows before count, detail state, and
   // rendering so stale relay/Gun data cannot resurrect a support room presence.
@@ -673,7 +621,6 @@ export function updateChatroomMembers(
 
   if (chatroomMembersList) bindSelfRow(chatroomMembersList);
   syncPeopleListEffects(deps);
-  syncStatusBroadcastButtonVisibility(deps.currentChatroom);
 }
 
 /**
@@ -741,6 +688,37 @@ function syncPeopleListEffects(deps: ChatroomsViewDeps): void {
   if (browser && people) syncListBroadcastEffects(browser, people, scope, events, labels);
   const detail = document.getElementById('chatroom-members-list');
   if (detail) syncListBroadcastEffects(detail, detail, scope, events, labels);
+}
+
+/** The Nearby list's people, drawn exactly like Contacts rows (person-row.ts). */
+function renderNearbyPersonRows(members: readonly ChatroomMember[], deps: ChatroomsViewDeps): string {
+  const summaries = deps.personRowSummaries?.() ?? new Map();
+  const sharedTags = sharedTagCounter();
+  const similarity = similarityCounter();
+  const similarityText = { alike: deps.text('contactsAlike'), mostAlike: deps.text('contactsMostAlike') };
+  const text = personRowText(deps.text);
+  return members.map((member) => {
+    const summary = summaries.get(member.userId);
+    const isMatched = deps.matchedUserIds.has(member.userId);
+    const travelerBadge = member.isTraveler
+      ? `<span class="chatroom-member-traveler-badge" role="img" title="${deps.text('chatroomTraveler')}" aria-label="${deps.text('chatroomTraveler')}">✈</span>`
+      : '';
+    return personRowHtml({
+      kind: 'nearby',
+      userId: member.userId,
+      displayName: personRowName(summary, member.stageName),
+      headshot: deps.getCachedHeadshot?.(member.userId) ?? null,
+      online: deps.isUserOnline(member.userId),
+      ...(summary?.relationship ? { relationship: summary.relationship } : {}),
+      stats: summary?.stats ?? null,
+      chipHtml: sharedTagsChipHtml(sharedTags(member.userId), deps.text('tagsInCommon'), similarity(member.userId), similarityText),
+      avatarBadgeHtml: travelerBadge,
+      rowClass: 'nearby-person-item',
+      rowAttrs: `data-testid="nearby-person-row" data-user-id="${deps.escapeHtml(member.userId)}" role="button" tabindex="0" data-broadcast-user-id="${deps.escapeHtml(member.userId)}" data-stage-name="${deps.escapeHtml(member.stageName)}" data-traveler="${member.isTraveler === true}"${isMatched ? ' data-matched="true"' : ''}`,
+      text,
+      escapeHtml: deps.escapeHtml,
+    });
+  }).join('');
 }
 
 function renderOrdinaryMemberRow(

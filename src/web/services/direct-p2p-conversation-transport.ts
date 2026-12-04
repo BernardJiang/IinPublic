@@ -5,7 +5,7 @@ import { deriveBackendApiBaseFromLocation, WebGunService } from './web-gun-servi
 import { getOrCreateP2PSession, getP2PSession } from './p2p-webrtc-session';
 import type { P2PConnectionState } from './p2p-webrtc-session';
 import { GunMessageStore, type ConversationMessageWire } from './gun-message-store';
-import { buildConversationDigest, computeMissingForPeer } from '../../shared/conversation-reconcile';
+import { boundRecentWires, buildConversationDigest, computeMissingForPeer } from '../../shared/conversation-reconcile';
 import { getSEA, type GunPair } from '../sea-gun';
 import type { OfficialBuildCredential } from '../../shared/official-build-credential';
 
@@ -16,8 +16,54 @@ import type { OfficialBuildCredential } from '../../shared/official-build-creden
  */
 export const DM_OPEN_LINK_GRACE_MS = 1_500;
 
+/**
+ * How long a sender waits for the other app to say it has a DM it sent directly (OPEN-122): the
+ * receiver acks on arrival, so this only runs out when the link lost it; the mailbox carries it then.
+ */
+export const DM_ACK_TIMEOUT_MS = 5_000;
+
 /** Encrypting needs the peer's key. If that lookup stalls the send fails, returning the text. */
 export const DM_PREPARE_TIMEOUT_MS = 30_000;
+
+export type ConversationLogMessage = {
+  id: string;
+  senderId: string;
+  text: string;
+  timestamp: string;
+  channel?: Message['channel'];
+  isFromChatbot?: boolean;
+  talkId?: string;
+};
+
+/** A sent DM still to deliver, saved with the message itself (`src/core/dm-outbox.ts`). */
+export type DmOutboxRecord = {
+  conversationId: string;
+  otherUserId: string;
+  senderId: string;
+  text: string;
+  channel: string;
+  talkId?: string;
+  wire: ConversationMessageWire;
+  createdAt: number;
+};
+
+export type ConversationMessageLogHooks = {
+  /** `outbox`: a DM I send, saved in the same write with its "still to deliver" record. */
+  recordMessage(
+    conversationId: string,
+    otherUserId: string,
+    message: ConversationLogMessage,
+    outbox?: DmOutboxRecord,
+  ): Promise<void>;
+  listMessages(conversationId: string, otherUserId: string, limit?: number): Promise<ConversationLogMessage[]>;
+  /** The DMs still to deliver, oldest first. */
+  listOutbox?(): Promise<DmOutboxRecord[]>;
+  /** These DMs were acknowledged or mailed. */
+  outboxDone?(messageIds: string[]): Promise<void>;
+};
+
+/** How often DMs still to deliver are tried again while the app runs (first try at start). */
+export const DM_OUTBOX_RESEND_MS = 60_000;
 
 const within = <T>(work: Promise<T>, timeoutMs: number): Promise<T> =>
   new Promise<T>((resolve, reject) => {
@@ -29,13 +75,15 @@ export class DirectP2PConversationTransport implements ConversationTransport {
   mode: ConversationTransportMode = 'direct-p2p';
 
   private readonly apiBase: string;
-  /** Authoritative store — WebRTC is notify/sync only (spec §19.4, P2P-H). */
+  /** Wire codec only. Durable ordinary-DM history belongs to the device graph. */
   private readonly gunStore: GunMessageStore;
+  private messageLogHooks?: ConversationMessageLogHooks;
   private readonly participantCache = new Map<string, string>();
   private readonly liveMessagesByConversation = new Map<string, Message[]>();
   private readonly listenersByConversation = new Map<string, Set<(messages: Message[]) => void>>();
+  private readonly lastSeenFromOther = new Map<string, string>();
   /**
-   * Fired when a message is persisted to local Gun but could NOT be delivered over
+   * Fired when a message is persisted to the graph but could NOT be delivered over
    * the WebRTC DataChannel (peer offline / channel not connected). The app uses this
    * to queue the message into the recipient's encrypted offline mailbox so removing
    * the hub archive (P2P-messaging Phase 3) never drops an offline message (Phase 4).
@@ -45,6 +93,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
     conversationId: string,
     recipientUserId: string,
     recipientEpub?: string,
+    options?: { quiet?: boolean },
   ) => boolean | void | Promise<boolean | void>;
   private ledgerHooks: {
     getLedgerState?: () => LedgerState;
@@ -144,9 +193,15 @@ export class DirectP2PConversationTransport implements ConversationTransport {
       conversationId: string,
       recipientUserId: string,
       recipientEpub?: string,
+      options?: { quiet?: boolean },
     ) => boolean | void | Promise<boolean | void>,
   ): void {
     this.onUndeliverable = handler;
+  }
+
+  /** OPEN-110: the event log owns durable DM writes, reads, and reconnect backfill. */
+  setMessageLogHooks(hooks: ConversationMessageLogHooks): void {
+    this.messageLogHooks = hooks;
   }
 
   /** Wire P2P media providers (serve/receive attachment bytes over the DataChannel). */
@@ -319,6 +374,90 @@ export class DirectP2PConversationTransport implements ConversationTransport {
     this.mergeLiveMessages(conversationId, [message]);
   }
 
+  private requireMessageLog(): ConversationMessageLogHooks {
+    if (!this.messageLogHooks) throw new Error('Device graph message log is unavailable');
+    return this.messageLogHooks;
+  }
+
+  private async recordPlaintextMessage(
+    conversationId: string,
+    otherUserId: string,
+    message: ConversationLogMessage,
+    outbox?: DmOutboxRecord,
+  ): Promise<void> {
+    if (outbox) await this.requireMessageLog().recordMessage(conversationId, otherUserId, message, outbox);
+    else await this.requireMessageLog().recordMessage(conversationId, otherUserId, message);
+  }
+
+  /** DMs being delivered now: a resend leaves them to the delivery already under way. */
+  private readonly deliveriesInFlight = new Set<string>();
+  private outboxTimer: ReturnType<typeof setInterval> | undefined;
+  private outboxRun: Promise<number> | undefined;
+
+  /**
+   * Send again every DM saved as still to deliver (a phone killed right after Send, or a send
+   * that failed): now, then every `DM_OUTBOX_RESEND_MS` while the app runs. The recipient keeps
+   * messages by id, so one that did arrive before still shows once. Resolves with how many were
+   * started this time.
+   */
+  resendOutbox(): Promise<number> {
+    if (!this.outboxTimer) {
+      this.outboxTimer = setInterval(() => void this.resendOutbox(), DM_OUTBOX_RESEND_MS);
+      (this.outboxTimer as { unref?: () => void }).unref?.();
+    }
+    if (this.outboxRun) return this.outboxRun;
+    const run = (async () => {
+      const hooks = this.messageLogHooks;
+      if (!hooks?.listOutbox) return 0;
+      const pending = await hooks.listOutbox().catch((error) => {
+        console.warn('[dm-outbox] could not read the DMs still to deliver:', error);
+        return [] as DmOutboxRecord[];
+      });
+      let started = 0;
+      for (const record of pending) {
+        if (this.deliveriesInFlight.has(record.wire.id)) continue;
+        started += 1;
+        console.info(`[dm-outbox] sending ${record.wire.id} again (saved ${Math.round((Date.now() - record.createdAt) / 1000)} s ago, not yet delivered)`);
+        this.deliver(record.wire, record.conversationId, record.senderId, record.text, record.channel, {
+          otherUserId: record.otherUserId,
+          ...(record.talkId ? { talkId: record.talkId } : {}),
+        }, Promise.resolve(), { quiet: true });
+      }
+      return started;
+    })().finally(() => { this.outboxRun = undefined; });
+    this.outboxRun = run;
+    return run;
+  }
+
+  stopOutboxResend(): void {
+    if (this.outboxTimer) clearInterval(this.outboxTimer);
+    this.outboxTimer = undefined;
+  }
+
+  private async loggedMessages(
+    conversationId: string,
+    otherUserId: string,
+    limit = 500,
+  ): Promise<ConversationLogMessage[]> {
+    return boundRecentWires(
+      await this.requireMessageLog().listMessages(conversationId, otherUserId, limit),
+      limit,
+    );
+  }
+
+  private logMessageToUi(message: ConversationLogMessage): Message {
+    return {
+      id: message.id,
+      senderId: message.senderId,
+      text: message.text,
+      timestamp: new Date(message.timestamp),
+      channel: message.channel ?? 'public',
+      readBy: [],
+      isFromChatbot: message.isFromChatbot === true,
+      ...(message.talkId ? { talkId: message.talkId } : {}),
+    };
+  }
+
   private removeLiveMessage(conversationId: string, messageId: string): void {
     const bucket = this.liveMessagesByConversation.get(conversationId) ?? [];
     const remaining = bucket.filter((message) => message.id !== messageId);
@@ -339,15 +478,13 @@ export class DirectP2PConversationTransport implements ConversationTransport {
     for (const listener of this.listenersByConversation.get(conversationId) ?? []) listener([...bucket]);
   }
 
-  /** Persist only terminal sender-local state; `sending` is intentionally session-only. */
+  /** Delivery state is device-local session UI, never immutable message history. */
   private recordDeliveryState(
     conversationId: string,
     wire: ConversationMessageWire,
     state: 'sent' | 'queued' | 'failed',
   ): void {
     this.updateLiveMessage(conversationId, wire.id, { deliveryState: state });
-    void this.gunStore.putMessageRecord(conversationId, { ...wire, deliveryState: state })
-      .catch((error) => console.warn(`[dm-notify] could not persist ${state} state for ${wire.id}:`, error));
   }
 
   /**
@@ -360,23 +497,26 @@ export class DirectP2PConversationTransport implements ConversationTransport {
    */
   private async persistAndPublishRemoteMessage(
     conversationId: string,
+    localUserId: string,
     otherUserId: string,
     wire: ConversationMessageWire,
   ): Promise<void> {
-    const persisted = this.gunStore.putMessageRecord(conversationId, {
+    const text = await this.decryptWireText(wire, wire.senderId);
+    if (wire.encryption === 'sea-ecdh-v1' && text === wire.text) {
+      throw new Error(`Could not decrypt message ${wire.id}`);
+    }
+    const persisted = this.recordPlaintextMessage(conversationId, otherUserId, {
       id: wire.id,
       senderId: wire.senderId,
-      text: wire.text,
+      text,
       timestamp: wire.timestamp,
-      channel: wire.channel,
-      transport: wire.transport ?? this.mode,
-      ...(wire.encryption ? { encryption: wire.encryption } : {}),
-      ...(wire.prevSeen !== undefined ? { prevSeen: wire.prevSeen } : {}),
+      ...(wire.channel ? { channel: wire.channel as Message['channel'] } : {}),
       ...(wire.isFromChatbot ? { isFromChatbot: true } : {}),
       ...(wire.talkId ? { talkId: wire.talkId } : {}),
-    }, { otherUserId });
-    const decrypted = this.decryptWireText(wire, wire.senderId);
-    const text = await decrypted;
+    });
+    if (wire.senderId !== localUserId) {
+      this.lastSeenFromOther.set(`${conversationId}:${localUserId}`, wire.id);
+    }
 
     this.pushLiveMessage(conversationId, {
       id: wire.id,
@@ -390,6 +530,16 @@ export class DirectP2PConversationTransport implements ConversationTransport {
       ...(wire.talkId ? { talkId: wire.talkId } : {}),
     });
     await persisted;
+  }
+
+  /** Mailbox delivery enters the same graph-first receive path as a live DataChannel frame. */
+  async ingestMessageWire(
+    conversationId: string,
+    localUserId: string,
+    otherUserId: string,
+    wire: ConversationMessageWire,
+  ): Promise<void> {
+    await this.persistAndPublishRemoteMessage(conversationId, localUserId, otherUserId, wire);
   }
 
   /**
@@ -415,7 +565,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
       }
     }
     if (messages.length > 0) {
-      // Same (timestamp, id) ordering as GunMessageStore's decrypt path: without the id
+      // Same (timestamp, id) ordering as the graph read path: without the id
       // tie-break, two peers sending within the same millisecond sort in peer-local
       // ARRIVAL order (stable sort keeps insertion order on ties), so the two sides'
       // live views can converge to different message orders.
@@ -448,6 +598,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
     if (otherEpub) this.gunStore.rememberEpub(otherId, otherEpub);
     onStage?.('connect');
     const isInitiator = localUserId.localeCompare(otherId) < 0;
+    const readLogged = () => this.loggedMessages(conversationId, otherId);
     const session = getOrCreateP2PSession({
       apiBase: this.apiBase,
       conversationId,
@@ -469,13 +620,37 @@ export class DirectP2PConversationTransport implements ConversationTransport {
       // backfill whatever the peer is missing, straight over the DataChannel (no hub).
       getLocalMessageDigest: async () => buildConversationDigest(
         conversationId,
-        await this.gunStore.listLocalWires(conversationId),
+        await readLogged(),
       ).messageIds,
-      getMessagesForBackfill: async (remoteMessageIds: string[]) => computeMissingForPeer(
-        conversationId,
-        await this.gunStore.listLocalWires(conversationId),
-        { conversationId, messageIds: remoteMessageIds },
-      ),
+      getMessagesForBackfill: async (remoteMessageIds: string[]) => {
+        const missing = computeMissingForPeer(
+          conversationId,
+          (await readLogged()).map((message) => ({
+            ...message,
+            channel: message.channel ?? 'public',
+            transport: this.mode,
+          })),
+          { conversationId, messageIds: remoteMessageIds },
+        );
+        return Promise.all(missing.map(async (message) => ({
+          ...await this.gunStore.buildMessage(
+            conversationId,
+            message.senderId,
+            message.text,
+            {
+              otherUserId: otherId,
+              messageId: message.id,
+              sentAt: new Date(message.timestamp),
+              channel: message.channel as Message['channel'],
+              transport: this.mode,
+              ...(message.isFromChatbot ? { isFromChatbot: true } : {}),
+              ...(message.talkId ? { talkId: message.talkId } : {}),
+            },
+          ),
+          channel: message.channel,
+          transport: this.mode,
+        })));
+      },
       getConversationControlSnapshot: () =>
         this.conversationControlHooks.getConversationControlSnapshot?.(
           conversationId,
@@ -508,7 +683,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
     session.setBuildTrustHooks(this.buildTrustHooks);
     session.setOnRemoteDm(async (wire) => {
       if (wire.senderId === localUserId) return;
-      await this.persistAndPublishRemoteMessage(conversationId, otherId, wire);
+      await this.persistAndPublishRemoteMessage(conversationId, localUserId, otherId, wire);
     });
     return session;
   }
@@ -548,15 +723,41 @@ export class DirectP2PConversationTransport implements ConversationTransport {
         this.gunStore.buildMessage(conversationId, senderId, text, { ...opts, messageId, transport: this.mode, sentAt }),
         DM_PREPARE_TIMEOUT_MS,
       );
-      // Saved alongside delivery, not before it: private writes share one queue, which took
-      // about 8 s on an older phone, and a link that could deliver in milliseconds waited behind it.
-      saved = this.gunStore.putMessageRecord(conversationId, wire, opts?.otherUserId ? { otherUserId: opts.otherUserId } : {});
+      const prevSeen = this.lastSeenFromOther.get(`${conversationId}:${senderId}`);
+      if (prevSeen) wire.prevSeen = prevSeen;
+      const otherUserId = opts?.otherUserId ?? await this.resolveOtherUserId(conversationId, senderId);
+      const talkId = opts?.talkId && opts.talkId !== 'direct' ? opts.talkId : undefined;
+      // Start the immutable event write before delivery, but do not make a fast link wait for the
+      // device-core queue. If it fails, sendMessage still rejects and removes the optimistic echo.
+      // The "still to deliver" record is in the same write, so a phone that dies before delivery
+      // ends sends it again at its next start (resendOutbox).
+      saved = this.recordPlaintextMessage(conversationId, otherUserId, {
+        id: wire.id,
+        senderId,
+        text,
+        timestamp: wire.timestamp,
+        channel: channel as Message['channel'],
+        ...(opts?.isFromChatbot ? { isFromChatbot: true } : {}),
+        ...(talkId ? { talkId } : {}),
+      }, {
+        conversationId,
+        otherUserId,
+        senderId,
+        text,
+        channel,
+        ...(talkId ? { talkId } : {}),
+        wire,
+        createdAt: Date.now(),
+      });
+      opts = { ...opts, otherUserId };
     } catch (error) {
       this.removeLiveMessage(conversationId, messageId);
       throw error;
     }
 
-    this.deliver(wire, conversationId, senderId, text, channel, opts);
+    const savingSince = Date.now();
+    void saved.then(() => console.info(`[dm-save] ${wire.id} stored in ${Date.now() - savingSince} ms`), () => undefined);
+    this.deliver(wire, conversationId, senderId, text, channel, opts, saved);
 
     try {
       await saved;
@@ -566,16 +767,37 @@ export class DirectP2PConversationTransport implements ConversationTransport {
     }
   }
 
-  /** Delivery runs on its own, so neither a slow link nor a slow save holds up the other. */
+  /**
+   * Delivery runs on its own, so neither a slow link nor a slow save holds up the other. `saved`:
+   * the write holding the message's outbox record, removed once it was acked or mailed.
+   */
   private deliver(
     wire: ConversationMessageWire,
     conversationId: string,
     senderId: string,
     text: string,
     channel: string,
-    opts?: SendMessageOptions,
+    opts: SendMessageOptions | undefined,
+    saved: Promise<void>,
+    resend: { quiet?: boolean } = {},
   ): void {
     console.log(`📤 Message sent in conversation ${conversationId} (${channel}, ${this.mode})`);
+    this.deliveriesInFlight.add(wire.id);
+    let settled = false;
+    const delivered = (): void => {
+      if (settled) return;
+      settled = true;
+      const done = this.messageLogHooks?.outboxDone;
+      if (!done) return;
+      void saved.then(() => done([wire.id])).catch((error) => {
+        console.warn(`[dm-outbox] ${wire.id} delivered, but its outbox record stays (it will be sent once more):`, error);
+      });
+    };
+    // Not shown as sent or queued before it is stored here: a crash in between would lose it on
+    // this phone after it looked delivered.
+    const showState = (state: 'sent' | 'queued' | 'failed'): void => {
+      void saved.then(() => this.recordDeliveryState(conversationId, wire, state), () => undefined);
+    };
     void (async () => {
       // Where a delivery is, if it is slow: the WebView cannot otherwise tell a stalled key
       // lookup from a link that never connects (native-app/37 on real phones, 2026-10-26).
@@ -598,7 +820,9 @@ export class DirectP2PConversationTransport implements ConversationTransport {
               conversationId,
               recipientUserId,
               this.gunStore.knownEpub(recipientUserId),
+              resend,
             );
+            if (accepted !== false) delivered();
             return accepted !== false;
           } catch (resolveErr) {
             console.warn(`Direct P2P mailbox fallback skipped (no recipient) for ${conversationId}:`, resolveErr);
@@ -606,7 +830,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
           }
         })();
         void mailbox.then((accepted) => {
-          if (!directSent) this.recordDeliveryState(conversationId, wire, accepted ? 'queued' : 'failed');
+          if (!directSent) showState(accepted ? 'queued' : 'failed');
         });
         return mailbox;
       };
@@ -617,12 +841,27 @@ export class DirectP2PConversationTransport implements ConversationTransport {
         const session = await this.sessionFor(conversationId, senderId, opts?.otherUserId, (next) => { stage = next; });
         stage = 'send';
         await session.sendDm(senderId, text, channel as Message['channel'], wire);
+        // Delivered once the other app says it has it: a frame the channel took can still be
+        // lost in a link whose far end just closed (OPEN-122). No ack in the grace period → the
+        // mailbox carries it too (the recipient keys messages by id, so it shows once).
+        stage = 'ack';
+        // The channel took it: the grace timer was for a link slow to take it, the ack is for one
+        // that took it and lost it.
+        if (grace) clearTimeout(grace);
+        const waitForAck = (session as { waitForDmAck?: (id: string, ms: number) => Promise<boolean> }).waitForDmAck;
+        const acked = waitForAck ? await waitForAck.call(session, wire.id, DM_ACK_TIMEOUT_MS) : true;
+        if (!acked) {
+          console.warn(`[dm-notify] ${wire.id} sent over WebRTC but not acknowledged in ${DM_ACK_TIMEOUT_MS} ms; queueing to mailbox`);
+          await queueToMailbox();
+          return;
+        }
         directSent = true;
-        this.recordDeliveryState(conversationId, wire, 'sent');
+        delivered();
+        showState('sent');
         console.info(`[dm-notify] ${wire.id} delivered over WebRTC in ${Date.now() - startedAt} ms`);
       } catch (err) {
         console.warn(
-          `Direct P2P WebRTC notify failed for ${conversationId}; Gun record is authoritative, queueing to mailbox:`,
+          `Direct P2P WebRTC notify failed for ${conversationId}; graph event is authoritative, queueing to mailbox:`,
           err,
         );
         // Phase 4: peer unreachable over WebRTC → queue the (already-encrypted) wire to
@@ -631,6 +870,8 @@ export class DirectP2PConversationTransport implements ConversationTransport {
       } finally {
         if (grace) clearTimeout(grace);
         clearTimeout(slow);
+        // A mailbox post still running keeps the message in flight until it ends.
+        void (mailbox ?? Promise.resolve(false)).finally(() => this.deliveriesInFlight.delete(wire.id));
       }
     })();
   }
@@ -647,7 +888,6 @@ export class DirectP2PConversationTransport implements ConversationTransport {
     }
 
     let disposed = false;
-    let unsubscribeGun: (() => void) = () => undefined;
     const listeners = this.listenersByConversation.get(conversationId) || new Set<(messages: Message[]) => void>();
     listeners.add(callback);
     this.listenersByConversation.set(conversationId, listeners);
@@ -667,30 +907,20 @@ export class DirectP2PConversationTransport implements ConversationTransport {
     void (otherUserIdHint
       ? Promise.resolve(otherUserIdHint)
       : this.resolveOtherUserId(conversationId, myUserId))
-      .then((otherUserId) => {
+      .then(async (otherUserId) => {
+        const messages = await this.loggedMessages(conversationId, otherUserId, 500);
         if (disposed) return;
-        unsubscribeGun = this.gunStore.subscribeToMessages(
-          conversationId,
-          (messages) => this.mergeLiveMessages(conversationId, messages),
-          myUserId,
-          otherUserId,
-        );
+        const latestFromOther = [...messages].reverse().find((message) => message.senderId !== myUserId);
+        if (latestFromOther) this.lastSeenFromOther.set(`${conversationId}:${myUserId}`, latestFromOther.id);
+        this.mergeLiveMessages(conversationId, messages.map((message) => this.logMessageToUi(message)));
       })
       .catch((err) => {
-        console.warn(`Direct P2P message subscription setup failed for ${conversationId}:`, err);
-        if (!disposed) {
-          unsubscribeGun = this.gunStore.subscribeToMessages(
-            conversationId,
-            (messages) => this.mergeLiveMessages(conversationId, messages),
-            myUserId,
-          );
-        }
+        console.warn(`Direct P2P graph history read failed for ${conversationId}:`, err);
       });
 
     return () => {
       disposed = true;
       listeners.delete(callback);
-      unsubscribeGun();
       console.log(`👋 Unsubscribed from conversation ${conversationId} messages (${this.mode})`);
     };
   }

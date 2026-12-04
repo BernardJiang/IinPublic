@@ -15,17 +15,29 @@ phone has no global WebCrypto. There are two phone nodes ("phoneA", "phoneB") so
 user" really is on another device and can only learn things through the hub.
 
 ```bash
-npm run test:e2e:phone-path            # builds dist/, then runs these specs
+npm run test:e2e:phone-path            # builds dist/, then runs these specs in 3 shards side by side
 npm run test:e2e:phone-path:slow-hub   # same, with 400 ms added to every hub API call
+PHONE_PATH_SHARDS=1 npm run test:e2e:phone-path        # one at a time
+node scripts/run-phone-path.mjs --no-build tests/e2e/phone-path/02-*.spec.ts   # some specs, dist/ as built
 ```
 
-Specs 03 and 05 start extra phone nodes of their own (`startPhoneNode`, ports 18190–18199): one
-whose hub is down, and one restarted on the same data dir.
+`scripts/run-phone-path.mjs` deals the spec files to shards by their measured time
+(`scripts/phone-path-shards.mjs`, the same split `test:all` uses), gives each shard its own hub and
+two phone nodes 20 ports apart, and prints every test's duration at the end. One at a time the
+suite took 52.8 min (2026-11-29). The global setup (`artifact-guard.ts`) refuses to run when
+`dist/` was built from other sources than those on disk (`PHONE_PATH_ALLOW_STALE_BUILD=1` skips it).
+
+Several specs start extra phone nodes of their own (`startPhoneNode`, `PHONE_PATH_SPEC_PORTS`,
+18185–18199): one whose hub is down, one restarted on the same data dir (`specDataDir`, a fixed
+folder under `$TMPDIR/iinpublic-e2e-phone`), one killed outright (`kill()`, SIGKILL, phone-path/26).
+`startPhoneNode(port, hub, dir, root)` runs another checkout's build: phone-path/25 with
+`PHONE_PATH_LEGACY_ROOT=<checkout of v1.0.286, npm run build:embedded done>` puts Bob on the real
+released app instead of the protocol stand-in.
 
 One person, one phone: since OPEN-91 P5 a node is the device's one Gun and core, signed in as one
 owner, so `openUser` never puts two people on the same node. The first person opened on
 "phoneA"/"phoneB" gets that node; anyone opened while it is taken gets a phone node of their own
-(ports 18300–18339), stopped by `closeUsers`. `user.nodeUrl` is the node a phone user runs on.
+(40 ports from 18300 + 2 × the shard's port offset), stopped by `closeUsers`. `user.nodeUrl` is the node a phone user runs on.
 
 Debugging: `PHONE_PATH_CONSOLE=1` prints browser errors and failing requests,
 `PHONE_PATH_CONSOLE=all` every console line, `PHONE_PATH_TRACE_API=1` every room API response,

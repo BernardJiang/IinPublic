@@ -18,7 +18,8 @@
 # What it does:
 #   - PARALLEL PREFIX : type-check, lint, jest and both builds run at once.
 #   - BUILD ONCE      : server (tsc) + web (webpack dev mode) built one time up front.
-#   - STATIC WEB      : each phase serves prebuilt dist/web (E2E_STATIC_WEB=1), no webpack reboot.
+#   - STATIC WEB      : each phase serves the prebuilt dev bundle in dist/web-dev (E2E_STATIC_WEB=1,
+#                       E2E_STATIC_WEB_ROOT), no webpack reboot.
 #   - WAVES           : phases in a wave run on offsets 0/100/200/300 (own port band, own fresh
 #                       Playwright-managed servers) — together if CONCURRENT_WAVES=1, one at a
 #                       time otherwise. Waves are sequenced so the timing-sensitive heavy-staged
@@ -35,6 +36,8 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+source "$ROOT/scripts/lib/terminate-process-tree.sh"
+source "$ROOT/scripts/lib/phone-path-port-plan.sh"
 set -a; [ -f .env.local ] && . ./.env.local; set +a
 
 # Defaults below (6/4/3/4/2) were tuned for correctness on the current staged E2E suite.
@@ -76,7 +79,12 @@ scale_down_only() {
 # count. Two 14-core Mac-mini runs at 12 workers produced different load-only failures (including
 # the same route specs twice); every failed spec passed at one worker. Six is the established
 # correctness ceiling and remains overrideable for an explicitly soaked host.
-LIGHT_WORKERS="${PW_WORKERS:-$(scale_down_only 6)}"
+# OPEN-121 (2026-11-26, 14-core Mac mini): 8 workers passed clean (light 16.1 → 13.6 min, the
+# same test-minutes, stage5 beside it green); 10 failed one cross-user deal wait. With the 6-min
+# talk matrix in its own lane, 8 already ends light under the stage5 → heavy lane, so 8 it is on
+# 14+ cores and 6 (scaled down) elsewhere.
+if [ "$CORES" -ge 14 ]; then LIGHT_DEFAULT=8; else LIGHT_DEFAULT="$(scale_down_only 6)"; fi
+LIGHT_WORKERS="${PW_WORKERS:-$LIGHT_DEFAULT}"
 # mass at 2 workers (bumped from 1, 2026-08-18): split 5 specs across 2 workers — worker 1
 # gets 01+02 (the two long ~9min specs share wall clock), worker 2 gets 03+04+05. On a
 # 14-core M4 with 6GB per-worker heap this is headroom, not contention. Rollback per-run
@@ -114,6 +122,16 @@ if ! [[ "$TEST_ALL_PORT_OFFSET" =~ ^[0-9]+$ ]]; then
   exit 1
 fi
 TEST_ALL_PORT_OFFSET=$((10#$TEST_ALL_PORT_OFFSET))
+PHONE_PATH_BASE_OFFSET="${TEST_ALL_PHONE_PATH_PORT_OFFSET:-$TEST_ALL_PORT_OFFSET}"
+PHONE_PATH_SHARD_COUNT="${PHONE_PATH_SHARDS:-3}"
+if [ "${TEST_ALL_PHONE_PATH:-1}" != "0" ]; then
+  if ! phone_path_validate_plan "$PHONE_PATH_BASE_OFFSET" "$PHONE_PATH_SHARD_COUNT"; then
+    echo "[test:all] ABORT: invalid phone-path offset or shard count (offset=$PHONE_PATH_BASE_OFFSET shards=$PHONE_PATH_SHARD_COUNT)."
+    exit 1
+  fi
+  PHONE_PATH_BASE_OFFSET=$((10#$PHONE_PATH_BASE_OFFSET))
+  PHONE_PATH_SHARD_COUNT=$((10#$PHONE_PATH_SHARD_COUNT))
+fi
 
 # Waves run their phases CONCURRENTLY by default (each phase on its own port band with its
 # own servers): sequential phases measured 36+ minutes wall clock on a 14-core machine while
@@ -130,6 +148,7 @@ fi
 
 export E2E_BLOB=1
 export E2E_STATIC_WEB=1
+export E2E_STATIC_WEB_ROOT=dist/web-dev
 export E2E_GUN_MEMORY_ONLY=1
 export DISABLE_HMR=true
 export PLAYWRIGHT_HTML_OPEN=never
@@ -163,9 +182,8 @@ RUN_BLOB_DIR="blob-report/$E2E_RUN_ID"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Concurrency guard. Two test:all invocations running at once clobber each other's
-# blob-report/, blob-merged/ and playwright-report/ (each starts with rm -rf) and fight for
-# the same ports — observed to produce phases that fail with "port already used", a merged
-# report built from another run's stale blobs, and a deleted playwright-report/ at the end.
+# blob-merged/ and playwright-report/ and fight for the same ports — observed to produce phases
+# that fail with "port already used" or a merged report built from another run's blobs.
 # ─────────────────────────────────────────────────────────────────────────────
 LOCK_DIR="$ROOT/.test-all.lock"
 acquire_lock() {
@@ -200,7 +218,7 @@ preflight_ports() {
   local band0=$LIGHT_WORKERS
   [ "$MESH_WORKERS"  -gt "$band0" ] && band0=$MESH_WORKERS
   [ "$HEAVY_WORKERS" -gt "$band0" ] && band0=$HEAVY_WORKERS
-  local ports=() spec relative_off off n i
+  local ports=() spec relative_off off n i p
   local bands=( "0:$band0" "100:$MASS_WORKERS" "200:$STAGE5_WORKERS" "300:1" "400:$HEAVY_WORKERS" )
   [ "$CROSS_BROWSER_PHASE" = "1" ] && bands+=( "500:1" )
   for spec in "${bands[@]}"; do
@@ -214,9 +232,11 @@ preflight_ports() {
       ports+=( $((8080+off+i)) $((3001+off+i)) )
     done
   done
+  if [ "${TEST_ALL_PHONE_PATH:-1}" != "0" ]; then
+    while IFS= read -r p; do ports+=( "$p" ); done < <(phone_path_list_ports "$PHONE_PATH_BASE_OFFSET" "$PHONE_PATH_SHARD_COUNT")
+  fi
   local listeners busy=""
   listeners="$(lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null || true)"
-  local p
   for p in "${ports[@]}"; do
     if printf '%s\n' "$listeners" | grep -q ":$p (LISTEN)"; then busy="$busy $p"; fi
   done
@@ -234,25 +254,29 @@ preflight_ports() {
 }
 preflight_ports
 
-LOG_DIR="$(mktemp -d)"
+mkdir -p "$ROOT/test-logs"
+LOG_DIR="$(mktemp -d "$ROOT/test-logs/$E2E_RUN_ID.XXXXXX")" || exit 1
 echo "[test:all] run id: $E2E_RUN_ID"
 echo "[test:all] phase logs: $LOG_DIR"
 echo "[test:all] base port offset: $TEST_ALL_PORT_OFFSET"
+echo "[test:all] phone-path base port offset: $PHONE_PATH_BASE_OFFSET"
 echo "[test:all] detected cores: $CORES (defaults scale from a 10-core tuning baseline; concurrent waves=$CONCURRENT_WAVES)"
 echo "[test:all] workers: light=$LIGHT_WORKERS mass=$MASS_WORKERS stage5=$STAGE5_WORKERS mesh=$MESH_WORKERS heavy=$HEAVY_WORKERS"
-# Old completed runs' blobs are dead weight; this run reads only $RUN_BLOB_DIR.
-rm -rf blob-report blob-merged playwright-report
+# Preserve earlier reports and blobs. This run merges only its own namespaced blobs.
+ARCHIVE_DIR="$LOG_DIR/previous-reports"
+node "$ROOT/scripts/archive-test-all-reports.js" "$ROOT" "$ARCHIVE_DIR" || exit 1
 mkdir -p blob-merged "$RUN_BLOB_DIR"
 start=$(date +%s)
 
 WAVE_PIDS=()
 PHASE_ORDER=()
 cleanup() {
-  [ -n "${HB_PID:-}" ] && kill "$HB_PID" 2>/dev/null
-  for pid in "${WAVE_PIDS[@]:-}"; do kill "$pid" 2>/dev/null; done
-  # Overlapped static checks (TEST_ALL_PREFIX_OVERLAP=1) may still be running.
-  for pid in "${P_TYPE:-}" "${P_LINT:-}" "${P_JEST:-}"; do
-    [ -n "$pid" ] && kill "$pid" 2>/dev/null
+  local pid parent_pid
+  # A finished job's PID can be recycled. Only terminate roots still parented by this runner.
+  for pid in "${HB_PID:-}" "${WAVE_PIDS[@]:-}" "${PP_PID:-}" "${P_TYPE:-}" "${P_LINT:-}" "${P_JEST:-}" "${P_BSRV:-}" "${P_BWEB:-}"; do
+    [ -n "$pid" ] || continue
+    parent_pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d '[:space:]')
+    [ "$parent_pid" = "$$" ] && terminate_process_tree "$pid"
   done
   wait 2>/dev/null
 }
@@ -270,24 +294,42 @@ trap 'on_interrupt' INT TERM
 
 # Launch one phase in the background on its own port band. Records time + rc to $LOG_DIR.
 #   start_phase <name> <relative_port_offset> <env-and-command...>
+# Run one phase in the foreground on its own port band. Records time + rc to $LOG_DIR.
+#   run_phase <name> <relative_port_offset> <env-and-command...>
+run_phase() {
+  local name="$1" offset=$((TEST_ALL_PORT_OFFSET + $2)); shift 2
+  local s; s=$(date +%s)
+  echo "$s" >"$LOG_DIR/$name.start"
+  E2E_PORT_OFFSET="$offset" "$@" >"$LOG_DIR/$name.log" 2>&1
+  local rc=$?
+  echo "$rc" >"$LOG_DIR/$name.rc"
+  echo "$(( $(date +%s) - s ))" >"$LOG_DIR/$name.time"
+}
+
+# Launch one phase in the background.
+#   start_phase <name> <relative_port_offset> <env-and-command...>
 start_phase() {
-  local name="$1" relative_offset="$2" offset=$((TEST_ALL_PORT_OFFSET + $2)); shift 2
-  PHASE_ORDER+=("$name")
-  echo "[test:all]   ▶ $name (offset $offset)"
-  (
-    local s; s=$(date +%s)
-    echo "$s" >"$LOG_DIR/$name.start"
-    E2E_PORT_OFFSET="$offset" "$@" >"$LOG_DIR/$name.log" 2>&1
-    local rc=$?
-    echo "$rc" >"$LOG_DIR/$name.rc"
-    echo "$(( $(date +%s) - s ))" >"$LOG_DIR/$name.time"
-  ) &
+  PHASE_ORDER+=("$1")
+  echo "[test:all]   ▶ $1 (offset $((TEST_ALL_PORT_OFFSET + $2)))"
+  ( run_phase "$@" ) &
+  WAVE_PIDS+=($!)
+}
+
+# Launch phases one after another in ONE background lane (a short phase fills the time a
+# longer phase in the same wave leaves idle). Each argument is a phase name whose command is
+# the function lane_<name>.
+#   start_lane <name> [<name>...]
+start_lane() {
+  local name
+  for name in "$@"; do PHASE_ORDER+=("$name"); done
+  echo "[test:all]   ▶ lane: $*"
+  ( for name in "$@"; do "lane_$name"; done ) &
   WAVE_PIDS+=($!)
 }
 
 HB_PID=""
 wait_wave() {
-  local label="$1"
+  local label="$1" i pid
   echo "[test:all] wave '$label' running (${#WAVE_PIDS[@]} phases)…"
   # Heartbeat: phases write only to their log files, so without this the terminal is silent
   # for many minutes and a long serial phase looks hung. Every 60s print, per still-running
@@ -297,14 +339,22 @@ wait_wave() {
     while sleep 60; do
       for name in "${PHASE_ORDER[@]}"; do
         [ -f "$LOG_DIR/$name.rc" ] && continue
-        ps=$(cat "$LOG_DIR/$name.start" 2>/dev/null || echo 0)
+        if [ ! -f "$LOG_DIR/$name.start" ]; then
+          echo "[test:all]     … $name (queued)"
+          continue
+        fi
+        ps=$(cat "$LOG_DIR/$name.start")
         last="$(tail -c 4000 "$LOG_DIR/$name.log" 2>/dev/null | grep -E '\S' | tail -1 | tr -d '\r' | cut -c1-110)"
         echo "[test:all]     … $name ($(( $(date +%s) - ps ))s): ${last:-starting servers}"
       done
     done
   ) &
   HB_PID=$!
-  for pid in "${WAVE_PIDS[@]}"; do wait "$pid"; done
+  for i in "${!WAVE_PIDS[@]}"; do
+    pid="${WAVE_PIDS[$i]}"
+    wait "$pid"
+    unset "WAVE_PIDS[$i]"
+  done
   kill "$HB_PID" 2>/dev/null; wait "$HB_PID" 2>/dev/null; HB_PID=""
   for name in "${PHASE_ORDER[@]}"; do
     local d rc b
@@ -338,22 +388,24 @@ JEST_WORKERS_ARG=""
 [ "$PREFIX_OVERLAP" = "1" ] && JEST_WORKERS_ARG="--maxWorkers=50%"
 npm run test:type    >"$LOG_DIR/type.log" 2>&1 & P_TYPE=$!
 npm run lint         >"$LOG_DIR/lint.log" 2>&1 & P_LINT=$!
-(npm run test:techsupport-key && npx jest --forceExit $JEST_WORKERS_ARG) >"$LOG_DIR/jest.log" 2>&1 & P_JEST=$!
+(npm run test:techsupport-key && npm run test:qualification-evidence && npx jest --forceExit $JEST_WORKERS_ARG) >"$LOG_DIR/jest.log" 2>&1 & P_JEST=$!
 npm run build:server >"$LOG_DIR/build-server.log" 2>&1 & P_BSRV=$!
-DISABLE_HMR=true npx webpack --mode development --config webpack.config.js \
+# The development bundle goes to dist/web-dev (E2E_STATIC_WEB_ROOT), so the phone-path phase can
+# build the production bundle into dist/web while the other phases run (phone-path, below).
+DISABLE_HMR=true npx webpack --mode development --config webpack.config.js --output-path dist/web-dev \
                      >"$LOG_DIR/build-web.log" 2>&1 & P_BWEB=$!
-wait "$P_BSRV"; RC_BSRV=$?
-wait "$P_BWEB"; RC_BWEB=$?
+wait "$P_BSRV"; RC_BSRV=$?; P_BSRV=""
+wait "$P_BWEB"; RC_BWEB=$?; P_BWEB=""
 if [ "$RC_BSRV" -ne 0 ] || [ "$RC_BWEB" -ne 0 ]; then
   echo "[test:all] BUILD FAILED — cannot run E2E"
-  kill "$P_TYPE" "$P_LINT" "$P_JEST" 2>/dev/null
+  cleanup
   echo "--- build-server.log ---"; cat "$LOG_DIR/build-server.log"
   echo "--- build-web.log ---";    cat "$LOG_DIR/build-web.log"; exit 1
 fi
 if [ "$PREFIX_OVERLAP" != "1" ]; then
-  wait "$P_TYPE"; RC_TYPE=$?
-  wait "$P_LINT"; RC_LINT=$?
-  wait "$P_JEST"; RC_JEST=$?
+  wait "$P_TYPE"; RC_TYPE=$?; P_TYPE=""
+  wait "$P_LINT"; RC_LINT=$?; P_LINT=""
+  wait "$P_JEST"; RC_JEST=$?; P_JEST=""
 fi
 p0_dur=$(( $(date +%s) - p0_start ))
 if [ "$PREFIX_OVERLAP" = "1" ]; then
@@ -363,16 +415,100 @@ else
 fi
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Wave 1: light + stage5 run together at different port offsets.
+# Phone-path journeys (tests/e2e/phone-path, docs/testing/journey-coverage.md) — the Android
+# route without a phone: browser → phone-like embedded node (relay mode, no WebCrypto, release
+# capacity) → hub. One worker per shard; port bands begin at 18180 plus the test-all base offset,
+# or TEST_ALL_PHONE_PATH_PORT_OFFSET when explicitly supplied. TEST_ALL_PHONE_PATH=0 skips it.
+#
+# It runs beside wave 3 (TEST_ALL_PHONE_PATH_OVERLAP=1, default since 2026-11-15): run last
+# and alone it added ~21 min to a ~57 min run while the machine was mostly idle. It needs the
+# production bundle the phone ships, built here into dist/web (+ SRI, build id, checksums; the
+# server was built in phase 0); the other phases serve the development bundle from dist/web-dev
+# and never load a page from their hub, which serves dist/web. TEST_ALL_PHONE_PATH_OVERLAP=0
+# runs it after wave 3, alone, as before.
 # ─────────────────────────────────────────────────────────────────────────────
+RC_PP=0
+PP_PID=""
+run_phone_path() {
+  local s; s=$(date +%s)
+  echo "$s" >"$LOG_DIR/phone-path.start"
+  (
+    set -e
+    npx webpack --mode production --config webpack.config.js
+    node scripts/add-sri.js
+    node scripts/stamp-build-id.js
+    node scripts/generate-web-checksums.js
+    # PHONE_PATH_SHARDS shards (default 3; 5 were tried 2026-11-30 to finish beside mass's 354 s:
+    # the phone path got slower, 525 → 613 s, and mass's hub stopped answering — too much load), each with its own hub and two phone nodes 20 ports
+    # apart from TEST_ALL_PHONE_PATH_PORT_OFFSET (default 0; another checkout running its phone path
+    # on 18180+ blocked two shards on 2026-11-29 — move this run with e.g. 100).
+    # apart (the suite uses 18180..18199). Its files ran one at a time for ~18 min alone;
+    # Playwright shards whole files here (fullyParallel: false), so specs keep their order.
+    # Playwright's --shard splits by test count (9/2/7 min here), so files are dealt to shards
+    # by their measured seconds instead, longest first (scripts/phone-path-shards.mjs).
+    local n="$PHONE_PATH_SHARD_COUNT" i pids=() rc=0 files offset
+    for (( i=1; i<=n; i++ )); do
+      files="$(node scripts/phone-path-shards.mjs "$i" "$n")"
+      [ -z "$files" ] && continue
+      offset=$(phone_path_shard_offset "$PHONE_PATH_BASE_OFFSET" "$i")
+      # shellcheck disable=SC2086
+      env -u E2E_BLOB -u E2E_STATIC_WEB_ROOT E2E_PHONE_PATH_PORT_OFFSET="$offset" PHONE_PATH_SHARD="$i" \
+        npx playwright test --config tests/e2e/phone-path/playwright.config.ts $files \
+        >"$LOG_DIR/phone-path-$i.log" 2>&1 &
+      pids+=($!)
+    done
+    for i in "${!pids[@]}"; do wait "${pids[$i]}" || rc=1; done
+    for (( i=1; i<=n; i++ )); do
+      [ -f "$LOG_DIR/phone-path-$i.log" ] && { echo "--- shard $i/$n ---"; cat "$LOG_DIR/phone-path-$i.log"; }
+    done
+    exit "$rc"
+  ) >"$LOG_DIR/phone-path.log" 2>&1
+  local rc=$?
+  echo "$rc" >"$LOG_DIR/phone-path.rc"
+  echo "$(( $(date +%s) - s ))" >"$LOG_DIR/phone-path.time"
+}
+PHONE_PATH_OVERLAP="${TEST_ALL_PHONE_PATH_OVERLAP:-1}"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Wave 1: light, and beside it a stage5 lane and a matrix-then-heavy-staged lane (own port offsets).
+# light is the long pole (~20 min); stage5 (~12) + heavy-staged (~6) fit in its shadow, where
+# heavy-staged used to hold wave 2 open alone for ~4 min (2026-11-16).
+# ─────────────────────────────────────────────────────────────────────────────
+SEQUENTIAL_TAIL="${TEST_ALL_SEQUENTIAL_TAIL:-0}"
+lane_stage5() {
+  run_phase stage5 200 \
+    env E2E_SKIP_FIND_SIMILAR=1 E2E_SKIP_ALL_MESH=1 PW_WORKERS="$STAGE5_WORKERS" \
+      npx playwright test tests/e2e/staged/stage5-multi-user
+}
+# OPEN-121: the three-user talk matrix is one ~6-minute test. In light it began ~6 min in (files
+# run in name order) and finished alone ~2.5 min after everything else. Here it starts with
+# wave 1 on mass's port band (offset 100; mass runs only in wave 3).
+lane_matrix() {
+  run_phase matrix 100 \
+    env E2E_SKIP_FIND_SIMILAR=1 E2E_SKIP_ALL_MESH=1 PW_WORKERS=1 npx playwright test \
+      tests/e2e/staged/stage3-three-user/00-three-user-talk-matrix.spec.ts
+}
+lane_heavy-staged() {
+  run_phase heavy-staged 400 \
+    env E2E_SKIP_FIND_SIMILAR=1 E2E_SKIP_ALL_MESH=1 PW_WORKERS="$HEAVY_WORKERS" npx playwright test \
+      tests/e2e/staged/stage4-four-user \
+      tests/e2e/staged/stage2-two-user/01-login-two-users-headcount.spec.ts \
+      tests/e2e/staged/stage3-three-user/02-multi-user-headcount.spec.ts \
+      tests/e2e/staged/stage3-three-user/09-four-types-chatbot.spec.ts
+}
 start_phase light 0 \
   env E2E_SKIP_HEAVY=1 PW_WORKERS="$LIGHT_WORKERS" npx playwright test
 maybe_wait 1
-start_phase stage5 200 \
-  env E2E_SKIP_FIND_SIMILAR=1 E2E_SKIP_ALL_MESH=1 PW_WORKERS="$STAGE5_WORKERS" \
-    npx playwright test tests/e2e/staged/stage5-multi-user
+# heavy-staged follows the talk matrix (one ~6-min test, 1 worker), not stage5: behind stage5 that
+# lane ran 697 s, longer than light; behind the matrix it ends with light (2026-11-30).
+start_lane stage5
+if [ "$SEQUENTIAL_TAIL" != "1" ]; then
+  start_lane matrix heavy-staged
+else
+  start_lane matrix
+fi
 wait_wave 1
-RC_LIGHT=$(cat "$LOG_DIR/light.rc"); RC_S5=$(cat "$LOG_DIR/stage5.rc")
+RC_LIGHT=$(cat "$LOG_DIR/light.rc"); RC_S5=$(cat "$LOG_DIR/stage5.rc"); RC_MATRIX=$(cat "$LOG_DIR/matrix.rc")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Wave 2: mesh phases + find-similar + isolated + heavy-staged (all concurrent at offset
@@ -385,7 +521,7 @@ RC_LIGHT=$(cat "$LOG_DIR/light.rc"); RC_S5=$(cat "$LOG_DIR/stage5.rc")
 # 400 piggyback for 'free'. The original SEQUENTIAL_TAIL=1 was set after a mixed-saturation
 # timeout regression, but on an M4 the extra capacity absorbed it without issue. Rollback
 # per-run with TEST_ALL_SEQUENTIAL_TAIL=1 if you see Gun-sync flakes or port conflicts.
-SEQUENTIAL_TAIL="${TEST_ALL_SEQUENTIAL_TAIL:-0}"
+# heavy-staged moved to wave 1, behind stage5 (2026-11-16).
 start_phase mesh-batch 0 \
   env PW_WORKERS="$MESH_WORKERS" npx playwright test \
     tests/e2e/talks-matching/01-mesh-ping-overlay.spec.ts \
@@ -434,13 +570,6 @@ if [ "$SEQUENTIAL_TAIL" != "1" ]; then
   maybe_wait 2
   start_phase isolated 100 \
     env E2E_RUN_ISOLATED=1 E2E_SKIP_ALL_MESH=1 PW_WORKERS=1 npx playwright test tests/e2e/isolated
-  maybe_wait 2
-  start_phase heavy-staged 400 \
-    env E2E_SKIP_FIND_SIMILAR=1 E2E_SKIP_ALL_MESH=1 PW_WORKERS="$HEAVY_WORKERS" npx playwright test \
-      tests/e2e/staged/stage4-four-user \
-      tests/e2e/staged/stage2-two-user/01-login-two-users-headcount.spec.ts \
-      tests/e2e/staged/stage3-three-user/02-multi-user-headcount.spec.ts \
-      tests/e2e/staged/stage3-three-user/09-four-types-chatbot.spec.ts
 fi
 wait_wave 2
 RC_MESH=$(cat "$LOG_DIR/mesh-batch.rc"); RC_MESHISO=$(cat "$LOG_DIR/mesh-isolated.rc"); RC_FS=$(cat "$LOG_DIR/find-similar.rc")
@@ -450,6 +579,16 @@ if [ "$SEQUENTIAL_TAIL" != "1" ]; then
   RC_ISO=$(cat "$LOG_DIR/isolated.rc"); RC_HA=$(cat "$LOG_DIR/heavy-staged.rc")
 fi
 
+# Phone-path starts here, beside wave 3 (mass), after waves 1–2 (see its note above). Beside
+# wave 1 it pushed stage5 over the edge (starter-tags short of Talks, 14-nearby-place-pagination);
+# beside wave 2's five phases its 02 chat channel failed to connect twice running, while it
+# passes alone and mass passed beside it in every run (2026-11-15).
+if [ "${TEST_ALL_PHONE_PATH:-1}" != "0" ] && [ "$PHONE_PATH_OVERLAP" = "1" ]; then
+  echo "[test:all]   ▶ phone-path (beside wave 3, $PHONE_PATH_SHARD_COUNT shards starting at port $((18180 + 10#$PHONE_PATH_BASE_OFFSET)))"
+  run_phone_path &
+  PP_PID=$!
+fi
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Wave 3: mass ALONE. Its specs each launch 8-12 Chromium profiles; every failure mode
 # observed across ten full runs (lost exchanges, mesh signaling 400 loops, key-publication
@@ -457,8 +596,23 @@ fi
 # measured twice passing solo at the exact same settings that failed in shared waves. This
 # is a hardware ceiling, not a code path: fit the workload to the machine.
 # ─────────────────────────────────────────────────────────────────────────────
-start_phase mass 100 \
-  env E2E_SKIP_ALL_MESH=1 PW_WORKERS="$MASS_WORKERS" npx playwright test tests/e2e/mass
+# mass: Playwright deals files in name order, so the 5.6-min 06 started last and one worker ran
+# it alone (9.6 min, 2026-11-16). With 2 workers, two single-worker lanes with files grouped by
+# measured time end together (~8 min): 06+03 and 01+02+04+05, on offsets +0 and +1.
+if [ "$MASS_WORKERS" = "2" ]; then
+  start_phase mass 100 \
+    bash -c '
+      E2E_PORT_OFFSET=$E2E_PORT_OFFSET PW_WORKERS=1 E2E_SKIP_ALL_MESH=1 npx playwright test \
+        tests/e2e/mass/06-map-world-operations-showcase.spec.ts tests/e2e/mass/03-route-mass-exchange.spec.ts & a=$!
+      E2E_PORT_OFFSET=$((E2E_PORT_OFFSET + 1)) PW_WORKERS=1 E2E_SKIP_ALL_MESH=1 npx playwright test tests/e2e/mass \
+        --grep-invert "map world operations|route mass" & b=$!
+      wait $a; ra=$?; wait $b; rb=$?
+      exit $(( ra || rb ))
+    '
+else
+  start_phase mass 100 \
+    env E2E_SKIP_ALL_MESH=1 PW_WORKERS="$MASS_WORKERS" npx playwright test tests/e2e/mass
+fi
 wait_wave 3
 RC_MASS=$(cat "$LOG_DIR/mass.rc")
 
@@ -483,26 +637,30 @@ if [ "$SEQUENTIAL_TAIL" = "1" ]; then
 fi
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Wave 4: phone-path journeys (tests/e2e/phone-path, docs/testing/journey-coverage.md) — the
-# Android route without a phone: browser → phone-like embedded node (relay mode, no WebCrypto,
-# release capacity) → hub. Last, because it rebuilds dist/ as the production bundle the phone
-# ships (the phases above serve the development build from the same dist/web). Fixed ports
-# 18180–18199, its own report at playwright-report-phone-path/. TEST_ALL_PHONE_PATH=0 skips it.
+# Wave 4: the phone-path phase (started after wave 2, see above) — wait for it here, or with
+# TEST_ALL_PHONE_PATH_OVERLAP=0 run it now, alone.
 # ─────────────────────────────────────────────────────────────────────────────
-RC_PP=0
 if [ "${TEST_ALL_PHONE_PATH:-1}" != "0" ]; then
-  start_phase phone-path 0 env -u E2E_BLOB npm run test:e2e:phone-path
-  wait_wave 4
-  RC_PP=$(cat "$LOG_DIR/phone-path.rc")
+  if [ -z "$PP_PID" ]; then
+    echo "[test:all]   ▶ phone-path (alone)"
+    run_phone_path &
+    PP_PID=$!
+  fi
+  if ! [ -f "$LOG_DIR/phone-path.rc" ]; then
+    echo "[test:all] waiting for phone-path…"
+  fi
+  wait "$PP_PID"; PP_PID=""
+  RC_PP=$(cat "$LOG_DIR/phone-path.rc" 2>/dev/null || echo 1)
+  printf '[test:all]   ◀ %-20s %4ss  rc=%s\n' phone-path "$(cat "$LOG_DIR/phone-path.time" 2>/dev/null || echo '?')" "$RC_PP"
 fi
 
 # Collect the overlapped static checks (no-ops when TEST_ALL_PREFIX_OVERLAP=0 —
 # already collected in phase 0). By now they have almost certainly finished; if
 # jest is somehow still running the wait is real time we'd have spent anyway.
 if [ "$PREFIX_OVERLAP" = "1" ]; then
-  wait "$P_TYPE"; RC_TYPE=$?
-  wait "$P_LINT"; RC_LINT=$?
-  wait "$P_JEST"; RC_JEST=$?
+  wait "$P_TYPE"; RC_TYPE=$?; P_TYPE=""
+  wait "$P_LINT"; RC_LINT=$?; P_LINT=""
+  wait "$P_JEST"; RC_JEST=$?; P_JEST=""
   echo "[test:all] static checks collected: type=$RC_TYPE lint=$RC_LINT jest=$RC_JEST"
 fi
 
@@ -589,6 +747,13 @@ if [ "$merged_zip_count" -gt 0 ] \
   # is cosmetic-only and must never fail the run.
   node "$ROOT/scripts/patch-report-total-time.js" "$ROOT/playwright-report/index.html" "${start}000" "$((dur * 1000))" \
     || echo "[test:all]   (cosmetic: could not patch the report's Total time field — pass/fail counts are unaffected)"
+  # Standalone HTML reporters reuse playwright-report; keep a run-specific copy with its logs.
+  if cp -R "$ROOT/playwright-report" "$LOG_DIR/final-report"; then
+    echo "[test:all] archived HTML report: $LOG_DIR/final-report/index.html"
+  else
+    MERGE_RC=1
+    echo "[test:all] ERROR: could not archive the merged HTML report in $LOG_DIR" >&2
+  fi
 else
   MERGE_RC=1
   if [ "$merged_zip_count" -eq 0 ]; then
@@ -610,7 +775,7 @@ fi
 # cleaned by the OS): test-logs/<phase>.log survives for post-mortem, including the full
 # browser console when E2E_VERBOSE_CONSOLE=1 is exported for the run.
 mkdir -p "$ROOT/test-logs"
-for name in light mass isolated stage5 mesh-batch mesh-isolated find-similar heavy-staged cross-browser; do
+for name in light mass isolated stage5 mesh-batch mesh-isolated find-similar heavy-staged cross-browser phone-path; do
   rc="$(cat "$LOG_DIR/$name.rc" 2>/dev/null || echo '')"
   if [ -n "$rc" ] && [ "$rc" != "0" ] && [ -f "$LOG_DIR/$name.log" ]; then
     cp "$LOG_DIR/$name.log" "$ROOT/test-logs/$name.log"
@@ -618,8 +783,19 @@ for name in light mass isolated stage5 mesh-batch mesh-isolated find-similar hea
   fi
 done
 
-E2E_RC=$(( RC_LIGHT || RC_MASS || RC_ISO || RC_S5 || RC_MESH || RC_MESHISO || RC_FS || RC_HA || RC_XB || RC_PP ))
+E2E_RC=$(( RC_LIGHT || RC_MATRIX || RC_MASS || RC_ISO || RC_S5 || RC_MESH || RC_MESHISO || RC_FS || RC_HA || RC_XB || RC_PP ))
 PREFIX_RC=$(( RC_TYPE || RC_LINT || RC_JEST ))
+
+# OPEN-121: where the time went, per phase and per spec file, against the previous run.
+if [ -d "$RUN_BLOB_DIR" ]; then
+  mkdir -p test-logs
+  TIMING_JSON="test-logs/timing-$E2E_RUN_ID.json"
+  echo ""
+  node scripts/test-timing-report.mjs "$RUN_BLOB_DIR" --json "$TIMING_JSON" --top 20 \
+    $([ -f test-logs/timing-latest.json ] && echo "--compare test-logs/timing-latest.json") \
+    && cp "$TIMING_JSON" test-logs/timing-latest.json \
+    || echo "[test:all] timing report failed (the run's result is unaffected)"
+fi
 
 phase_time() { cat "$LOG_DIR/$1.time" 2>/dev/null || echo '?'; }
 wave_label() { [ "$CONCURRENT_WAVES" = "1" ] && echo "concurrent" || echo "sequential"; }
@@ -627,13 +803,14 @@ echo ""
 echo "[test:all] ───────────── per-phase wall time ─────────────"
 printf '  %-26s %5ss  %s\n' "phase0 (builds gate e2e)" "$p0_dur" "type=$RC_TYPE lint=$RC_LINT jest=$RC_JEST$([ "$PREFIX_OVERLAP" = "1" ] && echo ' (overlapped)')"
 printf '  %-26s %5ss  rc=%s   ┐ wave 1 (%s)\n' "light"      "$(phase_time light)" "$RC_LIGHT"          "$(wave_label)"
+printf '  %-26s %5ss  rc=%s   │ (own lane, offset 100)\n' "matrix"   "$(phase_time matrix)"  "$RC_MATRIX"
 printf '  %-26s %5ss  rc=%s   │\n'                      "stage5"     "$(phase_time stage5)"  "$RC_S5"
 if [ "$SEQUENTIAL_TAIL" != "1" ]; then
+  printf '  %-26s %5ss  rc=%s   ┘ (after matrix, same lane)\n' "heavy-staged" "$(phase_time heavy-staged)" "$RC_HA"
   printf '  %-26s %5ss  rc=%s   ┐ wave 2 (%s, tail folded)\n' "mesh-batch" "$(phase_time mesh-batch)" "$RC_MESH" "$(wave_label)"
   printf '  %-26s %5ss  rc=%s   │\n'                      "mesh-isolated" "$(phase_time mesh-isolated)" "$RC_MESHISO"
   printf '  %-26s %5ss  rc=%s   │\n'                      "find-similar"  "$(phase_time find-similar)"  "$RC_FS"
-  printf '  %-26s %5ss  rc=%s   │\n'                      "isolated"      "$(phase_time isolated)"      "$RC_ISO"
-  printf '  %-26s %5ss  rc=%s   ┘\n'                      "heavy-staged"  "$(phase_time heavy-staged)"  "$RC_HA"
+  printf '  %-26s %5ss  rc=%s   ┘\n'                      "isolated"      "$(phase_time isolated)"      "$RC_ISO"
   [ "$CROSS_BROWSER_PHASE" = "1" ] && \
     printf '  %-26s %5ss  rc=%s   │ (webkit+firefox @smoke)\n' "cross-browser" "$(phase_time cross-browser)" "$RC_XB"
   printf '  %-26s %5ss  rc=%s   ─ wave 3 (mass solo)\n'   "mass"          "$(phase_time mass)"          "$RC_MASS"
@@ -646,7 +823,7 @@ else
   printf '  %-26s %5ss  rc=%s   ─ wave 4 (solo)\n'        "heavy-staged"  "$(phase_time heavy-staged)"  "$RC_HA"
 fi
 [ "${TEST_ALL_PHONE_PATH:-1}" != "0" ] && \
-  printf '  %-26s %5ss  rc=%s   ─ phone path (report: playwright-report-phone-path/)\n' "phone-path" "$(phase_time phone-path)" "$RC_PP"
+  printf '  %-26s %5ss  rc=%s   ─ phone path (report: playwright-report-phone-path/%s/)\n' "phone-path" "$(phase_time phone-path)" "$RC_PP" "$E2E_RUN_ID"
 echo "[test:all] ───────────────────────────────────────────────"
 printf "  blobs: %s  |  TOTAL %dm%ds  |  report: npx playwright show-report\n" \
   "$blob_count" $((dur / 60)) $((dur % 60))

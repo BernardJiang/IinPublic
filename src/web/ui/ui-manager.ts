@@ -22,8 +22,6 @@ import { openEraseDeviceDialog as openEraseDeviceDialogImpl } from './erase-devi
 import {
   getBroadcastableTalkIds as getBroadcastableTalkIdsImpl,
   getBroadcastTalkPayload as getBroadcastTalkPayloadImpl,
-  type BroadcastAudiencePreview,
-  getSenderOmittedBroadcastPreviews as getSenderOmittedBroadcastPreviewsImpl,
 } from './broadcast-audience-preview';
 import {
   createBroadcastController,
@@ -57,8 +55,7 @@ import type { GraphNodeTarget } from './graph-navigation';
 import { displayAnswersList as renderAnswersList, applyMeAnswerFilter } from './answers-view';
 import {
   type CustomChatroomRow,
-  resolveChatroomTitle, markChatroomMemberMatched, flashChatroomMemberForNewTalk, nearbyHeadcountText,
-  syncStatusBroadcastButtonVisibility as syncChatroomBroadcastVisibility,
+  resolveChatroomTitle, markChatroomMemberMatched, flashChatroomMemberForNewTalk, flashChatroomMembersSentTo, nearbyHeadcountText,
 } from './chatrooms-view';
 import {
   showCreateCustomChatroomDialog as openCreateCustomChatroomDialog,
@@ -69,6 +66,7 @@ import {
   showContactsList as openContactsList,
   type ContactsViewDeps,
 } from './contacts-view';
+import { personRowSummaries } from './person-row-data';
 import { displayConversationsList as renderConversationsList } from './conversations-view';
 import {
   addNewConversation as addNewConversationImpl,
@@ -85,7 +83,7 @@ import { connectivityDiagnosticsText, type ConnectivityDiagnostics } from './con
 import {
   clearMyTalks,
   getMyTalks,
-  type MyTalkEntry,
+  readMyTalks, type MyTalkEntry, type MyTalkMap,
 } from './my-talks-storage';
 import {
   getFlatAnswerHistory,
@@ -109,6 +107,7 @@ import {
   findStarterTalk,
   removeStarterPracticeContact,
   starterSeedsFor,
+  placeInStarterSlot,
   type StarterPracticeContactId,
 } from './starter-talk-seeds';
 import { isStarterTagTalk } from '../../shared/starter-tags';
@@ -120,7 +119,6 @@ import {
   showChooseWhoToDmPicker as renderChooseWhoToDmPicker,
   showDmInboxPicker as renderDmInboxPicker,
 } from './person-picker-dialogs';
-import { confirmBroadcastAudience as renderConfirmBroadcastAudience } from './broadcast-audience-dialog';
 import { showNotification as renderNotificationToast, type NotificationOptions } from './notification-toast';
 import { createPeerController, type PeerController } from './peer-controller';
 import {
@@ -132,7 +130,8 @@ import { showSystemAnnouncement as renderSystemAnnouncement } from './system-ann
 import { showDetailsPopupFor as renderItemDetailsPopup } from './item-details-popup';
 import { setTalkDisabled as setTalkDisabledImpl } from './talk-broadcast-toggle';
 import { saveCreatedTalk as saveCreatedTalkImpl } from './talk-creation-storage';
-import { deliveryReasonLabel, formatReasonCounts } from './delivery-reason-labels';
+import { sendableTalkIds } from '../../core/broadcast-selection';
+import { formatReasonCounts } from './delivery-reason-labels';
 import {
   updateConversationTransportMode as updateConversationTransportModeImpl,
   setConversationOnlineStatus as setConversationOnlineStatusImpl,
@@ -141,7 +140,7 @@ import { countMatchConversations, updateStatusBar as updateStatusBarImpl, syncSt
 import { showTalkDetail as showTalkDetailImpl } from './talk-detail-view';
 import { showLocationRoomSuggestion as showLocationRoomSuggestionImpl } from './location-room-suggestion';
 import { formatTalkDistanceFromAuthor as formatTalkDistanceFromAuthorImpl } from './talk-distance';
-import { displayTalksList as displayTalksListView } from './talks-list-view';
+import { actOnTalkRowFromGesture, displayTalksList as displayTalksListView } from './talks-list-view';
 import { updateChatroomInfo as updateChatroomInfoImpl } from './chatroom-info';
 import { setCurrentChatroomId as setCurrentChatroomIdImpl } from './current-chatroom';
 import { navigateToMyAnswerForTalk as navigateToMyAnswerForTalkImpl } from './navigate-to-answer';
@@ -201,10 +200,14 @@ import { bindTalksRowGestures as bindTalksRowGesturesImpl } from './talks-row-ge
 import { showIdentityUnlockDialog as openIdentityUnlockDialog } from './identity-password-dialog';
 import { type PairingPayload } from '../../shared/identity-linking';
 import { coExchangedPeers } from '../services/exchange-state';
-import { initialChatroomBrowseMode, saveChatroomBrowseMode, type ChatroomBrowseMode } from './chatroom-browse-mode';
-import { getMyConversations, setMyConversations } from './my-conversations-storage';
+import { initialChatroomBrowseMode, type ChatroomBrowseMode } from './chatroom-browse-mode';
+import { getMyConversations, readMyConversations, setMyConversations } from './my-conversations-storage';
 import { settingsStorage } from '../services/core-storage';
+import { renderStatusLinks as renderStatusLinksImpl } from './status-links';
+import { bindTipOnTap, showTipOnce as showTipOnceImpl } from './ui-tips';
 import { readTalksTabState, writeTalksTabState } from './talks-tab-state';
+import { adaptiveRedraw } from './adaptive-redraw';
+import { withLocalReadScope } from '../services/local-read-scope';
 
 /** Spec §7.4 FR-FIN-1: the mandatory safety reminder is a toast, not a layout-shifting
  * banner, and is throttled to once per checkpoint per day rather than every occurrence. */
@@ -396,10 +399,6 @@ export class UIManager extends EventEmitter {
       route: 'talkTypeRoute',
     } as const)[type.toLowerCase() as 'tag' | 'flow' | 'survey' | 'route'];
     return key ? this.t(key) : type;
-  }
-
-  private deliveryReasonLabel(reason: string): string {
-    return deliveryReasonLabel(reason, this.t.bind(this));
   }
 
   private formatReasonCounts(counts: Record<string, number>): string {
@@ -635,9 +634,6 @@ export class UIManager extends EventEmitter {
         this.settingsActiveSectionId = null;
         this.applySettingsSectionView(null);
       },
-      handleBroadcastTalkFromCurrentRoom: (automatic) => {
-        this.handleBroadcastTalkFromCurrentRoom(automatic);
-      },
       restoreTalksTabState: () => this.restoreTalksTabState(),
       setTalksShowIncoming: (value) => { this.talksShowIncoming = value; },
       setTalksShowOutgoing: (value) => { this.talksShowOutgoing = value; },
@@ -718,18 +714,6 @@ export class UIManager extends EventEmitter {
     syncAppBarOverflow();
   }
 
-  /**
-   * Send all broadcastable OUT talks to everyone in the current chatroom (Gun announce + server IN registration).
-   */
-  private handleBroadcastTalkFromCurrentRoom(automatic: boolean): void {
-    void this.broadcast().runBroadcastFromCurrentRoom(automatic);
-  }
-
-  /** Explicit outing-card action; uses the same audited broadcast path as the app bar. */
-  public broadcastTalksFromCurrentRoom(): void {
-    this.handleBroadcastTalkFromCurrentRoom(false);
-  }
-
   /** Auto-send only the OUT talk revisions not yet delivered to each individual peer. */
   public broadcastPendingTalksOnRoomEntry(): void {
     this.broadcast().broadcastPendingTalksOnRoomEntry();
@@ -746,14 +730,32 @@ export class UIManager extends EventEmitter {
     this.broadcast().broadcastPendingTalksToMembers(members);
   }
 
-  private syncStatusBroadcastButtonVisibility(): void {
-    syncChatroomBroadcastVisibility(this.currentChatroom);
-  }
-
   private syncHeaderStatusView(viewName: string): void {
     document.querySelectorAll<HTMLElement>('.header-status-text[data-header-status-view]').forEach((status) => {
       status.hidden = status.dataset.headerStatusView !== viewName;
     });
+    this.refreshStatusLinks(viewName);
+  }
+
+  /**
+   * The AppBar's second line: this tab's numbers as links to another tab at the same scope
+   * (status-links.ts). Redrawn on a tab switch and after each list draws.
+   */
+  refreshStatusLinks(viewName?: string): void {
+    const view = viewName
+      || document.querySelector<HTMLElement>('.nav-btn.active')?.dataset.view
+      || 'chatrooms';
+    renderStatusLinksImpl(view, {
+      escapeHtml,
+      text: (key) => this.t(key),
+      currentChatroom: this.currentChatroom === CONTACTS_ONLY_SCOPE_ID ? '' : this.currentChatroom,
+      currentChatroomName: this.customChatrooms.find((room) => room.id === this.currentChatroom)?.name || '',
+    });
+    bindTipOnTap('me-status-text', () => this.t('meAnswersIntro'), (message) => this.showNotification(message, 'info'));
+  }
+
+  showTipOnce(key: string, message: string): void {
+    showTipOnceImpl(key, message, (text) => this.showNotification(text, 'info'));
   }
 
   private get currentUserId(): string {
@@ -825,7 +827,7 @@ export class UIManager extends EventEmitter {
         getApiBase: () => this.apiBase,
         getCurrentChatroomMembers: () => this.currentChatroomMembers,
         getIncomingTalkClusters: () => this.incomingTalkClusters,
-        getMyConversations: () => this.getMyConversations(),
+        getMyConversations: () => this.getMyConversations(), readMyConversations,
         getMyTalks: () => this.getMyTalks(),
         getContactsViewDeps: () => this.contactsViewDeps(() => this.displayContactsList()),
         getPublicProfileFoundationReader: () => this.publicProfileFoundationReader,
@@ -856,11 +858,11 @@ export class UIManager extends EventEmitter {
         getKnownPeople: () => this.peer().getKnownPeople(),
         getBlockedUserIds: () => this.currentUser?.blockedUserIds || [],
         getBroadcastableTalkIds: () => this.getBroadcastableTalkIds(),
+        getGroupSendableTalkIds: () => sendableTalkIds(getMyTalks(), Date.now()),
         getMyTalks: () => this.getMyTalks(),
         getPeerName: (userId) => this.peer().getPeerName(userId),
         showNotification: (message, type) => this.showNotification(message, type),
         showTalkEditorDialog: () => this.showTalkEditorDialog(),
-        maybeShowPreSendSafetyToast: () => this.maybeShowPreSendSafetyToast(),
         emit: (event, payload) => this.emit(event, payload),
         t: (key) => this.t(key),
         tf: (key, vars) => this.tf(key, vars),
@@ -885,7 +887,7 @@ export class UIManager extends EventEmitter {
         getTravelModeActive: () => this.travelModeActive,
         setSessionUser: (user) => { this.currentUser = user; this.currentUserId = user.id; },
         setCurrentUserId: (userId) => { this.currentUserId = userId; },
-        setChatroomBrowseMode: (mode) => { this.chatroomBrowseMode = mode; saveChatroomBrowseMode(mode); },
+        setChatroomBrowseMode: (mode) => { this.chatroomBrowseMode = mode; },
         setCurrentChatroom: (chatroomId) => { this.currentChatroom = chatroomId; },
         setCurrentChatroomMembers: (members) => { this.currentChatroomMembers = members; },
         setChatroomsDetailRoomId: (chatroomId) => { this.chatroomsDetailRoomId = chatroomId; },
@@ -908,6 +910,13 @@ export class UIManager extends EventEmitter {
         showNotification: (message, type) => this.showNotification(message, type),
         emit: (eventName, payload) => this.emit(eventName, payload),
         isUserOnline: (userId) => this.isUserOnline(userId),
+        // Nearby person rows show the same figures as Contacts (person-row.ts).
+        personRowSummaries: () => personRowSummaries({
+          currentUserId: this.currentUserId,
+          conversations: this.getMyConversations() || {},
+          knownPeople: this.peer().getKnownPeople(),
+          text: (key) => this.t(key),
+        }),
         getCachedHeadshot: (userId) => this.peerHeadshots.get(userId),
         resolvePeerHeadshot: (userId) => this.resolvePeerHeadshot(userId),
         formatDate: (date) => this.formatUiDate(date),
@@ -966,7 +975,7 @@ export class UIManager extends EventEmitter {
       // Messaging remains an explicit action inside that page.
       openPeerDetail: (id, name) => openMapPerson(id, name, peer.openPeerDetailForUser),
       openPeerDetailOnly: (id, name) => openMapPerson(id, name, peer.openPeerDetailForUser),
-      updateStatsStrip: (prefix: string) => this.displayContextualStatistics('contacts-stats-strip', prefix),
+      updateStatsStrip: () => this.refreshStatusLinks(),
       getMyConversations: this.getMyConversations.bind(this),
       getMyTalks: this.getMyTalks.bind(this),
       getStarterPracticeContacts: () => this.starterSeeds().contacts,
@@ -1091,6 +1100,7 @@ export class UIManager extends EventEmitter {
   }
   private renderChatroomList(): void {
     this.chatroomShell().renderChatroomList();
+    this.refreshStatusLinks();
   }
   showChatroomDetail(chatroomId: string): void {
     this.chatroomShell().showChatroomDetail(chatroomId);
@@ -1136,7 +1146,11 @@ export class UIManager extends EventEmitter {
   setMapTalkConnections(talks: ReadonlyMap<string, readonly string[]>): void { this.chatroomShell().setMapTalkConnections(talks); }
   setNearbyGroup(group: { group: number; exhausted: boolean; pageable?: boolean; hasMore?: boolean } | null): void { this.chatroomShell().setNearbyGroup(group); }
 
-  displayTalksList(): void {
+  /** Redraws the Talks list; a burst of calls shares one redraw (`adaptiveRedraw`). */
+  readonly displayTalksList: () => void = adaptiveRedraw(() => withLocalReadScope(() => this.displayTalksListNow()), 250, Date.now,
+    () => typeof document !== 'undefined' && !!document.querySelector('#talks-list [data-decided]'));
+
+  private displayTalksListNow(): void {
     displayTalksListView({
       currentUser: this.currentUser,
       currentLocation: this.currentLocation,
@@ -1169,6 +1183,7 @@ export class UIManager extends EventEmitter {
       getMyConversations: () => this.getMyConversations(),
       formatReasonCounts: (counts) => this.formatReasonCounts(counts),
       displayContextualStatistics: (elementId, prefix) => this.displayContextualStatistics(elementId, prefix),
+      showTipOnce: (key, message) => this.showTipOnce(key, message),
       getCoExchangedPeople: (talk, excluded) => this.getCoExchangedPeople(talk, excluded),
       formatTalkDistanceFromAuthor: (location) => this.formatTalkDistanceFromAuthor(location),
       formatTalkExpiration: (expiresAt) => this.formatTalkExpiration(expiresAt),
@@ -1187,6 +1202,7 @@ export class UIManager extends EventEmitter {
       persistTalksTabState: () => this.persistTalksTabState(),
       getTalksGestureSuppressClickUntil: () => this.talksGestureSuppressClickUntil,
     });
+    this.refreshStatusLinks();
   }
 
   setTalkStats(statsMap: Record<string, { responses: number; matches: number; ignores: number }>): void {
@@ -1253,7 +1269,8 @@ export class UIManager extends EventEmitter {
     if (Array.isArray(state.enabledTypes) && state.enabledTypes.length > 0) this.talksEnabledTypes = new Set(state.enabledTypes);
     if (state.sort) this.talksOutSortMode = state.sort;
     if (state.query) this.talksQuery = state.query;
-    if (state.completion) this.talksCompletionFilter = state.completion;
+    // Completion is not restored: the Talks tab always opens on unanswered incoming Talks; answered
+    // ones come back only through the filter, for this visit (owner, 2026-11-19).
     if (state.outcome) this.talksOutcomeFilter = state.outcome;
     if (state.dateFrom) this.talksDateFrom = state.dateFrom;
     if (state.dateTo) this.talksDateTo = state.dateTo;
@@ -1333,7 +1350,6 @@ export class UIManager extends EventEmitter {
       },
       answerTag: (talkId, liked) => (liked ? this.quickAnswerIncomingTag(talkId, undefined, true) : this.quickIgnoreIncomingTalk(talkId)),
       deleteAnswers: (talkIds) => this.deleteMyAnswers(talkIds),
-      showPreferencesDialog: this.showPreferencesDialog.bind(this),
       showItemDetailsPopup: this.showDetailsPopupFor.bind(this),
       getTalkContentKey,
       text: this.t.bind(this),
@@ -1346,6 +1362,8 @@ export class UIManager extends EventEmitter {
       // behavior) would miss those.
       onRowsRendered: () => applyMeAnswerFilter(this.t.bind(this)),
     });
+    this.refreshStatusLinks();
+    this.showTipOnce('meAnswersIntro', this.t('meAnswersIntro'));
     document.getElementById('answers-search-input')?.addEventListener('input', () => applyMeAnswerFilter(this.t.bind(this)));
   }
 
@@ -1439,8 +1457,11 @@ export class UIManager extends EventEmitter {
     });
   }
 
-  /** T1 (spec §7.4 FR-FIN-1): before a talk is sent/broadcast, at most once per day. */
-  private maybeShowPreSendSafetyToast(): void {
+  /**
+   * T1 (spec §7.4 FR-FIN-1): when a Talk becomes public (created public or switched to Broadcast
+   * On) — the moment it starts going out automatically (OPEN-112) — at most once per day.
+   */
+  maybeShowPreSendSafetyToast(): void {
     if (!shouldShowCooldownToast(SAFETY_TOAST_T1_KEY)) return;
     this.showNotification(this.t('safetyToastPreSend'), 'warning', { safetyToast: 'pre-send' });
   }
@@ -1761,7 +1782,12 @@ export class UIManager extends EventEmitter {
       checked ? 'match' : 'mismatch',
       checked ? { forceCopyToMyTalks: true } : undefined,
     );
-    if (checked) adoptLikedStarterTag(talk, { id: this.currentUserId, name: this.currentUser?.stageName || '' });
+    if (checked) {
+      adoptLikedStarterTag(talk, { id: this.currentUserId, name: this.currentUser?.stageName || '' });
+      // A liked tag is public (a starter tag at once, OPEN-112): exchange it with my list now, not
+      // at the next periodic catch-up minutes later. Private copies are skipped by the exchange.
+      this.emit('publishTalk', { talkId: talk.id });
+    }
   }
 
   private quickIgnoreIncomingTalk(talkId: string, identityKeyFallback?: string): void {
@@ -1810,10 +1836,7 @@ export class UIManager extends EventEmitter {
     bindTalksRowGesturesImpl({
       setSuppressClickUntil: (timestamp) => { this.talksGestureSuppressClickUntil = timestamp; },
       showDetailsPopupFor: (detailsEl, originalParent) => this.showDetailsPopupFor(detailsEl, originalParent),
-      quickIgnoreIncomingTalk: (talkId, identityKeyFallback) => this.quickIgnoreIncomingTalk(talkId, identityKeyFallback),
-      quickAnswerIncomingTag: (talkId, identityKeyFallback, checked) => this.quickAnswerIncomingTag(talkId, identityKeyFallback, checked),
-      quickCopyIncomingTalk: (talkId, identityKeyFallback) => this.quickCopyIncomingTalk(talkId, identityKeyFallback),
-      deleteMyTalk: (talkId) => this.deleteMyTalk(talkId),
+      actOnRow: (row, intent) => actOnTalkRowFromGesture(row, intent),
     });
   }
 
@@ -2201,7 +2224,6 @@ export class UIManager extends EventEmitter {
   updateChatroomInfo(info: { id: string; name: string } | any): void {
     updateChatroomInfoImpl(info, {
       setCurrentChatroom: (id) => { this.currentChatroom = id; },
-      syncStatusBroadcastButtonVisibility: () => this.syncStatusBroadcastButtonVisibility(),
     });
   }
 
@@ -2243,14 +2265,6 @@ export class UIManager extends EventEmitter {
 
   showBroadcastToGroupDialog(): void {
     this.broadcast().showBroadcastToGroupDialog();
-  }
-  confirmBroadcastAudience(previews: BroadcastAudiencePreview[]): Promise<boolean> {
-    return renderConfirmBroadcastAudience(previews, {
-      t: this.t.bind(this),
-      tf: this.tf.bind(this),
-      deliveryReasonLabel: this.deliveryReasonLabel.bind(this),
-      formatReasonCounts: this.formatReasonCounts.bind(this),
-    });
   }
 
   updateStatusBar(
@@ -2443,7 +2457,7 @@ export class UIManager extends EventEmitter {
   /** Demo contacts and starter clusters (interest tags first, OPEN-87, then the demo Talks). */
   private starterSeeds() {
     return starterSeedsFor(this.currentUserId, this.getUiLanguage(), {
-      myTalks: this.getMyTalks(), conversations: this.getMyConversations(), knownPeople: this.currentUser?.knownPeople || [], incoming: this.incomingTalkClusters,
+      myTalks: readMyTalks() as MyTalkMap, conversations: this.getMyConversations(), knownPeople: this.currentUser?.knownPeople || [], incoming: this.incomingTalkClusters,
     });
   }
 
@@ -2453,7 +2467,8 @@ export class UIManager extends EventEmitter {
       this.currentUser?.talkFilters ?? getTalkIntakeFilters(),
       this.currentUser?.knownPeople,
     );
-    return [...this.starterSeeds().clusters, ...actualIncoming];
+    const seeds = this.starterSeeds();
+    return [...seeds.clusters, ...actualIncoming.map((cluster) => placeInStarterSlot(cluster, seeds.slots))];
   }
 
   private removeStarterPracticeContact(id: StarterPracticeContactId): void {
@@ -2489,17 +2504,13 @@ export class UIManager extends EventEmitter {
     return getBroadcastableTalkIdsImpl();
   }
 
-  getSenderOmittedBroadcastPreviews(): BroadcastAudiencePreview[] {
-    return getSenderOmittedBroadcastPreviewsImpl();
-  }
-
   getBroadcastTalkPayload(talkId: string): any | null {
     return getBroadcastTalkPayloadImpl(talkId);
   }
 
   saveCreatedTalk(
     talk: { id: string; title: string; type: string; questions: any[]; language?: string; expiresAt?: number | null; locationRadiusMiles?: number | null },
-    options: { selfAnswers: { questionId: string; answerId: string }[] },
+    options: { selfAnswers: { questionId: string; answerId: string }[]; isPublic?: boolean },
   ): void {
     this.revealCreatedTalk(talk.type);
     saveCreatedTalkImpl(talk, options, {
@@ -2566,6 +2577,7 @@ export class UIManager extends EventEmitter {
    * and will not be sent to anyone when broadcasting.
    */
   setTalkDisabled(talkId: string, disabled: boolean): void {
+    if (!disabled) this.maybeShowPreSendSafetyToast();
     setTalkDisabledImpl(talkId, disabled, {
       emit: (event, payload) => this.emit(event, payload),
       t: this.t.bind(this),
@@ -2835,6 +2847,22 @@ export class UIManager extends EventEmitter {
   }
 
   /**
+   * Communication in progress (OPEN-112): with no Broadcast button, this is how sending and
+   * receiving stay visible. Outgoing — my Talks or answer reached these people: a ring from me on
+   * the map and their rows light up. Incoming — something arrived from this person.
+   */
+  showExchangeActivity(direction: 'outgoing' | 'incoming', peerIds: readonly string[]): void {
+    const people = peerIds.filter(Boolean);
+    if (people.length === 0) return;
+    if (direction === 'outgoing') {
+      flashChatroomMembersSentTo(people);
+      this.animateMapBroadcast('outgoing', this.currentUserId, undefined, people);
+      return;
+    }
+    for (const peerId of people) this.flashMemberForNewTalk(peerId);
+  }
+
+  /**
    * Rule N2a (redesign §5/§7): clicking a user anywhere pushes two levels in one
    * action — the shared ⟨User⟩ layout, then the default DM ⟨Conv⟩ on top. Back then
    * pops normally: Conversation → User layout → opener.
@@ -2986,7 +3014,15 @@ export class UIManager extends EventEmitter {
     matchScore?: number;
     matchTotal?: number;
   }): void {
+    const wasDealEligible = this.getMyConversations()[conversationData.conversationId]?.dealEligible === true;
     addNewConversationImpl(conversationData, this.conversationListUpdatesDeps());
+    // The other side's metadata can say "deal" after this thread was opened (it arrives over
+    // the direct channel): show Confirm Deal now, not only after reopening (05-taxi, 2026-11-17).
+    const isDealEligible = this.getMyConversations()[conversationData.conversationId]?.dealEligible === true;
+    const open = document.getElementById('conversation-detail-overlay')?.style.display === 'flex';
+    if (!wasDealEligible && isDealEligible && open && this.currentConversationId === conversationData.conversationId) {
+      this.showConversationDetail(conversationData.conversationId, this.currentThreadTalkId);
+    }
   }
 
   /**

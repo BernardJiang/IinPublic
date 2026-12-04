@@ -8,7 +8,7 @@ import { wait, afterLoad, afterSync, afterNav, delay, headless } from '../../hel
 import { webBaseURL, e2eTestScreenshotsDir } from '../../helpers/ports';
 import { attachE2eBrowserTabLabel } from '../../helpers/e2e-tab-title';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
-import { expectNearbyHeadcount } from '../../helpers/nearby-v3';
+import { expectNearbyRoster } from '../../helpers/nearby-v3';
 
 test.describe('Login — two users headcount', () => {
   let browser: Browser;
@@ -39,6 +39,7 @@ test.describe('Login — two users headcount', () => {
   });
 
   test('Two users: Nearby headcount excludes TechSupport across leave and rejoin', async () => {
+    test.setTimeout(240_000);
     const screenshotDir = e2eTestScreenshotsDir('01-login');
     if (!fs.existsSync(screenshotDir)) fs.mkdirSync(screenshotDir, { recursive: true });
     const activeHeadcount = (targetPage: Page) =>
@@ -71,7 +72,7 @@ test.describe('Login — two users headcount', () => {
     await page2.close();
     await afterSync();
 
-    await expectNearbyHeadcount(page, 0);
+    await expectNearbyRoster(page, 0);
 
     page2 = await context2.newPage();
     page2.on('console', (m) => console.log('[User2]:', m.text()));

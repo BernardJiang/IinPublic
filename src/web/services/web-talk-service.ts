@@ -2,7 +2,7 @@ import { fetchWithTimeout } from './fetch-with-timeout';
 import { Talk, type IpfsAttachment, type Question } from '../../shared/types';
 import { FlowCapture } from '../../shared/talk-engine';
 import { WebGunService } from './web-gun-service';
-import { computeTalkCIDv1, computeCIDv1, normalizeIdentityText } from '../../shared/cid';
+import { computeTalkCIDv1, computeCIDv1, exactText } from '../../shared/cid';
 import { getMyTalks, upsertMyTalk } from '../ui/my-talks-storage';
 
 /** Every hub call here gives up after 10 s (docs/testing/gui-responsiveness-audit.md F16). */
@@ -80,8 +80,8 @@ export class WebTalkService {
     return Promise.all(
       questions.map(async (q) => {
         const stable = {
-          text: normalizeIdentityText(q.text),
-          answers: (q.answers || []).map((a) => normalizeIdentityText(a.text)).sort(),
+          text: exactText(q.text),
+          answers: (q.answers || []).map((a) => exactText(a.text)).sort(),
         };
         const cidId = await computeCIDv1(stable);
         return { ...q, cidId };
@@ -203,8 +203,12 @@ export class WebTalkService {
   async getTalk(talkId: string): Promise<Talk | null> {
     if (!talkId) return null;
     const fromGraph = await this.graphTalk?.(talkId).catch(() => null);
-    if (fromGraph) return this.normalizeTalkFromStorage({ ...fromGraph, id: talkId });
     const entry = (getMyTalks() as Record<string, any>)[talkId];
+    // The graph's body is the Talk's content only: my own Talk read from my Talk versions carries
+    // no `authorId`, `tags` or `isTemplate`. The My Talks entry fills what the graph does not hold
+    // (the graph's content wins); without it a self-answer is saved with no sender and a copy
+    // loses its author (05-talks-edit, 00l, 82 after the graph started answering first).
+    if (fromGraph) return this.normalizeTalkFromStorage({ ...(entry?.fullTalk ?? {}), ...fromGraph, id: talkId });
     if (entry?.fullTalk && Array.isArray(entry.fullTalk.questions)) return this.normalizeTalkFromStorage({ ...entry.fullTalk, id: talkId });
     try {
       const raw = await this.gunService.get(`talks/${talkId}`);

@@ -12,18 +12,16 @@
  *   ix/deleted/<talkId>       { ev: →the author's deletion event }   the author deleted it
  *   ix/person/<userId>/ev        bucketed
  *
- * A repeat arrival writes one arrival event and no content. A Talk whose text the grammar filter
- * would change is ignored whole: its arrival is still written, with `ignored: 'grammar'`, and its
- * structure is not stored.
+ * A repeat arrival writes one arrival event and no content. A Talk need not follow the grammar
+ * filter (owner, 2026-11-22): it is received like any other and its text matches exactly.
  */
 import { putEvent } from './events';
 import type { EventChainSigner } from './chain';
 import type { StorageBudget } from './storage-budget';
 import { personIdOf, personSoul, personWrites } from './people-graph';
-import { talkGrammarErrors } from '../../shared/grammar-filter';
 import { addToIndex, bucketOf, readIndex } from './index-buckets';
 import { link, linkSoul, type GraphNode, type NodeStore } from './node-store';
-import { GRAPH_SCHEMA_VERSION, graphSouls, writeTalkStructure } from './talk-structure';
+import { GRAPH_SCHEMA_VERSION, graphSouls, talkStructureOf, writeTalkStructure } from './talk-structure';
 import { createTalkGraph, deliveryFields, type EventIds, type GraphTalk } from './talk-events';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -43,6 +41,8 @@ export type IncomingTalk = {
   device: string;
   /** The Talk: structure plus title and delivery fields. */
   talk: any;
+  /** The caller read this structure in full from this store just now (it is stored): not read again. */
+  structureHeld?: boolean;
 };
 
 export function createArrivalGraph(store: NodeStore, ids: EventIds, options: { prefix?: string; now?: () => number; chain?: EventChainSigner; budget?: Pick<StorageBudget, 'acceptsIncoming'> } = {}) {
@@ -68,8 +68,9 @@ export function createArrivalGraph(store: NodeStore, ids: EventIds, options: { p
       const when = now();
       // A Talk its author deleted stays deleted: a copy still travelling is recorded, not shown.
       const deleted = !!linkSoul((await store.get(souls.index(`deleted/${incoming.talkId}`)))?.ev);
-      const ignored = deleted ? 'deleted' as const
-        : !from.importing && talkGrammarErrors(incoming.talk).length ? 'grammar' as const : undefined;
+      // The grammar rules are on by default in the editor, but a Talk need not follow them (owner,
+      // 2026-11-22): one that does not is received like any other, and its text matches exactly.
+      const ignored = deleted ? 'deleted' as const : undefined;
       const [people, versionStored] = await Promise.all([
         personWrites(store, prefix, [{ userId: incoming.authorId, pub: incoming.authorPub }, { userId: from.userId, pub: from.pub }], when),
         store.get(souls.event(incoming.versionId)),
@@ -79,7 +80,7 @@ export function createArrivalGraph(store: NodeStore, ids: EventIds, options: { p
       if (!versionStored) {
         const version: GraphNode = { v, when: incoming.when, device: incoming.device, by: link(person(incoming.authorId)), ...deliveryFields(incoming.talk) };
         if (!ignored) {
-          const { soulKey } = await writeTalkStructure(store, incoming.talk, { perspective: 'responder', prefix: options.prefix, now: when });
+          const { soulKey } = await writeTalkStructure(store, incoming.talk, { perspective: 'responder', prefix: options.prefix, now: when, held: incoming.structureHeld === true });
           version.rev = link(souls.rev(soulKey));
         }
         if (incoming.versionId !== incoming.talkId) version.talk = link(souls.event(incoming.talkId));
@@ -104,6 +105,7 @@ export function createArrivalGraph(store: NodeStore, ids: EventIds, options: { p
           addToIndex(store, souls.index('incoming'), { key: incoming.talkId, target: souls.index(`received/${incoming.talkId}`), when }, 'day'),
           store.put(souls.index(`incoming-at/${incoming.talkId}`), { [bucketOf(when, 'day')]: true }),
         ]),
+        addToIndex(store, souls.index(`talk/${incoming.talkId}/ev`), { key: arrivalId, target: souls.event(arrivalId), when }),
         addToIndex(store, souls.index(`person/${encodeURIComponent(from.userId)}/ev`), { key: arrivalId, target: souls.event(arrivalId), when }),
       ]);
       return ignored ? { arrivalId, ignored } : { arrivalId };
@@ -139,10 +141,10 @@ export function createArrivalGraph(store: NodeStore, ids: EventIds, options: { p
     },
 
     /**
-     * A received Talk in the newest version any sender delivered, with who sent it. Undefined when
-     * every arrival was ignored or the structure is missing.
+     * Which version of a received Talk is the newest any sender delivered, the arrival that brought
+     * it and who sent it, without reading the Talk itself. Undefined when every arrival was ignored.
      */
-    async read(talkId: string): Promise<(GraphTalk & { senders: string[]; latestArrival: string }) | undefined> {
+    async latest(talkId: string): Promise<{ versionId: string; senders: string[]; latestArrival: string } | undefined> {
       if (linkSoul((await store.get(souls.index(`deleted/${talkId}`)))?.ev)) return undefined;
       const received = await store.get(souls.index(`received/${talkId}`));
       let best: { versionId: string; versionWhen: number; arrivalId: string } | undefined;
@@ -161,9 +163,20 @@ export function createArrivalGraph(store: NodeStore, ids: EventIds, options: { p
           best = { versionId: versionSoul.slice(souls.event('').length), versionWhen, arrivalId };
         }
       }
+      return best ? { versionId: best.versionId, senders: senders.sort(), latestArrival: best.arrivalId } : undefined;
+    },
+
+    /**
+     * A received Talk in the newest version any sender delivered, with who sent it. Undefined when
+     * every arrival was ignored or the structure is missing. `applied`: a version the caller has in
+     * hand (just received); when it is the newest, its structure is not read back.
+     */
+    async read(talkId: string, applied?: { versionId: string; talk: any }): Promise<(GraphTalk & { senders: string[]; latestArrival: string }) | undefined> {
+      const best = await this.latest(talkId);
       if (!best) return undefined;
-      const talk = await talks.readVersion(talkId, best.versionId);
-      return talk ? { ...talk, senders: senders.sort(), latestArrival: best.arrivalId } : undefined;
+      const structure = applied && applied.versionId === best.versionId ? talkStructureOf(applied.talk) : undefined;
+      const talk = await talks.readVersion(talkId, best.versionId, structure);
+      return talk ? { ...talk, senders: best.senders, latestArrival: best.latestArrival } : undefined;
     },
 
     /** Received Talk ids, newest arrival day first (`months`: only that many recent months). */

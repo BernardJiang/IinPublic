@@ -7,6 +7,9 @@ import type { User } from '../../shared/types';
 import type { UiTranslationKey } from './ui-translations';
 import { appDataLoaded } from '../services/core-storage';
 import { settingsStorage } from '../services/core-storage';
+import { openMatchCollectionContacts } from './graph-focus';
+import { showIconLegendDialog } from './icon-legend-dialog';
+import { escapeHtml } from './ui-formatters';
 
 const chatroomActionDelegationDocuments = new WeakSet<Document>();
 
@@ -21,7 +24,6 @@ export interface AppShellControlsDeps {
   handleCreateCustomChatroomClick: () => Promise<void>;
   showContactsList: () => void;
   resetSettingsSection: () => void;
-  handleBroadcastTalkFromCurrentRoom: (automatic: boolean) => void;
   restoreTalksTabState: () => void;
   setTalksShowIncoming: (value: boolean) => void;
   setTalksShowOutgoing: (value: boolean) => void;
@@ -77,38 +79,6 @@ function bindAnswerFilters(deps: AppShellControlsDeps): void {
       if (input) input.value = value;
     }
     applyAnswerFilter(deps);
-  });
-}
-
-function bindBroadcastButton(deps: AppShellControlsDeps): void {
-  const button = document.getElementById('broadcast-talk-btn');
-  if (!button) return;
-  const longPressMs = 500;
-  let longPressTimer: ReturnType<typeof setTimeout> | null = null;
-  let longPressFired = false;
-  const clearLongPressTimer = () => {
-    if (longPressTimer) {
-      clearTimeout(longPressTimer);
-      longPressTimer = null;
-    }
-  };
-  button.addEventListener('pointerdown', () => {
-    longPressFired = false;
-    clearLongPressTimer();
-    longPressTimer = setTimeout(() => {
-      longPressFired = true;
-      deps.handleBroadcastTalkFromCurrentRoom(false);
-    }, longPressMs);
-  });
-  button.addEventListener('pointerup', clearLongPressTimer);
-  button.addEventListener('pointerleave', clearLongPressTimer);
-  button.addEventListener('pointercancel', clearLongPressTimer);
-  button.addEventListener('click', () => {
-    if (longPressFired) {
-      longPressFired = false;
-      return;
-    }
-    deps.handleBroadcastTalkFromCurrentRoom(true);
   });
 }
 
@@ -228,6 +198,7 @@ function bindPrimaryControls(deps: AppShellControlsDeps): void {
   }
   document.getElementById('create-talk-btn')?.addEventListener('click', deps.showTalkEditorDialog);
   document.getElementById('view-preferences-btn')?.addEventListener('click', deps.showPreferencesDialog);
+  document.getElementById('icon-legend-btn')?.addEventListener('click', () => showIconLegendDialog({ text: deps.t, escapeHtml }));
   document.getElementById('back-to-chatrooms')?.addEventListener('click', deps.showChatroomList);
   if (!chatroomActionDelegationDocuments.has(document)) {
     chatroomActionDelegationDocuments.add(document);
@@ -359,10 +330,27 @@ function bindBottomNavigation(deps: AppShellControlsDeps): void {
   });
 }
 
+/** The Nearby status line opens the current match collection in Contacts (graph-focus.ts). */
+function bindNearbyStatusLink(deps: AppShellControlsDeps): void {
+  const status = document.getElementById('status-bar-text');
+  if (!status || status.dataset.collectionLink) return;
+  status.dataset.collectionLink = '1';
+  status.setAttribute('role', 'link');
+  status.tabIndex = 0;
+  status.setAttribute('aria-label', deps.t('matchCollectionOpenContacts'));
+  status.addEventListener('click', () => openMatchCollectionContacts());
+  status.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      openMatchCollectionContacts();
+    }
+  });
+}
+
 export function bindAppShellControls(deps: AppShellControlsDeps): void {
   bindPrimaryControls(deps);
+  bindNearbyStatusLink(deps);
   bindAnswerFilters(deps);
-  bindBroadcastButton(deps);
   bindTalkFilters(deps);
   bindCreatorReplyFilters(deps);
   bindBottomNavigation(deps);

@@ -1,4 +1,4 @@
-import { EMPTY_PLACES_NEAR_LIMIT, emptyPlaceRows, placesMissingFromCatalogue } from '../../web/ui/room-list-view';
+import { EMPTY_PLACES_NEAR_LIMIT, emptyPlaceRows, placeCatalogueDue, placesMissingFromCatalogue } from '../../web/ui/room-list-view';
 
 describe('Places near you', () => {
   const t = (key: string) => ({ roomListPlaceTag: 'Place', roomListHere: 'Here', roomListPlaceFallback: 'Place' } as Record<string, string>)[key] ?? key;
@@ -33,5 +33,14 @@ describe('placesMissingFromCatalogue (catalogue refresh for Places made after bo
     const place = (tail: string) => `place_baguqeera${tail.padEnd(51, 'a')}`;
     const listed = ['nearby_v2_e1_abc', place('known'), place('new'), place('tried')];
     expect(placesMissingFromCatalogue(listed, new Set([place('known')]), new Set([place('tried')]))).toEqual([place('new')]);
+  });
+});
+
+describe('placeCatalogueDue (a running app drops expired Places, owner 2026-12-01)', () => {
+  it('refetches once the interval has passed since the last attempt, not before', () => {
+    const tenMin = 10 * 60_000;
+    expect(placeCatalogueDue(0, tenMin, tenMin)).toBe(true);
+    expect(placeCatalogueDue(1_000, 1_000 + tenMin - 1, tenMin)).toBe(false);
+    expect(placeCatalogueDue(1_000, 1_000 + tenMin, tenMin)).toBe(true);
   });
 });

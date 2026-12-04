@@ -69,7 +69,8 @@ if (args.has('--install')) {
   });
 }
 if (!args.has('--skip-phone-path')) {
-  step('phone-path journeys (no phones)', playwright, ['test', '--config', 'tests/e2e/phone-path/playwright.config.ts']);
+  // Sharded side by side, on the dist/ built above (scripts/run-phone-path.mjs).
+  step('phone-path journeys (no phones)', process.execPath, [path.join(root, 'scripts', 'run-phone-path.mjs'), '--no-build']);
 }
 step('one phone: fresh install boots; a Talk commits', playwright, [
   'test', '--config', nativeConfig,

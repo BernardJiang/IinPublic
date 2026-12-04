@@ -27,7 +27,7 @@ import {
 import { selectTalkEditorType } from '../helpers/talk-editor-e2e';
 import { WEBRTC_CHROMIUM_ARGS } from '../helpers/webrtc-chromium';
 import { makeTagTalk, makeFlowTalk, makeSurveyTalk, makeRouteTalk } from '../talks-matching/lib/four-types-talks';
-import { NUM_CONTACTS, RELATIONSHIP_LABELS, seedLocalData, seedContactsAsUsers } from '../helpers/heavy-user-seed';
+import { NUM_CONTACTS, RELATIONSHIP_LABELS, seedLocalData, seedContactsAsUsers, seedAnswerHistory } from '../helpers/heavy-user-seed';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../../src/shared/techsupport';
 import { openSettingsSection, backToSettingsMenu, SETTINGS_SECTION } from '../helpers/settings-nav';
 import { openCurrentChatroom } from '../helpers/chatroom-nav';
@@ -76,6 +76,7 @@ test.describe('M5 full-layout screenshot tour', () => {
       await seedLocalData(page, userId);
       await seedContactsAsUsers(page, userId);
       await page.reload();
+      await seedAnswerHistory(page);
       await expect
         .poll(() => page!.locator('#contacts-list .contact-item').count(), { timeout: 20_000, intervals: [1000] })
         .toBeGreaterThanOrEqual(Math.min(NUM_CONTACTS, 10))
@@ -182,8 +183,15 @@ test.describe('M5 full-layout screenshot tour', () => {
             const target = rowLocator.first();
             await target.scrollIntoViewIfNeeded();
             await page!.waitForTimeout(100);
+            // A re-render can move the list between the scroll and the press, so the press
+            // lands on another row or on a part of the card that takes no long-press: only a
+            // popup that actually opened counts (failed test:all 2026-11-08, 3rd time).
             await longPressTalkRow(page!, target);
-            return true;
+            const popupOpened = await page!.locator('#item-details-popup')
+              .waitFor({ state: 'visible', timeout: 3_000 })
+              .then(() => true, () => false);
+            if (popupOpened) return true;
+            await page!.keyboard.press('Escape').catch(() => undefined);
           } catch {
             await page!.waitForTimeout(500);
           }

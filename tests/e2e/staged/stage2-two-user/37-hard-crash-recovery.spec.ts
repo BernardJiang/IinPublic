@@ -26,7 +26,7 @@ import { chromium, Browser, expect, type Page } from '@playwright/test';
 import { test } from '../../helpers/fixtures';
 import { clearGunForStage2Spec } from '../../helpers/e2e-stage-pipeline';
 import { headless, gotoAppReady } from '../../helpers/timing';
-import { webAppURLStableChatroom } from '../../helpers/ports';
+import { gunBaseURL, webAppURLStableChatroom } from '../../helpers/ports';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { bootstrapUser } from '../../helpers/talks-matching-flow';
 import {
@@ -64,7 +64,7 @@ test.describe('Hard crash recovery: SIGKILL B, A sends offline, B relaunches fro
   });
 
   test('B survives SIGKILL: relaunched profile is the same user and receives the 2 offline messages', async () => {
-    test.setTimeout(120_000);
+    test.setTimeout(240_000);
     const T0 = Date.now();
     const mark = (s: string) => console.log(`[T+${((Date.now() - T0) / 1000).toFixed(1)}s] ${s}`);
 
@@ -78,7 +78,7 @@ test.describe('Hard crash recovery: SIGKILL B, A sends offline, B relaunches fro
       bootstrapUser(browserA, 'CrashA', 'CrashA'),
       bootstrapOnPage(pageB, 'CrashB'),
     ]);
-    const pageA = a.page;
+    let pageA = a.page;
     const userIdA = await pageA.evaluate(
       () => String((window as any).__iinpublic_app?.getApp?.()?.currentUser?.id || ''),
     );
@@ -161,6 +161,55 @@ test.describe('Hard crash recovery: SIGKILL B, A sends offline, B relaunches fro
     contextB = undefined; // its process is dead
     mark('B SIGKILLed');
 
+    const mailboxPosts: string[] = [];
+    const replaceOwner = process.env.E2E_OWNER_REPLACEMENT_RECOVERY === '1';
+    let survivor: Page | undefined;
+    if (replaceOwner) {
+      survivor = await a.context.newPage();
+      if (process.env.E2E_FORCE_DEDICATED_WORKER === '1') {
+        await survivor.addInitScript(() => Object.defineProperty(window, 'SharedWorker', { value: undefined, configurable: true }));
+      }
+      await gotoAppReady(survivor, webAppURLStableChatroom());
+      await expect.poll(() => survivor!.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.id))
+        .toBe(userIdA);
+    }
+    expect(await pageA.evaluate(() => Boolean((window as any).__iinpublic_app.getApp().gunService.bridge.sharedWorker)))
+      .toBe(process.env.E2E_FORCE_DEDICATED_WORKER !== '1');
+    if (process.env.E2E_FORCE_DEDICATED_WORKER === '1') {
+      expect(await pageA.evaluate(() => {
+        const bridge = (window as any).__iinpublic_app.getApp().gunService.bridge;
+        return bridge.worker instanceof Worker && Boolean(navigator.locks);
+      })).toBe(true);
+    }
+    const observePosts = (page: Page) => page.on('request', (request) => {
+      if (request.method() !== 'POST' || new URL(request.url()).pathname !== `/api/mailbox/${encodeURIComponent(userIdB)}`) return;
+      try { mailboxPosts.push(String(request.postDataJSON()?.id || '')); } catch { /* not an envelope */ }
+    });
+    observePosts(pageA);
+    if (survivor) observePosts(survivor);
+    await pageA.evaluate((holdReceipt) => {
+      const host = (window as any).__iinpublic_app.getApp().deviceGraphHost;
+      const current = host.current.bind(host);
+      (window as any).__lostMailboxReceipt = '';
+      host.current = () => {
+        const core = current();
+        if (!core) return core;
+        return async (value: any) => {
+          if (holdReceipt && value.name === 'domain.pending' && value.kinds?.includes('mailbox.deliver')) {
+            value = { ...value, leaseMs: 1000 };
+          }
+          if (value.name === 'domain.ack' && value.receipt?.outcome === 'succeeded'
+            && String(value.receipt?.intentId || '').startsWith('mailbox-v2:')
+            && !(window as any).__lostMailboxReceipt) {
+            (window as any).__lostMailboxReceipt = value.receipt.intentId;
+            if (holdReceipt) return new Promise(() => {});
+            throw new Error('injected lost mailbox success receipt');
+          }
+          return core(value);
+        };
+      };
+    }, replaceOwner);
+
     // ── 4. While B is dead, A sends 2 DMs (→ local Gun + offline mailbox) ──────
     // Fire both without serializing: each `sendMessage` first tries WebRTC `ensureConnected`
     // (10s timeout when the peer is dead) before falling back to the mailbox. Running them
@@ -169,6 +218,53 @@ test.describe('Hard crash recovery: SIGKILL B, A sends offline, B relaunches fro
       sendConversationMessage(pageA, conversationId, userIdA, MSG_1),
       sendConversationMessage(pageA, conversationId, userIdA, MSG_2),
     ]);
+    await expect.poll(() => pageA.evaluate(() => (window as any).__lostMailboxReceipt), { timeout: 30_000 }).not.toBe('');
+    if (survivor) {
+      const originalIntent = await pageA.evaluate(() => (window as any).__lostMailboxReceipt);
+      await survivor.evaluate((intentId) => {
+        const app = (window as any).__iinpublic_app.getApp();
+        const host = app.deviceGraphHost;
+        const bridge = app.gunService.bridge;
+        const recover = bridge.recover.bind(bridge);
+        (window as any).__ownerWorkerResets = 0;
+        bridge.recover = (...args: any[]) => {
+          (window as any).__ownerWorkerResets += 1;
+          return recover(...args);
+        };
+        const current = host.current.bind(host);
+        (window as any).__ownerRecoveryIntent = intentId;
+        (window as any).__ownerRecoveryClaimed = false;
+        host.current = () => {
+          const core = current();
+          if (!core) return core;
+          return async (value: any) => {
+            const result = await core(value);
+            if (value.name === 'domain.pending' && Array.isArray(result)
+              && result.some((entry: any) => entry.intentId === (window as any).__ownerRecoveryIntent)) {
+              (window as any).__ownerRecoveryClaimed = true;
+            }
+            return result;
+          };
+        };
+      }, originalIntent);
+      await pageA.close();
+      pageA = survivor;
+    }
+    await expect.poll(async () => {
+      await pageA.evaluate(() => (window as any).__iinpublic_app.getApp().durableDelivery.mailbox.drain()).catch(() => {});
+      const reclaimed = !replaceOwner || await pageA.evaluate(() => (window as any).__ownerRecoveryClaimed);
+      const ownerChanged = !replaceOwner || process.env.E2E_FORCE_DEDICATED_WORKER !== '1'
+        || await pageA.evaluate(() => (window as any).__ownerWorkerResets > 0);
+      return reclaimed && ownerChanged && mailboxPosts.some((id, index) => id && mailboxPosts.indexOf(id) !== index);
+    }, { timeout: 60_000, message: 'the accepted mailbox envelope was not retried' }).toBe(true);
+    const retriedEnvelopeId = mailboxPosts.find((id, index) => id && mailboxPosts.indexOf(id) !== index)!;
+    const hasRetriedEnvelope = async () => {
+      const response = await fetch(`${gunBaseURL()}/api/mailbox/${encodeURIComponent(userIdB)}`);
+      if (!response.ok) throw new Error(`mailbox lookup returned ${response.status}`);
+      const body = await response.json() as { envelopes?: Array<{ id?: string }> };
+      return (body.envelopes ?? []).some((envelope) => envelope.id === retriedEnvelopeId);
+    };
+    await expect.poll(hasRetriedEnvelope, { timeout: 15_000 }).toBe(true);
     mark('A sent 2 offline messages');
 
     // ── 5. Relaunch B from the SAME on-disk profile (userDataDir) ─────────────
@@ -233,6 +329,17 @@ test.describe('Hard crash recovery: SIGKILL B, A sends offline, B relaunches fro
       )
       .toBe(true);
     mark('both offline messages delivered');
+    await expect.poll(hasRetriedEnvelope, { timeout: 60_000, message: 'receiver did not acknowledge the retried envelope' }).toBe(false);
+    const copies = await pageBReborn.evaluate(({ cid, myId, otherId, first, second }) =>
+      new Promise<number[]>((resolve) => {
+        const app = (window as any).__iinpublic_app.getApp();
+        let counts = [0, 0];
+        const off = app.conversationService.subscribeToMessages(cid, (messages: any[]) => {
+          counts = [first, second].map((text) => messages.filter((message) => message.text === text).length);
+        }, myId, otherId);
+        setTimeout(() => { off(); resolve(counts); }, 900);
+      }), { cid: conversationId, myId: userIdB, otherId: userIdA, first: MSG_1, second: MSG_2 });
+    expect(copies).toEqual([1, 1]);
 
     // ── 9. Recovered B can continue the SAME canonical pair conversation ──────
     await pageBReborn.evaluate(

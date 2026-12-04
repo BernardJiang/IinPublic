@@ -12,7 +12,7 @@ import { renderListProgressively } from './render-list-progressively';
 import { avatarInnerHtml } from './profile-avatar';
 import { getPinnedIds, pinnedFirst, toggleListItemPin } from './list-pins';
 import { createRowSelection, type RowSelection } from './list-row-selection';
-import { bindGraphLinks, clearMeFocus, getMeFocus, openContactsTopic, peopleForTopic, peopleLinkHtml, placeLinkHtml, placesOf, syncFocusChip, tagFaceHtml, tagText, talksLinkHtml } from './graph-focus';
+import { bindGraphLinks, clearMeFocus, getMeFocus, openContactsTopic, peopleForTopic, peopleLinkHtml, placeLinkHtml, placesOf, popularityHtml, syncFocusChip, tagFaceHtml, tagText, talksLinkHtml } from './graph-focus';
 import { STARTER_TAGS_SOURCE_ID } from '../../shared/starter-tags';
 import { refreshGraphAnswerHistory } from './graph-answer-history';
 
@@ -40,7 +40,6 @@ type AnswersViewDeps = {
   answerTag?: (talkId: string, liked: boolean) => void;
   /** 🗑 Delete my answers to these Talks (a Me row's Talks I did not create); asks first. */
   deleteAnswers?: (talkIds: string[]) => void;
-  showPreferencesDialog: () => void;
   /** Reuses ui-manager.ts's shared reparent-into-popup mechanism (showDetailsPopupFor) so
    *  the moved-out metadata/context/variant list keeps working without a second popup
    *  convention — the same mechanism the Talks tab's long-press details popup uses. */
@@ -450,7 +449,12 @@ function formatChoiceForDisplay(variant: AnswerVariant, deps: Pick<AnswersViewDe
 function openAnswerTalk(row: HTMLElement, deps: AnswersViewDeps | null): void {
   const talkId = row.dataset.talkId || '';
   if (!deps || !talkId) return;
-  if (row.dataset.hasSenders !== '1' && deps.openTalkResponses) deps.openTalkResponses(talkId, row.dataset.talkTitle || '');
+  // A Talk I hold (one I answered, my own self-answered one included) opens as my answer. Only a
+  // row with neither senders nor the Talk opens its replies. Deciding by the Talk, not only by the
+  // row's senders, keeps 💬 the same across the row's two draws: from myTalks (an own Talk lists no
+  // senders) and from the answer history, which names them (05-talks-edit, 2026-11-18).
+  const holdsTalk = !!deps.getMyTalks()[talkId]?.fullTalk;
+  if (!holdsTalk && row.dataset.hasSenders !== '1' && deps.openTalkResponses) deps.openTalkResponses(talkId, row.dataset.talkTitle || '');
   else deps.showTalkDetail(talkId, row.dataset.answerQuestionId || undefined);
 }
 
@@ -529,11 +533,6 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
       const currentDeps = (liveContainer as unknown as { __answersDeps?: AnswersViewDeps } | null)?.__answersDeps;
       if (!currentDeps) return;
 
-      if (target.closest('#view-preferences-btn')) {
-        currentDeps.showPreferencesDialog();
-        return;
-      }
-
       // A row is a link through the graph (owner design 2026-10-25): it opens Contacts narrowed to
       // the people who exchanged this question with me (for a tag, who like it), the most recent
       // first. A question nobody asked me about stays alone. Its Talk opens from the AppBar's 💬.
@@ -568,7 +567,6 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
       ${identityHeaderHtml}
       <div style="padding: 20px; text-align: center; color: #999;">
         <p>${deps.text('meNoAnswers')}</p>
-        <button class="btn primary-btn" id="view-preferences-btn" style="margin-top: 20px;">${deps.text('preferences')}</button>
       </div>
     `;
     deps.onRowsRendered?.();
@@ -580,10 +578,8 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   container.innerHTML = `
     ${identityHeaderHtml}
     <div class="answers-view-inner" style="padding: 16px; max-width: min(980px, 96%); margin: 0 auto;">
-      <p style="margin-bottom: 12px; color: #666;">${deps.text('meAnswersIntro')} Every distinct question is listed once, with each context's answer below it.</p>
       <input id="answers-search-input" class="form-input" type="search" placeholder="${deps.text('meSearchAnswers')}" style="width:100%; margin-bottom:12px;">
       <div id="answers-list" class="answers-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
-      <button class="btn primary-btn" id="view-preferences-btn" style="margin-top: 20px;">${deps.text('preferences')}</button>
     </div>
   `;
 
@@ -629,7 +625,9 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
       // Who exchanged this question with me (for a tag, who like it), the most recent first, and the
       // Talks that asked it: the two ways a row leads through the graph (graph-focus.ts).
       const people = peopleForTopic({ talkIds, isTag: tagState !== '' });
+      // A tag also shows its popularity (#rank · ✕ passes) after 👥, as on Talks (spec §6.1b).
       const linksHtml = peopleLinkHtml(group.prompt, people.length, deps, talkIds, tagState !== '')
+        + (tagState ? popularityHtml(talkIds, deps) : '')
         + talksLinkHtml(group.prompt, talkIds, deps)
         + placeLinkHtml(placesOf({ talkIds }), deps);
       const bodyHtml = tagState

@@ -100,6 +100,12 @@ export type PeerMeshServiceOptions = {
   onGraphGun?: (fromUserId: string, fromPub: string, raw: string) => void;
   /** A direct link went down or was replaced (the graph link closes with it). */
   onNeighborDisconnected?: (userId: string) => void;
+  /**
+   * The WebRTC connection under a neighbor that was already live was replaced (both sides opened
+   * one at once, or it dropped and came back). Frames sent on the old connection were reported as
+   * sent and are lost; the graph link should start fresh (stage5 HR route, 2026-11-10).
+   */
+  onNeighborReconnected?: (userId: string) => void;
 };
 
 type PeerMeshTransportMetrics = {
@@ -118,6 +124,10 @@ type Neighbor = {
   pub: string;
   session: MeshSession;
   connected: boolean;
+  /** This neighbor's session has been live at least once (a later connect is a reconnect). */
+  wasLive?: boolean;
+  /** A connect attempt on this session has not settled yet (reconcile must not stack more). */
+  connecting?: boolean;
 };
 
 /**
@@ -145,6 +155,13 @@ const PERSONAL_CONNECT_GRACE_MS = 8_000;
 /** A link opened for one reason (an answer, a direct send) stays this long; we wait this long for it. */
 const PERSONAL_RESPONSE_PIN_MS = 60_000;
 const PERSONAL_RESPONSE_CONNECT_MS = 15_000;
+/**
+ * A link that carried my log to someone stays open this long after they read all of it: the next
+ * like follows within seconds, and dropping the link at once made each one wait for a new WebRTC
+ * connect (and a knock), with a failed connect now and then (stage5 starter-tags, 2026-11-22). It
+ * only keeps a live link; it opens none.
+ */
+const PERSONAL_WARM_MS = 30_000;
 /** After giving up on a person, the broadcast loop leaves them to the mailbox for this long. */
 const PERSONAL_GAVE_UP_COOLDOWN_MS = 5 * 60_000;
 
@@ -306,8 +323,11 @@ export class PeerMeshService {
             new Promise((_, reject) => setTimeout(() => reject(new Error('mesh neighbor wait timeout')), 750)),
           ]);
           const newlyConnected = !neighbor.connected;
+          const reconnected = newlyConnected && !!neighbor.wasLive;
           neighbor.connected = true;
+          neighbor.wasLive = true;
           void this.sendProtocolManifestSummary(neighbor);
+          if (reconnected) this.notifyNeighborReconnected(userId);
           if (newlyConnected) this.notifyNeighborConnected(userId);
           return true;
         } catch {
@@ -361,16 +381,35 @@ export class PeerMeshService {
    * in the outbox, each is a reason to open a link (Nearby v3 opens links only for a reason).
    */
   private graphOwed = new Set<string>();
+  /** People who read everything I owed them, and until when their live link is kept (PERSONAL_WARM_MS). */
+  private readonly warmUntil = new Map<string, number>();
   setGraphOwed(userIds: string[]): void {
     const next = new Set(userIds.filter((id) => id && id !== this.opts.localUserId));
     const added = [...next].filter((id) => !this.graphOwed.has(id));
     const read = [...this.graphOwed].filter((id) => !next.has(id));
     this.graphOwed = next;
+    const nowMs = this.opts.now?.() ?? Date.now();
+    for (const id of read) this.warmUntil.set(id, nowMs + PERSONAL_WARM_MS);
+    for (const id of added) this.warmUntil.delete(id);
     // Something new to give them is a new reason to try, even someone I recently gave up on.
     for (const id of added) { this.gaveUpAt.delete(id); this.connectFailures.delete(id); }
     // Each person who read what I owed them is a delivered Talk: the Nearby loop may widen.
     for (const _ of read) this.adjustPersonalConcurrency(true);
     if ((added.length || read.length) && this.currentRoomId) void this.reconcileNeighbors().then(() => this.scheduleReconcile()).catch(() => undefined);
+  }
+
+  /**
+   * A new Talk was just offered to these people: a reason to try again even if I gave up on them.
+   * `setGraphOwed` only sees who is owed, so someone still owed an older entry (a retraction they
+   * have not read) stayed given up for five minutes and missed the new Talk (spec 14, 2026-11-18).
+   */
+  offeredTo(userIds: string[]): void {
+    let retry = false;
+    for (const id of userIds) {
+      if (this.gaveUpAt.delete(id)) retry = true;
+      this.connectFailures.delete(id);
+    }
+    if (retry && this.currentRoomId) void this.reconcileNeighbors().then(() => this.scheduleReconcile()).catch(() => undefined);
   }
 
   /**
@@ -489,9 +528,18 @@ export class PeerMeshService {
       const loop = [...listed, ...outside]
         .filter((userId) => !this.pinnedPeers.has(userId) && nowMs - (this.gaveUpAt.get(userId) ?? -Infinity) >= PERSONAL_GAVE_UP_COOLDOWN_MS)
         .slice(0, this.personalConcurrencyLimit());
-      return [...pins, ...loop].map((userId) => byId.get(userId) ?? (pins.includes(userId) ? undefined : { userId, stageName: userId }))
+      // Warm links stay while live, outside the limit: keeping one costs nothing, opening one does.
+      const taken = new Set([...pins, ...loop]);
+      const warm: string[] = [];
+      const warmNow = this.opts.now?.() ?? nowMs;
+      for (const [userId, until] of this.warmUntil) {
+        if (until <= warmNow) { this.warmUntil.delete(userId); continue; }
+        const neighbor = this.neighbors.get(userId);
+        if (!taken.has(userId) && neighbor && isNeighborLive(neighbor)) warm.push(userId);
+      }
+      return [...pins, ...loop, ...warm].map((userId) => byId.get(userId) ?? (pins.includes(userId) ? undefined : { userId, stageName: userId }))
         .filter((member): member is RoomMember => !!member)
-        .slice(0, Math.max(K, pins.length + loop.length));
+        .slice(0, Math.max(K, pins.length + loop.length + warm.length));
     }
     // Contacts only: the members I was given (a DM warm-up, the recipients of a Talk).
     return members
@@ -509,13 +557,13 @@ export class PeerMeshService {
     const wasInactive = this.currentRoomId === null;
     const roomChanged = this.currentRoomId !== null && this.currentRoomId !== roomId;
     if (roomChanged) {
-      for (const neighbor of this.neighbors.values()) neighbor.session.dispose?.();
-      this.neighbors.clear();
+      for (const userId of [...this.neighbors.keys()]) this.dropNeighbor(userId);
       this.currentRoomMembers.clear();
       this.currentRoomMemberIds.clear();
       this.manifestReadyPeerIds.clear();
       this.manifestRejectedPeerIds.clear();
         this.pinnedPeers.clear();
+      this.warmUntil.clear();
       this.knockedAt.clear();
       this.gaveUpAt.clear();
       this.connectFailures.clear();
@@ -558,12 +606,7 @@ export class PeerMeshService {
         // takes ~30–40 s), and as initiator we would not re-offer until it did. Remove the old
         // session so reconciliation creates a fresh transport, including fresh fallback state.
         const neighbor = this.neighbors.get(member.userId);
-        if (neighbor) {
-          neighbor.session.dispose?.();
-          this.neighbors.delete(member.userId);
-          this.manifestReadyPeerIds.delete(member.userId);
-          this.manifestRejectedPeerIds.delete(member.userId);
-        }
+        if (neighbor) this.dropNeighbor(member.userId);
         rosterChanged = true;
       }
       this.currentRoomMembers.set(member.userId, next);
@@ -696,6 +739,14 @@ export class PeerMeshService {
     this.notifyNeighborConnected(userId);
   }
 
+  private notifyNeighborReconnected(userId: string): void {
+    try {
+      this.opts.onNeighborReconnected?.(userId);
+    } catch (error) {
+      console.warn('[mesh] neighbor-reconnected handler failed:', error);
+    }
+  }
+
   private notifyNeighborDisconnected(userId: string): void {
     try {
       this.opts.onNeighborDisconnected?.(userId);
@@ -751,18 +802,33 @@ export class PeerMeshService {
   }
 
   private connectNeighbor(neighbor: Neighbor): void {
+    // One attempt at a time per link. Reconcile runs about once a second, and each pass used to
+    // start another attempt while the last still waited: when the link failed, a dozen attempts
+    // failed at once, each counted, and "two connects failed" gave the person up for five minutes
+    // after a single failure (browser starter-tags, 2026-11-22: 18–28 give-ups per user, Contacts
+    // settled ~5 min after deciding instead of seconds).
+    if (neighbor.connecting) return;
+    neighbor.connecting = true;
     const startedAt = Date.now();
     void neighbor.session.ensureConnected()
+      .finally(() => { neighbor.connecting = false; })
       .then(() => {
+        // A room move, peer restart or foreground refresh can replace this session while its
+        // connection promise is still settling. It must not announce itself in the new room.
+        if (this.neighbors.get(neighbor.userId) !== neighbor) return;
         const newlyConnected = !neighbor.connected;
-        if (newlyConnected) console.info(`[mesh] neighbor ${neighbor.userId.slice(0, 8)} connected (${Date.now() - startedAt} ms this attempt)`);
+        const reconnected = newlyConnected && !!neighbor.wasLive;
+        if (newlyConnected) console.info(`[mesh] neighbor ${neighbor.userId.slice(0, 8)} ${reconnected ? 'reconnected' : 'connected'} (${Date.now() - startedAt} ms this attempt)`);
         neighbor.connected = true;
+        neighbor.wasLive = true;
+        if (reconnected) this.notifyNeighborReconnected(neighbor.userId);
         this.connectFailures.delete(neighbor.userId);
         this.gaveUpAt.delete(neighbor.userId);
         void this.sendProtocolManifestSummary(neighbor);
         if (newlyConnected) this.notifyNeighborConnected(neighbor.userId);
       })
       .catch((error: unknown) => {
+        if (this.neighbors.get(neighbor.userId) !== neighbor) return;
         // Why a link did not open (knock unanswered, ICE failed, timed out): a failure was silent
         // before, which hid client-to-client links in an offline Wi-Fi Direct group (native-app/30).
         console.info(`[mesh] neighbor ${neighbor.userId.slice(0, 8)} not connected after ${Date.now() - startedAt} ms: ${error instanceof Error ? error.message : String(error)} (${neighbor.session.getState?.() ?? 'unknown'})`);
@@ -774,6 +840,9 @@ export class PeerMeshService {
         const replacementState = neighbor.session.getState?.();
         if (replacementState === 'connected') {
           neighbor.connected = true;
+          // The replacement is already up, but frames sent on the connection it replaced are lost.
+          if (neighbor.wasLive) this.notifyNeighborReconnected(neighbor.userId);
+          neighbor.wasLive = true;
           return;
         }
         neighbor.connected = false;
@@ -796,10 +865,15 @@ export class PeerMeshService {
             this.connectFailures.delete(neighbor.userId);
             this.pinnedPeers.delete(neighbor.userId);
             this.gaveUpAt.set(neighbor.userId, Date.now());
+            console.info(`[mesh] gave up on ${neighbor.userId.slice(0, 8)} for ${PERSONAL_GAVE_UP_COOLDOWN_MS / 60_000} min: two connects failed${this.graphOwed.has(neighbor.userId) ? ' (owed graph entries)' : ''}`);
             this.dropNeighbor(neighbor.userId);
             this.opts.onPersonalPeerUnreachable?.(neighbor.userId, neighbor.pub);
           } else {
             this.knockIfPersonal(neighbor);
+            // A link that was up has just failed: they may have left (moved into a Place, closed the
+            // app). Ask the list to check with a swap now; it drops them only if the swaps stay
+            // silent, so a live person who lost the link a moment stays (phone-path J-ROOM-03).
+            if (neighbor.wasLive) this.opts.onPersonalPeerUnreachable?.(neighbor.userId, neighbor.pub);
           }
         }
         this.scheduleReconcile(500);
@@ -824,13 +898,13 @@ export class PeerMeshService {
     this.currentRoomId = null;
     this.currentRoomMemberIds.clear();
     this.currentRoomMembers.clear();
-    for (const neighbor of this.neighbors.values()) neighbor.session.dispose?.();
-    this.neighbors.clear();
+    for (const userId of [...this.neighbors.keys()]) this.dropNeighbor(userId);
     this.seen.clear();
     this.verifyingFrameIds.clear();
     this.manifestReadyPeerIds.clear();
     this.manifestRejectedPeerIds.clear();
     this.pinnedPeers.clear();
+    this.warmUntil.clear();
     this.knockedAt.clear();
     this.gaveUpAt.clear();
     this.connectFailures.clear();
@@ -846,8 +920,7 @@ export class PeerMeshService {
    */
   async resumeRoomConnections(): Promise<void> {
     if (!this.currentRoomId) return;
-    for (const neighbor of this.neighbors.values()) neighbor.session.dispose?.();
-    this.neighbors.clear();
+    for (const userId of [...this.neighbors.keys()]) this.dropNeighbor(userId);
     this.manifestReadyPeerIds.clear();
     this.manifestRejectedPeerIds.clear();
     await this.reconcileNeighbors();

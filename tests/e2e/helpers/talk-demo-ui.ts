@@ -8,11 +8,12 @@ import { afterCreateTalkBeforeBroadcast, afterSync, E2E_ASSERT_TIMEOUT_MS } from
 import {
   openIncomingTalkModal,
   openIncomingTalkModalByTalkId,
+  waitForIncomingTalkId,
   waitForResponseModalClosed,
   waitForTabActive,
 } from './talks-matching-flow';
 import { selectTalkEditorType } from './talk-editor-e2e';
-import { confirmBroadcastTagPreambleIfVisible } from './broadcast-preamble';
+import { confirmBroadcastTagPreambleIfVisible, publishHeldTalks } from './broadcast-preamble';
 import { deliverBroadcastViaAppPath, waitForChatroomMemberCountViaApi } from './broadcast-register-fallback';
 import { gunBaseURL, isDirectTalkDeliveryE2e, isMeshTalkDeliveryE2e } from './ports';
 import { openCurrentChatroom } from './chatroom-nav';
@@ -53,29 +54,12 @@ async function clickWithPhysicalWebViewFallback(
 
 // (waitForChatroomMemberCountViaApi is re-exported once at the bottom of this file.)
 
-async function clickChatroomBroadcastButton(page: Page, opts?: { minGunPeers?: number }): Promise<void> {
-  const preamble = page.locator('[data-testid="broadcast-preamble-modal"]');
-  const broadcastBtn = page.locator('#broadcast-talk-btn').or(page.locator('#status-broadcast-talk-btn')).first();
+export { publishHeldTalks };
 
-  if (!(await preamble.isVisible().catch(() => false))) {
-    // On a phone-width screen the app bar moves Broadcast (priority 3) into the "…" overflow
-    // panel, as it does New Room and Return Home (phone-path helpers' clickAppBarAction).
-    const overflow = page.locator('#app-bar-overflow-btn');
-    if (!(await broadcastBtn.isVisible().catch(() => false)) && await overflow.isVisible().catch(() => false)) {
-      await overflow.evaluate((element) => (element as HTMLButtonElement).click());
-      await expect(page.locator('#app-bar-overflow-panel')).toHaveClass(/\bopen\b/);
-    }
-    await expect(broadcastBtn).toBeVisible({ timeout: 10_000 });
-    await broadcastBtn.click({ timeout: 8_000 }).catch(async () => {
-      // Audience preview can open the preamble while the click is in flight. Otherwise the click
-      // timed out on actionability: a phone's bottom bar keeps resizing with presence updates, so
-      // fire the production listener directly (as the nav helpers do).
-      if (await preamble.isVisible().catch(() => false)) return;
-      await broadcastBtn.evaluate((element) => (element as HTMLButtonElement).click()).catch(() => {});
-    });
-    await afterSync();
-  }
-
+/** Publish held Talks, then deliver them to the current list (what used to be a Broadcast tap). */
+async function publishAndDeliver(page: Page, opts?: { minGunPeers?: number }): Promise<void> {
+  await publishHeldTalks(page);
+  await afterSync();
   await confirmBroadcastTagPreambleIfVisible(page, E2E_ASSERT_TIMEOUT_MS, opts);
 }
 
@@ -117,7 +101,7 @@ export async function waitForDistinctGunPeersExcludingSelf(
 /** Direct/legacy fallback when audience-preview UI does not open in time — see broadcast-register-fallback.ts */
 export { deliverBroadcastViaAppPath, deliverBroadcastViaRegisterApi, waitForChatroomMemberCountViaApi } from './broadcast-register-fallback';
 
-/** Full production broadcastTalk path with audience modal auto-confirmed (P0 fallback when register-only deliver sends 0). */
+/** Full production broadcastTalk path (P0 fallback when register-only deliver sends 0). */
 async function deliverViaUiBroadcastTalk(page: Page, minSent: number): Promise<void> {
   await page.evaluate(
     async ({ min }) => {
@@ -126,31 +110,25 @@ async function deliverViaUiBroadcastTalk(page: Page, minSent: number): Promise<v
       if (!app?.chatroomService || !ui?.emit) throw new Error('broadcastTalk emit unavailable');
       const ack = document.querySelector('[data-testid="broadcast-bulk-ack"]');
       const genBefore = Number(ack?.getAttribute('data-broadcast-bulk-gen')) || 0;
-      const orig = ui.confirmBroadcastAudience?.bind(ui);
-      ui.confirmBroadcastAudience = async () => true;
-      try {
-        const chatroomId = app.chatroomService.getCurrentChatroomId() || ui.currentChatroom || 'global';
-        const talkIds = (ui.getBroadcastableTalkIds?.() || []) as string[];
-        if (!Array.isArray(talkIds) || talkIds.length === 0) {
-          throw new Error('no broadcastable talk ids for UI broadcast fallback');
-        }
-        ui.emit('broadcastTalk', {
-          chatroomId,
-          members: ui.getCurrentChatroomMembers?.() || ui.currentChatroomMembers || [],
-          talkIds,
-        });
-        const deadline = Date.now() + 12_000;
-        while (Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 100));
-          const el = document.querySelector('[data-testid="broadcast-bulk-ack"]');
-          const gen = Number(el?.getAttribute('data-broadcast-bulk-gen'));
-          const sent = Number(el?.getAttribute('data-broadcast-talks-sent'));
-          if (Number.isFinite(gen) && gen > genBefore && Number.isFinite(sent) && sent >= min) return;
-        }
-        throw new Error(`broadcastTalk fallback ack timeout (minSent=${min})`);
-      } finally {
-        if (orig) ui.confirmBroadcastAudience = orig;
+      const chatroomId = app.chatroomService.getCurrentChatroomId() || ui.currentChatroom || 'global';
+      const talkIds = (ui.getBroadcastableTalkIds?.() || []) as string[];
+      if (!Array.isArray(talkIds) || talkIds.length === 0) {
+        throw new Error('no broadcastable talk ids for UI broadcast fallback');
       }
+      ui.emit('broadcastTalk', {
+        chatroomId,
+        members: ui.getCurrentChatroomMembers?.() || ui.currentChatroomMembers || [],
+        talkIds,
+      });
+      const deadline = Date.now() + 12_000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 100));
+        const el = document.querySelector('[data-testid="broadcast-bulk-ack"]');
+        const gen = Number(el?.getAttribute('data-broadcast-bulk-gen'));
+        const sent = Number(el?.getAttribute('data-broadcast-talks-sent'));
+        if (Number.isFinite(gen) && gen > genBefore && Number.isFinite(sent) && sent >= min) return;
+      }
+      throw new Error(`broadcastTalk fallback ack timeout (minSent=${min})`);
     },
     { min: minSent },
   );
@@ -176,7 +154,7 @@ export async function broadcastFromGlobalChatroom(
     await afterSync();
   }
   if (opts?.requirePreambleUi) {
-    await clickChatroomBroadcastButton(page, { minGunPeers: opts.minGunPeers });
+    await publishAndDeliver(page, { minGunPeers: opts.minGunPeers });
     return;
   }
   await clickBroadcastUntilBulkAck(page, opts);
@@ -234,6 +212,7 @@ export async function clickBroadcastUntilBulkAck(
     await waitForChatroomMemberCountViaApi(page, minPeers, E2E_ASSERT_TIMEOUT_MS);
   }
   perfMark('member-count');
+  await publishHeldTalks(page);
   await waitForBroadcastableTalkIds(page, E2E_ASSERT_TIMEOUT_MS);
   perfMark('broadcastable-ids');
   if (isDirectTalkDeliveryE2e() && minPeers > 0) {
@@ -258,7 +237,7 @@ export async function clickBroadcastUntilBulkAck(
     }
   } else {
     try {
-      await clickChatroomBroadcastButton(page, opts);
+      await publishAndDeliver(page, opts);
     } catch {
       if (isDirectTalkDeliveryE2e() && minPeers > 0) {
         await deliverBroadcastViaAppPath(page, { minReceivers: minPeers });
@@ -393,6 +372,20 @@ export async function waitForOutgoingTalkRow(page: Page, titleSubstring: string,
 
 /** Same shape `createTalksFromCompanyPage` already returns — lets UI-driven creation slot into
  *  existing call sites that read `{ title, talkId, talkData }` afterward. */
+/**
+ * The editor helpers create Talks private (Public unchecked) so the caller decides when they go
+ * out. Register them as held: the app's e2e delivery hook (`deliverPendingBroadcastTalksForE2e`)
+ * and `publishHeldTalks` make them public when the caller sends (OPEN-112).
+ */
+async function readHeldCreatedTalk(page: Page, title: string): Promise<{ title: string; talkId: string; talkData: any }> {
+  const created = await readCreatedTalkFromMyTalks(page, title);
+  await page.evaluate((talkId) => {
+    const w = window as unknown as { __e2eHeldTalkIds?: string[] };
+    w.__e2eHeldTalkIds = [...(w.__e2eHeldTalkIds ?? []), talkId];
+  }, created.talkId);
+  return created;
+}
+
 export async function readCreatedTalkFromMyTalks(
   page: Page,
   title: string,
@@ -599,11 +592,11 @@ export async function createFlowOrSurveyTalkViaEditor(
     });
   }
   // Delivery stays explicit (broadcast step owned by the caller), matching the script-supplied
-  // helpers this replaces (`sendToChatroom: false`).
+  // helpers this replaces (`sendToChatroom: false`). The Talk is then held private until published.
   await page.locator('#talk-send-to-chatroom').setChecked(false, { force: true });
 
   await submitTalkEditorAndWaitForOut(page, opts.title, opts.timeoutMs);
-  return readCreatedTalkFromMyTalks(page, opts.title);
+  return readHeldCreatedTalk(page, opts.title);
 }
 
 export type CreateTagTalkViaEditorOpts = {
@@ -643,7 +636,7 @@ export async function createTagTalkViaEditor(
   });
 
   await submitTalkEditorAndWaitForOut(page, opts.title, opts.timeoutMs);
-  return readCreatedTalkFromMyTalks(page, opts.title);
+  return readHeldCreatedTalk(page, opts.title);
 }
 
 /** Converts a script-authored `Talk.questions` array (author-typed semantic ids like `bg_mc`)
@@ -821,7 +814,7 @@ export async function createRouteTalkViaEditor(
   await page.locator('#talk-send-to-chatroom').setChecked(false, { force: true });
 
   await submitTalkEditorAndWaitForOut(page, opts.title, opts.timeoutMs);
-  return readCreatedTalkFromMyTalks(page, opts.title);
+  return readHeldCreatedTalk(page, opts.title);
 }
 
 /** Converts a script-authored route `Talk.questions` array (`nextQuestionId` chain, author-typed
@@ -1113,8 +1106,14 @@ export async function completeTalkInAppByAnswerIds(
   answerIds: string[],
   outcome: 'match' | 'mismatch',
   mode: 'manual' | 'auto' = 'manual',
+  options: { waitForArrival?: boolean | undefined } = {},
 ): Promise<void> {
   const answers = answersForIds(talkData, answerIds, mode);
+  // A person can only answer a Talk that reached their device. Answered from the author's copy
+  // before its offer landed, the answer had no received Talk to go to and was never sent (stage5
+  // HR route: one answer of four missing at the author). Specs that answer a Talk never sent to
+  // this page (the app's local completion path) leave this off.
+  if (options.waitForArrival && isDirectTalkDeliveryE2e()) await waitForIncomingTalkId(page, talkId);
   await page.evaluate(
     ({ talk, completedAnswers, completedOutcome }) => {
       const app = (window as unknown as { __iinpublic_app?: { getApp: () => any } }).__iinpublic_app?.getApp?.();
@@ -1154,10 +1153,12 @@ export async function completeTalkInAppByAnswerIds(
 
 export async function completeTalksInAppByAnswerIds(
   page: Page,
-  completions: Array<{ talkId: string; talkData: any; answerIds: string[]; outcome: 'match' | 'mismatch'; mode?: 'manual' | 'auto' }>,
+  completions: Array<{ talkId: string; talkData: any; answerIds: string[]; outcome: 'match' | 'mismatch'; mode?: 'manual' | 'auto';
+    /** The Talk was broadcast to this page: answer it only once it reached the device. */
+    waitForArrival?: boolean }>,
 ): Promise<void> {
-  for (const { talkId, talkData, answerIds, outcome, mode } of completions) {
-    await completeTalkInAppByAnswerIds(page, talkId, talkData, answerIds, outcome, mode ?? 'manual');
+  for (const { talkId, talkData, answerIds, outcome, mode, waitForArrival } of completions) {
+    await completeTalkInAppByAnswerIds(page, talkId, talkData, answerIds, outcome, mode ?? 'manual', { waitForArrival });
   }
 }
 

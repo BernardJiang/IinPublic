@@ -35,6 +35,9 @@ test.describe('Nearby screens', () => {
     const jerry = await bootstrapUser(browserJerry, 'Jerry', 'Jerry Screens');
     const pageTom = tom.page;
     const pageJerry = jerry.page;
+    // The saved/default browse mode can be Map (including on production bundles); this test
+    // checks the List view's rows, so select it explicitly before making list assertions.
+    await pageTom.getByRole('button', { name: 'List', exact: true }).click();
 
     // My people list (Jerry, not me) and everyone the hub counts online (both of us) are visible
     // directly. Nearby is an internal delivery scope, not a room row.
@@ -59,7 +62,7 @@ test.describe('Nearby screens', () => {
     // A broadcast still delivers; its progress is intentionally not another control/status card
     // in the file-browser list.
     const title = `Nearby screens ${Date.now()}`;
-    await createSimpleFlowTalk(pageTom, title, 'Yes', 'No', { sendToChatroom: false });
+    await createSimpleFlowTalk(pageTom, title, 'Yes', 'No', { isPublic: false });
     // The real Broadcast button: it waits for each recipient's acknowledgement (the e2e delivery
     // shortcut floods without acks, so it could never report progress).
     await broadcastFromGlobalChatroom(pageTom, { requirePreambleUi: true, minGunPeers: 1 });

@@ -2,6 +2,8 @@ import type { KnownPerson } from '../../shared/types';
 import { TECHSUPPORT_ROOT_USER_ID, TECHSUPPORT_STAGE_NAME } from '../../shared/techsupport';
 import type { PeerSummary } from '../../shared/peer-summary-types';
 import { avatarInnerHtml } from './profile-avatar';
+import { personRowHtml, personRowText } from './person-row';
+import { buildDisplayName, formatRelationshipLabel } from './person-row-data';
 import type { UiTranslationKey } from './ui-translations';
 import {
   deriveLocalPeers,
@@ -13,8 +15,8 @@ import { showBlockNotifyModal, type BlockNotifyResult } from './block-notify-mod
 import type { StarterPracticeContact, StarterPracticeContactId } from './starter-talk-seeds';
 import { renderStarterContactRows } from './starter-contacts-view';
 import { contactsRowSelection } from './contacts-row-selection';
-import { clearContactsFocus, getContactsFocus, syncFocusChip, syncTopicOptions } from './graph-focus';
-import { sharedTagCounter, sharedTagsChipHtml } from './tag-graph-view';
+import { clearContactsFocus, getContactsFocus, openTalksFocus, syncFocusChip, syncTopicOptions } from './graph-focus';
+import { sharedTagCounter, sharedTagsChipHtml, similarityCounter } from './tag-graph-view';
 import { publicProfileFromFoundation } from './public-profile-foundation';
 import { getPrunedPeerIds } from '../services/contacts-prune';
 import { settingsStorage } from '../services/core-storage';
@@ -58,8 +60,8 @@ export type ContactsViewDeps = {
   /** Tapping the row anywhere else — opens the person's details popup without also
    *  jumping straight into a DM. */
   openPeerDetailOnly: (userId: string, stageName: string) => void;
-  /** Merges the row-count header line into the same "Stats: ..." strip (one line
-   *  instead of two) — mirrors the Talks tab's displayContextualStatistics(prefix). */
+  /** Called once the list is drawn: the AppBar's links line (status-links.ts) reads the same
+   *  scope. There is no stats line inside the view any more (owner, 2026-11-16). */
   updateStatsStrip: (prefix: string) => void;
   getMyConversations: () => Record<string, any>;
   getMyTalks: () => Record<string, any>;
@@ -127,72 +129,6 @@ async function runBeforeRender(deps: ContactsViewDeps): Promise<void> {
     new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
   ]);
 }
-
-const RELATIONSHIP_LABEL_TRANSLATION_KEYS: Record<string, UiTranslationKey> = {
-  friend: 'friends',
-  relative: 'relatives',
-  coworker: 'coworkers',
-  acquaintance: 'acquaintances',
-  partner: 'partners',
-  custom: 'custom',
-};
-
-function formatSingleRelationshipLabel(label: string, deps: ContactsViewDeps): string {
-  const key = RELATIONSHIP_LABEL_TRANSLATION_KEYS[label];
-  return key ? deps.text(key) : label;
-}
-
-/**
- * A contact can carry more than one `RelationshipLabel` at once (e.g. friend + coworker) —
- * called either with the raw `KnownPerson` (joins every label the contact has, comma-separated)
- * or with a single label string (e.g. rendering one checkbox's option text in the edit dialog).
- */
-function formatRelationshipLabel(
-  relationship: KnownPerson | string | undefined,
-  deps: ContactsViewDeps,
-): string {
-  if (typeof relationship === 'string') {
-    return formatSingleRelationshipLabel(relationship, deps);
-  }
-  const labels = relationship?.labels || [];
-  if (labels.length === 0) return deps.text('contactNoRelationship');
-  return labels
-    .map((label) => {
-      if (label === 'custom') {
-        const customLabel = String(relationship?.customLabel || '').trim();
-        if (customLabel) return customLabel;
-      }
-      return formatSingleRelationshipLabel(label, deps);
-    })
-    .join(', ');
-}
-
-/**
- * A nickname is the user's own, private label for this contact — it defaults to
- * mirroring the contact's live stage name (empty `known.nickname` falls through to
- * `stageName` below) until the user deliberately sets one, at which point it's sticky:
- * shown alone, and no longer follows the contact's future stage-name changes.
- */
-function buildDisplayName(stageName: string, known?: KnownPerson): string {
-  const nickname = String(known?.nickname || '').trim();
-  const baseStageName = String(stageName || 'Unknown').trim() || 'Unknown';
-  return nickname || baseStageName;
-}
-
-/** `commonTags`: the tag-graph count (OPEN-87); 0 leaves it out, as does the tags sort, whose chip shows it. */
-function buildMetaLine(summary: PeerSummary, known: KnownPerson | undefined, deps: ContactsViewDeps, commonTags: number): string {
-  const matchedTalks = summary.stats.mutualMatchedTalks;
-  const parts = [
-    formatCountText(deps, summary.stats.totalTalks, 'contactsTalkCountOne', 'contactsTalkCount'),
-    formatCountText(deps, matchedTalks, 'contactsMatchCountOne', 'contactsMatchCount'),
-    ...(commonTags > 0 ? [formatCountText(deps, commonTags, 'contactsCommonTagCountOne', 'contactsCommonTagCount')] : []),
-    known?.labels?.length ? formatRelationshipLabel(known, deps) : deps.text('stranger'),
-  ];
-  return parts.join(' · ');
-}
-
-// Local peer helper functions removed — now using deriveLocalPeers() from
-// src/web/services/local-peer-derivation.ts (P0 step 5).
 
 function rankingMetrics(peer: PeerSummary, known: KnownPerson | undefined, deps: ContactsViewDeps): {
   matchedTalks: number;
@@ -738,6 +674,8 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
       deps.getPeerName(a.peerId, a.stageName).localeCompare(deps.getPeerName(b.peerId, b.stageName));
     // OPEN-87: one graph snapshot per render, for the "Most tags in common" sort and each row.
     const sharedTags = sharedTagCounter();
+    const similarity = similarityCounter();
+    const similarityText = { alike: deps.text('contactsAlike'), mostAlike: deps.text('contactsMostAlike') };
     const visiblePeersByCurrentSort = peers
       .filter((peer) => {
         // Never show the current user as their own contact.
@@ -760,6 +698,9 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
         if (sortOrder === 'shared-tags') {
           const shared = sharedTags(b.peerId) - sharedTags(a.peerId);
           if (shared !== 0) return shared;
+          // Same tie-break as the "#k most alike" rank (OPEN-113), so the top row is #1.
+          const alike = similarity(b.peerId).score - similarity(a.peerId).score;
+          if (alike !== 0) return alike;
         }
         const aKnown = knownMap.get(a.peerId);
         const bKnown = knownMap.get(b.peerId);
@@ -813,8 +754,7 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
       return;
     }
 
-    // One combined summary line instead of two (header count + a separate "Stats: ..."
-    // row below) — same "merge the redundant top lines" move the Talks tab redesign made.
+    // The count goes to the AppBar's links line, not a line inside the view.
     deps.updateStatsStrip(formatCountText(deps, visiblePeers.length + (focus ? 0 : visibleStarterContacts.length), 'contactsCountOne', 'contactsCount') + ' · ');
 
     const supportOnline = deps.isTechSupportOnline();
@@ -843,30 +783,34 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
       const blockedBadge = deps.isBlockedByMe(peer.peerId)
         ? `<span style="display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:var(--warning-soft);color:var(--warning-text);font-size:0.72em;font-weight:700;margin-left:8px;">${deps.text('contactsBlocked')}</span>`
         : '';
-      const matchRateChip = `<div class="contact-item-match-rate" data-match-percent="${matchPercent}" data-matched-talks="${metrics.matchedTalks}" data-total-talks="${peer.stats.totalTalks}" style="font-size:0.8em;color:var(--accent);font-weight:700;margin-top:4px;">${deps.text('matchRate')}: ${matchPercent}% · ${formatText(deps, 'contactsMatchRateDetail', { matched: metrics.matchedTalks, total: peer.stats.totalTalks })}</div>`;
-      const headshotHtml = avatarInnerHtml(deps.getCachedHeadshot?.(peer.peerId) ?? undefined, '?', deps.escapeHtml);
-      const online = deps.isUserOnline(peer.peerId);
-      const presenceIndicator = `<span class="presence-indicator ${online ? 'online' : 'away'}" data-user-id="${deps.escapeHtml(peer.peerId)}" aria-label="${deps.text(online ? 'presenceOnline' : 'presenceAway')}"></span>`;
+      // Sorting by match rate or relevance adds that figure to the same line (still one line).
+      const matchRateChip = ` · <span class="contact-item-match-rate" data-match-percent="${matchPercent}" data-matched-talks="${metrics.matchedTalks}" data-total-talks="${peer.stats.totalTalks}" style="color:var(--accent);font-weight:700;">${deps.text('matchRate')} ${matchPercent}%</span>`;
+      const rankChip = ` · <span class="contact-item-rank" title="${deps.escapeHtml(metrics.explanation)}" style="color:var(--text-secondary);">${deps.text('relevanceScore')} ${metrics.relevance}</span>`;
       const pinned = pinnedContactIds.has(peer.peerId);
-      // Relationship is stated once — buildMetaLine's own trailing segment — not repeated
-      // on the second meta line, which now only carries the sent/received counts.
-      return `
-          <div class="contact-item" data-contact-user-id="${deps.escapeHtml(peer.peerId)}" data-contact-name="${deps.escapeHtml(resolvedStageName)}" data-match-percent="${matchPercent}" data-matched-talks="${metrics.matchedTalks}" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px; margin-bottom: 8px; background: white; border-radius: 12px; border: 1px solid var(--border); cursor: pointer;">
-            <div style="display:flex; align-items:center; gap:12px; min-width:0; flex:1;">
-              <span class="contact-item-avatar" style="width:40px;height:40px;border-radius:50%;background:var(--bg-muted);display:flex;align-items:center;justify-content:center;font-size:1.2em;flex-shrink:0;overflow:hidden;">${headshotHtml}</span>
-              <div style="min-width: 0;">
-                <div class="contact-item-name" style="font-weight: 700; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; display: inline-block; cursor: pointer;" title="${deps.escapeHtml(deps.text('contactsOpenDm'))}">${deps.escapeHtml(displayName)}</div>${presenceIndicator}${blockedBadge}
-                <div class="contact-item-meta" style="font-size: 0.85em; color: #666; margin-top: 4px;">${deps.escapeHtml(buildMetaLine(peer, known, deps, sortOrder === 'shared-tags' ? 0 : sharedTags(peer.peerId)))}</div>
-                <div class="contact-item-meta" style="font-size: 0.8em; color: var(--text-muted); margin-top: 4px;">${deps.text('sent')} ${peer.stats.sent.talks} · ${deps.text('received')} ${peer.stats.received.talks}</div>
-                ${sortOrder === 'match-rate' ? matchRateChip : ''}
-                ${sortOrder === 'shared-tags' ? sharedTagsChipHtml(sharedTags(peer.peerId), deps.text('tagsInCommon')) : ''}
-                ${sortOrder === 'weighted' ? `<div class="contact-item-rank" title="${deps.escapeHtml(metrics.explanation)}" style="font-size:0.8em;color:var(--text-secondary);margin-top:4px;">${deps.text('relevanceScore')}: ${metrics.relevance} · ${deps.escapeHtml(metrics.explanation)}</div>` : ''}
-              </div>
-            </div>
-            ${pinned ? `<span class="list-pin-badge" data-testid="contact-pin-badge" role="img" title="${deps.escapeHtml(deps.text('unpinItem'))}" aria-label="${deps.escapeHtml(deps.text('unpinItem'))}">📌</span>` : ''}
-            <span style="color: #999; flex-shrink: 0;">›</span>
-          </div>
-        `;
+      // Name, then at most two lines: the meta line and the tags-in-common chip (person-row.ts).
+      return personRowHtml({
+        kind: 'contact',
+        userId: peer.peerId,
+        displayName,
+        headshot: deps.getCachedHeadshot?.(peer.peerId) ?? null,
+        online: deps.isUserOnline(peer.peerId),
+        ...(known?.labels?.length ? { relationship: formatRelationshipLabel(known, deps) } : {}),
+        stats: {
+          totalTalks: peer.stats.totalTalks,
+          matches: peer.stats.mutualMatchedTalks,
+          sent: peer.stats.sent.talks,
+          received: peer.stats.received.talks,
+        },
+        metaExtraHtml: sortOrder === 'match-rate' ? matchRateChip : sortOrder === 'weighted' ? rankChip : '',
+        chipHtml: sharedTagsChipHtml(sharedTags(peer.peerId), deps.text('tagsInCommon'), similarity(peer.peerId), similarityText),
+        nameBadgesHtml: blockedBadge,
+        trailingHtml: pinned ? `<span class="list-pin-badge" data-testid="contact-pin-badge" role="img" title="${deps.escapeHtml(deps.text('unpinItem'))}" aria-label="${deps.escapeHtml(deps.text('unpinItem'))}">📌</span>` : '',
+        rowClass: 'contact-item',
+        rowAttrs: `data-contact-user-id="${deps.escapeHtml(peer.peerId)}" data-contact-name="${deps.escapeHtml(resolvedStageName)}" data-match-percent="${matchPercent}" data-matched-talks="${metrics.matchedTalks}"`,
+        nameTitle: deps.text('contactsOpenDm'),
+        text: personRowText(deps.text),
+        escapeHtml: deps.escapeHtml,
+      });
     };
 
     // TODO §R1: first CONTACTS_FIRST_CHUNK_SIZE rows render synchronously (right now,
@@ -899,6 +843,13 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
         if (!currentDeps) return;
         const target = event.target as HTMLElement;
         const row = target.closest('.contact-item') as HTMLElement | null;
+        // A demo guide is not a person: a tap shows the practice Talks it sent, on the Talks tab.
+        const starterId = row?.dataset.starterContactId;
+        if (starterId) {
+          const guide = currentDeps.getStarterPracticeContacts().find((contact) => contact.id === starterId);
+          if (guide) openTalksFocus({ label: `${guide.icon} ${guide.name}`, talkIds: guide.talks.map((talk) => String(talk.id)) });
+          return;
+        }
         const userId = row?.dataset.contactUserId;
         const stageName = row?.dataset.contactName;
         if (!userId || !stageName) return;
@@ -961,7 +912,12 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
     }, 0);
     if (listEl.dataset.contactsScrollBound !== '1') {
       listEl.dataset.contactsScrollBound = '1';
-      listEl.addEventListener('scroll', persistControls, { passive: true });
+      // A scroll fires many events: save once it settles, not on each one.
+      let scrollSave: ReturnType<typeof setTimeout> | undefined;
+      listEl.addEventListener('scroll', () => {
+        clearTimeout(scrollSave);
+        scrollSave = setTimeout(persistControls, 400);
+      }, { passive: true });
     }
 }
 

@@ -1,0 +1,386 @@
+import type { GraphStore } from './graph-store';
+
+export const DOMAIN_COMMANDS_PATH = 'local/domainCommands';
+export const DOMAIN_INTENTS_PATH = 'local/domainIntents';
+
+export type DomainIntentDraft =
+  | { kind: 'mailbox.deliver'; recipientId: string; envelope: Record<string, unknown> }
+  | { kind: 'mesh.deliver'; recipientIds: string[]; frame: Record<string, unknown> }
+  | { kind: 'content.fetch'; cid: string; sourceUserId: string; context?: Record<string, unknown> }
+  | { kind: 'nearby.apply'; action: 'start' | 'stop' | 'refresh'; identityKey?: string };
+
+export type DomainCommand = {
+  version: 1;
+  commandId: string;
+  aggregateId: string;
+  kind: 'stage-effects';
+  intents: DomainIntentDraft[];
+  result?: Record<string, unknown>;
+};
+
+export type DomainIntentState = 'pending' | 'in-flight' | 'succeeded' | 'abandoned';
+
+export type DomainIntent = DomainIntentDraft & {
+  version: 1;
+  intentId: string;
+  commandId: string;
+  index: number;
+  state: DomainIntentState;
+  attempts: number;
+  availableAt: number;
+  leaseOwner?: string;
+  leaseUntil?: number;
+  lastError?: string;
+  /** Added for new intents; older records may not have a trustworthy creation time. */
+  createdAt?: string;
+  updatedAt: string;
+};
+
+export type DomainExecuteResult = {
+  commandId: string;
+  replayed: boolean;
+  intentIds: string[];
+  result: Record<string, unknown>;
+};
+
+export type DomainIntentReceipt = {
+  intentId: string;
+  consumerId: string;
+  outcome: 'succeeded' | 'retry' | 'abandoned';
+  error?: string;
+  retryAt?: number;
+};
+
+/** Aggregate-only local diagnostics; no intent payloads, errors, owner names or identifiers. */
+export type DomainDiagnostics = {
+  scanned: number;
+  truncated: boolean;
+  states: Record<DomainIntentState, number>;
+  activeLeases: number;
+  expiredLeases: number;
+  distinctLeaseOwners: number;
+  maxAttempts: number;
+  oldestPendingAgeMs: number | null;
+  unknownPendingAgeCount: number;
+  oldestPendingSinceUpdateMs: number | null;
+  errors: { timeout: number; network: number; other: number };
+};
+
+type CommandRecord = {
+  version: 1;
+  commandId: string;
+  aggregateId: string;
+  kind: DomainCommand['kind'];
+  inputHash: string;
+  inputJson: string;
+  state: 'ready' | 'completed';
+  intentIds: string[];
+  result: Record<string, unknown>;
+  updatedAt: string;
+};
+
+const encoded = (value: string): string => encodeURIComponent(value);
+const commandPath = (commandId: string): string => `${DOMAIN_COMMANDS_PATH}/${encoded(commandId)}`;
+const intentPath = (intentId: string): string => `${DOMAIN_INTENTS_PATH}/${encoded(intentId)}`;
+
+function stable(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stable);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, entry]) => [key, stable(entry)]));
+}
+
+export function canonicalDomainJson(value: unknown): string {
+  return JSON.stringify(stable(value));
+}
+
+/** A compact corruption/deduplication fingerprint; equality also checks the canonical input JSON. */
+function fingerprint(value: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+function decode<T>(node: Record<string, unknown> | null): T | null {
+  if (!node || typeof node.json !== 'string') return null;
+  try { return JSON.parse(node.json) as T; }
+  catch { return null; }
+}
+
+function assertId(name: string, value: string): void {
+  if (!/^[A-Za-z0-9._:@/-]{1,240}$/.test(value)) throw new Error(`${name} is invalid`);
+}
+
+function assertCommand(command: DomainCommand): void {
+  if (command?.version !== 1 || command.kind !== 'stage-effects') throw new Error('unsupported domain command');
+  assertId('commandId', command.commandId);
+  assertId('aggregateId', command.aggregateId);
+  if (!Array.isArray(command.intents) || command.intents.length > 500) throw new Error('domain command intents are invalid');
+}
+
+/** Durable idempotent commands plus leased external-effect intents. */
+export class DomainCommandKernel {
+  private readonly lanes = new Map<string, Promise<unknown>>();
+  private claimLane: Promise<unknown> = Promise.resolve();
+  private readonly claimCursors = new Map<string, string>();
+
+  constructor(private readonly store: GraphStore, private readonly now: () => number = Date.now) {}
+
+  async diagnostics(limit = 500): Promise<DomainDiagnostics> {
+    const bounded = Number.isFinite(limit) ? Math.max(1, Math.min(500, Math.floor(limit))) : 500;
+    const keys = (await this.store.childKeys(DOMAIN_INTENTS_PATH)).sort();
+    const at = this.now();
+    const result: DomainDiagnostics = {
+      scanned: 0, truncated: keys.length > bounded,
+      states: { pending: 0, 'in-flight': 0, succeeded: 0, abandoned: 0 },
+      activeLeases: 0, expiredLeases: 0, distinctLeaseOwners: 0, maxAttempts: 0,
+      oldestPendingAgeMs: null, unknownPendingAgeCount: 0, oldestPendingSinceUpdateMs: null,
+      errors: { timeout: 0, network: 0, other: 0 },
+    };
+    const owners = new Set<string>();
+    for (const key of keys.slice(0, bounded)) {
+      const intent = decode<DomainIntent>(await this.store.get(`${DOMAIN_INTENTS_PATH}/${key}`));
+      if (!intent || intent.version !== 1 || !Object.prototype.hasOwnProperty.call(result.states, intent.state)) continue;
+      const command = await this.readCommand(intent.commandId);
+      if (!command || !command.intentIds.includes(intent.intentId)) continue;
+      result.scanned += 1;
+      result.states[intent.state] += 1;
+      result.maxAttempts = Math.max(result.maxAttempts, Number(intent.attempts) || 0);
+      if (intent.state === 'in-flight') {
+        if (Number(intent.leaseUntil ?? 0) > at) {
+          result.activeLeases += 1;
+          if (intent.leaseOwner) owners.add(intent.leaseOwner);
+        } else result.expiredLeases += 1;
+      }
+      if (intent.state === 'pending' || intent.state === 'in-flight') {
+        const created = intent.createdAt ? Date.parse(intent.createdAt) : NaN;
+        if (Number.isFinite(created)) result.oldestPendingAgeMs = Math.max(result.oldestPendingAgeMs ?? 0, Math.max(0, at - created));
+        else result.unknownPendingAgeCount += 1;
+        const updated = Date.parse(intent.updatedAt);
+        if (Number.isFinite(updated)) result.oldestPendingSinceUpdateMs = Math.max(result.oldestPendingSinceUpdateMs ?? 0, Math.max(0, at - updated));
+      }
+      if (intent.lastError) {
+        const category = /timed?\s*out|timeout/i.test(intent.lastError) ? 'timeout'
+          : /network|offline|connection|fetch/i.test(intent.lastError) ? 'network' : 'other';
+        result.errors[category] += 1;
+      }
+    }
+    result.distinctLeaseOwners = owners.size;
+    return result;
+  }
+
+  execute(command: DomainCommand, initialLease?: { consumerId: string; leaseMs: number }): Promise<DomainExecuteResult> {
+    assertCommand(command);
+    if (initialLease) {
+      assertId('consumerId', initialLease.consumerId);
+      if (!Number.isFinite(initialLease.leaseMs)) throw new Error('leaseMs is invalid');
+    }
+    // Aggregate ordering and command-id idempotency are separate concerns. Two aggregates may
+    // submit the same ID concurrently, so serialize both checks with that command's receipts.
+    return this.inLane(`aggregate:${command.aggregateId}`, () =>
+      this.inLane(`command:${command.commandId}`, () => this.executeInLane(command, initialLease)));
+  }
+
+  private async executeInLane(command: DomainCommand, initialLease?: { consumerId: string; leaseMs: number }): Promise<DomainExecuteResult> {
+    const inputJson = canonicalDomainJson(command);
+    const inputHash = fingerprint(inputJson);
+    const existing = await this.readCommand(command.commandId);
+    if (existing) {
+      if (existing.inputHash !== inputHash || existing.inputJson !== inputJson) {
+        throw new Error(`domain command id reused with different input: ${command.commandId}`);
+      }
+      return {
+        commandId: existing.commandId,
+        replayed: true,
+        intentIds: existing.intentIds,
+        result: existing.result,
+      };
+    }
+
+    const timestamp = new Date(this.now()).toISOString();
+    const intents: DomainIntent[] = command.intents.map((draft, index) => ({
+      ...draft,
+      version: 1,
+      intentId: `${command.commandId}:${index}`,
+      commandId: command.commandId,
+      index,
+      state: initialLease ? 'in-flight' : 'pending',
+      attempts: initialLease ? 1 : 0,
+      ...(initialLease ? { leaseOwner: initialLease.consumerId, leaseUntil: this.now() + Math.max(1_000, Math.min(600_000, initialLease.leaseMs)) } : {}),
+      availableAt: this.now(),
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    }));
+    // Intents are inert until their ready command record exists. A crash between these writes and
+    // the command write leaves harmless records that the same idempotent retry overwrites.
+    await Promise.all(intents.map((intent) => this.writeIntent(intent)));
+    const record: CommandRecord = {
+      version: 1,
+      commandId: command.commandId,
+      aggregateId: command.aggregateId,
+      kind: command.kind,
+      inputHash,
+      inputJson,
+      state: intents.length ? 'ready' : 'completed',
+      intentIds: intents.map((intent) => intent.intentId),
+      result: command.result ?? {},
+      updatedAt: timestamp,
+    };
+    await this.writeCommand(record);
+    return { commandId: command.commandId, replayed: false, intentIds: record.intentIds, result: record.result };
+  }
+
+  /** Claims ready work in one serialized pass so concurrent windows never receive the same lease. */
+  pending(input: {
+    consumerId: string;
+    limit?: number;
+    leaseMs?: number;
+    now?: number;
+    intentId?: string;
+    kinds?: DomainIntentDraft['kind'][];
+    commandPrefix?: string;
+  }): Promise<DomainIntent[]> {
+    assertId('consumerId', input.consumerId);
+    if (input.intentId) assertId('intentId', input.intentId);
+    const work = this.claimLane.catch(() => undefined).then(() => this.claimPending(input));
+    this.claimLane = work;
+    return work;
+  }
+
+  private async claimPending(input: {
+    consumerId: string;
+    limit?: number;
+    leaseMs?: number;
+    now?: number;
+    intentId?: string;
+    kinds?: DomainIntentDraft['kind'][];
+    commandPrefix?: string;
+  }): Promise<DomainIntent[]> {
+    const at = input.now ?? this.now();
+    const limit = Math.max(1, Math.min(100, input.limit ?? 20));
+    const leaseMs = Math.max(1_000, Math.min(10 * 60_000, input.leaseMs ?? 60_000));
+    const claimed: DomainIntent[] = [];
+    let keys = input.intentId
+      ? [encoded(input.intentId)]
+      : (await this.store.childKeys(DOMAIN_INTENTS_PATH)).sort();
+    // Each adapter's kind filter gets a bounded cursor. Otherwise another adapter can reset its
+    // progress, or repeatedly retrying the first batch can starve later ready work indefinitely.
+    const cursorKey = input.kinds?.length
+      ? (['mailbox.deliver', 'mesh.deliver', 'content.fetch', 'nearby.apply'] as const)
+        .filter((kind) => input.kinds!.includes(kind)).join('|')
+      : '*';
+    const cursor = this.claimCursors.get(cursorKey);
+    if (!input.intentId && cursor) {
+      const start = keys.findIndex((key) => key > cursor);
+      if (start > 0) keys = [...keys.slice(start), ...keys.slice(0, start)];
+    }
+    for (const key of keys) {
+      if (claimed.length >= limit) break;
+      const candidate = decode<DomainIntent>(await this.store.get(`${DOMAIN_INTENTS_PATH}/${key}`));
+      if (!candidate || candidate.version !== 1) continue;
+      if (input.kinds?.length && !input.kinds.includes(candidate.kind)) continue;
+      if (input.commandPrefix && !candidate.commandId.startsWith(input.commandPrefix)) continue;
+      if (candidate.state !== 'pending'
+        && !(candidate.state === 'in-flight' && Number(candidate.leaseUntil ?? 0) <= at)) continue;
+      const next = await this.inLane(`command:${candidate.commandId}`, async () => {
+        // An acknowledgment can complete while the scan waits for its command lane.
+        const intent = await this.readIntent(candidate.intentId);
+        if (!intent || intent.version !== 1) return null;
+        const available = intent.state === 'pending'
+          || (intent.state === 'in-flight' && Number(intent.leaseUntil ?? 0) <= at);
+        if (!available || intent.availableAt > at) return null;
+        const command = await this.readCommand(intent.commandId);
+        if (!command || command.state !== 'ready') return null;
+        const leased: DomainIntent = {
+          ...intent,
+          state: 'in-flight',
+          attempts: intent.attempts + 1,
+          leaseOwner: input.consumerId,
+          leaseUntil: at + leaseMs,
+          updatedAt: new Date(at).toISOString(),
+        };
+        await this.writeIntent(leased);
+        return leased;
+      });
+      if (next) {
+        claimed.push(next);
+        if (!input.intentId) this.claimCursors.set(cursorKey, key);
+      }
+    }
+    return claimed;
+  }
+
+  ack(receipt: DomainIntentReceipt): Promise<{ ok: true; commandCompleted: boolean }> {
+    assertId('intentId', receipt.intentId);
+    assertId('consumerId', receipt.consumerId);
+    const commandId = receipt.intentId.slice(0, receipt.intentId.lastIndexOf(':'));
+    // Claims and receipts for this command share a lane; unrelated commands can complete in parallel.
+    return this.inLane(`command:${commandId}`, () => this.ackInLane(receipt));
+  }
+
+  private async ackInLane(receipt: DomainIntentReceipt): Promise<{ ok: true; commandCompleted: boolean }> {
+    const intent = await this.readIntent(receipt.intentId);
+    if (!intent) throw new Error(`unknown domain intent: ${receipt.intentId}`);
+    if (intent.state === 'succeeded' || intent.state === 'abandoned') {
+      return { ok: true, commandCompleted: await this.commandCompleted(intent.commandId) };
+    }
+    if (intent.state !== 'in-flight' || intent.leaseOwner !== receipt.consumerId) {
+      throw new Error(`domain intent is not leased by ${receipt.consumerId}`);
+    }
+    const at = this.now();
+    const state: DomainIntentState = receipt.outcome === 'retry' ? 'pending' : receipt.outcome;
+    const next: DomainIntent = {
+      ...intent,
+      state,
+      availableAt: receipt.outcome === 'retry' ? Math.max(at, receipt.retryAt ?? at) : intent.availableAt,
+      updatedAt: new Date(at).toISOString(),
+      ...(receipt.error ? { lastError: receipt.error.slice(0, 1000) } : {}),
+    };
+    delete next.leaseOwner;
+    delete next.leaseUntil;
+    await this.writeIntent(next);
+    const completed = await this.commandCompleted(intent.commandId);
+    if (completed) {
+      const command = await this.readCommand(intent.commandId);
+      if (command && command.state !== 'completed') {
+        await this.writeCommand({ ...command, state: 'completed', updatedAt: new Date(at).toISOString() });
+      }
+    }
+    return { ok: true, commandCompleted: completed };
+  }
+
+  private async commandCompleted(commandId: string): Promise<boolean> {
+    const command = await this.readCommand(commandId);
+    if (!command) return false;
+    const intents = await Promise.all(command.intentIds.map((intentId) => this.readIntent(intentId)));
+    return intents.every((intent) => intent?.state === 'succeeded' || intent?.state === 'abandoned');
+  }
+
+  private inLane<T>(lane: string, run: () => Promise<T>): Promise<T> {
+    const previous = this.lanes.get(lane) ?? Promise.resolve();
+    const work = previous.catch(() => undefined).then(run);
+    this.lanes.set(lane, work);
+    void work.finally(() => { if (this.lanes.get(lane) === work) this.lanes.delete(lane); }).catch(() => undefined);
+    return work;
+  }
+
+  private readCommand(commandId: string): Promise<CommandRecord | null> {
+    return this.store.get(commandPath(commandId)).then((node) => decode<CommandRecord>(node));
+  }
+
+  private writeCommand(command: CommandRecord): Promise<void> {
+    return this.store.put(commandPath(command.commandId), { json: JSON.stringify(command) });
+  }
+
+  private readIntent(intentId: string): Promise<DomainIntent | null> {
+    return this.store.get(intentPath(intentId)).then((node) => decode<DomainIntent>(node));
+  }
+
+  private writeIntent(intent: DomainIntent): Promise<void> {
+    return this.store.put(intentPath(intent.intentId), { json: JSON.stringify(intent) });
+  }
+}

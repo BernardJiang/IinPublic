@@ -2,21 +2,21 @@
  * S3 — Cross-platform native clients (embedded-node model).
  *
  * Boots a REAL `dist/server/node-app/embedded-node.js` process — exactly what
- * every desktop/mobile shell runs — peered upstream to this worker's Gun
- * server, then drives one browser against the normal webpack dev server
+ * every desktop/mobile shell runs — relaying to this worker's hub over the
+ * production explicit-HTTP boundary, then drives one browser against the normal webpack dev server
  * (the "browser peer") and a second browser against the embedded node's own
  * served origin (the "embedded-node desktop peer", standing in for an
  * Electron/Android/iOS shell's WebView). Both peers join the same chatroom,
  * exchange a talk to match, and the test asserts the direct-P2P WebRTC
  * DataChannel opens between them — proving the embedded node's reused web
- * SPA + upstream hub peering produces a fully working P2P peer, not just a
+ * SPA + upstream hub relay produces a fully working P2P peer, not just a
  * server that boots and serves static files.
  *
  * Acceptance criteria:
- * 1. The embedded-node process boots, peers upstream to the worker's Gun
- *    server, and serves the SPA on its own loopback port.
+ * 1. The embedded-node process boots, relays discovery through the worker's
+ *    hub, and serves the SPA on its own loopback port.
  * 2. A browser peer (normal dev-server origin) and the embedded-node peer
- *    (embedded-node origin) can see each other as Gun peers, exchange a
+ *    (embedded-node origin) discover each other, exchange a
  *    talk, and match.
  * 3. After matching, both sides open a direct-p2p conversation and the
  *    WebRTC DataChannel reaches `connected` (reusing
@@ -25,22 +25,6 @@
  *
  * See tests/e2e/embedded-node/README.md for why this lives outside the
  * normal per-worker port-pair model and how to run it.
- *
- * CURRENT STATUS (found while building x8-same-device-link.spec.ts, which needed the
- * same real second-instance setup): this spec's env spread (`...process.env`) was
- * leaking `E2E_GUN_MEMORY_ONLY`, which short-circuits `resolveUpstreamHubPeers` to `[]`
- * BEFORE it even looks at hubRelayMode — the embedded node was never actually peering
- * upstream at all, despite logging a hub URL. Fixed below (stripped, + explicit
- * `IINPUBLIC_EMBEDDED_HUB_MODE=gun-peer` + `TLS_DISABLE=1`) — real progress, the
- * embedded-node peer now genuinely joins the shared Gun graph. Still failing past that
- * point, at `clickBroadcastUntilBulkAck`'s chatroom-member-count wait: the worker
- * server's own `/api` view of room membership doesn't yet see the embedded-node peer as
- * a member, a separate, not-yet-diagnosed gap in how a remote embedded-node peer's
- * chatroom presence reaches the worker's REST-facing member index. Also observed but not
- * chased: `[Jerry]` (the embedded-node peer)'s browser logs a CSP violation loading its
- * Gun worker bridge (`/node_modules/gun/sea.js` via `importScripts`), falling back to a
- * local SEA pair — possibly related, possibly its own separate embedded-node
- * static-serving/CSP gap.
  */
 import { chromium, Browser, BrowserContext, Page } from '@playwright/test';
 import { spawn, ChildProcessWithoutNullStreams } from 'child_process';
@@ -122,6 +106,15 @@ async function bootstrapUserOnOrigin(
   const context = await browser.newContext({
     viewport: { width: 640, height: 1000 },
     deviceScaleFactor: 1,
+    geolocation: { latitude: 32.7157, longitude: -117.1611, accuracy: 10 },
+    permissions: ['geolocation'],
+  });
+  await context.addInitScript(() => {
+    (window as Window & { __test_location?: { latitude: number; longitude: number; accuracy: number } }).__test_location = {
+      latitude: 32.7157,
+      longitude: -117.1611,
+      accuracy: 10,
+    };
   });
   const page = await context.newPage();
   attachFilteredConsoleLog(page, label);
@@ -178,15 +171,8 @@ test.describe('S3 embedded-node: browser peer <-> embedded-node desktop peer', (
     await clearGunForStage2Spec();
 
     embeddedNodeDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-embedded-e2e-'));
-    // BUG FIX: `resolveUpstreamHubPeers` (http-bootstrap.ts) short-circuits to `[]`
-    // whenever `E2E_GUN_MEMORY_ONLY`/`DEV_GUN_FRESH` is set, BEFORE it even looks at
-    // hubRelayMode — those flags exist so the *worker's own* Gun server stays isolated
-    // between parallel test runs, but the `...process.env` spread below also leaked
-    // them into this spawned embedded-node child, silently zeroing its upstream peers
-    // regardless of IINPUBLIC_HUB_GUN_URL. The embedded node has its own isolated
-    // on-device dir (embeddedNodeDataDir, a fresh tmpdir cleaned up in afterAll) and
-    // doesn't need that isolation, so those two are explicitly stripped, with
-    // TLS_DISABLE taking back over its (unrelated) plaintext-test-mode duty.
+    // The worker's E2E isolation flags must not leak into the spawned device node. It has its own
+    // fresh data dir and should use the same explicit HTTP relay topology as a production shell.
     const embeddedNodeEnv: NodeJS.ProcessEnv = { ...process.env };
     delete embeddedNodeEnv.E2E_GUN_MEMORY_ONLY;
     delete embeddedNodeEnv.DEV_GUN_FRESH;
@@ -206,17 +192,14 @@ test.describe('S3 embedded-node: browser peer <-> embedded-node desktop peer', (
           // hub, just pointed at the worker's test server so both peers share
           // one chatroom/talk graph.
           IINPUBLIC_HUB_GUN_URL: `${gunBaseURL()}/gun`,
-          // KNOWN GAP: the production DEFAULT relay mode ('explicit-http') only relays a
-          // narrow allowlist (relayOnlyDataClasses: discovery/signaling/presence/
-          // room-membership, p2p-runtime.ts) between the local node and the hub — not
-          // enough for the mesh talk-cluster delivery this test needs. Forcing a real raw
-          // Gun peer link here is a test-only workaround (same one
-          // x8-same-device-link.spec.ts uses), not a claim that mesh talk delivery works
-          // end to end under the production-default relay mode — see that spec's file
-          // header for the fuller writeup of this gap.
-          IINPUBLIC_EMBEDDED_HUB_MODE: 'gun-peer',
+          IINPUBLIC_EMBEDDED_HUB_MODE: 'explicit-http',
           IINPUBLIC_WEB_ROOT: WEB_ROOT,
           IINPUBLIC_DATA_DIR: embeddedNodeDataDir,
+          // embedded-node chdirs into its writable data directory before the HTTP server starts.
+          // Native shells pass their packaged dependency root explicitly for the same reason;
+          // without this, Gun.serve happens to answer gun.js but the core worker cannot load the
+          // radix/store/SEA dependency chain and device storage aborts safely during page boot.
+          IINPUBLIC_NODE_MODULES_ROOT: path.join(repoRoot, 'node_modules'),
           IINPUBLIC_LOOPBACK_ONLY: '1',
         },
       },
@@ -276,15 +259,14 @@ test.describe('S3 embedded-node: browser peer <-> embedded-node desktop peer', (
 
       // Tom creates and broadcasts a simple flow talk from the dev-server origin.
       await createSimpleFlowTalk(pageTom, title, MATCH_ANSWER, 'No mismatch', {
-        sendToChatroom: false,
+        isPublic: false,
       });
       await goToChatrooms(pageTom);
       await openCurrentChatroom(pageTom);
       await afterSync();
 
-      // Wait for the dev-server browser to see at least one other Gun peer —
-      // with the embedded-node fix, that now includes Jerry's browser, relayed
-      // through worker-gun <-> embedded-node-gun <-> Jerry's-browser-gun.
+      // The embedded node mirrors Jerry's membership through its production HTTP relay, so the
+      // dev-server browser resolves the same recipient without a raw cross-device Gun link.
       await waitForDistinctGunPeersExcludingSelf(pageTom, 1, 60_000);
       await clickBroadcastUntilBulkAck(pageTom);
       await afterSync();

@@ -23,7 +23,7 @@ const path = require('path');
 const { generateManifestForDir } = require('./lib/sha256sums');
 
 const ROOT = path.join(__dirname, '..');
-const WEB_DIR = path.join(ROOT, 'dist', 'web');
+const WEB_DIR = path.join(process.env.IINPUBLIC_BUILD_OUTPUT ? path.resolve(process.env.IINPUBLIC_BUILD_OUTPUT) : path.join(ROOT, 'dist'), 'web');
 
 function main() {
   const entries = generateManifestForDir(WEB_DIR, 'SHA256SUMS');

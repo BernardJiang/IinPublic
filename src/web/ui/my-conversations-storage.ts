@@ -5,14 +5,27 @@
  * is written.
  */
 import { myConversationsView } from '../services/core-views';
+import { graphConversationsForView, graphProjectionRevision } from '../services/graph-tab-projection';
 
 export type MyConversationMap = Record<string, any>;
 
 export function getMyConversations(): MyConversationMap {
-  return JSON.parse(JSON.stringify(myConversationsView.all())) as MyConversationMap;
+  return JSON.parse(JSON.stringify(readMyConversations())) as MyConversationMap;
 }
 
-/** Replaces My Conversations with this map; only what changed is written. */
+let shown: { revision: string; conversations: MyConversationMap } | null = null;
+
+/** My Conversations without a copy, built once per change, for readers only (names per Talks row). */
+export function readMyConversations(): Readonly<MyConversationMap> {
+  const revision = `${myConversationsView.revision()}:${graphProjectionRevision()}`;
+  if (shown?.revision !== revision) shown = { revision, conversations: graphConversationsForView(myConversationsView.all()) };
+  return shown.conversations;
+}
+
+/**
+ * Replaces My Conversations with this map; only what changed is written. Rows are kept whole: the
+ * app's state (status, a withdrawal note, the Talks it came from) wins over the graph snapshot.
+ */
 export function setMyConversations(conversations: MyConversationMap): void {
   const current = myConversationsView.all();
   const changed = Object.fromEntries(Object.entries(conversations)

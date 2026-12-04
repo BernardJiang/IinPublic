@@ -3,13 +3,13 @@ import { test, expect } from '../../helpers/fixtures';
 import { injectIdbClear, gotoWebApp } from '../../helpers/clear-database';
 import { clearGunForStage5Spec } from '../../helpers/e2e-stage-pipeline';
 import { ensureWindowFitsViewport } from '../../helpers/browser-window';
-import { afterLoad, afterNav, afterSync, headless } from '../../helpers/timing';
+import { afterLoad, afterNav, headless } from '../../helpers/timing';
 import { webAppURLStableChatroom } from '../../helpers/ports';
 import { attachE2eBrowserTabLabel } from '../../helpers/e2e-tab-title';
 import { attachFilteredConsoleLog } from '../../helpers/e2e-console';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
-import { ensureChatroomList, openCurrentChatroom } from '../../helpers/chatroom-nav';
+import { ensureChatroomList } from '../../helpers/chatroom-nav';
 
 async function bootstrapCompactUser(
   browser: Browser,
@@ -42,41 +42,14 @@ async function bootstrapCompactUser(
       { timeout: appReadyTimeoutMs ?? 10_000 },
     )
     .toBe(stageName);
-  await page.evaluate(async (name) => {
-    const app = (window as any).__iinpublic_app?.getApp?.() as any;
-    if (!app?.currentUser?.id || !app?.chatroomService?.switchChatroom) return;
-    await app.chatroomService.switchChatroom(app.currentUser.id, 'global', name);
-    app.currentChatroomId = 'global';
-    app.uiManager?.setCurrentChatroomId?.('global');
-  }, stageName);
   await page.click('.nav-btn[data-view="chatrooms"]');
   await afterNav();
-  await openCurrentChatroom(page);
-  await afterSync();
   attachE2eBrowserTabLabel(page, label);
   return { context, page };
 }
 
-/** Wait until Gun lists at least `peerCount` other active members in `chatroomId` (excludes self/support baseline). */
-async function waitForGunPeerCountInRoom(page: Page, chatroomId: string, peerCount: number): Promise<void> {
-  await expect
-    .poll(
-      async () => {
-        const count = await page.evaluate(async ({ room }) => {
-          const app = (window as unknown as { __iinpublic_app?: { getApp: () => any } }).__iinpublic_app?.getApp?.();
-          const me = String(app?.currentUser?.id || '').trim();
-          const ids: string[] = (await app?.chatroomService?.getActiveMembers(room)) || [];
-          return ids.filter((id: string) => id && id !== me && id !== 'iinpublic-root-techsupport').length;
-        }, { room: chatroomId });
-        return count >= peerCount ? 'ok' : String(count);
-      },
-      { timeout: 90_000, intervals: [500, 1000, 2000] },
-    )
-    .toBe('ok');
-}
-
 function peerMemberItems(page: Page) {
-  return page.locator('.chatroom-member-item[data-stage-name^="Peer"]');
+  return page.locator('[data-testid="nearby-person-row"][data-stage-name^="Peer"]');
 }
 
 test.describe('Chatroom UX: member list scroll and unified broadcast bar', () => {
@@ -103,7 +76,7 @@ test.describe('Chatroom UX: member list scroll and unified broadcast bar', () =>
     await clearGunForStage5Spec();
   });
 
-  test('chatroom detail keeps one broadcast action and the member list can scroll', async () => {
+  test('Nearby has no broadcast action and the people list can scroll', async () => {
     test.setTimeout(420_000);
     const owner = await bootstrapCompactUser(browser, 'Owner', 'Owner', 30_000);
     contexts.push(owner.context);
@@ -115,11 +88,8 @@ test.describe('Chatroom UX: member list scroll and unified broadcast bar', () =>
       pages.push(user.page);
     }
 
-    await afterSync();
-    await waitForGunPeerCountInRoom(owner.page, 'global', 7);
     await ensureChatroomList(owner.page);
-    await openCurrentChatroom(owner.page);
-    await afterSync();
+    await owner.page.locator('[data-testid="chatroom-list-view-btn"]').click();
 
     const peers = peerMemberItems(owner.page);
     await expect(peers).toHaveCount(7, { timeout: 90_000 });
@@ -127,12 +97,11 @@ test.describe('Chatroom UX: member list scroll and unified broadcast bar', () =>
       await expect(peers.filter({ hasText: `Peer${i}` })).toHaveCount(1);
     }
 
-    await expect(owner.page.locator('#broadcast-talk-btn')).toHaveCount(1);
-    await expect(owner.page.locator('#top-header #broadcast-talk-btn')).toBeVisible();
-    await expect(owner.page.locator('#broadcast-talk-btn')).toHaveAttribute('title', /Broadcast|OUT list/);
+    // Talk exchange is automatic (OPEN-112): no Broadcast action at all.
+    await expect(owner.page.locator('#broadcast-talk-btn')).toHaveCount(0);
     await expect(owner.page.getByText('Broadcast talk to everyone here')).toHaveCount(0);
 
-    const membersList = owner.page.locator('#chatroom-members-list');
+    const membersList = owner.page.locator('#chatroom-list');
     await expect
       .poll(async () => {
         return membersList.evaluate((el) => {

@@ -25,81 +25,20 @@
 import { chromium, Browser, BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../../helpers/fixtures';
 import { clearGunForStage2Spec } from '../../helpers/e2e-stage-pipeline';
-import { afterSync, afterAction, headless } from '../../helpers/timing';
+import { afterSync, headless } from '../../helpers/timing';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
-import { bootstrapUser, waitForTabActive } from '../../helpers/talks-matching-flow';
-import { broadcastFromGlobalChatroom, fillPairTagQuestion, submitTalkEditorAndWaitForOut } from '../../helpers/talk-demo-ui';
-import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
-import { openTalkEditor } from '../../helpers/open-talk-editor';
-
-/** Creates (but does not broadcast) a 2-question flow talk: Q1 is a Pair-tag declaration of
- *  `tag` (own word), chaining to Q2, a terminal builtIn `priceRange` question — title+question
- *  text already naming the item unambiguously. */
-async function createDealTalk(
-  page: Page,
-  title: string,
-  priceQuestionText: string,
-  priceMin: number,
-  priceMax: number,
-  tag: 'buy' | 'sell',
-): Promise<void> {
-  const counterpartTag = tag === 'buy' ? 'sell' : 'buy';
-  await page.click('.nav-btn[data-view="talks"]');
-  await waitForTabActive(page, 'talks');
-  await openTalkEditor(page);
-  await page.waitForSelector('#talk-editor-form');
-  await page.fill('#talk-title', title);
-  await page.selectOption('#talk-type', 'flow');
-
-  await page.click('#add-question-btn');
-  await fillPairTagQuestion(page, 0, tag, counterpartTag, 'q_1');
-  const q2 = page.locator('.question-item[data-question-index="1"]');
-  await q2.locator('.question-text').fill(priceQuestionText);
-  // Advanced fields live inside a collapsed <details> by default (progressive disclosure,
-  // talk-editor-form-helpers.ts) — open it before touching anything inside.
-  await q2.locator('.question-advanced').evaluate((el) => {
-    (el as HTMLDetailsElement).open = true;
-  });
-  await q2.locator('.builtin-kind').selectOption('priceRange');
-  await afterAction();
-  await q2.locator('.builtin-pricerange-min').fill(String(priceMin));
-  await q2.locator('.builtin-pricerange-max').fill(String(priceMax));
-
-  // "Send to Chatroom" defaults checked, which would auto-broadcast right here — before Eve has
-  // had a chance to record her own typed preference. Delivery is owned entirely by the explicit
-  // broadcastTalk() call below instead.
-  await page.locator('#talk-send-to-chatroom').setChecked(false);
-
-  await submitTalkEditorAndWaitForOut(page, title);
-  await expect(page.locator('#talk-validation-errors')).not.toBeVisible();
-}
+import { bootstrapUser } from '../../helpers/talks-matching-flow';
+import { broadcastFromGlobalChatroom } from '../../helpers/talk-demo-ui';
+// Talk building, chatbot and conversation checks are shared with phone-path/22 (J-DEAL-01).
+import { conversationPartnerIds, createDealTalk, enableChatbot } from '../../journeys/deal-journey';
 
 async function broadcastTalk(page: Page): Promise<void> {
   await broadcastFromGlobalChatroom(page);
   await afterSync();
 }
 
-async function enableChatbot(page: Page): Promise<void> {
-  await page.click('.nav-btn[data-view="settings"]');
-  await openSettingsSection(page, SETTINGS_SECTION.talkBehavior);
-  const chatbotCheckbox = page.locator('#settings-chatbot-enabled');
-  if (!(await chatbotCheckbox.isChecked())) await chatbotCheckbox.click();
-  await page.click('.nav-btn[data-view="talks"]');
-  await waitForTabActive(page, 'talks');
-}
-
 async function getCurrentUserId(page: Page): Promise<string> {
   return page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.id ?? '');
-}
-
-async function conversationPartnerIds(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
-    const conversations = ((window as any).__iinpublic_collection?.('myConversations') ?? {});
-    return Object.values(conversations)
-      .filter((c: any) => c && c.supportChannel !== true)
-      .map((c: any) => String(c.otherUserId || ''))
-      .filter(Boolean);
-  });
 }
 
 async function hasConversationWith(page: Page, otherUserId: string): Promise<boolean> {

@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test';
 import {clearGunDatabases, injectIdbClear, maybeClearGunDatabases, gotoWebApp} from './clear-database';
 import { ensureWindowFitsViewport } from './browser-window';
 import { attachE2eBrowserTabLabel } from './e2e-tab-title';
@@ -349,7 +349,6 @@ export async function clickIncomingTagDecision(
 ): Promise<void> {
   await page.click('.nav-btn[data-view="talks"]');
   await waitForTabActive(page, 'talks');
-  await afterSync();
   await waitForIncomingTalkCluster(page, titleSubstring, options);
   await syncIncomingFromServer(page);
   await afterSync();
@@ -406,6 +405,16 @@ export async function pinStableE2eLocation(
   }, { lat: coords.latitude, lng: coords.longitude });
 }
 
+/** A named step when inside a test (it shows in reports and timings); a plain call otherwise. */
+async function timedStep(title: string, body: () => Promise<void>): Promise<void> {
+  try {
+    test.info();
+  } catch {
+    return body();
+  }
+  return test.step(title, body, { box: true });
+}
+
 export async function bootstrapUser(
   browser: Browser,
   label: string,
@@ -418,9 +427,12 @@ export async function bootstrapUser(
   appUrl: string = webAppURLStableChatroom(),
   /** Set before the app loads, so its first signed Nearby card is born at this point. */
   location: { latitude: number; longitude: number } = DEFAULT_E2E_COORDS,
+  /** A phone-like context (touch input, phone viewport) for finger-swipe journeys. */
+  touch = false,
 ): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({
-    viewport: { width: 640, height: 1000 },
+    viewport: touch ? { width: 390, height: 844 } : { width: 640, height: 1000 },
+    ...(touch ? { hasTouch: true, isMobile: true } : {}),
     deviceScaleFactor: 1,
     // Give every browser context a real browser-level GPS fix as well as the app's deterministic
     // test injection below. This keeps the identity a Resident on every code path; no fallback
@@ -428,6 +440,11 @@ export async function bootstrapUser(
     geolocation: { latitude: location.latitude, longitude: location.longitude, accuracy: 10 },
     permissions: ['geolocation'],
   });
+  if (process.env.E2E_FORCE_DEDICATED_WORKER === '1') {
+    await context.addInitScript(() => {
+      Object.defineProperty(window, 'SharedWorker', { value: undefined, configurable: true });
+    });
+  }
   await context.addInitScript(({ latitude, longitude }) => {
     (window as Window & { __test_location?: { latitude: number; longitude: number; accuracy: number } }).__test_location = {
       latitude,
@@ -436,54 +453,61 @@ export async function bootstrapUser(
     };
   }, location);
   const page = await context.newPage();
-  attachFilteredConsoleLog(page, label);
-  // Clear the Web Worker's IndexedDB so each user starts with a fresh local Gun graph.
-  await injectIdbClear(page);
-  await gotoWebApp(page, appUrl, appReadyTimeoutMs);
-  await ensureWindowFitsViewport(page, 640, 1000);
-  await afterLoad();
-  await page.click('.nav-btn[data-view="settings"]');
-  await afterNav();
-  await openSettingsSection(page, 'settings-section-profile');
-  await page.waitForSelector('#settings-stage-name-input', { timeout: appReadyTimeoutMs ?? E2E_ASSERT_TIMEOUT_MS });
-  await page.fill('#settings-stage-name-input', stageName);
-  await page.locator('#settings-stage-name-input').blur();
-  await afterNav();
-  await expect
-    .poll(
-      () => page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.stageName ?? ''),
-      { timeout: appReadyTimeoutMs ?? E2E_ASSERT_TIMEOUT_MS },
-    )
-    .toBe(stageName);
-  // Rename barrier: peers resolve this user's name through the hub's public user record
-  // (getPublicUser prefers the HTTP fast path). Anything captured downstream — broadcast
-  // exchange ledgers, match conversations, contact rows/detail — inherits whatever the
-  // server serves at capture time, so don't proceed until the rename has landed there.
-  // Without this, specs raced the propagation and intermittently froze the generated
-  // User<random> name into records that never re-resolve.
-  await expect
-    .poll(
-      () =>
-        page.evaluate(async () => {
-          const app = (window as any).__iinpublic_app?.getApp?.();
-          const base = app?.getBackendApiBase?.();
-          const id = app?.currentUser?.id;
-          if (!base || !id) return '';
-          try {
-            const res = await fetch(`${base}/api/users/${encodeURIComponent(id)}`, { cache: 'no-store' });
-            return res.ok ? String(((await res.json()) as { stageName?: string }).stageName || '') : '';
-          } catch {
-            return '';
-          }
-        }),
-      { timeout: appReadyTimeoutMs ?? E2E_ASSERT_TIMEOUT_MS },
-    )
-    .toBe(stageName);
-  await expectCurrentUserIsOrdinaryUser(page, stageName);
-  await page.click('.nav-btn[data-view="chatrooms"]');
-  await afterNav();
-  await pinStableE2eLocation(page, location);
-  await expectTechSupportGreetingReceived(page);
+  // OPEN-121: timed steps; scripts/test-timing-report.mjs adds up every '⏱ …' step.
+  await timedStep('⏱ bootstrap: open app', async () => {
+    attachFilteredConsoleLog(page, label);
+    // Clear the Web Worker's IndexedDB so each user starts with a fresh local Gun graph.
+    await injectIdbClear(page);
+    await gotoWebApp(page, appUrl, appReadyTimeoutMs);
+    await ensureWindowFitsViewport(page, 640, 1000);
+    await afterLoad();
+  });
+  await timedStep('⏱ bootstrap: name + hub barrier', async () => {
+    await page.click('.nav-btn[data-view="settings"]');
+    await afterNav();
+    await openSettingsSection(page, 'settings-section-profile');
+    await page.waitForSelector('#settings-stage-name-input', { timeout: appReadyTimeoutMs ?? E2E_ASSERT_TIMEOUT_MS });
+    await page.fill('#settings-stage-name-input', stageName);
+    await page.locator('#settings-stage-name-input').blur();
+    await afterNav();
+    await expect
+      .poll(
+        () => page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.stageName ?? ''),
+        { timeout: appReadyTimeoutMs ?? E2E_ASSERT_TIMEOUT_MS },
+      )
+      .toBe(stageName);
+    // Rename barrier: peers resolve this user's name through the hub's public user record
+    // (getPublicUser prefers the HTTP fast path). Anything captured downstream — broadcast
+    // exchange ledgers, match conversations, contact rows/detail — inherits whatever the
+    // server serves at capture time, so don't proceed until the rename has landed there.
+    // Without this, specs raced the propagation and intermittently froze the generated
+    // User<random> name into records that never re-resolve.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(async () => {
+            const app = (window as any).__iinpublic_app?.getApp?.();
+            const base = app?.getBackendApiBase?.();
+            const id = app?.currentUser?.id;
+            if (!base || !id) return '';
+            try {
+              const res = await fetch(`${base}/api/users/${encodeURIComponent(id)}`, { cache: 'no-store' });
+              return res.ok ? String(((await res.json()) as { stageName?: string }).stageName || '') : '';
+            } catch {
+              return '';
+            }
+          }),
+        { timeout: appReadyTimeoutMs ?? E2E_ASSERT_TIMEOUT_MS },
+      )
+      .toBe(stageName);
+    await expectCurrentUserIsOrdinaryUser(page, stageName);
+  });
+  await timedStep('⏱ bootstrap: place + support greeting', async () => {
+    await page.click('.nav-btn[data-view="chatrooms"]');
+    await afterNav();
+    await pinStableE2eLocation(page, location);
+    await expectTechSupportGreetingReceived(page);
+  });
   attachE2eBrowserTabLabel(page, label);
   return { context, page };
 }
@@ -604,7 +628,6 @@ export async function openIncomingTalkModalByTalkId(
   if (!tid) throw new Error('openIncomingTalkModalByTalkId: empty talkId');
   await page.click('.nav-btn[data-view="talks"]');
   await waitForTabActive(page, 'talks');
-  await afterSync();
   await waitForIncomingTalkId(page, tid);
   await syncIncomingFromServer(page);
   await afterSync();
@@ -618,7 +641,6 @@ export async function openIncomingTalkModalByTalkId(
   const row = rowByTitle ? rowByAttrs.or(rowByTitle) : rowByAttrs;
   const deadline = Date.now() + 120000;
   while (Date.now() < deadline) {
-    await afterSync();
     try {
       await expect(row.first()).toBeVisible({ timeout: INCOMING_ROW_POLL_MS });
       break;
@@ -668,14 +690,12 @@ export async function openIncomingTalkModal(
 ): Promise<void> {
   await page.click('.nav-btn[data-view="talks"]');
   await waitForTabActive(page, 'talks');
-  await afterSync();
   await waitForIncomingTalkCluster(page, titleSubstring, options);
   await syncIncomingFromServer(page);
   await afterSync();
   const row = page.locator('.talk-list-item[data-role="incoming"]').filter({ hasText: titleSubstring });
   const deadline = Date.now() + 120000;
   while (Date.now() < deadline) {
-    await afterSync();
     try {
       await expect(row.first()).toBeVisible({ timeout: INCOMING_ROW_POLL_MS });
       break;
@@ -733,14 +753,12 @@ export async function openIncomingTalkModalWithAutoAnswers(
 ): Promise<void> {
   await page.click('.nav-btn[data-view="talks"]');
   await waitForTabActive(page, 'talks');
-  await afterSync();
   await waitForIncomingTalkCluster(page, titleSubstring);
   await syncIncomingFromServer(page);
   await afterSync();
   const row = page.locator('.talk-list-item[data-role="incoming"]').filter({ hasText: titleSubstring });
   const deadline = Date.now() + 120000;
   while (Date.now() < deadline) {
-    await afterSync();
     try {
       await expect(row.first()).toBeVisible({ timeout: INCOMING_ROW_POLL_MS });
       break;
@@ -891,16 +909,52 @@ export async function finalCleanupPages(
  * code; held here for 650ms for margin). Dispatches real mouse events so the product's
  * `pointerdown`/`pointerup` listeners fire exactly as they would for a user.
  */
+/**
+ * Makes sure a gesture at (x, y) lands on `row` itself. A toast (`.notification`) can pop up over a
+ * row at any moment (since the stats strip left the Talks tab, 2026-11-16, rows start higher), and
+ * the next one can appear between a check and the press. So while the gesture runs, toasts let
+ * pointer events through (a person would wait or swipe it away); anything else covering the point
+ * fails here instead of being gestured on. Call the returned function when the gesture is done.
+ */
+export async function ensurePointOnRow(page: Page, row: import('@playwright/test').Locator, x: number, y: number): Promise<() => Promise<void>> {
+  await page.evaluate(() => {
+    if (document.getElementById('e2e-toasts-pass-through')) return;
+    const style = document.createElement('style');
+    style.id = 'e2e-toasts-pass-through';
+    style.textContent = '.notification { pointer-events: none !important; }';
+    document.head.appendChild(style);
+  });
+  const release = async () => { await page.evaluate(() => document.getElementById('e2e-toasts-pass-through')?.remove()).catch(() => undefined); };
+  const onRow = () => row.evaluate((element, [px, py]) => {
+    const hit = document.elementFromPoint(px!, py!);
+    return !!hit && (hit === element || element.contains(hit));
+  }, [x, y]).catch(() => false);
+  for (const deadline = Date.now() + 3_000; Date.now() < deadline; ) {
+    if (await onRow()) return release;
+    await page.waitForTimeout(100);
+  }
+  await release();
+  throw new Error(`a gesture at (${Math.round(x)}, ${Math.round(y)}) would not land on its row`);
+}
+
 export async function longPressTalkRow(page: Page, row: import('@playwright/test').Locator): Promise<void> {
-  await row.evaluate((element) => element.scrollIntoView({ block: 'center', inline: 'center' }));
-  const box = await row.boundingBox();
+  // The Talks list re-renders when a row's stats or broadcast state arrive, so the row can be
+  // detached for a frame between scrolling and measuring: measure again rather than fail.
+  let box: Awaited<ReturnType<typeof row.boundingBox>> = null;
+  for (const deadline = Date.now() + 5_000; !box && Date.now() < deadline; ) {
+    await row.evaluate((element) => element.scrollIntoView({ block: 'center', inline: 'center' })).catch(() => undefined);
+    box = await row.boundingBox().catch(() => null);
+    if (!box) await page.waitForTimeout(100);
+  }
   if (!box) throw new Error('longPressTalkRow: row has no bounding box (not visible?)');
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
+  const release = await ensurePointOnRow(page, row, x, y);
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.waitForTimeout(650);
   await page.mouse.up();
+  await release();
 }
 
 /**
@@ -913,9 +967,15 @@ export async function dragTalkRow(
   row: import('@playwright/test').Locator,
   direction: 'up' | 'down' | 'left' | 'right',
 ): Promise<void> {
-  await row.evaluate((element) => element.scrollIntoView({ block: 'center', inline: 'center' }));
-  const box = await row.boundingBox();
-  if (!box) throw new Error('dragTalkRow: row has no bounding box (not visible?)');
+  // The Talks list redraws when arrivals land; a row caught mid-redraw has no box for a moment
+  // (release test:all 2026-11-19, stage2/82), so measure again until it is drawn.
+  let box: { x: number; y: number; width: number; height: number } | null = null;
+  for (let attempt = 0; attempt < 20 && !box; attempt++) {
+    if (attempt > 0) await page.waitForTimeout(250);
+    await row.evaluate((element) => element.scrollIntoView({ block: 'center', inline: 'center' })).catch(() => undefined);
+    box = await row.boundingBox().catch(() => null);
+  }
+  if (!box) throw new Error('dragTalkRow: row has no bounding box after 5 s (not visible?)');
   // Start at the far edge from the direction of travel so a short chip near the screen edge can
   // still be dragged its full distance without leaving the window.
   const startX = direction === 'left' ? box.x + box.width - 6 : direction === 'right' ? box.x + 6 : box.x + box.width / 2;
@@ -927,9 +987,36 @@ export async function dragTalkRow(
       : direction === 'right'
         ? [100, 0]
         : [-100, 0];
+  const release = await ensurePointOnRow(page, row, startX, startY);
   await page.mouse.move(startX, startY);
   await page.mouse.down();
   await page.mouse.move(startX + dx * 0.3, startY + dy * 0.3, { steps: 3 });
   await page.mouse.move(startX + dx, startY + dy, { steps: 5 });
   await page.mouse.up();
+  await release();
+}
+
+/**
+ * A finger swipe on a row through real touch input (CDP touch events), the way a phone sends it:
+ * the browser decides between scrolling and the row's swipe from the row's `touch-action`.
+ */
+export async function touchSwipeTalkRow(
+  page: Page,
+  row: import('@playwright/test').Locator,
+  direction: 'left' | 'right',
+): Promise<void> {
+  await row.evaluate((element) => element.scrollIntoView({ block: 'center', inline: 'center' }));
+  const box = await row.boundingBox();
+  if (!box) throw new Error('touchSwipeTalkRow: row has no bounding box');
+  const cdp = await page.context().newCDPSession(page);
+  const x0 = box.x + box.width / 2;
+  const y0 = box.y + box.height / 2;
+  const step = direction === 'left' ? -10 : 10;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] });
+  for (let i = 1; i <= 10; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + i * step, y: y0 }] });
+    await page.waitForTimeout(16);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach().catch(() => undefined);
 }

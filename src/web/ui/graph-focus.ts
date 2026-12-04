@@ -9,12 +9,15 @@
  */
 import { readLocalTalkExchanges } from '../services/local-peer-derivation';
 import { buildTagGraph, tagNodeFor, type TagGraph, type TagGraphInput } from '../../core/tag-graph';
+import { tagPopularity, type TagPopularity } from '../../core/tag-stats';
 import { STARTER_TAGS_SOURCE_ID } from '../../shared/starter-tags';
 import { NEARBY_V3_ROOM_ID } from '../../shared/nearby-rooms';
-import { readExchanges } from '../services/exchange-view';
+import { exchangesRevision, readExchanges } from '../services/exchange-view';
 import { getFlatAnswerHistory } from './answer-history-storage';
 import { uiText, type UiTranslationKey } from './ui-translations';
 import { escapeHtml } from './ui-formatters';
+import { getActiveMatchCollectionSession, getLatestMatchCollectionSession } from '../services/match-collection-session';
+import { graphPeopleForPlace, graphPeopleForTalk, graphPlaceScopesForPerson, graphTalkIdsForPerson } from '../services/graph-tab-projection';
 
 /** `peerIds`, when set, are the people themselves (a place's), not derived from the Talks. */
 export type GraphTopic = { label: string; talkIds: string[]; isTag: boolean; peerIds?: string[]; roomId?: string };
@@ -100,15 +103,65 @@ export function goBackAlongGraph(): void {
 const linkedTopics = new Map<string, GraphTopic>();
 let navBound = false;
 
+// A typed search (Contacts' topic box) ignores case; tags themselves match exactly (cid.ts).
 const norm = (text: string): string => text.trim().toLowerCase();
 
 /** The person↔tag graph's data (configured by the peer controller via tag-graph-view.ts). */
-export function configureTagGraphSource(input: () => TagGraphInput): void {
+export function configureTagGraphSource(input: () => TagGraphInput, inputKey?: () => readonly unknown[]): void {
   tagGraphInput = input;
+  tagGraphInputKey = inputKey ?? null;
+  tagGraphCache = null;
 }
 
+let tagGraphInputKey: (() => readonly unknown[]) | null = null;
+let tagGraphCache: { key: readonly unknown[]; graph: TagGraph } | null = null;
+const sameKey = (a: readonly unknown[], b: readonly unknown[]): boolean =>
+  a.length === b.length && a.every((value, index) => value === b[index]);
+
+/** The graph, rebuilt only when its inputs changed (each Talks row asked for it: C10 2026-11-22). */
 export function currentTagGraph(): TagGraph | null {
-  return tagGraphInput ? buildTagGraph(tagGraphInput()) : null;
+  if (!tagGraphInput) return null;
+  const key = tagGraphInputKey?.();
+  if (key && tagGraphCache && sameKey(key, tagGraphCache.key)) return tagGraphCache.graph;
+  const graph = buildTagGraph(tagGraphInput());
+  tagGraphCache = key ? { key, graph } : null;
+  return graph;
+}
+
+/**
+ * Tests and diagnostics: the tags counted as shared with a person, from the cached graph and from
+ * one built fresh now (they differ only if the cache is stale), with each tag's Talk ids.
+ */
+if (typeof window !== 'undefined') {
+  (window as any).__iinpublic_sharedTagsWith = (peerId: string) => {
+    const shared = (graph: TagGraph | null) => (graph ? Array.from(graph.tags.values()) : [])
+      .filter((tag) => tag.mine && tag.likers.has(peerId))
+      .map((tag) => ({ label: tag.label, key: tag.key, talkIds: tag.talkIds }));
+    return { cached: shared(currentTagGraph()), fresh: shared(tagGraphInput ? buildTagGraph(tagGraphInput()) : null) };
+  };
+}
+
+/** One popularity table per render (rows ask one by one); rebuilt after half a second. */
+let popularityCache: { at: number; graph: TagGraph; table: Map<unknown, TagPopularity> } | null = null;
+
+/** A tag's likes, passes and rank among the tags I know of (OPEN-113); null for an unknown tag. */
+export function tagPopularityFor(talkIds: readonly string[]): TagPopularity | null {
+  const now = Date.now();
+  if (!popularityCache || now - popularityCache.at > 500) {
+    const graph = currentTagGraph();
+    if (!graph) return null;
+    popularityCache = { at: now, graph, table: tagPopularity(graph) };
+  }
+  for (const id of talkIds) {
+    const node = tagNodeFor(popularityCache.graph, id);
+    if (node) return popularityCache.table.get(node) ?? null;
+  }
+  return null;
+}
+
+/** The cached table goes when an exchange arrives, so the next render counts it. */
+export function invalidateTagPopularity(): void {
+  popularityCache = null;
 }
 
 /** A tag's keyword from its title: "🍕 Pizza" → "Pizza". */
@@ -170,12 +223,36 @@ export function answerTopics(): Map<string, GraphTopic> {
  * The people who exchanged any of these Talks with me, most recent first. `likedOnly` keeps the
  * matched exchanges: for a tag, the people who like it.
  */
+type IndexedExchange = ReturnType<typeof readLocalTalkExchanges>[number];
+let exchangeIndex: { revision: number; byTalk: Map<string, IndexedExchange[]> } | null = null;
+
+/** The exchanges of these Talks, from an index kept per log change (each Talks row asked: C10 2026-11-22). */
+function exchangesOfTalks(talkIds: Set<string>): IndexedExchange[] {
+  const revision = exchangesRevision();
+  if (exchangeIndex?.revision !== revision) {
+    const byTalk = new Map<string, IndexedExchange[]>();
+    for (const exchange of readLocalTalkExchanges()) {
+      const talkId = String(exchange?.talkId || '');
+      const list = byTalk.get(talkId);
+      if (list) list.push(exchange);
+      else byTalk.set(talkId, [exchange]);
+    }
+    exchangeIndex = { revision, byTalk };
+  }
+  return [...talkIds].flatMap((talkId) => exchangeIndex!.byTalk.get(talkId) ?? []);
+}
+
 export function peopleWhoExchanged(talkIds: Iterable<string>, likedOnly: boolean): string[] {
   const ids = new Set(talkIds);
   const latest = new Map<string, number>();
-  for (const exchange of readLocalTalkExchanges()) {
+  if (!likedOnly) {
+    for (const talkId of ids) {
+      for (const person of graphPeopleForTalk(talkId)) latest.set(person.userId, Math.max(person.when, latest.get(person.userId) ?? 0));
+    }
+  }
+  for (const exchange of exchangesOfTalks(ids)) {
     const peerId = String(exchange?.peerId || '');
-    if (!peerId || peerId === STARTER_TAGS_SOURCE_ID || !ids.has(String(exchange?.talkId || ''))) continue;
+    if (!peerId || peerId === STARTER_TAGS_SOURCE_ID) continue;
     if (likedOnly && exchange?.outcome !== 'match') continue;
     const at = Date.parse(String(exchange?.date || '')) || 0;
     if (at >= (latest.get(peerId) ?? -1)) latest.set(peerId, at);
@@ -197,9 +274,12 @@ export function getContactsFocus(): ContactsFocus | null {
 }
 
 function resolveFocus(focus: TalksFocus | null): TalksFocus | null {
-  if (focus?.peerId || focus?.roomId) return { ...focus, talkIds: [...new Set(readExchanges()
+  if (focus?.peerId || focus?.roomId) return { ...focus, talkIds: [...new Set([
+    ...(focus.peerId ? graphTalkIdsForPerson(focus.peerId) : []),
+    ...readExchanges()
     .filter((exchange) => (!focus.peerId || exchange.peerId === focus.peerId) && (!focus.roomId || exchange.roomId === focus.roomId))
-    .map((exchange) => exchange.talkId))] };
+    .map((exchange) => exchange.talkId),
+  ])] };
   return focus;
 }
 
@@ -313,6 +393,21 @@ export function openContactsTopic(label: string, fallback?: GraphTopic): void {
   openTab('contacts', { record: false });
 }
 
+/**
+ * The Nearby status line (AppBar, Chatrooms tab) leads to the current match collection: Contacts
+ * narrowed to the people its Talks reached, behind the usual ✕ chip. No collection yet: Contacts.
+ * Owner rule 2026-11-09: no extra buttons inside views, so this is the collection's only entry.
+ */
+export function openMatchCollectionContacts(): void {
+  const session = getActiveMatchCollectionSession() ?? getLatestMatchCollectionSession();
+  if (!session) {
+    openTab('contacts');
+    return;
+  }
+  const label = `📣 ${session.label}`;
+  openContactsTopic(label, { label, talkIds: [], isTag: false, peerIds: [...session.reachedPeerIds] });
+}
+
 export function clearContactsFocus(): void {
   const input = document.getElementById(TOPIC_INPUT_ID) as HTMLInputElement | null;
   if (input) input.value = '';
@@ -373,7 +468,23 @@ export function tagFaceHtml(
   const mark = face.state === 'open'
     ? ''
     : `<span class="answer-tag-mark${face.markLinksToAnswer && face.talkIds?.length ? ' graph-link graph-answer-link' : ''}" data-testid="answer-tag-mark"${face.markLinksToAnswer && face.talkIds?.length ? ` data-topic="${deps.escapeHtml(face.topic)}" data-talk-ids="${deps.escapeHtml(face.talkIds.join(' '))}" role="link" tabindex="0" title="${deps.escapeHtml(deps.text('talksViewInMyAnswers'))}"` : ''} aria-label="${deps.escapeHtml(deps.text(face.state === 'liked' ? 'meFilterLiked' : 'meFilterPassed'))}">${face.state === 'liked' ? '♡' : '✕'}</span>`;
-  return `${mark}<span class="talk-tag-text">${deps.escapeHtml(face.text)}${face.suffixHtml ?? ''}</span>${peopleLinkHtml(face.topic, face.people, deps, face.talkIds, true)}`;
+  return `${mark}<span class="talk-tag-text">${deps.escapeHtml(face.text)}${face.suffixHtml ?? ''}</span>${peopleLinkHtml(face.topic, face.people, deps, face.talkIds, true)}${popularityHtml(face.talkIds ?? [], deps)}`;
+}
+
+/**
+ * A tag's popularity among the people I exchanged with (OPEN-113): "#2" when anyone likes it, and
+ * "✕ N" when people passed it. The same numbers on Talks and Me, from the tag graph.
+ */
+export function popularityHtml(
+  talkIds: readonly string[],
+  deps: { escapeHtml: (text: string) => string; text: (key: UiTranslationKey) => string },
+): string {
+  const stats = tagPopularityFor(talkIds);
+  if (!stats || (stats.rank === 0 && stats.passes === 0)) return '';
+  const parts = [...(stats.rank > 0 ? [`#${stats.rank}`] : []), ...(stats.passes > 0 ? [`✕ ${stats.passes}`] : [])];
+  const title = deps.text('tagPopularityTitle')
+    .replace('{likes}', String(stats.likes)).replace('{passes}', String(stats.passes)).replace('{rank}', String(stats.rank || '–'));
+  return `<span class="tag-popularity" data-testid="tag-popularity" data-likes="${stats.likes}" data-passes="${stats.passes}" data-rank="${stats.rank}" title="${deps.escapeHtml(title)}">${parts.join(' · ')}</span>`;
 }
 
 /** "👥 N" — a link to the people who exchanged a question with me; nothing when nobody did. */
@@ -457,10 +568,14 @@ export function tagText(title: string, keyword: string): string {
 export function placesOf(filter: { talkIds?: Iterable<string>; peerId?: string }): GraphPlace[] {
   const ids = filter.talkIds ? new Set(filter.talkIds) : null;
   const places = new Map<string, GraphPlace>();
-  for (const exchange of readLocalTalkExchanges()) {
+  if (filter.peerId && !ids) {
+    for (const scope of graphPlaceScopesForPerson(filter.peerId)) {
+      places.set(scope.scopeId, { roomId: scope.scopeId, roomName: scope.scopeId, at: scope.at });
+    }
+  }
+  for (const exchange of ids ? exchangesOfTalks(ids) : readLocalTalkExchanges()) {
     const roomId = String(exchange?.roomId || '');
     if (!roomId) continue;
-    if (ids && !ids.has(String(exchange?.talkId || ''))) continue;
     if (filter.peerId && String(exchange?.peerId || '') !== filter.peerId) continue;
     const at = Date.parse(String(exchange?.date || '')) || 0;
     const known = places.get(roomId);
@@ -473,7 +588,7 @@ export function placesOf(filter: { talkIds?: Iterable<string>; peerId?: string }
 
 /** What happened in one place: the people I exchanged with there (latest first) and the Talks. */
 export function placeSummary(roomId: string): { peerIds: string[]; talkIds: string[] } {
-  const latest = new Map<string, number>();
+  const latest = new Map<string, number>(graphPeopleForPlace(roomId).map((peerId) => [peerId, 0]));
   const talkIds = new Set<string>();
   for (const exchange of readLocalTalkExchanges()) {
     if (String(exchange?.roomId || '') !== roomId) continue;
@@ -501,7 +616,7 @@ export function placeLinksHtml(
   const talks = talkIds.length
     ? `<span class="graph-link graph-talks-link" data-testid="place-talks" data-room-id="${deps.escapeHtml(roomId)}" data-topic="${deps.escapeHtml(topic)}" data-talk-ids="${deps.escapeHtml(talkIds.join(' '))}" role="link" tabindex="0">💬 ${deps.escapeHtml(deps.text('placeTalksHere').replace('{count}', String(talkIds.length)))}</span>`
     : '';
-  const answers = answersLinkHtml(topic, talkIds, deps, roomId);
+  const answers = answersLinkHtml(topic, talkIds, deps, roomId, 'placeAnsweredHere');
   return `<div class="place-graph-links" data-testid="place-graph-links" data-room-id="${deps.escapeHtml(roomId)}">${people}${talks}${answers}</div>`;
 }
 
@@ -514,12 +629,21 @@ export function placeLinkHtml(
 }
 
 /** My answers associated with these Talks; available for every Talk type. */
-export function answersLinkHtml(topic: string, talkIds: string[], deps: { escapeHtml: (text: string) => string; text: (key: UiTranslationKey) => string; answeredTalkIds?: ReadonlySet<string> }, roomId?: string): string {
-  const known = deps.answeredTalkIds ?? new Set(Object.values(getFlatAnswerHistory()).map((record) => record.talkId));
+export function answersLinkHtml(topic: string, talkIds: string[], deps: { escapeHtml: (text: string) => string; text: (key: UiTranslationKey) => string; answeredTalkIds?: ReadonlySet<string> }, roomId?: string, countLabel?: UiTranslationKey): string {
+  const known = deps.answeredTalkIds ?? answeredTalkIds();
   const answered = [...new Set(talkIds)].filter((id) => known.has(id));
   if (!answered.length) return '';
-  return `<span class="graph-link graph-answer-link" data-testid="graph-my-answers" data-topic="${deps.escapeHtml(topic)}" data-talk-ids="${deps.escapeHtml(answered.join(' '))}"${roomId ? ` data-room-id="${deps.escapeHtml(roomId)}"` : ''} role="link" tabindex="0">${deps.escapeHtml(deps.text('graphMyAnswers'))}</span>`;
+  const label = countLabel ? `✍️ ${deps.text(countLabel).replace('{count}', String(answered.length))}` : deps.text('graphMyAnswers');
+  return `<span class="graph-link graph-answer-link" data-testid="graph-my-answers" data-topic="${deps.escapeHtml(topic)}" data-talk-ids="${deps.escapeHtml(answered.join(' '))}"${roomId ? ` data-room-id="${deps.escapeHtml(roomId)}"` : ''} role="link" tabindex="0">${deps.escapeHtml(label)}</span>`;
 }
+
+/** Every Talk id I answered (Me's rows). */
+export function answeredTalkIds(): Set<string> {
+  return new Set(Object.values(getFlatAnswerHistory()).map((record) => record.talkId));
+}
+
+/** The Place the Chatrooms tab is showing the history of, if any. */
+export function getPlaceFocus(): { roomId: string; roomName: string } | null { return placeFocus; }
 
 /** Inspect exchange history, including unlisted Places, without joining or travelling. */
 export function openPlace(roomId: string, roomName = ''): void {

@@ -10,6 +10,7 @@
  *   stage1/94). Until then it waits in a small localStorage list (a removal as `null`) and is sent
  *   again at the next start; while listed it wins over the core's copy.
  */
+import { forgetLocalReads, readLocal } from './local-read-scope';
 import type { CoreCollection } from '../../core/collections';
 
 export type CollectionCoreLink = {
@@ -58,6 +59,11 @@ export class CoreCollectionView<T> {
 
   set(changes: Record<string, T>): void {
     this.load();
+    // A write of what is already stored changes nothing: skip it, so UI state saved on every
+    // scroll or redraw does not queue core writes (stage5 load run: 383 timed-out writes on one
+    // device starved its Talk intake).
+    changes = Object.fromEntries(Object.entries(changes).filter(([key, value]) =>
+      !this.entries.has(key) || !sameValue(this.entries.get(key), value)));
     if (Object.keys(changes).length === 0) return;
     this.localEpoch++;
     for (const [key, value] of Object.entries(changes)) this.entries.set(key, value);
@@ -179,7 +185,7 @@ export class CoreCollectionView<T> {
 
   private readUnsaved(): Record<string, T | null> {
     try {
-      const parsed = JSON.parse((typeof localStorage === 'undefined' ? null : localStorage.getItem(this.unsavedKey)) || '{}');
+      const parsed = JSON.parse(readLocal(this.unsavedKey) || '{}');
       return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
     } catch {
       return {};
@@ -190,6 +196,7 @@ export class CoreCollectionView<T> {
     try {
       if (Object.keys(unsaved).length === 0) localStorage.removeItem(this.unsavedKey);
       else localStorage.setItem(this.unsavedKey, JSON.stringify(unsaved));
+    forgetLocalReads();
     } catch {
       // Storage unavailable: the change still goes to the core; only its crash safety is lost.
     }
@@ -222,13 +229,14 @@ export class CoreCollectionView<T> {
   private importLegacy(): void {
     let raw: string | null = null;
     try {
-      raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(this.legacyKey);
+      raw = readLocal(this.legacyKey);
     } catch {
       return;
     }
     if (raw === null) return;
     try {
       localStorage.removeItem(this.legacyKey);
+      forgetLocalReads();
     } catch {
       // Storage gone mid-way: the parsed copy below still lands in the view and the core.
     }
@@ -293,4 +301,9 @@ export function sectionedDocStore<D extends object>(view: CoreCollectionView<unk
     },
     set: (doc) => map.set(sectionEntries(sections, doc)),
   };
+}
+
+/** Same stored primitive. Objects always count as changed: a caller may have edited one in place. */
+function sameValue(stored: unknown, next: unknown): boolean {
+  return stored === next && (stored === null || typeof stored !== 'object');
 }

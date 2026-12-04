@@ -15,12 +15,13 @@ assertNotFetchForbiddenPort(webPort, 'native-app playwright.config.ts webPort');
 if (webPort < 3001 || webPort > 4000) {
   throw new Error(`NATIVE_APP_E2E_GUN_PORT=${gunPort} puts the web page on ${webPort}, outside 3001-4000; use a hub port of 8080-9079`);
 }
-const runId = (process.env.E2E_RUN_ID || '').replace(/[^A-Za-z0-9._-]/g, '');
+const runId = (process.env.E2E_RUN_ID || '').replace(/[^A-Za-z0-9._-]/g, '').replace(/^\.+$/, '');
+const invocationId = `p${process.pid}-${Date.now()}`;
 const blobOutputDir = path.join(
   repoRoot,
   'blob-report',
   ...(runId ? [runId] : []),
-  `p${process.pid}-${Date.now()}`,
+  invocationId,
 );
 
 export default defineConfig({
@@ -30,6 +31,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   workers: 1,
+  outputDir: path.join(repoRoot, 'test-results', 'native-app', runId || 'standalone', invocationId),
   reporter:
     process.env.E2E_BLOB === '1' || process.env.E2E_BLOB === 'true'
       ? [['blob', {
@@ -57,6 +59,8 @@ export default defineConfig({
       port: gunPort,
       timeout: 120_000,
       reuseExistingServer: process.env.E2E_REUSE_SERVERS === '1',
+      // SIGTERM, not Playwright's default SIGKILL, so the hub removes its temp store dirs (durable-store-dir.ts).
+      gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
     },
     {
       command: `node scripts/e2e-static-web.mjs ${webPort}`,

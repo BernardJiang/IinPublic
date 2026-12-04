@@ -16,12 +16,21 @@ import type { Outcome, OutcomeRecord } from './device-graph/exchanged';
 import type { OwnTalksStatus } from './device-graph/sync/own-talks';
 import type { IncomingTalkClusterWire } from '../shared/peer-talk-delivery';
 import type { MyTalksBodiesStatus } from './device-graph/sync/my-talks-bodies';
-import type { GraphHostRequest, GraphHostStatus, GraphPull } from './device-graph/sync/graph-host';
+import type { GraphConversationMessage, GraphHostRequest, GraphHostStatus, GraphPersonHistoryItem, GraphPull, GraphTabSnapshot, GraphTalkPerson } from './device-graph/sync/graph-host';
 import type { AppAnswerRecord } from './device-graph/sync/app-answers';
 import type { AppChatbotAnswer } from './device-graph/sync/app-chatbot';
 import type { ChatbotView, RememberedAnswer } from './device-graph/answers';
+import type {
+  DomainCommand,
+  DomainExecuteResult,
+  DomainIntent,
+  DomainIntentReceipt,
+  DomainDiagnostics,
+} from './domain-command-kernel';
 
-export const CORE_PROTOCOL_VERSION = 1;
+export const CORE_PROTOCOL_VERSION = 2;
+export const CORE_CAPABILITIES = ['live-core-changes', 'domain-command-v1', 'domain-diagnostics-v1', 'domain-initial-lease-v1'] as const;
+export type CoreCapability = typeof CORE_CAPABILITIES[number];
 
 /**
  * Who I exchanged what with (`ix/exchanged`, `ix/co`) and, for each of my Talks by the app's id,
@@ -32,7 +41,17 @@ export type ExchangeStateSnapshot = {
   talks: Record<string, { versionId: string; sent: Record<string, string> }>;
 };
 
+export type GraphOfferRequest = Extract<CoreRequest, { name: 'graph.offer' }>;
+export type GraphOfferResult = { offered: number; known: boolean; sent: string[]; skipped: Record<string, string>; omitted: Record<string, string[]>; /** No keys yet (never linked): offered once a link opens. */ waiting: string[] };
+
 export type CoreRequest =
+  | { name: 'core.capabilities' }
+  | { name: 'domain.execute'; command: DomainCommand; initialLease?: { consumerId: string; leaseMs: number } }
+  | { name: 'domain.pending'; consumerId: string; limit?: number; leaseMs?: number; now?: number; intentId?: string; kinds?: DomainIntent['kind'][]; commandPrefix?: string }
+  | { name: 'domain.ack'; receipt: DomainIntentReceipt }
+  | { name: 'domain.diagnostics'; limit?: number }
+  /** Test builds only: hold each serial request (answers, outcomes) this long, as a busy core does. */
+  | { name: 'test.slowSerialQueue'; ms: number }
   /** My answer, committed (its version and records) before it is sent. */
   | { name: 'response.commit'; input: ResponseCommitInput }
   | { name: 'exchanges.snapshot' }
@@ -52,6 +71,8 @@ export type CoreRequest =
   | { name: 'device.get'; path: string }
   | { name: 'device.put'; path: string; value: unknown }
   | { name: 'deviceGraph.status' }
+  /** Where the device is now (REQ-GRAPH-42): the page's latest fix, `null` when location is off. */
+  | { name: 'deviceGraph.setLocation'; point: { latitude: number; longitude: number; accuracy?: number; source: 'gps' | 'traveler' } | null }
   /** Erase a record's content (redaction, spec §31.13): its event and the event's hash stay. */
   | { name: 'deviceGraph.redact'; eventId: string }
   | GraphHostRequest
@@ -62,6 +83,8 @@ export type CoreRequest =
    * `suppress: false` and `unlimitedForTesting` are test overrides.
    */
   | { name: 'graph.offer'; talkId: string; recipients: string[]; context?: Record<string, unknown>; talk?: Record<string, unknown>; suppress?: boolean; unlimitedForTesting?: boolean }
+  /** Many `graph.offer`s in one request, run in order; each result as `graph.offer` answers it, or `{ error }`. */
+  | { name: 'graph.offerMany'; offers: Array<Omit<GraphOfferRequest, 'name'>> }
   | { name: 'graph.exchangeState' }
   /** How I decided someone's answer to my Talk. */
   | { name: 'graph.recordOutcome'; talkId: string; responderId: string; record: OutcomeRecord }
@@ -104,7 +127,12 @@ export type CoreRequest =
   | { name: 'graph.changeRemembered'; key: string; change: { reuse?: 'auto' | 'once' } | { answerText: string } | { forget: true } };
 
 export type CoreResponse<R extends CoreRequest> =
-  R extends { name: 'response.commit' } ? CommittedResponse
+  R extends { name: 'core.capabilities' } ? { protocolVersion: number; features: CoreCapability[] }
+    : R extends { name: 'domain.execute' } ? DomainExecuteResult
+    : R extends { name: 'domain.pending' } ? DomainIntent[]
+    : R extends { name: 'domain.ack' } ? { ok: true; commandCompleted: boolean }
+    : R extends { name: 'domain.diagnostics' } ? DomainDiagnostics
+    : R extends { name: 'response.commit' } ? CommittedResponse
     : R extends { name: 'exchanges.snapshot' } ? ExchangeRecord[]
     : R extends { name: 'exchanges.upsert' } ? { written: number }
       : R extends { name: 'exchanges.removePeers' } ? { removed: number }
@@ -116,23 +144,33 @@ export type CoreResponse<R extends CoreRequest> =
                   : R extends { name: 'private.get' } ? string | null
                     : R extends { name: 'private.keys' } ? string[]
                       : R extends { name: 'device.get' } ? unknown
-                        : R extends { name: 'private.put' | 'device.put' } ? { ok: true }
+                        : R extends { name: 'private.put' | 'device.put' | 'deviceGraph.setLocation' | 'test.slowSerialQueue' } ? { ok: true }
                           : R extends { name: 'deviceGraph.status' } ? (OwnTalksStatus & { enabled: boolean; bodies?: MyTalksBodiesStatus }) | null
                           : R extends { name: 'deviceGraph.redact' } ? { cleared: string[] } | null
                           : R extends { name: 'graph.pull' } ? GraphPull
                           : R extends { name: 'graph.status' } ? GraphHostStatus
                           : R extends { name: 'graph.identity' | 'graph.open' | 'graph.close' | 'graph.hear' } ? { ok: true }
                           : R extends { name: 'graph.trimLog' } ? { trimmed: number; checkpointN?: number }
-                          : R extends { name: 'graph.offer' } ? { offered: number; known: boolean; sent: string[]; skipped: Record<string, string>; omitted: Record<string, string[]>; /** No keys yet (never linked): offered once a link opens. */ waiting: string[] }
+                          : R extends { name: 'graph.offer' } ? GraphOfferResult
+                          : R extends { name: 'graph.offerMany' } ? { results: Array<GraphOfferResult | { error: string }> }
                           : R extends { name: 'graph.exchangeState' } ? ExchangeStateSnapshot
                           : R extends { name: 'graph.recordOutcome' } ? { ok: boolean }
                           : R extends { name: 'graph.outcome' } ? OutcomeRecord | null
                           : R extends { name: 'graph.outcomes' } ? Record<string, Record<string, Outcome>>
                           : R extends { name: 'graph.respondedTo' } ? Record<string, OutcomeRecord>
                           : R extends { name: 'graph.deletedAt' } ? number | null
-                          : R extends { name: 'graph.answer' } ? { sent: boolean; eventId?: string }
+                          : R extends { name: 'graph.answer' } ? { sent: boolean; eventId?: string; reason?: string }
                           : R extends { name: 'graph.sendMessage' } ? { eventId: string }
+                          : R extends { name: 'graph.recordMessages' } ? { recorded: number; eventIds: Record<string, string> }
+                          : R extends { name: 'graph.dmOutbox' } ? Array<import('./dm-outbox').DmOutboxEntry & { messageId: string }>
+                          : R extends { name: 'graph.dmOutboxDone' } ? { removed: number }
                           : R extends { name: 'graph.recordEncounter' | 'graph.recordVisit' } ? { eventId: string }
+                          : R extends { name: 'graph.recordNearbyScope' } ? { updatedAt: number; members: number }
+                          : R extends { name: 'graph.recordConversation' } ? { updatedAt: number; talks: number }
+                          : R extends { name: 'graph.personHistory' } ? GraphPersonHistoryItem[]
+                          : R extends { name: 'graph.conversationMessages' } ? GraphConversationMessage[]
+                          : R extends { name: 'graph.talkPeople' } ? GraphTalkPerson[]
+                          : R extends { name: 'graph.tabSnapshot' } ? GraphTabSnapshot
                           : R extends { name: 'graph.retract' } ? { sent: number }
                           : R extends { name: 'graph.answerHistory' } ? AppAnswerRecord[]
                           : R extends { name: 'graph.newTalkId' } ? string | null
@@ -150,3 +188,19 @@ export type CoreResponse<R extends CoreRequest> =
                           : R extends { name: 'graph.forgetAnswers' } ? { deleted: number; sent: number }
                           : R extends { name: 'graph.changeRemembered' } ? { ok: boolean }
                             : never;
+
+/**
+ * Requests the core runs one at a time per record (answer commits per Talk and author, outcome
+ * records, an answer's delivery record): a stale tab cannot overwrite a newer one. Each waits for
+ * the ones before it on the same record, so under load they can wait minutes, but each still runs:
+ * a caller must not give up on them the way it
+ * gives up on a request to a dead core (the starter-tags spec, 2026-11-18: a chatbot answer whose
+ * commit waited past the 45 s bridge timeout was committed but never sent to its author).
+ */
+export function isSerialCoreRequest(request: CoreRequest): boolean {
+  return request.name === 'response.commit' || request.name === 'graph.recordOutcome'
+    || (request.name === 'delivery.record' && request.input.objectKind === 'talk-response');
+}
+
+/** How long a caller waits for a serial request (see `isSerialCoreRequest`) before deciding the core is gone. */
+export const SERIAL_CORE_REQUEST_TIMEOUT_MS = 10 * 60_000;

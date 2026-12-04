@@ -1,0 +1,120 @@
+import { CORE_COLLECTIONS, type CoreCollection } from './collections';
+import type { CoreRequest } from './protocol';
+
+/** A host-owned read model that changed after a core command committed. */
+export type CoreChangeTarget =
+  | '*'
+  | `collection:${CoreCollection}`
+  | 'exchangeState'
+  | 'graphTab'
+  | 'domainState';
+
+/**
+ * Monotonic within one core-host lifetime. Consumers treat `reset` as an instruction to discard
+ * cached host views and read every snapshot again; it is deliberately safe across host restarts,
+ * where the revision counter starts over.
+ */
+export type CoreChange = {
+  revision: number;
+  targets: CoreChangeTarget[];
+  reset?: boolean;
+};
+
+export interface CoreChangeSource {
+  onCoreChange(listener: (change: CoreChange) => void): () => void;
+}
+
+export type CoreHandler = (request: CoreRequest) => Promise<unknown>;
+
+const GRAPH_WRITES = new Set<CoreRequest['name']>([
+  'response.commit',
+  'graph.identity',
+  'graph.open',
+  'graph.close',
+  'graph.hear',
+  'graph.offer',
+  'graph.offerMany',
+  'graph.recordOutcome',
+  'graph.retract',
+  'graph.answer',
+  'graph.acceptArrival',
+  'graph.declineArrival',
+  'graph.pass',
+  'graph.recordAnswers',
+  'graph.forgetAnswers',
+  'graph.importRemembered',
+  'graph.changeRemembered',
+  'graph.sendMessage',
+  'graph.recordMessages',
+  'graph.recordEncounter',
+  'graph.recordVisit',
+  'graph.recordNearbyScope',
+  'graph.recordConversation',
+  'deviceGraph.redact',
+]);
+
+const EXCHANGE_WRITES = new Set<CoreRequest['name']>([
+  'response.commit',
+  'exchanges.upsert',
+  'exchanges.removePeers',
+  'graph.offer',
+  'graph.offerMany',
+  'graph.acceptArrival',
+  'graph.recordOutcome',
+  'graph.retract',
+  'graph.answer',
+  'graph.recordAnswers',
+  'graph.forgetAnswers',
+]);
+
+/** Read models invalidated by a successfully completed request. */
+export function coreChangeTargets(request: CoreRequest): CoreChangeTarget[] {
+  const targets = new Set<CoreChangeTarget>();
+  if (request.name === 'collection.upsert' || request.name === 'collection.remove') {
+    if ((CORE_COLLECTIONS as readonly string[]).includes(request.collection)) {
+      targets.add(`collection:${request.collection as CoreCollection}`);
+    }
+  }
+  if (EXCHANGE_WRITES.has(request.name)) targets.add('exchangeState');
+  if (GRAPH_WRITES.has(request.name)) targets.add('graphTab');
+  if (request.name === 'domain.execute' || request.name === 'domain.pending' || request.name === 'domain.ack') {
+    targets.add('domainState');
+  }
+  return [...targets];
+}
+
+/**
+ * The common worker/native wrapper around the core handler. It is the single authority for
+ * post-commit invalidations, so a browser tab and a native WebView observe the same semantics.
+ */
+export class CoreRuntime implements CoreChangeSource {
+  private revision = 0;
+  private readonly listeners = new Set<(change: CoreChange) => void>();
+
+  constructor(private handler: CoreHandler) {}
+
+  request = async (request: CoreRequest): Promise<unknown> => {
+    const result = await this.handler(request);
+    const targets = coreChangeTargets(request);
+    if (targets.length) this.emit({ revision: ++this.revision, targets });
+    return result;
+  };
+
+  replace(handler: CoreHandler): void {
+    this.handler = handler;
+    this.emit({ revision: ++this.revision, targets: ['*'], reset: true });
+  }
+
+  snapshotReset(): CoreChange {
+    return { revision: this.revision, targets: ['*'], reset: true };
+  }
+
+  onCoreChange(listener: (change: CoreChange) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private emit(change: CoreChange): void {
+    for (const listener of this.listeners) listener(change);
+  }
+}

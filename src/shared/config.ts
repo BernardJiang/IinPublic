@@ -45,6 +45,9 @@ export const CONFIG = {
     e2eUrlParam('e2e_place_max_blocks') || process.env.PLACE_CREATE_MAX_BLOCKS_EXCLUSIVE || '3',
     10,
   ),
+  /** A running app refetches the Place catalogue this often, so expired Places leave its list and
+   *  map (owner 2026-12-01; spec §4.2: only live Places are listed). E2E: `?e2e_place_catalogue_ms=`. */
+  PLACE_CATALOGUE_REFRESH_MS: parseInt(e2eUrlParam('e2e_place_catalogue_ms') || '600000', 10),
   GLOBAL_CHATROOM_ID: 'global',
   /** Non-geographic overflow family for Global participants who have no confirmed location. */
   GLOBAL_UNKNOWN_CHATROOM_ID: 'global-unknown',
@@ -64,8 +67,8 @@ export const CONFIG = {
 
   // Rate limiting
   RATE_LIMITS: {
-    TALK_SEND_DAILY: 10,
-    TALK_SEND_WEEKLY: 50,
+    TALK_SEND_DAILY: 1000,
+    TALK_SEND_WEEKLY: 7000,
     MESSAGE_PER_MINUTE: 60,
     BULK_SEND_DAILY: 5,
   },

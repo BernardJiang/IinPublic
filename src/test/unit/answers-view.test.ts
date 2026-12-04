@@ -5,7 +5,8 @@ import { resetAnswerHistoryForTests } from '../../web/ui/answer-history-storage'
 
 import { answerTalkMatchesQuery, applyMeAnswerFilter, buildAnswerItemModels, displayAnswersList, getAnswerDisplayText } from '../../web/ui/answers-view';
 import { longPress } from './helpers/long-press';
-import { bindGraphLinks, clearContactsFocus, clearMeFocus, getContactsFocus, getMeFocus, openMeFocus, tagFaceHtml } from '../../web/ui/graph-focus';
+import { bindGraphLinks, clearContactsFocus, clearMeFocus, getContactsFocus, getMeFocus, invalidateTagPopularity, openMeFocus, tagFaceHtml } from '../../web/ui/graph-focus';
+import { configureTagGraphView } from '../../web/ui/tag-graph-view';
 import {
   appendAutoUse,
   createEmptyExactChatbotMemoryState,
@@ -122,7 +123,6 @@ describe('answers view models', () => {
       getFlatAnswerHistory: () => ({ history: baseRecord }),
       escapeHtml: (value) => value,
       showTalkDetail: jest.fn(),
-      showPreferencesDialog: jest.fn(),
       showItemDetailsPopup: jest.fn(),
       getTalkContentKey: jest.fn(),
       text: (key) => uiText('en', key),
@@ -169,7 +169,6 @@ describe('answers view models', () => {
       }])),
       escapeHtml: (value) => value,
       showTalkDetail: jest.fn(),
-      showPreferencesDialog: jest.fn(),
       showItemDetailsPopup: jest.fn(),
       getTalkContentKey: jest.fn(),
       text: (key) => uiText('en', key),
@@ -229,7 +228,6 @@ describe('answers view models', () => {
       }),
       escapeHtml: (value) => value,
       showTalkDetail: jest.fn(),
-      showPreferencesDialog: jest.fn(),
       showItemDetailsPopup: jest.fn(),
       getTalkContentKey: jest.fn(),
       text: (key) => uiText('en', key),
@@ -289,7 +287,6 @@ describe('answers view models', () => {
       }),
       escapeHtml: (value) => value,
       showTalkDetail: jest.fn(),
-      showPreferencesDialog: jest.fn(),
       showItemDetailsPopup: jest.fn(),
       getTalkContentKey: jest.fn(),
       text: (key) => uiText('en', key),
@@ -409,7 +406,6 @@ describe('answers view models', () => {
       }),
       escapeHtml: (value) => value,
       showTalkDetail: jest.fn(),
-      showPreferencesDialog: jest.fn(),
       showItemDetailsPopup: jest.fn(),
       getTalkContentKey: jest.fn(),
       text: (key) => uiText('en', key),
@@ -454,7 +450,6 @@ describe('answers view models', () => {
       }),
       escapeHtml: (value) => value,
       showTalkDetail: jest.fn(),
-      showPreferencesDialog: jest.fn(),
       showItemDetailsPopup: jest.fn(),
       getTalkContentKey: jest.fn(),
       text: (key) => uiText('en', key),
@@ -506,7 +501,6 @@ describe('answers view models', () => {
       }),
       escapeHtml: (value) => value,
       showTalkDetail: jest.fn(),
-      showPreferencesDialog: jest.fn(),
       showItemDetailsPopup: jest.fn(),
       getTalkContentKey: jest.fn(),
       text: (key) => uiText('en', key),
@@ -566,7 +560,6 @@ describe('answers view models', () => {
         getFlatAnswerHistory: () => buildFlatHistory(count),
         escapeHtml: (value: string) => value,
         showTalkDetail: jest.fn(),
-        showPreferencesDialog: jest.fn(),
         showItemDetailsPopup: jest.fn(),
         getTalkContentKey: jest.fn(),
         text: (key: Parameters<typeof uiText>[1]) => uiText('en', key),
@@ -677,14 +670,33 @@ describe('answers view models', () => {
       expect(showTalkDetail).not.toHaveBeenCalled();
     });
 
-    it('preferences button works from the empty state too, exactly once', () => {
-      const showPreferencesDialog = jest.fn();
+    it('💬 Talk opens a self-answered own Talk as my answer, even on the draw that lists no senders', () => {
+      document.body.insertAdjacentHTML('beforeend', '<button id="me-talk-btn" disabled></button>');
+      const showTalkDetail = jest.fn();
+      const openTalkResponses = jest.fn();
+      const deps = baseDeps(1, { showTalkDetail, openTalkResponses }) as any;
+      const talkId = 'talk-answer-000';
+      deps.getMyTalks = () => ({ [talkId]: { role: 'created', title: 'Mine', fullTalk: { id: talkId } } });
+      displayAnswersList(deps);
+      const row = document.querySelector<HTMLElement>(`.answer-talk-item[data-talk-id="${talkId}"]`)!;
+      expect(row.dataset.hasSenders).toBe('0');
+      jest.useFakeTimers();
+      try {
+        longPress(row.querySelector('.qa-question')!);
+      } finally {
+        jest.useRealTimers();
+      }
+      document.getElementById('me-talk-btn')!.click();
+      expect(showTalkDetail).toHaveBeenCalledWith(talkId, expect.anything());
+      expect(openTalkResponses).not.toHaveBeenCalled();
+    });
+
+    it('puts no Preferences button inside the Me view (it is an AppBar icon)', () => {
       displayAnswersList({
         getMyTalks: () => ({}),
         getFlatAnswerHistory: () => ({}),
         escapeHtml: (value: string) => value,
         showTalkDetail: jest.fn(),
-        showPreferencesDialog,
         showItemDetailsPopup: jest.fn(),
         getTalkContentKey: jest.fn(),
         text: (key: Parameters<typeof uiText>[1]) => uiText('en', key),
@@ -693,8 +705,8 @@ describe('answers view models', () => {
         formatLanguage: () => 'English',
       } as any);
 
-      document.getElementById('view-preferences-btn')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      expect(showPreferencesDialog).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('#answers-content #view-preferences-btn')).toBeNull();
+      expect(document.querySelector('#answers-content .btn')).toBeNull();
     });
   });
 
@@ -709,7 +721,6 @@ describe('answers view models', () => {
         getFlatAnswerHistory: () => ({}),
         escapeHtml: (value: string) => value,
         showTalkDetail: jest.fn(),
-        showPreferencesDialog: jest.fn(),
         showItemDetailsPopup: jest.fn(),
         getTalkContentKey: jest.fn(),
         text: (key: Parameters<typeof uiText>[1]) => uiText('en', key),
@@ -1005,7 +1016,6 @@ describe('Me rows lead through the graph (owner design 2026-10-25)', () => {
     getFlatAnswerHistory: () => history,
     escapeHtml: (value: string) => value,
     showTalkDetail: jest.fn(),
-    showPreferencesDialog: jest.fn(),
     showItemDetailsPopup: jest.fn(),
     getTalkContentKey: jest.fn(),
     text: (key: Parameters<typeof uiText>[1]) => uiText('en', key),
@@ -1050,6 +1060,34 @@ describe('Me rows lead through the graph (owner design 2026-10-25)', () => {
     expect(jazz.querySelector('[data-testid="answer-people"]')).toBeNull();
     jazz.click();
     expect(opened).toBe(false);
+  });
+
+  it('a tag row shows its popularity (#rank · ✕ passes) after 👥, as on Talks (OPEN-113, spec §6.1b)', () => {
+    // Phone check 2026-11-25: Me rows showed 👥 but never the rank; the face was drawn without Talk ids.
+    const tagTalk = { id: 'tag-pizza', type: 'tag', title: 'Pizza', questions: [{ id: 'q_0', text: 'Pizza', answers: [{ id: 'm', text: 'Pizza', isMatch: true }] }] };
+    configureTagGraphView({
+      graphInput: () => ({
+        currentUserId: 'me',
+        incoming: [],
+        myTalks: { 'tag-pizza': { role: 'created', likesTag: true, fullTalk: tagTalk } },
+        exchanges: {
+          a: { peerId: 'ann', peerName: 'ann', talkId: 'tag-pizza', type: 'tag', title: 'Pizza', outcome: 'match' },
+          b: { peerId: 'ben', peerName: 'ben', talkId: 'tag-pizza', type: 'tag', title: 'Pizza', outcome: 'mismatch' },
+        },
+      }),
+      t: (key) => key,
+    });
+    invalidateTagPopularity();
+    try {
+      displayAnswersList(deps(tagHistory('Pizza', 'tag-pizza', true)) as any);
+      const pizza = document.querySelector<HTMLElement>('.answer-talk-item[data-talk-id="tag-pizza"]')!;
+      const popularity = pizza.querySelector<HTMLElement>('[data-testid="tag-popularity"]');
+      expect(popularity?.textContent).toBe('#1 · ✕ 1');
+      expect(popularity?.dataset.rank).toBe('1');
+    } finally {
+      invalidateTagPopularity();
+      configureTagGraphView({ graphInput: () => ({ currentUserId: '', incoming: [], myTalks: {}, exchanges: {} }), t: (key) => key });
+    }
   });
 
   it('a passed tag shows ✕ and can be liked again from the AppBar; a liked one can be passed', () => {
@@ -1115,7 +1153,7 @@ describe('Me focus: a person page or a Talks tag shows only its answers (graph-f
     displayAnswersList({
       getMyTalks: () => ({}),
       getFlatAnswerHistory: () => ({ ...tag('Pizza', 'tag-pizza', true), ...tag('Horror', 'tag-horror', false), ...tag('Jazz', 'tag-jazz', true) }),
-      escapeHtml: (value: string) => value, showTalkDetail: jest.fn(), showPreferencesDialog: jest.fn(), showItemDetailsPopup: jest.fn(),
+      escapeHtml: (value: string) => value, showTalkDetail: jest.fn(), showItemDetailsPopup: jest.fn(),
       getTalkContentKey: jest.fn(), text: (key: Parameters<typeof uiText>[1]) => uiText('en', key),
       formatDate: () => 'date', formatType: () => 'Tag', formatLanguage: () => 'English',
     } as any);

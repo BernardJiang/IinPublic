@@ -4,6 +4,26 @@ The production service is one long-running Node.js process. It serves the web
 client, the Express API, Socket.IO, the Gun relay, health checks, and optional
 native-app download links from one HTTPS origin.
 
+## Release procedure (one command)
+
+```bash
+npm run release                 # full release
+npm run release -- --no-deploy  # tests + bump + builds + phones only; nothing pushed or deployed
+npm run release -- --no-android # skip the real-phone step (warns; owner's call)
+```
+
+Name two phones first: `RELEASE_ANDROID_SERIALS=<s1>,<s2>` in the environment or `.env.local`
+(their IinPublic app data is cleared).
+
+`scripts/release.sh` stops at the first failure: preflight (clean tree, HEAD contains
+`origin/dev`, signing secrets, both phones on adb, VPS on `dev` with no tracked edits) → `npm run test:all` (must
+pass) → `npm version patch` + commit `release: <v>` → `build:production` → signed `.aab` and
+`.apk` (verified `CN=IinPublic`, versionName = `<v>`) → real-phone release smoke on the two
+phones with the debug APK of `<v>` (`docs/testing/journey-coverage.md`, "Release smoke") → push `HEAD:dev`, branch and tag `v<v>` →
+VPS fast-forward, stop service, `npm ci`, `build:production`, start → `/api/downloads` reports
+`<v>` and the APK is published. Artifacts: `dist/release/<v>/`. Upload the `.aab` to Play
+Console by hand.
+
 ## Local production check
 
 ```bash
@@ -202,16 +222,25 @@ device installed from — a sideloaded user and a Play Store user find and
 talk to each other exactly like any other two devices. The channel only
 affects how one phone installs the app, never who it can reach afterward.
 
-**Decision: Play Store becomes the one primary Android channel.** The
-website's `/downloads` page keeps offering the `.apk`, but only as a
-secondary "direct install" option (testers, anyone who can't use Play) —
-not the path ordinary users are steered toward. Revisit this default if
-Play rejection/review risk, F-Droid-style distribution, or a real
-sideload-only user base ever makes a second first-class channel worth the
-cost below. Not yet implemented: no copy change has been made to the
-`/downloads` page or its banners to actually reflect "Play is primary" —
-this section records the decision; the messaging update is a separate,
-still-open task.
+**Decision (owner, 2026-11-24): every release ships both.** `npm run release` uploads the
+signed `.apk` to the VPS's `public/downloads/` and `/api/downloads` offers it in the same release
+as the `.aab` goes to Play Console (by hand); step 9 fails if the APK is not offered. This replaces
+the 2026-09-28 decision that forced `android: null` (Play only).
+
+**Decision (owner, 2026-11-25, OPEN-115): the website offers Play's own signed APK.** Google
+signs a universal APK from each uploaded bundle with the Play app signing key, so the website
+copy and the Play copy carry one certificate and update each other. `npm run release` still
+builds and checks our own `.apk` but no longer publishes it. After the `.aab` upload: Play
+Console → App bundle explorer → the version → Downloads → "Signed, universal APK" (saves as
+`~/Downloads/<versionCode>.apk`), then `npm run release:website-apk` (`--dry-run` checks only;
+pass a path for another file). The Play app signing certificate's SHA-256 is public and fixed, so
+it is in the script (`75:18:82:C3:…:F3:C0`, copy in `secrets/certificates/deployment_cert.der`;
+`PLAY_APP_SIGNING_CERT_SHA256` overrides it). The script refuses an APK signed with any other
+certificate, of another package or version, or not 16 KB aligned, then
+publishes it and checks `/api/downloads` offers it. Phones that installed the website APK signed
+with our keystore (1.0.286, 2026-11-24) cannot update to it: they move once by plan B below.
+Fetching the APK with the Play Developer API (`generatedapks`) would need a service account; not
+set up. Plans A and B remain the alternatives.
 
 **Backup plan A — separate `applicationId` for the sideload build**, if
 true side-by-side coexistence on one device is ever wanted (e.g.

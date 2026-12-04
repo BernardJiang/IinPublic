@@ -1,0 +1,70 @@
+import type { User } from '../../shared/types';
+
+const CACHED_USER_STORAGE = 'iinpublic_cached_user_v1';
+export const DEVICE_LOCAL_CACHED_USER_PATH = 'device-local/cached-user';
+
+type StoragePort = Pick<Storage, 'getItem' | 'setItem'>;
+
+export interface StartupSessionRuntimePorts {
+  storage: StoragePort;
+  durableMirrorReady(): boolean;
+  readMirror(path: string): Promise<unknown>;
+  writeMirror(path: string, value: unknown): Promise<unknown>;
+  now?(): number;
+}
+
+/** Owns startup serialization and the crash-resistant local session cache. */
+export class StartupSessionRuntime {
+  constructor(private readonly ports: StartupSessionRuntimePorts) {}
+
+  async initializeOnce<T>(nativeNodePresent: boolean, initialize: () => Promise<T>): Promise<T> {
+    if (!nativeNodePresent && typeof navigator !== 'undefined' && navigator.locks) {
+      return navigator.locks.request('iinpublic-device-user-initialization', initialize);
+    }
+    return initialize();
+  }
+
+  async readNewestCachedUser(expectedUserId: string): Promise<User | null> {
+    let mirrored: string | null = null;
+    if (this.ports.durableMirrorReady()) {
+      try {
+        const node = await this.ports.readMirror(DEVICE_LOCAL_CACHED_USER_PATH);
+        mirrored = node && typeof node === 'object' && typeof (node as { json?: unknown }).json === 'string'
+          ? (node as { json: string }).json
+          : null;
+      } catch { /* local cache remains usable */ }
+    }
+    let local: string | null = null;
+    try { local = this.ports.storage.getItem(CACHED_USER_STORAGE); } catch { /* storage blocked */ }
+    const newest = this.cachedAt(mirrored) > this.cachedAt(local) ? mirrored : local;
+    if (newest && newest !== local) {
+      try { this.ports.storage.setItem(CACHED_USER_STORAGE, newest); } catch { /* best effort */ }
+    }
+    return this.parseCachedUser(expectedUserId, newest);
+  }
+
+  writeCachedUser(user: User): void {
+    if (!user?.id || typeof user.stageName !== 'string' || !user.stageName) return;
+    const json = JSON.stringify({ ...user, cachedAt: this.ports.now?.() ?? Date.now() });
+    try { this.ports.storage.setItem(CACHED_USER_STORAGE, json); } catch { /* best effort */ }
+    if (this.ports.durableMirrorReady()) {
+      void this.ports.writeMirror(DEVICE_LOCAL_CACHED_USER_PATH, { json }).catch(() => undefined);
+    }
+  }
+
+  private cachedAt(raw: string | null): number {
+    try { return raw ? Number(JSON.parse(raw)?.cachedAt) || 0 : -1; } catch { return -1; }
+  }
+
+  private parseCachedUser(expectedUserId: string, raw: string | null): User | null {
+    try {
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      delete parsed.cachedAt;
+      if (!parsed || parsed.id !== expectedUserId || typeof parsed.stageName !== 'string' || !parsed.stageName) return null;
+      if (typeof parsed.createdAt === 'string') parsed.createdAt = new Date(parsed.createdAt);
+      if (typeof parsed.lastActive === 'string') parsed.lastActive = new Date(parsed.lastActive);
+      return parsed as User;
+    } catch { return null; }
+  }
+}

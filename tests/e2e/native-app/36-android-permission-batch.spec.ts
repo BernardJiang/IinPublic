@@ -21,6 +21,8 @@ import {
   isAndroidDeviceReady,
   launchAndroidUserViaAdb,
   resetAndroidAppData,
+  androidFocusedWindow as focusedWindow,
+  dismissAndroidCompatWarning,
   type AndroidUser,
 } from './helpers/native-app-android';
 import { resolveAndroidMatrixDevices } from './helpers/android-device-config';
@@ -60,12 +62,6 @@ async function adb(serial: string, ...args: string[]): Promise<string> {
   return stdout;
 }
 
-async function focusedWindow(serial: string): Promise<string> {
-  const dump = await adb(serial, 'shell', 'dumpsys', 'window');
-  const lines = dump.split('\n').filter((l) => /mCurrentFocus=/.test(l));
-  return (lines.find((l) => !/mCurrentFocus=null/.test(l)) ?? lines[0] ?? '').trim();
-}
-
 async function dialogMessage(serial: string): Promise<string> {
   await adb(serial, 'shell', 'uiautomator', 'dump', '/sdcard/iinpublic-ui.xml');
   const xml = await adb(serial, 'shell', 'cat', '/sdcard/iinpublic-ui.xml');
@@ -99,6 +95,11 @@ async function firstLaunchAllowingAll(serial: string): Promise<number> {
   const quietUntil = (): number => Date.now() + 8_000;
   let deadline = quietUntil();
   while (Date.now() < deadline) {
+    // Not a permission dialog: the debug build's 16 KB warning, which would time the sheet out.
+    if (await dismissAndroidCompatWarning(serial).catch(() => false)) {
+      deadline = quietUntil();
+      continue;
+    }
     if (PERMISSION_DIALOG.test(await focusedWindow(serial).catch(() => ''))) {
       const message = await dialogMessage(serial);
       expect(await tapById(serial, ALLOW_IDS), 'no Allow button on a permission dialog').toBe(true);

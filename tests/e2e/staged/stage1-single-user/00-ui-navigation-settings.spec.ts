@@ -10,6 +10,7 @@ import { webBaseURL } from '../../helpers/ports';
 import { version as APP_VERSION } from '../../../../package.json';
 import { openSettingsSection, backToSettingsMenu, SETTINGS_SECTION } from '../../helpers/settings-nav';
 import { openCurrentChatroom } from '../../helpers/chatroom-nav';
+import { clickAppBarActionAt } from '../../helpers/list-row-actions';
 
 test.describe('UI navigation and settings shell', () => {
   test.describe.configure({ retries: 0 });
@@ -56,9 +57,8 @@ test.describe('UI navigation and settings shell', () => {
     await expect(p.locator('#top-header #create-custom-chatroom-btn')).toBeVisible();
     await expect(p.locator('#create-custom-chatroom-btn')).toHaveAttribute('title', 'New Room');
     await expect(p.locator('#top-header #return-home-btn')).toBeHidden();
-    // Nearby's people are on this list, so Broadcast is here too (owner, 2026-10-24).
-    await expect(p.locator('#top-header #broadcast-talk-btn')).toBeVisible();
-    await expect(p.locator('#broadcast-talk-btn .app-bar-btn-icon')).toHaveText('📣');
+    // Talk exchange is automatic (OPEN-112): there is no Broadcast button.
+    await expect(p.locator('#broadcast-talk-btn')).toHaveCount(0);
     await expect(p.locator('body')).not.toContainText('Uses talks from Talks OUT');
     // A fresh user boots straight into Nearby, so there is no Return Home action to show.
     await expect(p.locator('#chatrooms-stats-strip')).toHaveCount(0);
@@ -81,18 +81,20 @@ test.describe('UI navigation and settings shell', () => {
     await p.locator('.nav-btn[data-view="contacts"]').click();
     await afterNav();
     await expect(p.locator('#header-title')).toBeEmpty();
-    // The row-count header line now merges into the stats strip (§AA) instead of a
-    // separate #contacts-status-text element.
-    await expect(p.locator('#contacts-stats-strip')).toBeVisible();
-    await expect(p.locator('#contacts-stats-strip')).toContainText('0 contacts from exchanged talks');
+    // No stats line inside the view (owner, 2026-11-16): the AppBar's links line carries the
+    // scope's numbers, and a fresh account has none to link to.
+    await expect(p.locator('#contacts-stats-strip')).toHaveCount(0);
+    await expect(p.locator('[data-testid="contacts-product-promise"]')).toHaveCount(0);
+    await expect(p.locator('#status-bar-links')).toBeHidden();
     await expect(p.locator('#contacts-view .status-bar')).toHaveCount(0);
     await expect(p.locator('.contacts-action-bar')).toBeVisible();
 
     await p.locator('.nav-btn[data-view="talks"]').click();
     await afterNav();
     await expect(p.locator('#header-title')).toBeEmpty();
-    await expect(p.locator('#talks-stats-strip')).toBeVisible();
-    await expect(p.locator('#talks-stats-strip')).toContainText(/incoming|Incoming/);
+    await expect(p.locator('#talks-stats-strip')).toHaveCount(0);
+    await expect(p.locator('#talks-count-in')).toHaveText(/^\d+$/);
+    await expect(p.locator('#talks-count-out')).toHaveText(/^\d+$/);
     await expect(p.locator('#talks-view .status-bar')).toHaveCount(0);
     await expect(p.locator('.talks-action-bar')).toBeVisible();
     await expect(p.locator('#create-talk-btn-talks')).toHaveCount(0);
@@ -106,7 +108,7 @@ test.describe('UI navigation and settings shell', () => {
     await afterNav();
     await expect(p.locator('#header-title')).toBeEmpty();
     await expect(p.locator('#me-status-text')).toBeVisible();
-    await expect(p.locator('#me-status-text')).toContainText('Answered question history');
+    await expect(p.locator('#me-status-text')).toContainText('My answers');
     await expect(p.locator('#me-view .status-bar')).toHaveCount(0);
     await expect(p.locator('#me-view')).toBeVisible();
     await expect(p.locator('#answers-content')).toBeVisible();
@@ -257,7 +259,7 @@ test.describe('UI navigation and settings shell', () => {
     await expect(p.locator('#back-to-chatrooms')).toHaveAttribute('title', '返回');
     await p.locator('#back-to-chatrooms').click();
     await afterNav();
-    await p.locator('#create-custom-chatroom-btn').click();
+    await clickAppBarActionAt(p, '#create-custom-chatroom-btn');
     const createRoomModal = p.locator('#create-custom-chatroom-form').locator('xpath=..');
     await expect(createRoomModal).toContainText('新建聊天室');
     await expect(createRoomModal).toContainText('创建社区或商业房间');
@@ -269,26 +271,8 @@ test.describe('UI navigation and settings shell', () => {
     await p.locator('#cancel-custom-room-btn').click();
     // The custom-room rename dialog was retired with the owner/role model (74f437d8), so there
     // is no rename modal left to check for Chinese copy.
-    await p.evaluate(() => {
-      const ui = (window as any).__iinpublic_app?.getApp?.()?.uiManager;
-      void ui.confirmBroadcastAudience([{
-        talkId: 'preview-zh',
-        title: 'Preview Talk',
-        totalCandidates: 2,
-        eligibleReceivers: 1,
-        rejectedByCounts: { intake_language: 1, blocked_user: 1 },
-        eligibleReceiverNames: ['Ming'],
-        rejectedReceiverDetails: [{ name: 'Lin', rejectedBy: ['intake_language', 'blocked_user'] }],
-        supportExcludedCount: 1,
-      }]);
-    });
-    await expect(p.locator('[data-testid="broadcast-preamble-modal"]')).toContainText('检查广播接收对象');
-    await expect(p.locator('[data-testid="broadcast-preamble-modal"]')).toContainText('不接受该语言');
-    await expect(p.locator('[data-testid="broadcast-preamble-modal"]')).toContainText('已被用户屏蔽');
-    await expect(p.locator('[data-testid="broadcast-preamble-modal"]')).toContainText('接收对象：Ming');
-    await expect(p.locator('[data-testid="broadcast-preamble-modal"]')).toContainText('已跳过：Lin');
-    await expect(p.locator('[data-testid="broadcast-preamble-modal"]')).toContainText('TechSupport 支持频道不参与普通广播');
-    await p.locator('[data-testid="broadcast-preamble-cancel"]').click();
+    // The broadcast-audience dialog was unreachable once every broadcast became automatic
+    // (OPEN-112) and is removed (OPEN-112 b); no Chinese copy to check there.
     await p.locator('.nav-btn[data-view="contacts"]').click();
     await afterNav();
     await expect(p.locator('#contacts-filter-relation option[value="all"]')).toHaveText('全部关系');
@@ -428,7 +412,6 @@ test.describe('UI navigation and settings shell', () => {
     await expect(p.locator('#reply-filter-query')).toHaveAttribute('placeholder', '昵称或话题');
     await expect(p.locator('#talks-out-sort-order option[value="weighted"]')).toHaveText('加权表现');
     await expect(p.locator('#reply-filter-language option[value="zh"]')).toHaveText('中文');
-    await expect(p.locator('#talks-stats-strip')).toContainText('统计：');
     // Actionable starter Talk onboarding (dev.codex, 2026-09-27): a genuinely fresh account with
     // no talk history at all now shows the starter template shelf here instead of the old plain
     // "no talks yet" message (talksNoTalks) — that older text only shows once the account has SOME
@@ -460,7 +443,7 @@ test.describe('UI navigation and settings shell', () => {
     // The broadcast toggle is a real checkbox now — its localized label lives in the
     // wrapping badge's title attribute, not visible text.
     await expect(localizedRow.locator('.talk-icon-badge')).toHaveAttribute('title', '广播开启');
-    await expect(p.locator('#talks-stats-strip')).toContainText('1 个发出');
+    await expect(p.locator('#talks-count-out')).toHaveText('1');
     await p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.uiManager?.showTalkEditorDialog());
     await expect(p.locator('#talk-editor-modal')).toContainText('创建话题');
     await expect(p.locator('#talk-editor-modal')).toContainText('话题标题');
@@ -805,7 +788,7 @@ test.describe('UI navigation and settings shell', () => {
 
     await p.locator('.nav-btn[data-view="chatrooms"]').click();
     await afterNav();
-    await p.locator('#create-custom-chatroom-btn').click();
+    await clickAppBarActionAt(p, '#create-custom-chatroom-btn');
     await p.locator('#custom-room-type').selectOption('business');
     await p.locator('#custom-room-business-headline').fill(headline);
     await p.locator('#custom-room-name').fill(roomName);

@@ -22,6 +22,7 @@ import {
   type ThreeBrowsers,
 } from '../../helpers/talks-matching-browsers';
 import { openCurrentChatroom } from '../../helpers/chatroom-nav';
+import { dismissNotificationOverlays } from '../../helpers/durable-ui';
 
 async function getMyTalkIdByTitle(page: Page, title: string): Promise<string> {
   return page.evaluate((needle) => {
@@ -184,7 +185,7 @@ test.describe('Chatrooms and Talks UI regressions', () => {
     contextJerry = jerry.context;
     pageJerry = jerry.page;
 
-    await createSimpleFlowTalk(pageTom, copiedTitle, 'Yes copy me', 'No thanks', { sendToChatroom: false });
+    await createSimpleFlowTalk(pageTom, copiedTitle, 'Yes copy me', 'No thanks', { isPublic: false });
     await broadcastFromChatroom(pageTom, 1);
 
     await pageJerry.click('.nav-btn[data-view="talks"]');
@@ -212,14 +213,18 @@ test.describe('Chatrooms and Talks UI regressions', () => {
     const copiedBadge = () => copiedCheckbox().locator('xpath=ancestor::label[contains(@class,"talk-icon-badge")]');
     const copiedOut = pageJerry.locator('.talk-list-item[data-role="copied"]').filter({ hasText: copiedTitle }).first();
     await expect(copiedOut).toBeVisible({ timeout: 30_000 });
-    await expect(copiedOut).toHaveClass(/talk-broadcast-enabled/);
+    // A copy stays as received — private — until its copier switches it on (OPEN-112).
+    await expect(copiedOut).toHaveClass(/talk-broadcast-disabled/);
     await expect(copiedOut.locator('.talk-badge-broadcast-enabled, .talk-badge-broadcast-disabled')).toHaveCount(0);
     // The broadcast toggle is a real checkbox now (unified with the tag pill's own checkbox) —
     // its label lives in the wrapping badge's title attribute, not visible text.
-    await expect(copiedBadge()).toHaveAttribute('title', 'Broadcast On');
-    await expect(copiedCheckbox()).toBeChecked();
+    await expect(copiedBadge()).toHaveAttribute('title', 'Broadcast Off');
+    await expect(copiedCheckbox()).not.toBeChecked();
     await expect(copiedOut.locator('.edit-talk-btn')).toHaveCount(0);
 
+    await toggleCheckboxWithRetry(pageJerry, copiedId, 'check');
+    await expect(copiedOut).toHaveClass(/talk-broadcast-enabled/);
+    await expect(copiedBadge()).toHaveAttribute('title', 'Broadcast On');
     await toggleCheckboxWithRetry(pageJerry, copiedId, 'uncheck');
     await expect(copiedOut).toHaveClass(/talk-broadcast-disabled/);
     await expect(copiedBadge()).toHaveAttribute('title', 'Broadcast Off');
@@ -250,9 +255,9 @@ test.describe('Chatrooms and Talks UI regressions', () => {
     expect(await pageJerry.evaluate(() => localStorage.getItem('copyTalkAutoSave'))).not.toBe('false');
 
     await createSimpleFlowTalk(pageTom, answeredTitle, 'Match without copy', 'Skip without copy', {
-      sendToChatroom: false,
+      isPublic: false,
     });
-    await createSimpleFlowTalk(pageTom, copiedTitle, 'Match with copy', 'Skip with copy', { sendToChatroom: false });
+    await createSimpleFlowTalk(pageTom, copiedTitle, 'Match with copy', 'Skip with copy', { isPublic: false });
     await broadcastFromChatroom(pageTom, 2);
 
     const roleOf = (title: string) => pageJerry!.evaluate((t) => {
@@ -271,6 +276,9 @@ test.describe('Chatrooms and Talks UI regressions', () => {
     const incomingCopy = pageJerry.locator('.talk-list-item[data-role="incoming"]').filter({ hasText: copiedTitle }).first();
     await expect(incomingCopy).toBeVisible({ timeout: 30_000 });
     const toggle = incomingCopy.locator('[data-testid="talk-copy-toggle"]');
+    // The "Match!" toast from the answer above stays until tapped, and since the stats strip left
+    // the Talks tab (2026-11-16) it sits over this row's toggle.
+    await dismissNotificationOverlays(pageJerry);
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
     expect(await roleOf(copiedTitle)).toBe('copied');
@@ -311,7 +319,7 @@ test.describe('Chatrooms and Talks UI regressions', () => {
     contextJerry = jerry.context;
     pageJerry = jerry.page;
 
-    await createSimpleFlowTalk(pageTom, ignoredTitle, 'Yes please', 'Ignore this copy', { sendToChatroom: false });
+    await createSimpleFlowTalk(pageTom, ignoredTitle, 'Yes please', 'Ignore this copy', { isPublic: false });
     await broadcastFromChatroom(pageTom, 1);
     await openIncomingTalkModal(pageJerry, ignoredTitle);
     await pageJerry

@@ -23,14 +23,21 @@
  * UI build-id should not block the node from serving) if they don't match.
  *
  * Run via `npm run build:embedded` (after build:web + build:server).
+ *
+ * The stamp also carries `sourceHash` (scripts/source-fingerprint.cjs): the hash of the build inputs
+ * when the stamp is written. Run it right after the builds; sources edited between a build and its
+ * stamp are not detected.
  */
 const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
 
 const repoRoot = path.resolve(__dirname, '..');
+const buildOutputRoot = process.env.IINPUBLIC_BUILD_OUTPUT ? path.resolve(process.env.IINPUBLIC_BUILD_OUTPUT) : path.join(repoRoot, 'dist');
 
 function resolveBuildId() {
+  const qualificationCommit = process.env.IINPUBLIC_QUALIFICATION_COMMIT;
+  if (qualificationCommit && /^[a-f0-9]{40,64}$/.test(qualificationCommit)) return qualificationCommit.slice(0, 12);
   try {
     const sha = execSync('git rev-parse --short HEAD', { cwd: repoRoot, stdio: ['ignore', 'pipe', 'ignore'] })
       .toString()
@@ -69,15 +76,24 @@ function writeStamp(targetDir, label) {
   return true;
 }
 
+// The content of every build input as built (OPEN-121 follow-on): a test run compares it with the
+// sources it is about to test, since a commit hash says nothing about a dirty worktree.
+const { computeSourceFingerprint } = require('./source-fingerprint.cjs');
+const source = computeSourceFingerprint(repoRoot);
+
 const stamp = {
   buildId: resolveBuildId(),
   builtAt: resolveBuiltAt(),
+  sourceHash: source.sourceHash,
+  sourceFiles: source.files,
+  sourceDirty: source.dirty,
+  commit: source.commit,
 };
 
-const webOk = writeStamp(path.join(repoRoot, 'dist', 'web'), 'dist/web');
+const webOk = writeStamp(path.join(buildOutputRoot, 'web'), 'dist/web');
 // Matches src/server/tsconfig.json outDir (../../dist/server) + rootDir (src),
 // so src/server/index.ts -> dist/server/server/index.js.
-const serverOk = writeStamp(path.join(repoRoot, 'dist', 'server', 'server'), 'dist/server/server');
+const serverOk = writeStamp(path.join(buildOutputRoot, 'server', 'server'), 'dist/server/server');
 
 if (!webOk || !serverOk) {
   console.error('[stamp-build-id] one or both build outputs are missing — run build:web and build:server first.');

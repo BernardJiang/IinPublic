@@ -17,6 +17,8 @@ import {
   STARTER_CONTACTS_DISABLED_KEY,
   adoptLikedStarterTag,
   findStarterTalk,
+  incomingSortTime,
+  placeInStarterSlot,
   starterSeedsFor,
 } from '../../web/ui/starter-talk-seeds';
 import { getMyTalks, setMyTalks } from '../../web/ui/my-talks-storage';
@@ -77,11 +79,38 @@ describe('starter interest tags', () => {
     expect(starterSeedsFor('u3', 'en', fresh).clusters).toHaveLength(0);
   });
 
+  it('an identity still on the demo contacts gets the tags even with Talks of its own (enrolled before them)', () => {
+    // Demo contacts were enrolled while the identity was new; the starter tag version came later.
+    localStorage.setItem('iinpublic_starter_contacts_v1:u4', JSON.stringify({ activeIds: ['flow-guide'] }));
+    const madeTalks = { ...fresh, myTalks: { liked: { role: 'copied' } as any } };
+    const { clusters } = starterSeedsFor('u4', 'en', madeTalks);
+    expect(clusters.filter((cluster) => cluster.starterContactId === STARTER_TAGS_CONTACT_ID)).toHaveLength(EN.length);
+  });
+
   it('gives way to the same tag sent by a real person, so answering reaches them', () => {
     const hiking = starterTagTalk(EN[0]!);
     const { clusters } = starterSeedsFor('u1', 'en', { ...fresh, incoming: [{ identityKey: hiking.id }] });
     expect(clusters.some((cluster) => cluster.identityKey === hiking.id)).toBe(false);
     expect(findStarterTalk(clusters, hiking.id, hiking.id)).toBeNull();
+  });
+
+  it("puts a person's copy of a starter tag in that tag's place, so a Like below it passes it", () => {
+    const tag = EN[3]!;
+    const talk = starterTagTalk(tag);
+    const personRow = { identityKey: talk.id, updatedAt: new Date().toISOString(), senders: { p1: { senderId: 'p1' } } };
+    const { clusters, slots } = starterSeedsFor('u1', 'en', { ...fresh, incoming: [personRow] });
+    const placed = placeInStarterSlot(personRow, slots);
+    expect(placed.starterSlot).toBe(true);
+    expect(placed.starterGroup.id).toBe(tag.group.id);
+    expect(placed.starterContactId).toBeUndefined(); // still the person's row: answering reaches them
+    // Sorts between the starter tags before and after it in the catalog, not at the top by date.
+    const before = clusters.find((cluster) => cluster.starterTagId === EN[2]!.id);
+    const after = clusters.find((cluster) => cluster.starterTagId === EN[4]!.id);
+    expect(incomingSortTime(placed)).toBeLessThan(incomingSortTime(before));
+    expect(incomingSortTime(placed)).toBeGreaterThan(incomingSortTime(after));
+    // Answered, or not a starter tag: left as it is.
+    expect(placeInStarterSlot({ ...personRow, isAnswered: true }, slots).starterSlot).toBeUndefined();
+    expect(placeInStarterSlot({ identityKey: 'other' }, slots).starterSlot).toBeUndefined();
   });
 
   it("adopts a liked starter copy as the user's own Talk with the same identity key", () => {
@@ -148,5 +177,23 @@ describe('starter interest tags', () => {
     }
     (document.querySelector('[data-testid="walkthrough-close-btn"]') as HTMLElement).click();
     expect(openStarterTalks).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('isStarterTagContent (2026-11-21)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const tags = require('../../shared/starter-tags');
+  it("is a starter tag by content: the list's Talk, or a person's copy of it, in either language", () => {
+    for (const language of ['en', 'zh']) {
+      const entry = tags.starterTagsFor(language)[3];
+      const own = tags.starterTagTalk(entry);
+      const personCopy = { ...tags.detachStarterTagTalk(own, { id: 'cy', name: 'Cy' }), id: 'cy-talk-1', createdAt: '2026-11-21T00:00:00.000Z' };
+      expect(tags.isStarterTagContent(own)).toBe(true);
+      expect(tags.isStarterTagTalk(personCopy)).toBe(false);
+      expect(tags.isStarterTagContent(personCopy)).toBe(true);
+    }
+    const other = { ...tags.starterTagTalk(tags.starterTagsFor('en')[0]), starterContactId: undefined };
+    other.questions = [{ ...other.questions[0], text: 'Underwater basket weaving', answers: other.questions[0].answers.map((a: any) => (a.isMatch ? { ...a, text: 'Underwater basket weaving' } : a)) }];
+    expect(tags.isStarterTagContent(other)).toBe(false);
   });
 });

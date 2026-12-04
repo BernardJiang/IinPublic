@@ -18,7 +18,8 @@
  *   const diary = await bridge.getPrivate('diary');
  */
 
-import type { CoreRequest, CoreResponse } from '../../core/protocol';
+import { isSerialCoreRequest, SERIAL_CORE_REQUEST_TIMEOUT_MS, type CoreRequest, type CoreResponse } from '../../core/protocol';
+import type { CoreChange, CoreChangeSource } from '../../core/core-runtime';
 import type { GunRpcTransport } from './remote-gun';
 
 export type GunPair = { pub: string; priv: string; epub: string; epriv: string };
@@ -29,7 +30,7 @@ type PendingRequest = {
   timer: ReturnType<typeof setTimeout>;
 };
 
-export class GunBridge {
+export class GunBridge implements CoreChangeSource {
   private worker: Worker | MessagePort | null = null;
   private sharedWorker: SharedWorker | null = null;
   private closed = false;
@@ -49,6 +50,7 @@ export class GunBridge {
   private readonly peerListeners: Array<() => void> = [];
   private readonly closeListeners: Array<() => void> = [];
   private readonly collectionListeners = new Set<(collection: string) => void>();
+  private readonly coreChangeListeners = new Set<(change: CoreChange) => void>();
   private hubPeerSeen = false;
   private nextId = 1;
   private nextSubId = 1;
@@ -108,6 +110,8 @@ export class GunBridge {
       if (this.loginPair) await this.sendRaw('login', { pair: this.loginPair });
       if (this.authPair) await this.sendRaw('gunRpc', { op: 'auth', pair: this.authPair });
       for (const { type, payload } of this.subscriptionRequests.values()) await this.sendRaw(type, payload);
+      const change: CoreChange = { revision: 0, targets: ['*'], reset: true };
+      for (const listener of this.coreChangeListeners) listener(change);
       for (const listener of this.collectionListeners) listener('*');
     })();
     void this.recovery.catch((error) => this.fail(error));
@@ -123,8 +127,16 @@ export class GunBridge {
     }
     if (msg.type === 'core-reset') { this.recover(); return; }
     if (msg.type === 'core-error') { this.fail(new Error(msg.error)); return; }
-    if (msg.type === 'core-collection-changed') {
-      for (const listener of this.collectionListeners) listener(msg.collection);
+    if (msg.type === 'core-change') {
+      const change = msg.change as CoreChange;
+      for (const listener of this.coreChangeListeners) listener(change);
+      for (const target of change.targets ?? []) {
+        if (target === '*') for (const listener of this.collectionListeners) listener('*');
+        else if (target === 'exchangeState') for (const listener of this.collectionListeners) listener('exchangeState');
+        else if (target.startsWith('collection:')) {
+          for (const listener of this.collectionListeners) listener(target.slice('collection:'.length));
+        }
+      }
       return;
     }
 
@@ -167,12 +179,14 @@ export class GunBridge {
 
   private sendRaw(type: string, payload?: any): Promise<any> {
     if (this.closed || !this.worker) return Promise.reject(new Error('Device core bridge is closed'));
+    // A serial core request waits its turn behind the others; it is slow, not lost (protocol.ts).
+    const timeoutMs = type === 'core' && payload && isSerialCoreRequest(payload) ? SERIAL_CORE_REQUEST_TIMEOUT_MS : 45_000;
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`Device core request timed out: ${type}`));
-      }, 45_000);
+        reject(new Error(`Device core request timed out: ${type === 'core' ? payload?.name ?? type : type}`));
+      }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       try { this.worker!.postMessage({ id, type, payload }); }
       catch (error) { clearTimeout(timer); this.pending.delete(id); reject(error); }
@@ -235,6 +249,11 @@ export class GunBridge {
   onCoreCollectionChanged(listener: (collection: string) => void): () => void {
     this.collectionListeners.add(listener);
     return () => this.collectionListeners.delete(listener);
+  }
+
+  onCoreChange(listener: (change: CoreChange) => void): () => void {
+    this.coreChangeListeners.add(listener);
+    return () => this.coreChangeListeners.delete(listener);
   }
 
   isClosed(): boolean { return this.closed; }

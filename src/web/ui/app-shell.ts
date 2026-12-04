@@ -33,10 +33,17 @@ export function renderAppShell(
             <div class="header-title" id="header-title"></div>
             <div class="header-status" id="header-status" style="display: none;">
               <div class="header-user-info" id="header-user-info"></div>
-              <span class="header-status-text" id="status-bar-text" data-header-status-view="chatrooms">Connecting...</span>
-              <span class="header-status-text" id="me-status-text" data-header-status-view="me" hidden>Answered question history</span>
-              <span class="header-status-text" id="settings-status-text" data-header-status-view="settings" hidden>Feature and filter controls</span>
-              <span id="broadcast-bulk-ack" data-testid="broadcast-bulk-ack" hidden></span>
+              <!-- Line 1: counts (and the view title on Me/Settings). Line 2 (status-links.ts): the
+                   same numbers as links that open another tab at this tab's scope. -->
+              <div class="header-status-lines">
+                <div class="header-status-line">
+                  <span class="header-status-text" id="status-bar-text" data-header-status-view="chatrooms">Connecting...</span>
+                  <span class="header-status-text" id="me-status-text" data-header-status-view="me" data-testid="me-status-title" role="button" tabindex="0" hidden>My answers</span>
+                  <span class="header-status-text" id="settings-status-text" data-header-status-view="settings" hidden>Feature and filter controls</span>
+                  <span id="broadcast-bulk-ack" data-testid="broadcast-bulk-ack" hidden></span>
+                </div>
+                <div class="header-status-links" id="status-bar-links" data-testid="status-bar-links" aria-label="${text('statusLinksLabel')}" hidden></div>
+              </div>
             </div>
           </div>
           <div class="header-actions app-bar-right" id="header-actions">
@@ -53,25 +60,26 @@ export function renderAppShell(
               <button type="button" class="header-btn app-bar-action-btn" id="contacts-remove-btn" data-testid="contacts-remove-btn" data-appbar-view="contacts" data-appbar-priority="3" disabled title="${text('contactsActionRemove')}" aria-label="${text('contactsActionRemove')}"><span class="app-bar-btn-icon" aria-hidden="true">✕</span><span class="app-bar-btn-label">${text('starterContactRemove')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="contacts-broadcast-group-btn" data-testid="contacts-broadcast-group-btn" data-appbar-view="contacts" data-appbar-priority="4" title="${text('contactsBroadcastGroupBtn')}" aria-label="${text('contactsBroadcastGroupBtn')}"><span class="app-bar-btn-icon" aria-hidden="true">📣</span><span class="app-bar-btn-label">${text('contactsBroadcastGroupBtn')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="contacts-tag-directory-btn" data-testid="contacts-tag-directory-btn" data-appbar-view="contacts" data-appbar-priority="4" title="${text('tagDirectoryTitle')}" aria-label="${text('tagDirectoryTitle')}"><span class="app-bar-btn-icon" aria-hidden="true">🏷️</span><span class="app-bar-btn-label">${text('tagDirectoryTitle')}</span></button>
+              <button type="button" class="header-btn app-bar-action-btn" id="view-preferences-btn" data-testid="view-preferences-btn" data-appbar-view="me" data-appbar-priority="1" title="${text('preferences')}" aria-label="${text('preferences')}"><span class="app-bar-btn-icon" aria-hidden="true">🎚️</span><span class="app-bar-btn-label">${text('preferences')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="me-pin-btn" data-testid="me-pin-btn" data-appbar-view="me" data-appbar-priority="2" disabled title="${text('listActionPin')}" aria-label="${text('listActionPin')}"><span class="app-bar-btn-icon" aria-hidden="true">📌</span><span class="app-bar-btn-label">${text('pinItem')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="me-pass-btn" data-testid="me-pass-btn" data-appbar-view="me" data-appbar-priority="2" disabled title="${text('meActionPass')}" aria-label="${text('meActionPass')}"><span class="app-bar-btn-icon" aria-hidden="true">✕</span><span class="app-bar-btn-label">${text('talksTagPass')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="me-like-btn" data-testid="me-like-btn" data-appbar-view="me" data-appbar-priority="2" disabled title="${text('meActionLike')}" aria-label="${text('meActionLike')}"><span class="app-bar-btn-icon" aria-hidden="true">♡</span><span class="app-bar-btn-label">${text('talksTagLike')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="me-delete-answer-btn" data-testid="me-delete-answer-btn" data-appbar-view="me" data-appbar-priority="3" disabled title="${text('meActionDeleteAnswer')}" aria-label="${text('meActionDeleteAnswer')}"><span class="app-bar-btn-icon" aria-hidden="true">🗑</span><span class="app-bar-btn-label">${text('meDeleteAnswer')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="me-talk-btn" data-testid="me-talk-btn" data-appbar-view="me" data-appbar-priority="3" disabled title="${text('meActionTalk')}" aria-label="${text('meActionTalk')}"><span class="app-bar-btn-icon" aria-hidden="true">💬</span><span class="app-bar-btn-label">${text('meOpenTalk')}</span></button>
-              <button type="button" class="header-btn app-bar-action-btn" id="broadcast-talk-btn" data-testid="broadcast-talk-btn" data-appbar-view="chatrooms" data-appbar-priority="3" title="Send every talk in your OUT list to everyone in this chatroom"><span class="app-bar-btn-icon">📣</span><span class="app-bar-btn-label">Broadcast</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="return-home-btn" data-testid="return-home-btn" data-appbar-view="chatrooms" data-appbar-priority="4" disabled title="Return Home"><span class="app-bar-btn-icon">🏠</span><span class="app-bar-btn-label">Return Home</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="create-custom-chatroom-btn" data-testid="create-custom-chatroom-btn" data-appbar-view="chatrooms" data-appbar-priority="5" title="New Room"><span class="app-bar-btn-icon">🆕</span><span class="app-bar-btn-label">New Room</span></button>
+              <button type="button" class="header-btn app-bar-action-btn" id="icon-legend-btn" data-testid="icon-legend-btn" data-appbar-view="chatrooms contacts talks me" data-appbar-priority="6" data-appbar-menu-only="1" title="${text('iconLegendAction')}" aria-label="${text('iconLegendAction')}"><span class="app-bar-btn-icon" aria-hidden="true">ℹ️</span><span class="app-bar-btn-label">${text('iconLegendAction')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="settings-refresh-location-btn" data-testid="settings-refresh-location-btn" data-appbar-view="settings" data-appbar-priority="4" title="Refresh Location"><span class="app-bar-btn-icon">📍</span><span class="app-bar-btn-label">Refresh Location</span></button>
             </span>
             <div class="app-bar-overflow-menu" id="app-bar-overflow-menu" style="display:none;">
               <button type="button" class="header-btn app-bar-overflow-btn" id="app-bar-overflow-btn" data-testid="app-bar-overflow-btn" title="More">⋯</button>
               <div class="app-bar-overflow-panel" id="app-bar-overflow-panel"></div>
             </div>
-            <!-- Always last: it opens the unread-sender picker and never depends on selecting a
+            <!-- ✉️, not 💬: 💬 means Talks (Me rows, the Me AppBar's "open Talk"). Always last: it opens the unread-sender picker and never depends on selecting a
                  person in either the Map or List first. Grayed out while nobody has an unread
                  message for me (renderMatchBadge). -->
-            <button type="button" class="header-btn" id="dm-inbox-btn" data-testid="dm-inbox-btn" title="Direct messages" disabled>
-              <span class="app-bar-btn-icon">💬</span>
+            <button type="button" class="header-btn" id="dm-inbox-btn" data-testid="dm-inbox-btn" title="Direct messages" aria-label="Direct messages" disabled>
+              <span class="app-bar-btn-icon" aria-hidden="true">✉️</span>
             </button>
           </div>
         </div>
@@ -113,29 +121,9 @@ export function renderAppShell(
                 <button type="button" class="filter-bar-toggle" data-testid="contacts-filter-toggle" aria-expanded="false">Filters ▾</button>
                 <!-- The people of a tag or question (graph-focus.ts): "♡ Pizza ✕", shown while the filter below is set. -->
                 <span class="focus-chip" id="contacts-focus-chip" data-testid="contacts-focus-chip" hidden><span class="focus-chip-label"></span><button type="button" class="focus-chip-clear" data-testid="contacts-focus-clear">✕</button></span>
-                <div class="filter-bar-content">
-                <input class="form-input" id="contacts-filter-name" type="search" placeholder="Filter by name" style="flex:1 1 160px; min-width:0;">
-                <input class="form-input" id="contacts-filter-topic" data-testid="contacts-filter-topic" type="search" list="contacts-filter-topic-options" placeholder="${text('contactsFilterTopic')}" aria-label="${text('contactsFilterTopic')}" style="flex:1 1 160px; min-width:0;">
-                <datalist id="contacts-filter-topic-options"></datalist>
-                <select class="form-input" id="contacts-filter-relation" style="flex:0 0 150px;">
-                  <option value="all">All relations</option>
-                  <option value="friend">Friends</option>
-                  <option value="relative">Relatives</option>
-                  <option value="coworker">Coworkers</option>
-                  <option value="acquaintance">Acquaintances</option>
-                  <option value="partner">Partners</option>
-                  <option value="custom">Custom</option>
-                </select>
-                <select class="form-input" id="contacts-filter-outcome" style="flex:0 0 140px;">
-                  <option value="all">All outcomes</option>
-                  <option value="matched">Matched</option>
-                  <option value="unmatched">Not matched</option>
-                </select>
-                <select class="form-input" id="contacts-filter-presence" data-testid="contacts-filter-presence" style="flex:0 0 140px;">
-                  <option value="all">Online or not</option>
-                  <option value="online">Online now</option>
-                </select>
-                <select class="form-input" id="contacts-sort-order" style="flex:0 0 150px;">
+                <!-- Row 1, always shown: search by name and sort. Row 2 (the Filters disclosure on phones): the filters. -->
+                <input class="form-input" id="contacts-filter-name" type="search" placeholder="Filter by name" aria-label="Filter by name">
+                <select class="form-input" id="contacts-sort-order" aria-label="Sort">
                   <option value="recent">Recent</option>
                   <option value="talks">Talk count</option>
                   <option value="matches">Matched talks</option>
@@ -145,10 +133,29 @@ export function renderAppShell(
                   <option value="name">Name</option>
                   <option value="relationship">Relationship</option>
                 </select>
+                <div class="filter-bar-content">
+                <input class="form-input" id="contacts-filter-topic" data-testid="contacts-filter-topic" type="search" list="contacts-filter-topic-options" placeholder="${text('contactsFilterTopic')}" aria-label="${text('contactsFilterTopic')}">
+                <datalist id="contacts-filter-topic-options"></datalist>
+                <select class="form-input" id="contacts-filter-relation">
+                  <option value="all">All relations</option>
+                  <option value="friend">Friends</option>
+                  <option value="relative">Relatives</option>
+                  <option value="coworker">Coworkers</option>
+                  <option value="acquaintance">Acquaintances</option>
+                  <option value="partner">Partners</option>
+                  <option value="custom">Custom</option>
+                </select>
+                <select class="form-input" id="contacts-filter-outcome">
+                  <option value="all">All outcomes</option>
+                  <option value="matched">Matched</option>
+                  <option value="unmatched">Not matched</option>
+                </select>
+                <select class="form-input" id="contacts-filter-presence" data-testid="contacts-filter-presence">
+                  <option value="all">Online or not</option>
+                  <option value="online">Online now</option>
+                </select>
                 </div>
               </div>
-              <div data-testid="contacts-product-promise" style="padding:8px 12px 0;color:var(--text-secondary);font-size:0.9em;font-weight:600;">${text('contactsPromise')}</div>
-              <div class="embedded-stats-strip" id="contacts-stats-strip" style="padding:8px 12px;color:var(--text-tertiary);font-size:0.88em;"></div>
               <div class="contacts-list-container" id="contacts-list-container">
                 <div class="contacts-list" id="contacts-list">
                   <p style="text-align: center; padding: 40px 20px; color: #999;">${text('contactsEmpty')}</p>
@@ -165,10 +172,10 @@ export function renderAppShell(
               <div class="filter-bar talks-action-bar">
                 <div class="talks-primary-filters" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; flex:1 1 auto; font-size:0.88em;">
                   <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;">
-                    <input type="checkbox" id="talks-filter-incoming" checked> In
+                    <input type="checkbox" id="talks-filter-incoming" checked> In <span class="talks-direction-count" id="talks-count-in" data-testid="talks-count-in"></span>
                   </label>
                   <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;">
-                    <input type="checkbox" id="talks-filter-outgoing" checked> Out
+                    <input type="checkbox" id="talks-filter-outgoing" checked> Out <span class="talks-direction-count" id="talks-count-out" data-testid="talks-count-out"></span>
                   </label>
                   <span style="width:1px;align-self:stretch;background:var(--border);"></span>
                   <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;">
@@ -214,7 +221,6 @@ export function renderAppShell(
                 <input class="form-input" id="talks-filter-date-to" aria-label="Talks through date" type="date" style="flex:0 0 140px;">
                 </div>
               </div>
-              <div class="embedded-stats-strip" id="talks-stats-strip" style="padding:8px 12px;color:var(--text-tertiary);font-size:0.88em;"></div>
               <section id="creator-replies-panel" style="display:none;padding:12px;border-bottom:1px solid var(--border);background:var(--surface);">
                 <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:8px;">
                   <strong>Replies To My Talks</strong>
@@ -529,7 +535,6 @@ export function applyAppShellTranslations(
     ['#settings-status-text', 'statusSettings'],
     ['#create-custom-chatroom-btn .app-bar-btn-label', 'newRoom'],
     ['#return-home-btn .app-bar-btn-label', 'returnHome'],
-    ['#broadcast-talk-btn .app-bar-btn-label', 'broadcast'],
     ['#chatroom-list-view-btn .app-bar-btn-label', 'chatroomListView'],
     ['#chatroom-map-view-btn .app-bar-btn-label', 'chatroomMapView'],
     ['#nearby-meet-new-people-btn .app-bar-btn-label', 'nearbyMeetNewPeople'],
@@ -554,7 +559,7 @@ export function applyAppShellTranslations(
   const chatroomMap = root.getElementById('chatroom-map');
   if (chatroomMap) chatroomMap.setAttribute('aria-label', text('chatroomMapAriaLabel'));
   // AppBar icon buttons: translated label doubles as the tooltip.
-  for (const id of ['chatroom-list-view-btn', 'chatroom-map-view-btn', 'nearby-meet-new-people-btn', 'nearby-back-to-first-group-btn', 'create-custom-chatroom-btn', 'return-home-btn', 'broadcast-talk-btn', 'settings-refresh-location-btn']) {
+  for (const id of ['chatroom-list-view-btn', 'chatroom-map-view-btn', 'nearby-meet-new-people-btn', 'nearby-back-to-first-group-btn', 'create-custom-chatroom-btn', 'return-home-btn', 'settings-refresh-location-btn']) {
     const btn = root.getElementById(id);
     const label = btn?.querySelector<HTMLElement>('.app-bar-btn-label');
     if (btn && label && id !== 'return-home-btn') btn.title = label.textContent || '';

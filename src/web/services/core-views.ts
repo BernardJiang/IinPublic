@@ -6,7 +6,8 @@ import type { MyTalkEntry } from '../ui/my-talks-storage';
 import type { ChatbotTemplate } from '../ui/ui-settings-storage';
 import { CoreCollectionView, sectionEntries, type CollectionCoreLink } from './core-collection-view';
 import type { CoreCollection } from '../../core/collections';
-import type { GunBridge } from './gun-bridge';
+import type { CoreChangeSource } from '../../core/core-runtime';
+import { forgetGraphTalks, graphConversationsForView, graphTalksForView, keepGraphTalks } from './graph-tab-projection';
 
 /** Answer templates the chatbot reuses, by Talk id (and content id). Old key: `chatbotTemplates`. */
 export const chatbotTemplatesView = new CoreCollectionView<ChatbotTemplate>('chatbotTemplates', 'chatbotTemplates');
@@ -47,12 +48,12 @@ let stopChanges: (() => void) | null = null;
 const changeGeneration = new Map<CoreCollection, number>();
 const refreshing = new Set<CoreCollection>();
 
-export async function connectCoreCollections(link: CollectionCoreLink, bridge?: GunBridge): Promise<void> {
+export async function connectCoreCollections(link: CollectionCoreLink, changes?: CoreChangeSource): Promise<void> {
   await Promise.all(VIEWS.map((view) => view.connect(link)));
   stopChanges?.();
-  stopChanges = bridge?.onCoreCollectionChanged((collection) => {
+  stopChanges = changes?.onCoreChange((change) => {
     for (const view of VIEWS) {
-      if (collection !== '*' && collection !== view.collection) continue;
+      if (!change.targets.includes('*') && !change.targets.includes(`collection:${view.collection}`)) continue;
       const name = view.collection;
       changeGeneration.set(name, (changeGeneration.get(name) ?? 0) + 1);
       if (refreshing.has(name)) continue;
@@ -65,7 +66,7 @@ export async function connectCoreCollections(link: CollectionCoreLink, bridge?: 
             await view.refresh();
           } while (seen !== changeGeneration.get(name));
         } catch (error) {
-          if (!bridge.isClosed()) console.warn(`[${name}] host view refresh failed:`, error);
+          console.warn(`[${name}] host view refresh failed:`, error);
         } finally { refreshing.delete(name); }
       })();
     }
@@ -84,17 +85,40 @@ export function resetCoreViewsForTests(): void {
  * Tests and diagnostics reach a collection from the page: `window.__iinpublic_collection('myTalks')`
  * reads it (the old blob's shape); `window.__iinpublic_collection_edit('myTalks', { remove: [id] })`
  * changes it (`set`, `remove`, `clear`) as the app would.
+ *
+ * My Talks and My Conversations read as the app shows them (OPEN-110): the stored records keep
+ * only device-local display state for rows the device graph projects, and the graph fills in the
+ * rest (`getMyTalks` / `getMyConversations` do the same).
  */
+const PROJECTED_READS: Record<string, (stored: Record<string, any>) => Record<string, any>> = {
+  myTalks: graphTalksForView,
+  myConversations: graphConversationsForView,
+};
 if (typeof window !== 'undefined') {
   const find = (name: string): CoreCollectionView<unknown> | undefined => VIEWS.find((view) => view.collection === name);
   Object.assign(window, {
-    __iinpublic_collection: (name: string) => find(name)?.all() ?? {},
+    __iinpublic_collection: (name: string) => {
+      const stored = (find(name)?.all() ?? {}) as Record<string, any>;
+      const project = PROJECTED_READS[name];
+      return project ? project(stored) : stored;
+    },
     __iinpublic_collection_edit: (name: string, edit: { set?: Record<string, unknown>; remove?: string[]; clear?: boolean }) => {
       const view = find(name);
       if (!view) return;
-      if (edit.clear) view.remove(Object.keys(view.all()));
-      if (edit.remove) view.remove(edit.remove);
-      if (edit.set) view.set(edit.set);
+      // A removed My Talk leaves the projected list too, as `setMyTalks` does.
+      const talks = name === 'myTalks';
+      if (edit.clear) {
+        if (talks) forgetGraphTalks(Object.keys(graphTalksForView(view.all() as Record<string, any>)));
+        view.remove(Object.keys(view.all()));
+      }
+      if (edit.remove) {
+        view.remove(edit.remove);
+        if (talks) forgetGraphTalks(edit.remove);
+      }
+      if (edit.set) {
+        view.set(edit.set);
+        if (talks) keepGraphTalks(Object.keys(edit.set));
+      }
     },
   });
 }

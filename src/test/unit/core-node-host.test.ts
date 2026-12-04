@@ -1,7 +1,10 @@
 /** OPEN-91 P5: the device core hosted by the embedded node, and the move from the WebView's worker. */
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import express from 'express';
 import request from 'supertest';
-import { localNodeToken, registerCoreRoutes } from '../../server/routes/core-routes';
+import { localNodeToken, registerCoreRoutes, waitForRadiskTestBatches } from '../../server/routes/core-routes';
 import { createCoreHandler } from '../../core/core-handler';
 import { memoryGraphStore } from '../../core/graph-store';
 import { migrateWorkerCoreToNode, type CoreRequester } from '../../web/services/node-core-link';
@@ -33,10 +36,19 @@ describe('the node core route', () => {
     const server = express();
     server.use(express.json());
     const gun = { get: () => ({ once: () => undefined }), _: { next: { local: {}, 'local/device/x': {}, 'users/u1/private': {}, 'users/u1': {}, 'public/cards': {}, talks: {}, unreviewed: {}, '~pub/answers/private': {} } } };
-    const core = registerCoreRoutes(server, gun, TOKEN, '/nonexistent-data-dir');
-    core.resetForTesting();
-    // Unknown/legacy Talk roots and signed private answer memory are device-local too.
-    expect(Object.keys(gun._.next).sort()).toEqual(['public/cards', 'users/u1']);
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'core-node-host-'));
+    try {
+      fs.mkdirSync(path.join(dataDir, 'radata'));
+      fs.writeFileSync(path.join(dataDir, 'radata', '!'), 'previous user');
+      const core = registerCoreRoutes(server, gun, TOKEN, dataDir);
+      await core.resetForTesting();
+      // Unknown/legacy Talk roots and signed private answer memory are device-local too.
+      expect(Object.keys(gun._.next).sort()).toEqual(['public/cards', 'users/u1']);
+      // The previous user's files are gone too; the store folder stays for the next write.
+      expect(fs.readdirSync(path.join(dataDir, 'radata'))).toEqual([]);
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
     const response = await request(server).post('/api/core').set('authorization', `Bearer ${TOKEN}`).send({ request: { name: 'exchanges.snapshot' } }).expect(200);
     expect(response.body.value).toEqual([]);
   });
@@ -45,6 +57,39 @@ describe('the node core route', () => {
     expect(localNodeToken({ IINPUBLIC_CORE_TOKEN: 'short' })).toBe('');
     expect(localNodeToken({ IINPUBLIC_BACKGROUND_AGENT_TOKEN: TOKEN })).toBe(TOKEN);
     expect(localNodeToken({ IINPUBLIC_CORE_TOKEN: TOKEN, IINPUBLIC_BACKGROUND_AGENT_TOKEN: 'x'.repeat(40) })).toBe(TOKEN);
+  });
+
+  it('waits for queued Radisk writes, including a batch queued while the first flushes', async () => {
+    type Ack = (error?: unknown) => void;
+    const first: Ack[] = [];
+    const second: Ack[] = [];
+    const rad: { disk: Record<string, { Q: Ack[] }> } = { disk: { first: { Q: first } } };
+    let finished = false;
+    const waiting = waitForRadiskTestBatches(rad, 1000).then(() => { finished = true; });
+    expect(first).toHaveLength(1);
+    delete rad.disk.first;
+    rad.disk.second = { Q: second };
+    first[0]!();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(finished).toBe(false);
+    expect(second).toHaveLength(1);
+    delete rad.disk.second;
+    second[0]!();
+    await waiting;
+    expect(finished).toBe(true);
+  });
+
+  it('fails a test reset when a Radisk batch never acknowledges', async () => {
+    await expect(waitForRadiskTestBatches({ disk: { page: { Q: [] } } }, 10)).rejects.toThrow('timed out');
+  });
+
+  it('fails a test reset when a queued Radisk write fails', async () => {
+    const queue: Array<(error?: unknown) => void> = [];
+    const waiting = waitForRadiskTestBatches({ disk: { page: { Q: queue } } }, 1000);
+    queue[0]!('disk error');
+    await expect(waiting).rejects.toThrow('Radisk test reset write failed: disk error');
   });
 });
 

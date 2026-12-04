@@ -1,4 +1,5 @@
 import { myTalksView } from '../services/core-views';
+import { forgetGraphTalks, getGraphTabSnapshot, graphProjectionRevision, graphTalksForView, keepGraphTalks } from '../services/graph-tab-projection';
 
 export type MyTalkRole = 'created' | 'answered' | 'copied' | 'ignored';
 
@@ -36,25 +37,50 @@ export type MyTalkMap = Record<string, MyTalkEntry>;
  * and hand it back to `setMyTalks`, so this is a copy: the view keeps its own entries.
  */
 export function getMyTalks(): MyTalkMap {
-  return JSON.parse(JSON.stringify(myTalksView.all())) as MyTalkMap;
+  return JSON.parse(JSON.stringify(readMyTalks())) as MyTalkMap;
+}
+
+/** Goes up whenever My Talks as shown can change (the view or the graph snapshot): a cache's key. */
+export function myTalksRevision(): string {
+  return `${myTalksView.revision()}:${graphProjectionRevision()}`;
+}
+
+let shown: { revision: string; talks: MyTalkMap } | null = null;
+
+/**
+ * My Talks without a copy, built once per change: for readers only (a Talks redraw read and copied
+ * the whole map once per row, C10 2026-11-22). The caller must not change it.
+ */
+export function readMyTalks(): Readonly<MyTalkMap> {
+  const revision = myTalksRevision();
+  if (shown?.revision !== revision) shown = { revision, talks: graphTalksForView(myTalksView.all()) as MyTalkMap };
+  return shown.talks;
 }
 
 /** One entry without copying the map. The caller must not change it. */
 export function getMyTalk(talkId: string): MyTalkEntry | undefined {
-  return myTalksView.get(talkId);
+  return readMyTalks()[talkId];
 }
 
-/** Replaces My Talks with this map; only what changed is written. */
+/**
+ * Replaces My Talks with this map; only what changed is written. Rows are kept whole: the graph
+ * snapshot is read later than this write, so it cannot stand in for the row (`graph-tab-projection`).
+ * A Talk left out is removed, and its graph copy hidden until the graph drops it.
+ */
 export function setMyTalks(myTalks: MyTalkMap): void {
   const current = myTalksView.all();
+  const shown = graphTalksForView(current);
   const changed = Object.fromEntries(Object.entries(myTalks)
     .filter(([talkId, entry]) => JSON.stringify(current[talkId]) !== JSON.stringify(entry)));
   myTalksView.set(JSON.parse(JSON.stringify(changed)) as MyTalkMap);
+  keepGraphTalks(Object.keys(myTalks));
   myTalksView.remove(Object.keys(current).filter((talkId) => !(talkId in myTalks)));
+  forgetGraphTalks(Object.keys(shown).filter((talkId) => !(talkId in myTalks)));
 }
 
 export function clearMyTalks(): void {
   myTalksView.remove(Object.keys(myTalksView.all()));
+  forgetGraphTalks((getGraphTabSnapshot()?.talks ?? []).map((row) => row.appTalkId || row.talkId));
 }
 
 export function upsertMyTalk(talkId: string, value: MyTalkEntry): MyTalkMap {
