@@ -42,7 +42,10 @@ its ID.
 
 ## Active maintenance queue — website and Android first
 
-- [ ] **Android unattended Talk exchange (owner, 2026-12-04).** After the user starts the app,
+- [ ] **Android unattended node, Talk and IPFS services (existing D10; clarified 2026-12-05).**
+  Implement the authoritative requirements `docs/specs/iinpublic-technical-specifications.md`
+  §10.4 (REQ-MOBILE-BG-01–08), §6.1a, §25.4 and §31.1 D10. This is completion of existing
+  product direction, not an optional new feature. After the user starts the app,
   the Android service and embedded Node/Gun should support automatic Talk exchange and saved-answer
   chatbot processing when the app is off-screen or the screen is off. Eligible new peers should
   receive the user's Broadcast On Talks without a tap; replies should be collected and persisted.
@@ -51,6 +54,8 @@ its ID.
   existing room, audience, block, consent and auto-answer settings; do not claim uninterrupted
   delivery across Android force-stop, reboot, network loss or vendor power restrictions. The
   implementation boundaries and sequence are in `docs/architecture/android-unattended-talk-design.md`.
+  The Android IPFS/Helia content service must also support its permitted pin, fetch and queued
+  transfer responsibilities without a runnable Activity or WebView (§10.4, REQ-MOBILE-BG-02).
   - [ ] Integrate the current device-graph chatbot and versioned answer history instead of assuming
     the legacy mailbox agent handles graph Talks. The legacy snapshot now sends an array, tolerates
     old malformed rules and rejects incomplete saved templates; focused tests cover these fixes.
@@ -71,6 +76,9 @@ its ID.
     legacy envelopes are now suppressed; unclassified mailbox arrivals still use the generic
     fallback. A failed live chatbot submission now surfaces the question. Keep notification
     permission and service-status behavior explicit.
+  - [ ] Implement and qualify the service-owned IPFS/Helia lifecycle and attachment availability
+    in the background, retaining lazy initialization when no content work or availability needs it.
+    Respect encryption, pinning, retraction and best-effort peer availability rules in §25.4.
   - [ ] Add deterministic host and integration tests for saved/unknown/partial answers, peer join,
     sleeping/closed WebView, duplicate and offline retry, process recreation, policy changes and
     disabled notifications. Reintroduce current-architecture Android screen-off and process-death

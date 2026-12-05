@@ -1,10 +1,21 @@
-# Android unattended Talk exchange
+# Implementing the existing Android unattended service requirements
 
-Status: implementation in progress, 2026-12-05. The user wants the embedded Android node to
+Status: implementation in progress, 2026-12-05. The authoritative requirement is
+`docs/specs/iinpublic-technical-specifications.md` §10.4 (REQ-MOBILE-BG-01–08), applying the
+existing Android node decision D10 (§31.1) and automatic Talk exchange (§6.1a), together with
+the IPFS attachment requirements (§25.4). This document is an implementation plan for those
+requirements, not a new optional product design. The user wants the embedded Android node to
 continue eligible Talk exchange and saved-answer chatbot work when the app is off-screen or its
 screen is off. Only new questions needing an answer should produce an actionable alert. This is
 separate from Android's ongoing foreground-service status notification. The current implementation
 only partially provides this behavior; no screen-off delivery guarantee is claimed.
+
+The same service boundary must support IPFS/Helia attachment pinning, availability, fetching and
+queued transfers in the background. Lazy initialization remains allowed when there is no content
+work or availability requirement; IPFS is not the structured-data store. The current app creates
+`WebContentNodeService` in the page (`src/web/app/app.ts`), whose Helia node is page-owned; that
+does not establish service-owned Android content availability. Background ownership and behavior
+still need implementation and evidence.
 
 ## Current boundaries
 
