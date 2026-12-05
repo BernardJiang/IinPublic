@@ -57,6 +57,8 @@ its ID.
   - [ ] Move or provide host-owned peer discovery, eligible-peer catch-up, Talk delivery, reply
     ingestion and retry scheduling so they work without a runnable WebView. Preserve at-least-once
     delivery, deduplication, current room scope and sharing controls across restart and reconnect.
+    Reconcile the fresh-install Nearby `while-open` default with unattended discovery without
+    overriding a user's explicitly saved off/while-open choice.
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
     auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must
     not generate that alert. Recognized auto-answered legacy Talks and responses are now suppressed,
