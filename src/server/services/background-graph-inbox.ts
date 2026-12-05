@@ -107,11 +107,11 @@ export class BackgroundGraphInbox {
   /** Persist the whole batch before allowing its sequence to be acknowledged to graph.pull. */
   capture(generation: string, pull: GraphPull): Promise<void> {
     return this.serial(async () => {
-      if (!generation || !Number.isSafeInteger(pull.seq) || (pull.seq ?? 0) < 0
-        || !Array.isArray(pull.out) || !Array.isArray(pull.events)) throw new Error('invalid graph batch');
+      if (!generation || !Array.isArray(pull.out) || !Array.isArray(pull.events)
+        || (pull.seq !== undefined && (!Number.isSafeInteger(pull.seq) || pull.seq < 0))) throw new Error('invalid graph batch');
       const state = await this.load();
       if (state.generation !== generation) throw new Error('stale core generation');
-      const seq = pull.seq!;
+      const seq = pull.seq ?? 0;
       if (!seq && (pull.out.length || pull.events.length)) throw new Error('unsequenced graph batch');
       if (seq <= state.captured) return;
       if (!pull.out.length && !pull.events.length) return;
@@ -146,6 +146,7 @@ export class BackgroundGraphInbox {
 }
 
 const pumpLanes = new WeakMap<BackgroundGraphInbox, Promise<unknown>>();
+const uncommitted = new WeakMap<BackgroundGraphInbox, { generation: string; batch: GraphPull }>();
 
 /** Capture a core batch first; the next pull is the first time its cursor can be acknowledged. */
 export async function captureGraphPull(
@@ -155,9 +156,20 @@ export async function captureGraphPull(
 ): Promise<void> {
   const prior = pumpLanes.get(inbox) ?? Promise.resolve();
   const next = prior.catch(() => undefined).then(async () => {
+    const held = uncommitted.get(inbox);
+    if (held) {
+      if (held.generation !== generation) throw new Error('uncommitted batch from a different core generation');
+      await inbox.capture(generation, held.batch);
+      uncommitted.delete(inbox);
+      return;
+    }
     const ack = await inbox.cursor(generation);
     const batch = await pull(ack);
+    // When a write fails, retain the exact batch and retry it before making another pull. The
+    // core's in-memory unacknowledged buffer is bounded and repeated pulls could evict old work.
+    uncommitted.set(inbox, { generation, batch: structuredClone(batch) });
     await inbox.capture(generation, batch);
+    uncommitted.delete(inbox);
   });
   pumpLanes.set(inbox, next);
   try { await next; }

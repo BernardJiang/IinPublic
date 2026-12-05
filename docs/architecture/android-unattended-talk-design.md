@@ -146,6 +146,13 @@ graph acknowledgement, answer intent before graph send, transport acceptance bef
 and notification post before state reconciliation. Tests must restart the actual embedded node
 and assert receiver-visible outcomes; in-memory mocks alone do not establish persistence.
 
+`background-graph-inbox.ts` now implements an encrypted capture-before-ack handoff and separate
+service/page event completion. It is not wired into production. On a failed disk write the pump
+holds its pulled batch in memory and retries it without another pull; a node-process crash at that
+point can still lose this in-memory batch. The production owner must recover applied graph work
+from durable source state or journal it before graph application acknowledges the peer. The
+current primitive alone does not establish crash-safe end-to-end graph delivery.
+
 ## Android limits
 
 The app must start the foreground service from an allowed user-visible state and satisfy the

@@ -59,6 +59,7 @@ describe('background graph handoff', () => {
     expect(buffer.held()).toBe(1);
     await captureGraphPull(inbox, 'core-1', graphPull);
     expect(buffer.held()).toBe(1);
+    expect(graphPull).toHaveBeenCalledTimes(1);
     expect(await inbox.pending()).toHaveLength(1);
     await captureGraphPull(inbox, 'core-1', graphPull);
     expect(buffer.held()).toBe(0);
@@ -83,7 +84,7 @@ describe('background graph handoff', () => {
     const pull = jest.fn(async () => batch);
     await expect(captureGraphPull(inbox, 'core-1', pull)).rejects.toThrow('graph inbox full');
     await expect(captureGraphPull(inbox, 'core-1', pull)).rejects.toThrow('graph inbox full');
-    expect(pull.mock.calls).toEqual([[undefined], [undefined]]);
+    expect(pull.mock.calls).toEqual([[undefined]]);
     expect(await inbox.pending()).toEqual([]);
   });
 
