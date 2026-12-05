@@ -72,7 +72,7 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
 
   // Days from Nov 27 to Dec 15, 2026.
   const days = [];
-  for (let d = new Date(2026, 10, 27); d <= new Date(2026, 11, 17); d.setDate(d.getDate() + 1)) days.push(new Date(d));
+  for (let d = new Date(2026, 10, 27); d <= new Date(2026, 11, 18); d.setDate(d.getDate() + 1)) days.push(new Date(d));
   const wk = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   const mo = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
@@ -85,6 +85,7 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
     '12-1': 'all',
     '12-2': 'all',
     '12-3': 'all',
+    '12-4': 'all',
   };
   const key = d => `${d.getMonth() + 1}-${d.getDate()}`;
   const isDone = (name, d) => {
@@ -104,6 +105,7 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
     'Dance Feed': [11, 1],
     'ChaseChess': [11, 2],
     'Kalesar': [11, 3],
+    'Parish Portal': [11, 4],
   };
 
   // [name, last day (month index, day) or null for blank rows, note]
@@ -138,7 +140,7 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
       ['SEPINDAR', [11, 15], 'no real data; install first'],
       ['Microbe Arena', [11, 15], 'game; install first'],
       ['Korzina', [11, 15], 'Twelve Testers; shopping list'],
-      ['LaserCost', [11, 15], 'PAUSED 12-1: paid ($5.49), owner won\'t pay; note sent'],
+      ['LaserCost', [11, 3], 'STOPPED 12-4: Laserwelt ended the session (paid app, we never installed)'],
       ['Mayak', [11, 15], 'Twelve Testers; no real personal data'],
       ['NotaMe', [11, 15], 'PAUSED 12-1: 18+ age check, owner won\'t verify; note sent'],
       ['N.E.P. Tune', [11, 15], 'Twelve Testers; text-to-speech'],
@@ -150,6 +152,9 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
     ]],
     ['Start Dec 3: keep until Dec 17', [
       ['Kalesar', [11, 17], 'BY GameWorks (SnowBump); tower defense, Turkish/English'],
+    ]],
+    ['Start Dec 4: keep until Dec 18', [
+      ['Parish Portal', [11, 18], 'Twelve Testers (DP); login screen is enough'],
     ]],
     ['Waiting / new swaps', [
       ['Rato de Feira', null, 'wait: email added'],
