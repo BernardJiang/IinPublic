@@ -54,16 +54,21 @@ its ID.
   - [ ] Integrate the current device-graph chatbot and versioned answer history instead of assuming
     the legacy mailbox agent handles graph Talks. The legacy snapshot now sends an array, tolerates
     old malformed rules and rejects incomplete saved templates; focused tests cover these fixes.
+    Legacy mailbox processing also stops after a changed session policy and separates journals by
+    user and SEA key; full native-custody/session binding and logout invalidation remain open.
   - [ ] Move or provide host-owned peer discovery, eligible-peer catch-up, Talk delivery, reply
     ingestion and retry scheduling so they work without a runnable WebView. Preserve at-least-once
     delivery, deduplication, current room scope and sharing controls across restart and reconnect.
-    Reconcile the fresh-install Nearby `while-open` default with unattended discovery without
-    overriding a user's explicitly saved off/while-open choice.
+    Fresh Android installs now default Nearby to `always`; saved off/while-open choices remain
+    unchanged. This enables discovery only and does not implement the service-owned graph links;
+    the current native checkpoint also expires after 20 minutes without a page refresh. Renew it
+    only from a valid service-owned session, and stop rather than advertising a stale room.
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
     auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must
-    not generate that alert. Recognized auto-answered legacy Talks and responses are now suppressed,
-    but unclassified mailbox arrivals still use the generic fallback. Keep notification permission
-    and service-status behavior explicit.
+    not generate that alert. Recognized auto-answered legacy Talks, responses and discarded/blocked
+    legacy envelopes are now suppressed; unclassified mailbox arrivals still use the generic
+    fallback. A failed live chatbot submission now surfaces the question. Keep notification
+    permission and service-status behavior explicit.
   - [ ] Add deterministic host and integration tests for saved/unknown/partial answers, peer join,
     sleeping/closed WebView, duplicate and offline retry, process recreation, policy changes and
     disabled notifications. Reintroduce current-architecture Android screen-off and process-death

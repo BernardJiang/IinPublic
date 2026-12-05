@@ -1087,8 +1087,8 @@ export class IinPublicApp {
         }
         return template?.answers ?? null;
       },
-      submitAnswer: ({ talkId, talkData, authorId, authorName }, answers) => {
-        void this.submitTalkResponsePairDirect({
+      submitAnswer: async ({ talkId, talkData, authorId, authorName }, answers) => {
+        const result = await this.responseSubmitEffects.submit({
           talkId,
           talkData,
           answers,
@@ -1097,6 +1097,7 @@ export class IinPublicApp {
           authorName,
           isAutoResponse: true,
         });
+        return result !== 'ignored' && result !== 'incomplete';
       },
       classifyOutcome: async ({ talkData }, answers) => checkIfMatch(
         talkData,
@@ -4082,7 +4083,10 @@ export class IinPublicApp {
       for (const event of events) {
         try {
           if (event?.kind === 'incoming-talk' && event.payload) {
-            const accepted = await this.handleMeshTalkBody(event.payload, { suppressAutoReply: true });
+            const accepted = await this.handleMeshTalkBody(event.payload, {
+              suppressAutoReply: true,
+              alreadyAutoAnswered: Array.isArray(event.answers) && event.answers.length > 0,
+            });
             if (accepted && Array.isArray(event.answers) && event.answers.length > 0) {
               const talkData = { ...event.payload.talkData, id: event.payload.talkId, authorId: event.payload.authorId };
               const outcome = checkIfMatch(talkData, event.answers) ? 'match' : 'mismatch';
@@ -4591,7 +4595,7 @@ export class IinPublicApp {
 
   private async handleMeshTalkBody(
     payload: P2PMeshTalkBodyPayload,
-    options: { suppressAutoReply?: boolean; graphArrival?: { omit?: string[] } } = {},
+    options: { suppressAutoReply?: boolean; alreadyAutoAnswered?: boolean; graphArrival?: { omit?: string[] } } = {},
   ): Promise<boolean> {
     if (!this.currentUser?.id || payload.authorId === this.currentUser.id) return false;
     const activeRoom = this.activeExchangeRoomController?.getActiveRoom();
@@ -4649,9 +4653,10 @@ export class IinPublicApp {
     // OPEN-45: same content already answered from this author → refresh that copy in place.
     const silentUpdate = applyTalkRevisionToAnsweredCopy(talkData, payload.authorId);
     const chatbotDecision = silentUpdate ? undefined : await this.chatbotReplyDecision(payload.talkId, talkData, payload.authorId);
-    this.uiManager.displayIncomingTalk({
+    const notice = {
       silentUpdate,
-      autoAnsweredByChatbot: !!chatbotDecision && chatbotWillAct(chatbotDecision),
+      autoAnsweredByChatbot: options.alreadyAutoAnswered === true
+        || (!options.suppressAutoReply && !!chatbotDecision && chatbotWillAct(chatbotDecision)),
       id: payload.talkId,
       title: String(payload.title || (talkData as any).title || 'Talk'),
       authorName: payload.authorName || 'Unknown',
@@ -4660,7 +4665,8 @@ export class IinPublicApp {
       timestamp: new Date().toISOString(),
       isOwnTalk: false,
       fullTalk: talkData,
-    });
+    };
+    this.uiManager.displayIncomingTalk(notice);
     if (!options.suppressAutoReply) {
       void this.maybeAutoChatbotReplyToAnnouncer(
         payload.talkId,
@@ -4668,7 +4674,18 @@ export class IinPublicApp {
         payload.authorId,
         payload.authorName || 'Unknown',
         chatbotDecision,
-      );
+      ).then((result) => {
+        // A prediction is not an answer: if submission or validation failed, surface the
+        // still-unanswered Talk instead of leaving the Android alert suppressed.
+        if (result === 'failed' && notice.autoAnsweredByChatbot && !notice.silentUpdate) {
+          this.uiManager.displayIncomingTalk({ ...notice, autoAnsweredByChatbot: false });
+        }
+      }).catch((error) => {
+        console.warn('🤖 Chatbot auto-reply failed:', error);
+        if (notice.autoAnsweredByChatbot && !notice.silentUpdate) {
+          this.uiManager.displayIncomingTalk({ ...notice, autoAnsweredByChatbot: false });
+        }
+      });
     }
     return true;
   }
@@ -5903,8 +5920,8 @@ export class IinPublicApp {
     authorId: string,
     authorName: string,
     known?: ChatbotReplyDecision & { answers?: any[] | null },
-  ): Promise<void> {
-    await this.chatbotReplyEffects.reply(
+  ): Promise<'answered' | 'passed' | 'waiting' | 'skipped' | 'failed'> {
+    return this.chatbotReplyEffects.reply(
       { talkId, talkData, authorId, authorName },
       known,
     );

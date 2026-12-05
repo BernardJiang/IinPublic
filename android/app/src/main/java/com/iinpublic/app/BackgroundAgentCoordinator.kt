@@ -32,9 +32,13 @@ internal class BackgroundAgentCoordinator(
     fun drainBlocking(): BackgroundDrainResult {
         if (!provision()) return BackgroundDrainResult()
         val response = request("POST", "/api/native/background-agent/drain", "{}") ?: return BackgroundDrainResult()
-        val events = response.optJSONArray("events") ?: return BackgroundDrainResult()
         val processed = mutableSetOf<String>()
         val unanswered = mutableSetOf<String>()
+        val discarded = response.optJSONArray("discardedIds") ?: JSONArray()
+        for (index in 0 until discarded.length()) {
+            discarded.optString(index).takeIf { it.isNotBlank() }?.let(processed::add)
+        }
+        val events = response.optJSONArray("events") ?: return BackgroundDrainResult(processed)
         for (index in 0 until events.length()) {
             val event = events.optJSONObject(index) ?: continue
             val envelopeId = event.optString("envelopeId").takeIf { it.isNotBlank() } ?: continue

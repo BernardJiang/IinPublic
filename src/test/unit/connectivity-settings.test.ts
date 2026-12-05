@@ -5,6 +5,20 @@ import type { P2PMeshFrame } from '../../shared/p2p-mesh-protocol';
 
 describe('connectivity UI settings', () => {
   beforeEach(() => localStorage.clear());
+  test('defaults new Android installations to background discovery while respecting saved choices', () => {
+    const host = window as unknown as { IinPublicBackground?: { configure: () => boolean } };
+    expect(defaultConnectivitySettings().nearbyMode).toBe('while-open');
+    host.IinPublicBackground = { configure: () => true };
+    try {
+      expect(loadConnectivitySettings().nearbyMode).toBe('always');
+      for (const nearbyMode of ['off', 'while-open', 'always'] as const) {
+        saveConnectivitySettings({ ...defaultConnectivitySettings(), nearbyMode });
+        expect(loadConnectivitySettings().nearbyMode).toBe(nearbyMode);
+      }
+    } finally {
+      delete host.IinPublicBackground;
+    }
+  });
   test('supports all presets and safe forwarding defaults', () => {
     expect(defaultConnectivitySettings()).toMatchObject({ nearbyPrivacyMode: 'neighborhood', meteredPermission: 'wait-for-free', forwarding: { enabled: false, wifiForwarding: true, cellularForwarding: false, lowBatteryPause: true, cellularByteBudget: 0 } });
     expect(applyConnectivityPreset('data-saver')).toMatchObject({ freeFirst: true, batteryAware: true, meteredPermission: 'wait-for-free', forwarding: { wifiForwarding: true, cellularForwarding: false, cellularByteBudget: 0 } });
