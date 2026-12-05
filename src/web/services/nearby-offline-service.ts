@@ -2,6 +2,8 @@ import {
   encodeBlePresence,
   encodeNearbyTxt,
   deriveOfflineGroupCredentials,
+  offlineGroupAge,
+  type OfflineGroupAge,
   OFFLINE_GROUP_NAME_PREFIX,
   lanGunPeerUrl,
   NEARBY_LAN_TTL_MS,
@@ -187,6 +189,10 @@ export class NearbyOfflineService {
   private readonly ownerCooldown = new Map<string, number>();
   private phonesSince: number | null = null;
   private fallbackJoinAddress: string | null = null;
+  /** Which day's credentials the current fallback join uses. */
+  private fallbackJoinAge: OfflineGroupAge = 0;
+  /** Owners whose join with today's credentials failed: the next join tries yesterday's. */
+  private readonly fallbackTryYesterday = new Set<string>();
   private hostDelayMs = 30_000;
   private onlineSince: number | null = null;
   private wifiDirectAllowed: boolean;
@@ -242,7 +248,7 @@ export class NearbyOfflineService {
     const record = parseNearbyTxt(detail?.txt, this.now(), typeof detail?.deviceAddress === 'string' ? detail.deviceAddress : undefined);
     const roomToken = this.opts.getRoomScope()?.roomToken;
     if (!record || !roomToken || !record.roomToken || !roomToken.startsWith(record.roomToken) || record.id === this.id) return;
-    if (record.hostingHint) record.group = deriveOfflineGroupCredentials(this.opts.getRoomScope()!);
+    if (record.hostingHint) record.group = deriveOfflineGroupCredentials(this.opts.getRoomScope()!, this.now(), record.groupAge ?? 0);
     record.roomVerified = verifyNearbyTxtProof(record, roomToken);
     this.observeRecord(record, 'dns-sd');
   };
@@ -268,6 +274,7 @@ export class NearbyOfflineService {
     const roomToken = this.opts.getRoomScope()?.roomToken;
     const record = roomToken ? parseBlePresence(detail?.payload, this.now(), this.opts.port, roomToken) : null;
     if (!record || record.id === this.id) return;
+    if (record.hostingHint) record.group = deriveOfflineGroupCredentials(this.opts.getRoomScope()!, this.now(), record.groupAge ?? 0);
     this.observeRecord(record, 'ble');
   };
 
@@ -327,7 +334,7 @@ export class NearbyOfflineService {
     if (!settings.bluetooth) this.applyBle(false, false);
     if (!settings.wifiDirect) {
       const state = this.opts.native.getState();
-      if ((state.state === 'owner' || state.state === 'client') && state.networkName === this.currentCredentials()?.networkName) {
+      if ((state.state === 'owner' || state.state === 'client') && this.isRoomGroup(state.networkName)) {
         this.ownsGroup = false;
         this.singletonProbeGroup = false;
         this.opts.native.leaveGroup();
@@ -348,7 +355,7 @@ export class NearbyOfflineService {
   getStatus(): NearbyStatus {
     const state = this.opts.native.getState();
     const lanPhones = this.lanUrls.size;
-    if ((state.state === 'owner' || state.state === 'client') && state.networkName === this.currentCredentials()?.networkName) {
+    if ((state.state === 'owner' || state.state === 'client') && this.isRoomGroup(state.networkName)) {
       return {
         kind: 'wifi-direct',
         online: this.isOnlineStage(),
@@ -470,10 +477,11 @@ export class NearbyOfflineService {
         && this.wifiDirectAllowed && !this.permissionDenied && caps.wifiDirect && caps.joinByCredential;
       const state = this.opts.native.getState();
       const inGroup = state.state === 'owner' || state.state === 'client';
-      const ourGroup = inGroup && state.networkName === this.currentCredentials()?.networkName;
+      const ourGroup = inGroup && this.isRoomGroup(state.networkName);
       const soleOwner = this.isSoleOwner(state);
-      // A room group from an earlier room token or app process (the OS keeps a Wi-Fi Direct group
-      // after the app is killed or its data cleared) is never ours: leave it, or it blocks hosting
+      // A room group from another room, from before yesterday, or one Android kept from an earlier
+      // app process with other credentials (the OS keeps a Wi-Fi Direct group after the app is
+      // killed or its data cleared) is never ours: leave it, or it blocks hosting
       // and joining the current room's group forever. Other apps' groups are left alone.
       if (inGroup && !ourGroup && state.networkName?.startsWith(OFFLINE_GROUP_NAME_PREFIX)) {
         this.ownsGroup = false;
@@ -585,10 +593,10 @@ export class NearbyOfflineService {
     }
     const caps = this.opts.native.capabilities();
     const state = this.opts.native.getState();
-    const hosting = state.state === 'owner' && !!state.networkName && state.networkName === this.currentCredentials()?.networkName;
+    const hosting = state.state === 'owner' && this.isRoomGroup(state.networkName);
     const payload = encodeBlePresence({
       id: this.id, canHost: caps.wifiDirect, joinByCredential: caps.joinByCredential, hostScore: caps.hostScore,
-      roomToken: scope.roomToken, hosting, online: this.isOnlineStage(),
+      roomToken: scope.roomToken, hosting, groupAge: this.groupAge(state.networkName) ?? 0, online: this.isOnlineStage(),
     });
     const next = `${payload}|${scan}`;
     if (next === this.bleState) return;
@@ -689,10 +697,14 @@ export class NearbyOfflineService {
       case 'none':
         return false;
       case 'join': {
-        const joinCredentials = this.currentCredentials();
+        // A raw sighting does not say which day's credentials the owner's group uses: today's
+        // first, then (after that join fails) yesterday's, for a group formed before the day changed.
+        const age: OfflineGroupAge = this.fallbackTryYesterday.has(plan.address) ? 1 : 0;
+        const joinCredentials = this.currentCredentials(age);
         if (!joinCredentials) return false;
         this.ownsGroup = true;
         this.fallbackJoinAddress = plan.address;
+        this.fallbackJoinAge = age;
         this.busyUntil = now + JOIN_WAIT_MS;
         this.opts.native.joinGroup(joinCredentials);
         return true;
@@ -717,7 +729,7 @@ export class NearbyOfflineService {
   /** Owns the room's group and nobody has joined it yet. */
   private isSoleOwner(state: WifiDirectNativeState): boolean {
     return state.state === 'owner' && (state.clientCount ?? 0) === 0
-      && !!state.networkName && state.networkName === this.currentCredentials()?.networkName;
+      && this.isRoomGroup(state.networkName);
   }
 
   /**
@@ -808,7 +820,7 @@ export class NearbyOfflineService {
       : null;
     const self = { id: this.id, canHost: caps.wifiDirect, joinByCredential: caps.joinByCredential, hostScore: caps.hostScore };
     const inGroup = state.state === 'owner' || state.state === 'client';
-    const txt = JSON.stringify(encodeNearbyTxt({ ...self, port: this.opts.port, roomToken: scope.roomToken, group, online: this.isOnlineStage() }));
+    const txt = JSON.stringify(encodeNearbyTxt({ ...self, port: this.opts.port, roomToken: scope.roomToken, group, groupAge: this.groupAge(state.networkName) ?? 0, online: this.isOnlineStage() }));
     const advertisementState = txt + (inGroup ? '|in-group' : '');
     // Keep the same scan policy as tick(): an online group member watches for offline peers.
     // Unconditionally stopping here makes every tick start the scanner and immediately stop it.
@@ -831,7 +843,7 @@ export class NearbyOfflineService {
     if ((state.state === 'owner' || state.state === 'client') && state.localIp) {
       this.busyUntil = 0;
       // Our own offline group, kept by Android across an app restart: manage it as ours again.
-      if (state.networkName === this.currentCredentials()?.networkName) this.ownsGroup = true;
+      if (this.isRoomGroup(state.networkName)) this.ownsGroup = true;
       if (this.relayAddress !== state.localIp) {
         try {
           const server = await this.opts.localRelay.start(state.localIp);
@@ -865,7 +877,13 @@ export class NearbyOfflineService {
       this.emptySince = null;
       if (state.state === 'failed') {
         this.busyUntil = this.now() + GROUP_RETRY_MS;
-        if (this.fallbackJoinAddress) this.ownerCooldown.set(this.fallbackJoinAddress, this.now() + FALLBACK_OWNER_COOLDOWN_MS);
+        const address = this.fallbackJoinAddress;
+        if (address && this.fallbackJoinAge === 0) {
+          this.fallbackTryYesterday.add(address);
+        } else if (address) {
+          this.fallbackTryYesterday.delete(address);
+          this.ownerCooldown.set(address, this.now() + FALLBACK_OWNER_COOLDOWN_MS);
+        }
       }
       this.fallbackJoinAddress = null;
       this.advertise();
@@ -945,9 +963,21 @@ export class NearbyOfflineService {
     this.opts.onReadinessGap?.(gap);
   }
 
-  private currentCredentials() {
+  /** Today's credentials: the ones a new group is formed with. */
+  private currentCredentials(age: OfflineGroupAge = 0) {
     const scope = this.opts.getRoomScope();
-    return scope ? deriveOfflineGroupCredentials(scope) : null;
+    return scope ? deriveOfflineGroupCredentials(scope, this.now(), age) : null;
+  }
+
+  /** Which day's credentials this room's group uses (null: not this room's group). */
+  private groupAge(networkName: string | null | undefined): OfflineGroupAge | null {
+    const scope = this.opts.getRoomScope();
+    return scope ? offlineGroupAge(scope, networkName, this.now()) : null;
+  }
+
+  /** This room's group, with today's or yesterday's credentials (it keeps them across the day change). */
+  private isRoomGroup(networkName: string | null | undefined): boolean {
+    return this.groupAge(networkName) !== null;
   }
 }
 

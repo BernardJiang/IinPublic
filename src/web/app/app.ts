@@ -6536,9 +6536,9 @@ export class IinPublicApp {
       this.gunService.rememberRosterEpub(peerUserId, hinted);
       return hinted;
     }
-    const cached = this.peerEpubByUserId.get(peerUserId);
+    // A direct neighbor's key from its signed mesh summary works offline (no hub to ask).
+    const cached = this.peerEpubByUserId.get(peerUserId) || this.peerMeshService?.neighborEpub(peerUserId);
     if (cached) return cached;
-
     for (let attempt = 0; attempt < 4; attempt += 1) {
       try {
         const presence = this.presenceClient ?? new P2PPresenceClient({

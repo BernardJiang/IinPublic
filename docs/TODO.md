@@ -206,6 +206,28 @@ its ID.
     rejoined 2 s after). `WifiDirectGroupController` now waits 15 s after a Wi-Fi turn-on before a
     discovery round (`STA_REJOIN_GRACE_MS`, `WifiDirectRejoinGraceTest`) and stops the last peer
     scan when discovery stops. After: 6/6 passed (before: 2 of the last 6 runs failed).
+  - **Fixed 2026-12-04 (Claude) — offline Wi-Fi Direct groups broke every 15 minutes, and a
+    phone could not open a graph link to a neighbor offline** (native-app/30 offline failed in
+    every recent sweep; it was blamed on PH-1 or on the missing FCP). Two bugs:
+    1. Group name and passphrase came from the 15-minute rendezvous token, so on every :00/:15/
+       :30/:45 each phone saw its own working group as stale, left it and re-formed one (~25 s; a
+       Talk sent then was lost). Credentials now follow the room scope and the UTC day
+       (`deriveOfflineGroupCredentials`, `offlineGroupAge`); a group keeps yesterday's name across
+       the day change (host flag TXT `h=2` / BLE bit 5; a fallback joiner that fails with today's
+       credentials tries yesterday's). Owner decision 2026-12-04.
+    2. Offline, a neighbor's encryption key (epub) came only from the hub or the group owner's Gun;
+       when the owner never had someone's user record, a graph link to them never opened ("no keys
+       yet") and Talks to them waited forever. The signed protocol-manifest summary now carries the
+       sender's epub (`neighborEpub`); older releases ignore it.
+    Real phones, spec 30 offline with 4 phones (M10, P30, C10, PH-1): on 1.0.306 the group held
+    across 03:45 UTC (0 stale exits, 3 of 3 before) but C10 -> PH-1 failed on the keys bug; on
+    1.0.307 3 of 4 runs passed, one across 04:30 UTC with the Talks sent after it, and the
+    failure was not either bug: the M10 had Bluetooth off, so it did not hear that the C10 hosted,
+    and it formed a second group (spec 30 now turns Bluetooth on). Online, all 5 phones passed.
+  - [ ] **A phone with Bluetooth off can form a second offline group** (seen 2026-12-04, M10): with
+    no BLE beacon it sees only bare Wi-Fi Direct owners, misses the host's record, elects itself,
+    and the two owners never hear each other (DNS-SD is unreliable), so `planOwnerConflict` never
+    runs. Users can have Bluetooth off.
 
 - [ ] **OPEN-121 — Faster tests with more coverage (owner, 2026-11-26).** Baseline (test:all
   2026-11-25): 23.5 min wall; 419 browser results = 128 test-minutes. The critical path is the

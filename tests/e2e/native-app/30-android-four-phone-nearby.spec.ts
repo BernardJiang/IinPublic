@@ -150,6 +150,10 @@ async function grantOfflineNearbyPermissions(serial: string, sdk: number): Promi
       timeout: 5_000,
     });
   }
+  // The BLE beacon is how phones hear who hosts. A phone with Bluetooth off (the new M10 arrived
+  // that way) sees only bare Wi-Fi Direct owners, elected itself and formed a second group
+  // (2026-12-04). Best effort: `cmd bluetooth_manager` is Android 13+, `svc bluetooth` older.
+  await adb(serial, 'cmd', 'bluetooth_manager', 'enable').catch(() => adb(serial, 'svc', 'bluetooth', 'enable')).catch(() => '');
 }
 
 async function readBattery(serial: string): Promise<BatterySnapshot> {

@@ -2,6 +2,8 @@ import {
   encodeBlePresence,
   encodeNearbyTxt,
   deriveOfflineGroupCredentials,
+  offlineGroupAge,
+  OFFLINE_GROUP_EPOCH_MS,
   parseBlePresence,
   isPrivateIpv4,
   lanGunPeerUrl,
@@ -75,13 +77,46 @@ describe('nearby offline records', () => {
     expect(await rotatingNearbyId('other', 0)).not.toBe(a);
   });
 
-  it('derives different session credentials and rejects another room BLE token', () => {
-    const otherScope = { ...roomScope, roomToken: 'f'.repeat(32) };
-    expect(deriveOfflineGroupCredentials(roomScope)).not.toEqual(deriveOfflineGroupCredentials(otherScope));
+  it('derives different room credentials and rejects another room BLE token', () => {
+    const otherScope = { ...roomScope, roomId: 'hall-b', roomToken: 'f'.repeat(32) };
+    expect(deriveOfflineGroupCredentials(roomScope, NOW)).not.toEqual(deriveOfflineGroupCredentials(otherScope, NOW));
     expect(deriveOfflineGroupCredentials(roomScope).networkName).not.toContain(roomScope.roomId);
     const payload = encodeBlePresence({ ...self(), hosting: true, roomToken: roomScope.roomToken });
     expect(parseBlePresence(payload, NOW, 8088, roomScope.roomToken)?.roomToken).toBe(roomScope.roomToken);
     expect(parseBlePresence(payload, NOW, 8088, otherScope.roomToken)).toBeNull();
+  });
+
+  it('keeps group credentials through the 15-minute token change; a group lasts into the next day (native-app/30, 2026-12-04)', () => {
+    const day = OFFLINE_GROUP_EPOCH_MS;
+    const formed = 5 * day + 10 * 60_000;
+    const name = deriveOfflineGroupCredentials(roomScope, formed).networkName;
+    // The rendezvous token changes every 15 minutes; the group name must not.
+    const laterScope = activeRoomScope({ version: 1, roomId: 'hall-a', enteredAt: new Date(formed).toISOString(), transitionId: 'test',
+      neighborLimit: 12, exchangeState: 'active', ...BASELINE_ROOM_PROTOCOL_CHECKPOINT }, formed + 20 * 60_000);
+    expect(laterScope.roomToken).not.toBe(activeRoomScope({ version: 1, roomId: 'hall-a', enteredAt: new Date(formed).toISOString(), transitionId: 'test',
+      neighborLimit: 12, exchangeState: 'active', ...BASELINE_ROOM_PROTOCOL_CHECKPOINT }, formed).roomToken);
+    expect(deriveOfflineGroupCredentials(laterScope, formed + 20 * 60_000).networkName).toBe(name);
+    expect(offlineGroupAge(laterScope, name, formed + 20 * 60_000)).toBe(0);
+    // Across the day change it is still the room's group (yesterday's credentials), then not.
+    expect(offlineGroupAge(roomScope, name, 6 * day + 1)).toBe(1);
+    expect(deriveOfflineGroupCredentials(roomScope, 6 * day + 1, 1).networkName).toBe(name);
+    expect(offlineGroupAge(roomScope, name, 7 * day + 1)).toBeNull();
+    expect(offlineGroupAge({ ...roomScope, roomId: 'hall-b' }, name, formed)).toBeNull();
+    expect(offlineGroupAge(roomScope, 'DIRECT-xy-Printer', formed)).toBeNull();
+  });
+
+  it('a host flags a group on yesterday\'s credentials over TXT and BLE', () => {
+    const txt = encodeNearbyTxt({ ...self(), port: 8088, roomToken: roomScope.roomToken, group, groupAge: 1 });
+    expect(txt.h).toBe('2');
+    expect(parseNearbyTxt(txt, NOW)).toMatchObject({ hostingHint: true, groupAge: 1 });
+    expect(parseNearbyTxt(encodeNearbyTxt({ ...self(), port: 8088, roomToken: roomScope.roomToken, group }), NOW)?.groupAge).toBeUndefined();
+    const ble = encodeBlePresence({ ...self(), hosting: true, groupAge: 1, roomToken: roomScope.roomToken });
+    expect(parseBlePresence(ble, NOW, 8088, roomScope.roomToken)).toMatchObject({ hostingHint: true, groupAge: 1 });
+    const today = parseBlePresence(encodeBlePresence({ ...self(), hosting: true, roomToken: roomScope.roomToken }), NOW, 8088, roomScope.roomToken);
+    expect(today).toMatchObject({ hostingHint: true });
+    expect(today?.groupAge).toBeUndefined();
+    // Not hosting: the age bit means nothing.
+    expect(parseBlePresence(encodeBlePresence({ ...self(), hosting: false, groupAge: 1, roomToken: roomScope.roomToken }), NOW, 8088, roomScope.roomToken)?.hostingHint).toBeUndefined();
   });
 
   it('BLE v3 carries a full-token proof bound to the rotating id; v2 prefix sightings are ignored', () => {

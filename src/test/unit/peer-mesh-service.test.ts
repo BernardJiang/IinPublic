@@ -399,6 +399,10 @@ describe('PeerMeshService', () => {
       && bob.getDiagnostics().manifestReadyNeighborCount === 1);
 
     expect(aliceController.publicArchive()).toEqual([m2, m3]);
+    // Each learns the other's encryption key from the signed summary, with no hub to ask
+    // (offline graph links, native-app/30 2026-12-04).
+    expect(alice.neighborEpub('bob')).toBe(bobPair.epub);
+    expect(bob.neighborEpub('alice')).toBe(alicePair.epub);
     await alice.sendPing('manifest-synchronized');
     await waitUntil(() => bobPings.includes('alice'));
     alice.leaveRoom();

@@ -55,7 +55,7 @@ const TEST_ROOM_SCOPE = activeRoomScope({
   exchangeState: 'active',
   ...BASELINE_ROOM_PROTOCOL_CHECKPOINT,
 }, 1_000_000);
-const TEST_GROUP_CREDENTIALS = deriveOfflineGroupCredentials(TEST_ROOM_SCOPE);
+const TEST_GROUP_CREDENTIALS = deriveOfflineGroupCredentials(TEST_ROOM_SCOPE, 1_000_000);
 const scopedTxt = (input: Parameters<typeof encodeNearbyTxt>[0]) => encodeNearbyTxt({ ...input, roomToken: TEST_ROOM_SCOPE.roomToken });
 const scopedBle = (input: Parameters<typeof encodeBlePresence>[0]) => encodeBlePresence({ ...input, roomToken: TEST_ROOM_SCOPE.roomToken });
 
@@ -377,6 +377,32 @@ describe('NearbyOfflineService BLE presence', () => {
     t.service.dispose();
   });
 
+  it('keeps its group through the day change and leaves it a day later (native-app/30, 2026-12-04)', async () => {
+    const t = setup();
+    t.native.set({ state: 'owner', networkName: TEST_GROUP_CREDENTIALS.networkName, clientCount: 1 });
+    await t.service.start();
+    // Every phone used to leave a working group on each 15-minute token change.
+    t.advance(20 * 60_000);
+    await t.tick();
+    t.advance(24 * 60 * 60_000);
+    await t.tick();
+    expect(t.native.left).toBe(0);
+    t.advance(24 * 60 * 60_000);
+    await t.tick();
+    expect(t.native.left).toBe(1);
+    t.service.dispose();
+  });
+
+  it('joins a host whose group is on yesterday\'s credentials', async () => {
+    const t = setup();
+    await t.service.start();
+    t.advance(24 * 60 * 60_000);
+    t.emitBle(scopedBle({ id: '000000000000', canHost: true, joinByCredential: true, hostScore: 1, hosting: true, groupAge: 1 }));
+    await t.tick();
+    expect(t.native.joined).toEqual([TEST_GROUP_CREDENTIALS]);
+    t.service.dispose();
+  });
+
   it('joins the room-scoped rotating group when a BLE peer says it is hosting', async () => {
     const t = setup();
     await t.service.start();
@@ -413,6 +439,29 @@ describe('NearbyOfflineService Wi-Fi-only fallback', () => {
     await t.tick();
     expect(t.native.joined).toEqual([TEST_GROUP_CREDENTIALS]);
     expect(t.native.created).toHaveLength(0);
+    t.service.dispose();
+  });
+
+  it('after a failed join with today\'s credentials, tries yesterday\'s, then cools down', async () => {
+    const t = setup();
+    await t.service.start();
+    const yesterday = deriveOfflineGroupCredentials(TEST_ROOM_SCOPE, 1_000_000, 1);
+    const attempt = async () => {
+      t.emitPeers([phone('aa:bb:cc:00:00:01', true)]);
+      await t.tick();
+    };
+    await attempt();
+    expect(t.native.joined).toEqual([TEST_GROUP_CREDENTIALS]);
+    t.native.set({ state: 'failed', reason: 'join-timeout' });
+    await flush();
+    t.advance(25_000);
+    await attempt();
+    expect(t.native.joined).toEqual([TEST_GROUP_CREDENTIALS, yesterday]);
+    t.native.set({ state: 'failed', reason: 'join-timeout' });
+    await flush();
+    t.advance(25_000);
+    await attempt();
+    expect(t.native.joined).toHaveLength(2);
     t.service.dispose();
   });
 

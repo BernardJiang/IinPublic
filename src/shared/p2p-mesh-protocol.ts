@@ -22,6 +22,12 @@ export type P2PProtocolManifestSummaryPayload = P2PProtocolManifestCheckpoint & 
   capabilities: string[];
   /** The sender already counts the recipient manifest-ready, so the recipient need not answer. */
   peerReady?: boolean;
+  /**
+   * The sender's SEA encryption key. Signed with the frame by the sender's mesh key, so a neighbor
+   * learns it without the hub: offline, a graph link to someone whose public record never reached
+   * the group owner could not open (native-app/30, 2026-12-04). Older releases ignore it.
+   */
+  epub?: string;
 };
 
 export type P2PProtocolManifestRequestPayload = P2PProtocolManifestCheckpoint;
@@ -227,7 +233,8 @@ export function isP2PProtocolManifestSummaryPayload(value: unknown): value is P2
     && Array.isArray(summary.capabilities)
     && summary.capabilities.length <= 64
     && summary.capabilities.every((capability) => typeof capability === 'string' && capability.length > 0 && capability.length <= 128)
-    && (summary.peerReady === undefined || typeof summary.peerReady === 'boolean');
+    && (summary.peerReady === undefined || typeof summary.peerReady === 'boolean')
+    && (summary.epub === undefined || (typeof summary.epub === 'string' && summary.epub.length > 0 && summary.epub.length <= 2_048));
 }
 
 export function isP2PProtocolManifestRequestPayload(value: unknown): value is P2PProtocolManifestRequestPayload {
