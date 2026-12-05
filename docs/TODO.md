@@ -59,6 +59,8 @@ its ID.
   - [ ] Move or provide host-owned peer discovery, eligible-peer catch-up, Talk delivery, reply
     ingestion and retry scheduling so they work without a runnable WebView. Preserve at-least-once
     delivery, deduplication, current room scope and sharing controls across restart and reconnect.
+    An encrypted host graph inbox and capture-before-ack primitive now have isolated filesystem
+    tests; they are not yet wired to a production graph owner or Android transport.
     Fresh Android installs now default Nearby to `always`; saved off/while-open choices remain
     unchanged. This enables discovery only and does not implement the service-owned graph links;
     the current native checkpoint also expires after 20 minutes without a page refresh. Renew it

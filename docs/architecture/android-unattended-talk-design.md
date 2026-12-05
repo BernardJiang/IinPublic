@@ -15,6 +15,8 @@ only partially provides this behavior; no screen-off delivery guarantee is claim
   the core. But `GraphLinkBridge` in the page owns peer-key lookup, link lifecycle, direct frames,
   `graph.pull` acknowledgment and dispatch of graph events. `IinPublicApp` owns roster catch-up,
   intake admission and chatbot orchestration. A running node by itself does not replace these.
+  The introductory comment in `MainActivity.kt` claiming the node owns the direct transport is
+  stale; `peer-mesh-service.ts` and `p2p-webrtc-session.ts` implement it in the page today.
 - The old background mailbox agent recognizes legacy Talk bodies and responses. The current graph
   route must not be assumed to deliver those bodies to it. Its policy snapshot is not a substitute
   for graph-owned saved answers and versioned answer state. Its journal holds at most 500 events;
@@ -76,6 +78,73 @@ Talk revision and question. It is reconciled after retries, manual answers, pass
 deletion, policy changes and Activity attachment. A disabled notification permission changes only
 presentation: pending work remains available in the app. The foreground-service status remains a
 separate Android notification. Do not infer that an unclassified envelope needs the user's answer.
+
+## Handoff and recovery details
+
+- Negotiate an explicit Android host capability before starting a graph pump. A capable host owns
+  `graph.identity`, `graph.open`, `graph.hear`, `graph.close` and `graph.pull`; the page subscribes
+  to a host event view and invokes ordinary commands. If the host is unavailable, show a degraded
+  state and retry the host: do not quietly start a competing page pump. Older native shells without
+  this capability continue to use the existing page bridge.
+- The host journals each pulled batch, including unsent frames and event references, before its
+  next `graph.pull` acknowledgement. Frame send completion means only local transport acceptance;
+  peer graph-log acknowledgements still control delivery and retry. Store page-projection work under
+  a separate cursor so the Activity cannot acknowledge service work. On restart, replay pending
+  records before accepting a new graph batch; if an interrupted write cannot be recovered, retain
+  the source batch rather than silently advancing. A new version and each responder event need
+  stable IDs in the event contract; the current `talk` event lacks an explicit version ID.
+- The active session snapshot must have an explicit revision and native custody key binding.
+  Process policy changes on one ordered lane, cancel retry timers and close old-scope links, and
+  prevent stale continuations from sending after their generation is invalidated. Persist a
+  disabled/tombstone state on logout before reporting logout complete. A request already handed
+  to the network cannot be recalled; the implementation must define the transition boundary and
+  ensure no new request starts under the old generation afterward.
+- Rebuild eligible peer catch-up from the current active roster and graph exchange ledger, not
+  from a cached WebView roster. A confirmed connection is a route, not proof the peer belongs in
+  the current list. Room membership, Broadcast On, recipient limits and in-flight offers must be
+  checked again immediately before queueing, including after a restart or link replacement.
+- Do not renew the 20-minute Nearby checkpoint merely because the service timer fired. Renewal
+  needs a still-authorized identity and room, and a current location/scope obtained under the
+  applicable Android permission. If scope freshness cannot be established, stop advertising and
+  retain unsent work until the user or a permitted source establishes a new scope.
+- Use separate state for `pending`, `answered`, `passed`, `rejected` and `deleted` per Talk
+  revision and sender; do not turn delivery, response or generic wake events into question alerts.
+  Reconcile notification IDs from that state instead of counting envelopes, including after process
+  recreation and when notification permission is later granted. A response queued in a durable
+  outbox counts as an answer, but merely deciding to answer does not.
+
+## Code migration and compatibility
+
+1. Add a versioned host capability and native loopback protocol in the embedded Node routes and
+   `BackgroundAgentCoordinator`. Include generation and identity on every operation, bounded
+   payload sizes, authorization and explicit errors. Do not expose SEA private keys to the page.
+   Extend the persisted native policy with a public-key binding and logout tombstone before using
+   it to initialize a graph session.
+2. Implement the native peer adapter for the same handshake, signaling and data-channel frame
+   protocol used by `p2p-webrtc-session.ts` and `peer-mesh-service.ts`; forward native discovery
+   candidates to it independently of `MainActivity`. The current Android build has no Node WebRTC
+   provider, so selecting and integrating an Android-supported WebRTC implementation is real
+   implementation work, including ABI, licensing, packaging and interoperability tests.
+3. Extract the shared link pump from `graph-link-bridge.ts` behind transport and journal ports.
+   Run it once in Node for the capable Android host; on an old host or website retain the existing
+   page pump. The new host exposes independently acknowledged page events and the page disables its
+   own pump only after capability and session ownership are established. Exercise attach/detach,
+   Activity recreation and host restart without overlapping owners.
+4. Extract the admission and catch-up rules from `handleMeshTalkBody`,
+   `catchUpPeerInActiveRoom` and their dependencies into host-callable operations. Inputs include
+   a verified peer, fresh active roster, Talk version, current policies and exchange ledger. Move
+   side effects through the graph and durable outbox rather than depending on UI controllers or
+   page timers. Continue to enforce each existing receiving and broadcast limit.
+5. Add the graph chatbot and answer-state worker, then notification projection and native bridge
+   reconciliation. Keep old legacy mailbox support behind its existing route while old peers may
+   still send those payloads; do not conflate its events or its progress with graph completion.
+   Ship the host mode only when end-to-end tests prove both legacy and current graph paths, with
+   web↔Android interoperability and no duplicate replies under page/service overlap.
+
+Required crash boundaries include after graph apply but before inbox write, inbox write before
+graph acknowledgement, answer intent before graph send, transport acceptance before peer ack,
+and notification post before state reconciliation. Tests must restart the actual embedded node
+and assert receiver-visible outcomes; in-memory mocks alone do not establish persistence.
 
 ## Android limits
 
