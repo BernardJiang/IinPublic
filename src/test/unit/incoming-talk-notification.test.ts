@@ -109,4 +109,17 @@ describe('incoming talk the chatbot answers (OPEN-42)', () => {
     );
     expect(d.showNotification).not.toHaveBeenCalledWith(expect.stringContaining('newTalkNotification'), expect.anything());
   });
+
+  it('does not post a native alert for a Talk already answered by the chatbot', () => {
+    const notifyNewActivity = jest.fn();
+    (window as any).IinPublicNearby = { notifyNewActivity };
+    try {
+      displayIncomingTalk(talk({ autoAnsweredByChatbot: true }), deps());
+      expect(notifyNewActivity).not.toHaveBeenCalled();
+      displayIncomingTalk(talk(), deps());
+      expect(notifyNewActivity).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (window as any).IinPublicNearby;
+    }
+  });
 });

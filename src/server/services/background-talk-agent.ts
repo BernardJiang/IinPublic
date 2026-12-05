@@ -3,6 +3,7 @@ import path from 'path';
 import SEA from 'gun/sea';
 import {
   appendBackgroundEvent,
+  BACKGROUND_AGENT_MAX_EVENTS,
   backgroundTalkPassesPolicy,
   classifyBackgroundResponse,
   resolveBackgroundTalkAnswers,
@@ -97,6 +98,10 @@ export class BackgroundTalkAgent {
     const created: BackgroundAgentEvent[] = [];
     for (const envelope of Array.isArray(body.envelopes) ? body.envelopes : []) {
       if (!envelope?.id || !envelope.ciphertext) continue;
+      // Keep unacknowledged UI work rather than evicting it when the bounded journal fills.
+      // A replay of an already journaled envelope can still finish its interrupted deletion.
+      if (this.events.length >= BACKGROUND_AGENT_MAX_EVENTS
+        && !this.events.some((event) => event.id === `background:${envelope.id}`)) continue;
       try {
         const payload = await this.decryptOuter(envelope.ciphertext, pair);
         const event = isP2PMeshTalkBodyPayload(payload as any)

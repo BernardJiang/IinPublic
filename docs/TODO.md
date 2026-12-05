@@ -42,6 +42,33 @@ its ID.
 
 ## Active maintenance queue — website and Android first
 
+- [ ] **Android unattended Talk exchange (owner, 2026-12-04).** After the user starts the app,
+  the Android service and embedded Node/Gun should support automatic Talk exchange and saved-answer
+  chatbot processing when the app is off-screen or the screen is off. Eligible new peers should
+  receive the user's Broadcast On Talks without a tap; replies should be collected and persisted.
+  Notify the user only when an incoming question still needs their answer. The persistent Android
+  foreground-service status notification remains separate from actionable notifications. Respect
+  existing room, audience, block, consent and auto-answer settings; do not claim uninterrupted
+  delivery across Android force-stop, reboot, network loss or vendor power restrictions. The
+  implementation boundaries and sequence are in `docs/architecture/android-unattended-talk-design.md`.
+  - [ ] Integrate the current device-graph chatbot and versioned answer history instead of assuming
+    the legacy mailbox agent handles graph Talks. The legacy snapshot now sends an array, tolerates
+    old malformed rules and rejects incomplete saved templates; focused tests cover these fixes.
+  - [ ] Move or provide host-owned peer discovery, eligible-peer catch-up, Talk delivery, reply
+    ingestion and retry scheduling so they work without a runnable WebView. Preserve at-least-once
+    delivery, deduplication, current room scope and sharing controls across restart and reconnect.
+  - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
+    auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must
+    not generate that alert. Recognized auto-answered legacy Talks and responses are now suppressed,
+    but unclassified mailbox arrivals still use the generic fallback. Keep notification permission
+    and service-status behavior explicit.
+  - [ ] Add deterministic host and integration tests for saved/unknown/partial answers, peer join,
+    sleeping/closed WebView, duplicate and offline retry, process recreation, policy changes and
+    disabled notifications. Reintroduce current-architecture Android screen-off and process-death
+    qualification with receiver-side assertions; document device/version/latency and untested
+    force-stop, reboot and real-world battery restrictions. Do not reset physical devices without
+    the established availability preflight.
+
 - [ ] **Architecture reliability follow-on (2026-11-29).** Implement and qualify the promoted
   baseline, durable recovery, internal delivery-state and selective boundary work in
   `docs/architecture/architecture-improvements-todo.md` A–D. Starting baseline at `fe650875`
@@ -66,6 +93,10 @@ its ID.
   A later aggregate-only diagnostic addition passed focused host and mixed-version checks; it
   was not included in that full run. See `test-logs/run-20261203-224710-14190.xCZgHY/` and the
   architecture backlog for limits.
+  On 2026-12-04 a reproduced cross-page Nearby stop-recovery gap was fixed for a still-live
+  owning page. Shared/dedicated worker, embedded-node and real Nearby phone-path checks passed,
+  followed by a passing full dirty-tree suite; see
+  `test-logs/run-20261204-134027-81175.kRQ7LK/` and the architecture backlog for remaining limits.
 
 - [ ] **OPEN-121 follow-on — Comprehensive end-to-end qualification (2026-11-29).** Extend the
   existing test-speed and coverage work below; this is not a claim that the earlier journeys are

@@ -35,7 +35,8 @@ export function displayIncomingTalk(
       { name: talk.authorName, title: talk.title },
     );
     deps.showNotification(message, 'info');
-    notifyNativeWhileHidden(message);
+    // Android should interrupt the user only when their answer is still needed.
+    if (!talk.autoAnsweredByChatbot) notifyNativeWhileHidden(message);
     const authorId = talk.fullTalk?.authorId;
     if (authorId) deps.flashMemberForNewTalk(authorId);
   }

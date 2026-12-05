@@ -4029,7 +4029,7 @@ export class IinPublicApp {
     this.nativeBackgroundSyncRunning = true;
     // The chatbot answers from the device graph now (OPEN-106); the background mailbox agent
     // is given no rules of its own.
-    const answerRules = {};
+    const answerRules: never[] = [];
     const settings = loadConnectivitySettings();
     const myTalks = getMyTalks();
     const authoredTalks = Object.fromEntries(Object.entries(myTalks)

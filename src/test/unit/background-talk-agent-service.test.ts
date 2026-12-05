@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import SEA from 'gun/sea';
 import { BackgroundTalkAgent } from '../../server/services/background-talk-agent';
-import type { BackgroundTalkAgentConfig } from '../../shared/background-talk-agent';
+import { BACKGROUND_AGENT_MAX_EVENTS, type BackgroundTalkAgentConfig } from '../../shared/background-talk-agent';
 import type { P2PMeshTalkBodyPayload, P2PMeshTalkResponsePayload } from '../../shared/p2p-mesh-protocol';
 
 const intakeFilters = {
@@ -154,6 +154,76 @@ describe('BackgroundTalkAgent encrypted mailbox cycle', () => {
     await expect(agent.drain()).resolves.toEqual([]);
     expect(methods).toEqual(['GET', 'GET', 'POST']);
     expect(agent.listEvents()).toEqual([]);
+  });
+
+  test('preserves an unanswered Talk for the UI when legacy rule data is malformed', async () => {
+    const author = await SEA.pair();
+    const receiver = await SEA.pair();
+    const payload: P2PMeshTalkBodyPayload = {
+      roomId: 'room-1', broadcastAt: new Date().toISOString(), talkId: 'unknown-talk', authorId: 'author',
+      authorName: 'Author', authorEpub: author.epub, title: 'Coffee', questionCount: 1,
+      talkData: { id: 'unknown-talk', type: 'flow', language: 'en', questions: [{ id: 'q1', text: 'Coffee?', answers: [{ id: 'yes', text: 'Yes' }] }] },
+    };
+    const secret = await SEA.secret(receiver.epub, author);
+    const ciphertext = JSON.stringify({ senderEpub: author.epub, ct: await SEA.encrypt(JSON.stringify(payload), secret!) });
+    const methods: string[] = [];
+    global.fetch = jest.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      methods.push(init?.method || 'GET');
+      if (String(input).includes('/block-status/')) return new Response(JSON.stringify({ eitherBlocked: false }), { status: 200 });
+      if (!init?.method) return new Response(JSON.stringify({ envelopes: [{ id: 'unknown-1', ciphertext }] }), { status: 200 });
+      if (init.method === 'DELETE') return new Response(JSON.stringify({ deleted: true }), { status: 200 });
+      return new Response('', { status: 500 });
+    }) as typeof fetch;
+    const relay = jest.fn();
+    const agent = new BackgroundTalkAgent('http://127.0.0.1:8088', path.join(directory, 'journal.sea'), relay);
+    await agent.provision({
+      version: 1, enabled: true, userId: 'receiver', stageName: 'Receiver', activeRoomId: 'room-1',
+      autoAnswerEnabled: true, answerRules: {} as any, chatbotTemplates: {}, authoredTalks: {}, intakeFilters, ageVerified: true,
+    }, receiver as any);
+    const events = await agent.drain();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ kind: 'incoming-talk', envelopeId: 'unknown-1' });
+    expect(events[0]).not.toHaveProperty('answers');
+    expect(agent.listEvents()).toHaveLength(1);
+    expect(methods).toEqual(['GET', 'GET', 'DELETE']);
+    expect(relay).not.toHaveBeenCalled();
+  });
+
+  test('retains the mailbox envelope when unacknowledged events fill the journal', async () => {
+    const author = await SEA.pair();
+    const receiver = await SEA.pair();
+    const payload: P2PMeshTalkBodyPayload = {
+      roomId: 'room-1', broadcastAt: new Date(0).toISOString(), talkId: 'new-talk', authorId: 'author',
+      authorName: 'Author', authorEpub: author.epub, title: 'Coffee', questionCount: 1,
+      talkData: { id: 'new-talk', type: 'flow', language: 'en', questions: [{ id: 'q1', text: 'Coffee?', answers: [{ id: 'yes', text: 'Yes' }] }] },
+    };
+    const secret = await SEA.secret(receiver.epub, author);
+    const ciphertext = JSON.stringify({ senderEpub: author.epub, ct: await SEA.encrypt(JSON.stringify(payload), secret!) });
+    const saved = Array.from({ length: BACKGROUND_AGENT_MAX_EVENTS }, (_, i) => ({
+      version: 1, id: `background:old-${i}`, kind: 'incoming-talk', createdAt: new Date(0).toISOString(),
+      envelopeId: `old-${i}`, payload,
+    }));
+    const journal = path.join(directory, 'journal.sea');
+    await fs.writeFile(journal, String(await SEA.encrypt(JSON.stringify(saved), receiver as any)));
+    const methods: string[] = [];
+    global.fetch = jest.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      methods.push(init?.method || 'GET');
+      if (String(input).includes('/block-status/')) return new Response(JSON.stringify({ eitherBlocked: false }), { status: 200 });
+      if (!init?.method) return new Response(JSON.stringify({ envelopes: [{ id: 'new', ciphertext }] }), { status: 200 });
+      return new Response(JSON.stringify({ deleted: true }), { status: 200 });
+    }) as typeof fetch;
+    const agent = new BackgroundTalkAgent('http://127.0.0.1:8088', journal);
+    await agent.provision({
+      version: 1, enabled: true, userId: 'receiver', stageName: 'Receiver', activeRoomId: 'room-1',
+      autoAnswerEnabled: true, answerRules: [], chatbotTemplates: {}, authoredTalks: {}, intakeFilters, ageVerified: true,
+    }, receiver as any);
+    await expect(agent.drain()).resolves.toEqual([]);
+    expect(methods).toEqual(['GET']);
+    expect(agent.listEvents()).toHaveLength(BACKGROUND_AGENT_MAX_EVENTS);
+    await agent.acknowledge(['background:old-0']);
+    await expect(agent.drain()).resolves.toMatchObject([{ id: 'background:new' }]);
+    expect(methods.at(-1)).toBe('DELETE');
+    expect(agent.listEvents()).toHaveLength(BACKGROUND_AGENT_MAX_EVENTS);
   });
 
   test('consumes a blocked Talk without answering or journaling it', async () => {
