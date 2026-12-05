@@ -280,8 +280,6 @@ import { TechSupportRuntime } from './tech-support-runtime';
 const OLD_TALK_COPY_KEY = /^(talks\/|receivedTalks\/|receivedTalkIndex$|incomingTalkClusters$)/;
 /** OPEN-38: how long after its last heartbeat a still-joined member keeps receiving queued Talks. */
 const LAPSED_MEMBER_DELIVERY_MS = 12 * 60 * 60_000;
-/** How long a Talk made during start-up waits for the user (start-up's hub reads are bounded below this). */
-const USER_INITIALIZATION_WAIT_MS = 20_000;
 
 /**
  * Phase 4: an ordinary DM queued to the recipient's offline mailbox because WebRTC
@@ -382,9 +380,6 @@ export class IinPublicApp {
     (talks) => this.uiManager.setMapTalkConnections(talks),
   );
   private currentUser?: User;
-  /** Settles when start-up's user initialization has finished (made a user or failed). */
-  private settleUserInitialized!: () => void;
-  private userInitialized: Promise<void> = new Promise((resolve) => { this.settleUserInitialized = resolve; });
   private currentLocation?: GPSCoordinate;
   private currentChatroomId: string | undefined;
   /** Gun .map().on may replay the same response node; avoid duplicate match UI/conversations. */
@@ -1879,8 +1874,7 @@ export class IinPublicApp {
     });
     // Bind Settings callbacks before initializeUser can render the identity.
     this.setupEventHandlers();
-    await this.startupSession.initializeOnce(Boolean(nativeNode), () => this.initializeUser())
-      .finally(() => this.settleUserInitialized());
+    await this.startupSession.initializeOnce(Boolean(nativeNode), () => this.initializeUser());
     // Scenario 2 (§16): kick off this device's build-attestation credential + the verifier's
     // published keys, both fire-and-forget — WebAttestationService's own doc comment explains
     // why this never gates app usability (native bridge call + two network round trips, and the
@@ -7959,10 +7953,7 @@ export class IinPublicApp {
       ui: this.uiManager,
       talks: this.talkService,
       currentUser: () => this.currentUser,
-      waitForCurrentUser: async () => {
-        await Promise.race([this.userInitialized, new Promise((resolve) => setTimeout(resolve, USER_INITIALIZATION_WAIT_MS))]);
-        return this.currentUser;
-      },
+      waitForCurrentUser: () => this.startupSession.whenInitialized().then(() => this.currentUser),
       authorLocation: () => this.confirmedLocationForTalks(),
       publishMediaFile: (file, talkId) => this.publishMediaFileToIpfs(file, talkId),
       pinAttachments: async (talkId, attachments) => {
@@ -8149,7 +8140,6 @@ export class IinPublicApp {
       log: (message, error) => console.warn(`${message}:`, error),
     }).register();
   }
-
 
   // Public methods for UI interaction
   public getCurrentUser(): User | undefined {
