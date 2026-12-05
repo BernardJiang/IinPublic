@@ -10,7 +10,9 @@ export type BackgroundGraphBatch = {
   generation: string;
   seq: number;
   frames: Array<Item<{ to: string; raw: string }>>;
+  /** Independently acknowledged by the service and the Activity's event projection. */
   events: Array<Item<GraphEvent>>;
+  pageEvents: Array<Item<GraphEvent>>;
 };
 type Snapshot = { version: 1; owner: string; generation: string; captured: number; batches: BackgroundGraphBatch[] };
 
@@ -58,6 +60,8 @@ export class BackgroundGraphInbox {
         && Array.isArray(batch.frames) && batch.frames.every((item: any) => Number.isSafeInteger(item?.index)
           && item.index >= 0 && typeof item.value?.to === 'string' && typeof item.value?.raw === 'string')
         && Array.isArray(batch.events) && batch.events.every((item: any) => Number.isSafeInteger(item?.index)
+          && item.index >= 0 && typeof item.value?.type === 'string')
+        && Array.isArray(batch.pageEvents) && batch.pageEvents.every((item: any) => Number.isSafeInteger(item?.index)
           && item.index >= 0 && typeof item.value?.type === 'string'))) {
       throw new Error('invalid encrypted graph inbox');
     }
@@ -117,6 +121,7 @@ export class BackgroundGraphInbox {
         generation, seq,
         frames: pull.out.map((value, index) => ({ index, value: structuredClone(value) })),
         events: pull.events.map((value, index) => ({ index, value: structuredClone(value) })),
+        pageEvents: pull.events.map((value, index) => ({ index, value: structuredClone(value) })),
       };
       await this.persist({ ...state, captured: seq, batches: [...state.batches, batch] });
     });
@@ -127,14 +132,14 @@ export class BackgroundGraphInbox {
   }
 
   /** Complete only the named delivery: the other consumer's items remain independently pending. */
-  complete(generation: string, seq: number, kind: 'frames' | 'events', indexes: number[]): Promise<void> {
+  complete(generation: string, seq: number, kind: 'frames' | 'events' | 'pageEvents', indexes: number[]): Promise<void> {
     return this.serial(async () => {
       const state = await this.load();
       const ids = new Set(indexes.filter(Number.isSafeInteger));
       const batches = state.batches.map((batch) => {
         if (batch.generation !== generation || batch.seq !== seq) return batch;
         return { ...batch, [kind]: batch[kind].filter((item) => !ids.has(item.index)) };
-      }).filter((batch) => batch.frames.length || batch.events.length);
+      }).filter((batch) => batch.frames.length || batch.events.length || batch.pageEvents.length);
       await this.persist({ ...state, batches });
     });
   }

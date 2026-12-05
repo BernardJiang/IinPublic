@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import SEA from 'gun/sea';
 import { BackgroundGraphInbox, captureGraphPull } from '../../server/services/background-graph-inbox';
-import type { GraphPull } from '../../core/device-graph/sync/graph-host';
+import { createPullBuffer, type GraphPull } from '../../core/device-graph/sync/graph-host';
 
 describe('background graph handoff', () => {
   let directory: string;
@@ -37,8 +37,32 @@ describe('background graph handoff', () => {
     const restarted = new BackgroundGraphInbox(directory, 'user', pair as any);
     expect(await restarted.pending()).toHaveLength(1);
     await restarted.complete('core-1', 1, 'events', [0]);
+    expect(await restarted.pending()).toMatchObject([{ frames: [], events: [], pageEvents: [{ index: 0 }] }]);
+    await restarted.complete('core-1', 1, 'pageEvents', [0]);
     expect(await restarted.pending()).toEqual([]);
     expect(await restarted.cursor('core-1')).toBe(1);
+  });
+
+  test('retains a real graph pull buffer until the host inbox is committed', async () => {
+    const buffer = createPullBuffer();
+    const inbox = new BackgroundGraphInbox(directory, 'user', pair as any);
+    await inbox.activate('core-1');
+    let pulls = 0;
+    const graphPull = jest.fn(async (ack: number | undefined) => {
+      pulls += 1;
+      buffer.acknowledge(ack);
+      return buffer.handOut(pulls === 1 ? batch.out : [], pulls === 1 ? batch.events : []);
+    });
+    const rename = jest.spyOn(fs, 'rename').mockRejectedValueOnce(new Error('disk unavailable'));
+    try { await expect(captureGraphPull(inbox, 'core-1', graphPull)).rejects.toThrow('disk unavailable'); }
+    finally { rename.mockRestore(); }
+    expect(buffer.held()).toBe(1);
+    await captureGraphPull(inbox, 'core-1', graphPull);
+    expect(buffer.held()).toBe(1);
+    expect(await inbox.pending()).toHaveLength(1);
+    await captureGraphPull(inbox, 'core-1', graphPull);
+    expect(buffer.held()).toBe(0);
+    expect(await inbox.pending()).toHaveLength(1);
   });
 
   test('does not reuse an old cursor after a core restart, and retains old pending work', async () => {
