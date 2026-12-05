@@ -14,7 +14,7 @@ describe('native background agent routes', () => {
 
   test('hides the native surface without its per-process bearer token', async () => {
     const agent = {
-      provision: jest.fn(), drain: jest.fn(), listEvents: jest.fn(), acknowledge: jest.fn(), status: jest.fn(),
+      provision: jest.fn(), drainDetailed: jest.fn(), listEvents: jest.fn(), acknowledge: jest.fn(), status: jest.fn(),
     };
     await request(appWith(agent)).get('/api/native/background-agent/events').expect(404);
     expect(agent.listEvents).not.toHaveBeenCalled();
@@ -24,7 +24,7 @@ describe('native background agent routes', () => {
     const event = { version: 1, id: 'event-1', kind: 'incoming-talk' };
     const agent = {
       provision: jest.fn(async () => undefined),
-      drain: jest.fn(async () => [event]),
+      drainDetailed: jest.fn(async () => ({ events: [event], discardedIds: ['blocked-1'] })),
       listEvents: jest.fn(() => [event]),
       acknowledge: jest.fn(async () => undefined),
       status: jest.fn(() => ({ provisioned: true, enabled: true, pendingEvents: 1 })),
@@ -35,7 +35,7 @@ describe('native background agent routes', () => {
     await request(app).post('/api/native/background-agent/provision').set(auth)
       .send({ config: { version: 1 }, pair: { pub: 'pub' } }).expect(200);
     await request(app).post('/api/native/background-agent/drain').set(auth).send({}).expect(200)
-      .expect((response) => expect(response.body.events).toEqual([event]));
+      .expect((response) => expect(response.body).toMatchObject({ events: [event], discardedIds: ['blocked-1'] }));
     await request(app).get('/api/native/background-agent/events').set(auth).expect(200)
       .expect((response) => expect(response.body.events).toEqual([event]));
     await request(app).post('/api/native/background-agent/events/ack').set(auth)

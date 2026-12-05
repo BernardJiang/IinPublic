@@ -33,9 +33,8 @@ import java.net.URL
  *   2. Poll the local port until the node is listening.
  *   3. Load http://127.0.0.1:LOCAL_PORT/ — the SAME web UI as the browser.
  *
- * Because the WebView is UI-only and the Node process is the actual peer, the
- * limited WebRTC support in some WebViews does not block P2P: the node owns the
- * Gun mesh / direct transport.
+ * The node owns on-device storage and graph state. The WebView currently owns the WebRTC
+ * transport and graph-link pump; a running node alone cannot exchange Talks without it.
  */
 class MainActivity : AppCompatActivity() {
 

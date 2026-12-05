@@ -232,6 +232,7 @@ import type { CoreRequest } from '../../core/protocol';
 import type { CoreCollection } from '../../core/collections';
 import { decideIncomingTalk, talkExpiresAtMs } from '../../core/talk-intake';
 import { chatbotWillAct, decideChatbotReply, type ChatbotReplyDecision } from '../../core/chatbot-reply';
+import { notifyIfChatbotFailed } from '../ui/incoming-talk-notification';
 import { ChatbotReplyEffects } from '../../core/chatbot-reply-effects';
 import { ConversationProjectionEffects } from '../../core/conversation-projection-effects';
 import { ResponseIngestEffects } from '../../core/response-ingest-effects';
@@ -4668,24 +4669,10 @@ export class IinPublicApp {
     };
     this.uiManager.displayIncomingTalk(notice);
     if (!options.suppressAutoReply) {
-      void this.maybeAutoChatbotReplyToAnnouncer(
-        payload.talkId,
-        talkData,
-        payload.authorId,
-        payload.authorName || 'Unknown',
-        chatbotDecision,
-      ).then((result) => {
-        // A prediction is not an answer: if submission or validation failed, surface the
-        // still-unanswered Talk instead of leaving the Android alert suppressed.
-        if (result === 'failed' && notice.autoAnsweredByChatbot && !notice.silentUpdate) {
-          this.uiManager.displayIncomingTalk({ ...notice, autoAnsweredByChatbot: false });
-        }
-      }).catch((error) => {
-        console.warn('🤖 Chatbot auto-reply failed:', error);
-        if (notice.autoAnsweredByChatbot && !notice.silentUpdate) {
-          this.uiManager.displayIncomingTalk({ ...notice, autoAnsweredByChatbot: false });
-        }
-      });
+      void notifyIfChatbotFailed(this.chatbotReplyEffects.reply({
+        talkId: payload.talkId, talkData, authorId: payload.authorId, authorName: payload.authorName || 'Unknown',
+      }, chatbotDecision), notice, (talk) => this.uiManager.displayIncomingTalk(talk),
+      (error) => console.warn('🤖 Chatbot auto-reply failed:', error));
     }
     return true;
   }
@@ -5900,10 +5887,6 @@ export class IinPublicApp {
   }
 
   /**
-   * When chatbot is on and we have a saved template for this talk, reply once per announcer
-   * (e.g. Bob re-broadcasts the same talk Tom created — Jerry auto-replies on first receipt, not only on Gun replay).
-   */
-  /**
    * A starter interest tag decided on its Talks row: people who already sent me the same tag are
    * merged into that row, and the decision answered only the local starter. Their Talk arrived
    * while I was undecided, so the chatbot waited and gave up; now it knows my answer, so let it
@@ -5912,19 +5895,6 @@ export class IinPublicApp {
    */
   private async answerSendersOfStarterTag(starterTalk: any): Promise<void> {
     await this.chatbotReplyEffects.answerSendersOfStarterTag(starterTalk);
-  }
-
-  private async maybeAutoChatbotReplyToAnnouncer(
-    talkId: string,
-    talkData: any,
-    authorId: string,
-    authorName: string,
-    known?: ChatbotReplyDecision & { answers?: any[] | null },
-  ): Promise<'answered' | 'passed' | 'waiting' | 'skipped' | 'failed'> {
-    return this.chatbotReplyEffects.reply(
-      { talkId, talkData, authorId, authorName },
-      known,
-    );
   }
 
   /** Load full talk for an incoming mesh/local announcement. */

@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 
-import { displayIncomingTalk, notifyNativeWhileHidden } from '../../web/ui/incoming-talk-notification';
+import { displayIncomingTalk, notifyIfChatbotFailed, notifyNativeWhileHidden } from '../../web/ui/incoming-talk-notification';
 
 const tf = (key: string, vars: Record<string, string | number>): string => `${key}(${JSON.stringify(vars)})`;
 
@@ -100,6 +100,20 @@ describe('native notification while hidden (OPEN-38)', () => {
 });
 
 describe('incoming talk the chatbot answers (OPEN-42)', () => {
+  it('notifies for failed or rejected automatic responses, but not completed ones', async () => {
+    const notify = jest.fn();
+    const log = jest.fn();
+    const notice = talk({ autoAnsweredByChatbot: true });
+    await notifyIfChatbotFailed(Promise.resolve('answered'), notice, notify, log);
+    expect(notify).not.toHaveBeenCalled();
+    await notifyIfChatbotFailed(Promise.resolve('failed'), notice, notify, log);
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ autoAnsweredByChatbot: false }));
+    await notifyIfChatbotFailed(Promise.reject(new Error('submit failed')), notice, notify, log);
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledTimes(1);
+    await notifyIfChatbotFailed(Promise.resolve('failed'), { ...notice, silentUpdate: true }, notify, log);
+    expect(notify).toHaveBeenCalledTimes(2);
+  });
   it('says the chatbot answered it instead of "New talk"', () => {
     const d = deps();
     displayIncomingTalk(talk({ autoAnsweredByChatbot: true }), d);

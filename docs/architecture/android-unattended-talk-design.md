@@ -15,8 +15,7 @@ only partially provides this behavior; no screen-off delivery guarantee is claim
   the core. But `GraphLinkBridge` in the page owns peer-key lookup, link lifecycle, direct frames,
   `graph.pull` acknowledgment and dispatch of graph events. `IinPublicApp` owns roster catch-up,
   intake admission and chatbot orchestration. A running node by itself does not replace these.
-  The introductory comment in `MainActivity.kt` claiming the node owns the direct transport is
-  stale; `peer-mesh-service.ts` and `p2p-webrtc-session.ts` implement it in the page today.
+  `peer-mesh-service.ts` and `p2p-webrtc-session.ts` implement the direct transport in the page.
 - The old background mailbox agent recognizes legacy Talk bodies and responses. The current graph
   route must not be assumed to deliver those bodies to it. Its policy snapshot is not a substitute
   for graph-owned saved answers and versioned answer state. Its journal holds at most 500 events;
@@ -124,7 +123,14 @@ separate Android notification. Do not infer that an unclassified envelope needs 
    protocol used by `p2p-webrtc-session.ts` and `peer-mesh-service.ts`; forward native discovery
    candidates to it independently of `MainActivity`. The current Android build has no Node WebRTC
    provider, so selecting and integrating an Android-supported WebRTC implementation is real
-   implementation work, including ABI, licensing, packaging and interoperability tests.
+   implementation work, including ABI, licensing, packaging and interoperability tests. Prefer
+   running the existing signed signaling and encrypted-session state machine in Node with a narrow
+   authenticated bridge to native WebRTC primitives over reimplementing the security protocol in
+   Kotlin. The adapter must cover peer-connection lifecycle, SDP/ICE, data-channel state and
+   backpressure; its events must be generation-fenced and must never pass private keys to JavaScript
+   in the Activity. The [WebRTC Android build](https://webrtc.github.io/webrtc-org/native-code/android/)
+   and [webrtc-sdk Android package](https://github.com/webrtc-sdk/android) are candidates to
+   evaluate, not dependencies already chosen or qualified for this project.
 3. Extract the shared link pump from `graph-link-bridge.ts` behind transport and journal ports.
    Run it once in Node for the capable Android host; on an old host or website retain the existing
    page pump. The new host exposes independently acknowledged page events and the page disables its
@@ -152,6 +158,14 @@ holds its pulled batch in memory and retries it without another pull; a node-pro
 point can still lose this in-memory batch. The production owner must recover applied graph work
 from durable source state or journal it before graph application acknowledges the peer. The
 current primitive alone does not establish crash-safe end-to-end graph delivery.
+
+On 2026-12-05 the handoff's isolated filesystem tests covered encrypted restart, a real
+`createPullBuffer` on failed journal replacement, independent service/page completion, stale
+generations, serialized pulls and bounded-capacity backpressure. These tests do not start an
+Android owner or verify actual peer exchange. The full Jest rerun passed 4,170 tests (15 skipped);
+Jest forced a worker to exit. The partial-auto browser journey passed after the notification
+refactor; an earlier edited-Talk browser run passed four cases. The full `test:all` run was
+interrupted in browser phases and is not a passing full-suite result.
 
 ## Android limits
 
