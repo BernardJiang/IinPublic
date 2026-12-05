@@ -20,6 +20,27 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- On 2026-12-04, a two-page test reproduced a Nearby recovery gap: after one page's stop failed,
+  a second page wanting Nearby running could abandon the stop intent, leaving the first page's
+  runtime uncleaned. The lifecycle now exposes its pending local stops, and the owning live page's
+  recovery drain retries them independently of the journal. It also retries cleanup after a
+  canceled start fails late or identity becomes unavailable; a new start waits for cleanup.
+  This does not establish global ordering for conflicting pages or recover an in-memory runtime
+  after its page is gone. The existing stale-stop abandonment behavior is unchanged.
+- Thirty focused unit tests, type and lint passed. Two actual browser pages using the shared worker
+  and elected dedicated worker each passed the conflicting-state test with simulated runtime
+  effects. An embedded-node host passed the corresponding two-adapter simulation, and a separate
+  real Nearby phone-path journey passed with an injected stop failure and peer rediscovery. These
+  are host phone-like nodes, not physical-phone measurements. Logs are
+  `/tmp/iinpublic-cross-page-final-workers-20261204.log` and
+  `/tmp/iinpublic-cross-page-final-phone-20261204.log`.
+- Full `npm run test:all` on the dirty tree based on `3df2e3da` passed in 28m02s: type, lint,
+  4,148 unit tests (15 skipped), light (353 passed, 22 skipped), stage-5, matrix, heavy staged,
+  mesh, cross-browser, isolated, mass and phone-path (35 passed, two mixed-version skips). Jest
+  reported a worker requiring forced exit. Logs and reports are in
+  `test-logs/run-20261204-134027-81175.kRQ7LK/`. The earlier run
+  `test-logs/run-20261204-133524-77423.wx3c0V/` was intentionally interrupted before completion.
+
 - On 2026-12-03, a focused test reproduced a partial-write bug: if intent writes succeeded but
   the command record failed, a later shorter command using the same ID could make an extra old
   intent claimable. Claims now require the committed ID/index and matching canonical effect

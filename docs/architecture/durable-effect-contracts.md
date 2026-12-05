@@ -21,6 +21,12 @@ not a persisted globally ordered desired-state record across competing pages. A 
 must be available before an intent can be reconciled. Mixed-version coordination, conflicting
 page desires, physical-phone performance, and a full run on the integrated commit remain open.
 
+When a live page's Nearby stop fails, its lifecycle retains the pending local runtime cleanup.
+Its recovery drain retries that cleanup even if a different page abandons the journal intent
+because its own desired state is running. This retry is page-local and needs that page to remain
+alive; it does not make desired state globally ordered or recover an in-memory runtime after the
+owning page has closed.
+
 On the current host, a claim also checks that the committed command includes the intent at its
 recorded index and that its effect payload matches the command's canonical input. Failed intent
 write batches settle before the command lane accepts a retry. A partial write can still leave

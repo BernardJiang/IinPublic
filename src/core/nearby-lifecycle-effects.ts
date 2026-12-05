@@ -36,6 +36,10 @@ export class NearbyLifecycleEffects<Runtime> {
     return this.runtime;
   }
 
+  hasPendingStops(): boolean {
+    return this.pendingStops.size > 0;
+  }
+
   private setState(state: NearbyLifecycleState): void {
     if (this.stateValue === state) return;
     this.stateValue = state;

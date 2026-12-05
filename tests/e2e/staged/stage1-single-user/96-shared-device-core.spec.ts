@@ -12,6 +12,10 @@ const bridgeBundle = buildSync({
   entryPoints: ['src/web/services/gun-bridge.ts'], bundle: true, write: false,
   format: 'iife', globalName: 'CoreTest', platform: 'browser',
 }).outputFiles[0].text;
+const nearbyRuntimeBundle = buildSync({
+  entryPoints: ['src/web/services/nearby-connectivity-runtime.ts'], bundle: true, write: false,
+  format: 'iife', globalName: 'NearbyTest', platform: 'browser',
+}).outputFiles[0].text;
 
 async function client(context: BrowserContext, baseURL: string, dedicated: boolean): Promise<Page> {
   const page = await context.newPage();
@@ -28,6 +32,40 @@ async function client(context: BrowserContext, baseURL: string, dedicated: boole
 }
 const core = (page: Page, request: any) => page.evaluate((request) => (window as any).bridge.core(request), request);
 const snapshot = (page: Page) => core(page, { name: 'collection.snapshot', collection: 'myTalks' });
+
+for (const dedicated of [false, true]) test(`${dedicated ? 'dedicated' : 'shared'} worker keeps a failed local stop retryable across conflicting pages`, async ({ browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext();
+  await context.route('**/core-test.html', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Nearby recovery test</title>' }));
+  try {
+    const first = await client(context, baseURL!, dedicated);
+    const second = await client(context, baseURL!, dedicated);
+    for (const [page, failFirst] of [[first, true], [second, false]] as const) {
+      await page.addScriptTag({ content: nearbyRuntimeBundle });
+      await page.evaluate(async (failStop) => {
+        const w = window as any;
+        w.stopAttempts = 0;
+        const requester = (request: unknown) => w.bridge.core(request);
+        w.nearby = new w.NearbyTest.NearbyConnectivityRuntime({
+          core: () => requester, identityKey: () => 'test-user', createRuntime: async () => ({}),
+          startRuntime: () => undefined,
+          stopRuntime: () => { w.stopAttempts += 1; if (failStop && w.stopAttempts === 1) throw new Error('radio busy'); },
+          refreshRuntime: () => undefined,
+        });
+        await w.nearby.start();
+      }, failFirst);
+    }
+    await expect.poll(async () => (await core(first, { name: 'domain.diagnostics' })).states.succeeded).toBe(2);
+    expect(await first.evaluate(() => (window as any).nearby.stop().then(() => 'ok', (error: Error) => error.message))).toBe('radio busy');
+    await expect.poll(async () => (await core(first, { name: 'domain.diagnostics' })).states.pending).toBe(1);
+    await second.evaluate(() => (window as any).nearby.drain());
+    expect((await core(first, { name: 'domain.diagnostics' })).states.abandoned).toBe(1);
+    await first.evaluate(() => (window as any).nearby.drain());
+    expect(await first.evaluate(() => (window as any).stopAttempts)).toBe(2);
+    expect(await second.evaluate(() => ({ state: (window as any).nearby.state(), stops: (window as any).stopAttempts })))
+      .toEqual({ state: 'running', stops: 0 });
+  } finally { await context.close(); }
+});
 
 for (const dedicated of [false, true]) {
   test(`${dedicated ? 'elected dedicated worker' : 'shared worker'} preserves simultaneous writes and survives a tab closing`, async ({ browser, baseURL }) => {

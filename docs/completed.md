@@ -12675,6 +12675,13 @@ The four-user taxi test now budgets for its sequential bootstraps. Focused brows
 full local dirty-tree run passed; skips and unresolved intermittent causes are recorded in
 `docs/architecture/architecture-improvements-todo.md`.
 
+## 2026-12-04 — Live-page Nearby stop recovery
+
+Kept failed runtime cleanup retryable in its owning live page even if another page abandons the
+corresponding intent. Focused lifecycle and cross-page tests, worker and embedded-host checks,
+a real Nearby stop-failure journey and a full dirty-tree suite passed. Global desired-state
+ordering and closed-page recovery remain open in the architecture backlog.
+
 ## 2026-12-03 — Partial journal write recovery
 
 Prevented a current host from claiming an orphan or mismatched intent after an incomplete command

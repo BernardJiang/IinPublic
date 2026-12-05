@@ -90,10 +90,18 @@ export class NearbyConnectivityRuntime<Runtime> {
   resetCapability(): void { this.actions.resetCapability(); }
 
   async drain(): Promise<number> {
+    let cleanupAttempts = 0;
+    if (this.lifecycle.hasPendingStops()
+      && (this.desired === 'stopped' || (this.desired === 'running' && this.lifecycle.state() === 'stopped'))) {
+      cleanupAttempts = 1;
+      try {
+        await this.lifecycle.stop();
+      } catch (error) { this.ports.onError?.('[nearby] stop retry failed', error); }
+    }
     if (this.startOwed && this.desired === 'running' && this.lifecycle.state() !== 'running') {
       await this.start();
-      return 1 + await this.actions.drain();
+      return cleanupAttempts + 1 + await this.actions.drain();
     }
-    return this.actions.drain();
+    return cleanupAttempts + await this.actions.drain();
   }
 }
