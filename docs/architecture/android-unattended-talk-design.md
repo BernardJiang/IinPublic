@@ -208,7 +208,17 @@ Evidence so far (2026-12-06, desktop only, not yet on a phone):
 - The wrapper bundled by esbuild with `target: node18` (1.6 MB) runs on Node 18.20.4 and carries
   a 300 KB message between two peers in 257 ms.
 
-Not done yet: the embedded node does not install the globals or own any session; no phone CPU,
+- `src/node-app/graph-link-host.ts` (`createNodeGraphLinkHost`) assembles, in Node, the parts the
+  page wires: the core `PeerMeshService` with the production protocol manifest (in memory), the
+  page's `P2PConversationSession` on werift as its transport, and the page's `GraphLinkBridge` as
+  the single `graph.pull` consumer. `src/test/unit/node-graph-link-host.test.ts`: two real
+  device-graph hosts, each with a node host and an explicit one-person roster; the links open,
+  and a `graph.sendMessage` on one device is read from the other device's graph in ~1.5 s. (Run
+  alone, this file and `device-graph-messages` do not exit: Gun keeps the process alive.)
+
+Not done yet: the embedded node does not start the host (no capability handoff, so the page's
+own bridge would still compete); the roster is explicit, not from Nearby v3; no Talk intake or
+chatbot handlers on the node's events; no phone CPU,
 memory or battery numbers; no node ↔ browser session-level (signed handshake) test. Next: run the
 core `PeerMeshService` and graph-link pump in the embedded node behind the host capability
 (migration steps 1–3), then a phone-path journey with a browser peer.

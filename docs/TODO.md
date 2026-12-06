@@ -80,8 +80,11 @@ its ID.
     last Node-18 line) plus `src/node-app/werift-webrtc.ts` runs the page's unchanged
     `P2PConversationSession` in Node; two sessions connect and carry 200 KB frames
     (`node-webrtc-session.test.ts`), werift ↔ Chromium works both ways, and the node18 bundle runs
-    on Node 18.20.4. Not wired into the embedded node yet; no phone numbers yet. See the design
-    doc's "WebRTC in the embedded node".
+    on Node 18.20.4. `createNodeGraphLinkHost` (core mesh + werift sessions + `GraphLinkBridge`)
+    carries a graph message between two node-owned devices with no page
+    (`node-graph-link-host.test.ts`). Not started by the embedded node yet (capability handoff,
+    Nearby roster and event handlers next); no phone numbers yet. See the design doc's "WebRTC in
+    the embedded node".
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
     auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must
     not generate that alert. Recognized auto-answered legacy Talks, responses and discarded/blocked
