@@ -302,6 +302,24 @@ its ID.
     no BLE beacon it sees only bare Wi-Fi Direct owners, misses the host's record, elects itself,
     and the two owners never hear each other (DNS-SD is unreliable), so `planOwnerConflict` never
     runs. Users can have Bluetooth off.
+    **Fixed 2026-12-05 (Claude, e2249144):** before hosting or waiting on an elected peer, a phone
+    tries a visible Wi-Fi Direct owner with the room's credentials (only a room group accepts them;
+    a refused owner is cooled down after yesterday's credentials, then the election proceeds). Unit
+    tests for host, wait and refused-owner paths. Real phones, 1.0.308 debug, spec 30 offline with
+    `E2E_NEARBY_BLUETOOTH_OFF_SERIALS=<M10>` (M10 + C10 + PH-1): 2/2 passed, one group each time.
+    In both runs the Bluetooth-off M10 hosted first and the C10, which had elected the PH-1 over
+    BLE while the PH-1 had already joined the M10, joined the visible owner 15 s later through the
+    new path (before: it waited). The "Bluetooth-off phone joins instead of hosting" order did not
+    occur on the phones; it is covered by the unit test only. Two owners that both already have
+    clients still never merge.
+  - Not fixed, by decision (2026-12-05): a reopen within ~1 s of a new user's first start takes
+    ~1.8 s (0.4 s after a 3 s pause). `connectExchangeLog`'s snapshots read `local/…` souls that
+    truly do not exist yet; each miss waits out `missWaitMs` (1.5 s, `core/graph-store.ts`), the
+    guard against cold-IndexedDB false misses (stage1/94). Shortening it risks a false "empty"
+    over stored data; not worth it for a case people rarely hit.
+  - Not reproduced (2026-12-05): the hub's "chain not yet supported" flood (2026-11-30). mass/04 →
+    05 and the whole mass folder (6/6) on one memory-only hub printed none
+    (`E2E_HUB_STDOUT=1` shows the hub's console). The console guard stays.
 
 - [ ] **OPEN-121 — Faster tests with more coverage (owner, 2026-11-26).** Baseline (test:all
   2026-11-25): 23.5 min wall; 419 browser results = 128 test-minutes. The critical path is the
