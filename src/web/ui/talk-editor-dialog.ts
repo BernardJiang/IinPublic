@@ -102,6 +102,8 @@ type TalkEditorDialogOptions = {
    *  editing, copying, or already on a picked template): closes this blank editor and opens the
    *  template picker (`showTalkTemplatePicker`, ui-manager.ts). */
   onBrowseTemplates?: () => void;
+  /** Only a newly selected starter template defaults to Broadcast Off. */
+  startBroadcastOff?: boolean;
   previewCollectors: TalkPreviewCollectors;
   text?: (key: UiTranslationKey) => string;
   /** docs/TODO.md §DD: fetches this device's own locally-published bytes for an `.ipfs-attachment`
@@ -288,7 +290,7 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
           </div>
           <div class="form-group" id="talk-send-chatroom-group" style="display: ${isEdit ? 'none' : 'block'};">
             <label class="talk-send-chatroom-label" style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
-              <input type="checkbox" id="talk-send-to-chatroom" checked aria-label="Public">
+              <input type="checkbox" id="talk-send-to-chatroom" ${options.startBroadcastOff ? '' : 'checked'} aria-label="Public">
               <span>${text('editorSendChatroom', 'Public — exchanged automatically with people nearby')}</span>
             </label>
           </div>

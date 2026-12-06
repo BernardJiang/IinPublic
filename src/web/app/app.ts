@@ -1534,7 +1534,7 @@ export class IinPublicApp {
         else if (kind === 'success') this.uiManager.showNotification(this.uiManager.formatBroadcastSent(sent ?? 0, total ?? 0), 'success');
         else if (kind === 'failure') this.uiManager.showNotification(this.uiManager.formatBroadcastFailed(detail || 'unknown error'), 'error');
         else if (kind === 'no-room') this.uiManager.showNotification(this.uiManager.formatBroadcastNoChatroom(), 'error');
-        else if (kind === 'group-success') this.uiManager.showNotification(this.uiManager.formatBroadcastGroupSent(), 'success');
+        else if (kind === 'group-success') this.uiManager.showNotification(this.uiManager.formatBroadcastGroupSent(sent ?? 0, total ?? 0), 'info');
         else this.uiManager.showNotification(this.uiManager.formatBroadcastFailed(detail || 'delivery failed'), 'error');
       },
       log: (level, message, error) => {

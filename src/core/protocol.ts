@@ -91,6 +91,8 @@ export type CoreRequest =
   | { name: 'graph.outcome'; talkId: string; responderId: string }
   /** Each answer to these Talks of mine: responder → outcome. */
   | { name: 'graph.outcomes'; talkIds: string[] }
+  /** Current response records, including locally observed receipt times where known. */
+  | { name: 'graph.outcomeRecords'; talkIds: string[] }
   /** My latest answer to this Talk, per author who sent it. */
   | { name: 'graph.respondedTo'; talkId: string }
   /** When a Talk was deleted (mine, or one I received), if it was. */
@@ -157,6 +159,7 @@ export type CoreResponse<R extends CoreRequest> =
                           : R extends { name: 'graph.recordOutcome' } ? { ok: boolean }
                           : R extends { name: 'graph.outcome' } ? OutcomeRecord | null
                           : R extends { name: 'graph.outcomes' } ? Record<string, Record<string, Outcome>>
+                          : R extends { name: 'graph.outcomeRecords' } ? Record<string, Record<string, OutcomeRecord>>
                           : R extends { name: 'graph.respondedTo' } ? Record<string, OutcomeRecord>
                           : R extends { name: 'graph.deletedAt' } ? number | null
                           : R extends { name: 'graph.answer' } ? { sent: boolean; eventId?: string; reason?: string }

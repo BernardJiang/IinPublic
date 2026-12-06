@@ -8,20 +8,20 @@ and this feature list. Detailed plans are integrated below; historical archives 
 The list is roughly ordered by estimated implementation effort, simplest first. Estimates are
 uncertain because several proposals need design and validation. iOS app and cross-platform app
 work are placed last, including Apple Wi-Fi Aware. There is no separate Microsoft app proposal in
-this list; existing Windows release work is tracked in the maintenance list. This order does not
-change priority, dependencies, status, or approval to implement. Related proposals may overlap;
+this list; existing Windows release work is tracked in the maintenance list. The owner directed implementation of the first ten items on 2026-12-06; the order does not
+remove dependencies or acceptance gates. Related proposals may overlap;
 their identifiers preserve traceability to the detailed records below.
 
 1. **[Send Talks to selected contact groups (DEFERRED-12)](#feature-deferred-12) — In progress.** Improve deliberate group selection and sending while respecting audience, privacy and delivery limits.
-2. **[Editable starter Talks (DEFERRED-13)](#feature-deferred-13) — Deferred.** Make useful editable examples discoverable, with Broadcast Off and manual answers by default unless explicitly opted in.
-3. **[Recent-activity figures (OPEN-123)](#feature-open-123) — Owner-prioritized.** Show a person’s last interaction with me, distinct known responders and latest reply on my Talk, and my recent current answers; persist private, rebuildable indexes in Gun.js.
-4. **[Post-coupon reviews and surveys (DRAFT-OPEN-84)](#feature-draft-open-84) — Draft.** Explore short feedback Talks after qualifying coupon interactions, with cadence and privacy controls.
-5. **[Precise-location sharing (DEFERRED-04)](#feature-deferred-04) — Deferred.** Offer precise location only through an explicit opt-in.
-6. **[Broader public-image graph (DEFERRED-09)](#feature-deferred-09) — Deferred.** Extend the public-image graph beyond existing profile Q&A and contextual credit or reputation.
-7. **[Tap-only onboarding and intent pairs (DRAFT-OPEN-82)](#feature-draft-open-82) — Draft.** Explore a no-typing first run, buy/sell intent tags, generated starter Talks and invitations.
-8. **[Match-collection outings (OPEN-81)](#feature-open-81) — Paused.** Complete the resumable outing and review workflow, adoption edges, and realistic walking, transit and background qualification.
-9. **[Linked-device person identifier (DEFERRED-02)](#feature-deferred-02) — Deferred.** Consider a durable person identifier for a cluster of linked devices.
-10. **[Cross-device aggregation policy (DEFERRED-03)](#feature-deferred-03) — Deferred.** Define how linked devices combine contacts, blocks, conversations, answers, credit and reputation.
+2. **[Editable starter Talks (DEFERRED-13)](#feature-deferred-13) — In progress.** Make useful editable examples discoverable, with Broadcast Off and manual answers by default unless explicitly opted in.
+3. **[Recent-activity figures (OPEN-123)](#feature-open-123) — Owner-prioritized, in progress.** Show a person’s last interaction with me, distinct known responders and latest reply on my Talk, and my recent current answers; persist private, rebuildable indexes in Gun.js.
+4. **[Post-coupon reviews and surveys (DRAFT-OPEN-84)](#feature-draft-open-84) — Promoted.** Build the minimum coupon flow needed for short feedback Talks, with cadence and privacy controls.
+5. **[Precise-location sharing (DEFERRED-04)](#feature-deferred-04) — Promoted.** Offer precise location only through an explicit opt-in.
+6. **[Broader public-image graph (DEFERRED-09)](#feature-deferred-09) — Promoted.** Extend the public-image graph beyond existing profile Q&A and contextual credit or reputation.
+7. **[Tap-only onboarding and intent pairs (DRAFT-OPEN-82)](#feature-draft-open-82) — Promoted.** Explore a no-typing first run, buy/sell intent tags, generated starter Talks and invitations.
+8. **[Match-collection outings (OPEN-81)](#feature-open-81) — Promoted; field gate pending.** Complete automated work first; realistic walking and transit qualification still requires physical runs.
+9. **[Linked-device person identifier (DEFERRED-02)](#feature-deferred-02) — Promoted.** Consider a durable person identifier for a cluster of linked devices.
+10. **[Cross-device aggregation policy (DEFERRED-03)](#feature-deferred-03) — Promoted.** Define how linked devices combine contacts, blocks, conversations, answers, credit and reputation.
 11. **[BLE discovery and route upgrade (OPEN-23)](#feature-open-23) — Deferred.** Measure BLE discovery, battery and background behavior and its upgrade to a higher-bandwidth connection.
 12. **[Nearby business coupons (DRAFT-OPEN-83)](#feature-draft-open-83) — Draft.** Explore opt-in, targeted business offers with eligibility, frequency limits and anti-spam controls.
 13. **[Broader statistics and aggregation (DEFERRED-14)](#feature-deferred-14) — Deferred.** Extend person, Talk and answer statistics over time using Gun.js, with explicit scope, time and privacy rules.
@@ -46,9 +46,10 @@ their identifiers preserve traceability to the detailed records below.
 
 ## Detailed feature records
 
-Classification does not change priority: OPEN-123 is owner-prioritized; the other items retain
-their stated paused, deferred or draft status. Complete owner decisions before promoting deferred
-work. Supporting plans may also contain requirements and acceptance checks for existing behavior.
+On 2026-12-06 the owner directed work through the first ten numbered items. OPEN-123 remains an
+owner priority. Older paused, deferred and draft labels below record the earlier decisions and do
+not cancel this direction; dependencies, explicit privacy requirements and acceptance gates still
+apply. Plans also contain requirements and acceptance checks for existing behavior.
 
 ### Owner-prioritized new feature
 
@@ -67,6 +68,24 @@ work. Supporting plans may also contain requirements and acceptance checks for e
   not an asserted usage ranking. Keep advanced charts, arbitrary time-range analysis and general
   aggregation infrastructure in DEFERRED-14 until useful evidence justifies them.
 
+  **Started 2026-12-06:** Author-side outcome records store local receipt time separately from the
+  responder's claimed time. Replays preserve the original observation; old unknown times stay
+  unknown, and a newer answer gets its own observation. A legacy scan without an identified
+  response cannot overwrite an already observed live response. A core read exposes the persisted current
+  per-responder records. The Talks list now shows the locally known distinct responder count and
+  latest locally observed receipt time for non-tag Talks, labeling missing receipt times. Receipt
+  detail reads are capped at 200 people per refresh; unexamined records are explicitly labeled
+  incomplete. A
+  three-browser survey checked two responder records and the creator's display; it passed, with
+  device-core-closed errors logged during teardown. Contacts now shows and sorts by the latest
+  locally known message, answer or received Talk, excluding passive encounters when a graph
+  snapshot is available; it labels the timestamp as event time, not online time. Its history is
+  bounded, so missing older events remain unknown. The Me
+  view shows the latest grouped answer's source Talk and answer time and no longer invents current
+  timestamps for old records. Focused tests, two-user Contacts and three-user survey journeys
+  passed; the latter journeys logged device-core-closed teardown errors. Tag presentation,
+  per-Talk answer grouping, broader validation and performance qualification remain open.
+
 ### Paused feature and qualification
 
 <a id="feature-open-81"></a>
@@ -79,6 +98,8 @@ work. Supporting plans may also contain requirements and acceptance checks for e
   physical qualification currently covers four phones, including the native background agent, but
   literal walking/transit qualification is still outstanding. G1–G6 and the finished parts of
   G7/G8 are in `docs/completed.md` (2026-11-24); only the items below remain.
+  **Owner direction 2026-12-06:** complete automated work first; keep the physical walking and
+  transit gates open for later qualification, rather than treating simulation as a field pass.
   - [ ] **G7 — Qualification gate.** Add a deterministic 498-person model for ranking and storage,
     a 10–20 simulated-client outing, and physical Android runs for walking movement, subway/no-GPS,
     Wi-Fi ↔ cellular ↔ offline transitions, screen-off, restart, delayed replies and repeated
@@ -205,6 +226,10 @@ only when it receives an owner and product scope.
     primary group resets the additional groups and individual choices. Explicit resend, detailed
     delivery outcomes and their acceptance coverage remain open;
     this is not yet a claim that the whole proposal is complete.
+    Feedback now reports the number of offers versus selected people without presenting an offer
+    as delivery confirmation; repeated unchanged Talks remain subject to graph deduplication.
+    The offer-count follow-on passed 27 focused tests, type checking, lint and both Chromium group
+    journeys. The journeys again reported device-core-closed errors during teardown.
     Validation: type checking, lint, 15 focused unit tests, and both Chromium two-user group delivery
     journeys passed on 2026-12-06. The browser journeys logged device-core-closed errors during
     teardown; they do not establish offline delivery or physical-device behavior.
@@ -250,6 +275,18 @@ only when it receives an owner and product scope.
     Route Talks. Cover common social, activity, learning, community and practical-exchange needs;
     proposed topics, sources and limitations are in `docs/design/starter-talk-catalog-research.md`.
 
+    **Started 2026-12-06:** Selecting a template now opens the editor with Broadcast Off; the user
+    can explicitly turn it on. Starting from scratch retains its existing default. Template picker,
+    editor and catalog unit tests (12), type checking, lint and the Chromium picker journey passed.
+    The picker now uses keyboard-operable buttons and an accessible dialog with Escape support;
+    13 focused unit tests and the Chromium picker journey passed after that change.
+    The picker also offers localized type labels and search over examples; the updated picker
+    journey and focused tests passed. The catalog still needs the remaining privacy work below.
+    Both Chromium customization journeys also passed, including a saved starter verified as
+    Broadcast Off in the local Talk record.
+    This only changes the sharing default: manual answering, answer reuse, broader localization,
+    discoverability, and their end-to-end acceptance remain open.
+
     **Existing behavior:** The app already has 11 editable templates in
     `src/web/ui/talk-templates.ts`, accessible through Talks → Create talk → Start from a template,
     plus separate starter tags and practice-contact Talks. The editor's Public checkbox currently
@@ -272,7 +309,7 @@ only when it receives an owner and product scope.
     complete branches and decline paths, localization, copy/edit isolation, manual answer
     persistence, explicit sharing/reuse, and no sends or chatbot learning on preview/cancel. Test
     the journey with people unfamiliar with Talk types and use launch-community feedback before
-    treating U.S. activity statistics as local popularity. Deferred; no implementation is implied.
+    treating U.S. activity statistics as local popularity. Work is in progress, not complete.
 <a id="feature-deferred-14"></a>
 - **DEFERRED-14 — Broader person, Talk and own-answer statistics over time (2026-12-05).**
     The three initial product figures are promoted as OPEN-123; keep broader analytics deferred.
@@ -2600,8 +2637,9 @@ identity, or transitive device trust—that the protocol does not yet provide.
 
 Last updated: 2026-10-22.
 
-This remains an unapproved **draft** requested by the product owner. It is integrated here for
-organization only; none of its work is promoted into the active maintenance queue.
+These were **drafts** requested by the product owner. On 2026-12-06 the owner promoted the first
+ten feature-list items, including DRAFT-OPEN-82 and DRAFT-OPEN-84, and authorized the minimum
+coupon flow needed for DRAFT-OPEN-84. The broader DRAFT-OPEN-83 coupon proposal remains separate.
 
 Scope in this file:
 
@@ -2678,6 +2716,8 @@ Scope in this file:
 <a id="feature-draft-open-84"></a>
 - [ ] **DRAFT-OPEN-84 — Post-coupon review/survey Talks.**
   Convert buyer outcomes into structured feedback Talks without long-form typing burden.
+  **Owner direction 2026-12-06:** build the minimum coupon flow required for this feature, even
+  though the broader coupon proposal remains later in the list; do not mark item 12 complete.
   - [ ] **G1 — Review Talk template (short form).**
     - Add 1–5 rating + quick sentiment chips + optional short note.
     - Default to one-tap completion; note field remains optional.

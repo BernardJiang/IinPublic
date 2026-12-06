@@ -154,6 +154,20 @@ describe('displayTalksList', () => {
     expect(emit).toHaveBeenCalledWith('loadTalkForEdit', { talkId: 'talk-1' });
   });
 
+  it('labels local responder counts and incomplete observed receipt times', () => {
+    installTalksDom();
+    localStorage.setItem('myTalks', JSON.stringify({
+      'talk-1': { talkId: 'talk-1', title: 'My talk', type: 'flow', role: 'created', timestamp: '2026-12-06T00:00:00Z' },
+    }));
+    renderFresh(makeDeps({ talkStatsMap: { 'talk-1': {
+      responses: 2, matches: 1, ignores: 1, knownResponders: 2,
+      latestObservedAt: Date.parse('2026-12-06T12:00:00Z'), unknownReceiptCount: 1,
+    } } }));
+    const activity = document.querySelector('.talk-item-observed-activity')?.textContent;
+    expect(activity).toContain('talksKnownResponders:2');
+    expect(activity).toContain('talksLatestKnownReceivedPartial:');
+  });
+
   it('keeps outgoing Talks visible when incoming completion and outcome filters are active', () => {
     installTalksDom();
     localStorage.setItem('myTalks', JSON.stringify({

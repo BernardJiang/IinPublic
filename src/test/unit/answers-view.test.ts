@@ -140,7 +140,26 @@ describe('answers view models', () => {
     const content = document.getElementById('answers-content')?.textContent || '';
     expect(content).toContain('Tennis? -> Yes');
     expect(content).toContain('Badminton? -> Yes');
+    expect(row.querySelector('.answer-recent-context')?.textContent).toContain('Branching cafe talk');
     expect(document.querySelector('.answer-copy-talk-jump')).toBeNull();
+  });
+
+  it('does not invent an answer time for an old record', () => {
+    document.body.innerHTML = '<div id="answers-content"></div>';
+    displayAnswersList({
+      getMyTalks: () => ({}),
+      getFlatAnswerHistory: () => ({ old: {
+        id: 'old', talkId: 'old-talk', title: 'Old Talk', type: 'flow', language: 'en',
+        outcome: 'match', answeredAt: '', senderIds: [],
+        items: [{ questionId: 'q', answerId: 'a', prompt: 'Question?', choice: 'Yes', kind: 'question', contextPath: [] }],
+      } }),
+      escapeHtml: (value) => value,
+      showTalkDetail: jest.fn(), showItemDetailsPopup: jest.fn(), getTalkContentKey: jest.fn(),
+      text: (key) => uiText('en', key), formatDate: () => 'date', formatType: () => 'Flow', formatLanguage: () => 'English',
+    });
+    const row = document.querySelector<HTMLElement>('.answer-question-item')!;
+    expect(row.dataset.answeredAt).toBe('0');
+    expect(row.querySelector('.answer-recent-context')?.textContent).toContain('Old Talk · Answer time unknown');
   });
 
   const contextLines = (records: Array<{ talkId: string; day: string; choice: string; contextLabel: string; contextHash?: string }>): string[] => {

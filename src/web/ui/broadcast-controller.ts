@@ -135,7 +135,7 @@ export function createBroadcastController(deps: BroadcastControllerDeps) {
         <div id="broadcast-group-recipients-label">${deps.t('broadcastGroupChooseRecipients')}</div>
         <ul id="broadcast-group-recipients" data-testid="broadcast-group-recipients" style="max-height:160px;overflow:auto;"></ul>
         <div class="modal-actions">
-          <button type="button" class="btn" data-testid="broadcast-group-cancel">${deps.t('captureConfirmDecline')}</button>
+          <button type="button" class="btn" data-testid="broadcast-group-cancel">${deps.t('cancel')}</button>
           <button type="button" class="btn primary-btn" data-testid="broadcast-group-confirm">${deps.t('conversationSend')}</button>
         </div>
       </div>`;

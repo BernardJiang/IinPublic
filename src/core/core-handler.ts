@@ -22,7 +22,7 @@ import { createMyTalksBodies } from './device-graph/sync/my-talks-bodies';
 import { createIncomingList } from './device-graph/sync/incoming-list';
 import { createAppChatbot } from './device-graph/sync/app-chatbot';
 import type { GraphCrypto } from './device-graph/sync/graph-sync';
-import { exchangeAtoms, planOffer, type OfferPlan } from './device-graph/exchanged';
+import { exchangeAtoms, planOffer, type OfferPlan, type OutcomeRecord } from './device-graph/exchanged';
 import { redactEvent } from './device-graph/redact';
 import { linkSoul } from './device-graph/node-store';
 import { getKeyedMany, readKeyed } from './device-graph/keyed-buckets';
@@ -369,6 +369,19 @@ export function createCoreHandler(store: GraphStore, options: {
         if (!graph.graph) return {};
         const exchange = graph.graph.exchange;
         return Object.fromEntries(await Promise.all(request.talkIds.map(async (talkId) => [talkId, await exchange.outcomes(talkId)] as const)));
+      }
+      case 'graph.outcomeRecords': {
+        if (!graph.graph) return {};
+        const exchange = graph.graph.exchange;
+        const result: Record<string, Record<string, OutcomeRecord>> = {};
+        let remaining = 200;
+        for (const talkId of request.talkIds) {
+          if (remaining <= 0) break;
+          const records = await exchange.outcomeRecords(talkId, remaining);
+          result[talkId] = records;
+          remaining -= Object.keys(records).length;
+        }
+        return result;
       }
       case 'graph.respondedTo':
         return graph.graph ? graph.graph.exchange.respondedTo(request.talkId) : {};

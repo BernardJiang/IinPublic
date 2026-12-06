@@ -195,6 +195,20 @@ export function graphPersonHistory(userId: string): GraphPersonHistoryItem[] {
   return snapshot?.people.find((person) => person.userId === userId)?.history ?? [];
 }
 
+/** Latest qualifying event in each bounded, locally known graph history; encounters are not interactions. */
+export function graphLatestInteractions(): Map<string, GraphPersonHistoryItem> | null {
+  if (!snapshot) return null;
+  const result = new Map<string, GraphPersonHistoryItem>();
+  for (const person of snapshot.people) {
+    for (const event of person.history) {
+      if (!['message', 'answer', 'arrival'].includes(event.kind) || !Number.isFinite(event.when) || event.when <= 0) continue;
+      const current = result.get(person.userId);
+      if (!current || event.when > current.when) result.set(person.userId, event);
+    }
+  }
+  return result;
+}
+
 /** Talk → people edge projection used by graph-focus while the full query loads on demand. */
 let peopleByTalk: { revision: number; byTalk: Map<string, Array<{ userId: string; when: number }>> } | null = null;
 

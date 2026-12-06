@@ -321,7 +321,8 @@ function buildQuestionGroups(deps: AnswersViewDeps): AnswerQuestionGroup[] {
   if (flatRecords.length > 0) {
     for (const record of flatRecords) {
       const language = String(record.language || 'en').toLowerCase();
-      const answeredAt = new Date(record.answeredAt || Date.now()).getTime();
+      const parsedTime = record.answeredAt ? new Date(record.answeredAt).getTime() : NaN;
+      const answeredAt = Number.isFinite(parsedTime) ? parsedTime : 0;
       (record.items || []).forEach((item, itemIndex) => {
         const questionMemory = getQuestionMemory(exactMemory, item.prompt, language);
         const matchingHistory = readHistory(questionMemory || null).filter(
@@ -365,7 +366,8 @@ function buildQuestionGroups(deps: AnswersViewDeps): AnswerQuestionGroup[] {
       .filter(([, talk]) => talk?.role === 'answered' || talk?.role === 'copied')
       .forEach(([talkId, talk]) => {
         const completedAnswers = Array.isArray(talk.completedAnswers) ? talk.completedAnswers : [];
-        const answeredAt = new Date(talk.lastInteraction || talk.timestamp || Date.now()).getTime();
+        // Legacy row timestamps describe the Talk, not necessarily when this answer was given.
+        const answeredAt = 0;
         const variants = buildAnswerItemModels(
           talk.fullTalk,
           completedAnswers,
@@ -649,6 +651,7 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
         <div class="answer-question-item answer-talk-item${primary.answeredByChatbot ? ' answer-answered-by-chatbot' : ''} ${talkTypes.map((t) => `talk-type-${deps.escapeHtml(t)}`).join(' ')}" data-question-id="${deps.escapeHtml(group.questionId)}" data-pin-id="${deps.escapeHtml(pinKey)}" data-talk-type="${deps.escapeHtml(talkTypes.join(' '))}" data-talk-ids="${deps.escapeHtml(talkIds.join(' '))}" data-tag-state="${tagState}" data-outcome="${deps.escapeHtml(primary.outcome)}" data-answered-at="${primary.answeredAt}" data-chatbot-use-count="${group.variants.reduce((t, v) => t + v.autoUseCount, 0)}" data-chatbot-last-used-at="${Math.max(0, ...group.variants.map((v) => v.latestAutoUseAt || 0))}" data-answer-text="${deps.escapeHtml(primary.choice.toLowerCase())}" data-search-text="${deps.escapeHtml(searchText)}" data-context-count="${rowVariants.length}" data-talk-id="${deps.escapeHtml(primary.talkId)}" data-talk-title="${deps.escapeHtml(primary.talkTitle)}" data-answer-question-id="${deps.escapeHtml(primary.questionId)}" data-has-senders="${primary.senderIds.length > 0 ? '1' : '0'}" data-people-count="${people.length}" data-topic="${deps.escapeHtml(group.prompt)}" style="display: flex;flex-direction:column;gap:2px;padding:10px 48px 10px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface);${people.length > 0 ? 'cursor:pointer;' : ''}">
           ${pinned ? `<span class="list-pin-badge" data-testid="answer-pin-badge" role="img" title="${deps.escapeHtml(pinLabel)}" aria-label="${deps.escapeHtml(pinLabel)}">📌</span>` : ''}
           ${bodyHtml}
+          <div class="answer-recent-context" style="font-size:0.8em;color:var(--text-secondary);">${deps.escapeHtml(primary.talkTitle || deps.text('talksIncomingFallback'))} · ${deps.escapeHtml(primary.answeredAt > 0 ? new Date(primary.answeredAt).toLocaleString() : deps.text('meAnswerTimeUnknown'))}</div>
         </div>
       `;
     };

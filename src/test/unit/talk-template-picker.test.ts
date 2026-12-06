@@ -30,7 +30,7 @@ describe('showTalkTemplatePicker', () => {
       .dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
     expect(openEditor).toHaveBeenCalledTimes(1);
-    expect(openEditor).toHaveBeenCalledWith(first.build('en'));
+    expect(openEditor).toHaveBeenCalledWith(first.build('en'), true);
     expect(document.getElementById('talk-template-picker-modal')).toBeNull();
   });
 
@@ -67,5 +67,31 @@ describe('showTalkTemplatePicker', () => {
     showTalkTemplatePicker({ t, language: 'en', openEditor: jest.fn() });
     showTalkTemplatePicker({ t, language: 'en', openEditor: jest.fn() });
     expect(document.querySelectorAll('#talk-template-picker-modal').length).toBe(1);
+  });
+
+  it('exposes keyboard-operable template buttons and closes on Escape', () => {
+    const openEditor = jest.fn();
+    showTalkTemplatePicker({ t, language: 'en', openEditor });
+    const modal = document.getElementById('talk-template-picker-modal')!;
+    expect(modal.querySelector('[role="dialog"]')?.getAttribute('aria-modal')).toBe('true');
+    expect(modal.querySelector('[data-testid="talk-template-buySell"]')?.tagName).toBe('BUTTON');
+    modal.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.getElementById('talk-template-picker-modal')).toBeNull();
+    expect(openEditor).not.toHaveBeenCalled();
+  });
+
+  it('filters examples by type and restores them when search is cleared', () => {
+    const openEditor = jest.fn();
+    showTalkTemplatePicker({ t, language: 'en', openEditor });
+    const search = document.querySelector<HTMLInputElement>('[data-testid="talk-template-search"]')!;
+    search.value = 'survey';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    expect((document.querySelector('[data-testid="talk-template-quickPoll"]') as HTMLElement).hidden).toBe(false);
+    expect((document.querySelector('[data-testid="talk-template-buySell"]') as HTMLElement).hidden).toBe(true);
+    expect(document.querySelector('[data-testid="talk-template-scratch"]')).not.toBeNull();
+    expect(openEditor).not.toHaveBeenCalled();
+    search.value = '';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    expect((document.querySelector('[data-testid="talk-template-buySell"]') as HTMLElement).hidden).toBe(false);
   });
 });

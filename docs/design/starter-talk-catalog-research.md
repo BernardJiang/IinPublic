@@ -1,7 +1,7 @@
 # Starter Talks: topic research and catalog proposal
 
-Status: research and deferred proposal, 2026-12-05. Implementation is tracked as DEFERRED-13 in
-`docs/TODO.md`. The examples below are draft starting points, not claims about what current users
+Status: research, with implementation started 2026-12-06. Work is tracked as DEFERRED-13 in
+`docs/FEATURE-TODO.md`. The examples below are draft starting points, not claims about what current users
 want or finished, validated Talk data.
 
 ## What already exists
@@ -14,8 +14,9 @@ want or finished, validated Talk data.
   template**. The empty-Talks starter shelf is conditional and may disappear once there is Talk
   history. `src/web/ui/starter-talk-seeds.ts` separately creates sample Talks from labeled practice
   contacts. These examples need clearer discovery and explanation before adding another catalog.
-- Existing templates open the normal editor with editable fields. Its Public checkbox currently
-  starts checked; existing starter-tag Like behavior is also not the requested manual default.
+- Existing templates open the normal editor with editable fields. Newly selected templates now
+  start with Broadcast Off; ordinary new Talks keep their existing default. Existing starter-tag
+  Like and responder chatbot behavior do not yet implement the requested manual default.
 
 ## Research: broad starting points, not a ranked demand forecast
 

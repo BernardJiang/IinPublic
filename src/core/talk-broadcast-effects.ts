@@ -156,9 +156,10 @@ export class TalkBroadcastEffects {
         this.ports.notify('group-failure', 'talk expired');
         return;
       }
-      const delivered = await this.ports.deliver(data.talkId, talk, data.members);
-      if (delivered) this.ports.emitBroadcast(data.talkId, data.members.length, []);
-      this.ports.notify(delivered ? 'group-success' : 'group-failure', delivered ? undefined : 'delivery failed');
+      let offered = 0;
+      const delivered = await this.ports.deliver(data.talkId, talk, data.members, undefined, (count) => { offered = count; });
+      if (delivered && offered > 0) this.ports.emitBroadcast(data.talkId, offered, []);
+      this.ports.notify(delivered ? 'group-success' : 'group-failure', delivered ? undefined : 'delivery failed', offered, data.members.length);
     } catch (error) {
       this.ports.log?.('error', 'Broadcast to contact group failed', error);
       this.ports.notify('group-failure', (error as Error).message);

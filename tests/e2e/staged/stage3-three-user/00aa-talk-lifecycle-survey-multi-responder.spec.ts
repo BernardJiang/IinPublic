@@ -142,6 +142,22 @@ test.describe('Talk lifecycle — survey multi-responder matrix (D4)', () => {
       )
       .toBeGreaterThanOrEqual(2);
 
+    // The creator's graph records local observation time separately from each peer's clock.
+    await expect.poll(
+      () => pageTom!.evaluate(async (talkId) => {
+        const doc = await (window as any).__iinpublic_app?.getApp?.()?.getExchangesForE2e?.([talkId]);
+        return Object.values(doc?.outcomes?.[talkId] || {}).filter((record: any) =>
+          typeof record?.receivedAt === 'string' && Number.isFinite(Date.parse(record.receivedAt))).length;
+      }, created.talkId),
+      { timeout: 30_000, message: 'Expected both locally observed receipt timestamps' },
+    ).toBeGreaterThanOrEqual(2);
+
+    await pageTom!.click('.nav-btn[data-view="talks"]');
+    await waitForTabActive(pageTom!, 'talks');
+    const activity = pageTom!.locator(`.talk-list-item[data-talk-id="${created.talkId}"] .talk-item-observed-activity`);
+    await expect(activity).toContainText('Known responders: 2', { timeout: 30_000 });
+    await expect(activity).toContainText('Latest received answer:');
+
     // --- Creator (Tom) does NOT get a match notification for survey talks ---
     // Confirm status bar shows 0 matches (surveys never produce matches).
     const matchBadge = pageTom!.locator('#status-bar-text');
@@ -157,6 +173,8 @@ test.describe('Talk lifecycle — survey multi-responder matrix (D4)', () => {
     await expect(
       pageJerry.locator('#answers-content .answer-talk-item').filter({ hasText: 'Rate our service' }).first(),
     ).toBeVisible({ timeout: 30_000 });
+    await expect(pageJerry.locator('#answers-content .answer-talk-item').filter({ hasText: 'Rate our service' }).first().locator('.answer-recent-context'))
+      .toContainText(created.title);
 
     // --- Bob's Me/Answers tab shows survey as answered ---
     await pageBob.click('.nav-btn[data-view="me"]');

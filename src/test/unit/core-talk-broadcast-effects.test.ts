@@ -82,4 +82,22 @@ describe('TalkBroadcastEffects', () => {
     expect(delivered).toEqual(['talk-1']);
     expect(events).toEqual(expect.arrayContaining(['ledger:talk-1', 'notify:group-success']));
   });
+
+  it('reports actual offers rather than claiming every selected contact received the Talk', async () => {
+    const notify = jest.fn();
+    const emitBroadcast = jest.fn();
+    const { effects } = harness({
+      notify,
+      emitBroadcast,
+      deliver: async (_id, _talk, _receivers, _eligible, onDelivered) => {
+        onDelivered?.(1);
+        return true;
+      },
+    });
+    await effects.broadcastGroup({ talkId: 'talk-1', members: [
+      { userId: 'one', stageName: 'One' }, { userId: 'two', stageName: 'Two' },
+    ] });
+    expect(notify).toHaveBeenCalledWith('group-success', undefined, 1, 2);
+    expect(emitBroadcast).toHaveBeenCalledWith('talk-1', 1, []);
+  });
 });

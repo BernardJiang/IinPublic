@@ -12,24 +12,39 @@ describe('DeviceGraphHostFacade', () => {
 
   it('normalizes graph outcomes into live Talk stats', async () => {
     const facade = new DeviceGraphHostFacade({ applyTabSnapshot: jest.fn() });
-    facade.connect(jest.fn(async () => ({ talk: { a: 'matched', b: 'ignored', c: 'mismatched' } })));
+    facade.connect(jest.fn(async (request: any) => request.name === 'graph.outcomeRecords' ? null : ({ talk: { a: 'matched', b: 'ignored', c: 'mismatched' } })));
     await expect(facade.talkStats(['talk'])).resolves.toEqual({
-      talk: { responses: 3, matches: 1, ignores: 1 },
+      talk: { responses: 3, matches: 1, ignores: 1, knownResponders: 3 },
     });
   });
 
   it('drops an older stats read that resolves after a newer one', async () => {
     let release!: (value: unknown) => void;
     const first = new Promise((resolve) => { release = resolve; });
-    const request = jest.fn()
-      .mockImplementationOnce(() => first)
-      .mockResolvedValueOnce({ newer: { a: 'matched' } });
+    const request = jest.fn((req: any) => req.name === 'graph.outcomeRecords'
+      ? Promise.resolve(null)
+      : req.talkIds[0] === 'older' ? first : Promise.resolve({ newer: { a: 'matched' } }));
     const facade = new DeviceGraphHostFacade({ applyTabSnapshot: jest.fn() });
     facade.connect(request);
     const older = facade.talkStats(['older']);
-    await expect(facade.talkStats(['newer'])).resolves.toEqual({ newer: { responses: 1, matches: 1, ignores: 0 } });
+    await expect(facade.talkStats(['newer'])).resolves.toEqual({ newer: { responses: 1, matches: 1, ignores: 0, knownResponders: 1 } });
     release({ older: { a: 'matched' } });
     await expect(older).resolves.toBeNull();
+  });
+
+  it('reports known local receipt times separately from unknown older records', async () => {
+    const facade = new DeviceGraphHostFacade({ applyTabSnapshot: jest.fn() });
+    facade.connect(jest.fn(async (request: any) => request.name === 'graph.outcomes'
+      ? { talk: { alice: 'matched', bob: 'ignored', carol: 'matched' } }
+      : { talk: {
+        alice: { receivedAt: '2026-12-06T10:00:00.000Z' },
+        bob: { receivedAt: '2026-12-06T12:00:00.000Z' },
+        carol: { respondedAt: '2026-12-07T12:00:00.000Z' },
+      } }));
+    await expect(facade.talkStats(['talk'])).resolves.toEqual({ talk: {
+      responses: 3, matches: 2, ignores: 1, knownResponders: 3,
+      latestObservedAt: Date.parse('2026-12-06T12:00:00.000Z'), unknownReceiptCount: 1,
+    } });
   });
 
   it('coalesces snapshot requests into one trailing read', async () => {

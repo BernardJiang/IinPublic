@@ -63,6 +63,7 @@ export function authorOutcomeFor(input: ExchangeInput): { talkId: string; respon
       version: input.meta?.version ?? 1,
       responseId: input.meta?.responseId ?? `resp_${input.talkId}_${input.peerId}`,
       respondedAt: input.meta?.respondedAt ?? input.nowIso,
+      ...(input.meta?.responseId ? { receivedAt: input.nowIso } : {}),
     },
   };
 }

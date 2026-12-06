@@ -37,7 +37,7 @@ const TALKS_FIRST_CHUNK_SIZE = 25;
 // Consecutive tag chips side by side, as `flowTagChips` lays them out.
 const TALK_CHIP_FLOW: FlowRuns = { itemClass: 'talk-tag-chip', wrapperClass: 'talk-tag-chip-flow', groupedAfterClass: 'starter-tag-group-heading', groupedClass: 'is-grouped' };
 
-type TalkStatsMap = Record<string, { responses: number; matches: number; ignores: number }>;
+type TalkStatsMap = Record<string, { responses: number; matches: number; ignores: number; knownResponders?: number; latestObservedAt?: number; unknownReceiptCount?: number }>;
 type PersonTarget = { type: 'person'; id: string; name: string };
 
 type TalksListDocumentState = {
@@ -657,6 +657,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           <span class="talk-item-status-summary" style="font-size:0.85em;color:#666;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(statsLine)} · ${escapeHtml(deps.formatTalkRelativeTime(new Date(talk.lastInteraction || 0)))}</span>
           ${talkGraphLinks(talkId, talk.title)}
         </div>
+        <div class="talk-item-observed-activity" style="font-size:0.82em;color:var(--text-secondary);">${stats?.knownResponders === undefined ? '' : escapeHtml(deps.tf('talksKnownResponders', { count: stats.knownResponders }) + (stats.latestObservedAt ? ` · ${deps.tf(stats.unknownReceiptCount ? 'talksLatestKnownReceivedPartial' : 'talksLatestKnownReceived', { date: new Date(stats.latestObservedAt).toLocaleString() })}` : stats.knownResponders > 0 ? ` · ${deps.t('talksLatestReceivedUnknown')}` : ''))}</div>
         ${matchedLine}
         <div class="talk-item-details" data-talk-id="${talkId}" style="display:none;">
           ${roleBadge}

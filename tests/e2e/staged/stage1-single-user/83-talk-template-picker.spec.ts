@@ -81,6 +81,7 @@ test.describe('Talk template picker', () => {
     // mode, Simple/Pair tag, "Compare using") start collapsed — no value set, nothing to show.
     await openTalkEditor(page);
     await page.waitForSelector('#talk-editor-modal');
+    await expect(page.locator('#talk-send-to-chatroom')).toBeChecked();
     await expect(page.locator('.question-item[data-question-index="0"] .question-advanced')).not.toHaveJSProperty('open', true);
     await page.locator('#cancel-talk-btn').click();
     await page.waitForSelector('#talk-editor-modal', { state: 'detached' });
@@ -91,10 +92,16 @@ test.describe('Talk template picker', () => {
     await expect(page.locator('[data-testid="talk-template-job"]')).toBeVisible();
     await expect(page.locator('[data-testid="talk-template-dating"]')).toBeVisible();
     await expect(page.locator('[data-testid="talk-template-scratch"]')).toBeVisible();
+    await page.getByTestId('talk-template-search').fill('survey');
+    await expect(page.getByTestId('talk-template-quickPoll')).toBeVisible();
+    await expect(page.getByTestId('talk-template-buySell')).toBeHidden();
+    await page.getByTestId('talk-template-search').clear();
+    await expect(page.getByTestId('talk-template-buySell')).toBeVisible();
 
     // ── Buy / Sell — the deepest template: tag → item (Simple tag) → parallel model/condition/price ──
     await page.click('[data-testid="talk-template-buySell"]');
     await page.waitForSelector('#talk-editor-modal');
+    await expect(page.locator('#talk-send-to-chatroom')).not.toBeChecked();
     await expect(page.locator('#talk-title')).toHaveValue('Buy / Sell');
     await expect(page.locator('#talk-type')).toHaveValue('route');
     await expect(page.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('buy');

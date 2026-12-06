@@ -7,6 +7,10 @@ export interface TalkStatsView {
   responses: number;
   matches: number;
   ignores: number;
+  knownResponders?: number;
+  /** Local receipt times are missing on legacy responses. */
+  latestObservedAt?: number;
+  unknownReceiptCount?: number;
 }
 
 export interface DeviceGraphHostFacadePorts {
@@ -74,13 +78,28 @@ export class DeviceGraphHostFacade {
       try { outcomes = await requester({ name: 'graph.outcomes', talkIds }); }
       catch (error) { this.ports.log?.('[graph] Talk stats read failed', error); }
     }
+    let records: Record<string, Record<string, { receivedAt?: string }>> | null = null;
+    const answeredIds = talkIds.filter((talkId) => Object.keys(outcomes[talkId] ?? {}).length > 0);
+    if (requester && answeredIds.length) {
+      try { records = await requester({ name: 'graph.outcomeRecords', talkIds: answeredIds }); }
+      catch { /* Older hosts do not support receipt times. */ }
+    }
     if (generation !== this.statsGeneration) return null;
     return Object.fromEntries(talkIds.map((talkId) => {
       const rows = Object.values(outcomes[talkId] ?? {});
+      const receiptTimes = Object.keys(outcomes[talkId] ?? {})
+        .map((responderId) => records?.[talkId]?.[responderId])
+        .map((record) => typeof record?.receivedAt === 'string' ? Date.parse(record.receivedAt) : NaN)
+        .filter((value) => Number.isFinite(value) && value > 0);
       return [talkId, {
         responses: rows.length,
         matches: rows.filter((outcome) => outcome === 'matched').length,
         ignores: rows.filter((outcome) => outcome === 'ignored').length,
+        ...(Object.prototype.hasOwnProperty.call(outcomes, talkId) ? { knownResponders: rows.length } : {}),
+        ...(records && rows.length ? {
+          unknownReceiptCount: Math.max(0, rows.length - receiptTimes.length),
+          ...(receiptTimes.length ? { latestObservedAt: Math.max(...receiptTimes) } : {}),
+        } : {}),
       }];
     }));
   }
