@@ -103,7 +103,7 @@ describe('broadcast controller', () => {
     select.value = 'friend';
     select.dispatchEvent(new Event('change'));
     expect(document.querySelector('[data-testid="broadcast-group-preview"]')?.textContent).toBe('broadcastGroupPreview:1');
-    expect(document.querySelector('[data-testid="broadcast-group-recipients"]')?.textContent).toBe('Friendly');
+    expect(document.querySelector('[data-testid="broadcast-group-recipients"]')?.textContent?.trim()).toBe('Friendly');
     (document.querySelector('[data-testid="broadcast-group-confirm"]') as HTMLButtonElement).click();
 
     expect(emit).toHaveBeenCalledWith('broadcastToContactGroup', {
@@ -147,11 +147,56 @@ describe('broadcast controller', () => {
     confirm.click();
     expect(emit).not.toHaveBeenCalled();
     expect(showNotification).toHaveBeenCalledWith('broadcastGroupChanged', 'info');
-    expect(document.querySelector('[data-testid="broadcast-group-recipients"]')?.textContent).toBe('one');
+    expect(document.querySelector('[data-testid="broadcast-group-recipients"]')?.textContent?.trim()).toBe('one');
     confirm.click();
     expect(emit).toHaveBeenCalledWith('broadcastToContactGroup', {
       talkId: 'talk-1', members: [{ userId: 'one', stageName: 'one' }],
     });
+  });
+
+  it('sends only to checked recipients and refuses an empty selection', () => {
+    const emit = jest.fn();
+    const showNotification = jest.fn();
+    const controller = createBroadcastController(makeDeps({
+      getKnownPeople: () => [
+        { userId: 'one', labels: ['friend'], addedAt: new Date(0) },
+        { userId: 'two', labels: ['friend'], addedAt: new Date(0) },
+      ],
+      emit,
+      showNotification,
+    }));
+    controller.showBroadcastToGroupDialog();
+    const boxes = Array.from(document.querySelectorAll<HTMLInputElement>('[data-testid="broadcast-group-recipient"]'));
+    expect(boxes).toHaveLength(2);
+    boxes[1]!.click();
+    expect(document.querySelector('[data-testid="broadcast-group-preview"]')?.textContent).toBe('broadcastGroupPreview:1');
+    boxes[0]!.click();
+    const confirm = document.querySelector<HTMLButtonElement>('[data-testid="broadcast-group-confirm"]')!;
+    confirm.click();
+    expect(emit).not.toHaveBeenCalled();
+    expect(showNotification).toHaveBeenCalledWith('broadcastGroupNoneSelected', 'info');
+    boxes[0]!.click();
+    confirm.click();
+    expect(emit).toHaveBeenCalledWith('broadcastToContactGroup', {
+      talkId: 'talk-1', members: [{ userId: 'one', stageName: 'one' }],
+    });
+  });
+
+  it('restarts recipient selection when switching groups', () => {
+    const controller = createBroadcastController(makeDeps({
+      getKnownPeople: () => [
+        { userId: 'one', labels: ['friend', 'coworker'], addedAt: new Date(0) },
+        { userId: 'two', labels: ['friend'], addedAt: new Date(0) },
+      ],
+    }));
+    controller.showBroadcastToGroupDialog();
+    const group = document.querySelector<HTMLSelectElement>('[data-testid="broadcast-group-select"]')!;
+    const first = document.querySelector<HTMLInputElement>('[data-testid="broadcast-group-recipient"]')!;
+    first.click();
+    group.value = 'coworker';
+    group.dispatchEvent(new Event('change'));
+    expect(document.querySelector<HTMLInputElement>('[data-testid="broadcast-group-recipient"]')?.checked).toBe(true);
+    expect(document.querySelector('[data-testid="broadcast-group-preview"]')?.textContent).toBe('broadcastGroupPreview:1');
   });
 
   it('refuses a Talk that expires while the dialog is open and supports Escape', () => {

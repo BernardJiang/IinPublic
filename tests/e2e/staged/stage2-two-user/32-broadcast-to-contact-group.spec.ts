@@ -141,6 +141,13 @@ test.describe('Broadcast to a contact group', () => {
     await groupSelect.selectOption({ label: 'Tennis Buddy (1)' });
     await expect(pageTom.locator('#broadcast-group-preview')).toContainText('1');
     await expect(pageTom.locator('#broadcast-group-recipients')).toContainText('Jerry');
+    const recipient = pageTom.getByTestId('broadcast-group-recipient');
+    await expect(recipient).toBeChecked();
+    await recipient.uncheck();
+    await expect(pageTom.locator('#broadcast-group-preview')).toContainText('0');
+    await pageTom.getByTestId('broadcast-group-confirm').click();
+    await expect(modal).toBeVisible();
+    await recipient.check();
 
     // Pick the talk to send and confirm.
     const talkSelect = pageTom.locator('#broadcast-group-talk-select');

@@ -198,12 +198,17 @@ only when it receives an owner and product scope.
     and requires review again if the audience changed. A Talk that is no longer sendable is refused.
     The dialog explains that the broadcast setting is unchanged and delivery depends on a connection;
     it does not promise offline delivery. Group membership is resolved locally at confirmation.
-    The existing delivery and per-person deduplication rules still apply. Multiple-group selection,
-    exclusions, explicit resend, detailed delivery outcomes and their acceptance coverage remain open;
+    The existing delivery and per-person deduplication rules still apply. Individual recipients can
+    be excluded with checkboxes; switching groups starts a fresh recipient selection, and an empty
+    selection cannot be sent. Multiple-group selection, explicit resend, detailed delivery outcomes
+    and their acceptance coverage remain open;
     this is not yet a claim that the whole proposal is complete.
     Validation: type checking, lint, 15 focused unit tests, and both Chromium two-user group delivery
     journeys passed on 2026-12-06. The browser journeys logged device-core-closed errors during
     teardown; they do not establish offline delivery or physical-device behavior.
+    The recipient-exclusion follow-on passed type checking, lint, 17 focused unit tests and the two
+    Chromium journeys, including refusing a send with no recipients. Teardown again logged closed
+    device-core errors; a multi-recipient receiver-side exclusion journey is still needed.
 
     **Existing behavior:** Contacts already offers a group-and-Talk picker; groups come from
     contact relationship labels, custom labels and All. The selector currently includes both

@@ -128,6 +128,7 @@ export function createBroadcastController(deps: BroadcastControllerDeps) {
           <select id="broadcast-group-talk-select" class="form-input" data-testid="broadcast-group-talk-select">${talkOptions}</select>
         </label>
         <div id="broadcast-group-preview" aria-live="polite" style="margin-top:10px;font-size:0.88em;color:var(--text-secondary);" data-testid="broadcast-group-preview"></div>
+        <div id="broadcast-group-recipients-label">${deps.t('broadcastGroupChooseRecipients')}</div>
         <ul id="broadcast-group-recipients" data-testid="broadcast-group-recipients" style="max-height:160px;overflow:auto;"></ul>
         <div class="modal-actions">
           <button type="button" class="btn" data-testid="broadcast-group-cancel">${deps.t('captureConfirmDecline')}</button>
@@ -140,22 +141,41 @@ export function createBroadcastController(deps: BroadcastControllerDeps) {
     const talkSelect = modal.querySelector('#broadcast-group-talk-select') as HTMLSelectElement;
     const preview = modal.querySelector('#broadcast-group-preview') as HTMLElement;
     const recipients = modal.querySelector('#broadcast-group-recipients') as HTMLElement;
-    const selectedUserIds = () => resolveContactGroupUserIds(
+    const eligibleUserIds = () => resolveContactGroupUserIds(
       deps.getKnownPeople(),
       groupSelect.value,
       deps.getBlockedUserIds(),
     ).filter((id) => id !== deps.getCurrentUserId());
-    let previewedUserIds: string[] = [];
+    const excludedUserIds = new Set<string>();
+    let previewedEligibleIds: string[] = [];
+    const updateCount = () => {
+      const count = previewedEligibleIds.filter((id) => !excludedUserIds.has(id)).length;
+      preview.textContent = deps.tf('broadcastGroupPreview', { count });
+    };
     const updatePreview = () => {
-      previewedUserIds = selectedUserIds();
-      preview.textContent = deps.tf('broadcastGroupPreview', { count: previewedUserIds.length });
-      recipients.replaceChildren(...previewedUserIds.map((id) => {
+      previewedEligibleIds = eligibleUserIds();
+      updateCount();
+      recipients.replaceChildren(...previewedEligibleIds.map((id) => {
         const item = document.createElement('li');
-        item.textContent = deps.getPeerName(id);
+        const label = document.createElement('label');
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = !excludedUserIds.has(id);
+        checkbox.dataset.testid = 'broadcast-group-recipient';
+        checkbox.addEventListener('change', () => {
+          if (checkbox.checked) excludedUserIds.delete(id);
+          else excludedUserIds.add(id);
+          updateCount();
+        });
+        label.append(checkbox, document.createTextNode(` ${deps.getPeerName(id)}`));
+        item.append(label);
         return item;
       }));
     };
-    groupSelect.addEventListener('change', updatePreview);
+    groupSelect.addEventListener('change', () => {
+      excludedUserIds.clear();
+      updatePreview();
+    });
     updatePreview();
 
     let deactivate = () => {};
@@ -166,14 +186,15 @@ export function createBroadcastController(deps: BroadcastControllerDeps) {
       if (event.target === modal) close();
     });
     modal.querySelector('[data-testid="broadcast-group-confirm"]')?.addEventListener('click', () => {
-      const userIds = selectedUserIds();
-      if (userIds.length !== previewedUserIds.length || userIds.some((id, index) => id !== previewedUserIds[index])) {
+      const eligibleIds = eligibleUserIds();
+      if (eligibleIds.length !== previewedEligibleIds.length || eligibleIds.some((id, index) => id !== previewedEligibleIds[index])) {
         updatePreview();
         deps.showNotification(deps.t('broadcastGroupChanged'), 'info');
         return;
       }
+      const userIds = eligibleIds.filter((id) => !excludedUserIds.has(id));
       if (userIds.length === 0) {
-        deps.showNotification(deps.t('broadcastGroupEmpty'), 'info');
+        deps.showNotification(deps.t(eligibleIds.length ? 'broadcastGroupNoneSelected' : 'broadcastGroupEmpty'), 'info');
         return;
       }
       if (!deps.getGroupSendableTalkIds().includes(talkSelect.value)) {
