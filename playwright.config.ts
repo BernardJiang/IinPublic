@@ -251,6 +251,8 @@ const webServers = Array.from({ length: NUM_WORKERS }).flatMap((_, i) => {
         : `${turnEnv}CHATROOM_MAX_CAPACITY=50 CHATROOM_ENABLE_FIFO=false PLACE_CREATE_MIN_FRIEND_MARKS=0 E2E_GUN_MEMORY_ONLY=1 P2P_NODE_ENABLED=${E2E_P2P_NODE_ENABLED} P2P_RATE_LIMIT_MAX_EVENTS=5000 IINPUBLIC_DOWNLOADS_DIR=__e2e_no_downloads__ NODE_OPTIONS=--max-old-space-size=8192 PORT=${gunPort} node dist/server/server/index.js`,
       port: gunPort,
       timeout: 120 * 1000,
+      // E2E_HUB_STDOUT=1 prints the hub's console (Gun warnings, route logs) with the test output.
+      stdout: process.env.E2E_HUB_STDOUT === '1' ? 'pipe' : 'ignore',
       // Must spawn with E2E_GUN_MEMORY_ONLY + CHATROOM_* ; reusing a manually started dev:server ignores those env vars and keeps e2e flaky.
       reuseExistingServer: process.env.E2E_REUSE_SERVERS === '1',
       // SIGTERM, not Playwright's default SIGKILL, so the hub removes its temp store dirs (durable-store-dir.ts).

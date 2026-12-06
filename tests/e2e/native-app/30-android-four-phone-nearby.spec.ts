@@ -50,6 +50,7 @@ const OFFLINE_WIFI_DIRECT = process.env.E2E_NEARBY_OFFLINE_WIFI_DIRECT === '1';
 const PRESERVE_APP_DATA = process.env.E2E_NEARBY_PRESERVE_APP_DATA === '1';
 /** Diagnostic: hub path only, LAN NSD off (isolates LAN-peer effects on delivery). */
 const LAN_OFF = process.env.E2E_NEARBY_LAN_OFF === '1';
+const BLUETOOTH_OFF_SERIALS = new Set((process.env.E2E_NEARBY_BLUETOOTH_OFF_SERIALS || '').split(',').map((value) => value.trim()).filter(Boolean));
 const OFFLINE_PHONE_COUNT = Number(process.env.E2E_NEARBY_OFFLINE_PHONE_COUNT || '3');
 /**
  * OPEN-86 E5: one area size per phone, in launch order (`close-nearby`, `neighborhood`, `citywide`,
@@ -153,6 +154,12 @@ async function grantOfflineNearbyPermissions(serial: string, sdk: number): Promi
   // The BLE beacon is how phones hear who hosts. A phone with Bluetooth off (the new M10 arrived
   // that way) sees only bare Wi-Fi Direct owners, elected itself and formed a second group
   // (2026-12-04). Best effort: `cmd bluetooth_manager` is Android 13+, `svc bluetooth` older.
+  // E2E_NEARBY_BLUETOOTH_OFF_SERIALS=<s1>[,<s2>] keeps those phones' Bluetooth OFF instead: users can
+  // turn it off, and such a phone must join the visible owner's group, not form its own.
+  if (BLUETOOTH_OFF_SERIALS.has(serial)) {
+    await adb(serial, 'cmd', 'bluetooth_manager', 'disable').catch(() => adb(serial, 'svc', 'bluetooth', 'disable')).catch(() => '');
+    return;
+  }
   await adb(serial, 'cmd', 'bluetooth_manager', 'enable').catch(() => adb(serial, 'svc', 'bluetooth', 'enable')).catch(() => '');
 }
 
