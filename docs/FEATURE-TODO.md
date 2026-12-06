@@ -3,7 +3,48 @@
 The three current lists are [owner actions](OWNER-TODO.md), [maintenance and architecture](TODO.md),
 and this feature list. Detailed plans are integrated below; historical archives are not active lists.
 
-## New and deferred features
+## Unified numbered feature list
+
+The list is roughly ordered by estimated implementation effort, simplest first. Estimates are
+uncertain because several proposals need design and validation. iOS app and cross-platform app
+work are placed last, including Apple Wi-Fi Aware. There is no separate Microsoft app proposal in
+this list; existing Windows release work is tracked in the maintenance list. This order does not
+change priority, dependencies, status, or approval to implement. Related proposals may overlap;
+their identifiers preserve traceability to the detailed records below.
+
+1. **[Send Talks to selected contact groups (DEFERRED-12)](#feature-deferred-12) — Deferred.** Improve deliberate group selection and sending while respecting audience, privacy and delivery limits.
+2. **[Editable starter Talks (DEFERRED-13)](#feature-deferred-13) — Deferred.** Make useful editable examples discoverable, with Broadcast Off and manual answers by default unless explicitly opted in.
+3. **[Recent-activity figures (OPEN-123)](#feature-open-123) — Owner-prioritized.** Show a person’s last interaction with me, distinct known responders and latest reply on my Talk, and my recent current answers; persist private, rebuildable indexes in Gun.js.
+4. **[Post-coupon reviews and surveys (DRAFT-OPEN-84)](#feature-draft-open-84) — Draft.** Explore short feedback Talks after qualifying coupon interactions, with cadence and privacy controls.
+5. **[Precise-location sharing (DEFERRED-04)](#feature-deferred-04) — Deferred.** Offer precise location only through an explicit opt-in.
+6. **[Broader public-image graph (DEFERRED-09)](#feature-deferred-09) — Deferred.** Extend the public-image graph beyond existing profile Q&A and contextual credit or reputation.
+7. **[Tap-only onboarding and intent pairs (DRAFT-OPEN-82)](#feature-draft-open-82) — Draft.** Explore a no-typing first run, buy/sell intent tags, generated starter Talks and invitations.
+8. **[Match-collection outings (OPEN-81)](#feature-open-81) — Paused.** Complete the resumable outing and review workflow, adoption edges, and realistic walking, transit and background qualification.
+9. **[Linked-device person identifier (DEFERRED-02)](#feature-deferred-02) — Deferred.** Consider a durable person identifier for a cluster of linked devices.
+10. **[Cross-device aggregation policy (DEFERRED-03)](#feature-deferred-03) — Deferred.** Define how linked devices combine contacts, blocks, conversations, answers, credit and reputation.
+11. **[BLE discovery and route upgrade (OPEN-23)](#feature-open-23) — Deferred.** Measure BLE discovery, battery and background behavior and its upgrade to a higher-bandwidth connection.
+12. **[Nearby business coupons (DRAFT-OPEN-83)](#feature-draft-open-83) — Draft.** Explore opt-in, targeted business offers with eligibility, frequency limits and anti-spam controls.
+13. **[Broader statistics and aggregation (DEFERRED-14)](#feature-deferred-14) — Deferred.** Extend person, Talk and answer statistics over time using Gun.js, with explicit scope, time and privacy rules.
+14. **[Encrypted migration and two-device sync (WP5)](#feature-wp5) — Partially implemented.** Finish authorized encrypted migration and synchronization, including remaining revocation and erase gates.
+15. **[Additional exchange transports and storage (OPEN-119)](#feature-open-119) — Deferred.** Explore BLE transport, Android content-only UDP multicast and storage costs, subject to platform and reliability limits.
+16. **[BLE Gun data transport (DEFERRED-08)](#feature-deferred-08) — Deferred.** Consider BLE as a Gun data route only after OPEN-23 demonstrates a measured need.
+17. **[Geographic and topic indexes (DEFERRED-06)](#feature-deferred-06) — Deferred.** Explore DHT indexes after privacy and enumeration review.
+18. **[Talk bridging through another person (DEFERRED-05)](#feature-deferred-05) — Deferred.** Explore forwarding Talk content through a middle person, beyond existing discovery gossip.
+19. **[Multiple identities on one device (DEFERRED-01)](#feature-deferred-01) — Deferred.** Allow separate personas or profile switching without silently linking identities.
+20. **[Separate TechSupport authorities (OPEN-28)](#feature-open-28) — Deferred.** Separate root/delegation, support messaging and announcement signing with distinct trust and rotation rules.
+21. **[Separate device and session keys (WP6)](#feature-wp6) — Future plan.** Introduce device-bound authentication and forward-secret sessions without changing SEA authorship.
+22. **[Optional service authentication (WP8)](#feature-wp8) — Future plan.** Explore optional device challenges and passkeys without granting the service identity-controller authority.
+23. **[Enterprise TechSupport custody (DEFERRED-11)](#feature-deferred-11) — Deferred.** Consider stronger key custody, two-person controls, monitoring and audit when justified.
+24. **[Automatic reach in large crowds (CROWD-REACH)](#feature-crowd-reach) — Deferred proposal.** Explore opt-in rotation across Nearby groups, with bounded resources, progress and privacy controls.
+25. **[Advanced relay guarantees (DEFERRED-07)](#feature-deferred-07) — Deferred.** Consider stronger relay guarantees, incentives and accounting.
+26. **[Identity continuity and lifecycle (WP9)](#feature-wp9) — Future plan.** Explore recovery capabilities, social-key rotation, independent personas and related lifecycle choices.
+27. **[Server-assisted continuity (WP10)](#feature-wp10) — Future plan.** Explore explicitly authorized recovery with narrow authority, controls, and independent security and privacy review.
+28. **[Official app authentication (WP7)](#feature-wp7) — Future plan; Android path approved.** Complete the separately gated platform attestation and device-bound official-build credentials; preserve offline baseline use.
+29. **[Apple Wi-Fi Aware (OPEN-22)](#feature-open-22) — Deferred.** Prototype and verify supported iPhone–Android discovery and data paths on physical devices.
+30. **[iPhone app and coverage (OPEN-21)](#feature-open-21) — Deferred.** Build and qualify an iOS shell with clean-profile automation when suitable devices are available.
+31. **[React Native / Expo (DEFERRED-10)](#feature-deferred-10) — Deferred.** Consider native presentation only with a separate owner, budget and migration plan.
+
+## Detailed feature records
 
 Classification does not change priority: OPEN-123 is owner-prioritized; the other items retain
 their stated paused, deferred or draft status. Complete owner decisions before promoting deferred
@@ -11,6 +52,7 @@ work. Supporting plans may also contain requirements and acceptance checks for e
 
 ### Owner-prioritized new feature
 
+<a id="feature-open-123"></a>
 - [ ] **OPEN-123 — Three useful recent-activity figures (owner priority, 2026-12-05).** Start
   with the 80/20 product slice in `docs/FEATURE-TODO.md`, rather than
   waiting for a complete aggregation architecture: (1) a person's last interaction with me;
@@ -27,6 +69,7 @@ work. Supporting plans may also contain requirements and acceptance checks for e
 
 ### Paused feature and qualification
 
+<a id="feature-open-81"></a>
 - [ ] **OPEN-81 — Match collection outings: prepare Talks, walk through a mall or ride transit,
   collect replies, then review the few people who matter most (started 2026-10-20).** The transport
   is substantially ready (multiple OUT Talks, Nearby v3, delayed mailbox replies, Android offline
@@ -58,6 +101,7 @@ work. Supporting plans may also contain requirements and acceptance checks for e
 
 These issues remain deferred until explicitly promoted and their prerequisites are available.
 
+<a id="feature-open-119"></a>
 - [ ] **OPEN-119 — Exchange transport and storage beyond OPEN-114 (deferred, new work).** Split out
   of OPEN-114 when it closed (2026-11-25). A BLE transport (link frames are already split to its
   size); UDP multicast for content only, as an optional route on Android Wi-Fi (researched: not on
@@ -67,6 +111,7 @@ These issues remain deferred until explicitly promoted and their prerequisites a
   2026-11-21 by the RAM node cache (`cacheInRam`, own copies, evicted on any write), on in every
   host; the unused option was removed.
 
+<a id="feature-open-28"></a>
 - [ ] **OPEN-28 — Split TechSupport authority by role (deferred).** Introduce a versioned identity
   protocol with separate offline root/delegation authority, support DM/decryption operator keys,
   and a limited announcement signer. Give each role a distinct trust anchor, rotation window, and
@@ -75,14 +120,17 @@ These issues remain deferred until explicitly promoted and their prerequisites a
   2026-09-22: OPEN-27/29/30 must not depend on this, and it adds real protocol complexity (a new
   versioned identity format, more trust-anchor categories) that isn't worth taking on yet.
 
+<a id="feature-open-21"></a>
 - [ ] **OPEN-21 — Add iPhone native-shell coverage (deferred).** Build an iOS shell, add
   clean-profile and automation support, and include it in the central matrix when suitable
   hardware is available.
 
+<a id="feature-open-22"></a>
 - [ ] **OPEN-22 — Prototype and verify Apple Wi-Fi Aware (deferred).** On supported physical
   devices, test discovery and data paths in both iPhone→Android and Android→iPhone directions,
   plus same-LAN iOS↔Android Gun convergence.
 
+<a id="feature-open-23"></a>
 - [ ] **OPEN-23 — Prototype BLE discovery and route upgrade (deferred).** Measure throughput,
   battery use, background behavior, and upgrade to a high-bandwidth route. Do not select BLE as a
   Gun data transport until measurements demonstrate a product need.
@@ -101,30 +149,42 @@ These issues remain deferred until explicitly promoted and their prerequisites a
   3.2–5.5 s (p50 4.3 s), background delivery OK. Not measured: BLE data throughput (no BLE data
   transport; DEFERRED-08), iPhone.
 
-### Deferred product decisions
+### Deferred product decision details
 
 These are deliberately outside the execution order above. Promote one to a new `OPEN-nn` issue
 only when it receives an owner and product scope.
 
-1. **DEFERRED-01 — Multiple identities/profile switching on one device.**
-2. **DEFERRED-02 — Durable person identifier for linked-device clusters.**
-3. **DEFERRED-03 — Cross-device aggregation policy** for contacts, blocks, conversations, Q&A,
+<a id="feature-deferred-01"></a>
+- **DEFERRED-01 — Multiple identities/profile switching on one device.**
+<a id="feature-deferred-02"></a>
+- **DEFERRED-02 — Durable person identifier for linked-device clusters.**
+<a id="feature-deferred-03"></a>
+- **DEFERRED-03 — Cross-device aggregation policy** for contacts, blocks, conversations, Q&A,
    credit, and reputation; v1 remains mutual-link/display merge only.
-4. **DEFERRED-04 — Precise-location sharing** as an explicit opt-in feature.
-5. **DEFERRED-05 — Talk bridging through a middle person.** Discovery gossip and configurable
+<a id="feature-deferred-04"></a>
+- **DEFERRED-04 — Precise-location sharing** as an explicit opt-in feature.
+<a id="feature-deferred-05"></a>
+- **DEFERRED-05 — Talk bridging through a middle person.** Discovery gossip and configurable
    mesh forwarding remain v1; content bridging remains v2.
-6. **DEFERRED-06 — Geographic/topic DHT indexes** after privacy and enumeration review.
-7. **DEFERRED-07 — Advanced v2 relay guarantees, incentives, and accounting.**
-8. **DEFERRED-08 — BLE Gun data transport** only after OPEN-23 demonstrates measured need.
-9. **DEFERRED-09 — Broader public-image graph** beyond Me-tab Q&A and contextual
+<a id="feature-deferred-06"></a>
+- **DEFERRED-06 — Geographic/topic DHT indexes** after privacy and enumeration review.
+<a id="feature-deferred-07"></a>
+- **DEFERRED-07 — Advanced v2 relay guarantees, incentives, and accounting.**
+<a id="feature-deferred-08"></a>
+- **DEFERRED-08 — BLE Gun data transport** only after OPEN-23 demonstrates measured need.
+<a id="feature-deferred-09"></a>
+- **DEFERRED-09 — Broader public-image graph** beyond Me-tab Q&A and contextual
    credit/reputation.
-10. **DEFERRED-10 — React Native/Expo product effort.** The measured React DOM pilot was rejected;
+<a id="feature-deferred-10"></a>
+- **DEFERRED-10 — React Native/Expo product effort.** The measured React DOM pilot was rejected;
     native presentation work requires a separate owner, budget, and migration plan.
-11. **DEFERRED-11 — Enterprise TechSupport custody controls.** Consider HSM/KMS-backed signing,
+<a id="feature-deferred-11"></a>
+- **DEFERRED-11 — Enterprise TechSupport custody controls.** Consider HSM/KMS-backed signing,
     hardware tokens, threshold/two-person approval, centralized monitoring, and formal external
     audit only when product scale, staffing, regulation, or measured threat level justifies their
     operating cost. OPEN-27 through OPEN-30 must not depend on these controls.
-12. **DEFERRED-12 — Deliberate Talk sending to contact groups (owner idea, 2026-12-05).** Explore
+<a id="feature-deferred-12"></a>
+- **DEFERRED-12 — Deliberate Talk sending to contact groups (owner idea, 2026-12-05).** Explore
     repurposing the Contacts-tab Broadcast action as **Send Talk to group**: select a Talk and a
     specific group of contacts for an explicit send, especially for a Talk whose automatic
     Broadcast is Off. Public Broadcast On Talks already go automatically to eligible Nearby/Place
@@ -158,7 +218,8 @@ only when it receives an owner and product scope.
     delivery to unreachable peers. Test public and Broadcast Off Talks, overlapping groups,
     excluded/blocked contacts, repeats and edits, and verify results on recipients as well as the
     sender. Do not implement or alter the current control until this deferred feature is promoted.
-13. **DEFERRED-13 — Discoverable, editable starter Talks (owner idea, 2026-12-05).** Make it easier
+<a id="feature-deferred-13"></a>
+- **DEFERRED-13 — Discoverable, editable starter Talks (owner idea, 2026-12-05).** Make it easier
     to begin with a useful example and edit it into one's own Talk. Expand and improve discovery of
     the existing template library with examples of Pair-tags, Flow, Survey and genuinely branching
     Route Talks. Cover common social, activity, learning, community and practical-exchange needs;
@@ -187,7 +248,8 @@ only when it receives an owner and product scope.
     persistence, explicit sharing/reuse, and no sends or chatbot learning on preview/cancel. Test
     the journey with people unfamiliar with Talk types and use launch-community feedback before
     treating U.S. activity statistics as local popularity. Deferred; no implementation is implied.
-14. **DEFERRED-14 — Broader person, Talk and own-answer statistics over time (2026-12-05).**
+<a id="feature-deferred-14"></a>
+- **DEFERRED-14 — Broader person, Talk and own-answer statistics over time (2026-12-05).**
     The three initial product figures are promoted as OPEN-123; keep broader analytics deferred.
     Explore further statistics and recent-activity views for people, Talks and the user's answers, with
     explicit time windows and clear meanings for “most recent.” The source audit, example user
@@ -2168,6 +2230,7 @@ verify the relationship; a third party cannot forge it; and no private key moves
 **Done when:** the UI never claims that another device was erased; all peers reject future uses that
 the approved v1 semantics say are revoked; and valid historical content remains verifiable.
 
+<a id="feature-wp5"></a>
 ##### WP5 — Encrypted migration and continuous two-device sync
 
 **Outcome:** Alice can migrate all supported locally available history to a new phone or keep two
@@ -2206,6 +2269,7 @@ Likely implementation ownership:
 final checkpoint; two retained phones converge after offline and concurrent changes; passwords and
 private keys never cross; and missing/pruned source data is reported rather than silently omitted.
 
+<a id="feature-wp6"></a>
 ##### WP6 — Separate device and session keys
 
 **Outcome:** transport authentication no longer reuses the SEA identity key.
@@ -2221,6 +2285,7 @@ private keys never cross; and missing/pruned source data is reported rather than
 **Done when:** a connection proves control of the device key and a valid SEA binding, application
 content still verifies under the documented SEA identity rules, and session keys are ephemeral.
 
+<a id="feature-wp7"></a>
 ##### WP7 — Official Android/iOS application authentication
 
 **Outcome:** official mobile releases can present a fresh, device-bound credential that community
@@ -2262,6 +2327,7 @@ bound to its device key; a fork with copied source/package text cannot produce t
 copied credential fails device proof; and compatible community clients still participate under the
 user's configured policy.
 
+<a id="feature-wp8"></a>
 ##### WP8 — Optional IinPublic.com authentication (Modes 1–2)
 
 **Outcome:** users may opt into passkey-backed service authentication and TechSupport guidance while
@@ -2283,6 +2349,7 @@ the server remains incapable of replacing an identity controller. Local-only use
 passwords/private keys; it has no controller-replacement authority; TechSupport accurately reports
 whether recovery is possible; and disabling or losing the service does not stop local/P2P use.
 
+<a id="feature-wp9"></a>
 ##### WP9 — Identity continuity and later lifecycle work
 
 Only after WP0–WP8 are stable:
@@ -2302,6 +2369,7 @@ Only after WP0–WP8 are stable:
 - [ ] Design merge, unmerge, transfer, and retirement.
 - [ ] Complete metadata-correlation and app-attestation reviews.
 
+<a id="feature-wp10"></a>
 ##### WP10 — Optional server-assisted continuity and TechSupport recovery (Mode 3)
 
 Only after WP0–WP9 are stable and externally reviewed:
@@ -2521,6 +2589,7 @@ Scope in this file:
 
 #### Draft execution queue (proposed)
 
+<a id="feature-draft-open-82"></a>
 - [ ] **DRAFT-OPEN-82 — Zero-typing onboarding with canonical buy/sell tag-pairs.**
   New users should not need to write or edit anything at first launch.
   The app should start with tap-only choices that immediately produce useful matches and talks.
@@ -2557,6 +2626,7 @@ Scope in this file:
     - Stage1/Stage2 E2E journeys: first-run user reaches first reply without typing.
     - Metrics instrumentation: onboarding completion, first reply time, first match rate.
 
+<a id="feature-draft-open-83"></a>
 - [ ] **DRAFT-OPEN-83 — Nearby small-business e-coupons with abuse controls.**
   Allow verified local businesses to send controlled, relevant coupons to nearby users who opted into
   matching `BUY` intent domains.
@@ -2580,6 +2650,7 @@ Scope in this file:
     - E2E tests for cap enforcement, mute/hide behavior, and non-recipient guarantees.
     - Abuse simulation tests (oversend attempts, duplicate sends, blocked business).
 
+<a id="feature-draft-open-84"></a>
 - [ ] **DRAFT-OPEN-84 — Post-coupon review/survey Talks.**
   Convert buyer outcomes into structured feedback Talks without long-form typing burden.
   - [ ] **G1 — Review Talk template (short form).**
@@ -2628,6 +2699,7 @@ Do not merge this file into `docs/TODO.md` until:
 2. Existing active release blockers are not jeopardized.
 3. Abuse/rate-limit policy is accepted before enabling broad business sends.
 
+<a id="feature-crowd-reach"></a>
 ### Automatic reach in large crowds — retained plan
 
 **Status:** Deferred. This is a proposal for later, not current behavior or an approved implementation design.
