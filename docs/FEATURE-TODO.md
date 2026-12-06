@@ -12,7 +12,7 @@ this list; existing Windows release work is tracked in the maintenance list. Thi
 change priority, dependencies, status, or approval to implement. Related proposals may overlap;
 their identifiers preserve traceability to the detailed records below.
 
-1. **[Send Talks to selected contact groups (DEFERRED-12)](#feature-deferred-12) — Deferred.** Improve deliberate group selection and sending while respecting audience, privacy and delivery limits.
+1. **[Send Talks to selected contact groups (DEFERRED-12)](#feature-deferred-12) — In progress.** Improve deliberate group selection and sending while respecting audience, privacy and delivery limits.
 2. **[Editable starter Talks (DEFERRED-13)](#feature-deferred-13) — Deferred.** Make useful editable examples discoverable, with Broadcast Off and manual answers by default unless explicitly opted in.
 3. **[Recent-activity figures (OPEN-123)](#feature-open-123) — Owner-prioritized.** Show a person’s last interaction with me, distinct known responders and latest reply on my Talk, and my recent current answers; persist private, rebuildable indexes in Gun.js.
 4. **[Post-coupon reviews and surveys (DRAFT-OPEN-84)](#feature-draft-open-84) — Draft.** Explore short feedback Talks after qualifying coupon interactions, with cadence and privacy controls.
@@ -192,6 +192,19 @@ only when it receives an owner and product scope.
     “manual” means the user deliberately chooses the Talk and audience; it does not change the
     separate Auto/Manual answer-privacy setting.
 
+    **Promoted 2026-12-06:** The owner asked to start the list in its new order. The first slice
+    keeps one group per send, includes both Broadcast Off and On Talks with Off listed first, labels
+    the setting, shows the recipient names, rechecks membership and blocks before confirmation,
+    and requires review again if the audience changed. A Talk that is no longer sendable is refused.
+    The dialog explains that the broadcast setting is unchanged and delivery depends on a connection;
+    it does not promise offline delivery. Group membership is resolved locally at confirmation.
+    The existing delivery and per-person deduplication rules still apply. Multiple-group selection,
+    exclusions, explicit resend, detailed delivery outcomes and their acceptance coverage remain open;
+    this is not yet a claim that the whole proposal is complete.
+    Validation: type checking, lint, 15 focused unit tests, and both Chromium two-user group delivery
+    journeys passed on 2026-12-06. The browser journeys logged device-core-closed errors during
+    teardown; they do not establish offline delivery or physical-device behavior.
+
     **Existing behavior:** Contacts already offers a group-and-Talk picker; groups come from
     contact relationship labels, custom labels and All. The selector currently includes both
     public and Broadcast Off created/copied Talks that have not expired, excludes blocked contacts
@@ -217,7 +230,8 @@ only when it receives an owner and product scope.
     membership privacy, block and audience rules, and report actual outcomes without implying
     delivery to unreachable peers. Test public and Broadcast Off Talks, overlapping groups,
     excluded/blocked contacts, repeats and edits, and verify results on recipients as well as the
-    sender. Do not implement or alter the current control until this deferred feature is promoted.
+    sender. The first slice is promoted as described above; resolve remaining scope before treating
+    the whole feature as complete.
 <a id="feature-deferred-13"></a>
 - **DEFERRED-13 — Discoverable, editable starter Talks (owner idea, 2026-12-05).** Make it easier
     to begin with a useful example and edit it into one's own Talk. Expand and improve discovery of

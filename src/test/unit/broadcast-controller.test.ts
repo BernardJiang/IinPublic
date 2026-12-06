@@ -103,12 +103,75 @@ describe('broadcast controller', () => {
     select.value = 'friend';
     select.dispatchEvent(new Event('change'));
     expect(document.querySelector('[data-testid="broadcast-group-preview"]')?.textContent).toBe('broadcastGroupPreview:1');
+    expect(document.querySelector('[data-testid="broadcast-group-recipients"]')?.textContent).toBe('Friendly');
     (document.querySelector('[data-testid="broadcast-group-confirm"]') as HTMLButtonElement).click();
 
     expect(emit).toHaveBeenCalledWith('broadcastToContactGroup', {
       talkId: 'talk-1',
       members: [{ userId: 'friend', stageName: 'Friendly' }],
     });
+    expect(document.getElementById('broadcast-group-modal')).toBeNull();
+  });
+
+  it('prefers Broadcast Off Talks and labels both options without changing them', () => {
+    const talks = { on: { title: 'Public', disabled: false }, off: { title: 'Private', disabled: true } };
+    const controller = createBroadcastController(makeDeps({
+      getGroupSendableTalkIds: () => ['on', 'off'],
+      getMyTalks: () => talks,
+    }));
+    controller.showBroadcastToGroupDialog();
+    const select = document.querySelector('[data-testid="broadcast-group-talk-select"]') as HTMLSelectElement;
+    expect(select.value).toBe('off');
+    expect(Array.from(select.options).map((option) => option.textContent)).toEqual([
+      'Private — broadcastGroupOff', 'Public — broadcastGroupOn',
+    ]);
+    expect(talks.off.disabled).toBe(true);
+  });
+
+  it('requires review again if membership or blocks change before confirmation', () => {
+    let blocked: string[] = [];
+    const emit = jest.fn();
+    const showNotification = jest.fn();
+    const controller = createBroadcastController(makeDeps({
+      getKnownPeople: () => [
+        { userId: 'one', labels: ['friend'], addedAt: new Date(0) },
+        { userId: 'two', labels: ['friend'], addedAt: new Date(0) },
+      ],
+      getBlockedUserIds: () => blocked,
+      emit,
+      showNotification,
+    }));
+    controller.showBroadcastToGroupDialog();
+    blocked = ['two'];
+    const confirm = document.querySelector('[data-testid="broadcast-group-confirm"]') as HTMLButtonElement;
+    confirm.click();
+    expect(emit).not.toHaveBeenCalled();
+    expect(showNotification).toHaveBeenCalledWith('broadcastGroupChanged', 'info');
+    expect(document.querySelector('[data-testid="broadcast-group-recipients"]')?.textContent).toBe('one');
+    confirm.click();
+    expect(emit).toHaveBeenCalledWith('broadcastToContactGroup', {
+      talkId: 'talk-1', members: [{ userId: 'one', stageName: 'one' }],
+    });
+  });
+
+  it('refuses a Talk that expires while the dialog is open and supports Escape', () => {
+    let available = true;
+    const emit = jest.fn();
+    const showNotification = jest.fn();
+    const controller = createBroadcastController(makeDeps({
+      getKnownPeople: () => [{ userId: 'one', labels: ['friend'], addedAt: new Date(0) }],
+      getGroupSendableTalkIds: () => available ? ['talk-1'] : [],
+      emit,
+      showNotification,
+    }));
+    controller.showBroadcastToGroupDialog();
+    available = false;
+    (document.querySelector('[data-testid="broadcast-group-confirm"]') as HTMLButtonElement).click();
+    expect(emit).not.toHaveBeenCalled();
+    expect(showNotification).toHaveBeenCalledWith('broadcastGroupTalkUnavailable', 'warning');
+    available = true;
+    controller.showBroadcastToGroupDialog();
+    document.querySelector('#broadcast-group-modal')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(document.getElementById('broadcast-group-modal')).toBeNull();
   });
 });

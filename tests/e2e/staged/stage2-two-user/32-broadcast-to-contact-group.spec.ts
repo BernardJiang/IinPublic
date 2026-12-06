@@ -140,11 +140,12 @@ test.describe('Broadcast to a contact group', () => {
     await expect(groupSelect.locator('option', { hasText: 'Tennis Buddy (1)' })).toHaveCount(1);
     await groupSelect.selectOption({ label: 'Tennis Buddy (1)' });
     await expect(pageTom.locator('#broadcast-group-preview')).toContainText('1');
+    await expect(pageTom.locator('#broadcast-group-recipients')).toContainText('Jerry');
 
     // Pick the talk to send and confirm.
     const talkSelect = pageTom.locator('#broadcast-group-talk-select');
     await expect(talkSelect.locator('option', { hasText: groupTalkTitle })).toHaveCount(1);
-    await talkSelect.selectOption({ label: groupTalkTitle });
+    await talkSelect.selectOption(await talkSelect.locator('option', { hasText: groupTalkTitle }).getAttribute('value') as string);
     await pageTom.click('[data-testid="broadcast-group-confirm"]');
     await expect(modal).toHaveCount(0);
     await afterSync();
@@ -219,7 +220,7 @@ test.describe('Broadcast to a contact group', () => {
       await expect(pageTom.locator('#broadcast-group-preview')).toContainText('1');
       const talkSelect = pageTom.locator('#broadcast-group-talk-select');
       await expect(talkSelect.locator('option', { hasText: talkTitleToSend })).toHaveCount(1);
-      await talkSelect.selectOption({ label: talkTitleToSend });
+      await talkSelect.selectOption(await talkSelect.locator('option', { hasText: talkTitleToSend }).getAttribute('value') as string);
       await pageTom.click('[data-testid="broadcast-group-confirm"]');
       await expect(modal).toHaveCount(0);
       await afterSync();

@@ -14,7 +14,7 @@ covers: SPEC-3.7, SPEC-7.9
    §U describes.
 3. **Tom creates a second talk** (separate from the match talk) to actually broadcast to the
    group.
-4. **Tom opens the Contacts tab and the "Broadcast to group…" picker:** the dialog must list
+4. **Tom opens the Contacts tab and the "Send Talk to group…" picker:** the dialog must list
    "Tennis Buddy (1)" as a selectable group — proving `listContactGroups` correctly picked up
    the custom label with the right member count. Selecting it updates the live preview text.
 5. **Tom picks the talk and confirms:** the dialog closes and the talk is delivered.

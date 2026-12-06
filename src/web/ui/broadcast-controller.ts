@@ -1,6 +1,7 @@
 import type { KnownPerson } from '../../shared/types';
 import { listContactGroups, resolveContactGroupUserIds, type ContactGroupOption } from '../../shared/contact-groups';
 import { escapeHtml } from './ui-formatters';
+import { activateModalAccessibility } from './modal-accessibility';
 import {
   getUnsentBroadcastTalkIds,
   getUnsentBroadcastTalkIdsForReceiver,
@@ -111,12 +112,13 @@ export function createBroadcastController(deps: BroadcastControllerDeps) {
     const groupOptions = groups
       .map((group) => `<option value="${escapeHtml(group.id)}">${escapeHtml(formatContactGroupLabel(group, deps.t))} (${group.memberCount})</option>`)
       .join('');
-    const talkOptions = talkIds
-      .map((id) => `<option value="${escapeHtml(id)}">${escapeHtml(myTalks[id]?.title || id)}</option>`)
+    const talkOptions = [...talkIds]
+      .sort((a, b) => Number(Boolean(myTalks[b]?.disabled)) - Number(Boolean(myTalks[a]?.disabled)))
+      .map((id) => `<option value="${escapeHtml(id)}">${escapeHtml(myTalks[id]?.title || id)} — ${escapeHtml(deps.t(myTalks[id]?.disabled ? 'broadcastGroupOff' : 'broadcastGroupOn'))}</option>`)
       .join('');
     modal.innerHTML = `
-      <div class="modal-content" style="max-width:420px;">
-        <div class="modal-header"><h2 class="modal-title">${deps.t('broadcastGroupTitle')}</h2></div>
+      <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="broadcast-group-title" style="max-width:420px;">
+        <div class="modal-header"><h2 id="broadcast-group-title" class="modal-title">${deps.t('broadcastGroupTitle')}</h2></div>
         <label style="display:block;margin-top:10px;font-size:0.9em;">
           <span>${deps.t('broadcastGroupPickGroup')}</span>
           <select id="broadcast-group-select" class="form-input" data-testid="broadcast-group-select">${groupOptions}</select>
@@ -125,7 +127,8 @@ export function createBroadcastController(deps: BroadcastControllerDeps) {
           <span>${deps.t('broadcastGroupPickTalk')}</span>
           <select id="broadcast-group-talk-select" class="form-input" data-testid="broadcast-group-talk-select">${talkOptions}</select>
         </label>
-        <div id="broadcast-group-preview" style="margin-top:10px;font-size:0.88em;color:var(--text-secondary);" data-testid="broadcast-group-preview"></div>
+        <div id="broadcast-group-preview" aria-live="polite" style="margin-top:10px;font-size:0.88em;color:var(--text-secondary);" data-testid="broadcast-group-preview"></div>
+        <ul id="broadcast-group-recipients" data-testid="broadcast-group-recipients" style="max-height:160px;overflow:auto;"></ul>
         <div class="modal-actions">
           <button type="button" class="btn" data-testid="broadcast-group-cancel">${deps.t('captureConfirmDecline')}</button>
           <button type="button" class="btn primary-btn" data-testid="broadcast-group-confirm">${deps.t('conversationSend')}</button>
@@ -136,26 +139,46 @@ export function createBroadcastController(deps: BroadcastControllerDeps) {
     const groupSelect = modal.querySelector('#broadcast-group-select') as HTMLSelectElement;
     const talkSelect = modal.querySelector('#broadcast-group-talk-select') as HTMLSelectElement;
     const preview = modal.querySelector('#broadcast-group-preview') as HTMLElement;
+    const recipients = modal.querySelector('#broadcast-group-recipients') as HTMLElement;
     const selectedUserIds = () => resolveContactGroupUserIds(
-      knownPeople,
+      deps.getKnownPeople(),
       groupSelect.value,
       deps.getBlockedUserIds(),
-    );
+    ).filter((id) => id !== deps.getCurrentUserId());
+    let previewedUserIds: string[] = [];
     const updatePreview = () => {
-      preview.textContent = deps.tf('broadcastGroupPreview', { count: selectedUserIds().length });
+      previewedUserIds = selectedUserIds();
+      preview.textContent = deps.tf('broadcastGroupPreview', { count: previewedUserIds.length });
+      recipients.replaceChildren(...previewedUserIds.map((id) => {
+        const item = document.createElement('li');
+        item.textContent = deps.getPeerName(id);
+        return item;
+      }));
     };
     groupSelect.addEventListener('change', updatePreview);
     updatePreview();
 
-    const close = () => modal.remove();
+    let deactivate = () => {};
+    const close = () => { deactivate(); modal.remove(); };
+    deactivate = activateModalAccessibility(modal, { initialFocus: groupSelect, onEscape: close });
     modal.querySelector('[data-testid="broadcast-group-cancel"]')?.addEventListener('click', close);
     modal.addEventListener('click', (event) => {
       if (event.target === modal) close();
     });
     modal.querySelector('[data-testid="broadcast-group-confirm"]')?.addEventListener('click', () => {
       const userIds = selectedUserIds();
+      if (userIds.length !== previewedUserIds.length || userIds.some((id, index) => id !== previewedUserIds[index])) {
+        updatePreview();
+        deps.showNotification(deps.t('broadcastGroupChanged'), 'info');
+        return;
+      }
       if (userIds.length === 0) {
         deps.showNotification(deps.t('broadcastGroupEmpty'), 'info');
+        return;
+      }
+      if (!deps.getGroupSendableTalkIds().includes(talkSelect.value)) {
+        deps.showNotification(deps.t('broadcastGroupTalkUnavailable'), 'warning');
+        close();
         return;
       }
       const members = userIds.map((userId) => ({ userId, stageName: deps.getPeerName(userId) }));
