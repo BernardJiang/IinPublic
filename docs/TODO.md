@@ -86,6 +86,20 @@ its ID.
     force-stop, reboot and real-world battery restrictions. Do not reset physical devices without
     the established availability preflight.
 
+- [ ] **OPEN-123 — Three useful recent-activity figures (owner priority, 2026-12-05).** Start
+  with the 80/20 product slice in `docs/design/iinpublic_talk_aggregation_todo.md`, rather than
+  waiting for a complete aggregation architecture: (1) a person's last interaction with me;
+  (2) on a Talk I sent, distinct known respondents and time of the latest received answer; and
+  (3) my most recent current answers with their Talk and answer time. Build from the existing
+  Gun.js device graph and save persisted figures or rebuildable indexes in Gun.js; do not add a
+  separate database or analytics datastore. Reuse current graph and statistics paths, show only
+  data the device knows, keep my private answers and derived statistics local, and distinguish
+  an interaction with me from someone's last online time. Do not count duplicate deliveries or
+  answer edits as extra people/current answers. Check actual timestamp and revision coverage and
+  show unknown or incomplete data honestly. This ordering is a hypothesis to validate with users,
+  not an asserted usage ranking. Keep advanced charts, arbitrary time-range analysis and general
+  aggregation infrastructure in DEFERRED-14 until useful evidence justifies them.
+
 - [ ] **Architecture reliability follow-on (2026-11-29).** Implement and qualify the promoted
   baseline, durable recovery, internal delivery-state and selective boundary work in
   `docs/architecture/architecture-improvements-todo.md` A–D. Starting baseline at `fe650875`
@@ -646,6 +660,24 @@ only when it receives an owner and product scope.
     persistence, explicit sharing/reuse, and no sends or chatbot learning on preview/cancel. Test
     the journey with people unfamiliar with Talk types and use launch-community feedback before
     treating U.S. activity statistics as local popularity. Deferred; no implementation is implied.
+14. **DEFERRED-14 — Broader person, Talk and own-answer statistics over time (2026-12-05).**
+    The three initial product figures are promoted as OPEN-123; keep broader analytics deferred.
+    Explore further statistics and recent-activity views for people, Talks and the user's answers, with
+    explicit time windows and clear meanings for “most recent.” The source audit, example user
+    journeys, time/count/privacy contracts and open decisions are in
+    `docs/design/iinpublic_talk_aggregation_todo.md`. Existing local tag popularity, person
+    similarity, Talk statistics and graph-history projections must be audited and reused. All
+    persisted statistics and indexes belong in the existing Gun.js graph, without a separate
+    database or central analytics store; a count
+    of people who like a tag is not the same metric as a count of Talks containing it.
+
+    **Before promotion:** Confirm which interaction, Talk and answer events define recency; define
+    revision and distinct-respondent counts, observed versus peer-claimed time, local timezone and
+    late-event behavior. Keep private answers local, apply current authorization and block rules,
+    show locally available scope and incomplete history, and never imply a complete global view.
+    Check graph index/pagination limits and validate with synthetic multi-peer tests before using
+    an aggregate for chatbot decisions. This is research/deferred work, not a request to build a
+    central collector or a claim that the proposed views already exist.
 
 ## Verification rules
 
