@@ -59,6 +59,16 @@ const TEST_GROUP_CREDENTIALS = deriveOfflineGroupCredentials(TEST_ROOM_SCOPE, 1_
 const scopedTxt = (input: Parameters<typeof encodeNearbyTxt>[0]) => encodeNearbyTxt({ ...input, roomToken: TEST_ROOM_SCOPE.roomToken });
 const scopedBle = (input: Parameters<typeof encodeBlePresence>[0]) => encodeBlePresence({ ...input, roomToken: TEST_ROOM_SCOPE.roomToken });
 
+// A test that fails before its own dispose() would leave the service's tick interval running and
+// keep Jest from ever exiting (a `jest src/test/unit/nearby-offline` hung for a day, 2026-12-05).
+const liveServices = new Set<NearbyOfflineService>();
+afterEach(() => {
+  for (const service of liveServices) {
+    if (!(service as unknown as { disposed: boolean }).disposed) service.dispose();
+  }
+  liveServices.clear();
+});
+
 function setup(options: { hubReachable?: boolean; readiness?: Readiness; wifiDirectAllowed?: boolean; roomPeers?: { count: number; pubs: string[] } | null } = {}) {
   const events = new EventTarget();
   const native = new FakeNative();
@@ -89,6 +99,7 @@ function setup(options: { hubReachable?: boolean; readiness?: Readiness; wifiDir
     tickMs: 60_000_000,
     random: () => 0,
   });
+  liveServices.add(service);
   return {
     service, events, native, calls, advertised, gunPeers, iceServers, relayStarts, gaps,
     setHub: (value: boolean) => { hubReachable = value; },

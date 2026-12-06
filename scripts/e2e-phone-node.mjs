@@ -89,6 +89,13 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 process.on('SIGUSR2', () => {
   child.kill('SIGKILL');
 });
+// Playwright stops its web servers when it exits; if Playwright itself is killed (a timeout, a
+// closed terminal) this wrapper is reparented to init and its node ran on for days, holding the
+// phone-path ports (two Codex-checkout nodes found 4 days old, 2026-12-06). Leave with the parent.
+const parentPid = process.ppid;
+setInterval(() => {
+  if (process.ppid !== parentPid) child.kill('SIGTERM');
+}, 2_000).unref();
 child.on('exit', (code, signal) => {
   cleanup();
   process.exit(code ?? (signal ? 1 : 0));
