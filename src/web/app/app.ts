@@ -29,7 +29,7 @@ import { isPageHidden, throttleWhileHidden } from '../services/throttle-while-hi
 import { fetchWithTimeout } from '../services/fetch-with-timeout';
 import { TalkCompletionPipeline } from '../services/talk-completion-pipeline';
 import { bufferEmitsUntilReleased } from '../services/early-emit-buffer';
-import { NearbyV3Runtime, FetchNearbyV3Hub } from '../services/nearby-v3-runtime';
+import { NearbyV3Runtime, FetchNearbyV3Hub, type NearbyV3RosterMember } from '../services/nearby-v3-runtime';
 import type { NearbyCountIdentity } from '../../shared/nearby-v3-card';
 import { nearbyV3AttestorKeysFromManifest, nearbyV3ConfigFromManifest } from '../../shared/nearby-v3-config';
 import { IncomingTalkBudget } from '../../shared/incoming-talk-budget';
@@ -195,7 +195,8 @@ import { filterTalkPeersByContactPolicy, talkContactPolicyAllowsPeer } from '../
 import { getTalkIntakeFilters, setTalkIntakeFilters, setTalkIntakeFiltersOwner } from '../ui/talk-intake-filters';
 import { P2PPresenceClient } from '../services/p2p-presence-client';
 import { P2PLocalNodeBridgeClient } from '../services/p2p-local-node-bridge-client';
-import { PeerMeshService } from '../services/peer-mesh-service';
+import { PeerHost } from '../../peer-host/peer-host';
+import { peerHostEventHandler, peerHostIdentity } from './peer-host-events';
 import { WebMailboxClient } from '../services/web-mailbox-client';
 import { getOrCreateLibp2pMeshSession } from '../services/p2p-libp2p-mesh-session';
 import { eraseDevice } from '../services/device-wipe';
@@ -249,12 +250,11 @@ import { decodePairResponse, encryptPairResponse, firstKeyHint, pairSecret, type
 import type { SeaSigningPair } from '../../shared/p2p-runtime';
 import { answeredBeforeFor, isDealEligibleTalk, talkRevisionPairKey } from '../../core/talk-rules';
 import { conversationReferencesTalk, isDealMutuallyConfirmed, planRetractionReceipt } from '../../core/retraction';
-import { appStorage, settingsStorage } from '../services/core-storage';
+import { appStorage, settingsStorage, settingsStorageAsStorage } from '../services/core-storage';
 import { MIGRATION_MARKS, resolveNativeNode, type CoreRequester, type NativeNode } from '../services/node-core-link';
 import type { OfferBatcher } from '../services/offer-batcher';
 import { filterVerifiedSupportMessages } from '../ui/verified-support-messages';
 import { GraphWaitingOffers } from '../services/graph-waiting-offers';
-import { GraphLinkBridge } from '../services/graph-link-bridge';
 import type { GraphConversationMessage, GraphEvent } from '../../core/device-graph/sync/graph-host';
 import { setGraphTabSnapshot } from '../services/graph-tab-projection';
 import { restoreCreatorReplyFilterState } from '../ui/creator-replies-view';
@@ -489,9 +489,15 @@ export class IinPublicApp {
   private talkSendQuotaUnlimitedForE2e = false;
   private mailboxFallbackDisabledForE2e = false;
   private localNodeBridge: P2PLocalNodeBridgeClient | null = null;
-  private peerMeshService: PeerMeshService | null = null;
+  /**
+   * Everything that talks to other phones for this identity: the mesh, the device-graph links and
+   * Nearby (`src/peer-host/peer-host.ts`). The page runs it in a browser; the GUI only reacts to
+   * its events (`handlePeerHostEvent`).
+   */
+  private peerHost: PeerHost | null = null;
+  private get peerMeshService(): PeerHost['mesh'] | null { return this.peerHost?.mesh ?? null; }
   /** OPEN-106 step 3: direct links carry the device graph's Gun (graph-link-bridge.ts). */
-  private graphLinks: GraphLinkBridge | null = null;
+  private get graphLinks(): PeerHost['graph'] | null { return this.peerHost?.graph ?? null; }
   private readonly graphEventListeners = new Set<(event: GraphEvent) => void>();
   private wifiDirectLinkService: WifiDirectLinkService | null = null;
   private nearbyOfflineService: NearbyOfflineService | null = null;
@@ -1238,7 +1244,7 @@ export class IinPublicApp {
         }).__iinpublicNearbyV3 = () => runtime.diagnostics();
         runtime.start();
       },
-      stopRuntime: (runtime) => runtime.stop(),
+      stopRuntime: (runtime) => { runtime.stop(); this.peerHost?.releaseNearby(runtime); },
       refreshRuntime: (runtime) => runtime.service.refresh(),
       onError: (message, error) => console.warn(message, error),
     });
@@ -2293,17 +2299,12 @@ export class IinPublicApp {
     const countIdentity = await this.identityLinkService.nearbyCountIdentity().catch(() => null);
     if (this.currentUser !== user) return null;
     this.nearbyCountIdentity = countIdentity;
-    const mesh = this.ensurePeerMeshService();
-    if (!mesh) return null;
+    const host = this.ensurePeerHost();
+    if (!host) return null;
     const extensions = BUNDLED_PROTOCOL_MANIFEST_HISTORY.at(-1)?.body.extensions;
-    const runtime = new NearbyV3Runtime({
-      gunService: this.gunService,
-      mesh,
-      apiBase: () => this.getBackendApiBase(),
-      userId: user.id,
-      stageName: () => this.currentUser?.stageName || user.id,
+    const runtime = host.createNearby({
+      storage: settingsStorageAsStorage,
       countIdentity: () => this.nearbyCountIdentity,
-      config: () => this.nearbyV3Config(extensions),
       pinnedAttestorKeys: () => nearbyV3AttestorKeysFromManifest(extensions ? { extensions } : null),
       position: () => {
         const roomId = this.currentChatroomId;
@@ -2323,25 +2324,23 @@ export class IinPublicApp {
         return point ? { point, traveler: this.appearsAsTraveler() } : null;
       },
       isPaused: isPageHidden,
-      onCounts: ({ nearby, online, scope }) => {
-        this.uiManager.setNearbyCount(nearby, scope === 'nearby' ? NEARBY_V3_ROOM_ID : scope.slice('place:'.length));
-        this.uiManager.setNearbyOnline(online);
-      },
-      onRoster: (members, entries) => {
-        const scopeId = this.currentChatroomId;
-        if (!scopeId || !isPersonalListScope(scopeId)) return;
-        this.recordNearbyRosterInGraph(members, entries.map((entry) => entry.card.userId));
-        // Like a shared room's roster, the roster includes me.
-        const me = this.currentUser;
-        const roster = me ? [...members, { userId: me.id, stageName: me.stageName || me.id, isTraveler: this.appearsAsTraveler() }] : members;
-        this.uiManager.setNearbyGroup(this.nearbyV3?.service.groupInfo() ?? null);
-        this.chatroomService.pushPersonalRoster(roster, me?.id, scopeId);
-        // "N near you" is my list without me (§3.7); a Place counts everyone in it, me included.
-        const people = new Set(members.map((member) => member.userId)).size;
-        this.applyChatroomMemberCount(scopeId, isPlaceRoomId(scopeId) ? people + 1 : people);
-      },
     });
     return runtime;
+  }
+
+  /** The Nearby list changed (a peer-host event): it is the roster of the current scope. */
+  private applyNearbyRoster(members: NearbyV3RosterMember[], entryUserIds: string[]): void {
+    const scopeId = this.currentChatroomId;
+    if (!scopeId || !isPersonalListScope(scopeId)) return;
+    this.recordNearbyRosterInGraph(members, entryUserIds);
+    // Like a shared room's roster, the roster includes me.
+    const me = this.currentUser;
+    const roster = me ? [...members, { userId: me.id, stageName: me.stageName || me.id, isTraveler: this.appearsAsTraveler() }] : members;
+    this.uiManager.setNearbyGroup(this.nearbyV3?.service.groupInfo() ?? null);
+    this.chatroomService.pushPersonalRoster(roster, me?.id, scopeId);
+    // "N near you" is my list without me (§3.7); a Place counts everyone in it, me included.
+    const people = new Set(members.map((member) => member.userId)).size;
+    this.applyChatroomMemberCount(scopeId, isPlaceRoomId(scopeId) ? people + 1 : people);
   }
 
   private async startNearbyV3(): Promise<void> {
@@ -3646,43 +3645,44 @@ export class IinPublicApp {
     return status.lanPhones > 0 ? `${main} ${text('settingsNearbyStatusLan', status.lanPhones)}` : main;
   }
 
-  private ensurePeerMeshService(): PeerMeshService | null {
+  private ensurePeerMeshService(): PeerHost['mesh'] | null {
+    return this.ensurePeerHost()?.mesh ?? null;
+  }
+
+  private ensurePeerHost(): PeerHost | null {
     if (!usesMeshTalkDelivery(this.p2pRuntimeFlags) || !this.currentUser?.id) return null;
-    if (this.peerMeshService) return this.peerMeshService;
-    this.peerMeshService = new PeerMeshService(this.gunService, {
-      apiBase: this.getBackendApiBase(),
-      localUserId: this.currentUser.id,
-      localStageName: this.currentUser.stageName || this.currentUser.id,
-      onNeighborConnected: (userId, roomId) => {
-        // Warm the block-status answer now, so this peer's first Talk does not wait ~1 s on the hub.
-        void this.resolveBlockStatusEitherWay(userId).catch(() => undefined);
-        // The graph link first: it brings their keys, which a waiting offer needs (the catch-up
-        // offers this room's Talks again).
-        const waited = this.graphWaiting.take(userId);
-        const opened = this.graphLinks?.open(userId).catch(() => false) ?? Promise.resolve(false);
-        void opened.then(() => {
+    if (this.peerHost) return this.peerHost;
+    this.peerHost = new PeerHost({
+      apiBase: () => this.getBackendApiBase(),
+      gun: () => this.gunService.getGun(),
+      identity: () => peerHostIdentity(this.currentUser, this.gunService.getStoredPair()),
+      core: (request) => this.coreRequest ? this.coreRequest(request) : Promise.reject(new Error('device core is not ready')),
+      publicUser: (userId) => this.gunService.getPublicUser(userId) as Promise<{ pub?: unknown; epub?: unknown } | null>,
+      peerEpub: (userId) => this.resolvePeerEpub(userId),
+      emit: peerHostEventHandler({
+        graphEvent: (event) => {
+          for (const listener of this.graphEventListeners) listener(event);
+          if (typeof window !== 'undefined') ((window as any).__iinpublic_graph_events ||= []).push({ ...event, at: Date.now() });
+        },
+        neighborConnected: (userId, roomId) => {
+          // Warm the block-status answer now, so this peer's first Talk does not wait ~1 s on the hub.
+          void this.resolveBlockStatusEitherWay(userId).catch(() => undefined);
+          // Their graph link opened first (it brings their keys, which a waiting offer needs).
+          const waited = this.graphWaiting.take(userId);
           if (waited) this.pushGraphOwedToMesh();
           this.catchUpPeerInActiveRoom(userId, roomId, undefined, waited ? { ignoreInterval: true } : {});
-        });
-      },
-      onNeighborDisconnected: (userId) => this.graphLinks?.close(userId),
-      onNeighborReconnected: (userId) => { void this.graphLinks?.reopen(userId).catch(() => false); },
-      onGraphGun: (fromUserId, _fromPub, raw) => this.graphLinks?.hear(fromUserId, raw),
-      knockPeer: async (peer) => { await this.nearbyV3?.knock(peer); },
-      onNearbyGossip: async (fromUserId, fromPub, message) => this.nearbyV3?.handleGossip(fromUserId, fromPub, message) ?? null,
-      personalConcurrency: () => {
-        const config = this.nearbyV3Config();
-        return { initial: config.broadcastInitialConcurrency, max: config.broadcastMaxConcurrency };
-      },
-      onPersonalPeerUnreachable: (_userId, pub) => this.nearbyV3?.unreachable(pub),
-      ...(this.protocolManifestController
-        ? { protocolManifestController: this.protocolManifestController }
-        : {}),
+        },
+        // A link that opened after the neighbor connected (their keys came late): offer what waited.
+        linkOpened: (userId) => this.graphWaiting.opened(userId),
+        manifestCompatibility: () => { void this.syncActiveRoomProtocolCheckpoint(); },
+        pings: () => this.meshPingDiagnostics,
+        nearbyCounts: (nearby, online, roomId) => { this.uiManager.setNearbyCount(nearby, roomId); this.uiManager.setNearbyOnline(online); },
+        nearbyRoster: (members, entryUserIds) => this.applyNearbyRoster(members, entryUserIds),
+      }),
+      nearbyConfig: () => this.nearbyV3Config(),
       authoritativeDirectTalkDelivery: this.p2pRuntimeFlags.p2pDirectTalkDelivery,
-      onProtocolManifestCompatibility: async () => {
-        await this.syncActiveRoomProtocolCheckpoint();
-      },
-      forwardingSettings: loadConnectivitySettings().forwarding,
+      forwardingSettings: () => loadConnectivitySettings().forwarding,
+      log: (message) => console.warn(message),
       ...(this.p2pRuntimeFlags.p2pNodeEnabled
         ? {
             createSession: (params) =>
@@ -3719,19 +3719,10 @@ export class IinPublicApp {
               }),
           }
         : {}),
-      onPing: (fromUserId, _frame) => {
-        const diag = this.meshPingDiagnostics;
-        diag.lastPingFrom = fromUserId;
-        if (!diag.pingedOrigins.includes(fromUserId)) diag.pingedOrigins.push(fromUserId);
-      },
-      onPong: (fromUserId, _frame) => {
-        const diag = this.meshPingDiagnostics;
-        diag.lastPongFrom = fromUserId;
-        if (!diag.pongedOrigins.includes(fromUserId)) diag.pongedOrigins.push(fromUserId);
-      },
     });
+    if (this.protocolManifestController) this.peerHost.setProtocolManifestController(this.protocolManifestController);
     void this.startGraphLinks();
-    return this.peerMeshService;
+    return this.peerHost;
   }
 
   private async resolveDiscoveredUserIds(
@@ -6341,33 +6332,11 @@ export class IinPublicApp {
   private async startGraphLinks(): Promise<void> {
     this.pushGraphOwedToMesh();
     const core = this.coreRequest;
-    const pair = this.gunService.getStoredPair() as { pub?: string; priv?: string; epub?: string; epriv?: string } | null;
-    const userId = this.currentUser?.id;
-    if (!core || !userId || !pair?.pub || !pair.priv || !pair.epub || !pair.epriv) return;
+    const host = this.ensurePeerHost();
+    if (!core || !host) return;
     if (!this.graphEventListeners.size) this.graphEventListeners.add((event) => this.handleGraphEvent(event));
-    this.graphLinks ||= new GraphLinkBridge({
-      core,
-      mesh: () => this.peerMeshService,
-      keys: async (peerUserId) => {
-        const pub = this.peerMeshService?.neighborPub(peerUserId);
-        if (!pub) return null;
-        const epub = await this.resolvePeerEpub(peerUserId).catch(() => '');
-        return epub ? { pub, epub } : null;
-      },
-      onEvent: (event) => {
-        for (const listener of this.graphEventListeners) listener(event);
-        if (typeof window !== 'undefined') {
-          const page = window as any;
-          (page.__iinpublic_graph_events ||= []).push({ ...event, at: Date.now() });
-        }
-      },
-      // A link that opened after the neighbor connected (their keys came late): what waited for it
-      // is offered now, as on connect — else it waited until they reconnected (native-app/12).
-      onOpened: (peerUserId) => { this.graphWaiting.opened(peerUserId); },
-      log: (message) => console.warn(message),
-    });
     try {
-      await this.graphLinks.start({ userId, pair: { pub: pair.pub, priv: pair.priv, epub: pair.epub, epriv: pair.epriv } });
+      if (!(await host.startGraphLinks())) return;
       await this.refreshGraphTabSnapshot();
       if (typeof window !== 'undefined') {
         (window as any).__iinpublic_graph_status = () => this.coreRequest?.({ name: 'graph.status' }) ?? null;
