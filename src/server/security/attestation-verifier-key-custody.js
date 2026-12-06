@@ -4,7 +4,7 @@
 //
 // Vault format/custody model deliberately mirrors techsupport-key-custody.js (same encrypted-
 // vault-JSON + passphrase-file convention, same scrypt/AES-256-GCM shape, same file-permission
-// check) — see docs/IinPublic Identity & Key Architecture TODO.md §16.8 for why this is a
+// check) — see docs/FEATURE-TODO.md §16.8 for why this is a
 // SEPARATE key from TechSupport's, not a shared one. Kept as a parallel, self-contained module
 // rather than refactored into a shared abstraction with techsupport-key-custody.js: that module
 // backs a live production system, and this repo already keeps techsupport-key-tool.js separate

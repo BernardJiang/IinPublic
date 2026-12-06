@@ -1,4 +1,218 @@
-# IinPublic Identity & Key Architecture TODO
+# New and deferred features TODO
+
+The three current lists are [owner actions](OWNER-TODO.md), [maintenance and architecture](TODO.md),
+and this feature list. Detailed plans are integrated below; historical archives are not active lists.
+
+## New and deferred features
+
+Classification does not change priority: OPEN-123 is owner-prioritized; the other items retain
+their stated paused, deferred or draft status. Complete owner decisions before promoting deferred
+work. Supporting plans may also contain requirements and acceptance checks for existing behavior.
+
+### Owner-prioritized new feature
+
+- [ ] **OPEN-123 — Three useful recent-activity figures (owner priority, 2026-12-05).** Start
+  with the 80/20 product slice in `docs/FEATURE-TODO.md`, rather than
+  waiting for a complete aggregation architecture: (1) a person's last interaction with me;
+  (2) on a Talk I sent, distinct known respondents and time of the latest received answer; and
+  (3) my most recent current answers with their Talk and answer time. Build from the existing
+  Gun.js device graph and save persisted figures or rebuildable indexes in Gun.js; do not add a
+  separate database or analytics datastore. Reuse current graph and statistics paths, show only
+  data the device knows, keep my private answers and derived statistics local, and distinguish
+  an interaction with me from someone's last online time. Do not count duplicate deliveries or
+  answer edits as extra people/current answers. Check actual timestamp and revision coverage and
+  show unknown or incomplete data honestly. This ordering is a hypothesis to validate with users,
+  not an asserted usage ranking. Keep advanced charts, arbitrary time-range analysis and general
+  aggregation infrastructure in DEFERRED-14 until useful evidence justifies them.
+
+### Paused feature and qualification
+
+- [ ] **OPEN-81 — Match collection outings: prepare Talks, walk through a mall or ride transit,
+  collect replies, then review the few people who matter most (started 2026-10-20).** The transport
+  is substantially ready (multiple OUT Talks, Nearby v3, delayed mailbox replies, Android offline
+  links and background mode), but the product still treats the activity as unrelated broadcasts,
+  replies and Contacts. The shipping gate is one continuous, resumable workflow with an honest
+  summary and useful ranking. Do not call the use case ready from the 498-person simulation alone:
+  physical qualification currently covers four phones, including the native background agent, but
+  literal walking/transit qualification is still outstanding. G1–G6 and the finished parts of
+  G7/G8 are in `docs/completed.md` (2026-11-24); only the items below remain.
+  - [ ] **G7 — Qualification gate.** Add a deterministic 498-person model for ranking and storage,
+    a 10–20 simulated-client outing, and physical Android runs for walking movement, subway/no-GPS,
+    Wi-Fi ↔ cellular ↔ offline transitions, screen-off, restart, delayed replies and repeated
+    encounters. Keep the existing four-phone test, but do not use it as the crowd-scale claim.
+    - [ ] Carried field gate: literal walking movement, a transit/subway route with genuine no-GPS,
+      physical repeated encounters and broader vendor battery behavior. Fixed coordinates, radio
+      toggles and simulated reconnects do not qualify those real-world conditions.
+      **2026-10-31 walking attempt, app 1.0.207, not passed:** P30 + PH-1 carried, FRD-L04 left at
+      home. `walk-out` matched both peers within seconds; both encounters stayed in one outing
+      with no duplicates, and the outing survived an app restart. Limits: the owner ended the
+      outing mid-run (13:08:08) and it was reopened by editing its record over USB; `walk-return`
+      took 10 minutes; journey-bob's `walk-late` reply never arrived, with the PH-1 rebooted and
+      its app opened by hand during that step; distance walked and GPS loss were not recorded.
+      See OPEN-99; OPEN-95, OPEN-96 (closed 2026-11-11 on phone journeys, no walk), OPEN-97, OPEN-98, OPEN-100 and OPEN-102 are complete. Rerun after OPEN-96. Transit remains not run.
+  - [ ] **G8 — Adoption and abuse edges.** Measure the cold-start case where receivers lack saved
+    auto-answers, add actionable pending states, carry the completed starter credit/block-count
+    policy into launch review, and treat iOS as unsupported until its native background/discovery
+    work is qualified.
+### Deferred feature and platform issues
+
+These issues remain deferred until explicitly promoted and their prerequisites are available.
+
+- [ ] **OPEN-119 — Exchange transport and storage beyond OPEN-114 (deferred, new work).** Split out
+  of OPEN-114 when it closed (2026-11-25). A BLE transport (link frames are already split to its
+  size); UDP multicast for content only, as an optional route on Android Wi-Fi (researched: not on
+  web, iOS needs an entitlement, lossy in crowds); local storage as the next cost.
+  Remembered local reads: settled 2026-11-25 — the off-by-default `remembersReads` (answered repeat
+  reads from Gun's own graph objects, which Gun changes and `.off()` deletes) was replaced on
+  2026-11-21 by the RAM node cache (`cacheInRam`, own copies, evicted on any write), on in every
+  host; the unused option was removed.
+
+- [ ] **OPEN-28 — Split TechSupport authority by role (deferred).** Introduce a versioned identity
+  protocol with separate offline root/delegation authority, support DM/decryption operator keys,
+  and a limited announcement signer. Give each role a distinct trust anchor, rotation window, and
+  compromise procedure; do not make the online announcement role capable of reading questions,
+  issuing delegates, or signing identity continuity. Deliberately deferred by the product owner
+  2026-09-22: OPEN-27/29/30 must not depend on this, and it adds real protocol complexity (a new
+  versioned identity format, more trust-anchor categories) that isn't worth taking on yet.
+
+- [ ] **OPEN-21 — Add iPhone native-shell coverage (deferred).** Build an iOS shell, add
+  clean-profile and automation support, and include it in the central matrix when suitable
+  hardware is available.
+
+- [ ] **OPEN-22 — Prototype and verify Apple Wi-Fi Aware (deferred).** On supported physical
+  devices, test discovery and data paths in both iPhone→Android and Android→iPhone directions,
+  plus same-LAN iOS↔Android Gun convergence.
+
+- [ ] **OPEN-23 — Prototype BLE discovery and route upgrade (deferred).** Measure throughput,
+  battery use, background behavior, and upgrade to a high-bandwidth route. Do not select BLE as a
+  Gun data transport until measurements demonstrate a product need.
+  **Android measurements 2026-11-25 (debug 1.0.291, C10 Android 14 + PH-1 Android 10, offline):**
+  discovery from a cold launch: beacons on 15–25 s after launch (app start), each phone saw the
+  other 0–9 s after both beacons were on (one 26 s), 3 runs. Background: with Nearby "while the
+  app is open" (the default) the screen going off stops discovery by design (beacons 1–2 % of
+  30 min); with "Always" both beacons ran the whole 30 min screen-off (C10 211 scan results, saw
+  the PH-1 2 s before the end; the PH-1's page last saw the C10 179 s before the end although its
+  radio counted 1,341 results — one sample, maybe the WebView throttled while the screen was off).
+  Battery (C10 on USB, `batterystats` estimate, 30 min screen-off): the app 4.4 mAh with the beacon
+  off, 3.3 mAh with it on all the time — mostly the node's wakelock; the beacon's own cost is below
+  the estimate's noise (~7–9 mAh/h ≈ 0.2 %/h of 5000 mAh). A real drain number needs an unplugged
+  run. Route upgrade: native-app/30 offline (`E2E_NEARBY_OFFLINE_WIFI_DIRECT=1`, 2 phones) passed —
+  found over BLE only, the PH-1 hosted a Wi-Fi Direct group, the C10 joined by credential, Talks in
+  3.2–5.5 s (p50 4.3 s), background delivery OK. Not measured: BLE data throughput (no BLE data
+  transport; DEFERRED-08), iPhone.
+
+### Deferred product decisions
+
+These are deliberately outside the execution order above. Promote one to a new `OPEN-nn` issue
+only when it receives an owner and product scope.
+
+1. **DEFERRED-01 — Multiple identities/profile switching on one device.**
+2. **DEFERRED-02 — Durable person identifier for linked-device clusters.**
+3. **DEFERRED-03 — Cross-device aggregation policy** for contacts, blocks, conversations, Q&A,
+   credit, and reputation; v1 remains mutual-link/display merge only.
+4. **DEFERRED-04 — Precise-location sharing** as an explicit opt-in feature.
+5. **DEFERRED-05 — Talk bridging through a middle person.** Discovery gossip and configurable
+   mesh forwarding remain v1; content bridging remains v2.
+6. **DEFERRED-06 — Geographic/topic DHT indexes** after privacy and enumeration review.
+7. **DEFERRED-07 — Advanced v2 relay guarantees, incentives, and accounting.**
+8. **DEFERRED-08 — BLE Gun data transport** only after OPEN-23 demonstrates measured need.
+9. **DEFERRED-09 — Broader public-image graph** beyond Me-tab Q&A and contextual
+   credit/reputation.
+10. **DEFERRED-10 — React Native/Expo product effort.** The measured React DOM pilot was rejected;
+    native presentation work requires a separate owner, budget, and migration plan.
+11. **DEFERRED-11 — Enterprise TechSupport custody controls.** Consider HSM/KMS-backed signing,
+    hardware tokens, threshold/two-person approval, centralized monitoring, and formal external
+    audit only when product scale, staffing, regulation, or measured threat level justifies their
+    operating cost. OPEN-27 through OPEN-30 must not depend on these controls.
+12. **DEFERRED-12 — Deliberate Talk sending to contact groups (owner idea, 2026-12-05).** Explore
+    repurposing the Contacts-tab Broadcast action as **Send Talk to group**: select a Talk and a
+    specific group of contacts for an explicit send, especially for a Talk whose automatic
+    Broadcast is Off. Public Broadcast On Talks already go automatically to eligible Nearby/Place
+    recipients (§6.1a), so a second public-broadcast control is potentially confusing. Here
+    “manual” means the user deliberately chooses the Talk and audience; it does not change the
+    separate Auto/Manual answer-privacy setting.
+
+    **Existing behavior:** Contacts already offers a group-and-Talk picker; groups come from
+    contact relationship labels, custom labels and All. The selector currently includes both
+    public and Broadcast Off created/copied Talks that have not expired, excludes blocked contacts
+    from the resolved audience, and sends the selected Talk to that group. See
+    `src/web/ui/broadcast-controller.ts`, `src/shared/contact-groups.ts` and
+    `src/core/broadcast-selection.ts`. Group sends are already documented in spec §6.1b; this
+    proposal is an enhancement and clarification of that path, not a new implementation from zero.
+
+    **Explore before promotion:** Decide whether the picker should show only Broadcast Off Talks,
+    default to them while permitting an explicit public-Talk send to contacts outside the automatic
+    audience, or offer both with clear labels. Decide whether to support multiple groups or
+    individual exclusions, how membership changes after confirmation affect the recipient set,
+    and how a deliberate resend or an edited Talk should behave. Distinguish private **audience**
+    selection from answer privacy and from group chat; do not silently make the Talk public.
+    Review per-recipient encryption, blocked contacts, deduplication, retraction and delivery
+    status, including contacts outside the active room and unavailable peers. Follow the current
+    direct-link/offline rules (§31.9); do not promise mailbox or offline delivery without a
+    separate approved design. Align any background processing with REQ-MOBILE-BG-01–08.
+
+    **Acceptance when promoted:** The user can see the selected Talk and intended recipients
+    before confirming; the explicit send targets only eligible selected contacts, with no change
+    to the Talk's Broadcast On/Off state or automatic public exchange. Preserve contact-group
+    membership privacy, block and audience rules, and report actual outcomes without implying
+    delivery to unreachable peers. Test public and Broadcast Off Talks, overlapping groups,
+    excluded/blocked contacts, repeats and edits, and verify results on recipients as well as the
+    sender. Do not implement or alter the current control until this deferred feature is promoted.
+13. **DEFERRED-13 — Discoverable, editable starter Talks (owner idea, 2026-12-05).** Make it easier
+    to begin with a useful example and edit it into one's own Talk. Expand and improve discovery of
+    the existing template library with examples of Pair-tags, Flow, Survey and genuinely branching
+    Route Talks. Cover common social, activity, learning, community and practical-exchange needs;
+    proposed topics, sources and limitations are in `docs/design/starter-talk-catalog-research.md`.
+
+    **Existing behavior:** The app already has 11 editable templates in
+    `src/web/ui/talk-templates.ts`, accessible through Talks → Create talk → Start from a template,
+    plus separate starter tags and practice-contact Talks. The editor's Public checkbox currently
+    defaults on, and a starter-tag Like can teach the chatbot. The conditional empty-list shelf may
+    be hard to rediscover; evaluate and improve the existing entry points instead of adding a
+    competing library or presenting practice bots as real people.
+
+    **Owner's manual default:** A new Talk copied from a starter starts with Broadcast Off, and
+    answers saved through the starter experience start manual/not reusable by the chatbot. Each
+    respondent answers manually unless that respondent explicitly opts into auto-answering this
+    Talk. Sharing, automatic response and future answer reuse require separate explicit opt-ins;
+    none silently changes the others or global settings. Clarify how this interacts with the
+    current Tag Like behavior before implementation;
+    do not silently change existing starter tags, previously saved Talks or answer rules. A draft
+    or preview creates no answer/contact and sends nothing. A deliberate group send, if later
+    supported by DEFERRED-12, is an explicit audience choice rather than making the Talk public.
+
+    **When promoted:** Provide clear descriptions, previews and editable copies for all four
+    shapes; keep the library accessible after the first run and support English/Chinese. Validate
+    complete branches and decline paths, localization, copy/edit isolation, manual answer
+    persistence, explicit sharing/reuse, and no sends or chatbot learning on preview/cancel. Test
+    the journey with people unfamiliar with Talk types and use launch-community feedback before
+    treating U.S. activity statistics as local popularity. Deferred; no implementation is implied.
+14. **DEFERRED-14 — Broader person, Talk and own-answer statistics over time (2026-12-05).**
+    The three initial product figures are promoted as OPEN-123; keep broader analytics deferred.
+    Explore further statistics and recent-activity views for people, Talks and the user's answers, with
+    explicit time windows and clear meanings for “most recent.” The source audit, example user
+    journeys, time/count/privacy contracts and open decisions are in
+    `docs/FEATURE-TODO.md`. Existing local tag popularity, person
+    similarity, Talk statistics and graph-history projections must be audited and reused. All
+    persisted statistics and indexes belong in the existing Gun.js graph, without a separate
+    database or central analytics store; a count
+    of people who like a tag is not the same metric as a count of Talks containing it.
+
+    **Before promotion:** Confirm which interaction, Talk and answer events define recency; define
+    revision and distinct-respondent counts, observed versus peer-claimed time, local timezone and
+    late-event behavior. Keep private answers local, apply current authorization and block rules,
+    show locally available scope and incomplete history, and never imply a complete global view.
+    Check graph index/pagination limits and validate with synthetic multi-peer tests before using
+    an aggregate for chatbot decisions. This is research/deferred work, not a request to build a
+    central collector or a claim that the proposed views already exist.
+
+### Integrated detailed plans
+
+The following sections preserve the full source plans and their original approval and status
+gates. Their checkboxes are detailed requirements and acceptance criteria, not independent queues.
+
+
+### Identity and key architecture — retained plan
 
 **Status:** implementation started 2026-08-21. WP0 semantics are accepted in
 `docs/architecture/identity-v1-semantics.md`; WP1, WP3, and WP4 are complete. WP2 passed its staged
@@ -18,7 +232,7 @@ checkpoints until ordered deltas and receiver acknowledgements converge. The arc
 long-term direction; the final section, **Actionable Implementation Plan**, defines the
 dependency-ordered delivery plan.
 
-## Goal
+#### Goal
 
 Replace the original **one SEA public/private keypair for everything** design with a layered identity architecture.
 
@@ -48,7 +262,7 @@ Session Key(s)
 
 Keep the system as simple as possible while separating things that have different lifetimes and security requirements.
 
-## 1. Keep SEA/GUN as the Social Identity Layer
+#### 1. Keep SEA/GUN as the Social Identity Layer
 
 - [ ] Continue using the existing SEA public/private keypair as the primary **pseudonymous social identity**.
 - [ ] Define `SEA public key = IinPublic Identity ID`.
@@ -71,7 +285,7 @@ SEA Identity X
    +-- identity relationships
 ```
 
-## 2. Introduce Separate Device Keys
+#### 2. Introduce Separate Device Keys
 
 - [ ] Give every IinPublic installation/device its own public/private keypair.
 - [ ] Generate the device private key locally.
@@ -92,7 +306,7 @@ Example:
      iPhone            Android
 ```
 
-## 3. Define a Simple IinPublic Device Certificate
+#### 3. Define a Simple IinPublic Device Certificate
 
 Do not initially introduce X.509 or a conventional CA.
 
@@ -148,7 +362,7 @@ sync must not automatically gain authority to replace the identity controller. G
 `ROTATE_CONTROLLER` makes continuity possible after every other device is lost, but also means that
 compromise of that device can take over the identity. The Settings flow must explain this tradeoff.
 
-## 4. Implement New-Phone Pairing
+#### 4. Implement New-Phone Pairing
 
 Example flow:
 
@@ -184,7 +398,7 @@ Core rule:
 
 > **Private keys don't move between devices; trust moves between public keys using signatures.**
 
-### 4.1 Migrate historical data to a new phone
+##### 4.1 Migrate historical data to a new phone
 
 After the link is mutually approved, Alice may choose **Move data to this phone**. Linking and data
 transfer are separate approvals: linking alone must not copy private data.
@@ -230,7 +444,7 @@ verify migration complete on both phones
 - [ ] State the honest limit: data already pruned, deleted, or never stored on the old phone cannot
       be reconstructed by migration.
 
-### 4.2 Keep two linked phones synchronized
+##### 4.2 Keep two linked phones synchronized
 
 If Alice keeps both phones, she may separately enable **Sync data with this device** on both. Sync is
 bidirectional, encrypted, and limited to explicitly selected data classes.
@@ -252,7 +466,7 @@ bidirectional, encrypted, and limited to explicitly selected data classes.
 - [ ] Revoking/unlinking stops future sync and rotates any shared sync authorization/key material.
       It cannot remotely delete data that the other phone already received.
 
-### 4.3 Replace an old phone after verified migration
+##### 4.3 Replace an old phone after verified migration
 
 When Alice is intentionally replacing a phone:
 
@@ -266,7 +480,7 @@ When Alice is intentionally replacing a phone:
 The GUI must not describe this as complete until data verification and the chosen identity-control
 transition have both succeeded.
 
-## 5. Authenticate Devices During P2P Connections
+#### 5. Authenticate Devices During P2P Connections
 
 - [ ] Do not trust discovery advertisements as authentication.
 - [ ] Treat mDNS/BLE/Nearby/etc. as discovery only.
@@ -296,7 +510,7 @@ IinPublic
           transport
 ```
 
-## 6. Add Challenge/Proof-of-Possession
+#### 6. Add Challenge/Proof-of-Possession
 
 If not already provided adequately by the transport handshake:
 
@@ -332,11 +546,11 @@ current connection
 
 Do not design a homemade challenge protocol if Noise/libp2p already provides the necessary authenticated handshake.
 
-## 7. Distinguish ADD_DEVICE From REPLACE_KEY
+#### 7. Distinguish ADD_DEVICE From REPLACE_KEY
 
 These are different operations.
 
-### ADD_DEVICE
+##### ADD_DEVICE
 
 ```text
               Alice
@@ -347,7 +561,7 @@ These are different operations.
 - [ ] Existing devices remain valid.
 - [ ] New device becomes another authorized device.
 
-### REPLACE_KEY
+##### REPLACE_KEY
 
 ```text
 Alice key A
@@ -364,7 +578,7 @@ Alice key C
 - [ ] Old key is retired for future operations.
 - [ ] Preserve the signed historical chain.
 
-## 8. Add Device Revocation
+#### 8. Add Device Revocation
 
 - [ ] Define `REVOKE_DEVICE`.
 - [ ] Allow Alice to revoke a lost/stolen/sold phone without destroying Alice's social identity.
@@ -380,7 +594,7 @@ Alice
  └── Mac          VALID
 ```
 
-### 8.1 Losing the original phone
+##### 8.1 Losing the original phone
 
 Example:
 
@@ -445,7 +659,7 @@ Practical product rule:
 > recovery-capable device and user-held recovery method, the original public key becomes permanently
 > read-only.
 
-## 9. Separate Physical Device From Identity
+#### 9. Separate Physical Device From Identity
 
 A phone is never itself an identity.
 
@@ -475,7 +689,7 @@ Device C
 same physical Phone
 ```
 
-## 10. Model Identity Changes as Signed Events
+#### 10. Model Identity Changes as Signed Events
 
 Instead of mutating identity records, consider an append-only identity-event graph.
 
@@ -508,7 +722,7 @@ General principle:
 
 > **History is immutable; future control is mutable.**
 
-## 11. Support Multiple Independent Identities
+#### 11. Support Multiple Independent Identities
 
 Alice may intentionally have:
 
@@ -528,11 +742,11 @@ Identity Y
 
 Bob may privately infer that X and Y belong to the same person, but IinPublic should not automatically make that relationship authoritative.
 
-## 12. Support LINK Without MERGE
+#### 12. Support LINK Without MERGE
 
 Define two separate concepts.
 
-### LINK
+##### LINK
 
 ```text
 X <------> Y
@@ -544,7 +758,7 @@ Means:
 
 But profiles, Talks and reputations remain separate.
 
-### MERGE
+##### MERGE
 
 ```text
 X ----\
@@ -560,7 +774,7 @@ Means:
 - [ ] Preserve old X/Y Talks under their original signatures.
 - [ ] Do not rewrite historical content as authored by Z.
 
-## 13. Support UNLINK / UNMERGE
+#### 13. Support UNLINK / UNMERGE
 
 This conversation identified a legitimate reason for this: ownership/control can change.
 
@@ -585,7 +799,7 @@ Important:
 
 > Unmerge can end the relationship, but it cannot restore the original anonymity once other peers learned that X and Y were related.
 
-## 14. Consider Identity Transfer
+#### 14. Consider Identity Transfer
 
 If Alice intentionally transfers an identity rather than merely giving away hardware:
 
@@ -614,7 +828,7 @@ Identity Y
 2027        Charlie controls Y
 ```
 
-## 15. Protect Identity Unlinkability
+#### 15. Protect Identity Unlinkability
 
 Because IinPublic uses proximity/discovery mechanisms, metadata can accidentally correlate pseudonyms.
 
@@ -641,7 +855,7 @@ different discovery IDs  different discovery IDs
        no protocol-level link
 ```
 
-## 16. Keep "Official IinPublic App" Authentication Separate
+#### 16. Keep "Official IinPublic App" Authentication Separate
 
 Do not confuse:
 
@@ -687,7 +901,7 @@ Software authenticity
 - [ ] Do not treat a genuine device verdict as proof that the user is honest, that the device is
       uncompromised, or that content is trustworthy.
 
-### 16.1 Trust labels
+##### 16.1 Trust labels
 
 Use precise labels rather than one ambiguous `verified` flag:
 
@@ -708,7 +922,7 @@ Community developers can copy the source, protocol, package-like display text, a
 They cannot obtain **Official IinPublic — verified** without the approved platform signing identity
 and a valid credential from the IinPublic software-attestation verifier.
 
-### 16.2 Official release signing is the first boundary
+##### 16.2 Official release signing is the first boundary
 
 **Android:**
 
@@ -755,7 +969,7 @@ Before implementation, confirm that `com.iinpublic.app` is the permanent officia
 both platforms, then commit the public identifiers/certificate digests and signed-key registry. Keep
 only private signing material and service credentials outside the repository.
 
-### 16.3 Android runtime authentication
+##### 16.3 Android runtime authentication
 
 For Google Play installations, use the Play Integrity Standard API at security-sensitive moments:
 
@@ -791,7 +1005,7 @@ explicitly weaker or alternative proof path:
 Never let a client assert `official=true` based only on `PackageManager`, an embedded constant, an
 APK hash it reports itself, or a copied package name.
 
-### 16.4 Apple iOS runtime authentication
+##### 16.4 Apple iOS runtime authentication
 
 Use Apple's App Attest service for App Store/TestFlight-capable iOS builds:
 
@@ -814,7 +1028,7 @@ App Attest is not supported in every environment. Reinstallation, device migrati
 may require a new App Attest key. Unsupported or temporarily unavailable attestation must degrade to
 **attestation unavailable**, not `malicious`, and must not destroy or replace the SEA identity.
 
-### 16.5 IinPublic software-attestation verifier
+##### 16.5 IinPublic software-attestation verifier
 
 Platform evidence is designed to be verified outside the potentially modified client. Add a narrow
 IinPublic-operated verifier that performs only software-authenticity work; it is not an identity
@@ -857,7 +1071,7 @@ OfficialBuildCredential {
 - [ ] If the verifier is unavailable, continue normal open-protocol operation with the correct
       lower-confidence label.
 
-### 16.6 Peer verification and network policy
+##### 16.6 Peer verification and network policy
 
 A peer that receives an official-build credential verifies:
 
@@ -882,7 +1096,7 @@ Do not:
 - allow a community build to be labeled malicious merely because it is not signed by IinPublic;
 - hide that an official build may still contain bugs or run on a compromised device.
 
-### 16.7 Official platform references
+##### 16.7 Official platform references
 
 - Android: [Sign your app](https://developer.android.com/studio/publish/app-signing),
   [Play Integrity overview](https://developer.android.com/google/play/integrity/overview),
@@ -892,7 +1106,7 @@ Do not:
   [Establishing your app's integrity](https://developer.apple.com/documentation/DeviceCheck/establishing-your-app-s-integrity),
   and [Validating apps that connect to your server](https://developer.apple.com/documentation/devicecheck/validating-apps-that-connect-to-your-server).
 
-### 16.8 Implementation plan — Android Key Attestation path (approved 2026-09-29)
+##### 16.8 Implementation plan — Android Key Attestation path (approved 2026-09-29)
 
 Play Integrity and Apple App Attest (§16.3/16.4) both require external account setup (a Google
 Cloud project linked to Play Console; an Apple Developer Team ID — `platforms/ios` currently has
@@ -946,7 +1160,7 @@ live codebase before writing any of this section, not assumed. Full file-by-file
 this session's planning transcript; implementation proceeds part-by-part with `npm run health`
 clean at each step.
 
-## 17. Session Encryption Should Be Another Layer
+#### 17. Session Encryption Should Be Another Layer
 
 Do not use the permanent SEA identity private key as the encryption key for every connection.
 
@@ -973,7 +1187,7 @@ encrypted P2P traffic
 
 Consider libsignal later if IinPublic needs sophisticated asynchronous encrypted messaging, offline delivery and Double Ratchet semantics.
 
-## 18. Recovery Is Intentionally Unavailable in v1
+#### 18. Recovery Is Intentionally Unavailable in v1
 
 This needs a separate design.
 
@@ -1009,9 +1223,9 @@ authority and registered authenticators before the loss.
 
 Do not solve this casually; recovery can undermine the entire identity security model.
 
-## 19. Optional IinPublic.com Authentication and TechSupport Assistance
+#### 19. Optional IinPublic.com Authentication and TechSupport Assistance
 
-### 19.1 Feasibility summary
+##### 19.1 Feasibility summary
 
 An optional authentication service is technically feasible, but the word **authentication** must be
 scoped carefully.
@@ -1031,9 +1245,9 @@ The recommended model is **optional and additive**. Users who never enroll conti
 entirely through local keys. The service must not become required for SEA signatures, public Talks,
 ordinary P2P communication, or community-build interoperability.
 
-### 19.2 Four service modes
+##### 19.2 Four service modes
 
-#### Mode 0 — Local-only default
+###### Mode 0 — Local-only default
 
 - No IinPublic.com authentication account.
 - No email, phone, passkey, or server recovery record.
@@ -1041,7 +1255,7 @@ ordinary P2P communication, or community-build interoperability.
 - Device linking and sync use device-to-device signatures.
 - Loss of all authorized keys ends control of the identity.
 
-#### Mode 1 — Verification-only service
+###### Mode 1 — Verification-only service
 
 The service:
 
@@ -1053,7 +1267,7 @@ The service:
 
 This mode is highly feasible and is the recommended first server capability.
 
-#### Mode 2 — Optional IinPublic.com authentication
+###### Mode 2 — Optional IinPublic.com authentication
 
 The user explicitly creates an authentication relationship with `iinpublic.com` and registers one
 or more passkeys/security keys. A passkey is a public-key credential: the authenticator retains the
@@ -1063,7 +1277,7 @@ server challenges.
 This service authenticates access to the optional IinPublic.com relationship; it does not decrypt
 the local SEA identity, reset the local identity password, or automatically control the social key.
 
-#### Mode 3 — Optional continuity/recovery authority
+###### Mode 3 — Optional continuity/recovery authority
 
 The identity signs an enrollment event that gives a specific IinPublic.com recovery key narrowly
 defined authority to countersign a future controller replacement after the approved recovery policy
@@ -1072,7 +1286,7 @@ succeeds. Without that prior signed delegation, the server and TechSupport have 
 Mode 3 is the highest-risk mode and must be separately enabled after Mode 2. Do not hide it behind a
 generic **Create account** checkbox.
 
-### 19.3 Separate server account from SEA identity
+##### 19.3 Separate server account from SEA identity
 
 Use a random, non-guessable authentication handle rather than stage name, email, or SEA public key
 as the login name. An enrolled record may contain only what its selected mode requires:
@@ -1104,7 +1318,7 @@ OptionalAuthEnrollment {
 - [ ] Let the user revoke the enrollment/server recovery authority from any still-authorized device.
 - [ ] Publish signed server-key rotation and revocation records.
 
-### 19.4 Enrollment flow
+##### 19.4 Enrollment flow
 
 Enrollment must happen while Alice still controls an authorized identity/device key:
 
@@ -1125,7 +1339,7 @@ The server-generated WebAuthn challenges must be random, short-lived, single-use
 exactly on return. Use a reviewed WebAuthn server library rather than implementing attestation and
 assertion parsing from scratch.
 
-### 19.5 Normal authentication
+##### 19.5 Normal authentication
 
 For ordinary optional-service use:
 
@@ -1140,7 +1354,7 @@ For ordinary optional-service use:
 Do not use a long-lived bearer token as a substitute for fresh device/passkey proof on recovery,
 device addition, sync authorization, or server-authority changes.
 
-### 19.6 Recovery with TechSupport
+##### 19.6 Recovery with TechSupport
 
 TechSupport may guide and audit recovery, but it cannot create cryptographic proof from a
 conversation alone.
@@ -1201,7 +1415,7 @@ If Alice has no enrolled factor, no surviving authorized device, and no delegate
 authority, TechSupport must refuse continuity of the original identity. It may help Alice create a
 new identity, but must not issue an authoritative **same Alice** statement.
 
-### 19.7 TechSupport and server key separation
+##### 19.7 TechSupport and server key separation
 
 The existing TechSupport design has DM and announcement trust anchors. Neither is appropriate for
 authentication or recovery. Add independent roles:
@@ -1235,7 +1449,7 @@ TechSupport operator keys
 - [ ] Treat compromise of the TechSupport DM system as insufficient to recover or take over an
       identity.
 
-### 19.8 Recovery policy and abuse controls
+##### 19.8 Recovery policy and abuse controls
 
 - [ ] Recommend at least two independent authenticators for every recovery-enabled enrollment.
 - [ ] Issue a high-entropy saved recovery code for offline storage when the user chooses that method;
@@ -1253,7 +1467,7 @@ TechSupport operator keys
 - [ ] Publish incident response for verifier/recovery-key compromise and fail closed on recovery
       signing while keeping ordinary P2P available.
 
-### 19.9 Privacy and availability consequences
+##### 19.9 Privacy and availability consequences
 
 Optional authentication introduces metadata that the local-only model otherwise avoids. The user
 must be told that IinPublic.com may learn that several device keys or passkeys belong to one optional
@@ -1275,7 +1489,7 @@ An outage must affect only optional server operations. Existing local identity u
 device sync, public-key verification, and ordinary P2P communication must continue. Recovery may
 wait safely; it must never fail open because TechSupport or `iinpublic.com` is unavailable.
 
-### 19.10 Recommended rollout
+##### 19.10 Recommended rollout
 
 1. Ship the section 16 software-attestation verifier first.
 2. Add device-key challenges and signed proof-of-possession receipts without account recovery.
@@ -1290,7 +1504,7 @@ This progression is feasible because each stage provides value without making th
 mandatory. Stop after step 2 or 3 if IinPublic wants official-build authentication and easier device
 management without accepting centralized identity-recovery risk.
 
-### 19.11 Authentication and recovery references
+##### 19.11 Authentication and recovery references
 
 - [Web Authentication Level 3](https://www.w3.org/TR/webauthn-3/) — public-key credentials,
   relying-party challenges, user consent, and replay resistance.
@@ -1299,15 +1513,15 @@ management without accepting centralized identity-recovery risk.
 
 ---
 
-# Actionable Implementation Plan
+### Actionable Implementation Plan
 
 Do **not** implement every event type in this document at once. Deliver a safe, understandable
 identity-management surface first, then change the underlying key hierarchy in separately
 reviewable steps.
 
-## A. Review Findings and Required v1 Decisions
+#### A. Review Findings and Required v1 Decisions
 
-### A1. Resolve the current multi-device model before changing cryptography
+##### A1. Resolve the current multi-device model before changing cryptography
 
 There are currently two different models in project documentation:
 
@@ -1334,7 +1548,7 @@ later without silently changing Talk authorship, contact identity, blocks, or re
 - [x] Reconcile this decision with `docs/specs/iinpublic-technical-specifications.md` section 10,
       `docs/TODO.md` item I, and `docs/iinpublic_discovery_design(3).md` before implementation begins.
 
-### A2. Define what "same human" means in the product
+##### A2. Define what "same human" means in the product
 
 The GUI may use familiar wording such as **Your devices**, but protocol and help text must remain
 honest:
@@ -1346,7 +1560,7 @@ honest:
   link.
 - Linking must never silently merge history, reputation, contacts, blocks, or private data.
 
-### A3. Define the optional-password contract
+##### A3. Define the optional-password contract
 
 Users do not need a username or password to install, open, or use IinPublic. Identity creation
 remains automatic and local.
@@ -1371,7 +1585,7 @@ against accidental plaintext exposure but is not the same as user password prote
 custody-format migration is required; simply concatenating a password with the existing device
 secret is not an acceptable design decision.
 
-### A4. Decide link graph and removal semantics
+##### A4. Decide link graph and removal semantics
 
 Mutual pairwise attestations do not automatically define a manageable group. Before the UI claims
 that several devices are one group, decide:
@@ -1386,7 +1600,7 @@ that several devices are one group, decide:
 transitive trust or silently publish links among every device in a group. Add cluster governance only
 after its authorization and conflict rules are specified.
 
-### A5. Separate identity continuity, data availability, and password recovery
+##### A5. Separate identity continuity, data availability, and password recovery
 
 These are three different promises:
 
@@ -1406,7 +1620,7 @@ These are three different promises:
 - [ ] Explain that a synchronized phone improves data availability but cannot reconstruct history
       that never reached it.
 
-### A6. Define official-build authentication policy
+##### A6. Define official-build authentication policy
 
 - [ ] Approve the official Android package name, app-signing certificate digest/lineage, and Play
       Integrity project/configuration.
@@ -1421,7 +1635,7 @@ These are three different promises:
 - [ ] Document that source availability permits forks but possession of IinPublic's platform signing
       identities and verifier key is what distinguishes official releases.
 
-### A7. Decide whether IinPublic.com may hold optional recovery authority
+##### A7. Decide whether IinPublic.com may hold optional recovery authority
 
 - [ ] Approve Modes 0–3 from section 19 as distinct opt-in levels.
 - [ ] Decide whether the product stops at verification/passkey authentication or permits controller
@@ -1436,7 +1650,7 @@ These are three different promises:
 - [ ] Approve independent verifier, recovery, TechSupport DM, announcement, and operator keys.
 - [ ] Confirm that local-only operation remains the default and continues during service outages.
 
-## B. Settings Information Architecture
+#### B. Settings Information Architecture
 
 Add one Settings menu row named **Identity & devices**. It should become the single user-facing home
 for identity status, optional protection, and linked-device management. Keep **Erase this device** as
@@ -1460,7 +1674,7 @@ Settings
 The existing **Linked devices** page can be evolved into this section rather than adding a second,
 competing device screen.
 
-### B1. Your identity card
+##### B1. Your identity card
 
 Show:
 
@@ -1473,7 +1687,7 @@ Show:
 
 Do not show the private key, raw recovery material, device secret, or full public key by default.
 
-### B2. Identity protection card
+##### B2. Identity protection card
 
 When no password is configured:
 
@@ -1494,7 +1708,7 @@ This device asks for your password before using your identity.
 Do not use **Forgot password?** or **Reset password** labels because no reset exists. An explanatory
 link may say **Why can't this password be reset?**
 
-### B3. Required set-password warning
+##### B3. Required set-password warning
 
 Before accepting a new password, show this warning prominently and require an unchecked
 acknowledgement box:
@@ -1514,7 +1728,7 @@ The dialog contains:
 - **Set password** disabled until confirmation matches and acknowledgement is checked.
 - Cancel, which leaves current custody unchanged.
 
-### B4. Unlock screen
+##### B4. Unlock screen
 
 When a protected identity is locked:
 
@@ -1526,7 +1740,7 @@ When a protected identity is locked:
 - Offer **Erase this device and start over** only through the existing typed-confirmation wipe flow.
 - Never offer an email, support ticket, administrator override, security question, or remote reset.
 
-### B5. This device card
+##### B5. This device card
 
 Show:
 
@@ -1541,7 +1755,7 @@ Show:
 Device names are labels, not authenticated hardware claims. Do not publish model, hostname, serial
 number, MAC address, or other fingerprinting data merely to populate this screen.
 
-### B6. Linked devices list
+##### B6. Linked devices list
 
 Each directly linked row shows:
 
@@ -1562,7 +1776,7 @@ Link another device you control. Private keys stay on the device that created th
 [Link a device] [Enter or scan a code]
 ```
 
-### B7. Pairing GUI
+##### B7. Pairing GUI
 
 **Link a device** on device A:
 
@@ -1589,7 +1803,7 @@ Before final confirmation, show:
 > use of the link, but it cannot erase copies of the earlier signed relationship held by other
 > peers.
 
-### B8. Remove/revoke GUI
+##### B8. Remove/revoke GUI
 
 Use **Remove link**, not **Delete device**, for a normally available remote device. Confirmation copy:
 
@@ -1608,7 +1822,7 @@ For **Report lost or stolen**:
 
 Removing the **current** device is not a row action. The user must use **Erase this device**.
 
-### B9. Data migration and synchronization GUI
+##### B9. Data migration and synchronization GUI
 
 Each linked-device row has a **Data on this device** area, but data transfer remains off until both
 devices approve it.
@@ -1667,7 +1881,7 @@ For a lost original phone, the surviving phone shows separate results:
 - `Unsynchronized old-phone data`: unavailable and not recoverable by IinPublic.
 - `Original phone password`: never available or resettable.
 
-### B10. Application authenticity GUI
+##### B10. Application authenticity GUI
 
 Add a separate Settings row named **Application authenticity**. Do not place the status inside the
 user identity card because software publisher and social identity are independent.
@@ -1715,7 +1929,7 @@ Add an advanced **Build trust policy**:
 
 Changing this policy must not invalidate SEA signatures or erase existing local data.
 
-### B11. Optional IinPublic.com authentication GUI
+##### B11. Optional IinPublic.com authentication GUI
 
 Add an **Optional IinPublic.com authentication** card beneath Application authenticity or as its own
 Settings row. Default state:
@@ -1760,13 +1974,13 @@ The resulting screen must give the correct outcome immediately. In particular, t
 choices must not promise a reset. Case status shows automated checks, waiting/cooling period,
 operator review, notifications, approved/denied/cancelled, and a signed audit receipt.
 
-## C. Minimum Data and Event Contract
+#### C. Minimum Data and Event Contract
 
 Freeze canonical serialization and signature verification before wiring the GUI to real state.
 Every event includes a schema version, event ID, issuer public key, target public key(s), issued time,
 monotonic sequence or predecessor hash, and signature over the canonical payload.
 
-### C1. Implement only in the approved delivery stage
+##### C1. Implement only in the approved delivery stage
 
 - [ ] `LINK_IDENTITY_PROPOSED` or equivalent short-lived pairing record.
 - [ ] Mutual `LINK_IDENTITY` attestations.
@@ -1788,7 +2002,7 @@ monotonic sequence or predecessor hash, and signature over the canonical payload
 - [ ] TechSupport recovery-case status envelope containing an opaque case ID and separately signed
       auth-service decision; support messages alone carry no recovery authority.
 
-### C2. Explicitly defer
+##### C2. Explicitly defer
 
 - `MERGE_IDENTITY` / `UNMERGE_IDENTITY`.
 - `TRANSFER_IDENTITY`.
@@ -1801,12 +2015,12 @@ monotonic sequence or predecessor hash, and signature over the canonical payload
 - Private-key export or transfer as part of ordinary device linking or data synchronization.
 - Remote wipe guarantees.
 
-## D. Delivery Work Packages
+#### D. Delivery Work Packages
 
 Each work package ends with documentation, unit tests, and user-visible acceptance tests. Do not
 start a later package if an earlier decision gate is still open.
 
-### WP0 — Approve semantics and reconcile specifications
+##### WP0 — Approve semantics and reconcile specifications
 
 **Outcome:** one authoritative vocabulary and no conflict between the architecture, product spec,
 and current implementation.
@@ -1830,7 +2044,7 @@ and current implementation.
 **Done when:** a reviewer can answer who signs a Talk, what a link proves, what removal does, and
 what happens after a forgotten password without consulting application code.
 
-### WP1 — Identity & devices Settings shell
+##### WP1 — Identity & devices Settings shell
 
 **Outcome:** users can inspect their identity and manage device labels without changing key
 custody.
@@ -1853,7 +2067,7 @@ Likely implementation ownership:
 **Done when:** a password-free user can understand where the identity lives, copy the public ID,
 rename the device, and reach linking and erase actions without seeing login terminology.
 
-### WP2 — Optional local identity password
+##### WP2 — Optional local identity password
 
 **Outcome:** a user can opt into local password protection without changing identity or network
 behavior.
@@ -1910,7 +2124,7 @@ Likely implementation ownership:
 password after a defined lock boundary; no reset mechanism exists; and setting/changing/removing a
 password preserves the SEA public key byte-for-byte.
 
-### WP3 — Complete real multi-device linking
+##### WP3 — Complete real multi-device linking
 
 **Outcome:** two installations produce mutually verified signed links through the Settings GUI.
 
@@ -1937,7 +2151,7 @@ Likely implementation ownership:
 **Done when:** two real installations link only after both approvals; either can independently
 verify the relationship; a third party cannot forge it; and no private key moves between devices.
 
-### WP4 — Removal, lost-device response, and convergence
+##### WP4 — Removal, lost-device response, and convergence
 
 **Outcome:** removing a link has defined local and network effects, including offline behavior.
 
@@ -1954,7 +2168,7 @@ verify the relationship; a third party cannot forge it; and no private key moves
 **Done when:** the UI never claims that another device was erased; all peers reject future uses that
 the approved v1 semantics say are revoked; and valid historical content remains verifiable.
 
-### WP5 — Encrypted migration and continuous two-device sync
+##### WP5 — Encrypted migration and continuous two-device sync
 
 **Outcome:** Alice can migrate all supported locally available history to a new phone or keep two
 linked phones synchronized without moving private identity keys or passwords.
@@ -1992,7 +2206,7 @@ Likely implementation ownership:
 final checkpoint; two retained phones converge after offline and concurrent changes; passwords and
 private keys never cross; and missing/pruned source data is reported rather than silently omitted.
 
-### WP6 — Separate device and session keys
+##### WP6 — Separate device and session keys
 
 **Outcome:** transport authentication no longer reuses the SEA identity key.
 
@@ -2007,7 +2221,7 @@ private keys never cross; and missing/pruned source data is reported rather than
 **Done when:** a connection proves control of the device key and a valid SEA binding, application
 content still verifies under the documented SEA identity rules, and session keys are ephemeral.
 
-### WP7 — Official Android/iOS application authentication
+##### WP7 — Official Android/iOS application authentication
 
 **Outcome:** official mobile releases can present a fresh, device-bound credential that community
 forks cannot forge, without making the official verifier an identity or data server.
@@ -2048,7 +2262,7 @@ bound to its device key; a fork with copied source/package text cannot produce t
 copied credential fails device proof; and compatible community clients still participate under the
 user's configured policy.
 
-### WP8 — Optional IinPublic.com authentication (Modes 1–2)
+##### WP8 — Optional IinPublic.com authentication (Modes 1–2)
 
 **Outcome:** users may opt into passkey-backed service authentication and TechSupport guidance while
 the server remains incapable of replacing an identity controller. Local-only users are unaffected.
@@ -2069,7 +2283,7 @@ the server remains incapable of replacing an identity controller. Local-only use
 passwords/private keys; it has no controller-replacement authority; TechSupport accurately reports
 whether recovery is possible; and disabling or losing the service does not stop local/P2P use.
 
-### WP9 — Identity continuity and later lifecycle work
+##### WP9 — Identity continuity and later lifecycle work
 
 Only after WP0–WP8 are stable:
 
@@ -2088,7 +2302,7 @@ Only after WP0–WP8 are stable:
 - [ ] Design merge, unmerge, transfer, and retirement.
 - [ ] Complete metadata-correlation and app-attestation reviews.
 
-### WP10 — Optional server-assisted continuity and TechSupport recovery (Mode 3)
+##### WP10 — Optional server-assisted continuity and TechSupport recovery (Mode 3)
 
 Only after WP0–WP9 are stable and externally reviewed:
 
@@ -2113,16 +2327,16 @@ Only after WP0–WP9 are stable and externally reviewed:
 TechSupport cannot bypass or unilaterally satisfy that policy; every action is delayed/notified and
 auditable; and compromise of ordinary TechSupport messaging cannot take over an identity.
 
-## E. Required Acceptance Matrix
+#### E. Required Acceptance Matrix
 
-### Password-free baseline
+##### Password-free baseline
 
 - [ ] First run creates an identity without asking for a password.
 - [ ] Restart/reload continues normally without password UI.
 - [ ] Settings states clearly that no identity password is set.
 - [ ] Network requests and persisted graph records contain no password fields.
 
-### Password protection
+##### Password protection
 
 - [x] Set-password warning and acknowledgement are mandatory.
 - [x] Correct password unlocks; incorrect password does not.
@@ -2135,7 +2349,7 @@ auditable; and compromise of ordinary TechSupport messaging cannot take over an 
 - [x] Forgotten-password help never implies that IinPublic support can reset it.
 - [ ] Erase-and-start-over produces a different identity and does not claim recovery.
 
-### Linking
+##### Linking
 
 - [x] Real QR and manual code represent the same short-lived payload.
 - [x] Invalid, expired, replayed, self, and reused codes fail safely.
@@ -2146,7 +2360,7 @@ auditable; and compromise of ordinary TechSupport messaging cannot take over an 
 - [x] Linking alone does not copy private data.
 - [x] The privacy warning appears before signed public correlation.
 
-### Migration and two-device synchronization
+##### Migration and two-device synchronization
 
 - [ ] Link-only, one-time migration, and continuous sync are separate explicit choices.
 - [ ] Both devices approve the selected data categories.
@@ -2168,7 +2382,7 @@ auditable; and compromise of ordinary TechSupport messaging cannot take over an 
       material without claiming to delete already received data remotely.
 - [ ] Old-phone erase remains a separate deliberate action after migration verification.
 
-### Removal and lifecycle
+##### Removal and lifecycle
 
 - [ ] Either directly linked identity can end its direct link.
 - [ ] Offline revocation converges on reconnect.
@@ -2184,7 +2398,7 @@ auditable; and compromise of ordinary TechSupport messaging cannot take over an 
 - [ ] A surviving phone exposes only data received through its last successful sync; it does not
       claim to reconstruct unsynchronized history.
 
-### Official application authentication
+##### Official application authentication
 
 - [ ] Official Android production credentials require a matching fresh request binding,
       `PLAY_RECOGNIZED`, approved package/version policy, and approved app-signing certificate
@@ -2208,7 +2422,7 @@ auditable; and compromise of ordinary TechSupport messaging cannot take over an 
 - [ ] Verifier logs/storage contain no passwords, SEA private keys, conversations, contacts, Talks,
       profiles, or synchronization archives.
 
-### Optional IinPublic.com authentication and TechSupport recovery
+##### Optional IinPublic.com authentication and TechSupport recovery
 
 - [ ] Local-only is the default; first run and ordinary use never require an IinPublic.com account.
 - [ ] Mode 1, Mode 2, and Mode 3 require separate explicit consent and display their authority.
@@ -2233,7 +2447,7 @@ auditable; and compromise of ordinary TechSupport messaging cannot take over an 
 - [ ] Enrollment deletion removes optional private records subject to disclosed security/audit
       retention without claiming to erase public signed events.
 
-### Platforms and accessibility
+##### Platforms and accessibility
 
 - [ ] Browser, desktop, Android, and iOS-capable shells follow the same semantics.
 - [ ] Keyboard-only and screen-reader flows cover password, QR fallback, approval, and destructive
@@ -2241,7 +2455,7 @@ auditable; and compromise of ordinary TechSupport messaging cannot take over an 
 - [ ] All new copy is localized at least wherever the current Settings UI is localized.
 - [ ] Small screens never hide expiry, warning, cancel, or destructive-action text.
 
-## F. Core Design Rules
+#### F. Core Design Rules
 
 1. **SEA key = pseudonymous application/social identity under the approved v1 contract.**
 2. **A linked set is a signed relationship, not proof of a physical person.**
@@ -2288,3 +2502,355 @@ ephemeral session keys
 The Settings UI can ship before the final key hierarchy, but its language and state model must not
 promise capabilities—single-human proof, password reset, portable recovery, remote wipe, merged
 identity, or transitive device trust—that the protocol does not yet provide.
+
+### Draft onboarding and business ideas — retained plan
+
+Last updated: 2026-10-22.
+
+This remains an unapproved **draft** requested by the product owner. It is integrated here for
+organization only; none of its work is promoted into the active maintenance queue.
+
+Scope in this file:
+
+1. Zero-typing onboarding for average/new users.
+2. Canonical **intent tag-pairs** (`buy/sell` style).
+3. Small-business nearby e-coupons.
+4. Follow-up review/survey Talks from customers.
+
+---
+
+#### Draft execution queue (proposed)
+
+- [ ] **DRAFT-OPEN-82 — Zero-typing onboarding with canonical buy/sell tag-pairs.**
+  New users should not need to write or edit anything at first launch.
+  The app should start with tap-only choices that immediately produce useful matches and talks.
+  - [ ] **G1 — Canonical intent pair model (`BUY` / `SELL`).**
+    - Add a shared schema for intent tag-pairs:
+      - `intent`: `buy | sell`
+      - `domainTag`: canonical tag id (e.g. `coffee_deals`)
+      - optional `scope`: `nearby | place`
+    - Keep storage and wire format stable and versioned.
+    - Preserve compatibility with existing tag/flow/survey talk types.
+  - [ ] **G2 — New-user tap-only onboarding.**
+    - First-run onboarding presents curated chips only (no text input required).
+    - Require selecting at least one `BUY` or `SELL` intent-pair.
+    - Auto-save selected starter intent-pairs into user profile/preferences.
+    - Offer “skip advanced setup” and return later from Settings.
+  - [ ] **G3 — Auto-generated starter Talks from selected intent-pairs.**
+    - Create starter Talks automatically from onboarding selections.
+    - Use short, standardized prompts so users can answer in one tap.
+    - Delay advanced Talk editing until after first successful interaction.
+  - [ ] **G4 — Starter catalog (v1 curated list, 20 domains).**
+    The launch set should include:
+    1) Coffee/Tea deals 2) Lunch specials 3) Bakery/Desserts 4) Haircut/Salon
+    5) Nail service 6) Massage/Wellness 7) Fitness class passes 8) Personal training
+    9) Language tutoring 10) Math/Science tutoring 11) Device repair
+    12) Home cleaning 13) Pet grooming 14) Dog walking/Pet sitting
+    15) Event photography 16) Local rides 17) Used books 18) Used electronics
+    19) Baby/Kids items 20) Furniture buy/sell
+  - [ ] **G5 — Friend-growth prompt after first value moment.**
+    - After first match/reply, show a one-tap invite CTA.
+    - Message focus: “more relevant nearby matches when friends join.”
+    - Add per-user invite cooldown and dismissal memory to avoid spammy UX.
+  - [ ] **G6 — Qualification gate.**
+    - Deterministic onboarding tests for tap-only path and persistence.
+    - Stage1/Stage2 E2E journeys: first-run user reaches first reply without typing.
+    - Metrics instrumentation: onboarding completion, first reply time, first match rate.
+
+- [ ] **DRAFT-OPEN-83 — Nearby small-business e-coupons with abuse controls.**
+  Allow verified local businesses to send controlled, relevant coupons to nearby users who opted into
+  matching `BUY` intent domains.
+  - [ ] **G1 — Business profile + eligibility.**
+    - Add business account mode/profile metadata.
+    - Define eligibility policy (verification tier, trust thresholds, block thresholds).
+    - Keep sends disabled until eligibility is satisfied.
+  - [ ] **G2 — Coupon payload and delivery policy.**
+    - Standard payload: title, offer text, expiry, radius, tag domain, redemption hint.
+    - Enforce strict caps (daily sends, per-user frequency, expiry max duration).
+    - Deliver only to matching `BUY` users in scope.
+  - [ ] **G3 — User controls and anti-spam guarantees.**
+    - One-tap mute/hide for a business or domain.
+    - Cooldown when user repeatedly ignores sender/domain.
+    - Transparent reason on card: “You received this because BUY:<domain> is enabled.”
+  - [ ] **G4 — Coupon lifecycle instrumentation.**
+    - Track sent, delivered, opened, ignored, redeemed/claimed (if claim exists).
+    - Add privacy-preserving aggregate stats for business and system quality.
+  - [ ] **G5 — Qualification gate.**
+    - Deterministic route/filter tests for domain and radius.
+    - E2E tests for cap enforcement, mute/hide behavior, and non-recipient guarantees.
+    - Abuse simulation tests (oversend attempts, duplicate sends, blocked business).
+
+- [ ] **DRAFT-OPEN-84 — Post-coupon review/survey Talks.**
+  Convert buyer outcomes into structured feedback Talks without long-form typing burden.
+  - [ ] **G1 — Review Talk template (short form).**
+    - Add 1–5 rating + quick sentiment chips + optional short note.
+    - Default to one-tap completion; note field remains optional.
+  - [ ] **G2 — Survey Talk template (2–3 questions max).**
+    - Include standard outcomes (value, quality, recommend intent).
+    - Keep completion under ~20 seconds target for average users.
+  - [ ] **G3 — Trigger policy and cadence.**
+    - Trigger review/survey only when coupon interaction qualifies.
+    - Respect cooldown and suppression after repeated skips.
+  - [ ] **G4 — Business analytics summary.**
+    - Aggregate ratings and survey outcomes per domain/offer window.
+    - No raw private identity exposure in business-facing summaries.
+  - [ ] **G5 — Qualification gate.**
+    - Unit tests for trigger/cooldown logic.
+    - E2E path: receive coupon → interact → get review/survey → submit in one-tap flow.
+
+---
+
+#### Product/UX guardrails for this draft
+
+- Keep first-run onboarding **zero typing** by default.
+- Treat intent tag-pairs as first-class (`BUY`/`SELL`) rather than generic co-interest tags.
+- Never require advanced Talk editor before first successful interaction.
+- Prioritize anti-spam controls and user muting before broad coupon rollout.
+- Keep all new flows compatible with existing Nearby/Place and Talk delivery semantics.
+
+---
+
+#### Open design questions before promotion into main TODO
+
+- [ ] Should business mode require a separate profile type or just verified metadata on a normal user?
+- [ ] What minimum verification is required before the first coupon send?
+- [ ] Should coupon sends be limited to Places only, Nearby only, or both at launch?
+- [ ] Should redemption be in-app only, or allow external/offline redemption proof?
+- [ ] How should invite incentives work without distorting trust/reputation signals?
+
+---
+
+#### Promotion rule
+
+Do not merge this file into `docs/TODO.md` until:
+
+1. The product owner confirms this scope and ordering.
+2. Existing active release blockers are not jeopardized.
+3. Abuse/rate-limit policy is accepted before enabling broad business sends.
+
+### Automatic reach in large crowds — retained plan
+
+**Status:** Deferred. This is a proposal for later, not current behavior or an approved implementation design.
+
+#### Goal
+
+Allow a user who chooses to do so to reach more eligible people automatically in a large crowd, such as a 10,000-person arena, while preserving Talk audience and privacy settings and keeping per-device work bounded.
+
+Today a Nearby group defaults to at most 498 people. In a pageable crowded area or Place, the user can select **Meet new people** to move to another group; active Talks are then offered to eligible people in that group. Moving between groups is not currently automatic. See [peer concurrency analysis](design/peer-concurrency-analysis.md) and [Nearby design](design/nearby-and-place-chatrooms.md).
+
+#### Decisions and implementation work
+
+- [ ] Define an explicit opt-in for automatic rotation, including when it starts and stops, what audience it covers, and how users can review or cancel it.
+- [ ] Define group-rotation conditions, fairness, time and resource budgets, behavior when people enter or leave, and when an incomplete or unreachable group is revisited.
+- [ ] Preserve per-Talk audience and privacy rules. Explain that automatic rotation can expose active Talks to more people than the current group.
+- [ ] Retain the journal and existing per-peer event and sync structures. Define durable progress, idempotency, retries, and recovery without requiring disk persistence to block delivery unnecessarily.
+- [ ] Reuse bounded adaptive delivery concurrency and receiver admission limits; specify backoff, pacing, battery and network constraints, and foreground/background behavior.
+- [ ] Provide meaningful progress and failure information, distinguishing discovered, attempted, acknowledged, pending, and unreachable recipients without promising complete coverage.
+- [ ] Evaluate privacy-preserving relay-assisted distribution or an opt-in venue feed for larger audiences. Assess access control, consent, abuse resistance, confidentiality, resource costs, and how acknowledgments and the journal remain authoritative.
+- [ ] Model and load-test discovery and delivery under crowd churn and many simultaneous senders, then validate practical capacity on real Android devices. Record latency, coverage, battery, CPU, memory, bandwidth, and failure recovery; do not infer production capacity from code limits alone.
+- [ ] Decide whether and when to implement based on user benefit, test results, and the cost of the chosen distribution model.
+
+#### Scaling constraint
+
+Rotating groups allows one user to attempt more recipients without connecting to everyone simultaneously. If every attendee sends to every other attendee, however, the total number of directed deliveries grows approximately with the square of the crowd size. Automatic rotation alone does not solve that venue-wide load or guarantee delivery to everyone.
+
+### Talk statistics and aggregation — retained plan
+
+#### Product vision
+
+IinPublic should enable efficient decentralized communication through chatbot automation. Structured Talks should provide reusable information for matching people and aggregating collective interests and answers, without requiring users to manually read every Talk or depend on a central analytics server.
+
+#### Gun.js is the statistics store (owner direction, 2026-12-05)
+
+Build these statistics from the existing Gun.js device graph and **save their persisted state in
+Gun.js**. Reuse its people, Talk, answer and event records, and its existing indexes. Where a
+figure needs additional persisted derived values or indexes, keep them in the appropriate private
+Gun graph namespace and make them rebuildable from graph events and content (§31, REQ-GRAPH-02
+and REQ-GRAPH-53). Maintain them when an eligible record changes, is retracted or deleted, and
+deduplicate replays; they must survive a normal restart and be repairable without a second source
+of truth. Avoid storing a second copy of a source fact just to render a statistic.
+
+This applies to all three initial figures and later aggregation. Do not introduce a separate
+database, a parallel analytics datastore or a central statistics service. A temporary in-memory
+cache or view is permissible for speed, but it is disposable and cannot be the only persisted
+copy of a required statistic. Persisted per-user figures, including those derived from private
+answers, stay in the user's authorized local Gun graph; do not publish them to a hub or other
+people merely because they are statistics. Sharing remains governed by the existing graph and
+identity rules. Existing server-provided supplementary tag counters noted in the audit below are
+current behavior, not the source of truth for this new work.
+
+#### First release: three useful figures (owner priority, 2026-12-05)
+
+Prioritize useful everyday answers over completing a general aggregation architecture. The order
+below is a product hypothesis, not measured usage; check it with real users and adjust. Reuse
+the existing graph and statistics views, keep the presentation simple, and implement no general
+analytics framework merely as a prerequisite.
+
+1. **Person — last interaction with me.** In Contacts show the last qualifying Talk, answer or
+   message interaction with that person, such as “Answered your Talk · 2 hours ago,” and allow
+   sorting by it. This is not the person's last online time; passive presence is not an interaction.
+2. **Talk — people who answered and latest answer.** On a Talk I sent, show the number of distinct
+   known responders and when the latest answer was received, such as “3 people answered · latest
+   yesterday.” Count each responder once across duplicate deliveries and answer changes; label it as
+   a local, known count, not everyone in the network. Keep the Talk's version policy explicit.
+3. **Me — my most recent answers.** Show the latest current answers in time order, with the Talk,
+   answer and when I answered, such as “Walking: weekends · Monday.” Keep private answers on my
+   device; do not count an edit or synchronization replay as an additional current answer.
+
+Use the event times already available where they actually represent these meanings; unknown times
+remain unknown. Start with the current local data and a simple time display; advanced charts,
+arbitrary date ranges, cross-Talk correlations, global rankings and a new aggregation platform are
+later possibilities. These three figures are a product scope to build and validate, not a claim
+that current bounded projections already meet the definitions. See OPEN-123 in `docs/TODO.md`.
+
+#### Existing implementation audit (2026-12-05)
+
+This is a source-code audit, not a claim that every view or Android background case was tested.
+Reuse these capabilities and verify their current behavior before adding another aggregation path.
+
+- `src/core/tag-graph.ts` and `src/core/tag-stats.ts` already build a local person↔tag graph,
+  rank tags by distinct people who like them, and rank people by shared liked tags and similarity.
+  That is a **people who like a tag** metric, not the distinct-Talks-per-tag metric proposed below.
+- `src/shared/talk-stats.ts` contains response summaries, answer distributions, day/week/month
+  buckets, peer summaries, response-ranked Talks and cohort masking. `src/web/ui/local-statistics.ts`
+  builds a dashboard from local exchanges and also tries to fetch supplementary broadcast-tag
+  counters from server endpoints. The two data sources must not be presented as one complete,
+  authoritative network-wide dataset; audit coverage and privacy before reuse.
+- `src/core/device-graph/sync/graph-host.ts` provides `graph.personHistory`, `graph.talkPeople`
+  and `graph.tabSnapshot`, with timestamps and bounded traversal. `graph.personHistory` reads at
+  most 200 rows per request and at most 12 index buckets; the tab snapshot bounds person history
+  to 50 entries. `graph.talkPeople` uses a sent-version index for some recipient relationships,
+  so its `lastWhen` is not necessarily the time a person actually received or answered the Talk.
+- `graph.answerHistory` and `src/web/ui/graph-answer-history.ts` provide the user's latest answer
+  records. Verify the underlying event history and pagination before claiming a complete timeline
+  of every earlier answer or edit. The Talks list already sorts parts of its views by interaction
+  or incoming time; audit existing Contacts and Me controls before adding duplicate controls.
+- Existing tests include `core-tag-stats.test.ts`, `tag-graph.test.ts`, `talk-stats.test.ts`,
+  `local-statistics.test.ts`, `graph-answer-history.test.ts`, and the statistics dashboard and
+  survey characterization tests. Actual background, large-history and cross-device coverage for
+  the proposed views is still to be assessed.
+
+#### People, Talks, answers and time (owner request, 2026-12-05)
+
+The owner wants statistics on **a person**, **a Talk**, and **my own answers**, with time as a
+dimension—for example the most recent person, Talk or answer. The defaults below are proposed
+interpretations for product review, not an assertion that they are already implemented. Each view
+must let the user see what was counted, which time field was used and the locally visible scope.
+
+| View | Useful questions / proposed measures | Proposed meaning of “most recent” |
+|---|---|---|
+| Person | Who have I interacted with most recently? How many distinct Talks and answers did we exchange? Which interests do we share? | Latest **qualifying interaction with me** observed on this device; offer an explicit alternative for latest encounter. Do not label an observed interaction as the person's last online time. |
+| Talk | Which of my or received Talks has the most responses, distinct responders, matches or recent activity? Which answers were chosen? | Separate sorts for last received, authored/edited and answered activity; label the selected event and distinguish a Talk from a revision. |
+| My answers | What did I answer recently, manually or automatically? Which questions have I answered and later changed? | Latest answer event or latest current answer, selectable and explicitly labeled. An older revision/history event is not a separate current answer. |
+| Time | What changed in a period? Compare counts or answer distributions across days/weeks/months. | Filter by an explicitly chosen event time and window; show timezone, scope and freshness. |
+
+**First useful journey:** On Contacts, sort by **Most recent interaction** and open a person's
+history; on Talks, sort by **Recently received** or **Recently answered** and open its response
+breakdown; on Me, sort **My answers** by answer time and open the associated Talk. A compact
+date-range control can offer all time, last 24 hours, 7 days, 30 days and custom dates. These are
+design proposals; retain existing defaults until the owner approves any UI change. A Talk/person
+with no valid qualifying timestamp appears as “Time unknown,” not as just now or 1970.
+
+**Example:** Alice received Talk A on Monday, answered it on Tuesday and exchanged a message with
+Bob on Wednesday. At the end of Wednesday, Bob is most recent by *interaction*, Talk A is most
+recent by *my answer* on Tuesday, and the answer is shown under Tuesday—not Wednesday's message
+time. If she edits that answer Thursday, current-answer view shows the Thursday choice once;
+history view may show both answer events if they are retained and available. A replay of Tuesday's
+event does not create a new answer or make the interaction recent again.
+
+##### Time, counting and privacy contracts to resolve
+
+- **Event time vs observed time:** Keep a peer-authored event's claimed time separate from the
+  device's local receipt/apply time. A signed timestamp proves who signed it, not that their clock
+  was correct. Use locally observed time for “recently received/encountered” and the answer's own
+  event time for “my answer”; label peer-authored times and handle missing, invalid or implausibly
+  future clocks without making them artificially newest. Do not silently rewrite the source event.
+  [Google Cloud's event-time discussion](https://docs.cloud.google.com/dataflow/docs/concepts/streaming-pipelines)
+  explains late arrivals; no cloud service is required by this design.
+- **Windows:** Store instants in UTC; use the user's chosen local timezone for calendar-day/week/
+  month display, with half-open `[start, end)` boundaries and a stated week start. “Last 24 hours”
+  is a rolling duration, not the same as “today.” Calculate daylight-saving transitions and local
+  midnight correctly. Define whether a custom end date is inclusive in the UI and convert it to an
+  exclusive boundary internally. Late events update their proper window without counting replay
+  as new activity. With P2P/offline peers, show “based on data on this device as of …”; do not
+  invent a global completeness watermark or imply other peers have synchronized.
+- **Counting units:** A person is a permitted app identity; a Talk is its stable graph Talk ID;
+  edits are versions of that Talk (§31). Report distinct respondents separately from response or
+  answer events, and count duplicate delivery once. A current-state metric uses the latest valid
+  answer per responder/Talk/version under an explicitly chosen revision policy; an activity metric
+  counts qualifying events, including edits only when labeled. A Talk shared by multiple people is
+  not necessarily multiple Talk identities. Linked-device/person deduplication remains subject to
+  the existing identity decision; never infer one human from stage name or network route.
+- **Question compatibility:** Compute answer distributions only over compatible question and
+  choice schemas and a stated Talk version/context. State whether the denominator is people who
+  reached the question, answered it, or all eligible respondents; show unknown/unavailable where
+  that denominator cannot be established. Route branches that were not reached are not necessarily
+  skipped answers. Multi-select percentages can total more than 100%.
+- **Privacy and scope:** Apply authorization, blocks, deletion and visibility before counting.
+  The owner may inspect their own private answer history locally; private answers must not leak
+  through shared statistics, peer summaries, server counters or exports. Use only data actually
+  available and authorized on the device, exclude synthetic demo identities, and label incomplete
+  history or a bounded result. Evaluate small-cohort and differencing risks for any shared/exported
+  aggregate; an existing threshold is not by itself proof of anonymity. See the [NIST definition
+  of aggregation risk](https://csrc.nist.gov/glossary/term/data_aggregation).
+- **Ordering and performance:** Sort by the chosen time descending with stable ID tie-breakers and
+  cursor pagination; define a separate policy for unknown timestamps. Do not treat a bounded UI
+  snapshot as a whole-history total. Prefer exact counts and rebuildable local indexes first;
+  consider approximate counting only after measured scale requires it and label any approximation
+  and its error. [Apache DataSketches](https://datasketches.apache.org/docs/Architecture/KeyFeatures.html)
+  describes that tradeoff; this does not select it as a dependency. Handle delete, retract, edit,
+  late arrival, changed authorization and retention/trim by revising derived views rather than
+  treating a cached count as authoritative.
+
+##### Decisions and implementation checks
+
+- [ ] Confirm whether “most recent person” defaults to last meaningful interaction or encounter,
+  and whether messages, Talk sends, answers, passive presence and blocked/deleted contacts count.
+- [ ] Decide which Talk events determine default recency, and whether “my answers” opens latest
+  current answers, the full retained event history, or both. Make counts and tie behavior explicit.
+- [ ] Verify actual timestamp availability and graph index coverage for each view, including the
+  12-bucket / 50-row / 200-row bounds above. Define a safe paginated or rebuildable data source
+  where existing projections cannot answer a query completely; label older or trimmed data.
+- [ ] Prototype one person, one Talk and one own-answer view using existing graph indexes and
+  local derivations; avoid a parallel central data collector. Scope shared/exported aggregates and
+  server-derived broadcast counters separately from the owner's local view.
+- [ ] Add synthetic, receiver- and sender-checked tests for duplicate deliveries, changed answers,
+  revisions, clock skew, unknown times, timezones/DST, window boundaries, late arrivals, deletion,
+  filters, private answers, small groups, blocked contacts, more than one index page, retained
+  history limits and two devices with different authorized datasets.
+
+#### Later candidate: Most Popular Tags
+
+- [ ] Decide whether a distinct-Talks-per-tag ranking is useful alongside the existing distinct
+  people-who-like-a-tag ranking; do not replace one metric with the other under the same label.
+- [ ] Reuse existing tag normalization and visibility rules.
+- [ ] Count distinct Talk IDs per tag; optionally display distinct participating identities separately when available and permitted. Do not count repeated synchronization events or duplicate tags within one Talk.
+- [ ] Allow filtering by available chatroom, geographic scope and time window; start with the current locally available scope.
+- [ ] Display tag, Talk count and scope; clicking a tag opens the corresponding filtered Talks.
+- [ ] Update counts incrementally as Talks arrive, change or are deleted. Handle reconnects and out-of-order updates.
+- [ ] Label results as based on locally available/authorized data, not global network statistics. Avoid exposing private Talks or sensitive small-group aggregates.
+
+#### Second milestone: Reusable aggregation
+
+- [ ] Audit and reuse existing similar-person matching (including existing tag similarity logic, if present).
+- [ ] Design a shared client-side aggregation interface for eligible Talks and structured Q&A.
+- [ ] Support frequency distributions, answer counts and percentages, common interests, and popular questions across compatible Talks. Do not combine incompatible questions or answer schemas; define denominators and distinguish respondents from responses.
+- [ ] Explore using aggregate results to guide chatbot automation, e.g. discover common questions or relevant people without automatically overriding user-defined answers or preferences.
+- [ ] Keep calculations deterministic and independent of AI services. Do not introduce a mandatory central collector or relay for Talk data.
+
+#### E2E-first acceptance tests
+
+- [ ] Create three Talks with tags [hiking, cycling], [hiking, diving], [hiking, cycling]. Verify hiking=3, cycling=2, diving=1.
+- [ ] Verify repeated tags and duplicate P2P delivery do not inflate counts.
+- [ ] Verify edits, deletions, reconnects and late arrivals update results correctly.
+- [ ] Verify scope filters and tag-click navigation.
+- [ ] Verify unauthorized content is excluded, the owner's private data stays local, shared
+  results exclude private data, and incomplete data is labeled.
+- [ ] Verify peers with identical eligible Talk datasets converge on identical rankings; peers with different datasets need not agree.
+- [ ] Verify existing matching and chatbot behavior remains unchanged.
+
+#### Scope
+
+The additional person, Talk, answer and time views are research and deferred product work; they
+are not claimed to be implemented. Existing tag ranking and statistics are described in the audit
+above. Validate one useful end-to-end slice before building a large analytics platform.

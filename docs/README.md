@@ -14,12 +14,13 @@ unmaintained) were retired into the same archive folder. A third pass on 2026-09
 `docs/TODO-*.md`/`docs/TODO_*.md` files that had accumulated outside the canonical TODO document
 back into it (Priority 3's "Cross-platform E2E test matrix" subsection, Priority 6, and two small
 leftover open items); sources live in
-[Archive](archive/consolidated-2026-09-08/README.md). `docs/IinPublic Identity & Key Architecture
-TODO.md` was reviewed but kept separate — it is a design spec, not a task list.
+[Archive](archive/consolidated-2026-09-08/README.md). The 2026-12-06 reorganization consolidated current work into three lists; detailed identity and reliability plans are retained within those lists.
 
 - [Technical Specification](specs/iinpublic-technical-specifications.md) — **all feature/design detail**: requirements, architecture, data model, UI contracts, P2P deep dives (§19–25), testing strategy, future enhancements, plus consolidated design documents (§26–28: GUI navigation shell + layout catalog, cross-platform native clients, Gun database architecture/scalability/retention).
 - [Test Plan](testing/testplan.md) — **all test detail**: E2E catalog, strategy, plus flake investigations & benchmarks (Appendix C).
-- [TODO](TODO.md) — **all future tasks**: execution queue plus detailed backlog inventory and statistics/spec-gap follow-ups (Appendices A–C).
+- [Owner actions](OWNER-TODO.md) — decisions, physical work, credentials and outside help.
+- [Maintenance and architecture](TODO.md) — bug fixes, reliability, existing requirements and architecture.
+- [New and deferred features](FEATURE-TODO.md) — prioritized, paused, deferred and draft features, with integrated design plans.
 - [Completed Work](completed.md) — **all completed tasks**: durable ledger for finished features.
 - [How To Run](guides/HOW_TO_RUN.md) — local setup, validation commands, and dev workflows.
 - [Port Usage Scenarios](design/port-usage-scenarios.md) — shared-dev, E2E, native app, LAN, mobile, and production port model.
@@ -33,7 +34,7 @@ TODO.md` was reviewed but kept separate — it is a design spec, not a task list
 |---|---|---|
 | Product requirements, architecture, data, APIs, UI, feature design | [Technical Specification](specs/iinpublic-technical-specifications.md) | Single source of truth. Update this when the product contract changes. |
 | Implementation evidence by requirement area | [Completed Work](completed.md) | Shipped-feature ledger; the former spec-gap matrix's "Implemented" rows were folded in (2026-06-08 entry). |
-| Current work queue | [TODO](TODO.md) | Forward-looking only (incl. backlog inventory + statistics backlog in Appendices). Move completed work into [Completed Work](completed.md). |
+| Current work queues | [Owner actions](OWNER-TODO.md), [maintenance](TODO.md), [features](FEATURE-TODO.md) | Move completed work into [Completed Work](completed.md). |
 | Completed feature ledger | [Completed Work](completed.md) | Shipped feature history + retired status/audit facts. |
 | Build, test, and operation | [How To Run](guides/HOW_TO_RUN.md), [Debug Guide](guides/DEBUG_GUIDE.md) | Keep commands aligned with `package.json`. |
 | Port and native topology | [Port Usage Scenarios](design/port-usage-scenarios.md), [Native App E2E Strategy](testing/native-app-e2e-strategy.md) | Shared-dev versus isolated E2E ports, native embedded-node app testing. |
