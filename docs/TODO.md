@@ -76,6 +76,12 @@ its ID.
     unchanged. This enables discovery only and does not implement the service-owned graph links;
     the current native checkpoint also expires after 20 minutes without a page refresh. Renew it
     only from a valid service-owned session, and stop rather than advertising a stale room.
+    **WebRTC without a page (owner chose option 1, 2026-12-06):** werift 0.24.4 (pure TS, MIT,
+    last Node-18 line) plus `src/node-app/werift-webrtc.ts` runs the page's unchanged
+    `P2PConversationSession` in Node; two sessions connect and carry 200 KB frames
+    (`node-webrtc-session.test.ts`), werift ↔ Chromium works both ways, and the node18 bundle runs
+    on Node 18.20.4. Not wired into the embedded node yet; no phone numbers yet. See the design
+    doc's "WebRTC in the embedded node".
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
     auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must
     not generate that alert. Recognized auto-answered legacy Talks, responses and discarded/blocked

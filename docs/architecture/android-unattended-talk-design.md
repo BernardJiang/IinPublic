@@ -185,6 +185,34 @@ persists it; `IinPublicApp.logout()` sends a disabled snapshot first. This is th
 host-owned session will reuse; the session, generation fencing of graph work and tombstone
 persistence for a future graph owner are not implemented.
 
+### WebRTC in the embedded node (owner decision 2026-12-06: option 1)
+
+The owner chose a WebRTC implementation driven by Node over a native-only LAN route. Selected for
+evaluation and now in the tree: **werift 0.24.4** (pure TypeScript, MIT). 0.24.x is the last
+release line that supports Node 16+; 0.25+ require Node 22, and the phone runs nodejs-mobile
+18.20.4, so the version is pinned. It needs no native ABI build, no Kotlin WebRTC bridge and no
+AAR. A native libwebrtc AAR remains the fallback if phone CPU or battery measurements rule
+werift out.
+
+Evidence so far (2026-12-06, desktop only, not yet on a phone):
+- werift on Node 18.20.4 ↔ Chromium (Playwright) data channel, werift as answerer and as offerer:
+  open in 130–250 ms, text both ways, 20 × 60 KB in ~48 ms.
+- `src/node-app/werift-webrtc.ts` gives Node the `RTCPeerConnection`, `RTCSessionDescription`
+  and `RTCIceCandidate` globals the page's `P2PConversationSession` uses (Buffer messages become
+  strings; one URL per ICE server; `max-message-size` advertised as 1 MiB because werift's
+  64 KiB default refused an encrypted 256 KiB `graph-gun` frame).
+- `src/test/unit/node-webrtc-session.test.ts`: two unchanged `P2PConversationSession`s in Node
+  (real SEA keys, signed handshake, encrypted channel, real ICE/DTLS/SCTP on loopback) connect in
+  ~0.6 s and carry a small and a 200 KB mesh frame each way. Signalling uses an in-memory stand-in
+  for the Gun calls, because Gun does not echo writes inside Jest.
+- The wrapper bundled by esbuild with `target: node18` (1.6 MB) runs on Node 18.20.4 and carries
+  a 300 KB message between two peers in 257 ms.
+
+Not done yet: the embedded node does not install the globals or own any session; no phone CPU,
+memory or battery numbers; no node ↔ browser session-level (signed handshake) test. Next: run the
+core `PeerMeshService` and graph-link pump in the embedded node behind the host capability
+(migration steps 1–3), then a phone-path journey with a browser peer.
+
 ## Android limits
 
 The app must start the foreground service from an allowed user-visible state and satisfy the

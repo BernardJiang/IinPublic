@@ -17,6 +17,14 @@ export type NativeHostInfo = {
  * (`process.env.IINPUBLIC_APP_VERSION`, webpack's `DefinePlugin`) when nothing native answers —
  * every real build has that; the literal `'web'` version fallback only ever fires outside webpack. */
 export function readNativeHostInfo(): NativeHostInfo {
+  // The embedded node runs the same WebRTC session code without a page (Android unattended
+  // service): it reports the build's version and its own platform.
+  if (typeof window === 'undefined') {
+    return {
+      version: String(process.env.IINPUBLIC_APP_VERSION || 'web'),
+      platform: String(process.env.IINPUBLIC_NATIVE_PLATFORM || 'node'),
+    };
+  }
   const nativeHost = (
     window as unknown as { iinpublicNative?: { version?: string; platform?: string } }
   ).iinpublicNative;
