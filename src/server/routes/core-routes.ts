@@ -5,6 +5,8 @@
  * shell's per-install secret (`IINPUBLIC_CORE_TOKEN`, or the background agent's on Android, which
  * the shell already passes in); without it the route does not exist (404).
  */
+import { PeerHostService } from '../../node-app/peer-host-service';
+import { isPeerHostRequest, PEER_HOST_CAPABILITY } from '../../peer-host/protocol';
 import fs from 'fs';
 import path from 'path';
 import type express from 'express';
@@ -102,6 +104,11 @@ const CORE_SETTLE_WAIT_MS = 10_000;
 export function registerCoreRoutes(app: express.Application, gun: unknown, token: string, dataDir: string, options: {
   /** Anything else on this node that holds the person's data (the background agent). */
   alsoWipe?: () => Promise<void>;
+  /**
+   * This node's loopback API: given, the node runs the peer host (mesh, graph links, Nearby) and
+   * the GUI is its client (`peer.*` requests, the `peerHost` capability; owner 2026-12-06).
+   */
+  peerHostApiBase?: string;
 } = {}): {
   wipe: () => Promise<void>;
   /** The same core, for the WebSocket device channel (device-channel.ts). */
@@ -129,6 +136,19 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   const runtime = new CoreRuntime(createCoreHandler(store(), {
     freshDevice: freshDataDir(dataDir), allowTestOverrides, logTimings, deviceGraph: deviceGraph(),
   }));
+  const peerHost = options.peerHostApiBase
+    ? new PeerHostService({ core: (request) => runtime.request(request), gun, apiBase: options.peerHostApiBase, dataDir })
+    : null;
+  /** A core request, or a peer-host one; the capabilities answer names the peer host when it runs. */
+  const request = async (coreRequest: CoreRequest): Promise<unknown> => {
+    if (peerHost && isPeerHostRequest(coreRequest)) return peerHost.handle(coreRequest);
+    const value = await runtime.request(coreRequest);
+    if (peerHost && coreRequest?.name === 'core.capabilities') {
+      const answer = value as { protocolVersion: number; features: string[] };
+      return { ...answer, features: [...answer.features, PEER_HOST_CAPABILITY] };
+    }
+    return value;
+  };
   const authorized = (req: express.Request): boolean => token.length >= 32 && req.get('authorization') === `Bearer ${token}`;
 
   // Erase this device: the WebView's storage is not where a phone keeps the person's records, the
@@ -153,7 +173,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
       return;
     }
     try {
-      res.json({ ok: true, value: await runtime.request(req.body?.request as CoreRequest) });
+      res.json({ ok: true, value: await request(req.body?.request as CoreRequest) });
     } catch (error) {
       res.status(400).json({ ok: false, error: (error as Error).message });
     }
@@ -170,7 +190,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   }
 
   return {
-    request: (request: CoreRequest) => runtime.request(request),
+    request,
     subscribe: (listener) => runtime.onCoreChange(listener),
     snapshotReset: () => runtime.snapshotReset(),
     wipe,
@@ -183,6 +203,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     // them: Gun's memory, radisk's write queue and parsed-file cache, and this node's radata
     // (under its data dir, which the hub's clear of radata under cwd may not reach).
     // The old core's running requests finish first, or their writes land after the wipe.
+    peerHost?.stop();
     await runtime.settled(CORE_SETTLE_WAIT_MS);
     forgetDeviceSouls(gun);
     // Writes still queued when the files go can recreate them. The embedded node batches for

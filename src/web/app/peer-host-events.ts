@@ -4,7 +4,14 @@
  * (phone and desktop app), so the app reacts to both the same way.
  */
 import type { GraphEvent } from '../../core/device-graph/sync/graph-host';
-import type { PeerHostEvent, PeerHostIdentity } from '../../peer-host/peer-host';
+import type { CoreRequest } from '../../core/protocol';
+import { PeerHost, type PeerHostEvent, type PeerHostIdentity, type PeerHostPorts } from '../../peer-host/peer-host';
+import { RemotePeerHost, type PeerHostClient } from '../../peer-host/client';
+import type { PeerHostSettings } from '../../peer-host/protocol';
+import { getOrCreateLibp2pMeshSession } from '../services/p2p-libp2p-mesh-session';
+import { createFallbackMeshSession } from '../services/p2p-mesh-session-fallback';
+import { getOrCreateP2PSession } from '../services/p2p-webrtc-session';
+import type { WebGunService } from '../services/web-gun-service';
 import type { NearbyV3RosterMember } from '../services/nearby-v3-runtime';
 import { NEARBY_V3_ROOM_ID } from '../../shared/nearby-rooms';
 
@@ -56,4 +63,68 @@ export function peerHostIdentity(
   const pair = storedPair as { pub?: string; priv?: string; epub?: string; epriv?: string } | null;
   if (!user?.id || !pair?.pub || !pair.priv || !pair.epub || !pair.epriv) return null;
   return { userId: user.id, stageName: user.stageName || user.id, pair: { pub: pair.pub, priv: pair.priv, epub: pair.epub, epriv: pair.epriv } };
+}
+
+/**
+ * The GUI's peer host: the embedded node's (it offers `peerHost`), driven over the core channel,
+ * or one in this page (a browser). Both report through `ports.emit`.
+ */
+export function createPeerHostClient(
+  nodeCore: ((request: CoreRequest) => Promise<any>) | null,
+  ports: PeerHostPorts,
+  nearby: () => Pick<PeerHostSettings, 'countIdentity' | 'position' | 'pinnedAttestorKeys'>,
+): PeerHostClient {
+  if (!nodeCore) return new PeerHost(ports);
+  return new RemotePeerHost({
+    core: nodeCore,
+    identity: ports.identity,
+    settings: () => {
+      const forwarding = ports.forwardingSettings();
+      return {
+        authoritativeDirectTalkDelivery: ports.authoritativeDirectTalkDelivery,
+        ...(forwarding ? { forwarding } : {}),
+        nearbyConfig: ports.nearbyConfig(),
+        ...nearby(),
+      };
+    },
+    emit: ports.emit,
+    ...(ports.log ? { log: ports.log } : {}),
+  });
+}
+
+/** Mesh sessions over libp2p, falling back to the WebRTC session (the p2pNodeEnabled flag). */
+export function libp2pMeshSessions(deps: {
+  apiBase: () => string;
+  gunService: WebGunService;
+  ensureLibp2pNode: () => Promise<unknown>;
+}): NonNullable<PeerHostPorts['createSession']> {
+  return (params) => createFallbackMeshSession({
+    primaryFactory: () => getOrCreateLibp2pMeshSession({
+      conversationId: params.conversationId,
+      localUserId: params.localUserId,
+      localPub: params.localPub,
+      localPair: params.localPair,
+      otherUserId: params.otherUserId,
+      otherPub: params.otherPub,
+      gunService: deps.gunService,
+      ensureLibp2pNode: deps.ensureLibp2pNode,
+      onRemoteMeshFrame: params.onRemoteMeshFrame,
+    }),
+    fallbackFactory: () => getOrCreateP2PSession({
+      apiBase: deps.apiBase(),
+      conversationId: params.conversationId,
+      localUserId: params.localUserId,
+      localPub: params.localPub,
+      localPair: params.localPair,
+      otherUserId: params.otherUserId,
+      otherPub: params.otherPub,
+      isInitiator: params.isInitiator,
+      // S2: Gun pub/sub signaling for the mesh fallback session too.
+      gun: deps.gunService.getGun(),
+      onRemoteMeshFrame: params.onRemoteMeshFrame,
+    }),
+    onFallback: (cause, error) => {
+      console.warn(`[Mesh] falling back to WebRTC session after libp2p ${cause} failure`, error);
+    },
+  });
 }

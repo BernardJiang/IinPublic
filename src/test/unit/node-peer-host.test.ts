@@ -1,9 +1,10 @@
 /**
- * Android unattended service, design steps 2–3: graph links owned by the node, no page. Two
- * devices each run a real device-graph host (as the embedded node's core does) and a
- * `NodeGraphLinkHost`: the core peer mesh with the production protocol manifest, the page's
- * `GraphLinkBridge` pumping `graph.pull`, and the page's WebRTC session on werift. A message sent
- * with `graph.sendMessage` on one device is read from the other device's graph.
+ * The GUI as a client of the node's peer host (owner direction 2026-12-06, step 1). Two devices
+ * each run a real device-graph host (as the embedded node's core does) and a `PeerHostService`:
+ * the core peer mesh with the production protocol manifest, `GraphLinkBridge` pumping
+ * `graph.pull`, and the WebRTC session on werift. Each GUI is a `RemotePeerHost` that only sends
+ * `peer.*` requests and follows `peer.events`. A message sent with `graph.sendMessage` on one
+ * device is read from the other device's graph, and each GUI hears that its neighbor connected.
  *
  * Signalling uses the in-memory stand-in for the `p2p-signal` Gun calls (Gun does not echo writes
  * inside Jest); everything else is the production code path.
@@ -14,10 +15,17 @@ import SEA from 'gun/sea';
 import { installSharingPolicy } from '../../core/sharing-policy';
 import { createDeviceGraph } from '../../core/device-graph/device-graph';
 import { gunNodeStore } from '../../core/device-graph/node-store';
-import { createGraphHost, type GraphEvent } from '../../core/device-graph/sync/graph-host';
+import { createGraphHost } from '../../core/device-graph/sync/graph-host';
 import type { GraphCrypto, SeaPair } from '../../core/device-graph/sync/graph-sync';
 import { portableEcdsaSign, portableEcdsaVerify } from '../../shared/portable-ecdsa';
-import { createNodeGraphLinkHost, type NodeGraphLinkHost } from '../../node-app/graph-link-host';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { PeerHostService } from '../../node-app/peer-host-service';
+import { RemotePeerHost } from '../../peer-host/client';
+import type { PeerHostEvent } from '../../peer-host/peer-host';
+import { PEER_HOST_CAPABILITY } from '../../peer-host/protocol';
+import { NEARBY_V3_DEFAULTS } from '../../shared/nearby-v3-config';
 import { setP2PContactIdentityResolver } from '../../web/services/p2p-webrtc-session';
 
 jest.setTimeout(60_000);
@@ -99,14 +107,18 @@ const until = async (check: () => Promise<boolean> | boolean, ms = 30_000) => {
   throw new Error('timed out');
 };
 
-describe('NodeGraphLinkHost: graph links in the node, no page', () => {
+// Test data in its own fixed folder, wiped at start (owner rule 2026-11-27).
+const DATA = path.join(os.tmpdir(), 'iinpublic-e2e-radata', 'node-peer-host-unit');
+
+describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s client', () => {
   const env = process.env.DISABLE_HMR;
-  const hosts: NodeGraphLinkHost[] = [];
+  const hosts: Array<{ stop(): void }> = [];
 
   beforeAll(() => {
     process.env.DISABLE_HMR = 'true';
     installSharingPolicy(Gun);
     installMemoryStore(Gun);
+    fs.rmSync(DATA, { recursive: true, force: true });
   });
   afterAll(() => {
     if (env === undefined) delete process.env.DISABLE_HMR; else process.env.DISABLE_HMR = env;
@@ -116,7 +128,7 @@ describe('NodeGraphLinkHost: graph links in the node, no page', () => {
     setP2PContactIdentityResolver(null);
   });
 
-  it('carries a graph message between two node-owned devices over werift', async () => {
+  it('carries a graph message between two node-owned devices, and tells each GUI', async () => {
     const signal = memoryPubSub();
     const pairs = new Map<string, SeaPair>();
     const device = async (userId: string) => {
@@ -127,28 +139,40 @@ describe('NodeGraphLinkHost: graph links in the node, no page', () => {
       const store = gunNodeStore(gun, { missWaitMs: 60, readWaitMs: 10 });
       const graph = createDeviceGraph(store, { randomBytes: (n) => new Uint8Array(randomBytes(n)) });
       const core = createGraphHost({ gun, store, graph, crypto });
-      const events: GraphEvent[] = [];
-      const host = await createNodeGraphLinkHost({
+      const service = new PeerHostService({
         core: (request) => core.handle(request as any),
         gun: signal,
         apiBase: 'http://127.0.0.1:1',
-        identity: { userId, stageName: userId, pair: pair as any },
+        dataDir: path.join(DATA, userId),
         publicUser: async (id) => (pairs.get(id) ? { pub: pairs.get(id)!.pub, epub: pairs.get(id)!.epub } : null),
-        onEvent: (event) => events.push(event),
+        log: () => undefined,
       });
-      hosts.push(host);
-      await host.start();
-      return { userId, pair, core, host, events };
+      hosts.push(service);
+      const events: PeerHostEvent[] = [];
+      const gui = new RemotePeerHost({
+        core: (request) => service.handle(request as any),
+        identity: () => ({ userId, stageName: userId, pair: pair as any }),
+        settings: () => ({ authoritativeDirectTalkDelivery: true, nearbyConfig: { ...NEARBY_V3_DEFAULTS } }),
+        emit: (event) => events.push(event),
+        log: () => undefined,
+      });
+      hosts.push(gui);
+      expect(await gui.startGraphLinks()).toBe(true);
+      return { userId, pair, core, gui, events };
     };
     const alice = await device('alice-node');
     const bob = await device('bob-node');
+    expect(PeerHostService.capability).toBe(PEER_HOST_CAPABILITY);
 
     const room = 'nearby-v3';
     await Promise.all([
-      alice.host.joinRoom(room, [{ userId: bob.userId, pub: bob.pair.pub }]),
-      bob.host.joinRoom(room, [{ userId: alice.userId, pub: alice.pair.pub }]),
+      alice.gui.mesh.joinRoom(room, [{ userId: alice.userId, pub: alice.pair.pub }, { userId: bob.userId, pub: bob.pair.pub }], { replace: true }),
+      bob.gui.mesh.joinRoom(room, [{ userId: bob.userId, pub: bob.pair.pub }, { userId: alice.userId, pub: alice.pair.pub }], { replace: true }),
     ]);
-    await until(() => alice.host.isOpen(bob.userId) && bob.host.isOpen(alice.userId));
+    // The GUI learns of the link from the node's events, and reads it from the mirrored state.
+    await until(() => alice.gui.graph.isOpen(bob.userId) && bob.gui.graph.isOpen(alice.userId));
+    expect(alice.events.some((event) => event.type === 'neighbor-connected' && event.userId === bob.userId)).toBe(true);
+    expect(alice.gui.mesh.neighborPub(bob.userId)).toBe(bob.pair.pub);
 
     const sent = await alice.core.handle({ name: 'graph.sendMessage', peerUserId: bob.userId, conv: 'c-node', text: 'from a node, no page' } as any) as { eventId: string };
     expect(typeof sent.eventId).toBe('string');

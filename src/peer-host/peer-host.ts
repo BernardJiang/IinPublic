@@ -23,6 +23,7 @@ import type { ProtocolManifestController } from '../shared/protocol-manifest-con
 import { GraphLinkBridge } from '../web/services/graph-link-bridge';
 import { NearbyV3Runtime, type NearbyV3RosterMember } from '../web/services/nearby-v3-runtime';
 import { getOrCreateP2PSession } from '../web/services/p2p-webrtc-session';
+import type { NearbyRuntimePort, PeerHostClient } from './client';
 
 type CoreRequester = (request: CoreRequest) => Promise<any>;
 type KeyPair = { pub: string; priv: string; epub: string; epriv: string };
@@ -75,7 +76,41 @@ export type PeerHostNearbyOptions = {
   storage: Storage;
 };
 
-export class PeerHost {
+/** What e2e journeys inspect and drive on a peer host, wherever it runs (`window.__iinpublic_peer_test`). */
+export type PeerHostTestHooks = {
+  session(userId: string): Promise<{ id: string; confirmed: boolean; initiator: boolean } | null>;
+  reconnect(userId: string, timeoutMs: number): Promise<{ ok: boolean; ms: number; initiator: boolean; error?: string }>;
+  gossipNow(): Promise<void>;
+  nearbyDiagnostics(): Promise<Record<string, unknown> | null>;
+};
+
+/** The test hooks of a peer host in this process (the page's, or the node's for `peer.call`). */
+export function localPeerHostTestHooks(host: PeerHost): PeerHostTestHooks {
+  // Test-only reach into the mesh's neighbor sessions (P2PConversationSession fields).
+  const sessionOf = (userId: string): any => (host.mesh as any).neighbors?.get?.(userId)?.session ?? null;
+  return {
+    session: async (userId) => {
+      const session = sessionOf(userId);
+      return session ? { id: String(session.secureSessionId || ''), confirmed: session.secureSessionConfirmed === true, initiator: session.isInitiator === true } : null;
+    },
+    reconnect: async (userId, timeoutMs) => {
+      const session = sessionOf(userId);
+      const started = Date.now();
+      if (!session) return { ok: false, ms: 0, initiator: false, error: 'no session' };
+      try {
+        await session.reconnect(timeoutMs);
+        return { ok: true, ms: Date.now() - started, initiator: session.isInitiator === true };
+      } catch (error) {
+        return { ok: false, ms: Date.now() - started, initiator: session.isInitiator === true, error: String(error) };
+      }
+    },
+    gossipNow: async () => { await host.nearby?.service.gossipNow(); },
+    nearbyDiagnostics: async () => host.nearby?.diagnostics() ?? null,
+  };
+}
+
+export class PeerHost implements PeerHostClient {
+  readonly where = 'local' as const;
   readonly mesh: PeerMeshService;
   readonly graph: GraphLinkBridge;
   private nearbyRuntime: NearbyV3Runtime | null = null;
@@ -180,9 +215,11 @@ export class PeerHost {
   }
 
   /** A stopped runtime no longer receives knocks, gossip or probes from the mesh. */
-  releaseNearby(runtime: NearbyV3Runtime): void {
+  releaseNearby(runtime: NearbyRuntimePort): void {
     if (this.nearbyRuntime === runtime) this.nearbyRuntime = null;
   }
+
+  testHooks(): PeerHostTestHooks { return localPeerHostTestHooks(this); }
 
   /** The Nearby runtime the mesh hooks use (the one created last and not released), or none. */
   get nearby(): NearbyV3Runtime | null { return this.nearbyRuntime; }
