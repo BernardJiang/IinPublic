@@ -10,6 +10,7 @@ import type { NearbyCardScope, NearbyCountIdentity } from '../shared/nearby-v3-c
 import type { NearbyV3Config } from '../shared/nearby-v3-config';
 import type { NearbyAttestorKey } from '../shared/nearby-v3-attestation';
 import type { PublicLocation } from '../shared/public-location';
+import type { UnattendedPolicy } from './unattended-talks';
 
 export const PEER_HOST_CAPABILITY = 'peerHost';
 
@@ -27,6 +28,8 @@ export type PeerHostSettings = {
   position?: { point: PublicLocation; traveler: boolean; scope?: NearbyCardScope } | null;
   /** The page is hidden: Nearby's own pause rule (§3.7). */
   paused?: boolean;
+  /** What the node may do with arriving Talks while no window is open (step 3). */
+  unattended?: UnattendedPolicy;
   /** Attestors whose Nearby beacons this app trusts (from the signed manifest). */
   pinnedAttestorKeys?: NearbyAttestorKey[];
 };

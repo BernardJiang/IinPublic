@@ -14,6 +14,12 @@ import { getOrCreateP2PSession } from '../services/p2p-webrtc-session';
 import type { WebGunService } from '../services/web-gun-service';
 import type { NearbyV3RosterMember } from '../services/nearby-v3-runtime';
 import { NEARBY_V3_ROOM_ID } from '../../shared/nearby-rooms';
+import type { UnattendedAnswered, UnattendedPolicy } from '../../peer-host/unattended-talks';
+import type { ResponseSubmitEffects } from '../../core/response-submit-effects';
+import type { ChatbotReplyEffects } from '../../core/chatbot-reply-effects';
+import type { KnownPerson } from '../../shared/types';
+import { getTalkIntakeFilters } from '../ui/talk-intake-filters';
+import { getLocationAutoMatchConsent } from '../ui/ui-settings-storage';
 
 export type MeshPingDiagnostics = {
   lastPingFrom: string | null;
@@ -31,6 +37,7 @@ export type PeerHostGui = {
   pings: () => MeshPingDiagnostics;
   nearbyCounts(nearby: number, online: number, roomId: string): void;
   nearbyRoster(members: NearbyV3RosterMember[], entryUserIds: string[]): void;
+  unattendedAnswered(event: UnattendedAnswered): void;
 };
 
 export function peerHostEventHandler(gui: PeerHostGui): (event: PeerHostEvent) => void {
@@ -51,6 +58,7 @@ export function peerHostEventHandler(gui: PeerHostGui): (event: PeerHostEvent) =
         gui.nearbyCounts(event.nearby, event.online, event.scope === 'nearby' ? NEARBY_V3_ROOM_ID : event.scope.slice('place:'.length));
         return;
       case 'nearby-roster': gui.nearbyRoster(event.members, event.entries.map((entry) => entry.card.userId)); return;
+      case 'unattended-answered': gui.unattendedAnswered(event); return;
     }
   };
 }
@@ -72,7 +80,7 @@ export function peerHostIdentity(
 export function createPeerHostClient(
   nodeCore: ((request: CoreRequest) => Promise<any>) | null,
   ports: PeerHostPorts,
-  nearby: () => Pick<PeerHostSettings, 'countIdentity' | 'position' | 'pinnedAttestorKeys'>,
+  nearby: () => Pick<PeerHostSettings, 'countIdentity' | 'position' | 'pinnedAttestorKeys' | 'unattended'>,
 ): PeerHostClient {
   if (!nodeCore) return new PeerHost(ports);
   return new RemotePeerHost({
@@ -90,6 +98,39 @@ export function createPeerHostClient(
     emit: ports.emit,
     ...(ports.log ? { log: ports.log } : {}),
   });
+}
+
+/** What the node may do with Talks while no window is open: the window's own intake and chatbot settings. */
+export function unattendedPolicy(
+  chatbotEnabled: boolean,
+  user: { knownPeople?: KnownPerson[]; reputation?: { ageVerified?: boolean } } | null | undefined,
+  travelerIds: Iterable<string>,
+): UnattendedPolicy {
+  return {
+    chatbotEnabled,
+    intakeFilters: getTalkIntakeFilters(),
+    knownContactIds: (user?.knownPeople || []).map((person) => person.userId),
+    travelerIds: [...travelerIds],
+    ageVerified: !!user?.reputation?.ageVerified,
+    locationConsent: getLocationAutoMatchConsent(),
+  };
+}
+
+/**
+ * The node answered a Talk while the window was closed: the answer went out, so do only this
+ * window's part (its records of the exchange, a conversation on a match) without sending again.
+ */
+export function finishUnattendedAnswer(event: UnattendedAnswered, deps: {
+  submitter: Pick<ResponseSubmitEffects, 'submit'>;
+  chatbot: Pick<ChatbotReplyEffects, 'markHandled'>;
+  ui: { recordChatbotAnsweredTalk(talk: any, answers: any[], outcome: 'match' | 'mismatch'): void };
+}): void {
+  deps.chatbot.markHandled(event.talkId, event.authorId, event.talkData);
+  void deps.submitter.submit({
+    talkId: event.talkId, talkData: event.talkData, answers: event.answers, isChatbotResponse: true,
+    authorId: event.authorId, authorName: event.authorName, isAutoResponse: true, skipSend: true,
+  }).then(() => deps.ui.recordChatbotAnsweredTalk({ ...event.talkData, id: event.talkId, authorId: event.authorId }, event.answers, event.outcome))
+    .catch((error) => console.warn('[unattended] finishing an answer failed:', error));
 }
 
 /** Mesh sessions over libp2p, falling back to the WebRTC session (the p2pNodeEnabled flag). */

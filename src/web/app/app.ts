@@ -196,7 +196,7 @@ import { getTalkIntakeFilters, setTalkIntakeFilters, setTalkIntakeFiltersOwner }
 import { P2PPresenceClient } from '../services/p2p-presence-client';
 import { P2PLocalNodeBridgeClient } from '../services/p2p-local-node-bridge-client';
 import type { GraphLinksPort, NearbyRuntimePort, PeerHostClient, PeerMeshPort } from '../../peer-host/client';
-import { createPeerHostClient, libp2pMeshSessions, peerHostEventHandler, peerHostIdentity } from './peer-host-events';
+import { createPeerHostClient, libp2pMeshSessions, peerHostEventHandler, peerHostIdentity, finishUnattendedAnswer, unattendedPolicy } from './peer-host-events';
 import { DomainCapabilityProbe } from '../services/domain-capability-probe';
 import { PEER_HOST_CAPABILITY } from '../../peer-host/protocol';
 import { WebMailboxClient } from '../services/web-mailbox-client';
@@ -3683,6 +3683,7 @@ export class IinPublicApp {
         pings: () => this.meshPingDiagnostics,
         nearbyCounts: (nearby, online, roomId) => { this.uiManager.setNearbyCount(nearby, roomId); this.uiManager.setNearbyOnline(online); },
         nearbyRoster: (members, entryUserIds) => this.applyNearbyRoster(members, entryUserIds),
+        unattendedAnswered: (event) => finishUnattendedAnswer(event, { submitter: this.responseSubmitEffects, chatbot: this.chatbotReplyEffects, ui: this.uiManager }),
       }),
       nearbyConfig: () => this.nearbyV3Config(),
       authoritativeDirectTalkDelivery: this.p2pRuntimeFlags.p2pDirectTalkDelivery,
@@ -3691,7 +3692,7 @@ export class IinPublicApp {
       ...(this.p2pRuntimeFlags.p2pNodeEnabled ? { createSession: libp2pMeshSessions({
         apiBase: () => this.getBackendApiBase(), gunService: this.gunService, ensureLibp2pNode: () => this.ensureContentLibp2pInitialized(),
       }) } : {}),
-    }, () => ({ countIdentity: this.nearbyCountIdentity, position: this.nearbyPosition(),
+    }, () => ({ countIdentity: this.nearbyCountIdentity, position: this.nearbyPosition(), unattended: unattendedPolicy(this.uiManager.getChatbotEnabled(), this.currentUser, this.roomTravelerIds),
       pinnedAttestorKeys: nearbyV3AttestorKeysFromManifest(BUNDLED_PROTOCOL_MANIFEST_HISTORY.at(-1)?.body.extensions ? { extensions: BUNDLED_PROTOCOL_MANIFEST_HISTORY.at(-1)!.body.extensions! } : null) }));
     if (this.protocolManifestController) this.peerHost.setProtocolManifestController(this.protocolManifestController);
     void this.startGraphLinks();
@@ -6422,7 +6423,6 @@ export class IinPublicApp {
     this.graphStorageWatch = setInterval(() => { void check(); }, 600_000);
   }
 
-  /** Someone answered my Talk over a graph link: the same ingest as a response frame's. */
   /**
    * Someone deleted their answer to my Talk (owner decision 2026-11-03: deletions propagate). The
    * core already dropped how I decided it (`ix/outcome`); a conversation that came through it is
@@ -8108,7 +8108,7 @@ export class IinPublicApp {
         if (this.deviceSyncTimer) clearInterval(this.deviceSyncTimer);
         this.deviceSyncTimer = undefined;
       },
-      leavePeerRoom: () => this.peerMeshService?.leaveRoom(),
+      leavePeerRoom: () => { if (this.peerHost?.where !== 'remote') this.peerMeshService?.leaveRoom(); }, // the node's stays (step 3)
       leaveChatroom: (roomId, userId) => this.chatroomService.leaveChatroom(roomId, userId),
       log: (message, error) => console.warn(`${message}:`, error),
     }).register();

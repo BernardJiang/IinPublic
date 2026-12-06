@@ -24,6 +24,7 @@ import { GraphLinkBridge } from '../web/services/graph-link-bridge';
 import { NearbyV3Runtime, type NearbyV3RosterMember } from '../web/services/nearby-v3-runtime';
 import { getOrCreateP2PSession } from '../web/services/p2p-webrtc-session';
 import type { NearbyRuntimePort, PeerHostClient } from './client';
+import type { UnattendedAnswered } from './unattended-talks';
 
 type CoreRequester = (request: CoreRequest) => Promise<any>;
 type KeyPair = { pub: string; priv: string; epub: string; epriv: string };
@@ -42,7 +43,9 @@ export type PeerHostEvent =
   | { type: 'nearby-counts'; nearby: number; online: number; scope: NearbyCardScope }
   /** A neighbor's protocol manifest changed what this device may do in the room. */
   | { type: 'manifest-compatibility' }
-  | { type: 'ping' | 'pong'; fromUserId: string };
+  | { type: 'ping' | 'pong'; fromUserId: string }
+  /** The node answered a Talk while no window was open; the window does its own part now. */
+  | UnattendedAnswered;
 
 export type PeerHostIdentity = { userId: string; stageName: string; pair: KeyPair };
 

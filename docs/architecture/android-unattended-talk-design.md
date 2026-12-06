@@ -251,8 +251,38 @@ Evidence: `node-peer-host.test.ts` (two devices, each a `RemotePeerHost` driving
 neighbor, a graph message crosses); phone-path 13 asserts the phone runs `remote` and the browser
 `local`, and Talks cross both ways; the phone-path suite runs in that mode.
 
-Not done yet: Talk intake, catch-up and the chatbot still run in the GUI on the node's events
-(step 3), so with no window the node carries links but does not answer; the node keeps its own
+#### Step 3: the node answers with no window
+
+- The node treats a gap of `IINPUBLIC_UNATTENDED_GRACE_MS` (default 30 s) with no `peer.events`
+  poll as no window. A window polls again within its 20 s wait, so only a closed or frozen one
+  leaves that gap. Every 2 s the node then takes the Talks still queued for the window
+  (`UnattendedTalks`, `src/peer-host/unattended-talks.ts`).
+- It applies the same rules as the window, from the same places:
+  - the intake policy the window sends with its settings (`unattended`: filters, contacts,
+    Travelers, age verification, chatbot on/off, location consent), checked by
+    `backgroundTalkPassesPolicy`;
+  - a block in either direction (hub block-status);
+  - the chatbot's answers from the device graph (`graph.chatbot`).
+
+  A Talk these rules refuse is declined (`graph.declineArrival`), as in the window. An answer is
+  committed and sent by the portable `ResponseSubmitEffects` (`response.commit`, then
+  `graph.answer`).
+- What only the window keeps waits for it: its exchange records, a conversation on a match, the
+  answered row. The node queues an `unattended-answered` event, and the window does its own part
+  with `skipSend` (the commit is repeated with the same response id and version; nothing is
+  sent again).
+- The page no longer leaves the peer room on unload when the node owns the host: the node stays
+  on the list and keeps answering.
+- Left for the window: a Talk the chatbot cannot answer yet (`wait`), a passed tag (`pass`), and
+  the strangers-per-minute budget.
+- Evidence: `unattended-talks.test.ts` (answer, decline by policy, block or age gate, keep, no
+  double answer) and phone-path 27 (J-AUTO-04). In phone-path 27, Alice's app is closed and Bob's
+  Talk is answered by her node's chatbot about 30 s later. Bob records the match, and Alice's
+  reopened app has the conversation.
+- Found while writing 27: a Talk created right before the app closes may not yet have its
+  self-answer in the graph. The node then keeps it for the window rather than answering.
+
+Not done yet: catch-up of what arrived while the node itself was off; the node keeps its own
 protocol manifest controller (bundled history, not the page's activated one); DM sessions stay in
 the page; no real-phone CPU, memory or battery numbers (step 4).
 

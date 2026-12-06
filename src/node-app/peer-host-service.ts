@@ -5,6 +5,7 @@
  * and Nearby commands, and long-polls `peer.events` for what happened, with its own cursor.
  */
 import fs from 'fs';
+import SEA from 'gun/sea';
 import path from 'path';
 import type { CoreRequest } from '../core/protocol';
 import { localPeerHostTestHooks, PeerHost, type PeerHostEvent, type PeerHostIdentity } from '../peer-host/peer-host';
@@ -23,7 +24,15 @@ import {
   PRODUCTION_PROTOCOL_MANIFEST_RUNTIME,
 } from '../shared/production-protocol-manifest';
 import type { NearbyV3Runtime } from '../web/services/nearby-v3-runtime';
+import { UnattendedTalks } from '../peer-host/unattended-talks';
 
+
+/**
+ * No `peer.events` poll for this long means no window: the node takes arriving Talks itself.
+ * A window polls again within ~20 s (its wait), so the gap is only a closed or frozen one.
+ */
+const UNATTENDED_GRACE_MS = Number(process.env.IINPUBLIC_UNATTENDED_GRACE_MS) || 30_000;
+const UNATTENDED_CHECK_MS = 2_000;
 
 /** Events kept for a GUI that is not polling (no window, or a frozen WebView). */
 const MAX_QUEUED_EVENTS = 5_000;
@@ -78,10 +87,74 @@ export class PeerHostService {
   private seq = 0;
   private waiters: Array<() => void> = [];
   private readonly epubs = new Map<string, string>();
+  private readonly unattended: UnattendedTalks;
+  private activePolls = 0;
+  private lastPollAt = 0;
+  private readonly unattendedTimer: ReturnType<typeof setInterval>;
+  private unattendedRunning = false;
+  private unattendedSince = 0;
   private readonly epoch = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
   constructor(private readonly options: PeerHostServiceOptions) {
     this.storage = fileStorage(path.join(options.dataDir, 'peer-host-storage.json'));
+    this.unattended = new UnattendedTalks({
+      core: (request) => this.options.core(request) as Promise<any>,
+      identity: () => this.identity,
+      policy: () => this.settings?.unattended ?? null,
+      sea: {
+        secret: (epub, pair) => (SEA as any).secret(epub, pair),
+        encrypt: (data, secret) => (SEA as any).encrypt(data, secret),
+        decrypt: (data, secret) => (SEA as any).decrypt(data, secret),
+      },
+      peerEpub: async (userId, hint) => hint || this.epubs.get(userId) || String((await this.publicUser(userId))?.epub || ''),
+      blocked: async (authorId) => {
+        const me = this.identity?.userId;
+        if (!me) return false;
+        try {
+          const response = await fetch(`${this.options.apiBase}/api/users/${encodeURIComponent(me)}/block-status/${encodeURIComponent(authorId)}`, { cache: 'no-store' });
+          return response.ok && !!((await response.json()) as { eitherBlocked?: boolean }).eitherBlocked;
+        } catch {
+          return false;
+        }
+      },
+      emit: (event) => this.push(event),
+      log: this.options.log ?? ((message) => console.warn(message)),
+    });
+    // Checked all along (it does nothing while no host runs); unref'd, so it never keeps a process up.
+    this.unattendedTimer = setInterval(() => { void this.takeUnattended(); }, UNATTENDED_CHECK_MS);
+    this.unattendedTimer.unref?.();
+  }
+
+  private log(message: string): void { (this.options.log ?? ((line: string) => console.warn(line)))(message); }
+
+  /** A window is following my events (polling now, or did so within the grace). */
+  attended(): boolean {
+    return this.activePolls > 0 || Date.now() - this.lastPollAt < UNATTENDED_GRACE_MS;
+  }
+
+  /** What the node did with Talks while no window was open (diagnostics and tests). */
+  unattendedStats(): UnattendedTalks['stats'] { return { ...this.unattended.stats }; }
+
+  /** With no window, the Talks still queued for it are taken in here. */
+  async takeUnattended(): Promise<void> {
+    if (this.attended()) { this.unattendedSince = 0; return; }
+    if (this.unattendedRunning || !this.host) return;
+    this.unattendedRunning = true;
+    try {
+      const talks = this.queue.filter((item) => item.event.type === 'graph' && item.event.event.type === 'talk');
+      if (!this.unattendedSince) {
+        this.unattendedSince = Date.now();
+        this.log(`[unattended] no window for ${Math.round(UNATTENDED_GRACE_MS / 1000)} s: the node takes arriving Talks (${talks.length} queued)`);
+      }
+      for (const item of talks) {
+        if (this.attended()) break;
+        const event = (item.event as Extract<PeerHostEvent, { type: 'graph' }>).event;
+        const outcome = await this.unattended.handle(event);
+        if (outcome !== 'skipped') this.log(`[unattended] ${outcome}: ${(event as { talkId?: string }).talkId ?? ''}`);
+      }
+    } finally {
+      this.unattendedRunning = false;
+    }
   }
 
   static readonly capability = PEER_HOST_CAPABILITY;
@@ -123,6 +196,7 @@ export class PeerHostService {
       });
       this.host = this.createHost();
       this.host.setProtocolManifestController(this.controller);
+      this.unattended.reset();
     }
     await this.host!.startGraphLinks();
     return this.state();
@@ -183,12 +257,19 @@ export class PeerHostService {
 
   private async events(ack: number | undefined, waitMs = 20_000): Promise<PeerHostEventsAnswer> {
     if (typeof ack === 'number' && ack <= this.seq) while (this.queue.length && this.queue[0]!.seq <= ack) this.queue.shift();
-    if (!this.queue.length && waitMs > 0) {
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(done, Math.min(waitMs, EVENTS_WAIT_MAX_MS));
-        function done() { clearTimeout(timer); resolve(); }
-        this.waiters.push(done);
-      });
+    this.activePolls += 1;
+    this.lastPollAt = Date.now();
+    try {
+      if (!this.queue.length && waitMs > 0) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(done, Math.min(waitMs, EVENTS_WAIT_MAX_MS));
+          function done() { clearTimeout(timer); resolve(); }
+          this.waiters.push(done);
+        });
+      }
+    } finally {
+      this.activePolls -= 1;
+      this.lastPollAt = Date.now();
     }
     return { events: this.queue.map((item) => item.event), seq: this.queue.at(-1)?.seq ?? this.seq, epoch: this.epoch, state: this.state() };
   }

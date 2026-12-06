@@ -83,9 +83,11 @@ its ID.
     on Node 18.20.4. **GUI as the node's client (owner 2026-12-06, step 1 done):** one `PeerHost`
     (mesh + links + Nearby) runs in the node behind the `peerHost` capability, the page drives it
     as `RemotePeerHost`; a browser runs the same `PeerHost` in its page. Phone-path passes in that
-    mode, including phone ↔ browser (13). Next: step 3 (Talk intake and chatbot on the node's
-    events, so it answers with no window), then real-phone numbers. See the design doc's "The GUI
-    as the node's client".
+    mode, including phone ↔ browser (13). **Step 3 done:** with no window polling for 30 s,
+    the node takes queued Talks itself (window's intake policy, block check, graph chatbot) and
+    answers; the window finishes its part on return (phone-path 27, J-AUTO-04). Next: step 4,
+    real-phone numbers (CPU, memory, battery, link timings). See the design doc's "The GUI as the
+    node's client".
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
     auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must
     not generate that alert. Recognized auto-answered legacy Talks, responses and discarded/blocked
