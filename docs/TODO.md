@@ -583,6 +583,69 @@ only when it receives an owner and product scope.
     hardware tokens, threshold/two-person approval, centralized monitoring, and formal external
     audit only when product scale, staffing, regulation, or measured threat level justifies their
     operating cost. OPEN-27 through OPEN-30 must not depend on these controls.
+12. **DEFERRED-12 — Deliberate Talk sending to contact groups (owner idea, 2026-12-05).** Explore
+    repurposing the Contacts-tab Broadcast action as **Send Talk to group**: select a Talk and a
+    specific group of contacts for an explicit send, especially for a Talk whose automatic
+    Broadcast is Off. Public Broadcast On Talks already go automatically to eligible Nearby/Place
+    recipients (§6.1a), so a second public-broadcast control is potentially confusing. Here
+    “manual” means the user deliberately chooses the Talk and audience; it does not change the
+    separate Auto/Manual answer-privacy setting.
+
+    **Existing behavior:** Contacts already offers a group-and-Talk picker; groups come from
+    contact relationship labels, custom labels and All. The selector currently includes both
+    public and Broadcast Off created/copied Talks that have not expired, excludes blocked contacts
+    from the resolved audience, and sends the selected Talk to that group. See
+    `src/web/ui/broadcast-controller.ts`, `src/shared/contact-groups.ts` and
+    `src/core/broadcast-selection.ts`. Group sends are already documented in spec §6.1b; this
+    proposal is an enhancement and clarification of that path, not a new implementation from zero.
+
+    **Explore before promotion:** Decide whether the picker should show only Broadcast Off Talks,
+    default to them while permitting an explicit public-Talk send to contacts outside the automatic
+    audience, or offer both with clear labels. Decide whether to support multiple groups or
+    individual exclusions, how membership changes after confirmation affect the recipient set,
+    and how a deliberate resend or an edited Talk should behave. Distinguish private **audience**
+    selection from answer privacy and from group chat; do not silently make the Talk public.
+    Review per-recipient encryption, blocked contacts, deduplication, retraction and delivery
+    status, including contacts outside the active room and unavailable peers. Follow the current
+    direct-link/offline rules (§31.9); do not promise mailbox or offline delivery without a
+    separate approved design. Align any background processing with REQ-MOBILE-BG-01–08.
+
+    **Acceptance when promoted:** The user can see the selected Talk and intended recipients
+    before confirming; the explicit send targets only eligible selected contacts, with no change
+    to the Talk's Broadcast On/Off state or automatic public exchange. Preserve contact-group
+    membership privacy, block and audience rules, and report actual outcomes without implying
+    delivery to unreachable peers. Test public and Broadcast Off Talks, overlapping groups,
+    excluded/blocked contacts, repeats and edits, and verify results on recipients as well as the
+    sender. Do not implement or alter the current control until this deferred feature is promoted.
+13. **DEFERRED-13 — Discoverable, editable starter Talks (owner idea, 2026-12-05).** Make it easier
+    to begin with a useful example and edit it into one's own Talk. Expand and improve discovery of
+    the existing template library with examples of Pair-tags, Flow, Survey and genuinely branching
+    Route Talks. Cover common social, activity, learning, community and practical-exchange needs;
+    proposed topics, sources and limitations are in `docs/design/starter-talk-catalog-research.md`.
+
+    **Existing behavior:** The app already has 11 editable templates in
+    `src/web/ui/talk-templates.ts`, accessible through Talks → Create talk → Start from a template,
+    plus separate starter tags and practice-contact Talks. The editor's Public checkbox currently
+    defaults on, and a starter-tag Like can teach the chatbot. The conditional empty-list shelf may
+    be hard to rediscover; evaluate and improve the existing entry points instead of adding a
+    competing library or presenting practice bots as real people.
+
+    **Owner's manual default:** A new Talk copied from a starter starts with Broadcast Off, and
+    answers saved through the starter experience start manual/not reusable by the chatbot. Each
+    respondent answers manually unless that respondent explicitly opts into auto-answering this
+    Talk. Sharing, automatic response and future answer reuse require separate explicit opt-ins;
+    none silently changes the others or global settings. Clarify how this interacts with the
+    current Tag Like behavior before implementation;
+    do not silently change existing starter tags, previously saved Talks or answer rules. A draft
+    or preview creates no answer/contact and sends nothing. A deliberate group send, if later
+    supported by DEFERRED-12, is an explicit audience choice rather than making the Talk public.
+
+    **When promoted:** Provide clear descriptions, previews and editable copies for all four
+    shapes; keep the library accessible after the first run and support English/Chinese. Validate
+    complete branches and decline paths, localization, copy/edit isolation, manual answer
+    persistence, explicit sharing/reuse, and no sends or chatbot learning on preview/cancel. Test
+    the journey with people unfamiliar with Talk types and use launch-community feedback before
+    treating U.S. activity statistics as local popularity. Deferred; no implementation is implied.
 
 ## Verification rules
 
