@@ -479,14 +479,52 @@ describe('NearbyOfflineService Wi-Fi-only fallback', () => {
     t.service.dispose();
   });
 
-  it('BLE presence takes precedence over the fallback', async () => {
+  it('a visible owner is tried before hosting a second group (Bluetooth-off phone, native-app/30 2026-12-04)', async () => {
     const t = setup();
     await t.service.start();
+    // This phone hears a non-hosting room peer (it would win the election) but not the host's
+    // record — only the host's bare Wi-Fi Direct sighting.
+    const emit = () => {
+      t.emitPeers([phone('aa:bb:cc:00:00:01', true)]);
+      t.emitBle(scopedBle({ id: 'ffffffffffff', canHost: true, joinByCredential: true, hostScore: 1, hosting: false }));
+    };
+    emit();
+    await t.tick();
+    expect(t.native.joined).toEqual([TEST_GROUP_CREDENTIALS]);
+    expect(t.native.created).toHaveLength(0);
+    t.service.dispose();
+  });
+
+  it('a phone waiting on the elected peer joins a visible owner instead of waiting forever', async () => {
+    const t = setup();
+    await t.service.start();
+    // The elected winner already joined the owner as a client, so its record never says hosting.
     t.emitPeers([phone('aa:bb:cc:00:00:01', true)]);
-    t.emitBle(scopedBle({ id: 'ffffffffffff', canHost: true, joinByCredential: true, hostScore: 1, hosting: false }));
+    t.emitBle(scopedBle({ id: '000000000000', canHost: true, joinByCredential: true, hostScore: 3, hosting: false }));
+    await t.tick();
+    expect(t.native.joined).toEqual([TEST_GROUP_CREDENTIALS]);
+    expect(t.native.created).toHaveLength(0);
+    t.service.dispose();
+  });
+
+  it('hosts after a visible owner refused both days\' credentials (not a room group)', async () => {
+    const t = setup();
+    await t.service.start();
+    const emit = () => {
+      t.emitPeers([phone('aa:bb:cc:00:00:01', true)]);
+      t.emitBle(scopedBle({ id: 'ffffffffffff', canHost: true, joinByCredential: true, hostScore: 1, hosting: false }));
+    };
+    for (let i = 0; i < 2; i += 1) {
+      emit();
+      await t.tick();
+      t.native.set({ state: 'failed', reason: 'join-timeout' });
+      await flush();
+      t.advance(25_000);
+    }
+    expect(t.native.joined).toHaveLength(2);
+    emit();
     await t.tick();
     expect(t.native.created).toEqual([TEST_GROUP_CREDENTIALS]);
-    expect(t.native.joined).toHaveLength(0);
     t.service.dispose();
   });
 });

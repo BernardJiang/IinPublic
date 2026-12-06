@@ -655,6 +655,13 @@ export class NearbyOfflineService {
         }
       }
     }
+    // An owner seen only as a bare Wi-Fi Direct sighting is not in the election (no record), so a
+    // phone that cannot hear the host's beacon or TXT — Bluetooth off, DNS-SD frames missed — would
+    // elect itself or wait on a peer that already joined that owner, and a second group forms that
+    // the first never hears (M10, native-app/30, 2026-12-04). Try the visible owner with the room's
+    // credentials first: only a room group accepts them, and a refused owner is cooled down, after
+    // which the election proceeds.
+    if ((plan.action === 'host' || plan.action === 'wait') && this.fallback(offline, this.opts.native.getState())) return;
     if (!mayForm) return;
     if (plan.action === 'host') {
       const credentials = this.currentCredentials();
