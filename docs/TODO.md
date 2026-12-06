@@ -311,7 +311,14 @@ its ID.
     BLE while the PH-1 had already joined the M10, joined the visible owner 15 s later through the
     new path (before: it waited). The "Bluetooth-off phone joins instead of hosting" order did not
     occur on the phones; it is covered by the unit test only. Two owners that both already have
-    clients still never merge.
+    clients now merge too (9ecb84c7): the owner that keeps hosting yields to a rival still there
+    after a minute (a rival that cannot hear us never leaves); unit tests only, not reproduced on
+    phones. Owners that see each other only as bare sightings (no record on either side) still
+    cannot tell which group is the room's.
+  - Phone path on the dev.codex merge + e2249144/9ecb84c7 (2026-12-06): 35 passed, 2 opt-in
+    mixed-version skips, shards 614/732/641 s (was ~525 s; Codex added phone-path/21 recovery
+    cases). The 2026-12-02 flakes (auto-exchange found no starter tag; offline-message direct
+    reconnect) did not recur; watch, do not chase.
   - Not fixed, by decision (2026-12-05): a reopen within ~1 s of a new user's first start takes
     ~1.8 s (0.4 s after a 3 s pause). `connectExchangeLog`'s snapshots read `local/…` souls that
     truly do not exist yet; each miss waits out `missWaitMs` (1.5 s, `core/graph-store.ts`), the
