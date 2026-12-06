@@ -12660,3 +12660,32 @@ soul fix. Android is no longer treated as an unshipped browser-profile stand-in.
   one cross-runtime match in a seven-node ring. The physical run passed in 5.0 minutes.
 - Physical WebView setup now supports deterministic serial-specific CDP attachment and removes
   accumulated high-volume test/Gun caches while retaining SEA custody and user preferences.
+
+## 2026-12-03 — Nearby startup cancellation
+
+Fixed stale Nearby startup completing after stop or identity change, including failed startup
+overlapping a pending stop. Three focused suites passed 23 tests; type and lint passed. Full
+qualification remains open; see `docs/architecture/architecture-improvements-todo.md`.
+
+## 2026-12-03 — Browser test reliability
+
+Removed the live-page dependency between separately scheduled Dealmaker tests by keeping the
+shared scenario together, surfaced broadcast errors, and stabilized the localized-message fixture.
+The four-user taxi test now budgets for its sequential bootstraps. Focused browser checks and a
+full local dirty-tree run passed; skips and unresolved intermittent causes are recorded in
+`docs/architecture/architecture-improvements-todo.md`.
+
+## 2026-12-04 — Live-page Nearby stop recovery
+
+Kept failed runtime cleanup retryable in its owning live page even if another page abandons the
+corresponding intent. Focused lifecycle and cross-page tests, worker and embedded-host checks,
+a real Nearby stop-failure journey and a full dirty-tree suite passed. Global desired-state
+ordering and closed-page recovery remain open in the architecture backlog.
+
+## 2026-12-03 — Partial journal write recovery
+
+Prevented a current host from claiming an orphan or mismatched intent after an incomplete command
+write, and wait for failed write batches to settle before a retry. Real Radisk and both browser
+worker modes passed restart tests, and embedded-node, mixed-version and full local suite checks
+passed. Older-host behavior, orphan retention and uncertain late-write availability remain open;
+see `docs/architecture/architecture-improvements-todo.md`.

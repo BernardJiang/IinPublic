@@ -7,6 +7,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 
+internal data class BackgroundDrainResult(
+    val processedIds: Set<String> = emptySet(),
+    val unansweredIds: Set<String> = emptySet(),
+)
+
 /** Native custody -> loopback embedded-node boundary for unattended Talk processing. */
 internal class BackgroundAgentCoordinator(
     context: Context,
@@ -24,10 +29,25 @@ internal class BackgroundAgentCoordinator(
         io.execute { runCatching { provision() } }
     }
 
-    fun drainBlocking(): Int {
-        if (!provision()) return 0
-        val response = request("POST", "/api/native/background-agent/drain", "{}") ?: return 0
-        return response.optJSONArray("events")?.length() ?: 0
+    fun drainBlocking(): BackgroundDrainResult {
+        if (!provision()) return BackgroundDrainResult()
+        val response = request("POST", "/api/native/background-agent/drain", "{}") ?: return BackgroundDrainResult()
+        val processed = mutableSetOf<String>()
+        val unanswered = mutableSetOf<String>()
+        val discarded = response.optJSONArray("discardedIds") ?: JSONArray()
+        for (index in 0 until discarded.length()) {
+            discarded.optString(index).takeIf { it.isNotBlank() }?.let(processed::add)
+        }
+        val events = response.optJSONArray("events") ?: return BackgroundDrainResult(processed)
+        for (index in 0 until events.length()) {
+            val event = events.optJSONObject(index) ?: continue
+            val envelopeId = event.optString("envelopeId").takeIf { it.isNotBlank() } ?: continue
+            val kind = event.optString("kind")
+            if (kind != "incoming-talk" && kind != "talk-response") continue
+            processed.add(envelopeId)
+            if (kind == "incoming-talk" && (event.optJSONArray("answers")?.length() ?: 0) == 0) unanswered.add(envelopeId)
+        }
+        return BackgroundDrainResult(processed, unanswered)
     }
 
     fun eventsBlocking(): String {

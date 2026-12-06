@@ -126,20 +126,39 @@ export function resolveBackgroundTalkAnswers(
   const contentId = computeTalkIdFromTalkData(talk);
   const template = config.chatbotTemplates[payload.talkId]
     || (contentId ? config.chatbotTemplates[contentId] : undefined);
-  if (Array.isArray(template?.answers) && template.answers.length > 0) {
-    return template.answers.map((answer: any) => ({
-      questionId: String(answer.questionId || ''),
-      answerId: String(answer.answerId || ''),
-      answerText: String(answer.answerText || ''),
-      ...(Array.isArray(answer.answerIds) ? { answerIds: answer.answerIds.map(String) } : {}),
-      mode: 'auto' as const,
-    })).filter((answer) => answer.questionId && answer.answerId);
-  }
-
   const questions: any[] = Array.isArray(talk.questions) ? talk.questions : [];
   if (questions.length === 0) return null;
+  // Older native snapshots may contain the object once emitted by the WebView. Treat
+  // malformed rules as unavailable; never invent an answer or strand the envelope.
+  const rules = Array.isArray(config.answerRules) ? config.answerRules : [];
+  const templateAnswers = Array.isArray(template?.answers) && template.answers.length > 0
+    ? template.answers as any[] : null;
+  const savedQuestions = Array.isArray((template?.talkData as any)?.questions)
+    ? (template!.talkData as any).questions as any[] : null;
+  const resolve = (question: any): ReturnType<typeof resolveQuestion> => {
+    if (!templateAnswers) return resolveQuestion(rules, question);
+    const savedQuestion = savedQuestions?.find((saved) => normalized(saved?.text) === normalized(question?.text));
+    if (savedQuestions && !savedQuestion) return null;
+    const answer = templateAnswers.find((item) => String(item?.questionId) === String(savedQuestion?.id ?? question?.id));
+    if (!answer) return null;
+    const ids = Array.isArray(answer.answerIds) && answer.answerIds.length ? answer.answerIds : [answer.answerId];
+    if (question?.answerSelectionMode !== 'multiple' && ids.length !== 1) return null;
+    const choices = ids.map((id: unknown) => {
+      if (!savedQuestion) return question.answers?.find((choice: any) => String(choice?.id) === String(id));
+      const savedChoice = savedQuestion.answers?.find((choice: any) => String(choice?.id) === String(id));
+      return savedChoice && question.answers?.find((choice: any) => normalized(choice?.text) === normalized(savedChoice.text));
+    });
+    if (choices.some((choice: any) => !choice?.id) || new Set(choices.map((choice: any) => String(choice.id))).size !== choices.length) return null;
+    const answerIds = choices.map((choice: any) => String(choice.id));
+    return {
+      answerId: answerIds[0]!,
+      answerText: choices.map((choice: any) => String(choice.text || '')).join(', '),
+      ...(question?.answerSelectionMode === 'multiple' ? { answerIds } : {}),
+      mode: 'auto',
+    };
+  };
   if (talk.type === 'survey') {
-    const survey = questions.map((question) => ({ question, resolved: resolveQuestion(config.answerRules, question) }));
+    const survey = questions.map((question) => ({ question, resolved: resolve(question) }));
     if (survey.some(({ resolved }) => !resolved)) return null;
     return survey.map(({ question, resolved }) => ({ questionId: String(question.id), ...resolved! }));
   }
@@ -151,7 +170,7 @@ export function resolveBackgroundTalkAnswers(
   const visit = (question: any, seen: Set<string>): boolean => {
     const questionId = String(question?.id || '');
     if (!questionId || seen.has(questionId)) return false;
-    const resolved = resolveQuestion(config.answerRules, question);
+    const resolved = resolve(question);
     if (!resolved) return false;
     output.push({ questionId, ...resolved });
     if (resolved.answerIds) return true;

@@ -20,6 +20,86 @@ owner or appropriate reviewers. Record findings and completion evidence in the c
 
 ## Implementation in progress (2026-11-29)
 
+- On 2026-12-04, a two-page test reproduced a Nearby recovery gap: after one page's stop failed,
+  a second page wanting Nearby running could abandon the stop intent, leaving the first page's
+  runtime uncleaned. The lifecycle now exposes its pending local stops, and the owning live page's
+  recovery drain retries them independently of the journal. It also retries cleanup after a
+  canceled start fails late or identity becomes unavailable; a new start waits for cleanup.
+  This does not establish global ordering for conflicting pages or recover an in-memory runtime
+  after its page is gone. The existing stale-stop abandonment behavior is unchanged.
+- Thirty focused unit tests, type and lint passed. Two actual browser pages using the shared worker
+  and elected dedicated worker each passed the conflicting-state test with simulated runtime
+  effects. An embedded-node host passed the corresponding two-adapter simulation, and a separate
+  real Nearby phone-path journey passed with an injected stop failure and peer rediscovery. These
+  are host phone-like nodes, not physical-phone measurements. Logs are
+  `/tmp/iinpublic-cross-page-final-workers-20261204.log` and
+  `/tmp/iinpublic-cross-page-final-phone-20261204.log`.
+- Full `npm run test:all` on the dirty tree based on `3df2e3da` passed in 28m02s: type, lint,
+  4,148 unit tests (15 skipped), light (353 passed, 22 skipped), stage-5, matrix, heavy staged,
+  mesh, cross-browser, isolated, mass and phone-path (35 passed, two mixed-version skips). Jest
+  reported a worker requiring forced exit. Logs and reports are in
+  `test-logs/run-20261204-134027-81175.kRQ7LK/`. The earlier run
+  `test-logs/run-20261204-133524-77423.wx3c0V/` was intentionally interrupted before completion.
+
+- On 2026-12-03, a focused test reproduced a partial-write bug: if intent writes succeeded but
+  the command record failed, a later shorter command using the same ID could make an extra old
+  intent claimable. Claims now require the committed ID/index and matching canonical effect
+  payload; a failed write batch settles before the command lane accepts another attempt. This
+  also blocks dispatch of an overwritten mismatched payload. Inert orphan records remain on disk,
+  and old hosts do not enforce the new checks. A late, uncertain storage write may still overwrite
+  a valid intent and prevent its recovery; this fix does not guarantee availability or repair.
+- Focused kernel and adapter tests passed 52 cases; the real Radisk restart integration passed both
+  the prior partial-write test and the new shorter-command/orphan test. Shared and dedicated worker
+  restart tests passed both cases. The embedded-node recovery journey and two opt-in mixed-version
+  journeys passed using current dirty build `b47a401c` plus the kernel change and the previously
+  built `fe650875` legacy test artifact (`/tmp/iinpublic-kernel-phone-20261203.log`). This covers
+  the tested upgrade/downgrade and peer exchange, not old-host enforcement of the new check.
+- Full `npm run test:all` on that dirty tree passed in 27m25s: type, lint, 4,142 unit tests
+  (15 skipped), light (351 passed, 22 skipped), stage-5, matrix, heavy staged, mesh,
+  cross-browser, isolated, mass and phone-path (34 passed, two mixed-version skips). Jest reported
+  a worker requiring forced exit. Logs and reports are in
+  `test-logs/run-20261203-224710-14190.xCZgHY/`. The test build was local and is not release
+  provenance or physical-device qualification. That run preceded the diagnostic addition below.
+- Aggregate diagnostics now count uncommitted and mismatched records within the bounded scan
+  without returning identifiers or payloads. A normal in-progress write can temporarily appear
+  uncommitted, and older hosts omit the new field. Focused kernel, adapter and Radisk tests passed
+  54 cases, type checking and lint passed, and both worker modes passed restart and diagnostic
+  checks. Embedded-node recovery and the same two mixed-version journeys passed again on the
+  final code (`/tmp/iinpublic-domain-diagnostics-phone.log`). The additional diagnostic change
+  has not had a separate full-suite run.
+
+- Full `npm run test:all` on 2026-12-03, on the dirty tree based on `70b1d729` including the
+  Nearby lifecycle and browser-test follow-ups, passed in 26m54s. Type and lint passed; Jest
+  passed 4,138 tests with 15 skipped and reported a worker needing forced exit. Light passed
+  349 with 22 skipped, stage-5 passed six, matrix passed one, heavy staged passed 12, and mesh,
+  cross-browser, isolated and mass passed. Phone-path passed 34 with two mixed-version skips.
+  Logs and reports are in `test-logs/run-20261203-215930-95490.8qwG49/`. This is a passing
+  local dirty-tree run, not immutable artifact provenance or physical-device qualification.
+  The preceding browser signed-chain and participant-name failures did not recur; their causes
+  remain unproven. Three isolated repeats each of the signed-chain and taxi cases passed.
+- The localized conversation fixture now observes its completed render before asynchronous live
+  conversation loading replaces it. The Dealmaker positive and buyer-regression halves share one
+  test because the latter needs the former's live pages; broadcast failures are no longer swallowed.
+  The taxi journey has a larger overall budget for its four sequential bootstraps while retaining
+  its bounded match checks. The combined Dealmaker, settings and 20-user cases passed focused
+  headless checks and the full run.
+
+- On 2026-12-03, a focused lifecycle reproduction showed that a stop during an in-flight
+  Nearby start could return a stale runtime and leave startup effects active after the stop.
+  Concurrent starts now share the in-flight start, and a stale or identity-changed completion
+  is cleaned up after any earlier stop. A failing start also waits for an in-flight stop before
+  cleaning up again. The lifecycle, Nearby wrapper and durable-action suites passed 23 tests;
+  type checking and lint passed. This does not establish cross-page desired-state ordering.
+- A full `npm run test:all` on a dirty tree based on `70b1d729`, with the successful-start
+  race fix but before the follow-up failing-start cleanup, ran for 31 minutes. Type, lint,
+  4,137 unit tests (15 skipped), matrix, mesh, cross-browser, isolated, mass and phone-path
+  passed; phone-path had 34 passes and two skips. Jest reported a worker requiring forced exit.
+  Light failed settings greeting and browser signed-chain tamper detection; stage-5 failed a
+  participant-name setup timeout; heavy staged failed two matching timeouts and a test that
+  referenced a prior test's page after the worker restarted. Logs and reports are in
+  `test-logs/run-20261203-204248-63327.7SrO4E/`. This is not a green full run, and it did not
+  test the final failing-start follow-up. Investigate failures and repeat qualification.
+
 - Full hybrid run at `b3a51695`: type, lint, 4,133 unit tests (15 skipped), all browser,
   cross-browser and mass phases passed. Phone-path had 32 passes, two skips and two failures:
   automatic-exchange setup found no starter tag, and the offline-message journey delivered and

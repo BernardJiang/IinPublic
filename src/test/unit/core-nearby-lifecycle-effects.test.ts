@@ -74,6 +74,76 @@ describe('NearbyLifecycleEffects', () => {
     expect(lifecycle.current()).toBeNull();
   });
 
+  it('stops again if an in-flight start completes after a stop', async () => {
+    let release!: () => void;
+    let entered!: () => void;
+    const enteredStart = new Promise<void>((resolve) => { entered = resolve; });
+    const blockedStart = new Promise<void>((resolve) => { release = resolve; });
+    let active = false;
+    const host = ports({
+      startRuntime: jest.fn(async () => { entered(); await blockedStart; active = true; }),
+      stopRuntime: jest.fn(() => { active = false; }),
+    });
+    const lifecycle = new NearbyLifecycleEffects(host);
+    const starting = lifecycle.start();
+    await enteredStart;
+    expect(lifecycle.start()).toBe(starting);
+    await lifecycle.stop();
+    release();
+    await expect(starting).resolves.toBeNull();
+    expect(active).toBe(false);
+    expect(host.stopRuntime).toHaveBeenCalledTimes(2);
+    expect(lifecycle.current()).toBeNull();
+    expect(lifecycle.state()).toBe('stopped');
+  });
+
+  it('cleans up if the identity changes while the runtime starts', async () => {
+    let identity = 'user-1';
+    let release!: () => void;
+    let entered!: () => void;
+    const enteredStart = new Promise<void>((resolve) => { entered = resolve; });
+    const blockedStart = new Promise<void>((resolve) => { release = resolve; });
+    const host = ports({
+      identityKey: () => identity,
+      startRuntime: async () => { entered(); await blockedStart; },
+    });
+    const lifecycle = new NearbyLifecycleEffects(host);
+    const starting = lifecycle.start();
+    await enteredStart;
+    identity = 'user-2';
+    release();
+    await expect(starting).resolves.toBeNull();
+    expect(host.stopRuntime).toHaveBeenCalledTimes(1);
+    expect(lifecycle.current()).toBeNull();
+    expect(lifecycle.state()).toBe('stopped');
+  });
+
+  it('cleans up after a failing start even when an earlier stop is still in flight', async () => {
+    let releaseStart!: () => void;
+    let releaseStop!: () => void;
+    let entered!: () => void;
+    const enteredStart = new Promise<void>((resolve) => { entered = resolve; });
+    const blockedStart = new Promise<void>((resolve) => { releaseStart = resolve; });
+    const blockedStop = new Promise<void>((resolve) => { releaseStop = resolve; });
+    let active = false;
+    const stopRuntime = jest.fn(() => { active = false; return blockedStop; });
+    const lifecycle = new NearbyLifecycleEffects(ports({
+      startRuntime: async () => { entered(); await blockedStart; active = true; throw new Error('start failed'); },
+      stopRuntime,
+    }));
+    const starting = lifecycle.start();
+    await enteredStart;
+    const stopping = lifecycle.stop();
+    releaseStart();
+    await Promise.resolve();
+    releaseStop();
+    await stopping;
+    await expect(starting).resolves.toBeNull();
+    expect(stopRuntime).toHaveBeenCalledTimes(2);
+    expect(active).toBe(false);
+    expect(lifecycle.state()).toBe('stopped');
+  });
+
   it('stops a running runtime idempotently', async () => {
     const host = ports();
     const lifecycle = new NearbyLifecycleEffects(host);

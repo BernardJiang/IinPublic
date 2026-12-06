@@ -72,6 +72,29 @@ describe('parallel Nearby journal', () => {
     expect((await core({ name: 'domain.diagnostics' })).states.abandoned).toBe(1);
   });
 
+  it('retries a live page’s failed stop even if another page abandons its journal intent', async () => {
+    const handle = createCoreHandler(memoryGraphStore());
+    const core: CoreRequester = (request) => handle(request);
+    const stop = jest.fn().mockRejectedValueOnce(new Error('radio busy')).mockResolvedValue(undefined);
+    const makeRuntime = (stopRuntime: () => Promise<void>) => new NearbyConnectivityRuntime({
+      core: () => core, identityKey: () => 'user', createRuntime: async () => ({}),
+      startRuntime: jest.fn(), stopRuntime, refreshRuntime: jest.fn(),
+    });
+    const first = makeRuntime(stop);
+    const second = makeRuntime(jest.fn().mockResolvedValue(undefined));
+    await first.start();
+    await second.start();
+    await until(async () => (await core({ name: 'domain.diagnostics' })).states.succeeded === 2);
+    await expect(first.stop()).rejects.toThrow('radio busy');
+    await until(async () => (await core({ name: 'domain.diagnostics' })).states.pending === 1);
+
+    await second.drain();
+    expect((await core({ name: 'domain.diagnostics' })).states.abandoned).toBe(1);
+    await first.drain();
+    expect(stop).toHaveBeenCalledTimes(2);
+    expect(first.state()).toBe('stopped');
+  });
+
   it('keeps an intent for another identity pending instead of discarding it', async () => {
     const handle = createCoreHandler(memoryGraphStore());
     const core: CoreRequester = (request) => handle(request);

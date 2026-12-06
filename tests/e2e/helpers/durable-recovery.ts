@@ -2,6 +2,7 @@ import { expect } from '@playwright/test';
 import { DurableMailboxTransport } from '../../../src/web/services/durable-mailbox-transport';
 import { DurableTalkDelivery, type TalkDeliveryInput } from '../../../src/web/services/durable-talk-delivery';
 import { DurableNearbyActions } from '../../../src/web/services/durable-nearby-actions';
+import { NearbyConnectivityRuntime } from '../../../src/web/services/nearby-connectivity-runtime';
 import type { Talk } from '../../../src/shared/types';
 import type { CoreRequester } from '../../../src/web/services/node-core-link';
 
@@ -14,6 +15,36 @@ function loseNextSuccessReceipt(core: CoreRequester): CoreRequester {
     }
     return core(value);
   }) as CoreRequester;
+}
+
+/** Two page-local runtimes share a host; only the page that owns a failed stop can clean it up. */
+export async function expectLiveNearbyStopRecovery(core: CoreRequester): Promise<void> {
+  const receipts: string[] = [];
+  const tracked = (async (request: any) => {
+    const result = await core(request);
+    if (request.name === 'domain.ack') receipts.push(request.receipt.outcome);
+    return result;
+  }) as CoreRequester;
+  let firstStops = 0;
+  let secondStops = 0;
+  const create = (stopRuntime: () => void) => new NearbyConnectivityRuntime({
+    core: () => tracked, identityKey: () => 'synthetic-user', createRuntime: async () => ({}),
+    startRuntime: () => undefined, stopRuntime, refreshRuntime: () => undefined,
+  });
+  const first = create(() => { firstStops += 1; if (firstStops === 1) throw new Error('synthetic stop failure'); });
+  const second = create(() => { secondStops += 1; });
+  await first.start();
+  await second.start();
+  await expect.poll(() => receipts.filter((outcome) => outcome === 'succeeded').length,
+    { timeout: 30_000 }).toBe(2);
+  await expect(first.stop()).rejects.toThrow('synthetic stop failure');
+  await expect.poll(() => receipts.includes('retry'), { timeout: 30_000 }).toBe(true);
+  await second.drain();
+  expect(receipts).toContain('abandoned');
+  await first.drain();
+  expect(firstStops).toBe(2);
+  expect(second.state()).toBe('running');
+  expect(secondStops).toBe(0);
 }
 
 /** A simulated accepting endpoint and a lost success receipt, against the supplied real host. */

@@ -22,7 +22,8 @@ export interface ChatbotReplyEffectsPorts {
   decide(params: ChatbotReplyParams): Promise<ChatbotDecisionWithAnswers>;
   recordPass(params: ChatbotReplyParams): void;
   resolveAnswers(params: ChatbotReplyParams, graphAnswers: any[] | null): Promise<any[] | null>;
-  submitAnswer(params: ChatbotReplyParams, answers: any[]): void;
+  /** False means the response was not accepted; an exception likewise leaves it unanswered. */
+  submitAnswer(params: ChatbotReplyParams, answers: any[]): void | boolean | Promise<void | boolean>;
   classifyOutcome(params: ChatbotReplyParams, answers: any[]): Promise<'match' | 'mismatch'>;
   recordAnswer(params: ChatbotReplyParams, answers: any[], outcome: 'match' | 'mismatch'): void;
   incomingRows(): Promise<Array<Record<string, any>>>;
@@ -142,7 +143,7 @@ export class ChatbotReplyEffects {
   async tryReply(params: ChatbotReplyParams, graphAnswers: any[] | null = null): Promise<boolean> {
     const answers = await this.ports.resolveAnswers(params, graphAnswers);
     if (!answers?.length || !this.ports.currentUserId()) return false;
-    this.ports.submitAnswer(params, answers);
+    if (await this.ports.submitAnswer(params, answers) === false) return false;
     const outcome = await this.ports.classifyOutcome(params, answers);
     this.ports.recordAnswer(params, answers, outcome);
     return true;

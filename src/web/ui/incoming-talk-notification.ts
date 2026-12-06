@@ -7,26 +7,39 @@ export type DisplayIncomingTalkDeps = {
   refreshTalksListIfActive: () => void;
 };
 
+export type IncomingTalkNotice = {
+  id: string;
+  title: string;
+  authorName: string;
+  type: string;
+  questionCount: number;
+  timestamp: string;
+  isOwnTalk: boolean;
+  fullTalk: any;
+  autoAnsweredByChatbot?: boolean;
+  silentUpdate?: boolean;
+};
+
+/** A predicted automatic answer can fail; surface the question when it does. */
+export async function notifyIfChatbotFailed(
+  reply: Promise<string>, notice: IncomingTalkNotice,
+  notify: (talk: IncomingTalkNotice) => void, log: (error: unknown) => void,
+): Promise<void> {
+  let failed: boolean;
+  try { failed = await reply === 'failed'; }
+  catch (error) { log(error); failed = true; }
+  if (failed && notice.autoAnsweredByChatbot && !notice.silentUpdate) {
+    notify({ ...notice, autoAnsweredByChatbot: false });
+  }
+}
+
 /**
  * Notifies of an incoming talk (unless it's the user's own) and flashes the author's member-list
  * icon; refreshes the Talks tab if it's currently active. Never auto-saves to `myTalks` — the
  * backend `incomingTalkClusters` index is relied on instead.
  */
 export function displayIncomingTalk(
-  talk: {
-    id: string;
-    title: string;
-    authorName: string;
-    type: string;
-    questionCount: number;
-    timestamp: string;
-    isOwnTalk: boolean;
-    fullTalk: any;
-    /** OPEN-42: the chatbot is answering it — say so instead of "New talk" (nothing to do). */
-    autoAnsweredByChatbot?: boolean;
-    /** OPEN-45: an in-place title/routing update of a talk already answered — no notice at all. */
-    silentUpdate?: boolean;
-  },
+  talk: IncomingTalkNotice,
   deps: DisplayIncomingTalkDeps,
 ): void {
   if (!talk.isOwnTalk && !talk.silentUpdate) {
@@ -35,7 +48,8 @@ export function displayIncomingTalk(
       { name: talk.authorName, title: talk.title },
     );
     deps.showNotification(message, 'info');
-    notifyNativeWhileHidden(message);
+    // Android should interrupt the user only when their answer is still needed.
+    if (!talk.autoAnsweredByChatbot) notifyNativeWhileHidden(message);
     const authorId = talk.fullTalk?.authorId;
     if (authorId) deps.flashMemberForNewTalk(authorId);
   }

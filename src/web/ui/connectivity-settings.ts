@@ -57,15 +57,20 @@ export function takeLegacyPrivacyMigration(): LegacyPrivacyMigration {
 }
 
 /**
- * The node stays up once the app has opened, so saved answers keep going out with the app in the
- * background. The Nearby mode only decides what the radios do; Off also stops answering.
+ * Nearby Off also disables the legacy background mailbox agent. The current graph chatbot and
+ * links still require their page-owned orchestration; this setting alone does not keep them alive.
  */
 export function backgroundTalkAgentEnabled(settings: Pick<ConnectivitySettings, 'nearbyMode'>): boolean {
   return settings.nearbyMode !== 'off';
 }
 
 export function defaultConnectivitySettings(): ConnectivitySettings {
-  return { version: 2, preset: 'automatic', nearbyMode: 'while-open', nearbyPrivacyMode: 'neighborhood', locationSource: 'resident', activeRoomSelection: 'manual', wifiOnlyForwarding: true, identityReveal: 'matches-only', freeFirst: true, directFirst: true, batteryAware: true, meteredPermission: 'wait-for-free', forwarding: { ...DEFAULT_FORWARDING_SETTINGS, wifiForwarding: true } };
+  // The Android service can keep discovery running after the Activity goes away. A saved
+  // choice still wins in loadConnectivitySettings; web and desktop retain their existing default.
+  const androidService = typeof window !== 'undefined' && typeof (window as unknown as {
+    IinPublicBackground?: { configure?: unknown };
+  }).IinPublicBackground?.configure === 'function';
+  return { version: 2, preset: 'automatic', nearbyMode: androidService ? 'always' : 'while-open', nearbyPrivacyMode: 'neighborhood', locationSource: 'resident', activeRoomSelection: 'manual', wifiOnlyForwarding: true, identityReveal: 'matches-only', freeFirst: true, directFirst: true, batteryAware: true, meteredPermission: 'wait-for-free', forwarding: { ...DEFAULT_FORWARDING_SETTINGS, wifiForwarding: true } };
 }
 
 /**

@@ -91,6 +91,18 @@ describe('ChatbotReplyEffects', () => {
     expect(host.recordAnswer).toHaveBeenCalledWith(params, answers, 'mismatch');
   });
 
+  it.each(['rejected', 'incomplete'] as const)('keeps an answer retryable when submission is %s', async (failure) => {
+    const host = ports({
+      submitAnswer: failure === 'rejected'
+        ? jest.fn(async () => { throw new Error('unavailable'); })
+        : jest.fn(async () => false),
+    });
+    const effects = new ChatbotReplyEffects(host);
+    await expect(effects.reply(params)).resolves.toBe('failed');
+    expect(effects.isHandled(params.talkId, params.authorId, params.talkData)).toBe(false);
+    expect(host.recordAnswer).not.toHaveBeenCalled();
+  });
+
   it('answers matching starter-tag senders from live host rows', async () => {
     const starter = { type: 'tag', tag: 'cats', questions: [{ id: 'q1', text: 'Cats?' }] };
     const identityKey = buildTalkIdentityKey(starter);

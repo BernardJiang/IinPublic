@@ -232,6 +232,7 @@ import type { CoreRequest } from '../../core/protocol';
 import type { CoreCollection } from '../../core/collections';
 import { decideIncomingTalk, talkExpiresAtMs } from '../../core/talk-intake';
 import { chatbotWillAct, decideChatbotReply, type ChatbotReplyDecision } from '../../core/chatbot-reply';
+import { notifyIfChatbotFailed } from '../ui/incoming-talk-notification';
 import { ChatbotReplyEffects } from '../../core/chatbot-reply-effects';
 import { ConversationProjectionEffects } from '../../core/conversation-projection-effects';
 import { ResponseIngestEffects } from '../../core/response-ingest-effects';
@@ -1087,8 +1088,8 @@ export class IinPublicApp {
         }
         return template?.answers ?? null;
       },
-      submitAnswer: ({ talkId, talkData, authorId, authorName }, answers) => {
-        void this.submitTalkResponsePairDirect({
+      submitAnswer: async ({ talkId, talkData, authorId, authorName }, answers) => {
+        const result = await this.responseSubmitEffects.submit({
           talkId,
           talkData,
           answers,
@@ -1097,6 +1098,7 @@ export class IinPublicApp {
           authorName,
           isAutoResponse: true,
         });
+        return result !== 'ignored' && result !== 'incomplete';
       },
       classifyOutcome: async ({ talkData }, answers) => checkIfMatch(
         talkData,
@@ -4029,7 +4031,7 @@ export class IinPublicApp {
     this.nativeBackgroundSyncRunning = true;
     // The chatbot answers from the device graph now (OPEN-106); the background mailbox agent
     // is given no rules of its own.
-    const answerRules = {};
+    const answerRules: never[] = [];
     const settings = loadConnectivitySettings();
     const myTalks = getMyTalks();
     const authoredTalks = Object.fromEntries(Object.entries(myTalks)
@@ -4082,7 +4084,10 @@ export class IinPublicApp {
       for (const event of events) {
         try {
           if (event?.kind === 'incoming-talk' && event.payload) {
-            const accepted = await this.handleMeshTalkBody(event.payload, { suppressAutoReply: true });
+            const accepted = await this.handleMeshTalkBody(event.payload, {
+              suppressAutoReply: true,
+              alreadyAutoAnswered: Array.isArray(event.answers) && event.answers.length > 0,
+            });
             if (accepted && Array.isArray(event.answers) && event.answers.length > 0) {
               const talkData = { ...event.payload.talkData, id: event.payload.talkId, authorId: event.payload.authorId };
               const outcome = checkIfMatch(talkData, event.answers) ? 'match' : 'mismatch';
@@ -4591,7 +4596,7 @@ export class IinPublicApp {
 
   private async handleMeshTalkBody(
     payload: P2PMeshTalkBodyPayload,
-    options: { suppressAutoReply?: boolean; graphArrival?: { omit?: string[] } } = {},
+    options: { suppressAutoReply?: boolean; alreadyAutoAnswered?: boolean; graphArrival?: { omit?: string[] } } = {},
   ): Promise<boolean> {
     if (!this.currentUser?.id || payload.authorId === this.currentUser.id) return false;
     const activeRoom = this.activeExchangeRoomController?.getActiveRoom();
@@ -4649,9 +4654,10 @@ export class IinPublicApp {
     // OPEN-45: same content already answered from this author → refresh that copy in place.
     const silentUpdate = applyTalkRevisionToAnsweredCopy(talkData, payload.authorId);
     const chatbotDecision = silentUpdate ? undefined : await this.chatbotReplyDecision(payload.talkId, talkData, payload.authorId);
-    this.uiManager.displayIncomingTalk({
+    const notice = {
       silentUpdate,
-      autoAnsweredByChatbot: !!chatbotDecision && chatbotWillAct(chatbotDecision),
+      autoAnsweredByChatbot: options.alreadyAutoAnswered === true
+        || (!options.suppressAutoReply && !!chatbotDecision && chatbotWillAct(chatbotDecision)),
       id: payload.talkId,
       title: String(payload.title || (talkData as any).title || 'Talk'),
       authorName: payload.authorName || 'Unknown',
@@ -4660,15 +4666,13 @@ export class IinPublicApp {
       timestamp: new Date().toISOString(),
       isOwnTalk: false,
       fullTalk: talkData,
-    });
+    };
+    this.uiManager.displayIncomingTalk(notice);
     if (!options.suppressAutoReply) {
-      void this.maybeAutoChatbotReplyToAnnouncer(
-        payload.talkId,
-        talkData,
-        payload.authorId,
-        payload.authorName || 'Unknown',
-        chatbotDecision,
-      );
+      void notifyIfChatbotFailed(this.chatbotReplyEffects.reply({
+        talkId: payload.talkId, talkData, authorId: payload.authorId, authorName: payload.authorName || 'Unknown',
+      }, chatbotDecision), notice, (talk) => this.uiManager.displayIncomingTalk(talk),
+      (error) => console.warn('🤖 Chatbot auto-reply failed:', error));
     }
     return true;
   }
@@ -5883,10 +5887,6 @@ export class IinPublicApp {
   }
 
   /**
-   * When chatbot is on and we have a saved template for this talk, reply once per announcer
-   * (e.g. Bob re-broadcasts the same talk Tom created — Jerry auto-replies on first receipt, not only on Gun replay).
-   */
-  /**
    * A starter interest tag decided on its Talks row: people who already sent me the same tag are
    * merged into that row, and the decision answered only the local starter. Their Talk arrived
    * while I was undecided, so the chatbot waited and gave up; now it knows my answer, so let it
@@ -5895,19 +5895,6 @@ export class IinPublicApp {
    */
   private async answerSendersOfStarterTag(starterTalk: any): Promise<void> {
     await this.chatbotReplyEffects.answerSendersOfStarterTag(starterTalk);
-  }
-
-  private async maybeAutoChatbotReplyToAnnouncer(
-    talkId: string,
-    talkData: any,
-    authorId: string,
-    authorName: string,
-    known?: ChatbotReplyDecision & { answers?: any[] | null },
-  ): Promise<void> {
-    await this.chatbotReplyEffects.reply(
-      { talkId, talkData, authorId, authorName },
-      known,
-    );
   }
 
   /** Load full talk for an incoming mesh/local announcement. */

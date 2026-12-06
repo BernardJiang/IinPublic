@@ -42,6 +42,64 @@ its ID.
 
 ## Active maintenance queue — website and Android first
 
+- [ ] **Android unattended node, Talk and IPFS services (existing D10; clarified 2026-12-05).**
+  Implement the authoritative requirements `docs/specs/iinpublic-technical-specifications.md`
+  §10.4 (REQ-MOBILE-BG-01–08), §6.1a, §25.4 and §31.1 D10. This is completion of existing
+  product direction, not an optional new feature. After the user starts the app,
+  the Android service and embedded Node/Gun should support automatic Talk exchange and saved-answer
+  chatbot processing when the app is off-screen or the screen is off. Eligible new peers should
+  receive the user's Broadcast On Talks without a tap; replies should be collected and persisted.
+  Notify the user only when an incoming question still needs their answer. The persistent Android
+  foreground-service status notification remains separate from actionable notifications. Respect
+  existing room, audience, block, consent and auto-answer settings; do not claim uninterrupted
+  delivery across Android force-stop, reboot, network loss or vendor power restrictions. The
+  implementation boundaries and sequence are in `docs/architecture/android-unattended-talk-design.md`.
+  The Android IPFS/Helia content service must also support its permitted pin, fetch and queued
+  transfer responsibilities without a runnable Activity or WebView (§10.4, REQ-MOBILE-BG-02).
+  - [ ] Integrate the current device-graph chatbot and versioned answer history instead of assuming
+    the legacy mailbox agent handles graph Talks. The legacy snapshot now sends an array, tolerates
+    old malformed rules and rejects incomplete saved templates; focused tests cover these fixes.
+    Legacy mailbox processing also stops after a changed session policy and separates journals by
+    user and SEA key; full native-custody/session binding and logout invalidation remain open.
+  - [ ] Move or provide host-owned peer discovery, eligible-peer catch-up, Talk delivery, reply
+    ingestion and retry scheduling so they work without a runnable WebView. Preserve at-least-once
+    delivery, deduplication, current room scope and sharing controls across restart and reconnect.
+    An encrypted host graph inbox and capture-before-ack primitive now have isolated filesystem
+    tests; they are not yet wired to a production graph owner or Android transport.
+    Fresh Android installs now default Nearby to `always`; saved off/while-open choices remain
+    unchanged. This enables discovery only and does not implement the service-owned graph links;
+    the current native checkpoint also expires after 20 minutes without a page refresh. Renew it
+    only from a valid service-owned session, and stop rather than advertising a stale room.
+  - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
+    auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must
+    not generate that alert. Recognized auto-answered legacy Talks, responses and discarded/blocked
+    legacy envelopes are now suppressed; unclassified mailbox arrivals still use the generic
+    fallback. A failed live chatbot submission now surfaces the question. Keep notification
+    permission and service-status behavior explicit.
+  - [ ] Implement and qualify the service-owned IPFS/Helia lifecycle and attachment availability
+    in the background, retaining lazy initialization when no content work or availability needs it.
+    Respect encryption, pinning, retraction and best-effort peer availability rules in §25.4.
+  - [ ] Add deterministic host and integration tests for saved/unknown/partial answers, peer join,
+    sleeping/closed WebView, duplicate and offline retry, process recreation, policy changes and
+    disabled notifications. Reintroduce current-architecture Android screen-off and process-death
+    qualification with receiver-side assertions; document device/version/latency and untested
+    force-stop, reboot and real-world battery restrictions. Do not reset physical devices without
+    the established availability preflight.
+
+- [ ] **OPEN-123 — Three useful recent-activity figures (owner priority, 2026-12-05).** Start
+  with the 80/20 product slice in `docs/design/iinpublic_talk_aggregation_todo.md`, rather than
+  waiting for a complete aggregation architecture: (1) a person's last interaction with me;
+  (2) on a Talk I sent, distinct known respondents and time of the latest received answer; and
+  (3) my most recent current answers with their Talk and answer time. Build from the existing
+  Gun.js device graph and save persisted figures or rebuildable indexes in Gun.js; do not add a
+  separate database or analytics datastore. Reuse current graph and statistics paths, show only
+  data the device knows, keep my private answers and derived statistics local, and distinguish
+  an interaction with me from someone's last online time. Do not count duplicate deliveries or
+  answer edits as extra people/current answers. Check actual timestamp and revision coverage and
+  show unknown or incomplete data honestly. This ordering is a hypothesis to validate with users,
+  not an asserted usage ranking. Keep advanced charts, arbitrary time-range analysis and general
+  aggregation infrastructure in DEFERRED-14 until useful evidence justifies them.
+
 - [ ] **Architecture reliability follow-on (2026-11-29).** Implement and qualify the promoted
   baseline, durable recovery, internal delivery-state and selective boundary work in
   `docs/architecture/architecture-improvements-todo.md` A–D. Starting baseline at `fe650875`
@@ -54,6 +112,22 @@ its ID.
   Follow-on work adds per-command concurrency protection, fair batch recovery and duplicate-envelope
   receiver coverage; a further full-suite run is in progress with isolated, retained reports.
   OPEN-103 migration and OPEN-12 runner provisioning remain separately gated.
+  On 2026-12-03 a Nearby start/stop race was fixed and focused checks passed. A full run on
+  the preceding version of that fix passed type, lint, 4,137 unit tests and phone-path (34 passed,
+  two skipped), but light, stage-5 and heavy staged failed; the final failing-start cleanup was
+  checked separately. See the architecture backlog and `test-logs/run-20261203-204248-63327.7SrO4E/`.
+  A subsequent full dirty-tree run passed on 2026-12-03, including those browser phases and
+  phone-path; see `test-logs/run-20261203-215930-95490.8qwG49/` and the architecture backlog
+  for skips, teardown warning and remaining compatibility/physical qualification.
+  The follow-on audit fixed a reproduced orphan-intent claim after partial journal writes;
+  focused real-host checks, opt-in mixed-version journeys and a full dirty-tree run passed.
+  A later aggregate-only diagnostic addition passed focused host and mixed-version checks; it
+  was not included in that full run. See `test-logs/run-20261203-224710-14190.xCZgHY/` and the
+  architecture backlog for limits.
+  On 2026-12-04 a reproduced cross-page Nearby stop-recovery gap was fixed for a still-live
+  owning page. Shared/dedicated worker, embedded-node and real Nearby phone-path checks passed,
+  followed by a passing full dirty-tree suite; see
+  `test-logs/run-20261204-134027-81175.kRQ7LK/` and the architecture backlog for remaining limits.
 
 - [ ] **OPEN-121 follow-on — Comprehensive end-to-end qualification (2026-11-29).** Extend the
   existing test-speed and coverage work below; this is not a claim that the earlier journeys are
@@ -579,6 +653,87 @@ only when it receives an owner and product scope.
     hardware tokens, threshold/two-person approval, centralized monitoring, and formal external
     audit only when product scale, staffing, regulation, or measured threat level justifies their
     operating cost. OPEN-27 through OPEN-30 must not depend on these controls.
+12. **DEFERRED-12 — Deliberate Talk sending to contact groups (owner idea, 2026-12-05).** Explore
+    repurposing the Contacts-tab Broadcast action as **Send Talk to group**: select a Talk and a
+    specific group of contacts for an explicit send, especially for a Talk whose automatic
+    Broadcast is Off. Public Broadcast On Talks already go automatically to eligible Nearby/Place
+    recipients (§6.1a), so a second public-broadcast control is potentially confusing. Here
+    “manual” means the user deliberately chooses the Talk and audience; it does not change the
+    separate Auto/Manual answer-privacy setting.
+
+    **Existing behavior:** Contacts already offers a group-and-Talk picker; groups come from
+    contact relationship labels, custom labels and All. The selector currently includes both
+    public and Broadcast Off created/copied Talks that have not expired, excludes blocked contacts
+    from the resolved audience, and sends the selected Talk to that group. See
+    `src/web/ui/broadcast-controller.ts`, `src/shared/contact-groups.ts` and
+    `src/core/broadcast-selection.ts`. Group sends are already documented in spec §6.1b; this
+    proposal is an enhancement and clarification of that path, not a new implementation from zero.
+
+    **Explore before promotion:** Decide whether the picker should show only Broadcast Off Talks,
+    default to them while permitting an explicit public-Talk send to contacts outside the automatic
+    audience, or offer both with clear labels. Decide whether to support multiple groups or
+    individual exclusions, how membership changes after confirmation affect the recipient set,
+    and how a deliberate resend or an edited Talk should behave. Distinguish private **audience**
+    selection from answer privacy and from group chat; do not silently make the Talk public.
+    Review per-recipient encryption, blocked contacts, deduplication, retraction and delivery
+    status, including contacts outside the active room and unavailable peers. Follow the current
+    direct-link/offline rules (§31.9); do not promise mailbox or offline delivery without a
+    separate approved design. Align any background processing with REQ-MOBILE-BG-01–08.
+
+    **Acceptance when promoted:** The user can see the selected Talk and intended recipients
+    before confirming; the explicit send targets only eligible selected contacts, with no change
+    to the Talk's Broadcast On/Off state or automatic public exchange. Preserve contact-group
+    membership privacy, block and audience rules, and report actual outcomes without implying
+    delivery to unreachable peers. Test public and Broadcast Off Talks, overlapping groups,
+    excluded/blocked contacts, repeats and edits, and verify results on recipients as well as the
+    sender. Do not implement or alter the current control until this deferred feature is promoted.
+13. **DEFERRED-13 — Discoverable, editable starter Talks (owner idea, 2026-12-05).** Make it easier
+    to begin with a useful example and edit it into one's own Talk. Expand and improve discovery of
+    the existing template library with examples of Pair-tags, Flow, Survey and genuinely branching
+    Route Talks. Cover common social, activity, learning, community and practical-exchange needs;
+    proposed topics, sources and limitations are in `docs/design/starter-talk-catalog-research.md`.
+
+    **Existing behavior:** The app already has 11 editable templates in
+    `src/web/ui/talk-templates.ts`, accessible through Talks → Create talk → Start from a template,
+    plus separate starter tags and practice-contact Talks. The editor's Public checkbox currently
+    defaults on, and a starter-tag Like can teach the chatbot. The conditional empty-list shelf may
+    be hard to rediscover; evaluate and improve the existing entry points instead of adding a
+    competing library or presenting practice bots as real people.
+
+    **Owner's manual default:** A new Talk copied from a starter starts with Broadcast Off, and
+    answers saved through the starter experience start manual/not reusable by the chatbot. Each
+    respondent answers manually unless that respondent explicitly opts into auto-answering this
+    Talk. Sharing, automatic response and future answer reuse require separate explicit opt-ins;
+    none silently changes the others or global settings. Clarify how this interacts with the
+    current Tag Like behavior before implementation;
+    do not silently change existing starter tags, previously saved Talks or answer rules. A draft
+    or preview creates no answer/contact and sends nothing. A deliberate group send, if later
+    supported by DEFERRED-12, is an explicit audience choice rather than making the Talk public.
+
+    **When promoted:** Provide clear descriptions, previews and editable copies for all four
+    shapes; keep the library accessible after the first run and support English/Chinese. Validate
+    complete branches and decline paths, localization, copy/edit isolation, manual answer
+    persistence, explicit sharing/reuse, and no sends or chatbot learning on preview/cancel. Test
+    the journey with people unfamiliar with Talk types and use launch-community feedback before
+    treating U.S. activity statistics as local popularity. Deferred; no implementation is implied.
+14. **DEFERRED-14 — Broader person, Talk and own-answer statistics over time (2026-12-05).**
+    The three initial product figures are promoted as OPEN-123; keep broader analytics deferred.
+    Explore further statistics and recent-activity views for people, Talks and the user's answers, with
+    explicit time windows and clear meanings for “most recent.” The source audit, example user
+    journeys, time/count/privacy contracts and open decisions are in
+    `docs/design/iinpublic_talk_aggregation_todo.md`. Existing local tag popularity, person
+    similarity, Talk statistics and graph-history projections must be audited and reused. All
+    persisted statistics and indexes belong in the existing Gun.js graph, without a separate
+    database or central analytics store; a count
+    of people who like a tag is not the same metric as a count of Talks containing it.
+
+    **Before promotion:** Confirm which interaction, Talk and answer events define recency; define
+    revision and distinct-respondent counts, observed versus peer-claimed time, local timezone and
+    late-event behavior. Keep private answers local, apply current authorization and block rules,
+    show locally available scope and incomplete history, and never imply a complete global view.
+    Check graph index/pagination limits and validate with synthetic multi-peer tests before using
+    an aggregate for chatbot decisions. This is research/deferred work, not a request to build a
+    central collector or a claim that the proposed views already exist.
 
 ## Verification rules
 

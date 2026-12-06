@@ -28,7 +28,7 @@ export function registerBackgroundAgentRoutes(
   });
   app.post('/api/native/background-agent/drain', async (req, res) => {
     if (!guard(req, res)) return;
-    try { res.json({ events: await agent.drain(), status: agent.status() }); }
+    try { res.json({ ...await agent.drainDetailed(), status: agent.status() }); }
     catch (error) { res.status(503).json({ error: (error as Error).message }); }
   });
   app.get('/api/native/background-agent/events', (req, res) => {

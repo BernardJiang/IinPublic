@@ -44,7 +44,7 @@ import java.util.concurrent.Executors
 internal class MailboxWatcher(
     private val context: Context,
     private val port: Int,
-    private val processBackground: () -> Int = { 0 },
+    private val processBackground: () -> BackgroundDrainResult = { BackgroundDrainResult() },
 ) {
     companion object {
         private const val PREFS = "iinpublic_mailbox_watch"
@@ -85,6 +85,10 @@ internal class MailboxWatcher(
 
         /** Ids worth remembering: what still exists now (drained ones fall away), bounded. */
         internal fun nextSeen(current: Collection<String>): Set<String> = current.toSet().take(MAX_SEEN).toSet()
+
+        /** Recognized automatic answers and responses are not unanswered-question alerts. */
+        internal fun notificationCount(fresh: Set<String>, processed: BackgroundDrainResult): Int =
+            ((fresh - processed.processedIds) + processed.unansweredIds).size
 
         /**
          * Posts (or replaces) the single "new activity" notification. Shared by the mailbox poll
@@ -201,12 +205,13 @@ internal class MailboxWatcher(
         }
         val seen = prefs.getStringSet(SEEN_PREF, emptySet()).orEmpty()
         val fresh = newIds(ids, seen)
-        val processed = if (ids.isNotEmpty() && !MainActivity.isInForeground) processBackground() else 0
+        val processed = if (ids.isNotEmpty() && !MainActivity.isInForeground) processBackground() else BackgroundDrainResult()
         prefs.edit().putStringSet(SEEN_PREF, nextSeen(ids)).apply()
         Log.i(TAG, "poll: ${ids.size} envelope(s), ${fresh.size} new, foreground=${MainActivity.isInForeground}")
         // In the foreground the page is live and handles everything itself.
-        if ((fresh.isEmpty() && processed == 0) || MainActivity.isInForeground) return
-        notifyNewActivity(if (processed > 0) processed else fresh.size)
+        if (MainActivity.isInForeground) return
+        val count = notificationCount(fresh, processed)
+        if (count > 0) notifyNewActivity(count)
     }
 
     /** OPEN-44: network-driven wake path; see the class comment. */

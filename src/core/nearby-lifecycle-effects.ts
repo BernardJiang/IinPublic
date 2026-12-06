@@ -36,6 +36,10 @@ export class NearbyLifecycleEffects<Runtime> {
     return this.runtime;
   }
 
+  hasPendingStops(): boolean {
+    return this.pendingStops.size > 0;
+  }
+
   private setState(state: NearbyLifecycleState): void {
     if (this.stateValue === state) return;
     this.stateValue = state;
@@ -59,8 +63,8 @@ export class NearbyLifecycleEffects<Runtime> {
   }
 
   start(): Promise<Runtime | null> {
-    if (this.runtime) return Promise.resolve(this.runtime);
     if (this.startPromise) return this.startPromise;
+    if (this.runtime) return Promise.resolve(this.runtime);
     const identityKey = this.ports.identityKey();
     if (!identityKey) return Promise.resolve(null);
     const generation = this.generation;
@@ -83,9 +87,22 @@ export class NearbyLifecycleEffects<Runtime> {
         try {
           await this.ports.startRuntime(runtime);
         } catch (error) {
-          this.runtime = null;
+          if (this.runtime === runtime) this.runtime = null;
+          // A concurrent stop can finish before a failing start finishes changing
+          // the runtime. Do not coalesce its cleanup with that earlier stop.
+          const stopping = this.stopPromises.get(runtime);
+          if (stopping) await stopping.catch(() => undefined);
           await this.stopRuntime(runtime);
           throw error;
+        }
+        if (generation !== this.generation || this.ports.identityKey() !== identityKey || this.runtime !== runtime) {
+          if (this.runtime === runtime) this.runtime = null;
+          // A stop may have run while startRuntime was still in flight. Wait for it,
+          // then stop again: startup may have reactivated the runtime afterwards.
+          const stopping = this.stopPromises.get(runtime);
+          if (stopping) await stopping;
+          await this.stopRuntime(runtime);
+          return null;
         }
         this.setState('running');
         return runtime;
