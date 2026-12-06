@@ -256,14 +256,17 @@ export function planOwnerConflict(input: {
   records: readonly NearbyRecord[];
   lanIds: ReadonlySet<string>;
   now: number;
-}): { action: 'keep' } | { action: 'yield'; record: NearbyRecord & { group: WifiDirectGroupCredentials } } {
+}): { action: 'keep'; rival?: NearbyRecord & { group: WifiDirectGroupCredentials } } | { action: 'yield'; record: NearbyRecord & { group: WifiDirectGroupCredentials } } {
   const owners = input.records
     .filter((record): record is NearbyRecord & { group: WifiDirectGroupCredentials } =>
       !!record.group && record.joinByCredential && record.id !== input.selfId
       && input.now - record.seenAt <= NEARBY_RECORD_TTL_MS && !input.lanIds.has(record.id))
     .sort((a, b) => a.id.localeCompare(b.id));
   const winner = owners[0];
-  return winner && winner.id.localeCompare(input.selfId) < 0 ? { action: 'yield', record: winner } : { action: 'keep' };
+  if (winner && winner.id.localeCompare(input.selfId) < 0) return { action: 'yield', record: winner };
+  // We keep hosting, but another room owner is still there: the caller yields to it anyway if it
+  // never leaves (it may not hear us — Bluetooth off, missed DNS-SD), so the groups still merge.
+  return winner ? { action: 'keep', rival: winner } : { action: 'keep' };
 }
 
 /**

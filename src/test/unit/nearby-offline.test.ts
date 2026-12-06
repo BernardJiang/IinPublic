@@ -229,6 +229,12 @@ describe('planOwnerConflict', () => {
     expect(decide(c, [owner(b), owner(a)])).toMatchObject({ action: 'yield', record: { id: a } });
   });
 
+  it('the owner that keeps names the rival it waits on, and none when alone', () => {
+    const a = '111111111111'; const b = '222222222222';
+    expect(decide(a, [owner(b)])).toMatchObject({ action: 'keep', rival: { id: b } });
+    expect(decide(a, [])).toEqual({ action: 'keep' });
+  });
+
   it('ignores host scores, non-owners, stale records, LAN phones and its own id', () => {
     const self = '555555555555';
     expect(decide(self, [owner('111111111111', { hostScore: 0 })]).action).toBe('yield');

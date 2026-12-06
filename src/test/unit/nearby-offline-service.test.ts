@@ -377,6 +377,47 @@ describe('NearbyOfflineService BLE presence', () => {
     t.service.dispose();
   });
 
+  it('the owner that keeps hosting yields after a minute to a rival that never leaves (it cannot hear us), even with clients', async () => {
+    const t = setup();
+    await t.service.start();
+    t.native.set({ state: 'owner', localIp: '192.168.49.1', clientCount: 2, ...TEST_GROUP_CREDENTIALS });
+    await flush();
+    const rival = () => t.emitBle(scopedBle({ id: 'ffffffffffff', canHost: true, joinByCredential: true, hostScore: 1, hosting: true }));
+    rival();
+    await t.tick();
+    t.advance(59_000);
+    rival();
+    await t.tick();
+    expect(t.native.left).toBe(0);
+    t.advance(1_000);
+    rival();
+    await t.tick();
+    expect(t.native.left).toBe(1);
+    t.advance(3_001);
+    rival();
+    await t.tick();
+    expect(t.native.joined).toEqual([TEST_GROUP_CREDENTIALS]);
+    t.service.dispose();
+  });
+
+  it('keeps hosting when the rival owner leaves within the minute', async () => {
+    const t = setup();
+    await t.service.start();
+    t.native.set({ state: 'owner', localIp: '192.168.49.1', clientCount: 1, ...TEST_GROUP_CREDENTIALS });
+    await flush();
+    t.emitBle(scopedBle({ id: 'ffffffffffff', canHost: true, joinByCredential: true, hostScore: 1, hosting: true }));
+    await t.tick();
+    t.advance(30_000);
+    // The rival left its group and is now an ordinary (joining) phone.
+    t.emitBle(scopedBle({ id: 'ffffffffffff', canHost: true, joinByCredential: true, hostScore: 1, hosting: false }));
+    await t.tick();
+    t.advance(40_000);
+    t.emitBle(scopedBle({ id: 'ffffffffffff', canHost: true, joinByCredential: true, hostScore: 1, hosting: false }));
+    await t.tick();
+    expect(t.native.left).toBe(0);
+    t.service.dispose();
+  });
+
   it('keeps its group through the day change and leaves it a day later (native-app/30, 2026-12-04)', async () => {
     const t = setup();
     t.native.set({ state: 'owner', networkName: TEST_GROUP_CREDENTIALS.networkName, clientCount: 1 });

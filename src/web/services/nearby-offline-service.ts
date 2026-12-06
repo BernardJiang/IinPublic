@@ -85,7 +85,7 @@ export type NearbyOfflineEvent =
   | { type: 'group'; state: WifiDirectNativeState['state']; localIp?: string; ownerIp?: string }
   | { type: 'wifi-direct'; active: boolean; reason?: string }
   | { type: 'stale-group-left'; networkName: string }
-  | { type: 'owner-yield'; to: string }
+  | { type: 'owner-yield'; to: string; unresolved?: true }
   | { type: 'stage'; stage: DiscoveryStage; lanNsd: boolean; bleScan: boolean; wifiDirectDiscovery: boolean };
 
 export type NearbyOfflineServiceOptions = {
@@ -141,6 +141,12 @@ const EMPTY_GROUP_TEARDOWN_MS = 3 * 60_000;
 const ONLINE_LEAVE_GROUP_MS = 60_000;
 /** A group owner whose fixed-credential join failed is not an IinPublic group (or out of range). */
 const FALLBACK_OWNER_COOLDOWN_MS = 5 * 60_000;
+/**
+ * The owner that keeps hosting in a conflict (lower id) waits this long for the other to leave; a
+ * rival that cannot hear us (Bluetooth off, DNS-SD missed) never would, so we yield to it instead
+ * and both groups end up as one. The loser normally leaves within a tick of hearing us.
+ */
+const OWNER_CONFLICT_UNRESOLVED_MS = 60_000;
 
 /**
  * OPEN-36 offline mode (see `src/shared/nearby-offline.ts`), driven by the staged
@@ -181,6 +187,8 @@ export class NearbyOfflineService {
   private joinedRecord: NearbyRecord | null = null;
   private relayAddress: string | null = null;
   private emptySince: number | null = null;
+  /** Since when we keep hosting while another room owner stays (`yieldToOtherOwner`). */
+  private ownerConflictSince: number | null = null;
   private lastPlan: OfflineGroupPlan | null = null;
   private singletonSince: number | null = null;
   private singletonProbeGroup = false;
@@ -751,8 +759,14 @@ export class NearbyOfflineService {
       lanIds: this.registry.lanIds(now),
       now,
     });
-    if (plan.action !== 'yield') return false;
-    this.opts.onEvent?.({ type: 'owner-yield', to: plan.record.id });
+    const to = plan.action === 'yield' ? plan.record : plan.rival;
+    if (!to) { this.ownerConflictSince = null; return false; }
+    if (plan.action === 'keep') {
+      this.ownerConflictSince ??= now;
+      if (now - this.ownerConflictSince < OWNER_CONFLICT_UNRESOLVED_MS) return false;
+    }
+    this.ownerConflictSince = null;
+    this.opts.onEvent?.({ type: 'owner-yield', to: to.id, ...(plan.action === 'keep' ? { unresolved: true } : {}) });
     this.emptySince = null;
     this.ownsGroup = false;
     this.singletonProbeGroup = false;
@@ -882,6 +896,7 @@ export class NearbyOfflineService {
       this.singletonProbeGroup = false;
       this.joinedRecord = null;
       this.emptySince = null;
+      this.ownerConflictSince = null;
       if (state.state === 'failed') {
         this.busyUntil = this.now() + GROUP_RETRY_MS;
         const address = this.fallbackJoinAddress;
