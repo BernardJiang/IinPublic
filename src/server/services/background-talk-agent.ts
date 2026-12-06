@@ -22,6 +22,7 @@ type SeaPair = { pub: string; priv: string; epub: string; epriv: string };
 type RemoteEnvelope = { id: string; ciphertext: string };
 const DISCARD_ENVELOPE = Symbol('discard-envelope');
 class StaleBackgroundSessionError extends Error {}
+export class StaleBackgroundPolicyError extends Error {}
 
 export type BackgroundTalkAgentStatus = {
   provisioned: boolean;
@@ -58,6 +59,20 @@ export class BackgroundTalkAgent {
     if (![pair.pub, pair.priv, pair.epub, pair.epriv].every((value) => typeof value === 'string' && value.length > 0)) {
       throw new Error('invalid SEA pair');
     }
+    if (config.publicKey !== undefined && config.publicKey !== pair.pub) {
+      // Native custody now holds another identity's keys than the policy was approved for. Stop
+      // the running session too: keeping it would go on answering under the previous snapshot.
+      this.stop();
+      throw new Error('background policy is for a different key');
+    }
+    if (config.revision !== undefined && (!Number.isSafeInteger(config.revision) || config.revision < 0)) {
+      throw new Error('invalid background policy revision');
+    }
+    const current = this.config;
+    if (current && this.pair?.pub === pair.pub && current.userId === config.userId.trim()
+      && current.revision !== undefined && config.revision !== undefined && config.revision < current.revision) {
+      throw new StaleBackgroundPolicyError('stale background policy revision');
+    }
     const identityChanged = !this.pair || this.config?.userId !== config.userId.trim() || (['pub', 'priv', 'epub', 'epriv'] as const)
       .some((key) => this.pair?.[key] !== pair[key]);
     const nextConfig: BackgroundTalkAgentConfig = {
@@ -89,11 +104,20 @@ export class BackgroundTalkAgent {
     await this.sessionReady;
   }
 
-  /** Erase this device: drop the person's keys, settings and events, and their journal file. */
-  async forget(): Promise<void> {
+  /**
+   * Drop the running session (keys and policy) without deleting the encrypted journal, so
+   * in-flight work sees a changed session and sends nothing more under it.
+   */
+  private stop(): void {
     this.pair = null;
     this.config = null;
     this.events = [];
+    this.identityGeneration += 1;
+  }
+
+  /** Erase this device: drop the person's keys, settings and events, and their journal file. */
+  async forget(): Promise<void> {
+    this.stop();
     await fs.rm(this.journalPath, { force: true });
   }
 

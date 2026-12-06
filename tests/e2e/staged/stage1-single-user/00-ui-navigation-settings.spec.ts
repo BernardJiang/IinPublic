@@ -783,6 +783,25 @@ test.describe('UI navigation and settings shell', () => {
     expect(result.elapsedMs).toBeLessThan(1000);
   });
 
+  test('the native background policy names its key and an increasing revision', async () => {
+    const p = page!;
+    const result = await p.evaluate(() => {
+      const win = window as any;
+      const sent: any[] = [];
+      win.IinPublicBackground = { configure: (json: string) => { sent.push(JSON.parse(json)); return true; } };
+      const app = win.__iinpublic_app.getApp();
+      app.syncNativeBackgroundAgent();
+      app.syncNativeBackgroundAgent();
+      return { sent, pub: app.currentUser?.pub, userId: app.currentUser?.id };
+    });
+    expect(result.sent.length).toBeGreaterThanOrEqual(2);
+    const [first, second] = result.sent.slice(-2);
+    expect(result.pub).toBeTruthy();
+    expect(first).toMatchObject({ userId: result.userId, publicKey: result.pub });
+    expect(Number.isSafeInteger(first.revision)).toBe(true);
+    expect(second.revision).toBeGreaterThan(first.revision);
+  });
+
   test('custom room creation opens the newly created room', async () => {
     const p = page!;
     const roomName = `Mesa College ${Date.now()}`;

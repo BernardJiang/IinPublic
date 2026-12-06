@@ -178,6 +178,13 @@ Jest forced a worker to exit. The partial-auto browser journey passed after the 
 refactor; an earlier edited-Talk browser run passed four cases. The full `test:all` run was
 interrupted in browser phases and is not a passing full-suite result.
 
+On 2026-12-06 the legacy policy snapshot gained `publicKey` and `revision`. The embedded node
+rejects a snapshot whose key differs from the custody pair (stopping the running session) and a
+lower revision for the same user and key; Android's store refuses the same stale write before it
+persists it; `IinPublicApp.logout()` sends a disabled snapshot first. This is the binding the
+host-owned session will reuse; the session, generation fencing of graph work and tombstone
+persistence for a future graph owner are not implemented.
+
 ## Android limits
 
 The app must start the foreground service from an allowed user-visible state and satisfy the

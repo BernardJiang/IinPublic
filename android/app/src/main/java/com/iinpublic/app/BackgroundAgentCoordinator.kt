@@ -7,6 +7,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 
+internal data class SnapshotKey(val userId: String, val publicKey: String, val revision: Long?)
+
 internal data class BackgroundDrainResult(
     val processedIds: Set<String> = emptySet(),
     val unansweredIds: Set<String> = emptySet(),
@@ -25,6 +27,8 @@ internal class BackgroundAgentCoordinator(
     fun configure(configJson: String) {
         val parsed = JSONObject(configJson)
         require(parsed.optInt("version") == 1) { "unsupported background config" }
+        val stored = runCatching { store.read()?.let(::JSONObject) }.getOrNull()
+        require(!isStaleSnapshot(snapshotKey(stored), snapshotKey(parsed))) { "stale background config revision" }
         require(store.write(parsed.toString())) { "background config commit failed" }
         io.execute { runCatching { provision() } }
     }
@@ -67,6 +71,26 @@ internal class BackgroundAgentCoordinator(
     } else {
         request("GET", "/api/native/background-agent/events", null)?.optJSONObject("status")?.toString()
             ?: JSONObject().put("provisioned", true).put("enabled", false).put("pendingEvents", 0).toString()
+    }
+
+    internal companion object {
+        /**
+         * A snapshot for the same user and key with a lower revision than the stored one is a
+         * delayed write; storing it would roll back a newer policy, room or Off on next start.
+         */
+        fun isStaleSnapshot(stored: SnapshotKey?, next: SnapshotKey?): Boolean {
+            if (stored?.revision == null || next?.revision == null) return false
+            if (stored.userId != next.userId || stored.publicKey != next.publicKey) return false
+            return next.revision < stored.revision
+        }
+
+        fun snapshotKey(json: JSONObject?): SnapshotKey? = json?.let {
+            SnapshotKey(
+                it.optString("userId"),
+                it.optString("publicKey"),
+                if (it.has("revision")) it.optLong("revision", -1L) else null,
+            )
+        }
     }
 
     private fun provision(): Boolean {

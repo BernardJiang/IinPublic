@@ -575,6 +575,7 @@ export class IinPublicApp {
   private mailboxDrainPromise: Promise<void> | null = null;
   private nativeBackgroundSyncQueued = false;
   private nativeBackgroundSyncRunning = false;
+  private nativeBackgroundRevision = 0;
   private nativeBackgroundReplayQueued = false;
   private nativeBackgroundReplayRunning = false;
   /**
@@ -4041,6 +4042,8 @@ export class IinPublicApp {
         version: 1,
         enabled: backgroundTalkAgentEnabled(settings),
         userId: this.currentUser.id,
+        ...(this.currentUser.pub ? { publicKey: this.currentUser.pub } : {}),
+        revision: this.nextNativeBackgroundRevision(),
         stageName: this.currentUser.stageName,
         activeRoomId: this.chatroomService.getCurrentChatroomId?.() || this.currentChatroomId || '',
         autoAnswerEnabled: this.uiManager.getChatbotEnabled(),
@@ -4061,6 +4064,42 @@ export class IinPublicApp {
         this.nativeBackgroundSyncQueued = false;
         queueMicrotask(() => this.syncNativeBackgroundAgent());
       }
+    }
+  }
+
+  /** Increasing across page reloads (clock-based), strictly increasing within one page. */
+  private nextNativeBackgroundRevision(): number {
+    this.nativeBackgroundRevision = Math.max(Date.now(), this.nativeBackgroundRevision + 1);
+    return this.nativeBackgroundRevision;
+  }
+
+  /**
+   * Before the page forgets the user, tell the native service the background policy is Off, so
+   * it stops answering for them while the app is off-screen. The newer revision wins over any
+   * snapshot still queued.
+   */
+  private disableNativeBackgroundAgent(): void {
+    const user = this.currentUser;
+    const bridge = (window as unknown as {
+      IinPublicBackground?: { configure?: (configJson: string) => boolean };
+    }).IinPublicBackground;
+    if (!user?.id || typeof bridge?.configure !== 'function') return;
+    try {
+      bridge.configure(JSON.stringify({
+        version: 1,
+        enabled: false,
+        userId: user.id,
+        ...(user.pub ? { publicKey: user.pub } : {}),
+        revision: this.nextNativeBackgroundRevision(),
+        stageName: user.stageName || '',
+        activeRoomId: '',
+        autoAnswerEnabled: false,
+        answerRules: [],
+        chatbotTemplates: {},
+        authoredTalks: {},
+      }));
+    } catch {
+      // Older native shells: nothing to disable.
     }
   }
 
@@ -8164,6 +8203,7 @@ export class IinPublicApp {
   public async logout(): Promise<void> {
     this.mapMatchView.reset();
     if (this.currentUser) {
+      this.disableNativeBackgroundAgent();
       await this.userService.setUserStatus(this.currentUser.id, 'offline');
       localStorage.removeItem('iinpublic_user_id');
       this.currentUser = undefined as any; // Type assertion for now

@@ -60,7 +60,13 @@ its ID.
     the legacy mailbox agent handles graph Talks. The legacy snapshot now sends an array, tolerates
     old malformed rules and rejects incomplete saved templates; focused tests cover these fixes.
     Legacy mailbox processing also stops after a changed session policy and separates journals by
-    user and SEA key; full native-custody/session binding and logout invalidation remain open.
+    user and SEA key. **2026-12-06:** the native policy snapshot now names its SEA public key and
+    an increasing revision; the node refuses a snapshot for another key (and stops the running
+    session) or a lower revision for the same identity, Android refuses to store a stale one, and
+    the page's `logout()` first sends a disabled snapshot (that method has no UI caller today;
+    Erase already wipes the agent). Tests: `background-talk-agent-service` (3 new),
+    `BackgroundAgentSnapshotTest` (JVM, 4), stage1/00 (page sends key + revision). Not on a phone
+    yet. Still open: the host-owned graph session itself (design step 1 onward).
   - [ ] Move or provide host-owned peer discovery, eligible-peer catch-up, Talk delivery, reply
     ingestion and retry scheduling so they work without a runnable WebView. Preserve at-least-once
     delivery, deduplication, current room scope and sharing controls across restart and reconnect.

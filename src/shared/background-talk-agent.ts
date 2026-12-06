@@ -19,6 +19,18 @@ export type BackgroundTalkAgentConfig = {
   version: 1;
   enabled: boolean;
   userId: string;
+  /**
+   * The SEA public key this policy was approved for. The node refuses the snapshot when native
+   * custody holds a different key, so a policy can never run under another identity's pair.
+   * Snapshots from older pages omit it.
+   */
+  publicKey?: string;
+  /**
+   * Increasing snapshot revision (the page uses its clock in ms). For the same identity, a lower
+   * revision than the one in force is stale and refused, so a delayed write cannot roll back a
+   * newer policy, room or Off. Snapshots from older pages omit it.
+   */
+  revision?: number;
   stageName: string;
   activeRoomId: string;
   autoAnswerEnabled: boolean;

@@ -373,4 +373,57 @@ describe('BackgroundTalkAgent encrypted mailbox cycle', () => {
     expect(relay).not.toHaveBeenCalled();
     expect(agent.listEvents()).toEqual([]);
   });
+
+  describe('policy snapshot binding (REQ-MOBILE-BG session)', () => {
+    const base = (): BackgroundTalkAgentConfig => ({
+      version: 1,
+      enabled: true,
+      userId: 'receiver',
+      stageName: 'Receiver',
+      activeRoomId: 'room-1',
+      autoAnswerEnabled: true,
+      answerRules: [],
+      chatbotTemplates: {},
+      authoredTalks: {},
+      intakeFilters,
+      ageVerified: true,
+    });
+
+    test('refuses a policy approved for another key and stops the running session', async () => {
+      const receiver = await SEA.pair();
+      const other = await SEA.pair();
+      const agent = new BackgroundTalkAgent('http://127.0.0.1:8088', path.join(directory, 'journal.sea'));
+      await agent.provision({ ...base(), publicKey: receiver.pub, revision: 1 }, receiver as any);
+      expect(agent.status()).toMatchObject({ provisioned: true, enabled: true });
+      await expect(agent.provision({ ...base(), publicKey: receiver.pub, revision: 2 }, other as any))
+        .rejects.toThrow('different key');
+      expect(agent.status()).toMatchObject({ provisioned: false, enabled: false });
+      global.fetch = jest.fn(async () => { throw new Error('no network after a refused key'); }) as typeof fetch;
+      await expect(agent.drainDetailed()).resolves.toEqual({ events: [], discardedIds: [] });
+    });
+
+    test('refuses a lower revision for the same identity and keeps the newer policy', async () => {
+      const receiver = await SEA.pair();
+      const agent = new BackgroundTalkAgent('http://127.0.0.1:8088', path.join(directory, 'journal.sea'));
+      await agent.provision({ ...base(), publicKey: receiver.pub, revision: 200, enabled: false }, receiver as any);
+      await expect(agent.provision({ ...base(), publicKey: receiver.pub, revision: 100 }, receiver as any))
+        .rejects.toThrow('stale');
+      expect(agent.status()).toMatchObject({ provisioned: true, enabled: false });
+      await agent.provision({ ...base(), publicKey: receiver.pub, revision: 200, enabled: false }, receiver as any);
+      await agent.provision({ ...base(), publicKey: receiver.pub, revision: 300 }, receiver as any);
+      expect(agent.status()).toMatchObject({ enabled: true });
+    });
+
+    test('a new identity may start at any revision; snapshots without key or revision still work', async () => {
+      const first = await SEA.pair();
+      const second = await SEA.pair();
+      const agent = new BackgroundTalkAgent('http://127.0.0.1:8088', path.join(directory, 'journal.sea'));
+      await agent.provision({ ...base(), publicKey: first.pub, revision: 500 }, first as any);
+      await agent.provision({ ...base(), userId: 'second', publicKey: second.pub, revision: 1 }, second as any);
+      expect(agent.status()).toMatchObject({ provisioned: true, userId: 'second' });
+      await agent.provision(base(), first as any);
+      expect(agent.status()).toMatchObject({ provisioned: true, userId: 'receiver' });
+      await expect(agent.provision({ ...base(), revision: -1 }, first as any)).rejects.toThrow('revision');
+    });
+  });
 });
