@@ -239,8 +239,21 @@ export const P2P_WEBRTC_RETRY_COOLDOWN_MS = 15_000;
  */
 export const P2P_SECURE_HANDSHAKE_TIMEOUT_MS = 15_000;
 
-/** HTTP signaling poll interval while the link is connected (600 ms otherwise). */
+/** HTTP signaling poll interval while a connect attempt is under way. */
+export const P2P_CONNECTING_SIGNAL_POLL_MS = 600;
+
+/** HTTP signaling poll interval otherwise: a connected link, or one whose peer left. */
 export const P2P_CONNECTED_SIGNAL_POLL_MS = 15_000;
+
+/**
+ * How often a session polls the hub's signaling relay in `state`. Only a connect attempt needs the
+ * fast rate. A link whose peer left stays 'failed' and keeps polling, so the peer's offer still
+ * reaches it when they come back (Gun pub/sub pushes it sooner) — but at 600 ms it polled forever:
+ * an always-open browser tab with ~28 dropped chats sent ~2.5 M hub requests a day (2026-12-05).
+ */
+export function signalPollIntervalMs(state: P2PConnectionState): number {
+  return state === 'connecting' ? P2P_CONNECTING_SIGNAL_POLL_MS : P2P_CONNECTED_SIGNAL_POLL_MS;
+}
 
 /**
  * Returns the ICE server list for `RTCPeerConnection`.
@@ -523,9 +536,10 @@ export class P2PConversationSession {
     this.signaling = new CompositeSignalingTransport([
       new GunPubSubSignaler(config.gun, config.localPub, config.otherPub, config.conversationId),
       // A connected link needs signaling only for a renegotiation, which Gun pub/sub pushes; the
-      // HTTP fallback slows down meanwhile. Each session polled every 600 ms forever, which on a
-      // phone is a request through the embedded node per link per 0.6 s (native-app/39).
-      new HttpRelaySignaler(config.apiBase, () => (this._state === 'connected' ? P2P_CONNECTED_SIGNAL_POLL_MS : 600)),
+      // HTTP fallback slows down meanwhile, and so does a link whose peer left (failed). Each
+      // session polled every 600 ms forever, which on a phone is a request through the embedded
+      // node per link per 0.6 s (native-app/39).
+      new HttpRelaySignaler(config.apiBase, () => signalPollIntervalMs(this._state)),
     ]);
   }
 
