@@ -123,6 +123,10 @@ export function createBroadcastController(deps: BroadcastControllerDeps) {
           <span>${deps.t('broadcastGroupPickGroup')}</span>
           <select id="broadcast-group-select" class="form-input" data-testid="broadcast-group-select">${groupOptions}</select>
         </label>
+        <details style="margin-top:8px;">
+          <summary>${deps.t('broadcastGroupAdditionalGroups')}</summary>
+          <div id="broadcast-group-additional" data-testid="broadcast-group-additional"></div>
+        </details>
         <label style="display:block;margin-top:10px;font-size:0.9em;">
           <span>${deps.t('broadcastGroupPickTalk')}</span>
           <select id="broadcast-group-talk-select" class="form-input" data-testid="broadcast-group-talk-select">${talkOptions}</select>
@@ -141,11 +145,15 @@ export function createBroadcastController(deps: BroadcastControllerDeps) {
     const talkSelect = modal.querySelector('#broadcast-group-talk-select') as HTMLSelectElement;
     const preview = modal.querySelector('#broadcast-group-preview') as HTMLElement;
     const recipients = modal.querySelector('#broadcast-group-recipients') as HTMLElement;
-    const eligibleUserIds = () => resolveContactGroupUserIds(
-      deps.getKnownPeople(),
-      groupSelect.value,
-      deps.getBlockedUserIds(),
-    ).filter((id) => id !== deps.getCurrentUserId());
+    const additionalGroups = modal.querySelector('#broadcast-group-additional') as HTMLElement;
+    const selectedGroupIds = new Set<string>();
+    const eligibleUserIds = () => {
+      const known = deps.getKnownPeople();
+      const blocked = deps.getBlockedUserIds();
+      const groupsToSend = [groupSelect.value, ...selectedGroupIds];
+      return [...new Set(groupsToSend.flatMap((id) => resolveContactGroupUserIds(known, id, blocked)))]
+        .filter((id) => id !== deps.getCurrentUserId());
+    };
     const excludedUserIds = new Set<string>();
     let previewedEligibleIds: string[] = [];
     const updateCount = () => {
@@ -172,10 +180,31 @@ export function createBroadcastController(deps: BroadcastControllerDeps) {
         return item;
       }));
     };
+    const renderAdditionalGroups = () => {
+      additionalGroups.replaceChildren(...groups.filter((group) => group.id !== groupSelect.value).map((group) => {
+        const label = document.createElement('label');
+        label.style.display = 'block';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.value = group.id;
+        checkbox.dataset.testid = 'broadcast-group-additional-option';
+        checkbox.checked = selectedGroupIds.has(group.id);
+        checkbox.addEventListener('change', () => {
+          if (checkbox.checked) selectedGroupIds.add(group.id);
+          else selectedGroupIds.delete(group.id);
+          updatePreview();
+        });
+        label.append(checkbox, document.createTextNode(` ${formatContactGroupLabel(group, deps.t)} (${group.memberCount})`));
+        return label;
+      }));
+    };
     groupSelect.addEventListener('change', () => {
       excludedUserIds.clear();
+      selectedGroupIds.clear();
+      renderAdditionalGroups();
       updatePreview();
     });
+    renderAdditionalGroups();
     updatePreview();
 
     let deactivate = () => {};

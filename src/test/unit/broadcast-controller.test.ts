@@ -199,6 +199,40 @@ describe('broadcast controller', () => {
     expect(document.querySelector('[data-testid="broadcast-group-preview"]')?.textContent).toBe('broadcastGroupPreview:1');
   });
 
+  it('combines groups once per person, honors blocks and keeps exclusions', () => {
+    const emit = jest.fn();
+    const controller = createBroadcastController(makeDeps({
+      getKnownPeople: () => [
+        { userId: 'both', labels: ['friend', 'coworker'], addedAt: new Date(0) },
+        { userId: 'friend', labels: ['friend'], addedAt: new Date(0) },
+        { userId: 'coworker', labels: ['coworker'], addedAt: new Date(0) },
+        { userId: 'blocked', labels: ['coworker'], addedAt: new Date(0) },
+      ],
+      getBlockedUserIds: () => ['blocked'],
+      emit,
+    }));
+    controller.showBroadcastToGroupDialog();
+    const group = document.querySelector<HTMLSelectElement>('[data-testid="broadcast-group-select"]')!;
+    group.value = 'friend';
+    group.dispatchEvent(new Event('change'));
+    const first = document.querySelector<HTMLInputElement>('[data-testid="broadcast-group-recipient"]')!;
+    first.click();
+    const extra = Array.from(document.querySelectorAll<HTMLInputElement>('[data-testid="broadcast-group-additional-option"]'))
+      .find((input) => input.value === 'coworker')!;
+    extra.click();
+    const rows = Array.from(document.querySelectorAll<HTMLInputElement>('[data-testid="broadcast-group-recipient"]'));
+    expect(rows).toHaveLength(3);
+    expect(rows[0]!.checked).toBe(false);
+    expect(document.querySelector('[data-testid="broadcast-group-preview"]')?.textContent).toBe('broadcastGroupPreview:2');
+    (document.querySelector('[data-testid="broadcast-group-confirm"]') as HTMLButtonElement).click();
+    expect(emit).toHaveBeenCalledWith('broadcastToContactGroup', {
+      talkId: 'talk-1', members: [
+        { userId: 'friend', stageName: 'friend' },
+        { userId: 'coworker', stageName: 'coworker' },
+      ],
+    });
+  });
+
   it('refuses a Talk that expires while the dialog is open and supports Escape', () => {
     let available = true;
     const emit = jest.fn();
