@@ -111,7 +111,9 @@ its ID.
     Respect encryption, pinning, retraction and best-effort peer availability rules in §25.4.
     **2026-12-07 (1.0.318):** Helia runs in the node (`content-node-service.ts`, store and pins on
     its disk, lazy unless something is pinned); the phone's page stores, fetches and unpins through
-    it and keeps the crypto. Unit tests: `node-content-service` (3). Real phones: native-app/49.
+    it and keeps the crypto. Unit tests: `node-content-service` (3). Real phones (1.0.321): native-app/49
+    passes P30→C10 and FRD→M10, Bob fetches Alice's file 1.6–1.8 s after her app closed (mDNS, no
+    multicast lock needed on these; libp2p 3 does not dial discovered peers, so the service does).
     Open: the DM DataChannel attachment request is still served by the page only.
   - [ ] Add deterministic host and integration tests for saved/unknown/partial answers, peer join,
     sleeping/closed WebView, duplicate and offline retry, process recreation, policy changes and

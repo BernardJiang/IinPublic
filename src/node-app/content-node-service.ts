@@ -115,6 +115,10 @@ export async function createNodeHelia(dir: string, discovery: ContentDiscovery):
     peerDiscovery,
     services,
   } as any);
+  // libp2p 3 only records peers it discovers; bitswap asks the peers it is connected to. Dial them.
+  (libp2p as any).addEventListener('peer:discovery', (event: any) => {
+    void (libp2p as any).dial(event.detail.id).catch(() => undefined);
+  });
   const helia = new Helia({
     libp2p: libp2p as any,
     blockstore: blockstore as any,

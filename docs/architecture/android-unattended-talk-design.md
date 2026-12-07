@@ -21,7 +21,8 @@ bootstrap peers, DHT only when `IINPUBLIC_P2P_DHT_ENABLED`; no WebRTC, UPnP, del
 or gateways. The page's `WebContentNodeService.useHost` sends store, fetch and unpin there and keeps
 encryption and decryption itself, so no key reaches the content service. Erase wipes the store. A
 browser still runs Helia in its page. Not done: the DM DataChannel that serves a matched peer's
-`requestAttachment` is still page-owned, so with no window only bitswap serves the block.
+`requestAttachment` is still page-owned, so with no window only bitswap serves the block. Checked on
+real phones (native-app/49, 1.0.321): P30→C10 and FRD→M10, 1.6–1.8 s from app closed to fetched.
 
 ## Current boundaries
 
