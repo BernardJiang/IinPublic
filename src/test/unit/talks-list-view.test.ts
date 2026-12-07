@@ -168,6 +168,17 @@ describe('displayTalksList', () => {
     expect(activity).toContain('talksLatestKnownReceivedPartial:');
   });
 
+  it('shows locally observed responder activity on an outgoing tag', () => {
+    installTalksDom();
+    localStorage.setItem('myTalks', JSON.stringify({
+      tag: { talkId: 'tag', title: 'Tennis', type: 'tag', role: 'created', timestamp: '2026-12-06T00:00:00Z' },
+    }));
+    renderFresh(makeDeps({ talkStatsMap: { tag: { responses: 1, matches: 1, ignores: 0, knownResponders: 1, unknownReceiptCount: 1 } } }));
+    const activity = document.querySelector('.talk-tag-out .talk-item-observed-activity')?.textContent;
+    expect(activity).toContain('talksKnownResponders:1');
+    expect(activity).toContain('talksLatestReceivedUnknown');
+  });
+
   it('keeps outgoing Talks visible when incoming completion and outcome filters are active', () => {
     installTalksDom();
     localStorage.setItem('myTalks', JSON.stringify({

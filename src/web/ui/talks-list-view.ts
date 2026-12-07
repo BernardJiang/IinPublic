@@ -557,6 +557,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                 }
                 const matchedNames = matchedPeople.map((p) => p.name);
                 const metrics = outMetrics(talkId);
+                const observedActivity = stats?.knownResponders === undefined ? '' : deps.tf('talksKnownResponders', { count: stats.knownResponders }) + (stats.latestObservedAt ? ` · ${deps.tf(stats.unknownReceiptCount ? 'talksLatestKnownReceivedPartial' : 'talksLatestKnownReceived', { date: new Date(stats.latestObservedAt).toLocaleString() })}` : stats.knownResponders > 0 ? ` · ${deps.t('talksLatestReceivedUnknown')}` : '');
                 const statsLine = stats || metrics.responses > 0
                   ? deps.tf('talksStats', {
                       responses: metrics.responses,
@@ -627,6 +628,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
         </label>
         ${pinButtonHtml(`out:${talkId}`)}
         ${passButtonHtml(true)}
+        <span class="talk-item-observed-activity talk-tag-observed-activity">${escapeHtml(observedActivity)}</span>
       </div>
     `;
                 }
@@ -657,7 +659,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           <span class="talk-item-status-summary" style="font-size:0.85em;color:#666;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(statsLine)} · ${escapeHtml(deps.formatTalkRelativeTime(new Date(talk.lastInteraction || 0)))}</span>
           ${talkGraphLinks(talkId, talk.title)}
         </div>
-        <div class="talk-item-observed-activity" style="font-size:0.82em;color:var(--text-secondary);">${stats?.knownResponders === undefined ? '' : escapeHtml(deps.tf('talksKnownResponders', { count: stats.knownResponders }) + (stats.latestObservedAt ? ` · ${deps.tf(stats.unknownReceiptCount ? 'talksLatestKnownReceivedPartial' : 'talksLatestKnownReceived', { date: new Date(stats.latestObservedAt).toLocaleString() })}` : stats.knownResponders > 0 ? ` · ${deps.t('talksLatestReceivedUnknown')}` : ''))}</div>
+        <div class="talk-item-observed-activity" style="font-size:0.82em;color:var(--text-secondary);">${escapeHtml(observedActivity)}</div>
         ${matchedLine}
         <div class="talk-item-details" data-talk-id="${talkId}" style="display:none;">
           ${roleBadge}

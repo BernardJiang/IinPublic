@@ -2791,6 +2791,10 @@ button.contacts-broadcast-icon-btn {
   color: var(--accent-text);
 }
 
+.talk-list-item.talk-tag-out:has(.talk-tag-observed-activity:not(:empty)) { flex-wrap: wrap; }
+.talk-tag-observed-activity:not(:empty) { flex-basis: 100%; font-size: 0.82em; color: var(--text-secondary); }
+.talk-tag-observed-activity:empty { display: none; }
+
 /* Starter tags (OPEN-87): an icon heading per group, its tags indented below it. */
 .starter-tag-group-heading {
   margin: 14px 0 4px;

@@ -85,8 +85,9 @@ apply. Plans also contain requirements and acceptance checks for existing behavi
   timestamps for old records. Focused tests, two-user Contacts and three-user survey journeys
   passed; the latter journeys logged device-core-closed teardown errors. An expandable Me list
   now shows up to 50 current answers by Talk, deduplicated by Talk and ordered by known answer
-  time; the three-browser survey journey passed. Tag presentation, broader validation and
-  performance qualification remain open.
+  time; the three-browser survey journey passed. Outgoing Tags now display the same locally known
+  respondent count and observed-time qualifications as other Talks; its focused rendering test
+  passed. Broader validation and performance qualification remain open.
 
 ### Paused feature and qualification
 
