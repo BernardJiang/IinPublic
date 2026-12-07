@@ -309,7 +309,7 @@ What it shows:
   on links that are already up: per minute ~2,000 `p2p-signal` Gun reads and writes, and 31–48
   `GET /api/p2p/signaling-relay` (~1 MB). With 2 connected neighbors, the 15 s connected poll
   rate gives ~8. Each relay answer returns every stored frame for the pair (local and hub,
-  no cursor); the phone drops them by nonce. Open: OPEN-123 (below).
+  no cursor); the phone drops them by nonce. Open: OPEN-124 (below).
 - The PH-1's page stopped answering during the 1.0.309 idle window. The 1.0.310 run had no
   repeat.
 
@@ -322,10 +322,21 @@ later, most of it app start-up.
 Evidence: `test-results/android-measurements/hub-lan-2026-12-06T23-44-25-613Z.json` (1.0.309) and
 `hub-lan-2026-12-07T00-18-43-179Z.json` (1.0.310, with node and page profiles).
 
-**OPEN-123 (idle signalling churn):** find why a node polls the signalling relay 4–6 times more
-often than its connected links need. Then give the relay a cursor (or drop a pair's frames once
-its link is confirmed), so a poll does not return and re-check every old frame. Measure idle CPU
-again afterwards.
+**OPEN-124 (idle signalling churn), found 2026-12-06 (1.0.311 diagnostic build):** the extra
+polls are not a leaked polling loop on a connected link. A per-loop count in the node, on four
+idle phones, showed 3–12 signalling loops started per 30 s, most living one to three 600 ms polls:
+links being opened again and again. The node logs show why: Nearby gossip swaps with one random
+list member every 30 s, a link stays warm only 30 s, so nearly every swap paid for a knock, a new
+WebRTC connect (fast 600 ms relay polls while connecting) and, now and then, a 10 s timeout. On the
+phone path (one browser peer, no swaps due) the connected rate was the expected 4 polls a minute.
+Fix: idle gossip backs off (docs/design/nearby-and-place-chatrooms.md "Gossip"): a swap that
+changes nobody doubles the period, capped by card lifetime and list size (100 s for four people).
+Unit test: 60 → at most 20 swaps in 30 idle minutes, nobody expires. Still open: measure idle CPU on
+the phones again; the relay returning every stored frame (no cursor) is a smaller cost.
+
+The M10 (Android 16) app died twice in the foreground during these runs: SIGSEGV on the render
+thread in `libhwui` `FunctorDrawable::syncFunctor` (WebView 158.0.8127.92), not in app code. The
+M10 now uses WebView Dev 161.0.8198.0.
 
 ## Not measured yet
 

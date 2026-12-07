@@ -836,6 +836,13 @@ Every gossip period (30 s in the model), each phone swaps cards with one person 
    much older copy of, ranked the way the other would rank them.
 4. Merge, verify signatures, keep the freshest copy, drop expired cards, keep the top `C`.
 
+While nothing changes, the period stretches (OPEN-124, 2026-12-06): each swap that adds or drops
+nobody doubles the time to my next one. The cap leaves a reissued card about three spreading rounds
+per doubling of the list before it expires (card lifetime / (3 · ⌈log₂(n+1)⌉), at most 5 minutes,
+never below the regular period): 100 s for 4 people, 150 s for 2, the regular 30 s for a full
+list. Someone new or gone, my own card changing, or a move goes back to the regular period at once.
+On phones each swap opens a WebRTC link, so idle swaps every 30 s cost a knock and connect each.
+
 A card nobody refreshes expires after 30 periods (15 minutes). A swap that gets no answer is asked
 once more at once (a link may still be opening), and a second silence removes that person; only a
 newer card of theirs brings them back. A link that cannot be opened (a delivery gives up) is no

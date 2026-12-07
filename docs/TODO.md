@@ -87,8 +87,9 @@ its ID.
     the node takes queued Talks itself (window's intake policy, block check, graph chatbot) and
     answers; the window finishes its part on return (phone-path 27, J-AUTO-04). **Step 4 done
     (1.0.310, four phones):** delivery as before, 0 lost; J-AUTO-04 passes on real phones
-    (native-app/48). Idle CPU is up (C10 383 s / 15 min vs 174–279): signalling churn on
-    connected links, **OPEN-123** in docs/testing/android-transport-measurements.md. Open: the
+    (native-app/48). Idle CPU is up (C10 383 s / 15 min vs 174–279): **OPEN-124**, idle Nearby
+    swaps every 30 s each opened a new WebRTC link; idle gossip now backs off (2026-12-06), phone
+    re-measure pending (docs/testing/android-transport-measurements.md). Open: the
     `unattended-answered` note lives only in the node's memory, so a node restart before the app
     returns loses the app's part. See the design doc's "The GUI as the node's client".
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
