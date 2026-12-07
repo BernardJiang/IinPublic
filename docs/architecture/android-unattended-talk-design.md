@@ -282,9 +282,9 @@ neighbor, a graph message crosses); phone-path 13 asserts the phone runs `remote
 - Found while writing 27: a Talk created right before the app closes may not yet have its
   self-answer in the graph. The node then keeps it for the window rather than answering.
 
-Not done yet: catch-up of what arrived while the node itself was off; the node keeps its own
+Not done yet: the `unattended-answered` note is kept only in the node's memory (a node restart before the app returns loses the app's part of that answer: records and conversation); catch-up of what arrived while the node itself was off; idle signalling churn (OPEN-123); the node keeps its own
 protocol manifest controller (bundled history, not the page's activated one); DM sessions stay in
-the page; no real-phone CPU, memory or battery numbers (step 4).
+the page; real-phone numbers are in docs/testing/android-transport-measurements.md (2026-12-06, step 4).
 
 ## Android limits
 

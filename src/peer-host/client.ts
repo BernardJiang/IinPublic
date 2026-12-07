@@ -224,6 +224,7 @@ export class RemotePeerHost implements PeerHostClient {
       reconnect: (userId, timeoutMs) => call({ method: 'testReconnect', args: [userId, timeoutMs] }),
       gossipNow: () => call({ method: 'nearbyGossipNow', args: [] }),
       nearbyDiagnostics: () => call({ method: 'nearbyDiagnostics', args: [] }),
+      meshDiagnostics: () => call({ method: 'testMeshDiagnostics', args: [] }),
     };
   }
 

@@ -77,6 +77,7 @@ export type PeerHostCall =
   /** e2e only: a neighbor's secure session, and rebuilding its link. */
   | { method: 'testSession'; args: [userId: string] }
   | { method: 'testReconnect'; args: [userId: string, timeoutMs: number] }
+  | { method: 'testMeshDiagnostics'; args: [] }
   | { method: 'nearbyHubStats'; args: [bounds?: NearbyStatsBounds] }
   | { method: 'nearbyMeetNewPeople'; args: [] }
   | { method: 'nearbyBackToFirstGroup'; args: [] };

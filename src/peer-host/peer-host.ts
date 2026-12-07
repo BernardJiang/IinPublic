@@ -82,9 +82,12 @@ export type PeerHostNearbyOptions = {
 /** What e2e journeys inspect and drive on a peer host, wherever it runs (`window.__iinpublic_peer_test`). */
 export type PeerHostTestHooks = {
   session(userId: string): Promise<{ id: string; confirmed: boolean; initiator: boolean } | null>;
-  reconnect(userId: string, timeoutMs: number): Promise<{ ok: boolean; ms: number; initiator: boolean; error?: string }>;
+  /** A fresh connection to this neighbor, with the candidate types it ended on. */
+  reconnect(userId: string, timeoutMs: number): Promise<{ ok: boolean; ms: number; initiator: boolean; error?: string; local?: string; remote?: string }>;
   gossipNow(): Promise<void>;
   nearbyDiagnostics(): Promise<Record<string, unknown> | null>;
+  /** The mesh's frame and byte counters and forwarding state. */
+  meshDiagnostics(): Promise<Record<string, unknown> | null>;
 };
 
 /** The test hooks of a peer host in this process (the page's, or the node's for `peer.call`). */
@@ -102,13 +105,16 @@ export function localPeerHostTestHooks(host: PeerHost): PeerHostTestHooks {
       if (!session) return { ok: false, ms: 0, initiator: false, error: 'no session' };
       try {
         await session.reconnect(timeoutMs);
-        return { ok: true, ms: Date.now() - started, initiator: session.isInitiator === true };
+        const ms = Date.now() - started;
+        const pair = await session.getSelectedCandidatePair?.().catch?.(() => null);
+        return { ok: true, ms, initiator: session.isInitiator === true, ...(pair?.localType ? { local: String(pair.localType) } : {}), ...(pair?.remoteType ? { remote: String(pair.remoteType) } : {}) };
       } catch (error) {
         return { ok: false, ms: Date.now() - started, initiator: session.isInitiator === true, error: String(error) };
       }
     },
     gossipNow: async () => { await host.nearby?.service.gossipNow(); },
     nearbyDiagnostics: async () => host.nearby?.diagnostics() ?? null,
+    meshDiagnostics: async () => ({ ...(host.mesh as any).getDiagnostics?.(), forwarding: host.mesh.getForwardingDiagnostics() }),
   };
 }
 

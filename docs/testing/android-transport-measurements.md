@@ -275,6 +275,58 @@ Local evidence: `test-results/four-phone-2026-10-28/four-phone-nearby-evidence.j
 `ring-handshake-trace` run was interrupted by P30 USB disconnection and is not a qualification run.
 The production discovery timers and mesh ACK timeout remain unchanged.
 
+## 2026-12-06, builds 1.0.309–1.0.310 (the node owns the mesh, step 4)
+
+The first four-phone run since the embedded node took over the peer mesh, WebRTC (werift), graph
+links and Nearby from the page. It ran in `hub-lan` mode on the PRITOM M10 (Android 16), C10
+(Android 14), PH-1 (Android 10) and Honor FRD-L04 (Android 7), with the debug Nearby capacity of
+3, so each phone kept 2 neighbors. Spec 39 now reads link state, reconnects and mesh counters
+through the peer host's test hooks (`__iinpublic_peer_test`); on 1.0.309 it still read the page's
+mesh, so those numbers were empty there.
+
+| Metric | 1.0.309 | 1.0.310 (profiled) |
+|---|---|---|
+| Ready after launch | 32–46 s | 33 s (M10) |
+| Every phone lists everyone / LAN NSD all | 0.89 s / 0.92 s | 1.15 s / 1.20 s |
+| Every neighbor pair has a confirmed encrypted link | (not read) | 5.3 s |
+| Fresh connection p50 / max (all host ↔ host) | (not read) | 3.2 s / 16.0 s (23 of 24 neighbor pairs; 1 disposed) |
+| Talk one at a time, until received | 1.6–2.7 s, one 5.7 s | – |
+| Talk to everyone at once, until received | 1.4–3.2 s | – |
+| Talks lost | 0 | 0 |
+| Talk to the M10 after 5 min in the background | 0.15 s | 0.07 s |
+| Idle 15 min, CPU s (M10 / C10 / PH-1 / FRD) | 390 / – / – / 304 | 229 / 383 / 306 / 336 |
+| Idle 15 min, estimated mAh (M10 / C10 / PH-1 / FRD) | 124 / – / – / 36 | 74 / 41 / 100 / 22 |
+| Idle 15 min, Wi-Fi in/out (M10) | 22.8 / 8.3 MB | 16.4 / 5.4 MB |
+| Idle mesh frames per phone (2 neighbors) | – | ~570 sent, ~940 KB, 0–7 duplicates, 0 Talk bodies |
+
+What it shows:
+
+- Delivery is as fast as the page-owned mesh: no Talk was lost, and a Talk to a backgrounded app
+  arrives at once (the node takes it, not the page).
+- Idle CPU is higher than on 1.0.181–1.0.182 (C10 174–279 s, FRD 215–289 s per 15 min). The
+  node's event loop was 82–92 % busy in the 60 s profile, while its CPU profile was ~80 % idle;
+  werift (DTLS, SCTP) is not among the top functions. The busy work is WebRTC signalling over Gun
+  on links that are already up: per minute ~2,000 `p2p-signal` Gun reads and writes, and 31–48
+  `GET /api/p2p/signaling-relay` (~1 MB). With 2 connected neighbors, the 15 s connected poll
+  rate gives ~8. Each relay answer returns every stored frame for the pair (local and hub,
+  no cursor); the phone drops them by nonce. Open: OPEN-123 (below).
+- The PH-1's page stopped answering during the 1.0.309 idle window. The 1.0.310 run had no
+  repeat.
+
+The real-phone run of J-AUTO-04 (`native-app/48`, PH-1 as Alice, C10 as Bob) passed. Alice's app
+was closed with BACK (the Activity was destroyed, the node's process stayed). Bob's Talk was
+answered by her node 50.7 s after he published it: 30 s of grace before the node acts, then about
+20 s to take the Talk in and deliver the answer. The reopened app showed the conversation 44 s
+later, most of it app start-up.
+
+Evidence: `test-results/android-measurements/hub-lan-2026-12-06T23-44-25-613Z.json` (1.0.309) and
+`hub-lan-2026-12-07T00-18-43-179Z.json` (1.0.310, with node and page profiles).
+
+**OPEN-123 (idle signalling churn):** find why a node polls the signalling relay 4–6 times more
+often than its connected links need. Then give the relay a cursor (or drop a pair's frames once
+its link is confirmed), so a poll does not return and re-check every old frame. Measure idle CPU
+again afterwards.
+
 ## Not measured yet
 
 - A long unplugged battery run (real drain, not the model estimate).

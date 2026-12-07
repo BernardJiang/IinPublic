@@ -335,6 +335,7 @@ export class PeerHostService {
       case 'nearbyDiagnostics': return localPeerHostTestHooks(host).nearbyDiagnostics();
       case 'testSession': return localPeerHostTestHooks(host).session(call.args[0]);
       case 'testReconnect': return localPeerHostTestHooks(host).reconnect(call.args[0], call.args[1]);
+      case 'testMeshDiagnostics': return localPeerHostTestHooks(host).meshDiagnostics();
       case 'nearbyRefreshCounts': await this.nearby?.service.refreshCounts(); return null;
       case 'nearbyHubStats':
         if (!this.nearby) throw new Error('Nearby is not running');

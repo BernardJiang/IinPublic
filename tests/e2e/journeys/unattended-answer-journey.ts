@@ -1,0 +1,104 @@
+/**
+ * J-AUTO-04 (owner direction 2026-12-06, step 3): the app's node answers a Talk while no window is
+ * open. Written once against TestActor; the phone-path spec (27) and two real phones (native-app/48)
+ * each say how Alice's app is closed and opened again.
+ *
+ * Alice answers her own private Talk (so her chatbot knows the answer) and closes her app; her
+ * node stays on Bob's Nearby list. Bob publishes a Talk asking the same question. With no window,
+ * Alice's node takes it in and its chatbot answers; Bob's device records the match. When Alice
+ * opens her app again it does its own part of that answer: the conversation with Bob is there.
+ */
+import { expect } from '@playwright/test';
+import { createSimpleFlowTalk } from '../helpers/broadcast-cancellation-helpers';
+import type { TestActor } from '../helpers/test-actor';
+import { currentRoomId, memberItem, openCurrentRoom, userId } from '../phone-path/phone-path-helpers';
+
+type Page = TestActor['page'];
+
+const QUESTION = 'Tea at the harbour on Sunday?';
+const MATCH_ANSWER = 'Yes, count me in';
+const IGNORE_ANSWER = 'Not this time';
+
+async function myTalkId(page: Page, title: string): Promise<string> {
+  let id = '';
+  await expect.poll(async () => {
+    id = await page.evaluate((wanted) => {
+      const mine = ((window as any).__iinpublic_collection?.('myTalks') ?? {}) as Record<string, any>;
+      return Object.keys(mine).find((key) => mine[key]?.role === 'created' && mine[key]?.title === wanted) ?? '';
+    }, title);
+    return id;
+  }, { timeout: 30_000, message: `no created Talk "${title}"` }).not.toBe('');
+  return id;
+}
+
+function matchedTalkIds(page: Page, responderId: string): Promise<string[]> {
+  return page.evaluate(async (responder) => {
+    const doc: any = await (window as any).__iinpublic_app?.getApp?.()?.getExchangesForE2e?.();
+    return Object.entries(doc?.outcomes ?? {})
+      .filter(([, byResponder]: [string, any]) => byResponder?.[responder]?.outcome === 'matched')
+      .map(([talkId]) => talkId.split('__')[0]!);
+  }, responderId);
+}
+
+/** Whether this device's chatbot answers a fresh Talk asking QUESTION (graph.chatbot, as the node asks). */
+function chatbotKnows(page: Page): Promise<boolean> {
+  return page.evaluate(async ({ question, yes, no }) => {
+    const app = (window as any).__iinpublic_app?.getApp?.();
+    const view = await app?.coreRequest?.({ name: 'graph.chatbot', talk: { type: 'flow', language: 'en', title: 'probe', questions: [
+      { id: 'p1', text: question, answers: [{ id: 'y', text: yes, isMatch: true, isTerminal: true }, { id: 'n', text: no, isIgnore: true, isTerminal: true }] },
+    ] } }).catch(() => null);
+    return Array.isArray(view?.answers) && view.answers.length > 0;
+  }, { question: QUESTION, yes: MATCH_ANSWER, no: IGNORE_ANSWER });
+}
+
+function hasConversationWith(page: Page, peerId: string): Promise<boolean> {
+  return page.evaluate((pid) => {
+    const conversations = (window as any).__iinpublic_collection?.('myConversations') ?? {};
+    return Object.values(conversations).some((c: any) => c?.otherUserId === pid);
+  }, peerId);
+}
+
+export async function unattendedAnswerJourney(
+  alice: TestActor,
+  bob: TestActor,
+  app: { close(): Promise<void>; reopen(): Promise<Page> },
+): Promise<{ timings: Record<string, number> }> {
+  const timings: Record<string, number> = {};
+  const [aliceId, bobId] = [await userId(alice.page), await userId(bob.page)];
+  expect(await alice.page.evaluate(() => (window as any).__iinpublic_peer_host?.()?.inNode), `${alice.id}'s app must drive its node's peer host`).toBe(true);
+
+  await expect.poll(async () => (await currentRoomId(alice.page)) === (await currentRoomId(bob.page)) && (await currentRoomId(bob.page)) !== '',
+    { timeout: 90_000, message: `${alice.id} and ${bob.id} are not in the same Nearby room` }).toBe(true);
+  await openCurrentRoom(alice.page);
+  await openCurrentRoom(bob.page);
+  await expect(memberItem(alice.page, bobId)).toBeAttached({ timeout: 120_000 });
+  await expect(memberItem(bob.page, aliceId)).toBeAttached({ timeout: 120_000 });
+
+  // Alice answers her own private Talk; her device's chatbot learns the answer to QUESTION.
+  const run = Date.now();
+  await createSimpleFlowTalk(alice.page, `Unattended A ${run}`, MATCH_ANSWER, IGNORE_ANSWER, { isPublic: false, timeoutMs: 60_000, questionText: QUESTION });
+  await myTalkId(alice.page, `Unattended A ${run}`);
+  // Closing the app right after creating a Talk can beat its self-answer to the graph; then the
+  // node keeps the Talk for the window rather than answering. Wait until the chatbot knows.
+  await expect.poll(() => chatbotKnows(alice.page), { timeout: 90_000, message: `${alice.id}'s chatbot never learnt her answer` }).toBe(true);
+
+  // Alice closes her app. Her node keeps running (and stays on Bob's list).
+  const closedAt = Date.now();
+  await app.close();
+
+  const bobsTalk = `Unattended B ${run}`;
+  await createSimpleFlowTalk(bob.page, bobsTalk, MATCH_ANSWER, IGNORE_ANSWER, { timeoutMs: 60_000, questionText: QUESTION });
+  const bobsTalkId = await myTalkId(bob.page, bobsTalk);
+  const publishedAt = Date.now();
+  await expect.poll(() => matchedTalkIds(bob.page, aliceId), { timeout: 240_000, message: `${alice.id}'s node did not answer ${bob.id}'s Talk with her app closed` })
+    .toContain(bobsTalkId);
+  timings.closedToMatchMs = Date.now() - closedAt;
+  timings.publishedToMatchMs = Date.now() - publishedAt;
+
+  // Alice opens her app again: it does its own part of the node's answer.
+  const reopenedAt = Date.now();
+  const page = await app.reopen();
+  await expect.poll(() => hasConversationWith(page, bobId), { timeout: 120_000, message: `${alice.id} has no conversation with ${bob.id} after reopening` }).toBe(true);
+  timings.reopenToConversationMs = Date.now() - reopenedAt;
+  return { timings };
+}
