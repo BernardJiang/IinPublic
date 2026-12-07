@@ -196,7 +196,7 @@ import { getTalkIntakeFilters, setTalkIntakeFilters, setTalkIntakeFiltersOwner }
 import { P2PPresenceClient } from '../services/p2p-presence-client';
 import { P2PLocalNodeBridgeClient } from '../services/p2p-local-node-bridge-client';
 import type { GraphLinksPort, NearbyRuntimePort, PeerHostClient, PeerMeshPort } from '../../peer-host/client';
-import { createPeerHostClient, libp2pMeshSessions, peerHostEventHandler, peerHostIdentity, finishUnattendedAnswer, unattendedPolicy } from './peer-host-events';
+import { createPeerHostClient, libp2pMeshSessions, peerHostEventHandler, peerHostIdentity, unattendedAnswerFinisher, unattendedPolicy } from './peer-host-events';
 import { DomainCapabilityProbe } from '../services/domain-capability-probe';
 import { PEER_HOST_CAPABILITY } from '../../peer-host/protocol';
 import { WebMailboxClient } from '../services/web-mailbox-client';
@@ -3683,7 +3683,7 @@ export class IinPublicApp {
         pings: () => this.meshPingDiagnostics,
         nearbyCounts: (nearby, online, roomId) => { this.uiManager.setNearbyCount(nearby, roomId); this.uiManager.setNearbyOnline(online); },
         nearbyRoster: (members, entryUserIds) => this.applyNearbyRoster(members, entryUserIds),
-        unattendedAnswered: (event) => finishUnattendedAnswer(event, { submitter: this.responseSubmitEffects, chatbot: this.chatbotReplyEffects, ui: this.uiManager }),
+        unattendedAnswered: unattendedAnswerFinisher({ core: () => this.coreRequest, submitter: this.responseSubmitEffects, chatbot: this.chatbotReplyEffects, ui: this.uiManager }),
       }),
       nearbyConfig: () => this.nearbyV3Config(),
       authoritativeDirectTalkDelivery: this.p2pRuntimeFlags.p2pDirectTalkDelivery,

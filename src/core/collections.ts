@@ -14,6 +14,9 @@ export const CORE_COLLECTIONS = [
   'dealTalkByConversation', 'needKeyByConversation',
   'tagOppositePairRegistry',
   'appData', 'settings',
+  // Answers the node sent while no window was open, until the window does its part (records, a
+  // conversation on a match): kept here so a node restart before the window returns loses nothing.
+  'unattendedAnswers',
 ] as const;
 export type CoreCollection = typeof CORE_COLLECTIONS[number];
 

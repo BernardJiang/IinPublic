@@ -6,6 +6,7 @@
 import SEA from 'gun/sea';
 import { UnattendedTalks, type UnattendedAnswered, type UnattendedPolicy } from '../../peer-host/unattended-talks';
 import type { GraphEvent } from '../../core/device-graph/sync/graph-host';
+import { unattendedAnswerFinisher } from '../../web/app/peer-host-events';
 
 const OPEN_FILTERS = {
   allowedLanguages: ['en'],
@@ -23,7 +24,7 @@ const talk = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-async function setup(options: { policy?: Partial<UnattendedPolicy>; chatbot?: unknown; blocked?: boolean } = {}) {
+async function setup(options: { policy?: Partial<UnattendedPolicy>; chatbot?: unknown; blocked?: boolean; commitFails?: boolean } = {}) {
   const me = await (SEA as any).pair();
   const author = await (SEA as any).pair();
   const requests: Array<Record<string, any>> = [];
@@ -33,7 +34,7 @@ async function setup(options: { policy?: Partial<UnattendedPolicy>; chatbot?: un
       requests.push(request);
       switch (request.name) {
         case 'graph.chatbot': return options.chatbot ?? { answers: [{ questionId: 'q1', answerId: 'yes', answerText: 'Yes' }], passed: false, answered: false };
-        case 'response.commit': return { payload: { responseId: 'r1', version: 1, submittedAt: request.input.submittedAt }, isMatch: true, isIgnore: false, isContentChange: false };
+        case 'response.commit': if (options.commitFails) throw new Error('disk full'); return { payload: { responseId: 'r1', version: 1, submittedAt: request.input.submittedAt }, isMatch: true, isIgnore: false, isContentChange: false };
         case 'graph.answer': return { sent: true, eventId: 'e1' };
         case 'graph.deletedAt': return null;
         default: return null;
@@ -68,9 +69,25 @@ describe('UnattendedTalks: the node answers with no window open', () => {
     expect(sent).toMatchObject({ talkId: 't1', authorId: 'alice', mode: 'chatbot', answers: [{ questionId: 'q1', answerId: 'yes' }] });
     expect(sent?.context).toMatchObject({ responseId: 'r1', version: 1, isChatbotResponse: true });
     expect(answered).toEqual([expect.objectContaining({ type: 'unattended-answered', talkId: 't1', authorId: 'alice', authorName: 'Alice', outcome: 'match' })]);
+    // The note is kept in the device core before the answer goes out (a node restart, even right
+    // after the send, loses nothing), and again with the outcome once known.
+    const kept = requests.filter((r) => r.name === 'collection.upsert');
+    expect(kept).toHaveLength(2);
+    expect(kept[0]).toMatchObject({ collection: 'unattendedAnswers', entries: { 't1|alice': expect.objectContaining({ type: 'unattended-answered', talkId: 't1' }) } });
+    expect(kept[0]!.entries['t1|alice'].outcome).toBeUndefined();
+    expect(requests.indexOf(kept[0]!)).toBeLessThan(requests.findIndex((r) => r.name === 'graph.answer'));
+    expect(kept[1]!.entries['t1|alice']).toMatchObject({ outcome: 'match' });
     // The same arrival seen again (it stays queued for the window) is not answered twice.
     expect(await unattended.handle(arrival(talk()))).toBe('skipped');
     expect(requests.filter((r) => r.name === 'graph.answer')).toHaveLength(1);
+  });
+
+  it('keeps no note when the answer does not go out', async () => {
+    const { unattended, requests, answered } = await setup({ commitFails: true });
+    expect(await unattended.handle(arrival(talk()))).not.toBe('answered');
+    expect(requests.some((r) => r.name === 'graph.answer')).toBe(false);
+    expect(requests.filter((r) => r.name === 'collection.remove').map((r) => r.keys)).toEqual([['t1|alice']]);
+    expect(answered).toEqual([]);
   });
 
   it('declines a Talk the intake policy refuses, as the window does', async () => {
@@ -103,5 +120,48 @@ describe('UnattendedTalks: the node answers with no window open', () => {
     const { unattended, requests } = await setup();
     expect(await unattended.handle(arrival(talk(), 'bob'))).toBe('skipped');
     expect(requests).toHaveLength(0);
+  });
+});
+
+describe('the window finishes what the node answered', () => {
+  const note = (talkId: string): UnattendedAnswered => ({
+    type: 'unattended-answered', talkId, authorId: 'alice', authorName: 'Alice',
+    talkData: { title: 'Coffee?' }, answers: [{ questionId: 'q1', answerId: 'yes' }], outcome: 'match',
+  });
+
+  function window(stored: Record<string, unknown>) {
+    const submitted: string[] = [];
+    const recorded: string[] = [];
+    const core = async (request: any) => {
+      if (request.name === 'collection.snapshot') return { ...stored };
+      if (request.name === 'collection.remove') for (const key of request.keys) delete stored[key];
+      return null;
+    };
+    const handle = unattendedAnswerFinisher({
+      core: () => core,
+      submitter: { submit: async (params: any) => { submitted.push(`${params.talkId}:${params.skipSend}`); return 'match'; } } as any,
+      chatbot: { markHandled: () => undefined } as any,
+      ui: { recordChatbotAnsweredTalk: (talk: any) => { recorded.push(talk.id); } },
+      sweepDelaysMs: [0],
+    });
+    return { handle, submitted, recorded, stored };
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it('finishes notes a node restart left in the core, without sending again, and removes them', async () => {
+    const w = window({ 't1|alice': note('t1'), 't2|alice': note('t2') });
+    await settle();
+    expect(w.submitted.sort()).toEqual(['t1:true', 't2:true']);
+    expect(w.recorded.sort()).toEqual(['t1', 't2']);
+    expect(w.stored).toEqual({});
+  });
+
+  it('does a note once when it comes both live and from the core', async () => {
+    const w = window({ 't1|alice': note('t1') });
+    w.handle(note('t1'));
+    await settle();
+    w.handle(note('t1'));
+    await settle();
+    expect(w.submitted).toEqual(['t1:true']);
   });
 });

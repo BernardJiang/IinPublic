@@ -282,7 +282,22 @@ neighbor, a graph message crosses); phone-path 13 asserts the phone runs `remote
 - Found while writing 27: a Talk created right before the app closes may not yet have its
   self-answer in the graph. The node then keeps it for the window rather than answering.
 
-Not done yet: the `unattended-answered` note is kept only in the node's memory (a node restart before the app returns loses the app's part of that answer: records and conversation); catch-up of what arrived while the node itself was off; idle signalling churn (OPEN-124); the node keeps its own
+Kept across a node restart (2026-12-06): the node writes each `unattended-answered` note to the
+device core (collection `unattendedAnswers`) before the answer goes out, then again with the
+outcome; a failed send removes it. The window finishes the notes as they arrive and, about 3 s and
+30 s after it starts, those a restart left behind (taking the outcome from its own commit when the
+note has none), then removes each one (phone-path 27, second case: the node is restarted before
+the app reopens).
+
+Catch-up: arrivals nobody decided on (neither accepted onto the incoming list nor declined;
+declines are now recorded locally as `ix/declined/<talkId>`, so a later re-offer is open again)
+are listed by the core request `graph.undecided`. A node going unattended takes them in with its
+queued events (and looks again every 5 min); a window joining a new host (after a node restart)
+gets them as ordinary Talk events.
+
+Not done yet: a node restarted with no window (Android restarts a crashed service on its own)
+starts no host until a window gives it the identity and settings, which live only in memory: the
+key pair is under OS keystore custody, so resuming alone needs a custody decision (open). idle signalling churn (OPEN-124); the node keeps its own
 protocol manifest controller (bundled history, not the page's activated one); DM sessions stay in
 the page; real-phone numbers are in docs/testing/android-transport-measurements.md (2026-12-06, step 4).
 

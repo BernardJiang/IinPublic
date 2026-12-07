@@ -36,6 +36,8 @@ export const PHONE_PATH_SPEC_PORTS = {
   /** phone-path/26: a sender whose node is killed right after a burst, and its stopped receiver. */
   crashSenderPhone: 18186 + OFFSET,
   crashReceiverPhone: 18185 + OFFSET,
+  /** phone-path/27: a phone node restarted after it answered with no window open. */
+  unattendedRestartPhone: 18184 + OFFSET,
 } as const;
 
 export type PhonePathOrigin = keyof typeof PHONE_PATH_PORTS;

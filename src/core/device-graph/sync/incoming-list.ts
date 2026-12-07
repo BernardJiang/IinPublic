@@ -5,6 +5,7 @@
  * `IncomingTalkClusterWire`. The core keeps only what the graph does not:
  *
  *   ix/shown/<talkId>   { <senderId>: '{"name":…,"omit":[…]}' }   accepted from this sender
+ *   ix/declined/<talkId> { <senderId>: <when> }                      refused (until it arrives again)
  *
  * `omit`: the tags left out of what I am asked (already exchanged with the author, REQ-LEDGER-16),
  * so the row is the Talk as the app was given it. Rows are built on each read; nothing of the
@@ -30,6 +31,7 @@ export function createIncomingList(options: { store: NodeStore; graph: DeviceGra
   const { store, graph } = options;
   const souls = graphSouls(graph.prefix);
   const shownSoul = (talkId: string) => souls.index(`shown/${talkId}`);
+  const declinedSoul = (talkId: string) => souls.index(`declined/${talkId}`);
   const maxRows = options.maxRows ?? DEFAULT_INCOMING_TALK_CLUSTER_MAX_SLOTS;
 
   function parseShown(raw: unknown): Shown | undefined {
@@ -57,6 +59,31 @@ export function createIncomingList(options: { store: NodeStore; graph: DeviceGra
     async accept(talkId: string, senderId: string, senderName: string, omit?: string[]): Promise<void> {
       const value: Shown = { name: senderName || senderId, ...(omit?.length ? { omit: omit.map(String) } : {}) };
       await store.put(shownSoul(talkId), { [senderId]: JSON.stringify(value) });
+    },
+
+    /**
+     * Arrivals the app has not decided on (neither accepted onto the list nor declined), newest
+     * first: what arrived while no one handled it, e.g. the node restarted before it did. The node
+     * takes these in when no window is open (owner direction 2026-12-06, step 3 catch-up).
+     */
+    async undecided(limit = 50): Promise<Array<{ talkId: string; from: string; talk: Record<string, unknown>; when: number }>> {
+      const perTalk = await Promise.all((await graph.arrivals.incoming()).map(async (talkId) => {
+        const [shown, declined, talk, times] = await Promise.all([
+          store.get(shownSoul(talkId)), store.get(declinedSoul(talkId)), graph.arrivals.read(talkId), arrivalTimes(talkId),
+        ]);
+        if (!talk) return [];
+        const body = appTalkOf(talk as any) as Record<string, unknown>;
+        return talk.senders
+          .filter((senderId: string) => times.has(senderId) && !parseShown(shown?.[senderId])
+            && !(Number(declined?.[senderId]) >= times.get(senderId)!))
+          .map((senderId: string) => ({ talkId, from: senderId, talk: body, when: times.get(senderId)! }));
+      }));
+      return perTalk.flat().sort((a, b) => b.when - a.when).slice(0, limit);
+    },
+
+    /** The app refused this arrival: it is decided, until the sender's next arrival of it. */
+    async decline(talkId: string, senderId: string, when = Date.now()): Promise<void> {
+      await store.put(declinedSoul(talkId), { [senderId]: when });
     },
 
     /** The list, newest row last-updated first, at most `maxRows` rows. */

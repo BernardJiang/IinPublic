@@ -8,6 +8,7 @@ import fs from 'fs';
 import SEA from 'gun/sea';
 import path from 'path';
 import type { CoreRequest } from '../core/protocol';
+import type { GraphEvent } from '../core/device-graph/sync/graph-host';
 import { localPeerHostTestHooks, PeerHost, type PeerHostEvent, type PeerHostIdentity } from '../peer-host/peer-host';
 import {
   PEER_HOST_CAPABILITY,
@@ -33,6 +34,8 @@ import { UnattendedTalks } from '../peer-host/unattended-talks';
  */
 const UNATTENDED_GRACE_MS = Number(process.env.IINPUBLIC_UNATTENDED_GRACE_MS) || 30_000;
 const UNATTENDED_CHECK_MS = 2_000;
+/** How often an unattended node looks again for arrivals nobody decided on. */
+const UNDECIDED_RECHECK_MS = 5 * 60_000;
 
 /** Events kept for a GUI that is not polling (no window, or a frozen WebView). */
 const MAX_QUEUED_EVENTS = 5_000;
@@ -93,6 +96,7 @@ export class PeerHostService {
   private readonly unattendedTimer: ReturnType<typeof setInterval>;
   private unattendedRunning = false;
   private unattendedSince = 0;
+  private undecidedCheckedAt = 0;
   private readonly epoch = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
   constructor(private readonly options: PeerHostServiceOptions) {
@@ -137,24 +141,42 @@ export class PeerHostService {
 
   /** With no window, the Talks still queued for it are taken in here. */
   async takeUnattended(): Promise<void> {
-    if (this.attended()) { this.unattendedSince = 0; return; }
+    if (this.attended()) { this.unattendedSince = 0; this.undecidedCheckedAt = 0; return; }
     if (this.unattendedRunning || !this.host) return;
     this.unattendedRunning = true;
     try {
-      const talks = this.queue.filter((item) => item.event.type === 'graph' && item.event.event.type === 'talk');
+      const events = this.queue
+        .filter((item) => item.event.type === 'graph' && item.event.event.type === 'talk')
+        .map((item) => (item.event as Extract<PeerHostEvent, { type: 'graph' }>).event);
+      const nowMs = Date.now();
       if (!this.unattendedSince) {
-        this.unattendedSince = Date.now();
-        this.log(`[unattended] no window for ${Math.round(UNATTENDED_GRACE_MS / 1000)} s: the node takes arriving Talks (${talks.length} queued)`);
+        this.unattendedSince = nowMs;
+        this.log(`[unattended] no window for ${Math.round(UNATTENDED_GRACE_MS / 1000)} s: the node takes arriving Talks (${events.length} queued)`);
       }
-      for (const item of talks) {
+      // Catch-up: arrivals nobody decided on (a window that closed before it did, a node restart
+      // that lost its queue), looked up when the node goes unattended and every few minutes after.
+      if (nowMs - this.undecidedCheckedAt >= UNDECIDED_RECHECK_MS) {
+        this.undecidedCheckedAt = nowMs;
+        events.push(...await this.undecidedArrivals());
+      }
+      for (const event of events) {
         if (this.attended()) break;
-        const event = (item.event as Extract<PeerHostEvent, { type: 'graph' }>).event;
         const outcome = await this.unattended.handle(event);
         if (outcome !== 'skipped') this.log(`[unattended] ${outcome}: ${(event as { talkId?: string }).talkId ?? ''}`);
       }
     } finally {
       this.unattendedRunning = false;
     }
+  }
+
+  /** Arrivals neither accepted nor declined, as the graph events they came as (newest first). */
+  private async undecidedArrivals(): Promise<GraphEvent[]> {
+    const rows = await (this.options.core({ name: 'graph.undecided' } as CoreRequest) as Promise<Array<{ talkId: string; from: string; talk: Record<string, unknown> }>>)
+      .catch(() => []);
+    return (rows ?? []).map((row) => ({
+      type: 'talk', talkId: row.talkId, from: row.from, talk: row.talk,
+      context: { authorName: String(row.talk.authorName || row.from) },
+    }) as GraphEvent);
   }
 
   static readonly capability = PEER_HOST_CAPABILITY;
@@ -199,6 +221,11 @@ export class PeerHostService {
       this.unattended.reset();
     }
     await this.host!.startGraphLinks();
+    if (!same) {
+      // A window joining a new host gets the arrivals nobody decided on (the queue they were in
+      // went with a node restart); it treats them as it does any arriving Talk.
+      for (const event of await this.undecidedArrivals()) this.push({ type: 'graph', event });
+    }
     return this.state();
   }
 
