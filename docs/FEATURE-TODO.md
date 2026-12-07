@@ -100,6 +100,35 @@ apply. Plans also contain requirements and acceptance checks for existing behavi
   but question, answer-event and Talk reads now run in bounded batches of 16. Receipt batches use the responder IDs
   already read for the counts and fetch at most 100 individual records at a time.
 
+  **Next implementation under REQ-GRAPH-54:** Add a private, rebuildable Gun access path for
+  current answers by Talk and answer time. Serve the recent-answer view through a bounded,
+  paginated core query rather than reconstructing all question contexts first. Preserve the
+  existing question-oriented Me and chatbot consumers; audit each separately instead of silently
+  limiting their data. Maintain and repair the new path across answer edits, replay, deletion,
+  retraction, restart and retention, with explicit unknown-time and incomplete-source behavior.
+  Validate against a full reference reconstruction across repeated questions and different Talks,
+  page boundaries, older installations and interrupted rebuilds, and measure reads, writes,
+  storage and latency for realistic large histories. Do not mark OPEN-123 complete until its
+  other person and Talk figures also meet their correctness and qualification checks.
+
+  **Index/query slice:** New local answers append an event link to a private day-bucketed
+  recent-answer index, and `rebuildIndexes` can reconstruct those links from retained answer
+  events. A paginated core query filters each candidate against the current per-Talk answer and
+  deletion state, so edits and deleted answers do not become extra current rows. Scans stop after
+  200 candidate events or 30 day buckets per request; reading and sorting a bucket is not itself
+  capped at 200 entries. Existing devices backfill retained events in resumable background slices;
+  the recent-answers section switches to the index after backfill completes without missing
+  events. A previously backfilled index can be shown while the next background audit revisits retained events to repair missing
+  links; a missing index directory restarts backfill, and missing source events keep the existing
+  view. The query still explicitly reports partial coverage: trimmed sources and events missing
+  from the event directory cannot be reconstructed or verified by that audit. Tests
+  cover overlapping questions across Talks, edits, deletions, rebuild, paginated stale entries
+  and a 1,201-entry single-day node-read bound, a 101-event resumed backfill, and 20 Talks
+  compared with the existing history; the three-user
+  Chromium survey checked the indexed UI path. Device-core-closed errors appeared at browser
+  teardown. The separate question-oriented Me view and other consumers still use the full-history
+  read. Large-history performance qualification and other OPEN-123 checks remain open.
+
 ### Paused feature and qualification
 
 <a id="feature-open-81"></a>

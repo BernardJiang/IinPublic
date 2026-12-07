@@ -18,6 +18,7 @@ import type { DeviceGraph } from '../device-graph';
 import { canonicalJson } from '../keys';
 import { linkSoul, type NodeStore } from '../node-store';
 import { personIdOf } from '../people-graph';
+import { forgetIndexFolders } from '../index-buckets';
 import type { AnswerStep, Reuse } from '../answers';
 import { builtInValues, talkStructureKey, talkStructureOf, type Perspective, type TalkStructure } from '../talk-structure';
 import { appAnswersOf, appTalkOf, type AppAnswer } from './graph-host';
@@ -134,6 +135,8 @@ export function createAppAnswers(options: {
 }) {
   const { store, graph } = options;
   const prefix = graph.prefix;
+  const recentBackfillSoul = `${prefix}ix/recent-answer-backfill-v1`;
+  let recentBackfill: Promise<{ done: boolean; missing: number; scanned: number; usable?: boolean }> | null = null;
   const event = (id: string) => `${prefix}ev/${id}`;
 
   type Target = { talkId: string; talk: TalkStructure & Record<string, any>; perspective: Perspective; author?: string; local?: true };
@@ -360,10 +363,10 @@ export function createAppAnswers(options: {
     },
 
     /** Every Talk I answered, with my latest answers, newest first (the Me tab). */
-    async history(options_: { months?: number } = {}): Promise<AppAnswerRecord[]> {
-      const rows = await graph.answers.me(options_);
+    async history(options_: { months?: number; recentEventIds?: string[] } = {}): Promise<AppAnswerRecord[]> {
+      const rows = options_.recentEventIds ? [] : await graph.answers.me(options_);
       // Bounded parallel reads avoid both serial latency and an unbounded burst on large histories.
-      const eventIds = [...new Set(rows.flatMap((row) => row.contexts.map(({ eventId }) => eventId)))];
+      const eventIds = options_.recentEventIds ?? [...new Set(rows.flatMap((row) => row.contexts.map(({ eventId }) => eventId)))];
       const talkOfEvent = new Map<string, string>();
       const nodes = await mapHistoryBatch(eventIds, (eventId) => store.get(event(eventId)));
       eventIds.forEach((eventId, i) => {
@@ -400,6 +403,53 @@ export function createAppAnswers(options: {
         };
       });
       return records.filter((record): record is AppAnswerRecord => !!record).sort((a, b) => b.when - a.when);
+    },
+
+    async recentHistory(options_: { limit?: number; cursor?: { day: string; eventId: string } } = {}) {
+      const page = await graph.answers.recentPage(options_);
+      // Existing devices have not yet backfilled this index. Do not claim complete coverage.
+      return { records: await this.history({ recentEventIds: page.eventIds }), coverage: 'partial' as const, ...(page.next ? { next: page.next } : {}) };
+    },
+
+    /** One resumable background migration slice, shared by concurrent callers. */
+    backfillRecentHistory(restart = false): Promise<{ done: boolean; missing: number; scanned: number; usable?: boolean }> {
+      if (recentBackfill) return recentBackfill;
+      const run = (async () => {
+        let checkpoint = await store.get(recentBackfillSoul);
+        const lostDirectory = checkpoint?.indexPresent === true && !(await store.get(`${prefix}ix/recent-answers`));
+        const usable = !lostDirectory && (checkpoint?.usable === true || (checkpoint?.done === true && Number(checkpoint.missing || 0) === 0));
+        if (lostDirectory || (checkpoint?.done === true && restart)) {
+          // A fresh audit or lost directory needs a new scan; forget remembered folder writes too.
+          const indexPresent = lostDirectory ? null : checkpoint?.indexPresent ?? null;
+          await store.put(recentBackfillSoul, { done: false, missing: 0, hour: null, eventId: null, indexPresent, usable });
+          await store.durable?.();
+          checkpoint = { usable, indexPresent };
+          forgetIndexFolders(store);
+          // Let the GUI use a previously built index while the audit proceeds in the background.
+          if (restart && usable) return { done: false, missing: 0, scanned: 0, usable: true };
+        }
+        const missing = Number(checkpoint?.missing) || 0;
+        if (checkpoint?.done === true) return { done: true, missing, scanned: 0 };
+        const cursor = typeof checkpoint?.hour === 'string' && typeof checkpoint.eventId === 'string'
+          ? { hour: checkpoint.hour, eventId: checkpoint.eventId } : undefined;
+        const page = await graph.answers.backfillRecentPage(cursor ? { cursor } : {});
+        // Persist links before the checkpoint so an interrupted migration repeats work safely.
+        await store.durable?.();
+        const totalMissing = missing + page.missing;
+        const currentUsable = usable && totalMissing === 0;
+        const indexPresent = page.next ? checkpoint?.indexPresent ?? null : !!(await store.get(`${prefix}ix/recent-answers`));
+        await store.put(recentBackfillSoul, {
+          done: !page.next, missing: totalMissing,
+          usable: currentUsable,
+          indexPresent,
+          hour: page.next?.hour ?? null, eventId: page.next?.eventId ?? null,
+        });
+        await store.durable?.();
+        return { done: !page.next, missing: totalMissing, scanned: page.scanned, ...(currentUsable ? { usable: true } : {}) };
+      })();
+      recentBackfill = run;
+      void run.finally(() => { if (recentBackfill === run) recentBackfill = null; }).catch(() => undefined);
+      return run;
     },
   };
 }

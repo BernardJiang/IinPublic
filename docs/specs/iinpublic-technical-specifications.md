@@ -7600,7 +7600,29 @@ outing/<id>     { label, startedAt, endedAt }                                   
 
 ### 31.8 Indexes
 
-All under `ix/`, private, rebuildable (REQ-GRAPH-02). Each answers one screen read with one key read.
+All under `ix/`, private, rebuildable (REQ-GRAPH-02). Indexes provide direct access paths for
+screen reads; an index may require several bucket or record reads rather than literally one read.
+
+- **REQ-GRAPH-54 — responsive GUI projections (owner direction, 2026-12-06):** Design each GUI
+  query around the data, ordering, filters and amount the screen actually needs. Reuse existing
+  graph paths where they meet that query; when they do not, add an appropriate private Gun index
+  or derived projection rather than requiring the GUI to reconstruct an entire history on every
+  refresh. An index is a reusable access path over the same graph, not a separate source of truth.
+  A disposable in-memory view may accelerate rendering but SHALL NOT replace required persisted
+  graph state. Screen first paint and refresh SHALL use bounded reads, incremental updates or
+  pagination appropriate to the query; do not infer that a UI display limit bounds the graph reads.
+  Full-history queries and background rebuilds are permitted when explicitly needed, but SHALL be
+  separated from the interactive path and use bounded work.
+  Each projection SHALL define its counted entities, ordering, time semantics, authorization and
+  completeness, and SHALL be maintained for edits, replay, deletion, retraction, permissions and
+  retention changes. Derived entries SHALL be rebuildable from retained authorized graph facts
+  and repaired after interrupted writes or schema changes; if required source facts are missing or
+  trimmed, show the result as incomplete rather than inventing completeness. Do not duplicate a
+  source fact merely to render it or publish private data through a projection. Use appropriate
+  bucket sizes and stable cursors, and measure read, write, storage and latency costs on realistic
+  data sizes. Test incremental results against a reference reconstruction, including restart,
+  rebuild, pagination, duplicate delivery, edits, deletion and access changes. This requirement
+  governs new or changed GUI data paths; it is not a claim that existing paths already satisfy it.
 
 | Index | Value | Used by | Replaces |
 |---|---|---|---|

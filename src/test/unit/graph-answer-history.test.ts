@@ -1,7 +1,7 @@
 // OPEN-106: the device graph's answers as Me-tab records, one per Talk. How they combine with the
 // page's own records (newer ones, deleted Talks) is answer-history-storage.test.ts's.
 
-import { graphAnsweredBodies, graphHistoryRecords, refreshGraphAnswerHistory, setGraphAnswerHistorySource } from '../../web/ui/graph-answer-history';
+import { graphAnsweredBodies, graphHistoryRecords, graphRecentAnswerRecords, refreshGraphAnswerHistory, refreshGraphRecentAnswers, setGraphAnswerHistorySource, setGraphRecentAnswerSource, startGraphRecentBackfill } from '../../web/ui/graph-answer-history';
 
 const talk = {
   title: 'Tennis partner', type: 'flow', language: 'en',
@@ -19,7 +19,7 @@ const graphRecord = {
   ],
 };
 
-afterEach(() => setGraphAnswerHistorySource(null));
+afterEach(() => { setGraphAnswerHistorySource(null); setGraphRecentAnswerSource(null); });
 
 describe('Me tab answers from the device graph', () => {
   it('reads one record per Talk from the graph, and redraws only on change', async () => {
@@ -53,5 +53,70 @@ describe('Me tab answers from the device graph', () => {
     expect(await pending).toBe(false);
     expect(graphHistoryRecords()).toEqual([]);
     expect(graphAnsweredBodies().bodies.size).toBe(0);
+  });
+
+  it('uses the indexed recent answers after backfill finishes', async () => {
+    const request = jest.fn(async (input: any) => input.name === 'graph.backfillRecentAnswerHistory'
+      ? { done: true, missing: 0, scanned: 1 }
+      : { records: [graphRecord], coverage: 'partial' });
+    setGraphRecentAnswerSource(request as any);
+    let ready!: () => void;
+    const completed = new Promise<void>((resolve) => { ready = resolve; });
+    startGraphRecentBackfill(ready);
+    await completed;
+    expect(await refreshGraphRecentAnswers()).toBe(true);
+    expect(graphRecentAnswerRecords()?.[0]).toMatchObject({ talkId: 'app-1', title: 'Tennis partner' });
+    expect(request).toHaveBeenCalledWith({ name: 'graph.recentAnswerHistory', limit: 50 });
+  });
+
+  it('can show a previously backfilled index while its new audit continues', async () => {
+    let release!: (value: unknown) => void;
+    let calls = 0;
+    const request = jest.fn((input: any) => {
+      if (input.name === 'graph.recentAnswerHistory') return Promise.resolve({ records: [graphRecord], coverage: 'partial' });
+      calls += 1;
+      return calls === 1 ? Promise.resolve({ done: false, missing: 0, scanned: 100, usable: true })
+        : new Promise((resolve) => { release = resolve; });
+    });
+    setGraphRecentAnswerSource(request as any);
+    let ready!: () => void;
+    const completed = new Promise<void>((resolve) => { ready = resolve; });
+    startGraphRecentBackfill(ready);
+    await completed;
+    expect(await refreshGraphRecentAnswers()).toBe(true);
+    expect(graphRecentAnswerRecords()?.[0]?.talkId).toBe('app-1');
+    // Disconnect before the next scheduled slice; no pending audit can update this view.
+    setGraphRecentAnswerSource(null);
+    if (release) release({ done: true, missing: 0, scanned: 0 });
+  });
+
+  it('keeps the existing view if migration found missing graph data', async () => {
+    const request = jest.fn(async () => ({ done: true, missing: 1, scanned: 1 }));
+    setGraphRecentAnswerSource(request as any);
+    const ready = jest.fn();
+    startGraphRecentBackfill(ready);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(ready).not.toHaveBeenCalled();
+    expect(graphRecentAnswerRecords()).toBeNull();
+    expect(await refreshGraphRecentAnswers()).toBe(false);
+  });
+
+  it('continues through more than five pages of stale events', async () => {
+    let pages = 0;
+    const request = jest.fn(async (input: any) => {
+      if (input.name === 'graph.backfillRecentAnswerHistory') return { done: true, missing: 0, scanned: 1 };
+      pages += 1;
+      return pages <= 6
+        ? { records: [], coverage: 'partial', next: { day: '2026-12-06', eventId: `event-${10 - pages}` } }
+        : { records: [graphRecord], coverage: 'partial' };
+    });
+    setGraphRecentAnswerSource(request as any);
+    let ready!: () => void;
+    const completed = new Promise<void>((resolve) => { ready = resolve; });
+    startGraphRecentBackfill(ready);
+    await completed;
+    expect(await refreshGraphRecentAnswers()).toBe(true);
+    expect(pages).toBe(7);
+    expect(graphRecentAnswerRecords()?.[0]?.talkId).toBe('app-1');
   });
 });

@@ -14,7 +14,8 @@ import { getPinnedIds, pinnedFirst, toggleListItemPin } from './list-pins';
 import { createRowSelection, type RowSelection } from './list-row-selection';
 import { bindGraphLinks, clearMeFocus, getMeFocus, openContactsTopic, peopleForTopic, peopleLinkHtml, placeLinkHtml, placesOf, popularityHtml, syncFocusChip, tagFaceHtml, tagText, talksLinkHtml } from './graph-focus';
 import { STARTER_TAGS_SOURCE_ID } from '../../shared/starter-tags';
-import { refreshGraphAnswerHistory } from './graph-answer-history';
+import { graphRecentAnswerRecords, refreshGraphAnswerHistory, refreshGraphRecentAnswers, startGraphRecentBackfill } from './graph-answer-history';
+import { answerTalkIsPendingRemoval, pendingRecentAnswerRecords } from './answer-history-storage';
 
 /** TODO §R3: first-chunk size for the Me tab's Answers list, same precedent as R1/R2. */
 const ANSWERS_FIRST_CHUNK_SIZE = 25;
@@ -522,6 +523,11 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   void refreshGraphAnswerHistory().then((changed) => {
     if (changed && renderSeq === answersRenderSeq && document.getElementById('answers-content')) displayAnswersList(deps);
   }, () => undefined);
+  const redrawRecent = () => {
+    if (renderSeq === answersRenderSeq && document.getElementById('answers-content')) displayAnswersList(deps);
+  };
+  startGraphRecentBackfill(redrawRecent);
+  void refreshGraphRecentAnswers().then((changed) => { if (changed) redrawRecent(); }, () => undefined);
 
   // docs/TODO.md §LL.2 follow-up: delegated on document.body (not #answers-content) so `deps`
   // stashed on the container and read at click time (not closed over at bind time) always
@@ -565,7 +571,11 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   const groups = pinnedFirst(groupsByCurrentSort, 'answers', (group) => normalizeTagText(group.prompt));
   const pinnedAnswerIds = getPinnedIds('answers');
   const recentByTalk = new Map<string, { record: ReturnType<NonNullable<AnswersViewDeps['getFlatAnswerHistory']>>[string]; when: number }>();
-  for (const record of Object.values(deps.getFlatAnswerHistory?.() ?? {})) {
+  const indexedRecent = graphRecentAnswerRecords();
+  const recentCandidates = indexedRecent === null
+    ? Object.values(deps.getFlatAnswerHistory?.() ?? {})
+    : [...indexedRecent.filter((record) => !answerTalkIsPendingRemoval(record.talkId)), ...pendingRecentAnswerRecords()];
+  for (const record of recentCandidates) {
     if (!record.talkId || record.supportMessage || record.supportChannel || !record.items?.length) continue;
     const parsed = record.answeredAt ? Date.parse(record.answeredAt) : NaN;
     const when = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
@@ -574,7 +584,7 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   }
   const recentAnswers = [...recentByTalk.values()].sort((a, b) => b.when - a.when || a.record.talkId.localeCompare(b.record.talkId)).slice(0, 50);
 
-  if (groups.length === 0) {
+  if (groups.length === 0 && recentAnswers.length === 0 && indexedRecent === null) {
     container.innerHTML = `
       ${identityHeaderHtml}
       <div style="padding: 20px; text-align: center; color: #999;">
@@ -590,7 +600,7 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   container.innerHTML = `
     ${identityHeaderHtml}
     <div class="answers-view-inner" style="padding: 16px; max-width: min(980px, 96%); margin: 0 auto;">
-      ${recentAnswers.length ? `<details id="recent-answers-by-talk" data-testid="recent-answers-by-talk" ${recentAnswersOpen ? 'open' : ''} style="margin-bottom:12px;">
+      ${recentAnswers.length || indexedRecent !== null ? `<details id="recent-answers-by-talk" data-testid="recent-answers-by-talk" data-source="${indexedRecent === null ? 'history' : 'graph'}" ${recentAnswersOpen ? 'open' : ''} style="margin-bottom:12px;">
         <summary>${deps.escapeHtml(deps.text('meRecentAnswersByTalk'))}</summary>
         <p>${deps.escapeHtml(deps.text('meRecentAnswersScope'))}</p>
         <ol>${recentAnswers.map(({ record, when }) => `<li data-testid="recent-answer-talk"><strong>${deps.escapeHtml(record.title || deps.text('talksIncomingFallback'))}</strong> · ${deps.escapeHtml(when ? new Date(when).toLocaleString() : deps.text('meAnswerTimeUnknown'))}<ul>${record.items.map((item) => `<li>${deps.escapeHtml(item.prompt)}: ${deps.escapeHtml(item.choice)}</li>`).join('')}</ul></li>`).join('')}</ol>

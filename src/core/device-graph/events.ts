@@ -207,6 +207,7 @@ export async function rebuildIndexes(store: NodeStore, options: { prefix?: strin
         if (!extras.isolated && typeof entry?.kind === 'string' && extras.typed) await ensure(souls.index(`typed/${extras.typed}`), { ...entry, ev: link(souls.event(id)), when });
       }
       await ensure(souls.index(`answered/${talkId}`), { ev: link(souls.event(id)), when });
+      await ensureListed(souls.index('recent-answers'), id, souls.event(id), when, 'day');
       await ensureListed(souls.index(`talk/${talkId}/ev`), id, souls.event(id), when);
       if (withUser) await ensureListed(souls.index(`person/${withKey}/ev`), id, souls.event(id), when);
     } else if (linkSoul(event.conv) && typeof event.text === 'string') {

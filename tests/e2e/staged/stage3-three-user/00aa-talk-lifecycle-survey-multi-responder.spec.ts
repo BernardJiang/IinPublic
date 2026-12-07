@@ -179,6 +179,9 @@ test.describe('Talk lifecycle — survey multi-responder matrix (D4)', () => {
     await recentAnswers.locator('summary').click();
     await expect(recentAnswers.getByTestId('recent-answer-talk').filter({ hasText: created.title }).first())
       .toContainText('Rate our service');
+    await expect(recentAnswers).toHaveAttribute('data-source', 'graph', { timeout: 30_000 });
+    await expect(recentAnswers.getByTestId('recent-answer-talk').filter({ hasText: created.title }).first())
+      .toContainText('Rate our service');
 
     // --- Bob's Me/Answers tab shows survey as answered ---
     await pageBob.click('.nav-btn[data-view="me"]');

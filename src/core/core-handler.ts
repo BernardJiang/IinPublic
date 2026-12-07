@@ -512,6 +512,10 @@ export function createCoreHandler(store: GraphStore, options: {
         return { ok: chatbot ? await chatbot.pass(request.talk, request.passed) : false };
       case 'graph.answerHistory':
         return graph.appAnswers ? graph.appAnswers.history(request.months ? { months: request.months } : {}) : [];
+      case 'graph.recentAnswerHistory':
+        return graph.appAnswers ? graph.appAnswers.recentHistory(request) : { records: [], coverage: 'partial' };
+      case 'graph.backfillRecentAnswerHistory':
+        return graph.appAnswers ? graph.appAnswers.backfillRecentHistory(request.restart === true) : { done: false, missing: 0, scanned: 0 };
       case 'private.get':
         return privates.getPrivate(request.key);
       case 'private.put':

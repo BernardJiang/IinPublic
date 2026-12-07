@@ -101,7 +101,7 @@ import {
   type TechSupportIdentity,
 } from '../../shared/system-announcements';
 import { pickLatestTalkIdFromIncomingCluster } from '../../shared/incoming-talk-ids';
-import { graphAnswerHistoryTalkIds, refreshGraphAnswerHistory, setGraphAnswerHistorySource } from '../ui/graph-answer-history';
+import { graphAnswerHistoryTalkIds, refreshGraphAnswerHistory, setGraphAnswerHistorySource, setGraphRecentAnswerSource } from '../ui/graph-answer-history';
 import { getFlatAnswerHistory, getTalkContentKey, setAnswerHistoryCore, setFlatAnswerHistory, upsertFlatAnswerHistory } from '../ui/answer-history-storage';
 import { checkIfMatch } from '../../shared/talk-engine';
 import { computeTalkIdFromTalkData } from '../../shared/cid';
@@ -6074,6 +6074,7 @@ export class IinPublicApp {
           onExchangeStateChanged(() => this.scheduleStatsViewsRefresh());
           // The Me tab's answers are the graph's; saving and removing them are core requests.
           setGraphAnswerHistorySource(() => core({ name: 'graph.answerHistory' }));
+          setGraphRecentAnswerSource(core);
           setAnswerHistoryCore((request) => core(request));
           if (typeof window !== 'undefined') {
             // e2e: the Me tab's history (the graph's, with what this page saved), and seeding it
@@ -6327,6 +6328,7 @@ export class IinPublicApp {
       }
       // The Me tab reads my answers from the graph (OPEN-106 step 1 of the switch-over).
       setGraphAnswerHistorySource(() => core({ name: 'graph.answerHistory' }));
+      setGraphRecentAnswerSource(core);
       // New Talks are known by their graph id from the start (OPEN-106 step 2e), and their bodies
       // are read from the graph.
       this.talkService.setNewTalkIdSource(() => core({ name: 'graph.newTalkId' }));

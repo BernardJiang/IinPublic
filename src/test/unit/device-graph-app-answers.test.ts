@@ -4,7 +4,9 @@
 // the chatbot, my own tag), the Me tab reads them back, and removing them deletes them (and tells
 // the author when the Talk came over a graph link).
 
-import { memoryNodeStore } from '../../core/device-graph/node-store';
+import { link, memoryNodeStore } from '../../core/device-graph/node-store';
+import { addToIndex } from '../../core/device-graph/index-buckets';
+import { graphSouls } from '../../core/device-graph/talk-structure';
 import { createDeviceGraph } from '../../core/device-graph/device-graph';
 import { formatEventId } from '../../core/device-graph/event-id';
 import { createAppAnswers } from '../../core/device-graph/sync/app-answers';
@@ -49,6 +51,75 @@ const record = (talkId: string, items: any[], extra: Record<string, unknown> = {
 const weekly = [{ questionId: 'q_0', answerId: 'a_0_0' }, { questionId: 'q_1', answerId: 'a_1_0' }];
 
 describe('app answers in the device graph', () => {
+  it('checkpoints an older-device backfill so a new app instance resumes it', async () => {
+    const d = setup();
+    const souls = graphSouls();
+    const when = Date.UTC(2026, 11, 6);
+    for (let i = 0; i < 101; i++) {
+      const id = `old-${String(i).padStart(3, '0')}`;
+      await d.store.put(souls.event(id), { when, talk: link(souls.event(id)), gave: link('set') });
+      await d.store.put(souls.index(`answered/${id}`), { ev: link(souls.event(id)) });
+      await addToIndex(d.store, souls.index('day'), { key: id, target: souls.event(id), when }, 'hour');
+    }
+    expect(await d.app.backfillRecentHistory()).toEqual({ done: false, missing: 0, scanned: 100 });
+    const restarted = createAppAnswers({
+      store: d.store, graph: d.graph,
+      ownTalks: { graphTalkId: async () => undefined, appTalkId: async (id: string) => id },
+      sync: () => undefined, localTalk: async () => undefined,
+    });
+    expect(await restarted.backfillRecentHistory()).toEqual({ done: true, missing: 0, scanned: 1 });
+    expect((await d.graph.answers.recentPage({ limit: 50 })).eventIds).toHaveLength(50);
+    await d.store.put(`${souls.index('recent-answers')}/2026-12-06`, { 'old-100': null });
+    expect(await restarted.backfillRecentHistory(true)).toEqual({ done: false, missing: 0, scanned: 0, usable: true });
+    expect(await restarted.backfillRecentHistory()).toEqual({ done: false, missing: 0, scanned: 100, usable: true });
+    expect(await restarted.backfillRecentHistory()).toEqual({ done: true, missing: 0, scanned: 1, usable: true });
+    expect((await d.graph.answers.recentPage({ limit: 1 })).eventIds).toEqual(['old-100']);
+    const damaged = memoryNodeStore();
+    for (const soul of d.store.souls()) {
+      if (soul.startsWith('local/ix/recent-answers')) continue;
+      await damaged.put(soul, (await d.store.get(soul))!);
+    }
+    const recoveredGraph = createDeviceGraph(damaged, { randomBytes: (n) => new Uint8Array(n).fill(9) });
+    const recovered = createAppAnswers({
+      store: damaged, graph: recoveredGraph,
+      ownTalks: { graphTalkId: async () => undefined, appTalkId: async (id: string) => id },
+      sync: () => undefined, localTalk: async () => undefined,
+    });
+    expect(await recovered.backfillRecentHistory()).toEqual({ done: false, missing: 0, scanned: 100 });
+    expect(await recovered.backfillRecentHistory()).toEqual({ done: true, missing: 0, scanned: 1 });
+    expect((await recoveredGraph.answers.recentPage({ limit: 50 })).eventIds).toHaveLength(50);
+  });
+
+  it('indexes current answers by Talk even when question contexts overlap, and rebuilds after deletion', async () => {
+    const d = setup();
+    const first = await received(d, 'ann');
+    const second = await received(d, 'bea');
+    await d.app.recordHistory(record(first, weekly));
+    await d.app.recordHistory(record(second, weekly));
+    const firstEvent = await d.graph.answers.answered(first);
+    const secondEvent = await d.graph.answers.answered(second);
+    expect((await d.graph.answers.recentPage()).eventIds).toEqual(expect.arrayContaining([firstEvent, secondEvent]));
+    expect((await d.app.recentHistory()).records.map((item) => item.appTalkId)).toEqual(expect.arrayContaining([first, second]));
+    const page = await d.graph.answers.recentPage({ limit: 1 });
+    expect(page.eventIds).toHaveLength(1);
+    expect((await d.graph.answers.recentPage({ limit: 1, cursor: page.next! })).eventIds).toHaveLength(1);
+    await d.app.recordHistory(record(first, [{ questionId: 'q_0', answerId: 'a_0_1' }]));
+    const edited = await d.graph.answers.answered(first);
+    expect(edited).not.toBe(firstEvent);
+    expect((await d.graph.answers.recentPage()).eventIds).toEqual(expect.arrayContaining([edited, secondEvent]));
+    expect((await d.graph.answers.recentPage()).eventIds).not.toContain(firstEvent);
+    await d.app.forget(first);
+    expect((await d.graph.answers.recentPage()).eventIds).toEqual([secondEvent]);
+    const rebuiltStore = memoryNodeStore();
+    for (const soul of d.store.souls()) {
+      if (soul.startsWith('local/ix/') && !soul.startsWith('local/ix/day')) continue;
+      await rebuiltStore.put(soul, (await d.store.get(soul))!);
+    }
+    await rebuildIndexes(rebuiltStore);
+    const rebuilt = createDeviceGraph(rebuiltStore, { randomBytes: (n) => new Uint8Array(n).fill(5) });
+    expect((await rebuilt.answers.recentPage()).eventIds).toEqual([secondEvent]);
+  });
+
   it('returns all current answers across multiple bounded history batches', async () => {
     const d = setup();
     const ids: string[] = [];
@@ -62,6 +133,9 @@ describe('app answers in the device graph', () => {
     const history = await d.app.history();
     expect(history).toHaveLength(20);
     expect(new Set(history.map((item) => item.appTalkId))).toEqual(new Set(ids));
+    const recent = await d.app.recentHistory();
+    expect(recent.coverage).toBe('partial');
+    expect(new Set(recent.records.map((item) => item.appTalkId))).toEqual(new Set(history.map((item) => item.appTalkId)));
   });
 
   it('keeps starter manual answers in history without changing remembered answers, even after index rebuild', async () => {

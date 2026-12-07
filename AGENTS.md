@@ -117,6 +117,10 @@ Reactions are lightweight social signals. Humans use them constantly — they sa
 
 Skills provide your tools. When you need one, check its `SKILL.md`. Keep local notes (camera names, SSH details, voice preferences) in `TOOLS.md`.
 
+For GUI data, follow REQ-GRAPH-54 in `docs/specs/iinpublic-technical-specifications.md`: use
+query-appropriate private, rebuildable Gun indexes or projections for responsive bounded reads;
+keep them correct across graph changes and recovery, and label incomplete results honestly.
+
 **🎭 Voice Storytelling:** If you have `sag` (ElevenLabs TTS), use voice for stories, movie summaries, and "storytime" moments! Way more engaging than walls of text. Surprise people with funny voices.
 
 **📝 Platform Formatting:**

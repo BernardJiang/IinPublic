@@ -33,6 +33,7 @@ import { addToIndex, bucketOf, readIndex } from './index-buckets';
 import { keyedBucketSoul, putKeyed, readKeyed } from './keyed-buckets';
 import { answerKey, answerSetKey, contextHash, type AnswerSetEntry, type BuiltInValues } from './keys';
 import { link, linkSoul, type GraphNode, type NodeStore } from './node-store';
+import { backfillRecentAnswerPage, indexRecentAnswer, recentAnswerPage } from './recent-answer-index';
 import {
   GRAPH_SCHEMA_VERSION, builtInValues, graphSouls, questionKeysOf, readTalkStructure, tagScopeFor, typedIndexKey,
   type Perspective, type StructureQuestion, type TalkStructure,
@@ -585,6 +586,7 @@ export function createAnswerGraph(store: NodeStore, ids: EventIds, options: { pr
         // Answering a tag again takes back an earlier pass of it.
         ...(params.structure.type === 'tag' ? situated.flatMap((s, i) => extras[i]!.isolated ? [] : [store.put(souls.index(`passed/${s.questionKey}`), { passed: null, when: null })]) : []),
         store.put(souls.index(`answered/${params.talkId}`), { ev: at, when }),
+        indexRecentAnswer(store, options.prefix ?? 'local/', eventId, when),
         addToIndex(store, souls.index(`talk/${params.talkId}/ev`), { key: eventId, target: souls.event(eventId), when }),
         ...(params.withUser ? [addToIndex(store, souls.index(`person/${encodeURIComponent(params.withUser)}/ev`), { key: eventId, target: souls.event(eventId), when })] : []),
       ]);
@@ -733,6 +735,14 @@ export function createAnswerGraph(store: NodeStore, ids: EventIds, options: { pr
       const node = await store.get(souls.index(`answered/${talkId}`));
       const soul = linkSoul(node?.ev);
       return soul ? soul.slice(souls.event('').length) : undefined;
+    },
+
+    recentPage(pageOptions?: { limit?: number; cursor?: { day: string; eventId: string } }) {
+      return recentAnswerPage(store, options.prefix ?? 'local/', pageOptions);
+    },
+
+    backfillRecentPage(pageOptions?: { limit?: number; cursor?: { hour: string; eventId: string } }) {
+      return backfillRecentAnswerPage(store, options.prefix ?? 'local/', pageOptions);
     },
 
     /**
