@@ -321,17 +321,19 @@ function buildBuySellTemplate(locale: UiLanguage = 'en'): any {
   }, false, locale);
 }
 
-function buildTaxiTemplate(): any {
+function buildTaxiTemplate(locale: UiLanguage = 'en'): any {
+  const zh = language(locale) === 'zh';
   return buildPairTagBranchRoute({
-    title: 'Taxi Ride',
-    tag: 'passenger',
-    counterpartTag: 'driver',
-    ignoreTagText: 'Not right now',
-    branchQuestionText: 'What type of ride?',
-    branchAnswers: ['Standard', 'XL (more seats)', 'Pool (shared ride)'],
-    finalQuestionText: 'Are you available right now?',
-    finalMatchText: 'Yes, right now',
-    finalIgnoreText: 'No, not now',
+    title: zh ? '搭车' : 'Taxi Ride',
+    tag: zh ? '乘客' : 'passenger',
+    counterpartTag: zh ? '司机' : 'driver',
+    ignoreTagText: zh ? '暂时不需要' : 'Not right now',
+    branchQuestionText: zh ? '需要哪种车型？' : 'What type of ride?',
+    branchAnswers: zh ? ['标准车型', '大车（更多座位）', '拼车'] : ['Standard', 'XL (more seats)', 'Pool (shared ride)'],
+    finalQuestionText: zh ? '现在方便吗？' : 'Are you available right now?',
+    finalMatchText: zh ? '现在方便' : 'Yes, right now',
+    finalIgnoreText: zh ? '现在不方便' : 'No, not now',
+    locale,
   });
 }
 
@@ -357,17 +359,19 @@ function buildJobTemplate(locale: UiLanguage = 'en'): any {
  * room, reuniting a lost item with its owner, lining up a pet sitter, finding a study/tutoring
  * partner.
  */
-function buildRoommateTemplate(): any {
+function buildRoommateTemplate(locale: UiLanguage = 'en'): any {
+  const zh = language(locale) === 'zh';
   return buildPairTagBranchRoute({
-    title: 'Roommate Search',
-    tag: 'need a roommate',
-    counterpartTag: 'have a room',
-    ignoreTagText: 'Not looking',
-    branchQuestionText: "What's your monthly budget?",
-    branchAnswers: ['Under $800', '$800-1200', 'Over $1200'],
-    finalQuestionText: 'When do you need to move in?',
-    finalMatchText: 'Within a month',
-    finalIgnoreText: 'Not for a while',
+    title: zh ? '寻找室友' : 'Roommate Search',
+    tag: zh ? '寻找室友' : 'need a roommate',
+    counterpartTag: zh ? '有空房' : 'have a room',
+    ignoreTagText: zh ? '暂时不找' : 'Not looking',
+    branchQuestionText: zh ? '你的月租预算是多少？' : "What's your monthly budget?",
+    branchAnswers: zh ? ['低于 800 美元', '800–1200 美元', '高于 1200 美元'] : ['Under $800', '$800-1200', 'Over $1200'],
+    finalQuestionText: zh ? '你什么时候需要入住？' : 'When do you need to move in?',
+    finalMatchText: zh ? '一个月内' : 'Within a month',
+    finalIgnoreText: zh ? '暂时不入住' : 'Not for a while',
+    locale,
   });
 }
 
@@ -387,31 +391,35 @@ function buildLostFoundTemplate(locale: UiLanguage = 'en'): any {
   });
 }
 
-function buildPetSittingTemplate(): any {
+function buildPetSittingTemplate(locale: UiLanguage = 'en'): any {
+  const zh = language(locale) === 'zh';
   return buildPairTagBranchRoute({
-    title: 'Pet Sitting',
-    tag: 'need a pet sitter',
-    counterpartTag: 'offering pet sitting',
-    ignoreTagText: 'Not needed',
-    branchQuestionText: 'What kind of pet?',
-    branchAnswers: ['Dog', 'Cat', 'Something else'],
-    finalQuestionText: 'How long is the sit?',
-    finalMatchText: 'A day or less',
-    finalIgnoreText: 'Multiple days',
+    title: zh ? '宠物照看' : 'Pet Sitting',
+    tag: zh ? '需要宠物照看' : 'need a pet sitter',
+    counterpartTag: zh ? '提供宠物照看' : 'offering pet sitting',
+    ignoreTagText: zh ? '不需要' : 'Not needed',
+    branchQuestionText: zh ? '是什么宠物？' : 'What kind of pet?',
+    branchAnswers: zh ? ['狗', '猫', '其他'] : ['Dog', 'Cat', 'Something else'],
+    finalQuestionText: zh ? '需要照看多久？' : 'How long is the sit?',
+    finalMatchText: zh ? '一天或更短' : 'A day or less',
+    finalIgnoreText: zh ? '多天' : 'Multiple days',
+    locale,
   });
 }
 
-function buildTutorTemplate(): any {
+function buildTutorTemplate(locale: UiLanguage = 'en'): any {
+  const zh = language(locale) === 'zh';
   return buildPairTagBranchRoute({
-    title: 'Study Buddy / Tutoring',
-    tag: 'need a tutor',
-    counterpartTag: 'offering tutoring',
-    ignoreTagText: 'Not looking',
-    branchQuestionText: 'What subject?',
-    branchAnswers: ['Math', 'Science', 'Language', 'Something else'],
-    finalQuestionText: 'What level?',
-    finalMatchText: 'High school',
-    finalIgnoreText: 'College or above',
+    title: zh ? '学习伙伴 / 辅导' : 'Study Buddy / Tutoring',
+    tag: zh ? '需要辅导' : 'need a tutor',
+    counterpartTag: zh ? '提供辅导' : 'offering tutoring',
+    ignoreTagText: zh ? '暂时不找' : 'Not looking',
+    branchQuestionText: zh ? '什么科目？' : 'What subject?',
+    branchAnswers: zh ? ['数学', '科学', '语言', '其他'] : ['Math', 'Science', 'Language', 'Something else'],
+    finalQuestionText: zh ? '什么程度？' : 'What level?',
+    finalMatchText: zh ? '高中' : 'High school',
+    finalIgnoreText: zh ? '大学或以上' : 'College or above',
+    locale,
   });
 }
 

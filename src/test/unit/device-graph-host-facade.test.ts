@@ -47,6 +47,17 @@ describe('DeviceGraphHostFacade', () => {
     } });
   });
 
+  it('keeps the full distinct responder count while marking bounded receipt details incomplete', async () => {
+    const ids = Array.from({ length: 205 }, (_, i) => `peer-${i}`);
+    const facade = new DeviceGraphHostFacade({ applyTabSnapshot: jest.fn() });
+    facade.connect(jest.fn(async (request: any) => request.name === 'graph.outcomes'
+      ? { talk: Object.fromEntries(ids.map((id) => [id, 'matched'])) }
+      : { talk: Object.fromEntries(ids.slice(0, 200).map((id) => [id, { receivedAt: '2026-12-06T10:00:00.000Z' }])) }));
+    expect((await facade.talkStats(['talk']))?.talk).toMatchObject({
+      knownResponders: 205, latestObservedAt: Date.parse('2026-12-06T10:00:00.000Z'), unknownReceiptCount: 5,
+    });
+  });
+
   it('coalesces snapshot requests into one trailing read', async () => {
     let release!: (value: unknown) => void;
     const first = new Promise((resolve) => { release = resolve; });

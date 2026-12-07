@@ -144,6 +144,16 @@ describe('Contacts ranking and relationship filters', () => {
     expect(rows[0]?.querySelector('.contact-item-last-interaction')?.textContent).toContain('Last known interaction (event time):');
   });
 
+  it('treats interaction times as unknown while the graph snapshot is unavailable', async () => {
+    const sort = document.getElementById('contacts-sort-order') as HTMLSelectElement;
+    sort.add(new Option('Recent', 'recent'));
+    sort.value = 'recent';
+    await displayContactsList(deps());
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('.contact-item[data-contact-user-id]'));
+    expect(rows.slice(0, 2).map((row) => row.dataset.contactUserId)).toEqual(['strong', 'weak']);
+    expect(rows[0]?.querySelector('.contact-item-last-interaction')?.textContent).toContain('Interaction time unknown');
+  });
+
   function deps(knownPeople: KnownPerson[] = [knownPartner]) {
     const englishLanguageLabel = (code: string) => ({
       en: 'English',

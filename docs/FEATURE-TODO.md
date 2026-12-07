@@ -87,7 +87,15 @@ apply. Plans also contain requirements and acceptance checks for existing behavi
   now shows up to 50 current answers by Talk, deduplicated by Talk and ordered by known answer
   time; the three-browser survey journey passed. Outgoing Tags now display the same locally known
   respondent count and observed-time qualifications as other Talks; its focused rendering test
-  passed. Broader validation and performance qualification remain open.
+  passed. Follow-on validation covers 205 responders with receipt details capped at 200 and a
+  50-answer display limit. Contacts now treats interaction time as unknown while the graph
+  snapshot is unavailable rather than sorting by a possibly passive encounter. Answer-history
+  refreshes also detect changed display text and reject stale reads from a disconnected graph.
+  The two-user Contacts/group and three-user survey Chromium journeys passed again; device-core
+  shutdown errors were logged during teardown. Broader validation and performance qualification
+  remain open: answer-history refresh still walks the graph's full answer index (question reads
+  now run in bounded batches of 16 instead of serially) and the 200-record
+  receipt budget is shared across Talks in request order, so later Talks can lack receipt times.
 
 ### Paused feature and qualification
 
@@ -285,6 +293,9 @@ only when it receives an owner and product scope.
     13 focused unit tests and the Chromium picker journey passed after that change.
     The picker also offers localized type labels and search over examples; the updated picker
     journey and focused tests passed. The catalog still needs the remaining privacy work below.
+    The taxi, roommate, pet-sitting and tutoring route drafts now also have Chinese content;
+    focused catalog tests check their translated text and unchanged branch structure. The Dating
+    draft and broader localization remain open.
     Both Chromium customization journeys also passed, including a saved starter verified as
     Broadcast Off in the local Talk record.
     A follow-on stops explicitly Manual responses entering automatic template caches or being saved

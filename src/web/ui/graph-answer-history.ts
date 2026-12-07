@@ -28,11 +28,14 @@ let byTalk = new Map<string, FlatAnswerHistoryRecord>();
 let bodies = new Map<string, Record<string, any>>();
 let signature = '';
 let revision = 0;
+let sourceGeneration = 0;
 
 /** Set by the app once the core can answer `graph.answerHistory`; null turns the graph source off. */
 export function setGraphAnswerHistorySource(request: (() => Promise<unknown>) | null): void {
+  if (request === requester) return;
+  sourceGeneration += 1;
   requester = request;
-  if (!request) { byTalk = new Map(); bodies = new Map(); signature = ''; revision += 1; }
+  byTalk = new Map(); bodies = new Map(); signature = ''; revision += 1;
 }
 
 /** One graph answer record as the app's history record. */
@@ -59,7 +62,9 @@ export const refreshGraphAnswerHistory: () => Promise<boolean> = coalesced(() =>
 
 async function readGraphAnswerHistory(): Promise<boolean> {
   if (!requester) return false;
+  const generation = sourceGeneration;
   const records = await requester();
+  if (generation !== sourceGeneration) return false;
   if (!Array.isArray(records)) return false;
   const next = new Map<string, FlatAnswerHistoryRecord>();
   const nextBodies = new Map<string, Record<string, any>>();
@@ -72,7 +77,9 @@ async function readGraphAnswerHistory(): Promise<boolean> {
       if (!record.mine) nextBodies.set(record.appTalkId, { ...record.talk, id: record.appTalkId });
     } catch { /* a Talk the app cannot show */ }
   }
-  const nextSignature = JSON.stringify([...next.values()].map((r) => [r.id, r.answeredAt, r.items.map((i) => i.answerId)]));
+  // Text, mode, outcome and Talk bodies can change without answer IDs or times changing.
+  // Both consumers must see those updates, including the body used by answered-talk matching.
+  const nextSignature = JSON.stringify([[...next.entries()], [...nextBodies.entries()]]);
   if (nextSignature === signature) return false;
   signature = nextSignature;
   byTalk = next;

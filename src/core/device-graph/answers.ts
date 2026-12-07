@@ -1019,15 +1019,22 @@ export function createAnswerGraph(store: NodeStore, ids: EventIds, options: { pr
       const entries = await readIndex(store, souls.index('me'), options.months ? { limitBuckets: options.months } : {});
       const seen = new Set<string>();
       const out: Array<{ questionKey: string; text: string; contexts: Array<{ contextHash: string; eventId: string }> }> = [];
-      for (const entry of entries) {
-        if (seen.has(entry.key)) continue;
+      const unique = entries.filter((entry) => {
+        if (seen.has(entry.key)) return false;
         seen.add(entry.key);
-        const [question, mine] = await Promise.all([store.get(souls.question(entry.key)), store.get(entry.target)]);
-        const contexts = Object.entries(mine || {})
-          .map(([contextHash, value]) => ({ contextHash, eventId: (linkSoul(value) || '').slice(souls.event('').length) }))
-          .filter((c) => c.eventId)
-          .sort((a, b) => (a.eventId < b.eventId ? 1 : -1));
-        out.push({ questionKey: entry.key, text: String(question?.text ?? ''), contexts });
+        return true;
+      });
+      // Bound concurrent reads while avoiding a serial round trip for every answered question.
+      for (let i = 0; i < unique.length; i += 16) {
+        const chunk = unique.slice(i, i + 16);
+        out.push(...await Promise.all(chunk.map(async (entry) => {
+          const [question, mine] = await Promise.all([store.get(souls.question(entry.key)), store.get(entry.target)]);
+          const contexts = Object.entries(mine || {})
+            .map(([contextHash, value]) => ({ contextHash, eventId: (linkSoul(value) || '').slice(souls.event('').length) }))
+            .filter((c) => c.eventId)
+            .sort((a, b) => (a.eventId < b.eventId ? 1 : -1));
+          return { questionKey: entry.key, text: String(question?.text ?? ''), contexts };
+        })));
       }
       return out;
     },

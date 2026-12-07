@@ -1,7 +1,7 @@
 // OPEN-106: the device graph's answers as Me-tab records, one per Talk. How they combine with the
 // page's own records (newer ones, deleted Talks) is answer-history-storage.test.ts's.
 
-import { graphHistoryRecords, refreshGraphAnswerHistory, setGraphAnswerHistorySource } from '../../web/ui/graph-answer-history';
+import { graphAnsweredBodies, graphHistoryRecords, refreshGraphAnswerHistory, setGraphAnswerHistorySource } from '../../web/ui/graph-answer-history';
 
 const talk = {
   title: 'Tennis partner', type: 'flow', language: 'en',
@@ -29,5 +29,29 @@ describe('Me tab answers from the device graph', () => {
     const [fromGraph] = graphHistoryRecords();
     expect(fromGraph).toMatchObject({ talkId: 'app-1', title: 'Tennis partner', outcome: 'match', senderIds: ['adam'], answeredAt: new Date(when).toISOString() });
     expect(fromGraph!.items.map((i) => [i.prompt, i.choice])).toEqual([['Do you play tennis?', 'Yes'], ['How often do you play?', 'Weekly']]);
+  });
+
+  it('refreshes edited display text and matching bodies even when answer IDs and times are unchanged', async () => {
+    let records = [graphRecord];
+    setGraphAnswerHistorySource(async () => records);
+    expect(await refreshGraphAnswerHistory()).toBe(true);
+    records = [{ ...graphRecord, talk: { ...talk, title: 'New title', questions: [
+      { ...talk.questions[0]!, text: 'New question' }, talk.questions[1]!,
+    ] }, answers: [{ ...graphRecord.answers[0]!, answerText: 'Of course' }, graphRecord.answers[1]!] }];
+    expect(await refreshGraphAnswerHistory()).toBe(true);
+    expect(graphHistoryRecords()[0]).toMatchObject({ title: 'New title' });
+    expect(graphHistoryRecords()[0]?.items[0]).toMatchObject({ prompt: 'New question', choice: 'Of course' });
+    expect(graphAnsweredBodies().bodies.get('app-1')?.title).toBe('New title');
+  });
+
+  it('discards a pending read from a disconnected graph', async () => {
+    let finish!: (records: unknown) => void;
+    setGraphAnswerHistorySource(() => new Promise((resolve) => { finish = resolve; }));
+    const pending = refreshGraphAnswerHistory();
+    setGraphAnswerHistorySource(null);
+    finish([graphRecord]);
+    expect(await pending).toBe(false);
+    expect(graphHistoryRecords()).toEqual([]);
+    expect(graphAnsweredBodies().bodies.size).toBe(0);
   });
 });

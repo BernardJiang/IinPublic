@@ -47,4 +47,29 @@ describe('starter Talk catalog', () => {
     expect(draft.questions[0].text).toBe('Need a tennis partner?');
     expect(draft).not.toHaveProperty('id');
   });
+
+  it.each(['taxi', 'roommate', 'petSitting', 'tutor'])(
+    'localizes every question and answer in the %s route without changing its branches',
+    (id) => {
+      const template = TALK_TEMPLATES.find((entry) => entry.id === id)!;
+      const english = template.build('en');
+      const chinese = template.build('zh');
+      expect(chinese.language).toBe('zh');
+      expect(chinese.title).not.toBe(english.title);
+      expect(chinese.questions).toHaveLength(english.questions.length);
+      for (let i = 0; i < english.questions.length; i++) {
+        const enQuestion = english.questions[i];
+        const zhQuestion = chinese.questions[i];
+        expect(zhQuestion.text).not.toBe(enQuestion.text);
+        expect(zhQuestion.contextPath).toEqual(enQuestion.contextPath);
+        expect(zhQuestion.answers).toHaveLength(enQuestion.answers.length);
+        for (let j = 0; j < enQuestion.answers.length; j++) {
+          const { text: enText, ...enRoute } = enQuestion.answers[j];
+          const { text: zhText, ...zhRoute } = zhQuestion.answers[j];
+          expect(zhText).not.toBe(enText);
+          expect(zhRoute).toEqual(enRoute);
+        }
+      }
+    },
+  );
 });

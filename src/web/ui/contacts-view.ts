@@ -728,8 +728,8 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
           if (aDist !== undefined && bDist === undefined) return -1;
           if (aDist === undefined && bDist !== undefined) return 1;
         }
-        const timeDiff = sortOrder === 'recent' && interactions
-          ? (interactions.get(b.peerId)?.when ?? 0) - (interactions.get(a.peerId)?.when ?? 0)
+        const timeDiff = sortOrder === 'recent'
+          ? (interactions?.get(b.peerId)?.when ?? 0) - (interactions?.get(a.peerId)?.when ?? 0)
           : new Date(b.lastInteractionAt || 0).getTime() - new Date(a.lastInteractionAt || 0).getTime();
         return timeDiff !== 0 ? timeDiff : tieBreak(a, b);
       });
@@ -793,7 +793,7 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
       const interaction = interactions?.get(peer.peerId);
       const interactionChip = interaction
         ? ` · <span class="contact-item-last-interaction">${deps.escapeHtml(formatText(deps, 'contactsLastKnownInteraction', { date: new Date(interaction.when).toLocaleString() }))}</span>`
-        : '';
+        : ` · <span class="contact-item-last-interaction">${deps.escapeHtml(deps.text('contactsInteractionTimeUnknown'))}</span>`;
       const pinned = pinnedContactIds.has(peer.peerId);
       // Name, then at most two lines: the meta line and the tags-in-common chip (person-row.ts).
       return personRowHtml({
