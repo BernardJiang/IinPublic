@@ -37,6 +37,20 @@ const UNATTENDED_CHECK_MS = 2_000;
 /** How often an unattended node looks again for arrivals nobody decided on. */
 const UNDECIDED_RECHECK_MS = 5 * 60_000;
 
+/**
+ * What the last window ran, without the private keys (those stay under OS keystore custody): a
+ * node restarted with no window resumes it when the app's service hands over the pair.
+ */
+type ResumeState = {
+  userId: string;
+  stageName: string;
+  pub: string;
+  epub: string;
+  settings: PeerHostSettings;
+  room?: unknown[] | undefined;
+  nearby?: boolean | undefined;
+};
+
 /** Events kept for a GUI that is not polling (no window, or a frozen WebView). */
 const MAX_QUEUED_EVENTS = 5_000;
 const EVENTS_WAIT_MAX_MS = 25_000;
@@ -101,8 +115,11 @@ export class PeerHostService {
   private readonly waitingForUser = new Map<string, number>();
   private readonly epoch = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
+  private readonly resumeFile: string;
+
   constructor(private readonly options: PeerHostServiceOptions) {
     this.storage = fileStorage(path.join(options.dataDir, 'peer-host-storage.json'));
+    this.resumeFile = path.join(options.dataDir, 'peer-host-resume.json');
     this.unattended = new UnattendedTalks({
       core: (request) => this.options.core(request) as Promise<any>,
       identity: () => this.identity,
@@ -198,16 +215,22 @@ export class PeerHostService {
 
   async handle(request: PeerHostRequest): Promise<unknown> {
     switch (request.name) {
-      case 'peer.start': return this.start(request.identity, request.settings);
+      case 'peer.start': {
+        const state = await this.start(request.identity, request.settings);
+        this.saveResume({ settings: request.settings });
+        return state;
+      }
+      case 'peer.resume': return this.resume(request.pair);
       case 'peer.settings': {
         if (this.settings) this.settings = { ...this.settings, ...request.settings };
+        if (this.settings) this.saveResume({ settings: this.settings });
         if (request.settings.forwarding) this.host?.mesh.updateForwardingSettings(request.settings.forwarding);
         const renamed = this.rename(request.settings.stageName);
         // A new name goes on my Nearby card now, not at the next heartbeat.
         if (renamed) await this.nearby?.service.refresh().catch(() => undefined);
         return { ok: true };
       }
-      case 'peer.stop': this.stop(); return { ok: true };
+      case 'peer.stop': this.stop(); this.forgetResume(); return { ok: true };
       case 'peer.events': return this.events(request.ack, request.waitMs);
       case 'peer.call': return this.call(request.call);
       default: throw new Error(`unknown peer request ${(request as { name?: string }).name}`);
@@ -242,6 +265,57 @@ export class PeerHostService {
       for (const event of await this.undecidedArrivals()) this.push({ type: 'graph', event });
     }
     return this.state();
+  }
+
+  /** Record what this window runs (merged into the last record), never the private keys. */
+  private saveResume(change: Partial<Omit<ResumeState, 'userId' | 'stageName' | 'pub' | 'epub'>>): void {
+    const identity = this.identity;
+    if (!identity) return;
+    const previous = this.readResume();
+    const same = previous?.pub === identity.pair.pub;
+    const next: ResumeState = {
+      ...(same ? previous! : {}),
+      userId: identity.userId, stageName: identity.stageName, pub: identity.pair.pub, epub: identity.pair.epub,
+      settings: change.settings ?? (same ? previous!.settings : this.settings!),
+      ...('room' in change ? { room: change.room } : {}),
+      ...('nearby' in change ? { nearby: change.nearby } : {}),
+    };
+    if (!next.settings) return;
+    try {
+      fs.mkdirSync(path.dirname(this.resumeFile), { recursive: true });
+      fs.writeFileSync(`${this.resumeFile}.tmp`, JSON.stringify(next));
+      fs.renameSync(`${this.resumeFile}.tmp`, this.resumeFile);
+    } catch (error) { this.log(`[peer-host] could not save the resume state: ${String(error)}`); }
+  }
+
+  private readResume(): ResumeState | null {
+    try {
+      const state = JSON.parse(fs.readFileSync(this.resumeFile, 'utf8')) as ResumeState;
+      return state?.userId && state.pub && state.epub && state.settings ? state : null;
+    } catch { return null; }
+  }
+
+  /** The user stopped the host or erased the device: nothing to resume. */
+  forgetResume(): void {
+    try { fs.rmSync(this.resumeFile, { force: true }); } catch { /* already gone */ }
+  }
+
+  /**
+   * Start the host the last window ran, with the pair the app's service read from OS keystore
+   * custody. Only for that same identity; a running host is left as it is.
+   */
+  private async resume(pair: PeerHostIdentity['pair']): Promise<{ resumed: boolean; reason?: string }> {
+    if (this.host) return { resumed: false, reason: 'running' };
+    const saved = this.readResume();
+    if (!saved) return { resumed: false, reason: 'nothing-to-resume' };
+    if (!pair?.priv || !pair.epriv || pair.pub !== saved.pub || pair.epub !== saved.epub) return { resumed: false, reason: 'other-identity' };
+    await this.start({ userId: saved.userId, stageName: saved.stageName, pair }, saved.settings);
+    if (Array.isArray(saved.room) && saved.room.length) {
+      await (this.host!.mesh.joinRoom as (...args: unknown[]) => Promise<void>)(...saved.room).catch((error) => this.log(`[peer-host] resume could not rejoin: ${String(error)}`));
+    }
+    if (saved.nearby) this.startNearby();
+    this.log(`[peer-host] resumed ${saved.userId.slice(0, 8)} with no window (room ${saved.room ? 'rejoined' : 'none'}, Nearby ${saved.nearby ? 'on' : 'off'})`);
+    return { resumed: true };
   }
 
   private rename(stageName: string | undefined): boolean {
@@ -355,8 +429,8 @@ export class PeerHostService {
     if (!host) throw new Error('peer host is not started');
     const mesh = host.mesh;
     switch (call.method) {
-      case 'joinRoom': await mesh.joinRoom(...call.args); return null;
-      case 'leaveRoom': mesh.leaveRoom(); return null;
+      case 'joinRoom': await mesh.joinRoom(...call.args); this.saveResume({ room: [...call.args] }); return null;
+      case 'leaveRoom': mesh.leaveRoom(); this.saveResume({ room: undefined }); return null;
       case 'networkChanged': mesh.networkChanged(); return null;
       case 'resumeRoomConnections': await mesh.resumeRoomConnections(); return null;
       case 'setGraphOwed': mesh.setGraphOwed(call.args[0]); return null;
@@ -368,9 +442,10 @@ export class PeerHostService {
       case 'graphOpen': return host.graph.open(call.args[0]);
       case 'graphReopen': return host.graph.reopen(call.args[0]);
       case 'graphClose': host.graph.close(call.args[0]); return null;
-      case 'nearbyStart': return this.startNearby(call.args[0]);
+      case 'nearbyStart': this.saveResume({ nearby: true }); return this.startNearby(call.args[0]);
       case 'nearbyStop':
         if (this.nearby) { this.nearby.stop(); host.releaseNearby(this.nearby); this.nearby = null; }
+        this.saveResume({ nearby: false });
         return null;
       case 'nearbyRefresh': await this.nearby?.service.refresh(); return null;
       case 'nearbyGossipNow': return localPeerHostTestHooks(host).gossipNow();

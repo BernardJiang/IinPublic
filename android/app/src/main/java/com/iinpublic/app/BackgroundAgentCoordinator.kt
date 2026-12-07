@@ -33,6 +33,26 @@ internal class BackgroundAgentCoordinator(
         io.execute { runCatching { provision() } }
     }
 
+    /**
+     * The node was started with no window (Android restarted the service, or the app was opened
+     * by a notification and its page is not up yet): hand it the pair from Keystore custody so its
+     * peer host resumes what the last window ran. The node accepts it only for that same identity
+     * and does nothing when a host already runs. Waits up to [waitMs] for the node to answer.
+     */
+    fun resumePeerHost(waitMs: Long = 90_000L) {
+        // Its own thread: the wait for the node must not hold up the agent's queue.
+        Thread {
+            val deadline = System.currentTimeMillis() + waitMs
+            while (System.currentTimeMillis() < deadline && request("GET", "/health", null) == null) {
+                try { Thread.sleep(2_000L) } catch (_: InterruptedException) { return@Thread }
+            }
+            val pair = runCatching { NativeCustodyBridge(appContext).readPairForBackground() }.getOrNull() ?: return@Thread
+            val body = JSONObject().put("request", JSONObject().put("name", "peer.resume").put("pair", pair)).toString()
+            val answer = request("POST", "/api/core", body)
+            android.util.Log.i("IinPublicNode", "peer.resume: ${answer?.optJSONObject("value")?.toString() ?: "no answer"}")
+        }.start()
+    }
+
     fun drainBlocking(): BackgroundDrainResult {
         if (!provision()) return BackgroundDrainResult()
         val response = request("POST", "/api/native/background-agent/drain", "{}") ?: return BackgroundDrainResult()

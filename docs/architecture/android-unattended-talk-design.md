@@ -295,9 +295,17 @@ are listed by the core request `graph.undecided`. A node going unattended takes 
 queued events (and looks again every 5 min); a window joining a new host (after a node restart)
 gets them as ordinary Talk events.
 
-Not done yet: a node restarted with no window (Android restarts a crashed service on its own)
-starts no host until a window gives it the identity and settings, which live only in memory: the
-key pair is under OS keystore custody, so resuming alone needs a custody decision (open). idle signalling churn (OPEN-124); the node keeps its own
+Resuming with no window (owner chose "native hands key over", 2026-12-06): each window start
+saves what it runs, without private keys, to `peer-host-resume.json` in the node's data folder
+(identity, public keys, settings, the room it joined, Nearby on or off); erase and `peer.stop`
+delete it. When the service starts the node, `BackgroundAgentCoordinator.resumePeerHost` waits for
+`/health`, reads the pair from Keystore custody (`readPairForBackground`, as the background agent's
+provisioning does) and sends `peer.resume` over `/api/core` with the service's token. The node
+starts the saved host only for a pair whose public keys match, rejoins the room and restarts
+Nearby; a running host is left alone. Checked on the C10 (1.0.313): after `am crash`, Android
+brought the process back ~45 s later and the node logged "resumed … room rejoined, Nearby on" and
+accepted a knock. Unit test: `node-peer-host.test.ts` (resume, other identity refused, stop
+forgets). idle signalling churn (OPEN-124); the node keeps its own
 protocol manifest controller (bundled history, not the page's activated one); DM sessions stay in
 the page; real-phone numbers are in docs/testing/android-transport-measurements.md (2026-12-06, step 4).
 

@@ -92,9 +92,9 @@ its ID.
     swaps every 30 s each opened a new WebRTC link; idle gossip now backs off (2026-12-06), phone
     re-measure pending (docs/testing/android-transport-measurements.md). The `unattended-answered` note is kept in
     the device core and survives a node restart (phone-path 27, 2026-12-06); undecided arrivals are
-    caught up (`graph.undecided`). Open: a node restarted with no window cannot resume alone (its
-    identity comes from the window; key custody decision). See the design doc's "The GUI as the
-    node's client".
+    caught up (`graph.undecided`). A node restarted with no window resumes from Keystore
+    custody (`peer.resume`, checked on the C10 after `am crash`, 1.0.313). See the design doc's
+    "The GUI as the node's client".
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
     auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must
     not generate that alert. Recognized auto-answered legacy Talks, responses and discarded/blocked

@@ -181,4 +181,58 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
       return messages.some((message) => message.text === 'from a node, no page' && message.direction === 'received');
     });
   });
+
+  it('a node restarted with no window resumes the last host from the custody pair, for that identity only', async () => {
+    const userId = 'resume-node';
+    const pair = (await (SEA as any).pair()) as SeaPair;
+    const other = (await (SEA as any).pair()) as SeaPair;
+    const dataDir = path.join(DATA, userId);
+    const node = () => {
+      const gun = (Gun as any)({ peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
+      gun._.opt.peers[HUB] = { id: HUB, url: HUB, wire: { send: () => undefined } };
+      const store = gunNodeStore(gun, { missWaitMs: 60, readWaitMs: 10 });
+      const core = createGraphHost({ gun, store, graph: createDeviceGraph(store, { randomBytes: (n) => new Uint8Array(randomBytes(n)) }), crypto });
+      const service = new PeerHostService({ core: (request) => core.handle(request as any), gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1', dataDir, log: () => undefined });
+      hosts.push(service);
+      return service;
+    };
+    const resumeFile = path.join(dataDir, 'peer-host-resume.json');
+    // Only me in the room: no link to open, so nothing keeps dialling after the test.
+    const members = [{ userId, pub: pair.pub }];
+
+    // The window starts the host and joins a room.
+    const first = node();
+    const gui = new RemotePeerHost({
+      core: (request) => first.handle(request as any),
+      identity: () => ({ userId, stageName: 'Resumer', pair: pair as any }),
+      settings: () => ({ authoritativeDirectTalkDelivery: true, nearbyConfig: { ...NEARBY_V3_DEFAULTS } }),
+      emit: () => undefined,
+      log: () => undefined,
+    });
+    hosts.push(gui);
+    expect(await gui.startGraphLinks()).toBe(true);
+    await gui.mesh.joinRoom('nearby-v3', members, { replace: true });
+    await until(() => fs.existsSync(resumeFile) && JSON.parse(fs.readFileSync(resumeFile, 'utf8')).room?.[0] === 'nearby-v3');
+    const saved = fs.readFileSync(resumeFile, 'utf8');
+    expect(saved).not.toContain(String(pair.priv));
+    expect(saved).not.toContain(String(pair.epriv));
+
+    // The process restarts; no window comes back.
+    first.stop();
+    const restarted = node();
+    const state = async () => ((await restarted.handle({ name: 'peer.events', waitMs: 0 } as any)) as { state: { running: boolean } }).state;
+    expect((await state()).running).toBe(false);
+    expect(await restarted.handle({ name: 'peer.resume', pair: other } as any)).toEqual({ resumed: false, reason: 'other-identity' });
+    expect(await restarted.handle({ name: 'peer.resume', pair } as any)).toEqual({ resumed: true });
+    await until(async () => (await state()).running);
+    const mesh = await restarted.handle({ name: 'peer.call', call: { method: 'testMeshDiagnostics', args: [] } } as any) as { roomId?: string };
+    expect(mesh.roomId).toBe('nearby-v3'); // the room the window had joined
+    // Already running: nothing more to do.
+    expect(await restarted.handle({ name: 'peer.resume', pair } as any)).toEqual({ resumed: false, reason: 'running' });
+
+    // The user stops the host: nothing to resume after that.
+    await restarted.handle({ name: 'peer.stop' } as any);
+    expect(fs.existsSync(resumeFile)).toBe(false);
+    expect(await node().handle({ name: 'peer.resume', pair } as any)).toEqual({ resumed: false, reason: 'nothing-to-resume' });
+  });
 });
