@@ -407,7 +407,7 @@ export async function startEmbeddedNode(
   console.log(
     `[embedded-node] starting on 127.0.0.1:${config.localPort} ` +
       `(platform=${config.platform}, hub=${config.hubGunPeers.join(',') || 'none'}, ` +
-      `hubMode=${config.hubRelayMode}, ` +
+      `hubMode=${config.hubRelayMode}, node=${process.version}, ` +
       `dataDir=${config.dataDir})`,
   );
   if (typeof server.start === 'function') {

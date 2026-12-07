@@ -42,6 +42,10 @@ export type UnattendedAnswered = {
   outcome: 'match' | 'mismatch';
 };
 
+/** The core collection holding each `UnattendedAnswered` until the window has done its part. */
+export const UNATTENDED_ANSWERS_COLLECTION = 'unattendedAnswers';
+export const unattendedAnswerKey = (talkId: string, authorId: string): string => `${talkId}|${authorId}`;
+
 export type UnattendedOutcome = 'answered' | 'declined' | 'kept' | 'answered-before' | 'skipped';
 
 export type UnattendedTalksPorts = {
@@ -171,12 +175,31 @@ export class UnattendedTalks {
     if (view?.answered) return this.count('answered-before');
     if (!view?.answers?.length) return this.count('kept');
     const answers = view.answers;
-    const result = await this.submitter.submit({
-      talkId: event.talkId, talkData, answers, isChatbotResponse: true, authorId: event.from, authorName, isAutoResponse: true,
-    });
-    if (result === 'ignored' || result === 'incomplete') return this.count('kept');
+    // The note is kept in the device core before the answer goes out: the event queue lives only in
+    // this process, and the window's part (its records, a conversation on a match) must survive a
+    // node restart, even one right after the send. The outcome follows once known.
+    const key = unattendedAnswerKey(event.talkId, event.from);
+    const keep = (note: Omit<UnattendedAnswered, 'outcome'> & { outcome?: UnattendedAnswered['outcome'] }) =>
+      this.ports.core({ name: 'collection.upsert', collection: UNATTENDED_ANSWERS_COLLECTION, entries: { [key]: note } } as CoreRequest);
+    const note = { type: 'unattended-answered' as const, talkId: event.talkId, authorId: event.from, authorName, talkData, answers };
+    await keep(note);
+    let result: Awaited<ReturnType<ResponseSubmitEffects['submit']>>;
+    try {
+      result = await this.submitter.submit({
+        talkId: event.talkId, talkData, answers, isChatbotResponse: true, authorId: event.from, authorName, isAutoResponse: true,
+      });
+    } catch (error) {
+      await this.forget(key);
+      throw error;
+    }
+    if (result !== 'match' && result !== 'mismatch') {
+      await this.forget(key);
+      return this.count('kept');
+    }
     this.log(`[unattended] answered ${event.talkId.slice(0, 12)} from ${event.from.slice(0, 8)} with no window open (${result})`);
-    this.ports.emit({ type: 'unattended-answered', talkId: event.talkId, authorId: event.from, authorName, talkData, answers, outcome: result });
+    const answered: UnattendedAnswered = { ...note, outcome: result };
+    await keep(answered).catch(() => undefined); // the window takes the outcome from its own commit if this is lost
+    this.ports.emit(answered);
     this.stats.answered += 1;
     return 'answered';
   }
@@ -189,6 +212,11 @@ export class UnattendedTalks {
     const memory = await this.ports.core({ name: 'graph.questionMemory', text: question.text, language: String(talkData.language || 'en').toLowerCase() } as CoreRequest)
       .catch(() => ({})) as { selfTag?: string };
     return memory.selfTag;
+  }
+
+  /** Nothing went out: no note for the window. */
+  private async forget(key: string): Promise<void> {
+    await this.ports.core({ name: 'collection.remove', collection: UNATTENDED_ANSWERS_COLLECTION, keys: [key] } as CoreRequest).catch(() => undefined);
   }
 
   private count(outcome: 'declined' | 'kept' | 'answered-before'): UnattendedOutcome {

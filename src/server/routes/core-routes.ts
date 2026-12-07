@@ -7,6 +7,7 @@
  */
 import { PeerHostService } from '../../node-app/peer-host-service';
 import { isPeerHostRequest, PEER_HOST_CAPABILITY } from '../../peer-host/protocol';
+import { ContentNodeService, isContentRequest } from '../../node-app/content-node-service';
 import fs from 'fs';
 import path from 'path';
 import type express from 'express';
@@ -139,9 +140,14 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   const peerHost = options.peerHostApiBase
     ? new PeerHostService({ core: (request) => runtime.request(request), gun, apiBase: options.peerHostApiBase, dataDir })
     : null;
+  // The IPFS content service goes with the peer host: attachments stay available with no window
+  // (REQ-MOBILE-BG-02); the page that drives the peer host stores and fetches through it.
+  const content = peerHost ? new ContentNodeService({ dataDir }) : null;
+  content?.startIfPinned();
   /** A core request, or a peer-host one; the capabilities answer names the peer host when it runs. */
   const request = async (coreRequest: CoreRequest): Promise<unknown> => {
     if (peerHost && isPeerHostRequest(coreRequest)) return peerHost.handle(coreRequest);
+    if (content && isContentRequest(coreRequest)) return content.handle(coreRequest);
     const value = await runtime.request(coreRequest);
     if (peerHost && coreRequest?.name === 'core.capabilities') {
       const answer = value as { protocolVersion: number; features: string[] };
@@ -179,6 +185,15 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     }
   });
 
+  // Talks the node kept for the user while no window was open: Android's watcher posts "a question
+  // needs your answer" from this (loopback only; counts, no content).
+  if (peerHost) {
+    app.get('/api/peer/waiting', (req, res) => {
+      if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(String(req.socket.remoteAddress || ''))) { res.status(403).end(); return; }
+      res.json(peerHost.waiting());
+    });
+  }
+
   // OPEN-106 on a phone (adb forward, loopback only, not in production builds): GET the counts of
   // my Talks written into the device graph.
   if (process.env.NODE_ENV !== 'production') {
@@ -204,6 +219,8 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     // (under its data dir, which the hub's clear of radata under cwd may not reach).
     // The old core's running requests finish first, or their writes land after the wipe.
     peerHost?.stop();
+    peerHost?.forgetResume();
+    await content?.wipe();
     await runtime.settled(CORE_SETTLE_WAIT_MS);
     forgetDeviceSouls(gun);
     // Writes still queued when the files go can recreate them. The embedded node batches for

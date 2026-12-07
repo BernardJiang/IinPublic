@@ -108,6 +108,8 @@ export type CoreRequest =
   | { name: 'graph.declineArrival'; talkId: string; from: string }
   /** The incoming list, built from graph arrivals. */
   | { name: 'graph.incoming' }
+  /** Arrivals neither accepted onto the incoming list nor declined, newest first. */
+  | { name: 'graph.undecided'; limit?: number }
   /** A Talk's body from the graph: mine (by the app's id) or one I received. */
   | { name: 'graph.talkBody'; talkId: string }
   /** A new Talk id from the graph (an event id of this device), for a Talk about to be saved. */
@@ -185,6 +187,7 @@ export type CoreResponse<R extends CoreRequest> =
                           : R extends { name: 'graph.newTalkId' } ? string | null
                           : R extends { name: 'graph.acceptArrival' | 'graph.declineArrival' } ? { ok: boolean }
                           : R extends { name: 'graph.incoming' } ? IncomingTalkClusterWire[]
+                          : R extends { name: 'graph.undecided' } ? Array<{ talkId: string; from: string; talk: Record<string, unknown>; when: number }>
                           : R extends { name: 'graph.talkBody' } ? Record<string, unknown> | null
                           : R extends { name: 'graph.chatbotView' } ? ChatbotView | null
                           : R extends { name: 'graph.chatbot' } ? { answers: AppChatbotAnswer[] | null; passed: boolean; answered: boolean }

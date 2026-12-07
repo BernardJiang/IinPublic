@@ -7,8 +7,8 @@
 #
 #   bash scripts/check-android-16kb.sh <file.apk|file.aab> [...]
 #
-# Our libnode.so is nodejs-mobile 18.20.4 rebuilt with -Wl,-z,max-page-size=16384 (upstream
-# main d9552e0e, no official release yet); see platforms/mobile/README.md, Android step 4.
+# Our libnode.so is the community nodejs-mobile Node 24 port, built 16 KB aligned for all ABIs
+# (no official release); see platforms/mobile/README.md, Android step 4.
 set -euo pipefail
 
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"

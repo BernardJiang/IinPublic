@@ -14,7 +14,7 @@ import { getOrCreateP2PSession } from '../services/p2p-webrtc-session';
 import type { WebGunService } from '../services/web-gun-service';
 import type { NearbyV3RosterMember } from '../services/nearby-v3-runtime';
 import { NEARBY_V3_ROOM_ID } from '../../shared/nearby-rooms';
-import type { UnattendedAnswered, UnattendedPolicy } from '../../peer-host/unattended-talks';
+import { UNATTENDED_ANSWERS_COLLECTION, unattendedAnswerKey, type UnattendedAnswered, type UnattendedPolicy } from '../../peer-host/unattended-talks';
 import type { ResponseSubmitEffects } from '../../core/response-submit-effects';
 import type { ChatbotReplyEffects } from '../../core/chatbot-reply-effects';
 import type { KnownPerson } from '../../shared/types';
@@ -116,21 +116,56 @@ export function unattendedPolicy(
   };
 }
 
-/**
- * The node answered a Talk while the window was closed: the answer went out, so do only this
- * window's part (its records of the exchange, a conversation on a match) without sending again.
- */
-export function finishUnattendedAnswer(event: UnattendedAnswered, deps: {
+export type UnattendedFinisherDeps = {
+  core: () => ((request: CoreRequest) => Promise<any>) | null;
   submitter: Pick<ResponseSubmitEffects, 'submit'>;
   chatbot: Pick<ChatbotReplyEffects, 'markHandled'>;
   ui: { recordChatbotAnsweredTalk(talk: any, answers: any[], outcome: 'match' | 'mismatch'): void };
-}): void {
-  deps.chatbot.markHandled(event.talkId, event.authorId, event.talkData);
-  void deps.submitter.submit({
-    talkId: event.talkId, talkData: event.talkData, answers: event.answers, isChatbotResponse: true,
-    authorId: event.authorId, authorName: event.authorName, isAutoResponse: true, skipSend: true,
-  }).then(() => deps.ui.recordChatbotAnsweredTalk({ ...event.talkData, id: event.talkId, authorId: event.authorId }, event.answers, event.outcome))
-    .catch((error) => console.warn('[unattended] finishing an answer failed:', error));
+  /** When to look for notes left from before this window (default: shortly after start, then again). */
+  sweepDelaysMs?: number[];
+};
+
+/**
+ * The node answered a Talk while the window was closed: the answer went out, so do only this
+ * window's part (its records of the exchange, a conversation on a match) without sending again.
+ * The node keeps each note in the device core (`unattendedAnswers`); the window finishes the notes
+ * as they arrive and, at start, those a node restart left behind, then removes each one.
+ */
+export function unattendedAnswerFinisher(deps: UnattendedFinisherDeps): (event: UnattendedAnswered) => void {
+  const started = new Set<string>();
+  const finish = async (event: UnattendedAnswered): Promise<void> => {
+    const key = unattendedAnswerKey(event.talkId, event.authorId);
+    if (started.has(key)) return;
+    started.add(key);
+    try {
+      deps.chatbot.markHandled(event.talkId, event.authorId, event.talkData);
+      const result = await deps.submitter.submit({
+        talkId: event.talkId, talkData: event.talkData, answers: event.answers, isChatbotResponse: true,
+        authorId: event.authorId, authorName: event.authorName, isAutoResponse: true, skipSend: true,
+      });
+      // A note kept before the send has no outcome yet (the node stopped right after): the commit says.
+      const outcome = event.outcome ?? (result === 'match' || result === 'mismatch' ? result : undefined);
+      if (outcome) deps.ui.recordChatbotAnsweredTalk({ ...event.talkData, id: event.talkId, authorId: event.authorId }, event.answers, outcome);
+      await deps.core()?.({ name: 'collection.remove', collection: UNATTENDED_ANSWERS_COLLECTION, keys: [key] } as CoreRequest);
+    } catch (error) {
+      started.delete(key); // the note stays in the core; the next sweep tries again
+      console.warn('[unattended] finishing an answer failed:', error);
+    }
+  };
+  const sweep = async (): Promise<void> => {
+    const core = deps.core();
+    if (!core) return;
+    const notes = await core({ name: 'collection.snapshot', collection: UNATTENDED_ANSWERS_COLLECTION } as CoreRequest).catch(() => ({})) as Record<string, unknown>;
+    for (const note of Object.values(notes ?? {})) {
+      const event = note as UnattendedAnswered;
+      if (event?.type === 'unattended-answered' && event.talkId && event.authorId && Array.isArray(event.answers)) await finish(event);
+    }
+  };
+  for (const delayMs of deps.sweepDelaysMs ?? [3_000, 30_000]) {
+    const timer = setTimeout(() => { void sweep(); }, delayMs);
+    (timer as { unref?: () => void }).unref?.();
+  }
+  return (event) => { void finish(event); };
 }
 
 /** Mesh sessions over libp2p, falling back to the WebRTC session (the p2pNodeEnabled flag). */

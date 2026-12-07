@@ -61,7 +61,12 @@ function hasConversationWith(page: Page, peerId: string): Promise<boolean> {
 export async function unattendedAnswerJourney(
   alice: TestActor,
   bob: TestActor,
-  app: { close(): Promise<void>; reopen(): Promise<Page> },
+  app: {
+    close(): Promise<void>;
+    reopen(): Promise<Page>;
+    /** Questions Alice's node kept for her while closed (`GET /api/peer/waiting`), where reachable. */
+    waiting?(): Promise<number>;
+  },
 ): Promise<{ timings: Record<string, number> }> {
   const timings: Record<string, number> = {};
   const [aliceId, bobId] = [await userId(alice.page), await userId(bob.page)];
@@ -94,6 +99,14 @@ export async function unattendedAnswerJourney(
     .toContain(bobsTalkId);
   timings.closedToMatchMs = Date.now() - closedAt;
   timings.publishedToMatchMs = Date.now() - publishedAt;
+
+  if (app.waiting) {
+    // A Talk her chatbot cannot answer is kept for her, and her phone is told a question waits.
+    await createSimpleFlowTalk(bob.page, `Unattended C ${run}`, 'Sure', 'No thanks', { timeoutMs: 60_000, questionText: 'Do you like jazz on Fridays?' });
+    const keptAt = Date.now();
+    await expect.poll(() => app.waiting!(), { timeout: 180_000, message: `${alice.id}'s node did not keep the question it could not answer` }).toBeGreaterThanOrEqual(1);
+    timings.publishedToWaitingMs = Date.now() - keptAt;
+  }
 
   // Alice opens her app again: it does its own part of the node's answer.
   const reopenedAt = Date.now();

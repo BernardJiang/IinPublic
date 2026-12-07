@@ -1,6 +1,6 @@
 {
   "name": "iinpublic",
-  "version": "1.0.312",
+  "version": "1.0.318",
   "description": "IinPublic - Location-Based Chatbot Matching & Talk System",
   "main": "dist/server/server/index.js",
   "scripts": {
@@ -206,9 +206,11 @@
     "@noble/hashes": "1.8.0",
     "asn1js": "^3.0.10",
     "bad-words": "^3.0.4",
+    "blockstore-fs": "^3.0.3",
     "bonjour-service": "^1.4.4",
     "compromise": "^14.14.0",
     "cors": "^2.8.5",
+    "datastore-fs": "^11.0.4",
     "express": "^4.19.0",
     "gun": "^0.2020.1241",
     "helia": "^6.1.4",

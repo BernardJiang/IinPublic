@@ -78,4 +78,25 @@ describe('the incoming list from graph arrivals', () => {
     const [row] = await d.list.rows();
     expect(JSON.parse(row!.questionsJson!)[0].answers.map((a: any) => a.text)).toEqual(['Chess']);
   });
+
+  it('lists the arrivals nobody decided on, newest first, for the node to catch up on', async () => {
+    const d = setup();
+    const accepted = await d.receive('adam');
+    const open1 = await d.receive('bea', tennis('Chess'));
+    const open2 = await d.receive('carl', tennis('Golf'));
+    await d.list.accept(accepted, 'adam', 'Adam');
+
+    const undecided = await d.list.undecided();
+    expect(undecided.map((row) => `${row.talkId}|${row.from}`).sort()).toEqual([`${open1}|bea`, `${open2}|carl`].sort());
+    expect(undecided.find((row) => row.from === 'bea')!.talk).toMatchObject({ title: 'Chess' });
+    // Accepting one takes it off.
+    await d.list.accept(open1, 'bea', 'Bea');
+    expect((await d.list.undecided()).map((row) => row.from)).toEqual(['carl']);
+    // Declining one decides it too; the same Talk arriving again later is open once more.
+    await d.list.decline(open2, 'carl');
+    expect(await d.list.undecided()).toEqual([]);
+    await d.list.decline(open2, 'carl', 0);
+    expect((await d.list.undecided()).map((row) => row.from)).toEqual(['carl']);
+    expect(await d.list.undecided(0)).toEqual([]);
+  });
 });

@@ -12,10 +12,16 @@ only partially provides this behavior; no screen-off delivery guarantee is claim
 
 The same service boundary must support IPFS/Helia attachment pinning, availability, fetching and
 queued transfers in the background. Lazy initialization remains allowed when there is no content
-work or availability requirement; IPFS is not the structured-data store. The current app creates
-`WebContentNodeService` in the page (`src/web/app/app.ts`), whose Helia node is page-owned; that
-does not establish service-owned Android content availability. Background ownership and behavior
-still need implementation and evidence.
+work or availability requirement; IPFS is not the structured-data store. **2026-12-07 (1.0.318,
+Node 24):** the node owns Helia where it runs the peer host (`src/node-app/content-node-service.ts`,
+`content.*` core requests): blocks and pins live on its disk (`<dataDir>/ipfs`, blockstore-fs and
+datastore-fs), Helia starts on the first content request or, when something is pinned, 15 s after
+node start with no window. Its libp2p is small: TCP and WebSockets, LAN mDNS, the configured
+bootstrap peers, DHT only when `IINPUBLIC_P2P_DHT_ENABLED`; no WebRTC, UPnP, delegated HTTP routing
+or gateways. The page's `WebContentNodeService.useHost` sends store, fetch and unpin there and keeps
+encryption and decryption itself, so no key reaches the content service. Erase wipes the store. A
+browser still runs Helia in its page. Not done: the DM DataChannel that serves a matched peer's
+`requestAttachment` is still page-owned, so with no window only bitswap serves the block.
 
 ## Current boundaries
 
@@ -282,7 +288,30 @@ neighbor, a graph message crosses); phone-path 13 asserts the phone runs `remote
 - Found while writing 27: a Talk created right before the app closes may not yet have its
   self-answer in the graph. The node then keeps it for the window rather than answering.
 
-Not done yet: the `unattended-answered` note is kept only in the node's memory (a node restart before the app returns loses the app's part of that answer: records and conversation); catch-up of what arrived while the node itself was off; idle signalling churn (OPEN-124); the node keeps its own
+Kept across a node restart (2026-12-06): the node writes each `unattended-answered` note to the
+device core (collection `unattendedAnswers`) before the answer goes out, then again with the
+outcome; a failed send removes it. The window finishes the notes as they arrive and, about 3 s and
+30 s after it starts, those a restart left behind (taking the outcome from its own commit when the
+note has none), then removes each one (phone-path 27, second case: the node is restarted before
+the app reopens).
+
+Catch-up: arrivals nobody decided on (neither accepted onto the incoming list nor declined;
+declines are now recorded locally as `ix/declined/<talkId>`, so a later re-offer is open again)
+are listed by the core request `graph.undecided`. A node going unattended takes them in with its
+queued events (and looks again every 5 min); a window joining a new host (after a node restart)
+gets them as ordinary Talk events.
+
+Resuming with no window (owner chose "native hands key over", 2026-12-06): each window start
+saves what it runs, without private keys, to `peer-host-resume.json` in the node's data folder
+(identity, public keys, settings, the room it joined, Nearby on or off); erase and `peer.stop`
+delete it. When the service starts the node, `BackgroundAgentCoordinator.resumePeerHost` waits for
+`/health`, reads the pair from Keystore custody (`readPairForBackground`, as the background agent's
+provisioning does) and sends `peer.resume` over `/api/core` with the service's token. The node
+starts the saved host only for a pair whose public keys match, rejoins the room and restarts
+Nearby; a running host is left alone. Checked on the C10 (1.0.313): after `am crash`, Android
+brought the process back ~45 s later and the node logged "resumed … room rejoined, Nearby on" and
+accepted a knock. Unit test: `node-peer-host.test.ts` (resume, other identity refused, stop
+forgets). idle signalling churn (OPEN-124); the node keeps its own
 protocol manifest controller (bundled history, not the page's activated one); DM sessions stay in
 the page; real-phone numbers are in docs/testing/android-transport-measurements.md (2026-12-06, step 4).
 

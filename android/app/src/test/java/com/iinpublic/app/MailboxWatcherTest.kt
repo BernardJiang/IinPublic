@@ -41,4 +41,16 @@ class MailboxWatcherTest {
         assertEquals(2, MailboxWatcher.notificationCount(setOf("answered", "question", "unknown"), processed))
         assertEquals(1, MailboxWatcher.notificationCount(emptySet(), processed))
     }
+
+    @Test
+    fun aQuestionKeptByTheNodeNotifiesOnceUntilAnotherArrives() {
+        // Nothing waits: no notification.
+        assertEquals(false, MailboxWatcher.shouldNotifyWaiting(0, 0L, 0L))
+        // A question the node kept (its chatbot could not answer): notify.
+        assertEquals(true, MailboxWatcher.shouldNotifyWaiting(1, 1_000L, 0L))
+        // The same one at the next poll: already notified.
+        assertEquals(false, MailboxWatcher.shouldNotifyWaiting(1, 1_000L, 1_000L))
+        // Another one later: notify again.
+        assertEquals(true, MailboxWatcher.shouldNotifyWaiting(2, 2_000L, 1_000L))
+    }
 }

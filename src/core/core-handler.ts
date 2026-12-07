@@ -470,10 +470,13 @@ export function createCoreHandler(store: GraphStore, options: {
         if (!sync || !graph.graph) return { ok: false };
         const arrived = await graph.graph.arrivals.read(request.talkId);
         await sync.sendDecline(request.from, request.talkId, arrived?.versionId);
+        await incoming?.decline(request.talkId, request.from);
         return { ok: true };
       }
       case 'graph.incoming':
         return incoming ? incoming.rows() : [];
+      case 'graph.undecided':
+        return incoming ? incoming.undecided(request.limit) : [];
       case 'graph.talkBody': {
         if (!graph.graph) return null;
         let own = graph.ownTalks ? await graph.ownTalks.graphTalkId(request.talkId) : undefined;

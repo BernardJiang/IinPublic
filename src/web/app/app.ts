@@ -196,7 +196,7 @@ import { getTalkIntakeFilters, setTalkIntakeFilters, setTalkIntakeFiltersOwner }
 import { P2PPresenceClient } from '../services/p2p-presence-client';
 import { P2PLocalNodeBridgeClient } from '../services/p2p-local-node-bridge-client';
 import type { GraphLinksPort, NearbyRuntimePort, PeerHostClient, PeerMeshPort } from '../../peer-host/client';
-import { createPeerHostClient, libp2pMeshSessions, peerHostEventHandler, peerHostIdentity, finishUnattendedAnswer, unattendedPolicy } from './peer-host-events';
+import { createPeerHostClient, libp2pMeshSessions, peerHostEventHandler, peerHostIdentity, unattendedAnswerFinisher, unattendedPolicy } from './peer-host-events';
 import { DomainCapabilityProbe } from '../services/domain-capability-probe';
 import { PEER_HOST_CAPABILITY } from '../../peer-host/protocol';
 import { WebMailboxClient } from '../services/web-mailbox-client';
@@ -3683,7 +3683,7 @@ export class IinPublicApp {
         pings: () => this.meshPingDiagnostics,
         nearbyCounts: (nearby, online, roomId) => { this.uiManager.setNearbyCount(nearby, roomId); this.uiManager.setNearbyOnline(online); },
         nearbyRoster: (members, entryUserIds) => this.applyNearbyRoster(members, entryUserIds),
-        unattendedAnswered: (event) => finishUnattendedAnswer(event, { submitter: this.responseSubmitEffects, chatbot: this.chatbotReplyEffects, ui: this.uiManager }),
+        unattendedAnswered: unattendedAnswerFinisher({ core: () => this.coreRequest, submitter: this.responseSubmitEffects, chatbot: this.chatbotReplyEffects, ui: this.uiManager }),
       }),
       nearbyConfig: () => this.nearbyV3Config(),
       authoritativeDirectTalkDelivery: this.p2pRuntimeFlags.p2pDirectTalkDelivery,
@@ -6004,6 +6004,7 @@ export class IinPublicApp {
     const inNode = connection.host === 'app-node' && connection.core
       ? await new DomainCapabilityProbe(PEER_HOST_CAPABILITY).supports(connection.core).catch(() => false) : false;
     if (inNode !== this.peerHostInNode) { this.peerHost?.stop(); this.peerHost = null; this.peerHostInNode = inNode; }
+    this.contentNodeService.useHost(inNode && connection.core ? connection.core : null); // attachments live in the node too (REQ-MOBILE-BG-02)
     if (typeof window !== 'undefined') Object.assign(window as any, { __iinpublic_peer_host: () => ({ where: this.peerHost?.where ?? null, inNode }), __iinpublic_peer_test: () => this.ensurePeerHost()?.testHooks() ?? null });
     if (this.peerMeshService || inNode) void this.startGraphLinks();
     // Diagnostics and e2e: counts of my Talks written into the device graph (OPEN-106), from either host.
@@ -8129,10 +8130,7 @@ export class IinPublicApp {
     return this.currentLocation;
   }
 
-  /**
-   * Content layer bootstrap entry point. Helia/libp2p initializes on first use,
-   * never on first paint.
-   */
+  /** Content layer bootstrap: Helia initializes on first use, never on first paint (or the app's node holds it). */
   public async ensureContentNodeInitialized(): Promise<WebContentNode> {
     return this.contentNodeService.ensureNode();
   }

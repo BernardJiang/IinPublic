@@ -86,6 +86,11 @@ export type PeerHostRequest =
   | { name: 'peer.start'; identity: PeerHostIdentity; settings: PeerHostSettings }
   | { name: 'peer.settings'; settings: Partial<PeerHostSettings> }
   | { name: 'peer.stop' }
+  /**
+   * The app's service started the node with no window (Android restarts a crashed service): the
+   * pair from OS keystore custody restarts the host the last window ran, for the same identity only.
+   */
+  | { name: 'peer.resume'; pair: PeerHostIdentity['pair'] }
   | { name: 'peer.events'; ack?: number; waitMs?: number }
   | { name: 'peer.call'; call: PeerHostCall };
 

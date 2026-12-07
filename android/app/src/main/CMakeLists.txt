@@ -9,7 +9,7 @@ include_directories(
     ${LIBNODE_DIR}/include/node
 )
 
-# Prebuilt libnode.so per ABI (from nodejs-mobile v18.20.4 release)
+# Prebuilt libnode.so per ABI (community nodejs-mobile Node 24 port; platforms/mobile/README.md)
 add_library(libnode SHARED IMPORTED)
 set_target_properties(libnode PROPERTIES
     IMPORTED_LOCATION "${LIBNODE_DIR}/lib/${ANDROID_ABI}/libnode.so"

@@ -51,7 +51,7 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   implementation boundaries and sequence are in `docs/architecture/android-unattended-talk-design.md`.
   The Android IPFS/Helia content service must also support its permitted pin, fetch and queued
   transfer responsibilities without a runnable Activity or WebView (§10.4, REQ-MOBILE-BG-02).
-  - [ ] Integrate the current device-graph chatbot and versioned answer history instead of assuming
+  - [x] Integrate the current device-graph chatbot and versioned answer history instead of assuming
     the legacy mailbox agent handles graph Talks. The legacy snapshot now sends an array, tolerates
     old malformed rules and rejects incomplete saved templates; focused tests cover these fixes.
     Legacy mailbox processing also stops after a changed session policy and separates journals by
@@ -61,7 +61,8 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     the page's `logout()` first sends a disabled snapshot (that method has no UI caller today;
     Erase already wipes the agent). Tests: `background-talk-agent-service` (3 new),
     `BackgroundAgentSnapshotTest` (JVM, 4), stage1/00 (page sends key + revision). Not on a phone
-    yet. Still open: the host-owned graph session itself (design step 1 onward).
+    yet. **Done 2026-12-06:** the host-owned graph session is the node's `PeerHost` (steps 1–4);
+    with no window it answers graph Talks with the device-graph chatbot (`graph.chatbot`).
   - [ ] Move or provide host-owned peer discovery, eligible-peer catch-up, Talk delivery, reply
     ingestion and retry scheduling so they work without a runnable WebView. Preserve at-least-once
     delivery, deduplication, current room scope and sharing controls across restart and reconnect.
@@ -84,18 +85,29 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     (1.0.310, four phones):** delivery as before, 0 lost; J-AUTO-04 passes on real phones
     (native-app/48). Idle CPU is up (C10 383 s / 15 min vs 174–279): **OPEN-124**, idle Nearby
     swaps every 30 s each opened a new WebRTC link; idle gossip now backs off (2026-12-06), phone
-    re-measure pending (docs/testing/android-transport-measurements.md). Open: the
-    `unattended-answered` note lives only in the node's memory, so a node restart before the app
-    returns loses the app's part. See the design doc's "The GUI as the node's client".
+    re-measure pending (docs/testing/android-transport-measurements.md). The `unattended-answered` note is kept in
+    the device core and survives a node restart (phone-path 27, 2026-12-06); undecided arrivals are
+    caught up (`graph.undecided`). A node restarted with no window resumes from Keystore
+    custody (`peer.resume`, checked on the C10 after `am crash`, 1.0.313). See the design doc's
+    "The GUI as the node's client".
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
     auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must
     not generate that alert. Recognized auto-answered legacy Talks, responses and discarded/blocked
     legacy envelopes are now suppressed; unclassified mailbox arrivals still use the generic
     fallback. A failed live chatbot submission now surfaces the question. Keep notification
-    permission and service-status behavior explicit.
+    permission and service-status behavior explicit. **2026-12-06, graph Talks:** with no window,
+    a Talk the node's chatbot cannot answer (or chatbot off) is counted as waiting for the user
+    (`GET /api/peer/waiting`, loopback, counts only; cleared when a window is back); Android's
+    watcher asks every minute while the app is not in front and posts "A question needs your
+    answer" once per new one (`MailboxWatcherTest`, phone-path 27). Answered, declined and duplicate
+    Talks do not count. Not on a phone yet.
   - [ ] Implement and qualify the service-owned IPFS/Helia lifecycle and attachment availability
     in the background, retaining lazy initialization when no content work or availability needs it.
     Respect encryption, pinning, retraction and best-effort peer availability rules in §25.4.
+    **2026-12-07 (1.0.318):** Helia runs in the node (`content-node-service.ts`, store and pins on
+    its disk, lazy unless something is pinned); the phone's page stores, fetches and unpins through
+    it and keeps the crypto. Unit tests: `node-content-service` (3). Real phones: native-app/49.
+    Open: the DM DataChannel attachment request is still served by the page only.
   - [ ] Add deterministic host and integration tests for saved/unknown/partial answers, peer join,
     sleeping/closed WebView, duplicate and offline retry, process recreation, policy changes and
     disabled notifications. Reintroduce current-architecture Android screen-off and process-death
