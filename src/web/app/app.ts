@@ -6003,6 +6003,7 @@ export class IinPublicApp {
     const inNode = connection.host === 'app-node' && connection.core
       ? await new DomainCapabilityProbe(PEER_HOST_CAPABILITY).supports(connection.core).catch(() => false) : false;
     if (inNode !== this.peerHostInNode) { this.peerHost?.stop(); this.peerHost = null; this.peerHostInNode = inNode; }
+    this.contentNodeService.useHost(inNode && connection.core ? connection.core : null); // attachments live in the node too (REQ-MOBILE-BG-02)
     if (typeof window !== 'undefined') Object.assign(window as any, { __iinpublic_peer_host: () => ({ where: this.peerHost?.where ?? null, inNode }), __iinpublic_peer_test: () => this.ensurePeerHost()?.testHooks() ?? null });
     if (this.peerMeshService || inNode) void this.startGraphLinks();
     // Diagnostics and e2e: counts of my Talks written into the device graph (OPEN-106), from either host.
@@ -8123,10 +8124,7 @@ export class IinPublicApp {
     return this.currentLocation;
   }
 
-  /**
-   * Content layer bootstrap entry point. Helia/libp2p initializes on first use,
-   * never on first paint.
-   */
+  /** Content layer bootstrap: Helia initializes on first use, never on first paint (or the app's node holds it). */
   public async ensureContentNodeInitialized(): Promise<WebContentNode> {
     return this.contentNodeService.ensureNode();
   }

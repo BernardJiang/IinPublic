@@ -1,0 +1,9 @@
+# 49 — An attachment stays available with the app closed (two real phones)
+
+REQ-MOBILE-BG-02 / §25.4. Alice's app publishes a public file; it is stored and pinned by her
+phone's node (Helia in the embedded node, not the WebView). Alice closes the app with BACK: the
+Activity and WebView are destroyed, the node keeps running. Bob's app asks his own node for the
+CID; his node fetches the block from Alice's node over bitswap (peers found by mDNS on the LAN).
+
+Passes when Bob's side reads the exact bytes while Alice's app is still closed and her node's
+process is the same one. Name an Android ≤ 11 phone first. Clears both phones' app data.

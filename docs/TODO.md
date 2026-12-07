@@ -109,6 +109,10 @@ its ID.
   - [ ] Implement and qualify the service-owned IPFS/Helia lifecycle and attachment availability
     in the background, retaining lazy initialization when no content work or availability needs it.
     Respect encryption, pinning, retraction and best-effort peer availability rules in §25.4.
+    **2026-12-07 (1.0.318):** Helia runs in the node (`content-node-service.ts`, store and pins on
+    its disk, lazy unless something is pinned); the phone's page stores, fetches and unpins through
+    it and keeps the crypto. Unit tests: `node-content-service` (3). Real phones: native-app/49.
+    Open: the DM DataChannel attachment request is still served by the page only.
   - [ ] Add deterministic host and integration tests for saved/unknown/partial answers, peer join,
     sleeping/closed WebView, duplicate and offline retry, process recreation, policy changes and
     disabled notifications. Reintroduce current-architecture Android screen-off and process-death

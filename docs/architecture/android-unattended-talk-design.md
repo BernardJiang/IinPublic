@@ -12,10 +12,16 @@ only partially provides this behavior; no screen-off delivery guarantee is claim
 
 The same service boundary must support IPFS/Helia attachment pinning, availability, fetching and
 queued transfers in the background. Lazy initialization remains allowed when there is no content
-work or availability requirement; IPFS is not the structured-data store. The current app creates
-`WebContentNodeService` in the page (`src/web/app/app.ts`), whose Helia node is page-owned; that
-does not establish service-owned Android content availability. Background ownership and behavior
-still need implementation and evidence.
+work or availability requirement; IPFS is not the structured-data store. **2026-12-07 (1.0.318,
+Node 24):** the node owns Helia where it runs the peer host (`src/node-app/content-node-service.ts`,
+`content.*` core requests): blocks and pins live on its disk (`<dataDir>/ipfs`, blockstore-fs and
+datastore-fs), Helia starts on the first content request or, when something is pinned, 15 s after
+node start with no window. Its libp2p is small: TCP and WebSockets, LAN mDNS, the configured
+bootstrap peers, DHT only when `IINPUBLIC_P2P_DHT_ENABLED`; no WebRTC, UPnP, delegated HTTP routing
+or gateways. The page's `WebContentNodeService.useHost` sends store, fetch and unpin there and keeps
+encryption and decryption itself, so no key reaches the content service. Erase wipes the store. A
+browser still runs Helia in its page. Not done: the DM DataChannel that serves a matched peer's
+`requestAttachment` is still page-owned, so with no window only bitswap serves the block.
 
 ## Current boundaries
 
