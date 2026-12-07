@@ -175,6 +175,10 @@ test.describe('Talk lifecycle — survey multi-responder matrix (D4)', () => {
     ).toBeVisible({ timeout: 30_000 });
     await expect(pageJerry.locator('#answers-content .answer-talk-item').filter({ hasText: 'Rate our service' }).first().locator('.answer-recent-context'))
       .toContainText(created.title);
+    const recentAnswers = pageJerry.getByTestId('recent-answers-by-talk');
+    await recentAnswers.locator('summary').click();
+    await expect(recentAnswers.getByTestId('recent-answer-talk').filter({ hasText: created.title }).first())
+      .toContainText('Rate our service');
 
     // --- Bob's Me/Answers tab shows survey as answered ---
     await pageBob.click('.nav-btn[data-view="me"]');

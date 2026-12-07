@@ -467,6 +467,7 @@ function openAnswerTalk(row: HTMLElement, deps: AnswersViewDeps | null): void {
  */
 let answersRowSelection: RowSelection | null = null;
 let selectionDeps: AnswersViewDeps | null = null;
+let recentAnswersOpen = false;
 const rowTalkIds = (row: HTMLElement): string[] => (row.dataset.talkIds || row.dataset.talkId || '').split(' ').filter(Boolean);
 
 function answersSelection(deps: AnswersViewDeps): RowSelection {
@@ -563,6 +564,15 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   const groupsByCurrentSort = buildQuestionGroups(deps);
   const groups = pinnedFirst(groupsByCurrentSort, 'answers', (group) => normalizeTagText(group.prompt));
   const pinnedAnswerIds = getPinnedIds('answers');
+  const recentByTalk = new Map<string, { record: ReturnType<NonNullable<AnswersViewDeps['getFlatAnswerHistory']>>[string]; when: number }>();
+  for (const record of Object.values(deps.getFlatAnswerHistory?.() ?? {})) {
+    if (!record.talkId || record.supportMessage || record.supportChannel || !record.items?.length) continue;
+    const parsed = record.answeredAt ? Date.parse(record.answeredAt) : NaN;
+    const when = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+    const prior = recentByTalk.get(record.talkId);
+    if (!prior || when > prior.when) recentByTalk.set(record.talkId, { record, when });
+  }
+  const recentAnswers = [...recentByTalk.values()].sort((a, b) => b.when - a.when || a.record.talkId.localeCompare(b.record.talkId)).slice(0, 50);
 
   if (groups.length === 0) {
     container.innerHTML = `
@@ -580,10 +590,18 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   container.innerHTML = `
     ${identityHeaderHtml}
     <div class="answers-view-inner" style="padding: 16px; max-width: min(980px, 96%); margin: 0 auto;">
+      ${recentAnswers.length ? `<details id="recent-answers-by-talk" data-testid="recent-answers-by-talk" ${recentAnswersOpen ? 'open' : ''} style="margin-bottom:12px;">
+        <summary>${deps.escapeHtml(deps.text('meRecentAnswersByTalk'))}</summary>
+        <p>${deps.escapeHtml(deps.text('meRecentAnswersScope'))}</p>
+        <ol>${recentAnswers.map(({ record, when }) => `<li data-testid="recent-answer-talk"><strong>${deps.escapeHtml(record.title || deps.text('talksIncomingFallback'))}</strong> · ${deps.escapeHtml(when ? new Date(when).toLocaleString() : deps.text('meAnswerTimeUnknown'))}<ul>${record.items.map((item) => `<li>${deps.escapeHtml(item.prompt)}: ${deps.escapeHtml(item.choice)}</li>`).join('')}</ul></li>`).join('')}</ol>
+      </details>` : ''}
       <input id="answers-search-input" class="form-input" type="search" placeholder="${deps.text('meSearchAnswers')}" style="width:100%; margin-bottom:12px;">
       <div id="answers-list" class="answers-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
     </div>
   `;
+  container.querySelector<HTMLDetailsElement>('#recent-answers-by-talk')?.addEventListener('toggle', (event) => {
+    recentAnswersOpen = (event.currentTarget as HTMLDetailsElement).open;
+  });
 
   {
     // docs/TODO.md §LL.2 follow-up: one uniform row per question — no more checkbox-pill vs

@@ -156,7 +156,7 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
           </div>
           <button type="button" class="close-button talk-editor-close" id="close-talk-editor-btn" aria-label="${text('close', 'Close')}">&times;</button>
         </div>
-        <form id="talk-editor-form" class="talk-editor-form" data-editing-talk-id="${isOwnedEdit ? existingTalk.id : ''}" data-revise-source-talk="${!isOwnedEdit && existingTalk?.id ? options.escapeHtml(JSON.stringify(existingTalk)) : ''}">
+        <form id="talk-editor-form" class="talk-editor-form" data-starter-template="${options.startBroadcastOff ? 'true' : 'false'}" data-editing-talk-id="${isOwnedEdit ? existingTalk.id : ''}" data-revise-source-talk="${!isOwnedEdit && existingTalk?.id ? options.escapeHtml(JSON.stringify(existingTalk)) : ''}">
           <p class="talk-editor-description">${text('editorDescription', 'Build a branching conversation flow - each answer can lead to a different question')}</p>
           ${!existingTalk ? `
           <div class="form-group">

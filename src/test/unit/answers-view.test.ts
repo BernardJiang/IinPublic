@@ -162,6 +162,31 @@ describe('answers view models', () => {
     expect(row.querySelector('.answer-recent-context')?.textContent).toContain('Old Talk · Answer time unknown');
   });
 
+  it('shows current answers separately by Talk, newest first, without duplicate Talk rows', () => {
+    document.body.innerHTML = '<div id="answers-content"></div>';
+    const record = (talkId: string, answeredAt: string, choice: string) => ({
+      id: `${talkId}-${answeredAt}`, talkId, title: talkId, type: 'flow', language: 'en',
+      outcome: 'match' as const, answeredAt, senderIds: [],
+      items: [{ questionId: 'q', answerId: choice, prompt: 'Question?', choice, kind: 'question' as const, contextPath: [] }],
+    });
+    displayAnswersList({
+      getMyTalks: () => ({}), getFlatAnswerHistory: () => ({
+        old: record('Talk A', '2026-01-01T00:00:00Z', 'Old'),
+        current: record('Talk A', '2026-03-01T00:00:00Z', 'Current'),
+        second: record('Talk B', '2026-02-01T00:00:00Z', 'Other'),
+      }),
+      escapeHtml: (value) => value, showTalkDetail: jest.fn(), showItemDetailsPopup: jest.fn(),
+      getTalkContentKey: jest.fn(), text: (key) => uiText('en', key),
+      formatDate: () => 'date', formatType: () => 'Flow', formatLanguage: () => 'English',
+    });
+    const rows = Array.from(document.querySelectorAll('[data-testid="recent-answer-talk"]'));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toContain('Talk A');
+    expect(rows[0]?.textContent).toContain('Current');
+    expect(rows[0]?.textContent).not.toContain('Old');
+    expect(rows[1]?.textContent).toContain('Talk B');
+  });
+
   const contextLines = (records: Array<{ talkId: string; day: string; choice: string; contextLabel: string; contextHash?: string }>): string[] => {
     document.body.innerHTML = '<div id="answers-content"></div>';
     displayAnswersList({

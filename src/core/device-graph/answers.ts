@@ -47,7 +47,7 @@ import type { EventIds } from './talk-events';
 export type Reuse = 'auto' | 'once' | 'whenever';
 
 /** One answered question: the chosen choice ids, or a built-in's typed value. */
-export type AnswerStep = { questionId: string; answerIds?: string[]; typed?: BuiltInValues; reuse?: Reuse };
+export type AnswerStep = { questionId: string; answerIds?: string[]; typed?: BuiltInValues; reuse?: Reuse; isolated?: true };
 
 export type SituatedAnswer = {
   questionId: string;
@@ -518,6 +518,7 @@ export function createAnswerGraph(store: NodeStore, ids: EventIds, options: { pr
         const question = byId.get(s.questionId)!;
         return {
           ...(reuse === 'once' || (reuse === 'whenever' && 'choices' in s.entry) ? { reuse } : {}),
+          ...(params.steps[i]?.isolated === true && reuse === 'once' ? { isolated: true as const } : {}),
           ...('typed' in s.entry ? { typed: typedIndexKey(params.structure, question, s.questionKey, params.title ?? (params.structure as { title?: string }).title) } : {}),
         };
       });
@@ -573,16 +574,16 @@ export function createAnswerGraph(store: NodeStore, ids: EventIds, options: { pr
         ...whenever.flat(),
         ...situated.flatMap((s, i) => [
           // A Whenever offered answer replaces what was remembered for this exact situation.
-          extras[i]!.reuse === 'whenever'
+          ...(extras[i]!.isolated ? [] : [extras[i]!.reuse === 'whenever'
             ? store.put(souls.index(`ctx/${s.contextHash}`), { entry: null, mode: null, reuse: null, ev: null, when: null })
-            : store.put(souls.index(`ctx/${s.contextHash}`), { entry: link(souls.answerSetEntry(setKey, s.contextHash)), mode: params.mode, reuse: extras[i]!.reuse ?? 'auto', ev: at, when }),
+            : store.put(souls.index(`ctx/${s.contextHash}`), { entry: link(souls.answerSetEntry(setKey, s.contextHash)), mode: params.mode, reuse: extras[i]!.reuse ?? 'auto', ev: at, when })]),
           store.put(souls.index(`q/${s.questionKey}/mine`), { [s.contextHash]: at }),
           // My own declared values for a built-in question, read by the chatbot (any Talk asking it).
-          ...(extras[i]!.typed && 'typed' in s.entry ? [store.put(souls.index(`typed/${extras[i]!.typed}`), { ...s.entry.typed, ev: at, when } as GraphNode)] : []),
+          ...(!extras[i]!.isolated && extras[i]!.typed && 'typed' in s.entry ? [store.put(souls.index(`typed/${extras[i]!.typed}`), { ...s.entry.typed, ev: at, when } as GraphNode)] : []),
           addToIndex(store, souls.index('me'), { key: s.questionKey, target: souls.index(`q/${s.questionKey}/mine`), when }),
         ]),
         // Answering a tag again takes back an earlier pass of it.
-        ...(params.structure.type === 'tag' ? situated.map((s) => store.put(souls.index(`passed/${s.questionKey}`), { passed: null, when: null })) : []),
+        ...(params.structure.type === 'tag' ? situated.flatMap((s, i) => extras[i]!.isolated ? [] : [store.put(souls.index(`passed/${s.questionKey}`), { passed: null, when: null })]) : []),
         store.put(souls.index(`answered/${params.talkId}`), { ev: at, when }),
         addToIndex(store, souls.index(`talk/${params.talkId}/ev`), { key: eventId, target: souls.event(eventId), when }),
         ...(params.withUser ? [addToIndex(store, souls.index(`person/${encodeURIComponent(params.withUser)}/ev`), { key: eventId, target: souls.event(eventId), when })] : []),
@@ -894,16 +895,19 @@ export function createAnswerGraph(store: NodeStore, ids: EventIds, options: { pr
       };
       const textOf = async (key: string) => String((await store.get(souls.answer(key)))?.text ?? '');
       for (const row of await this.me()) {
-        for (const { contextHash, eventId } of row.contexts) {
+        for (const { contextHash } of row.contexts) {
           const index = await store.get(souls.index(`ctx/${contextHash}`));
-          if (linkSoul(index?.ev) !== souls.event(eventId)) continue;
+          // A newer isolated manual answer can own the history row while the reusable rule
+          // still points at an older event in this situation.
+          const rememberedEvent = linkSoul(index?.ev);
+          if (!rememberedEvent) continue;
           // The remembered answer (it may have been changed here since the answer event).
           const entry = linkSoul(index?.entry) ? await store.get(linkSoul(index!.entry)!) : null;
           if (!entry || typeof entry.kind === 'string') continue;
           const answerSouls = [linkSoul(entry.a), ...Array.from({ length: Number(entry.n || 0) }, (_, i) => linkSoul(entry[String(i)]))].filter((soul): soul is string => !!soul);
           const answer = await Promise.all(answerSouls.map((soul) => textOf(soul.slice(souls.answer('').length))));
           if (!answer.length) continue;
-          const talkSoul = linkSoul((await store.get(souls.event(eventId)))?.talk);
+          const talkSoul = linkSoul((await store.get(rememberedEvent))?.talk);
           const structure = talkSoul ? await structureOf(talkSoul) : undefined;
           let choices: string[] = [];
           if (structure) {

@@ -4,6 +4,7 @@ import type { P2PMeshTalkBodyPayload, P2PMeshTalkResponsePayload } from './p2p-m
 import { intakeFilterRejectReasons } from './talk-intake-filters';
 import { talkContactPolicyAllowsPeer } from './talk-contact-policy';
 import type { TalkIntakeFilters } from './types';
+import { containsManualTemplateAnswer } from './answer-reuse-policy';
 
 export const BACKGROUND_AGENT_VERSION = 1 as const;
 export const BACKGROUND_AGENT_MAX_EVENTS = 500;
@@ -136,8 +137,12 @@ export function resolveBackgroundTalkAnswers(
   if (payload.roomId !== config.activeRoomId) return null;
   const talk = { ...payload.talkData, id: payload.talkId, authorId: payload.authorId } as any;
   const contentId = computeTalkIdFromTalkData(talk);
-  const template = config.chatbotTemplates[payload.talkId]
-    || (contentId ? config.chatbotTemplates[contentId] : undefined);
+  const directTemplate = config.chatbotTemplates[payload.talkId];
+  // Reusing an answer and authorizing automatic replies to this Talk are separate choices.
+  // Until the latter has its own durable consent, fail closed.
+  if (talk.starterManualAnswers === true) return null;
+  const template = directTemplate || (contentId ? config.chatbotTemplates[contentId] : undefined);
+  if (containsManualTemplateAnswer(template?.answers)) return null;
   const questions: any[] = Array.isArray(talk.questions) ? talk.questions : [];
   if (questions.length === 0) return null;
   // Older native snapshots may contain the object once emitted by the WebView. Treat

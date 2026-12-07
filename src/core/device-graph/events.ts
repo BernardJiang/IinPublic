@@ -60,7 +60,7 @@ export const answerQuestionsSoul = (souls: Souls, eventId: string) => `${souls.e
  */
 export const answerExtrasSoul = (souls: Souls, eventId: string) => `${souls.event(eventId)}/x`;
 
-export type AnswerExtras = { reuse?: 'once' | 'whenever'; typed?: string };
+export type AnswerExtras = { reuse?: 'once' | 'whenever'; typed?: string; isolated?: true };
 
 export function parseAnswerExtras(raw: unknown): AnswerExtras {
   if (typeof raw !== 'string') return {};
@@ -192,7 +192,9 @@ export async function rebuildIndexes(store: NodeStore, options: { prefix?: strin
         const extras = parseAnswerExtras(extrasNode?.[context]);
         // A Whenever offered answer is kept in `ix/whenever`, not as this situation's answer: its
         // choices go first in the question's list, as `answer` puts them.
-        if (extras.reuse === 'whenever') {
+        if (extras.isolated) {
+          // This manual answer belongs in history but must not replace prior reusable rules.
+        } else if (extras.reuse === 'whenever') {
           const chosenEntry = await store.get(`${linkSoul(event.gave)}/${context}`);
           const chosen = linkSoul(chosenEntry?.a) ? [linkSoul(chosenEntry!.a)!] : linksOf(chosenEntry);
           whenever.set(questionKey, [...new Set([...chosen, ...(whenever.get(questionKey) ?? []).filter((soul) => !chosen.includes(soul))])]);
@@ -202,7 +204,7 @@ export async function rebuildIndexes(store: NodeStore, options: { prefix?: strin
         await ensure(souls.index(`q/${questionKey}/mine`), { [context]: link(souls.event(id)) });
         await ensureListed(souls.index('me'), questionKey, souls.index(`q/${questionKey}/mine`), when);
         const entry = await store.get(`${linkSoul(event.gave)}/${context}`);
-        if (typeof entry?.kind === 'string' && extras.typed) await ensure(souls.index(`typed/${extras.typed}`), { ...entry, ev: link(souls.event(id)), when });
+        if (!extras.isolated && typeof entry?.kind === 'string' && extras.typed) await ensure(souls.index(`typed/${extras.typed}`), { ...entry, ev: link(souls.event(id)), when });
       }
       await ensure(souls.index(`answered/${talkId}`), { ev: link(souls.event(id)), when });
       await ensureListed(souls.index(`talk/${talkId}/ev`), id, souls.event(id), when);

@@ -4,7 +4,7 @@ import { createCoreHandler } from '../../core/core-handler';
 import { CollectionStore } from '../../core/collections';
 import { memoryGraphStore } from '../../core/graph-store';
 import { CoreCollectionView, type CollectionCoreLink } from '../../web/services/core-collection-view';
-import { getChatbotTemplate, saveChatbotTemplate } from '../../web/ui/ui-settings-storage';
+import { getChatbotTemplate, getChatbotTemplates, saveChatbotTemplate } from '../../web/ui/ui-settings-storage';
 import { chatbotTemplatesView } from '../../web/services/core-views';
 
 const linkTo = (handle: ReturnType<typeof createCoreHandler>): CollectionCoreLink => ({
@@ -276,9 +276,31 @@ describe('the GUI’s view of a collection', () => {
   it('chatbot templates are kept by Talk id and content id', async () => {
     await chatbotTemplatesView.connect(linkTo(createCoreHandler(memoryGraphStore())));
     const talkData = { title: 'Pizza', type: 'tag', questions: [{ id: 'q1', text: 'Pizza?', answers: [{ id: 'a', text: 'Yes' }] }] };
-    saveChatbotTemplate('talk-1', { answers: [{ questionId: 'q1', answerId: 'a' }], talkData } as never);
+    saveChatbotTemplate('talk-1', { answers: [{ questionId: 'q1', answerId: 'a', mode: 'auto' }], talkData } as never);
     expect(getChatbotTemplate('talk-1')?.talkData).toEqual(talkData);
     expect(Object.keys(chatbotTemplatesView.all()).length).toBeGreaterThanOrEqual(1);
     expect(localStorage.getItem('chatbotTemplates')).toBeNull();
+  });
+
+  it('does not create a chatbot template from a Manual or mixed response', async () => {
+    await chatbotTemplatesView.connect(linkTo(createCoreHandler(memoryGraphStore())));
+    const talkData = { title: 'Private', type: 'flow', questions: [{ id: 'q', text: 'Question?', answers: [{ id: 'a', text: 'Yes' }] }] };
+    saveChatbotTemplate('manual-1', { answers: [{ questionId: 'q', answerId: 'a', mode: 'manual' }], talkData });
+    saveChatbotTemplate('mixed-1', { answers: [{ questionId: 'q', answerId: 'a', mode: 'auto' }, { questionId: 'q2', answerId: 'b', mode: 'manual' }], talkData });
+    expect(getChatbotTemplate('manual-1')).toBeNull();
+    expect(getChatbotTemplate('mixed-1')).toBeNull();
+  });
+
+  it('filters explicitly Manual legacy templates while preserving unspecified legacy templates', async () => {
+    await chatbotTemplatesView.connect(linkTo(createCoreHandler(memoryGraphStore())));
+    const talkData = { title: 'Legacy', type: 'flow', questions: [] };
+    chatbotTemplatesView.set({
+      'old-manual': { answers: [{ questionId: 'q', answerId: 'a', mode: 'manual' }], talkData },
+      'old-unspecified': { answers: [{ questionId: 'q', answerId: 'a' }], talkData },
+    });
+    expect(getChatbotTemplate('old-manual')).toBeNull();
+    expect(getChatbotTemplates()['old-manual']).toBeUndefined();
+    expect(getChatbotTemplate('old-unspecified')).not.toBeNull();
+    expect(getChatbotTemplates()['old-unspecified']).toBeDefined();
   });
 });

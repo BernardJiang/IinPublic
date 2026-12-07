@@ -83,8 +83,10 @@ apply. Plans also contain requirements and acceptance checks for existing behavi
   bounded, so missing older events remain unknown. The Me
   view shows the latest grouped answer's source Talk and answer time and no longer invents current
   timestamps for old records. Focused tests, two-user Contacts and three-user survey journeys
-  passed; the latter journeys logged device-core-closed teardown errors. Tag presentation,
-  per-Talk answer grouping, broader validation and performance qualification remain open.
+  passed; the latter journeys logged device-core-closed teardown errors. An expandable Me list
+  now shows up to 50 current answers by Talk, deduplicated by Talk and ordered by known answer
+  time; the three-browser survey journey passed. Tag presentation, broader validation and
+  performance qualification remain open.
 
 ### Paused feature and qualification
 
@@ -284,8 +286,16 @@ only when it receives an owner and product scope.
     journey and focused tests passed. The catalog still needs the remaining privacy work below.
     Both Chromium customization journeys also passed, including a saved starter verified as
     Broadcast Off in the local Talk record.
-    This only changes the sharing default: manual answering, answer reuse, broader localization,
-    discoverability, and their end-to-end acceptance remain open.
+    A follow-on stops explicitly Manual responses entering automatic template caches or being saved
+    as reusable legacy answers. The background resolver rejects explicit Manual cached templates;
+    older templates without a recorded mode remain unchanged. Ordinary Tag checkbox behavior is
+    retained. New template copies carry a manual-default marker through graph metadata; manual
+    starter answers are kept in history without replacing existing graph reuse rules, including
+    after index rebuild. A starter Tag offers a separate answer-reuse checkbox. Automatic replies
+    to marked starters currently fail closed: the separate per-Talk auto-response opt-in remains
+    to be built. Older clients may ignore the new marker, so mixed-version privacy requires an
+    explicit compatibility solution before release. Broader localization, discoverability,
+    cross-device acceptance and the remaining opt-in work remain open.
 
     **Existing behavior:** The app already has 11 editable templates in
     `src/web/ui/talk-templates.ts`, accessible through Talks → Create talk → Start from a template,

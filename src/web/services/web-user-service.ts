@@ -783,7 +783,7 @@ export class WebUserService {
    */
   async syncQuestionAnswersFromTalkCompletion(
     talkData: { questions?: Array<{ id: string; text?: string }> },
-    answers: Array<{ questionId: string; answerId: string; answerText?: string }>,
+    answers: Array<{ questionId: string; answerId: string; answerText?: string; mode?: string }>,
     preferenceMap: Record<string, { mode?: string }>,
     pair: GunPair,
   ): Promise<void> {
@@ -793,7 +793,7 @@ export class WebUserService {
       const qText = (q?.text || '').trim();
       if (!qText) continue;
       const key = normalizeQuestionKey(qText);
-      const mode = preferenceMap[key]?.mode;
+      const mode = a.mode ?? preferenceMap[key]?.mode;
       const isAuto = mode !== 'manual';
       const qa: QuestionAnswer = {
         id: `qa_${a.questionId}_${a.answerId}`,

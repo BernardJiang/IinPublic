@@ -137,6 +137,21 @@ describe('background Talk agent core', () => {
     ]);
   });
 
+  test('does not reuse a previously saved template containing a Manual answer', () => {
+    const snapshot = config({ chatbotTemplates: { 'talk-1': {
+      answers: [{ questionId: 'q1', answerId: 'yes', mode: 'manual' }], talkData: talk,
+    } } });
+    expect(resolveBackgroundTalkAnswers(snapshot, body)).toBeNull();
+  });
+
+  test('requires separate per-Talk authorization before auto-answering a starter', () => {
+    const flagged = { ...body, talkData: { ...body.talkData, starterManualAnswers: true } };
+    const snapshot = config({ chatbotTemplates: { 'talk-1': {
+      answers: [{ questionId: 'q1', answerId: 'no', mode: 'auto' }], talkData: talk,
+    } } });
+    expect(resolveBackgroundTalkAnswers(snapshot, flagged)).toBeNull();
+  });
+
   test('applies the same audience and age policy before unattended processing', () => {
     const openFilters = {
       contactsOnlyTalks: false,

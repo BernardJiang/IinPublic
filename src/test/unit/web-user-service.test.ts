@@ -12,6 +12,20 @@ const pair: GunPair = {
 };
 
 describe('WebUserService', () => {
+  it('persists each answer with its explicitly selected reuse mode', async () => {
+    const service = new WebUserService({} as any);
+    const persist = jest.spyOn(service, 'persistQuestionAnswer').mockResolvedValue();
+    await service.syncQuestionAnswersFromTalkCompletion(
+      { questions: [{ id: 'q1', text: 'Coffee?' }, { id: 'q2', text: 'Tea?' }, { id: 'q3', text: 'Water?' }] },
+      [
+        { questionId: 'q1', answerId: 'a', answerText: 'Yes', mode: 'manual' },
+        { questionId: 'q2', answerId: 'b', answerText: 'Yes', mode: 'whenever' },
+        { questionId: 'q3', answerId: 'c', answerText: 'Yes' },
+      ],
+      { 'coffee?': { mode: 'auto' }, 'water?': { mode: 'manual' } }, pair,
+    );
+    expect(persist.mock.calls.map((call) => call[1].isAuto)).toEqual([false, true, false]);
+  });
   it('reads handshake pins privately without hydrating the public profile, and sees changed pins', async () => {
     const gunService = {
       getPrivate: jest.fn().mockResolvedValue({ knownPeople: [{ userId: 'peer', identityPub: 'first-key' }] }),

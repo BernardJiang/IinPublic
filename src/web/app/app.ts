@@ -5900,11 +5900,12 @@ export class IinPublicApp {
    * chatbot answers (`graph.chatbot`, asked only when the chatbot is on and the Talk is not mine).
    */
   private async chatbotReplyDecision(talkId: string, talkData: any, authorId: string): Promise<ChatbotReplyDecision & { answers?: any[] | null }> {
+    const starterAllowed = talkData?.starterManualAnswers !== true;
     const asks = !!authorId && authorId !== this.currentUser?.id && this.uiManager.getChatbotEnabled()
-      && !this.chatbotReplyEffects.isHandled(talkId, authorId, talkData);
+      && starterAllowed && !this.chatbotReplyEffects.isHandled(talkId, authorId, talkData);
     const graph = asks ? await this.uiManager.chatbotAnswersFor(talkData, talkId) : { answers: null, passed: false, answered: false };
     const decision = decideChatbotReply(authorId, this.currentUser?.id, {
-      enabled: () => this.uiManager.getChatbotEnabled(),
+      enabled: () => this.uiManager.getChatbotEnabled() && starterAllowed,
       handled: () => this.chatbotReplyEffects.isHandled(talkId, authorId, talkData),
       contentId: () => computeTalkIdFromTalkData(talkData),
       // This version answered already (the graph; an edit is a new version), or this content
@@ -6631,6 +6632,7 @@ export class IinPublicApp {
     authorName: string,
     graphAnswers: any[] | null = null,
   ): Promise<boolean> {
+    if (talkData?.starterManualAnswers === true) return false;
     return this.chatbotReplyEffects.tryReply(
       { talkId, talkData, authorId, authorName },
       graphAnswers,

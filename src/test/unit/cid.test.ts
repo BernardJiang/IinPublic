@@ -1,4 +1,10 @@
-import { canonicalSerialize, computeCIDv1, computeCIDv1Sync } from '../../shared/cid';
+import { buildTalkIdentityKey, canonicalSerialize, computeCIDv1, computeCIDv1Sync } from '../../shared/cid';
+
+it('keeps manual starter Talks distinct without changing ordinary Talk identity', () => {
+  const talk = { title: 'Example', questions: [{ text: 'Question?', answers: [{ text: 'Yes' }] }] };
+  expect(buildTalkIdentityKey({ ...talk, starterManualAnswers: false })).toBe(buildTalkIdentityKey(talk));
+  expect(buildTalkIdentityKey({ ...talk, starterManualAnswers: true })).not.toBe(buildTalkIdentityKey(talk));
+});
 
 describe('canonicalSerialize', () => {
   it('produces deterministic output regardless of key insertion order', () => {
