@@ -93,8 +93,17 @@ export async function createSimpleFlowTalk(
   }
 
   if (options?.attachment) {
-    // Read when the form is submitted (talk-form-processor), which publishes it to the node.
-    await page.setInputFiles('#talk-attachment-input', options.attachment);
+    // Read when the form is submitted (talk-form-processor), which publishes it to the node. Set
+    // in the page (a DataTransfer), not with setInputFiles: that needs a local file path the
+    // browser can open, which a phone's WebView behind CDP does not have.
+    await page.evaluate(({ name, mimeType, base64 }) => {
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const input = document.getElementById('talk-attachment-input') as HTMLInputElement;
+      const files = new DataTransfer();
+      files.items.add(new File([bytes], name, { type: mimeType }));
+      input.files = files.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, { name: options.attachment.name, mimeType: options.attachment.mimeType, base64: options.attachment.buffer.toString('base64') });
   }
 
   await submitTalkEditorAndWaitForOut(page, title, options?.timeoutMs);
