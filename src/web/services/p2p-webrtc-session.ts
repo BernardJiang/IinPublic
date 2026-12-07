@@ -427,9 +427,9 @@ export type P2PSessionConfig = {
    * return them if this device holds them (the sender reads from its own content node), or
    * null to decline. Streamed back to the peer over the DataChannel in chunks.
    */
-  getAttachmentBytesForCid?: (cid: string) => Promise<Uint8Array | null>;
+  getAttachmentBytesForCid?: (cid: string, requesterId?: string) => Promise<Uint8Array | null>;
   /** P2P media: the peer streamed an attachment's bytes to us — hand them to the app. */
-  onAttachmentBytes?: (cid: string, bytes: Uint8Array) => void;
+  onAttachmentBytes?: (cid: string, bytes: Uint8Array, senderId?: string) => void;
   /** SDP/ICE frames travel over Gun pub/sub (`gun.get('p2p-signal')`). */
   gun: unknown;
   /**
@@ -455,6 +455,11 @@ type ContactIdentityResolver = (
 ) => string | undefined | Promise<string | undefined>;
 
 let contactIdentityResolver: ContactIdentityResolver | null = null;
+
+/** The resolver this page set (the node asks the window for pinned identities through it). */
+export function getP2PContactIdentityResolver(): ContactIdentityResolver | null {
+  return contactIdentityResolver;
+}
 
 /** Supplies the stable identity pinned in the local user's private Contacts record. */
 export function setP2PContactIdentityResolver(resolver: ContactIdentityResolver | null): void {
@@ -678,8 +683,8 @@ export class P2PConversationSession {
   }
 
   setAttachmentHooks(hooks: {
-    getAttachmentBytesForCid?: (cid: string) => Promise<Uint8Array | null>;
-    onAttachmentBytes?: (cid: string, bytes: Uint8Array) => void;
+    getAttachmentBytesForCid?: (cid: string, requesterId?: string) => Promise<Uint8Array | null>;
+    onAttachmentBytes?: (cid: string, bytes: Uint8Array, senderId?: string) => void;
   }): void {
     this.config = { ...this.config, ...hooks };
   }
@@ -723,7 +728,7 @@ export class P2PConversationSession {
     if (!key || !this.config.getAttachmentBytesForCid) return;
     let bytes: Uint8Array | null = null;
     try {
-      bytes = await this.config.getAttachmentBytesForCid(key);
+      bytes = await this.config.getAttachmentBytesForCid(key, this.config.otherUserId);
     } catch {
       bytes = null;
     }
@@ -773,7 +778,7 @@ export class P2PConversationSession {
     let offset = 0;
     for (const c of ordered) { full.set(c, offset); offset += c.length; }
     this.inboundAttachments.delete(key);
-    this.config.onAttachmentBytes(key, full);
+    this.config.onAttachmentBytes(key, full, this.config.otherUserId);
   }
 
   setOnRemoteDm(hook: (wire: DmWirePayload['message']) => void | Promise<void>): void {
@@ -1834,6 +1839,13 @@ export function getOrCreateP2PSession(config: P2PSessionConfig): P2PConversation
     try { listener(session); } catch { /* never block session creation */ }
   }
   return session;
+}
+
+/** End a session and forget it (the node's DM host stopping for an identity). */
+export function releaseP2PSession(conversationId: string, localUserId: string): void {
+  const key = sessionKey(conversationId, localUserId);
+  sessionRegistry.get(key)?.dispose();
+  sessionRegistry.delete(key);
 }
 
 /** Every live session, for services that start after some sessions already exist. */

@@ -196,6 +196,11 @@ export class ContentNodeService {
     return { cid: cid.toString() };
   }
 
+  /** The CID these bytes are stored under (no Helia needed). */
+  async cidOf(bytes: Uint8Array): Promise<string> {
+    return (await (await this.cids()).create(bytes)).toString();
+  }
+
   /** The stored bytes for a CID: from this disk, else from any peer that has them (bitswap). */
   async get(cid: string, options: { localOnly?: boolean; timeoutMs?: number | undefined } = {}): Promise<{ bytes: string } | null> {
     const text = String(cid || '').trim();

@@ -2,7 +2,8 @@
  * Mixed versions: DMs between a current app and one from before DM acknowledgements (OPEN-121
  * follow-on "Cross-platform and compatibility", 2026-11-29). The old build is v1.0.286 (the
  * Play/website release of 2026-11-23; `dm-ack` came with OPEN-122 on 2026-11-27). Bob runs as that
- * build through the protocol stand-in `window.__test_legacy_dm_v1`: he sends no ack, ignores one,
+ * build through the protocol stand-in (his own phone node started with IINPUBLIC_TEST_LEGACY_DM_V1=1,
+ * and `window.__test_legacy_dm_v1` in his page): he sends no ack, ignores one,
  * and counts a DM as delivered once the channel takes it.
  *
  *   current → old: Alice gets no ack, so after 5 s her app also queues the DM to the mailbox. Bob
@@ -69,15 +70,21 @@ test.describe('Mixed versions: a current phone and one without DM acks', () => {
 
   /** Bob's phone: the real old build's node, or phone B with the stand-in flag. */
   async function openBob(browser: Parameters<typeof openUser>[0], extra: OpenUserOptions = {}): Promise<JourneyUser> {
-    if (!LEGACY_ROOT) return openUser(browser, BOB_LABEL, 'phoneB', { ...extra, legacyDmV1: true });
-    legacyNode = await startPhoneNode(PHONE_PATH_SPEC_PORTS.legacyPhone, PHONE_PATH_PORTS.hub, legacyDataDir, LEGACY_ROOT);
+    // The stand-in: a phone node of this build whose DM links behave as v1.0.286's (the node
+    // carries DMs now, so the page's flag alone would leave its node sending acks).
+    legacyNode ??= await startPhoneNode(PHONE_PATH_SPEC_PORTS.legacyPhone, PHONE_PATH_PORTS.hub, legacyDataDir, LEGACY_ROOT || undefined,
+      LEGACY_ROOT ? {} : { IINPUBLIC_TEST_LEGACY_DM_V1: '1' });
+    if (!LEGACY_ROOT) {
+      const user = await openUser(browser, BOB_LABEL, 'phoneB', { ...extra, baseUrl: legacyNode.url, legacyDmV1: true });
+      return { ...user, releasePhone: async () => { await legacyNode?.stop(); legacyNode = undefined; } };
+    }
     const user = await openUser(browser, BOB_LABEL, 'phoneB', { ...extra, baseUrl: legacyNode.url });
     return { ...user, releasePhone: async () => { await legacyNode?.stop(); legacyNode = undefined; } };
   }
 
   test.beforeEach(async ({ request }) => {
     await resetPhonePath(request);
-    if (LEGACY_ROOT) legacyDataDir = specDataDir('legacy', PHONE_PATH_SPEC_PORTS.legacyPhone);
+    legacyDataDir = specDataDir('legacy', PHONE_PATH_SPEC_PORTS.legacyPhone);
   });
 
   test.afterEach(async () => {

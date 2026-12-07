@@ -18,7 +18,7 @@ import {
 } from '../../shared/nearby-discovery-policy';
 import { renderSettingsSection } from './settings-section-template';
 import { hasAppPermissionsBridge, renderAppPermissionsBody } from './app-permissions-settings';
-import { loadConnectivitySettings, type ConnectivityPreset } from './connectivity-settings';
+import { loadConnectivitySettings } from './connectivity-settings';
 import {
   COLOR_SCHEMES,
   getAutoAnswerScope,
@@ -294,8 +294,7 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
     {
       label: deps.t('settingsGroupAppData'),
       items: [
-        ...(hasNearbyBridge() ? [{ icon: '📶', label: deps.t('settingsNearby'), target: 'settings-section-nearby' }] : []),
-        { icon: '📡', label: 'Connectivity', target: 'settings-section-connectivity' },
+        ...(hasNearbyBridge() ? [{ icon: '📡', label: deps.t('settingsNetwork'), target: 'settings-section-nearby' }] : []),
         ...(hasAppPermissionsBridge() ? [{ icon: '🔐', label: deps.t('appPermissionsTitle'), target: 'settings-section-app-permissions' }] : []),
         { icon: '📱', label: deps.t('settingsDownloadApp'), target: 'settings-section-download-app' },
         { icon: '💾', label: deps.t('settingsStorage'), target: 'settings-storage-inspector' },
@@ -658,23 +657,24 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
         ${hasNearbyBridge() ? renderSettingsSection(
           {
             id: 'settings-section-nearby',
-            title: deps.t('settingsNearby'),
-            subtitle: deps.t('settingsNearbySubtitle'),
+            title: deps.t('settingsNetwork'),
+            subtitle: deps.t('settingsNetworkSubtitle'),
           },
           `<div style="display:grid;gap:10px;" data-testid="settings-nearby">
             <div id="settings-nearby-status" role="status" data-testid="settings-nearby-status" style="font-weight:600;"></div>
-            <label>${deps.t('settingsNearbyExchange')}
-              <select id="settings-nearby-mode" class="form-input" data-testid="settings-nearby-mode">
-                <option value="off" ${connectivity.nearbyMode === 'off' ? 'selected' : ''}>${deps.t('settingsNearbyModeOff')}</option>
-                <option value="while-open" ${connectivity.nearbyMode === 'while-open' ? 'selected' : ''}>${deps.t('settingsNearbyModeWhileOpen')}</option>
-                <option value="always" ${connectivity.nearbyMode === 'always' ? 'selected' : ''}>${deps.t('settingsNearbyModeAlways')}</option>
-              </select>
-              <small>${deps.t('settingsNearbyModeHelp')}</small>
+            <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;">
+              <input type="checkbox" id="settings-node-background" data-testid="settings-node-background" ${connectivity.backgroundNode ? 'checked' : ''}>
+              <span><strong>${deps.t('settingsNodeBackground')}</strong><br><small>${deps.t('settingsNodeBackgroundHelp')}</small></span>
             </label>
+            <div style="font-weight:600;margin-top:4px;">${deps.t('settingsNetworkUse')}</div>
             ${renderNearbyProviderRow('cellular', 'settingsNearbyCellular', 'settingsNearbyCellularHelp', deps.t)}
             ${renderNearbyProviderRow('lan', 'settingsNearbyLan', 'settingsNearbyLanHelp', deps.t)}
             ${renderNearbyProviderRow('wifi-direct', 'settingsNearbyWifiDirect', 'settingsNearbyWifiDirectHelp', deps.t)}
             ${renderNearbyProviderRow('bluetooth', 'settingsNearbyBluetooth', 'settingsNearbyBluetoothHelp', deps.t)}
+            <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;">
+              <input type="checkbox" id="settings-connectivity-forwarding" data-testid="settings-connectivity-forwarding" ${connectivity.forwarding.enabled ? 'checked' : ''}>
+              <span><strong>${deps.t('settingsRelayForOthers')}</strong><br><small>${deps.t('settingsRelayForOthersHelp')}</small></span>
+            </label>
             <details><summary>${deps.t('settingsNearbyPrivacyTitle')}</summary>
               <ul style="margin:6px 0 0 18px;padding:0;font-size:0.88em;">
                 <li>${deps.t('settingsNearbyPrivacySameWifi')}</li>
@@ -684,7 +684,7 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
                 <li>${deps.t('settingsNearbyPrivacyBluetooth')}</li>
               </ul>
             </details>
-            <small style="color:var(--text-tertiary);">${deps.t('settingsNearbyScreenOff')}</small>
+            <details><summary>${deps.t('settingsNetworkDiagnostics')}</summary><div id="settings-connectivity-diagnostics" data-testid="settings-connectivity-diagnostics" style="white-space:pre-wrap;font-size:0.85em;"></div></details>
           </div>`,
         ) : ''}
         ${hasAppPermissionsBridge() ? renderSettingsSection(
@@ -695,41 +695,6 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
           },
           renderAppPermissionsBody(deps.t),
         ) : ''}
-        ${renderSettingsSection(
-          {
-            id: 'settings-section-connectivity',
-            title: 'Connectivity',
-            subtitle: 'Choose routes automatically or tune data, battery, and forwarding policy.',
-          },
-          `<div style="display:grid;gap:12px;">
-            <label>Preset
-              <select id="settings-connectivity-preset" class="form-input" data-testid="settings-connectivity-preset">
-                ${(['automatic', 'data-saver', 'fastest', 'local-event', 'private', 'advanced'] as ConnectivityPreset[]).map((preset) => `<option value="${preset}" ${connectivity.preset === preset ? 'selected' : ''}>${preset.replace('-', ' ')}</option>`).join('')}
-              </select>
-            </label>
-            <div id="settings-connectivity-status" role="status">Automatic route selection · forwarding ${connectivity.forwarding.enabled ? 'on' : 'off'}</div>
-            <label><input id="settings-connectivity-free-first" type="checkbox" ${connectivity.freeFirst ? 'checked' : ''}> Free routes first</label>
-            <label><input id="settings-connectivity-direct-first" type="checkbox" ${connectivity.directFirst ? 'checked' : ''}> Direct routes first</label>
-            <label><input id="settings-connectivity-battery-aware" type="checkbox" ${connectivity.batteryAware ? 'checked' : ''}> Battery-aware</label>
-            <label><input id="settings-connectivity-wifi-forwarding" type="checkbox" ${connectivity.wifiOnlyForwarding ? 'checked' : ''}> Allow peer forwarding over Wi-Fi/local routes</label>
-            <label>Identity reveal
-              <select id="settings-connectivity-identity-reveal" class="form-input">
-                <option value="matches-only" ${connectivity.identityReveal === 'matches-only' ? 'selected' : ''}>Only after a Talk match</option>
-                <option value="room-presence" ${connectivity.identityReveal === 'room-presence' ? 'selected' : ''}>Allow room presence identity</option>
-              </select>
-            </label>
-            <label>Metered network permission
-              <select id="settings-connectivity-metered-permission" class="form-input">
-                ${(['ask', 'allow-once', 'always-allow', 'wait-for-free'] as const).map((permission) => `<option value="${permission}" ${connectivity.meteredPermission === permission ? 'selected' : ''}>${permission.replaceAll('-', ' ')}</option>`).join('')}
-              </select>
-              <small>IinPublic asks before using a newly metered route. Nearby OS permission enables local discovery; denying it leaves Internet connectivity available.</small>
-            </label>
-            <label><input id="settings-connectivity-forwarding" type="checkbox" ${connectivity.forwarding.enabled ? 'checked' : ''}> Forward for peers</label>
-            <label><input id="settings-connectivity-cellular-forwarding" type="checkbox" ${connectivity.forwarding.cellularForwarding ? 'checked' : ''}> Allow cellular forwarding</label>
-            <label>Cellular byte budget <input id="settings-connectivity-cellular-budget" class="form-input" type="number" min="0" value="${connectivity.forwarding.cellularByteBudget}"></label>
-            <details><summary>Advanced diagnostics</summary><div id="settings-connectivity-diagnostics" data-testid="settings-connectivity-diagnostics">Providers and verified SEA bindings appear here when active. Transport identifiers are diagnostics only.</div></details>
-          </div>`,
-        )}
         ${renderSettingsSection(
           {
             id: 'settings-section-download-app',

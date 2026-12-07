@@ -1,8 +1,7 @@
 import type { Message } from '../../shared/types';
 import type { ConversationTransportMode } from '../../shared/p2p-runtime';
 import type { ConversationTransport, SendMessageOptions } from './web-conversation-service';
-import { WebGunService } from './web-gun-service';
-import { DirectP2PConversationTransport } from './direct-p2p-conversation-transport';
+import { pageBackendApiBase, WebGunService } from './web-gun-service';
 import {
   StarGunConversationTransport,
   type ConversationMessageWire,
@@ -35,7 +34,7 @@ export class TechSupportConversationTransport implements ConversationTransport {
     apiBase?: string,
   ) {
     this.gunStore = new StarGunConversationTransport(gunService);
-    this.apiBase = apiBase || DirectP2PConversationTransport.resolveApiBase();
+    this.apiBase = apiBase || pageBackendApiBase();
   }
 
   private async persistToServer(conversationId: string, wire: SupportWire): Promise<void> {

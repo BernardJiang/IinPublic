@@ -1,4 +1,4 @@
-import { WebGunService } from './web-gun-service';
+import { pageBackendApiBase, WebGunService } from './web-gun-service';
 import { Message, type InteractionEvent } from '../../shared/types';
 import type { ConversationTransportMode, P2PRuntimeFlags } from '../../shared/p2p-runtime';
 import type { LedgerState } from '../../shared/types';
@@ -10,6 +10,8 @@ import {
   type ConversationMessageLogHooks,
 } from './direct-p2p-conversation-transport';
 import { TechSupportConversationTransport } from './techsupport-conversation-transport';
+import { RemoteDmTransport } from '../../peer-host/remote-dm-transport';
+import type { DmNodePort } from '../../peer-host/client';
 import { getSEA, type GunPair } from '../sea-gun';
 import {
   LocalPrivateConversationMetadataRepository,
@@ -169,6 +171,12 @@ export class WebConversationService {
     onRemoteLedgerEvents?: (otherUserId: string, events: InteractionEvent[]) => void | Promise<void>;
   } = {};
 
+  /** Every hook the app set, so a transport swapped in later (the node's) gets them too. */
+  private undeliverableHandler: Parameters<NonNullable<DirectCapableTransport['setUndeliverableHandler']>>[0] | undefined;
+  private attachmentHooks: Parameters<NonNullable<DirectCapableTransport['setAttachmentHooks']>>[0] | undefined;
+  private buildTrustHooks: Parameters<NonNullable<DirectCapableTransport['setBuildTrustHooks']>>[0] | undefined;
+  private nodeHost: (() => DmNodePort | null) | null = null;
+
   constructor(private gunService: WebGunService, transport?: ConversationTransport) {
     this.gunMessageStore = new StarGunConversationTransport(gunService);
     this.supportTransport = new TechSupportConversationTransport(gunService);
@@ -217,6 +225,7 @@ export class WebConversationService {
     officialSigningIdentityHash?: string;
     lookupVerifierKey?: (verifierKeyId: string) => string | undefined;
   }): void {
+    this.buildTrustHooks = hooks;
     (this.transport as DirectCapableTransport).setBuildTrustHooks?.(hooks);
   }
 
@@ -225,6 +234,7 @@ export class WebConversationService {
     getAttachmentBytesForCid?: (cid: string) => Promise<Uint8Array | null>;
     onAttachmentBytes?: (cid: string, bytes: Uint8Array) => void;
   }): void {
+    this.attachmentHooks = hooks;
     (this.transport as DirectCapableTransport).setAttachmentHooks?.(hooks);
   }
 
@@ -233,11 +243,29 @@ export class WebConversationService {
     await (this.transport as DirectCapableTransport).requestAttachment?.(conversationId, localUserId, otherUserId, cid);
   }
 
+  /**
+   * Ordinary DMs through the app's node, which owns the links whether or not a window is open
+   * (owner direction 2026-12-07); null: this page runs them itself (a browser).
+   */
+  useNodeHost(node: (() => DmNodePort | null) | null): void {
+    if (node === this.nodeHost || (!node && !this.nodeHost)) return;
+    (this.transport as DirectCapableTransport).stopOutboxResend?.();
+    this.nodeHost = node;
+    this.transport = this.createOrdinaryTransport();
+    if (node) (this.transport as RemoteDmTransport).attach();
+    console.log(`🔀 Ordinary DMs ${node ? 'go through the app node' : 'run in this page'}`);
+  }
+
   /** Ordinary-peer transport: direct-p2p (WebRTC + Gun-on-device), no star fallback. */
-  private createOrdinaryTransport(): DirectP2PConversationTransport {
-    const direct = new DirectP2PConversationTransport(this.gunService);
+  private createOrdinaryTransport(): DirectP2PConversationTransport | RemoteDmTransport {
+    const direct = this.nodeHost
+      ? new RemoteDmTransport(this.nodeHost)
+      : new DirectP2PConversationTransport(this.gunService, pageBackendApiBase());
     direct.setLedgerHandshakeHooks(this.ledgerHooks);
     if (this.messageLogHooks) direct.setMessageLogHooks(this.messageLogHooks);
+    if (this.undeliverableHandler) direct.setUndeliverableHandler(this.undeliverableHandler);
+    if (this.attachmentHooks) direct.setAttachmentHooks(this.attachmentHooks);
+    if (this.buildTrustHooks) direct.setBuildTrustHooks(this.buildTrustHooks);
     direct.setConversationControlHooks({
       getConversationControlSnapshot: async (conversationId, localUserId, otherUserId) => {
         const metadata = await this.metadataRepository.get(localUserId, conversationId);
@@ -331,6 +359,7 @@ export class WebConversationService {
       options?: { quiet?: boolean },
     ) => boolean | void | Promise<boolean | void>,
   ): void {
+    this.undeliverableHandler = handler;
     (this.transport as DirectCapableTransport).setUndeliverableHandler?.(handler);
   }
 

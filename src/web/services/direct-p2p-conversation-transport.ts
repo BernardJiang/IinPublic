@@ -1,7 +1,7 @@
 import type { InteractionEvent, LedgerState, Message } from '../../shared/types';
 import type { ConversationTransport, SendMessageOptions } from './web-conversation-service';
 import type { ConversationTransportMode } from '../../shared/p2p-runtime';
-import { deriveBackendApiBaseFromLocation, WebGunService } from './web-gun-service';
+import type { WebGunService } from './web-gun-service';
 import { getOrCreateP2PSession, getP2PSession } from './p2p-webrtc-session';
 import type { P2PConnectionState } from './p2p-webrtc-session';
 import { GunMessageStore, type ConversationMessageWire } from './gun-message-store';
@@ -82,6 +82,9 @@ export class DirectP2PConversationTransport implements ConversationTransport {
   private readonly liveMessagesByConversation = new Map<string, Message[]>();
   private readonly listenersByConversation = new Map<string, Set<(messages: Message[]) => void>>();
   private readonly lastSeenFromOther = new Map<string, string>();
+  /** Every change to any conversation's live messages (the node forwards them to its window). */
+  private deliveryNoticeListener: ((line: string) => void) | undefined;
+  private liveChangeListener: ((conversationId: string, messages: Message[]) => void) | undefined;
   /**
    * Fired when a message is persisted to the graph but could NOT be delivered over
    * the WebRTC DataChannel (peer offline / channel not connected). The app uses this
@@ -116,8 +119,8 @@ export class DirectP2PConversationTransport implements ConversationTransport {
 
   /** P2P media providers: serve local attachment bytes, and receive streamed bytes. */
   private attachmentHooks: {
-    getAttachmentBytesForCid?: (cid: string) => Promise<Uint8Array | null>;
-    onAttachmentBytes?: (cid: string, bytes: Uint8Array) => void;
+    getAttachmentBytesForCid?: (cid: string, requesterId?: string) => Promise<Uint8Array | null>;
+    onAttachmentBytes?: (cid: string, bytes: Uint8Array, senderId?: string) => void;
   } = {};
 
   /** Scenario 2 (§16). Unset by default — every call site that hasn't wired this yet correctly
@@ -137,17 +140,14 @@ export class DirectP2PConversationTransport implements ConversationTransport {
     this.gunStore = new GunMessageStore(gunService);
   }
 
-  /** Same port mapping as IinPublicApp.getBackendApiBase(). */
+  /**
+   * Where the hub API is when the caller gave none (unit tests, the node): the page passes its own
+   * (`pageBackendApiBase` in web-gun-service.ts), so this module needs nothing of the
+   * page's Gun service and also runs in the app's node (owner direction 2026-12-07).
+   */
   static resolveApiBase(): string {
-    if (typeof window === 'undefined') {
-      const envPort =
-        typeof process !== 'undefined' && process.env?.PORT
-          ? parseInt(process.env.PORT, 10)
-          : 8080;
-      return `https://127.0.0.1:${Number.isFinite(envPort) ? envPort : 8080}`;
-    }
-    const { hostname, protocol, port } = window.location;
-    return deriveBackendApiBaseFromLocation(protocol, hostname, port);
+    const envPort = typeof process !== 'undefined' && process.env?.PORT ? parseInt(process.env.PORT, 10) : 8080;
+    return `https://127.0.0.1:${Number.isFinite(envPort) ? envPort : 8080}`;
   }
 
   getConnectionState(conversationId: string, localUserId: string): P2PConnectionState {
@@ -199,6 +199,21 @@ export class DirectP2PConversationTransport implements ConversationTransport {
     this.onUndeliverable = handler;
   }
 
+  /** A conversation's live messages now (sorted as subscribers get them). */
+  liveMessages(conversationId: string): Message[] {
+    return [...(this.liveMessagesByConversation.get(conversationId) ?? [])];
+  }
+
+  /** Hear every live-message change, whether or not that conversation has a subscriber. */
+  /** How each sent DM ended, for a window that does not run this transport (the node's GUI). */
+  setDeliveryNoticeListener(listener: ((line: string) => void) | undefined): void {
+    this.deliveryNoticeListener = listener;
+  }
+
+  setLiveChangeListener(listener: ((conversationId: string, messages: Message[]) => void) | undefined): void {
+    this.liveChangeListener = listener;
+  }
+
   /** OPEN-110: the event log owns durable DM writes, reads, and reconnect backfill. */
   setMessageLogHooks(hooks: ConversationMessageLogHooks): void {
     this.messageLogHooks = hooks;
@@ -206,8 +221,8 @@ export class DirectP2PConversationTransport implements ConversationTransport {
 
   /** Wire P2P media providers (serve/receive attachment bytes over the DataChannel). */
   setAttachmentHooks(hooks: {
-    getAttachmentBytesForCid?: (cid: string) => Promise<Uint8Array | null>;
-    onAttachmentBytes?: (cid: string, bytes: Uint8Array) => void;
+    getAttachmentBytesForCid?: (cid: string, requesterId?: string) => Promise<Uint8Array | null>;
+    onAttachmentBytes?: (cid: string, bytes: Uint8Array, senderId?: string) => void;
   }): void {
     this.attachmentHooks = hooks;
   }
@@ -463,6 +478,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
     const remaining = bucket.filter((message) => message.id !== messageId);
     this.liveMessagesByConversation.set(conversationId, remaining);
     for (const listener of this.listenersByConversation.get(conversationId) ?? []) listener([...remaining]);
+    this.liveChangeListener?.(conversationId, [...remaining]);
   }
 
   private updateLiveMessage(
@@ -476,6 +492,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
     bucket[index] = { ...bucket[index], ...patch };
     this.liveMessagesByConversation.set(conversationId, bucket);
     for (const listener of this.listenersByConversation.get(conversationId) ?? []) listener([...bucket]);
+    this.liveChangeListener?.(conversationId, [...bucket]);
   }
 
   /** Delivery state is device-local session UI, never immutable message history. */
@@ -578,6 +595,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
     for (const listener of this.listenersByConversation.get(conversationId) || []) {
       listener(snapshot);
     }
+    this.liveChangeListener?.(conversationId, snapshot);
   }
 
   private async sessionFor(
@@ -851,19 +869,24 @@ export class DirectP2PConversationTransport implements ConversationTransport {
         const waitForAck = (session as { waitForDmAck?: (id: string, ms: number) => Promise<boolean> }).waitForDmAck;
         const acked = waitForAck ? await waitForAck.call(session, wire.id, DM_ACK_TIMEOUT_MS) : true;
         if (!acked) {
-          console.warn(`[dm-notify] ${wire.id} sent over WebRTC but not acknowledged in ${DM_ACK_TIMEOUT_MS} ms; queueing to mailbox`);
+          const line = `[dm-notify] ${wire.id} sent over WebRTC but not acknowledged in ${DM_ACK_TIMEOUT_MS} ms; queueing to mailbox`;
+          console.warn(line);
+          this.deliveryNoticeListener?.(line);
           await queueToMailbox();
           return;
         }
         directSent = true;
         delivered();
         showState('sent');
-        console.info(`[dm-notify] ${wire.id} delivered over WebRTC in ${Date.now() - startedAt} ms`);
+        const line = `[dm-notify] ${wire.id} delivered over WebRTC in ${Date.now() - startedAt} ms`;
+        console.info(line);
+        this.deliveryNoticeListener?.(line);
       } catch (err) {
         console.warn(
           `Direct P2P WebRTC notify failed for ${conversationId}; graph event is authoritative, queueing to mailbox:`,
           err,
         );
+        this.deliveryNoticeListener?.(`Direct P2P WebRTC notify failed for ${conversationId}; queueing to mailbox: ${String(err)}`);
         // Phase 4: peer unreachable over WebRTC → queue the (already-encrypted) wire to
         // the recipient's offline mailbox so it survives even without a hub archive.
         await queueToMailbox();

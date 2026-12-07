@@ -80,7 +80,7 @@ export function peerHostIdentity(
 export function createPeerHostClient(
   nodeCore: ((request: CoreRequest) => Promise<any>) | null,
   ports: PeerHostPorts,
-  nearby: () => Pick<PeerHostSettings, 'countIdentity' | 'position' | 'pinnedAttestorKeys' | 'unattended'>,
+  nearby: () => Pick<PeerHostSettings, 'countIdentity' | 'position' | 'pinnedAttestorKeys' | 'unattended' | 'pinnedIdentities' | 'background' | 'windowHidden' | 'networks'>,
 ): PeerHostClient {
   if (!nodeCore) return new PeerHost(ports);
   return new RemotePeerHost({
@@ -98,6 +98,13 @@ export function createPeerHostClient(
     emit: ports.emit,
     ...(ports.log ? { log: ports.log } : {}),
   });
+}
+
+/** My contacts' pinned signing keys (user id → pub), which the node checks on each link's handshake. */
+export function pinnedIdentitiesOf(user: { knownPeople?: KnownPerson[] } | null | undefined): Record<string, string> {
+  const pinned: Record<string, string> = {};
+  for (const person of user?.knownPeople ?? []) if (person.userId && person.identityPub) pinned[person.userId] = person.identityPub;
+  return pinned;
 }
 
 /** What the node may do with Talks while no window is open: the window's own intake and chatbot settings. */

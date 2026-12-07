@@ -4,6 +4,7 @@
  * channel (`src/peer-host/protocol.ts`): it starts it with my identity and settings, sends mesh
  * and Nearby commands, and long-polls `peer.events` for what happened, with its own cursor.
  */
+import { activeNetworkOf, type ActiveNetwork } from './active-network';
 import fs from 'fs';
 import SEA from 'gun/sea';
 import path from 'path';
@@ -26,6 +27,8 @@ import {
 } from '../shared/production-protocol-manifest';
 import type { NearbyV3Runtime } from '../web/services/nearby-v3-runtime';
 import { UnattendedTalks } from '../peer-host/unattended-talks';
+import { DmHost, isDmCall, type DmCall, type DmContentPort, type GuiCallMethod } from '../peer-host/dm-host';
+import { setP2PContactIdentityResolver } from '../web/services/p2p-webrtc-session';
 
 
 /**
@@ -53,6 +56,8 @@ type ResumeState = {
 
 /** Events kept for a GUI that is not polling (no window, or a frozen WebView). */
 const MAX_QUEUED_EVENTS = 5_000;
+/** How long the node waits for an open window to answer a question about a DM. */
+const GUI_CALL_TIMEOUT_MS = 5_000;
 const EVENTS_WAIT_MAX_MS = 25_000;
 
 /** A `Storage` kept in one JSON file (Nearby's list state, the manifest archive). */
@@ -89,11 +94,25 @@ export type PeerHostServiceOptions = {
   dataDir: string;
   /** A person's public record; the default asks this node's `/api/users/:id`. */
   publicUser?: (userId: string) => Promise<{ pub?: unknown; epub?: unknown } | null>;
+  /** This node's IPFS content (files shared over DMs are served from it and kept in it). */
+  content?: DmContentPort | null;
+  /** The node switch is off and no window shows the app: stop (false) or resume (true) the rest
+   *  of this node's network use (IPFS, the hub link); the peer host stops its own links itself. */
+  onNetwork?: (on: boolean) => void | Promise<void>;
+  /** The network the device is on now (default: read from its interfaces). */
+  activeNetwork?: () => ActiveNetwork;
   log?: (message: string) => void;
 };
 
 export class PeerHostService {
   private host: PeerHost | null = null;
+  /** My DM links (owner direction 2026-12-07): with the host, whether or not a window is open. */
+  private dm: DmHost | null = null;
+  private readonly guiCalls = new Map<number, (value: unknown) => void>();
+  /** The node switch is off and no window shows the app: the host is stopped until one does. */
+  private networkPaused = false;
+  private networkChange: Promise<void> | null = null;
+  private guiCallSeq = 0;
   private identity: PeerHostIdentity | null = null;
   private settings: PeerHostSettings | null = null;
   private nearby: NearbyV3Runtime | null = null;
@@ -130,16 +149,7 @@ export class PeerHostService {
         decrypt: (data, secret) => (SEA as any).decrypt(data, secret),
       },
       peerEpub: async (userId, hint) => hint || this.epubs.get(userId) || String((await this.publicUser(userId))?.epub || ''),
-      blocked: async (authorId) => {
-        const me = this.identity?.userId;
-        if (!me) return false;
-        try {
-          const response = await fetch(`${this.options.apiBase}/api/users/${encodeURIComponent(me)}/block-status/${encodeURIComponent(authorId)}`, { cache: 'no-store' });
-          return response.ok && !!((await response.json()) as { eitherBlocked?: boolean }).eitherBlocked;
-        } catch {
-          return false;
-        }
-      },
+      blocked: (authorId) => this.blocked(authorId),
       emit: (event) => this.push(event),
       log: this.options.log ?? ((message) => console.warn(message)),
     });
@@ -149,6 +159,104 @@ export class PeerHostService {
   }
 
   private log(message: string): void { (this.options.log ?? ((line: string) => console.warn(line)))(message); }
+
+  /** Either of us blocked the other, as the hub says (an unanswered lookup is not a block). */
+  private async blocked(userId: string): Promise<boolean> {
+    const me = this.identity?.userId;
+    if (!me) return false;
+    try {
+      const response = await fetch(`${this.options.apiBase}/api/users/${encodeURIComponent(me)}/block-status/${encodeURIComponent(userId)}`, { cache: 'no-store' });
+      return response.ok && !!((await response.json()) as { eitherBlocked?: boolean }).eitherBlocked;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Ask the open window (it answers with `guiReply`); undefined with no window or no answer in time. */
+  private guiCall(method: GuiCallMethod, args: unknown[]): Promise<unknown> {
+    if (!this.attended()) return Promise.resolve(undefined);
+    const id = ++this.guiCallSeq;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => { this.guiCalls.delete(id); resolve(undefined); }, GUI_CALL_TIMEOUT_MS);
+      this.guiCalls.set(id, (value) => { clearTimeout(timer); this.guiCalls.delete(id); resolve(value); });
+      this.push({ type: 'gui-call', id, method, args });
+    });
+  }
+
+  private createDm(): DmHost {
+    const dm = new DmHost({
+      identity: () => this.identity,
+      gun: () => this.options.gun,
+      apiBase: this.options.apiBase,
+      core: (request) => this.options.core(request) as Promise<any>,
+      publicUser: (userId) => this.publicUser(userId),
+      emit: (event) => this.push(event),
+      guiCall: (method, args) => this.guiCall(method, args),
+      blocked: (userId) => this.blocked(userId),
+      content: this.options.content ?? null,
+      log: (message) => this.log(message),
+    });
+    dm.start();
+    return dm;
+  }
+
+  /**
+   * The node uses the network it is on only if that network's switch allows it; then while its
+   * switch is on, or while a window shows the app.
+   */
+  private networkWanted(): boolean {
+    const active = (this.options.activeNetwork ?? activeNetworkOf)();
+    if (active === 'cellular' && this.settings?.networks?.cellular === false) return false;
+    if (active === 'wifi' && this.settings?.networks?.wifi === false) return false;
+    if (this.settings?.background !== false) return true;
+    return this.attended() && this.settings?.windowHidden !== true;
+  }
+
+  /** Stop or resume the node's network use to match the switch and the window. */
+  private applyNetworkRule(): Promise<void> {
+    if (this.networkChange) return this.networkChange;
+    const want = this.networkWanted();
+    if (want === !this.networkPaused) return Promise.resolve();
+    if (!want && !this.host) return Promise.resolve();
+    this.networkChange = (async () => {
+      if (!want) {
+        this.networkPaused = true;
+        this.log('[peer-host] network paused (the node switch is off and the app left the screen, or this network is switched off)');
+        this.stop();
+        await this.options.onNetwork?.(false);
+        return;
+      }
+      this.networkPaused = false;
+      await this.options.onNetwork?.(true);
+      const identity = this.identity;
+      if (!identity || !this.settings) return;
+      await this.start(identity, this.settings);
+      await this.restoreSaved();
+      this.log('[peer-host] network resumed');
+    })().catch((error) => this.log(`[peer-host] network change failed: ${String(error)}`))
+      .finally(() => { this.networkChange = null; });
+    return this.networkChange;
+  }
+
+  /** Rejoin the room and Nearby the last window ran (resume and network wake). */
+  private async restoreSaved(): Promise<{ room: boolean; nearby: boolean }> {
+    const saved = this.readResume();
+    if (!saved || !this.host || saved.pub !== this.identity?.pair.pub) return { room: false, nearby: false };
+    if (Array.isArray(saved.room) && saved.room.length) {
+      await (this.host.mesh.joinRoom as (...args: unknown[]) => Promise<void>)(...saved.room).catch((error) => this.log(`[peer-host] could not rejoin: ${String(error)}`));
+    }
+    if (saved.nearby) this.startNearby();
+    return { room: !!saved.room?.length, nearby: !!saved.nearby };
+  }
+
+  private dmCall(call: DmCall): Promise<unknown> {
+    if (call.method === 'guiReply') {
+      this.guiCalls.get(call.args[0])?.(call.args[1]);
+      return Promise.resolve(null);
+    }
+    if (!this.dm) throw new Error('peer host is not started');
+    return this.dm.call(call);
+  }
 
   /** A window is following my events (polling now, or did so within the grace). */
   attended(): boolean {
@@ -168,6 +276,7 @@ export class PeerHostService {
 
   /** With no window, the Talks still queued for it are taken in here. */
   async takeUnattended(): Promise<void> {
+    await this.applyNetworkRule();
     if (this.attended()) { this.unattendedSince = 0; this.undecidedCheckedAt = 0; this.waitingForUser.clear(); return; }
     if (this.unattendedRunning || !this.host) return;
     this.unattendedRunning = true;
@@ -225,13 +334,19 @@ export class PeerHostService {
         if (this.settings) this.settings = { ...this.settings, ...request.settings };
         if (this.settings) this.saveResume({ settings: this.settings });
         if (request.settings.forwarding) this.host?.mesh.updateForwardingSettings(request.settings.forwarding);
+        await this.applyNetworkRule();
         const renamed = this.rename(request.settings.stageName);
         // A new name goes on my Nearby card now, not at the next heartbeat.
         if (renamed) await this.nearby?.service.refresh().catch(() => undefined);
         return { ok: true };
       }
-      case 'peer.stop': this.stop(); this.forgetResume(); return { ok: true };
-      case 'peer.events': return this.events(request.ack, request.waitMs);
+      case 'peer.stop': this.stop(); this.forgetResume(); this.networkPaused = false; return { ok: true };
+      case 'peer.events': {
+        // A window polling again (and showing) brings the network back before it hears anything.
+        this.lastPollAt = Date.now();
+        await this.applyNetworkRule();
+        return this.events(request.ack, request.waitMs);
+      }
       case 'peer.call': return this.call(request.call);
       default: throw new Error(`unknown peer request ${(request as { name?: string }).name}`);
     }
@@ -245,7 +360,7 @@ export class PeerHostService {
     if (settings.stageName) identity = { ...identity, stageName: settings.stageName };
     const same = this.identity && this.identity.userId === identity.userId && this.identity.pair.pub === identity.pair.pub;
     this.identity = identity;
-    if (!same) {
+    if (!same || !this.host) {
       this.stop();
       (await import('./werift-webrtc')).installNodeWebRtcGlobals();
       this.controller ??= await ProtocolManifestController.create({
@@ -257,6 +372,10 @@ export class PeerHostService {
       this.host = this.createHost();
       this.host.setProtocolManifestController(this.controller);
       this.unattended.reset();
+      // A contact's pinned key, as the window keeps it, checked on every link's handshake.
+      setP2PContactIdentityResolver((localUserId, otherUserId) =>
+        localUserId === this.identity?.userId ? this.settings?.pinnedIdentities?.[otherUserId] : undefined);
+      this.dm = this.createDm();
     }
     await this.host!.startGraphLinks();
     if (!same) {
@@ -310,11 +429,8 @@ export class PeerHostService {
     if (!saved) return { resumed: false, reason: 'nothing-to-resume' };
     if (!pair?.priv || !pair.epriv || pair.pub !== saved.pub || pair.epub !== saved.epub) return { resumed: false, reason: 'other-identity' };
     await this.start({ userId: saved.userId, stageName: saved.stageName, pair }, saved.settings);
-    if (Array.isArray(saved.room) && saved.room.length) {
-      await (this.host!.mesh.joinRoom as (...args: unknown[]) => Promise<void>)(...saved.room).catch((error) => this.log(`[peer-host] resume could not rejoin: ${String(error)}`));
-    }
-    if (saved.nearby) this.startNearby();
-    this.log(`[peer-host] resumed ${saved.userId.slice(0, 8)} with no window (room ${saved.room ? 'rejoined' : 'none'}, Nearby ${saved.nearby ? 'on' : 'off'})`);
+    const restored = await this.restoreSaved();
+    this.log(`[peer-host] resumed ${saved.userId.slice(0, 8)} with no window (room ${restored.room ? 'rejoined' : 'none'}, Nearby ${restored.nearby ? 'on' : 'off'})`);
     return { resumed: true };
   }
 
@@ -362,6 +478,8 @@ export class PeerHostService {
     if (this.nearby) { this.nearby.stop(); this.host?.releaseNearby(this.nearby); this.nearby = null; }
     this.host?.stop();
     this.host = null;
+    this.dm?.stop();
+    this.dm = null;
   }
 
   private push(event: PeerHostEvent): void {
@@ -421,10 +539,13 @@ export class PeerHostService {
         diagnostics: this.nearby.diagnostics(),
       } : null,
       ...(mesh ? { forwardingDiagnostics: mesh.getForwardingDiagnostics() } : {}),
+      ...(this.dm ? { dm: this.dm.connections() } : {}),
+      ...(this.networkPaused ? { networkPaused: true } : {}),
     };
   }
 
   private async call(call: PeerHostCall): Promise<unknown> {
+    if (isDmCall(call as { method?: unknown })) return this.dmCall(call as unknown as DmCall);
     const host = this.host;
     if (!host) throw new Error('peer host is not started');
     const mesh = host.mesh;
