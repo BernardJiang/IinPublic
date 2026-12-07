@@ -69,10 +69,10 @@ export class DeviceGraphHostFacade {
     catch (error) { this.ports.log?.('[graph] retraction read failed', error); return null; }
   }
 
-  async talkStats(talkIds: string[]): Promise<Record<string, TalkStatsView> | null> {
+  async talkStats(talkIds: string[], onProgress?: (stats: Record<string, TalkStatsView>) => void): Promise<Record<string, TalkStatsView> | null> {
+    const generation = ++this.statsGeneration;
     if (talkIds.length === 0) return {};
     const requester = this.requester;
-    const generation = ++this.statsGeneration;
     let outcomes: Record<string, Record<string, string>> = {};
     if (requester) {
       try { outcomes = await requester({ name: 'graph.outcomes', talkIds }); }
@@ -85,7 +85,7 @@ export class DeviceGraphHostFacade {
       catch { /* Older hosts do not support receipt times. */ }
     }
     if (generation !== this.statsGeneration) return null;
-    return Object.fromEntries(talkIds.map((talkId) => {
+    const stats: Record<string, TalkStatsView> = Object.fromEntries(talkIds.map((talkId) => {
       const rows = Object.values(outcomes[talkId] ?? {});
       const receiptTimes = Object.keys(outcomes[talkId] ?? {})
         .map((responderId) => records?.[talkId]?.[responderId])
@@ -102,6 +102,49 @@ export class DeviceGraphHostFacade {
         } : {}),
       }];
     }));
+    // Continue incomplete samples in bounded pages, without delaying the first render. Each
+    // update retains the incomplete label until every responder's record has been examined.
+    const pending = records && requester && onProgress
+      ? answeredIds.filter((id) => Object.keys(records?.[id] ?? {}).length < Object.keys(outcomes[id] ?? {}).length)
+      : [];
+    if (pending.length && requester && onProgress) {
+      setTimeout(() => {
+        void (async () => {
+          const queue = pending.map((talkId) => {
+            const seen = new Set<string>();
+            for (const [id, record] of Object.entries(records?.[talkId] ?? {})) {
+              const when = typeof record.receivedAt === 'string' ? Date.parse(record.receivedAt) : NaN;
+              if (Object.prototype.hasOwnProperty.call(outcomes[talkId] ?? {}, id) && Number.isFinite(when) && when > 0) seen.add(id);
+            }
+            const ids = Object.keys(outcomes[talkId] ?? {}).filter((id) => !Object.prototype.hasOwnProperty.call(records?.[talkId] ?? {}, id)).sort();
+            return { talkId, ids, offset: 0, latest: stats[talkId]?.latestObservedAt ?? 0, seen };
+          });
+          while (queue.length) {
+              const state = queue.shift()!;
+              const { talkId, seen } = state;
+              if (generation !== this.statsGeneration) return;
+              const responderIds = state.ids.slice(state.offset, state.offset + 100);
+              let page: Record<string, { receivedAt?: string }>;
+              try { page = await requester({ name: 'graph.outcomeRecordsFor', talkId, responderIds }); }
+              catch { return; } // A previously installed host may not support paging.
+              if (generation !== this.statsGeneration || !page || Array.isArray(page) || typeof page !== 'object') return;
+              for (const [id, record] of Object.entries(page)) {
+                if (!Object.prototype.hasOwnProperty.call(outcomes[talkId] ?? {}, id)) continue;
+                const when = typeof record.receivedAt === 'string' ? Date.parse(record.receivedAt) : NaN;
+                if (Number.isFinite(when) && when > 0) { seen.add(id); state.latest = Math.max(state.latest, when); }
+              }
+              const previous = stats[talkId];
+              if (!previous) continue;
+              stats[talkId] = { ...previous, latestObservedAt: state.latest, unknownReceiptCount: Math.max(0, previous.responses - seen.size) };
+              onProgress({ ...stats });
+              state.offset += responderIds.length;
+              if (state.offset < state.ids.length) queue.push(state);
+              if (queue.length) await new Promise((resolve) => setTimeout(resolve, 0));
+          }
+        })().catch((error) => this.ports.log?.('[graph] receipt pagination failed', error));
+      }, 0);
+    }
+    return stats;
   }
 
   refreshTabSnapshot(): Promise<void> {

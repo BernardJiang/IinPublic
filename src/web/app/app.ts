@@ -6292,8 +6292,10 @@ export class IinPublicApp {
   /** Load the graph-owned read model used synchronously by the four tab renderers. */
   /** The Talks list's response counts for these Talks of mine, from the device graph (`ix/outcome`). */
   private async applyTalkStats(talkIds: string[]): Promise<void> {
-    if (!talkIds.length) return;
-    const statsMap = await this.deviceGraphHost.talkStats(talkIds);
+    const statsMap = await this.deviceGraphHost.talkStats(talkIds, (progress) => {
+      this.uiManager.setTalkStats(progress);
+      this.refreshStatusBar();
+    });
     if (!statsMap) return;
     this.uiManager.setTalkStats(statsMap);
     this.refreshStatusBar();

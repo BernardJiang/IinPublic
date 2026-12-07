@@ -311,6 +311,13 @@ export function createExchangeIndex(store: NodeStore, options: { prefix?: string
       return Object.fromEntries(records.filter((entry): entry is readonly [string, OutcomeRecord] => !!entry[1]));
     },
 
+    /** Read a bounded batch from the responder IDs already obtained from the outcome index. */
+    async outcomeRecordsFor(talkId: string, responderIds: string[]): Promise<Record<string, OutcomeRecord>> {
+      const ids = [...new Set(responderIds.filter((id) => typeof id === 'string' && id))].slice(0, 100);
+      const records = await Promise.all(ids.map(async (id) => [id, await readRecord(outcomeSoul(talkId, id))] as const));
+      return Object.fromEntries(records.filter((entry): entry is readonly [string, OutcomeRecord] => !!entry[1]));
+    },
+
     /** My latest answer to their Talk. */
     async responded(talkId: string, author: string): Promise<OutcomeRecord | undefined> {
       return readRecord(respondedSoul(talkId, author));

@@ -383,6 +383,8 @@ export function createCoreHandler(store: GraphStore, options: {
         }
         return result;
       }
+      case 'graph.outcomeRecordsFor':
+        return graph.graph ? graph.graph.exchange.outcomeRecordsFor(request.talkId, request.responderIds) : {};
       case 'graph.respondedTo':
         return graph.graph ? graph.graph.exchange.respondedTo(request.talkId) : {};
       case 'graph.deletedAt':

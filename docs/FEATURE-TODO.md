@@ -92,10 +92,13 @@ apply. Plans also contain requirements and acceptance checks for existing behavi
   snapshot is unavailable rather than sorting by a possibly passive encounter. Answer-history
   refreshes also detect changed display text and reject stale reads from a disconnected graph.
   The two-user Contacts/group and three-user survey Chromium journeys passed again; device-core
-  shutdown errors were logged during teardown. Broader validation and performance qualification
-  remain open: answer-history refresh still walks the graph's full answer index (question reads
-  now run in bounded batches of 16 instead of serially) and the 200-record
-  receipt budget is shared across Talks in request order, so later Talks can lack receipt times.
+  shutdown errors were logged during teardown. The initial 200-record receipt budget is now
+  followed by bounded, round-robin pages for unexamined responders across Talks, with partial
+  labels until observations are available and cancellation when the graph or request changes.
+  Older hosts that lack paging retain the partial results. Broader validation and performance
+  qualification remain open: answer-history refresh still walks the graph's full answer index,
+  but question, answer-event and Talk reads now run in bounded batches of 16. Receipt batches use the responder IDs
+  already read for the counts and fetch at most 100 individual records at a time.
 
 ### Paused feature and qualification
 

@@ -163,6 +163,12 @@ describe('the exchange index', () => {
     }
     expect(Object.keys(await exchange.outcomes('t1'))).toHaveLength(205);
     expect(Object.keys(await exchange.outcomeRecords('t1'))).toHaveLength(200);
+    const ids = Object.keys(await exchange.outcomes('t1')).sort();
+    const first = await exchange.outcomeRecordsFor('t1', ids);
+    const second = await exchange.outcomeRecordsFor('t1', ids.slice(100, 200));
+    const third = await exchange.outcomeRecordsFor('t1', ids.slice(200));
+    expect([Object.keys(first).length, Object.keys(second).length, Object.keys(third).length]).toEqual([100, 100, 5]);
+    expect(new Set([...Object.keys(first), ...Object.keys(second), ...Object.keys(third)]).size).toBe(205);
   });
 });
 

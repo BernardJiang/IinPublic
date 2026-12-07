@@ -49,6 +49,21 @@ const record = (talkId: string, items: any[], extra: Record<string, unknown> = {
 const weekly = [{ questionId: 'q_0', answerId: 'a_0_0' }, { questionId: 'q_1', answerId: 'a_1_0' }];
 
 describe('app answers in the device graph', () => {
+  it('returns all current answers across multiple bounded history batches', async () => {
+    const d = setup();
+    const ids: string[] = [];
+    for (let i = 0; i < 20; i++) {
+      const template = tennis(`Talk ${i}`);
+      template.questions[0]!.text = `Question ${i}?`;
+      const talkId = await received(d, 'adam', template);
+      ids.push(talkId);
+      await d.app.recordHistory(record(talkId, [{ questionId: 'q_0', answerId: 'a_0_1' }]));
+    }
+    const history = await d.app.history();
+    expect(history).toHaveLength(20);
+    expect(new Set(history.map((item) => item.appTalkId))).toEqual(new Set(ids));
+  });
+
   it('keeps starter manual answers in history without changing remembered answers, even after index rebuild', async () => {
     const d = setup();
     const prior = await received(d, 'adam');

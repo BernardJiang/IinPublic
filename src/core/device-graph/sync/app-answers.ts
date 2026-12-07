@@ -27,6 +27,14 @@ import type { createGraphSync } from './graph-sync';
 const TARGET_READ_CHUNK = 16;
 /** How many saved answer records `recordHistory` writes side by side. */
 const RECORD_HISTORY_CONCURRENCY = 4;
+/** Bound full-history reads while keeping several independent graph reads in flight. */
+async function mapHistoryBatch<T, R>(items: T[], read: (item: T) => Promise<R>): Promise<R[]> {
+  const result: R[] = [];
+  for (let i = 0; i < items.length; i += TARGET_READ_CHUNK) {
+    result.push(...await Promise.all(items.slice(i, i + TARGET_READ_CHUNK).map(read)));
+  }
+  return result;
+}
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -354,15 +362,15 @@ export function createAppAnswers(options: {
     /** Every Talk I answered, with my latest answers, newest first (the Me tab). */
     async history(options_: { months?: number } = {}): Promise<AppAnswerRecord[]> {
       const rows = await graph.answers.me(options_);
-      // Reads side by side: one after another this took 12–30 s on a phone mid-exchange (2026-11-21).
+      // Bounded parallel reads avoid both serial latency and an unbounded burst on large histories.
       const eventIds = [...new Set(rows.flatMap((row) => row.contexts.map(({ eventId }) => eventId)))];
       const talkOfEvent = new Map<string, string>();
-      const nodes = await Promise.all(eventIds.map((eventId) => store.get(event(eventId))));
+      const nodes = await mapHistoryBatch(eventIds, (eventId) => store.get(event(eventId)));
       eventIds.forEach((eventId, i) => {
         const talkSoul = linkSoul(nodes[i]?.talk);
         if (talkSoul) talkOfEvent.set(eventId, talkSoul.slice(event('').length));
       });
-      const records = await Promise.all([...new Set(talkOfEvent.values())].map(async (talkId): Promise<AppAnswerRecord | undefined> => {
+      const records = await mapHistoryBatch([...new Set(talkOfEvent.values())], async (talkId): Promise<AppAnswerRecord | undefined> => {
         const eventId = await graph.answers.answered(talkId);
         if (!eventId) return undefined;
         const [node, mineState] = await Promise.all([store.get(event(eventId)), store.get(`${prefix}mine/talk/${talkId}`)]);
@@ -390,7 +398,7 @@ export function createAppAnswers(options: {
           talk: appTalkOf(talk as any),
           answers: appAnswersOf(talk as any, set, mode, mine ? 'author' : 'responder'),
         };
-      }));
+      });
       return records.filter((record): record is AppAnswerRecord => !!record).sort((a, b) => b.when - a.when);
     },
   };
