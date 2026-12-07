@@ -38,6 +38,10 @@ test.describe('The node answers with no window open', () => {
     bob = await openUser(browser, 'Bob', 'phoneB');
     const { timings } = await unattendedAnswerJourney(actor(alice), actor(bob), {
       close: async () => { await alice!.page.close(); },
+      waiting: async () => {
+        const response = await fetch(`${alice!.nodeUrl}/api/peer/waiting`).catch(() => null);
+        return response?.ok ? Number(((await response.json()) as { count?: number }).count) || 0 : 0;
+      },
       reopen: async () => {
         const reopened = await openUser(browser, 'Alice', 'phoneA', { context: alice!.context, ...(alice!.nodeUrl ? { baseUrl: alice!.nodeUrl } : {}) });
         alice = { ...alice!, page: reopened.page };

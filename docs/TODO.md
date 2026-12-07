@@ -56,7 +56,7 @@ its ID.
   implementation boundaries and sequence are in `docs/architecture/android-unattended-talk-design.md`.
   The Android IPFS/Helia content service must also support its permitted pin, fetch and queued
   transfer responsibilities without a runnable Activity or WebView (§10.4, REQ-MOBILE-BG-02).
-  - [ ] Integrate the current device-graph chatbot and versioned answer history instead of assuming
+  - [x] Integrate the current device-graph chatbot and versioned answer history instead of assuming
     the legacy mailbox agent handles graph Talks. The legacy snapshot now sends an array, tolerates
     old malformed rules and rejects incomplete saved templates; focused tests cover these fixes.
     Legacy mailbox processing also stops after a changed session policy and separates journals by
@@ -66,7 +66,8 @@ its ID.
     the page's `logout()` first sends a disabled snapshot (that method has no UI caller today;
     Erase already wipes the agent). Tests: `background-talk-agent-service` (3 new),
     `BackgroundAgentSnapshotTest` (JVM, 4), stage1/00 (page sends key + revision). Not on a phone
-    yet. Still open: the host-owned graph session itself (design step 1 onward).
+    yet. **Done 2026-12-06:** the host-owned graph session is the node's `PeerHost` (steps 1–4);
+    with no window it answers graph Talks with the device-graph chatbot (`graph.chatbot`).
   - [ ] Move or provide host-owned peer discovery, eligible-peer catch-up, Talk delivery, reply
     ingestion and retry scheduling so they work without a runnable WebView. Preserve at-least-once
     delivery, deduplication, current room scope and sharing controls across restart and reconnect.
@@ -99,7 +100,12 @@ its ID.
     not generate that alert. Recognized auto-answered legacy Talks, responses and discarded/blocked
     legacy envelopes are now suppressed; unclassified mailbox arrivals still use the generic
     fallback. A failed live chatbot submission now surfaces the question. Keep notification
-    permission and service-status behavior explicit.
+    permission and service-status behavior explicit. **2026-12-06, graph Talks:** with no window,
+    a Talk the node's chatbot cannot answer (or chatbot off) is counted as waiting for the user
+    (`GET /api/peer/waiting`, loopback, counts only; cleared when a window is back); Android's
+    watcher asks every minute while the app is not in front and posts "A question needs your
+    answer" once per new one (`MailboxWatcherTest`, phone-path 27). Answered, declined and duplicate
+    Talks do not count. Not on a phone yet.
   - [ ] Implement and qualify the service-owned IPFS/Helia lifecycle and attachment availability
     in the background, retaining lazy initialization when no content work or availability needs it.
     Respect encryption, pinning, retraction and best-effort peer availability rules in §25.4.

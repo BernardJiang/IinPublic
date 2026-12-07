@@ -97,6 +97,8 @@ export class PeerHostService {
   private unattendedRunning = false;
   private unattendedSince = 0;
   private undecidedCheckedAt = 0;
+  /** Talks kept for the user while no window was open (talkId|from → when): the phone says so. */
+  private readonly waitingForUser = new Map<string, number>();
   private readonly epoch = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
   constructor(private readonly options: PeerHostServiceOptions) {
@@ -136,12 +138,20 @@ export class PeerHostService {
     return this.activePolls > 0 || Date.now() - this.lastPollAt < UNATTENDED_GRACE_MS;
   }
 
+  /**
+   * How many Talks wait for the user's own answer since the window was last open, and when the
+   * latest came (Android's watcher posts one notification per new one). Counts only, no content.
+   */
+  waiting(): { count: number; latestAt: number } {
+    return { count: this.waitingForUser.size, latestAt: Math.max(0, ...this.waitingForUser.values()) };
+  }
+
   /** What the node did with Talks while no window was open (diagnostics and tests). */
   unattendedStats(): UnattendedTalks['stats'] { return { ...this.unattended.stats }; }
 
   /** With no window, the Talks still queued for it are taken in here. */
   async takeUnattended(): Promise<void> {
-    if (this.attended()) { this.unattendedSince = 0; this.undecidedCheckedAt = 0; return; }
+    if (this.attended()) { this.unattendedSince = 0; this.undecidedCheckedAt = 0; this.waitingForUser.clear(); return; }
     if (this.unattendedRunning || !this.host) return;
     this.unattendedRunning = true;
     try {
@@ -163,6 +173,11 @@ export class PeerHostService {
         if (this.attended()) break;
         const outcome = await this.unattended.handle(event);
         if (outcome !== 'skipped') this.log(`[unattended] ${outcome}: ${(event as { talkId?: string }).talkId ?? ''}`);
+        // Kept = the chatbot could not answer (or is off): a question that needs the user.
+        if (outcome === 'kept' && event.type === 'talk') {
+          const key = `${event.talkId}|${event.from}`;
+          if (!this.waitingForUser.has(key)) this.waitingForUser.set(key, Date.now());
+        }
       }
     } finally {
       this.unattendedRunning = false;

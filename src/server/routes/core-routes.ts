@@ -179,6 +179,15 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     }
   });
 
+  // Talks the node kept for the user while no window was open: Android's watcher posts "a question
+  // needs your answer" from this (loopback only; counts, no content).
+  if (peerHost) {
+    app.get('/api/peer/waiting', (req, res) => {
+      if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(String(req.socket.remoteAddress || ''))) { res.status(403).end(); return; }
+      res.json(peerHost.waiting());
+    });
+  }
+
   // OPEN-106 on a phone (adb forward, loopback only, not in production builds): GET the counts of
   // my Talks written into the device graph.
   if (process.env.NODE_ENV !== 'production') {
