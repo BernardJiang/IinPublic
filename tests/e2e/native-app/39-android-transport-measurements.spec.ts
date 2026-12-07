@@ -564,9 +564,11 @@ test.describe('Native app: transport measurements on real phones', () => {
     }
     // Every pair also has a live mesh link with a confirmed encrypted session.
     if (MODE !== 'ble-only') {
-      evidence.discovery.all.meshAllMs = sinceStart(await timeUntil(async () => (await Promise.all(phones.map((p) => p.user.window.evaluate((ids) => {
-        const mesh = (window as any).__iinpublic_app?.getApp?.()?.peerMeshService;
-        return ids.filter((id: string) => mesh?.neighbors?.get?.(id)?.session?.secureSessionConfirmed === true).length;
+      // The peer host's hooks: the mesh runs in the phone's node, not in the page (2026-12-06).
+      evidence.discovery.all.meshAllMs = sinceStart(await timeUntil(async () => (await Promise.all(phones.map((p) => p.user.window.evaluate(async (ids) => {
+        const hooks = (window as any).__iinpublic_peer_test?.();
+        const sessions = await Promise.all(ids.map((id: string) => hooks?.session?.(id).catch(() => null)));
+        return sessions.filter((session: { confirmed?: boolean } | null) => session?.confirmed === true).length;
       }, allIds.filter((id) => id !== p.id))))).every((n) => n >= phones.length - 1), 120_000, 500));
     }
     console.log(`[measure] discovery ${JSON.stringify(evidence.discovery.all)} (from ${new Date(discoveryStartedAt).toISOString()})`);
@@ -580,18 +582,10 @@ test.describe('Native app: transport measurements on real phones', () => {
         await a.user.window.evaluate((otherId) => (window as any).__iinpublic_app?.getApp?.()?.peerMeshService?.waitForConnectedNeighbor?.(otherId, 20_000), b.id).catch(() => false);
         for (let rep = 0; rep < RECONNECTS; rep += 1) {
           const result = await a.user.window.evaluate(async (otherId) => {
-            const mesh = (window as any).__iinpublic_app?.getApp?.()?.peerMeshService;
-            const neighbor = mesh?.neighbors?.get?.(otherId);
-            if (!neighbor?.session?.reconnect) return { ms: null, error: 'no mesh session' };
-            const started = performance.now();
-            try {
-              await neighbor.session.reconnect(20_000);
-              const ms = Math.round(performance.now() - started);
-              const pair = await neighbor.session.getSelectedCandidatePair?.().catch?.(() => null);
-              return { ms, local: pair?.localType, remote: pair?.remoteType };
-            } catch (error) {
-              return { ms: null, error: String((error as Error)?.message || error) };
-            }
+            const hooks = (window as any).__iinpublic_peer_test?.();
+            if (!hooks?.reconnect) return { ms: null, error: 'no peer host test hooks' };
+            const r = await hooks.reconnect(otherId, 20_000).catch((error: unknown) => ({ ok: false, ms: 0, error: String(error) }));
+            return r.ok ? { ms: r.ms, local: r.local, remote: r.remote } : { ms: null, error: r.error || 'reconnect failed' };
           }, b.id);
           evidence.connections.push({ from: a.device.name, to: b.device.name, ...result });
           await sleep(1_000);
@@ -726,19 +720,16 @@ test.describe('Native app: transport measurements on real phones', () => {
           ...parseBatteryStats(checkin, phone.uid),
           discoveryStateChanges: changes,
           discoveryStates: [...new Set(series)],
-          mesh: await phone.user.window.evaluate(() => {
-            const mesh = (window as any).__iinpublic_app?.getApp?.()?.peerMeshService;
-            return { ...mesh?.getDiagnostics?.(), forwarding: mesh?.getForwardingDiagnostics?.() };
-          }).catch(() => null),
+          mesh: await phone.user.window.evaluate(() => (window as any).__iinpublic_peer_test?.()?.meshDiagnostics?.() ?? null).catch(() => null),
         };
         await adb(phone.device.serial, 'dumpsys', 'battery', 'reset').catch(() => '');
       }
       console.log(`[measure] idle ${JSON.stringify(evidence.idle)}`);
     }
     for (const phone of phones) {
-      const diagnostics = await phone.user.window.evaluate(() => {
+      const diagnostics = await phone.user.window.evaluate(async () => {
         const nearby = (window as any).__iinpublicNearbyOffline?.getDiagnostics?.() || null;
-        const mesh = (window as any).__iinpublic_app?.getApp?.()?.peerMeshService?.getDiagnostics?.() || null;
+        const mesh = await (window as any).__iinpublic_peer_test?.()?.meshDiagnostics?.().catch?.(() => null) || null;
         return {
           radio: nearby ? {
             stage: nearby.stage,

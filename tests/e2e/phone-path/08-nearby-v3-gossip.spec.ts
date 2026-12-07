@@ -17,7 +17,7 @@ type Diagnostics = {
 };
 
 const diagnostics = (user: JourneyUser): Promise<Diagnostics | null> =>
-  user.page.evaluate(() => (window as any).__iinpublicNearbyV3?.() ?? null);
+  user.page.evaluate(() => (window as any).__iinpublic_peer_test?.()?.nearbyDiagnostics() ?? null);
 
 test.describe('Nearby v3: personal lists and a gossip swap between two phones', () => {
   let alice: JourneyUser | undefined;
@@ -66,7 +66,7 @@ test.describe('Nearby v3: personal lists and a gossip swap between two phones', 
     }
 
     const before = (await diagnostics(bob))!.stats.answered;
-    await alice.page.evaluate(() => (window as any).__iinpublic_app.getApp().nearbyV3.service.gossipNow());
+    await alice.page.evaluate(() => (window as any).__iinpublic_peer_test().gossipNow());
     const after = await diagnostics(alice);
     expect(after!.stats.failedSwaps, 'the swap should get an answer over the link').toBe(0);
     expect(after!.stats.swaps).toBeGreaterThanOrEqual(1);

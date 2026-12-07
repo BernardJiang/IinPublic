@@ -16,6 +16,11 @@ export type ResponseSubmitParams = {
   authorName: string;
   isAutoResponse: boolean;
   releaseLine?: () => void;
+  /**
+   * The answer already went to the author (the app's node answered it while no window was
+   * open): commit again (same response id and version) and do only this device's own effects.
+   */
+  skipSend?: boolean;
 };
 
 export type AdditionalResponseTarget = {
@@ -201,6 +206,7 @@ export class ResponseSubmitEffects {
         isContentChange = committed.isContentChange;
       }
 
+      if (params.skipSend) return;
       deliveries.push((async () => {
         await this.ports.ensureGraphLinks();
         const result = await this.ports.sendGraphAnswer({

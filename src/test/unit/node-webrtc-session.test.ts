@@ -114,5 +114,16 @@ describe('P2PConversationSession on werift in Node', () => {
     expect(received.bob!.map((f) => (f.payload as { raw: string }).raw)).toEqual(['{"put":"hello bob"}']);
     expect((received.alice![0]!.payload as { raw: string }).raw).toHaveLength(big.length);
     expect(Date.now() - started).toBeLessThan(20_000);
+
+    // The other side closing is noticed at once, as in a browser: a peer who left is not
+    // waited on over a dead channel (phone-path/04 J-ROOM-03 in node mode).
+    const closedAt = Date.now();
+    alice.dispose();
+    while (bob.getState() === 'connected' && Date.now() - closedAt < 10_000) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    console.log(`[node-webrtc] bob noticed alice's close after ${Date.now() - closedAt} ms (state ${bob.getState()})`);
+    expect(bob.getState()).not.toBe('connected');
+    expect(Date.now() - closedAt).toBeLessThan(3_000);
   });
 });

@@ -4,6 +4,9 @@
  * worker). Each offers a Talk to the other right after they meet, and it must reach the other's
  * incoming list.
  *
+ * The phone's page is a client of its node's peer host (mesh, graph links, Nearby run in the node);
+ * the browser runs the same peer host in its page.
+ *
  * Found by native-app/12 on every phone (2026-11-08): the phone met the browser before it could
  * find the browser's keys, so its link stayed closed, and the offer — reported as made — waited for
  * a link that never opened. Phone↔phone (phone-path/02, /12) and browser↔browser (stage2/97) did
@@ -54,6 +57,11 @@ test.describe('Phone and browser exchange Talks over their graph link', () => {
     phone = await openUser(browser, 'Alice', 'phoneA');
     web = await openUser(browser, 'Web', 'hub');
     const [phoneId, webId] = [await userId(phone.page), await userId(web.page)];
+    // The phone's mesh, graph links and Nearby run in its node, its page only the node's client;
+    // the browser, with no node, runs the same peer host in its page (owner 2026-12-06).
+    const peerHost = (page: Page) => page.evaluate(() => (window as any).__iinpublic_peer_host?.() ?? null);
+    await expect.poll(() => peerHost(phone!.page), { timeout: 30_000 }).toEqual({ where: 'remote', inNode: true });
+    await expect.poll(() => peerHost(web!.page), { timeout: 30_000 }).toEqual({ where: 'local', inNode: false });
     await expect.poll(async () => (await currentRoomId(phone!.page)) !== '' && (await currentRoomId(phone!.page)) === (await currentRoomId(web!.page)),
       { timeout: 60_000, message: 'the phone and the browser are not in the same Nearby room' }).toBe(true);
     await offerAndExpectArrival(phone.page, phoneId, web.page, webId, 'dogs');

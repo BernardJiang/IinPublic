@@ -23,6 +23,8 @@ import type { ProtocolManifestController } from '../shared/protocol-manifest-con
 import { GraphLinkBridge } from '../web/services/graph-link-bridge';
 import { NearbyV3Runtime, type NearbyV3RosterMember } from '../web/services/nearby-v3-runtime';
 import { getOrCreateP2PSession } from '../web/services/p2p-webrtc-session';
+import type { NearbyRuntimePort, PeerHostClient } from './client';
+import type { UnattendedAnswered } from './unattended-talks';
 
 type CoreRequester = (request: CoreRequest) => Promise<any>;
 type KeyPair = { pub: string; priv: string; epub: string; epriv: string };
@@ -41,7 +43,9 @@ export type PeerHostEvent =
   | { type: 'nearby-counts'; nearby: number; online: number; scope: NearbyCardScope }
   /** A neighbor's protocol manifest changed what this device may do in the room. */
   | { type: 'manifest-compatibility' }
-  | { type: 'ping' | 'pong'; fromUserId: string };
+  | { type: 'ping' | 'pong'; fromUserId: string }
+  /** The node answered a Talk while no window was open; the window does its own part now. */
+  | UnattendedAnswered;
 
 export type PeerHostIdentity = { userId: string; stageName: string; pair: KeyPair };
 
@@ -75,7 +79,47 @@ export type PeerHostNearbyOptions = {
   storage: Storage;
 };
 
-export class PeerHost {
+/** What e2e journeys inspect and drive on a peer host, wherever it runs (`window.__iinpublic_peer_test`). */
+export type PeerHostTestHooks = {
+  session(userId: string): Promise<{ id: string; confirmed: boolean; initiator: boolean } | null>;
+  /** A fresh connection to this neighbor, with the candidate types it ended on. */
+  reconnect(userId: string, timeoutMs: number): Promise<{ ok: boolean; ms: number; initiator: boolean; error?: string; local?: string; remote?: string }>;
+  gossipNow(): Promise<void>;
+  nearbyDiagnostics(): Promise<Record<string, unknown> | null>;
+  /** The mesh's frame and byte counters and forwarding state. */
+  meshDiagnostics(): Promise<Record<string, unknown> | null>;
+};
+
+/** The test hooks of a peer host in this process (the page's, or the node's for `peer.call`). */
+export function localPeerHostTestHooks(host: PeerHost): PeerHostTestHooks {
+  // Test-only reach into the mesh's neighbor sessions (P2PConversationSession fields).
+  const sessionOf = (userId: string): any => (host.mesh as any).neighbors?.get?.(userId)?.session ?? null;
+  return {
+    session: async (userId) => {
+      const session = sessionOf(userId);
+      return session ? { id: String(session.secureSessionId || ''), confirmed: session.secureSessionConfirmed === true, initiator: session.isInitiator === true } : null;
+    },
+    reconnect: async (userId, timeoutMs) => {
+      const session = sessionOf(userId);
+      const started = Date.now();
+      if (!session) return { ok: false, ms: 0, initiator: false, error: 'no session' };
+      try {
+        await session.reconnect(timeoutMs);
+        const ms = Date.now() - started;
+        const pair = await session.getSelectedCandidatePair?.().catch?.(() => null);
+        return { ok: true, ms, initiator: session.isInitiator === true, ...(pair?.localType ? { local: String(pair.localType) } : {}), ...(pair?.remoteType ? { remote: String(pair.remoteType) } : {}) };
+      } catch (error) {
+        return { ok: false, ms: Date.now() - started, initiator: session.isInitiator === true, error: String(error) };
+      }
+    },
+    gossipNow: async () => { await host.nearby?.service.gossipNow(); },
+    nearbyDiagnostics: async () => host.nearby?.diagnostics() ?? null,
+    meshDiagnostics: async () => ({ ...(host.mesh as any).getDiagnostics?.(), forwarding: host.mesh.getForwardingDiagnostics() }),
+  };
+}
+
+export class PeerHost implements PeerHostClient {
+  readonly where = 'local' as const;
   readonly mesh: PeerMeshService;
   readonly graph: GraphLinkBridge;
   private nearbyRuntime: NearbyV3Runtime | null = null;
@@ -180,9 +224,11 @@ export class PeerHost {
   }
 
   /** A stopped runtime no longer receives knocks, gossip or probes from the mesh. */
-  releaseNearby(runtime: NearbyV3Runtime): void {
+  releaseNearby(runtime: NearbyRuntimePort): void {
     if (this.nearbyRuntime === runtime) this.nearbyRuntime = null;
   }
+
+  testHooks(): PeerHostTestHooks { return localPeerHostTestHooks(this); }
 
   /** The Nearby runtime the mesh hooks use (the one created last and not released), or none. */
   get nearby(): NearbyV3Runtime | null { return this.nearbyRuntime; }

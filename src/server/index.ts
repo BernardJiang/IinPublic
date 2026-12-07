@@ -322,6 +322,8 @@ class IinPublicServer {
       const deviceCore = registerCoreRoutes(this.app, this.gun, coreToken, process.env.IINPUBLIC_DATA_DIR || process.cwd(), {
         // Created below; read at wipe time.
         alsoWipe: async () => { await this.backgroundTalkAgent?.forget(); },
+        // IINPUBLIC_PEER_HOST=off: the page runs the peer host as in a browser (A/B diagnosis).
+        ...(process.env.IINPUBLIC_PEER_HOST === 'off' ? {} : { peerHostApiBase: `http://127.0.0.1:${Number(process.env.IINPUBLIC_LOCAL_PORT || process.env.PORT || 8088)}` }),
       });
       this.deviceCore = deviceCore;
       registerGunRpcRoutes(this.app, this.gun, coreToken);

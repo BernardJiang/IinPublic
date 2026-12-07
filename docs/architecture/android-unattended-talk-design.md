@@ -208,20 +208,83 @@ Evidence so far (2026-12-06, desktop only, not yet on a phone):
 - The wrapper bundled by esbuild with `target: node18` (1.6 MB) runs on Node 18.20.4 and carries
   a 300 KB message between two peers in 257 ms.
 
-- `src/node-app/graph-link-host.ts` (`createNodeGraphLinkHost`) assembles, in Node, the parts the
-  page wires: the core `PeerMeshService` with the production protocol manifest (in memory), the
-  page's `P2PConversationSession` on werift as its transport, and the page's `GraphLinkBridge` as
-  the single `graph.pull` consumer. `src/test/unit/node-graph-link-host.test.ts`: two real
-  device-graph hosts, each with a node host and an explicit one-person roster; the links open,
-  and a `graph.sendMessage` on one device is read from the other device's graph in ~1.5 s. (Run
-  alone, this file and `device-graph-messages` do not exit: Gun keeps the process alive.)
+### The GUI as the node's client (owner direction 2026-12-06)
 
-Not done yet: the embedded node does not start the host (no capability handoff, so the page's
-own bridge would still compete); the roster is explicit, not from Nearby v3; no Talk intake or
-chatbot handlers on the node's events; no phone CPU,
-memory or battery numbers; no node ↔ browser session-level (signed handshake) test. Next: run the
-core `PeerMeshService` and graph-link pump in the embedded node behind the host capability
-(migration steps 1–3), then a phone-path journey with a browser peer.
+The intended design from the start: a Node.js service owns everything that talks to other phones,
+and the GUI is its client. A browser has no such service, so it runs the same code in the page.
+
+- `src/peer-host/peer-host.ts` (`PeerHost`) wires, once, the core `PeerMeshService`, the
+  `P2PConversationSession` transport, `GraphLinkBridge` (the single `graph.pull` consumer) and
+  `NearbyV3Runtime` (knocks, gossip, unreachable probes), behind ports. It reports to the GUI as
+  `PeerHostEvent`s (graph events, neighbor connected, link opened, Nearby roster and counts,
+  manifest compatibility, pings).
+- `src/peer-host/client.ts`: the GUI holds a `PeerHostClient` — `PeerHost` in a browser, or
+  `RemotePeerHost`, which drives the node's host with `peer.*` requests on the authenticated core
+  channel (`/api/core` and the device WebSocket) and long-polls `peer.events` (own cursor, a node
+  `epoch` so a restarted node is started again). It keeps a mirror of the node's state (neighbor
+  keys, open links, room members, Nearby list) for the GUI's synchronous reads.
+- `src/node-app/peer-host-service.ts` (`PeerHostService`): the node's host, started by the GUI's
+  `peer.start` with my identity and settings (Nearby position, count identity, attestor keys);
+  events queue (up to 5,000) while no window polls. Nearby's list state lives in
+  `peer-host-storage.json` in the node's data dir. `core-routes.ts` answers `peer.*` and adds
+  `peerHost` to `core.capabilities`; the page probes it at `resolveCoreHost` and, when present, runs
+  no mesh, links or Nearby of its own (`window.__iinpublic_peer_host()`).
+- The node supplies `globalThis.crypto` from `require('crypto').webcrypto` when it installs the
+  WebRTC globals: Node 18 on the phone has no global WebCrypto, and the session handshake needs it.
+- E2E hooks that work on either host: `window.__iinpublic_peer_test()` (`session`, `reconnect`,
+  `gossipNow`, `nearbyDiagnostics`). `IINPUBLIC_PEER_HOST=off` on the node turns the capability off
+  (the page runs the host, as before) for A/B checks.
+- Found by the phone-path run in this mode, fixed:
+  - werift's close alone did not tell the other side: it waited on a dead link for over 10 s, and
+    a person who walked into a Place stayed on the other's Nearby list (04 J-ROOM-03).
+    On a final close (the session was disposed, `markFinal()`), `NodeRTCPeerConnection.close()`
+    now closes its channels first (SCTP stream reset) and the connection 50 ms later; the other
+    side notices in ~50 ms (`node-webrtc-session.test.ts`). A rebuild closes without that: an early
+    channel close raced the peer's own rebuild (07b).
+  - A rename reached the node only at `peer.start` (06): the stage name now travels with the
+    settings, and a rename reissues my card.
+  - Nearby commands go to the node in order, my settings (point and scope) before a refresh or
+    start, and each new GUI runtime (a new scope) gets a fresh node runtime, as in the page.
+
+Evidence: `node-peer-host.test.ts` (two devices, each a `RemotePeerHost` driving a
+`PeerHostService` over a real device-graph host and werift: links open, each GUI hears its
+neighbor, a graph message crosses); phone-path 13 asserts the phone runs `remote` and the browser
+`local`, and Talks cross both ways; the phone-path suite runs in that mode.
+
+#### Step 3: the node answers with no window
+
+- The node treats a gap of `IINPUBLIC_UNATTENDED_GRACE_MS` (default 30 s) with no `peer.events`
+  poll as no window. A window polls again within its 20 s wait, so only a closed or frozen one
+  leaves that gap. Every 2 s the node then takes the Talks still queued for the window
+  (`UnattendedTalks`, `src/peer-host/unattended-talks.ts`).
+- It applies the same rules as the window, from the same places:
+  - the intake policy the window sends with its settings (`unattended`: filters, contacts,
+    Travelers, age verification, chatbot on/off, location consent), checked by
+    `backgroundTalkPassesPolicy`;
+  - a block in either direction (hub block-status);
+  - the chatbot's answers from the device graph (`graph.chatbot`).
+
+  A Talk these rules refuse is declined (`graph.declineArrival`), as in the window. An answer is
+  committed and sent by the portable `ResponseSubmitEffects` (`response.commit`, then
+  `graph.answer`).
+- What only the window keeps waits for it: its exchange records, a conversation on a match, the
+  answered row. The node queues an `unattended-answered` event, and the window does its own part
+  with `skipSend` (the commit is repeated with the same response id and version; nothing is
+  sent again).
+- The page no longer leaves the peer room on unload when the node owns the host: the node stays
+  on the list and keeps answering.
+- Left for the window: a Talk the chatbot cannot answer yet (`wait`), a passed tag (`pass`), and
+  the strangers-per-minute budget.
+- Evidence: `unattended-talks.test.ts` (answer, decline by policy, block or age gate, keep, no
+  double answer) and phone-path 27 (J-AUTO-04). In phone-path 27, Alice's app is closed and Bob's
+  Talk is answered by her node's chatbot about 30 s later. Bob records the match, and Alice's
+  reopened app has the conversation.
+- Found while writing 27: a Talk created right before the app closes may not yet have its
+  self-answer in the graph. The node then keeps it for the window rather than answering.
+
+Not done yet: the `unattended-answered` note is kept only in the node's memory (a node restart before the app returns loses the app's part of that answer: records and conversation); catch-up of what arrived while the node itself was off; idle signalling churn (OPEN-124); the node keeps its own
+protocol manifest controller (bundled history, not the page's activated one); DM sessions stay in
+the page; real-phone numbers are in docs/testing/android-transport-measurements.md (2026-12-06, step 4).
 
 ## Android limits
 

@@ -29,7 +29,7 @@ import { isPageHidden, throttleWhileHidden } from '../services/throttle-while-hi
 import { fetchWithTimeout } from '../services/fetch-with-timeout';
 import { TalkCompletionPipeline } from '../services/talk-completion-pipeline';
 import { bufferEmitsUntilReleased } from '../services/early-emit-buffer';
-import { NearbyV3Runtime, FetchNearbyV3Hub, type NearbyV3RosterMember } from '../services/nearby-v3-runtime';
+import { FetchNearbyV3Hub, type NearbyV3RosterMember } from '../services/nearby-v3-runtime';
 import type { NearbyCountIdentity } from '../../shared/nearby-v3-card';
 import { nearbyV3AttestorKeysFromManifest, nearbyV3ConfigFromManifest } from '../../shared/nearby-v3-config';
 import { IncomingTalkBudget } from '../../shared/incoming-talk-budget';
@@ -195,13 +195,14 @@ import { filterTalkPeersByContactPolicy, talkContactPolicyAllowsPeer } from '../
 import { getTalkIntakeFilters, setTalkIntakeFilters, setTalkIntakeFiltersOwner } from '../ui/talk-intake-filters';
 import { P2PPresenceClient } from '../services/p2p-presence-client';
 import { P2PLocalNodeBridgeClient } from '../services/p2p-local-node-bridge-client';
-import { PeerHost } from '../../peer-host/peer-host';
-import { peerHostEventHandler, peerHostIdentity } from './peer-host-events';
+import type { GraphLinksPort, NearbyRuntimePort, PeerHostClient, PeerMeshPort } from '../../peer-host/client';
+import { createPeerHostClient, libp2pMeshSessions, peerHostEventHandler, peerHostIdentity, finishUnattendedAnswer, unattendedPolicy } from './peer-host-events';
+import { DomainCapabilityProbe } from '../services/domain-capability-probe';
+import { PEER_HOST_CAPABILITY } from '../../peer-host/protocol';
 import { WebMailboxClient } from '../services/web-mailbox-client';
-import { getOrCreateLibp2pMeshSession } from '../services/p2p-libp2p-mesh-session';
 import { eraseDevice } from '../services/device-wipe';
 import { parseLinkFragmentPayload, clearLinkFragmentFromUrl } from '../services/identity-link-fragment';
-import { getOrCreateP2PSession, listP2PSessions, onP2PSessionCreated, onP2PVersionMismatch, setLocalLinkIceServer, setP2PContactIdentityResolver, type P2PVersionMismatchEvent } from '../services/p2p-webrtc-session';
+import { listP2PSessions, onP2PSessionCreated, onP2PVersionMismatch, setLocalLinkIceServer, setP2PContactIdentityResolver, type P2PVersionMismatchEvent } from '../services/p2p-webrtc-session';
 import { WifiDirectLinkService } from '../services/wifi-direct-link-service';
 import { AndroidWifiDirectNative, EmbeddedNodeLocalRelay, readAndroidWifiDirectBridge, resolveWifiDirectLinkFlag } from '../services/android-wifi-direct-native';
 import { NearbyOfflineService, readNearbyOfflineBridge, type NearbyReadinessGap, type NearbyStatus } from '../services/nearby-offline-service';
@@ -218,7 +219,6 @@ import {
   PRODUCTION_PROTOCOL_MANIFEST_ANCHOR,
   PRODUCTION_PROTOCOL_MANIFEST_RUNTIME,
 } from '../../shared/production-protocol-manifest';
-import { createFallbackMeshSession } from '../services/p2p-mesh-session-fallback';
 import { P2PRoomDiscoveryService } from '../services/p2p-room-discovery';
 import type { P2PMeshTalkBodyPayload, P2PMeshTalkResponsePayload, P2PMeshTalkRetractedPayload } from '../../shared/p2p-mesh-protocol';
 import { mergeIncomingTalkCluster, type IncomingTalkClusterWire } from '../../shared/peer-talk-delivery';
@@ -418,8 +418,8 @@ export class IinPublicApp {
   /** App-side request throttle; the graph has the same durable 15-minute dedupe. */
   private readonly graphEncounterRequestedAt = new Map<string, number>();
   private readonly graphPlaceVisitRequestedAt = new Map<string, number>();
-  private readonly nearbyRuntime: NearbyConnectivityRuntime<NearbyV3Runtime>;
-  private get nearbyV3(): NearbyV3Runtime | null {
+  private readonly nearbyRuntime: NearbyConnectivityRuntime<NearbyRuntimePort>;
+  private get nearbyV3(): NearbyRuntimePort | null {
     return this.nearbyRuntime.current();
   }
   /** Verified direct-link proof when this device shares another device's Nearby count key. */
@@ -494,10 +494,12 @@ export class IinPublicApp {
    * Nearby (`src/peer-host/peer-host.ts`). The page runs it in a browser; the GUI only reacts to
    * its events (`handlePeerHostEvent`).
    */
-  private peerHost: PeerHost | null = null;
-  private get peerMeshService(): PeerHost['mesh'] | null { return this.peerHost?.mesh ?? null; }
+  private peerHost: PeerHostClient | null = null;
+  /** The app's node runs the peer host (`peerHost` capability): this page is only its client. */
+  private peerHostInNode = false;
+  private get peerMeshService(): PeerMeshPort | null { return this.peerHost?.mesh ?? null; }
   /** OPEN-106 step 3: direct links carry the device graph's Gun (graph-link-bridge.ts). */
-  private get graphLinks(): PeerHost['graph'] | null { return this.peerHost?.graph ?? null; }
+  private get graphLinks(): GraphLinksPort | null { return this.peerHost?.graph ?? null; }
   private readonly graphEventListeners = new Set<(event: GraphEvent) => void>();
   private wifiDirectLinkService: WifiDirectLinkService | null = null;
   private nearbyOfflineService: NearbyOfflineService | null = null;
@@ -2293,7 +2295,7 @@ export class IinPublicApp {
     }
   }
 
-  private async createNearbyV3Runtime(identityKey: string): Promise<NearbyV3Runtime | null> {
+  private async createNearbyV3Runtime(identityKey: string): Promise<NearbyRuntimePort | null> {
     const user = this.currentUser;
     if (!user || user.id !== identityKey || isTechSupportUser(user)) return null;
     const countIdentity = await this.identityLinkService.nearbyCountIdentity().catch(() => null);
@@ -2306,26 +2308,29 @@ export class IinPublicApp {
       storage: settingsStorageAsStorage,
       countIdentity: () => this.nearbyCountIdentity,
       pinnedAttestorKeys: () => nearbyV3AttestorKeysFromManifest(extensions ? { extensions } : null),
-      position: () => {
-        const roomId = this.currentChatroomId;
-        // In a Place my card is scoped to it and sits at its public pin, so every member is "at"
-        // the Place and the order is the hash order alone (§3.7 "Places in v3").
-        if (roomId && isPlaceRoomId(roomId)) {
-          const pin = this.uiManager.getCustomChatroomMeta(roomId)?.location;
-          const lat = Number(pin?.latitude);
-          const lng = Number(pin?.longitude);
-          const point = Number.isFinite(lat) && Number.isFinite(lng)
-            ? snapPublicLocation({ latitude: lat, longitude: lng }, 1_000)
-            : this.nearbyPublicPoint();
-          return point ? { point, traveler: this.appearsAsTraveler(), scope: `place:${roomId}` as const } : null;
-        }
-        if (!isNearbyRoomId(roomId)) return null;
-        const point = this.nearbyPublicPoint();
-        return point ? { point, traveler: this.appearsAsTraveler() } : null;
-      },
+      position: () => this.nearbyPosition(),
       isPaused: isPageHidden,
     });
     return runtime;
+  }
+
+  /** My point and scope on my Nearby card, or null when I am in neither Nearby nor a Place. */
+  private nearbyPosition(): { point: PublicLocation; traveler: boolean; scope?: `place:${string}` } | null {
+    const roomId = this.currentChatroomId;
+    // In a Place my card is scoped to it and sits at its public pin, so every member is "at"
+    // the Place and the order is the hash order alone (§3.7 "Places in v3").
+    if (roomId && isPlaceRoomId(roomId)) {
+      const pin = this.uiManager.getCustomChatroomMeta(roomId)?.location;
+      const lat = Number(pin?.latitude);
+      const lng = Number(pin?.longitude);
+      const point = Number.isFinite(lat) && Number.isFinite(lng)
+        ? snapPublicLocation({ latitude: lat, longitude: lng }, 1_000)
+        : this.nearbyPublicPoint();
+      return point ? { point, traveler: this.appearsAsTraveler(), scope: `place:${roomId}` as const } : null;
+    }
+    if (!isNearbyRoomId(roomId)) return null;
+    const point = this.nearbyPublicPoint();
+    return point ? { point, traveler: this.appearsAsTraveler() } : null;
   }
 
   /** The Nearby list changed (a peer-host event): it is the roster of the current scope. */
@@ -3313,7 +3318,7 @@ export class IinPublicApp {
       bundledManifests: BUNDLED_PROTOCOL_MANIFEST_HISTORY,
     });
     this.protocolManifestController = controller;
-    this.peerMeshService?.setProtocolManifestController(controller);
+    this.peerHost?.setProtocolManifestController(controller);
     this.scheduleProtocolActivation();
     return controller;
   }
@@ -3645,14 +3650,14 @@ export class IinPublicApp {
     return status.lanPhones > 0 ? `${main} ${text('settingsNearbyStatusLan', status.lanPhones)}` : main;
   }
 
-  private ensurePeerMeshService(): PeerHost['mesh'] | null {
+  private ensurePeerMeshService(): PeerMeshPort | null {
     return this.ensurePeerHost()?.mesh ?? null;
   }
 
-  private ensurePeerHost(): PeerHost | null {
+  private ensurePeerHost(): PeerHostClient | null {
     if (!usesMeshTalkDelivery(this.p2pRuntimeFlags) || !this.currentUser?.id) return null;
     if (this.peerHost) return this.peerHost;
-    this.peerHost = new PeerHost({
+    this.peerHost = createPeerHostClient(this.peerHostInNode ? this.coreRequest : null, {
       apiBase: () => this.getBackendApiBase(),
       gun: () => this.gunService.getGun(),
       identity: () => peerHostIdentity(this.currentUser, this.gunService.getStoredPair()),
@@ -3678,48 +3683,17 @@ export class IinPublicApp {
         pings: () => this.meshPingDiagnostics,
         nearbyCounts: (nearby, online, roomId) => { this.uiManager.setNearbyCount(nearby, roomId); this.uiManager.setNearbyOnline(online); },
         nearbyRoster: (members, entryUserIds) => this.applyNearbyRoster(members, entryUserIds),
+        unattendedAnswered: (event) => finishUnattendedAnswer(event, { submitter: this.responseSubmitEffects, chatbot: this.chatbotReplyEffects, ui: this.uiManager }),
       }),
       nearbyConfig: () => this.nearbyV3Config(),
       authoritativeDirectTalkDelivery: this.p2pRuntimeFlags.p2pDirectTalkDelivery,
       forwardingSettings: () => loadConnectivitySettings().forwarding,
       log: (message) => console.warn(message),
-      ...(this.p2pRuntimeFlags.p2pNodeEnabled
-        ? {
-            createSession: (params) =>
-              createFallbackMeshSession({
-                primaryFactory: () =>
-                  getOrCreateLibp2pMeshSession({
-                    conversationId: params.conversationId,
-                    localUserId: params.localUserId,
-                    localPub: params.localPub,
-                    localPair: params.localPair,
-                    otherUserId: params.otherUserId,
-                    otherPub: params.otherPub,
-                    gunService: this.gunService,
-                    ensureLibp2pNode: () => this.ensureContentLibp2pInitialized(),
-                    onRemoteMeshFrame: params.onRemoteMeshFrame,
-                  }),
-                fallbackFactory: () =>
-                  getOrCreateP2PSession({
-                    apiBase: this.getBackendApiBase(),
-                    conversationId: params.conversationId,
-                    localUserId: params.localUserId,
-                    localPub: params.localPub,
-                    localPair: params.localPair,
-                    otherUserId: params.otherUserId,
-                    otherPub: params.otherPub,
-                    isInitiator: params.isInitiator,
-                    // S2: Gun pub/sub signaling for the mesh fallback session too.
-                    gun: this.gunService.getGun(),
-                    onRemoteMeshFrame: params.onRemoteMeshFrame,
-                  }),
-                onFallback: (cause, error) => {
-                  console.warn(`[Mesh] falling back to WebRTC session after libp2p ${cause} failure`, error);
-                },
-              }),
-          }
-        : {}),
-    });
+      ...(this.p2pRuntimeFlags.p2pNodeEnabled ? { createSession: libp2pMeshSessions({
+        apiBase: () => this.getBackendApiBase(), gunService: this.gunService, ensureLibp2pNode: () => this.ensureContentLibp2pInitialized(),
+      }) } : {}),
+    }, () => ({ countIdentity: this.nearbyCountIdentity, position: this.nearbyPosition(), unattended: unattendedPolicy(this.uiManager.getChatbotEnabled(), this.currentUser, this.roomTravelerIds),
+      pinnedAttestorKeys: nearbyV3AttestorKeysFromManifest(BUNDLED_PROTOCOL_MANIFEST_HISTORY.at(-1)?.body.extensions ? { extensions: BUNDLED_PROTOCOL_MANIFEST_HISTORY.at(-1)!.body.extensions! } : null) }));
     if (this.protocolManifestController) this.peerHost.setProtocolManifestController(this.protocolManifestController);
     void this.startGraphLinks();
     return this.peerHost;
@@ -6026,7 +6000,12 @@ export class IinPublicApp {
       (window as any).__iinpublic_graph_remembered = () => chatbotCore?.({ name: 'graph.remembered' }) ?? [];
       (window as any).__iinpublic_graph_chatbot_view = (talk: Record<string, unknown>, mine = false) => chatbotCore?.({ name: 'graph.chatbotView', talk, mine }) ?? null;
     }
-    if (this.peerMeshService) void this.startGraphLinks();
+    // The app's node may run the peer host itself; then this page must not run a second one.
+    const inNode = connection.host === 'app-node' && connection.core
+      ? await new DomainCapabilityProbe(PEER_HOST_CAPABILITY).supports(connection.core).catch(() => false) : false;
+    if (inNode !== this.peerHostInNode) { this.peerHost?.stop(); this.peerHost = null; this.peerHostInNode = inNode; }
+    if (typeof window !== 'undefined') Object.assign(window as any, { __iinpublic_peer_host: () => ({ where: this.peerHost?.where ?? null, inNode }), __iinpublic_peer_test: () => this.ensurePeerHost()?.testHooks() ?? null });
+    if (this.peerMeshService || inNode) void this.startGraphLinks();
     // Diagnostics and e2e: counts of my Talks written into the device graph (OPEN-106), from either host.
     if (typeof window !== 'undefined') {
       (window as any).__iinpublic_device_graph_status = () => this.coreRequest?.({ name: 'deviceGraph.status' }) ?? null;
@@ -6445,7 +6424,6 @@ export class IinPublicApp {
     this.graphStorageWatch = setInterval(() => { void check(); }, 600_000);
   }
 
-  /** Someone answered my Talk over a graph link: the same ingest as a response frame's. */
   /**
    * Someone deleted their answer to my Talk (owner decision 2026-11-03: deletions propagate). The
    * core already dropped how I decided it (`ix/outcome`); a conversation that came through it is
@@ -8132,7 +8110,7 @@ export class IinPublicApp {
         if (this.deviceSyncTimer) clearInterval(this.deviceSyncTimer);
         this.deviceSyncTimer = undefined;
       },
-      leavePeerRoom: () => this.peerMeshService?.leaveRoom(),
+      leavePeerRoom: () => { if (this.peerHost?.where !== 'remote') this.peerMeshService?.leaveRoom(); }, // the node's stays (step 3)
       leaveChatroom: (roomId, userId) => this.chatroomService.leaveChatroom(roomId, userId),
       log: (message, error) => console.warn(`${message}:`, error),
     }).register();

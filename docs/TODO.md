@@ -75,11 +75,18 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     last Node-18 line) plus `src/node-app/werift-webrtc.ts` runs the page's unchanged
     `P2PConversationSession` in Node; two sessions connect and carry 200 KB frames
     (`node-webrtc-session.test.ts`), werift ↔ Chromium works both ways, and the node18 bundle runs
-    on Node 18.20.4. `createNodeGraphLinkHost` (core mesh + werift sessions + `GraphLinkBridge`)
-    carries a graph message between two node-owned devices with no page
-    (`node-graph-link-host.test.ts`). Not started by the embedded node yet (capability handoff,
-    Nearby roster and event handlers next); no phone numbers yet. See the design doc's "WebRTC in
-    the embedded node".
+    on Node 18.20.4. **GUI as the node's client (owner 2026-12-06, step 1 done):** one `PeerHost`
+    (mesh + links + Nearby) runs in the node behind the `peerHost` capability, the page drives it
+    as `RemotePeerHost`; a browser runs the same `PeerHost` in its page. Phone-path passes in that
+    mode, including phone ↔ browser (13). **Step 3 done:** with no window polling for 30 s,
+    the node takes queued Talks itself (window's intake policy, block check, graph chatbot) and
+    answers; the window finishes its part on return (phone-path 27, J-AUTO-04). **Step 4 done
+    (1.0.310, four phones):** delivery as before, 0 lost; J-AUTO-04 passes on real phones
+    (native-app/48). Idle CPU is up (C10 383 s / 15 min vs 174–279): **OPEN-124**, idle Nearby
+    swaps every 30 s each opened a new WebRTC link; idle gossip now backs off (2026-12-06), phone
+    re-measure pending (docs/testing/android-transport-measurements.md). Open: the
+    `unattended-answered` note lives only in the node's memory, so a node restart before the app
+    returns loses the app's part. See the design doc's "The GUI as the node's client".
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
     auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must
     not generate that alert. Recognized auto-answered legacy Talks, responses and discarded/blocked

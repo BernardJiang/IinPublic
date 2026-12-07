@@ -1776,6 +1776,8 @@ export class P2PConversationSession {
       this.reDigestTimer = null;
     }
     this.clearSecureHandshakeWatchdog();
+    // An ending, not a rebuild: a Node (werift) connection then tells the other side at once.
+    (this.pc as { markFinal?: () => void } | null)?.markFinal?.();
     this.resetTransport(new Error('WebRTC session disposed'));
     this.connectPromise = null;
   }

@@ -8,6 +8,7 @@
  * Interop with Chromium data channels, both offerer and answerer, was checked on Node 18.20.4
  * on 2026-12-06 (docs/architecture/android-unattended-talk-design.md).
  */
+import { webcrypto } from 'crypto';
 import * as werift from 'werift';
 
 type SdpInit = { type: 'offer' | 'answer' | 'pranswer' | 'rollback'; sdp?: string };
@@ -80,6 +81,9 @@ function wrapChannel<T extends object>(channel: T): T {
  */
 export const NODE_RTC_MAX_MESSAGE_SIZE = 1024 * 1024;
 
+/** How long a closing connection waits for its channels' resets to go out. */
+const CLOSE_FLUSH_MS = 50;
+
 /** W3C-shaped peer connection over werift: data channels and the handlers the session sets. */
 class NodeRTCPeerConnection extends werift.RTCPeerConnection {
   constructor(config: { iceServers?: Array<{ urls: string | string[]; username?: string; credential?: string }> } = {}) {
@@ -93,13 +97,45 @@ class NodeRTCPeerConnection extends werift.RTCPeerConnection {
     super({ iceServers, maxMessageSize: NODE_RTC_MAX_MESSAGE_SIZE });
   }
 
+  private readonly channels = new Set<werift.RTCDataChannel>();
+
   override createDataChannel(...args: Parameters<werift.RTCPeerConnection['createDataChannel']>): werift.RTCDataChannel {
-    return wrapChannel(super.createDataChannel(...args));
+    const channel = wrapChannel(super.createDataChannel(...args));
+    this.channels.add(channel);
+    return channel;
+  }
+
+  private finalClose = false;
+
+  /**
+   * The session is ending this link for good (it was disposed), not rebuilding it: the close
+   * should reach the other side. A rebuild says so over signalling, and an early channel close
+   * there raced the peer's own rebuild (phone-path/07b).
+   */
+  markFinal(): void { this.finalClose = true; }
+
+  /**
+   * werift's close alone does not tell the other side, which kept waiting on a dead link
+   * (phone-path/04 J-ROOM-03). On a final close, close the channels first (an SCTP stream reset
+   * the peer sees as the channel closing), then the connection once that is out.
+   */
+  override async close(): Promise<void> {
+    const channels = [...this.channels];
+    this.channels.clear();
+    if (!this.finalClose) { await super.close(); return; }
+    for (const channel of channels) { try { if (channel.readyState !== 'closed') channel.close(); } catch { /* already closing */ } }
+    // The session may have closed them a moment ago itself: wait for those resets too.
+    if (channels.length) await new Promise((resolve) => setTimeout(resolve, CLOSE_FLUSH_MS));
+    await super.close();
   }
 
   override set ondatachannel(handler: ((event: { channel: werift.RTCDataChannel }) => void) | null) {
     super.ondatachannel = handler
-      ? ((event: { channel: werift.RTCDataChannel }) => handler({ ...event, channel: wrapChannel(event.channel) })) as never
+      ? ((event: { channel: werift.RTCDataChannel }) => {
+        const channel = wrapChannel(event.channel);
+        this.channels.add(channel);
+        handler({ ...event, channel });
+      }) as never
       : null;
   }
 
@@ -117,6 +153,11 @@ export function installNodeWebRtcGlobals(): void {
   scope.RTCPeerConnection = NodeRTCPeerConnection;
   scope.RTCSessionDescription = NodeRTCSessionDescription;
   scope.RTCIceCandidate = NodeRTCIceCandidate;
+  // The session handshake (p2p-secure-session.ts) uses WebCrypto, which the phone's Node 18 has
+  // only as `require('crypto').webcrypto`, not as a global (scripts/e2e-phone-runtime.cjs).
+  if (typeof scope.crypto === 'undefined' || !(scope.crypto as { subtle?: unknown })?.subtle) {
+    Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true, writable: true });
+  }
   installed = true;
 }
 
