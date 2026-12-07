@@ -19,6 +19,7 @@ import { canonicalJson } from '../keys';
 import { linkSoul, type NodeStore } from '../node-store';
 import { personIdOf } from '../people-graph';
 import { forgetIndexFolders } from '../index-buckets';
+import { forgetRecentAnswerShards, RECENT_ANSWER_INDEX } from '../recent-answer-index';
 import type { AnswerStep, Reuse } from '../answers';
 import { builtInValues, talkStructureKey, talkStructureOf, type Perspective, type TalkStructure } from '../talk-structure';
 import { appAnswersOf, appTalkOf, type AppAnswer } from './graph-host';
@@ -135,7 +136,7 @@ export function createAppAnswers(options: {
 }) {
   const { store, graph } = options;
   const prefix = graph.prefix;
-  const recentBackfillSoul = `${prefix}ix/recent-answer-backfill-v1`;
+  const recentBackfillSoul = `${prefix}ix/recent-answer-backfill-v2`;
   let recentBackfill: Promise<{ done: boolean; missing: number; scanned: number; usable?: boolean }> | null = null;
   const event = (id: string) => `${prefix}ev/${id}`;
 
@@ -416,7 +417,7 @@ export function createAppAnswers(options: {
       if (recentBackfill) return recentBackfill;
       const run = (async () => {
         let checkpoint = await store.get(recentBackfillSoul);
-        const lostDirectory = checkpoint?.indexPresent === true && !(await store.get(`${prefix}ix/recent-answers`));
+        const lostDirectory = checkpoint?.indexPresent === true && !(await store.get(`${prefix}ix/${RECENT_ANSWER_INDEX}`));
         const usable = !lostDirectory && (checkpoint?.usable === true || (checkpoint?.done === true && Number(checkpoint.missing || 0) === 0));
         if (lostDirectory || (checkpoint?.done === true && restart)) {
           // A fresh audit or lost directory needs a new scan; forget remembered folder writes too.
@@ -425,6 +426,7 @@ export function createAppAnswers(options: {
           await store.durable?.();
           checkpoint = { usable, indexPresent };
           forgetIndexFolders(store);
+          forgetRecentAnswerShards(store);
           // Let the GUI use a previously built index while the audit proceeds in the background.
           if (restart && usable) return { done: false, missing: 0, scanned: 0, usable: true };
         }
@@ -437,7 +439,7 @@ export function createAppAnswers(options: {
         await store.durable?.();
         const totalMissing = missing + page.missing;
         const currentUsable = usable && totalMissing === 0;
-        const indexPresent = page.next ? checkpoint?.indexPresent ?? null : !!(await store.get(`${prefix}ix/recent-answers`));
+        const indexPresent = page.next ? checkpoint?.indexPresent ?? null : !!(await store.get(`${prefix}ix/${RECENT_ANSWER_INDEX}`));
         await store.put(recentBackfillSoul, {
           done: !page.next, missing: totalMissing,
           usable: currentUsable,

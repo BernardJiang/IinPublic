@@ -7,6 +7,8 @@
 import { link, memoryNodeStore } from '../../core/device-graph/node-store';
 import { addToIndex } from '../../core/device-graph/index-buckets';
 import { graphSouls } from '../../core/device-graph/talk-structure';
+import { keyBucket } from '../../core/device-graph/keyed-buckets';
+import { RECENT_ANSWER_INDEX } from '../../core/device-graph/recent-answer-index';
 import { createDeviceGraph } from '../../core/device-graph/device-graph';
 import { formatEventId } from '../../core/device-graph/event-id';
 import { createAppAnswers } from '../../core/device-graph/sync/app-answers';
@@ -61,6 +63,8 @@ describe('app answers in the device graph', () => {
       await d.store.put(souls.index(`answered/${id}`), { ev: link(souls.event(id)) });
       await addToIndex(d.store, souls.index('day'), { key: id, target: souls.event(id), when }, 'hour');
     }
+    // A completed old-format migration must not be mistaken for the v2 sharded index.
+    await d.store.put('local/ix/recent-answer-backfill-v1', { done: true, missing: 0, indexPresent: true });
     expect(await d.app.backfillRecentHistory()).toEqual({ done: false, missing: 0, scanned: 100 });
     const restarted = createAppAnswers({
       store: d.store, graph: d.graph,
@@ -69,7 +73,8 @@ describe('app answers in the device graph', () => {
     });
     expect(await restarted.backfillRecentHistory()).toEqual({ done: true, missing: 0, scanned: 1 });
     expect((await d.graph.answers.recentPage({ limit: 50 })).eventIds).toHaveLength(50);
-    await d.store.put(`${souls.index('recent-answers')}/2026-12-06`, { 'old-100': null });
+    await d.store.put(`${souls.index(RECENT_ANSWER_INDEX)}/2026-12-06/${keyBucket('old-100')}`, { 'old-100': null });
+    await d.store.put(`${souls.index(RECENT_ANSWER_INDEX)}/2026-12-06`, { [keyBucket('old-100')]: null });
     expect(await restarted.backfillRecentHistory(true)).toEqual({ done: false, missing: 0, scanned: 0, usable: true });
     expect(await restarted.backfillRecentHistory()).toEqual({ done: false, missing: 0, scanned: 100, usable: true });
     expect(await restarted.backfillRecentHistory()).toEqual({ done: true, missing: 0, scanned: 1, usable: true });

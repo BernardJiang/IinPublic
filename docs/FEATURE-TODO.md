@@ -111,17 +111,22 @@ apply. Plans also contain requirements and acceptance checks for existing behavi
   storage and latency for realistic large histories. Do not mark OPEN-123 complete until its
   other person and Talk figures also meet their correctness and qualification checks.
 
-  **Index/query slice:** New local answers append an event link to a private day-bucketed
-  recent-answer index, and `rebuildIndexes` can reconstruct those links from retained answer
+  **Index/query slice:** New local answers append an event link to a private, day-bucketed
+  recent-answer index with 16 keyed shards per day, and `rebuildIndexes` can reconstruct those links from retained answer
   events. A paginated core query filters each candidate against the current per-Talk answer and
   deletion state, so edits and deleted answers do not become extra current rows. Scans stop after
-  200 candidate events or 30 day buckets per request; reading and sorting a bucket is not itself
-  capped at 200 entries. Existing devices backfill retained events in resumable background slices;
+  200 candidate events or 30 day buckets per request, with up to 16 candidate checks in parallel;
+  reading and sorting a shard is not itself
+  capped at 200 entries. The new format has a separate version and backfills retained events in
+  resumable background slices, leaving the previous format intact;
   the recent-answers section switches to the index after backfill completes without missing
   events. A previously backfilled index can be shown while the next background audit revisits retained events to repair missing
   links; a missing index directory restarts backfill, and missing source events keep the existing
   view. The query still explicitly reports partial coverage: trimmed sources and events missing
-  from the event directory cannot be reconstructed or verified by that audit. Tests
+  from the event directory cannot be reconstructed or verified by that audit. Audit slices group
+  writes by shard and skip unchanged links; graph rebuild deduplicates repeated shard-directory
+  entries. Retention trimming clears both old and new index links even without a store-wide soul
+  listing. Tests
   cover overlapping questions across Talks, edits, deletions, rebuild, paginated stale entries
   and a 1,201-entry single-day node-read bound, a 101-event resumed backfill, and 20 Talks
   compared with the existing history; the three-user

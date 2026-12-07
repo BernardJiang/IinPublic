@@ -12,6 +12,8 @@ import { chainHeadSoul, checkpointIndexSoul, verifyChain } from '../../core/devi
 import { createDeviceGraph } from '../../core/device-graph/device-graph';
 import { rebuildIndexes } from '../../core/device-graph/events';
 import { addToIndex, readIndex } from '../../core/device-graph/index-buckets';
+import { keyBucket } from '../../core/device-graph/keyed-buckets';
+import { RECENT_ANSWER_INDEX } from '../../core/device-graph/recent-answer-index';
 import { link, linkSoul, memoryNodeStore, type GraphNode, type NodeStore } from '../../core/device-graph/node-store';
 import { personSoul } from '../../core/device-graph/people-graph';
 import { graphSouls, talkStructureOf } from '../../core/device-graph/talk-structure';
@@ -96,6 +98,28 @@ async function setup() {
 }
 
 describe('trim old history (REQ-GRAPH-47)', () => {
+
+  it('removes recent-answer links without relying on a store-wide soul listing', async () => {
+    const { store, graph, souls, signer, at } = await setup();
+    const talkId = await at(40, () => graph.talks.create(tennis('Old answers')));
+    await graph.talks.setState(talkId, { active: false });
+    const old = await at(39, () => graph.answers.answer({
+      talkId, structure: talkStructureOf(tennis()), mode: 'manual',
+      steps: [{ questionId: 'q_0', answerIds: ['a_0_1'] }],
+    }));
+    await at(1, () => graph.answers.answer({
+      talkId, structure: talkStructureOf(tennis()), mode: 'manual',
+      steps: [{ questionId: 'q_0', answerIds: ['a_0_0'] }],
+    }));
+    const day = dayAgo(39);
+    const shard = `${souls.index(RECENT_ANSWER_INDEX)}/${day}/${keyBucket(old)}`;
+    const legacy = `${souls.index('recent-answers')}/${day}`;
+    await store.put(legacy, { [old]: link(souls.event(old)) });
+    expect(linkSoul((await store.get(shard))?.[old])).toBe(souls.event(old));
+    await trimHistory(store, souls, signer, { usage: async () => 920, limitBytes: 1_000, now: () => BASE });
+    expect(linkSoul((await store.get(shard))?.[old])).toBeUndefined();
+    expect(linkSoul((await store.get(legacy))?.[old])).toBeUndefined();
+  });
 
   it('trims old unreferenced days after a checkpoint, keeping what the spec keeps', async () => {
     const { store, graph, souls, usage, at, verify, trim } = await setup();

@@ -7636,6 +7636,7 @@ screen reads; an index may require several bucket or record reads rather than li
 | `ix/talk/<talkId>/ev/<eventId>` | `→ev` | Talks → Contacts, statistics | `talkLedger` exchange records |
 | `ix/received/<talkId>/<senderPub>` | `→ev` latest arrival | incoming list, delivery dedupe | `ownerIncomingTalkIndex` cluster `senders` |
 | `ix/answered/<talkId>` | `→ev` my latest answer | "already answered" | `answeredTalkByContent` |
+| `ix/recent-answers-v2/<day>/<shard>` | event ID → answer event, distributed over 16 keyed shards per day | paginated recent current answers by Talk; candidates are checked against `ix/answered/<talkId>` and deletion state | whole-history reconstruction for the recent-answer section |
 | `ix/exchanged/<peer>` | `{ <atom>: →ev }` an atom is a situation's context hash, or a tag Talk's tag word (the same tag in anyone's Talk); it passed between us: my offer, their Talk I accepted (a tag Talk's tags only once answered), or an answer either way | REQ-LEDGER-16 suppression (`exchanged.ts`): a Talk is not sent to a person who has this version or every atom of it; a tag Talk leaves out the tags they have (`omit`) | `talkLedger` exchanged and sent sets |
 | `ix/co/<peer>` | `{ <atom>: →ev }` an answer passed on it | the Talks list's "also exchanged with" | `talkLedger` exchanged entries with an answer |
 | `ix/sent-day/<peer>/<yyyy-mm-dd>` | `{ <talkId>: true }` | the send limit: 1000 distinct Talks per person per UTC day, 7000 in the last 7 days; starter tags count (owner 2026-11-17) | `talkLedger` edge counters |
