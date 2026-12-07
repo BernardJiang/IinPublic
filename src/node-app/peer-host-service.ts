@@ -27,8 +27,13 @@ import {
 } from '../shared/production-protocol-manifest';
 import type { NearbyV3Runtime } from '../web/services/nearby-v3-runtime';
 import { UnattendedTalks } from '../peer-host/unattended-talks';
-import { DmHost, isDmCall, type DmCall, type DmContentPort, type GuiCallMethod } from '../peer-host/dm-host';
+import { DmHost, isDmCall, type DmCall, type DmContentPort, type DmHostPorts, type GuiCallMethod } from '../peer-host/dm-host';
 import { setP2PContactIdentityResolver } from '../web/services/p2p-webrtc-session';
+import { ATTACHMENT_SHARE_SENT_KEY, UnattendedMatches } from '../peer-host/unattended-matches';
+import { AttachmentShareEffects } from '../core/attachment-share-effects';
+import { attachmentShareKeyPayload, attachmentSharePayload } from '../core/attachment-share';
+import { encryptPairResponse } from '../core/pair-response-crypto';
+import { mailboxEnvelopeId } from '../core/mailbox-delivery';
 
 
 /**
@@ -99,6 +104,8 @@ export type PeerHostServiceOptions = {
   /** The node switch is off and no window shows the app: stop (false) or resume (true) the rest
    *  of this node's network use (IPFS, the hub link); the peer host stops its own links itself. */
   onNetwork?: (on: boolean) => void | Promise<void>;
+  /** Tests: the DM host's mailbox (a fake) and its retry timing. */
+  dmTest?: Partial<Pick<DmHostPorts, 'mailboxTransport' | 'mailboxAttempts' | 'mailboxRetryMs'>>;
   /** The network the device is on now (default: read from its interfaces). */
   activeNetwork?: () => ActiveNetwork;
   log?: (message: string) => void;
@@ -124,6 +131,11 @@ export class PeerHostService {
   private waiters: Array<() => void> = [];
   private readonly epubs = new Map<string, string>();
   private readonly unattended: UnattendedTalks;
+  /** Answers to my Talks while no window is open (a match: conversation + my Talk's files). */
+  private readonly matches: UnattendedMatches;
+  private shares: AttachmentShareEffects | null = null;
+  /** The window's list of shares already sent (appData), as loaded for the current share. */
+  private sharesSent = new Set<string>();
   private activePolls = 0;
   private lastPollAt = 0;
   private readonly unattendedTimer: ReturnType<typeof setInterval>;
@@ -151,6 +163,15 @@ export class PeerHostService {
       peerEpub: async (userId, hint) => hint || this.epubs.get(userId) || String((await this.publicUser(userId))?.epub || ''),
       blocked: (authorId) => this.blocked(authorId),
       emit: (event) => this.push(event),
+      log: this.options.log ?? ((message) => console.warn(message)),
+    });
+    this.matches = new UnattendedMatches({
+      core: (request) => this.options.core(request) as Promise<any>,
+      identity: () => (this.identity ? { userId: this.identity.userId, stageName: this.identity.stageName } : null),
+      policy: () => this.settings?.unattended ?? null,
+      blocked: (userId) => this.blocked(userId),
+      share: (params) => this.shareMyTalkFiles(params),
+      conversationAdded: () => { void this.dm?.watchConversations(); },
       log: this.options.log ?? ((message) => console.warn(message)),
     });
     // Checked all along (it does nothing while no host runs); unref'd, so it never keeps a process up.
@@ -195,6 +216,7 @@ export class PeerHostService {
       blocked: (userId) => this.blocked(userId),
       content: this.options.content ?? null,
       log: (message) => this.log(message),
+      ...(this.options.dmTest ?? {}),
     });
     dm.start();
     return dm;
@@ -250,6 +272,67 @@ export class PeerHostService {
     return { room: !!saved.room?.length, nearby: !!saved.nearby };
   }
 
+  /** Send my Talk's files to the person it matched, as the window does (`AttachmentShareEffects`). */
+  private async shareMyTalkFiles(params: Parameters<AttachmentShareEffects['autoShareMatchedTalkAttachments']>[0]): Promise<number> {
+    const dm = this.dm;
+    if (!dm || !this.identity) return 0;
+    const saved = await this.options.core({ name: 'collection.snapshot', collection: 'appData' } as CoreRequest).catch(() => ({})) as Record<string, unknown>;
+    try {
+      const list = JSON.parse(String(saved?.[ATTACHMENT_SHARE_SENT_KEY] ?? '[]'));
+      this.sharesSent = new Set(Array.isArray(list) ? list.map(String) : []);
+    } catch { this.sharesSent = new Set(); }
+    this.shares ??= this.createShares();
+    return this.shares.autoShareMatchedTalkAttachments(params);
+  }
+
+  private createShares(): AttachmentShareEffects {
+    const sea = {
+      secret: (epub: string, pair: unknown) => (SEA as any).secret(epub, pair),
+      encrypt: (data: unknown, secret: string) => (SEA as any).encrypt(data, secret),
+      decrypt: (data: unknown, secret: string) => (SEA as any).decrypt(data, secret),
+    };
+    const unused = (): never => { throw new Error('not used by the node'); };
+    return new AttachmentShareEffects({
+      currentUser: () => (this.identity ? { id: this.identity.userId, stageName: this.identity.stageName } : undefined),
+      isBlockedEitherWay: (peerId) => this.blocked(peerId),
+      hasProcessed: (messageId) => this.sharesSent.has(messageId),
+      markProcessed: (messageId) => { this.sharesSent.add(messageId); },
+      persistProcessed: () => {
+        void this.options.core({ name: 'collection.upsert', collection: 'appData', entries: { [ATTACHMENT_SHARE_SENT_KEY]: JSON.stringify([...this.sharesSent]) } } as CoreRequest)
+          .catch((error) => this.log(`[unattended] could not keep the shared-file list: ${String(error)}`));
+      },
+      buildPayload: async (share) => {
+        const epub = this.epubs.get(share.recipientId) || String((await this.publicUser(share.recipientId))?.epub || '');
+        const keyCiphertext = await encryptPairResponse(sea as never, this.identity?.pair as never, share.recipientId, epub,
+          attachmentShareKeyPayload(share.talkId, share.authorId, share.attachment));
+        return attachmentSharePayload(share, keyCiphertext, share.sharedAt);
+      },
+      sendConversationMessage: async ({ conversationId, senderId, recipientId, messageId, text }) => {
+        await this.dm?.call({ method: 'dmSend', args: [conversationId, senderId, text, { otherUserId: recipientId, messageId, channel: 'known' }] });
+      },
+      postMailbox: async (payload) => {
+        const result = await this.dm?.mailbox.deliver({
+          envelopeId: mailboxEnvelopeId.attachmentShare(payload.messageId),
+          recipientId: payload.recipientId,
+          payload,
+          context: 'attachment-share',
+        });
+        if (result && !result.stored && result.attempts > 0) this.log(`[Mailbox] could not post a file share: ${String(result.error?.message ?? result.error)}`);
+      },
+      ingestConversationMessage: async () => undefined,
+      hasFetched: () => false,
+      canDecryptAttachments: () => false,
+      resolveSenderEpub: async () => '',
+      verifyKeyCiphertext: async () => false,
+      requestAttachment: async () => undefined,
+      fetchAttachmentBytes: async () => unused(),
+      storeFetched: () => undefined,
+      attachmentFetched: () => undefined,
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      onFailure: (context, error) => this.log(`[unattended] file share (${context}) failed: ${String(error)}`),
+    });
+  }
+
   private dmCall(call: DmCall): Promise<unknown> {
     if (call.method === 'guiReply') {
       this.guiCalls.get(call.args[0])?.(call.args[1]);
@@ -282,9 +365,17 @@ export class PeerHostService {
     if (this.unattendedRunning || !this.host) return;
     this.unattendedRunning = true;
     try {
-      const events = this.queue
-        .filter((item) => item.event.type === 'graph' && item.event.event.type === 'talk')
+      const graphEvents = this.queue
+        .filter((item) => item.event.type === 'graph')
         .map((item) => (item.event as Extract<PeerHostEvent, { type: 'graph' }>).event);
+      const events: GraphEvent[] = graphEvents.filter((event) => event.type === 'talk');
+      // Answers to my Talks: a match gets its conversation and my files now (step B). The events
+      // stay queued, so the window still runs its own match step when it opens.
+      for (const event of graphEvents) {
+        if (event.type !== 'answer' || this.attended()) continue;
+        const outcome = await this.matches.handle(event);
+        if (outcome !== 'skipped') this.log(`[unattended] answer: ${outcome}`);
+      }
       const nowMs = Date.now();
       if (!this.unattendedSince) {
         this.unattendedSince = nowMs;
@@ -373,6 +464,8 @@ export class PeerHostService {
       this.host = this.createHost();
       this.host.setProtocolManifestController(this.controller);
       this.unattended.reset();
+      this.matches.reset();
+      this.shares = null;
       // A contact's pinned key, as the window keeps it, checked on every link's handshake.
       setP2PContactIdentityResolver((localUserId, otherUserId) =>
         localUserId === this.identity?.userId ? this.settings?.pinnedIdentities?.[otherUserId] : undefined);

@@ -55,7 +55,13 @@ export async function createSimpleFlowTalk(
   title: string,
   matchAnswer = 'Yes',
   ignoreAnswer = 'No',
-  options?: { isPublic?: boolean; timeoutMs?: number; questionText?: string },
+  options?: {
+    isPublic?: boolean;
+    timeoutMs?: number;
+    questionText?: string;
+    /** A file attached in the editor (shared with whoever matches, REQ-IPFS-04). */
+    attachment?: { name: string; mimeType: string; buffer: Buffer };
+  },
 ): Promise<void> {
   await page.click('.nav-btn[data-view="talks"]');
   await afterSync();
@@ -84,6 +90,11 @@ export async function createSimpleFlowTalk(
       box.dispatchEvent(new Event('change', { bubbles: true }));
     }, wanted));
     await expect(sendToChatroomCheck).toBeChecked({ checked: wanted });
+  }
+
+  if (options?.attachment) {
+    // Read when the form is submitted (talk-form-processor), which publishes it to the node.
+    await page.setInputFiles('#talk-attachment-input', options.attachment);
   }
 
   await submitTalkEditorAndWaitForOut(page, title, options?.timeoutMs);

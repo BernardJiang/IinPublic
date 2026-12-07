@@ -1,7 +1,7 @@
 /**
  * J-CHAT-02 on the phone route (docs/testing/journey-coverage.md): a message sent to someone whose
  * phone is off arrives when the phone is back. Alice and Bob match and chat (the shared
- * talk-match-chat journey); then Alice's app closes and her phone node stops, Bob sends a message,
+ * talk-match-chat journey; Bob on a browser); then Alice's app closes and her phone node stops, Bob sends a message,
  * and Alice's node and app start again on the same data. The message must be in Alice's
  * conversation with Bob (OPEN-121). After that, the direct link between them must come back: a
  * message each way is acknowledged over WebRTC, not left to the mailbox (OPEN-122 cause 3).
@@ -81,7 +81,10 @@ test.describe('A message to a phone that is off', () => {
     test.setTimeout(600_000); // two links of up to six 16 s-apart sends each
     phone = await startPhoneNode(PHONE_PATH_SPEC_PORTS.offlineChatPhone, PHONE_PATH_PORTS.hub, dataDir);
     alice = await openUser(browser, 'Alice', 'phoneA', { baseUrl: phone.url });
-    bob = await openUser(browser, 'Bob', 'phoneB');
+    // Bob writes from a browser: the lost-receipt step below wraps his page's mailbox journal, and
+    // only a browser posts from its page now (a phone's node posts its own, the same journal class,
+    // unit-tested in durable-mailbox-transport: "retries safely if … the success receipt is lost").
+    bob = await openUser(browser, 'Bob', 'hub');
     const bobNotices = dmNotices(bob.page);
     await talkMatchChatJourney(actor(alice), actor(bob));
     const [aliceId, bobId] = [await userId(alice.page), await userId(bob.page)];

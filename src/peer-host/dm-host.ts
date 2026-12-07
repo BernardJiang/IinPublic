@@ -7,9 +7,9 @@
  * (`RemoteDmTransport`): it sends and subscribes through `peer.call`, and hears `dm-*` events.
  *
  * What only the window knows is asked of it while it is open (`gui-call`): a conversation's
- * control snapshot, a ledger delta, a mailbox post. With no window those answer "nothing", which
- * the sessions already handle: no snapshot, no ledger, and a DM that stays in the outbox until the
- * window (or a later resend) can post it.
+ * control snapshot and a ledger delta. With no window those answer "nothing", which the sessions
+ * already handle. A DM the link cannot deliver goes to the recipient's mailbox from here, journaled
+ * in the device core first (`DurableMailboxTransport`), so it survives a node restart.
  */
 import type { CoreRequest } from '../core/protocol';
 import { parseAttachmentShareMessageText } from '../core/attachment-share';
@@ -21,6 +21,9 @@ import type { ConversationMessageWire } from '../web/services/gun-message-store'
 import { getP2PSession, releaseP2PSession } from '../web/services/p2p-webrtc-session';
 import type { SendMessageOptions } from '../web/services/web-conversation-service';
 import type { HandshakeDiagnostics } from '../shared/p2p-handshake';
+import { MailboxDeliveryService, mailboxEnvelopeId, type MailboxDeliveryTransport } from '../core/mailbox-delivery';
+import { DurableMailboxTransport } from '../web/services/durable-mailbox-transport';
+import { WebMailboxClient } from '../web/services/web-mailbox-client';
 
 type CoreRequester = (request: CoreRequest) => Promise<any>;
 type KeyPair = { pub: string; priv: string; epub: string; epriv: string };
@@ -52,6 +55,8 @@ export type DmSettings = {
   buildTrustCredential?: OfficialBuildCredential;
   officialApplicationId?: string;
   officialSigningIdentityHash?: string;
+  /** E2E: no mailbox fallback (the window's `setMailboxFallbackDisabledForE2e`). */
+  mailboxDisabled?: boolean;
 };
 
 export type DmConnection = { state: string; handshake: HandshakeDiagnostics | null };
@@ -80,7 +85,7 @@ export type DmContentPort = {
 };
 
 export type DmHostPorts = {
-  identity: () => { userId: string; pair: KeyPair } | null;
+  identity: () => { userId: string; stageName?: string; pair: KeyPair } | null;
   gun: () => unknown;
   apiBase: string;
   core: CoreRequester;
@@ -92,11 +97,19 @@ export type DmHostPorts = {
   blocked: (userId: string) => Promise<boolean>;
   content: DmContentPort | null;
   log?: (message: string) => void;
+  /** Where mailbox envelopes are encrypted and posted (default: the hub's mailbox over HTTP). */
+  mailboxTransport?: MailboxDeliveryTransport<KeyPair>;
+  /** Tries and the wait between them for one mailbox post (tests shorten them). */
+  mailboxAttempts?: number;
+  mailboxRetryMs?: number;
   /** Waits between tries to fetch a file shared with me (tests shorten them). */
   fetchDelaysMs?: number[];
 };
 
 const FETCH_DELAYS_MS = [0, 1_500, 3_000, 4_500, 6_000, 7_500, 60_000, 300_000];
+/** As the window posts a DM to the mailbox (app.ts DM_MAILBOX_POST_ATTEMPTS / _RETRY_MS). */
+const DM_MAILBOX_POST_ATTEMPTS = 5;
+const DM_MAILBOX_POST_RETRY_MS = 3_000;
 /** How often the node looks for conversations it has no link for yet (a match made meanwhile). */
 const CONVERSATION_WATCH_MS = 60_000;
 
@@ -113,6 +126,9 @@ type MessageImport = {
 
 export class DmHost {
   readonly transport: DirectP2PConversationTransport;
+  /** Mailbox posts from this node (DMs, and shares of my Talk's files), journaled in the core. */
+  readonly mailbox: MailboxDeliveryService<KeyPair>;
+  private readonly durableMailbox: DurableMailboxTransport<KeyPair>;
   private settings: DmSettings = {};
   /** What each conversation's window already heard (id → text, state and time). */
   private readonly emitted = new Map<string, Map<string, string>>();
@@ -144,8 +160,23 @@ export class DmHost {
       listMessages: (conversationId, otherUserId, limit) => this.listMessages(conversationId, otherUserId, limit),
       ...dmOutboxHooks(() => ports.core as never, () => ports.identity()?.userId),
     });
-    this.transport.setUndeliverableHandler(async (wire, conversationId, recipientUserId, recipientEpub, options) =>
-      (await ports.guiCall('mailbox', [wire, conversationId, recipientUserId, recipientEpub ?? null, options ?? {}])) === true);
+    const mailboxTransport = ports.mailboxTransport ?? new WebMailboxClient(ports.apiBase);
+    this.durableMailbox = new DurableMailboxTransport<KeyPair>({
+      core: () => ports.core as never,
+      transport: () => mailboxTransport,
+      onError: (message, error) => this.log(`${message}: ${String(error)}`),
+    });
+    this.mailbox = new MailboxDeliveryService<KeyPair>({
+      senderKey: () => ports.identity()?.pair,
+      resolveRecipientEpub: async (recipientId, knownEpub) =>
+        knownEpub || String((await ports.publicUser(recipientId))?.epub || ''),
+      transport: () => this.durableMailbox,
+      onEvent: (event) => {
+        if (event.type === 'retrying') this.log(`[Mailbox] retrying ${event.context} envelope ${event.envelopeId} for ${event.recipientId}: ${event.error.message}`);
+      },
+    });
+    this.transport.setUndeliverableHandler((wire, conversationId, recipientUserId, recipientEpub, options) =>
+      this.postDm(wire, conversationId, recipientUserId, recipientEpub, options));
     this.transport.setAttachmentHooks({
       getAttachmentBytesForCid: (cid, requesterId) => this.serve(cid, requesterId),
       onAttachmentBytes: (cid, bytes, senderId) => { void this.keep(cid, bytes, senderId); },
@@ -228,7 +259,8 @@ export class DmHost {
   start(): void {
     void this.transport.resendOutbox().catch((error) => this.log(`[dm] outbox resend failed: ${String(error)}`));
     void this.watchConversations();
-    this.watchTimer = setInterval(() => { void this.watchConversations(); }, CONVERSATION_WATCH_MS);
+    void this.drainMailbox();
+    this.watchTimer = setInterval(() => { void this.watchConversations(); void this.drainMailbox(); }, CONVERSATION_WATCH_MS);
     (this.watchTimer as { unref?: () => void }).unref?.();
   }
 
@@ -270,6 +302,50 @@ export class DmHost {
     this.subscriptions.clear();
     for (const [conversationId, userId] of this.conversations) releaseP2PSession(conversationId, userId);
     this.conversations.clear();
+  }
+
+  /** Post envelopes a restart (or a failed network) left journaled in the core. */
+  drainMailbox(): Promise<number> {
+    if (this.stopped) return Promise.resolve(0);
+    return this.durableMailbox.drain().catch((error) => { this.log(`[Mailbox] drain failed: ${String(error)}`); return 0; });
+  }
+
+  /** A DM the link could not deliver: into the recipient's mailbox, as the window posts it. */
+  private async postDm(
+    wire: ConversationMessageWire,
+    conversationId: string,
+    recipientUserId: string,
+    knownEpub?: string,
+    options: { quiet?: boolean } = {},
+  ): Promise<boolean> {
+    const me = this.ports.identity();
+    if (this.settings.mailboxDisabled || !me || !recipientUserId || recipientUserId === me.userId) return false;
+    const result = await this.mailbox.deliver({
+      envelopeId: mailboxEnvelopeId.conversationMessage(conversationId, wire.id),
+      recipientId: recipientUserId,
+      payload: {
+        kind: 'conversation-message-v1',
+        conversationId,
+        senderId: wire.senderId,
+        recipientUserId,
+        senderName: me.stageName || me.userId,
+        wire,
+      },
+      ...(knownEpub ? { knownRecipientEpub: knownEpub } : {}),
+      maxAttempts: this.ports.mailboxAttempts ?? DM_MAILBOX_POST_ATTEMPTS,
+      retryDelayMs: this.ports.mailboxRetryMs ?? DM_MAILBOX_POST_RETRY_MS,
+      context: 'conversation-message',
+    });
+    if (result.stored) {
+      this.log(`[Mailbox] DM envelope accepted: ${result.observation?.state ?? 'unknown'}`);
+      return true;
+    }
+    if (result.attempts > 0) {
+      const line = `[Mailbox] Gave up posting DM ${wire.id} for ${recipientUserId}: ${String(result.error?.message ?? result.error)}`;
+      this.log(line);
+      if (!options.quiet) this.ports.emit({ type: 'dm-notice', line });
+    }
+    return false;
   }
 
   private track(conversationId: string, userId: string): void {

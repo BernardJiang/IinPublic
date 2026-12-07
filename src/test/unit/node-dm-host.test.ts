@@ -11,6 +11,7 @@
  * Signalling uses the in-memory stand-in for the `p2p-signal` Gun calls; block status comes from
  * a small local hub stand-in. Everything else is the production code path.
  */
+import { mailboxEnvelopeId } from '../../core/mailbox-delivery';
 import { createHash, randomBytes } from 'crypto';
 import http from 'http';
 import type { AddressInfo } from 'net';
@@ -132,6 +133,21 @@ function memoryContent(tamper?: (cid: string, bytes: Uint8Array) => Uint8Array) 
 }
 
 /** The hub's block-status answer, from a set of "a|b" pairs. */
+/** A mailbox that keeps what is posted to it (envelope id → recipient and payload). */
+function fakeMailbox() {
+  const posts = new Map<string, { recipientId: string; payload: any }>();
+  return {
+    posts,
+    transport: {
+      encryptForRecipient: async (_epub: string, _key: unknown, payload: unknown) => JSON.stringify(payload),
+      postEnvelope: async (params: { id: string; recipientId: string; ciphertext: string }) => {
+        posts.set(params.id, { recipientId: params.recipientId, payload: JSON.parse(params.ciphertext) });
+        return { stored: true, observation: { state: 'mailbox-stored' as const } };
+      },
+    },
+  };
+}
+
 async function blockHub(blocked: Set<string>): Promise<{ base: string; close(): void }> {
   const server = http.createServer((req, res) => {
     const match = /^\/api\/users\/([^/]+)\/block-status\/([^/?]+)/.exec(req.url || '');
@@ -168,7 +184,7 @@ describe('DmHost: the node owns the DM links, the window is its client', () => {
   });
 
   const pairs = new Map<string, SeaPair>();
-  async function device(userId: string, signal: unknown, content: ReturnType<typeof memoryContent>, opts: { background?: boolean; onNetwork?: (on: boolean) => void; network?: () => 'wifi' | 'cellular' | 'other' | null; networks?: { cellular?: boolean; wifi?: boolean } } = {}) {
+  async function device(userId: string, signal: unknown, content: ReturnType<typeof memoryContent>, opts: { mailbox?: ReturnType<typeof fakeMailbox>; unattended?: Record<string, unknown>; background?: boolean; onNetwork?: (on: boolean) => void; network?: () => 'wifi' | 'cellular' | 'other' | null; networks?: { cellular?: boolean; wifi?: boolean } } = {}) {
     const pair = (await (SEA as any).pair()) as SeaPair;
     pairs.set(userId, pair);
     const gun = (Gun as any)({ peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
@@ -181,6 +197,7 @@ describe('DmHost: the node owns the DM links, the window is its client', () => {
       handle: async (request: any): Promise<unknown> => {
         if (request?.name === 'collection.upsert') { collections.set(request.collection, { ...collections.get(request.collection), ...request.entries }); return { ok: true }; }
         if (request?.name === 'collection.snapshot') return { ...collections.get(request.collection) };
+        if (request?.name === 'core.capabilities') return { features: [] }; // no domain journal: posts go straight out
         return graphHost.handle(request);
       },
     };
@@ -192,6 +209,7 @@ describe('DmHost: the node owns the DM links, the window is its client', () => {
       publicUser: async (id) => (pairs.get(id) ? { pub: pairs.get(id)!.pub, epub: pairs.get(id)!.epub } : null),
       content: content.port,
       ...(opts.onNetwork ? { onNetwork: opts.onNetwork } : {}),
+      ...(opts.mailbox ? { dmTest: { mailboxTransport: opts.mailbox.transport, mailboxAttempts: 1, mailboxRetryMs: 10 } } : {}),
       ...(opts.network ? { activeNetwork: opts.network } : {}),
       log: process.env.DM_TEST_LOG ? (line) => console.warn(`${userId} ${line}`) : () => undefined,
     });
@@ -200,7 +218,7 @@ describe('DmHost: the node owns the DM links, the window is its client', () => {
     const gui = new RemotePeerHost({
       core: (request) => service.handle(request as any),
       identity: () => ({ userId, stageName: userId, pair: pair as any }),
-      settings: () => ({ authoritativeDirectTalkDelivery: true, nearbyConfig: { ...NEARBY_V3_DEFAULTS }, ...(opts.background === undefined ? {} : { background: opts.background }), ...(opts.networks ? { networks: opts.networks } : {}) }),
+      settings: () => ({ authoritativeDirectTalkDelivery: true, nearbyConfig: { ...NEARBY_V3_DEFAULTS }, ...(opts.background === undefined ? {} : { background: opts.background }), ...(opts.networks ? { networks: opts.networks } : {}), ...(opts.unattended ? { unattended: opts.unattended as never } : {}) }),
       emit: () => undefined,
       log: () => undefined,
     });
@@ -335,5 +353,57 @@ describe('DmHost: the node owns the DM links, the window is its client', () => {
     await carol.service.handle({ name: 'peer.events', ack: 0, waitMs: 0 } as any);
     expect(network).toEqual([false, true]);
     expect(carol.service.state().running).toBe(true);
+  });
+
+  it('a DM with no link goes to the recipient\'s mailbox from the node itself (step D)', async () => {
+    const mailbox = fakeMailbox();
+    const alice = await device('alice-mbx', memoryPubSub(), memoryContent(), { mailbox });
+    const bobPair = (await (SEA as any).pair()) as SeaPair;
+    pairs.set('bob-mbx-offline', bobPair); // Bob has a public record, but no phone running
+    const conversationId = `conv_pair_${alice.userId}_bob-mbx-offline`;
+    await alice.core.handle({ name: 'collection.upsert', collection: 'myConversations', entries: { [conversationId]: { conversationId, otherUserId: 'bob-mbx-offline' } } } as any);
+    await alice.transport.sendMessage(conversationId, alice.userId, 'are you there?', { otherUserId: 'bob-mbx-offline', messageId: 'dm-offline-1' });
+    const envelopeId = mailboxEnvelopeId.conversationMessage(conversationId, 'dm-offline-1');
+    await until(() => mailbox.posts.has(envelopeId));
+    const post = mailbox.posts.get(envelopeId)!;
+    expect(post.recipientId).toBe('bob-mbx-offline');
+    expect(post.payload).toEqual(expect.objectContaining({ kind: 'conversation-message-v1', conversationId, senderId: alice.userId, senderName: alice.userId }));
+    expect(post.payload.wire).toEqual(expect.objectContaining({ id: 'dm-offline-1' }));
+  });
+
+  it('with no window, a match on my Talk gets its conversation and my Talk\'s file, once (step B)', async () => {
+    const mailbox = fakeMailbox();
+    const alice = await device('alice-match', memoryPubSub(), memoryContent(), {
+      mailbox, unattended: { chatbotEnabled: false, intakeFilters: {}, knownContactIds: [], travelerIds: [], ageVerified: false, locationConsent: false },
+    });
+    const bobPair = (await (SEA as any).pair()) as SeaPair;
+    pairs.set('bob-match', bobPair);
+    const talk = {
+      type: 'flow', title: 'Coffee?', questions: [{ id: 'q1', text: 'Coffee?', answers: [{ id: 'yes', text: 'Yes', isMatch: true }, { id: 'no', text: 'No', isIgnore: true }] }],
+      ipfsAttachments: [{ cid: 'bafkreihelloworld', name: 'menu.jpg', mimeType: 'image/jpeg', sizeBytes: 12, enc: 'none' }],
+    };
+    await alice.core.handle({ name: 'collection.upsert', collection: 'myTalks', entries: { 'talk-coffee': { fullTalk: talk } } } as any);
+    const answer = (eventId: string, answerId: string) => ({
+      type: 'answer', talkId: 'talk-coffee', from: 'bob-match', eventId, answers: [{ questionId: 'q1', answerId }], context: { responderName: 'Bob' },
+    }) as any;
+    const matches = (alice.service as any).matches;
+
+    expect(await matches.handle(answer('e-no', 'no'))).toBe('not-a-match');
+    expect(await matches.handle(answer('e-yes', 'yes'))).toBe('matched');
+    const conversationId = 'conv_pair_alice-match_bob-match';
+    const conversations = await alice.core.handle({ name: 'collection.snapshot', collection: 'myConversations' } as any) as Record<string, any>;
+    expect(conversations[conversationId]).toEqual(expect.objectContaining({ otherUserId: 'bob-match', otherUserName: 'Bob', talkId: 'talk-coffee' }));
+    const shares = () => [...mailbox.posts.values()].filter((post) => post.payload.kind === 'ipfs-conversation-share-v1');
+    await until(() => shares().length === 1);
+    expect(shares()[0]!.payload).toEqual(expect.objectContaining({ conversationId, senderId: 'alice-match', recipientId: 'bob-match' }));
+    expect(shares()[0]!.payload.text).toMatch(/^IPFS_SHARE:/);
+    const sent = await alice.core.handle({ name: 'collection.snapshot', collection: 'appData' } as any) as Record<string, string>;
+    expect(JSON.parse(sent.iinpublic_ipfs_share_sent_ids)).toEqual([shares()[0]!.payload.messageId]);
+
+    // The same answer again (a second look, a node restart): no second share.
+    matches.reset();
+    await matches.handle(answer('e-yes', 'yes'));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(shares()).toHaveLength(1);
   });
 });
