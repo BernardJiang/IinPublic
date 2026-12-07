@@ -331,8 +331,15 @@ WebRTC connect (fast 600 ms relay polls while connecting) and, now and then, a 1
 phone path (one browser peer, no swaps due) the connected rate was the expected 4 polls a minute.
 Fix: idle gossip backs off (docs/design/nearby-and-place-chatrooms.md "Gossip"): a swap that
 changes nobody doubles the period, capped by card lifetime and list size (100 s for four people).
-Unit test: 60 → at most 20 swaps in 30 idle minutes, nobody expires. Still open: measure idle CPU on
-the phones again; the relay returning every stored frame (no cursor) is a smaller cost.
+Unit test: 60 → at most 20 swaps in 30 idle minutes, nobody expires.
+
+Re-measured on 1.0.312 (five phones, 15 min idle): idle CPU did **not** drop — C10 354 s, FRD
+341 s, PH-1 338 s (1.0.310: 383, 336, 306), M10 563 s (229; now on WebView Dev 161, no crash this
+run). So the swap churn was real but is not the main idle cost. The mesh carried only ~1 MB each way
+in the window (C10: 627 frames sent), while the P30 and PH-1 moved ~60 MB each way over Wi-Fi.
+Still open: what carries those ~60 MB / 15 min (next: a node runtime window during idle, by route
+and Gun soul); the relay returning every stored frame (no cursor) is one candidate. Connection p50
+2.2 s, p95 15.5 s, 11 failures; delivery p50 1.8 s.
 
 The M10 (Android 16) app died twice in the foreground during these runs: SIGSEGV on the render
 thread in `libhwui` `FunctorDrawable::syncFunctor` (WebView 158.0.8127.92), not in app code. The
