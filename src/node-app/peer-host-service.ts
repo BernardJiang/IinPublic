@@ -221,7 +221,8 @@ export class PeerHostService {
     this.networkChange = (async () => {
       if (!want) {
         this.networkPaused = true;
-        this.log('[peer-host] network paused (the node switch is off and the app left the screen, or this network is switched off)');
+        const active = (this.options.activeNetwork ?? activeNetworkOf)();
+        this.log(`[peer-host] network paused (on ${active ?? 'no network'}; node switch ${this.settings?.background === false ? 'off' : 'on'}, window ${this.attended() && this.settings?.windowHidden !== true ? 'shown' : 'gone'})`);
         this.stop();
         await this.options.onNetwork?.(false);
         return;

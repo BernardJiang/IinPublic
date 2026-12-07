@@ -196,7 +196,7 @@ import { getTalkIntakeFilters, setTalkIntakeFilters, setTalkIntakeFiltersOwner }
 import { P2PPresenceClient } from '../services/p2p-presence-client';
 import { P2PLocalNodeBridgeClient } from '../services/p2p-local-node-bridge-client';
 import type { GraphLinksPort, NearbyRuntimePort, PeerHostClient, PeerMeshPort, RemotePeerHost } from '../../peer-host/client';
-import { createPeerHostClient, libp2pMeshSessions, peerHostEventHandler, peerHostIdentity, pinnedIdentitiesOf, unattendedAnswerFinisher, unattendedPolicy } from './peer-host-events';
+import { createPeerHostClient, libp2pMeshSessions, peerHostEventHandler, peerHostIdentity, pinnedIdentitiesOf, windowHidden, unattendedAnswerFinisher, unattendedPolicy } from './peer-host-events';
 import { DomainCapabilityProbe } from '../services/domain-capability-probe';
 import { PEER_HOST_CAPABILITY } from '../../peer-host/protocol';
 import { WebMailboxClient } from '../services/web-mailbox-client';
@@ -3692,7 +3692,7 @@ export class IinPublicApp {
       ...(this.p2pRuntimeFlags.p2pNodeEnabled ? { createSession: libp2pMeshSessions({
         apiBase: () => this.getBackendApiBase(), gunService: this.gunService, ensureLibp2pNode: () => this.ensureContentLibp2pInitialized(),
       }) } : {}),
-    }, () => ({ countIdentity: this.nearbyCountIdentity, position: this.nearbyPosition(), unattended: unattendedPolicy(this.uiManager.getChatbotEnabled(), this.currentUser, this.roomTravelerIds), pinnedIdentities: pinnedIdentitiesOf(this.currentUser), background: loadConnectivitySettings().backgroundNode, windowHidden: document.visibilityState === 'hidden', networks: { cellular: getNearbyProviderEnabled('cellular'), wifi: getNearbyProviderEnabled('lan') },
+    }, () => ({ countIdentity: this.nearbyCountIdentity, position: this.nearbyPosition(), unattended: unattendedPolicy(this.uiManager.getChatbotEnabled(), this.currentUser, this.roomTravelerIds), pinnedIdentities: pinnedIdentitiesOf(this.currentUser), background: loadConnectivitySettings().backgroundNode, windowHidden: windowHidden(), networks: { cellular: getNearbyProviderEnabled('cellular'), wifi: getNearbyProviderEnabled('lan') },
       pinnedAttestorKeys: nearbyV3AttestorKeysFromManifest(BUNDLED_PROTOCOL_MANIFEST_HISTORY.at(-1)?.body.extensions ? { extensions: BUNDLED_PROTOCOL_MANIFEST_HISTORY.at(-1)!.body.extensions! } : null) }));
     if (this.protocolManifestController) this.peerHost.setProtocolManifestController(this.protocolManifestController);
     void this.startGraphLinks();

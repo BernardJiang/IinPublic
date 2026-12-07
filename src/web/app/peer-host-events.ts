@@ -100,6 +100,15 @@ export function createPeerHostClient(
   });
 }
 
+/**
+ * The app is off the screen. Android's WebView keeps the page "visible" after HOME or screen-off,
+ * so the Activity's pause flag (`__iinpublicNativePaused`, MainActivity.onPause) counts too.
+ */
+export function windowHidden(): boolean {
+  if (typeof document === 'undefined') return false;
+  return document.visibilityState === 'hidden' || (window as { __iinpublicNativePaused?: boolean }).__iinpublicNativePaused === true;
+}
+
 /** My contacts' pinned signing keys (user id → pub), which the node checks on each link's handshake. */
 export function pinnedIdentitiesOf(user: { knownPeople?: KnownPerson[] } | null | undefined): Record<string, string> {
   const pinned: Record<string, string> = {};

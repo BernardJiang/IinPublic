@@ -10,7 +10,11 @@ const CELLULAR = /^(rmnet|ccmni|pdp|seth_lte|v4-rmnet|wwan|rmnet_data|r_rmnet)/i
  * Wi-Fi first, as Android routes over it when both are up; Wi-Fi Direct (`p2p-…`) is neither. Any
  * other interface (a desktop's `en0`, `eth0`) is 'other', which no switch governs; null = offline.
  */
-export function activeNetworkOf(interfaces: NodeJS.Dict<os.NetworkInterfaceInfo[]> = os.networkInterfaces()): ActiveNetwork {
+export function activeNetworkOf(interfaces?: NodeJS.Dict<os.NetworkInterfaceInfo[]>): ActiveNetwork {
+  if (!interfaces) {
+    // Some Android versions refuse the interface list (EACCES): then no switch can be told apart.
+    try { interfaces = os.networkInterfaces(); } catch { return 'other'; }
+  }
   let cellular = false;
   let other = false;
   for (const [name, addresses] of Object.entries(interfaces)) {
