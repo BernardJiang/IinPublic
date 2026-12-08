@@ -16,9 +16,9 @@ their identifiers preserve traceability to the detailed records below.
 1. **[Editable starter Talks (DEFERRED-13)](#feature-deferred-13) — In progress.** Make useful editable examples discoverable, with Broadcast Off and manual answers by default unless explicitly opted in.
 2. **[Recent-activity figures (OPEN-123)](#feature-open-123) — Owner-prioritized, in progress.** Show a person’s last interaction with me, distinct known responders and latest reply on my Talk, and my recent current answers; persist private, rebuildable indexes in Gun.js.
 3. **[Post-coupon reviews and surveys (DRAFT-OPEN-84)](#feature-draft-open-84) — In progress.** Build the minimum coupon flow needed for short feedback Talks, with cadence and privacy controls.
-4. **[Precise-location sharing (DEFERRED-04)](#feature-deferred-04) — Promoted.** Offer precise location only through an explicit opt-in.
+4. **[Precise-location sharing (DEFERRED-04)](#feature-deferred-04) — In progress.** Offer precise location only through an explicit opt-in.
 5. **[Broader public-image graph (DEFERRED-09)](#feature-deferred-09) — Promoted.** Extend the public-image graph beyond existing profile Q&A and contextual credit or reputation.
-6. **[Tap-only onboarding and intent pairs (DRAFT-OPEN-82)](#feature-draft-open-82) — Promoted.** Explore a no-typing first run, buy/sell intent tags, generated starter Talks and invitations.
+6. **[Tap-only onboarding and intent pairs (DRAFT-OPEN-82)](#feature-draft-open-82) — In progress.** Explore a no-typing first run, buy/sell intent tags, generated starter Talks and invitations.
 7. **[Match-collection outings (OPEN-81)](#feature-open-81) — Promoted; field gate pending.** Complete automated work first; realistic walking and transit qualification still requires physical runs.
 8. **[Linked-device person identifier (DEFERRED-02)](#feature-deferred-02) — Promoted.** Consider a durable person identifier for a cluster of linked devices.
 9. **[Cross-device aggregation policy (DEFERRED-03)](#feature-deferred-03) — Promoted.** Define how linked devices combine contacts, blocks, conversations, answers, credit and reputation.
@@ -153,6 +153,9 @@ apply. Plans also contain requirements and acceptance checks for existing behavi
   G7/G8 are in `docs/completed.md` (2026-11-24); only the items below remain.
   **Owner direction 2026-12-06:** complete automated work first; keep the physical walking and
   transit gates open for later qualification, rather than treating simulation as a field pass.
+  **2026-12-07:** Ranking now builds a per-person/per-Talk lookup once rather than scanning all
+  exchanges for each result. The deterministic 498-person test checks question-level must-have
+  ordering and duplicate-exchange semantics. Physical qualification remains open.
   - [ ] **G7 — Qualification gate.** Add a deterministic 498-person model for ranking and storage,
     a 10–20 simulated-client outing, and physical Android runs for walking movement, subway/no-GPS,
     Wi-Fi ↔ cellular ↔ offline transitions, screen-off, restart, delayed replies and repeated
@@ -237,6 +240,13 @@ only when it receives an owner and product scope.
    credit, and reputation; v1 remains mutual-link/display merge only.
 <a id="feature-deferred-04"></a>
 - **DEFERRED-04 — Precise-location sharing** as an explicit opt-in feature.
+  **Started 2026-12-07:** The owner chose a one-time share with a selected contact. A private
+  conversation offers a current location snapshot, previews the recipient, coordinates and
+  estimated accuracy, and sends only after confirmation. It does not update automatically; the
+  recipient can keep or share the message. Canceled, invalid, failed, blocked and changed-context
+  paths do not send. Support channels cannot use this action. The two-browser journey exercised
+  cancel and recipient delivery; teardown logged device-core-closed errors, including an outbox
+  acknowledgement that may retry. Device permission and restart/recovery qualification remain open.
 <a id="feature-deferred-05"></a>
 - **DEFERRED-05 — Talk bridging through a middle person.** Discovery gossip and configurable
    mesh forwarding remain v1; content bridging remains v2.
@@ -2659,6 +2669,9 @@ Scope in this file:
 - [ ] **DRAFT-OPEN-82 — Zero-typing onboarding with canonical buy/sell tag-pairs.**
   New users should not need to write or edit anything at first launch.
   The app should start with tap-only choices that immediately produce useful matches and talks.
+  **Started 2026-12-07:** The shared intent catalog defines 20 stable domain IDs with English and
+  Chinese labels, plus a versioned, strictly validated buy/sell selection shape. This is a model
+  foundation only: it is not yet stored, transmitted or connected to onboarding or matching.
   - [ ] **G1 — Canonical intent pair model (`BUY` / `SELL`).**
     - Add a shared schema for intent tag-pairs:
       - `intent`: `buy | sell`

@@ -56,6 +56,14 @@ export function rankMatchCollectionPeople<T extends CollectionRankPerson>(input:
   now?: Date;
 }): RankedCollectionPerson<T>[] {
   const nowMs = (input.now ?? new Date()).getTime();
+  // Preserve the first matching exchange, as Array.find did, while avoiding a full exchange
+  // scan for every person's outcome in a large outing.
+  const exchanges = new Map<string, Map<string, CollectionRankExchange>>();
+  for (const exchange of input.exchanges ?? []) {
+    let byTalk = exchanges.get(exchange.peerId);
+    if (!byTalk) { byTalk = new Map(); exchanges.set(exchange.peerId, byTalk); }
+    if (!byTalk.has(exchange.talkId)) byTalk.set(exchange.talkId, exchange);
+  }
   return input.people.map((person): RankedCollectionPerson<T> => {
     const desired: Record<string, number> = {};
     const matched: Record<string, number> = {};
@@ -74,9 +82,7 @@ export function rankMatchCollectionPeople<T extends CollectionRankPerson>(input:
       }
       latestReplyMs = Math.max(latestReplyMs, Date.parse(result.capturedAt) || 0);
 
-      const exchange = input.exchanges?.find((candidate) => (
-        candidate.peerId === person.peerId && candidate.talkId === result.talkId
-      ));
+      const exchange = exchanges.get(person.peerId)?.get(result.talkId);
       const answers = new Map((exchange?.answers ?? []).map((answer) => [answer.questionId, answer.answerId]));
       for (const question of talk.questions ?? []) {
         const questionKey = `question:${result.talkId}:${question.id}`;

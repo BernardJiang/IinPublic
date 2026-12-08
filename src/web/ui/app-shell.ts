@@ -329,6 +329,7 @@ export function renderAppShell(
               <div class="conversation-input-container">
                 <input class="visually-hidden" type="file" id="conversation-attach-input" aria-hidden="true">
                 <button class="conversation-attach-btn" id="conversation-attach-btn" type="button" title="Share media link" aria-label="Share media link">📎</button>
+                <button class="conversation-attach-btn" id="conversation-location-btn" type="button" title="Share location" aria-label="Share location">📍</button>
                 <textarea id="conversation-message-input" placeholder="Type a message..." rows="2"></textarea>
                 <button class="btn send-btn" id="send-conversation-message">Send</button>
               </div>

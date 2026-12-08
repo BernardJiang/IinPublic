@@ -5290,6 +5290,10 @@ body.iinpublic-debug .conversation-health-status {
   border-color: var(--accent);
 }
 
+.conversation-attach-btn[hidden] {
+  display: none;
+}
+
 #conversation-message-input {
   flex: 1;
   padding: 10px 14px;
