@@ -157,6 +157,9 @@ test.describe('Broadcast to a contact group', () => {
     await talkSelect.selectOption(await talkSelect.locator('option', { hasText: groupTalkTitle }).getAttribute('value') as string);
     await pageTom.click('[data-testid="broadcast-group-confirm"]');
     await expect(modal).toHaveCount(0);
+    const outcome = pageTom.locator('.notification').filter({ hasText: 'Offer queued for 1 of 1 selected people' });
+    await expect(outcome).toBeVisible({ timeout: 30_000 });
+    await outcome.click();
     await afterSync();
 
     // ── Jerry receives it via the normal incoming-talk path ────────────────────────────
@@ -238,6 +241,9 @@ test.describe('Broadcast to a contact group', () => {
       await talkSelect.selectOption(await talkSelect.locator('option', { hasText: talkTitleToSend }).getAttribute('value') as string);
       await pageTom.click('[data-testid="broadcast-group-confirm"]');
       await expect(modal).toHaveCount(0);
+      const outcome = pageTom.locator('.notification').filter({ hasText: 'Offer queued for 1 of 1 selected people' });
+      await expect(outcome).toBeVisible({ timeout: 30_000 });
+      await outcome.click();
       await afterSync();
     }
 

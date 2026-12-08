@@ -1,6 +1,104 @@
 # IinPublic Completed Work
 
-Last updated: 2026-11-29
+Last updated: 2026-12-07
+
+## 2026-12-07 — DEFERRED-12 contact-group Talk sending closed
+
+The picker supports multiple contact groups, overlapping membership and individual exclusions;
+it rechecks membership and blocks before confirmation. It preserves Broadcast On/Off and reports
+queued offers, previously offered versions, connection needs, limits and ineligible recipients
+without claiming receipt. Repeating an unchanged version is suppressed; an edited version can be
+offered again. This does not add offline mailbox guarantees or forced repeat notifications.
+
+The two-person Chromium journeys passed with the send result awaited before teardown. The
+three-person Chromium journey passed for receiver-side exclusion, the immediate blocked state,
+unchanged repeats, edited versions and Broadcast Off; it also checked automatic receipt and a
+deduplicated group selection for a Broadcast On Talk. The blocked state was set directly in the
+same current-user state used by Contacts. Thirty-five focused unit tests passed, including picker
+rechecks, unavailable transport and durable retry after recovery. Type checking and lint passed for
+the implementation before this test-only follow-up. Browser teardown still logs nearby journal
+writes after the device core closes; the updated group journeys no longer logged pending group-send
+failures. No physical-device or offline-delivery claim is made.
+
+The following is the historical feature record; its dated in-progress descriptions describe earlier
+states, not the final acceptance status.
+
+<a id="feature-deferred-12"></a>
+- **DEFERRED-12 — Deliberate Talk sending to contact groups (owner idea, 2026-12-05).** Explore
+    repurposing the Contacts-tab Broadcast action as **Send Talk to group**: select a Talk and a
+    specific group of contacts for an explicit send, especially for a Talk whose automatic
+    Broadcast is Off. Public Broadcast On Talks already go automatically to eligible Nearby/Place
+    recipients (§6.1a), so a second public-broadcast control is potentially confusing. Here
+    “manual” means the user deliberately chooses the Talk and audience; it does not change the
+    separate Auto/Manual answer-privacy setting.
+
+    **Promoted 2026-12-06:** The owner asked to start the list in its new order. The first slice
+    includes both Broadcast Off and On Talks with Off listed first, labels
+    the setting, shows the recipient names, rechecks membership and blocks before confirmation,
+    and requires review again if the audience changed. A Talk that is no longer sendable is refused.
+    The dialog explains that the broadcast setting is unchanged and delivery depends on a connection;
+    it does not promise offline delivery. Group membership is resolved locally at confirmation.
+    The existing delivery and per-person deduplication rules still apply. Individual recipients can
+    be excluded with checkboxes; switching groups starts a fresh recipient selection, and an empty
+    selection cannot be sent. Additional groups can be combined in one send; overlapping contacts
+    appear once, blocks still apply, and exclusions remain selected when adding a group. Changing the
+    primary group resets the additional groups and individual choices.
+    A deliberate repeat of an unchanged version is reported as already offered or exchanged;
+    an edited version can be offered again. A repeat does not force a new notification to someone
+    who already has that version. Feedback distinguishes queued offers from already-known,
+    connection-needed, rate-limited, ineligible and other recipients, and offers a way to review
+    and retry when a connection or another issue prevented an offer. It does not claim receipt or
+    promise offline delivery. Recipients are filtered again before joining the transport room.
+    Feedback now reports the number of offers versus selected people without presenting an offer
+    as delivery confirmation; repeated unchanged Talks remain subject to graph deduplication.
+    The offer-count follow-on passed 27 focused tests, type checking, lint and both Chromium group
+    journeys. The journeys again reported device-core-closed errors during teardown.
+    Validation: type checking, lint, 15 focused unit tests, and both Chromium two-user group delivery
+    journeys passed on 2026-12-06. The browser journeys logged device-core-closed errors during
+    teardown; they do not establish offline delivery or physical-device behavior.
+    The recipient-exclusion follow-on passed type checking, lint, 17 focused unit tests and the two
+    Chromium journeys, including refusing a send with no recipients. Teardown again logged closed
+    device-core errors; a multi-recipient receiver-side exclusion journey is still needed.
+    The multi-group follow-on passed type checking, lint, 18 focused unit tests and both Chromium
+    journeys, including an overlapping contact selected through two groups and observed on the
+    receiver. Teardown again logged device-core-closed errors; broader offline and multi-recipient
+    qualification remains open.
+    The outcome and repeat follow-on passed type checking, lint, 54 focused unit tests, the
+    existing two-person Chromium group journeys, and a three-person Chromium journey. In the latter,
+    an excluded contact did not receive the Broadcast Off Talk,
+    each chosen contact received an offer, an unchanged repeat was suppressed, and an edited version
+    reached the selected contact while Broadcast remained Off. Browser teardown still logged
+    device-core-closed errors, including pending group sends in the existing journeys. Public-Talk
+    and blocked-recipient receiver-side qualification and
+    broader connection/recovery cases remain open; this is not yet a claim of full acceptance.
+
+    **Existing behavior:** Contacts already offers a group-and-Talk picker; groups come from
+    contact relationship labels, custom labels and All. The selector currently includes both
+    public and Broadcast Off created/copied Talks that have not expired, excludes blocked contacts
+    from the resolved audience, and sends the selected Talk to that group. See
+    `src/web/ui/broadcast-controller.ts`, `src/shared/contact-groups.ts` and
+    `src/core/broadcast-selection.ts`. Group sends are already documented in spec §6.1b; this
+    proposal is an enhancement and clarification of that path, not a new implementation from zero.
+
+    **Explore before promotion:** Decide whether the picker should show only Broadcast Off Talks,
+    default to them while permitting an explicit public-Talk send to contacts outside the automatic
+    audience, or offer both with clear labels. Decide whether to support multiple groups or
+    individual exclusions, how membership changes after confirmation affect the recipient set,
+    and how a deliberate resend or an edited Talk should behave. Distinguish private **audience**
+    selection from answer privacy and from group chat; do not silently make the Talk public.
+    Review per-recipient encryption, blocked contacts, deduplication, retraction and delivery
+    status, including contacts outside the active room and unavailable peers. Follow the current
+    direct-link/offline rules (§31.9); do not promise mailbox or offline delivery without a
+    separate approved design. Align any background processing with REQ-MOBILE-BG-01–08.
+
+    **Acceptance when promoted:** The user can see the selected Talk and intended recipients
+    before confirming; the explicit send targets only eligible selected contacts, with no change
+    to the Talk's Broadcast On/Off state or automatic public exchange. Preserve contact-group
+    membership privacy, block and audience rules, and report actual outcomes without implying
+    delivery to unreachable peers. Test public and Broadcast Off Talks, overlapping groups,
+    excluded/blocked contacts, repeats and edits, and verify results on recipients as well as the
+    sender. The first slice is promoted as described above; resolve remaining scope before treating
+    the whole feature as complete.
 
 ## 2026-11-29 — First-start rename and Nearby test reliability
 

@@ -8,46 +8,47 @@ and this feature list. Detailed plans are integrated below; historical archives 
 The list is roughly ordered by estimated implementation effort, simplest first. Estimates are
 uncertain because several proposals need design and validation. iOS app and cross-platform app
 work are placed last, including Apple Wi-Fi Aware. There is no separate Microsoft app proposal in
-this list; existing Windows release work is tracked in the maintenance list. The owner directed implementation of the first ten items on 2026-12-06; the order does not
-remove dependencies or acceptance gates. Related proposals may overlap;
+this list; existing Windows release work is tracked in the maintenance list. The owner directed
+implementation of the original first ten items on 2026-12-06; one is now complete. The order does
+not remove dependencies or acceptance gates. Related proposals may overlap;
 their identifiers preserve traceability to the detailed records below.
 
-1. **[Send Talks to selected contact groups (DEFERRED-12)](#feature-deferred-12) — In progress.** Improve deliberate group selection and sending while respecting audience, privacy and delivery limits.
-2. **[Editable starter Talks (DEFERRED-13)](#feature-deferred-13) — In progress.** Make useful editable examples discoverable, with Broadcast Off and manual answers by default unless explicitly opted in.
-3. **[Recent-activity figures (OPEN-123)](#feature-open-123) — Owner-prioritized, in progress.** Show a person’s last interaction with me, distinct known responders and latest reply on my Talk, and my recent current answers; persist private, rebuildable indexes in Gun.js.
-4. **[Post-coupon reviews and surveys (DRAFT-OPEN-84)](#feature-draft-open-84) — Promoted.** Build the minimum coupon flow needed for short feedback Talks, with cadence and privacy controls.
-5. **[Precise-location sharing (DEFERRED-04)](#feature-deferred-04) — Promoted.** Offer precise location only through an explicit opt-in.
-6. **[Broader public-image graph (DEFERRED-09)](#feature-deferred-09) — Promoted.** Extend the public-image graph beyond existing profile Q&A and contextual credit or reputation.
-7. **[Tap-only onboarding and intent pairs (DRAFT-OPEN-82)](#feature-draft-open-82) — Promoted.** Explore a no-typing first run, buy/sell intent tags, generated starter Talks and invitations.
-8. **[Match-collection outings (OPEN-81)](#feature-open-81) — Promoted; field gate pending.** Complete automated work first; realistic walking and transit qualification still requires physical runs.
-9. **[Linked-device person identifier (DEFERRED-02)](#feature-deferred-02) — Promoted.** Consider a durable person identifier for a cluster of linked devices.
-10. **[Cross-device aggregation policy (DEFERRED-03)](#feature-deferred-03) — Promoted.** Define how linked devices combine contacts, blocks, conversations, answers, credit and reputation.
-11. **[BLE discovery and route upgrade (OPEN-23)](#feature-open-23) — Deferred.** Measure BLE discovery, battery and background behavior and its upgrade to a higher-bandwidth connection.
-12. **[Nearby business coupons (DRAFT-OPEN-83)](#feature-draft-open-83) — Draft.** Explore opt-in, targeted business offers with eligibility, frequency limits and anti-spam controls.
-13. **[Broader statistics and aggregation (DEFERRED-14)](#feature-deferred-14) — Deferred.** Extend person, Talk and answer statistics over time using Gun.js, with explicit scope, time and privacy rules.
-14. **[Encrypted migration and two-device sync (WP5)](#feature-wp5) — Partially implemented.** Finish authorized encrypted migration and synchronization, including remaining revocation and erase gates.
-15. **[Additional exchange transports and storage (OPEN-119)](#feature-open-119) — Deferred.** Explore BLE transport, Android content-only UDP multicast and storage costs, subject to platform and reliability limits.
-16. **[BLE Gun data transport (DEFERRED-08)](#feature-deferred-08) — Deferred.** Consider BLE as a Gun data route only after OPEN-23 demonstrates a measured need.
-17. **[Geographic and topic indexes (DEFERRED-06)](#feature-deferred-06) — Deferred.** Explore DHT indexes after privacy and enumeration review.
-18. **[Talk bridging through another person (DEFERRED-05)](#feature-deferred-05) — Deferred.** Explore forwarding Talk content through a middle person, beyond existing discovery gossip.
-19. **[Multiple identities on one device (DEFERRED-01)](#feature-deferred-01) — Deferred.** Allow separate personas or profile switching without silently linking identities.
-20. **[Separate TechSupport authorities (OPEN-28)](#feature-open-28) — Deferred.** Separate root/delegation, support messaging and announcement signing with distinct trust and rotation rules.
-21. **[Separate device and session keys (WP6)](#feature-wp6) — Future plan.** Introduce device-bound authentication and forward-secret sessions without changing SEA authorship.
-22. **[Optional service authentication (WP8)](#feature-wp8) — Future plan.** Explore optional device challenges and passkeys without granting the service identity-controller authority.
-23. **[Enterprise TechSupport custody (DEFERRED-11)](#feature-deferred-11) — Deferred.** Consider stronger key custody, two-person controls, monitoring and audit when justified.
-24. **[Automatic reach in large crowds (CROWD-REACH)](#feature-crowd-reach) — Deferred proposal.** Explore opt-in rotation across Nearby groups, with bounded resources, progress and privacy controls.
-25. **[Advanced relay guarantees (DEFERRED-07)](#feature-deferred-07) — Deferred.** Consider stronger relay guarantees, incentives and accounting.
-26. **[Identity continuity and lifecycle (WP9)](#feature-wp9) — Future plan.** Explore recovery capabilities, social-key rotation, independent personas and related lifecycle choices.
-27. **[Server-assisted continuity (WP10)](#feature-wp10) — Future plan.** Explore explicitly authorized recovery with narrow authority, controls, and independent security and privacy review.
-28. **[Official app authentication (WP7)](#feature-wp7) — Future plan; Android path approved.** Complete the separately gated platform attestation and device-bound official-build credentials; preserve offline baseline use.
-29. **[Apple Wi-Fi Aware (OPEN-22)](#feature-open-22) — Deferred.** Prototype and verify supported iPhone–Android discovery and data paths on physical devices.
-30. **[iPhone app and coverage (OPEN-21)](#feature-open-21) — Deferred.** Build and qualify an iOS shell with clean-profile automation when suitable devices are available.
-31. **[React Native / Expo (DEFERRED-10)](#feature-deferred-10) — Deferred.** Consider native presentation only with a separate owner, budget and migration plan.
+1. **[Editable starter Talks (DEFERRED-13)](#feature-deferred-13) — In progress.** Make useful editable examples discoverable, with Broadcast Off and manual answers by default unless explicitly opted in.
+2. **[Recent-activity figures (OPEN-123)](#feature-open-123) — Owner-prioritized, in progress.** Show a person’s last interaction with me, distinct known responders and latest reply on my Talk, and my recent current answers; persist private, rebuildable indexes in Gun.js.
+3. **[Post-coupon reviews and surveys (DRAFT-OPEN-84)](#feature-draft-open-84) — Promoted.** Build the minimum coupon flow needed for short feedback Talks, with cadence and privacy controls.
+4. **[Precise-location sharing (DEFERRED-04)](#feature-deferred-04) — Promoted.** Offer precise location only through an explicit opt-in.
+5. **[Broader public-image graph (DEFERRED-09)](#feature-deferred-09) — Promoted.** Extend the public-image graph beyond existing profile Q&A and contextual credit or reputation.
+6. **[Tap-only onboarding and intent pairs (DRAFT-OPEN-82)](#feature-draft-open-82) — Promoted.** Explore a no-typing first run, buy/sell intent tags, generated starter Talks and invitations.
+7. **[Match-collection outings (OPEN-81)](#feature-open-81) — Promoted; field gate pending.** Complete automated work first; realistic walking and transit qualification still requires physical runs.
+8. **[Linked-device person identifier (DEFERRED-02)](#feature-deferred-02) — Promoted.** Consider a durable person identifier for a cluster of linked devices.
+9. **[Cross-device aggregation policy (DEFERRED-03)](#feature-deferred-03) — Promoted.** Define how linked devices combine contacts, blocks, conversations, answers, credit and reputation.
+10. **[BLE discovery and route upgrade (OPEN-23)](#feature-open-23) — Deferred.** Measure BLE discovery, battery and background behavior and its upgrade to a higher-bandwidth connection.
+11. **[Nearby business coupons (DRAFT-OPEN-83)](#feature-draft-open-83) — Draft.** Explore opt-in, targeted business offers with eligibility, frequency limits and anti-spam controls.
+12. **[Broader statistics and aggregation (DEFERRED-14)](#feature-deferred-14) — Deferred.** Extend person, Talk and answer statistics over time using Gun.js, with explicit scope, time and privacy rules.
+13. **[Encrypted migration and two-device sync (WP5)](#feature-wp5) — Partially implemented.** Finish authorized encrypted migration and synchronization, including remaining revocation and erase gates.
+14. **[Additional exchange transports and storage (OPEN-119)](#feature-open-119) — Deferred.** Explore BLE transport, Android content-only UDP multicast and storage costs, subject to platform and reliability limits.
+15. **[BLE Gun data transport (DEFERRED-08)](#feature-deferred-08) — Deferred.** Consider BLE as a Gun data route only after OPEN-23 demonstrates a measured need.
+16. **[Geographic and topic indexes (DEFERRED-06)](#feature-deferred-06) — Deferred.** Explore DHT indexes after privacy and enumeration review.
+17. **[Talk bridging through another person (DEFERRED-05)](#feature-deferred-05) — Deferred.** Explore forwarding Talk content through a middle person, beyond existing discovery gossip.
+18. **[Multiple identities on one device (DEFERRED-01)](#feature-deferred-01) — Deferred.** Allow separate personas or profile switching without silently linking identities.
+19. **[Separate TechSupport authorities (OPEN-28)](#feature-open-28) — Deferred.** Separate root/delegation, support messaging and announcement signing with distinct trust and rotation rules.
+20. **[Separate device and session keys (WP6)](#feature-wp6) — Future plan.** Introduce device-bound authentication and forward-secret sessions without changing SEA authorship.
+21. **[Optional service authentication (WP8)](#feature-wp8) — Future plan.** Explore optional device challenges and passkeys without granting the service identity-controller authority.
+22. **[Enterprise TechSupport custody (DEFERRED-11)](#feature-deferred-11) — Deferred.** Consider stronger key custody, two-person controls, monitoring and audit when justified.
+23. **[Automatic reach in large crowds (CROWD-REACH)](#feature-crowd-reach) — Deferred proposal.** Explore opt-in rotation across Nearby groups, with bounded resources, progress and privacy controls.
+24. **[Advanced relay guarantees (DEFERRED-07)](#feature-deferred-07) — Deferred.** Consider stronger relay guarantees, incentives and accounting.
+25. **[Identity continuity and lifecycle (WP9)](#feature-wp9) — Future plan.** Explore recovery capabilities, social-key rotation, independent personas and related lifecycle choices.
+26. **[Server-assisted continuity (WP10)](#feature-wp10) — Future plan.** Explore explicitly authorized recovery with narrow authority, controls, and independent security and privacy review.
+27. **[Official app authentication (WP7)](#feature-wp7) — Future plan; Android path approved.** Complete the separately gated platform attestation and device-bound official-build credentials; preserve offline baseline use.
+28. **[Apple Wi-Fi Aware (OPEN-22)](#feature-open-22) — Deferred.** Prototype and verify supported iPhone–Android discovery and data paths on physical devices.
+29. **[iPhone app and coverage (OPEN-21)](#feature-open-21) — Deferred.** Build and qualify an iOS shell with clean-profile automation when suitable devices are available.
+30. **[React Native / Expo (DEFERRED-10)](#feature-deferred-10) — Deferred.** Consider native presentation only with a separate owner, budget and migration plan.
 
 ## Detailed feature records
 
-On 2026-12-06 the owner directed work through the first ten numbered items. OPEN-123 remains an
-owner priority. Older paused, deferred and draft labels below record the earlier decisions and do
+On 2026-12-06 the owner directed work through the original first ten numbered items; DEFERRED-12
+is complete and the other nine remain active. OPEN-123 remains an owner priority. Older paused,
+deferred and draft labels below record the earlier decisions and do
 not cancel this direction; dependencies, explicit privacy requirements and acceptance gates still
 apply. Plans also contain requirements and acceptance checks for existing behavior.
 
@@ -252,82 +253,6 @@ only when it receives an owner and product scope.
     hardware tokens, threshold/two-person approval, centralized monitoring, and formal external
     audit only when product scale, staffing, regulation, or measured threat level justifies their
     operating cost. OPEN-27 through OPEN-30 must not depend on these controls.
-<a id="feature-deferred-12"></a>
-- **DEFERRED-12 — Deliberate Talk sending to contact groups (owner idea, 2026-12-05).** Explore
-    repurposing the Contacts-tab Broadcast action as **Send Talk to group**: select a Talk and a
-    specific group of contacts for an explicit send, especially for a Talk whose automatic
-    Broadcast is Off. Public Broadcast On Talks already go automatically to eligible Nearby/Place
-    recipients (§6.1a), so a second public-broadcast control is potentially confusing. Here
-    “manual” means the user deliberately chooses the Talk and audience; it does not change the
-    separate Auto/Manual answer-privacy setting.
-
-    **Promoted 2026-12-06:** The owner asked to start the list in its new order. The first slice
-    includes both Broadcast Off and On Talks with Off listed first, labels
-    the setting, shows the recipient names, rechecks membership and blocks before confirmation,
-    and requires review again if the audience changed. A Talk that is no longer sendable is refused.
-    The dialog explains that the broadcast setting is unchanged and delivery depends on a connection;
-    it does not promise offline delivery. Group membership is resolved locally at confirmation.
-    The existing delivery and per-person deduplication rules still apply. Individual recipients can
-    be excluded with checkboxes; switching groups starts a fresh recipient selection, and an empty
-    selection cannot be sent. Additional groups can be combined in one send; overlapping contacts
-    appear once, blocks still apply, and exclusions remain selected when adding a group. Changing the
-    primary group resets the additional groups and individual choices.
-    A deliberate repeat of an unchanged version is reported as already offered or exchanged;
-    an edited version can be offered again. A repeat does not force a new notification to someone
-    who already has that version. Feedback distinguishes queued offers from already-known,
-    connection-needed, rate-limited, ineligible and other recipients, and offers a way to review
-    and retry when a connection or another issue prevented an offer. It does not claim receipt or
-    promise offline delivery. Recipients are filtered again before joining the transport room.
-    Feedback now reports the number of offers versus selected people without presenting an offer
-    as delivery confirmation; repeated unchanged Talks remain subject to graph deduplication.
-    The offer-count follow-on passed 27 focused tests, type checking, lint and both Chromium group
-    journeys. The journeys again reported device-core-closed errors during teardown.
-    Validation: type checking, lint, 15 focused unit tests, and both Chromium two-user group delivery
-    journeys passed on 2026-12-06. The browser journeys logged device-core-closed errors during
-    teardown; they do not establish offline delivery or physical-device behavior.
-    The recipient-exclusion follow-on passed type checking, lint, 17 focused unit tests and the two
-    Chromium journeys, including refusing a send with no recipients. Teardown again logged closed
-    device-core errors; a multi-recipient receiver-side exclusion journey is still needed.
-    The multi-group follow-on passed type checking, lint, 18 focused unit tests and both Chromium
-    journeys, including an overlapping contact selected through two groups and observed on the
-    receiver. Teardown again logged device-core-closed errors; broader offline and multi-recipient
-    qualification remains open.
-    The outcome and repeat follow-on passed type checking, lint, 54 focused unit tests, the
-    existing two-person Chromium group journeys, and a three-person Chromium journey. In the latter,
-    an excluded contact did not receive the Broadcast Off Talk,
-    each chosen contact received an offer, an unchanged repeat was suppressed, and an edited version
-    reached the selected contact while Broadcast remained Off. Browser teardown still logged
-    device-core-closed errors, including pending group sends in the existing journeys. Public-Talk
-    and blocked-recipient receiver-side qualification and
-    broader connection/recovery cases remain open; this is not yet a claim of full acceptance.
-
-    **Existing behavior:** Contacts already offers a group-and-Talk picker; groups come from
-    contact relationship labels, custom labels and All. The selector currently includes both
-    public and Broadcast Off created/copied Talks that have not expired, excludes blocked contacts
-    from the resolved audience, and sends the selected Talk to that group. See
-    `src/web/ui/broadcast-controller.ts`, `src/shared/contact-groups.ts` and
-    `src/core/broadcast-selection.ts`. Group sends are already documented in spec §6.1b; this
-    proposal is an enhancement and clarification of that path, not a new implementation from zero.
-
-    **Explore before promotion:** Decide whether the picker should show only Broadcast Off Talks,
-    default to them while permitting an explicit public-Talk send to contacts outside the automatic
-    audience, or offer both with clear labels. Decide whether to support multiple groups or
-    individual exclusions, how membership changes after confirmation affect the recipient set,
-    and how a deliberate resend or an edited Talk should behave. Distinguish private **audience**
-    selection from answer privacy and from group chat; do not silently make the Talk public.
-    Review per-recipient encryption, blocked contacts, deduplication, retraction and delivery
-    status, including contacts outside the active room and unavailable peers. Follow the current
-    direct-link/offline rules (§31.9); do not promise mailbox or offline delivery without a
-    separate approved design. Align any background processing with REQ-MOBILE-BG-01–08.
-
-    **Acceptance when promoted:** The user can see the selected Talk and intended recipients
-    before confirming; the explicit send targets only eligible selected contacts, with no change
-    to the Talk's Broadcast On/Off state or automatic public exchange. Preserve contact-group
-    membership privacy, block and audience rules, and report actual outcomes without implying
-    delivery to unreachable peers. Test public and Broadcast Off Talks, overlapping groups,
-    excluded/blocked contacts, repeats and edits, and verify results on recipients as well as the
-    sender. The first slice is promoted as described above; resolve remaining scope before treating
-    the whole feature as complete.
 <a id="feature-deferred-13"></a>
 - **DEFERRED-13 — Discoverable, editable starter Talks (owner idea, 2026-12-05).** Make it easier
     to begin with a useful example and edit it into one's own Talk. Expand and improve discovery of
@@ -372,8 +297,8 @@ only when it receives an owner and product scope.
     none silently changes the others or global settings. Clarify how this interacts with the
     current Tag Like behavior before implementation;
     do not silently change existing starter tags, previously saved Talks or answer rules. A draft
-    or preview creates no answer/contact and sends nothing. A deliberate group send, if later
-    supported by DEFERRED-12, is an explicit audience choice rather than making the Talk public.
+    or preview creates no answer/contact and sends nothing. A deliberate group send (DEFERRED-12)
+    is an explicit audience choice rather than making the Talk public.
 
     **When promoted:** Provide clear descriptions, previews and editable copies for all four
     shapes; keep the library accessible after the first run and support English/Chinese. Validate
