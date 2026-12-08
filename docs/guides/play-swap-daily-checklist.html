@@ -89,6 +89,7 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
     '12-5': 'all',
     '12-6': 'all',
     '12-7': 'all',
+    '12-8': 'all',
   };
   const key = d => `${d.getMonth() + 1}-${d.getDate()}`;
   const isDone = (name, d) => {
@@ -109,6 +110,7 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
     'ChaseChess': [11, 2],
     'Kalesar': [11, 3],
     'Parish Portal': [11, 4],
+    'Little Color World': [11, 8], 'Decon': [11, 8], 'Brain Training': [11, 8], 'Reflect': [11, 8],
   };
 
   // [name, last day (month index, day) or null for blank rows, note]
@@ -158,6 +160,12 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
     ]],
     ['Start Dec 4: keep until Dec 18', [
       ['Parish Portal', [11, 18], 'Twelve Testers (DP); login screen is enough'],
+    ]],
+    ['Start Dec 8: keep until Dec 21', [
+      ['Little Color World', [11, 21], 'Twelve Testers (AB Felix); kids coloring; installed on the C10 12-7'],
+      ['Decon', [11, 21], 'HSN games (ABDULAZIZ): 3 games = 1 tester'],
+      ['Brain Training', [11, 21], 'HSN games (ABDULAZIZ)'],
+      ['Reflect', [11, 21], 'HSN games (ABDULAZIZ)'],
     ]],
     ['Waiting / new swaps', [
       ['Rato de Feira', null, 'wait: email added'],
