@@ -1531,12 +1531,15 @@ export class IinPublicApp {
         { talkId, recipientCount, chatroomIds },
       ),
       setBulkAck: (sent, total) => this.uiManager.setBroadcastBulkAck(sent, total),
-      notify: (kind, detail, sent, total) => {
+      notify: (kind, detail, sent, total, report) => {
         if (kind === 'progress') this.uiManager.showNotification(this.uiManager.formatBroadcastInProgress(), 'info');
         else if (kind === 'success') this.uiManager.showNotification(this.uiManager.formatBroadcastSent(sent ?? 0, total ?? 0), 'success');
         else if (kind === 'failure') this.uiManager.showNotification(this.uiManager.formatBroadcastFailed(detail || 'unknown error'), 'error');
         else if (kind === 'no-room') this.uiManager.showNotification(this.uiManager.formatBroadcastNoChatroom(), 'error');
-        else if (kind === 'group-success') this.uiManager.showNotification(this.uiManager.formatBroadcastGroupSent(sent ?? 0, total ?? 0), 'info');
+        else if (kind === 'group-success') this.uiManager.showNotification(this.uiManager.formatBroadcastGroupSent(sent ?? 0, total ?? 0, report), 'info', {
+          durationMs: 12_000,
+          ...(report && (report.needsLink > 0 || report.other > 0) ? { retry: () => this.uiManager.showBroadcastToGroupDialog() } : {}),
+        });
         else this.uiManager.showNotification(this.uiManager.formatBroadcastFailed(detail || 'delivery failed'), 'error');
       },
       log: (level, message, error) => {

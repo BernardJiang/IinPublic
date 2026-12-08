@@ -97,7 +97,26 @@ describe('TalkBroadcastEffects', () => {
     await effects.broadcastGroup({ talkId: 'talk-1', members: [
       { userId: 'one', stageName: 'One' }, { userId: 'two', stageName: 'Two' },
     ] });
-    expect(notify).toHaveBeenCalledWith('group-success', undefined, 1, 2);
+    expect(notify).toHaveBeenCalledWith('group-success', undefined, 1, 2, undefined);
     expect(emitBroadcast).toHaveBeenCalledWith('talk-1', 1, []);
+  });
+
+  it('forwards local status counts without claiming receipt', async () => {
+    const notify = jest.fn();
+    const report = { offered: 1, alreadyKnown: 1, needsLink: 1, limited: 1, ineligible: 0, other: 0 };
+    const { effects } = harness({
+      notify,
+      deliver: async (_id, _talk, _receivers, _eligible, onDelivered) => { onDelivered?.(1, report); return true; },
+    });
+    await effects.broadcastGroup({ talkId: 'talk-1', members: ['one', 'two', 'three', 'four'].map((userId) => ({ userId, stageName: userId })) });
+    expect(notify).toHaveBeenCalledWith('group-success', undefined, 1, 4, report);
+  });
+
+  it('shows an ineligible-audience result even when no transport offer was made', async () => {
+    const notify = jest.fn();
+    const report = { offered: 0, alreadyKnown: 0, needsLink: 0, limited: 0, ineligible: 1, other: 0 };
+    const { effects } = harness({ notify, deliver: async (_id, _talk, _receivers, _eligible, callback) => { callback?.(0, report); return false; } });
+    await effects.broadcastGroup({ talkId: 'talk-1', members: [{ userId: 'blocked', stageName: 'Blocked' }] });
+    expect(notify).toHaveBeenCalledWith('group-success', undefined, 0, 1, report);
   });
 });

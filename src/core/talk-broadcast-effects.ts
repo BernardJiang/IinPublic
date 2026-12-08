@@ -5,6 +5,16 @@ export interface BroadcastMember {
   stageName: string;
 }
 
+/** Local offer outcomes; none are proof of receipt. */
+export type TalkOfferReport = {
+  offered: number;
+  alreadyKnown: number;
+  needsLink: number;
+  limited: number;
+  ineligible: number;
+  other: number;
+};
+
 export interface RoomTalkBroadcastRequest {
   chatroomId?: string;
   members: BroadcastMember[];
@@ -25,7 +35,7 @@ export interface TalkBroadcastEffectsPorts {
     talk: Talk,
     receivers: BroadcastMember[],
     eligibleIds?: string[],
-    onDelivered?: (count: number) => void,
+    onDelivered?: (count: number, report?: TalkOfferReport) => void,
     batched?: boolean,
   ): Promise<boolean>;
   recordCollectionDelivery(input: {
@@ -38,7 +48,7 @@ export interface TalkBroadcastEffectsPorts {
   startProgress(chatroomId: string, talkIds: readonly string[], total: number, recipientIds: readonly string[]): void;
   emitBroadcast(talkId: string, recipientCount: number, chatroomIds: string[]): void;
   setBulkAck(sent: number, targetCount: number): void;
-  notify(kind: 'progress' | 'success' | 'failure' | 'no-room' | 'group-success' | 'group-failure', detail?: string, sent?: number, targetCount?: number): void;
+  notify(kind: 'progress' | 'success' | 'failure' | 'no-room' | 'group-success' | 'group-failure', detail?: string, sent?: number, targetCount?: number, report?: TalkOfferReport): void;
   log?(level: 'info' | 'warn' | 'error', message: string, error?: unknown): void;
   batchSize?: number;
   excludedUserIds?: readonly string[];
@@ -157,9 +167,11 @@ export class TalkBroadcastEffects {
         return;
       }
       let offered = 0;
-      const delivered = await this.ports.deliver(data.talkId, talk, data.members, undefined, (count) => { offered = count; });
+      let report: TalkOfferReport | undefined;
+      const delivered = await this.ports.deliver(data.talkId, talk, data.members, undefined, (count, detail) => { offered = count; report = detail; });
       if (delivered && offered > 0) this.ports.emitBroadcast(data.talkId, offered, []);
-      this.ports.notify(delivered ? 'group-success' : 'group-failure', delivered ? undefined : 'delivery failed', offered, data.members.length);
+      const hasOutcome = delivered || !!report;
+      this.ports.notify(hasOutcome ? 'group-success' : 'group-failure', hasOutcome ? undefined : 'delivery failed', offered, data.members.length, report);
     } catch (error) {
       this.ports.log?.('error', 'Broadcast to contact group failed', error);
       this.ports.notify('group-failure', (error as Error).message);

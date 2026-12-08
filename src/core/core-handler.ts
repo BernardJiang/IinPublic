@@ -333,11 +333,15 @@ export function createCoreHandler(store: GraphStore, options: {
         for (const { omit, recipients } of groups.values()) {
           // Recorded once the offers are in the log; inside a `graph.offerMany` that is after the
           // whole batch is queued (`offerManyRunning`), so this request does not wait for it.
+          let planned: string[] = [];
           offered += await sync.offerTalk(talkId, recipients, { ...(request.context ?? {}), ...(omit.length ? { omit } : {}) }, {
             detach: offerManyRunning > 0,
-            afterWritten: () => Promise.all(recipients.map((recipient) => exchange.recordOffer(recipient, talkId, current.versionId, atoms, omit))),
+            onPlanned: (fresh) => { planned = fresh; },
+            afterWritten: (fresh) => Promise.all(fresh.map((recipient) => exchange.recordOffer(recipient, talkId, current.versionId, atoms, omit))),
           });
+          const actual = new Set(planned);
           for (const recipient of recipients) {
+            if (!actual.has(recipient)) { skipped[recipient] = 'sent'; continue; }
             sent.push(recipient);
             if (omit.length) omitted[recipient] = omit;
           }

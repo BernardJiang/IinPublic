@@ -53,6 +53,29 @@ describe('TalkTransportRuntime', () => {
     expect(host.showOutgoing).toHaveBeenCalledWith(['peer-1']);
   });
 
+  it('reports distinct offer outcomes and never passes ineligible people to the mesh', async () => {
+    const joinRoom = jest.fn();
+    const host = ports({
+      currentUser: () => ({ id: 'me', stageName: 'Me', blockedUserIds: ['blocked'] } as unknown as User),
+      ensureMesh: () => ({ joinRoom, cacheTalkBody: jest.fn(), offeredTo: jest.fn() }),
+      offer: jest.fn(async () => ({
+        known: true, offered: 1, sent: ['offered'], waiting: ['waiting'],
+        skipped: { known: 'sent', limited: 'daily_talk_send_rate_limit' }, omitted: {},
+      })),
+    });
+    const runtime = new TalkTransportRuntime(host);
+    const report = jest.fn();
+    const members = ['offered', 'waiting', 'known', 'limited', 'blocked', 'offered']
+      .map((userId) => ({ userId, stageName: userId }));
+    await expect(runtime.deliverWithOutcome('talk-1', talk(), members, undefined, report)).resolves.toBe('offered');
+    expect(report).toHaveBeenCalledWith(1, {
+      offered: 1, needsLink: 1, alreadyKnown: 1, limited: 1, ineligible: 1, other: 0,
+    });
+    expect(joinRoom).toHaveBeenCalledWith('room-1', [
+      { userId: 'me', stageName: 'Me' }, ...members.slice(0, 4),
+    ]);
+  });
+
   it('keeps the Talk pending when graph delivery is unavailable', async () => {
     const host = ports({ ensureGraphDelivery: async () => false });
     const runtime = new TalkTransportRuntime(host);
@@ -70,6 +93,15 @@ describe('TalkTransportRuntime', () => {
     const offline = new TalkTransportRuntime(ports({ ensureMesh: () => null }));
     await expect(offline.deliverWithOutcome('talk-1', talk(), [{ userId: 'peer-1', stageName: 'Peer' }]))
       .resolves.toBe('retry');
+  });
+
+  it('reports when every selected recipient has become ineligible', async () => {
+    const report = jest.fn();
+    const host = ports({ currentUser: () => ({ id: 'me', stageName: 'Me', blockedUserIds: ['blocked'] } as unknown as User) });
+    const runtime = new TalkTransportRuntime(host);
+    expect(await runtime.deliverWithOutcome('talk-1', talk(), [{ userId: 'blocked', stageName: 'Blocked' }], undefined, report)).toBe('not-applicable');
+    expect(report).toHaveBeenCalledWith(0, expect.objectContaining({ offered: 0, ineligible: 1 }));
+    expect(host.offer).not.toHaveBeenCalled();
   });
 
   it('schedules retry after an indeterminate core offer', async () => {

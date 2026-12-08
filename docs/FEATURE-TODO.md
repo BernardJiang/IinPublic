@@ -271,9 +271,13 @@ only when it receives an owner and product scope.
     be excluded with checkboxes; switching groups starts a fresh recipient selection, and an empty
     selection cannot be sent. Additional groups can be combined in one send; overlapping contacts
     appear once, blocks still apply, and exclusions remain selected when adding a group. Changing the
-    primary group resets the additional groups and individual choices. Explicit resend, detailed
-    delivery outcomes and their acceptance coverage remain open;
-    this is not yet a claim that the whole proposal is complete.
+    primary group resets the additional groups and individual choices.
+    A deliberate repeat of an unchanged version is reported as already offered or exchanged;
+    an edited version can be offered again. A repeat does not force a new notification to someone
+    who already has that version. Feedback distinguishes queued offers from already-known,
+    connection-needed, rate-limited, ineligible and other recipients, and offers a way to review
+    and retry when a connection or another issue prevented an offer. It does not claim receipt or
+    promise offline delivery. Recipients are filtered again before joining the transport room.
     Feedback now reports the number of offers versus selected people without presenting an offer
     as delivery confirmation; repeated unchanged Talks remain subject to graph deduplication.
     The offer-count follow-on passed 27 focused tests, type checking, lint and both Chromium group
@@ -288,6 +292,14 @@ only when it receives an owner and product scope.
     journeys, including an overlapping contact selected through two groups and observed on the
     receiver. Teardown again logged device-core-closed errors; broader offline and multi-recipient
     qualification remains open.
+    The outcome and repeat follow-on passed type checking, lint, 54 focused unit tests, the
+    existing two-person Chromium group journeys, and a three-person Chromium journey. In the latter,
+    an excluded contact did not receive the Broadcast Off Talk,
+    each chosen contact received an offer, an unchanged repeat was suppressed, and an edited version
+    reached the selected contact while Broadcast remained Off. Browser teardown still logged
+    device-core-closed errors, including pending group sends in the existing journeys. Public-Talk
+    and blocked-recipient receiver-side qualification and
+    broader connection/recovery cases remain open; this is not yet a claim of full acceptance.
 
     **Existing behavior:** Contacts already offers a group-and-Talk picker; groups come from
     contact relationship labels, custom labels and All. The selector currently includes both
