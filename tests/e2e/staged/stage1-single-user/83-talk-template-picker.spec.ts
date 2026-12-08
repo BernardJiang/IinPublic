@@ -94,9 +94,23 @@ test.describe('Talk template picker', () => {
     await expect(page.locator('[data-testid="talk-template-scratch"]')).toBeVisible();
     await page.getByTestId('talk-template-search').fill('survey');
     await expect(page.getByTestId('talk-template-quickPoll')).toBeVisible();
+    await expect(page.getByTestId('talk-template-offerFeedback')).toBeVisible();
     await expect(page.getByTestId('talk-template-buySell')).toBeHidden();
     await page.getByTestId('talk-template-search').clear();
     await expect(page.getByTestId('talk-template-buySell')).toBeVisible();
+
+    await page.getByTestId('talk-template-offerFeedback').click();
+    await expect(page.locator('#talk-editor-modal')).toBeVisible();
+    await expect(page.locator('#talk-title')).toHaveValue('Offer Feedback');
+    await expect(page.locator('#talk-type')).toHaveValue('survey');
+    await expect(page.locator('#talk-send-to-chatroom')).not.toBeChecked();
+    await expect(page.locator('.question-item')).toHaveCount(3);
+    await expect(page.locator('.question-item').nth(0).locator('.question-text')).toHaveValue('How was the value of this offer?');
+    await expect(page.locator('.question-item').nth(1).locator('.question-text')).toHaveValue('How was the quality?');
+    await expect(page.locator('.question-item').nth(2).locator('.question-text')).toHaveValue('Would you recommend it?');
+    await page.locator('#cancel-talk-btn').click();
+    await page.waitForSelector('#talk-editor-modal', { state: 'detached' });
+    await openPicker();
 
     // ── Buy / Sell — the deepest template: tag → item (Simple tag) → parallel model/condition/price ──
     await page.click('[data-testid="talk-template-buySell"]');

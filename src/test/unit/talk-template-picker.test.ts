@@ -43,6 +43,17 @@ describe('showTalkTemplatePicker', () => {
     }), true);
   });
 
+  it('opens offer feedback as a starter draft', () => {
+    const openEditor = jest.fn();
+    showTalkTemplatePicker({ t, language: 'en', openEditor });
+    document.querySelector<HTMLElement>('[data-testid="talk-template-offerFeedback"]')!.click();
+    expect(openEditor).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Offer Feedback', type: 'survey', questions: expect.arrayContaining([
+        expect.objectContaining({ text: 'How was the value of this offer?' }),
+      ]),
+    }), true);
+  });
+
   it('opens the editor with no argument when "start from scratch" is chosen', () => {
     const openEditor = jest.fn();
     showTalkTemplatePicker({ t, language: 'en', openEditor });

@@ -4,6 +4,7 @@ import {
   STARTER_TALK_CATALOG_VERSION,
   TALK_TEMPLATES,
 } from '../../web/ui/talk-templates';
+import { TalkValidator } from '../../shared/talk-engine';
 
 describe('starter Talk catalog', () => {
   it('features six distinct real-life starters across tag, flow, survey, and route', () => {
@@ -46,6 +47,23 @@ describe('starter Talk catalog', () => {
     }));
     expect(draft.questions[0].text).toBe('Need a tennis partner?');
     expect(draft).not.toHaveProperty('id');
+  });
+
+  it.each(['en', 'zh'] as const)('builds an editable, unpublished %s offer survey', (locale) => {
+    const template = TALK_TEMPLATES.find((entry) => entry.id === 'offerFeedback')!;
+    const draft = template.build(locale);
+    expect(draft).toMatchObject({ type: 'survey', language: locale, isAdult: false });
+    expect(draft.questions).toHaveLength(3);
+    for (const question of draft.questions) {
+      expect(question.isAggregatable).toBe(true);
+      expect(question.answers).toHaveLength(4);
+      expect(question.answers[3]).toMatchObject({ isIgnore: true, isTerminal: true });
+    }
+    expect(() => TalkValidator.validateTalk(draft)).not.toThrow();
+    expect(draft).not.toHaveProperty('id');
+    expect(draft).not.toHaveProperty('recipients');
+    draft.questions[0].text = 'Edited';
+    expect(template.build(locale).questions[0].text).not.toBe('Edited');
   });
 
   it.each(['taxi', 'roommate', 'petSitting', 'tutor', 'dating'])(

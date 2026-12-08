@@ -31,6 +31,7 @@ export type TalkTemplateId =
   | 'sharedInterest'
   | 'activityMeetup'
   | 'quickPoll'
+  | 'offerFeedback'
   | 'buySell'
   | 'taxi'
   | 'job'
@@ -122,6 +123,32 @@ function buildQuickPollTemplate(locale: UiLanguage = 'en'): any {
         { id: 'q_0_ignore', text: zh ? '跳过' : 'Skip', isIgnore: true, isTerminal: true },
       ],
     }],
+  };
+}
+
+/** An editable survey draft; it is not a coupon trigger or evidence of a purchase. */
+function buildOfferFeedbackTemplate(locale: UiLanguage = 'en'): any {
+  const zh = language(locale) === 'zh';
+  const question = (id: string, text: string, choices: [string, string, string]) => ({
+    id, text, isAggregatable: true, contextHashId: '',
+    answers: [
+      ...choices.map((choice, index) => ({ id: `${id}_${index}`, text: choice, isTerminal: true, counter: 0 })),
+      { id: `${id}_skip`, text: zh ? '跳过' : 'Skip', isIgnore: true, isTerminal: true, counter: 0 },
+    ],
+  });
+  return {
+    type: 'survey',
+    title: zh ? '优惠体验反馈' : 'Offer Feedback',
+    isAdult: false,
+    language: language(locale),
+    questions: [
+      question('q_0', zh ? '你觉得这次优惠的价值如何？' : 'How was the value of this offer?',
+        zh ? ['很好', '还可以', '不太好'] : ['Good', 'Okay', 'Poor']),
+      question('q_1', zh ? '你觉得质量如何？' : 'How was the quality?',
+        zh ? ['很好', '还可以', '不太好'] : ['Good', 'Okay', 'Poor']),
+      question('q_2', zh ? '你会推荐给别人吗？' : 'Would you recommend it?',
+        zh ? ['会', '不确定', '不会'] : ['Yes', 'Not sure', 'No']),
+    ],
   };
 }
 
@@ -546,6 +573,7 @@ export const TALK_TEMPLATES: TalkTemplateDefinition[] = [
   template({ id: 'sharedInterest', icon: '✨', type: 'tag', category: 'social', featured: true, labelKey: 'talkTemplateSharedInterest', descKey: 'talkTemplateSharedInterestDesc', build: buildSharedInterestTemplate }),
   template({ id: 'activityMeetup', icon: '🏃', type: 'flow', category: 'social', featured: true, labelKey: 'talkTemplateActivityMeetup', descKey: 'talkTemplateActivityMeetupDesc', build: buildActivityMeetupTemplate }),
   template({ id: 'quickPoll', icon: '📊', type: 'survey', category: 'community', featured: true, labelKey: 'talkTemplateQuickPoll', descKey: 'talkTemplateQuickPollDesc', build: buildQuickPollTemplate }),
+  template({ id: 'offerFeedback', icon: '💬', type: 'survey', category: 'exchange', featured: false, labelKey: 'talkTemplateOfferFeedback', descKey: 'talkTemplateOfferFeedbackDesc', build: buildOfferFeedbackTemplate }),
   template({ id: 'buySell', icon: '🤝', type: 'route', category: 'exchange', featured: true, labelKey: 'talkTemplateBuySell', descKey: 'talkTemplateBuySellDesc', build: buildBuySellTemplate }),
   template({ id: 'job', icon: '💼', type: 'route', category: 'opportunity', featured: true, labelKey: 'talkTemplateJob', descKey: 'talkTemplateJobDesc', build: buildJobTemplate }),
   template({ id: 'lostFound', icon: '🔍', type: 'route', category: 'community', featured: true, labelKey: 'talkTemplateLostFound', descKey: 'talkTemplateLostFoundDesc', build: buildLostFoundTemplate }),

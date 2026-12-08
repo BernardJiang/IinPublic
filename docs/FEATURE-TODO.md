@@ -15,7 +15,7 @@ their identifiers preserve traceability to the detailed records below.
 
 1. **[Editable starter Talks (DEFERRED-13)](#feature-deferred-13) — In progress.** Make useful editable examples discoverable, with Broadcast Off and manual answers by default unless explicitly opted in.
 2. **[Recent-activity figures (OPEN-123)](#feature-open-123) — Owner-prioritized, in progress.** Show a person’s last interaction with me, distinct known responders and latest reply on my Talk, and my recent current answers; persist private, rebuildable indexes in Gun.js.
-3. **[Post-coupon reviews and surveys (DRAFT-OPEN-84)](#feature-draft-open-84) — Promoted.** Build the minimum coupon flow needed for short feedback Talks, with cadence and privacy controls.
+3. **[Post-coupon reviews and surveys (DRAFT-OPEN-84)](#feature-draft-open-84) — In progress.** Build the minimum coupon flow needed for short feedback Talks, with cadence and privacy controls.
 4. **[Precise-location sharing (DEFERRED-04)](#feature-deferred-04) — Promoted.** Offer precise location only through an explicit opt-in.
 5. **[Broader public-image graph (DEFERRED-09)](#feature-deferred-09) — Promoted.** Extend the public-image graph beyond existing profile Q&A and contextual credit or reputation.
 6. **[Tap-only onboarding and intent pairs (DRAFT-OPEN-82)](#feature-draft-open-82) — Promoted.** Explore a no-typing first run, buy/sell intent tags, generated starter Talks and invitations.
@@ -290,7 +290,7 @@ only when it receives an owner and product scope.
     explicit compatibility solution before release. Broader localization, discoverability,
     cross-device acceptance and the remaining opt-in work remain open.
 
-    **Existing behavior:** The app already has 11 editable templates in
+    **Existing behavior:** The app already has 12 editable templates in
     `src/web/ui/talk-templates.ts`, accessible through Talks → Create talk → Start from a template,
     plus separate starter tags and practice-contact Talks. The editor's Public checkbox currently
     defaults on, and a starter-tag Like can teach the chatbot. The conditional empty-list shelf may
@@ -2720,7 +2720,13 @@ Scope in this file:
 - [ ] **DRAFT-OPEN-84 — Post-coupon review/survey Talks.**
   Convert buyer outcomes into structured feedback Talks without long-form typing burden.
   **Owner direction 2026-12-06:** build the minimum coupon flow required for this feature, even
-  though the broader coupon proposal remains later in the list; do not mark item 12 complete.
+  though the broader coupon proposal (DRAFT-OPEN-83) remains later in the list; do not mark it complete.
+  **Started 2026-12-07:** An editable English/Chinese Offer Feedback survey starter asks about value,
+  quality and recommendation, each with a skip option. It opens Broadcast Off and uses the existing
+  starter manual-answer default. It is a standalone draft: no coupon event triggers it and it does
+  not establish a purchase, redemption, completion-time target or business analytics. Catalog and
+  picker unit tests (21), type checking, lint and the Chromium picker journey passed. The coupon
+  flow, review, cadence, analytics and end-to-end acceptance below remain open.
   - [ ] **G1 — Review Talk template (short form).**
     - Add 1–5 rating + quick sentiment chips + optional short note.
     - Default to one-tap completion; note field remains optional.
