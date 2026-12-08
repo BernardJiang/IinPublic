@@ -481,7 +481,8 @@ function buildTutorTemplate(locale: UiLanguage = 'en'): any {
  * apply — same as every other template's placeholder text (e.g. Buy/Sell's item names) is
  * expected to be customized, not used verbatim by everyone.
  */
-function buildDatingTemplate(): any {
+function buildDatingTemplate(locale: UiLanguage = 'en'): any {
+  const zh = language(locale) === 'zh';
   const genderBranch = (
     id: string,
     confirmId: string,
@@ -499,39 +500,40 @@ function buildDatingTemplate(): any {
     },
     {
       id: confirmId,
-      text: `Confirm: interested in ${acceptedGender}`,
+      text: zh ? `确认：对${acceptedGender}感兴趣` : `Confirm: interested in ${acceptedGender}`,
       contextPath: [
         { questionId: 'q_0', answerId: 'q_0_compatible' },
         { questionId: id, answerId },
       ],
-      answers: [{ id: confirmAnswerId, text: 'Yes', isMatch: true, isTerminal: true }],
+      answers: [{ id: confirmAnswerId, text: zh ? '是' : 'Yes', isMatch: true, isTerminal: true }],
     },
   ];
 
   return {
     type: 'route',
-    title: 'Dating',
+    title: zh ? '约会' : 'Dating',
     isAdult: true,
+    language: language(locale),
     questions: [
       {
         id: 'q_0',
-        text: 'Age range',
+        text: zh ? '年龄范围' : 'Age range',
         contextPath: [],
         builtIn: { kind: 'ageRange', ageRange: { age: 28, acceptableRange: { min: 21, max: 45 } } },
         answers: [
           {
             id: 'q_0_compatible',
-            text: 'Compatible',
+            text: zh ? '符合' : 'Compatible',
             isMatch: true,
             nextQuestionIds: ['q_1', 'q_2', 'q_3'],
             parallelMatchThreshold: 1,
           },
-          { id: 'q_0_incompatible', text: 'Not compatible', isIgnore: true, isTerminal: true },
+          { id: 'q_0_incompatible', text: zh ? '不符合' : 'Not compatible', isIgnore: true, isTerminal: true },
         ],
       },
-      ...genderBranch('q_1', 'q_1c', 'a_1_match', 'a_1c_match', 'men', 'men'),
-      ...genderBranch('q_2', 'q_2c', 'a_2_match', 'a_2c_match', 'men', 'women'),
-      ...genderBranch('q_3', 'q_3c', 'a_3_match', 'a_3c_match', 'men', 'non-binary people'),
+      ...genderBranch('q_1', 'q_1c', 'a_1_match', 'a_1c_match', zh ? '男性' : 'men', zh ? '男性' : 'men'),
+      ...genderBranch('q_2', 'q_2c', 'a_2_match', 'a_2c_match', zh ? '男性' : 'men', zh ? '女性' : 'women'),
+      ...genderBranch('q_3', 'q_3c', 'a_3_match', 'a_3c_match', zh ? '男性' : 'men', zh ? '非二元性别者' : 'non-binary people'),
     ],
   };
 }

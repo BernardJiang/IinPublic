@@ -34,6 +34,15 @@ describe('showTalkTemplatePicker', () => {
     expect(document.getElementById('talk-template-picker-modal')).toBeNull();
   });
 
+  it('opens the Chinese dating draft with its localized language and adult setting', () => {
+    const openEditor = jest.fn();
+    showTalkTemplatePicker({ t, language: 'zh', openEditor });
+    document.querySelector<HTMLElement>('[data-testid="talk-template-dating"]')!.click();
+    expect(openEditor).toHaveBeenCalledWith(expect.objectContaining({
+      title: '约会', language: 'zh', isAdult: true,
+    }), true);
+  });
+
   it('opens the editor with no argument when "start from scratch" is chosen', () => {
     const openEditor = jest.fn();
     showTalkTemplatePicker({ t, language: 'en', openEditor });

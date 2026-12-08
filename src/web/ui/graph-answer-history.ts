@@ -87,7 +87,11 @@ export function startGraphRecentBackfill(onReady: () => void): void {
       }
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
-  })().catch(() => { /* Older cores retain the existing history view. */ });
+  })().catch(() => {
+    // An older core or a temporary failure leaves the existing history view in place. Allow a
+    // later view refresh to retry, but never reset an audit started for a replacement graph.
+    if (generation === recentGeneration) recentBackfillStarted = false;
+  });
 }
 
 export function refreshGraphRecentAnswers(): Promise<boolean> {

@@ -134,6 +134,10 @@ apply. Plans also contain requirements and acceptance checks for existing behavi
   Chromium survey checked the indexed UI path. Device-core-closed errors appeared at browser
   teardown. The separate question-oriented Me view and other consumers still use the full-history
   read. Large-history performance qualification and other OPEN-123 checks remain open.
+  A failed background audit can now be retried on a later Me view refresh; a late failure from a
+  disconnected graph cannot restart or interfere with the replacement graph's audit. Focused tests
+  cover both cases alongside recent-index and answer-storage regressions; type checking and lint
+  passed. This recovery fix does not remove the remaining full-history read or qualify performance.
 
 ### Paused feature and qualification
 
@@ -269,7 +273,10 @@ only when it receives an owner and product scope.
     journey and focused tests passed. The catalog still needs the remaining privacy work below.
     The taxi, roommate, pet-sitting and tutoring route drafts now also have Chinese content;
     focused catalog tests check their translated text and unchanged branch structure. The Dating
-    draft and broader localization remain open.
+    draft now also has Chinese text and language metadata, retaining the adult gate, age comparator,
+    branching and consistent reciprocal vocabulary. Matching still uses exact text, so matching
+    between independently authored English and Chinese drafts is not established. Broader
+    localization and cross-language matching remain open.
     Both Chromium customization journeys also passed, including a saved starter verified as
     Broadcast Off in the local Talk record.
     A follow-on stops explicitly Manual responses entering automatic template caches or being saved

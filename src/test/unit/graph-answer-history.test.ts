@@ -101,6 +101,40 @@ describe('Me tab answers from the device graph', () => {
     expect(await refreshGraphRecentAnswers()).toBe(false);
   });
 
+  it('retries a failed audit when the view is opened again', async () => {
+    const request = jest.fn()
+      .mockRejectedValueOnce(new Error('temporary core failure'))
+      .mockResolvedValueOnce({ done: true, missing: 0, scanned: 1 })
+      .mockResolvedValue({ records: [graphRecord], coverage: 'partial' });
+    setGraphRecentAnswerSource(request as any);
+    startGraphRecentBackfill(jest.fn());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(graphRecentAnswerRecords()).toBeNull();
+    let ready!: () => void;
+    const completed = new Promise<void>((resolve) => { ready = resolve; });
+    startGraphRecentBackfill(ready);
+    await completed;
+    expect(await refreshGraphRecentAnswers()).toBe(true);
+    expect(graphRecentAnswerRecords()?.[0]?.talkId).toBe('app-1');
+    expect(request.mock.calls.slice(0, 2).map(([input]) => input.name)).toEqual([
+      'graph.backfillRecentAnswerHistory', 'graph.backfillRecentAnswerHistory',
+    ]);
+  });
+
+  it('does not let a disconnected audit failure restart the replacement audit', async () => {
+    let rejectOld!: (error: Error) => void;
+    const old = jest.fn(() => new Promise((_resolve, reject) => { rejectOld = reject; }));
+    setGraphRecentAnswerSource(old as any);
+    startGraphRecentBackfill(jest.fn());
+    const replacement = jest.fn(() => new Promise(() => undefined));
+    setGraphRecentAnswerSource(replacement as any);
+    startGraphRecentBackfill(jest.fn());
+    rejectOld(new Error('old graph disconnected'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    startGraphRecentBackfill(jest.fn());
+    expect(replacement).toHaveBeenCalledTimes(1);
+  });
+
   it('continues through more than five pages of stale events', async () => {
     let pages = 0;
     const request = jest.fn(async (input: any) => {

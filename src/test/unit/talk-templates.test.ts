@@ -48,7 +48,7 @@ describe('starter Talk catalog', () => {
     expect(draft).not.toHaveProperty('id');
   });
 
-  it.each(['taxi', 'roommate', 'petSitting', 'tutor'])(
+  it.each(['taxi', 'roommate', 'petSitting', 'tutor', 'dating'])(
     'localizes every question and answer in the %s route without changing its branches',
     (id) => {
       const template = TALK_TEMPLATES.find((entry) => entry.id === id)!;
@@ -72,4 +72,17 @@ describe('starter Talk catalog', () => {
       }
     },
   );
+
+  it('keeps the Chinese dating draft adult-only with a shared reciprocal vocabulary', () => {
+    const draft = TALK_TEMPLATES.find((entry) => entry.id === 'dating')!.build('zh');
+    expect(draft.isAdult).toBe(true);
+    expect(draft.questions[0].builtIn.kind).toBe('ageRange');
+    expect(draft.questions[0].answers[0]).toMatchObject({
+      nextQuestionIds: ['q_1', 'q_2', 'q_3'], parallelMatchThreshold: 1,
+    });
+    const genderBranches = draft.questions.filter((question: any) => question.reciprocalTagContext);
+    expect(genderBranches.map((question: any) => question.text)).toEqual(['男性', '男性', '男性']);
+    expect(genderBranches.map((question: any) => question.answers[0].text)).toEqual(['男性', '女性', '非二元性别者']);
+    expect(genderBranches[0].text).toBe(genderBranches[0].answers[0].text);
+  });
 });
