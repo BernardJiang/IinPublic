@@ -18,7 +18,7 @@ import type { InteractionEvent, LedgerState, Message } from '../shared/types';
 import { DirectP2PConversationTransport, type ConversationLogMessage, type DmOutboxRecord } from '../web/services/direct-p2p-conversation-transport';
 import { dmOutboxEntryOf, dmOutboxHooks } from '../web/services/dm-outbox-hooks';
 import type { ConversationMessageWire } from '../web/services/gun-message-store';
-import { getP2PSession, releaseP2PSession } from '../web/services/p2p-webrtc-session';
+import { getP2PSession, onP2PSessionCreated, releaseP2PSession } from '../web/services/p2p-webrtc-session';
 import type { SendMessageOptions } from '../web/services/web-conversation-service';
 import type { HandshakeDiagnostics } from '../shared/p2p-handshake';
 import { MailboxDeliveryService, mailboxEnvelopeId, type MailboxDeliveryTransport } from '../core/mailbox-delivery';
@@ -140,6 +140,7 @@ export class DmHost {
   private readonly fetching = new Set<string>();
   private verifierKeys = new Map<string, string>();
   private stopped = false;
+  private stopSessionLog: (() => void) | null = null;
   private watchTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(private readonly ports: DmHostPorts) {
@@ -152,7 +153,18 @@ export class DmHost {
         return user;
       },
     };
-    this.transport = new DirectP2PConversationTransport(gunService as never, ports.apiBase);
+    // No window reopens a link here: each session answers the other side's later dial.
+    this.transport = new DirectP2PConversationTransport(gunService as never, ports.apiBase, { standbyAfterFailure: true });
+    // One line per DM link state change: a phone's node log then shows whether a link formed.
+    this.stopSessionLog = onP2PSessionCreated((session) => {
+      if (this.conversations.get(session.conversationId) !== session.localUserId) return;
+      const started = Date.now();
+      session.onStateChange((state) => {
+        if (state === 'connected' || state === 'failed') {
+          this.log(`[dm] link ${session.conversationId.slice(-8)} ${state} (${Date.now() - started} ms after the session began)`);
+        }
+      });
+    });
     this.transport.setLiveChangeListener((conversationId, messages) => this.forward(conversationId, messages));
     this.transport.setDeliveryNoticeListener((line) => ports.emit({ type: 'dm-notice', line }));
     this.transport.setMessageLogHooks({
@@ -294,6 +306,8 @@ export class DmHost {
 
   stop(): void {
     this.stopped = true;
+    this.stopSessionLog?.();
+    this.stopSessionLog = null;
     if (this.watchTimer) clearInterval(this.watchTimer);
     this.watchTimer = null;
     this.transport.stopOutboxResend();

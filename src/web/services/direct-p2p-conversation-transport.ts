@@ -135,6 +135,8 @@ export class DirectP2PConversationTransport implements ConversationTransport {
   constructor(
     private gunService: WebGunService,
     apiBase?: string,
+    /** The node's DM host: each session keeps listening after a failure (standbyAfterFailure). */
+    private readonly sessionOptions: { standbyAfterFailure?: boolean } = {},
   ) {
     this.apiBase = apiBase || DirectP2PConversationTransport.resolveApiBase();
     this.gunStore = new GunMessageStore(gunService);
@@ -630,6 +632,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
       // full connect timeout on every send to an unreachable peer (Gun + mailbox cover
       // delivery). Mesh sessions must NOT set this — see P2P_WEBRTC_RETRY_COOLDOWN_MS.
       failFastAfterFailure: true,
+      ...(this.sessionOptions.standbyAfterFailure ? { standbyAfterFailure: true } : {}),
       // S2: default to Gun pub/sub signaling (the Gun WebSocket is already open for presence).
       gun: this.gunService.getGun(),
       ...this.ledgerHooks,
@@ -920,6 +923,8 @@ export class DirectP2PConversationTransport implements ConversationTransport {
       .then((session) => {
         if (disposed) return;
         void session.ensureConnected().catch((err) => {
+          // Replaced: the other side asked for a fresh offer and the next attempt took over.
+          if (err instanceof Error && err.message === 'WebRTC connection replaced') return;
           console.warn(`Direct P2P connect failed for ${conversationId}:`, err);
         });
       })

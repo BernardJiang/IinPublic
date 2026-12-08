@@ -263,6 +263,27 @@ describe('DmHost: the node owns the DM links, the window is its client', () => {
     await until(() => alice.transport.getConnectionState(conversationId, alice.userId) === 'connected');
   });
 
+  // Phone-path 28 / native-app/50 (2026-12-07): the two nodes learnt of their conversation 20 s
+  // apart, each dialled once for 10 s, and the link never formed (both "WebRTC connection
+  // timeout"). A node's session now waits on standby after a failure and answers the later dial.
+  it.each([
+    ['the initiator', 'amy-first', 'zed-late'],
+    ['the answerer', 'zed-first', 'amy-late'],
+  ])('a node that dialled first (%s) and gave up still links when the other node dials later', async (_role, firstId, lateId) => {
+    const signal = memoryPubSub();
+    const first = await device(firstId, signal, memoryContent());
+    const late = await device(lateId, signal, memoryContent());
+    const conversationId = `conv_pair_${[firstId, lateId].sort().join('_')}`;
+    await first.core.handle({ name: 'collection.upsert', collection: 'myConversations', entries: { [conversationId]: { conversationId, otherUserId: lateId } } } as any);
+    await (first.service as any).dm.watchConversations();
+    const link = (who: typeof first) => (who.service as any).dm.connections()[conversationId]?.state;
+    await until(() => link(first) === 'failed', 20_000);
+    await new Promise((resolve) => setTimeout(resolve, 5_000)); // the first attempt is long over
+    await late.core.handle({ name: 'collection.upsert', collection: 'myConversations', entries: { [conversationId]: { conversationId, otherUserId: firstId } } } as any);
+    await (late.service as any).dm.watchConversations();
+    await until(() => link(first) === 'connected' && link(late) === 'connected', 20_000);
+  }, 60_000);
+
   it('the receiving node fetches a shared file over the DM link by itself, and refuses bytes that are not that file', async () => {
     const signal = memoryPubSub();
     const file = new Uint8Array(randomBytes(40_000));

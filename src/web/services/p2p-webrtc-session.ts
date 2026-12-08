@@ -246,6 +246,27 @@ export const P2P_CONNECTING_SIGNAL_POLL_MS = 600;
 export const P2P_CONNECTED_SIGNAL_POLL_MS = 15_000;
 
 /**
+ * A failed attempt used to stop listening, so a link was made only if both sides dialled within
+ * the same 10 s: the node's DM links timed out on both phones when the two nodes learnt of their
+ * conversation 20 s apart (phone-path 28, native-app/50, 2026-12-07). A session with
+ * `standbyAfterFailure` keeps listening after a failure. The other side's fresh offer (I answer)
+ * or restart request (I offer) starts a new attempt. It polls the relay fast at first, then
+ * slowly; Gun pub/sub pushes a signal at once anyway.
+ */
+export const P2P_STANDBY_POLL_MS = 3_000;
+export const P2P_STANDBY_SLOW_POLL_MS = 12_000;
+export const P2P_STANDBY_FAST_FOR_MS = 120_000;
+/** An offer older than this is from an attempt that has already given up. */
+export const P2P_STANDBY_OFFER_MAX_AGE_MS = 30_000;
+/**
+ * Two sides that can never connect would otherwise wake each other for ever, each failure posting
+ * a fresh signal for the other. After each attempt woken from standby fails, standby ignores
+ * signals for a while: this, doubled each time up to P2P_STANDBY_MAX_QUIET_MS.
+ */
+export const P2P_STANDBY_FIRST_QUIET_MS = 10_000;
+export const P2P_STANDBY_MAX_QUIET_MS = 300_000;
+
+/**
  * How often a session polls the hub's signaling relay in `state`. Only a connect attempt needs the
  * fast rate. A link whose peer left stays 'failed' and keeps polling, so the peer's offer still
  * reaches it when they come back (Gun pub/sub pushes it sooner) — but at 600 ms it polled forever:
@@ -396,6 +417,11 @@ export type P2PSessionConfig = {
   apiBase: string;
   /** Enable the post-failure fail-fast window (see P2P_WEBRTC_RETRY_COOLDOWN_MS). DM send path only. */
   failFastAfterFailure?: boolean;
+  /**
+   * Keep listening after a failed attempt and answer the other side's next dial (the node's DM
+   * links, which no window reopens). See P2P_STANDBY_POLL_MS.
+   */
+  standbyAfterFailure?: boolean;
   conversationId: string;
   localUserId: string;
   localPub: string;
@@ -536,6 +562,22 @@ export class P2PConversationSession {
   private iceConfigOverride: RTCConfiguration | null = null;
   /** Restart requests already acted on (the signaling queue may deliver one twice). */
   private readonly handledRestarts = new Set<string>();
+  /**
+   * The answerer's ICE candidates that came before any offer was applied. They may belong to an
+   * older offer: werift buffers them itself and then rejects the new offer when one does not match
+   * its ICE credentials ("No media section matched the ICE usernameFragment"). So they wait here,
+   * and only the applied offer's candidates are added.
+   */
+  private pendingRemoteIce: Array<{ offerId?: string; candidate: RTCIceCandidateInit }> = [];
+  /** Listening between attempts (standbyAfterFailure). */
+  private stopStandby: (() => void) | null = null;
+  private standbySince = 0;
+  /** The running attempt was started by the other side's signal while on standby. */
+  private attemptFromStandby = false;
+  /** Failed attempts woken from standby since the last connection. */
+  private standbyFailures = 0;
+  private standbyQuietUntil = 0;
+  private disposed = false;
 
   constructor(private config: P2PSessionConfig) {
     this.signaling = new CompositeSignalingTransport([
@@ -553,6 +595,8 @@ export class P2PConversationSession {
   }
 
   get otherUserId(): string { return this.config.otherUserId; }
+  get conversationId(): string { return this.config.conversationId; }
+  get localUserId(): string { return this.config.localUserId; }
   get otherPub(): string { return this.config.otherPub; }
   get isInitiator(): boolean { return this.config.isInitiator; }
 
@@ -803,7 +847,8 @@ export class P2PConversationSession {
     const changed = this._state !== state;
     this._state = state;
     if (state === 'failed') this.lastFailedAt = Date.now();
-    else if (state === 'connected') this.lastFailedAt = null;
+    else if (state === 'connected') { this.lastFailedAt = null; this.attemptFromStandby = false; this.standbyFailures = 0; this.standbyQuietUntil = 0; }
+    if (state === 'failed' && this.config.standbyAfterFailure) queueMicrotask(() => this.enterStandby());
     if (!changed) return;
     for (const listener of [...this.stateListeners]) {
       try { listener(state); } catch { /* listeners never disturb the transport */ }
@@ -913,7 +958,9 @@ export class P2PConversationSession {
       this.resetTransport();
     }
 
-    const requestOffer = !this.config.isInitiator && (options.requestOffer ?? this.hasStarted);
+    // A standby session's first attempt asks too: the initiator may be on standby, waiting for it.
+    const requestOffer = !this.config.isInitiator
+      && (options.requestOffer ?? (this.hasStarted || this.config.standbyAfterFailure === true));
     this.hasStarted = true;
     const attempt = new Promise<void>((resolve, reject) => {
       let settled = false;
@@ -1000,6 +1047,7 @@ export class P2PConversationSession {
     this.remoteDescriptionSet = false;
     this.makingOffer = false;
     this.currentOfferId = null;
+    this.pendingRemoteIce = [];
   }
 
   private resetTransport(cancelError?: Error): void {
@@ -1025,8 +1073,56 @@ export class P2PConversationSession {
     this.dataChannelNonces.clear();
   }
 
+  /** Listen for the other side's next dial while no attempt runs (standbyAfterFailure). */
+  private enterStandby(): void {
+    if (this.disposed || this.stopStandby || this._state !== 'failed') return;
+    if (this.attemptFromStandby) {
+      this.attemptFromStandby = false;
+      this.standbyFailures += 1;
+      this.standbyQuietUntil = Date.now()
+        + Math.min(P2P_STANDBY_FIRST_QUIET_MS * 2 ** (this.standbyFailures - 1), P2P_STANDBY_MAX_QUIET_MS);
+    }
+    this.standbySince = Date.now();
+    const relay = new HttpRelaySignaler(this.config.apiBase, () => (
+      Date.now() - this.standbySince < P2P_STANDBY_FAST_FOR_MS ? P2P_STANDBY_POLL_MS : P2P_STANDBY_SLOW_POLL_MS));
+    const listeners = new CompositeSignalingTransport([
+      new GunPubSubSignaler(this.config.gun, this.config.localPub, this.config.otherPub, this.config.conversationId),
+      relay,
+    ]);
+    this.stopStandby = listeners.startPolling(this.config.conversationId, this.config.localPub, (envelope, raw) => {
+      const payload = raw as SignalPayload;
+      if (!this.stopStandby || this._state === 'connecting' || this._state === 'connected') return;
+      if (Date.now() < this.standbyQuietUntil) return;
+      if (this.config.isInitiator) {
+        if (payload?.type !== 'restart' || this.handledRestarts.has(payload.requestId)) return;
+        if (!Number.isFinite(payload.at) || Math.abs(Date.now() - payload.at) > RESTART_REQUEST_MAX_AGE_MS) return;
+        this.handledRestarts.add(payload.requestId);
+      } else {
+        if (payload?.type !== 'offer') return;
+        const sentAt = Date.parse(envelope.timestamp);
+        if (!Number.isFinite(sentAt) || Math.abs(Date.now() - sentAt) > P2P_STANDBY_OFFER_MAX_AGE_MS) return;
+      }
+      this.leaveStandby();
+      this.attemptFromStandby = true;
+      this.lastFailedAt = null; // the other side is dialling now: no cooldown
+      // As the answerer, ask for a fresh offer: this one was consumed here, and its attempt may
+      // already be over.
+      void this.ensureConnected(P2P_WEBRTC_CONNECT_TIMEOUT_MS, { requestOffer: true }).catch(() => undefined);
+    });
+  }
+
+  private leaveStandby(): void {
+    const stop = this.stopStandby;
+    this.stopStandby = null;
+    stop?.();
+  }
+
+  /** On standby between attempts (tests, diagnostics). */
+  isOnStandby(): boolean { return this.stopStandby !== null; }
+
   private async start(): Promise<void> {
     if (this._state === 'connecting' || this._state === 'connected') return;
+    this.leaveStandby();
     const generation = this.transportGeneration;
     this.resetSecureSession();
     this.setState('connecting');
@@ -1085,7 +1181,10 @@ export class P2PConversationSession {
       this.config.localPub,
       async (_envelope, payload) => {
         if (this.pc !== pc) return;
-        await this.handleRemoteSignal(payload as SignalPayload);
+        // A signal this connection cannot take fails only itself: the attempt's timeout and the
+        // next dial recover, where a throw here went unhandled.
+        await this.handleRemoteSignal(payload as SignalPayload)
+          .catch((error) => console.warn(`[p2p] ${this.config.conversationId}: ${(payload as SignalPayload)?.type} signal not applied: ${String(error)}`));
       },
     );
 
@@ -1685,6 +1784,9 @@ export class P2PConversationSession {
       await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
       if (!isCurrent()) return;
       this.remoteDescriptionSet = true;
+      const early = this.pendingRemoteIce.splice(0).filter((entry) => !entry.offerId || !offerId || entry.offerId === offerId);
+      for (const entry of early) await pc.addIceCandidate(new RTCIceCandidate(entry.candidate)).catch(() => undefined);
+      if (!isCurrent()) return;
       const answer = await pc.createAnswer();
       if (!isCurrent()) return;
       await pc.setLocalDescription(answer);
@@ -1711,6 +1813,12 @@ export class P2PConversationSession {
       if (payload.offerId && this.currentOfferId && payload.offerId !== this.currentOfferId) return;
       const droppedPrefix = debugDroppedRemoteCandidatePrefix();
       if (droppedPrefix && isDroppedHostCandidate(payload.candidate, droppedPrefix)) return;
+      if (!this.config.isInitiator && !this.remoteDescriptionSet) {
+        if (this.pendingRemoteIce.length < 64) {
+          this.pendingRemoteIce.push({ ...(payload.offerId ? { offerId: payload.offerId } : {}), candidate: payload.candidate });
+        }
+        return;
+      }
       try {
         await this.pc.addIceCandidate(new RTCIceCandidate(payload.candidate));
       } catch {
@@ -1776,6 +1884,8 @@ export class P2PConversationSession {
   }
 
   dispose(): void {
+    this.disposed = true;
+    this.leaveStandby();
     if (this.reDigestTimer) {
       clearTimeout(this.reDigestTimer);
       this.reDigestTimer = null;
