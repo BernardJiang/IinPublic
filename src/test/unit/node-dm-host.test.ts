@@ -427,4 +427,29 @@ describe('DmHost: the node owns the DM links, the window is its client', () => {
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(shares()).toHaveLength(1);
   });
+
+  it('takes a match on my Talk as the answer arrives, not after the window has been gone 30 s', async () => {
+    const mailbox = fakeMailbox();
+    const alice = await device('alice-now', memoryPubSub(), memoryContent(), {
+      mailbox, unattended: { chatbotEnabled: false, intakeFilters: {}, knownContactIds: [], travelerIds: [], ageVerified: false, locationConsent: false },
+    });
+    pairs.set('bob-now', (await (SEA as any).pair()) as SeaPair);
+    const talk = {
+      type: 'flow', title: 'Tea?', questions: [{ id: 'q1', text: 'Tea?', answers: [{ id: 'yes', text: 'Yes', isMatch: true }, { id: 'no', text: 'No', isIgnore: true }] }],
+      ipfsAttachments: [{ cid: 'bafkreiteamenu', name: 'tea.jpg', mimeType: 'image/jpeg', sizeBytes: 12, enc: 'none' }],
+    };
+    await alice.core.handle({ name: 'collection.upsert', collection: 'myTalks', entries: { 'talk-tea': { fullTalk: talk } } } as any);
+    // A window polled a moment ago: the node counts it as open for the next 30 s.
+    (alice.service as any).lastPollAt = Date.now();
+    expect(alice.service.attended()).toBe(true);
+    const startedAt = Date.now();
+    (alice.service as any).push({ type: 'graph', event: {
+      type: 'answer', talkId: 'talk-tea', from: 'bob-now', eventId: 'e-tea', answers: [{ questionId: 'q1', answerId: 'yes' }], context: { responderName: 'Bob' },
+    } });
+    const shares = () => [...mailbox.posts.values()].filter((post) => post.payload.kind === 'ipfs-conversation-share-v1');
+    await until(() => shares().length === 1);
+    expect(Date.now() - startedAt).toBeLessThan(10_000);
+    const conversations = await alice.core.handle({ name: 'collection.snapshot', collection: 'myConversations' } as any) as Record<string, any>;
+    expect(conversations['conv_pair_alice-now_bob-now']).toEqual(expect.objectContaining({ otherUserId: 'bob-now', talkId: 'talk-tea' }));
+  });
 });

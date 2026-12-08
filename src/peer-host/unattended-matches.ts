@@ -1,7 +1,8 @@
 /**
- * Answers to my Talks while no window is open (owner 2026-12-07, step B of "everything goes into
- * the node"). Someone answers my Talk and it is a match: the node, not a window that may not open
- * for hours, makes the conversation exist on this phone (so its DM link opens for them) and sends
+ * Answers to my Talks, taken in the node as they arrive (owner 2026-12-07, step B of "everything
+ * goes into the node"; at first only once no window had polled for 30 s, which held the share that
+ * long). Someone answers my Talk and it is a match: the node, not a window that may not open for
+ * hours, makes the conversation exist on this phone (so its DM link opens for them) and sends
  * them my Talk's files (REQ-IPFS-04: one IPFS_SHARE per file, with a deterministic message id, a
  * key envelope for my pair and a mailbox copy).
  *
@@ -101,22 +102,27 @@ export class UnattendedMatches {
   private async take(event: AnswerEvent, talkId: string, me: { userId: string; stageName: string }): Promise<UnattendedMatchOutcome> {
     const policy = this.ports.policy();
     const knownPeople = (policy?.knownContactIds ?? []).map((userId) => ({ userId }));
-    if (!talkContactPolicyAllowsPeer(event.from, policy?.intakeFilters, knownPeople, new Set(policy?.travelerIds ?? []))
-      || await this.ports.blocked(event.from)) {
+    if (!talkContactPolicyAllowsPeer(event.from, policy?.intakeFilters, knownPeople, new Set(policy?.travelerIds ?? []))) {
       this.stats.declined += 1;
       return 'declined';
     }
-    const talk = await this.myTalk(talkId);
+    // The block lookup goes to the hub (~1 s on a phone): the local reads run beside it.
+    const [blocked, talk, prior, retractedAt] = await Promise.all([
+      this.ports.blocked(event.from),
+      this.myTalk(talkId),
+      this.ports.core({ name: 'graph.outcome', talkId, responderId: event.from } as CoreRequest).catch(() => null) as Promise<OutcomeRecord | null>,
+      this.ports.core({ name: 'graph.deletedAt', talkId } as CoreRequest).catch(() => null) as Promise<number | null>,
+    ]);
+    if (blocked) {
+      this.stats.declined += 1;
+      return 'declined';
+    }
     if (!talk) {
       this.ports.log(`[unattended] answer to ${talkId.slice(-8)}: not one of my Talks here (left for the window)`);
       return 'skipped';
     }
     const context = (event.context ?? {}) as Record<string, unknown>;
     const at = new Date(event.when ?? Date.now()).toISOString();
-    const [prior, retractedAt] = await Promise.all([
-      this.ports.core({ name: 'graph.outcome', talkId, responderId: event.from } as CoreRequest).catch(() => null) as Promise<OutcomeRecord | null>,
-      this.ports.core({ name: 'graph.deletedAt', talkId } as CoreRequest).catch(() => null) as Promise<number | null>,
-    ]);
     const decision = decideResponseIngest({
       talkData: { ...talk, id: talkId, authorId: me.userId },
       answers: event.answers as Array<{ questionId: string; answerId: string }>,

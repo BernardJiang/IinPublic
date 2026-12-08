@@ -16,6 +16,7 @@ import { resolveP2PRuntimeFlags } from '../../shared/p2p-runtime';
 import { resolveEmbeddedNodeConfig } from '../../shared/embedded-node-config';
 import { CONFIG } from '../../shared/config';
 import { installTransientSignalStoreFilter } from '../services/transient-signal-store-filter';
+import { installRadiskFlushPacer } from '../services/radisk-flush-pacer';
 import { installGunWireCounter, requestCounter } from '../services/runtime-profiler';
 import { installGunConsoleGuard } from './gun-console-guard';
 
@@ -235,10 +236,13 @@ export function warnIfBuildIdsDrifted(webRoot: string): void {
   }
 }
 
-/** How long an embedded node's Radisk gathers writes before a flush (IINPUBLIC_RADISK_FLUSH_MS overrides 1 s). */
-export function radiskFlushMs(env: NodeJS.ProcessEnv): number {
+/**
+ * How long an embedded node's Radisk gathers writes before a flush: IINPUBLIC_RADISK_FLUSH_MS fixes
+ * it; otherwise (undefined) the node paces it as it runs (`RadiskFlushPacer`: 100 ms, 1 s while busy).
+ */
+export function radiskFlushMs(env: NodeJS.ProcessEnv): number | undefined {
   const fromEnv = Number(env.IINPUBLIC_RADISK_FLUSH_MS);
-  return Number.isFinite(fromEnv) && fromEnv >= 50 && fromEnv <= 10_000 ? Math.floor(fromEnv) : 1_000;
+  return Number.isFinite(fromEnv) && fromEnv >= 50 && fromEnv <= 10_000 ? Math.floor(fromEnv) : undefined;
 }
 
 /**
@@ -333,11 +337,11 @@ export function attachGun(server: HttpServer): any {
     ...(embedded.enabled ? { sharingRelayPeers: upstreamHubPeers } : {}),
     // Embedded nodes always persist on-device (Gun-on-device is source of truth).
     radisk: embedded.enabled ? true : !isolatedGun,
-    // Radisk writes whole files on each flush (parse + stringify): flushing once a second instead of
-    // every 250 ms puts 4× the writes in each, for the same per-file cost (five-phone starter tags,
-    // 2026-11-21: flushes were ~30 % of a C10's CPU). The device graph's reads are answered from
-    // RAM meanwhile (`cacheInRam`, core-routes.ts).
-    ...(embedded.enabled ? { until: radiskFlushMs(process.env) } : {}),
+    // Radisk writes whole files on each flush (parse + stringify), and every acknowledged core write
+    // waits for its flush. The wait is paced below (RadiskFlushPacer): soon while the disk is quiet,
+    // 1 s while Radisk rewrites a lot (five-phone starter tags, 2026-11-21: flushes were ~30 % of a
+    // C10's CPU at 250 ms). The device graph's reads are answered from RAM meanwhile (`cacheInRam`).
+    ...(embedded.enabled ? { until: radiskFlushMs(process.env) ?? 1_000 } : {}),
     // IINPUBLIC_HUB_AXE=1 turns Gun AXE (subscription-based routing) ON for a relay-only/isolated hub, so a
     // write is forwarded only to peers that asked for it instead of flooding every connected client.
     // Off by default (unchanged behaviour); used by scripts/load-test-room-heartbeat.mjs --axe.
@@ -346,6 +350,7 @@ export function attachGun(server: HttpServer): any {
       ? { peers: upstreamHubPeers, axe: false, multicast: false }
       : {}),
   });
+  if (embedded.enabled && radiskFlushMs(process.env) === undefined) installRadiskFlushPacer(gun);
   logger.info(
     {
       radisk: embedded.enabled ? true : !isolatedGun,

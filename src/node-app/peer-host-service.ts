@@ -63,6 +63,8 @@ type ResumeState = {
 const MAX_QUEUED_EVENTS = 5_000;
 /** How long the node waits for an open window to answer a question about a DM. */
 const GUI_CALL_TIMEOUT_MS = 5_000;
+/** How long one match step reuses a block lookup (it asks for the same pair several times). */
+const MATCH_BLOCK_REUSE_MS = 10_000;
 const EVENTS_WAIT_MAX_MS = 25_000;
 
 /** A `Storage` kept in one JSON file (Nearby's list state, the manifest archive). */
@@ -130,8 +132,10 @@ export class PeerHostService {
   private seq = 0;
   private waiters: Array<() => void> = [];
   private readonly epubs = new Map<string, string>();
+  private readonly publicUsers = new Map<string, { pub?: unknown; epub?: unknown }>();
+  private readonly matchBlockAnswers = new Map<string, { at: number; answer: Promise<boolean> }>();
   private readonly unattended: UnattendedTalks;
-  /** Answers to my Talks while no window is open (a match: conversation + my Talk's files). */
+  /** Answers to my Talks, as they arrive (a match: conversation + my Talk's files). */
   private readonly matches: UnattendedMatches;
   private shares: AttachmentShareEffects | null = null;
   /** The window's list of shares already sent (appData), as loaded for the current share. */
@@ -169,7 +173,7 @@ export class PeerHostService {
       core: (request) => this.options.core(request) as Promise<any>,
       identity: () => (this.identity ? { userId: this.identity.userId, stageName: this.identity.stageName } : null),
       policy: () => this.settings?.unattended ?? null,
-      blocked: (userId) => this.blocked(userId),
+      blocked: (userId) => this.blockedForMatch(userId),
       share: (params) => this.shareMyTalkFiles(params),
       conversationAdded: () => { void this.dm?.watchConversations(); },
       log: this.options.log ?? ((message) => console.warn(message)),
@@ -182,9 +186,28 @@ export class PeerHostService {
   private log(message: string): void { (this.options.log ?? ((line: string) => console.warn(line)))(message); }
 
   /** Either of us blocked the other, as the hub says (an unanswered lookup is not a block). */
-  private async blocked(userId: string): Promise<boolean> {
+  private blocked(userId: string): Promise<boolean> {
     const me = this.identity?.userId;
-    if (!me) return false;
+    return me ? this.lookUpBlocked(me, userId) : Promise.resolve(false);
+  }
+
+  /**
+   * The same, for one match step: a lookup costs ~1 s on a node (a local miss, then the hub) and the
+   * match and its file share asked three times in a row, so their answer is reused for
+   * MATCH_BLOCK_REUSE_MS. DM links and file serving ask every time (a block applies at once).
+   */
+  private blockedForMatch(userId: string): Promise<boolean> {
+    const me = this.identity?.userId;
+    if (!me) return Promise.resolve(false);
+    const key = `${me}|${userId}`;
+    const known = this.matchBlockAnswers.get(key);
+    if (known && Date.now() - known.at < MATCH_BLOCK_REUSE_MS) return known.answer;
+    const answer = this.lookUpBlocked(me, userId);
+    this.matchBlockAnswers.set(key, { at: Date.now(), answer });
+    return answer;
+  }
+
+  private async lookUpBlocked(me: string, userId: string): Promise<boolean> {
     try {
       const response = await fetch(`${this.options.apiBase}/api/users/${encodeURIComponent(me)}/block-status/${encodeURIComponent(userId)}`, { cache: 'no-store' });
       return response.ok && !!((await response.json()) as { eitherBlocked?: boolean }).eitherBlocked;
@@ -294,7 +317,7 @@ export class PeerHostService {
     const unused = (): never => { throw new Error('not used by the node'); };
     return new AttachmentShareEffects({
       currentUser: () => (this.identity ? { id: this.identity.userId, stageName: this.identity.stageName } : undefined),
-      isBlockedEitherWay: (peerId) => this.blocked(peerId),
+      isBlockedEitherWay: (peerId) => this.blockedForMatch(peerId),
       hasProcessed: (messageId) => this.sharesSent.has(messageId),
       markProcessed: (messageId) => { this.sharesSent.add(messageId); },
       persistProcessed: () => {
@@ -369,8 +392,8 @@ export class PeerHostService {
         .filter((item) => item.event.type === 'graph')
         .map((item) => (item.event as Extract<PeerHostEvent, { type: 'graph' }>).event);
       const events: GraphEvent[] = graphEvents.filter((event) => event.type === 'talk');
-      // Answers to my Talks: a match gets its conversation and my files now (step B). The events
-      // stay queued, so the window still runs its own match step when it opens.
+      // Answers to my Talks are taken as they arrive (`takeAnswer`); here only one whose take failed
+      // is tried again. The events stay queued, so the window still runs its own match step.
       for (const event of graphEvents) {
         if (event.type !== 'answer' || this.attended()) continue;
         const outcome = await this.matches.handle(event);
@@ -551,7 +574,16 @@ export class PeerHostService {
     });
   }
 
+  /** A person's public keys (kept once found: a user id's keys do not change). */
   private async publicUser(userId: string): Promise<{ pub?: unknown; epub?: unknown } | null> {
+    const known = this.publicUsers.get(userId);
+    if (known) return known;
+    const user = await this.lookUpPublicUser(userId);
+    if (user && typeof user.pub === 'string' && typeof user.epub === 'string') this.publicUsers.set(userId, user);
+    return user;
+  }
+
+  private async lookUpPublicUser(userId: string): Promise<{ pub?: unknown; epub?: unknown } | null> {
     if (this.options.publicUser) {
       const user = await this.options.publicUser(userId);
       if (typeof user?.epub === 'string') this.epubs.set(userId, user.epub);
@@ -581,6 +613,22 @@ export class PeerHostService {
     while (this.queue.length > MAX_QUEUED_EVENTS) this.queue.shift();
     const waiters = this.waiters.splice(0);
     for (const wake of waiters) wake();
+    if (event.type === 'graph' && event.event.type === 'answer') void this.takeAnswer(event.event);
+  }
+
+  /**
+   * An answer to one of my Talks is taken here as it arrives, window or not: a match gets its
+   * conversation and my Talk's files now. Waiting until the window was gone for the grace held the
+   * share 30 s and more (native-app/50, 2026-12-07). The event stays queued: a window still runs
+   * its own match step, which merges the same conversation row and skips (or repeats under the same
+   * message id) the share. A failed take is retried by `takeUnattended`.
+   */
+  private async takeAnswer(event: GraphEvent): Promise<void> {
+    if (!this.host) return;
+    // A match shares my files under their key: look it up beside the match checks, not after them.
+    if (event.type === 'answer') void this.publicUser(event.from);
+    const outcome = await this.matches.handle(event);
+    if (outcome !== 'skipped') this.log(`[unattended] answer: ${outcome}`);
   }
 
   private async events(ack: number | undefined, waitMs = 20_000): Promise<PeerHostEventsAnswer> {
