@@ -39,7 +39,8 @@ const AUTH_TIMEOUT_MS = 5_000;
 
 export type DeviceChannelOptions = {
   token: string;
-  core: (request: CoreRequest) => Promise<unknown>;
+  /** `asker.open()`: this page's channel is still connected (peer.events counts what it delivered). */
+  core: (request: CoreRequest, asker?: { open(): boolean }) => Promise<unknown>;
   gun: unknown;
   onCoreChange?: (listener: (change: CoreChange) => void) => () => void;
   coreSnapshotReset?: () => CoreChange;
@@ -129,7 +130,7 @@ export function attachDeviceChannel(server: Server, options: DeviceChannelOption
       try {
         const value = kind === 'gun'
           ? await runGunRpc(options.gun, { ...(body ?? {}), session: sessionId }, session)
-          : await options.core(body as CoreRequest);
+          : await options.core(body as CoreRequest, { open: () => ws.readyState === WebSocket.OPEN });
         send({ t: 'res', id, ok: true, value: value === undefined ? null : value });
       } catch (error) {
         send({ t: 'res', id, ok: false, error: String((error as Error)?.message || error) });

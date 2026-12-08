@@ -428,28 +428,39 @@ describe('DmHost: the node owns the DM links, the window is its client', () => {
     expect(shares()).toHaveLength(1);
   });
 
-  it('takes a match on my Talk as the answer arrives, not after the window has been gone 30 s', async () => {
+  it('an answer no live window got is taken at once; one a window got is left to it', async () => {
     const mailbox = fakeMailbox();
     const alice = await device('alice-now', memoryPubSub(), memoryContent(), {
       mailbox, unattended: { chatbotEnabled: false, intakeFilters: {}, knownContactIds: [], travelerIds: [], ageVerified: false, locationConsent: false },
     });
-    pairs.set('bob-now', (await (SEA as any).pair()) as SeaPair);
+    for (const id of ['bob-now', 'cy-now']) pairs.set(id, (await (SEA as any).pair()) as SeaPair);
     const talk = {
       type: 'flow', title: 'Tea?', questions: [{ id: 'q1', text: 'Tea?', answers: [{ id: 'yes', text: 'Yes', isMatch: true }, { id: 'no', text: 'No', isIgnore: true }] }],
       ipfsAttachments: [{ cid: 'bafkreiteamenu', name: 'tea.jpg', mimeType: 'image/jpeg', sizeBytes: 12, enc: 'none' }],
     };
     await alice.core.handle({ name: 'collection.upsert', collection: 'myTalks', entries: { 'talk-tea': { fullTalk: talk } } } as any);
-    // A window polled a moment ago: the node counts it as open for the next 30 s.
-    (alice.service as any).lastPollAt = Date.now();
+    const answer = (from: string) => ({ type: 'graph', event: {
+      type: 'answer', talkId: 'talk-tea', from, eventId: `e-${from}`, answers: [{ questionId: 'q1', answerId: 'yes' }], context: { responderName: from },
+    } });
+    const sharesTo = (id: string) => [...mailbox.posts.values()].filter((post) => post.payload.kind === 'ipfs-conversation-share-v1' && post.recipientId === id);
+
+    // Alice's window is open and long-polling: it gets the answer and runs the match step itself.
+    (alice.service as any).push(answer('bob-now'));
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    expect(sharesTo('bob-now')).toHaveLength(0);
+
+    // Alice closes the app: its loop stops, and its last long poll stays open on the node, dead.
+    (alice.gui as any).stopped = true;
+    (alice.service as any).push({ type: 'graph', event: { type: 'talk', talkId: 'wake', from: 'nobody', talk: {} } });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    void alice.service.handle({ name: 'peer.events', waitMs: 20_000 } as any, { open: () => false });
+    // The window polled a moment ago, so the node still counts it as open for 30 s.
     expect(alice.service.attended()).toBe(true);
     const startedAt = Date.now();
-    (alice.service as any).push({ type: 'graph', event: {
-      type: 'answer', talkId: 'talk-tea', from: 'bob-now', eventId: 'e-tea', answers: [{ questionId: 'q1', answerId: 'yes' }], context: { responderName: 'Bob' },
-    } });
-    const shares = () => [...mailbox.posts.values()].filter((post) => post.payload.kind === 'ipfs-conversation-share-v1');
-    await until(() => shares().length === 1);
+    (alice.service as any).push(answer('cy-now'));
+    await until(() => sharesTo('cy-now').length === 1);
     expect(Date.now() - startedAt).toBeLessThan(10_000);
     const conversations = await alice.core.handle({ name: 'collection.snapshot', collection: 'myConversations' } as any) as Record<string, any>;
-    expect(conversations['conv_pair_alice-now_bob-now']).toEqual(expect.objectContaining({ otherUserId: 'bob-now', talkId: 'talk-tea' }));
+    expect(conversations['conv_pair_alice-now_cy-now']).toEqual(expect.objectContaining({ otherUserId: 'cy-now', talkId: 'talk-tea' }));
   });
 });

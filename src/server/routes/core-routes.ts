@@ -114,7 +114,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
 } = {}): {
   wipe: () => Promise<void>;
   /** The same core, for the WebSocket device channel (device-channel.ts). */
-  request: (request: CoreRequest) => Promise<unknown>;
+  request: (request: CoreRequest, asker?: { open(): boolean }) => Promise<unknown>;
   subscribe: (listener: (change: CoreChange) => void) => () => void;
   snapshotReset: () => CoreChange;
 } {
@@ -176,8 +176,8 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     : null;
   content?.startIfPinned();
   /** A core request, or a peer-host one; the capabilities answer names the peer host when it runs. */
-  const request = async (coreRequest: CoreRequest): Promise<unknown> => {
-    if (peerHost && isPeerHostRequest(coreRequest)) return peerHost.handle(coreRequest);
+  const request = async (coreRequest: CoreRequest, asker?: { open(): boolean }): Promise<unknown> => {
+    if (peerHost && isPeerHostRequest(coreRequest)) return peerHost.handle(coreRequest, asker);
     if (content && isContentRequest(coreRequest)) return content.handle(coreRequest);
     const value = await runtime.request(coreRequest);
     if (peerHost && coreRequest?.name === 'core.capabilities') {
@@ -209,8 +209,10 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
       res.status(404).end();
       return;
     }
+    let open = true;
+    res.on('close', () => { open = false; });
     try {
-      res.json({ ok: true, value: await request(req.body?.request as CoreRequest) });
+      res.json({ ok: true, value: await request(req.body?.request as CoreRequest, { open: () => open && !res.writableEnded }) });
     } catch (error) {
       res.status(400).json({ ok: false, error: (error as Error).message });
     }

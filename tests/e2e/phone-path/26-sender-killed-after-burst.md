@@ -12,7 +12,7 @@ Alice still shows each once.
 
 **Found 2026-11-30:** killed 1.2 s after the burst, Alice kept 1 of the 5 messages she had on
 screen. A burst takes ~3 s to store: each save waits for the one before it, and the node's disk
-gathered writes for 1 s then (`radiskFlushMs`; since 2026-12-07 100 ms unless busy, `RadiskFlushPacer`). With a 5 s delay the
+gathers writes for 1 s (`radiskFlushMs`, chosen for starter-exchange speed). With a 5 s delay the
 kill raced the mailbox posts and each message still reached Bob once.
 `PHONE_PATH_KILL_AFTER_MS=1200` reproduces the loss.
 

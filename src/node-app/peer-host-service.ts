@@ -66,6 +66,8 @@ const GUI_CALL_TIMEOUT_MS = 5_000;
 /** How long one match step reuses a block lookup (it asks for the same pair several times). */
 const MATCH_BLOCK_REUSE_MS = 10_000;
 const EVENTS_WAIT_MAX_MS = 25_000;
+/** How long an arriving answer waits for a window to take it before the node does. */
+const ANSWER_HANDOFF_MS = 1_500;
 
 /** A `Storage` kept in one JSON file (Nearby's list state, the manifest archive). */
 export function fileStorage(file: string): Storage {
@@ -130,6 +132,8 @@ export class PeerHostService {
   private readonly storage: Storage;
   private readonly queue: Array<{ seq: number; event: PeerHostEvent }> = [];
   private seq = 0;
+  /** The newest event a window has been given (it runs the match step for answers it got). */
+  private deliveredSeq = 0;
   private waiters: Array<() => void> = [];
   private readonly epubs = new Map<string, string>();
   private readonly publicUsers = new Map<string, { pub?: unknown; epub?: unknown }>();
@@ -392,8 +396,8 @@ export class PeerHostService {
         .filter((item) => item.event.type === 'graph')
         .map((item) => (item.event as Extract<PeerHostEvent, { type: 'graph' }>).event);
       const events: GraphEvent[] = graphEvents.filter((event) => event.type === 'talk');
-      // Answers to my Talks are taken as they arrive (`takeAnswer`); here only one whose take failed
-      // is tried again. The events stay queued, so the window still runs its own match step.
+      // Answers to my Talks no window got are taken as they arrive (`takeAnswer`); here one whose
+      // take failed, or that a window got and then died with. They stay queued for the window.
       for (const event of graphEvents) {
         if (event.type !== 'answer' || this.attended()) continue;
         const outcome = await this.matches.handle(event);
@@ -437,7 +441,8 @@ export class PeerHostService {
 
   static readonly capability = PEER_HOST_CAPABILITY;
 
-  async handle(request: PeerHostRequest): Promise<unknown> {
+  /** `asker.open()` says whether the window that asked is still connected (a long poll's events). */
+  async handle(request: PeerHostRequest, asker?: { open(): boolean }): Promise<unknown> {
     switch (request.name) {
       case 'peer.start': {
         const state = await this.start(request.identity, request.settings);
@@ -460,7 +465,7 @@ export class PeerHostService {
         // A window polling again (and showing) brings the network back before it hears anything.
         this.lastPollAt = Date.now();
         await this.applyNetworkRule();
-        return this.events(request.ack, request.waitMs);
+        return this.events(request.ack, request.waitMs, asker);
       }
       case 'peer.call': return this.call(request.call);
       default: throw new Error(`unknown peer request ${(request as { name?: string }).name}`);
@@ -613,15 +618,27 @@ export class PeerHostService {
     while (this.queue.length > MAX_QUEUED_EVENTS) this.queue.shift();
     const waiters = this.waiters.splice(0);
     for (const wake of waiters) wake();
-    if (event.type === 'graph' && event.event.type === 'answer') void this.takeAnswer(event.event);
+    if (event.type === 'graph' && event.event.type === 'answer') {
+      const seq = this.seq;
+      const answer = event.event;
+      const timer = setTimeout(() => {
+        // A window long-polls and gets each event at once: it runs the match step itself.
+        if (seq <= this.deliveredSeq) return;
+        void this.takeAnswer(answer);
+      }, ANSWER_HANDOFF_MS);
+      timer.unref?.();
+    }
   }
 
   /**
-   * An answer to one of my Talks is taken here as it arrives, window or not: a match gets its
-   * conversation and my Talk's files now. Waiting until the window was gone for the grace held the
-   * share 30 s and more (native-app/50, 2026-12-07). The event stays queued: a window still runs
-   * its own match step, which merges the same conversation row and skips (or repeats under the same
-   * message id) the share. A failed take is retried by `takeUnattended`.
+   * An answer to one of my Talks that no window received within ANSWER_HANDOFF_MS is taken here: a
+   * match gets its conversation and my Talk's files now. Waiting until the window had been gone for
+   * the grace held the share 30 s and more (native-app/50, 2026-12-07); taking every answer, window
+   * or not, doubled the match work during a starter-tag exchange and a C10's storage fell behind
+   * (native-app/43, 2026-12-07). The event stays queued: a window that opens later still runs its
+   * own match step, which merges the same conversation row and skips (or repeats under the same
+   * message id) the share. A failed take, or an answer a window got and then died with, is taken
+   * by `takeUnattended` once the window is gone.
    */
   private async takeAnswer(event: GraphEvent): Promise<void> {
     if (!this.host) return;
@@ -631,7 +648,7 @@ export class PeerHostService {
     if (outcome !== 'skipped') this.log(`[unattended] answer: ${outcome}`);
   }
 
-  private async events(ack: number | undefined, waitMs = 20_000): Promise<PeerHostEventsAnswer> {
+  private async events(ack: number | undefined, waitMs = 20_000, asker?: { open(): boolean }): Promise<PeerHostEventsAnswer> {
     if (typeof ack === 'number' && ack <= this.seq) while (this.queue.length && this.queue[0]!.seq <= ack) this.queue.shift();
     this.activePolls += 1;
     this.lastPollAt = Date.now();
@@ -647,6 +664,9 @@ export class PeerHostService {
       this.activePolls -= 1;
       this.lastPollAt = Date.now();
     }
+    // Given to a window only if it is still there: a closed app leaves its last long poll open here
+    // until it times out, and an answer handed to that would wait for the 30 s check.
+    if (this.queue.length && asker?.open() !== false) this.deliveredSeq = Math.max(this.deliveredSeq, this.queue.at(-1)!.seq);
     return { events: this.queue.map((item) => item.event), seq: this.queue.at(-1)?.seq ?? this.seq, epoch: this.epoch, state: this.state() };
   }
 
