@@ -1,6 +1,6 @@
 {
   "name": "iinpublic",
-  "version": "1.0.330",
+  "version": "1.0.333",
   "description": "IinPublic - Location-Based Chatbot Matching & Talk System",
   "main": "dist/server/server/index.js",
   "scripts": {
@@ -202,6 +202,7 @@
   "author": "IinPublic Team",
   "license": "MIT",
   "dependencies": {
+    "@mapbox/mapbox-gl-rtl-text": "0.3.0",
     "@noble/curves": "1.8.1",
     "@noble/hashes": "1.8.0",
     "asn1js": "^3.0.10",
