@@ -48,6 +48,7 @@ com.sepindar.sepindar_app|SEPINDAR|1215|-
 com.decon.game|Decon|1221|-
 com.braintraining.game|Brain Training|1221|-
 com.match3reflect.game|Reflect|1221|-
+com.technoget.wickwatchfair|Wickwatch Fair Fun|1223|-
 com.iinpublic.app|IinPublic (ours)|1231|-
 io.github.andyly00.korzina|Korzina|1215|tt
 ua.org.mayakinfo.app|Mayak|1215|tt
