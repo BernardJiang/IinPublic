@@ -369,6 +369,16 @@ export class PeerHostService {
     return this.dm.call(call);
   }
 
+  /**
+   * With no window, take the DMs waiting in my mailbox into their conversations (Android's watcher
+   * asks after counting them for its notification). A window drains the mailbox itself.
+   */
+  async receiveMailbox(): Promise<{ taken: number; left: number } | null> {
+    if (!this.dm || this.attended()) return null;
+    const summary = await this.dm.receiveMailbox();
+    return summary ? { taken: summary.acknowledged, left: summary.fetched - summary.acknowledged } : null;
+  }
+
   /** A window is following my events (polling now, or did so within the grace). */
   attended(): boolean {
     return this.activePolls > 0 || Date.now() - this.lastPollAt < UNATTENDED_GRACE_MS;

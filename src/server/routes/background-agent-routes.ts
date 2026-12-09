@@ -10,6 +10,10 @@ export function registerBackgroundAgentRoutes(
   app: express.Application,
   agent: BackgroundTalkAgent,
   token: string,
+  options: {
+    /** After the agent's drain: the node's DM host takes waiting DMs while no window is open. */
+    receiveMailbox?: () => Promise<{ taken: number; left: number } | null>;
+  } = {},
 ): void {
   const guard = (req: express.Request, res: express.Response): boolean => {
     if (authorized(req, token)) return true;
@@ -28,8 +32,12 @@ export function registerBackgroundAgentRoutes(
   });
   app.post('/api/native/background-agent/drain', async (req, res) => {
     if (!guard(req, res)) return;
-    try { res.json({ ...await agent.drainDetailed(), status: agent.status() }); }
-    catch (error) { res.status(503).json({ error: (error as Error).message }); }
+    try {
+      const drained = await agent.drainDetailed();
+      // A DM is not one of the agent's events: Android still counts it as new activity.
+      const mailbox = await options.receiveMailbox?.().catch(() => null) ?? null;
+      res.json({ ...drained, status: agent.status(), ...(mailbox ? { mailbox } : {}) });
+    } catch (error) { res.status(503).json({ error: (error as Error).message }); }
   });
   app.get('/api/native/background-agent/events', (req, res) => {
     if (!guard(req, res)) return;

@@ -234,7 +234,7 @@ class IinPublicServer {
   }
 
   /** The device core on an embedded node (OPEN-91 P5); absent on the hub. */
-  private deviceCore: { wipe: () => Promise<void> } | null = null;
+  private deviceCore: { wipe: () => Promise<void>; receiveMailbox: () => Promise<{ taken: number; left: number } | null> } | null = null;
 
   private clearForTesting(): void {
     this.broadcastTagPopularityStore.resetForTesting();
@@ -349,7 +349,9 @@ class IinPublicServer {
           ? (recipientId, envelope) => this.hubRelayClient!.postMailboxEnvelope(recipientId, envelope)
           : undefined,
       );
-      registerBackgroundAgentRoutes(this.app, this.backgroundTalkAgent, backgroundAgentToken);
+      registerBackgroundAgentRoutes(this.app, this.backgroundTalkAgent, backgroundAgentToken, {
+        receiveMailbox: () => this.deviceCore?.receiveMailbox() ?? Promise.resolve(null),
+      });
     }
 
     registerTurnRoutes(this.app, {

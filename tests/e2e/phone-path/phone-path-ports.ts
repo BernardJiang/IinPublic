@@ -38,6 +38,8 @@ export const PHONE_PATH_SPEC_PORTS = {
   crashReceiverPhone: 18185 + OFFSET,
   /** phone-path/27: a phone node restarted after it answered with no window open. */
   unattendedRestartPhone: 18184 + OFFSET,
+  /** phone-path/29: a phone node restarted with no window takes a DM from its mailbox. */
+  mailboxReceivePhone: 18183 + OFFSET,
 } as const;
 
 export type PhonePathOrigin = keyof typeof PHONE_PATH_PORTS;

@@ -24,6 +24,7 @@ import type { HandshakeDiagnostics } from '../shared/p2p-handshake';
 import { MailboxDeliveryService, mailboxEnvelopeId, type MailboxDeliveryTransport } from '../core/mailbox-delivery';
 import { DurableMailboxTransport } from '../web/services/durable-mailbox-transport';
 import { WebMailboxClient } from '../web/services/web-mailbox-client';
+import { drainMailboxEnvelopes, type MailboxDrainSummary, type MailboxDrainTransport } from '../core/mailbox-drain';
 
 type CoreRequester = (request: CoreRequest) => Promise<any>;
 type KeyPair = { pub: string; priv: string; epub: string; epriv: string };
@@ -102,6 +103,8 @@ export type DmHostPorts = {
   /** Tries and the wait between them for one mailbox post (tests shorten them). */
   mailboxAttempts?: number;
   mailboxRetryMs?: number;
+  /** Where my own mailbox is read and acknowledged (default: this node's mailbox over HTTP). */
+  mailboxInbox?: MailboxDrainTransport<KeyPair>;
   /** Waits between tries to fetch a file shared with me (tests shorten them). */
   fetchDelaysMs?: number[];
 };
@@ -142,6 +145,7 @@ export class DmHost {
   private stopped = false;
   private stopSessionLog: (() => void) | null = null;
   private watchTimer: ReturnType<typeof setInterval> | null = null;
+  private receiving: Promise<MailboxDrainSummary | null> | null = null;
 
   constructor(private readonly ports: DmHostPorts) {
     const gunService = {
@@ -322,6 +326,52 @@ export class DmHost {
   drainMailbox(): Promise<number> {
     if (this.stopped) return Promise.resolve(0);
     return this.durableMailbox.drain().catch((error) => { this.log(`[Mailbox] drain failed: ${String(error)}`); return 0; });
+  }
+
+  /**
+   * Take the DMs waiting in my mailbox into their conversations, for when no window is open (the
+   * window drains the mailbox itself while it runs). Only an ordinary DM for a conversation in my
+   * list, from the person that conversation is with, is taken; everything else (a new
+   * conversation, a file share, a block signal, a TechSupport question) stays queued for the
+   * window. Android's watcher calls this after it has counted the new envelopes for its
+   * notification, so a DM taken here is still announced.
+   */
+  async receiveMailbox(): Promise<MailboxDrainSummary | null> {
+    const me = this.ports.identity();
+    if (this.stopped || this.settings.mailboxDisabled || !me?.userId || !me.pair?.epriv) return null;
+    if (this.receiving) return this.receiving;
+    const inbox = this.ports.mailboxInbox ?? (new WebMailboxClient(this.ports.apiBase) as unknown as MailboxDrainTransport<KeyPair>);
+    const leave = (what: string) => { throw new Error(`${what}: left for the window`); };
+    this.receiving = (async () => {
+      const rows = await this.ports.core({ name: 'collection.snapshot', collection: 'myConversations' } as CoreRequest)
+        .catch(() => ({})) as Record<string, { otherUserId?: unknown } | null>;
+      const summary = await drainMailboxEnvelopes<KeyPair>({
+        recipientId: me.userId,
+        recipientKey: me.pair,
+        transport: inbox,
+        handlers: {
+          ingestConversationMessage: async (raw) => {
+            const payload = raw as { kind?: string; conversationId?: string; senderId?: string; wire?: ConversationMessageWire };
+            const conversationId = String(payload.conversationId || '');
+            const otherUserId = typeof rows?.[conversationId]?.otherUserId === 'string' ? rows[conversationId]!.otherUserId as string : '';
+            if (payload.kind !== 'conversation-message-v1' || !payload.wire?.id) leave('not an ordinary DM');
+            if (!otherUserId || conversationId.startsWith('conv_support_')) leave(`conversation ${conversationId.slice(-8)} not in my list`);
+            if (String(payload.senderId || '') !== otherUserId || String(payload.wire!.senderId || '') !== otherUserId) {
+              leave(`DM in ${conversationId.slice(-8)} not from its other person`);
+            }
+            this.track(conversationId, me.userId);
+            await this.transport.ingestMessageWire(conversationId, me.userId, otherUserId, payload.wire!);
+          },
+          ingestAttachmentShare: async () => leave('file share'),
+          ingestSupportQuestion: async () => false,
+          ingestBlockSignal: async () => leave('block signal'),
+        },
+      });
+      if (summary.acknowledged) this.log(`[Mailbox] node took ${summary.acknowledged} DM(s) with no window (${summary.fetched - summary.acknowledged} left for the window)`);
+      return summary;
+    })().catch((error) => { this.log(`[Mailbox] could not read my mailbox: ${String(error)}`); return null; })
+      .finally(() => { this.receiving = null; });
+    return this.receiving;
   }
 
   /** A DM the link could not deliver: into the recipient's mailbox, as the window posts it. */

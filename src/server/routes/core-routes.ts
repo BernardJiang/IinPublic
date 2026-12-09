@@ -113,6 +113,8 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   peerHostApiBase?: string;
 } = {}): {
   wipe: () => Promise<void>;
+  /** With no window, the node's DM host takes waiting DMs (`PeerHostService.receiveMailbox`). */
+  receiveMailbox: () => Promise<{ taken: number; left: number } | null>;
   /** The same core, for the WebSocket device channel (device-channel.ts). */
   request: (request: CoreRequest, asker?: { open(): boolean }) => Promise<unknown>;
   subscribe: (listener: (change: CoreChange) => void) => () => void;
@@ -242,6 +244,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     subscribe: (listener) => runtime.onCoreChange(listener),
     snapshotReset: () => runtime.snapshotReset(),
     wipe,
+    receiveMailbox: async () => (await peerHost?.receiveMailbox()) ?? null,
   };
 
   async function wipe(): Promise<void> {
