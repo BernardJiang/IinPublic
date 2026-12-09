@@ -125,6 +125,16 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     `pm clear` on the C10, one stuck: after the M10's storage stalled ("answer to … failed: storage
     did not answer", then the answer outbox resent them), Ben missed 2 and Cy 1 of Ann's shared tags
     for 7 min. Not explained yet; next: make spec 43 print the missing tag names per pair.
+    **1.0.336 (2026-12-08 night): 3 of 5 pass.** Spec 43 now names the missing tags (letters only:
+    labels carry the emoji). Run 3: Ann (M10) and Cy (C10) each miss the other for one tag both
+    liked, "camping" (`qa_7e96ad74`), and a fresh tag graph lacks it too (not a stale view). Both
+    offered it to each other (no offer failed); Ann's node had a storage stall 23:16:40–23:17:12
+    and her failed answers to Cy were later sent by the outbox. Likers come from incoming-row
+    senders and match exchanges, so neither side recorded the other. Suspects: an auto-reply whose
+    send failed is never recorded locally (`chatbot-reply-effects` `tryReply` returns before
+    `recordAnswer`), and `graph.answered` then skips it as answered. Spec 43 now also prints the
+    exchange records and incoming row for a missing tag; rerun to see them. Node logs on phones:
+    `files/node-data/node-stdio.log` (not logcat).
     **Fixed 2026-12-08:** an answer to my Talk no longer depends on the host's memory: the graph
     host keeps a note (`local/pending/answers`) before handing the `answer` event out, `graph.recordOutcome`
     clears it, and notes a restart left behind are handed out again 5 s after `graph.identity` (at most
