@@ -496,15 +496,21 @@ export async function forceJoinRoom(page: Page, roomId: string): Promise<void> {
   }, roomId);
   await refreshRoomMembership(page, roomId);
   await expect.poll(
-    () => page.evaluate(() => {
+    () => page.evaluate((expectedRoomId) => {
       const app = (window as any).__iinpublic_app?.getApp?.();
+      const mesh = app?.peerMeshService;
+      // The page's own mesh reports its room. The node's mesh (D10, `peer-host/client.ts`) has no room
+      // id to read: the app, chatroom and exchange ids below name the room, and the node must be running.
+      const meshRoom = typeof mesh?.getDiagnostics === 'function'
+        ? String(mesh.getDiagnostics()?.roomId || '')
+        : app?.peerHost?.state?.running ? expectedRoomId : '';
       return {
         app: String(app?.currentChatroomId || ''),
         chatroom: String(app?.chatroomService?.getCurrentChatroomId?.() || ''),
-        mesh: String(app?.peerMeshService?.getDiagnostics?.()?.roomId || ''),
+        mesh: meshRoom,
         exchange: String(app?.activeExchangeRoomController?.getActiveRoom?.()?.roomId || ''),
       };
-    }),
+    }, roomId),
     { timeout: 30_000, message: `native user should activate room ${roomId}` },
   ).toEqual({ app: roomId, chatroom: roomId, mesh: roomId, exchange: roomId });
 }

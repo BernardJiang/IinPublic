@@ -106,6 +106,20 @@ const post = (session: InspectorSession, method: string, params?: unknown): Prom
     else session.post(method, params, done);
   });
 
+/** A full garbage collection (debug routes): heap figures after it show what is really kept. */
+export async function collectGarbage(): Promise<boolean> {
+  const inspector = loadInspector();
+  if (!inspector) return false;
+  const session = new inspector.Session();
+  session.connect();
+  try {
+    await post(session, 'HeapProfiler.collectGarbage');
+    return true;
+  } finally {
+    session.disconnect();
+  }
+}
+
 /** Record `seconds` of activity; the profile is a Chrome DevTools `.cpuprofile` object. */
 export async function captureRuntimeWindow(seconds: number, withProfile: boolean): Promise<RuntimeWindowReport> {
   const countsBefore = new Map(requestCounts);

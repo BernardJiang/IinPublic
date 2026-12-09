@@ -196,6 +196,15 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   ~60 MB and burns the CPU on an idle phone (node profile, per-socket byte counts), then re-measure
   on the current build. Evidence: `docs/testing/android-transport-measurements.md`.
 
+- [ ] **OPEN-126 — Two phones on mobile data connect slowly or not at all (2026-12-09).** Since D10
+  the node (werift) makes the links. native-app/29 with both P30 and PH-1 on AT&T data: first Talk
+  2–94 s, 3 of 12 runs never delivered (October, WebView WebRTC: ~1 s). Fixed: TURN over TCP first,
+  so allocations are freed (the 64-port production relay had run out); a still-checking attempt
+  gets 15 s more. Open: relay ↔ relay pairs from werift stay `checking`; phones keep dialling
+  unreachable Nearby people (each a 10 s attempt); DMs take 6–8 s on mobile data (October 0.16 s).
+  Server option for the owner: widen coturn's relay range (49160–49223) and the firewall with it.
+  Details: `tests/e2e/native-app/29-android-cellular-talk-exchange.md`.
+
 - [ ] **OPEN-125 — The phone node's heap grows without end (2026-12-09).** The C10's node died of
   `FatalProcessOutOfMemory` four times on the night of 2026-12-06 (21:39, 22:12, 23:11, 00:34;
   Android dropbox `data_app_native_crash`, `node::OOMErrorHandler`); crashes are bugs (node lifetime
@@ -204,6 +213,10 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   every record in memory; each new session also replayed its pair's old frames. Done: expired
   frames are swept from Gun's memory every minute on every server Gun (`gun-signal-sweep.ts`) and
   dropped before hashing in the signaler; idle growth 35 → 52 became 36 → 49 MB, so more remains.
+  After a forced collection the heap still grows 34 → 47 MB in 28 min while Gun's records stay at
+  ~120, so the rest is outside Gun's records (WebRTC connections are the lead).
+  Idle CPU on 1.0.339 (15 min, spec 39): C10 285 s, FRD 302 s, M10 343 s (1.0.312: 354, 341,
+  563); P30 Wi-Fi traffic ~31/29 MB (was ~60 each way).
   `GET /api/debug/gun-memory` (loopback, non-production) counts Gun's records by shape. Next: find
   the other growing shapes, then measure a phone's heap over an idle hour.
 

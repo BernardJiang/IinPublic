@@ -215,6 +215,8 @@ type ChannelWirePayload = SignedChannelWirePayload | EncryptedChannelWirePayload
 
 /** Local/same-machine peers should connect well under this; longer waits usually mean a bug. */
 export const P2P_WEBRTC_CONNECT_TIMEOUT_MS = 10_000;
+/** Extra time, once, for an attempt whose ICE is still checking pairs when the timeout fires. */
+export const P2P_WEBRTC_CHECKING_GRACE_MS = 15_000;
 
 /**
  * After a connect attempt fails, don't retry a fresh full-length ICE/DTLS cycle for every
@@ -319,6 +321,32 @@ let cachedTurnServer: CachedTurnServer | null = null;
 const TURN_RETRY_AFTER_FAILURE_MS = 60_000;
 let turnUnavailableUntilMs = 0;
 
+/**
+ * TURN over TCP first. The phone node's WebRTC (werift) uses only the first TURN address; over UDP it
+ * waits out a lost allocation before trying TCP, and its close never releases an allocation, so each
+ * failed attempt held one of the server's relay ports for 10 minutes. The production relay has 64
+ * ports and logged "no available ports" 2,441 times in 6 hours (2026-12-09): two phones on mobile
+ * data, which meet only through a relay, then could not connect. Over TCP the server frees the
+ * allocation when the connection closes. Browsers gather every address at once; the order is moot.
+ */
+export function turnTcpFirst(urls: string[]): string[] {
+  const tcp = (url: string) => /[?&]transport=tcp\b/i.test(url) || /^turns:/i.test(url);
+  return [...urls.filter(tcp), ...urls.filter((url) => !tcp(url))];
+}
+
+/** `host`, `srflx`, `prflx` or `relay` from an ICE candidate line. */
+export function candidateType(line: string | undefined): string {
+  return /\btyp (\w+)/.exec(String(line ?? ''))?.[1] ?? 'unknown';
+}
+
+/** The kinds of ICE servers a connection has, e.g. `stun+turn(udp,tcp)`. */
+export function iceServerKinds(servers: RTCIceServer[] | undefined): string {
+  const urls = (servers ?? []).flatMap((server) => (Array.isArray(server.urls) ? server.urls : [server.urls]));
+  const stun = urls.some((url) => /^stuns?:/.test(String(url)));
+  const turn = urls.filter((url) => /^turns?:/.test(String(url))).map((url) => /transport=(\w+)/.exec(String(url))?.[1] ?? 'udp');
+  return [stun ? 'stun' : '', turn.length ? `turn(${turn.join(',')})` : ''].filter(Boolean).join('+');
+}
+
 async function fetchTurnServer(apiBase: string): Promise<{ server: RTCIceServer; ttlSeconds: number } | null> {
   try {
     const res = await boundedFetch(`${apiBase}/api/turn-credentials`, { cache: 'no-store' });
@@ -326,7 +354,7 @@ async function fetchTurnServer(apiBase: string): Promise<{ server: RTCIceServer;
     const body = (await res.json()) as { urls?: string[]; username?: string; credential?: string; ttl?: number };
     if (!Array.isArray(body.urls) || body.urls.length === 0 || !body.username || !body.credential) return null;
     return {
-      server: { urls: body.urls, username: body.username, credential: body.credential },
+      server: { urls: turnTcpFirst(body.urls), username: body.username, credential: body.credential },
       ttlSeconds: typeof body.ttl === 'number' && body.ttl > 0 ? body.ttl : 3600,
     };
   } catch {
@@ -520,6 +548,12 @@ export class P2PConversationSession {
    * under parallel E2E CPU load ("no mesh neighbors" flake).
    */
   private currentOfferId: string | null = null;
+  /** What the current connect attempt had to work with, logged when it times out (cellular links, 2026-12-09). */
+  private step(name: string): void {
+    this.attemptIce.steps.push(`${name} +${Date.now() - this.attemptIce.started}ms`);
+  }
+
+  private attemptIce = { servers: '', local: new Set<string>(), remote: new Set<string>(), sent: {} as Record<string, number>, received: {} as Record<string, number>, steps: [] as string[], started: 0 };
   private ledgerLocalSent = false;
   private ledgerRemoteReceived = false;
   private ledgerReady = false;
@@ -909,6 +943,7 @@ export class P2PConversationSession {
   }
 
   private async postSignal(kind: PostSignalingBody['kind'], payload: SignalPayload): Promise<void> {
+    this.attemptIce.sent[kind] = (this.attemptIce.sent[kind] ?? 0) + 1;
     if (!this.config.localPair) throw new Error('P2P signaling requires a SEA signing pair');
     const signalCiphertext = encodeSignalingPayload(payload);
     const proof = await createSignedP2PEnvelopeProof({
@@ -975,15 +1010,32 @@ export class P2PConversationSession {
         else resolve();
       };
       const cancel = (error = new Error('WebRTC connection replaced')) => finish(error);
-      const timer = setTimeout(() => {
+      let graceGiven = false;
+      const onTimeout = () => {
         if (this._state !== 'connected') {
+          const ice = this.attemptIce;
+          // Both descriptions applied and ICE still checking pairs: this attempt is getting there.
+          // Two phones on mobile data reach each other only through the TURN relay, and the answer
+          // alone can take 2–6 s to arrive (the phone node's WebRTC gathers every candidate first),
+          // so their checks were cut off at 10 s on every attempt and both sides restarted out of
+          // step: a first Talk took up to 94 s, or never arrived (native-app/29, 2026-12-09).
+          if (!graceGiven && this.pc?.iceConnectionState === 'checking' && this.pc.signalingState === 'stable') {
+            graceGiven = true;
+            this.step('still checking');
+            timer = setTimeout(onTimeout, P2P_WEBRTC_CHECKING_GRACE_MS);
+            (timer as { unref?: () => void }).unref?.();
+            return;
+          }
+          const counts = (map: Record<string, number>) => Object.entries(map).map(([kind, n]) => `${kind} ${n}`).join(', ') || 'nothing';
+          console.info(`[p2p] ${this.config.conversationId.slice(-8)} connect attempt timed out (${this.config.isInitiator ? 'offering' : 'answering'} side): ice servers ${ice.servers || 'none'}, local candidates ${[...ice.local].join('/') || 'none'}, remote candidates ${[...ice.remote].join('/') || 'none'}; sent ${counts(ice.sent)}; received ${counts(ice.received)}; steps ${ice.steps.join(', ') || 'none'} (ice ${this.pc?.iceConnectionState ?? 'no connection'}, signaling ${this.pc?.signalingState ?? '-'})`);
           finish(new Error('WebRTC connection timeout'));
           this.setState('failed');
           // Free the leaked RTCPeerConnection now; otherwise failed attempts pile up against
           // Chromium's per-renderer connection cap (see closeTransport).
           this.closeTransport();
         }
-      }, timeoutMs);
+      };
+      let timer = setTimeout(onTimeout, timeoutMs);
       (timer as { unref?: () => void }).unref?.();
       this.cancelConnectAttempt = cancel;
 
@@ -1139,9 +1191,11 @@ export class P2PConversationSession {
     const iceConfig = this.iceConfigOverride ?? { iceServers: await resolveIceServers(this.config.apiBase) };
     if (generation !== this.transportGeneration) return;
     const pc = this.pc = new RTCPeerConnection(iceConfig);
+    this.attemptIce = { servers: iceServerKinds(iceConfig.iceServers), local: new Set(), remote: new Set(), sent: {}, received: {}, steps: [], started: Date.now() };
     pc.onicecandidate = (event) => {
       if (this.pc !== pc) return;
       if (!event.candidate) return;
+      this.attemptIce.local.add(candidateType(event.candidate.candidate));
       void this.postSignal('ice-candidate', {
         type: 'ice',
         candidate: event.candidate.toJSON(),
@@ -1181,6 +1235,8 @@ export class P2PConversationSession {
       this.config.localPub,
       async (_envelope, payload) => {
         if (this.pc !== pc) return;
+        const kind = String((payload as SignalPayload)?.type ?? 'unknown');
+        this.attemptIce.received[kind] = (this.attemptIce.received[kind] ?? 0) + 1;
         // A signal this connection cannot take fails only itself: the attempt's timeout and the
         // next dial recover, where a throw here went unhandled.
         await this.handleRemoteSignal(payload as SignalPayload)
@@ -1194,8 +1250,10 @@ export class P2PConversationSession {
       this.makingOffer = true;
       const offerId = this.currentOfferId = `offer_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
       const offer = await pc.createOffer();
+      this.step('offer made');
       if (this.pc !== pc) return;
       await pc.setLocalDescription(offer);
+      this.step('offer set');
       if (this.pc !== pc) return;
       await this.postSignal('offer', { type: 'offer', sdp: offer, offerId });
       if (this.pc === pc) this.makingOffer = false;
@@ -1782,14 +1840,17 @@ export class P2PConversationSession {
       const offerId = this.currentOfferId;
       const isCurrent = () => this.pc === pc && this.currentOfferId === offerId;
       await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+      this.step('remote offer set');
       if (!isCurrent()) return;
       this.remoteDescriptionSet = true;
       const early = this.pendingRemoteIce.splice(0).filter((entry) => !entry.offerId || !offerId || entry.offerId === offerId);
       for (const entry of early) await pc.addIceCandidate(new RTCIceCandidate(entry.candidate)).catch(() => undefined);
       if (!isCurrent()) return;
       const answer = await pc.createAnswer();
+      this.step('answer made');
       if (!isCurrent()) return;
       await pc.setLocalDescription(answer);
+      this.step('answer set');
       if (!isCurrent()) return;
       await this.postSignal('answer', {
         type: 'answer',
@@ -1804,6 +1865,7 @@ export class P2PConversationSession {
       if (this.config.isInitiator && !this.remoteDescriptionSet) {
         const pc = this.pc;
         await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+        this.step('remote answer set');
         if (this.pc !== pc) return;
         this.remoteDescriptionSet = true;
       }
@@ -1813,6 +1875,7 @@ export class P2PConversationSession {
       if (payload.offerId && this.currentOfferId && payload.offerId !== this.currentOfferId) return;
       const droppedPrefix = debugDroppedRemoteCandidatePrefix();
       if (droppedPrefix && isDroppedHostCandidate(payload.candidate, droppedPrefix)) return;
+      this.attemptIce.remote.add(candidateType((payload.candidate as { candidate?: string })?.candidate));
       if (!this.config.isInitiator && !this.remoteDescriptionSet) {
         if (this.pendingRemoteIce.length < 64) {
           this.pendingRemoteIce.push({ ...(payload.offerId ? { offerId: payload.offerId } : {}), candidate: payload.candidate });

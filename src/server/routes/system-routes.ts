@@ -83,7 +83,7 @@ import { NearbyV3Hub } from '../services/nearby-v3-hub';
 import { NearbyAttestor } from '../services/nearby-attestor';
 import { NearbyKnockMailbox } from '../services/nearby-knock-mailbox';
 import { hubNearbyV3Config, registerNearbyV3Routes } from './nearby-v3-routes';
-import { captureHeapGrowth, captureRuntimeWindow, soulShape } from '../services/runtime-profiler';
+import { captureHeapGrowth, captureRuntimeWindow, collectGarbage, soulShape } from '../services/runtime-profiler';
 import { getStorageStress, startStorageStress } from '../services/storage-stress';
 import { isActiveRoomSort, summarizeActiveRooms } from '../../shared/active-rooms';
 import { isPlaceRoomId } from '../../shared/place-rooms';
@@ -1228,7 +1228,7 @@ export function registerSystemRoutes(
 
     // What Gun keeps in memory, by record shape (loopback-only): Gun never forgets a record, so a
     // shape whose count only grows on an idle node is a leak (OOM on a C10 node, 2026-12-06).
-    app.get('/api/debug/gun-memory', (req, res) => {
+    app.get('/api/debug/gun-memory', async (req, res) => {
       const remoteAddress = String(req.socket.remoteAddress || '');
       if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remoteAddress)) {
         res.status(403).json({ error: 'gun memory is loopback-only' });
@@ -1247,7 +1247,10 @@ export function registerSystemRoutes(
           .map(([shape, row]) => ({ shape, ...row }));
       };
       const root = (gun as any)?._;
+      // `?gc=1`: after a full collection, so garbage not yet collected does not read as growth.
+      const collected = req.query.gc === '1' ? await collectGarbage().catch(() => false) : false;
       res.json({
+        collected,
         graph: Object.keys(root?.graph ?? {}).length,
         next: Object.keys(root?.next ?? {}).length,
         byShape: count(root?.graph),
