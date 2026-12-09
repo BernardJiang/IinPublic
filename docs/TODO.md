@@ -13,13 +13,13 @@ reliability, performance, privacy or release-readiness need. Run the Android ava
 before physical-device work. When work is completed, move its outcome and verification evidence to
 `docs/completed.md` and do not reuse its issue ID.
 
-## Current status (2026-12-08)
+## Current status (2026-12-09)
 
 - **Release:** 1.0.286 is live — deployed to iinpublic.com, tagged `release-v1` (32974e1c), and in
   Google Play Closed testing (Alpha). Play Console counts 12 testers opted in for 9 days in a row
   (2026-12-08); the earliest "Apply for production" is about 2026-12-14. Tag, deploy, Play or APK
-  upload stay gated on the owner's word. The current build is 1.0.333 on `dev.claude` (pushed),
-  with `dev.codex` merged in (fast-forward to 95e952f0, 2026-12-08).
+  upload stay gated on the owner's word. The current build is 1.0.338 on `dev.claude` (local, not
+  pushed), with `dev.codex` merged in (fast-forward to 95e952f0, 2026-12-08).
 - **Main work: the phone's node owns the mesh (D10, below).** Since 2026-12-06 the Android node runs
   the peer host, Nearby, unattended Talk answers, DM links, shared-file serving, Helia and mailbox
   posts; the GUI is its client (`docs/architecture/android-unattended-talk-design.md`). The phone
@@ -28,14 +28,13 @@ before physical-device work. When work is completed, move its outcome and verifi
 - **Architecture follow-on complete:** device core (OPEN-91), device graph (OPEN-106), signed event
   chain, trimming and the four tabs from the log (OPEN-108..110) remain closed. OPEN-104 is complete.
 - **Next release, website APK (OPEN-115):** use Play's signed universal APK via `npm run release:website-apk` after the bundle upload.
-- **Health:** after the 2026-12-08 dev.codex merge, type check, lint and all unit tests pass (4,301;
-  the merge's three failures fixed: size budgets met by moving the group-send report text to
-  `broadcast-group-report.ts`, and the Chinese "send Talk to group" label expectation updated).
+- **Health:** 2026-12-09: type check, lint and all unit tests pass (4,320). Four-phone starter tags
+  (native-app/43) pass 6 of 6 on 1.0.338.
   Phone path on 2026-12-06: 35 passed, shards 614/732/641 s. Last clean `test:all`: 2026-11-29/30
   (~21.5 min).
-- **Recommended maintenance order:** finish D10 (the stuck four-phone starter-tag case, answers
-  across a node restart); OPEN-124 idle cost;
-  continue OPEN-121 speed; watch OPEN-99.
+- **Recommended maintenance order:** the phone node's memory leak (OPEN-125); OPEN-124 idle cost;
+  the rest of D10 (storage stall under load, slow reopen, real-phone alert check); continue
+  OPEN-121 speed.
 
 ## Existing behavior: bug fixes, maintenance and architecture
 
@@ -140,9 +139,24 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     clears it, and notes a restart left behind are handed out again 5 s after `graph.identity` (at most
     3 times; a decided one is dropped). Unit `graph-host-pending-answers` (4); phone-path 02, 05, 16,
     27, 28, 29 pass.
-    **Open:** the stuck starter-tag case above; the storage stall
-    under load is not understood, so a flush faster than 1 s stays unsafe; reopen → conversation is
-    ~18 s (P30), ~48 s cold on the FRD.
+    **Fixed 2026-12-09 (stuck starter-tag case):** two storage-stall losses, each leaving a tag both
+    people like one-sided. (1) My answer's write into the graph (`recordHistory`, app-answers.ts)
+    failed and was only logged: my chatbot never learnt it, so it never answered the other copy,
+    and my own copy was not offered ("exchanged"); now written again (5 s … 2 min, newest record
+    per Talk only). (2) An auto-reply whose submit threw is tried again (chatbot-reply-effects.ts).
+    Spec 43 names the missing tags, prints the exchange state and saves every node log before
+    teardown. 1.0.336: 3/5 pass; 1.0.337 (fix 2): 4/6; 1.0.338 (fix 1): **6/6**, settled 4–34 s
+    (one pair 87 s, recovered by the retry).
+    **Storage stall (2026-12-09):** the node was overloaded, not failing: writes average 3–6 s on
+    the phones (1.5–2 s locally, bounded by the 1 s flush). Done: no node lookups for the starter
+    source (a 404 costing ~1.4 s every 2 s during the burst); radisk files kept to 256 KB (radisk
+    rewrites every file a flush touches, whole; was 1 MB); core-timing names the collection and
+    key written (`collection.upsert:myTalks` ~59 per 30 s in the burst). Not yet measured on phones.
+    **D10 tests (2026-12-09):** phone-path 30 (chatbot off: the node keeps the Talk, no answer, the
+    reopened app has it); the unattended journey checks the kept question is in the reopened app and
+    the waiting count drops to 0.
+    **Open:** the storage stall's size on phones after the two load fixes; reopen → conversation is
+    ~18 s (P30), ~48 s cold on the FRD; the waiting-question alert on a real phone.
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
     auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must
     not generate that alert. Recognized auto-answered legacy Talks, responses and discarded/blocked
@@ -181,6 +195,17 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   elsewhere. A leaked-polling-loop theory was checked and was wrong. Next: find what moves the
   ~60 MB and burns the CPU on an idle phone (node profile, per-socket byte counts), then re-measure
   on the current build. Evidence: `docs/testing/android-transport-measurements.md`.
+
+- [ ] **OPEN-125 — The phone node's heap grows without end (2026-12-09).** The C10's node died of
+  `FatalProcessOutOfMemory` four times on the night of 2026-12-06 (21:39, 22:12, 23:11, 00:34;
+  Android dropbox `data_app_native_crash`, `node::OOMErrorHandler`); crashes are bugs (node lifetime
+  decision). Locally, two idle phone nodes grow 35 → 52 MB in 40 min and never level off. First
+  cause found: WebRTC signaling frames (`p2p-signal/<pair>/<nonce>`) are never removed and Gun keeps
+  every record in memory; each new session also replayed its pair's old frames. Done: expired
+  frames are swept from Gun's memory every minute on every server Gun (`gun-signal-sweep.ts`) and
+  dropped before hashing in the signaler; idle growth 35 → 52 became 36 → 49 MB, so more remains.
+  `GET /api/debug/gun-memory` (loopback, non-production) counts Gun's records by shape. Next: find
+  the other growing shapes, then measure a phone's heap over an idle hour.
 
 - [ ] **Architecture reliability follow-on (2026-11-29).** Implement and qualify the promoted
   baseline, durable recovery, internal delivery-state and selective boundary work in
@@ -475,42 +500,6 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     conversation), finger swipes through CDP touch on the WebView. Passed.
   Found on the way: a toast over the top Talks row takes the finger's touch, so a swipe there does
   nothing until it fades (the journey waits it out, as a person would).
-
-- [ ] **OPEN-99 — PH-1 Bluetooth crash loop during the walk (2026-10-31).** From 13:08:45 the
-  stack aborted every ~4 s (`startup_timer_expired`, then the Bluetooth HAL) until a reboot; no
-  crash in the 30 minutes after it. Storage was fine (72% free). IinPublic's involvement is
-  unknown: the planned force-stop test was not run before the reboot. Treat as an observation
-  unless it recurs with a BLE-using Always mode.
-  **2026-11-25 (debug 1.0.289, PH-1 back on USB):** no Bluetooth abort on the PH-1 in 3 × native-app/43
-  on four phones and a 30-min screen-off soak (crash buffer empty, 146k logcat lines). The soak did
-  not load its radio much: offline, the PH-1 advertised once and stopped; only the P30 advertised
-  throughout, restarting its advertiser 26 times in 31 min (a new payload per id rotation). New
-  evidence: the C10's own Bluetooth stack (`com.android.bluetooth`) aborted 6 times 11-16..11-24
-  on vendor-HAL assertions (`LE_CREATE_CONNECTION_CANCEL` ×2, `LE_ENERGY_INFO`,
-  `LE_SET_EXTENDED_ADVERTISING_ENABLE` ×2 — "is the HAL sending commands, but not handling the
-  events"). IinPublic opens no LE connections; whether its advertiser restarts reach those HALs is
-  unproven. Possible hardening: change the advertised data in place (`AdvertisingSet
-  .setAdvertisingData`, API 26+) instead of stop/start per rotation.
-  **Hardening (debug 1.0.291):** on Android 8+ the presence beacon is one advertising
-  set (`BlePresenceAdvertisingSet.kt`, loaded by name for Android 7's verifier) whose data is
-  replaced in place; a refused update starts it over; Android 7 keeps the old path. Same air
-  format (legacy, non-connectable, ~250 ms, medium power). Phones, offline 20 min: P30 and PH-1
-  each 1 advertise start and 2 in-place updates (two 15-min id rotations), each saw the other's
-  current id within 3 s and both earlier ids; no Bluetooth crash. Diagnostics now report
-  `bleAdvertise.updates` / `inPlace`. The C10 and FRD start no beacon offline, by design: the C10
-  had no Nearby-devices permission after the spec's data reset, and the FRD (Android 7) cannot join
-  a group by credential, which the beacon requires. Keep OPEN-99 open as an observation; close it if
-  no PH-1/C10 Bluetooth abort appears in later runs.
-  **2026-11-26 (debug 1.0.292):** no Bluetooth abort on the C10 or PH-1 (crash buffers cleared
-  before, empty after) across native-app/43 on P30, C10, FRD and PH-1, after a P30 + C10 release
-  smoke.
-  **2026-11-29 inspection:** C10 crash buffer contains a Bluetooth stack abort on 2026-11-28 at
-  21:07:48, the same vendor HAL `LE_SET_EXTENDED_ADVERTISING_ENABLE` assertion. The circumstances
-  and IinPublic's involvement are unknown; the PH-1 buffer contained no Bluetooth abort in the
-  inspected entries. Continue monitoring rather than close this observation.
-  **2026-11-30 inspection:** another C10 Bluetooth stack abort at 10:22:06 (`Done waiting for debug
-  information after HCI timeout (LE_CREATE_CONNECTION_CANCEL)`); IinPublic 1.0.293 installed, not
-  running at inspection, so whether it ran at 10:22 is unknown. P30 and FRD crash buffers: none.
 
 ### Paused maintenance and architectural work
 

@@ -17,6 +17,7 @@ import { resolveEmbeddedNodeConfig } from '../../shared/embedded-node-config';
 import { CONFIG } from '../../shared/config';
 import { installTransientSignalStoreFilter } from '../services/transient-signal-store-filter';
 import { installGunWireCounter, requestCounter } from '../services/runtime-profiler';
+import { startSignalSweep } from '../services/gun-signal-sweep';
 import { installGunConsoleGuard } from './gun-console-guard';
 
 /** Origin the browser's MapLibre client fetches style/tile data from (chatroom map view).
@@ -360,6 +361,8 @@ export function attachGun(server: HttpServer): any {
       ? { peers: upstreamHubPeers, axe: false, multicast: false }
       : {}),
   });
+  // Expired WebRTC signaling frames leave Gun's memory (they piled up for good: OOM on phones).
+  startSignalSweep(gun, (message) => logger.info(message));
   logger.info(
     {
       radisk: embedded.enabled ? true : !isolatedGun,

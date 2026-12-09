@@ -1,6 +1,15 @@
 # IinPublic Completed Work
 
-Last updated: 2026-12-08
+Last updated: 2026-12-09
+
+## 2026-12-09 — OPEN-99 closed: no Bluetooth abort since the in-place beacon
+
+OPEN-99 (PH-1 Bluetooth crash loop during the 2026-10-31 walk) was kept open as an observation, to
+close if no PH-1 or C10 Bluetooth abort appeared in later runs. The beacon has been one advertising
+set updated in place since debug 1.0.291. On 2026-12-09 neither phone had a Bluetooth abort since
+2026-11-30: both crash buffers were empty, and the C10's dropbox (up 10 days) held no Bluetooth
+tombstone, only app crashes (now OPEN-125). IinPublic's part in the October loop stays unknown;
+reopen if a Bluetooth abort recurs with a BLE-using Always mode.
 
 ## 2026-12-08 — D10 finished steps: the phone's node owns DMs, files, matches and mailbox posts
 

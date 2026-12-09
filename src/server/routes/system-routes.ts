@@ -83,7 +83,7 @@ import { NearbyV3Hub } from '../services/nearby-v3-hub';
 import { NearbyAttestor } from '../services/nearby-attestor';
 import { NearbyKnockMailbox } from '../services/nearby-knock-mailbox';
 import { hubNearbyV3Config, registerNearbyV3Routes } from './nearby-v3-routes';
-import { captureHeapGrowth, captureRuntimeWindow } from '../services/runtime-profiler';
+import { captureHeapGrowth, captureRuntimeWindow, soulShape } from '../services/runtime-profiler';
 import { getStorageStress, startStorageStress } from '../services/storage-stress';
 import { isActiveRoomSort, summarizeActiveRooms } from '../../shared/active-rooms';
 import { isPlaceRoomId } from '../../shared/place-rooms';
@@ -1224,6 +1224,36 @@ export function registerSystemRoutes(
       void captureHeapGrowth(seconds)
         .then((report) => res.json(report))
         .catch((error) => res.status(500).json({ error: (error as Error).message }));
+    });
+
+    // What Gun keeps in memory, by record shape (loopback-only): Gun never forgets a record, so a
+    // shape whose count only grows on an idle node is a leak (OOM on a C10 node, 2026-12-06).
+    app.get('/api/debug/gun-memory', (req, res) => {
+      const remoteAddress = String(req.socket.remoteAddress || '');
+      if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remoteAddress)) {
+        res.status(403).json({ error: 'gun memory is loopback-only' });
+        return;
+      }
+      const count = (map: Record<string, unknown> | undefined) => {
+        const shapes = new Map<string, { records: number; fields: number }>();
+        for (const [soul, node] of Object.entries(map ?? {})) {
+          const shape = soulShape(soul);
+          const row = shapes.get(shape) ?? { records: 0, fields: 0 };
+          row.records += 1;
+          row.fields += node && typeof node === 'object' ? Object.keys(node).length : 0;
+          shapes.set(shape, row);
+        }
+        return [...shapes].sort((a, b) => b[1].records - a[1].records).slice(0, Number(req.query.top) || 25)
+          .map(([shape, row]) => ({ shape, ...row }));
+      };
+      const root = (gun as any)?._;
+      res.json({
+        graph: Object.keys(root?.graph ?? {}).length,
+        next: Object.keys(root?.next ?? {}).length,
+        byShape: count(root?.graph),
+        chainsByShape: count(root?.next),
+        heapUsed: process.memoryUsage().heapUsed,
+      });
     });
 
     // OPEN-106: Gun + Radisk storage stress on this device's own disk, in a separate Gun instance

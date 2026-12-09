@@ -1,4 +1,5 @@
 import {
+  SIGNALING_TTL_SECONDS,
   verifySignedP2PEnvelopeProof,
   p2pSignalingSigningPayload,
   type P2PSignalingEnvelope,
@@ -89,6 +90,10 @@ export async function handleSignalingFrame(
   }
   const nonceKey = `${senderPeerId}:${nonce}`;
   if (nonces.has(nonceKey)) return;
+  // A frame past its lifetime is rejected by verification anyway: drop it before the hashing.
+  // Every new session replays its pair's old frames through `.map().on()` (CPU grew with uptime).
+  const signedAt = new Date(timestamp).getTime();
+  if (!Number.isFinite(signedAt) || Math.abs(Date.now() - signedAt) > SIGNALING_TTL_SECONDS * 1000) return;
 
   const envelope: P2PSignalingEnvelope = {
     version: 1,
