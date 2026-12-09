@@ -1135,7 +1135,7 @@ export class IinPublicApp {
         } else if (event.type === 'triggered') {
           console.log('🤖 Chatbot auto-reply triggered', event);
         } else {
-          console.log(`🤖 Chatbot auto-reply skipped: ${event.reason}`, event);
+          console.log(`🤖 Chatbot auto-reply ${event.type === 'skipped' ? `skipped: ${event.reason}` : event.type}`, event);
         }
       },
       onFailure: (error) => console.warn('🤖 Chatbot auto-reply failed:', error),
