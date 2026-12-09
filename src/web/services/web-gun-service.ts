@@ -219,6 +219,16 @@ export function deriveBackendApiBaseFromLocation(protocol: string, hostname: str
   return `${protocol}//${hostname}${port ? `:${port}` : ''}`;
 }
 
+/** The hub API as this page sees it (outside a page: the local default, as the node uses). */
+export function pageBackendApiBase(): string {
+  if (typeof window === 'undefined') {
+    const envPort = typeof process !== 'undefined' && process.env?.PORT ? parseInt(process.env.PORT, 10) : 8080;
+    return `https://127.0.0.1:${Number.isFinite(envPort) ? envPort : 8080}`;
+  }
+  const { hostname, protocol, port } = window.location;
+  return deriveBackendApiBaseFromLocation(protocol, hostname, port);
+}
+
 export function deriveGunHubUrlFromLocation(protocol: string, hostname: string, port: string): string {
   const webPort = Number(port);
   if (isDevE2EWebPort(webPort)) {

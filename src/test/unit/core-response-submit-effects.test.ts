@@ -97,6 +97,26 @@ describe('ResponseSubmitEffects', () => {
     });
   });
 
+  it('shows the match before the answer is sent or the conversation saved', async () => {
+    let sendDone!: () => void;
+    let saveDone!: (id: string) => void;
+    const host = ports({
+      conversationIdFor: (me, other) => `pair-${[me, other].sort().join('-')}`,
+      sendGraphAnswer: jest.fn(() => new Promise<{ sent: boolean }>((resolve) => { sendDone = () => resolve({ sent: true }); })),
+      createConversation: jest.fn(() => new Promise<string>((resolve) => { saveDone = resolve; })),
+    });
+    const submitted = new ResponseSubmitEffects(host).submit(params());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(host.upsertConversation).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'pair-ann-bob', otherUserId: 'ann' }));
+    expect(host.setMemberMatched).toHaveBeenCalledWith('ann');
+    expect(host.createConversation).toHaveBeenCalled();
+    saveDone('pair-ann-bob');
+    sendDone();
+    await expect(submitted).resolves.toBe('match');
+    expect(host.upsertConversation).toHaveBeenCalledTimes(1);
+    expect(host.recordMatchLedger).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'pair-ann-bob' }));
+  });
+
   it('commits before graph delivery, records the exchange before release, then creates a match', async () => {
     const order: string[] = [];
     const releaseLine = jest.fn(() => order.push('release'));

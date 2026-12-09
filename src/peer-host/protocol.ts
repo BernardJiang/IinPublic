@@ -11,6 +11,7 @@ import type { NearbyV3Config } from '../shared/nearby-v3-config';
 import type { NearbyAttestorKey } from '../shared/nearby-v3-attestation';
 import type { PublicLocation } from '../shared/public-location';
 import type { UnattendedPolicy } from './unattended-talks';
+import type { DmCall, DmConnection } from './dm-host';
 
 export const PEER_HOST_CAPABILITY = 'peerHost';
 
@@ -32,6 +33,17 @@ export type PeerHostSettings = {
   unattended?: UnattendedPolicy;
   /** Attestors whose Nearby beacons this app trusts (from the signed manifest). */
   pinnedAttestorKeys?: NearbyAttestorKey[];
+  /**
+   * The node switch (owner 2026-12-07): false = stop using the network once no window shows the
+   * app; the node always runs while one does. Absent = on.
+   */
+  background?: boolean;
+  /** The networks the node may use (Settings → Network); absent = allowed. */
+  networks?: { cellular?: boolean; wifi?: boolean };
+  /** The window is hidden (the app left the screen) though its page may still run. */
+  windowHidden?: boolean;
+  /** My contacts' pinned signing keys (user id → pub), checked on each link's handshake. */
+  pinnedIdentities?: Record<string, string>;
 };
 
 /** The mirror the GUI reads synchronously; sent with every `peer.events` answer. */
@@ -50,6 +62,10 @@ export type PeerHostState = {
     diagnostics: Record<string, unknown>;
   };
   forwardingDiagnostics?: unknown;
+  /** The node switch is off and no window shows the app: no links, no network until it does. */
+  networkPaused?: boolean;
+  /** My DM links by conversation id (state and handshake), when the node owns them. */
+  dm?: Record<string, DmConnection>;
 };
 
 /** Mesh and Nearby operations the GUI may ask for, by name (`peer.call`). */
@@ -80,7 +96,9 @@ export type PeerHostCall =
   | { method: 'testMeshDiagnostics'; args: [] }
   | { method: 'nearbyHubStats'; args: [bounds?: NearbyStatsBounds] }
   | { method: 'nearbyMeetNewPeople'; args: [] }
-  | { method: 'nearbyBackToFirstGroup'; args: [] };
+  | { method: 'nearbyBackToFirstGroup'; args: [] }
+  /** Direct messages: the node owns the links (owner direction 2026-12-07). */
+  | DmCall;
 
 export type PeerHostRequest =
   | { name: 'peer.start'; identity: PeerHostIdentity; settings: PeerHostSettings }

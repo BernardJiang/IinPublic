@@ -11,6 +11,7 @@ import type { ProtocolManifestController } from '../shared/protocol-manifest-con
 import type { PeerHostEvent, PeerHostIdentity, PeerHostNearbyOptions, PeerHostTestHooks } from './peer-host';
 import type { NearbyStatsBounds, PeerHostCall, PeerHostEventsAnswer, PeerHostSettings, PeerHostState } from './protocol';
 import type { FetchNearbyV3Hub } from '../web/services/nearby-v3-runtime';
+import type { DmCall, DmConnection, DmHostEvent, GuiCallEvent } from './dm-host';
 
 type RoomMember = { userId: string; stageName?: string; pub?: string; epoch?: string };
 
@@ -81,14 +82,29 @@ export type RemotePeerHostPorts = {
   log?: (message: string) => void;
 };
 
+/** What the window's DM client uses of the node's DM links. */
+export interface DmNodePort {
+  dmCall<T = unknown>(call: DmCall): Promise<T>;
+  /** DM events and the node's questions; those that came before a listener are kept for it. */
+  onDm(listener: (event: DmHostEvent | GuiCallEvent) => void): () => void;
+  dmConnections(): Record<string, DmConnection>;
+}
+
+const isDmEvent = (event: PeerHostEvent): event is DmHostEvent | GuiCallEvent =>
+  event.type === 'gui-call' || event.type.startsWith('dm-');
+/** DM events kept for a listener that is not there yet (a page still starting). */
+const MAX_HELD_DM_EVENTS = 2_000;
+
 const EVENTS_WAIT_MS = 20_000;
 const SETTINGS_PUSH_MS = 5_000;
 const EMPTY_STATE: PeerHostState = {
   running: false, neighbors: {}, roomMemberIds: [], liveNeighborIds: [], openLinks: [], personalReady: false, nearby: null,
 };
 
-export class RemotePeerHost implements PeerHostClient {
+export class RemotePeerHost implements PeerHostClient, DmNodePort {
   readonly where = 'remote' as const;
+  private readonly dmListeners = new Set<(event: DmHostEvent | GuiCallEvent) => void>();
+  private heldDmEvents: Array<DmHostEvent | GuiCallEvent> = [];
   readonly mesh: PeerMeshPort;
   readonly graph: GraphLinksPort;
   private state: PeerHostState = EMPTY_STATE;
@@ -228,6 +244,32 @@ export class RemotePeerHost implements PeerHostClient {
     };
   }
 
+  async dmCall<T = unknown>(call: DmCall): Promise<T> {
+    await this.ready();
+    return this.call<T>(call as PeerHostCall);
+  }
+
+  onDm(listener: (event: DmHostEvent | GuiCallEvent) => void): () => void {
+    this.dmListeners.add(listener);
+    const held = this.heldDmEvents;
+    this.heldDmEvents = [];
+    for (const event of held) this.dispatchDm(event);
+    return () => { this.dmListeners.delete(listener); };
+  }
+
+  dmConnections(): Record<string, DmConnection> { return this.state.dm ?? {}; }
+
+  private dispatchDm(event: DmHostEvent | GuiCallEvent): void {
+    if (!this.dmListeners.size) {
+      this.heldDmEvents.push(event);
+      if (this.heldDmEvents.length > MAX_HELD_DM_EVENTS) this.heldDmEvents.shift();
+      return;
+    }
+    for (const listener of this.dmListeners) {
+      try { listener(event); } catch (error) { this.log(`[peer-host] ${event.type} failed: ${String(error)}`); }
+    }
+  }
+
   /** The node's last reported state (diagnostics, tests). */
   snapshot(): PeerHostState { return this.state; }
 
@@ -281,6 +323,7 @@ export class RemotePeerHost implements PeerHostClient {
           this.state = answer.state ?? this.state;
           // Events queued before this page started (a reload) are delivered once too.
           for (const event of answer.events ?? []) {
+            if (isDmEvent(event)) { this.dispatchDm(event); continue; }
             try { this.ports.emit(event); } catch (error) { this.log(`[peer-host] event ${event.type} failed: ${String(error)}`); }
           }
           this.ack = answer.seq;

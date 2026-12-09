@@ -132,6 +132,22 @@ describe('ResponseIngestEffects', () => {
     expect(order).toEqual(['upsert', 'share', 'matched', 'notify']);
   });
 
+  it('shows the conversation row before the conversation is saved', async () => {
+    let saveDone!: (id: string) => void;
+    const host = ports({
+      conversationIdFor: (me, other) => `pair-${[me, other].sort().join('-')}`,
+      createConversation: jest.fn(() => new Promise<string>((resolve) => { saveDone = resolve; })),
+    });
+    const ingested = new ResponseIngestEffects(host).ingest(payload(), { answers: yes, responderName: 'Bobby' });
+    for (let i = 0; i < 20 && !(host.createConversation as jest.Mock).mock.calls.length; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(host.upsertConversation).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'pair-ann-bob', otherUserId: 'bob' }));
+    expect(host.shareAttachments).not.toHaveBeenCalled();
+    saveDone('pair-ann-bob');
+    await expect(ingested).resolves.toBe('match');
+    expect(host.upsertConversation).toHaveBeenCalledTimes(1);
+    expect(host.shareAttachments).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'pair-ann-bob' }));
+  });
+
   it('records a first mismatch without creating a conversation', async () => {
     const host = ports({
       decrypt: jest.fn(async () => ({ answers: no, responderName: 'Bob', isChatbotResponse: false })),

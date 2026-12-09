@@ -85,15 +85,39 @@ async function toBytes(value: unknown): Promise<Uint8Array> {
  * bootstrap peers, DHT only when enabled) and none of the desktop defaults that need native code
  * (WebRTC), open the router (UPnP) or ask third parties for routing (delegated HTTP, gateways).
  */
+/** Node's own ESM `import()`, which tsc's CommonJS output would otherwise turn into `require()`. */
+const nativeImport = new Function('specifier', 'return import(specifier)') as (specifier: string) => Promise<any>;
+
+/**
+ * A module as bundled (esbuild packs these into the phone's node at build time), or from
+ * node_modules as ESM. The unbundled server build compiles `import()` to `require()`, and Node 22+
+ * then takes a package's `module-sync` export, which some (blockstore-fs, datastore-fs) point at a
+ * `src/index.js` they do not ship, or finds no `require` export at all (ESM-only packages): a
+ * resolution failure there means "load it as ESM instead".
+ */
+async function esm<T>(specifier: string, bundled: () => Promise<T>): Promise<T> {
+  try {
+    return await bundled();
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+    if (code !== 'MODULE_NOT_FOUND' && code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED' && code !== 'ERR_REQUIRE_ESM') throw error;
+    return nativeImport(specifier) as Promise<T>;
+  }
+}
+
 export async function createNodeHelia(dir: string, discovery: ContentDiscovery): Promise<ContentNode> {
   // `@helia/utils`' Helia, not the `helia` package: that one's defaults load desktop modules
   // (UPnP, WebRTC) whose `import.meta.url` breaks in the node's CJS bundle.
   const [{ Helia }, { bitswap }, { libp2pRouting }, { FsBlockstore }, { FsDatastore }, { createLibp2p }, { tcp }, { webSockets },
     { noise }, { yamux }, { identify }, { ping }, { mdns }, { bootstrap }, { kadDHT }] = await Promise.all([
-    import('@helia/utils'), import('@helia/block-brokers'), import('@helia/routers'), import('blockstore-fs'), import('datastore-fs'),
-    import('libp2p'), import('@libp2p/tcp'), import('@libp2p/websockets'), import('@chainsafe/libp2p-noise'),
-    import('@chainsafe/libp2p-yamux'), import('@libp2p/identify'), import('@libp2p/ping'), import('@libp2p/mdns'),
-    import('@libp2p/bootstrap'), import('@libp2p/kad-dht'),
+    esm('@helia/utils', () => import('@helia/utils')), esm('@helia/block-brokers', () => import('@helia/block-brokers')),
+    esm('@helia/routers', () => import('@helia/routers')), esm('blockstore-fs', () => import('blockstore-fs')),
+    esm('datastore-fs', () => import('datastore-fs')), esm('libp2p', () => import('libp2p')),
+    esm('@libp2p/tcp', () => import('@libp2p/tcp')), esm('@libp2p/websockets', () => import('@libp2p/websockets')),
+    esm('@chainsafe/libp2p-noise', () => import('@chainsafe/libp2p-noise')), esm('@chainsafe/libp2p-yamux', () => import('@chainsafe/libp2p-yamux')),
+    esm('@libp2p/identify', () => import('@libp2p/identify')), esm('@libp2p/ping', () => import('@libp2p/ping')),
+    esm('@libp2p/mdns', () => import('@libp2p/mdns')), esm('@libp2p/bootstrap', () => import('@libp2p/bootstrap')),
+    esm('@libp2p/kad-dht', () => import('@libp2p/kad-dht')),
   ]);
   fs.mkdirSync(path.join(dir, 'blocks'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
@@ -115,6 +139,10 @@ export async function createNodeHelia(dir: string, discovery: ContentDiscovery):
     peerDiscovery,
     services,
   } as any);
+  // libp2p 3 only records peers it discovers; bitswap asks the peers it is connected to. Dial them.
+  (libp2p as any).addEventListener('peer:discovery', (event: any) => {
+    void (libp2p as any).dial(event.detail.id).catch(() => undefined);
+  });
   const helia = new Helia({
     libp2p: libp2p as any,
     blockstore: blockstore as any,
@@ -190,6 +218,11 @@ export class ContentNodeService {
     if (!(await node.pins.isPinned(cid))) await drain(node.pins.add(cid));
     fs.writeFileSync(path.join(this.dir, PINNED_MARK), '');
     return { cid: cid.toString() };
+  }
+
+  /** The CID these bytes are stored under (no Helia needed). */
+  async cidOf(bytes: Uint8Array): Promise<string> {
+    return (await (await this.cids()).create(bytes)).toString();
   }
 
   /** The stored bytes for a CID: from this disk, else from any peer that has them (bitswap). */

@@ -1,4 +1,4 @@
-import { DirectP2PConversationTransport } from './direct-p2p-conversation-transport';
+import { pageBackendApiBase } from './web-gun-service';
 
 import { fetchWithTimeout } from './fetch-with-timeout';
 
@@ -47,7 +47,7 @@ export class P2PLocalNodeBridgeClient {
       return this.getStatus();
     }
 
-    const base = apiBase || DirectP2PConversationTransport.resolveApiBase();
+    const base = apiBase || pageBackendApiBase();
     try {
       const res = await boundedFetch(`${base}/api/p2p/local-node`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`local-node status ${res.status}`);

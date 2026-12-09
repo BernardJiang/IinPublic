@@ -45,6 +45,9 @@ app.fiftybar|50Bar|1215|-
 com.questorch.chasechess|ChaseChess|1216|-
 com.bygameworks.kingdomdefense|Kalesar: Castle Defense|1217|-
 com.sepindar.sepindar_app|SEPINDAR|1215|-
+com.decon.game|Decon|1221|-
+com.braintraining.game|Brain Training|1221|-
+com.match3reflect.game|Reflect|1221|-
 com.iinpublic.app|IinPublic (ours)|1231|-
 io.github.andyly00.korzina|Korzina|1215|tt
 ua.org.mayakinfo.app|Mayak|1215|tt
@@ -53,6 +56,7 @@ in.opsetu.preview|Preview App|1214|tt
 app.dancefeed.mobile|Dance Feed|1215|tt
 com.parishportal.app|Parish Portal|1218|tt
 de.equbs.microbe|Microbe Arena|1215|ttfull
+com.assildev.littlecolorworld|Little Color World|1221|tt
 "
 
 if ! adb -s "$SERIAL" get-state >/dev/null 2>&1; then

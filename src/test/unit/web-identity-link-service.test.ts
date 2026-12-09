@@ -82,6 +82,20 @@ describe('WebIdentityLinkService graph wiring', () => {
     expect(gun.putPublic).not.toHaveBeenCalled();
   });
 
+  it('a refresh that was already looking up the graph does not put "linked" back over an unlink tapped meanwhile', async () => {
+    const service = new WebIdentityLinkService(gunServiceMock() as any, memoryStorage());
+    service.upsertLocalRecord({ pub: 'peer.pub', stageName: 'Peer', platform: 'web', linkedAt: 1_000, state: 'linked' });
+    let answerLookup: (state: 'linked') => void = () => undefined;
+    jest.spyOn(service, 'linkStateWith').mockImplementationOnce(() => new Promise((resolve) => { answerLookup = resolve as never; }));
+    const refreshing = service.refreshLocalRecords();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The person taps Unlink while the dialog's refresh still waits on the graph.
+    (service as any).setLocalRecordState('peer.pub', 'removed', 2_000);
+    answerLookup('linked');
+    await refreshing;
+    expect(service.listLocalRecords()[0]?.state).toBe('removed');
+  });
+
   it('denies trust immediately, keeps an offline revocation pending, and retries it', async () => {
     const graph = new Map<string, unknown>();
     let graphOffline = true;

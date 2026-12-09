@@ -154,7 +154,6 @@ describe('settings view extraction', () => {
       'settings-section-distance-home',
       'settings-section-credit',
       'settings-section-linked-devices',
-      'settings-section-connectivity',
       'settings-section-download-app',
       'settings-storage-inspector',
       'settings-section-erase-device',
@@ -326,43 +325,37 @@ describe('settings view extraction', () => {
     expect(emit).toHaveBeenCalledWith('matchCollectionSettingChanged', { enabled: false });
   });
 
-  it('applies presets to visible controls and marks manual policy edits as Advanced', () => {
-    document.body.innerHTML = '<div id="settings-content"></div>';
-    renderSettingsView(makeUser(), viewDeps());
-    const emit = jest.fn();
-    bindSettingsControls(controlsDeps({ emit }));
+  it('the app\'s Network section has the node switch, on by default, and saves it with the radios\' mode', () => {
+    (window as unknown as { IinPublicNearby?: unknown }).IinPublicNearby = { startLanDiscovery: () => undefined };
+    try {
+      document.body.innerHTML = '<div id="settings-content"></div>';
+      renderSettingsView(makeUser(), viewDeps());
+      const emit = jest.fn();
+      bindSettingsControls(controlsDeps({ emit }));
+      expect(document.querySelector('#settings-section-connectivity')).toBeNull();
+      expect(document.querySelector('#settings-connectivity-preset')).toBeNull();
+      const toggle = document.getElementById('settings-node-background') as HTMLInputElement;
+      expect(toggle.checked).toBe(true);
+      expect(loadConnectivitySettings()).toEqual(expect.objectContaining({ backgroundNode: true }));
 
-    const preset = document.getElementById('settings-connectivity-preset') as HTMLSelectElement;
-    preset.value = 'fastest';
-    preset.dispatchEvent(new Event('change', { bubbles: true }));
+      toggle.checked = false;
+      toggle.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(loadConnectivitySettings()).toEqual(expect.objectContaining({ backgroundNode: false, nearbyMode: 'while-open' }));
+      expect(emit).toHaveBeenLastCalledWith('connectivitySettingsChanged', expect.objectContaining({ backgroundNode: false }));
 
-    expect(loadConnectivitySettings()).toEqual(expect.objectContaining({
-      preset: 'fastest',
-      freeFirst: false,
-      directFirst: true,
-      batteryAware: false,
-    }));
-    expect(document.querySelector<HTMLInputElement>('#settings-connectivity-free-first')?.checked).toBe(false);
-    expect(document.querySelector<HTMLInputElement>('#settings-connectivity-battery-aware')?.checked).toBe(false);
-    expect(emit).toHaveBeenLastCalledWith(
-      'connectivitySettingsChanged',
-      expect.objectContaining({ preset: 'fastest', batteryAware: false }),
-    );
+      toggle.checked = true;
+      toggle.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(loadConnectivitySettings()).toEqual(expect.objectContaining({ backgroundNode: true, nearbyMode: 'always' }));
+    } finally {
+      delete (window as unknown as { IinPublicNearby?: unknown }).IinPublicNearby;
+    }
+  });
 
-    const freeFirst = document.getElementById('settings-connectivity-free-first') as HTMLInputElement;
-    freeFirst.checked = true;
-    freeFirst.dispatchEvent(new Event('change', { bubbles: true }));
-    expect(loadConnectivitySettings()).toEqual(expect.objectContaining({ preset: 'advanced', freeFirst: true }));
-    expect(preset.value).toBe('advanced');
-
-    const wifiForwarding = document.getElementById('settings-connectivity-wifi-forwarding') as HTMLInputElement;
-    wifiForwarding.checked = false;
-    wifiForwarding.dispatchEvent(new Event('change', { bubbles: true }));
-    expect(loadConnectivitySettings()).toEqual(expect.objectContaining({
-      preset: 'advanced',
-      wifiOnlyForwarding: false,
-      forwarding: expect.objectContaining({ wifiForwarding: false }),
-    }));
+  it('reads the node switch from the old Nearby menu: Always = on, While open and Off = off', () => {
+    for (const [nearbyMode, on] of [['always', true], ['while-open', false], ['off', false]] as const) {
+      localStorage.setItem('iinpublic_connectivity_settings_v1', JSON.stringify({ version: 2, preset: 'automatic', nearbyMode }));
+      expect(loadConnectivitySettings()).toEqual(expect.objectContaining({ backgroundNode: on, nearbyMode: on ? 'always' : 'while-open' }));
+    }
   });
 
   it('shows the four discovery provider switches only in the Android app, all on by default', () => {

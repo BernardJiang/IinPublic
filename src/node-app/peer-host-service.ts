@@ -4,6 +4,7 @@
  * channel (`src/peer-host/protocol.ts`): it starts it with my identity and settings, sends mesh
  * and Nearby commands, and long-polls `peer.events` for what happened, with its own cursor.
  */
+import { activeNetworkOf, type ActiveNetwork } from './active-network';
 import fs from 'fs';
 import SEA from 'gun/sea';
 import path from 'path';
@@ -26,6 +27,13 @@ import {
 } from '../shared/production-protocol-manifest';
 import type { NearbyV3Runtime } from '../web/services/nearby-v3-runtime';
 import { UnattendedTalks } from '../peer-host/unattended-talks';
+import { DmHost, isDmCall, type DmCall, type DmContentPort, type DmHostPorts, type GuiCallMethod } from '../peer-host/dm-host';
+import { setP2PContactIdentityResolver } from '../web/services/p2p-webrtc-session';
+import { ATTACHMENT_SHARE_SENT_KEY, UnattendedMatches } from '../peer-host/unattended-matches';
+import { AttachmentShareEffects } from '../core/attachment-share-effects';
+import { attachmentShareKeyPayload, attachmentSharePayload } from '../core/attachment-share';
+import { encryptPairResponse } from '../core/pair-response-crypto';
+import { mailboxEnvelopeId } from '../core/mailbox-delivery';
 
 
 /**
@@ -53,7 +61,13 @@ type ResumeState = {
 
 /** Events kept for a GUI that is not polling (no window, or a frozen WebView). */
 const MAX_QUEUED_EVENTS = 5_000;
+/** How long the node waits for an open window to answer a question about a DM. */
+const GUI_CALL_TIMEOUT_MS = 5_000;
+/** How long one match step reuses a block lookup (it asks for the same pair several times). */
+const MATCH_BLOCK_REUSE_MS = 10_000;
 const EVENTS_WAIT_MAX_MS = 25_000;
+/** How long an arriving answer waits for a window to take it before the node does. */
+const ANSWER_HANDOFF_MS = 1_500;
 
 /** A `Storage` kept in one JSON file (Nearby's list state, the manifest archive). */
 export function fileStorage(file: string): Storage {
@@ -89,11 +103,27 @@ export type PeerHostServiceOptions = {
   dataDir: string;
   /** A person's public record; the default asks this node's `/api/users/:id`. */
   publicUser?: (userId: string) => Promise<{ pub?: unknown; epub?: unknown } | null>;
+  /** This node's IPFS content (files shared over DMs are served from it and kept in it). */
+  content?: DmContentPort | null;
+  /** The node switch is off and no window shows the app: stop (false) or resume (true) the rest
+   *  of this node's network use (IPFS, the hub link); the peer host stops its own links itself. */
+  onNetwork?: (on: boolean) => void | Promise<void>;
+  /** Tests: the DM host's mailbox (a fake) and its retry timing. */
+  dmTest?: Partial<Pick<DmHostPorts, 'mailboxTransport' | 'mailboxAttempts' | 'mailboxRetryMs'>>;
+  /** The network the device is on now (default: read from its interfaces). */
+  activeNetwork?: () => ActiveNetwork;
   log?: (message: string) => void;
 };
 
 export class PeerHostService {
   private host: PeerHost | null = null;
+  /** My DM links (owner direction 2026-12-07): with the host, whether or not a window is open. */
+  private dm: DmHost | null = null;
+  private readonly guiCalls = new Map<number, (value: unknown) => void>();
+  /** The node switch is off and no window shows the app: the host is stopped until one does. */
+  private networkPaused = false;
+  private networkChange: Promise<void> | null = null;
+  private guiCallSeq = 0;
   private identity: PeerHostIdentity | null = null;
   private settings: PeerHostSettings | null = null;
   private nearby: NearbyV3Runtime | null = null;
@@ -102,9 +132,18 @@ export class PeerHostService {
   private readonly storage: Storage;
   private readonly queue: Array<{ seq: number; event: PeerHostEvent }> = [];
   private seq = 0;
+  /** The newest event a window has been given (it runs the match step for answers it got). */
+  private deliveredSeq = 0;
   private waiters: Array<() => void> = [];
   private readonly epubs = new Map<string, string>();
+  private readonly publicUsers = new Map<string, { pub?: unknown; epub?: unknown }>();
+  private readonly matchBlockAnswers = new Map<string, { at: number; answer: Promise<boolean> }>();
   private readonly unattended: UnattendedTalks;
+  /** Answers to my Talks, as they arrive (a match: conversation + my Talk's files). */
+  private readonly matches: UnattendedMatches;
+  private shares: AttachmentShareEffects | null = null;
+  /** The window's list of shares already sent (appData), as loaded for the current share. */
+  private sharesSent = new Set<string>();
   private activePolls = 0;
   private lastPollAt = 0;
   private readonly unattendedTimer: ReturnType<typeof setInterval>;
@@ -130,17 +169,17 @@ export class PeerHostService {
         decrypt: (data, secret) => (SEA as any).decrypt(data, secret),
       },
       peerEpub: async (userId, hint) => hint || this.epubs.get(userId) || String((await this.publicUser(userId))?.epub || ''),
-      blocked: async (authorId) => {
-        const me = this.identity?.userId;
-        if (!me) return false;
-        try {
-          const response = await fetch(`${this.options.apiBase}/api/users/${encodeURIComponent(me)}/block-status/${encodeURIComponent(authorId)}`, { cache: 'no-store' });
-          return response.ok && !!((await response.json()) as { eitherBlocked?: boolean }).eitherBlocked;
-        } catch {
-          return false;
-        }
-      },
+      blocked: (authorId) => this.blocked(authorId),
       emit: (event) => this.push(event),
+      log: this.options.log ?? ((message) => console.warn(message)),
+    });
+    this.matches = new UnattendedMatches({
+      core: (request) => this.options.core(request) as Promise<any>,
+      identity: () => (this.identity ? { userId: this.identity.userId, stageName: this.identity.stageName } : null),
+      policy: () => this.settings?.unattended ?? null,
+      blocked: (userId) => this.blockedForMatch(userId),
+      share: (params) => this.shareMyTalkFiles(params),
+      conversationAdded: () => { void this.dm?.watchConversations(); },
       log: this.options.log ?? ((message) => console.warn(message)),
     });
     // Checked all along (it does nothing while no host runs); unref'd, so it never keeps a process up.
@@ -149,6 +188,186 @@ export class PeerHostService {
   }
 
   private log(message: string): void { (this.options.log ?? ((line: string) => console.warn(line)))(message); }
+
+  /** Either of us blocked the other, as the hub says (an unanswered lookup is not a block). */
+  private blocked(userId: string): Promise<boolean> {
+    const me = this.identity?.userId;
+    return me ? this.lookUpBlocked(me, userId) : Promise.resolve(false);
+  }
+
+  /**
+   * The same, for one match step: a lookup costs ~1 s on a node (a local miss, then the hub) and the
+   * match and its file share asked three times in a row, so their answer is reused for
+   * MATCH_BLOCK_REUSE_MS. DM links and file serving ask every time (a block applies at once).
+   */
+  private blockedForMatch(userId: string): Promise<boolean> {
+    const me = this.identity?.userId;
+    if (!me) return Promise.resolve(false);
+    const key = `${me}|${userId}`;
+    const known = this.matchBlockAnswers.get(key);
+    if (known && Date.now() - known.at < MATCH_BLOCK_REUSE_MS) return known.answer;
+    const answer = this.lookUpBlocked(me, userId);
+    this.matchBlockAnswers.set(key, { at: Date.now(), answer });
+    return answer;
+  }
+
+  private async lookUpBlocked(me: string, userId: string): Promise<boolean> {
+    try {
+      const response = await fetch(`${this.options.apiBase}/api/users/${encodeURIComponent(me)}/block-status/${encodeURIComponent(userId)}`, { cache: 'no-store' });
+      return response.ok && !!((await response.json()) as { eitherBlocked?: boolean }).eitherBlocked;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Ask the open window (it answers with `guiReply`); undefined with no window or no answer in time. */
+  private guiCall(method: GuiCallMethod, args: unknown[]): Promise<unknown> {
+    if (!this.attended()) return Promise.resolve(undefined);
+    const id = ++this.guiCallSeq;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => { this.guiCalls.delete(id); resolve(undefined); }, GUI_CALL_TIMEOUT_MS);
+      this.guiCalls.set(id, (value) => { clearTimeout(timer); this.guiCalls.delete(id); resolve(value); });
+      this.push({ type: 'gui-call', id, method, args });
+    });
+  }
+
+  private createDm(): DmHost {
+    const dm = new DmHost({
+      identity: () => this.identity,
+      gun: () => this.options.gun,
+      apiBase: this.options.apiBase,
+      core: (request) => this.options.core(request) as Promise<any>,
+      publicUser: (userId) => this.publicUser(userId),
+      emit: (event) => this.push(event),
+      guiCall: (method, args) => this.guiCall(method, args),
+      blocked: (userId) => this.blocked(userId),
+      content: this.options.content ?? null,
+      log: (message) => this.log(message),
+      ...(this.options.dmTest ?? {}),
+    });
+    dm.start();
+    return dm;
+  }
+
+  /**
+   * The node uses the network it is on only if that network's switch allows it; then while its
+   * switch is on, or while a window shows the app.
+   */
+  private networkWanted(): boolean {
+    const active = (this.options.activeNetwork ?? activeNetworkOf)();
+    if (active === 'cellular' && this.settings?.networks?.cellular === false) return false;
+    if (active === 'wifi' && this.settings?.networks?.wifi === false) return false;
+    if (this.settings?.background !== false) return true;
+    return this.attended() && this.settings?.windowHidden !== true;
+  }
+
+  /** Stop or resume the node's network use to match the switch and the window. */
+  private applyNetworkRule(): Promise<void> {
+    if (this.networkChange) return this.networkChange;
+    const want = this.networkWanted();
+    if (want === !this.networkPaused) return Promise.resolve();
+    if (!want && !this.host) return Promise.resolve();
+    this.networkChange = (async () => {
+      if (!want) {
+        this.networkPaused = true;
+        const active = (this.options.activeNetwork ?? activeNetworkOf)();
+        this.log(`[peer-host] network paused (on ${active ?? 'no network'}; node switch ${this.settings?.background === false ? 'off' : 'on'}, window ${this.attended() && this.settings?.windowHidden !== true ? 'shown' : 'gone'})`);
+        this.stop();
+        await this.options.onNetwork?.(false);
+        return;
+      }
+      this.networkPaused = false;
+      await this.options.onNetwork?.(true);
+      const identity = this.identity;
+      if (!identity || !this.settings) return;
+      await this.start(identity, this.settings);
+      await this.restoreSaved();
+      this.log('[peer-host] network resumed');
+    })().catch((error) => this.log(`[peer-host] network change failed: ${String(error)}`))
+      .finally(() => { this.networkChange = null; });
+    return this.networkChange;
+  }
+
+  /** Rejoin the room and Nearby the last window ran (resume and network wake). */
+  private async restoreSaved(): Promise<{ room: boolean; nearby: boolean }> {
+    const saved = this.readResume();
+    if (!saved || !this.host || saved.pub !== this.identity?.pair.pub) return { room: false, nearby: false };
+    if (Array.isArray(saved.room) && saved.room.length) {
+      await (this.host.mesh.joinRoom as (...args: unknown[]) => Promise<void>)(...saved.room).catch((error) => this.log(`[peer-host] could not rejoin: ${String(error)}`));
+    }
+    if (saved.nearby) this.startNearby();
+    return { room: !!saved.room?.length, nearby: !!saved.nearby };
+  }
+
+  /** Send my Talk's files to the person it matched, as the window does (`AttachmentShareEffects`). */
+  private async shareMyTalkFiles(params: Parameters<AttachmentShareEffects['autoShareMatchedTalkAttachments']>[0]): Promise<number> {
+    const dm = this.dm;
+    if (!dm || !this.identity) return 0;
+    const saved = await this.options.core({ name: 'collection.snapshot', collection: 'appData' } as CoreRequest).catch(() => ({})) as Record<string, unknown>;
+    try {
+      const list = JSON.parse(String(saved?.[ATTACHMENT_SHARE_SENT_KEY] ?? '[]'));
+      this.sharesSent = new Set(Array.isArray(list) ? list.map(String) : []);
+    } catch { this.sharesSent = new Set(); }
+    this.shares ??= this.createShares();
+    return this.shares.autoShareMatchedTalkAttachments(params);
+  }
+
+  private createShares(): AttachmentShareEffects {
+    const sea = {
+      secret: (epub: string, pair: unknown) => (SEA as any).secret(epub, pair),
+      encrypt: (data: unknown, secret: string) => (SEA as any).encrypt(data, secret),
+      decrypt: (data: unknown, secret: string) => (SEA as any).decrypt(data, secret),
+    };
+    const unused = (): never => { throw new Error('not used by the node'); };
+    return new AttachmentShareEffects({
+      currentUser: () => (this.identity ? { id: this.identity.userId, stageName: this.identity.stageName } : undefined),
+      isBlockedEitherWay: (peerId) => this.blockedForMatch(peerId),
+      hasProcessed: (messageId) => this.sharesSent.has(messageId),
+      markProcessed: (messageId) => { this.sharesSent.add(messageId); },
+      persistProcessed: () => {
+        void this.options.core({ name: 'collection.upsert', collection: 'appData', entries: { [ATTACHMENT_SHARE_SENT_KEY]: JSON.stringify([...this.sharesSent]) } } as CoreRequest)
+          .catch((error) => this.log(`[unattended] could not keep the shared-file list: ${String(error)}`));
+      },
+      buildPayload: async (share) => {
+        const epub = this.epubs.get(share.recipientId) || String((await this.publicUser(share.recipientId))?.epub || '');
+        const keyCiphertext = await encryptPairResponse(sea as never, this.identity?.pair as never, share.recipientId, epub,
+          attachmentShareKeyPayload(share.talkId, share.authorId, share.attachment));
+        return attachmentSharePayload(share, keyCiphertext, share.sharedAt);
+      },
+      sendConversationMessage: async ({ conversationId, senderId, recipientId, messageId, text }) => {
+        await this.dm?.call({ method: 'dmSend', args: [conversationId, senderId, text, { otherUserId: recipientId, messageId, channel: 'known' }] });
+      },
+      postMailbox: async (payload) => {
+        const result = await this.dm?.mailbox.deliver({
+          envelopeId: mailboxEnvelopeId.attachmentShare(payload.messageId),
+          recipientId: payload.recipientId,
+          payload,
+          context: 'attachment-share',
+        });
+        if (result && !result.stored && result.attempts > 0) this.log(`[Mailbox] could not post a file share: ${String(result.error?.message ?? result.error)}`);
+      },
+      ingestConversationMessage: async () => undefined,
+      hasFetched: () => false,
+      canDecryptAttachments: () => false,
+      resolveSenderEpub: async () => '',
+      verifyKeyCiphertext: async () => false,
+      requestAttachment: async () => undefined,
+      fetchAttachmentBytes: async () => unused(),
+      storeFetched: () => undefined,
+      attachmentFetched: () => undefined,
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      onFailure: (context, error) => this.log(`[unattended] file share (${context}) failed: ${String(error)}`),
+    });
+  }
+
+  private dmCall(call: DmCall): Promise<unknown> {
+    if (call.method === 'guiReply') {
+      this.guiCalls.get(call.args[0])?.(call.args[1]);
+      return Promise.resolve(null);
+    }
+    if (!this.dm) throw new Error('peer host is not started');
+    return this.dm.call(call);
+  }
 
   /** A window is following my events (polling now, or did so within the grace). */
   attended(): boolean {
@@ -168,13 +387,22 @@ export class PeerHostService {
 
   /** With no window, the Talks still queued for it are taken in here. */
   async takeUnattended(): Promise<void> {
+    await this.applyNetworkRule();
     if (this.attended()) { this.unattendedSince = 0; this.undecidedCheckedAt = 0; this.waitingForUser.clear(); return; }
     if (this.unattendedRunning || !this.host) return;
     this.unattendedRunning = true;
     try {
-      const events = this.queue
-        .filter((item) => item.event.type === 'graph' && item.event.event.type === 'talk')
+      const graphEvents = this.queue
+        .filter((item) => item.event.type === 'graph')
         .map((item) => (item.event as Extract<PeerHostEvent, { type: 'graph' }>).event);
+      const events: GraphEvent[] = graphEvents.filter((event) => event.type === 'talk');
+      // Answers to my Talks no window got are taken as they arrive (`takeAnswer`); here one whose
+      // take failed, or that a window got and then died with. They stay queued for the window.
+      for (const event of graphEvents) {
+        if (event.type !== 'answer' || this.attended()) continue;
+        const outcome = await this.matches.handle(event);
+        if (outcome !== 'skipped') this.log(`[unattended] answer: ${outcome}`);
+      }
       const nowMs = Date.now();
       if (!this.unattendedSince) {
         this.unattendedSince = nowMs;
@@ -213,7 +441,8 @@ export class PeerHostService {
 
   static readonly capability = PEER_HOST_CAPABILITY;
 
-  async handle(request: PeerHostRequest): Promise<unknown> {
+  /** `asker.open()` says whether the window that asked is still connected (a long poll's events). */
+  async handle(request: PeerHostRequest, asker?: { open(): boolean }): Promise<unknown> {
     switch (request.name) {
       case 'peer.start': {
         const state = await this.start(request.identity, request.settings);
@@ -225,13 +454,19 @@ export class PeerHostService {
         if (this.settings) this.settings = { ...this.settings, ...request.settings };
         if (this.settings) this.saveResume({ settings: this.settings });
         if (request.settings.forwarding) this.host?.mesh.updateForwardingSettings(request.settings.forwarding);
+        await this.applyNetworkRule();
         const renamed = this.rename(request.settings.stageName);
         // A new name goes on my Nearby card now, not at the next heartbeat.
         if (renamed) await this.nearby?.service.refresh().catch(() => undefined);
         return { ok: true };
       }
-      case 'peer.stop': this.stop(); this.forgetResume(); return { ok: true };
-      case 'peer.events': return this.events(request.ack, request.waitMs);
+      case 'peer.stop': this.stop(); this.forgetResume(); this.networkPaused = false; return { ok: true };
+      case 'peer.events': {
+        // A window polling again (and showing) brings the network back before it hears anything.
+        this.lastPollAt = Date.now();
+        await this.applyNetworkRule();
+        return this.events(request.ack, request.waitMs, asker);
+      }
       case 'peer.call': return this.call(request.call);
       default: throw new Error(`unknown peer request ${(request as { name?: string }).name}`);
     }
@@ -245,7 +480,7 @@ export class PeerHostService {
     if (settings.stageName) identity = { ...identity, stageName: settings.stageName };
     const same = this.identity && this.identity.userId === identity.userId && this.identity.pair.pub === identity.pair.pub;
     this.identity = identity;
-    if (!same) {
+    if (!same || !this.host) {
       this.stop();
       (await import('./werift-webrtc')).installNodeWebRtcGlobals();
       this.controller ??= await ProtocolManifestController.create({
@@ -257,6 +492,12 @@ export class PeerHostService {
       this.host = this.createHost();
       this.host.setProtocolManifestController(this.controller);
       this.unattended.reset();
+      this.matches.reset();
+      this.shares = null;
+      // A contact's pinned key, as the window keeps it, checked on every link's handshake.
+      setP2PContactIdentityResolver((localUserId, otherUserId) =>
+        localUserId === this.identity?.userId ? this.settings?.pinnedIdentities?.[otherUserId] : undefined);
+      this.dm = this.createDm();
     }
     await this.host!.startGraphLinks();
     if (!same) {
@@ -310,11 +551,8 @@ export class PeerHostService {
     if (!saved) return { resumed: false, reason: 'nothing-to-resume' };
     if (!pair?.priv || !pair.epriv || pair.pub !== saved.pub || pair.epub !== saved.epub) return { resumed: false, reason: 'other-identity' };
     await this.start({ userId: saved.userId, stageName: saved.stageName, pair }, saved.settings);
-    if (Array.isArray(saved.room) && saved.room.length) {
-      await (this.host!.mesh.joinRoom as (...args: unknown[]) => Promise<void>)(...saved.room).catch((error) => this.log(`[peer-host] resume could not rejoin: ${String(error)}`));
-    }
-    if (saved.nearby) this.startNearby();
-    this.log(`[peer-host] resumed ${saved.userId.slice(0, 8)} with no window (room ${saved.room ? 'rejoined' : 'none'}, Nearby ${saved.nearby ? 'on' : 'off'})`);
+    const restored = await this.restoreSaved();
+    this.log(`[peer-host] resumed ${saved.userId.slice(0, 8)} with no window (room ${restored.room ? 'rejoined' : 'none'}, Nearby ${restored.nearby ? 'on' : 'off'})`);
     return { resumed: true };
   }
 
@@ -341,7 +579,16 @@ export class PeerHostService {
     });
   }
 
+  /** A person's public keys (kept once found: a user id's keys do not change). */
   private async publicUser(userId: string): Promise<{ pub?: unknown; epub?: unknown } | null> {
+    const known = this.publicUsers.get(userId);
+    if (known) return known;
+    const user = await this.lookUpPublicUser(userId);
+    if (user && typeof user.pub === 'string' && typeof user.epub === 'string') this.publicUsers.set(userId, user);
+    return user;
+  }
+
+  private async lookUpPublicUser(userId: string): Promise<{ pub?: unknown; epub?: unknown } | null> {
     if (this.options.publicUser) {
       const user = await this.options.publicUser(userId);
       if (typeof user?.epub === 'string') this.epubs.set(userId, user.epub);
@@ -362,6 +609,8 @@ export class PeerHostService {
     if (this.nearby) { this.nearby.stop(); this.host?.releaseNearby(this.nearby); this.nearby = null; }
     this.host?.stop();
     this.host = null;
+    this.dm?.stop();
+    this.dm = null;
   }
 
   private push(event: PeerHostEvent): void {
@@ -369,9 +618,37 @@ export class PeerHostService {
     while (this.queue.length > MAX_QUEUED_EVENTS) this.queue.shift();
     const waiters = this.waiters.splice(0);
     for (const wake of waiters) wake();
+    if (event.type === 'graph' && event.event.type === 'answer') {
+      const seq = this.seq;
+      const answer = event.event;
+      const timer = setTimeout(() => {
+        // A window long-polls and gets each event at once: it runs the match step itself.
+        if (seq <= this.deliveredSeq) return;
+        void this.takeAnswer(answer);
+      }, ANSWER_HANDOFF_MS);
+      timer.unref?.();
+    }
   }
 
-  private async events(ack: number | undefined, waitMs = 20_000): Promise<PeerHostEventsAnswer> {
+  /**
+   * An answer to one of my Talks that no window received within ANSWER_HANDOFF_MS is taken here: a
+   * match gets its conversation and my Talk's files now. Waiting until the window had been gone for
+   * the grace held the share 30 s and more (native-app/50, 2026-12-07); taking every answer, window
+   * or not, doubled the match work during a starter-tag exchange and a C10's storage fell behind
+   * (native-app/43, 2026-12-07). The event stays queued: a window that opens later still runs its
+   * own match step, which merges the same conversation row and skips (or repeats under the same
+   * message id) the share. A failed take, or an answer a window got and then died with, is taken
+   * by `takeUnattended` once the window is gone.
+   */
+  private async takeAnswer(event: GraphEvent): Promise<void> {
+    if (!this.host) return;
+    // A match shares my files under their key: look it up beside the match checks, not after them.
+    if (event.type === 'answer') void this.publicUser(event.from);
+    const outcome = await this.matches.handle(event);
+    if (outcome !== 'skipped') this.log(`[unattended] answer: ${outcome}`);
+  }
+
+  private async events(ack: number | undefined, waitMs = 20_000, asker?: { open(): boolean }): Promise<PeerHostEventsAnswer> {
     if (typeof ack === 'number' && ack <= this.seq) while (this.queue.length && this.queue[0]!.seq <= ack) this.queue.shift();
     this.activePolls += 1;
     this.lastPollAt = Date.now();
@@ -387,6 +664,9 @@ export class PeerHostService {
       this.activePolls -= 1;
       this.lastPollAt = Date.now();
     }
+    // Given to a window only if it is still there: a closed app leaves its last long poll open here
+    // until it times out, and an answer handed to that would wait for the 30 s check.
+    if (this.queue.length && asker?.open() !== false) this.deliveredSeq = Math.max(this.deliveredSeq, this.queue.at(-1)!.seq);
     return { events: this.queue.map((item) => item.event), seq: this.queue.at(-1)?.seq ?? this.seq, epoch: this.epoch, state: this.state() };
   }
 
@@ -421,10 +701,13 @@ export class PeerHostService {
         diagnostics: this.nearby.diagnostics(),
       } : null,
       ...(mesh ? { forwardingDiagnostics: mesh.getForwardingDiagnostics() } : {}),
+      ...(this.dm ? { dm: this.dm.connections() } : {}),
+      ...(this.networkPaused ? { networkPaused: true } : {}),
     };
   }
 
   private async call(call: PeerHostCall): Promise<unknown> {
+    if (isDmCall(call as { method?: unknown })) return this.dmCall(call as unknown as DmCall);
     const host = this.host;
     if (!host) throw new Error('peer host is not started');
     const mesh = host.mesh;

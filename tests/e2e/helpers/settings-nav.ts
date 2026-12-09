@@ -66,7 +66,6 @@ export const SETTINGS_SECTION = {
   talkBehavior: 'settings-section-talk-behavior',
   distanceHome: 'settings-section-distance-home',
   contentFilters: 'settings-section-content-filters',
-  connectivity: 'settings-section-connectivity',
   downloadApp: 'settings-section-download-app',
   linkedDevices: 'settings-section-linked-devices',
   eraseDevice: 'settings-section-erase-device',

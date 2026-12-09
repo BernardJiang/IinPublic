@@ -25,6 +25,7 @@ import { NearbyV3Runtime, type NearbyV3RosterMember } from '../web/services/near
 import { getOrCreateP2PSession } from '../web/services/p2p-webrtc-session';
 import type { NearbyRuntimePort, PeerHostClient } from './client';
 import type { UnattendedAnswered } from './unattended-talks';
+import type { DmHostEvent, GuiCallEvent } from './dm-host';
 
 type CoreRequester = (request: CoreRequest) => Promise<any>;
 type KeyPair = { pub: string; priv: string; epub: string; epriv: string };
@@ -45,7 +46,10 @@ export type PeerHostEvent =
   | { type: 'manifest-compatibility' }
   | { type: 'ping' | 'pong'; fromUserId: string }
   /** The node answered a Talk while no window was open; the window does its own part now. */
-  | UnattendedAnswered;
+  | UnattendedAnswered
+  /** My DM links in the node: what changed, and what it asks the window (`RemoteDmTransport`). */
+  | DmHostEvent
+  | GuiCallEvent;
 
 export type PeerHostIdentity = { userId: string; stageName: string; pair: KeyPair };
 

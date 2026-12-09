@@ -75,6 +75,11 @@ export interface ResponseIngestEffectsPorts {
     outcome: 'match' | 'mismatch';
     meta: ResponseExchangeMeta;
   }): void;
+  /**
+   * The id the conversation with this person has (the same on both sides), known before it is
+   * saved: the row is shown at once and the save follows. Without it the row waits for the save.
+   */
+  conversationIdFor?(myId: string, otherId: string): string;
   createConversation(input: MatchConversationInput): Promise<string>;
   recordDealTalk(conversationId: string, talkId: string, talkData: any): void;
   recordNeed(conversationId: string, talkData: any): void;
@@ -114,6 +119,23 @@ export class ResponseIngestEffects {
     if (!currentUser) throw new Error('Current user is unavailable');
     const dealEligible = isDealEligibleTalk(talkData);
     const score = matchScoreParamsFor(talkData, decrypted.answers);
+    const show = (conversationId: string): void => {
+      this.ports.showSafetyToast();
+      this.ports.upsertConversation({
+        conversationId,
+        otherUserId: payload.responderId,
+        otherUserName: decrypted.responderName,
+        talkId: payload.talkId,
+        respondedByBot: decrypted.isChatbotResponse,
+        transportMode: this.ports.transportMode(),
+        dealEligible,
+        ...score,
+        ...(changeOfMindAt ? { changeOfMindAt } : {}),
+      });
+    };
+    // The row shows now; the save follows (it waited for a storage flush, ~1 s on a phone node).
+    const knownId = this.ports.conversationIdFor?.(currentUser.id, payload.responderId);
+    if (knownId) show(knownId);
     const conversationId = await this.ports.createConversation({
       currentUserId: currentUser.id,
       currentUserName: currentUser.stageName,
@@ -124,20 +146,9 @@ export class ResponseIngestEffects {
       dealEligible,
       ...score,
     });
+    if (conversationId !== knownId) show(conversationId);
     this.ports.recordDealTalk(conversationId, payload.talkId, talkData);
     this.ports.recordNeed(conversationId, talkData);
-    this.ports.showSafetyToast();
-    this.ports.upsertConversation({
-      conversationId,
-      otherUserId: payload.responderId,
-      otherUserName: decrypted.responderName,
-      talkId: payload.talkId,
-      respondedByBot: decrypted.isChatbotResponse,
-      transportMode: this.ports.transportMode(),
-      dealEligible,
-      ...score,
-      ...(changeOfMindAt ? { changeOfMindAt } : {}),
-    });
     await this.ports.shareAttachments({
       conversationId,
       talkId: payload.talkId,

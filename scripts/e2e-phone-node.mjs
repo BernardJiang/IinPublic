@@ -8,7 +8,8 @@
 // PHONE_NODE_DATA_DIR=<dir> keeps the node's data in <dir> and leaves it on exit, so a journey can
 // stop the node and start it again on the same data, like an app restart on a phone.
 // Otherwise the data lives in $TMPDIR/iinpublic-e2e-phone/<localPort>: wiped at start, removed on
-// exit. Playwright stops its web servers with SIGKILL (no exit handler runs), so a fixed per-port
+// exit. PHONE_NODE_LOG_PREFIX=1 starts each output line with the node's port and the time, so
+// two nodes' logs can be told apart. Playwright stops its web servers with SIGKILL (no exit handler runs), so a fixed per-port
 // directory is what keeps killed runs from leaving a new directory behind each time.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -44,7 +45,7 @@ const child = spawn(
   ['--require', path.join(repoRoot, 'scripts', 'e2e-phone-runtime.cjs'), path.join(repoRoot, 'dist', 'server', 'node-app', 'embedded-node.js')],
   {
     cwd: repoRoot,
-    stdio: 'inherit',
+    stdio: process.env.PHONE_NODE_LOG_PREFIX === '1' ? ['inherit', 'pipe', 'pipe'] : 'inherit',
     env: {
       ...env,
       TLS_DISABLE: '1',
@@ -71,6 +72,17 @@ const child = spawn(
     },
   },
 );
+
+if (process.env.PHONE_NODE_LOG_PREFIX === '1') {
+  for (const [stream, out] of [[child.stdout, process.stdout], [child.stderr, process.stderr]]) {
+    let rest = '';
+    stream.on('data', (chunk) => {
+      const lines = (rest + chunk.toString('utf8')).split('\n');
+      rest = lines.pop() ?? '';
+      for (const line of lines) out.write(`[node:${localPort} ${new Date().toISOString().slice(11, 23)}] ${line}\n`);
+    });
+  }
+}
 
 const cleanup = () => {
   if (keptDataDir) return;

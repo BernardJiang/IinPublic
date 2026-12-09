@@ -5,6 +5,7 @@
  * shell's per-install secret (`IINPUBLIC_CORE_TOKEN`, or the background agent's on Android, which
  * the shell already passes in); without it the route does not exist (404).
  */
+import { pauseGunPeers, resumeGunPeers } from '../../node-app/gun-peer-pause';
 import { PeerHostService } from '../../node-app/peer-host-service';
 import { isPeerHostRequest, PEER_HOST_CAPABILITY } from '../../peer-host/protocol';
 import { ContentNodeService, isContentRequest } from '../../node-app/content-node-service';
@@ -113,7 +114,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
 } = {}): {
   wipe: () => Promise<void>;
   /** The same core, for the WebSocket device channel (device-channel.ts). */
-  request: (request: CoreRequest) => Promise<unknown>;
+  request: (request: CoreRequest, asker?: { open(): boolean }) => Promise<unknown>;
   subscribe: (listener: (change: CoreChange) => void) => () => void;
   snapshotReset: () => CoreChange;
 } {
@@ -137,16 +138,46 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   const runtime = new CoreRuntime(createCoreHandler(store(), {
     freshDevice: freshDataDir(dataDir), allowTestOverrides, logTimings, deviceGraph: deviceGraph(),
   }));
-  const peerHost = options.peerHostApiBase
-    ? new PeerHostService({ core: (request) => runtime.request(request), gun, apiBase: options.peerHostApiBase, dataDir })
-    : null;
   // The IPFS content service goes with the peer host: attachments stay available with no window
-  // (REQ-MOBILE-BG-02); the page that drives the peer host stores and fetches through it.
-  const content = peerHost ? new ContentNodeService({ dataDir }) : null;
+  // (REQ-MOBILE-BG-02); the page that drives the peer host stores and fetches through it, and the
+  // node's DM links serve and keep shared files from it.
+  const content = options.peerHostApiBase ? new ContentNodeService({ dataDir }) : null;
+  let pausedGunPeers: string[] = [];
+  const peerHost = options.peerHostApiBase
+    ? new PeerHostService({
+      core: (request) => runtime.request(request), gun, apiBase: options.peerHostApiBase, dataDir,
+      content: content ? {
+        read: async (cid) => {
+          const found = await content.get(cid, { localOnly: true });
+          return found ? new Uint8Array(Buffer.from(found.bytes, 'base64')) : null;
+        },
+        store: async (cid, bytes) => {
+          if ((await content.cidOf(bytes)) !== cid) return false;
+          await content.put(bytes);
+          return true;
+        },
+        fetch: async (cid) => {
+          const found = await content.get(cid, { timeoutMs: 15_000 });
+          return found ? new Uint8Array(Buffer.from(found.bytes, 'base64')) : null;
+        },
+      } : null,
+      // The node switch is off and the app left the screen: IPFS and the hub link stop too.
+      onNetwork: async (on) => {
+        if (!on) {
+          pausedGunPeers = pauseGunPeers(gun);
+          await content?.stop();
+          return;
+        }
+        resumeGunPeers(gun, pausedGunPeers);
+        pausedGunPeers = [];
+        content?.startIfPinned();
+      },
+    })
+    : null;
   content?.startIfPinned();
   /** A core request, or a peer-host one; the capabilities answer names the peer host when it runs. */
-  const request = async (coreRequest: CoreRequest): Promise<unknown> => {
-    if (peerHost && isPeerHostRequest(coreRequest)) return peerHost.handle(coreRequest);
+  const request = async (coreRequest: CoreRequest, asker?: { open(): boolean }): Promise<unknown> => {
+    if (peerHost && isPeerHostRequest(coreRequest)) return peerHost.handle(coreRequest, asker);
     if (content && isContentRequest(coreRequest)) return content.handle(coreRequest);
     const value = await runtime.request(coreRequest);
     if (peerHost && coreRequest?.name === 'core.capabilities') {
@@ -178,8 +209,10 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
       res.status(404).end();
       return;
     }
+    let open = true;
+    res.on('close', () => { open = false; });
     try {
-      res.json({ ok: true, value: await request(req.body?.request as CoreRequest) });
+      res.json({ ok: true, value: await request(req.body?.request as CoreRequest, { open: () => open && !res.writableEnded }) });
     } catch (error) {
       res.status(400).json({ ok: false, error: (error as Error).message });
     }

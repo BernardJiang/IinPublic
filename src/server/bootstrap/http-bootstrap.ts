@@ -82,7 +82,9 @@ export function configureHttpMiddleware(app: express.Application): void {
           // this directive, the app loaded, the chatroom map view rendered (MapLibre worker +
           // WebGL init included), and no CSP-violation console errors appeared. Re-verify
           // this comment's claims before reintroducing 'unsafe-eval' for a new dependency.
-          scriptSrc: ["'self'"],
+          // 'wasm-unsafe-eval' lets the map's RTL text plugin (Arabic shaping, bidi) compile
+          // its WebAssembly; it does not allow JavaScript eval.
+          scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
           imgSrc: ["'self'", 'data:', 'https:'],
           connectSrc: [
             "'self'",

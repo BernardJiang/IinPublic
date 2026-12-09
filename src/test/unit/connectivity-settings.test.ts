@@ -5,18 +5,12 @@ import type { P2PMeshFrame } from '../../shared/p2p-mesh-protocol';
 
 describe('connectivity UI settings', () => {
   beforeEach(() => localStorage.clear());
-  test('defaults new Android installations to background discovery while respecting saved choices', () => {
-    const host = window as unknown as { IinPublicBackground?: { configure: () => boolean } };
-    expect(defaultConnectivitySettings().nearbyMode).toBe('while-open');
-    host.IinPublicBackground = { configure: () => true };
-    try {
-      expect(loadConnectivitySettings().nearbyMode).toBe('always');
-      for (const nearbyMode of ['off', 'while-open', 'always'] as const) {
-        saveConnectivitySettings({ ...defaultConnectivitySettings(), nearbyMode });
-        expect(loadConnectivitySettings().nearbyMode).toBe(nearbyMode);
-      }
-    } finally {
-      delete host.IinPublicBackground;
+  test('the node switch is on by default, and the radios\' mode follows a saved switch', () => {
+    expect(defaultConnectivitySettings()).toEqual(expect.objectContaining({ backgroundNode: true, nearbyMode: 'always' }));
+    expect(loadConnectivitySettings().nearbyMode).toBe('always');
+    for (const backgroundNode of [false, true]) {
+      saveConnectivitySettings({ ...defaultConnectivitySettings(), backgroundNode });
+      expect(loadConnectivitySettings()).toEqual(expect.objectContaining({ backgroundNode, nearbyMode: backgroundNode ? 'always' : 'while-open' }));
     }
   });
   test('supports all presets and safe forwarding defaults', () => {
