@@ -1336,6 +1336,7 @@ export class IinPublicApp {
       },
       recordExchange: ({ peerId, peerName, talkId, talkData, outcome, meta }) =>
         this.recordLocalTalkExchange(peerId, peerName, talkId, talkData, outcome, meta),
+      conversationIdFor: (myId, otherId) => WebConversationService.buildPairConversationId(myId, otherId),
       createConversation: (input) => this.conversationService.createConversation({
         userId1: input.currentUserId,
         userName1: input.currentUserName,
@@ -1442,6 +1443,7 @@ export class IinPublicApp {
       answeredRow: (talkData) => this.answeredRowFor(talkData),
       recordExchange: ({ peerId, peerName, talkId, talkData, outcome, meta }) =>
         this.recordLocalTalkExchange(peerId, peerName, talkId, talkData, outcome, meta),
+      conversationIdFor: (myId, otherId) => WebConversationService.buildPairConversationId(myId, otherId),
       createConversation: (params) => this.conversationService.createConversation({
         userId1: params.currentUserId,
         userName1: params.currentUserName,
@@ -6836,16 +6838,9 @@ export class IinPublicApp {
     if (data.talkData && !data.withholdFromSender) {
       const pair = this.gunService.getStoredPair();
       if (pair) {
-        try {
-          await this.userService.syncQuestionAnswersFromTalkCompletion(
-            data.talkData,
-            data.answers,
-            {},
-            pair,
-          );
-        } catch (syncErr) {
-          console.warn('syncQuestionAnswersFromTalkCompletion failed (non-fatal):', syncErr);
-        }
+        // Not awaited: one record per question, and the answer must not wait for it (0.7 s).
+        void this.userService.syncQuestionAnswersFromTalkCompletion(data.talkData, data.answers, {}, pair)
+          .catch((syncErr) => console.warn('syncQuestionAnswersFromTalkCompletion failed (non-fatal):', syncErr));
       }
     }
 

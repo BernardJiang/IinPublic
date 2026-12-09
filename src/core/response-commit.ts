@@ -40,8 +40,12 @@ export async function commitResponse(input: ResponseCommitInput, deps: {
     encryption: 'sea-ecdh-v1', payloadCiphertext: input.payloadCiphertext, transportMode: 'mesh-p2p',
     ...(input.responderEpub ? { responderEpub: input.responderEpub } : {}),
   };
-  await deps.delivery.putSentResponse(payload);
-  await deps.delivery.record({ objectId: responseId, recipientId: input.authorId, objectKind: 'talk-response', state: 'committed' });
-  await deps.exchange.setResponded(input.talkId, input.authorId, { outcome: isMatch ? 'matched' : 'ignored', version, responseId, respondedAt: input.submittedAt });
+  // Three separate records, written together so they share one storage flush (written in turn,
+  // the commit took 4 s on a phone node and held the answer and the match back).
+  await Promise.all([
+    deps.delivery.putSentResponse(payload),
+    deps.delivery.record({ objectId: responseId, recipientId: input.authorId, objectKind: 'talk-response', state: 'committed' }),
+    deps.exchange.setResponded(input.talkId, input.authorId, { outcome: isMatch ? 'matched' : 'ignored', version, responseId, respondedAt: input.submittedAt }),
+  ]);
   return { payload, isMatch, isIgnore: isIgnoreAnswerSet(input.answers), isContentChange: !!prior?.responseId && prior.responseId !== responseId };
 }

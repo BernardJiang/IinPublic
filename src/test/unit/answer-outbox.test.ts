@@ -13,9 +13,10 @@ const answer = (talkId: string, authorId: string, answerId = 'a1'): AnswerReques
   context: { responderName: 'journey-bob', isChatbotResponse: true },
 });
 
-function harness(store = memoryGraphStore()) {
+function harness(store = memoryGraphStore(), delivery = new DeliveryStore(store)) {
   const clock = { now: 1_000_000 };
-  const delivery = new DeliveryStore(store);
+  /** Retry timers the outbox set, in order: [delay, run]. */
+  const timers: Array<{ ms: number; run: () => void; cleared?: boolean }> = [];
   const sent: AnswerRequest[] = [];
   let next: (request: AnswerRequest) => Promise<AnswerResult> = async () => ({ sent: true });
   const outbox = createAnswerOutbox({
@@ -26,8 +27,16 @@ function harness(store = memoryGraphStore()) {
       return result;
     },
     now: () => clock.now,
+    setTimer: (run, ms) => { timers.push({ ms, run }); return timers.length - 1; },
+    clearTimer: (timer) => { timers[timer as number]!.cleared = true; },
   });
-  return { store, delivery, outbox, sent, clock, failWith: (f: typeof next) => { next = f; } };
+  /** Runs the newest retry timer and waits for the resend it starts. */
+  const fireRetry = async () => {
+    const timer = timers.at(-1)!;
+    timer.run();
+    await outbox.resend();
+  };
+  return { store, delivery, outbox, sent, clock, timers, fireRetry, failWith: (f: typeof next) => { next = f; } };
 }
 
 describe('answer outbox (OPEN-96 a)', () => {
@@ -123,5 +132,53 @@ describe('answer outbox (OPEN-96 a)', () => {
     release();
     await Promise.all([first, second]);
     expect(h.sent.map((r) => r.talkId)).toEqual(['t1']);
+  });
+
+  // native-app/43 on four phones, 2026-12-08: the M10's storage stopped answering during the
+  // starter-tag burst; its answers failed and stayed queued, and nothing arrived afterwards to send
+  // them again, so three phones never got one of its answers.
+  it('tries a failed answer again on a timer, backing off, until it is sent', async () => {
+    const h = harness();
+    h.failWith(async () => { throw new Error('storage did not answer for local/ev/1'); });
+    await expect(h.outbox.send(answer('t1', 'a1'))).rejects.toThrow('storage did not answer');
+    expect(h.timers.map((t) => t.ms)).toEqual([5_000]);
+
+    await h.fireRetry();
+    expect(h.sent).toEqual([]);
+    expect(h.timers.map((t) => t.ms)).toEqual([5_000, 15_000]);
+
+    h.failWith(async () => ({ sent: true, eventId: 'ev1' }));
+    await h.fireRetry();
+    expect(h.sent.map((r) => r.talkId)).toEqual(['t1']);
+    expect(await h.delivery.queuedAnswers()).toEqual([]);
+    expect(h.timers).toHaveLength(2);
+  });
+
+  it('keeps an answer in memory when the outbox itself cannot save it, and sends it later', async () => {
+    const store = memoryGraphStore();
+    const delivery = new DeliveryStore(store);
+    let saveFails = true;
+    const queueAnswer = delivery.queueAnswer.bind(delivery);
+    delivery.queueAnswer = async (...args) => {
+      if (saveFails) throw new Error('storage did not acknowledge write for local/answerOutbox');
+      return queueAnswer(...args);
+    };
+    const h = harness(store, delivery);
+    h.failWith(async () => { throw new Error('storage did not answer for local/ev/2'); });
+    await expect(h.outbox.send(answer('t2', 'a1'))).rejects.toThrow('storage did not answer');
+    expect(await h.delivery.queuedAnswers()).toEqual([]);
+
+    saveFails = false;
+    h.failWith(async () => ({ sent: true, eventId: 'ev2' }));
+    await h.fireRetry();
+    expect(h.sent.map((r) => r.talkId)).toEqual(['t2']);
+    expect(h.timers).toHaveLength(1);
+  });
+
+  it('sets no retry timer when every answer went out', async () => {
+    const h = harness();
+    await h.outbox.send(answer('t1', 'a1'));
+    await h.outbox.resend();
+    expect(h.timers).toEqual([]);
   });
 });
