@@ -23,6 +23,7 @@ import { forgetRecentAnswerShards, RECENT_ANSWER_INDEX } from '../recent-answer-
 import type { AnswerStep, Reuse } from '../answers';
 import { builtInValues, talkStructureKey, talkStructureOf, type Perspective, type TalkStructure } from '../talk-structure';
 import { appAnswersOf, appTalkOf, type AppAnswer } from './graph-host';
+import { createArrivalRetry } from '../../arrival-retry';
 import type { createGraphSync } from './graph-sync';
 
 /** How many arrivals `targets` reads side by side. */
@@ -133,6 +134,8 @@ export function createAppAnswers(options: {
    */
   localTalk?: (appTalkId: string) => Promise<Record<string, any> | undefined>;
   log?: (message: string) => void;
+  /** Delays before writing again an answer record that failed (tests). */
+  retryDelaysMs?: number[];
 }) {
   const { store, graph } = options;
   const prefix = graph.prefix;
@@ -241,6 +244,10 @@ export function createAppAnswers(options: {
     return { eventId, sent: false };
   }
 
+  // Answer history records whose graph write failed (a storage stall), by Talk: the newest only.
+  const unrecorded = new Map<string, () => Promise<unknown>>();
+  const retry = createArrivalRetry({ ...(options.log ? { log: options.log } : {}), ...(options.retryDelaysMs ? { delaysMs: options.retryDelaysMs } : {}) });
+
   // A built-in value is part of an answer (`stepsOf`); an answer of built-in values only is not
   // one, except on my own Talk, where those values are my declaration (`stepsOf`, spec §EE).
   const writable = (answers: AppAnswerInput[]) => answers.some((a) => !isTyped(a));
@@ -254,8 +261,7 @@ export function createAppAnswers(options: {
         const mode = record.answeredBy === 'chatbot' ? 'chatbot' : 'manual';
         if (!record.items.length) return;
         const senders = Array.isArray(record.senderIds) ? record.senderIds.map(String) : [];
-        try {
-          await locked(record.talkId, async () => {
+        const attempt = () => locked(record.talkId, async () => {
             // My new Talk's history (or a local Talk's) can arrive before the Talk itself is
             // written (two app writes, handled side by side): wait for it a little.
             let found = await targets(record.talkId, senders);
@@ -269,8 +275,21 @@ export function createAppAnswers(options: {
               await write(target, answersIn(target.talk, record.items), mode);
             }
           });
+        try {
+          await attempt();
+          unrecorded.delete(record.talkId);
         } catch (error) {
           options.log?.(`[app-answers] ${record.talkId}: ${(error as Error).message}`);
+          // Written again later (only the newest record per Talk): an answer that never reaches
+          // the graph leaves the chatbot not knowing it, so a tag both people like was never
+          // answered and never offered (four phones, 1.0.337 run 4: Cy's "houseplants").
+          unrecorded.set(record.talkId, attempt);
+          retry.later(record.talkId, async () => {
+            const latest = unrecorded.get(record.talkId);
+            if (!latest) return;
+            await latest();
+            if (unrecorded.get(record.talkId) === latest) unrecorded.delete(record.talkId);
+          });
         }
       };
       // A few records side by side (each Talk keeps its own lock): one after another, a batch of

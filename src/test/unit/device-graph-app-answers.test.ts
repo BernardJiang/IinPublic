@@ -52,6 +52,38 @@ async function received(d: ReturnType<typeof setup>, author = 'adam', talk: any 
 const record = (talkId: string, items: any[], extra: Record<string, unknown> = {}) => ({ [`key:${talkId}`]: { id: `key:${talkId}`, talkId, items, senderIds: [], ...extra } });
 const weekly = [{ questionId: 'q_0', answerId: 'a_0_0' }, { questionId: 'q_1', answerId: 'a_1_0' }];
 
+/** Like `setup`, over a store whose reads can be made to fail (a phone's storage stall). */
+function stallingSetup() {
+  const inner = memoryNodeStore();
+  const state = { stalled: false };
+  const store = new Proxy(inner, {
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver);
+      if (prop !== 'get' || typeof value !== 'function') return typeof value === 'function' ? value.bind(target) : value;
+      return async (soul: string) => {
+        if (state.stalled) throw new Error(`storage did not answer for ${soul}`);
+        return value.call(target, soul);
+      };
+    },
+  });
+  const graph = createDeviceGraph(inner, { randomBytes: (n) => Uint8Array.from({ length: n }, () => (seed++ * 37) % 256) });
+  const log = jest.fn();
+  const app = createAppAnswers({
+    store, graph, ownTalks: { graphTalkId: async () => undefined, appTalkId: async (id: string) => id },
+    sync: () => undefined, localTalk: async () => undefined, log, retryDelaysMs: [30, 30, 30],
+  });
+  return { store: inner, graph, app, state, log };
+}
+
+const until = async (check: () => Promise<boolean>, ms = 3_000) => {
+  const started = Date.now();
+  while (Date.now() - started < ms) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('timed out');
+};
+
 describe('app answers in the device graph', () => {
   it('checkpoints an older-device backfill so a new app instance resumes it', async () => {
     const d = setup();
@@ -365,5 +397,29 @@ describe('app answers in the device graph', () => {
     const set = (await d.graph.answers.answerSet(event))!;
     const texts = await Promise.all(Object.keys(set).map((context) => d.graph.answers.gaveTexts(event, context)));
     expect(texts.flat().sort()).toEqual(['Weekly', 'Yes']);
+  });
+
+  it('writes an answer again once a storage stall that failed it is over', async () => {
+    const d = stallingSetup();
+    const talkId = await received(d as any, 'adam');
+    d.state.stalled = true;
+    await d.app.recordHistory(record(talkId, weekly));
+    expect(d.log).toHaveBeenCalledWith(expect.stringContaining(`[app-answers] ${talkId}: storage did not answer`));
+    expect(await d.graph.answers.answered(talkId)).toBeUndefined();
+    d.state.stalled = false;
+    await until(async () => !!(await d.graph.answers.answered(talkId)));
+  });
+
+  it('writes only the newest of the answers that failed for one Talk', async () => {
+    const d = stallingSetup();
+    const talkId = await received(d as any, 'adam');
+    d.state.stalled = true;
+    await d.app.recordHistory(record(talkId, weekly));
+    await d.app.recordHistory(record(talkId, [{ questionId: 'q_0', answerId: 'a_0_1' }]));
+    d.state.stalled = false;
+    await until(async () => !!(await d.graph.answers.answered(talkId)));
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const item = (await d.app.history()).find((h) => h.appTalkId === talkId);
+    expect((item as any)?.answers?.map((a: any) => a.answerId)).toEqual(['a_0_1']);
   });
 });
