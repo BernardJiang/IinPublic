@@ -16,6 +16,7 @@
 import { starterTagTalk } from '../../../src/shared/starter-tags';
 import { test, expect, type Page } from '@playwright/test';
 import * as fs from 'fs';
+import { execFileSync } from 'child_process';
 import * as os from 'os';
 import { bootstrapNativeWindow } from './helpers/native-app';
 import {
@@ -131,6 +132,7 @@ test.describe('Real phones: starter tags find the most similar person', () => {
     // A pair still short a minute after deciding: name the shared tags this phone does not count,
     // and whether a fresh tag graph has them (a stale view) or not (an exchange that did not happen).
     const explained = new Set<string>();
+    let nodeLogsSaved = false;
     const explainShort = async (page: (typeof pages)[number], index: number, peerId: string) => {
       const peer = indexById.get(peerId)!;
       const mine = new Set(LIKES[index]);
@@ -151,12 +153,16 @@ test.describe('Real phones: starter tags find the most similar person', () => {
         const state = await page.evaluate(async ({ id, texts, talkIds }) => {
           const w = window as any;
           const exchanges = Object.values<any>((await w.__iinpublic_exchanges?.()) ?? {});
-          const rows = (await w.__iinpublic_app?.getLocalIncomingClustersForE2e?.()) ?? [];
+          const app = w.__iinpublic_app?.getApp?.() ?? w.__iinpublic_app;
+          const rows = (await app?.getLocalIncomingClustersForE2e?.()) ?? [];
           const about = (value: any) => talkIds.includes(String(value?.talkId ?? value?.latestTalkId ?? ''))
             || Object.keys(value?.talkIds ?? {}).some((t) => talkIds.includes(t))
             || texts.some((text: string) => String(value?.title ?? '').toLowerCase().includes(text));
           return {
             exchanges: exchanges.filter((e) => e?.peerId === id && about(e)).map((e) => ({ talkId: e.talkId, outcome: e.outcome, direction: e.direction, at: e.updatedAt ?? e.at ?? e.timestamp })),
+            withPeer: exchanges.filter((e) => e?.peerId === id).length,
+            sample: exchanges.filter((e) => e?.peerId === id).slice(0, 3).map((e) => `${e.talkId}:${e.direction}:${e.outcome}`),
+            rowCount: rows.length,
             rows: rows.filter(about).map((r: any) => ({ key: r.identityKey, senders: Object.keys(r.senders ?? {}).map((s) => s.slice(0, 8)) })),
           };
         }, { id: peerId, texts, talkIds }).catch((error) => ({ error: String(error).split('\n')[0] }));
@@ -193,6 +199,19 @@ test.describe('Real phones: starter tags find the most similar person', () => {
       } catch (error) {
         const want = ids.filter((_, j) => j !== index).map((id) => `${name(id)}=${overlap(index, indexById.get(id)!)}`);
         log(`${NAMES[index]} short: want ${want.join(' ')} · shows ${rows.map((row) => `${name(row.peerId)}=${row.shared}`).join(' ')}`);
+        // The node logs go with the app data at teardown: keep every phone's now (once per run).
+        if (!nodeLogsSaved) {
+          nodeLogsSaved = true;
+          const dir = process.env.STARTER_PHONES_LOG_DIR || os.tmpdir();
+          for (const [j, serial] of SERIALS.entries()) {
+            try {
+              const text = execFileSync('adb', ['-s', serial, 'exec-out', 'run-as', 'com.iinpublic.app', 'cat', 'files/node-data/node-stdio.log'], { maxBuffer: 256 * 1024 * 1024 });
+              const file = `${dir}/starter-phones-${Date.now()}-${NAMES[j]}-node.log`;
+              fs.writeFileSync(file, text);
+              log(`${NAMES[j]} node log saved: ${file}`);
+            } catch (saveError) { log(`${NAMES[j]} node log not saved: ${String(saveError).split('\n')[0]}`); }
+          }
+        }
         for (const row of rows) if (row.shared < overlap(index, indexById.get(row.peerId)!)) await explainShort(page, index, row.peerId);
         throw error;
       }

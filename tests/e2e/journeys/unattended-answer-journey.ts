@@ -113,5 +113,61 @@ export async function unattendedAnswerJourney(
   const page = await app.reopen();
   await expect.poll(() => hasConversationWith(page, bobId), { timeout: 120_000, message: `${alice.id} has no conversation with ${bob.id} after reopening` }).toBe(true);
   timings.reopenToConversationMs = Date.now() - reopenedAt;
+  if (app.waiting) {
+    // The question her node kept is hers to answer now, and the phone stops counting it.
+    await expect.poll(() => incomingTitles(page), { timeout: 120_000, message: `${alice.id}'s kept question is not in her Talks after reopening` })
+      .toContain(`Unattended C ${run}`);
+    await expect.poll(() => app.waiting!(), { timeout: 60_000, message: `${alice.id}'s node still counts a waiting question with her app open` }).toBe(0);
+  }
   return { timings };
+}
+
+/** Titles of the Talks waiting in this device's incoming list. */
+function incomingTitles(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    const app = (window as any).__iinpublic_app?.getApp?.();
+    const rows: any[] = (await app?.getLocalIncomingClustersForE2e?.()) ?? [];
+    return rows.map((row) => String(row?.title ?? row?.latestTalk?.title ?? ''));
+  });
+}
+
+/**
+ * The same, with Alice's chatbot turned off before she closes her app (REQ-MOBILE-BG: respect the
+ * auto-answer setting). Her node must not answer Bob's Talk even though her chatbot knows the
+ * answer: it keeps it as a question waiting for her, and Bob records no match.
+ */
+export async function unattendedChatbotOffJourney(
+  alice: TestActor,
+  bob: TestActor,
+  app: { close(): Promise<void>; reopen(): Promise<Page>; waiting(): Promise<number> },
+): Promise<void> {
+  const [aliceId, bobId] = [await userId(alice.page), await userId(bob.page)];
+  await expect.poll(async () => (await currentRoomId(alice.page)) === (await currentRoomId(bob.page)) && (await currentRoomId(bob.page)) !== '',
+    { timeout: 90_000, message: `${alice.id} and ${bob.id} are not in the same Nearby room` }).toBe(true);
+  await openCurrentRoom(alice.page);
+  await openCurrentRoom(bob.page);
+  await expect(memberItem(alice.page, bobId)).toBeAttached({ timeout: 120_000 });
+  await expect(memberItem(bob.page, aliceId)).toBeAttached({ timeout: 120_000 });
+
+  const run = Date.now();
+  await createSimpleFlowTalk(alice.page, `Chatbot off A ${run}`, MATCH_ANSWER, IGNORE_ANSWER, { isPublic: false, timeoutMs: 60_000, questionText: QUESTION });
+  await myTalkId(alice.page, `Chatbot off A ${run}`);
+  await expect.poll(() => chatbotKnows(alice.page), { timeout: 90_000, message: `${alice.id}'s chatbot never learnt her answer` }).toBe(true);
+
+  // Alice turns her chatbot off. The app sends its settings to the node every 5 s
+  // (SETTINGS_PUSH_MS, src/peer-host/client.ts): one full period plus a margin before closing.
+  await alice.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.uiManager?.setChatbotEnabled(false));
+  await alice.page.waitForTimeout(7_000);
+  await app.close();
+
+  const bobsTalk = `Chatbot off B ${run}`;
+  await createSimpleFlowTalk(bob.page, bobsTalk, MATCH_ANSWER, IGNORE_ANSWER, { timeoutMs: 60_000, questionText: QUESTION });
+  const bobsTalkId = await myTalkId(bob.page, bobsTalk);
+  // Kept for her, not answered: the waiting count is the positive signal that it arrived.
+  await expect.poll(() => app.waiting(), { timeout: 180_000, message: `${alice.id}'s node did not keep the Talk with her chatbot off` }).toBeGreaterThanOrEqual(1);
+  expect(await matchedTalkIds(bob.page, aliceId), `${alice.id}'s node answered with her chatbot off`).not.toContain(bobsTalkId);
+
+  const page = await app.reopen();
+  await expect.poll(() => incomingTitles(page), { timeout: 120_000, message: `${alice.id}'s kept Talk is not in her Talks after reopening` }).toContain(bobsTalk);
+  expect(await matchedTalkIds(bob.page, aliceId), `the reopened app answered with the chatbot off`).not.toContain(bobsTalkId);
 }
