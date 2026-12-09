@@ -9,6 +9,7 @@ import type { CoreRequest } from '../../core/protocol';
 import { getSEA } from '../sea-gun';
 import { isDevStageZero } from '../dev-stage-env';
 import type { User } from '../../shared/types';
+import { STARTER_TAGS_CONTACT_ID, STARTER_TAGS_SOURCE_ID } from '../../shared/starter-tags';
 import {
   KEY_RECOVERY_WARNINGS,
   toPublicSeaIdentity,
@@ -1007,6 +1008,9 @@ export class WebGunService extends EventEmitter {
   private static readonly PUBLIC_USER_TTL_MS = 60_000;
 
   async getPublicUser(userId: string): Promise<Partial<User>> {
+    // The starter source is not a person: no record exists anywhere. Asking for it cost a phone's
+    // node ~1.4 s per 404, every 2 s, in the busiest minute of the starter exchange (1.0.336).
+    if (userId === STARTER_TAGS_SOURCE_ID || userId === STARTER_TAGS_CONTACT_ID) return {};
     if (!this.nativeNode) return this.readPublicUser(userId);
     const cached = this.publicUserCache.get(userId);
     if (cached && Date.now() - cached.at < WebGunService.PUBLIC_USER_TTL_MS) return cached.value;
