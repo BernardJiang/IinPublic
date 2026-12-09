@@ -242,6 +242,7 @@ import { TalkBroadcastEffects } from '../../core/talk-broadcast-effects';
 import { RoomSessionEffects, type RoomSessionState } from '../../core/room-session-effects';
 import { planDealFinalization } from '../../core/deal-finalization';
 import { drainMailboxEnvelopes } from '../../core/mailbox-drain';
+import { createArrivalRetry } from '../../core/arrival-retry';
 import { MailboxDeliveryService, mailboxEnvelopeId } from '../../core/mailbox-delivery';
 import { authorOutcomeFor, exchangeRecordFor } from '../../core/exchange-recording';
 import { attachmentShareKeyPayload, attachmentSharePayload, type AttachmentShareMessagePayload } from '../../core/attachment-share';
@@ -510,6 +511,7 @@ export class IinPublicApp {
   private protocolManifestController: ProtocolManifestController | null = null;
   private protocolActivationTimer: ReturnType<typeof setTimeout> | null = null;
   private mailboxClient: WebMailboxClient | null = null;
+  private readonly arrivalRetry = createArrivalRetry({ log: (line) => console.info(line) });
   private readonly talkTransport = new TalkTransportRuntime({
     currentUser: () => this.currentUser,
     currentRoomId: () => this.chatroomService.getCurrentChatroomId(),
@@ -6399,13 +6401,13 @@ export class IinPublicApp {
     const diag = this.meshAnnounceDiagnostics;
     if (!diag.received.some((r) => r.talkId === appTalkId && r.authorId === event.from)) diag.received.push({ talkId: appTalkId, authorId: event.from });
     const omit = Array.isArray(context.omit) ? context.omit.map(String) : [];
-    void this.handleMeshTalkBody(payload, { graphArrival: { omit } })
-      .then((accepted) => {
-        if (accepted) return;
-        console.info(`[intake] not accepted: declined ${event.talkId} from ${event.from.slice(0, 8)}`);
-        decline();
-      })
-      .catch((error) => console.warn('[graph-link] incoming Talk failed:', error));
+    const take = () => this.handleMeshTalkBody(payload, { graphArrival: { omit } }).then((accepted) => {
+      if (accepted) return;
+      console.info(`[intake] not accepted: declined ${event.talkId} from ${event.from.slice(0, 8)}`);
+      decline();
+    });
+    // A storage stall must not lose the arrival: its intake is tried again (src/core/arrival-retry.ts).
+    take().catch((error) => { console.warn('[graph-link] incoming Talk failed:', error); this.arrivalRetry.later(`${event.from}|${event.talkId}`, take); });
   }
 
   /**
