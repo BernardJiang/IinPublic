@@ -42,6 +42,20 @@ function entrySource(files, kind) {
   return lines.join('\n');
 }
 
+// webpack's asset queries (webpack.config.js `resourceQuery`, e.g. the map's RTL text plugin,
+// `?maplibreRtlAsset`) mean nothing to esbuild. Tests never load the asset, so it resolves to a
+// placeholder URL string, as webpack's `asset/resource` would give.
+const webpackAssetQueryStub = {
+  name: 'webpack-asset-query-stub',
+  setup(pluginBuild) {
+    pluginBuild.onResolve({ filter: /\?maplibreRtlAsset$/ }, (args) => ({ path: args.path, namespace: 'webpack-asset-stub' }));
+    pluginBuild.onLoad({ filter: /.*/, namespace: 'webpack-asset-stub' }, (args) => ({
+      contents: `module.exports = ${JSON.stringify(`./${args.path.replace(/\?.*$/, '').split('/').pop()}.mjs`)};`,
+      loader: 'js',
+    }));
+  },
+};
+
 function jestBuild(files, kind, write = true) {
   const webview = kind === 'webview';
   return build({
@@ -54,6 +68,7 @@ function jestBuild(files, kind, write = true) {
     sourcemap: write,
     write,
     logLevel: 'silent',
+    plugins: [webpackAssetQueryStub],
     // Embedded Node ships gun in nodejs-project/node_modules; gun's own dynamic requires do not
     // survive bundling. The WebView bundle includes gun/sea like the app's webpack build does.
     ...(webview
