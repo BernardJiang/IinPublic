@@ -33,8 +33,8 @@ before physical-device work. When work is completed, move its outcome and verifi
   `broadcast-group-report.ts`, and the Chinese "send Talk to group" label expectation updated).
   Phone path on 2026-12-06: 35 passed, shards 614/732/641 s. Last clean `test:all`: 2026-11-29/30
   (~21.5 min).
-- **Recommended maintenance order:** finish D10 (1.0.333 four-phone starter-tag check, the node
-  reading its own mailbox while closed, answers across a node restart); OPEN-124 idle cost;
+- **Recommended maintenance order:** finish D10 (the stuck four-phone starter-tag case, answers
+  across a node restart); OPEN-124 idle cost;
   continue OPEN-121 speed; watch OPEN-99.
 
 ## Existing behavior: bug fixes, maintenance and architecture
@@ -115,11 +115,21 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     and waiting answers are retried on a backing-off timer (5 s … 2 min) and kept in memory when
     the outbox cannot save them (fbbc1612, 1.0.333). native-app/50 P30 + M10: answer → share
     46.5 s (1.0.325) → 17.6 s (1.0.330); answer → open chat 16.5 s → 5.8 s (1.0.333).
-    **Open:** the 1.0.333 four-phone starter-tag run (native-app/43; 6 of 19 runs stuck on
-    1.0.328–1.0.332) has no recorded result; the node does not yet drain its own mailbox while the
-    app is closed; a queued answer can be lost across a node restart; the storage stall under load
-    is not understood (a desktop run with 300 ms fake disk lag did not reproduce it), so a flush
-    faster than 1 s stays unsafe; reopen → conversation is ~18 s (P30), ~48 s cold on the FRD.
+    **2026-12-08 evening (1.0.334–1.0.335):** the node takes waiting DMs from my mailbox with no
+    window (`DmHost.receiveMailbox`, called from the background drain Android's watcher uses after
+    counting new envelopes; only ordinary DMs for conversations in my list, from their other person;
+    1411a173, phone-path/29, unit `node-dm-host-mailbox-receive`). A graph arrival whose window
+    intake failed in a storage stall is taken again (5 s … 2 min, `src/core/arrival-retry.ts`,
+    ba555de2; seen on the C10 in 1.0.334 run 3). Four-phone starter tags (native-app/43, M10 + P30 +
+    C10 + FRD): 1.0.334 2 of 3 passed; 1.0.335 3 of 5 passed (settled 28–37 s), one failure was adb
+    `pm clear` on the C10, one stuck: after the M10's storage stalled ("answer to … failed: storage
+    did not answer", then the answer outbox resent them), Ben missed 2 and Cy 1 of Ann's shared tags
+    for 7 min. Not explained yet; next: make spec 43 print the missing tag names per pair.
+    **Open:** the stuck starter-tag case above; a queued answer to my Talk can be lost across a node
+    restart (the `answer` event lives only in the node's memory; no catch-up like `graph.undecided`;
+    fix: keep a pending-answer note in the core until its outcome is recorded); the storage stall
+    under load is not understood, so a flush faster than 1 s stays unsafe; reopen → conversation is
+    ~18 s (P30), ~48 s cold on the FRD.
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
     auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must
     not generate that alert. Recognized auto-answered legacy Talks, responses and discarded/blocked
