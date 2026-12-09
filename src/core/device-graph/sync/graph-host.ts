@@ -22,6 +22,15 @@ import { createGraphSync, type GraphCrypto, type GraphLinkStatus, type PeerKeys,
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+/** Undecided answers to my Talks (`emitAnswer`), keyed by my Talk's app id and the responder. */
+export const pendingAnswersSoul = (prefix: string) => `${prefix}pending/answers`;
+export const pendingAnswerKey = (appTalkId: string, responderId: string) => encodeURIComponent(`${appTalkId}|${responderId}`);
+/** The response identity deciders compare (`unattended-matches.ts`, app.ts `handleGraphAnswer`). */
+export const answerResponseId = (eventId: string, context?: Record<string, unknown>) =>
+  (typeof context?.responseId === 'string' ? context.responseId : eventId);
+const ANSWER_REPLAY_DELAY_MS = 5_000;
+const MAX_ANSWER_REPLAYS = 3;
+
 export type GraphEvent =
   | { type: 'talk'; talkId: string; from: string; context?: Record<string, unknown>; talk?: Record<string, unknown> }
   | { type: 'talk-deleted'; talkId: string; from: string; when?: number }
@@ -279,6 +288,53 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
   const keys = new Map<string, PeerKeys>();
   const push = (event: GraphEvent) => { events.push(event); sync?.wakePull(); };
 
+  /**
+   * An answer to my Talk, handed to whoever decides it (the window's match step, or the node's with
+   * no window). The event queue lives only in this process, so a note is kept in the store first and
+   * cleared once the answer's outcome is recorded (`answerDecided`); notes a restart left behind are
+   * handed out again (`replayPendingAnswers`). Deciding is idempotent (`decideResponseIngest`).
+   */
+  async function emitAnswer(talkId: string, from: string, eventId: string, context?: Record<string, unknown>, replays = 0): Promise<void> {
+    try {
+      const event = await store.get(`${graph.prefix}ev/${eventId}`);
+      const talk = await graph.talks.read(talkId);
+      const set = await graph.answers.answerSet(eventId);
+      const mode = typeof event?.mode === 'string' ? event.mode : 'manual';
+      const answers = talk && set ? appAnswersOf(talk, set, mode) : undefined;
+      if (talk && answers) await graph.exchange.recordAnswer(from, eventId, answeredAtoms(appTalkOf(talk), answers.map((a) => a.answerId))).catch(() => undefined);
+      const appTalkId = options.appTalkId ? await options.appTalkId(talkId) : talkId;
+      const note = { talkId, from, eventId, responseId: answerResponseId(eventId, context), replays, ...(context ? { context } : {}) };
+      await putKeyed(store, pendingAnswersSoul(graph.prefix), { [pendingAnswerKey(appTalkId, from)]: JSON.stringify(note) })
+        .catch((error) => options.log?.(`[graph-host] answer note for ${eventId} not kept: ${String(error)}`));
+      push({ type: 'answer', talkId, ...(appTalkId !== talkId ? { appTalkId } : {}), from, eventId, mode, ...(typeof event?.when === 'number' ? { when: event.when } : {}), ...(context ? { context } : {}), ...(answers ? { answers } : {}) });
+    } catch {
+      push({ type: 'answer', talkId, from, eventId });
+    }
+  }
+
+  /** Hand out again the answers whose outcome was never recorded (a restart lost their event). */
+  async function replayPendingAnswers(): Promise<number> {
+    const soul = pendingAnswersSoul(graph.prefix);
+    const notes = await readKeyed(store, soul);
+    let replayed = 0;
+    for (const [key, value] of Object.entries(notes)) {
+      if (typeof value !== 'string') continue;
+      let note: { talkId?: string; from?: string; eventId?: string; responseId?: string; replays?: number; context?: Record<string, unknown> };
+      try { note = JSON.parse(value); } catch { continue; }
+      const [appTalkId, from] = decodeURIComponent(key).split('|');
+      const decided = appTalkId && from ? await graph.exchange.outcome(appTalkId, from).catch(() => undefined) : undefined;
+      // Decided already, or handed out often enough (a stale answer leaves no new outcome).
+      if (!note.talkId || !note.from || !note.eventId || decided?.responseId === note.responseId || (note.replays ?? 0) >= MAX_ANSWER_REPLAYS) {
+        await putKeyed(store, soul, { [key]: null }).catch(() => undefined);
+        continue;
+      }
+      await emitAnswer(note.talkId, note.from, note.eventId, note.context, (note.replays ?? 0) + 1);
+      replayed += 1;
+    }
+    if (replayed) options.log?.(`[graph-host] handed out ${replayed} answer(s) a restart left undecided`);
+    return replayed;
+  }
+
   async function peerKeys(peerUserId: string): Promise<PeerKeys | undefined> {
     const known = keys.get(peerUserId);
     if (known) return known;
@@ -444,18 +500,7 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
                 void graph.exchange.forgetTalk(talkId, [from]).catch(() => undefined);
                 push({ type: 'talk-deleted', talkId, from, when: Date.now() });
               },
-              onAnswer: (talkId, from, eventId, context) => {
-                void (async () => {
-                  const event = await store.get(`${graph.prefix}ev/${eventId}`);
-                  const talk = await graph.talks.read(talkId);
-                  const set = await graph.answers.answerSet(eventId);
-                  const mode = typeof event?.mode === 'string' ? event.mode : 'manual';
-                  const answers = talk && set ? appAnswersOf(talk, set, mode) : undefined;
-                  if (talk && answers) await graph.exchange.recordAnswer(from, eventId, answeredAtoms(appTalkOf(talk), answers.map((a) => a.answerId))).catch(() => undefined);
-                  const appTalkId = options.appTalkId ? await options.appTalkId(talkId) : talkId;
-                  push({ type: 'answer', talkId, ...(appTalkId !== talkId ? { appTalkId } : {}), from, eventId, mode, ...(typeof event?.when === 'number' ? { when: event.when } : {}), ...(context ? { context } : {}), ...(answers ? { answers } : {}) });
-                })().catch(() => push({ type: 'answer', talkId, from, eventId }));
-              },
+              onAnswer: (talkId, from, eventId, context) => { void emitAnswer(talkId, from, eventId, context); },
               onDeclined: (talkId, from) => {
                 // Not passed to them after all: forget it, and offer it again when asked to.
                 // The page offers it again once their minute has room (an idle list asks nothing).
@@ -481,6 +526,9 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
           chainMe = { pub: request.pair.pub, deviceId: await graph.ids.deviceId() };
           await sync.start();
           push({ type: 'owed', peers: sync.owed() });
+          // Answers a restart left undecided, once whoever decides them has had time to start listening.
+          const replayTimer = setTimeout(() => { void replayPendingAnswers().catch(() => undefined); }, ANSWER_REPLAY_DELAY_MS);
+          (replayTimer as { unref?: () => void }).unref?.();
           return { ok: true };
         }
         case 'graph.open': {
@@ -740,5 +788,16 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
     },
     sync: () => sync,
     userId: () => userId,
+    replayPendingAnswers,
+    /** The outcome of this answer is recorded: its note goes (a newer answer's note stays). */
+    async answerDecided(appTalkId: string, responderId: string, responseId: string): Promise<void> {
+      const soul = pendingAnswersSoul(graph.prefix);
+      const key = pendingAnswerKey(appTalkId, responderId);
+      const notes = await readKeyed(store, soul);
+      const value = notes[key];
+      if (typeof value !== 'string') return;
+      try { if (JSON.parse(value).responseId !== responseId) return; } catch { /* unreadable: drop it */ }
+      await putKeyed(store, soul, { [key]: null });
+    },
   };
 }

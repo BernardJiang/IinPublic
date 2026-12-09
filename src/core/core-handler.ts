@@ -366,6 +366,7 @@ export function createCoreHandler(store: GraphStore, options: {
       case 'graph.recordOutcome':
         if (!graph.graph) return { ok: false };
         await graph.graph.exchange.setOutcome(request.talkId, request.responderId, request.record);
+        await graph.host?.answerDecided(request.talkId, request.responderId, request.record.responseId).catch(() => undefined);
         return { ok: true };
       case 'graph.outcome':
         return graph.graph ? (await graph.graph.exchange.outcome(request.talkId, request.responderId)) ?? null : null;

@@ -125,9 +125,12 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     `pm clear` on the C10, one stuck: after the M10's storage stalled ("answer to … failed: storage
     did not answer", then the answer outbox resent them), Ben missed 2 and Cy 1 of Ann's shared tags
     for 7 min. Not explained yet; next: make spec 43 print the missing tag names per pair.
-    **Open:** the stuck starter-tag case above; a queued answer to my Talk can be lost across a node
-    restart (the `answer` event lives only in the node's memory; no catch-up like `graph.undecided`;
-    fix: keep a pending-answer note in the core until its outcome is recorded); the storage stall
+    **Fixed 2026-12-08:** an answer to my Talk no longer depends on the host's memory: the graph
+    host keeps a note (`local/pending/answers`) before handing the `answer` event out, `graph.recordOutcome`
+    clears it, and notes a restart left behind are handed out again 5 s after `graph.identity` (at most
+    3 times; a decided one is dropped). Unit `graph-host-pending-answers` (4); phone-path 02, 05, 16,
+    27, 28, 29 pass.
+    **Open:** the stuck starter-tag case above; the storage stall
     under load is not understood, so a flush faster than 1 s stays unsafe; reopen → conversation is
     ~18 s (P30), ~48 s cold on the FRD.
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
