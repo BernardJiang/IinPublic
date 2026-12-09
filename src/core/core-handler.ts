@@ -553,9 +553,13 @@ export function createCoreHandler(store: GraphStore, options: {
     const started = Date.now();
     const done = () => {
       const ms = Date.now() - started;
-      const row = timings.get(request.name) ?? { count: 0, total: 0, max: 0 };
+      // The busiest writes, by what they write: which collection, which private key's first part.
+      const name = request.name === 'collection.upsert' ? `${request.name}:${request.collection}`
+        : request.name === 'private.put' ? `${request.name}:${decodeURIComponent(request.key).split('/')[0]}`
+          : request.name;
+      const row = timings.get(name) ?? { count: 0, total: 0, max: 0 };
       row.count += 1; row.total += ms; row.max = Math.max(row.max, ms);
-      timings.set(request.name, row);
+      timings.set(name, row);
       timingsTimer ??= setTimeout(() => {
         timingsTimer = undefined;
         const rows = [...timings].sort((a, b) => b[1].total - a[1].total).slice(0, 12)

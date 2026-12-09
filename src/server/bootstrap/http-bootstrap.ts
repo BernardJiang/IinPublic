@@ -244,6 +244,18 @@ export function radiskFlushMs(env: NodeJS.ProcessEnv): number {
 }
 
 /**
+ * The largest file an embedded node's Radisk keeps (IINPUBLIC_RADISK_CHUNK_BYTES overrides 256 KB;
+ * Radisk's own default is 1 MB). Each flush parses and rewrites every file it touches whole, so a
+ * busy phone with ~1 MB files spent seconds per flush and its reads and writes timed out (four
+ * phones, starter tags, 1.0.336: writes averaged 3–6 s, stalls of ~30 s). Larger files split
+ * themselves on their next write.
+ */
+export function radiskChunkBytes(env: NodeJS.ProcessEnv): number {
+  const fromEnv = Number(env.IINPUBLIC_RADISK_CHUNK_BYTES);
+  return Number.isFinite(fromEnv) && fromEnv >= 16 * 1024 && fromEnv <= 10 * 1024 * 1024 ? Math.floor(fromEnv) : 256 * 1024;
+}
+
+/**
  * P2P-Z: Warn at startup if a stale radata/ directory exists while the server
  * is configured as a relay-only hub (no application-layer persistence).
  * The directory is harmless but indicates a misconfigured deployment.
@@ -339,7 +351,7 @@ export function attachGun(server: HttpServer): any {
     // every 250 ms puts 4× the writes in each, for the same per-file cost (five-phone starter tags,
     // 2026-11-21: flushes were ~30 % of a C10's CPU). The device graph's reads are answered from
     // RAM meanwhile (`cacheInRam`, core-routes.ts).
-    ...(embedded.enabled ? { until: radiskFlushMs(process.env) } : {}),
+    ...(embedded.enabled ? { until: radiskFlushMs(process.env), chunk: radiskChunkBytes(process.env) } : {}),
     // IINPUBLIC_HUB_AXE=1 turns Gun AXE (subscription-based routing) ON for a relay-only/isolated hub, so a
     // write is forwarded only to peers that asked for it instead of flooding every connected client.
     // Off by default (unchanged behaviour); used by scripts/load-test-room-heartbeat.mjs --axe.
