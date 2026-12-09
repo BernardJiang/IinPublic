@@ -28,10 +28,11 @@ before physical-device work. When work is completed, move its outcome and verifi
 - **Architecture follow-on complete:** device core (OPEN-91), device graph (OPEN-106), signed event
   chain, trimming and the four tabs from the log (OPEN-108..110) remain closed. OPEN-104 is complete.
 - **Next release, website APK (OPEN-115):** use Play's signed universal APK via `npm run release:website-apk` after the bundle upload.
-- **Health:** after the 2026-12-08 dev.codex merge, type check and lint pass; unit tests have 3
-  failures from that merge (app.ts and ui-manager.ts over their size budgets by 2 and 5 lines; the
-  Chinese "send Talk to group" label changed under `ui-startup-chatrooms.test.ts`). Phone path on
-  2026-12-06: 35 passed, shards 614/732/641 s. Last clean `test:all`: 2026-11-29/30 (~21.5 min).
+- **Health:** after the 2026-12-08 dev.codex merge, type check, lint and all unit tests pass (4,301;
+  the merge's three failures fixed: size budgets met by moving the group-send report text to
+  `broadcast-group-report.ts`, and the Chinese "send Talk to group" label expectation updated).
+  Phone path on 2026-12-06: 35 passed, shards 614/732/641 s. Last clean `test:all`: 2026-11-29/30
+  (~21.5 min).
 - **Recommended maintenance order:** finish D10 (1.0.333 four-phone starter-tag check, the node
   reading its own mailbox while closed, answers across a node restart); OPEN-124 idle cost;
   continue OPEN-121 speed; watch OPEN-99.

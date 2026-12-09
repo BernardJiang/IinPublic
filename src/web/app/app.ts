@@ -6296,16 +6296,11 @@ export class IinPublicApp {
     this.peerMeshService?.setGraphOwed([...new Set([...this.graphOwedPeers, ...this.graphWaiting.peers()])]);
   }
 
-  /** Load the graph-owned read model used synchronously by the four tab renderers. */
   /** The Talks list's response counts for these Talks of mine, from the device graph (`ix/outcome`). */
   private async applyTalkStats(talkIds: string[]): Promise<void> {
-    const statsMap = await this.deviceGraphHost.talkStats(talkIds, (progress) => {
-      this.uiManager.setTalkStats(progress);
-      this.refreshStatusBar();
-    });
-    if (!statsMap) return;
-    this.uiManager.setTalkStats(statsMap);
-    this.refreshStatusBar();
+    const show = (stats: Parameters<UIManager['setTalkStats']>[0]): void => { this.uiManager.setTalkStats(stats); this.refreshStatusBar(); };
+    const statsMap = await this.deviceGraphHost.talkStats(talkIds, show);
+    if (statsMap) show(statsMap);
   }
 
   /**

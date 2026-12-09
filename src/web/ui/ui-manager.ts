@@ -1,4 +1,5 @@
 import { configureGraphText, openMapPerson } from './graph-focus';
+import { formatGroupOfferReport, type TalkOfferReport } from './broadcast-group-report';
 import {
   User,
   type GPSCoordinate,
@@ -1922,15 +1923,8 @@ export class UIManager extends EventEmitter {
   }
 
   /** docs/TODO.md §U. */
-  public formatBroadcastGroupSent(offered: number, selected: number, report?: import('../../core/talk-broadcast-effects').TalkOfferReport): string {
-    const parts = [this.tf('broadcastGroupSent', { offered, selected })];
-    if (report?.alreadyKnown) parts.push(this.tf('broadcastGroupAlreadyKnown', { count: report.alreadyKnown }));
-    if (report?.needsLink) parts.push(this.tf('broadcastGroupNeedsLink', { count: report.needsLink }));
-    if (report?.limited) parts.push(this.tf('broadcastGroupLimited', { count: report.limited }));
-    if (report?.ineligible) parts.push(this.tf('broadcastGroupIneligible', { count: report.ineligible }));
-    if (report?.other) parts.push(this.tf('broadcastGroupOther', { count: report.other }));
-    if (report && (report.needsLink > 0 || report.other > 0)) parts.push(this.t('broadcastGroupRetryReview'));
-    return parts.join(' · ');
+  public formatBroadcastGroupSent(offered: number, selected: number, report?: TalkOfferReport): string {
+    return formatGroupOfferReport((key, values) => this.tf(key, values), (key) => this.t(key), offered, selected, report);
   }
 
   public formatTravelEnabled(): string {
