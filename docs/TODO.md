@@ -13,21 +13,28 @@ reliability, performance, privacy or release-readiness need. Run the Android ava
 before physical-device work. When work is completed, move its outcome and verification evidence to
 `docs/completed.md` and do not reuse its issue ID.
 
-## Current status (2026-11-29)
+## Current status (2026-12-08)
 
 - **Release:** 1.0.286 is live — deployed to iinpublic.com, tagged `release-v1` (32974e1c), and in
-  Google Play Closed testing (Alpha) awaiting review. The website offers the release APK beside the
-  Play .aab. The owner's later directions authorized committing and pushing the promoted architecture
-  work; tag, deploy, Play or APK upload remain separately gated.
+  Google Play Closed testing (Alpha). Play Console counts 12 testers opted in for 9 days in a row
+  (2026-12-08); the earliest "Apply for production" is about 2026-12-14. Tag, deploy, Play or APK
+  upload stay gated on the owner's word. The current build is 1.0.333 on `dev.claude` (pushed),
+  with `dev.codex` merged in (fast-forward to 95e952f0, 2026-12-08).
+- **Main work: the phone's node owns the mesh (D10, below).** Since 2026-12-06 the Android node runs
+  the peer host, Nearby, unattended Talk answers, DM links, shared-file serving, Helia and mailbox
+  posts; the GUI is its client (`docs/architecture/android-unattended-talk-design.md`). The phone
+  node is Node 24.23.0 since 1.0.317 (16 KB pages). Answer → open chat on two phones is 5.8 s
+  (1.0.333, was 16.5 s).
 - **Architecture follow-on complete:** device core (OPEN-91), device graph (OPEN-106), signed event
-  chain, trimming and the four tabs from the log (OPEN-108..110) remain closed. OPEN-104's host-owned
-  effects, live views, runtime decomposition and final qualification are complete; new product
-  features remain frozen under the maintenance-first direction.
+  chain, trimming and the four tabs from the log (OPEN-108..110) remain closed. OPEN-104 is complete.
 - **Next release, website APK (OPEN-115):** use Play's signed universal APK via `npm run release:website-apk` after the bundle upload.
-- **Health:** `test:all` runs ~21.5 min (~400 Playwright cases + ~3,600 Jest tests); two clean runs
-  in a row 2026-11-29/30 after fixing three dev.codex-merge regressions. Phone path 52.8 → ~9 min
-  (3 shards). Wave 1 is paced by light alone (~685 s); wave 3 by the phone path (~525 s). Debug 1.0.293 smoke passed on P30 + C10; 1.0.292 four-phone settling was 17–30 s.
-- **Recommended maintenance order:** continue OPEN-121 speed; watch OPEN-99.
+- **Health:** after the 2026-12-08 dev.codex merge, type check and lint pass; unit tests have 3
+  failures from that merge (app.ts and ui-manager.ts over their size budgets by 2 and 5 lines; the
+  Chinese "send Talk to group" label changed under `ui-startup-chatrooms.test.ts`). Phone path on
+  2026-12-06: 35 passed, shards 614/732/641 s. Last clean `test:all`: 2026-11-29/30 (~21.5 min).
+- **Recommended maintenance order:** finish D10 (1.0.333 four-phone starter-tag check, the node
+  reading its own mailbox while closed, answers across a node restart); OPEN-124 idle cost;
+  continue OPEN-121 speed; watch OPEN-99.
 
 ## Existing behavior: bug fixes, maintenance and architecture
 
@@ -90,6 +97,28 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     caught up (`graph.undecided`). A node restarted with no window resumes from Keystore
     custody (`peer.resume`, checked on the C10 after `am crash`, 1.0.313). See the design doc's
     "The GUI as the node's client".
+    **2026-12-07 (owner: "everything goes into the node"):** DM links live in the node (`DmHost`,
+    `src/peer-host/dm-host.ts`; the GUI uses `RemoteDmTransport`), which records every DM in the
+    device core, serves attachments only to people neither side blocked and keeps files shared with
+    me (441edbee). Settings → Network: "Keep running when I leave the app" (default on; off = the
+    node pauses its links, Helia and hub link once the app leaves the screen) plus Mobile data /
+    Wi-Fi / Wi-Fi Direct / Bluetooth; Android's paused flag counts as hidden (24f320a4, 1.0.323,
+    C10 + FRD). **Step D:** a DM with no link is posted to the mailbox by the node itself
+    (becc5450). **Step B:** with no window, a match on my Talk makes the node keep the conversation
+    and share the Talk's files once (`unattended-matches.ts`; phone-path/28, native-app/50 on P30 +
+    M10, 1.0.324). Node ↔ node DM links now wait on standby after a failed dial (e312b2b6, 1.0.325).
+    **2026-12-07/08 speed:** the node takes an answer only if no live window was handed it within
+    1.5 s (taking every answer doubled storage work and stalled four-phone starter tags); the fixed
+    1 s Radisk flush stays (a 100 ms pacer stalled 1 of 3 runs) (2e6f2137, 1.0.330). A match shows
+    before the answer is sent and saved (`conversationIdFor`), the commit's writes run together,
+    and waiting answers are retried on a backing-off timer (5 s … 2 min) and kept in memory when
+    the outbox cannot save them (fbbc1612, 1.0.333). native-app/50 P30 + M10: answer → share
+    46.5 s (1.0.325) → 17.6 s (1.0.330); answer → open chat 16.5 s → 5.8 s (1.0.333).
+    **Open:** the 1.0.333 four-phone starter-tag run (native-app/43; 6 of 19 runs stuck on
+    1.0.328–1.0.332) has no recorded result; the node does not yet drain its own mailbox while the
+    app is closed; a queued answer can be lost across a node restart; the storage stall under load
+    is not understood (a desktop run with 300 ms fake disk lag did not reproduce it), so a flush
+    faster than 1 s stays unsafe; reopen → conversation is ~18 s (P30), ~48 s cold on the FRD.
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
     auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must
     not generate that alert. Recognized auto-answered legacy Talks, responses and discarded/blocked
@@ -109,13 +138,25 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     it and keeps the crypto. Unit tests: `node-content-service` (3). Real phones (1.0.321): native-app/49
     passes P30→C10 and FRD→M10, Bob fetches Alice's file 1.6–1.8 s after her app closed (mDNS, no
     multicast lock needed on these; libp2p 3 does not dial discovered peers, so the service does).
-    Open: the DM DataChannel attachment request is still served by the page only.
+    The DM attachment request is served by the node's `DmHost` since 2026-12-07 (441edbee).
   - [ ] Add deterministic host and integration tests for saved/unknown/partial answers, peer join,
     sleeping/closed WebView, duplicate and offline retry, process recreation, policy changes and
     disabled notifications. Reintroduce current-architecture Android screen-off and process-death
     qualification with receiver-side assertions; document device/version/latency and untested
     force-stop, reboot and real-world battery restrictions. Do not reset physical devices without
     the established availability preflight.
+
+- [ ] **OPEN-124 — Idle phones use too much CPU (2026-12-06).** After the node took the mesh
+  (1.0.310) idle CPU rose (C10 383 s per 15 min vs 174–279 s before). First cause found: Nearby
+  swapped with a random list member every 30 s while a link stays warm only 30 s, so nearly every
+  swap opened a new WebRTC link. **Done 2026-12-06 (2e20144a):** a swap that changes nobody doubles
+  the period, capped at lifetime / (3·⌈log2(n+1)⌉), at most 5 min (100 s for four people); any change
+  returns to 30 s (unit test: 60 → at most 20 swaps in 30 idle minutes). **Measured 1.0.312, five
+  idle phones (aee5f350):** CPU did not drop (C10 354 s, FRD 341 s, PH-1 338 s per 15 min); mesh
+  traffic was ~1 MB while two phones moved ~60 MB each way over Wi-Fi, so the main idle cost is
+  elsewhere. A leaked-polling-loop theory was checked and was wrong. Next: find what moves the
+  ~60 MB and burns the CPU on an idle phone (node profile, per-socket byte counts), then re-measure
+  on the current build. Evidence: `docs/testing/android-transport-measurements.md`.
 
 - [ ] **Architecture reliability follow-on (2026-11-29).** Implement and qualify the promoted
   baseline, durable recovery, internal delivery-state and selective boundary work in
@@ -315,23 +356,6 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     1.0.307 3 of 4 runs passed, one across 04:30 UTC with the Talks sent after it, and the
     failure was not either bug: the M10 had Bluetooth off, so it did not hear that the C10 hosted,
     and it formed a second group (spec 30 now turns Bluetooth on). Online, all 5 phones passed.
-  - [ ] **A phone with Bluetooth off can form a second offline group** (seen 2026-12-04, M10): with
-    no BLE beacon it sees only bare Wi-Fi Direct owners, misses the host's record, elects itself,
-    and the two owners never hear each other (DNS-SD is unreliable), so `planOwnerConflict` never
-    runs. Users can have Bluetooth off.
-    **Fixed 2026-12-05 (Claude, e2249144):** before hosting or waiting on an elected peer, a phone
-    tries a visible Wi-Fi Direct owner with the room's credentials (only a room group accepts them;
-    a refused owner is cooled down after yesterday's credentials, then the election proceeds). Unit
-    tests for host, wait and refused-owner paths. Real phones, 1.0.308 debug, spec 30 offline with
-    `E2E_NEARBY_BLUETOOTH_OFF_SERIALS=<M10>` (M10 + C10 + PH-1): 2/2 passed, one group each time.
-    In both runs the Bluetooth-off M10 hosted first and the C10, which had elected the PH-1 over
-    BLE while the PH-1 had already joined the M10, joined the visible owner 15 s later through the
-    new path (before: it waited). The "Bluetooth-off phone joins instead of hosting" order did not
-    occur on the phones; it is covered by the unit test only. Two owners that both already have
-    clients now merge too (9ecb84c7): the owner that keeps hosting yields to a rival still there
-    after a minute (a rival that cannot hear us never leaves); unit tests only, not reproduced on
-    phones. Owners that see each other only as bare sightings (no record on either side) still
-    cannot tell which group is the room's.
   - Phone path on the dev.codex merge + e2249144/9ecb84c7 (2026-12-06): 35 passed, 2 opt-in
     mixed-version skips, shards 614/732/641 s (was ~525 s; Codex added phone-path/21 recovery
     cases). The 2026-12-02 flakes (auto-exchange found no starter tag; offline-message direct

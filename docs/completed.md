@@ -1,6 +1,57 @@
 # IinPublic Completed Work
 
-Last updated: 2026-12-07
+Last updated: 2026-12-08
+
+## 2026-12-08 — D10 finished steps: the phone's node owns DMs, files, matches and mailbox posts
+
+D10 (Android unattended node) stays open in `docs/TODO.md`; these parts are done and checked.
+
+- **Node 24 on phones (e52da8bc, 1.0.317).** `libnode.so` is Node v24.23.0 from the community
+  nodejs-mobile port, 16 KB aligned for all three ABIs. Two bugs found on the way were fixed:
+  manifest chain appends now queue (two neighbours could both append the same chain once WebCrypto
+  yields), and a foreground test expected the old Nearby default. native-app/34 on five phones
+  (Android 7–16): two rounds, 1888/1889 in WebView and node; before the fixes 0 of 5 passed.
+- **DMs and shared files in the node (441edbee, 24f320a4, 1.0.323).** `DmHost` owns the DM links,
+  records each DM burst in one device-core write, serves attachments only when neither side blocked
+  the other, and keeps files shared with me (CID-checked). DM text is encrypted as a JSON string
+  (SEA in Node parsed `IPFS_SHARE:{…}` into an object). Settings → Network has "Keep running when I
+  leave the app" and one switch per network; Android's paused flag counts as hidden because the
+  WebView stays "visible" after HOME. C10 + FRD with the switch off: paused 3–6 s after HOME,
+  resumed 2–7 s after reopening. native-app/37, 45, 47 and 49 passed with DMs and files in the node.
+- **Steps B and D (becc5450, 5b5ba49b, 1.0.324).** D: a DM that finds no link is posted to the
+  mailbox by the node, drained at start and every minute. B: with no window, a match on my Talk
+  makes the node keep the conversation and share each file once (deterministic id, key envelope,
+  mailbox copy). phone-path/28; native-app/50 on P30 (app closed with BACK) + M10.
+- **Node ↔ node DM link (e312b2b6, 1.0.325).** Each node dialled once for 10 s and stopped
+  listening, so nodes that learnt of a conversation 20 s apart never linked. Sessions now wait on
+  standby, a fresh offer starts a new attempt, and two sides that never connect back off 10 s → 5 min.
+- **Answer and match speed (130cedd7, 2e6f2137, fbbc1612; 1.0.326–1.0.333).** Hub lookups for the
+  block check and the responder's key run side by side and are kept. The node takes an answer only
+  if no live window was handed it within 1.5 s; the Radisk flush stays fixed at 1 s (the 100 ms
+  pacer stalled 1 of 3 four-phone starter-tag runs; 1 s passed 3 of 3 on 1.0.330). A match shows
+  before the answer is sent and saved, and the commit's writes run together. A lost update in the
+  Linked devices refresh, exposed by the faster flush, was fixed. native-app/50 P30 + M10: answer →
+  share 46.5 s → 17.6 s; answer → open chat 16.5 s → 5.8 s (answerer sees the match in ~1 s, the
+  author in ~2.5 s).
+- **Answers lost to a storage stall (fbbc1612, 1.0.333).** A waiting answer was resent only when a
+  link, identity or Talk arrived, so a phone whose storage stalled during the starter-tag burst left
+  three phones without one of its answers (6 of 19 native-app/43 runs, 1.0.328–1.0.332). Waiting
+  answers are now retried at 5 s, 15 s, 30 s, 60 s and then every 2 min, and an answer the outbox
+  cannot save is kept in memory. The 1.0.333 four-phone confirmation is still open in D10.
+
+## 2026-12-08 — A phone with Bluetooth off no longer forms a second offline group
+
+Seen 2026-12-04 on the M10: with no BLE beacon it saw only bare Wi-Fi Direct owners, missed the
+host's record, elected itself, and the two owners never heard each other, so `planOwnerConflict`
+never ran. Fixed 2026-12-05 (e2249144): before hosting or waiting on an elected peer, a phone tries
+a visible Wi-Fi Direct owner with the room's credentials (only a room group accepts them; a refused
+owner is cooled down, then the election proceeds). Unit tests cover the host, wait and
+refused-owner paths. Real phones, 1.0.308 debug, spec 30 offline with
+`E2E_NEARBY_BLUETOOTH_OFF_SERIALS=<M10>` (M10 + C10 + PH-1): 2/2 passed, one group each time; the
+C10 joined the visible owner 15 s later through the new path. The "Bluetooth-off phone joins
+instead of hosting" order did not occur on phones and is covered by the unit test only. Two owners
+that both already have clients now merge too (9ecb84c7, unit tests only). Owners that see each
+other only as bare sightings (no record on either side) still cannot tell which group is the room's.
 
 ## 2026-12-07 — DEFERRED-12 contact-group Talk sending closed
 
