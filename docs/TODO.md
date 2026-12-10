@@ -221,8 +221,10 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   listens to leaves Gun's memory a second later (fresh frames replay to the next attempt); removing
   single frames under a live `.map()` stops its delivery, so the whole channel goes. (2) The sharing
   policy's lease queue kept up to 1,024 expired leases with their callbacks; now released at once.
-  Idle soak: 35 → 46 MB in 22 min became 35 → 39 MB in 37 min, 3 MB of it compiled code. Next: an
-  idle hour on a real phone.
+  Idle soak: 35 → 46 MB in 22 min became 35 → 39 MB in 37 min, 3 MB of it compiled code. Real
+  phones on 1.0.345 (spec 39, 4 phones, 45 min idle; heap after GC every 5 min): M10 54 → 58, P30
+  55 → 59, FRD 54 → 60 MB over 40 min (~0.1 MB/min, code included); the C10 was force-stopped by
+  the run at 17:37 (no crash). To close: an overnight idle run with no OOM.
   Idle CPU on 1.0.339 (15 min, spec 39): C10 285 s, FRD 302 s, M10 343 s (1.0.312: 354, 341,
   563); P30 Wi-Fi traffic ~31/29 MB (was ~60 each way).
   `GET /api/debug/gun-memory` (loopback, non-production) counts Gun's records by shape. Next: find
