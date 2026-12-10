@@ -28,7 +28,7 @@ com.simbadscout|SIMBAD Scout|1203|-
 com.arenaforgepro.game|Arena Forge Pro|1203|-
 com.toptierapps.kidsdeen|My Salah & Quran|1214|-
 com.bygameworks.snowbump|SnowBump 3D|1214|-
-com.josha.runedex|Runedex|1214|-
+com.josha.runedex|Runedex|1216|-
 com.drivermoney.app|Driver Money|1203|-
 com.bankometrik.app|Bankometrik|1203|-
 lt.meknaro.app|MEKNARO|1203|-
@@ -50,6 +50,7 @@ com.braintraining.game|Brain Training|1221|-
 com.match3reflect.game|Reflect|1221|-
 com.technoget.wickwatchfair|Wickwatch Fair Fun|1223|-
 com.codenaud.temposudoku|Tempo Sudoku|1223|-
+com.canegil.nebeviyasam|Nebevi|1224|-
 com.iinpublic.app|IinPublic (ours)|1231|-
 io.github.andyly00.korzina|Korzina|1215|tt
 ua.org.mayakinfo.app|Mayak|1215|tt

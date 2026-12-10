@@ -91,6 +91,8 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
     '12-7': 'all',
     '12-8': 'all',
     '12-9': 'all',
+    '12-10': 'all',
+    '12-10': 'all',
   };
   const key = d => `${d.getMonth() + 1}-${d.getDate()}`;
   const isDone = (name, d) => {
@@ -112,6 +114,8 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
     'Kalesar': [11, 3],
     'Parish Portal': [11, 4],
     'Little Color World': [11, 8], 'Decon': [11, 8], 'Brain Training': [11, 8], 'Reflect': [11, 8],
+    'Wickwatch Fair Fun': [11, 9], 'Tempo Sudoku': [11, 9],
+    'Nebevî': [11, 10],
   };
 
   // [name, last day (month index, day) or null for blank rows, note]
@@ -124,7 +128,7 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
     ]],
     ['Started Nov 27: keep until Dec 14 (extended from Dec 11)', [
       ['SnowBump 3D', [11, 14], 'game'],
-      ['Runedex', [11, 14], ''],
+      ['Runedex', [11, 16], 'Josh asked 12-9 to stay opted in 7 more days (to Dec 16)'],
       ['Driver Money', [11, 3], 'STOPPED 12-3: never joined our test'],
       ['Bankometrik', [11, 3], 'STOPPED 12-3: never joined our test; football scores'],
       ['MEKNARO', [11, 3], 'STOPPED 12-3: never joined our test'],
@@ -167,6 +171,13 @@ Never enter payment details (close the prompt). <b>Feedback</b> once, around day
       ['Decon', [11, 21], 'HSN games (ABDULAZIZ): 3 games = 1 tester'],
       ['Brain Training', [11, 21], 'HSN games (ABDULAZIZ)'],
       ['Reflect', [11, 21], 'HSN games (ABDULAZIZ)'],
+    ]],
+    ['Start Dec 9: keep until Dec 23', [
+      ['Wickwatch Fair Fun', [11, 23], 'Techno-Get (İlker); tower defense: try Slingshot Crow + range upgrade'],
+      ['Tempo Sudoku', [11, 23], 'Allan; note tablet layout in portrait and landscape'],
+    ]],
+    ['Start Dec 10: keep until Dec 24', [
+      ['Nebevî', [11, 24], 'can egil (no Android, can\'t test us back); Islamic daily-life app'],
     ]],
     ['Waiting / new swaps', [
       ['Rato de Feira', null, 'wait: email added'],
