@@ -19,6 +19,7 @@ import { installTransientSignalStoreFilter } from '../services/transient-signal-
 import { installGunWireCounter, requestCounter } from '../services/runtime-profiler';
 import { startSignalSweep } from '../services/gun-signal-sweep';
 import { installGunConsoleGuard } from './gun-console-guard';
+import { installGunListenerRelease } from '../../shared/gun-listener-release';
 
 /** Origin the browser's MapLibre client fetches style/tile data from (chatroom map view).
  * Must be CSP connect-src allowed or the map fails with "could not be loaded" despite a
@@ -341,6 +342,7 @@ export function attachGun(server: HttpServer): any {
 
   // OPEN-73: count Gun wire traffic by record shape for /api/debug/runtime-window (debug builds).
   if (process.env.NODE_ENV !== 'production') installGunWireCounter(Gun as unknown as Parameters<typeof installGunWireCounter>[0]);
+  installGunListenerRelease(Gun);
   const gun = Gun({
     web: server,
     localStorage: false,

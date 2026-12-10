@@ -2,6 +2,7 @@ import Gun from 'gun';
 import SEA from 'gun/sea';
 import { logger } from '../logger';
 import { resolveP2PRuntimeFlags, shouldSkipServerGunPersist } from '../../shared/p2p-runtime';
+import { installGunListenerRelease } from '../../shared/gun-listener-release';
 
 export class GunService {
   private gun: any;
@@ -23,6 +24,7 @@ export class GunService {
         ? process.env.GUN_PEERS.split(',')
         : [`https://localhost:${Number.isFinite(defaultPort) ? defaultPort : 8080}/gun`];
 
+      installGunListenerRelease(Gun);
       this.gun = Gun({
         peers: this.peers,
         localStorage: false, // Server-side, no localStorage

@@ -38,6 +38,7 @@ import {
 import { BrowserPasswordFreeCustodyStore } from './identity-password-free-custody-store';
 import { NativePasswordFreeCustodyManager } from './native-password-free-custody-manager';
 import { detectNativeCustodyBridge } from '../../shared/native-custody-bridge';
+import { installGunListenerRelease } from '../../shared/gun-listener-release';
 
 type PasswordFreeCustodyManager = BrowserPasswordFreeCustodyManager | NativePasswordFreeCustodyManager;
 
@@ -554,6 +555,7 @@ export class WebGunService extends EventEmitter {
       );
       // Private namespaces never reach the hub, whatever writes them (OPEN-91 P2).
       installSharingPolicy(Gun);
+      installGunListenerRelease(Gun);
       this.gun = Gun({
         peers: this.peers,
         sharingRelayPeers: [...this.peers],

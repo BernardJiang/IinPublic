@@ -224,7 +224,12 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   Idle soak: 35 → 46 MB in 22 min became 35 → 39 MB in 37 min, 3 MB of it compiled code. Real
   phones on 1.0.345 (spec 39, 4 phones, 45 min idle; heap after GC every 5 min): M10 54 → 58, P30
   55 → 59, FRD 54 → 60 MB over 40 min (~0.1 MB/min, code included); the C10 was force-stopped by
-  the run at 17:37 (no crash). To close: an overnight idle run with no OOM.
+  the run at 17:37 (no crash). Overnight on 1.0.345 (5 phones, 9.3 h, no crash) heaps still went
+  ~55 → 90–109 MB (~0.11 MB/min): Gun 0.2020.1241 never drops a read's callback — `.off()` clears
+  the parent's listeners, not the chain's own, and `.map().once()` never removes its listener (TechSupport
+  store reads, list reads, Nearby). `src/shared/gun-listener-release.ts` patches both at every Gun
+  construction; a four-node 45-min soak went 39 → 44–48 MB before, 39 → 40–42 MB after (Object
+  +18,147 → +241; the rest is compiled code). To close: an idle night on the phones with the patch.
   Idle CPU on 1.0.339 (15 min, spec 39): C10 285 s, FRD 302 s, M10 343 s (1.0.312: 354, 341,
   563); P30 Wi-Fi traffic ~31/29 MB (was ~60 each way).
   `GET /api/debug/gun-memory` (loopback, non-production) counts Gun's records by shape. Next: find

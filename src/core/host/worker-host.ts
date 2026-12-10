@@ -19,6 +19,7 @@ import { cancelSharingRead } from '../sharing-interests';
 import { installSharingPolicy } from '../sharing-policy';
 import { coordinateWorker } from './worker-coordinator';
 import { CoreRuntime } from '../core-runtime';
+import { installGunListenerRelease } from '../../shared/gun-listener-release';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare function importScripts(...urls: string[]): void;
@@ -141,6 +142,7 @@ function initGun(options: { hubUrl?: string; peer?: boolean } = {}): Promise<voi
     return initialized;
   }
   const peers = options.peer && options.hubUrl ? [options.hubUrl] : [];
+  installGunListenerRelease(Gun);
   gun = Gun({ peers, sharingRelayPeers: peers, localStorage: false, store: idbAdapter, axe: false, multicast: false });
   gun.on('hi', () => {
     hubPeerSeen = true;
