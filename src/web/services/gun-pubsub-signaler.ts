@@ -151,6 +151,134 @@ export async function handleSignalingFrame(
  * The Gun path is in-memory only on the server node (shouldSkipServerGunPersist
  * returns true for 'p2p-signal' paths), so frames never land on radata.
  */
+type ChannelHandler = (data: unknown, key: string) => void;
+type SignalChannel = {
+  handlers: Set<ChannelHandler>;
+  recent: Map<string, { data: unknown; at: number }>;
+  subscription: { off?: () => void } | null;
+  teardown: ReturnType<typeof setTimeout> | null;
+  /** The current subscription's switch: an old subscription Gun still calls stays silent. */
+  active: { active: boolean } | null;
+};
+
+/** Frames kept for a late subscriber, per pair channel: an offer written before the answer side listened. */
+const RECENT_FRAMES_PER_CHANNEL = 64;
+/** A channel nobody listens to is dropped from Gun's memory this long after its last attempt stopped. */
+export const SIGNAL_CHANNEL_IDLE_MS = 1_000;
+const channelsByGun = new WeakMap<object, Map<string, SignalChannel>>();
+
+/**
+ * One Gun subscription per pair channel while some connect attempt listens (OPEN-125).
+ *
+ * Each attempt used to open its own `.map().on()` and stop it with `.off()`, which does not remove
+ * the listener Gun registers on the channel: every attempt's listener stayed, and with it the
+ * attempt's session and closed WebRTC connection (DTLS handshake, candidates, timers). And Gun
+ * keeps a chain per frame under the channel for good; removing one frame's chain under a live
+ * `.map()` stops it delivering. An idle phone node grew ~0.45 MB a minute, and a C10 node died of
+ * OOM four times in one night (2026-12-06).
+ *
+ * Attempts now add and remove a handler. When the last one leaves, the whole channel — its
+ * subscription, chains and records — leaves Gun's memory; the next attempt subscribes afresh.
+ * Frames still fresh are kept as plain data and replayed to a handler that joins later, as
+ * `.map().on()` replayed a channel's children (an offer written before the answer side listened).
+ */
+export function joinSignalChannel(gun: any, sharedKey: string, handler: ChannelHandler): void {
+  let channels = channelsByGun.get(gun);
+  if (!channels) {
+    channels = new Map();
+    channelsByGun.set(gun, channels);
+  }
+  let channel = channels.get(sharedKey);
+  if (!channel) {
+    channel = { handlers: new Set(), recent: new Map(), subscription: null, teardown: null, active: null };
+    channels.set(sharedKey, channel);
+  }
+  if (channel.teardown) {
+    clearTimeout(channel.teardown);
+    channel.teardown = null;
+  }
+  const now = Date.now();
+  pruneRecent(channel, now);
+  // Replay before subscribing: a frame Gun still holds is then delivered once more, and the
+  // signaler's nonce cache drops the second copy.
+  const replay = [...channel.recent];
+  channel.handlers.add(handler);
+  for (const [key, entry] of replay) handler(entry.data, key);
+  if (!channel.subscription) {
+    const live = channel;
+    // Gun may hand over the frames it holds inside `.on()` itself, before it returns.
+    const token = { active: true };
+    live.active = token;
+    channel.subscription = gun.get('p2p-signal').get(sharedKey).map().on((data: unknown, key: string) => {
+      if (!key || key.startsWith('_') || !token.active) return;
+      live.recent.delete(key);
+      live.recent.set(key, { data, at: Date.now() });
+      pruneRecent(live, Date.now());
+      for (const each of [...live.handlers]) each(data, key);
+    }) ?? {};
+  }
+}
+
+export function leaveSignalChannel(gun: any, sharedKey: string, handler: ChannelHandler): void {
+  const channels = channelsByGun.get(gun);
+  const channel = channels?.get(sharedKey);
+  if (!channel || !channel.handlers.delete(handler) || channel.handlers.size > 0) return;
+  if (channel.teardown) clearTimeout(channel.teardown);
+  channel.teardown = setTimeout(() => {
+    channel.teardown = null;
+    if (channel.handlers.size > 0) return;
+    try {
+      channel.subscription?.off?.();
+    } catch {
+      // ignore: the chains go below either way
+    }
+    channel.subscription = null;
+    if (channel.active) channel.active.active = false;
+    channel.active = null;
+    forgetSignalChannelChains(gun, sharedKey);
+    pruneRecent(channel, Date.now());
+    if (channel.recent.size === 0) channels!.delete(sharedKey);
+  }, SIGNAL_CHANNEL_IDLE_MS);
+  (channel.teardown as { unref?: () => void }).unref?.();
+}
+
+function pruneRecent(channel: SignalChannel, now: number): void {
+  for (const [key, entry] of channel.recent) {
+    if (channel.recent.size <= RECENT_FRAMES_PER_CHANNEL && now - entry.at <= SIGNALING_TTL_SECONDS * 1000) break;
+    channel.recent.delete(key);
+  }
+}
+
+/** Drop a pair channel from Gun's memory: its chains (by soul and by path), its frames, its records. */
+function forgetSignalChannelChains(gun: any, sharedKey: string): void {
+  const root = gun?._;
+  if (!root?.next || !root?.graph) return;
+  const soul = `p2p-signal/${sharedKey}`;
+  for (const each of Object.keys(root.next)) if (each === soul || each.startsWith(`${soul}/`)) delete root.next[each];
+  for (const each of Object.keys(root.graph)) if (each === soul || each.startsWith(`${soul}/`)) delete root.graph[each];
+  const top = root.next['p2p-signal'];
+  if (top?.next) delete top.next[sharedKey];
+  if (top?.put && typeof top.put === 'object') {
+    delete top.put[sharedKey];
+    if (top.put._?.['>']) delete top.put._['>'][sharedKey];
+  }
+  const record = root.graph['p2p-signal'];
+  if (record && typeof record === 'object') {
+    delete record[sharedKey];
+    if (record._?.['>']) delete record._['>'][sharedKey];
+  }
+}
+
+/** Is a pair channel subscribed in Gun (tests). */
+export function signalChannelSubscribed(gun: any, sharedKey: string): boolean {
+  return !!channelsByGun.get(gun)?.get(sharedKey)?.subscription;
+}
+
+/** Live handlers on a pair channel (tests). */
+export function signalChannelHandlerCount(gun: any, sharedKey: string): number {
+  return channelsByGun.get(gun)?.get(sharedKey)?.handlers.size ?? 0;
+}
+
 export class GunPubSubSignaler implements SignalingTransport {
   private sharedKey: string | null = null;
   private readonly keyReady: Promise<void>;
@@ -197,31 +325,21 @@ export class GunPubSubSignaler implements SignalingTransport {
     onEnvelope: (envelope: P2PSignalingEnvelope, payload: unknown) => void | Promise<void>,
   ): () => void {
     let stopped = false;
-    let liveRef: any = null;
 
+    let handler: ChannelHandler | null = null;
     void this.keyReady.then(() => {
       if (stopped) return;
-      // Pure peer↔peer push: subscribe to the shared channel and let Gun deliver each frame.
-      // `.map().on()` fires for children already present when the subscription opens (e.g. an
-      // offer written before the answerer subscribed) and for every subsequent frame — no
-      // polling and no server in the data path. handleFrame dedups by nonce.
-      liveRef = this.gun
-        .get('p2p-signal')
-        .get(this.sharedKey!)
-        .map()
-        .on((data: unknown, key: string) => {
-          if (stopped || !key || key.startsWith('_')) return;
-          void this.handleFrame(data, localPub, onEnvelope, () => !stopped);
-        });
+      handler = (data, key) => {
+        if (stopped || !key || key.startsWith('_')) return;
+        void this.handleFrame(data, localPub, onEnvelope, () => !stopped);
+      };
+      joinSignalChannel(this.gun, this.sharedKey!, handler);
     });
 
     return () => {
       stopped = true;
-      try {
-        liveRef?.off?.();
-      } catch {
-        // ignore
-      }
+      if (handler) leaveSignalChannel(this.gun, this.sharedKey!, handler);
+      handler = null;
     };
   }
 

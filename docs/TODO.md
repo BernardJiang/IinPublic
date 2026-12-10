@@ -213,8 +213,16 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   every record in memory; each new session also replayed its pair's old frames. Done: expired
   frames are swept from Gun's memory every minute on every server Gun (`gun-signal-sweep.ts`) and
   dropped before hashing in the signaler; idle growth 35 → 52 became 36 → 49 MB, so more remains.
-  After a forced collection the heap still grows 34 → 47 MB in 28 min while Gun's records stay at
-  ~120, so the rest is outside Gun's records (WebRTC connections are the lead).
+  After a forced collection the heap still grew 34 → 47 MB in 28 min while Gun's records stayed at
+  ~120. **Fixed 2026-12-09** with heap snapshots diffed by constructor
+  (`GET /api/debug/heap-snapshot`, loopback): (1) each connect attempt's `.map().on()` on its pair
+  channel stayed registered after `.off()` and kept the closed werift connection (DTLS handshake,
+  candidates, timers: ~10 a minute); attempts now share one subscription, and a channel nobody
+  listens to leaves Gun's memory a second later (fresh frames replay to the next attempt); removing
+  single frames under a live `.map()` stops its delivery, so the whole channel goes. (2) The sharing
+  policy's lease queue kept up to 1,024 expired leases with their callbacks; now released at once.
+  Idle soak: 35 → 46 MB in 22 min became 35 → 39 MB in 37 min, 3 MB of it compiled code. Next: an
+  idle hour on a real phone.
   Idle CPU on 1.0.339 (15 min, spec 39): C10 285 s, FRD 302 s, M10 343 s (1.0.312: 354, 341,
   563); P30 Wi-Fi traffic ~31/29 MB (was ~60 each way).
   `GET /api/debug/gun-memory` (loopback, non-production) counts Gun's records by shape. Next: find

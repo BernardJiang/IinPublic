@@ -1226,6 +1226,26 @@ export function registerSystemRoutes(
         .catch((error) => res.status(500).json({ error: (error as Error).message }));
     });
 
+    // A full heap snapshot written next to the system temp files (loopback-only): two of them, minutes
+    // apart on an idle node, show by constructor what is kept (OPEN-125).
+    app.get('/api/debug/heap-snapshot', async (req, res) => {
+      const remoteAddress = String(req.socket.remoteAddress || '');
+      if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remoteAddress)) {
+        res.status(403).json({ error: 'heap snapshot is loopback-only' });
+        return;
+      }
+      await collectGarbage().catch(() => false);
+      const label = String(req.query.label || Date.now()).replace(/[^a-zA-Z0-9_-]/g, '');
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const v8 = require('v8') as typeof import('v8');
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const path = require('path') as typeof import('path');
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const os = require('os') as typeof import('os');
+      const file = v8.writeHeapSnapshot(path.join(os.tmpdir(), `iinpublic-heap-${process.pid}-${label}.heapsnapshot`));
+      res.json({ file, heapUsed: process.memoryUsage().heapUsed });
+    });
+
     // What Gun keeps in memory, by record shape (loopback-only): Gun never forgets a record, so a
     // shape whose count only grows on an idle node is a leak (OOM on a C10 node, 2026-12-06).
     app.get('/api/debug/gun-memory', async (req, res) => {

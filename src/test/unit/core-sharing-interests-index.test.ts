@@ -69,4 +69,17 @@ describe('indexed read interests', () => {
     }
     expect(Date.now() - started).toBeLessThan(1500);
   });
+
+  // OPEN-125: the lease queue kept up to 1,024 expired leases, each holding its chain and callback
+  // (and through the callback a reader's closure and timers): an idle phone node grew with them.
+  it('keeps no expired lease alive', () => {
+    let now = 0;
+    const interests = new SharingInterests(() => now);
+    for (let i = 0; i < 200; i += 1) interests.add(chain(['users', `u${i}`], false), () => i, true);
+    now = 31_000;
+    interests.acceptsField('users', 'u0');
+    const kept = ((interests as any).leases as unknown[]).filter((entry) => entry !== null);
+    expect(kept).toHaveLength(0);
+    expect(((interests as any).leases as unknown[]).length).toBeLessThan(200);
+  });
 });
