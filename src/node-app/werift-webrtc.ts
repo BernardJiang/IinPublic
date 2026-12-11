@@ -10,6 +10,10 @@
  */
 import { webcrypto } from 'crypto';
 import * as werift from 'werift';
+import { installWeriftIceRelease } from './werift-ice-release';
+
+// A connection closed while ICE is checking must not stay in memory (OPEN-125).
+installWeriftIceRelease((werift as unknown as { Connection?: unknown }).Connection);
 
 type SdpInit = { type: 'offer' | 'answer' | 'pranswer' | 'rollback'; sdp?: string };
 
