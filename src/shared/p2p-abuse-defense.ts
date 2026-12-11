@@ -18,42 +18,52 @@
  * A bounded nonce replay cache that evicts the oldest entries when the capacity
  * is reached.  Safe to use on server relay routes and client receive paths.
  *
- * `maxSize` defaults to 10 000 entries (enough for ~2 min of traffic at 80 req/s).
+ * `maxSize` defaults to 10 000 entries (enough for ~2 min of traffic at 80 req/s). With
+ * `lifetimeMs`, an entry also leaves once that long has passed: give it only where every nonce
+ * comes with a signed timestamp the verifier rejects after a shorter window (a replay older than
+ * that fails verification anyway). Idle phone nodes held ~6,000 signaling nonces (OPEN-125).
  */
 export class BoundedNonceCache {
-  private readonly seen = new Map<string, number>(); // nonce → insertion order
-  private insertionOrder = 0;
+  // Map keeps insertion order, so the first entry is always the oldest.
+  private readonly seen = new Map<string, number>(); // nonce → time added
 
-  constructor(private readonly maxSize: number = 10_000) {}
+  constructor(
+    private readonly maxSize: number = 10_000,
+    private readonly lifetimeMs: number = 0,
+    private readonly now: () => number = Date.now,
+  ) {}
 
   has(nonce: string): boolean {
+    this.expire();
     return this.seen.has(nonce);
   }
 
   add(nonce: string): void {
+    this.expire();
     if (this.seen.has(nonce)) return;
     if (this.seen.size >= this.maxSize) {
-      // Evict the entry with the smallest insertion order (oldest)
-      let oldestNonce: string | undefined;
-      let oldestOrder = Infinity;
-      for (const [n, order] of this.seen) {
-        if (order < oldestOrder) {
-          oldestOrder = order;
-          oldestNonce = n;
-        }
-      }
-      if (oldestNonce !== undefined) this.seen.delete(oldestNonce);
+      const oldest = this.seen.keys().next();
+      if (!oldest.done) this.seen.delete(oldest.value);
     }
-    this.seen.set(nonce, this.insertionOrder++);
+    this.seen.set(nonce, this.now());
   }
 
   get size(): number {
+    this.expire();
     return this.seen.size;
   }
 
   clear(): void {
     this.seen.clear();
-    this.insertionOrder = 0;
+  }
+
+  private expire(): void {
+    if (this.lifetimeMs <= 0) return;
+    const cutoff = this.now() - this.lifetimeMs;
+    for (const [nonce, addedAt] of this.seen) {
+      if (addedAt > cutoff) break;
+      this.seen.delete(nonce);
+    }
   }
 }
 

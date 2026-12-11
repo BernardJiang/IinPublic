@@ -46,7 +46,11 @@ export function installTransientSignalStoreFilter(Gun: GunLike, options: { sweep
       }
       this.to.next(msg);
     });
-    const timer = setInterval(() => sweepTransientSignalGraph(root, Date.now(), options.idleEvictMs ?? IDLE_EVICT_MS), options.sweepIntervalMs ?? SWEEP_INTERVAL_MS);
+    const timer = setInterval(() => {
+      const now = Date.now();
+      sweepTransientSignalGraph(root, now, options.idleEvictMs ?? IDLE_EVICT_MS);
+      releaseStuckGunWrites(root, now);
+    }, options.sweepIntervalMs ?? SWEEP_INTERVAL_MS);
     (timer as { unref?: () => void }).unref?.();
   });
 }
@@ -65,6 +69,41 @@ export function sweepTransientSignalGraph(root: any, now: number, idleMs: number
     evicted += 1;
   }
   return evicted;
+}
+
+/**
+ * A Gun write "stuns" the chains it writes: a message arriving for a listener on one of them is
+ * parked in the write's `stun.add` until the write reports it is done (gun.js `ran`/`hatch`).
+ * On phones some signaling writes never report, so everything parked behind them stayed in memory
+ * for good (P30, 2026-12-11: 199 such writes holding 2,477 parked messages after 160 idle
+ * minutes, against 4 at the start). A write takes milliseconds; one still stunned after
+ * `STUCK_WRITE_MS` is ended the way Gun ends it (flag it ended, unlink it, deliver what was parked).
+ */
+export const STUCK_WRITE_MS = 30_000;
+const stunFirstSeen = new WeakMap<object, number>();
+
+/** Returns how many stuck writes were ended. */
+export function releaseStuckGunWrites(root: any, now: number, maxAgeMs = STUCK_WRITE_MS): number {
+  const list = root?.stun?.tag?.stun;
+  if (!list || typeof list !== 'object') return 0;
+  const stuck: any[] = [];
+  for (let be = list.to; be && be !== list && typeof be === 'object' && 'the' in be; be = be.to) {
+    if (be.end) continue;
+    const seen = stunFirstSeen.get(be);
+    if (seen === undefined) stunFirstSeen.set(be, now);
+    else if (now - seen >= maxAgeMs) stuck.push(be);
+  }
+  for (const be of stuck) {
+    be.end = () => undefined;
+    const parked = be.add && typeof be.add === 'object' ? Object.values(be.add) : [];
+    be.add = undefined;
+    try { be.off(); } catch { /* already unlinked */ }
+    for (const resume of parked) {
+      if (typeof resume === 'function') setImmediate(() => { try { (resume as () => void)(); } catch { /* a listener's own error */ } });
+    }
+  }
+  if (stuck.length && root.stun?.tag && !root.stun.tag.stun) delete root.stun;
+  return stuck.length;
 }
 
 /** Test hook: allow a fresh install in a new test file's module registry. */

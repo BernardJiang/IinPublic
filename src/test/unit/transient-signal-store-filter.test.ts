@@ -4,6 +4,8 @@ import Gun from 'gun';
 import {
   installTransientSignalStoreFilter,
   isTransientSignalSoul,
+  releaseStuckGunWrites,
+  STUCK_WRITE_MS,
   sweepTransientSignalGraph,
 } from '../../server/services/transient-signal-store-filter';
 
@@ -54,5 +56,47 @@ describe('transient signal store filter', () => {
     };
     expect(sweepTransientSignalGraph(root, now, 5 * 60_000)).toBe(1);
     expect(Object.keys(root.graph).sort()).toEqual(['p2p-signal/a/new', 'users/alice']);
+  });
+});
+
+// Signaling writes on phones that never reported done kept every message parked behind them
+// (OPEN-125, P30 2026-12-11: 199 stuck writes, 2,477 parked messages after 160 idle minutes).
+describe('releaseStuckGunWrites', () => {
+  const GunLib = Gun as any;
+  /** A Gun root with one write stunned the way gun.js `stun()` registers it, one message parked. */
+  function rootWithStuckWrite(): { root: any; stun: any; resumed: string[] } {
+    const root: any = { stun: { on: GunLib.on } };
+    const stun = root.stun.on('stun', function () { /* gun.js registers a no-op */ });
+    const resumed: string[] = [];
+    stun.add = { a: () => resumed.push('a'), b: () => resumed.push('b') };
+    return { root, stun, resumed };
+  }
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+  it('ends a write still stunned past the limit and delivers what was parked', async () => {
+    const { root, stun, resumed } = rootWithStuckWrite();
+    expect(releaseStuckGunWrites(root, 1_000)).toBe(0); // first seen
+    expect(releaseStuckGunWrites(root, 1_000 + STUCK_WRITE_MS - 1)).toBe(0);
+    expect(releaseStuckGunWrites(root, 1_000 + STUCK_WRITE_MS)).toBe(1);
+    await flush();
+    expect(resumed.sort()).toEqual(['a', 'b']);
+    expect(typeof stun.end).toBe('function');
+    expect(root.stun).toBeUndefined();
+  });
+
+  it('leaves a write that ended by itself, and a newer one, alone', async () => {
+    const { root, stun, resumed } = rootWithStuckWrite();
+    releaseStuckGunWrites(root, 0);
+    stun.end = () => undefined; // Gun ended it
+    const later = root.stun.on('stun', function () { /* a second write */ });
+    later.add = { c: () => resumed.push('c') };
+    expect(releaseStuckGunWrites(root, STUCK_WRITE_MS)).toBe(0); // `later` only first seen now
+    await flush();
+    expect(resumed).toEqual([]);
+  });
+
+  it('does nothing on a root with no writes', () => {
+    expect(releaseStuckGunWrites({}, 0)).toBe(0);
+    expect(releaseStuckGunWrites({ stun: { on: GunLib.on } }, 0)).toBe(0);
   });
 });

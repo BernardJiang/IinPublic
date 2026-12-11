@@ -282,7 +282,8 @@ export function signalChannelHandlerCount(gun: any, sharedKey: string): number {
 export class GunPubSubSignaler implements SignalingTransport {
   private sharedKey: string | null = null;
   private readonly keyReady: Promise<void>;
-  private readonly nonces = new BoundedNonceCache();
+  // Frames older than SIGNALING_TTL_SECONDS fail verification, so a nonce is kept twice that long.
+  private readonly nonces = new BoundedNonceCache(10_000, 2 * SIGNALING_TTL_SECONDS * 1000);
 
   constructor(
     private readonly gun: any,
