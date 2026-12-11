@@ -15,6 +15,14 @@
 // ---------------------------------------------------------------------------
 
 /**
+ * How long a nonce cache keeps an entry for signed frames checked by `verifySignedP2PEnvelopeProof`
+ * with its default 120 s skew (signaling, relay, data channel) or a shorter one (peer acks, 45 s):
+ * twice the window, after which the frame fails its timestamp check anyway. Without a lifetime a
+ * phone node kept every nonce it ever saw, up to 10,000 per cache (OPEN-125).
+ */
+export const SIGNED_FRAME_NONCE_LIFETIME_MS = 240_000;
+
+/**
  * A bounded nonce replay cache that evicts the oldest entries when the capacity
  * is reached.  Safe to use on server relay routes and client receive paths.
  *

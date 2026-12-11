@@ -64,7 +64,7 @@ import type { ActiveRoomScope } from '../../shared/active-exchange-room';
 import { CONFIG } from '../../shared/config';
 import { TechSupportMessageStore, type TechSupportStoredMessage } from '../services/techsupport-message-store';
 import type { TechSupportDurableStore } from '../services/techsupport-durable-store';
-import { BoundedNonceCache, P2PAbuseDefenseContext } from '../../shared/p2p-abuse-defense';
+import { BoundedNonceCache, P2PAbuseDefenseContext, SIGNED_FRAME_NONCE_LIFETIME_MS } from '../../shared/p2p-abuse-defense';
 import {
   DELEGATE_GRANTS_ROOT,
   DELEGATE_REVOCATIONS_ROOT,
@@ -255,9 +255,9 @@ export function registerSystemRoutes(
   let nearbyAttestor: NearbyAttestor | null = null;
   const getNearbyAttestor = () => (nearbyAttestor ??= new NearbyAttestor());
   const peerAckInbox = new Map<string, PeerAckMessage[]>();
-  const peerAckNonces = new BoundedNonceCache();
-  const relayNonces = new BoundedNonceCache();
-  const signalingNonces = new BoundedNonceCache();
+  const peerAckNonces = new BoundedNonceCache(10_000, SIGNED_FRAME_NONCE_LIFETIME_MS);
+  const relayNonces = new BoundedNonceCache(10_000, SIGNED_FRAME_NONCE_LIFETIME_MS);
+  const signalingNonces = new BoundedNonceCache(10_000, SIGNED_FRAME_NONCE_LIFETIME_MS);
   // P2P-V: shared abuse-defense context for all relay POST routes.
   // When no explicit config is injected, allow env overrides so parallel E2E runs
   // (many browsers × ICE/signaling POSTs per minute sharing one per-peer budget)

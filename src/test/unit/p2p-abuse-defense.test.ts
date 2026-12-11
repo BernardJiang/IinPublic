@@ -274,3 +274,15 @@ describe('BoundedNonceCache lifetime and eviction', () => {
     expect(cache.has('x')).toBe(true);
   });
 });
+
+describe('SIGNED_FRAME_NONCE_LIFETIME_MS', () => {
+  it('outlasts the window in which a signed frame still verifies', () => {
+    // A nonce dropped while its frame could still verify would let that frame be replayed.
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { SIGNALING_TTL_SECONDS, PRESENCE_TTL_SECONDS } = require('../../shared/p2p-runtime');
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { SIGNED_FRAME_NONCE_LIFETIME_MS } = require('../../shared/p2p-abuse-defense');
+    expect(SIGNED_FRAME_NONCE_LIFETIME_MS).toBeGreaterThanOrEqual(2 * SIGNALING_TTL_SECONDS * 1000);
+    expect(SIGNED_FRAME_NONCE_LIFETIME_MS).toBeGreaterThanOrEqual(2 * PRESENCE_TTL_SECONDS * 1000);
+  });
+});

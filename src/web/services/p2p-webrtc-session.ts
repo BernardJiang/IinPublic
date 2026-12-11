@@ -20,7 +20,7 @@ import { messageIntroducesGap } from '../../shared/conversation-reconcile';
 import { readNativeHostInfo } from '../ui/native-host-info';
 import { evaluateBuildTrust, type BuildTrustLabel, type OfficialBuildCredential } from '../../shared/official-build-credential';
 import { verifyOfficialBuildCredentialSignature } from '../../shared/official-build-credential-signature';
-import { BoundedNonceCache } from '../../shared/p2p-abuse-defense';
+import { BoundedNonceCache, SIGNED_FRAME_NONCE_LIFETIME_MS } from '../../shared/p2p-abuse-defense';
 import {
   CompositeSignalingTransport,
   encodeSignalingPayload,
@@ -564,7 +564,7 @@ export class P2PConversationSession {
   /** Phase 5: debounce timer for a gap-triggered re-digest (coalesces bursts). */
   private reDigestTimer: ReturnType<typeof setTimeout> | null = null;
   // P2P-V: bounded nonce cache replaces unbounded Set to cap memory use
-  private readonly dataChannelNonces = new BoundedNonceCache();
+  private readonly dataChannelNonces = new BoundedNonceCache(10_000, SIGNED_FRAME_NONCE_LIFETIME_MS);
   /** Reassembly buffers for inbound attachment chunk streams, keyed by cid. */
   private readonly inboundAttachments = new Map<string, { total: number; chunks: Map<number, Uint8Array> }>();
   /** cids we've already requested this session, so a re-render doesn't re-request. */

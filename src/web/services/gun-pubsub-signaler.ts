@@ -5,7 +5,7 @@ import {
   type P2PSignalingEnvelope,
   type P2PReplayNonceCache,
 } from '../../shared/p2p-runtime';
-import { BoundedNonceCache } from '../../shared/p2p-abuse-defense';
+import { BoundedNonceCache, SIGNED_FRAME_NONCE_LIFETIME_MS } from '../../shared/p2p-abuse-defense';
 import {
   decodeSignalingPayload,
   type PostSignalingBody,
@@ -283,7 +283,7 @@ export class GunPubSubSignaler implements SignalingTransport {
   private sharedKey: string | null = null;
   private readonly keyReady: Promise<void>;
   // Frames older than SIGNALING_TTL_SECONDS fail verification, so a nonce is kept twice that long.
-  private readonly nonces = new BoundedNonceCache(10_000, 2 * SIGNALING_TTL_SECONDS * 1000);
+  private readonly nonces = new BoundedNonceCache(10_000, SIGNED_FRAME_NONCE_LIFETIME_MS);
 
   constructor(
     private readonly gun: any,
