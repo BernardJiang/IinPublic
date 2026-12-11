@@ -88,6 +88,16 @@ export const NODE_RTC_MAX_MESSAGE_SIZE = 1024 * 1024;
 /** How long a closing connection waits for its channels' resets to go out. */
 const CLOSE_FLUSH_MS = 50;
 
+/**
+ * After this node closes a connection, its ICE is checked again at these delays and closed if
+ * something reopened it (OPEN-125). A description call that was already running when the
+ * connection closed can, on finishing, restart ICE on it (new remote credentials reset werift's
+ * ICE state from `closed` to `new`) and call `connect()`, which then checks a peer that is gone
+ * forever and keeps the whole connection in memory. Phone snapshots (2026-12-11): 25 such closed
+ * connections in 160 idle minutes, signaling `closed`, DTLS `closed`, ICE `checking`.
+ */
+export const CLOSED_ICE_RECHECK_MS = [2_000, 30_000];
+
 /** W3C-shaped peer connection over werift: data channels and the handlers the session sets. */
 class NodeRTCPeerConnection extends werift.RTCPeerConnection {
   constructor(config: { iceServers?: Array<{ urls: string | string[]; username?: string; credential?: string }> } = {}) {
@@ -99,6 +109,25 @@ class NodeRTCPeerConnection extends werift.RTCPeerConnection {
         ...(server.credential ? { credential: server.credential } : {}),
       })));
     super({ iceServers, maxMessageSize: NODE_RTC_MAX_MESSAGE_SIZE });
+    // werift calls `this.connect()` when a description is applied; on a connection this node has
+    // closed it only closes ICE again (see CLOSED_ICE_RECHECK_MS).
+    const self = this as unknown as { connect: () => Promise<void> };
+    const connect = self.connect.bind(this);
+    self.connect = async () => {
+      if (this.closedHere) { this.closeIceAgain(); return; }
+      await connect();
+    };
+  }
+
+  private closedHere = false;
+
+  /** Close every ICE connection still open under this closed peer connection. */
+  private closeIceAgain(): void {
+    const transports = (this as unknown as { iceTransports?: Array<{ connection?: { state?: string; close?: () => Promise<void> } }> }).iceTransports ?? [];
+    for (const transport of transports) {
+      const ice = transport.connection;
+      if (ice && ice.state !== 'closed') void ice.close?.().catch(() => undefined);
+    }
   }
 
   private readonly channels = new Set<werift.RTCDataChannel>();
@@ -124,6 +153,13 @@ class NodeRTCPeerConnection extends werift.RTCPeerConnection {
    * the peer sees as the channel closing), then the connection once that is out.
    */
   override async close(): Promise<void> {
+    if (!this.closedHere) {
+      this.closedHere = true;
+      for (const delay of CLOSED_ICE_RECHECK_MS) {
+        const timer = setTimeout(() => this.closeIceAgain(), delay);
+        (timer as { unref?: () => void }).unref?.();
+      }
+    }
     const channels = [...this.channels];
     this.channels.clear();
     if (!this.finalClose) { await super.close(); return; }

@@ -38,3 +38,40 @@ describe('werift ICE close while checking (OPEN-125)', () => {
     expect(await connectThenClose()).toBe('failed');
   });
 });
+
+describe('a connection this node closed keeps its ICE closed (OPEN-125)', () => {
+  jest.setTimeout(30_000);
+  // Loaded once these tests run: loading the adapter installs the ICE patch the first suite checks without.
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const adapter = () => require('../../node-app/werift-webrtc');
+
+  /** A connection with an offer applied, then closed by this node; returns it and its ICE. */
+  async function closedConnection(): Promise<{ pc: any; ice: any; transport: any }> {
+    const pc = new (adapter().__test.NodeRTCPeerConnection)({ iceServers: [] });
+    pc.createDataChannel('x');
+    await pc.setLocalDescription(await pc.createOffer());
+    await pc.close();
+    const transport = pc.iceTransports[0];
+    return { pc, ice: transport.connection, transport };
+  }
+
+  it('connect() on it closes ICE again instead of checking a peer that is gone', async () => {
+    const { pc, ice, transport } = await closedConnection();
+    expect(ice.state).toBe('closed');
+    // What a late description call does: new remote credentials restart ICE, then connect().
+    transport.restart();
+    ice.setRemoteParams({ iceLite: false, usernameFragment: 'late', password: 'p'.repeat(22) });
+    expect(ice.state).toBe('new');
+    await pc.connect();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(ice.state).toBe('closed');
+  });
+
+  it('an ICE connection reopened after close is closed again at the first recheck', async () => {
+    const { ice, transport } = await closedConnection();
+    transport.restart();
+    expect(ice.state).toBe('new');
+    await new Promise((resolve) => setTimeout(resolve, adapter().CLOSED_ICE_RECHECK_MS[0] + 500));
+    expect(ice.state).toBe('closed');
+  });
+});
