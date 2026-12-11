@@ -247,6 +247,10 @@ only when it receives an owner and product scope.
   paths do not send. Support channels cannot use this action. The two-browser journey exercised
   cancel and recipient delivery; teardown logged device-core-closed errors, including an outbox
   acknowledgement that may retry. Device permission and restart/recovery qualification remain open.
+  Focused tests also verify that a denied geolocation request sends nothing and that a fix arriving
+  after a conversation change is discarded. Location settings now distinguish automatic blurred
+  location from an explicitly sent precise location in English and Chinese. These simulated checks
+  do not qualify real device permissions or message recovery.
 <a id="feature-deferred-05"></a>
 - **DEFERRED-05 — Talk bridging through a middle person.** Discovery gossip and configurable
    mesh forwarding remain v1; content bridging remains v2.
