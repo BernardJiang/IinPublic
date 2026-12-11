@@ -13,13 +13,13 @@ reliability, performance, privacy or release-readiness need. Run the Android ava
 before physical-device work. When work is completed, move its outcome and verification evidence to
 `docs/completed.md` and do not reuse its issue ID.
 
-## Current status (2026-12-09)
+## Current status (2026-12-10)
 
 - **Release:** 1.0.286 is live — deployed to iinpublic.com, tagged `release-v1` (32974e1c), and in
   Google Play Closed testing (Alpha). Play Console counts 12 testers opted in for 9 days in a row
   (2026-12-08); the earliest "Apply for production" is about 2026-12-14. Tag, deploy, Play or APK
-  upload stay gated on the owner's word. The current build is 1.0.338 on `dev.claude` (local, not
-  pushed), with `dev.codex` merged in (fast-forward to 95e952f0, 2026-12-08).
+  upload stay gated on the owner's word. The current build is 1.0.346 on `dev.claude` (pushed
+  2026-12-10), with `dev.codex` merged in (fast-forward to 95e952f0, 2026-12-08).
 - **Main work: the phone's node owns the mesh (D10, below).** Since 2026-12-06 the Android node runs
   the peer host, Nearby, unattended Talk answers, DM links, shared-file serving, Helia and mailbox
   posts; the GUI is its client (`docs/architecture/android-unattended-talk-design.md`). The phone
@@ -229,7 +229,10 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   the parent's listeners, not the chain's own, and `.map().once()` never removes its listener (TechSupport
   store reads, list reads, Nearby). `src/shared/gun-listener-release.ts` patches both at every Gun
   construction; a four-node 45-min soak went 39 → 44–48 MB before, 39 → 40–42 MB after (Object
-  +18,147 → +241; the rest is compiled code). To close: an idle night on the phones with the patch.
+  +18,147 → +241; the rest is compiled code). **1.0.346 on 5 phones (spec 39, 6.3 h, 2026-12-10, no
+  crash):** 58 → 73–85 MB, ~0.055 MB/min — half the old rate, not flat. The local soak (no Talk
+  traffic) does not show it; the phones took ~1,300 Talks first. Next: two heap snapshots an hour apart
+  on one phone while its node is still up (spec 39 force-stops the apps at its end).
   Idle CPU on 1.0.339 (15 min, spec 39): C10 285 s, FRD 302 s, M10 343 s (1.0.312: 354, 341,
   563); P30 Wi-Fi traffic ~31/29 MB (was ~60 each way).
   `GET /api/debug/gun-memory` (loopback, non-production) counts Gun's records by shape. Next: find
