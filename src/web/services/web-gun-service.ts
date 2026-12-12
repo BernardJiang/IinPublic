@@ -612,10 +612,13 @@ export class WebGunService extends EventEmitter {
    */
   addPeer(url: string, probe: { attempts?: number; intervalMs?: number } = {}): void {
     if (!this.gun || !url) return;
-    if (this.gun._?.opt?.peers?.[url] || this.pendingPeerProbes.has(url)) return;
+    // RemoteGun (the phone GUI) has no `_.opt.peers`, so remember what was handed over here: each
+    // repeat reached the node's `gun.opt` (OPEN-125).
+    if (this.gun._?.opt?.peers?.[url] || this.addedPeers.has(url) || this.pendingPeerProbes.has(url)) return;
     const attempts = probe.attempts ?? 60;
     const intervalMs = probe.intervalMs ?? 1_000;
     if (typeof WebSocket === 'undefined' || attempts <= 0) {
+      this.addedPeers.add(url);
       this.gun.opt({ peers: [url] });
       return;
     }
@@ -633,6 +636,7 @@ export class WebGunService extends EventEmitter {
         if (ok || tries >= attempts) {
           this.pendingPeerProbes.delete(url);
           console.info(`[gun-peer] ${url} ${ok ? 'answered' : 'unanswered'} after ${tries} probe(s), ${Date.now() - startedAt} ms`);
+          this.addedPeers.add(url);
           this.gun.opt({ peers: [url] });
           if (ok) this.emit('peer-added', url);
         } else {
@@ -648,6 +652,7 @@ export class WebGunService extends EventEmitter {
   }
 
   private readonly pendingPeerProbes = new Set<string>();
+  private readonly addedPeers = new Set<string>();
 
   /**
    * Worker-backed GunBridge — use for new features:

@@ -12,6 +12,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { addGunPeers } from './gun-peers';
 import { cancelSharingRead } from './sharing-interests';
 
 export type GunRpcRequest = Record<string, any> & { op: string };
@@ -122,7 +123,7 @@ export function runGunRpc(gun: any, body: GunRpcRequest, session?: GunRpcSession
         case 'peer': {
           // Another phone's node (OPEN-36 offline mode: LAN or Wi-Fi Direct), found by the GUI.
           const urls = (Array.isArray(body.urls) ? body.urls : []).map(String).filter((url: string) => /^https?:\/\//.test(url));
-          if (urls.length) gun.opt({ peers: urls });
+          if (urls.length) addGunPeers(gun, urls);
           reply({ ok: true });
           return;
         }
