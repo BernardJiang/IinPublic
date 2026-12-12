@@ -1,0 +1,73 @@
+/**
+ * Gun keeps every record it has written or read in memory for the life of the process (`graph`,
+ * and the chain cache `next`). The device graph's event log grows all day: two phones lying near
+ * each other write an encounter event per person every `NEARBY_REPEAT_WINDOW_MS` (15 min), each with
+ * a `gps/<eventId>` sidecar. Overnight a P30 near four phones went 31 → 155 event records and its
+ * node heap 59 → 73 MB in 8.3 h with nothing else growing (OPEN-125, 2026-12-12).
+ *
+ * Events and gps sidecars are written once and kept on disk (Radisk); trim.ts removes old days.
+ * This sweep forgets a record from Gun's memory once nothing has written it for `COLD_AFTER_MS`
+ * and nobody listens on its chain. A later read goes to disk, as for any record not yet loaded.
+ */
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+/** Write-once device-graph records: an event and the exact-location sidecar of one. */
+export const COLD_RECORD_PREFIXES = ['local/ev/', 'local/gps/'] as const;
+export const COLD_AFTER_MS = 10 * 60_000;
+const SWEEP_EVERY_MS = 60_000;
+
+function newestWrite(node: any): number | undefined {
+  const states = node?._?.['>'];
+  if (!states || typeof states !== 'object') return undefined;
+  let newest = 0;
+  for (const value of Object.values(states)) if (typeof value === 'number' && value > newest) newest = value;
+  return newest || undefined;
+}
+
+const listening = (cat: any): boolean => !!cat && (
+  (cat.any && typeof cat.any === 'object' && Object.keys(cat.any).length > 0)
+  || (cat.echo && typeof cat.echo === 'object' && Object.keys(cat.echo).length > 0)
+  || (cat.ask && typeof cat.ask === 'object' && Object.keys(cat.ask).length > 0)
+);
+
+/** A chain someone still reads from: its own listeners, a pending read, or a field chain's. */
+function watched(cat: any): boolean {
+  if (!cat || typeof cat !== 'object') return false;
+  if (listening(cat)) return true;
+  const fields = cat.next;
+  if (fields && typeof fields === 'object') for (const key of Object.keys(fields)) if (listening(fields[key]?._ ?? fields[key])) return true;
+  return false;
+}
+
+/** Forget cold, unwatched write-once records from Gun's memory. Returns how many went. */
+export function sweepColdGunRecords(gun: any, now = Date.now(), coldAfterMs = COLD_AFTER_MS): number {
+  const root = gun?._;
+  const graph = root?.graph;
+  const next = root?.next;
+  if (!graph || typeof graph !== 'object') return 0;
+  let swept = 0;
+  for (const soul of Object.keys(graph)) {
+    if (!COLD_RECORD_PREFIXES.some((prefix) => soul.startsWith(prefix))) continue;
+    const written = newestWrite(graph[soul]);
+    if (written === undefined || now - written < coldAfterMs) continue;
+    const chain = next && typeof next === 'object' ? next[soul] : undefined;
+    if (watched(chain?._ ?? chain)) continue;
+    delete graph[soul];
+    if (chain) delete next[soul];
+    swept += 1;
+  }
+  return swept;
+}
+
+/** Sweep every minute for the life of the process. */
+export function startColdRecordSweep(gun: any, log?: (message: string) => void): () => void {
+  let total = 0;
+  const timer = setInterval(() => {
+    const swept = sweepColdGunRecords(gun);
+    total += swept;
+    if (swept >= 50) log?.(`[cold-sweep] forgot ${swept} cold device-graph records (${total} since start)`);
+  }, SWEEP_EVERY_MS);
+  (timer as { unref?: () => void }).unref?.();
+  return () => clearInterval(timer);
+}
