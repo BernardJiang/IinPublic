@@ -231,12 +231,22 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   construction; a four-node 45-min soak went 39 → 44–48 MB before, 39 → 40–42 MB after (Object
   +18,147 → +241; the rest is compiled code). **1.0.346 on 5 phones (spec 39, 6.3 h, 2026-12-10, no
   crash):** 58 → 73–85 MB, ~0.055 MB/min — half the old rate, not flat. The local soak (no Talk
-  traffic) does not show it; the phones took ~1,300 Talks first. Next: two heap snapshots an hour apart
-  on one phone while its node is still up (spec 39 force-stops the apps at its end).
+  traffic) does not show it; the phones took ~1,300 Talks first. **2026-12-10/11, P30 snapshots 160
+  idle minutes apart (spec 39, 5 phones, 200-min idle):** (3) werift connections closed during ICE
+  checks never finished `connect()`, and new remote credentials after close reopened ICE
+  (`werift-ice-release.ts`, a closed `NodeRTCPeerConnection` re-closes its ICE): +25 → +4
+  connections (1.0.349). (4) Gun writes whose stun never ended kept every message parked behind them
+  (199 writes, 2,477 messages); the minute sweep now ends a write still stunned after 30 s
+  (`releaseStuckGunWrites`, 1.0.350). (5) Every signed-frame nonce cache (Gun signaler, node
+  signaling/relay/peer-ack routes, data channels) kept each nonce up to 10,000 with an O(n)
+  eviction; entries now expire after 240 s, twice the verify window (1.0.350–351). **1.0.351:**
+  P30 59 → 64 MB in 160 min, all five phones 58–61 → 62–65 MB through the idle window; between the
+  snapshots connections, sockets, timers, Maps and Gun listeners are flat, stuck writes 3, and half
+  of the growth is V8 compiled code (+2.4 MB). Left: confirm overnight (≥ 9 h) that the heap levels
+  off instead of creeping ~0.03 MB/min; the 15:39 readings rose with the run's end.
   Idle CPU on 1.0.339 (15 min, spec 39): C10 285 s, FRD 302 s, M10 343 s (1.0.312: 354, 341,
   563); P30 Wi-Fi traffic ~31/29 MB (was ~60 each way).
-  `GET /api/debug/gun-memory` (loopback, non-production) counts Gun's records by shape. Next: find
-  the other growing shapes, then measure a phone's heap over an idle hour.
+  `GET /api/debug/gun-memory` (loopback, non-production) counts Gun's records by shape.
 
 - [ ] **Architecture reliability follow-on (2026-11-29).** Implement and qualify the promoted
   baseline, durable recovery, internal delivery-state and selective boundary work in
