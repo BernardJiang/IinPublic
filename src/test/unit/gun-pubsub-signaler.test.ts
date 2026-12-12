@@ -4,6 +4,9 @@ import {
   GunPubSubSignaler,
   deriveSignalingSharedKey,
   handleSignalingFrame,
+  signalChannelHandlerCount,
+  signalChannelSubscribed,
+  SIGNAL_CHANNEL_IDLE_MS,
 } from '../../web/services/gun-pubsub-signaler';
 import { BoundedNonceCache } from '../../shared/p2p-abuse-defense';
 import * as ecdsa from '../../shared/portable-ecdsa';
@@ -26,7 +29,7 @@ import {
 class FakeGunNode {
   value: unknown = undefined;
   private children = new Map<string, FakeGunNode>();
-  private mapSubs = new Set<(value: unknown, key: string) => void>();
+  readonly mapSubs = new Set<(value: unknown, key: string) => void>();
   private parent: FakeGunNode | null = null;
   private keyInParent = '';
 
@@ -356,4 +359,75 @@ describe('GunPubSubSignaler', () => {
     expect(count).toBe(2);
     stop();
   });
+
+  // OPEN-125: Gun's `.off()` on a `.map().on()` chain leaves the listener on the parent channel, and
+  // each connect attempt's listener kept its closed WebRTC connection alive (idle nodes grew
+  // ~0.45 MB a minute; a C10 node died of OOM). Attempts now share one subscription per channel.
+  it('opens one Gun subscription per channel however many attempts start and stop', async () => {
+    const gun = new FakeGunNode();
+    const localPair = await SEA.pair();
+    const remotePair = await SEA.pair();
+    const local = new GunPubSubSignaler(gun, localPair.pub, remotePair.pub);
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const stop = local.startPolling('conv1', localPair.pub, () => undefined);
+      await flush();
+      stop();
+    }
+    const key = await deriveSignalingSharedKey(localPair.pub, remotePair.pub);
+    expect(gun.get('p2p-signal').get(key).mapSubs.size).toBe(1);
+    expect(signalChannelHandlerCount(gun, key)).toBe(0);
+  });
+
+  it('replays an offer written before a later attempt subscribed', async () => {
+    const gun = new FakeGunNode();
+    const localPair = await SEA.pair();
+    const remotePair = await SEA.pair();
+    // An earlier attempt opened the channel and has stopped.
+    const stopFirst = new GunPubSubSignaler(gun, localPair.pub, remotePair.pub).startPolling('conv1', localPair.pub, () => undefined);
+    await flush();
+    stopFirst();
+
+    const remote = new GunPubSubSignaler(gun, remotePair.pub, localPair.pub);
+    await remote.post('conv1', await buildSignedBody({
+      pair: remotePair,
+      conversationId: 'conv1',
+      recipientPub: localPair.pub,
+      payload: { type: 'offer', sdp: 'v=0' },
+    }));
+    await flush();
+
+    const received: unknown[] = [];
+    const stop = new GunPubSubSignaler(gun, localPair.pub, remotePair.pub)
+      .startPolling('conv1', localPair.pub, (_envelope, payload) => { received.push(payload); });
+    await waitUntil(() => received.length === 1);
+    expect(received).toEqual([{ type: 'offer', sdp: 'v=0' }]);
+    stop();
+  });
+
+  it('drops a channel nobody listens to, and the next attempt still gets a frame posted meanwhile', async () => {
+    const gun = new FakeGunNode();
+    const localPair = await SEA.pair();
+    const remotePair = await SEA.pair();
+    const key = await deriveSignalingSharedKey(localPair.pub, remotePair.pub);
+    const stopFirst = new GunPubSubSignaler(gun, localPair.pub, remotePair.pub).startPolling('conv1', localPair.pub, () => undefined);
+    await flush();
+    stopFirst();
+    await waitUntil(() => !signalChannelSubscribed(gun, key), SIGNAL_CHANNEL_IDLE_MS + 2_000);
+    expect(gun.get('p2p-signal').get(key).mapSubs.size).toBe(0);
+
+    // The peer's offer lands while nobody listens.
+    await new GunPubSubSignaler(gun, remotePair.pub, localPair.pub).post('conv1', await buildSignedBody({
+      pair: remotePair,
+      conversationId: 'conv1',
+      recipientPub: localPair.pub,
+      payload: { type: 'offer', sdp: 'v=1' },
+    }));
+    const received: unknown[] = [];
+    const stop = new GunPubSubSignaler(gun, localPair.pub, remotePair.pub)
+      .startPolling('conv1', localPair.pub, (_envelope, payload) => { received.push(payload); });
+    await waitUntil(() => received.length === 1);
+    expect(received).toEqual([{ type: 'offer', sdp: 'v=1' }]);
+    expect(signalChannelSubscribed(gun, key)).toBe(true);
+    stop();
+  }, 15_000);
 });

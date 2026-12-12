@@ -14,6 +14,7 @@ import type { KnownPerson } from '../../shared/types';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
 import { languageOptionLabel, uiText } from '../../web/ui/ui-translations';
 import type { StarterPracticeContact } from '../../web/ui/starter-talk-seeds';
+import { resetGraphTabSnapshotForTests, setGraphTabSnapshot } from '../../web/services/graph-tab-projection';
 
 describe('Contacts ranking and relationship filters', () => {
   const originalFetch = global.fetch;
@@ -116,9 +117,41 @@ describe('Contacts ranking and relationship filters', () => {
   });
 
   afterEach(() => {
+    resetGraphTabSnapshotForTests();
     jest.useRealTimers();
     global.fetch = originalFetch;
     jest.restoreAllMocks();
+  });
+
+  it('sorts and labels known interactions without treating encounters as interaction', async () => {
+    setGraphTabSnapshot({
+      generatedAt: 100, talks: [], conversations: [], nearbyScopes: [],
+      people: [
+        { userId: 'weak', lastWhen: 90, conversationIds: [], exchanged: 1, answered: 1, history: [
+          { eventId: 'e', when: 90, kind: 'encounter' }, { eventId: 'm', when: 30, kind: 'message' },
+        ] },
+        { userId: 'strong', lastWhen: 80, conversationIds: [], exchanged: 1, answered: 1, history: [
+          { eventId: 'a', when: 60, kind: 'answer' },
+        ] },
+      ],
+    });
+    const sort = document.getElementById('contacts-sort-order') as HTMLSelectElement;
+    sort.add(new Option('Recent', 'recent'));
+    sort.value = 'recent';
+    await displayContactsList(deps());
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('.contact-item[data-contact-user-id]'));
+    expect(rows.slice(0, 2).map((row) => row.dataset.contactUserId)).toEqual(['strong', 'weak']);
+    expect(rows[0]?.querySelector('.contact-item-last-interaction')?.textContent).toContain('Last known interaction (event time):');
+  });
+
+  it('treats interaction times as unknown while the graph snapshot is unavailable', async () => {
+    const sort = document.getElementById('contacts-sort-order') as HTMLSelectElement;
+    sort.add(new Option('Recent', 'recent'));
+    sort.value = 'recent';
+    await displayContactsList(deps());
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('.contact-item[data-contact-user-id]'));
+    expect(rows.slice(0, 2).map((row) => row.dataset.contactUserId)).toEqual(['strong', 'weak']);
+    expect(rows[0]?.querySelector('.contact-item-last-interaction')?.textContent).toContain('Interaction time unknown');
   });
 
   function deps(knownPeople: KnownPerson[] = [knownPartner]) {

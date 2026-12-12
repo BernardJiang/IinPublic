@@ -140,7 +140,71 @@ describe('answers view models', () => {
     const content = document.getElementById('answers-content')?.textContent || '';
     expect(content).toContain('Tennis? -> Yes');
     expect(content).toContain('Badminton? -> Yes');
+    expect(row.querySelector('.answer-recent-context')?.textContent).toContain('Branching cafe talk');
     expect(document.querySelector('.answer-copy-talk-jump')).toBeNull();
+  });
+
+  it('does not invent an answer time for an old record', () => {
+    document.body.innerHTML = '<div id="answers-content"></div>';
+    displayAnswersList({
+      getMyTalks: () => ({}),
+      getFlatAnswerHistory: () => ({ old: {
+        id: 'old', talkId: 'old-talk', title: 'Old Talk', type: 'flow', language: 'en',
+        outcome: 'match', answeredAt: '', senderIds: [],
+        items: [{ questionId: 'q', answerId: 'a', prompt: 'Question?', choice: 'Yes', kind: 'question', contextPath: [] }],
+      } }),
+      escapeHtml: (value) => value,
+      showTalkDetail: jest.fn(), showItemDetailsPopup: jest.fn(), getTalkContentKey: jest.fn(),
+      text: (key) => uiText('en', key), formatDate: () => 'date', formatType: () => 'Flow', formatLanguage: () => 'English',
+    });
+    const row = document.querySelector<HTMLElement>('.answer-question-item')!;
+    expect(row.dataset.answeredAt).toBe('0');
+    expect(row.querySelector('.answer-recent-context')?.textContent).toContain('Old Talk · Answer time unknown');
+  });
+
+  it('shows current answers separately by Talk, newest first, without duplicate Talk rows', () => {
+    document.body.innerHTML = '<div id="answers-content"></div>';
+    const record = (talkId: string, answeredAt: string, choice: string) => ({
+      id: `${talkId}-${answeredAt}`, talkId, title: talkId, type: 'flow', language: 'en',
+      outcome: 'match' as const, answeredAt, senderIds: [],
+      items: [{ questionId: 'q', answerId: choice, prompt: 'Question?', choice, kind: 'question' as const, contextPath: [] }],
+    });
+    displayAnswersList({
+      getMyTalks: () => ({}), getFlatAnswerHistory: () => ({
+        old: record('Talk A', '2026-01-01T00:00:00Z', 'Old'),
+        current: record('Talk A', '2026-03-01T00:00:00Z', 'Current'),
+        second: record('Talk B', '2026-02-01T00:00:00Z', 'Other'),
+      }),
+      escapeHtml: (value) => value, showTalkDetail: jest.fn(), showItemDetailsPopup: jest.fn(),
+      getTalkContentKey: jest.fn(), text: (key) => uiText('en', key),
+      formatDate: () => 'date', formatType: () => 'Flow', formatLanguage: () => 'English',
+    });
+    const rows = Array.from(document.querySelectorAll('[data-testid="recent-answer-talk"]'));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toContain('Talk A');
+    expect(rows[0]?.textContent).toContain('Current');
+    expect(rows[0]?.textContent).not.toContain('Old');
+    expect(rows[1]?.textContent).toContain('Talk B');
+  });
+
+  it('limits recent answers to 50 and leaves invalid times after known times', () => {
+    document.body.innerHTML = '<div id="answers-content"></div>';
+    const records = Array.from({ length: 52 }, (_, i) => ({
+      id: `t${i}`, talkId: `t${i}`, title: `Talk ${i}`, type: 'flow', language: 'en',
+      outcome: 'match' as const, answeredAt: i === 51 ? 'invalid' : new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(), senderIds: [],
+      items: [{ questionId: 'q', answerId: 'a', prompt: 'Question?', choice: 'Yes', kind: 'question' as const, contextPath: [] }],
+    }));
+    displayAnswersList({
+      getMyTalks: () => ({}), getFlatAnswerHistory: () => Object.fromEntries(records.map((record) => [record.id, record])),
+      escapeHtml: (value) => value, showTalkDetail: jest.fn(), showItemDetailsPopup: jest.fn(),
+      getTalkContentKey: jest.fn(), text: (key) => uiText('en', key),
+      formatDate: () => 'date', formatType: () => 'Flow', formatLanguage: () => 'English',
+    });
+    const rows = Array.from(document.querySelectorAll('[data-testid="recent-answer-talk"]'));
+    expect(rows).toHaveLength(50);
+    expect(rows[0]?.textContent).toContain('Talk 50');
+    expect(rows.some((row) => row.textContent?.includes('Talk 51'))).toBe(false);
+    expect(document.querySelector('[data-testid="recent-answers-by-talk"]')?.textContent).toContain('Up to 50');
   });
 
   const contextLines = (records: Array<{ talkId: string; day: string; choice: string; contextLabel: string; contextHash?: string }>): string[] => {

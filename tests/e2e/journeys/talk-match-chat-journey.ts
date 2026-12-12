@@ -15,6 +15,7 @@ import { createSimpleFlowTalk, goToChatrooms } from '../helpers/broadcast-cancel
 import { clickBroadcastUntilBulkAck } from '../helpers/talk-demo-ui';
 import { openIncomingTalkModal, waitForResponseModalClosed } from '../helpers/talks-matching-flow';
 import { prepareDirectP2PConversation } from '../helpers/p2p-transport-e2e';
+import { fetchUserConversations } from '../helpers/conversation-e2e';
 import { waitForMessageVisible } from '../helpers/fast-dm-setup';
 import type { TestActor } from '../helpers/test-actor';
 import { dmSpeedJourney } from './dm-speed-journey';
@@ -72,6 +73,7 @@ export async function matchIntoConversation(
 
   const title = `Journey talk ${Date.now()}`;
   await createSimpleFlowTalk(alice.page, title, MATCH_ANSWER, 'No mismatch', { isPublic: false });
+  lap('writeTalk');
   await goToChatrooms(alice.page);
   await openCurrentRoom(alice.page);
   await clickBroadcastUntilBulkAck(alice.page);
@@ -81,12 +83,42 @@ export async function matchIntoConversation(
   await openIncomingTalkModal(bob.page, title);
   lap('received');
   await bob.page.locator(`input.choice-radio[data-answer-text="${MATCH_ANSWER}"][data-mode="manual"]`).first().click();
-  await waitForResponseModalClosed(bob.page);
+  // What each person sees after B's tap, timed from the tap (each polled at its own pace, ~100 ms
+  // plus one page read over adb on phones): printed as [match-timeline].
+  const tappedAt = Date.now();
+  const timeline: Record<string, number> = {};
+  // E2E_MATCH_TRACE=1: both pages' console lines, stamped with ms since the tap.
+  const trace = process.env.E2E_MATCH_TRACE === '1';
+  const traced = (who: string) => (message: { text(): string }) => {
+    console.log(`[trace +${Date.now() - tappedAt}] ${who} ${message.text().slice(0, 220)}`);
+  };
+  const [aliceTrace, bobTrace] = [traced('A'), traced('B')];
+  if (trace) { alice.page.on('console', aliceTrace); bob.page.on('console', bobTrace); }
+  const when = async (name: string, seen: () => Promise<boolean>): Promise<void> => {
+    await expect.poll(seen, { timeout: 120_000, intervals: [100], message: name }).toBe(true);
+    timeline[name] = Date.now() - tappedAt;
+  };
+  const conversationWith = (page: TestActor['page'], me: string, other: string) => async () =>
+    (await fetchUserConversations(page, me)).some((c) => c?.otherUserId === other);
+  const rowFor = (page: TestActor['page'], other: string) => async () => page.evaluate((id) => {
+    const rows = (window as any).__iinpublic_app?.getApp?.()?.uiManager?.getMyConversations?.() ?? {};
+    return Object.values(rows).some((row: any) => row?.otherUserId === id);
+  }, other);
+  await Promise.all([
+    waitForResponseModalClosed(bob.page).then(() => { timeline.bobAnswerClosed = Date.now() - tappedAt; }),
+    when('bobSeesMatch', rowFor(bob.page, aliceId)),
+    when('aliceSeesMatch', rowFor(alice.page, bobId)),
+    when('bobHasConversation', conversationWith(bob.page, bobId, aliceId)),
+    when('aliceHasConversation', conversationWith(alice.page, aliceId, bobId)),
+  ]);
 
   const [bobName, aliceName] = [await stageName(bob.page), await stageName(alice.page)];
   const conversationId = await prepareDirectP2PConversation(
     alice.page, bob.page, aliceId, bobId, bobName, aliceName,
   );
+  timeline.bothLinked = Date.now() - tappedAt;
+  if (trace) { alice.page.off('console', aliceTrace); bob.page.off('console', bobTrace); }
+  console.log(`[match-timeline] ${JSON.stringify(timeline)}`);
   await Promise.all([
     reopenConversationFromContacts(alice.page, bobId),
     reopenConversationFromContacts(bob.page, aliceId),

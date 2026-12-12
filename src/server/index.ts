@@ -40,6 +40,7 @@ import { registerLocalLinkRoutes } from './routes/local-link-routes';
 import { BackgroundTalkAgent } from './services/background-talk-agent';
 import { registerBackgroundAgentRoutes } from './routes/background-agent-routes';
 import { localNodeToken, registerCoreRoutes } from './routes/core-routes';
+import { registerHubReachDebugRoute } from './routes/hub-reach-debug-routes';
 import { registerGunRpcRoutes } from './routes/gun-rpc-routes';
 import { attachDeviceChannel } from './routes/device-channel';
 
@@ -99,6 +100,8 @@ class IinPublicServer {
   private hubRelayClient?: EmbeddedHubRelayClient;
   private lanGunDiscovery?: LanGunDiscovery;
   private backgroundTalkAgent?: BackgroundTalkAgent;
+  /** A phone/desktop node: the hub that `/api/debug/hub-reach` probes. */
+  private hubReachDebugUrl = '';
 
   private mailboxStore = new MailboxStore();
   private mailboxSweepTimer: ReturnType<typeof setInterval> | undefined;
@@ -143,6 +146,7 @@ class IinPublicServer {
       this.hubRelayClient = new EmbeddedHubRelayClient({
         upstreamHubBaseUrl: embedded.upstreamHubBaseUrl,
       });
+      this.hubReachDebugUrl = embedded.upstreamHubBaseUrl;
     }
     this.logStartupSchemaDiagnostics();
     void this.publishPublicBootstrap();
@@ -230,7 +234,7 @@ class IinPublicServer {
   }
 
   /** The device core on an embedded node (OPEN-91 P5); absent on the hub. */
-  private deviceCore: { resetForTesting: () => Promise<void> } | null = null;
+  private deviceCore: { wipe: () => Promise<void>; receiveMailbox: () => Promise<{ taken: number; left: number } | null> } | null = null;
 
   private clearForTesting(): void {
     this.broadcastTagPopularityStore.resetForTesting();
@@ -255,7 +259,7 @@ class IinPublicServer {
         // from the ephemeral graph on purpose, so it needs its own explicit reset too.
         await this.presenceStore.resetForTesting();
         // An embedded node is a device: a wipe must also forget its owner (OPEN-91 P5 core).
-        await this.deviceCore?.resetForTesting();
+        await this.deviceCore?.wipe();
         await this.publishPublicBootstrap();
       },
       nodeEnv: process.env.NODE_ENV,
@@ -315,9 +319,15 @@ class IinPublicServer {
 
     const coreToken = localNodeToken(process.env);
     if (isLoopbackEmbeddedNode(process.env) && coreToken) {
-      const deviceCore = registerCoreRoutes(this.app, this.gun, coreToken, process.env.IINPUBLIC_DATA_DIR || process.cwd());
+      const deviceCore = registerCoreRoutes(this.app, this.gun, coreToken, process.env.IINPUBLIC_DATA_DIR || process.cwd(), {
+        // Created below; read at wipe time.
+        alsoWipe: async () => { await this.backgroundTalkAgent?.forget(); },
+        // IINPUBLIC_PEER_HOST=off: the page runs the peer host as in a browser (A/B diagnosis).
+        ...(process.env.IINPUBLIC_PEER_HOST === 'off' ? {} : { peerHostApiBase: `http://127.0.0.1:${Number(process.env.IINPUBLIC_LOCAL_PORT || process.env.PORT || 8088)}` }),
+      });
       this.deviceCore = deviceCore;
       registerGunRpcRoutes(this.app, this.gun, coreToken);
+      if (this.hubReachDebugUrl) registerHubReachDebugRoute(this.app, this.hubReachDebugUrl, coreToken);
       // The WebView's one connection for both (the HTTP routes stay as its fallback).
       attachDeviceChannel(this.server, {
         token: coreToken,
@@ -339,7 +349,9 @@ class IinPublicServer {
           ? (recipientId, envelope) => this.hubRelayClient!.postMailboxEnvelope(recipientId, envelope)
           : undefined,
       );
-      registerBackgroundAgentRoutes(this.app, this.backgroundTalkAgent, backgroundAgentToken);
+      registerBackgroundAgentRoutes(this.app, this.backgroundTalkAgent, backgroundAgentToken, {
+        receiveMailbox: () => this.deviceCore?.receiveMailbox() ?? Promise.resolve(null),
+      });
     }
 
     registerTurnRoutes(this.app, {

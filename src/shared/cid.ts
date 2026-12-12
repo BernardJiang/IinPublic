@@ -219,6 +219,7 @@ export type TalkIdentityPayload = {
   authorId?: string;
   createdAt?: string;
   location?: { latitude: number; longitude: number };
+  starterManualAnswers?: true;
 };
 
 /**
@@ -263,6 +264,9 @@ export function buildIdentityPayloadFromTalk(
   } else {
     payload = { type, language, questions };
   }
+  // Do not merge a manual-default starter with otherwise identical ordinary Talk content.
+  // Existing Talk identities are unchanged because the field is absent for ordinary Talks.
+  if (talkData?.starterManualAnswers === true) payload.starterManualAnswers = true;
   if (o.includeAuthorId && talkData?.authorId) {
     payload.authorId = normalizeIdentityText(talkData.authorId);
   }

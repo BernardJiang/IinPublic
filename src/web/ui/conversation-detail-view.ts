@@ -9,6 +9,8 @@ import { filterVerifiedSupportMessages } from './verified-support-messages';
 import type { UiTranslationKey } from './ui-translations';
 import { setMyConversations } from './my-conversations-storage';
 import { settingsStorage } from '../services/core-storage';
+import { currentLocationForShare, shareConversationLocation } from './conversation-location-share';
+import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
 
 export interface ConversationDetailViewDeps {
   getMyConversations: () => Record<string, any>;
@@ -22,11 +24,15 @@ export interface ConversationDetailViewDeps {
     { scopeTalkId: string | undefined; lines: string[] }
   >;
   currentUserId: string | undefined;
+  getCurrentUserId: () => string | undefined;
+  getBlockedUserIds: () => readonly string[];
   getCurrentUserStageName: () => string;
   getPeerName: (userId: string, fallback?: string) => string;
   resolvePeerStageNameLive: (userId: string) => Promise<string | null>;
   getMyTalks: () => Record<string, any>;
   t: (key: UiTranslationKey) => string;
+  tf: (key: UiTranslationKey, values: Record<string, string | number>) => string;
+  showNotification: (message: string, type: 'error') => void;
   formatTransportMode: (mode: string) => string;
   formatTransportFallback: (mode: string, fallbackReason: unknown) => string;
   formatLastHealthyContact: (lastMessageTime: unknown) => string;
@@ -238,6 +244,36 @@ export function showConversationDetail(
   // Setup send message button
   const sendBtn = document.getElementById('send-conversation-message');
   const messageInput = document.getElementById('conversation-message-input') as HTMLTextAreaElement;
+
+  const locationBtn = document.getElementById('conversation-location-btn') as HTMLButtonElement | null;
+  if (locationBtn) {
+    locationBtn.replaceWith(locationBtn.cloneNode(true));
+    const button = document.getElementById('conversation-location-btn') as HTMLButtonElement;
+    const peerId = typeof conversation.otherUserId === 'string' ? conversation.otherUserId : '';
+    const senderId = deps.currentUserId;
+    const threadId = deps.getCurrentThreadTalkId();
+    button.hidden = !peerId || !senderId || peerId === TECHSUPPORT_ROOT_USER_ID
+      || conversation.supportChannel === true || conversationId.startsWith('conv_support_');
+    button.title = deps.t('conversationShareLocation');
+    button.setAttribute('aria-label', deps.t('conversationShareLocation'));
+    button.addEventListener('click', () => {
+      const current = () => deps.getCurrentConversationId() === conversationId
+        && deps.getCurrentThreadTalkId() === threadId && deps.getCurrentUserId() === senderId
+        && deps.getMyConversations()[conversationId]?.otherUserId === peerId
+        && !deps.getBlockedUserIds().includes(peerId);
+      if (button.hidden || !current()) { deps.showNotification(deps.t('conversationLocationChanged'), 'error'); return; }
+      button.disabled = true;
+      void shareConversationLocation({
+        peerName: deps.getPeerName(peerId, conversation.otherUserName) || deps.t('conversationUnknown'),
+        current, getPosition: currentLocationForShare, format: deps.tf, text: deps.t,
+        confirm: (message) => window.confirm(message),
+        send: (message) => deps.emit('sendConversationMessage', {
+          conversationId, message, ...(threadId ? { talkId: threadId } : {}),
+        }),
+        notify: (message) => deps.showNotification(message, 'error'),
+      }).finally(() => { button.disabled = false; });
+    });
+  }
 
   if (sendBtn && messageInput) {
     sendBtn.textContent = deps.t('conversationSend');

@@ -29,6 +29,12 @@ export type ConnectivitySettings = {
   batteryAware: boolean;
   meteredPermission: MeteredPermission;
   forwarding: ForwardingSettings;
+  /**
+   * The app's node keeps running (and using the network) after I leave the app (owner 2026-12-07,
+   * default on). Off: it stops using the network once the app is closed; while the app is on the
+   * screen the node always runs. `nearbyMode` follows it ('always' / 'while-open').
+   */
+  backgroundNode: boolean;
 };
 export type ConnectivityDiagnostics = {
   providers?: readonly PeerDiscoveryProviderStatus[];
@@ -57,15 +63,16 @@ export function takeLegacyPrivacyMigration(): LegacyPrivacyMigration {
 }
 
 /**
- * The node stays up once the app has opened, so saved answers keep going out with the app in the
- * background. The Nearby mode only decides what the radios do; Off also stops answering.
+ * Nearby Off also disables the legacy background mailbox agent. The current graph chatbot and
+ * links still require their page-owned orchestration; this setting alone does not keep them alive.
  */
 export function backgroundTalkAgentEnabled(settings: Pick<ConnectivitySettings, 'nearbyMode'>): boolean {
   return settings.nearbyMode !== 'off';
 }
 
 export function defaultConnectivitySettings(): ConnectivitySettings {
-  return { version: 2, preset: 'automatic', nearbyMode: 'while-open', nearbyPrivacyMode: 'neighborhood', locationSource: 'resident', activeRoomSelection: 'manual', wifiOnlyForwarding: true, identityReveal: 'matches-only', freeFirst: true, directFirst: true, batteryAware: true, meteredPermission: 'wait-for-free', forwarding: { ...DEFAULT_FORWARDING_SETTINGS, wifiForwarding: true } };
+  // The node switch is on by default (owner 2026-12-07); the radios' mode follows it.
+  return { version: 2, preset: 'automatic', backgroundNode: true, nearbyMode: nearbyModeOf(true), nearbyPrivacyMode: 'neighborhood', locationSource: 'resident', activeRoomSelection: 'manual', wifiOnlyForwarding: true, identityReveal: 'matches-only', freeFirst: true, directFirst: true, batteryAware: true, meteredPermission: 'wait-for-free', forwarding: { ...DEFAULT_FORWARDING_SETTINGS, wifiForwarding: true } };
 }
 
 /**
@@ -155,12 +162,27 @@ export function loadConnectivitySettings(): ConnectivitySettings {
       : 'neighborhood';
     const locationSource: LocationSource = value.locationSource === 'traveler' ? 'traveler' : 'resident';
     const wifiOnlyForwarding = value.wifiOnlyForwarding !== false;
-    return valid ? { ...defaultConnectivitySettings(), ...value, nearbyPrivacyMode, locationSource, wifiOnlyForwarding, version: 2, activeRoomSelection: 'manual', forwarding: { ...defaultConnectivitySettings().forwarding, ...(value.forwarding ?? {}), wifiForwarding: wifiOnlyForwarding } } as ConnectivitySettings : defaultConnectivitySettings();
+    const backgroundNode = backgroundNodeOf(value);
+    return valid ? { ...defaultConnectivitySettings(), ...value, backgroundNode, nearbyMode: nearbyModeOf(backgroundNode), nearbyPrivacyMode, locationSource, wifiOnlyForwarding, version: 2, activeRoomSelection: 'manual', forwarding: { ...defaultConnectivitySettings().forwarding, ...(value.forwarding ?? {}), wifiForwarding: wifiOnlyForwarding } } as ConnectivitySettings : defaultConnectivitySettings();
   } catch { return defaultConnectivitySettings(); }
 }
 
 export function saveConnectivitySettings(value: ConnectivitySettings): void {
   settingsStorage.setItem(KEY, JSON.stringify({ ...value, version: 2 }));
+}
+
+/**
+ * The node switch, from what was saved: a saved switch wins; before it existed, the old Nearby
+ * menu said it ('always' = keep running; 'while-open' and 'off' = stop when I leave the app).
+ */
+function backgroundNodeOf(value: Partial<ConnectivitySettings>): boolean {
+  if (typeof value.backgroundNode === 'boolean') return value.backgroundNode;
+  return value.nearbyMode === undefined ? true : value.nearbyMode === 'always';
+}
+
+/** The Android service's mode for the radios, from the node switch. */
+export function nearbyModeOf(backgroundNode: boolean): NearbyExchangeMode {
+  return backgroundNode ? 'always' : 'while-open';
 }
 
 export function connectivityStatusText(input: { directness: 'direct' | 'relay' | 'store-forward'; interface: string; metered: boolean }): string {

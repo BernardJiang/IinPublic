@@ -11,6 +11,28 @@ const memoryStorage = () => {
 };
 
 describe('StartupSessionRuntime', () => {
+  const bareRuntime = () => new StartupSessionRuntime({
+    storage: memoryStorage(), durableMirrorReady: () => false, readMirror: async () => null, writeMirror: async () => undefined,
+  });
+
+  it('whenInitialized waits for user initialization to finish, even when it fails (responsiveness/04)', async () => {
+    const runtime = bareRuntime();
+    let finished = false;
+    const waiting = runtime.whenInitialized(60_000).then(() => { finished = true; });
+    let fail!: (error: Error) => void;
+    const init = runtime.initializeOnce(true, () => new Promise<void>((_, reject) => { fail = reject; }));
+    await Promise.resolve();
+    expect(finished).toBe(false);
+    fail(new Error('hub down'));
+    await expect(init).rejects.toThrow('hub down');
+    await waiting;
+    expect(finished).toBe(true);
+  });
+
+  it('whenInitialized gives up after its timeout when start-up never finishes', async () => {
+    await expect(bareRuntime().whenInitialized(5)).resolves.toBeUndefined();
+  });
+
   it('selects the newest crash-resistant cache and repairs local storage', async () => {
     const storage = memoryStorage();
     storage.setItem('iinpublic_cached_user_v1', JSON.stringify({ id: 'user-1', stageName: 'Old', cachedAt: 10 }));

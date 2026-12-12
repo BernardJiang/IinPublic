@@ -66,6 +66,26 @@ type PublishedAttachmentBytes = {
 
 const PINNED_ATTACHMENTS_STORAGE = 'iinpublic_pinned_ipfs_attachments';
 
+/** The app's node's core channel, which answers `content.*` (src/node-app/content-node-service.ts). */
+export type ContentHostCore = (request: any) => Promise<any>;
+/** A fetch through the node from other peers; the attachment-share loop asks again after it. */
+const HOST_FETCH_TIMEOUT_MS = 8_000;
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(text: string): Uint8Array {
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
+
 function pluginLooksLike(plugin: unknown, keyword: string): boolean {
   const text = String(plugin ?? '').toLowerCase();
   return text.includes(keyword);
@@ -201,6 +221,7 @@ export class WebContentNodeService {
   private node: WebContentNode | null = null;
   private nodePromise: Promise<WebContentNode> | null = null;
   private pinnedAttachments = new Map<string, PinnedAttachmentRecord>();
+  private host: ContentHostCore | null = null;
 
   constructor(
     factory: NodeFactory = defaultNodeFactory,
@@ -230,7 +251,17 @@ export class WebContentNodeService {
     return this.node !== null;
   }
 
+  /**
+   * On a phone (and the desktop app) the app's node owns the content store (REQ-MOBILE-BG-02):
+   * blocks are stored, pinned and fetched there, so they stay available with no window. Here
+   * bytes are still encrypted and decrypted; the node only ever sees what is stored.
+   */
+  useHost(core: ContentHostCore | null): void {
+    this.host = core;
+  }
+
   async ensureNode(): Promise<WebContentNode> {
+    if (this.host) return {};
     if (this.node) return this.node;
     if (!this.nodePromise) {
       this.nodePromise = this.factory(this.discoveryConfig)
@@ -257,6 +288,7 @@ export class WebContentNodeService {
   }
 
   private async storeRawBytes(bytes: Uint8Array): Promise<string> {
+    if (this.host) return String((await this.host({ name: 'content.put', bytes: bytesToBase64(bytes) }))?.cid || '');
     const node = await this.ensureNode();
     const cid = await this.cidFactory(bytes);
     await node.blockstore?.put(cid, bytes);
@@ -350,11 +382,8 @@ export class WebContentNodeService {
   }): Promise<Uint8Array | null> {
     const cidString = String(params.cid || '').trim();
     if (!cidString) return null;
-    const node = await this.ensureNode();
-    if (!node.blockstore?.get) return null;
-
-    const cid = await this.cidParser(cidString);
-    const storedBytes = await normalizeBlockBytes(await node.blockstore.get(cid));
+    const storedBytes = this.host ? await this.hostBlock(cidString, false) : await this.localBlock(cidString);
+    if (!storedBytes) return null;
     if (params.enc === 'none') return storedBytes;
 
     const senderEpub = String(params.senderEpub || '').trim();
@@ -395,6 +424,7 @@ export class WebContentNodeService {
   async readLocalBlock(cid: string): Promise<Uint8Array | null> {
     const cidString = String(cid || '').trim();
     if (!cidString) return null;
+    if (this.host) return this.hostBlock(cidString, true).catch(() => null);
     const node = await this.ensureNode();
     if (!node.blockstore?.get) return null;
     try {
@@ -403,6 +433,17 @@ export class WebContentNodeService {
     } catch {
       return null;
     }
+  }
+
+  private async hostBlock(cid: string, localOnly: boolean): Promise<Uint8Array | null> {
+    const answer = await this.host!({ name: 'content.get', cid, localOnly, timeoutMs: HOST_FETCH_TIMEOUT_MS });
+    return typeof answer?.bytes === 'string' ? base64ToBytes(answer.bytes) : null;
+  }
+
+  private async localBlock(cid: string): Promise<Uint8Array | null> {
+    const node = await this.ensureNode();
+    if (!node.blockstore?.get) return null;
+    return normalizeBlockBytes(await node.blockstore.get(await this.cidParser(cid)));
   }
 
   getPublishedAttachmentBytesMetadata(params: {
@@ -466,6 +507,8 @@ export class WebContentNodeService {
 
   unpinTalkAttachments(talkId: string): void {
     if (!talkId) return;
+    const cids = this.getPinnedTalkAttachments(talkId).map((attachment) => attachment.cid);
+    if (this.host && cids.length > 0) void this.host({ name: 'content.unpin', cids }).catch(() => undefined);
     this.pinnedAttachments.delete(talkId);
     try {
       if (typeof localStorage === 'undefined') return;

@@ -29,6 +29,7 @@ import { isConversationMessageEvent } from './message-events';
 import { answerIndexClears, theirAnswerClears, theirQuestionsSoul } from './answers';
 import { addToIndex, bucketOf, forgetIndexFolders, readIndex, type BucketSize } from './index-buckets';
 import { personIdOf } from './people-graph';
+import { forgetRecentAnswerShards, RECENT_ANSWER_INDEX } from './recent-answer-index';
 import { chainAndPut, verifyChain, type ChainVerification, type EventChainSigner } from './chain';
 import { link, linkSoul, type GraphNode, type NodeStore } from './node-store';
 import { builtInValues, graphSouls, questionKeysOf, readTalkStructure, typedIndexKey } from './talk-structure';
@@ -60,7 +61,7 @@ export const answerQuestionsSoul = (souls: Souls, eventId: string) => `${souls.e
  */
 export const answerExtrasSoul = (souls: Souls, eventId: string) => `${souls.event(eventId)}/x`;
 
-export type AnswerExtras = { reuse?: 'once' | 'whenever'; typed?: string };
+export type AnswerExtras = { reuse?: 'once' | 'whenever'; typed?: string; isolated?: true };
 
 export function parseAnswerExtras(raw: unknown): AnswerExtras {
   if (typeof raw !== 'string') return {};
@@ -84,6 +85,7 @@ export async function rebuildIndexes(store: NodeStore, options: { prefix?: strin
   if (options.chain && options.fromDay) throw new Error('chain verification needs the full event log (no fromDay)');
   // The indexes were lost: no folder link written before can be counted on.
   forgetIndexFolders(store);
+  forgetRecentAnswerShards(store);
   const souls = graphSouls(options.prefix);
   const prefix = options.prefix ?? 'local/';
   const idOf = (soul: string | undefined) => (soul || '').slice(souls.event('').length);
@@ -98,10 +100,12 @@ export async function rebuildIndexes(store: NodeStore, options: { prefix?: strin
   // The replay computes the final value of every index node first, then writes only what differs,
   // so a second run writes nothing.
   const desired = new Map<string, GraphNode>();
-  const listed: Array<{ listSoul: string; key: string; target: string; when: number; size: BucketSize }> = [];
+  const listed = new Map<string, { listSoul: string; key: string; target: string; when: number; size: BucketSize }>();
   const ensure = async (soul: string, value: GraphNode) => { desired.set(soul, { ...(desired.get(soul) ?? {}), ...value }); };
   const ensureListed = async (listSoul: string, key: string, target: string, when: number, size: BucketSize = 'month') => {
-    listed.push({ listSoul, key, target, when, size });
+    // Several events can imply the same folder entry (for example, a recent-answer shard).
+    // Replaying them oldest first means the last target for a bucket/key is authoritative.
+    listed.set(`${listSoul}\u0000${bucketOf(when, size)}\u0000${key}`, { listSoul, key, target, when, size });
   };
   // Deletions are applied after the replay, so they win over the entries the replay put back.
   const deletions: Array<(view: Pick<NodeStore, 'get'>) => Promise<Array<[string, GraphNode]>>> = [];
@@ -192,7 +196,9 @@ export async function rebuildIndexes(store: NodeStore, options: { prefix?: strin
         const extras = parseAnswerExtras(extrasNode?.[context]);
         // A Whenever offered answer is kept in `ix/whenever`, not as this situation's answer: its
         // choices go first in the question's list, as `answer` puts them.
-        if (extras.reuse === 'whenever') {
+        if (extras.isolated) {
+          // This manual answer belongs in history but must not replace prior reusable rules.
+        } else if (extras.reuse === 'whenever') {
           const chosenEntry = await store.get(`${linkSoul(event.gave)}/${context}`);
           const chosen = linkSoul(chosenEntry?.a) ? [linkSoul(chosenEntry!.a)!] : linksOf(chosenEntry);
           whenever.set(questionKey, [...new Set([...chosen, ...(whenever.get(questionKey) ?? []).filter((soul) => !chosen.includes(soul))])]);
@@ -202,9 +208,14 @@ export async function rebuildIndexes(store: NodeStore, options: { prefix?: strin
         await ensure(souls.index(`q/${questionKey}/mine`), { [context]: link(souls.event(id)) });
         await ensureListed(souls.index('me'), questionKey, souls.index(`q/${questionKey}/mine`), when);
         const entry = await store.get(`${linkSoul(event.gave)}/${context}`);
-        if (typeof entry?.kind === 'string' && extras.typed) await ensure(souls.index(`typed/${extras.typed}`), { ...entry, ev: link(souls.event(id)), when });
+        if (!extras.isolated && typeof entry?.kind === 'string' && extras.typed) await ensure(souls.index(`typed/${extras.typed}`), { ...entry, ev: link(souls.event(id)), when });
       }
       await ensure(souls.index(`answered/${talkId}`), { ev: link(souls.event(id)), when });
+      const recentRoot = souls.index(RECENT_ANSWER_INDEX);
+      const recentDay = `${recentRoot}/${bucketOf(when, 'day')}`;
+      const recentShard = keyBucket(id);
+      await ensure(`${recentDay}/${recentShard}`, { [id]: link(souls.event(id)) });
+      await ensureListed(recentRoot, recentShard, `${recentDay}/${recentShard}`, when, 'day');
       await ensureListed(souls.index(`talk/${talkId}/ev`), id, souls.event(id), when);
       if (withUser) await ensureListed(souls.index(`person/${withKey}/ev`), id, souls.event(id), when);
     } else if (linkSoul(event.conv) && typeof event.text === 'string') {
@@ -283,7 +294,7 @@ export async function rebuildIndexes(store: NodeStore, options: { prefix?: strin
     await store.put(soul, present);
     repaired += 1;
   }
-  for (const entry of listed) {
+  for (const entry of listed.values()) {
     const bucketSoul = `${entry.listSoul}/${bucketOf(entry.when, entry.size)}`;
     if (removed.has(`${bucketSoul}\u0000${entry.key}`)) continue;
     const bucket = bucketOf(entry.when, entry.size);

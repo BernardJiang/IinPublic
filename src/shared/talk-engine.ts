@@ -1367,6 +1367,7 @@ export function buildRevisedTalkDraft(
     tags: overrides.tags ?? oldTalk.tags,
     questions,
     isTemplate: oldTalk.isTemplate,
+    ...(oldTalk.starterManualAnswers === true ? { starterManualAnswers: true } : {}),
     originalAuthorId: oldTalk.originalAuthorId ?? oldTalk.authorId,
     originalCreatedAt: oldTalk.originalCreatedAt ?? oldTalk.createdAt,
     supersedesTalkId: oldTalk.id,

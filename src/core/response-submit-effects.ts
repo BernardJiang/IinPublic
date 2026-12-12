@@ -16,6 +16,11 @@ export type ResponseSubmitParams = {
   authorName: string;
   isAutoResponse: boolean;
   releaseLine?: () => void;
+  /**
+   * The answer already went to the author (the app's node answered it while no window was
+   * open): commit again (same response id and version) and do only this device's own effects.
+   */
+  skipSend?: boolean;
 };
 
 export type AdditionalResponseTarget = {
@@ -103,6 +108,11 @@ export interface ResponseSubmitEffectsPorts {
       direction: 'received';
     };
   }): void;
+  /**
+   * The id the conversation with this person has (the same on both sides), known before it is
+   * saved: the row is shown at once and the save follows. Without it the row waits for the save.
+   */
+  conversationIdFor?(myId: string, otherId: string): string;
   createConversation(params: {
     currentUserId: string;
     currentUserName: string;
@@ -201,6 +211,7 @@ export class ResponseSubmitEffects {
         isContentChange = committed.isContentChange;
       }
 
+      if (params.skipSend) return;
       deliveries.push((async () => {
         await this.ports.ensureGraphLinks();
         const result = await this.ports.sendGraphAnswer({
@@ -292,12 +303,32 @@ export class ResponseSubmitEffects {
       },
     });
     params.releaseLine?.();
-    await Promise.all(deliveries);
-    void this.ports.refreshExchangeState();
-    if (!isMatch) return 'mismatch';
+    // The person sees the match now: the conversation does not wait for the answer to be sent and
+    // its delivery recorded (5 s of storage flushes on a phone node, 2026-12-08).
+    const delivered = Promise.all(deliveries).then(() => { void this.ports.refreshExchangeState(); });
+    if (!isMatch) {
+      await delivered;
+      return 'mismatch';
+    }
 
     const dealEligible = isDealEligibleTalk(params.talkData);
     const score = matchScoreParamsFor(params.talkData, params.answers);
+    const show = (conversationId: string): void => {
+      this.ports.showSafetyToast();
+      this.ports.upsertConversation({
+        conversationId,
+        otherUserId: params.authorId,
+        otherUserName: params.authorName,
+        talkId: params.talkId,
+        respondedByBot: false,
+        transportMode: this.ports.transportMode(),
+        dealEligible,
+        ...score,
+      });
+      this.ports.setMemberMatched(params.authorId);
+    };
+    const knownId = this.ports.conversationIdFor?.(currentUser.id, params.authorId);
+    if (knownId) show(knownId);
     const conversationId = await this.ports.createConversation({
       currentUserId: currentUser.id,
       currentUserName: currentUser.stageName,
@@ -308,6 +339,7 @@ export class ResponseSubmitEffects {
       dealEligible,
       ...score,
     });
+    if (conversationId !== knownId) show(conversationId);
     this.ports.recordNeed(conversationId, params.talkData);
     if (dealEligible) {
       const sourceTalkId = await this.ports.resolveResponderSourceTalkId(
@@ -316,23 +348,12 @@ export class ResponseSubmitEffects {
       );
       if (sourceTalkId) this.ports.recordDealTalk(conversationId, sourceTalkId, params.talkData);
     }
-    this.ports.showSafetyToast();
-    this.ports.upsertConversation({
-      conversationId,
-      otherUserId: params.authorId,
-      otherUserName: params.authorName,
-      talkId: params.talkId,
-      respondedByBot: false,
-      transportMode: this.ports.transportMode(),
-      dealEligible,
-      ...score,
-    });
-    this.ports.setMemberMatched(params.authorId);
     this.ports.recordMatchLedger({
       talkId: params.talkId,
       conversationId,
       otherUserId: params.authorId,
     });
+    await delivered;
     return 'match';
   }
 }

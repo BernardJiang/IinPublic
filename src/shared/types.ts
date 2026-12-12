@@ -235,6 +235,8 @@ export interface Talk {
   ipfsAttachments?: IpfsAttachment[];
   createdAt: Date;
   isTemplate: boolean;
+  /** Starter-derived Talk: each responder must opt in before automatic answering. */
+  starterManualAnswers?: boolean;
   usageCount: number;
   /** Expiration timestamp (ms). null/undefined = forever. Once expired, talk is not sent automatically but can be re-activated. */
   expiresAt?: number | null;

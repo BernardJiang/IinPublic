@@ -3,6 +3,7 @@ import fs from 'fs';
 import { logger } from '../logger';
 import { durableStoreDir } from './durable-store-dir';
 import { ROOM_MEMBERSHIP_TTL_SECONDS } from '../../shared/p2p-runtime';
+import { installGunListenerRelease } from '../../shared/gun-listener-release';
 
 /**
  * Keyed by PORT so parallel Playwright workers (each its own server on 8080+N — see
@@ -77,6 +78,7 @@ export class PresenceDurableStore {
   }
 
   private newGunInstance(): any {
+    installGunListenerRelease(Gun);
     return Gun({
       peers: [],
       axe: false,

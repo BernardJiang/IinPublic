@@ -403,7 +403,7 @@ async function freePort(): Promise<number> {
  * Start a phone node the spec owns. `root` runs another checkout's build instead (its own
  * scripts/e2e-phone-node.mjs and dist/), e.g. a released version for a mixed-version journey.
  */
-export async function startPhoneNode(requestedPort: number, hubPort: number, dataDir?: string, root?: string): Promise<SpecPhoneNode> {
+export async function startPhoneNode(requestedPort: number, hubPort: number, dataDir?: string, root?: string, extraEnv: Record<string, string> = {}): Promise<SpecPhoneNode> {
   const repoRoot = root ?? path.resolve(__dirname, '..', '..', '..');
   // A fixed port can be held by something outside the suite (an adb forward to a test phone, a
   // node left by a killed run): the node then died with EADDRINUSE as "exit 7" (2026-11-07).
@@ -416,7 +416,7 @@ export async function startPhoneNode(requestedPort: number, hubPort: number, dat
   const logs = process.env.PHONE_PATH_SERVER_LOGS === '1';
   const child: ChildProcess = spawn(process.execPath, ['scripts/e2e-phone-node.mjs', String(port), String(hubPort)], {
     cwd: repoRoot,
-    env: { ...process.env, ...(dataDir ? { PHONE_NODE_DATA_DIR: dataDir } : {}) },
+    env: { ...process.env, ...extraEnv, ...(dataDir ? { PHONE_NODE_DATA_DIR: dataDir } : {}) },
     stdio: logs ? 'inherit' : ['ignore', 'ignore', 'pipe'],
   });
   let stderrTail = '';

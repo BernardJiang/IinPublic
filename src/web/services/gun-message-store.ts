@@ -375,7 +375,10 @@ export class GunMessageStore {
 
     if (shouldEncrypt) {
       const secret = await this.getPairMessageSecret(conversationId, senderId, otherUserId);
-      payloadText = await getSEA().encrypt(text, secret);
+      // Encrypted as a JSON string: SEA parses what it decrypts, and the node's lenient parser
+      // (gun/lib/yson) reads `IPFS_SHARE:{…}` as the object after the prefix. A quoted string
+      // decrypts to the exact text with either parser, including on older receivers.
+      payloadText = await getSEA().encrypt(JSON.stringify(text), secret);
       base.text = payloadText;
       base.encryption = 'sea-ecdh-v1';
     }

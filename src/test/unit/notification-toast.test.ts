@@ -36,6 +36,14 @@ describe('showNotification', () => {
     expect(el.textContent).toBe('Saved!');
   });
 
+  it('keeps an explicit-duration notice visible long enough to read', () => {
+    showNotification('Group results', 'info', { durationMs: 12_000 }, baseDeps());
+    jest.advanceTimersByTime(3_000);
+    expect(document.querySelector('.notification')).not.toBeNull();
+    jest.advanceTimersByTime(9_000);
+    expect(document.querySelector('.notification')).toBeNull();
+  });
+
   it('deduplicates an identical visible toast', () => {
     showNotification('Same event', 'info', undefined, baseDeps());
     showNotification('Same event', 'info', undefined, baseDeps());

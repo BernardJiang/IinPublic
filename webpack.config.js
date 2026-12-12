@@ -95,6 +95,11 @@ module.exports = {
       '@shared': path.resolve(__dirname, 'src/shared'),
       '@web': path.resolve(__dirname, 'src/web'),
       'node:stream': 'stream-browserify',
+      // The package's `exports` hides its dist script (the self-registering MapLibre plugin).
+      'mapbox-gl-rtl-text-plugin$': path.resolve(
+        __dirname,
+        'node_modules/@mapbox/mapbox-gl-rtl-text/dist/mapbox-gl-rtl-text.js',
+      ),
     },
     fallback: {
       stream: require.resolve('stream-browserify'),
@@ -117,6 +122,17 @@ module.exports = {
         type: 'asset/resource',
         generator: {
           filename: 'maplibre/[name][ext]',
+        },
+      },
+      {
+        // The RTL text plugin (Arabic shaping + bidi) is loaded by the MapLibre worker from a
+        // URL. A `.mjs` URL is loaded with import(); any other is fetched and eval'd, which our
+        // CSP blocks. So emit the plugin's self-registering script under a `.mjs` name.
+        test: /mapbox-gl-rtl-text\.js$/,
+        resourceQuery: /maplibreRtlAsset/,
+        type: 'asset/resource',
+        generator: {
+          filename: 'maplibre/mapbox-gl-rtl-text.mjs',
         },
       },
       {

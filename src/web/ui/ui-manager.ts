@@ -1,4 +1,5 @@
 import { configureGraphText, openMapPerson } from './graph-focus';
+import { formatGroupOfferReport, type TalkOfferReport } from './broadcast-group-report';
 import {
   User,
   type GPSCoordinate,
@@ -315,7 +316,7 @@ export class UIManager extends EventEmitter {
   private expandedChatrooms = new Set<string>();
   private matchedUserIds: Set<string> = new Set(); // Users who matched with me (for green indicator)
   // private newMatchesCount: number = 0; // TODO: implement match count tracking
-  private talkStatsMap: Record<string, { responses: number; matches: number; ignores: number }> = {};
+  private talkStatsMap: Record<string, { responses: number; matches: number; ignores: number; knownResponders?: number; latestObservedAt?: number; unknownReceiptCount?: number }> = {};
   private creatorReplyRows: CreatorReplyRow[] = [];
   private creatorReplyVisibleCount = CREATOR_REPLY_PAGE_SIZE;
   /** §M1: when set (via showCreatorRepliesForTalk), scopes #creator-replies-panel to one talk. */
@@ -1205,7 +1206,7 @@ export class UIManager extends EventEmitter {
     this.refreshStatusLinks();
   }
 
-  setTalkStats(statsMap: Record<string, { responses: number; matches: number; ignores: number }>): void {
+  setTalkStats(statsMap: Record<string, { responses: number; matches: number; ignores: number; knownResponders?: number; latestObservedAt?: number; unknownReceiptCount?: number }>): void {
     const orderDependsOnStats = !['recent', 'oldest', 'title'].includes(this.talksOutSortMode);
     const changed = JSON.stringify(statsMap) !== JSON.stringify(this.talkStatsMap);
     this.talkStatsMap = { ...statsMap };
@@ -1215,6 +1216,13 @@ export class UIManager extends EventEmitter {
         const row = talksList.querySelector(`.talk-list-item[data-talk-id="${talkId}"][data-role="created"],
           .talk-list-item[data-talk-id="${talkId}"][data-role="copied"]`) as HTMLElement | null;
         const statsEl = row?.querySelector('.talk-item-stats') as HTMLElement | null;
+        const activityEl = row?.querySelector('.talk-item-observed-activity') as HTMLElement | null;
+        if (activityEl) {
+          activityEl.textContent = stats.knownResponders === undefined ? ''
+            : this.tf('talksKnownResponders', { count: stats.knownResponders }) + (stats.latestObservedAt
+              ? ` · ${this.tf(stats.unknownReceiptCount ? 'talksLatestKnownReceivedPartial' : 'talksLatestKnownReceived', { date: new Date(stats.latestObservedAt).toLocaleString() })}`
+              : stats.knownResponders > 0 ? ` · ${this.t('talksLatestReceivedUnknown')}` : '');
+        }
         if (statsEl) {
           const matchRate = stats.responses > 0 ? Math.round((stats.matches / stats.responses) * 100) : 0;
           const mismatches = Math.max(0, stats.responses - stats.matches - stats.ignores);
@@ -1747,6 +1755,10 @@ export class UIManager extends EventEmitter {
   }
 
   private quickCompleteTagTalk(talk: any, checked: boolean): void {
+    if (talk?.starterManualAnswers === true) {
+      this.showTalkResponseDialog(talk, { skipAutoAnswer: true });
+      return;
+    }
     if (String(talk?.type || '').toLowerCase() !== 'tag') {
       this.showTalkResponseDialog(talk, { skipAutoAnswer: true });
       return;
@@ -1911,8 +1923,8 @@ export class UIManager extends EventEmitter {
   }
 
   /** docs/TODO.md §U. */
-  public formatBroadcastGroupSent(): string {
-    return this.t('broadcastGroupSent');
+  public formatBroadcastGroupSent(offered: number, selected: number, report?: TalkOfferReport): string {
+    return formatGroupOfferReport((key, values) => this.tf(key, values), (key) => this.t(key), offered, selected, report);
   }
 
   public formatTravelEnabled(): string {
@@ -2113,11 +2125,15 @@ export class UIManager extends EventEmitter {
       setCurrentThreadTalkId: (talkId) => { this.currentThreadTalkId = talkId; },
       captureSessionsByConversationId: this.captureSessionsByConversationId,
       currentUserId: this.currentUserId,
+      getCurrentUserId: () => this.currentUserId,
+      getBlockedUserIds: () => this.currentUser?.blockedUserIds ?? [],
       getCurrentUserStageName: () => this.currentUser?.stageName || '',
       getPeerName: (userId, fallback) => this.getPeerName(userId, fallback),
       resolvePeerStageNameLive: (userId) => this.resolvePeerStageNameLive(userId),
       getMyTalks: () => this.getMyTalks(),
       t: (key) => this.t(key),
+      tf: (key, values) => this.tf(key, values),
+      showNotification: (message, type) => this.showNotification(message, type),
       formatTransportMode: (mode) => this.formatTransportMode(mode),
       formatTransportFallback: (mode, reason) => this.formatTransportFallback(mode, reason),
       formatLastHealthyContact: (time) => this.formatLastHealthyContact(time),
@@ -2358,7 +2374,9 @@ export class UIManager extends EventEmitter {
       talk,
       canIgnore: String(talk?.authorId || '') !== String(this.currentUser?.id || ''),
       autoAnswerMode: getAutoAnswerPreferenceMode(),
-      ...(options?.skipAutoAnswer !== undefined ? { skipAutoAnswer: options.skipAutoAnswer } : {}),
+      ...(options?.skipAutoAnswer !== undefined || talk?.starterManualAnswers === true
+        ? { skipAutoAnswer: options?.skipAutoAnswer === true || talk?.starterManualAnswers === true }
+        : {}),
       ...(options?.isTalkSuperseded ? { isTalkSuperseded: true } : {}),
       ...(options?.senderName ? { senderName: options.senderName } : {}),
       ...(options?.targetQuestionId ? { targetQuestionId: options.targetQuestionId } : {}),
@@ -2441,7 +2459,7 @@ export class UIManager extends EventEmitter {
     _fullSessionAnswersIncludingCurrent: unknown,
     mode: 'auto' | 'manual' | 'whenever' | 'permanent' | 'suppressed' = 'auto',
   ): string {
-    if (mode === 'suppressed') graphPassTag(talk, true);
+    if (mode === 'suppressed' && talk?.starterManualAnswers !== true) graphPassTag(talk, true);
     return '';
   }
 

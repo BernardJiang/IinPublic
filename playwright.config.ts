@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import { assertNotFetchForbiddenPort } from './tests/e2e/helpers/ports';
+import { E2E_TURN_SECRET, e2eTurnPort } from './tests/e2e/helpers/local-turn-server';
 
 /** Milliseconds between browser actions (CLI has no --slow-mo). Example: `PW_SLOW_MO=1000 npm run test:e2e -- …` */
 const pwSlowMo = process.env.PW_SLOW_MO;
@@ -226,6 +227,11 @@ const PORT_OFFSET = (() => {
 const webServers = Array.from({ length: NUM_WORKERS }).flatMap((_, i) => {
   const gunPort = 8080 + PORT_OFFSET + i;
   const webPort = 3001 + PORT_OFFSET + i;
+  // Mixed-browser runs: the hub mints TURN credentials for the local TURN server that
+  // browser-matrix/04 starts for its WebKit pair (tests/e2e/helpers/local-turn-server.ts).
+  const turnEnv = MIXED_BROWSER
+    ? `TURN_SHARED_SECRET=${E2E_TURN_SECRET} TURN_SERVER_HOST=127.0.0.1 TURN_SERVER_PORT=${e2eTurnPort(PORT_OFFSET + i)} `
+    : '';
   // Fails fast at config-eval time instead of a silent, expensive 90s-per-test mystery — see
   // ports.ts's assertNotFetchForbiddenPort doc comment for the real incident this guards against
   // (E2E_PORT_OFFSET=2000 landed exactly on port 10080, which every test's own fetch() health
@@ -242,9 +248,11 @@ const webServers = Array.from({ length: NUM_WORKERS }).flatMap((_, i) => {
       // exceed it and 429s stall mesh formation. Raise it for E2E only.
       command: process.platform === 'win32'
         ? `node scripts/e2e-gun-server.mjs ${gunPort} ${E2E_P2P_NODE_ENABLED}`
-        : `CHATROOM_MAX_CAPACITY=50 CHATROOM_ENABLE_FIFO=false PLACE_CREATE_MIN_FRIEND_MARKS=0 E2E_GUN_MEMORY_ONLY=1 P2P_NODE_ENABLED=${E2E_P2P_NODE_ENABLED} P2P_RATE_LIMIT_MAX_EVENTS=5000 IINPUBLIC_DOWNLOADS_DIR=__e2e_no_downloads__ NODE_OPTIONS=--max-old-space-size=8192 PORT=${gunPort} node dist/server/server/index.js`,
+        : `${turnEnv}CHATROOM_MAX_CAPACITY=50 CHATROOM_ENABLE_FIFO=false PLACE_CREATE_MIN_FRIEND_MARKS=0 E2E_GUN_MEMORY_ONLY=1 P2P_NODE_ENABLED=${E2E_P2P_NODE_ENABLED} P2P_RATE_LIMIT_MAX_EVENTS=5000 IINPUBLIC_DOWNLOADS_DIR=__e2e_no_downloads__ NODE_OPTIONS=--max-old-space-size=8192 PORT=${gunPort} node dist/server/server/index.js`,
       port: gunPort,
       timeout: 120 * 1000,
+      // E2E_HUB_STDOUT=1 prints the hub's console (Gun warnings, route logs) with the test output.
+      stdout: process.env.E2E_HUB_STDOUT === '1' ? 'pipe' : 'ignore',
       // Must spawn with E2E_GUN_MEMORY_ONLY + CHATROOM_* ; reusing a manually started dev:server ignores those env vars and keeps e2e flaky.
       reuseExistingServer: process.env.E2E_REUSE_SERVERS === '1',
       // SIGTERM, not Playwright's default SIGKILL, so the hub removes its temp store dirs (durable-store-dir.ts).

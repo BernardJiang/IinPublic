@@ -300,6 +300,8 @@ class NodeForegroundService : Service() {
             val enablePortableCoreTests = BuildConfig.DEBUG
                 && intent?.getBooleanExtra(PORTABLE_CORE_TESTS_EXTRA, false) == true
             startEmbeddedNode(hubUrl, disableLanDiscovery, enablePortableCoreTests)
+            // A node started with no window resumes the last host from Keystore custody.
+            backgroundAgent.resumePeerHost()
         }
         // Preserve the launch configuration if Android restarts this process. START_STICKY
         // supplies a null Intent, which silently changed an adb-selected test hub back to the

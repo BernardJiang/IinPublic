@@ -12,6 +12,14 @@
 > describe current implementation or historical test inventory and are migration work, not product
 > requirements.
 
+> **Android background-service precedence (owner clarification, 2026-12-05):** The existing
+> Android node decision D10 (§31.1) and automatic Talk exchange (§6.1a) apply when the app is
+> off-screen or the screen is off. The embedded Gun/Node service and the IPFS/Helia content
+> service are part of the same unattended product behavior; §10.4 states the binding requirements
+> and acceptance criteria. It supersedes the older foreground-only Android statement in §27 and
+> any suggestion that a running WebView is required. This is a required capability, not a claim
+> that the current implementation or a particular Android device has been qualified.
+
 ---
 
 ## Table of Contents
@@ -29,6 +37,7 @@
 8. [Data Integrity & Conflict Resolution](#8-data-integrity--conflict-resolution)
 9. [Network & Scalability](#9-network--scalability)
 10. [Mobile-Specific Cases](#10-mobile-specific-cases)
+    - [10.4 Android unattended node, chatbot and IPFS services](#104-android-unattended-node-chatbot-and-ipfs-services)
 11. [API & Interface Standardization](#11-api--interface-standardization)
 12. [Gun.js Data Model Specifications](#12-gunjs-data-model-specifications)
 13. [UI/UX Component Specifications](#13-uiux-component-specifications)
@@ -477,7 +486,7 @@ the user switches to them.
 
 - **REQ-CHATBOT-01 — Per-context answer cache:** The chatbot answer cache is keyed by version-2 context hash, not by `talkId` or question text alone. Independently-authored talks reuse a choice only when their normalized rolling contexts are identical.
 
-- **REQ-CHATBOT-02 — Differential answering:** When a new talk arrives, the chatbot classifies each question as auto-filled (cached answer found) or needs-input (no cached answer). Only needs-input questions are presented as active inputs; auto-filled answers appear alongside in a grayed, overridable state. If all questions are auto-filled, a review screen is shown before submission — silent auto-submit is not permitted.
+- **REQ-CHATBOT-02 — Differential answering:** When a new talk arrives, the chatbot classifies each question as auto-filled (approved reusable answer found) or needs-input (no approved answer). Only needs-input questions require user input; auto-filled answers remain visible and overridable when the user opens the Talk. When every required question resolves under the user's enabled automatic-answer policy, the chatbot submits without a review step, including in the background (§6.1a, §10.4 and REQ-CHATBOT-03). Manual/private and otherwise unapproved answers are never sent automatically.
 
 - **REQ-CHATBOT-03 — Edited talks are new talks, answered automatically (revised 2026-10-07, product owner):** No "updated this talk" banner or review step. A content-edited talk (question or answer text changed) reaches receivers as a new talk; the receiver's chatbot answers it fully automatically whenever every question on its path resolves from the receiver's Auto answers — including a changed question already answered in another talk — under the "Whenever offered" scope by default. The record is the 🤖 marker (Talks row + Me answers); a later manual answer replaces it. Delivery dedupe is per content revision (talkId + author + revision), not per talkId.
 
@@ -1560,6 +1569,81 @@ const MobileComponents = {
   }
 };
 ```
+
+### 10.4 Android unattended node, chatbot and IPFS services
+
+**Requirement and status.** D10 (§31.1, 2026-10-31) already says the Android node is to run
+from launch until Force stop or reboot and that screen-off is not a product stop condition.
+Together with automatic exchange (§6.1a) and the IPFS content layer (§25.4), that means the
+services below must remain useful without a visible Activity or runnable WebView. The 2026-12-05
+owner clarification makes their relationship and the required user experience explicit. These
+are **required behaviors, not proof of current implementation**. Remaining implementation and
+qualification are tracked in `docs/TODO.md` under Android unattended node, Talk and IPFS services; implementation
+details and known gaps are in `docs/architecture/android-unattended-talk-design.md`.
+
+- **REQ-MOBILE-BG-01 — Service lifetime.** After a user starts the Android app and enables the
+  applicable exchange settings, its foreground service SHALL own the embedded Node.js/Gun peer
+  and the work needed to exchange Talks independently of the Activity and WebView. Moving the app
+  off-screen, locking the device, turning the screen off, or ordinary Activity destruction SHALL
+  NOT by itself stop that work. The service SHALL start and run using Android-supported mechanisms,
+  including the required foreground-service status notification. A Gun configuration file alone
+  SHALL NOT be treated as evidence that the OS will keep the process, CPU or network awake.
+- **REQ-MOBILE-BG-02 — IPFS alongside Gun.** The Android IPFS/Helia content service for attachments
+  (§25.4) SHALL be owned by the same background-capable application service or an equivalently
+  independent service, and SHALL NOT require a visible or runnable WebView. It SHALL provide,
+  pin, fetch and resume eligible attachment work in the background as required by §25.4 and the
+  user's settings. Lazy startup remains permitted until content work or availability requires it;
+  once required, Activity/screen state alone SHALL NOT stop it. This requirement does not turn
+  IPFS into the structured-data store, publish plaintext private media, or guarantee a provider
+  exists while every holder is offline.
+- **REQ-MOBILE-BG-03 — New eligible people and Talk catch-up.** While the service is running,
+  discovery and peer connections SHALL continue under the enabled Nearby mode, current room and
+  audience policy. When a person enters the sender's eligible current list and a permitted
+  connection exists, the service SHALL automatically offer each current, unexpired Broadcast On
+  Talk version owed to that person, without opening the app or pressing a send button. Respect
+  the room capacity, blocks, privacy and exchange-ledger rules (§6.1a and §31.9). A person merely
+  opening a connection is not automatically an eligible recipient.
+- **REQ-MOBILE-BG-04 — Automatic answering and collection.** On an accepted Talk, the service's
+  chatbot SHALL apply the same current graph, intake filters, user-approved reusable answers,
+  location consent, version and privacy rules as the foreground app. When all required answers
+  are approved and available, it SHALL submit automatically under the user's identity and persist
+  the result; otherwise it SHALL retain the unanswered or partially answered work. The author
+  SHALL collect and persist peer answers and outcomes while its service runs. Do not send manual,
+  private, inferred or incomplete answers as automatic answers.
+- **REQ-MOBILE-BG-05 — Actionable question notifications.** A new-question system notification
+  SHALL be generated only for an accepted, current Talk version with one or more questions that
+  still require this user's answer. Already answered versions, fully auto-answered Talks, incoming
+  replies, duplicates, filtered or blocked Talks, and unclassified envelope arrivals SHALL NOT
+  themselves generate a new-question notification. Deduplicate retries and reconcile or clear the
+  alert after the user answers, passes or removes the work. Retain actionable work if notification
+  permission is denied. This rule is about question alerts; Android's required service-status
+  notification and separately specified safety or system notices are not question alerts.
+- **REQ-MOBILE-BG-06 — Durability and safe ownership.** The service SHALL retain pending Talk,
+  answer and attachment work through ordinary Activity recreation, transient network loss and
+  normal process recreation, and retry when an allowed connection returns. It SHALL prevent a UI
+  and a background worker from consuming or acknowledging each other's unprocessed graph work;
+  crashes, duplicate deliveries and retries SHALL NOT silently lose or logically duplicate a
+  response. Identity, room, audience and setting changes SHALL invalidate stale work before new
+  transmissions under those settings. Logout and explicit Off choices SHALL be honored.
+- **REQ-MOBILE-BG-07 — Platform boundaries.** These requirements do not promise uninterrupted
+  service or delivery when Android, a device vendor, battery policy, permissions or the network
+  prevents execution. Android can restrict network and CPU work in Doze and users can stop the
+  running app; see [Android Doze guidance](https://developer.android.com/training/monitoring-device-state/doze-standby)
+  and [user-stopped foreground services](https://developer.android.com/develop/background-work/services/fgs/handle-user-stopping).
+  Force stop, user stop and reboot are not an implied restart guarantee. Preserve pending work
+  and recover when execution and the relevant permissions are available again. Existing user
+  Nearby, battery, metered-data and sharing controls continue to apply; screen-off alone is not an
+  instruction to change those controls.
+- **REQ-MOBILE-BG-08 — Acceptance and release evidence.** With current builds and synthetic test
+  identities, verify on physical Android that a backgrounded/screen-off sender offers its eligible
+  Talks to a newly eligible peer, the receiver automatically answers known questions, the sender
+  persists the answers, and only genuinely unanswered questions produce question alerts. Exercise
+  the IPFS pin/fetch or queued-transfer path with the Activity absent; assert receiver bytes and
+  privacy. Cover duplicate and partial answers, blocked peers, user settings, process recreation,
+  notification denial, network loss/recovery and a duration longer than the current 20-minute
+  Nearby checkpoint. Record device/OS, permissions, network, power state, time and limitations;
+  run the Android availability preflight before any device-resetting test. Force-stop, reboot,
+  Doze and vendor power behavior SHALL be measured and reported separately, not assumed to pass.
 
 ---
 
@@ -2710,7 +2794,10 @@ The following items are known open questions or planned post-MVP work:
 3. **Tag moderation and business legitimacy**: No current mechanism exists to dispute a business chatroom's claimed brand or address. A community dispute/flag system is needed.
 4. **Advanced ML-based matching**: Current matching is rule-based (DAG traversal). Post-MVP, a lightweight ML ranker could improve match quality and suggest relevant talks.
 5. **Group chat**: All current conversations are one-on-one. Group chat capability is a post-MVP feature.
-6. **Push notifications**: Current notifications are in-app only. True background push notifications (FCM on Android, APNs on iOS) are needed for production.
+6. **Background notification qualification**: Android has a native notification path, but the
+   actionable-question behavior and screen-off service operation require §10.4 qualification.
+   FCM/APNs are possible platform mechanisms, not a substitute for the local service requirements
+   or a statement that a push service already carries private Talk content.
 7. **Statistics expansion**: Baseline survey, talk, peer, chatroom/location, dashboard, and broadcast-tag statistics exist. Follow-up work is visualization polish, skip/completion-rate enrichment where source timestamps exist, and production durability review for derived caches.
 8. **Web peer stability**: Browser-based Gun peers lose connectivity on tab close or sleep. A service worker peer or persistent relay strategy is needed for production reliability.
 9. **Key backup and recovery**: If a user loses their device, their SEA key pair is lost and identity cannot be recovered. A secure key backup/export mechanism is needed.
@@ -2948,7 +3035,7 @@ Users may access IinPublic through increasing capability tiers. **No UI changes*
 | **1 — Website** | Browser tab at `www.iinpublic.com` | IndexedDB via Gun RAD / worker bridge | Limited (tab foreground) |
 | **2 — Installed PWA** | Same SPA, installable | Same as tier 1; slightly better offline shell | Limited on mobile |
 | **3 — Desktop node app** | Bundled UI + Node.js Gun service | `radisk/` on user disk (super-peer) | Yes (user-controlled) |
-| **4 — Mobile node app** | Native shell + embedded runtime | OS storage + keystore | Foreground / notification-assisted (platform limits) |
+| **4 — Mobile node app** | Native shell + embedded runtime | OS storage + keystore | Android service continues off-screen/screen-off as required by §10.4, subject to platform limits; iOS separately qualified |
 
 **Important:** A normal browser tab cannot run unrestricted Node.js. Tier 3–4 are separate packages that speak the same Gun Wire protocol and pair with the browser via localhost signed session (see `docs/roadmap/p2p-node-network.md`).
 
@@ -3948,6 +4035,10 @@ This event is **advisory only**. It does not invalidate any answer or match that
 
 #### Concurrent edit scenarios: Bob edits T1 while Alice is answering T1
 
+> **Historical model:** This table predates §31's versioned Talk/event model. Its old mandatory
+> review behavior is superseded by REQ-CHATBOT-02–04 and §10.4: an eligible complete saved
+> answer is submitted automatically, including off-screen; only missing input needs the user.
+
 **Setup:** Bob broadcast talk T1. Alice received T1 and is composing her answer. Bob opens T1 to edit simultaneously. After both complete, the possible states are:
 
 | # | What Bob does | What Alice does | Alice's ledger | Match outcome | Chatbot behavior | Conflict? |
@@ -3955,13 +4046,13 @@ This event is **advisory only**. It does not invalidate any answer or match that
 | 1 | Edits → T2, broadcasts | Submits R1 to T1 before T2 arrives | RECEIVED(T1), ANSWERED(T1,R1) | T1+R1 checked; T2 later arrives as new talk | T2 triggers diff; Q's shared with T1 auto-filled from cache | None |
 | 2 | Edits → T2, broadcasts | T2 arrives mid-answer; Alice finishes T1 anyway | RECEIVED(T1,T2), ANSWERED(T1,R1) | T1+R1 checked; T2 in inbox | T2 queued; diff against T1 answers when opened | None |
 | 3 | Edits → T2, broadcasts | T2 arrives mid-answer; Alice switches to answer T2 | RECEIVED(T1,T2), ANSWERED(T2,R2) | T2+R2 checked; T1 unanswered | Diff: common Q's auto-filled from partial T1 draft | None |
-| 4 | Edits → T2, broadcasts | Alice answers both T1 and T2 | RECEIVED(T1,T2), ANSWERED(T1,R1), ANSWERED(T2,R2) | Both checked independently; up to 2 matches | T2 auto-fills from T1 answers; review screen shown | None |
+| 4 | Edits → T2, broadcasts | Alice answers both T1 and T2 | RECEIVED(T1,T2), ANSWERED(T1,R1), ANSWERED(T2,R2) | Both checked independently; up to 2 matches | Complete approved answers submit automatically; missing answers need input | None |
 | 5 | Edits → T2 (race: R1 and T2 in flight simultaneously) | Submits R1 to T1 | R1 reaches Bob; T2 reaches Alice | T1+R1 checked on Bob's side; T2 new talk for Alice | T2 triggers diff vs T1 cache | None |
 | 6 | Edits → T2 immediately after T1; **no** TALK_SUPERSEDED | Alice hasn't seen T1 yet | T1 and T2 both arrive in inbox | Whichever Alice answers first | Both shown as independent talks; no diff seeding | UI ambiguity only |
-| 6b | Same; **with** TALK_SUPERSEDED(T1→T2) | Alice sees T2 as primary | T1 shown as "earlier version" | T2+R2 checked | Diff seeded from any prior T1 answers; review prompt shown | None |
+| 6b | Same; **with** TALK_SUPERSEDED(T1→T2) | Alice sees T2 as primary | T1 shown as "earlier version" | T2+R2 checked | Reuse approved answers under the current context rules; only missing input prompts | None |
 | 7 | Edits → T2 | Alice modifies R1 → R1' after Bob moved to T2 | ANSWERED(T1,R1), ANSWERED(T1,R1') | R1' re-checked vs T1 if no prior match; existing match untouched | Cache updated with R1' answers; T2 auto-fill improved | None |
 | 8 | Edits T1→T2 changing match criteria | Alice answered T1 (no match under T1's criteria) | ANSWERED(T1,R1) | R1 not re-evaluated against T2's criteria; Alice can answer T2 fresh | T2 diff: text/options same → auto-fill; routing-only changes invisible to chatbot | None |
-| 9 | Edits → T2 after match already occurred on T1+R1 | Already in conversation | Existing conversation unaffected | T2 is new independent offer | T2 auto-fill from T1 answers; review step enforced (TALK_SUPERSEDED present) | None |
+| 9 | Edits → T2 after match already occurred on T1+R1 | Already in conversation | Existing conversation unaffected | T2 is new independent offer | Complete approved answers submit automatically; no forced review | None |
 
 **Key invariants that keep all scenarios conflict-free:**
 
@@ -3985,6 +4076,10 @@ This gives a causal ordering: if Alice sends message 3 referencing Bob's message
 
 ### 20.7 Chatbot Differential Answering and TALK_WITHDRAWN
 
+> **Precedence:** The cache and forced-review algorithm below predates the owner decisions in
+> REQ-CHATBOT-02–04 and §31. It is historical; the current graph answer rules and §10.4 govern
+> automatic answers and notifications in both foreground and background.
+
 #### The question-level answer cache
 
 The chatbot's answer cache is stored by `questionId`, not by `talkId`:
@@ -4003,12 +4098,14 @@ When Alice's chatbot receives a new talk (T2):
 2. Questions with a cached answer → mark **auto-filled**.
 3. Questions without a cached answer → add to **needs-input** list.
 4. Present accordingly:
-   - **All auto-filled:** show a review screen with every answer pre-populated. Alice must explicitly confirm or override before submission. Do not auto-submit silently.
+   - **All auto-filled:** submit automatically when all answers are approved for reuse; the user can later inspect or change them.
    - **Some need input:** show only needs-input questions as active fields; show auto-filled questions grayed out with an override affordance alongside them.
    - **None auto-filled:** standard answering flow, unchanged from today.
 5. On submit, write `answerCache[q.id] = answer` for every question in the talk — including ones that were auto-filled and left unchanged — to refresh the cache timestamp.
 
-**Special rule when TALK_SUPERSEDED(T1→T2) is present:** When Alice's client sees this event alongside a new talk T2, it seeds the chatbot's cache check from Alice's previous responses to T1 before running the algorithm above. If Alice already answered T1 and submitted R1, the chatbot proactively offers a UI prompt: *"Bob updated this talk. Your previous answers are pre-filled — please review and answer any new questions."* If Alice had not yet submitted, the prompt reads: *"Bob updated his talk. Your draft answers have been carried over where applicable."* If the chatbot auto-submitted R1 without Alice's review (fully-automated mode), a review step is always forced for T2 — a TALK_SUPERSEDED signal means something changed, and silent re-submission is inappropriate.
+**Edited Talk:** Apply the current version, answer-history and context rules in §31 and
+REQ-CHATBOT-03. A supersession signal does not force review or automatic reuse of an unapproved
+answer; only unanswered questions require the user's input.
 
 #### TALK_WITHDRAWN event
 
@@ -4724,7 +4821,7 @@ Transport:    libp2p stream handler  /iinpublic/mesh/1.0.0
                   ├─ Circuit Relay v2 fallback (NAT-blocked pairs)
                   └─ Noise handshake, Ed25519 PeerIDs (transport security only)
 Discovery:    Kademlia DHT (room rendezvous) + mDNS (LAN) + Socket.IO roster (fast path)
-Content:      Helia (IPFS) — CIDv1 attachments, bitswap fetch        (NEW, lazy-init)
+Content:      Helia (IPFS) — CIDv1 attachments, bitswap fetch        (lazy-init; Android service-owned, §10.4)
 State:        Gun.js relay/IndexedDB                                  (UNCHANGED)
 Offline:      author local Talk outbox; mailbox for pair-private links/messages
 ```
@@ -4769,10 +4866,12 @@ Offline:      author local Talk outbox; mailbox for pair-private links/messages
 
 ### 25.4 IPFS content layer requirements
 
-- **REQ-IPFS-01 — Node & CID alignment.** A Helia (browser IPFS) node SHALL be initialized
-  lazily on first content-layer use, exposing its `libp2p` instance for REQ-LIBP2P-01
-  registration (one dependency serves both layers). All content references SHALL be CIDv1,
-  aligning with the existing `talkId` / `responseId` content addressing (§19.13).
+- **REQ-IPFS-01 — Node & CID alignment.** A Helia IPFS node SHALL be available for content-layer
+  use and expose its `libp2p` instance for REQ-LIBP2P-01 registration (one dependency serves both
+  layers). It MAY initialize lazily until needed. On Android its lifecycle SHALL satisfy
+  REQ-MOBILE-BG-02: pinned-content availability and pending content work must not depend on the
+  Activity or WebView remaining runnable. All attachment content references SHALL be CIDv1;
+  Talk and event identity follow the later device-graph rules in §31.
 - **REQ-IPFS-02 — Talk attachments.** A talk MAY carry
   `ipfsAttachments: [{ cid, name, sizeBytes, mimeType, enc: 'sea-pair' | 'none' }]`. Attachments
   ride the existing `talk-announce` metadata and `talk-body` payloads — no new frame kinds. Gun
@@ -5105,7 +5204,7 @@ Banners and toasts: at ≥ 768 toasts stack top-right (max 3 visible, newest on 
 | Camera capture | `settings-camera-capture-modal`, `settings-camera-capture`, `settings-camera-cancel` | S | live `<video>` preview, Capture, Cancel; permission-denied ⇒ status text + error toast, modal never opens | Capture (→ Photo preview) · Cancel | bottom sheet; video letterboxed |
 | Photo preview | `settings-photo-preview-modal`, `-confirm`, `-cancel` | S | image preview, Save, Cancel | Save · Cancel | bottom sheet |
 | Talk Editor | `#talk-editor-modal` | XL | title (req), language select, type radios ×4 (tag/flow/survey/route — switching swaps question area), tag-like checkbox (tag only), questions container + Add Question, route DAG editor (`route-branch-*`), expiration (forever/1y/1M/1w/1d), location radius (anywhere/10/100/1000 mi), Send-to-Chatroom checkbox (create only), 🔞 adult checkbox, validation-error + autofix banners | Cancel · Create/Save (validation blocks submit, errors shown inline) | full-screen takeover; route editor scrolls internally |
-| Talk Response | tag-row `talk-tag-in-pass` / `talk-tag-in-like`; `#talk-response-modal`, `close-response-btn`, `back-question-btn` for other types | M | tag/Pair-tag: tap / swipe right or down = Like, ✕ / swipe left = Pass, no manual-answer mode; flow/route: one question per step with answer buttons + Back; survey: sequential questions; review screen (620): pre-filled radios, "(pre-filled)" tags, superseded banner, Edit-manually + Confirm | Tag direct decision; other types Submit path · close · scrim | Tag stays inline; other answer options full-width |
+| Talk Response | tag-row `talk-tag-in-pass` / `talk-tag-in-like`; `#talk-response-modal`, `close-response-btn`, `back-question-btn` for other types | M | tag/Pair-tag: tap / swipe right or down = Like, ✕ / swipe left = Pass; flow/route: one question per step with answer buttons + Back; survey: sequential questions; the user may inspect pre-filled answers | Tag direct decision; other types Submit path · close · scrim | Complete approved automatic answers do not require opening this dialog (§10.4) |
 | Survey stats | `survey-stats-button` opens | L | per-question response counts/funnel | close · scrim | full-screen takeover |
 | My Talks | `close-my-talks-modal` | L | per-talk cards: role + type badges, last interaction, talk id, broadcast enable/disable toggle | `✕` · scrim | full-screen takeover |
 | Preferences (My Answers) | `close-preferences-modal` | L | per answered question: answer select (all options) + mode select (ask again / auto once / always auto / skip) | `✕` · scrim | full-screen takeover |
@@ -5738,7 +5837,7 @@ Parts 3–4 say *which screens* get specs; this part pins **every user-facing co
 | Response — tag | checked ⇒ match toast+conversation; unchecked ⇒ ignore toast, no conversation | both paths | existing talks-matching + **New** `stage2/66-talk-response-option-paths` | 2 |
 | Response — flow/route | 3 distinct branch paths per talk (Part 4 Stage 2 rule); `back-question-btn` | outcome per leaf flag | `stage2/66` | 2 |
 | Response — survey | full completion | stats recorded, no match | `stage2/66` + existing D4 | 2 |
-| Response — review screen | pre-filled radios; change a radio; `review-edit-btn` (manual mode); confirm; superseded banner (talk updated) | no silent auto-submit; "(pre-filled)" tags | `stage2/66` + existing chatbot specs | 2, 3 |
+| Response — optional inspection | inspect or change pre-filled answers when the user opens a Talk | approved complete answers may submit automatically; only missing answers require input (§10.4) | `stage2/66` + current chatbot specs | 2, 3 |
 | `close-response-btn` / scrim | mid-answer | no answer recorded | `stage2/66` | 2 |
 | `survey-stats-button` → stats dialog | open/close; per-question counts | counts match responses | existing `stage2/41` | 2 |
 | My Talks dialog | open, `✕`, scrim; per-talk broadcast toggle on ↔ off (R2) | disabled talk stops broadcasting | T6 `stage1/56` (extend with toggle) | 1 |
@@ -5869,7 +5968,9 @@ Gate: X1–X2 join the merge gate alongside `npm run test:e2e:parallel`; X3–X6
 > earlier libp2p-native-shell approach (`S3-native-libp2p-shell.md`, archived — see
 > `docs/archive/consolidated-2026-07-29/`). Status per `docs/completed.md` 2026-07-14/
 > 2026-06-30: desktop (Windows/macOS/Linux via Electron) and Android builds verified;
-> iOS shell scaffolded. Remaining items tracked in `docs/TODO.md` G (CI runner wiring).
+> iOS shell scaffolded. Those build results do not establish Android unattended Talk or IPFS
+> operation. §10.4 and D10 supersede this section's earlier foreground-only Android scope;
+> remaining work is tracked in `docs/TODO.md`.
 
 ## S3 — Cross-platform native clients via embedded Node (design)
 
@@ -5884,6 +5985,11 @@ runs a real **Node.js process** that connects to the original hub **only for
 peer discovery**, then talks **directly P2P** with peers.
 
 ### Architecture
+
+The following is the historical shell diagram, not proof of background independence: it shows
+WebRTC in the UI. The Android target moves the work required for unattended exchange and content
+availability behind the service boundary in §10.4. As of 2026-12-05, the current graph link pump,
+WebRTC transport and parts of Talk/chatbot orchestration still depend on the page.
 
 ```
 ┌──────────────────────────── one device ────────────────────────────┐
@@ -5922,7 +6028,7 @@ when served from there, so no web code changes for the happy path.
 | Code reuse | `src/server` runs verbatim | new node logic per platform |
 | Gun persistence | radisk on-device, unchanged | must re-implement store bridge |
 | UI changes | none (loads from local node) | new local-WS bridge protocol |
-| WebRTC on mobile | irrelevant — Node is the peer | still needed in WebView |
+| WebRTC on mobile | transport must be provided by the Android service for §10.4; not yet implemented | requires a separately qualified adapter |
 | Risk | low; one entry, one config | high; parallel transport stack |
 
 ### Shell choice: Electron for desktop
@@ -5937,14 +6043,15 @@ when served from there, so no web code changes for the happy path.
 
 ### Mobile: nodejs-mobile
 
-Both Android and iOS embed a Node runtime via
+Android embeds a Node runtime via
 [nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile) running
 `platforms/mobile/nodejs-project/main.js`, which boots the same
-`embedded-node.ts`. The WebView is UI-only and loads from the local node, so
-WKWebView's limited WebRTC does not block P2P.
+`embedded-node.ts`. The Android WebView loads from the local node. Today the page still hosts
+WebRTC and the graph link pump; the service-owned replacement required by §10.4 is outstanding.
+iOS support and its Node/runtime choices remain separately qualified.
 
-- Android: `NodeForegroundService` keeps the peer reachable while the app is in
-  the foreground/recents (battery-friendly; no always-on background claim).
+- Android: `NodeForegroundService` SHALL support the off-screen and screen-off behavior of §10.4,
+  subject to Android execution limits and user settings. Starting the node alone is not sufficient.
 - iOS: foreground-scoped peer; no always-on node (App Store / OS limits). Future:
   notification-assisted wakeup (already modeled in `P2P_PLATFORM_DESCRIPTORS`).
 
@@ -7225,7 +7332,7 @@ Rationale, experiments and alternatives: `docs/design/device-graph.md`. Where th
 | D7 | Nothing is stored twice, as in git. A repeat arrival or a repeated chatbot answer stores only what is new: who, when, where, how. | 2026-11-02 |
 | D8 | Question identity is the Whenever offered question key (exact text since D15): the same question with a different choice set is the same question, answered from the Whenever offered list by default (REQ-CHATBOT-03, FR-QA-9). | 2026-11-02 (existing) |
 | D9 | A title or routing edit is the same Talk with a new revision (REQ-LEDGER-11a). Widened by D14 to every edit. | 2026-10-07, widened 2026-11-02 |
-| D10 | The Android node runs from launch to Force stop or reboot; screen off is not a limit. | 2026-10-31 |
+| D10 | The Android node is intended to run from launch until Force stop or reboot; screen off is not an app-imposed stop condition. §10.4 defines Gun, chatbot and IPFS behavior and the OS-dependent limits. | 2026-10-31; clarified 2026-12-05 |
 | D11 | The question is the key. There is no separate Talk content key. The context hash distinguishes situations and must be a full-length hash, never a 32-bit id. | 2026-11-02 |
 | D12 | Every hash that leaves the device (revision included) is full length. | 2026-11-02 |
 | D13 | A built-in value such as a price range is part of the question's choice set: changing it follows the same rule as changing a choice. | 2026-11-02 |
@@ -7493,7 +7600,29 @@ outing/<id>     { label, startedAt, endedAt }                                   
 
 ### 31.8 Indexes
 
-All under `ix/`, private, rebuildable (REQ-GRAPH-02). Each answers one screen read with one key read.
+All under `ix/`, private, rebuildable (REQ-GRAPH-02). Indexes provide direct access paths for
+screen reads; an index may require several bucket or record reads rather than literally one read.
+
+- **REQ-GRAPH-54 — responsive GUI projections (owner direction, 2026-12-06):** Design each GUI
+  query around the data, ordering, filters and amount the screen actually needs. Reuse existing
+  graph paths where they meet that query; when they do not, add an appropriate private Gun index
+  or derived projection rather than requiring the GUI to reconstruct an entire history on every
+  refresh. An index is a reusable access path over the same graph, not a separate source of truth.
+  A disposable in-memory view may accelerate rendering but SHALL NOT replace required persisted
+  graph state. Screen first paint and refresh SHALL use bounded reads, incremental updates or
+  pagination appropriate to the query; do not infer that a UI display limit bounds the graph reads.
+  Full-history queries and background rebuilds are permitted when explicitly needed, but SHALL be
+  separated from the interactive path and use bounded work.
+  Each projection SHALL define its counted entities, ordering, time semantics, authorization and
+  completeness, and SHALL be maintained for edits, replay, deletion, retraction, permissions and
+  retention changes. Derived entries SHALL be rebuildable from retained authorized graph facts
+  and repaired after interrupted writes or schema changes; if required source facts are missing or
+  trimmed, show the result as incomplete rather than inventing completeness. Do not duplicate a
+  source fact merely to render it or publish private data through a projection. Use appropriate
+  bucket sizes and stable cursors, and measure read, write, storage and latency costs on realistic
+  data sizes. Test incremental results against a reference reconstruction, including restart,
+  rebuild, pagination, duplicate delivery, edits, deletion and access changes. This requirement
+  governs new or changed GUI data paths; it is not a claim that existing paths already satisfy it.
 
 | Index | Value | Used by | Replaces |
 |---|---|---|---|
@@ -7507,6 +7636,7 @@ All under `ix/`, private, rebuildable (REQ-GRAPH-02). Each answers one screen re
 | `ix/talk/<talkId>/ev/<eventId>` | `→ev` | Talks → Contacts, statistics | `talkLedger` exchange records |
 | `ix/received/<talkId>/<senderPub>` | `→ev` latest arrival | incoming list, delivery dedupe | `ownerIncomingTalkIndex` cluster `senders` |
 | `ix/answered/<talkId>` | `→ev` my latest answer | "already answered" | `answeredTalkByContent` |
+| `ix/recent-answers-v2/<day>/<shard>` | event ID → answer event, distributed over 16 keyed shards per day | paginated recent current answers by Talk; candidates are checked against `ix/answered/<talkId>` and deletion state | whole-history reconstruction for the recent-answer section |
 | `ix/exchanged/<peer>` | `{ <atom>: →ev }` an atom is a situation's context hash, or a tag Talk's tag word (the same tag in anyone's Talk); it passed between us: my offer, their Talk I accepted (a tag Talk's tags only once answered), or an answer either way | REQ-LEDGER-16 suppression (`exchanged.ts`): a Talk is not sent to a person who has this version or every atom of it; a tag Talk leaves out the tags they have (`omit`) | `talkLedger` exchanged and sent sets |
 | `ix/co/<peer>` | `{ <atom>: →ev }` an answer passed on it | the Talks list's "also exchanged with" | `talkLedger` exchanged entries with an answer |
 | `ix/sent-day/<peer>/<yyyy-mm-dd>` | `{ <talkId>: true }` | the send limit: 1000 distinct Talks per person per UTC day, 7000 in the last 7 days; starter tags count (owner 2026-11-17) | `talkLedger` edge counters |

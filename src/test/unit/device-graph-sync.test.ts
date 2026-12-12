@@ -151,8 +151,11 @@ describe('Talk exchange by Gun sync', () => {
     const talkId = await adam.graph.talks.create(tennis());
     // Links come up only between Adam and Eve, and between Adam and Carol later.
     await Promise.all([adam.sync.open('eve'), eve.sync.open('adam')]);
-    expect(await adam.sync.offerTalk(talkId, ['eve', 'carol'])).toBe(2);
-    expect(await adam.sync.offerTalk(talkId, ['eve'])).toBe(0); // already offered this version
+    const planned = jest.fn();
+    expect(await adam.sync.offerTalk(talkId, ['eve', 'carol'], undefined, { onPlanned: planned })).toBe(2);
+    expect(planned).toHaveBeenLastCalledWith(['eve', 'carol']);
+    expect(await adam.sync.offerTalk(talkId, ['eve'], undefined, { onPlanned: planned })).toBe(0); // already offered this version
+    expect(planned).toHaveBeenLastCalledWith([]);
 
     await until(async () => !!(await eve.graph.arrivals.read(talkId)));
     const received = (await eve.graph.arrivals.read(talkId))!;

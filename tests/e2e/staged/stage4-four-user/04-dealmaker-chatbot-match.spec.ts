@@ -212,7 +212,10 @@ test.describe('Dealmaker: chatbot auto-matches strangers who broadcast compatibl
     await clearGunForStage4Spec();
   });
 
-  test('Adam+Eve auto-match on compatible criteria; Bob+Alice never match anyone', async () => {
+  test('Adam+Eve auto-match while buyers with identical criteria never match', async () => {
+    // Both halves share live pages: keep them in one test so a worker restart cannot
+    // run the buyer regression without the matched Adam and Eve it relies on.
+    test.setTimeout(300_000);
     // === Each of the 4 users creates their own talk BEFORE joining any chatroom or knowing
     // about anyone else — the point of this test is that the chatbot resolves the match
     // purely from each user's own self-answers, with no manual answering and no prior contact.
@@ -251,15 +254,9 @@ test.describe('Dealmaker: chatbot auto-matches strangers who broadcast compatibl
     // they already created. From here, matching happens with zero manual clicks. ===
     // Kept sequential (the original, reliable turn order) rather than made concurrent — going
     // concurrent here surfaced an unrelated pre-existing exact-chatbot-memory resolution quirk
-    // for this specific question set that isn't worth chasing for a test-infra fix. Broadcast
-    // itself is no longer exclusive (spec §30.2's deal-confirmation feature replaced the old
-    // auto-disable-on-first-match mechanism), but the defensive catch stays cheap insurance
-    // against any other transient "nothing left to broadcast" state.
-    for (const page of [pageAdam, pageEve, pageBob, pageAlice]) {
-      await meetAndBroadcast(page).catch(() => {
-        /* defensive: tolerate an unexpected broadcast-state hiccup rather than fail the test */
-      });
-    }
+    // for this specific question set. Surface broadcast errors at their source rather than
+    // proceeding to a misleading match timeout.
+    for (const page of [pageAdam, pageEve, pageBob, pageAlice]) await meetAndBroadcast(page);
 
     // Adam and Eve's talks are textually identical and each self-answered "yes" on every
     // question when creating their own talk — the chatbot should auto-match them.
@@ -274,9 +271,6 @@ test.describe('Dealmaker: chatbot auto-matches strangers who broadcast compatibl
     expect(await hasConversationWith(pageEve!, aliceId)).toBe(false);
     expect(await conversationPartnerIds(pageBob!)).toEqual([]);
     expect(await conversationPartnerIds(pageAlice!)).toEqual([]);
-  });
-
-  test('two buyers with byte-identical criteria do NOT match — same Pair-tag word is vetoed even when text matches exactly', async () => {
     // Regression for the bug this whole Pair-tag mechanism exists to fix: with no tag context at
     // all, two talks with identical question/answer wording matched regardless of who was on
     // which side of the deal — the chatbot's exact-text memory can't tell "buyer" from "seller"

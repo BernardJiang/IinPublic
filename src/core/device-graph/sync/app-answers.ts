@@ -18,15 +18,26 @@ import type { DeviceGraph } from '../device-graph';
 import { canonicalJson } from '../keys';
 import { linkSoul, type NodeStore } from '../node-store';
 import { personIdOf } from '../people-graph';
+import { forgetIndexFolders } from '../index-buckets';
+import { forgetRecentAnswerShards, RECENT_ANSWER_INDEX } from '../recent-answer-index';
 import type { AnswerStep, Reuse } from '../answers';
 import { builtInValues, talkStructureKey, talkStructureOf, type Perspective, type TalkStructure } from '../talk-structure';
 import { appAnswersOf, appTalkOf, type AppAnswer } from './graph-host';
+import { createArrivalRetry } from '../../arrival-retry';
 import type { createGraphSync } from './graph-sync';
 
 /** How many arrivals `targets` reads side by side. */
 const TARGET_READ_CHUNK = 16;
 /** How many saved answer records `recordHistory` writes side by side. */
 const RECORD_HISTORY_CONCURRENCY = 4;
+/** Bound full-history reads while keeping several independent graph reads in flight. */
+async function mapHistoryBatch<T, R>(items: T[], read: (item: T) => Promise<R>): Promise<R[]> {
+  const result: R[] = [];
+  for (let i = 0; i < items.length; i += TARGET_READ_CHUNK) {
+    result.push(...await Promise.all(items.slice(i, i + TARGET_READ_CHUNK).map(read)));
+  }
+  return result;
+}
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -64,7 +75,7 @@ const isTyped = (answer: AppAnswerInput) => answer.typedValue !== undefined || S
  * own values are, so the questions after it are in the same situations as when I answer someone's
  * Talk asking it. Someone else's Talk's built-in values are compared each time, not answered.
  */
-function stepsOf(answers: AppAnswerInput[], structure: TalkStructure, perspective: Perspective): AnswerStep[] {
+function stepsOf(answers: AppAnswerInput[], structure: TalkStructure, perspective: Perspective, starterManual = false): AnswerStep[] {
   const steps: AnswerStep[] = [];
   for (const answer of answers) {
     const questionId = String(answer.questionId);
@@ -75,12 +86,16 @@ function stepsOf(answers: AppAnswerInput[], structure: TalkStructure, perspectiv
       // The app's value, not the graph Talk's: an edit's new version may not be written yet.
       const typed = builtInValues((answer.typedValue as BuiltInQuestionSpec | undefined) ?? question.builtIn);
       if (!typed) continue;
-      steps.push({ questionId, answerIds: [compatible.id], typed, reuse: 'auto' });
+      steps.push({ questionId, answerIds: [compatible.id], typed, reuse: starterManual ? 'once' : 'auto', ...(starterManual ? { isolated: true } : {}) });
       continue;
     }
-    const reuse = perspective === 'author' ? 'auto' : reuseOf(answer.mode);
+    const isolate = starterManual && (perspective === 'author' || !['auto', 'whenever', 'permanent'].includes(String(answer.mode ?? '')));
+    const reuse = isolate ? 'once' : perspective === 'author' ? 'auto' : reuseOf(answer.mode);
     const step = steps.find((s) => s.questionId === questionId);
-    if (step) step.answerIds!.push(String(answer.answerId)); else steps.push({ questionId, answerIds: [String(answer.answerId)], reuse });
+    if (step) {
+      step.answerIds!.push(String(answer.answerId));
+      if (isolate) { step.reuse = 'once'; step.isolated = true; }
+    } else steps.push({ questionId, answerIds: [String(answer.answerId)], reuse, ...(isolate ? { isolated: true } : {}) });
   }
   // My own Talk's declarations are in the Talk's order (the app lists built-in values last).
   if (perspective === 'author') {
@@ -119,9 +134,13 @@ export function createAppAnswers(options: {
    */
   localTalk?: (appTalkId: string) => Promise<Record<string, any> | undefined>;
   log?: (message: string) => void;
+  /** Delays before writing again an answer record that failed (tests). */
+  retryDelaysMs?: number[];
 }) {
   const { store, graph } = options;
   const prefix = graph.prefix;
+  const recentBackfillSoul = `${prefix}ix/recent-answer-backfill-v2`;
+  let recentBackfill: Promise<{ done: boolean; missing: number; scanned: number; usable?: boolean }> | null = null;
   const event = (id: string) => `${prefix}ev/${id}`;
 
   type Target = { talkId: string; talk: TalkStructure & Record<string, any>; perspective: Perspective; author?: string; local?: true };
@@ -131,7 +150,7 @@ export function createAppAnswers(options: {
     const body = await options.localTalk?.(appTalkId).catch(() => undefined);
     if (!body || !Array.isArray(body.questions)) return undefined;
     try {
-      return { talkId: appTalkId, talk: { ...talkStructureOf(body), title: String(body.title ?? '') } as any, perspective: 'responder', local: true };
+      return { talkId: appTalkId, talk: { ...talkStructureOf(body), title: String(body.title ?? ''), ...(body.starterManualAnswers === true ? { starterManualAnswers: true } : {}) } as any, perspective: 'responder', local: true };
     } catch {
       return undefined;
     }
@@ -172,6 +191,7 @@ export function createAppAnswers(options: {
     const others = new Set(authors.filter((author) => author !== base.author));
     if (!others.size) return out;
     const key = talkStructureKey(talkStructureOf(base.talk));
+    const isStarter = (talk: any) => talk.starterManualAnswers === true || talk.meta?.starterManualAnswers === true;
     // Read in chunks side by side, matched in list order as before: one read after another this
     // walked every arrival for each starter-tag answer, 27 s a call on a phone (2026-11-21).
     const incoming = (await graph.arrivals.incoming()).filter((talkId) => talkId !== base.talkId);
@@ -181,7 +201,7 @@ export function createAppAnswers(options: {
       chunk.forEach((talkId, index) => {
         const talk = talks[index];
         const author = talk?.senders.find((sender) => others.has(sender));
-        if (!talk || !author || talkStructureKey(talkStructureOf(talk)) !== key) return;
+        if (!talk || !author || isStarter(talk) !== isStarter(base.talk) || talkStructureKey(talkStructureOf(talk)) !== key) return;
         others.delete(author);
         out.push({ talkId, talk: talk as any, perspective: 'responder', author });
       });
@@ -202,7 +222,8 @@ export function createAppAnswers(options: {
 
   /** Write these answers unless they are already my latest answer event; returns its id. */
   async function write(target: Target, answers: AppAnswerInput[], mode: 'manual' | 'chatbot'): Promise<{ eventId: string; sent: boolean }> {
-    const steps = stepsOf(answers, target.talk, target.perspective);
+    const starterManual = target.talk.starterManualAnswers === true || target.talk.meta?.starterManualAnswers === true;
+    const steps = stepsOf(answers, target.talk, target.perspective, starterManual);
     if (!steps.length) return { eventId: '', sent: false };
     const sig = signatureOf(steps, mode);
     const known = await store.get(appAnswerSoul(prefix, target.talkId));
@@ -223,6 +244,10 @@ export function createAppAnswers(options: {
     return { eventId, sent: false };
   }
 
+  // Answer history records whose graph write failed (a storage stall), by Talk: the newest only.
+  const unrecorded = new Map<string, () => Promise<unknown>>();
+  const retry = createArrivalRetry({ ...(options.log ? { log: options.log } : {}), ...(options.retryDelaysMs ? { delaysMs: options.retryDelaysMs } : {}) });
+
   // A built-in value is part of an answer (`stepsOf`); an answer of built-in values only is not
   // one, except on my own Talk, where those values are my declaration (`stepsOf`, spec §EE).
   const writable = (answers: AppAnswerInput[]) => answers.some((a) => !isTyped(a));
@@ -236,8 +261,7 @@ export function createAppAnswers(options: {
         const mode = record.answeredBy === 'chatbot' ? 'chatbot' : 'manual';
         if (!record.items.length) return;
         const senders = Array.isArray(record.senderIds) ? record.senderIds.map(String) : [];
-        try {
-          await locked(record.talkId, async () => {
+        const attempt = () => locked(record.talkId, async () => {
             // My new Talk's history (or a local Talk's) can arrive before the Talk itself is
             // written (two app writes, handled side by side): wait for it a little.
             let found = await targets(record.talkId, senders);
@@ -251,8 +275,21 @@ export function createAppAnswers(options: {
               await write(target, answersIn(target.talk, record.items), mode);
             }
           });
+        try {
+          await attempt();
+          unrecorded.delete(record.talkId);
         } catch (error) {
           options.log?.(`[app-answers] ${record.talkId}: ${(error as Error).message}`);
+          // Written again later (only the newest record per Talk): an answer that never reaches
+          // the graph leaves the chatbot not knowing it, so a tag both people like was never
+          // answered and never offered (four phones, 1.0.337 run 4: Cy's "houseplants").
+          unrecorded.set(record.talkId, attempt);
+          retry.later(record.talkId, async () => {
+            const latest = unrecorded.get(record.talkId);
+            if (!latest) return;
+            await latest();
+            if (unrecorded.get(record.talkId) === latest) unrecorded.delete(record.talkId);
+          });
         }
       };
       // A few records side by side (each Talk keeps its own lock): one after another, a batch of
@@ -346,17 +383,17 @@ export function createAppAnswers(options: {
     },
 
     /** Every Talk I answered, with my latest answers, newest first (the Me tab). */
-    async history(options_: { months?: number } = {}): Promise<AppAnswerRecord[]> {
-      const rows = await graph.answers.me(options_);
-      // Reads side by side: one after another this took 12–30 s on a phone mid-exchange (2026-11-21).
-      const eventIds = [...new Set(rows.flatMap((row) => row.contexts.map(({ eventId }) => eventId)))];
+    async history(options_: { months?: number; recentEventIds?: string[] } = {}): Promise<AppAnswerRecord[]> {
+      const rows = options_.recentEventIds ? [] : await graph.answers.me(options_);
+      // Bounded parallel reads avoid both serial latency and an unbounded burst on large histories.
+      const eventIds = options_.recentEventIds ?? [...new Set(rows.flatMap((row) => row.contexts.map(({ eventId }) => eventId)))];
       const talkOfEvent = new Map<string, string>();
-      const nodes = await Promise.all(eventIds.map((eventId) => store.get(event(eventId))));
+      const nodes = await mapHistoryBatch(eventIds, (eventId) => store.get(event(eventId)));
       eventIds.forEach((eventId, i) => {
         const talkSoul = linkSoul(nodes[i]?.talk);
         if (talkSoul) talkOfEvent.set(eventId, talkSoul.slice(event('').length));
       });
-      const records = await Promise.all([...new Set(talkOfEvent.values())].map(async (talkId): Promise<AppAnswerRecord | undefined> => {
+      const records = await mapHistoryBatch([...new Set(talkOfEvent.values())], async (talkId): Promise<AppAnswerRecord | undefined> => {
         const eventId = await graph.answers.answered(talkId);
         if (!eventId) return undefined;
         const [node, mineState] = await Promise.all([store.get(event(eventId)), store.get(`${prefix}mine/talk/${talkId}`)]);
@@ -384,8 +421,56 @@ export function createAppAnswers(options: {
           talk: appTalkOf(talk as any),
           answers: appAnswersOf(talk as any, set, mode, mine ? 'author' : 'responder'),
         };
-      }));
+      });
       return records.filter((record): record is AppAnswerRecord => !!record).sort((a, b) => b.when - a.when);
+    },
+
+    async recentHistory(options_: { limit?: number; cursor?: { day: string; eventId: string } } = {}) {
+      const page = await graph.answers.recentPage(options_);
+      // Existing devices have not yet backfilled this index. Do not claim complete coverage.
+      return { records: await this.history({ recentEventIds: page.eventIds }), coverage: 'partial' as const, ...(page.next ? { next: page.next } : {}) };
+    },
+
+    /** One resumable background migration slice, shared by concurrent callers. */
+    backfillRecentHistory(restart = false): Promise<{ done: boolean; missing: number; scanned: number; usable?: boolean }> {
+      if (recentBackfill) return recentBackfill;
+      const run = (async () => {
+        let checkpoint = await store.get(recentBackfillSoul);
+        const lostDirectory = checkpoint?.indexPresent === true && !(await store.get(`${prefix}ix/${RECENT_ANSWER_INDEX}`));
+        const usable = !lostDirectory && (checkpoint?.usable === true || (checkpoint?.done === true && Number(checkpoint.missing || 0) === 0));
+        if (lostDirectory || (checkpoint?.done === true && restart)) {
+          // A fresh audit or lost directory needs a new scan; forget remembered folder writes too.
+          const indexPresent = lostDirectory ? null : checkpoint?.indexPresent ?? null;
+          await store.put(recentBackfillSoul, { done: false, missing: 0, hour: null, eventId: null, indexPresent, usable });
+          await store.durable?.();
+          checkpoint = { usable, indexPresent };
+          forgetIndexFolders(store);
+          forgetRecentAnswerShards(store);
+          // Let the GUI use a previously built index while the audit proceeds in the background.
+          if (restart && usable) return { done: false, missing: 0, scanned: 0, usable: true };
+        }
+        const missing = Number(checkpoint?.missing) || 0;
+        if (checkpoint?.done === true) return { done: true, missing, scanned: 0 };
+        const cursor = typeof checkpoint?.hour === 'string' && typeof checkpoint.eventId === 'string'
+          ? { hour: checkpoint.hour, eventId: checkpoint.eventId } : undefined;
+        const page = await graph.answers.backfillRecentPage(cursor ? { cursor } : {});
+        // Persist links before the checkpoint so an interrupted migration repeats work safely.
+        await store.durable?.();
+        const totalMissing = missing + page.missing;
+        const currentUsable = usable && totalMissing === 0;
+        const indexPresent = page.next ? checkpoint?.indexPresent ?? null : !!(await store.get(`${prefix}ix/${RECENT_ANSWER_INDEX}`));
+        await store.put(recentBackfillSoul, {
+          done: !page.next, missing: totalMissing,
+          usable: currentUsable,
+          indexPresent,
+          hour: page.next?.hour ?? null, eventId: page.next?.eventId ?? null,
+        });
+        await store.durable?.();
+        return { done: !page.next, missing: totalMissing, scanned: page.scanned, ...(currentUsable ? { usable: true } : {}) };
+      })();
+      recentBackfill = run;
+      void run.finally(() => { if (recentBackfill === run) recentBackfill = null; }).catch(() => undefined);
+      return run;
     },
   };
 }

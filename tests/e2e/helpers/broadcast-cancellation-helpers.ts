@@ -55,7 +55,13 @@ export async function createSimpleFlowTalk(
   title: string,
   matchAnswer = 'Yes',
   ignoreAnswer = 'No',
-  options?: { isPublic?: boolean; timeoutMs?: number; questionText?: string },
+  options?: {
+    isPublic?: boolean;
+    timeoutMs?: number;
+    questionText?: string;
+    /** A file attached in the editor (shared with whoever matches, REQ-IPFS-04). */
+    attachment?: { name: string; mimeType: string; buffer: Buffer };
+  },
 ): Promise<void> {
   await page.click('.nav-btn[data-view="talks"]');
   await afterSync();
@@ -84,6 +90,20 @@ export async function createSimpleFlowTalk(
       box.dispatchEvent(new Event('change', { bubbles: true }));
     }, wanted));
     await expect(sendToChatroomCheck).toBeChecked({ checked: wanted });
+  }
+
+  if (options?.attachment) {
+    // Read when the form is submitted (talk-form-processor), which publishes it to the node. Set
+    // in the page (a DataTransfer), not with setInputFiles: that needs a local file path the
+    // browser can open, which a phone's WebView behind CDP does not have.
+    await page.evaluate(({ name, mimeType, base64 }) => {
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const input = document.getElementById('talk-attachment-input') as HTMLInputElement;
+      const files = new DataTransfer();
+      files.items.add(new File([bytes], name, { type: mimeType }));
+      input.files = files.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, { name: options.attachment.name, mimeType: options.attachment.mimeType, base64: options.attachment.buffer.toString('base64') });
   }
 
   await submitTalkEditorAndWaitForOut(page, title, options?.timeoutMs);

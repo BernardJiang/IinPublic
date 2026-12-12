@@ -4,10 +4,15 @@
 // the chatbot, my own tag), the Me tab reads them back, and removing them deletes them (and tells
 // the author when the Talk came over a graph link).
 
-import { memoryNodeStore } from '../../core/device-graph/node-store';
+import { link, memoryNodeStore } from '../../core/device-graph/node-store';
+import { addToIndex } from '../../core/device-graph/index-buckets';
+import { graphSouls } from '../../core/device-graph/talk-structure';
+import { keyBucket } from '../../core/device-graph/keyed-buckets';
+import { RECENT_ANSWER_INDEX } from '../../core/device-graph/recent-answer-index';
 import { createDeviceGraph } from '../../core/device-graph/device-graph';
 import { formatEventId } from '../../core/device-graph/event-id';
 import { createAppAnswers } from '../../core/device-graph/sync/app-answers';
+import { rebuildIndexes } from '../../core/device-graph/events';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -47,7 +52,172 @@ async function received(d: ReturnType<typeof setup>, author = 'adam', talk: any 
 const record = (talkId: string, items: any[], extra: Record<string, unknown> = {}) => ({ [`key:${talkId}`]: { id: `key:${talkId}`, talkId, items, senderIds: [], ...extra } });
 const weekly = [{ questionId: 'q_0', answerId: 'a_0_0' }, { questionId: 'q_1', answerId: 'a_1_0' }];
 
+/** Like `setup`, over a store whose reads can be made to fail (a phone's storage stall). */
+function stallingSetup() {
+  const inner = memoryNodeStore();
+  const state = { stalled: false };
+  const store = new Proxy(inner, {
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver);
+      if (prop !== 'get' || typeof value !== 'function') return typeof value === 'function' ? value.bind(target) : value;
+      return async (soul: string) => {
+        if (state.stalled) throw new Error(`storage did not answer for ${soul}`);
+        return value.call(target, soul);
+      };
+    },
+  });
+  const graph = createDeviceGraph(inner, { randomBytes: (n) => Uint8Array.from({ length: n }, () => (seed++ * 37) % 256) });
+  const log = jest.fn();
+  const app = createAppAnswers({
+    store, graph, ownTalks: { graphTalkId: async () => undefined, appTalkId: async (id: string) => id },
+    sync: () => undefined, localTalk: async () => undefined, log, retryDelaysMs: [30, 30, 30],
+  });
+  return { store: inner, graph, app, state, log };
+}
+
+const until = async (check: () => Promise<boolean>, ms = 3_000) => {
+  const started = Date.now();
+  while (Date.now() - started < ms) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('timed out');
+};
+
 describe('app answers in the device graph', () => {
+  it('checkpoints an older-device backfill so a new app instance resumes it', async () => {
+    const d = setup();
+    const souls = graphSouls();
+    const when = Date.UTC(2026, 11, 6);
+    for (let i = 0; i < 101; i++) {
+      const id = `old-${String(i).padStart(3, '0')}`;
+      await d.store.put(souls.event(id), { when, talk: link(souls.event(id)), gave: link('set') });
+      await d.store.put(souls.index(`answered/${id}`), { ev: link(souls.event(id)) });
+      await addToIndex(d.store, souls.index('day'), { key: id, target: souls.event(id), when }, 'hour');
+    }
+    // A completed old-format migration must not be mistaken for the v2 sharded index.
+    await d.store.put('local/ix/recent-answer-backfill-v1', { done: true, missing: 0, indexPresent: true });
+    expect(await d.app.backfillRecentHistory()).toEqual({ done: false, missing: 0, scanned: 100 });
+    const restarted = createAppAnswers({
+      store: d.store, graph: d.graph,
+      ownTalks: { graphTalkId: async () => undefined, appTalkId: async (id: string) => id },
+      sync: () => undefined, localTalk: async () => undefined,
+    });
+    expect(await restarted.backfillRecentHistory()).toEqual({ done: true, missing: 0, scanned: 1 });
+    expect((await d.graph.answers.recentPage({ limit: 50 })).eventIds).toHaveLength(50);
+    await d.store.put(`${souls.index(RECENT_ANSWER_INDEX)}/2026-12-06/${keyBucket('old-100')}`, { 'old-100': null });
+    await d.store.put(`${souls.index(RECENT_ANSWER_INDEX)}/2026-12-06`, { [keyBucket('old-100')]: null });
+    expect(await restarted.backfillRecentHistory(true)).toEqual({ done: false, missing: 0, scanned: 0, usable: true });
+    expect(await restarted.backfillRecentHistory()).toEqual({ done: false, missing: 0, scanned: 100, usable: true });
+    expect(await restarted.backfillRecentHistory()).toEqual({ done: true, missing: 0, scanned: 1, usable: true });
+    expect((await d.graph.answers.recentPage({ limit: 1 })).eventIds).toEqual(['old-100']);
+    const damaged = memoryNodeStore();
+    for (const soul of d.store.souls()) {
+      if (soul.startsWith('local/ix/recent-answers')) continue;
+      await damaged.put(soul, (await d.store.get(soul))!);
+    }
+    const recoveredGraph = createDeviceGraph(damaged, { randomBytes: (n) => new Uint8Array(n).fill(9) });
+    const recovered = createAppAnswers({
+      store: damaged, graph: recoveredGraph,
+      ownTalks: { graphTalkId: async () => undefined, appTalkId: async (id: string) => id },
+      sync: () => undefined, localTalk: async () => undefined,
+    });
+    expect(await recovered.backfillRecentHistory()).toEqual({ done: false, missing: 0, scanned: 100 });
+    expect(await recovered.backfillRecentHistory()).toEqual({ done: true, missing: 0, scanned: 1 });
+    expect((await recoveredGraph.answers.recentPage({ limit: 50 })).eventIds).toHaveLength(50);
+  });
+
+  it('indexes current answers by Talk even when question contexts overlap, and rebuilds after deletion', async () => {
+    const d = setup();
+    const first = await received(d, 'ann');
+    const second = await received(d, 'bea');
+    await d.app.recordHistory(record(first, weekly));
+    await d.app.recordHistory(record(second, weekly));
+    const firstEvent = await d.graph.answers.answered(first);
+    const secondEvent = await d.graph.answers.answered(second);
+    expect((await d.graph.answers.recentPage()).eventIds).toEqual(expect.arrayContaining([firstEvent, secondEvent]));
+    expect((await d.app.recentHistory()).records.map((item) => item.appTalkId)).toEqual(expect.arrayContaining([first, second]));
+    const page = await d.graph.answers.recentPage({ limit: 1 });
+    expect(page.eventIds).toHaveLength(1);
+    expect((await d.graph.answers.recentPage({ limit: 1, cursor: page.next! })).eventIds).toHaveLength(1);
+    await d.app.recordHistory(record(first, [{ questionId: 'q_0', answerId: 'a_0_1' }]));
+    const edited = await d.graph.answers.answered(first);
+    expect(edited).not.toBe(firstEvent);
+    expect((await d.graph.answers.recentPage()).eventIds).toEqual(expect.arrayContaining([edited, secondEvent]));
+    expect((await d.graph.answers.recentPage()).eventIds).not.toContain(firstEvent);
+    await d.app.forget(first);
+    expect((await d.graph.answers.recentPage()).eventIds).toEqual([secondEvent]);
+    const rebuiltStore = memoryNodeStore();
+    for (const soul of d.store.souls()) {
+      if (soul.startsWith('local/ix/') && !soul.startsWith('local/ix/day')) continue;
+      await rebuiltStore.put(soul, (await d.store.get(soul))!);
+    }
+    await rebuildIndexes(rebuiltStore);
+    const rebuilt = createDeviceGraph(rebuiltStore, { randomBytes: (n) => new Uint8Array(n).fill(5) });
+    expect((await rebuilt.answers.recentPage()).eventIds).toEqual([secondEvent]);
+  });
+
+  it('returns all current answers across multiple bounded history batches', async () => {
+    const d = setup();
+    const ids: string[] = [];
+    for (let i = 0; i < 20; i++) {
+      const template = tennis(`Talk ${i}`);
+      template.questions[0]!.text = `Question ${i}?`;
+      const talkId = await received(d, 'adam', template);
+      ids.push(talkId);
+      await d.app.recordHistory(record(talkId, [{ questionId: 'q_0', answerId: 'a_0_1' }]));
+    }
+    const history = await d.app.history();
+    expect(history).toHaveLength(20);
+    expect(new Set(history.map((item) => item.appTalkId))).toEqual(new Set(ids));
+    const recent = await d.app.recentHistory();
+    expect(recent.coverage).toBe('partial');
+    expect(new Set(recent.records.map((item) => item.appTalkId))).toEqual(new Set(history.map((item) => item.appTalkId)));
+  });
+
+  it('keeps starter manual answers in history without changing remembered answers, even after index rebuild', async () => {
+    const d = setup();
+    const prior = await received(d, 'adam');
+    await d.app.recordHistory(record(prior, weekly.map((a) => ({ ...a, mode: 'auto' }))));
+    const before = await d.graph.answers.remembered();
+    expect(before).not.toHaveLength(0);
+    const starter = await received(d, 'bea', { ...tennis(), starterManualAnswers: true });
+    expect((await d.graph.arrivals.read(starter))?.meta).toMatchObject({ starterManualAnswers: true });
+    await d.app.recordHistory(record(starter, [
+      { questionId: 'q_0', answerId: 'a_0_1', mode: 'manual' },
+    ]));
+    expect((await d.app.history()).some((h) => h.appTalkId === starter)).toBe(true);
+    expect(await d.graph.answers.remembered()).toEqual(before);
+    const crashed = memoryNodeStore();
+    for (const soul of d.store.souls()) {
+      if ((soul.startsWith('local/ix/') && !soul.startsWith('local/ix/day')) || soul.startsWith('local/mine/')) continue;
+      await crashed.put(soul, (await d.store.get(soul))!);
+    }
+    await rebuildIndexes(crashed);
+    const rebuilt = createDeviceGraph(crashed, { randomBytes: (n) => new Uint8Array(n).fill(5) });
+    expect(await rebuilt.answers.remembered()).toEqual(before);
+  });
+
+  it('only teaches starter answers when a respondent explicitly opts into reuse', async () => {
+    const d = setup();
+    const mine = await d.graph.talks.create({ ...tennis(), starterManualAnswers: true });
+    d.own.set('my-starter', mine);
+    await d.app.recordHistory(record('my-starter', weekly));
+    expect(await d.graph.answers.remembered()).toEqual([]);
+    const fromOther = await received(d, 'bea', { ...tennis(), starterManualAnswers: true });
+    await d.app.recordHistory(record(fromOther, weekly.map((a) => ({ ...a, mode: 'auto' }))));
+    expect((await d.graph.answers.remembered()).map((r) => r.answerTexts).sort()).toEqual([['Weekly'], ['Yes']]);
+  });
+
+  it('does not spread an answer between otherwise identical starter and ordinary Talks', async () => {
+    const d = setup();
+    const starter = await received(d, 'ann', { ...tennis(), starterManualAnswers: true });
+    const ordinary = await received(d, 'cy');
+    await d.app.recordHistory(record(starter, weekly.map((a) => ({ ...a, mode: 'manual' })), { senderIds: ['ann', 'cy'] }));
+    expect(await d.graph.answers.answered(starter)).toBeTruthy();
+    expect(await d.graph.answers.answered(ordinary)).toBeUndefined();
+  });
+
   it('a received Talk: saved once, sent once, listed for the Me tab, deleted with a notice to its author', async () => {
     const d = setup();
     const talkId = await received(d);
@@ -227,5 +397,29 @@ describe('app answers in the device graph', () => {
     const set = (await d.graph.answers.answerSet(event))!;
     const texts = await Promise.all(Object.keys(set).map((context) => d.graph.answers.gaveTexts(event, context)));
     expect(texts.flat().sort()).toEqual(['Weekly', 'Yes']);
+  });
+
+  it('writes an answer again once a storage stall that failed it is over', async () => {
+    const d = stallingSetup();
+    const talkId = await received(d as any, 'adam');
+    d.state.stalled = true;
+    await d.app.recordHistory(record(talkId, weekly));
+    expect(d.log).toHaveBeenCalledWith(expect.stringContaining(`[app-answers] ${talkId}: storage did not answer`));
+    expect(await d.graph.answers.answered(talkId)).toBeUndefined();
+    d.state.stalled = false;
+    await until(async () => !!(await d.graph.answers.answered(talkId)));
+  });
+
+  it('writes only the newest of the answers that failed for one Talk', async () => {
+    const d = stallingSetup();
+    const talkId = await received(d as any, 'adam');
+    d.state.stalled = true;
+    await d.app.recordHistory(record(talkId, weekly));
+    await d.app.recordHistory(record(talkId, [{ questionId: 'q_0', answerId: 'a_0_1' }]));
+    d.state.stalled = false;
+    await until(async () => !!(await d.graph.answers.answered(talkId)));
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const item = (await d.app.history()).find((h) => h.appTalkId === talkId);
+    expect((item as any)?.answers?.map((a: any) => a.answerId)).toEqual(['a_0_1']);
   });
 });

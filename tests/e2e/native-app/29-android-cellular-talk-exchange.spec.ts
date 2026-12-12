@@ -15,6 +15,7 @@
 import { test, expect } from '@playwright/test';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
+import { writeFile } from 'fs/promises';
 import { bootstrapNativeWindow, forceJoinRoom } from './helpers/native-app';
 import {
   closeAndroidUser,
@@ -145,8 +146,12 @@ test.describe('Native app: real cellular phone exchanges Talks and a DM through 
     if (testInfo.status === testInfo.expectedStatus) return;
     for (const peer of peers) {
       const diagnostics = await collectAndroidDiagnostics(peer.serial);
-      await testInfo.attach(`${peer.name}-logcat.txt`, { body: Buffer.from(diagnostics.logcat), contentType: 'text/plain' });
-      await testInfo.attach(`${peer.name}-node-stdio.txt`, { body: Buffer.from(diagnostics.nodeStdio), contentType: 'text/plain' });
+      // Files, not in-memory attachments: the list reporter never writes those to disk.
+      for (const [suffix, text] of [['logcat', diagnostics.logcat], ['node-stdio', diagnostics.nodeStdio]] as const) {
+        const file = testInfo.outputPath(`${peer.name}-${suffix}.txt`);
+        await writeFile(file, text);
+        await testInfo.attach(`${peer.name}-${suffix}.txt`, { path: file, contentType: 'text/plain' });
+      }
     }
   });
 

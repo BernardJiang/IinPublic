@@ -78,18 +78,22 @@ dependency coordinate for nodejs-mobile):**
    `android/app/libnode/lib/<abi>/`.
 3. Keep `android/app/libnode/` local: it is ignored by git because it is a
    large third-party binary payload.
-4. **16 KB pages (Google Play requirement for 64-bit native code, 2026-11-10).**
-   The v18.20.4 release ZIP's libraries are 4 KB aligned. Use the 64-bit
-   `libnode.so` built from nodejs-mobile `main` (v18.20.4 plus #154,
-   `-Wl,-z,max-page-size=16384`; no official release yet, see upstream issue
-   #161). It was built by upstream's own `Build` workflow in the fork
-   `BernardJiang/nodejs-mobile-1`, run 42957487508 (artifacts
-   `node-android-arm64`, `node-android-x86_64`). To rebuild: push a commit to
-   that fork's `main` and download the artifacts with
-   `gh run download <run> --repo BernardJiang/nodejs-mobile-1 -n node-android-arm64`.
-   `armeabi-v7a` keeps the release ZIP's library (32-bit devices use 4 KB
-   pages). `npm run check:android-16kb` checks a built APK; `npm run release`
-   runs the same check on the signed .aab and .apk.
+4. **Node 24 (owner 2026-12-07) and 16 KB pages (Google Play, 2026-11-10).**
+   Do not use an upstream release ZIP: the newest is v18.20.4 (end of life,
+   4 KB aligned). `libnode.so` for all three ABIs and `include/node` are
+   **Node v24.23.0** from the community port (upstream PR #151, continued in
+   `heylogin/nodejs-mobile` `main` at 4e2bc4eba, which carries the 16 KB
+   alignment). It is built from source by that branch's own `Build` workflow in
+   the fork `BernardJiang/nodejs-mobile-1`, branch `develop` (the community
+   commit plus one line, `workflow_dispatch`), run 47762131841, ~2 h. To rebuild:
+   `gh workflow run Build --repo BernardJiang/nodejs-mobile-1 --ref develop`, then
+   `gh run download <run> --repo BernardJiang/nodejs-mobile-1 -n nodejs-mobile-android`
+   and copy `bin/<abi>/libnode.so` → `lib/<abi>/` and `include/node` → `include/node`.
+   The iOS jobs of that workflow fail (iOS is not shipped). The JNI shim already
+   builds with `-std=c++20`, which the Node 24 headers need. The embedded bundle
+   still targets `node18` syntax, which runs unchanged on 24.
+   `npm run check:android-16kb` checks a built APK; `npm run release` runs the
+   same check on the signed .aab and .apk.
 
 ```bash
 npm run mobile:stage

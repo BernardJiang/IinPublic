@@ -1,7 +1,7 @@
 /**
  * J-CHAT-02 on the phone route (docs/testing/journey-coverage.md): a message sent to someone whose
  * phone is off arrives when the phone is back. Alice and Bob match and chat (the shared
- * talk-match-chat journey); then Alice's app closes and her phone node stops, Bob sends a message,
+ * talk-match-chat journey; Bob on a browser); then Alice's app closes and her phone node stops, Bob sends a message,
  * and Alice's node and app start again on the same data. The message must be in Alice's
  * conversation with Bob (OPEN-121). After that, the direct link between them must come back: a
  * message each way is acknowledged over WebRTC, not left to the mailbox (OPEN-122 cause 3).
@@ -13,6 +13,9 @@ import type { TestActor } from '../helpers/test-actor';
 import { reopenConversationFromContacts, talkMatchChatJourney } from '../journeys/talk-match-chat-journey';
 import { closeUsers, openUser, resetPhonePath, startPhoneNode, userId, specDataDir, type JourneyUser, type SpecPhoneNode } from './phone-path-helpers';
 import { PHONE_PATH_PORTS, PHONE_PATH_SPEC_PORTS, phonePathURL } from './phone-path-ports';
+
+/** src/web/services/p2p-webrtc-session.ts P2P_WEBRTC_RETRY_COOLDOWN_MS. */
+const RETRY_COOLDOWN_MS = 15_000;
 
 const actor = (user: JourneyUser): TestActor => ({ id: user.label, runtime: 'browser', page: user.page });
 
@@ -47,7 +50,9 @@ async function sendUntilLive(from: Page, fromNotices: string[], to: Page, toOthe
     await expect.poll(() => fromNotices.length, { timeout: 20_000, message: 'the send never ended' }).toBeGreaterThan(seen);
     if (fromNotices.slice(seen).some((line) => line.includes('delivered over WebRTC'))) return Date.now() - startedAt;
     expect(attempt, `the direct link never came back:\n${fromNotices.slice(-4).join('\n')}`).toBeLessThan(6);
-    await to.waitForTimeout(10_000);
+    // Past the session's retry cooldown (P2P_WEBRTC_RETRY_COOLDOWN_MS, 15 s): with 10 s every other
+    // send failed fast without trying, so six sends were three attempts (test:all, 2026-12-02).
+    await to.waitForTimeout(RETRY_COOLDOWN_MS + 1_000);
   }
 }
 
@@ -73,10 +78,13 @@ test.describe('A message to a phone that is off', () => {
   // OPEN-122 (fixed 2026-11-27): the sender's messages are now stored together, and a DM the
   // channel took but the other app never acknowledged ('dm-ack', on arrival) goes to the mailbox.
   test('J-CHAT-02: Bob writes while Alice\'s phone is off; she has it once it is back', async ({ browser, request }) => {
-    test.setTimeout(480_000);
+    test.setTimeout(600_000); // two links of up to six 16 s-apart sends each
     phone = await startPhoneNode(PHONE_PATH_SPEC_PORTS.offlineChatPhone, PHONE_PATH_PORTS.hub, dataDir);
     alice = await openUser(browser, 'Alice', 'phoneA', { baseUrl: phone.url });
-    bob = await openUser(browser, 'Bob', 'phoneB');
+    // Bob writes from a browser: the lost-receipt step below wraps his page's mailbox journal, and
+    // only a browser posts from its page now (a phone's node posts its own, the same journal class,
+    // unit-tested in durable-mailbox-transport: "retries safely if … the success receipt is lost").
+    bob = await openUser(browser, 'Bob', 'hub');
     const bobNotices = dmNotices(bob.page);
     await talkMatchChatJourney(actor(alice), actor(bob));
     const [aliceId, bobId] = [await userId(alice.page), await userId(bob.page)];

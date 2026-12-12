@@ -130,6 +130,8 @@ test.describe('Broadcast to a contact group', () => {
     // ── Open the Contacts tab and the group-broadcast picker ──────────────────────────
     await pageTom.click('.nav-btn[data-view="contacts"]');
     await afterNav();
+    await expect(pageTom.locator(`[data-contact-user-id="${jerryId}"] .contact-item-last-interaction`))
+      .toContainText('Last known interaction (event time):', { timeout: 30_000 });
     await pageTom.click('#contacts-broadcast-group-btn');
 
     const modal = pageTom.locator('#broadcast-group-modal');
@@ -140,13 +142,24 @@ test.describe('Broadcast to a contact group', () => {
     await expect(groupSelect.locator('option', { hasText: 'Tennis Buddy (1)' })).toHaveCount(1);
     await groupSelect.selectOption({ label: 'Tennis Buddy (1)' });
     await expect(pageTom.locator('#broadcast-group-preview')).toContainText('1');
+    await expect(pageTom.locator('#broadcast-group-recipients')).toContainText('Jerry');
+    const recipient = pageTom.getByTestId('broadcast-group-recipient');
+    await expect(recipient).toBeChecked();
+    await recipient.uncheck();
+    await expect(pageTom.locator('#broadcast-group-preview')).toContainText('0');
+    await pageTom.getByTestId('broadcast-group-confirm').click();
+    await expect(modal).toBeVisible();
+    await recipient.check();
 
     // Pick the talk to send and confirm.
     const talkSelect = pageTom.locator('#broadcast-group-talk-select');
     await expect(talkSelect.locator('option', { hasText: groupTalkTitle })).toHaveCount(1);
-    await talkSelect.selectOption({ label: groupTalkTitle });
+    await talkSelect.selectOption(await talkSelect.locator('option', { hasText: groupTalkTitle }).getAttribute('value') as string);
     await pageTom.click('[data-testid="broadcast-group-confirm"]');
     await expect(modal).toHaveCount(0);
+    const outcome = pageTom.locator('.notification').filter({ hasText: 'Offer queued for 1 of 1 selected people' });
+    await expect(outcome).toBeVisible({ timeout: 30_000 });
+    await outcome.click();
     await afterSync();
 
     // ── Jerry receives it via the normal incoming-talk path ────────────────────────────
@@ -207,7 +220,7 @@ test.describe('Broadcast to a contact group', () => {
       await submitTalkEditorAndWaitForOut(pageTom, title);
     }
 
-    async function broadcastToGroup(groupOptionText: string, talkTitleToSend: string): Promise<void> {
+    async function broadcastToGroup(groupOptionText: string, talkTitleToSend: string, extraGroup?: string): Promise<void> {
       await pageTom.click('.nav-btn[data-view="contacts"]');
       await afterNav();
       await pageTom.click('#contacts-broadcast-group-btn');
@@ -217,18 +230,27 @@ test.describe('Broadcast to a contact group', () => {
       await expect(groupSelect.locator('option', { hasText: groupOptionText })).toHaveCount(1);
       await groupSelect.selectOption({ label: groupOptionText });
       await expect(pageTom.locator('#broadcast-group-preview')).toContainText('1');
+      if (extraGroup) {
+        await pageTom.locator('#broadcast-group-additional').locator('..').locator('summary').click();
+        await pageTom.locator(`[data-testid="broadcast-group-additional-option"][value="${extraGroup}"]`).check();
+        await expect(pageTom.locator('#broadcast-group-preview')).toContainText('1');
+        await expect(pageTom.getByTestId('broadcast-group-recipient')).toHaveCount(1);
+      }
       const talkSelect = pageTom.locator('#broadcast-group-talk-select');
       await expect(talkSelect.locator('option', { hasText: talkTitleToSend })).toHaveCount(1);
-      await talkSelect.selectOption({ label: talkTitleToSend });
+      await talkSelect.selectOption(await talkSelect.locator('option', { hasText: talkTitleToSend }).getAttribute('value') as string);
       await pageTom.click('[data-testid="broadcast-group-confirm"]');
       await expect(modal).toHaveCount(0);
+      const outcome = pageTom.locator('.notification').filter({ hasText: 'Offer queued for 1 of 1 selected people' });
+      await expect(outcome).toBeVisible({ timeout: 30_000 });
+      await outcome.click();
       await afterSync();
     }
 
     // ── Reach Jerry via the "Friends" group first ──────────────────────────────────────
     const friendTalkTitle = `Overlap Friend Talk ${Date.now()}`;
     await createGroupTalk(friendTalkTitle);
-    await broadcastToGroup('Friends (1)', friendTalkTitle);
+    await broadcastToGroup('Friends (1)', friendTalkTitle, 'coworker');
     await expect
       .poll(
         async () => getIncomingClusterTitlesForUser(pageJerry, jerryId),

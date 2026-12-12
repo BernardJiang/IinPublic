@@ -3,6 +3,7 @@
 import {
   forgetGraphTalks,
   graphContactPeers,
+  graphLatestInteractions,
   graphConversationsForView,
   graphTalksForView,
   resetGraphTabSnapshotForTests,
@@ -10,6 +11,26 @@ import {
 } from '../../web/services/graph-tab-projection';
 
 afterEach(resetGraphTabSnapshotForTests);
+
+it('finds the latest known meaningful event without counting presence or encounters', () => {
+  expect(graphLatestInteractions()).toBeNull();
+  setGraphTabSnapshot({
+    generatedAt: 50, talks: [], conversations: [], nearbyScopes: [],
+    people: [
+      { userId: 'a', lastWhen: 40, conversationIds: [], exchanged: 1, answered: 1, history: [
+        { eventId: 'encounter', when: 40, kind: 'encounter' },
+        { eventId: 'answer', when: 20, kind: 'answer' },
+        { eventId: 'message', when: 30, kind: 'message' },
+      ] },
+      { userId: 'b', lastWhen: 45, conversationIds: [], exchanged: 1, answered: 0, history: [
+        { eventId: 'encounter-only', when: 45, kind: 'encounter' },
+      ] },
+    ],
+  });
+  const interactions = graphLatestInteractions()!;
+  expect(interactions.get('a')).toMatchObject({ eventId: 'message', when: 30 });
+  expect(interactions.has('b')).toBe(false);
+});
 
 it('projects graph-owned Talk bodies, conversation membership and Contact people over local UI state', () => {
   setGraphTabSnapshot({

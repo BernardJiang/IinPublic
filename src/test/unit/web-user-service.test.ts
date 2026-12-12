@@ -12,6 +12,20 @@ const pair: GunPair = {
 };
 
 describe('WebUserService', () => {
+  it('persists each answer with its explicitly selected reuse mode', async () => {
+    const service = new WebUserService({} as any);
+    const persist = jest.spyOn(service, 'persistQuestionAnswer').mockResolvedValue();
+    await service.syncQuestionAnswersFromTalkCompletion(
+      { questions: [{ id: 'q1', text: 'Coffee?' }, { id: 'q2', text: 'Tea?' }, { id: 'q3', text: 'Water?' }] },
+      [
+        { questionId: 'q1', answerId: 'a', answerText: 'Yes', mode: 'manual' },
+        { questionId: 'q2', answerId: 'b', answerText: 'Yes', mode: 'whenever' },
+        { questionId: 'q3', answerId: 'c', answerText: 'Yes' },
+      ],
+      { 'coffee?': { mode: 'auto' }, 'water?': { mode: 'manual' } }, pair,
+    );
+    expect(persist.mock.calls.map((call) => call[1].isAuto)).toEqual([false, true, false]);
+  });
   it('reads handshake pins privately without hydrating the public profile, and sees changed pins', async () => {
     const gunService = {
       getPrivate: jest.fn().mockResolvedValue({ knownPeople: [{ userId: 'peer', identityPub: 'first-key' }] }),
@@ -559,6 +573,40 @@ describe('WebUserService', () => {
       releaseFirst();
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(posted).toEqual(['Userabc', 'Ben Starter']);
+    } finally {
+      global.fetch = realFetch;
+      if (hadWindow) g.window = previousWindow;
+      else delete g.window;
+    }
+  });
+
+  // 2026-12-03: the API update waited for the Gun write's ~1 s acknowledgement, and was skipped
+  // when the in-memory user had no keys on it; the hub had a new name only 2.2 s after a rename.
+  it('a rename is sent to the API beside the Gun write, with the stored keys', async () => {
+    const realFetch = global.fetch;
+    const g = globalThis as unknown as { window?: unknown };
+    const hadWindow = 'window' in g;
+    const previousWindow = g.window;
+    g.window = { location: { protocol: 'http:', hostname: '127.0.0.1', port: '3001' } };
+    const posted: Array<{ stageName: string; pub?: string }> = [];
+    global.fetch = jest.fn((_url: string, init?: RequestInit) => {
+      posted.push(JSON.parse(String(init?.body ?? '{}')));
+      return Promise.resolve({ ok: true } as Response);
+    }) as unknown as typeof fetch;
+    try {
+      let ackGunWrite: () => void = () => {};
+      const gunService = {
+        put: jest.fn(() => new Promise<void>((resolve) => { ackGunWrite = resolve; })),
+        getStoredPair: jest.fn(() => pair),
+      };
+      /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+      const service = new WebUserService(gunService as any);
+      service.setCurrentUserProvider(() => ({ id: 'user-1', stageName: 'Userabc', knownPeople: [] }) as any);
+      const renaming = service.updateStageName('user-1', 'Ben Starter');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(posted.map((body) => [body.stageName, body.pub])).toEqual([['Ben Starter', pair.pub]]);
+      ackGunWrite();
+      await renaming;
     } finally {
       global.fetch = realFetch;
       if (hadWindow) g.window = previousWindow;

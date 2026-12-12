@@ -398,11 +398,13 @@ export async function launchAndroidUserViaAdb(options: LaunchAndroidUserOptions 
     ['-s', serial, 'shell', 'pm', 'grant', ANDROID_PACKAGE, 'android.permission.POST_NOTIFICATIONS'],
     { timeout: 5_000 },
   ).catch(() => undefined);
-  await execFileAsync(
-    'adb',
-    ['-s', serial, 'shell', 'am', 'force-stop', ANDROID_PACKAGE],
-    { timeout: 5_000 },
-  );
+  if (!options.keepNode) {
+    await execFileAsync(
+      'adb',
+      ['-s', serial, 'shell', 'am', 'force-stop', ANDROID_PACKAGE],
+      { timeout: 5_000 },
+    );
+  }
   await wakeAndroidScreen(serial);
   await execFileAsync('adb', [
     '-s', serial, 'shell', 'am', 'start', '-n', ANDROID_MAIN_ACTIVITY,
@@ -470,6 +472,8 @@ export type LaunchAndroidUserOptions = {
   hubGunUrl: string;
   /** Clear the package sandbox before launch. Use for isolated E2E devices only. */
   resetAppData?: boolean;
+  /** Open the app on the running node (no force-stop first): the node keeps what it did with no window. */
+  keepNode?: boolean;
   /** Keep a controlled matrix isolated from unrelated mDNS-advertised IinPublic nodes. */
   disableLanDiscovery?: boolean;
   /** Enable the fixed, loopback-only embedded-Node parity endpoint in a debug APK. */

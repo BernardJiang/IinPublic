@@ -105,6 +105,19 @@ if (Object.keys(timed).length) {
   for (const [t, v] of Object.entries(timed).sort((a, b) => b[1].ms - a[1].ms)) {
     console.log(`  ${min(v.ms).padStart(6)} ${String(v.n).padStart(5)} ${(v.ms / v.n / 1000).toFixed(1).padStart(6)}  ${t}`);
   }
+  // Mean budgets under test:all load. A new user's start grew 1.0 → 2.5 s unnoticed until
+  // 2026-12-03; this flags such a change in the run that brings it (the run's result is unaffected).
+  const STEP_BUDGET_S = {
+    '⏱ bootstrap: open app': 2.5,
+    '⏱ bootstrap: name + hub barrier': 2.0,
+    '⏱ bootstrap: place + support greeting': 0.8,
+  };
+  for (const [t, budget] of Object.entries(STEP_BUDGET_S)) {
+    const v = timed[t];
+    if (v && v.n && v.ms / v.n / 1000 > budget) {
+      console.log(`[timing] ⚠ over budget: ${t} mean ${(v.ms / v.n / 1000).toFixed(2)} s > ${budget} s (${v.n} users)`);
+    }
+  }
 }
 
 if (opt('--json')) {

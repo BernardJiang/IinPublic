@@ -13,8 +13,10 @@
  *
  * Companion doc: 43-android-starter-tags-phones.md
  */
+import { starterTagTalk } from '../../../src/shared/starter-tags';
 import { test, expect, type Page } from '@playwright/test';
 import * as fs from 'fs';
+import { execFileSync } from 'child_process';
 import * as os from 'os';
 import { bootstrapNativeWindow } from './helpers/native-app';
 import {
@@ -127,6 +129,47 @@ test.describe('Real phones: starter tags find the most similar person', () => {
     // ── 4. Contacts show the exact overlap with every other phone ─────────────
     const rowsByUser: SharedTagRow[][] = [];
     const settled: number[] = [];
+    // A pair still short a minute after deciding: name the shared tags this phone does not count,
+    // and whether a fresh tag graph has them (a stale view) or not (an exchange that did not happen).
+    const explained = new Set<string>();
+    let nodeLogsSaved = false;
+    const explainShort = async (page: (typeof pages)[number], index: number, peerId: string) => {
+      const peer = indexById.get(peerId)!;
+      const mine = new Set(LIKES[index]);
+      const want = LIKES[peer]!.filter((tag) => mine.has(tag)).map((tag) => STARTER_TAGS[tag]!.text.toLowerCase());
+      const counted = await page.evaluate((id) => (window as any).__iinpublic_sharedTagsWith?.(id) ?? null, peerId).catch(() => null) as
+        { cached: Array<{ label: string; talkIds: string[] }>; fresh: Array<{ label: string; talkIds: string[] }> } | null;
+      if (!counted) { log(`${NAMES[index]}↔${name(peerId)}: no shared-tag hook on this build`); return; }
+      // Labels may carry the tag's emoji ("🍕 Pizza"): compare the letters only.
+      const plain = (label: string) => label.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+      const has = (list: Array<{ label: string }>) => new Set(list.map((tag) => plain(tag.label)));
+      const [cached, fresh] = [has(counted.cached), has(counted.fresh)];
+      const missing = want.filter((label) => !cached.has(plain(label)));
+      if (missing.length && missing.length < want.length) {
+        // What the tag graph is built from, for each missing tag with this person: my exchange
+        // records and my incoming row (whose senders are likers too).
+        const texts = missing.map((label) => label.toLowerCase());
+        const talkIds = STARTER_TAGS.filter((tag) => texts.includes(tag.text.toLowerCase())).map((tag) => String(starterTagTalk(tag).id));
+        const state = await page.evaluate(async ({ id, texts, talkIds }) => {
+          const w = window as any;
+          const exchanges = Object.values<any>((await w.__iinpublic_exchanges?.()) ?? {});
+          const app = w.__iinpublic_app?.getApp?.() ?? w.__iinpublic_app;
+          const rows = (await app?.getLocalIncomingClustersForE2e?.()) ?? [];
+          const about = (value: any) => talkIds.includes(String(value?.talkId ?? value?.latestTalkId ?? ''))
+            || Object.keys(value?.talkIds ?? {}).some((t) => talkIds.includes(t))
+            || texts.some((text: string) => String(value?.title ?? '').toLowerCase().includes(text));
+          return {
+            exchanges: exchanges.filter((e) => e?.peerId === id && about(e)).map((e) => ({ talkId: e.talkId, outcome: e.outcome, direction: e.direction, at: e.updatedAt ?? e.at ?? e.timestamp })),
+            withPeer: exchanges.filter((e) => e?.peerId === id).length,
+            sample: exchanges.filter((e) => e?.peerId === id).slice(0, 3).map((e) => `${e.talkId}:${e.direction}:${e.outcome}`),
+            rowCount: rows.length,
+            rows: rows.filter(about).map((r: any) => ({ key: r.identityKey, senders: Object.keys(r.senders ?? {}).map((s) => s.slice(0, 8)) })),
+          };
+        }, { id: peerId, texts, talkIds }).catch((error) => ({ error: String(error).split('\n')[0] }));
+        log(`${NAMES[index]}↔${name(peerId)} state for ${texts.join(', ')} (${talkIds.join(', ')}): ${JSON.stringify(state)}`);
+      }
+      log(`${NAMES[index]}↔${name(peerId)} counts ${counted.cached.length} (fresh ${counted.fresh.length}), missing ${missing.length}: ${missing.map((label) => `"${label}"${fresh.has(plain(label)) ? ' (fresh graph has it: stale view)' : ''}`).join(', ')}${missing.length === want.length ? ` · counted labels: ${counted.cached.map((tag) => tag.label).join(', ')}` : ''}`);
+    };
     await Promise.all(pages.map(async (page, index) => {
       let rows: SharedTagRow[] = [];
       try {
@@ -139,6 +182,14 @@ test.describe('Real phones: starter tags find the most similar person', () => {
             return false;
           }
           const done = rows.length === SERIALS.length - 1 && rows.every((row) => row.shared === overlap(index, indexById.get(row.peerId)!));
+          if (!done && Date.now() - decidedAt > 60_000) {
+            for (const row of rows) {
+              const key = `${index}:${row.peerId}`;
+              if (row.shared >= overlap(index, indexById.get(row.peerId)!) || explained.has(key)) continue;
+              explained.add(key);
+              await explainShort(page, index, row.peerId);
+            }
+          }
           log(`${NAMES[index]} +${Math.round((Date.now() - decidedAt) / 1000)} s: ${ids.filter((_, j) => j !== index).map((id) => {
             const row = rows.find((r) => r.peerId === id);
             return `${name(id)} ${row?.shared ?? 0}/${overlap(index, indexById.get(id)!)}`;
@@ -148,6 +199,20 @@ test.describe('Real phones: starter tags find the most similar person', () => {
       } catch (error) {
         const want = ids.filter((_, j) => j !== index).map((id) => `${name(id)}=${overlap(index, indexById.get(id)!)}`);
         log(`${NAMES[index]} short: want ${want.join(' ')} · shows ${rows.map((row) => `${name(row.peerId)}=${row.shared}`).join(' ')}`);
+        // The node logs go with the app data at teardown: keep every phone's now (once per run).
+        if (!nodeLogsSaved) {
+          nodeLogsSaved = true;
+          const dir = process.env.STARTER_PHONES_LOG_DIR || os.tmpdir();
+          for (const [j, serial] of SERIALS.entries()) {
+            try {
+              const text = execFileSync('adb', ['-s', serial, 'exec-out', 'run-as', 'com.iinpublic.app', 'cat', 'files/node-data/node-stdio.log'], { maxBuffer: 256 * 1024 * 1024 });
+              const file = `${dir}/starter-phones-${Date.now()}-${NAMES[j]}-node.log`;
+              fs.writeFileSync(file, text);
+              log(`${NAMES[j]} node log saved: ${file}`);
+            } catch (saveError) { log(`${NAMES[j]} node log not saved: ${String(saveError).split('\n')[0]}`); }
+          }
+        }
+        for (const row of rows) if (row.shared < overlap(index, indexById.get(row.peerId)!)) await explainShort(page, index, row.peerId);
         throw error;
       }
       settled[index] = Math.round((Date.now() - decidedAt) / 1000);

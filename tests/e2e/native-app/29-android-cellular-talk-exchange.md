@@ -74,3 +74,27 @@ it. Unit tests in direct-p2p-conversation-transport.
 | P30 (AT&T), 1.0.160 | C10 on Wi-Fi | 0.20 s | 0.14 s |
 | P30 (AT&T), 1.0.158 | PH-1, also on AT&T data | 5.11 s | 2.99 s |
 | P30 (AT&T), 1.0.160 | PH-1, also on AT&T data | 0.16 s | 0.16 s |
+
+## Both phones on mobile data after the node took over the links (2026-12-09, 1.0.339–1.0.344)
+
+P30 and PH-1 SIMs (AT&T) are active again, so both phones can be on mobile data. Since D10 the
+phone's node (werift) makes the WebRTC links, not the WebView. One phone on mobile data passes
+(Talks 40 ms, match 0.7 s, DMs 6–7 s). Both on mobile data: 9 of 12 runs passed, but the first Talk
+took 2–94 s, and 3 runs never delivered it. The spec's room check was fixed first (the node's mesh
+has no room id to read), and failure logs are now written as files.
+
+Found with a new per-attempt timeout line (`[p2p] <link> connect attempt timed out …`: ICE servers,
+candidate types each way, signals sent and received, and the time of each description step):
+
+- **TURN relay ports ran out (fixed, 1.0.344).** werift uses only the first TURN address, tries
+  UDP first, and never releases an allocation on close: each failed attempt held a relay port for
+  10 minutes. The production relay has 64 ports and logged "no available ports" 2,441 times in 6
+  hours. TURN over TCP is now listed first, and the server frees a TCP allocation on close: 59 → 2–5
+  ports in use during runs.
+- **Attempts cut off while checking (fixed, 1.0.343).** werift's answer comes 2–6 s into an
+  attempt (it gathers every candidate first), so ICE was still checking at the 10 s timeout. An
+  attempt still checking with both descriptions applied now gets 15 s more, once.
+- **Still open:** with relay candidates on both sides, the answer in and the extra time given, ICE
+  can stay `checking` to the end: relay ↔ relay pairs through our coturn do not connect from werift
+  (in October the WebView's WebRTC connected the same two phones in ~1 s). Each phone also keeps
+  dialling unreachable public-hub Nearby people every 10–20 s.

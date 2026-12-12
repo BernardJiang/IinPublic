@@ -1,7 +1,7 @@
 # Attestation verifier key custody and rotation
 
 This is the production contract for the software-attestation verifier's signing key (§16.5,
-`docs/IinPublic Identity & Key Architecture TODO.md`). The private key must never enter the
+`docs/FEATURE-TODO.md`). The private key must never enter the
 repository, client bundle, shell history, logs, issue tracker, or chat. It signs
 `OfficialBuildCredential`s (short-lived, per-device, refreshed roughly daily) — a compromise here
 lets an attacker forge "official build" badges, but does not expose any user's SEA identity,

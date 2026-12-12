@@ -102,12 +102,54 @@ describe('background Talk agent core', () => {
     expect(resolveBackgroundTalkAnswers(config(), changed)).toBeNull();
   });
 
+  test('treats malformed rules from older native snapshots as unanswered', () => {
+    expect(resolveBackgroundTalkAnswers(config({ answerRules: {} as any }), body)).toBeNull();
+    const survey = { ...body, talkData: { ...talk, type: 'survey' } };
+    expect(resolveBackgroundTalkAnswers(config({ answerRules: {} as any }), survey)).toBeNull();
+  });
+
   test('uses an exact Talk template before general rules', () => {
     const answers = [{ questionId: 'q1', answerId: 'no', answerText: 'No' }];
     expect(resolveBackgroundTalkAnswers(config({
       answerRules: [],
       chatbotTemplates: { 'talk-1': { answers, talkData: talk } },
     }), body)).toEqual([{ ...answers[0], mode: 'auto' }]);
+  });
+
+  test('does not auto-answer a partial or stale template', () => {
+    const partial = [{ questionId: 'q1', answerId: 'yes', answerText: 'Yes' }];
+    const snapshot = config({ answerRules: [], chatbotTemplates: { 'talk-1': { answers: partial, talkData: talk } } });
+    expect(resolveBackgroundTalkAnswers(snapshot, body)).toBeNull();
+    expect(resolveBackgroundTalkAnswers(snapshot, { ...body, talkData: { ...talk, type: 'survey' } })).toBeNull();
+    const stale = config({ answerRules: [], chatbotTemplates: { 'talk-1': { answers: [{ questionId: 'q1', answerId: 'missing' }], talkData: talk } } });
+    expect(resolveBackgroundTalkAnswers(stale, body)).toBeNull();
+  });
+
+  test('maps a complete saved template to a copy with different question and choice ids', () => {
+    const copy = structuredClone(body);
+    (copy.talkData.questions as any[])[0].id = 'other-q1';
+    (copy.talkData.questions as any[])[0].answers[1].id = 'other-no';
+    const snapshot = config({ answerRules: [], chatbotTemplates: { 'talk-1': {
+      answers: [{ questionId: 'q1', answerId: 'no' }], talkData: talk,
+    } } });
+    expect(resolveBackgroundTalkAnswers(snapshot, copy)).toEqual([
+      { questionId: 'other-q1', answerId: 'other-no', answerText: 'No', mode: 'auto' },
+    ]);
+  });
+
+  test('does not reuse a previously saved template containing a Manual answer', () => {
+    const snapshot = config({ chatbotTemplates: { 'talk-1': {
+      answers: [{ questionId: 'q1', answerId: 'yes', mode: 'manual' }], talkData: talk,
+    } } });
+    expect(resolveBackgroundTalkAnswers(snapshot, body)).toBeNull();
+  });
+
+  test('requires separate per-Talk authorization before auto-answering a starter', () => {
+    const flagged = { ...body, talkData: { ...body.talkData, starterManualAnswers: true } };
+    const snapshot = config({ chatbotTemplates: { 'talk-1': {
+      answers: [{ questionId: 'q1', answerId: 'no', mode: 'auto' }], talkData: talk,
+    } } });
+    expect(resolveBackgroundTalkAnswers(snapshot, flagged)).toBeNull();
   });
 
   test('applies the same audience and age policy before unattended processing', () => {

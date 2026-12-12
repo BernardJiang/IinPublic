@@ -20,7 +20,7 @@ export class SharingInterests {
   /** How many interests lie strictly below each path: an ancestor carries the link to them. */
   private readonly below = new Map<string, number>();
   /** One-time leases in the order they were taken; their expiry grows in the same order. */
-  private readonly leases: Interest[] = [];
+  private readonly leases: Array<Interest | null> = [];
   private leaseHead = 0;
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -93,9 +93,12 @@ export class SharingInterests {
     const now = this.now();
     while (this.leaseHead < this.leases.length && this.leases[this.leaseHead]!.expires <= now) {
       this.remove(this.leases[this.leaseHead]!);
+      // An expired lease must not keep its chain and callback (and through it the reader's whole
+      // closure, timers included): the queue used to hold up to 1,024 of them (OPEN-125).
+      this.leases[this.leaseHead] = null;
       this.leaseHead += 1;
     }
-    if (this.leaseHead > 1024 && this.leaseHead * 2 > this.leases.length) {
+    if (this.leaseHead >= 64 && this.leaseHead * 2 > this.leases.length) {
       this.leases.splice(0, this.leaseHead);
       this.leaseHead = 0;
     }

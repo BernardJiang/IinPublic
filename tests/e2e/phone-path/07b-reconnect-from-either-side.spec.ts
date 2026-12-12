@@ -29,10 +29,9 @@ test.describe('Direct link rebuilt from either side', () => {
     await expect.poll(async () => (await currentRoomId(alice!.page)) !== '' && (await currentRoomId(alice!.page)) === (await currentRoomId(bob!.page)),
       { timeout: 60_000, message: 'Alice and Bob should share one Nearby room' }).toBe(true);
 
-    const sessionOf = (page: typeof alice.page, otherId: string) => page.evaluate((other) => {
-      const session = (window as any).__iinpublic_app?.getApp?.()?.peerMeshService?.neighbors?.get?.(other)?.session;
-      return session ? { id: String(session.secureSessionId || ''), confirmed: session.secureSessionConfirmed === true } : null;
-    }, otherId);
+    // The peer host's own view, wherever it runs (on a phone, in its node).
+    const sessionOf = (page: typeof alice.page, otherId: string) =>
+      page.evaluate((other) => (window as any).__iinpublic_peer_test?.()?.session(other) ?? null, otherId);
     const agreed = async () => {
       const [a, b] = [await sessionOf(alice!.page, bobId), await sessionOf(bob!.page, aliceId)];
       return !!a && !!b && a.confirmed && b.confirmed && a.id !== '' && a.id === b.id;
@@ -41,16 +40,8 @@ test.describe('Direct link rebuilt from either side', () => {
     await alice.page.evaluate((other) => (window as any).__iinpublic_app.getApp().peerMeshService.openPersonalLink?.(other), bobId);
     await expect.poll(agreed, { timeout: 60_000, message: 'the first link should confirm one session' }).toBe(true);
 
-    const reconnect = (page: typeof alice.page, other: string) => page.evaluate(async (peer) => {
-      const session = (window as any).__iinpublic_app.getApp().peerMeshService.neighbors.get(peer).session;
-      const started = Date.now();
-      try {
-        await session.reconnect(20_000);
-        return { ok: true, ms: Date.now() - started, initiator: session.isInitiator === true };
-      } catch (error) {
-        return { ok: false, ms: Date.now() - started, initiator: session.isInitiator === true, error: String(error) };
-      }
-    }, other);
+    const reconnect = (page: typeof alice.page, other: string) =>
+      page.evaluate((peer) => (window as any).__iinpublic_peer_test().reconnect(peer, 20_000), other);
 
     const results = [];
     for (const [page, other] of [[alice.page, bobId], [bob.page, aliceId], [alice.page, bobId], [bob.page, aliceId]] as const) {

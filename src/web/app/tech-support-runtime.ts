@@ -63,6 +63,11 @@ export class TechSupportRuntime {
     return conversationId;
   }
 
+  /**
+   * App start does not await this (2026-12-03): the support conversation is made before the first
+   * await, and saves to one conversation are queued, so only the greeting's encrypted save (~0.7 s)
+   * lands after start-up.
+   */
   async ensureBootstrap(): Promise<void> {
     const user = this.ports.currentUser();
     if (!user || this.bootstrapChecked || isTechSupportUser(user)) return;

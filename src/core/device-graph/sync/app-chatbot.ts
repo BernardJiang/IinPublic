@@ -129,6 +129,10 @@ export function createAppChatbot(options: {
      * question it reaches), whether it is a tag I passed, and whether I answered it already.
      */
     async answer(talk: Record<string, any>, opts: AppChatbotOptions & { talkId?: string } = {}): Promise<{ answers: AppChatbotAnswer[] | null; passed: boolean; answered: boolean }> {
+      // Reuse permission is separate from permission to answer this starter Talk itself.
+      if (talk.starterManualAnswers === true || talk.meta?.starterManualAnswers === true) {
+        return { answers: null, passed: false, answered: false };
+      }
       const perspective: Perspective = opts.mine ? 'author' : 'responder';
       const structure = talkStructureOf(talk);
       const view = await graph.answers.chatbotView(structure, perspective, await viewOptionsFor(talk, perspective, opts.locationConsent === true));

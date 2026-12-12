@@ -22,35 +22,44 @@ SHOTS="$HOME/Downloads/twelve-testers-screenshots/$(date +%Y-%m-%d)"
 #                                          ttfull (Twelve Testers, full-screen app: screenshot the
 #                                          recent-apps view, which shows the clock)
 APPS="
-com.veamcast.mobile|Veamcast|1210|-
-com.toptierapps.dawwara|Jamiyatna (Gam3eyna)|1210|-
-com.simbadscout|SIMBAD Scout|1210|-
-com.arenaforgepro.game|Arena Forge Pro|1210|-
-com.toptierapps.kidsdeen|My Salah & Quran|1210|-
-com.bygameworks.snowbump|SnowBump 3D|1211|-
-com.josha.runedex|Runedex|1211|-
-com.drivermoney.app|Driver Money|1211|-
-com.bankometrik.app|Bankometrik|1211|-
-lt.meknaro.app|MEKNARO|1211|-
-com.iconmingo.app|Iconmingo|1211|-
-com.tutustudio.stickerfactory|TUTU Sticker Workshop|1211|-
-com.fidovasoft.wagdoku|Wagdoku|1211|-
-com.fidovasoft.rillbloom|Rillbloom|1211|-
-com.gencoglugames.swordandforge|Sword & Forge|1211|-
-com.boomhubs.boom|BOOM|1211|-
-net.azprojs.vayadilema|Duda Inútil|1211|-
-com.programadorweb.gramacrucis|GramaCrucis|1211|-
-com.karayolyardim.karayolyardim_mobile|Kara Yol Yardım|1213|-
+com.veamcast.mobile|Veamcast|1214|-
+com.toptierapps.dawwara|Jamiyatna (Gam3eyna)|1214|-
+com.simbadscout|SIMBAD Scout|1203|-
+com.arenaforgepro.game|Arena Forge Pro|1203|-
+com.toptierapps.kidsdeen|My Salah & Quran|1214|-
+com.bygameworks.snowbump|SnowBump 3D|1214|-
+com.josha.runedex|Runedex|1216|-
+com.drivermoney.app|Driver Money|1203|-
+com.bankometrik.app|Bankometrik|1203|-
+lt.meknaro.app|MEKNARO|1203|-
+com.iconmingo.app|Iconmingo|1203|-
+com.tutustudio.stickerfactory|TUTU Sticker Workshop|1214|-
+com.fidovasoft.wagdoku|Wagdoku|1203|-
+com.fidovasoft.rillbloom|Rillbloom|1203|-
+com.gencoglugames.swordandforge|Sword & Forge|1214|-
+com.boomhubs.boom|BOOM|1214|-
+net.azprojs.vayadilema|Duda Inútil|1214|-
+com.programadorweb.gramacrucis|GramaCrucis|1203|-
+com.karayolyardim.karayolyardim_mobile|Kara Yol Yardım|1203|-
 app.fiftybar|50Bar|1215|-
 com.questorch.chasechess|ChaseChess|1216|-
+com.bygameworks.kingdomdefense|Kalesar: Castle Defense|1217|-
 com.sepindar.sepindar_app|SEPINDAR|1215|-
+com.decon.game|Decon|1221|-
+com.braintraining.game|Brain Training|1221|-
+com.match3reflect.game|Reflect|1221|-
+com.technoget.wickwatchfair|Wickwatch Fair Fun|1223|-
+com.codenaud.temposudoku|Tempo Sudoku|1223|-
+com.canegil.nebeviyasam|Nebevi|1224|-
 com.iinpublic.app|IinPublic (ours)|1231|-
 io.github.andyly00.korzina|Korzina|1215|tt
 ua.org.mayakinfo.app|Mayak|1215|tt
 com.groovydrop.neptune|N.E.P. Tune|1215|tt
 in.opsetu.preview|Preview App|1214|tt
 app.dancefeed.mobile|Dance Feed|1215|tt
+com.parishportal.app|Parish Portal|1218|tt
 de.equbs.microbe|Microbe Arena|1215|ttfull
+com.assildev.littlecolorworld|Little Color World|1221|tt
 "
 
 if ! adb -s "$SERIAL" get-state >/dev/null 2>&1; then

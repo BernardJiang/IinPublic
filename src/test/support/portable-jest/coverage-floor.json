@@ -1,5 +1,5 @@
 {
   "comment": "Minimum portable unit coverage on phones (scripts/run-portable-jest-host.mjs fails below it). Lower it only on purpose, in the same change that drops the tests; raise it when coverage grows.",
-  "files": 189,
-  "tests": 1745
+  "files": 200,
+  "tests": 1866
 }

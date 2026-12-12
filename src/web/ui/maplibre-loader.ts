@@ -3,6 +3,29 @@ type MapLibre = typeof import('maplibre-gl');
 
 let mapLibrePromise: Promise<MapLibre> | undefined;
 
+/**
+ * Arabic, Hebrew and other right-to-left labels need MapLibre's RTL text plugin: without it
+ * the map draws their letters left to right and unjoined (reported on the Arabic map by a
+ * closed-test tester, 2026-12-08). The plugin ships with the app (no CDN, works offline) as a
+ * `.mjs` asset, which the worker imports instead of eval'ing (CSP). `lazy` loads it only once
+ * a tile actually has RTL text.
+ */
+export function rtlTextPluginUrl(): string {
+  return new URL(
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    require('mapbox-gl-rtl-text-plugin?maplibreRtlAsset') as string,
+    window.location.href,
+  ).toString();
+}
+
+function registerRtlTextPlugin(maplibre: MapLibre): void {
+  if (maplibre.getRTLTextPluginStatus() !== 'unavailable') return;
+  maplibre.setRTLTextPlugin(rtlTextPluginUrl(), true).catch((error: unknown) => {
+    // Labels stay readable left to right; the map itself must not fail over this.
+    console.warn('[map] RTL text plugin failed to load', error);
+  });
+}
+
 export function loadMapLibre(): Promise<MapLibre> {
   if (!mapLibrePromise) {
     mapLibrePromise = Promise.all([
@@ -29,6 +52,7 @@ export function loadMapLibre(): Promise<MapLibre> {
           throw new Error('MapLibre worker assets must be emitted as siblings');
         }
         maplibre.setWorkerUrl(workerUrl.toString());
+        registerRtlTextPlugin(maplibre);
         // docs/TODO.md "smaller independent work": registering the `pmtiles://` protocol
         // is a no-op unless a style/source actually references it, so this is safe to do
         // unconditionally rather than gating it on a config flag. It's what makes

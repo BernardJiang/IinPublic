@@ -22,7 +22,7 @@ import { createMyTalksBodies } from './device-graph/sync/my-talks-bodies';
 import { createIncomingList } from './device-graph/sync/incoming-list';
 import { createAppChatbot } from './device-graph/sync/app-chatbot';
 import type { GraphCrypto } from './device-graph/sync/graph-sync';
-import { exchangeAtoms, planOffer, type OfferPlan } from './device-graph/exchanged';
+import { exchangeAtoms, planOffer, type OfferPlan, type OutcomeRecord } from './device-graph/exchanged';
 import { redactEvent } from './device-graph/redact';
 import { linkSoul } from './device-graph/node-store';
 import { getKeyedMany, readKeyed } from './device-graph/keyed-buckets';
@@ -101,6 +101,15 @@ const OFFER_MANY_CONCURRENCY = 3;
  */
 const LEAVES_STORE_UNTOUCHED = new Set<string>(['delivery.get', 'deviceGraph.setLocation']);
 
+/**
+ * Also kept fresh, but only by a host that reports writes reaching storage by other paths
+ * (`storeTouched`): the app's first requests are the capability probe and the durable adapters'
+ * claim of pending work. Ending the fresh state on them made every new web user's start-up
+ * snapshots wait ~1.5 s for records that were never written (2026-12-03). A host without
+ * `storeTouched` (the phone node) still ends it there.
+ */
+const LEAVES_WATCHED_STORE_UNTOUCHED = new Set<string>(['core.capabilities', 'domain.pending']);
+
 export function createCoreHandler(store: GraphStore, options: {
   freshDevice?: boolean;
   /** True once anything reached the store by another path than this handler (a host's Gun put). */
@@ -177,8 +186,11 @@ export function createCoreHandler(store: GraphStore, options: {
       if (request.name === 'private.keys') return [];
       // Nothing retired to erase in an empty store; the app sends this at start-up (OPEN-121).
       if (request.name === 'collection.eraseRetired') return { erased: 0 };
+      const watched = Boolean(options.storeTouched);
+      // No durable work is pending in an empty store.
+      if (watched && request.name === 'domain.pending') return [];
       // Any other request may write: storage holds something now.
-      if (!LEAVES_STORE_UNTOUCHED.has(request.name)) fresh = false;
+      if (!LEAVES_STORE_UNTOUCHED.has(request.name) && !(watched && LEAVES_WATCHED_STORE_UNTOUCHED.has(request.name))) fresh = false;
     }
     switch (request.name) {
       case 'core.capabilities':
@@ -321,11 +333,15 @@ export function createCoreHandler(store: GraphStore, options: {
         for (const { omit, recipients } of groups.values()) {
           // Recorded once the offers are in the log; inside a `graph.offerMany` that is after the
           // whole batch is queued (`offerManyRunning`), so this request does not wait for it.
+          let planned: string[] = [];
           offered += await sync.offerTalk(talkId, recipients, { ...(request.context ?? {}), ...(omit.length ? { omit } : {}) }, {
             detach: offerManyRunning > 0,
-            afterWritten: () => Promise.all(recipients.map((recipient) => exchange.recordOffer(recipient, talkId, current.versionId, atoms, omit))),
+            onPlanned: (fresh) => { planned = fresh; },
+            afterWritten: (fresh) => Promise.all(fresh.map((recipient) => exchange.recordOffer(recipient, talkId, current.versionId, atoms, omit))),
           });
+          const actual = new Set(planned);
           for (const recipient of recipients) {
+            if (!actual.has(recipient)) { skipped[recipient] = 'sent'; continue; }
             sent.push(recipient);
             if (omit.length) omitted[recipient] = omit;
           }
@@ -350,6 +366,7 @@ export function createCoreHandler(store: GraphStore, options: {
       case 'graph.recordOutcome':
         if (!graph.graph) return { ok: false };
         await graph.graph.exchange.setOutcome(request.talkId, request.responderId, request.record);
+        await graph.host?.answerDecided(request.talkId, request.responderId, request.record.responseId).catch(() => undefined);
         return { ok: true };
       case 'graph.outcome':
         return graph.graph ? (await graph.graph.exchange.outcome(request.talkId, request.responderId)) ?? null : null;
@@ -358,6 +375,21 @@ export function createCoreHandler(store: GraphStore, options: {
         const exchange = graph.graph.exchange;
         return Object.fromEntries(await Promise.all(request.talkIds.map(async (talkId) => [talkId, await exchange.outcomes(talkId)] as const)));
       }
+      case 'graph.outcomeRecords': {
+        if (!graph.graph) return {};
+        const exchange = graph.graph.exchange;
+        const result: Record<string, Record<string, OutcomeRecord>> = {};
+        let remaining = 200;
+        for (const talkId of request.talkIds) {
+          if (remaining <= 0) break;
+          const records = await exchange.outcomeRecords(talkId, remaining);
+          result[talkId] = records;
+          remaining -= Object.keys(records).length;
+        }
+        return result;
+      }
+      case 'graph.outcomeRecordsFor':
+        return graph.graph ? graph.graph.exchange.outcomeRecordsFor(request.talkId, request.responderIds) : {};
       case 'graph.respondedTo':
         return graph.graph ? graph.graph.exchange.respondedTo(request.talkId) : {};
       case 'graph.deletedAt':
@@ -443,10 +475,13 @@ export function createCoreHandler(store: GraphStore, options: {
         if (!sync || !graph.graph) return { ok: false };
         const arrived = await graph.graph.arrivals.read(request.talkId);
         await sync.sendDecline(request.from, request.talkId, arrived?.versionId);
+        await incoming?.decline(request.talkId, request.from);
         return { ok: true };
       }
       case 'graph.incoming':
         return incoming ? incoming.rows() : [];
+      case 'graph.undecided':
+        return incoming ? incoming.undecided(request.limit) : [];
       case 'graph.talkBody': {
         if (!graph.graph) return null;
         let own = graph.ownTalks ? await graph.ownTalks.graphTalkId(request.talkId) : undefined;
@@ -485,6 +520,10 @@ export function createCoreHandler(store: GraphStore, options: {
         return { ok: chatbot ? await chatbot.pass(request.talk, request.passed) : false };
       case 'graph.answerHistory':
         return graph.appAnswers ? graph.appAnswers.history(request.months ? { months: request.months } : {}) : [];
+      case 'graph.recentAnswerHistory':
+        return graph.appAnswers ? graph.appAnswers.recentHistory(request) : { records: [], coverage: 'partial' };
+      case 'graph.backfillRecentAnswerHistory':
+        return graph.appAnswers ? graph.appAnswers.backfillRecentHistory(request.restart === true) : { done: false, missing: 0, scanned: 0 };
       case 'private.get':
         return privates.getPrivate(request.key);
       case 'private.put':
@@ -514,9 +553,13 @@ export function createCoreHandler(store: GraphStore, options: {
     const started = Date.now();
     const done = () => {
       const ms = Date.now() - started;
-      const row = timings.get(request.name) ?? { count: 0, total: 0, max: 0 };
+      // The busiest writes, by what they write: which collection, which private key's first part.
+      const name = request.name === 'collection.upsert' ? `${request.name}:${request.collection}`
+        : request.name === 'private.put' ? `${request.name}:${decodeURIComponent(request.key).split('/')[0]}`
+          : request.name;
+      const row = timings.get(name) ?? { count: 0, total: 0, max: 0 };
       row.count += 1; row.total += ms; row.max = Math.max(row.max, ms);
-      timings.set(request.name, row);
+      timings.set(name, row);
       timingsTimer ??= setTimeout(() => {
         timingsTimer = undefined;
         const rows = [...timings].sort((a, b) => b[1].total - a[1].total).slice(0, 12)

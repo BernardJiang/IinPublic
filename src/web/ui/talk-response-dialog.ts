@@ -285,7 +285,7 @@ function scrollToTargetQuestion(modal: HTMLElement, options: TalkResponseDialogO
 export function showTalkResponseDialog(options: TalkResponseDialogOptions): void {
   const { talk } = options;
   const text = (key: UiTranslationKey, fallback: string): string => options.text?.(key) || fallback;
-  const skipAutoAnswer = options.skipAutoAnswer ?? false;
+  const skipAutoAnswer = talk.starterManualAnswers === true || options.skipAutoAnswer === true;
   const isTalkSuperseded = options.isTalkSuperseded ?? false;
   const senderName = options.senderName ?? '';
   const canIgnore = options.canIgnore ?? true;
@@ -314,7 +314,7 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
     }
     const matchAnswer = q.answers.find((a: any) => a.isMatch);
     const ignoreAnswer = q.answers.find((a: any) => a.isIgnore);
-    const savedTagPreference = options.resolveAnswerPreferenceForTalkQuestion(talk, 0, [], q, talk.id);
+    const savedTagPreference = talk.starterManualAnswers === true ? null : options.resolveAnswerPreferenceForTalkQuestion(talk, 0, [], q, talk.id);
     const isSavedMatch =
       !!savedTagPreference &&
       !!matchAnswer &&
@@ -336,6 +336,7 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
             <input type="checkbox" id="tag-match-checkbox" class="tag-match-checkbox" ${isSavedMatch ? 'checked' : ''}>
             <span>${text('responseInterested', "Match (I'm interested)")}</span>
           </label>
+          ${talk.starterManualAnswers === true ? `<label style="display:flex;align-items:center;gap:8px;margin-top:12px;"><input type="checkbox" id="starter-tag-auto-opt-in">${text('responseStarterAutoOptIn', 'Allow the chatbot to reuse this answer')}</label>` : ''}
           <div class="modal-actions">
             <button type="button" class="btn primary-btn" id="tag-submit-response">${text('responseSubmit', 'Submit')}</button>
           </div>
@@ -369,10 +370,14 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
       if (!answer) {
         options.completeTalk(talk, [], 'mismatch');
       } else {
+        const answerMode = talk.starterManualAnswers === true && !(modal.querySelector('#starter-tag-auto-opt-in') as HTMLInputElement | null)?.checked ? 'manual' : 'auto';
         const selected: ResponseDraft['answers'][number] = {
           questionId: q.id,
           answerId: answer.id,
           answerText: answer.text || (checked ? 'Match.' : 'Ignore.'),
+          // The existing tag checkbox records an Auto preference; carry that explicit mode
+          // into completion so the background template follows the same choice.
+          mode: answerMode,
         };
         answers.push(selected);
         const contextHash = options.saveAnswerPreference(
@@ -382,7 +387,7 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
           answer.id,
           answer.text || (checked ? 'Match.' : 'Ignore.'),
           answers,
-          'auto',
+          answerMode,
         );
         selected.contextHash = contextHash;
         if (checked && matchAnswer) {

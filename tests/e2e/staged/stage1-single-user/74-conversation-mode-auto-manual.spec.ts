@@ -126,6 +126,7 @@ test.describe('Conversation modes — manual answers are never auto-reused (spec
 
     // §7.6: the manual (Just once) answer is never reused by the chatbot.
     expect(await readReusedMemory(p)).not.toContain('salsa dancing on tuesdays');
+    expect(await p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.uiManager?.getChatbotTemplate?.('e2e-mode-m1') ?? null)).toBeNull();
 
     // A different talk with the SAME question (auto-answer allowed) must render the
     // bare question for the user — no review screen, no pre-filled choice — instead
@@ -156,6 +157,7 @@ test.describe('Conversation modes — manual answers are never auto-reused (spec
 
     // The auto answer is one the chatbot reuses.
     await expect.poll(() => readReusedMemory(p)).toContain('midnight astronomy walk');
+    await expect.poll(() => p.evaluate(() => !!(window as any).__iinpublic_app?.getApp?.()?.uiManager?.getChatbotTemplate?.('e2e-mode-a1'))).toBe(true);
 
     // A different talk with the same question auto-applies: the dialog opens in the
     // REVIEW state with the remembered answer pre-filled (rather than asking the

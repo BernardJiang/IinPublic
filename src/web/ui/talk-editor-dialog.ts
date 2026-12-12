@@ -102,6 +102,8 @@ type TalkEditorDialogOptions = {
    *  editing, copying, or already on a picked template): closes this blank editor and opens the
    *  template picker (`showTalkTemplatePicker`, ui-manager.ts). */
   onBrowseTemplates?: () => void;
+  /** Only a newly selected starter template defaults to Broadcast Off. */
+  startBroadcastOff?: boolean;
   previewCollectors: TalkPreviewCollectors;
   text?: (key: UiTranslationKey) => string;
   /** docs/TODO.md §DD: fetches this device's own locally-published bytes for an `.ipfs-attachment`
@@ -154,7 +156,7 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
           </div>
           <button type="button" class="close-button talk-editor-close" id="close-talk-editor-btn" aria-label="${text('close', 'Close')}">&times;</button>
         </div>
-        <form id="talk-editor-form" class="talk-editor-form" data-editing-talk-id="${isOwnedEdit ? existingTalk.id : ''}" data-revise-source-talk="${!isOwnedEdit && existingTalk?.id ? options.escapeHtml(JSON.stringify(existingTalk)) : ''}">
+        <form id="talk-editor-form" class="talk-editor-form" data-starter-template="${options.startBroadcastOff ? 'true' : 'false'}" data-editing-talk-id="${isOwnedEdit ? existingTalk.id : ''}" data-revise-source-talk="${!isOwnedEdit && existingTalk?.id ? options.escapeHtml(JSON.stringify(existingTalk)) : ''}">
           <p class="talk-editor-description">${text('editorDescription', 'Build a branching conversation flow - each answer can lead to a different question')}</p>
           ${!existingTalk ? `
           <div class="form-group">
@@ -288,7 +290,7 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
           </div>
           <div class="form-group" id="talk-send-chatroom-group" style="display: ${isEdit ? 'none' : 'block'};">
             <label class="talk-send-chatroom-label" style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
-              <input type="checkbox" id="talk-send-to-chatroom" checked aria-label="Public">
+              <input type="checkbox" id="talk-send-to-chatroom" ${options.startBroadcastOff ? '' : 'checked'} aria-label="Public">
               <span>${text('editorSendChatroom', 'Public — exchanged automatically with people nearby')}</span>
             </label>
           </div>

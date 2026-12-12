@@ -1,5 +1,5 @@
 /**
- * The Place journey (docs/testing/journey-coverage.md, J-PLACE-01..07), written once: phone-path/01
+ * The Place journey (docs/testing/journey-coverage.md, J-PLACE-01..07 and J-MAP-01's tap), written once: phone-path/01
  * runs it with two phone nodes and a plain web user, staged/stage2/99 with three web users on one
  * hub. Each step is checked on the OTHER user's screen or in the hub's own data, never only on the
  * screen of the person who acted.
@@ -70,8 +70,17 @@ export async function placeJourney({ request, hubUrl, creator, finder, openLateV
   await waitForRoomRow(late, placeId);
   await expectMapMarker(late, placeId);
 
-  // J-PLACE-07: the empty Place can be entered again.
+  // J-MAP-01: tapping the Place on the map opens it (a real click: the marker must be hittable,
+  // not covered by the map's own layers). Checked in the hub's data and, below, on the finder's.
+  const lateId = await userId(late);
+  await late.locator(`.chatroom-map-marker[data-chatroom-id="${placeId}"]`).click({ timeout: 10_000 });
+  await expect.poll(() => currentRoomId(late), { timeout: 30_000, message: 'tapping the map marker did not open the Place' }).toBe(placeId);
+  await expect.poll(() => hubRoomMembers(request, placeId, hubUrl), { timeout: 30_000, message: 'hub never saw the map visitor in the Place' })
+    .toContain(lateId);
+
+  // J-PLACE-07: the Place can be entered again; the finder sees who came in from the map.
   await enterRoomFromList(finder, placeId);
   expect(await currentRoomId(finder)).toBe(placeId);
+  await expect(memberItem(finder, lateId)).toBeAttached({ timeout: 30_000 });
   return placeId;
 }

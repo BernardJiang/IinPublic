@@ -91,6 +91,60 @@ describe('ChatbotReplyEffects', () => {
     expect(host.recordAnswer).toHaveBeenCalledWith(params, answers, 'mismatch');
   });
 
+  it.each(['rejected', 'incomplete'] as const)('keeps an answer retryable when submission is %s', async (failure) => {
+    const host = ports({
+      submitAnswer: failure === 'rejected'
+        ? jest.fn(async () => { throw new Error('unavailable'); })
+        : jest.fn(async () => false),
+    });
+    const effects = new ChatbotReplyEffects(host);
+    // A throw (a storage stall) is tried again later; a refusal is not.
+    await expect(effects.reply(params)).resolves.toBe(failure === 'rejected' ? 'waiting' : 'failed');
+    expect(effects.isHandled(params.talkId, params.authorId, params.talkData)).toBe(false);
+    expect(host.recordAnswer).not.toHaveBeenCalled();
+    expect(host.schedule).toHaveBeenCalledTimes(failure === 'rejected' ? 1 : 0);
+  });
+
+  it('answers on a later try after a submission threw in a storage stall', async () => {
+    const scheduled: Array<{ task: () => void; delayMs: number }> = [];
+    let calls = 0;
+    const host = ports({
+      submitAnswer: jest.fn(async () => { calls += 1; if (calls < 3) throw new Error('storage did not answer'); }),
+      schedule: jest.fn((task, delayMs) => { scheduled.push({ task, delayMs }); }),
+    });
+    const effects = new ChatbotReplyEffects(host, { failureDelaysMs: [10, 20, 30] });
+
+    await expect(effects.reply(params)).resolves.toBe('waiting');
+    expect(scheduled.map((s) => s.delayMs)).toEqual([10]);
+    scheduled[0]!.task();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(scheduled.map((s) => s.delayMs)).toEqual([10, 20]);
+    scheduled[1]!.task();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(host.submitAnswer).toHaveBeenCalledTimes(3);
+    expect(host.recordAnswer).toHaveBeenCalledTimes(1);
+    expect(effects.isHandled(params.talkId, params.authorId, params.talkData)).toBe(true);
+    expect(scheduled).toHaveLength(2);
+  });
+
+  it('gives up after the last retry delay and says so', async () => {
+    const scheduled: Array<() => void> = [];
+    const host = ports({
+      submitAnswer: jest.fn(async () => { throw new Error('storage did not answer'); }),
+      schedule: jest.fn((task) => { scheduled.push(task); }),
+    });
+    const effects = new ChatbotReplyEffects(host, { failureDelaysMs: [10, 20] });
+
+    await expect(effects.reply(params)).resolves.toBe('waiting');
+    scheduled[0]!();
+    await new Promise((resolve) => setImmediate(resolve));
+    scheduled[1]!();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(host.submitAnswer).toHaveBeenCalledTimes(3);
+    expect(scheduled).toHaveLength(2);
+    expect(host.onEvent).toHaveBeenLastCalledWith({ type: 'gave-up', talkId: 'talk-1', authorId: 'author-1', tries: 3 });
+  });
+
   it('answers matching starter-tag senders from live host rows', async () => {
     const starter = { type: 'tag', tag: 'cats', questions: [{ id: 'q1', text: 'Cats?' }] };
     const identityKey = buildTalkIdentityKey(starter);

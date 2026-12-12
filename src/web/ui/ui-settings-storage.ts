@@ -2,6 +2,7 @@ import { computeTalkIdFromTalkData } from '../../shared/cid';
 import type { UiLanguage } from './ui-translations';
 import { chatbotTemplatesView } from '../services/core-views';
 import { settingsStorage } from '../services/core-storage';
+import { canSaveAutomaticTemplate, containsManualTemplateAnswer } from '../../shared/answer-reuse-policy';
 
 export type ChatbotTemplate = {
   answers: any[];
@@ -149,15 +150,18 @@ export function setHasSeenActionableGuide(seen: boolean): void {
 }
 
 export function getChatbotTemplate(talkId: string): ChatbotTemplate | null {
-  return chatbotTemplatesView.get(talkId) || null;
+  const template = chatbotTemplatesView.get(talkId);
+  return template && !containsManualTemplateAnswer(template.answers) ? template : null;
 }
 
 /** Every template, by Talk id (the native background sync takes them all). */
 export function getChatbotTemplates(): Record<string, ChatbotTemplate> {
-  return chatbotTemplatesView.all();
+  return Object.fromEntries(Object.entries(chatbotTemplatesView.all())
+    .filter(([, template]) => template && !containsManualTemplateAnswer(template.answers)));
 }
 
 export function saveChatbotTemplate(talkId: string, data: ChatbotTemplate): void {
+  if (!canSaveAutomaticTemplate(data.answers)) return;
   // Kept in the device core (OPEN-91 P3); also under the Talk's content id, which a re-broadcast keeps.
   const contentId = computeTalkIdFromTalkData(data.talkData);
   chatbotTemplatesView.set({ [talkId]: data, ...(contentId && contentId !== talkId ? { [contentId]: data } : {}) });

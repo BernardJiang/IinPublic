@@ -147,6 +147,8 @@ export async function unlinkWhileAway(
 export async function eraseRetiredDevice(page: Page): Promise<{ before: string; after: string }> {
   const before = await devicePub(page);
   expect(before).not.toBe('');
+  const myTalkIds = (): Promise<string[]> => page.evaluate(() => Object.keys(((window as any).__iinpublic_collection?.('myTalks') ?? {})));
+  const oldTalks = await myTalkIds();
   const close = page.locator('[data-testid="linked-devices-close"]');
   if (await close.isVisible().catch(() => false)) {
     await close.click();
@@ -164,5 +166,10 @@ export async function eraseRetiredDevice(page: Page): Promise<{ before: string; 
   await expect.poll(() => devicePub(page).catch(() => ''), { timeout: 60_000, message: 'no identity after the erase' }).not.toBe('');
   const after = await devicePub(page);
   expect(after, 'the erased device kept its old identity').not.toBe(before);
+  // Nothing of the old person is left on the device: on a phone the core's store is the node's
+  // disk, not the WebView's storage the erase clears (2026-12-03).
+  await page.waitForTimeout(3_000);
+  const left = (await myTalkIds()).filter((id) => oldTalks.includes(id));
+  expect(left, 'the erased device still lists the old person\'s Talks').toEqual([]);
   return { before, after };
 }

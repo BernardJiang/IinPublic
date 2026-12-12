@@ -169,9 +169,26 @@ export class ProtocolManifestController {
     return null;
   }
 
-  async acceptManifestSuffix(
+  /** Accepts run one at a time: see acceptManifestSuffix. */
+  private accepting: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Verify a suffix against the current state and append it. Calls are queued: two neighbors
+   * offering the same chain at once each verified against the old state and both appended it
+   * (archive [m2, m3, m2, m3]) once signature checks really awaited WebCrypto (Node 24 on phones).
+   */
+  acceptManifestSuffix(
     manifests: readonly SignedProtocolManifest[],
     now: Date = new Date(),
+  ): Promise<ProtocolManifestChainResult> {
+    const run = this.accepting.then(() => this.acceptManifestSuffixNow(manifests, now));
+    this.accepting = run.catch(() => undefined);
+    return run;
+  }
+
+  private async acceptManifestSuffixNow(
+    manifests: readonly SignedProtocolManifest[],
+    now: Date,
   ): Promise<ProtocolManifestChainResult> {
     const result = await verifyProtocolManifestChain({
       state: this.state,

@@ -41,7 +41,14 @@ export const TALK_SEND_WEEKLY = 7 * TALK_SEND_DAILY;
 
 export type ExchangeAtom = { atom: string; /** The tag's key in a trimmed offer (`omit`). */ omitKey?: string };
 export type Outcome = 'matched' | 'ignored';
-export type OutcomeRecord = { outcome: Outcome; version: number; responseId: string; respondedAt: string };
+export type OutcomeRecord = {
+  outcome: Outcome;
+  version: number;
+  responseId: string;
+  /** Local observation time, separate from the peer-provided response time. */
+  receivedAt?: string;
+  respondedAt: string;
+};
 
 /** One recipient's part of an offer. */
 export type OfferPlan =
@@ -234,7 +241,7 @@ export function createExchangeIndex(store: NodeStore, options: { prefix?: string
     /** They deleted their answer to my Talk: how I decided it goes too. */
     async clearOutcome(talkId: string, responder: string): Promise<void> {
       await Promise.all([
-        store.put(outcomeSoul(talkId, responder), { outcome: null, version: null, responseId: null, respondedAt: null }),
+        store.put(outcomeSoul(talkId, responder), { outcome: null, version: null, responseId: null, respondedAt: null, receivedAt: null }),
         putKeyed(store, souls.index(`outcome/${talkId}`), { [key(responder)]: null }),
       ]);
     },
@@ -276,8 +283,14 @@ export function createExchangeIndex(store: NodeStore, options: { prefix?: string
     },
 
     async setOutcome(talkId: string, responder: string, record: OutcomeRecord): Promise<void> {
+      const previous = await readRecord(outcomeSoul(talkId, responder));
+      // A legacy scan lacks a response identity and observation time; it cannot safely replace
+      // a response already accepted through the identified live path.
+      if (previous?.receivedAt && !record.receivedAt) return;
+      const sameResponse = previous && previous.responseId === record.responseId && previous.version === record.version;
+      const saved = { ...record, receivedAt: sameResponse ? previous.receivedAt ?? null : record.receivedAt ?? null };
       await Promise.all([
-        store.put(outcomeSoul(talkId, responder), { ...record }),
+        store.put(outcomeSoul(talkId, responder), { ...saved }),
         putKeyed(store, souls.index(`outcome/${talkId}`), { [key(responder)]: record.outcome }),
       ]);
     },
@@ -286,6 +299,23 @@ export function createExchangeIndex(store: NodeStore, options: { prefix?: string
     async outcomes(talkId: string): Promise<Record<string, Outcome>> {
       const node = await readKeyed(store, souls.index(`outcome/${talkId}`));
       return Object.fromEntries(Object.entries(node).filter(([, v]) => v === 'matched' || v === 'ignored').map(([k, v]) => [decodeURIComponent(k), v as Outcome]));
+    },
+
+    /** A bounded sample of current response records from the device's private Gun indexes. */
+    async outcomeRecords(talkId: string, limit = 200): Promise<Record<string, OutcomeRecord>> {
+      const node = await readKeyed(store, souls.index(`outcome/${talkId}`));
+      const responders = Object.entries(node)
+        .filter(([, value]) => value === 'matched' || value === 'ignored')
+        .map(([id]) => decodeURIComponent(id)).sort().slice(0, Math.max(0, Math.min(200, Math.floor(limit))));
+      const records = await Promise.all(responders.map(async (id) => [id, await readRecord(outcomeSoul(talkId, id))] as const));
+      return Object.fromEntries(records.filter((entry): entry is readonly [string, OutcomeRecord] => !!entry[1]));
+    },
+
+    /** Read a bounded batch from the responder IDs already obtained from the outcome index. */
+    async outcomeRecordsFor(talkId: string, responderIds: string[]): Promise<Record<string, OutcomeRecord>> {
+      const ids = [...new Set(responderIds.filter((id) => typeof id === 'string' && id))].slice(0, 100);
+      const records = await Promise.all(ids.map(async (id) => [id, await readRecord(outcomeSoul(talkId, id))] as const));
+      return Object.fromEntries(records.filter((entry): entry is readonly [string, OutcomeRecord] => !!entry[1]));
     },
 
     /** My latest answer to their Talk. */
@@ -315,7 +345,7 @@ export function createExchangeIndex(store: NodeStore, options: { prefix?: string
   async function readRecord(soul: string): Promise<OutcomeRecord | undefined> {
     const node = await store.get(soul);
     if (!node || (node.outcome !== 'matched' && node.outcome !== 'ignored')) return undefined;
-    return { outcome: node.outcome, version: Number(node.version ?? 0), responseId: String(node.responseId ?? ''), respondedAt: String(node.respondedAt ?? '') };
+    return { outcome: node.outcome, version: Number(node.version ?? 0), responseId: String(node.responseId ?? ''), respondedAt: String(node.respondedAt ?? ''), ...(typeof node.receivedAt === 'string' ? { receivedAt: node.receivedAt } : {}) };
   }
 }
 

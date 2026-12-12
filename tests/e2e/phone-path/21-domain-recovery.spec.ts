@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { closeUsers, openUser, resetPhonePath, startPhoneNode, type JourneyUser, type SpecPhoneNode } from './phone-path-helpers';
 import { PHONE_PATH_PORTS, PHONE_PATH_SPEC_PORTS } from './phone-path-ports';
 import type { CoreRequester } from '../../../src/web/services/node-core-link';
-import { capabilityRecoveryJourney, expectMailboxRecoveryAfterLostReceipt, expectTalkAndNearbyRecoveryAfterLostReceipt } from '../helpers/durable-recovery';
+import { capabilityRecoveryJourney, expectLiveNearbyStopRecovery, expectMailboxRecoveryAfterLostReceipt, expectTalkAndNearbyRecoveryAfterLostReceipt } from '../helpers/durable-recovery';
 
 const core = (page: Page, request: object) => page.evaluate((value) => {
   const app = (window as any).__iinpublic_app?.getApp?.();
@@ -76,4 +76,15 @@ test('an embedded node recovers leases, capability probes and lost effect receip
     await phone?.stop();
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
+});
+
+test('an embedded node supports local stop recovery when another page wants Nearby running', async ({ browser, request }) => {
+  test.setTimeout(180_000);
+  await resetPhonePath(request);
+  let user: JourneyUser | undefined;
+  try {
+    user = await openUser(browser, 'NearbyRecovery', 'phoneA');
+    await user.page.evaluate(() => (window as any).__iinpublic_app.getApp().deviceGraphRuntime.stop());
+    await expectLiveNearbyStopRecovery(((value: any) => core(user!.page, value)) as CoreRequester);
+  } finally { await closeUsers(user); }
 });

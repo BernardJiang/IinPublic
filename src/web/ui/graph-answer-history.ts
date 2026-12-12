@@ -7,6 +7,7 @@ import { checkIfMatch } from '../../shared/talk-engine';
 import type { TypedAnswerValue } from '../../shared/typed-preference-store';
 import { buildFlatAnswerHistoryRecord, type FlatAnswerHistoryRecord } from './answer-history-records';
 import { coalesced } from '../services/coalesced-refresh';
+import type { CoreRequester } from '../services/node-core-link';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -28,11 +29,115 @@ let byTalk = new Map<string, FlatAnswerHistoryRecord>();
 let bodies = new Map<string, Record<string, any>>();
 let signature = '';
 let revision = 0;
+let sourceGeneration = 0;
+let recentRequester: CoreRequester | null = null;
+let recentRecords: FlatAnswerHistoryRecord[] | null = null;
+let recentBackfillStarted = false;
+let recentBackfillReady = false;
+let recentGeneration = 0;
+let recentQuerySeq = 0;
+let recentReadyCallback: (() => void) | null = null;
+let recentRefresh: Promise<boolean> | null = null;
+let recentRefreshAgain = false;
+
+/** The recent-Talk projection is independent of the question-oriented history above. */
+export function setGraphRecentAnswerSource(request: CoreRequester | null): void {
+  recentGeneration += 1;
+  recentRequester = request;
+  recentRecords = null;
+  recentBackfillStarted = false;
+  recentBackfillReady = false;
+  recentReadyCallback = null;
+  recentRefresh = null;
+  recentRefreshAgain = false;
+}
+
+export function graphRecentAnswerRecords(): FlatAnswerHistoryRecord[] | null {
+  return recentRecords;
+}
+
+/** Backfill runs in small yielding slices; the existing view remains available until it finishes. */
+export function startGraphRecentBackfill(onReady: () => void): void {
+  recentReadyCallback = onReady;
+  if (!recentRequester || recentBackfillStarted) return;
+  recentBackfillStarted = true;
+  const request = recentRequester;
+  const generation = recentGeneration;
+  void (async () => {
+    let first = true;
+    for (;;) {
+      if (generation !== recentGeneration) return;
+      const progress = await request({ name: 'graph.backfillRecentAnswerHistory', ...(first ? { restart: true } : {}) });
+      // A core without an attached graph returns no progress; keep the restart request until
+      // the audit has actually begun, so an old completed checkpoint is not mistaken for this run.
+      if (progress.done || progress.scanned > 0) first = false;
+      if (generation !== recentGeneration) return;
+      if (progress.missing > 0 && recentBackfillReady) {
+        recentBackfillReady = false;
+        recentRecords = null;
+        recentQuerySeq += 1;
+        recentRefresh = null;
+        recentRefreshAgain = false;
+        recentReadyCallback?.();
+      }
+      if (progress.usable && !recentBackfillReady) { recentBackfillReady = true; recentReadyCallback?.(); }
+      if (progress.done) {
+        if (progress.missing === 0) { recentBackfillReady = true; recentReadyCallback?.(); }
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  })().catch(() => {
+    // An older core or a temporary failure leaves the existing history view in place. Allow a
+    // later view refresh to retry, but never reset an audit started for a replacement graph.
+    if (generation === recentGeneration) recentBackfillStarted = false;
+  });
+}
+
+export function refreshGraphRecentAnswers(): Promise<boolean> {
+  if (!recentRequester || !recentBackfillReady) return Promise.resolve(false);
+  if (recentRefresh) { recentRefreshAgain = true; return recentRefresh; }
+  const request = recentRequester;
+  const generation = recentGeneration;
+  const querySeq = ++recentQuerySeq;
+  const queryOnce = async () => {
+    const records: FlatAnswerHistoryRecord[] = [];
+    let cursor: { day: string; eventId: string } | undefined;
+    while (records.length < 50) {
+      const page = await request({ name: 'graph.recentAnswerHistory', limit: 50 - records.length, ...(cursor ? { cursor } : {}) });
+      if (generation !== recentGeneration || querySeq !== recentQuerySeq) return false;
+      for (const record of page.records as GraphAnswerRecord[]) {
+        try { records.push(graphRecordToFlat(record)); } catch { /* Invalid record stays out. */ }
+      }
+      if (!page.next) break;
+      if (cursor && (page.next.day > cursor.day || (page.next.day === cursor.day && page.next.eventId >= cursor.eventId))) break;
+      cursor = page.next;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    if (generation !== recentGeneration || querySeq !== recentQuerySeq) return false;
+    if (JSON.stringify(records) === JSON.stringify(recentRecords)) return false;
+    recentRecords = records;
+    return true;
+  };
+  const running = (async () => {
+    let changed = false;
+    do {
+      recentRefreshAgain = false;
+      changed = (await queryOnce()) || changed;
+    } while (recentRefreshAgain && generation === recentGeneration);
+    return changed;
+  })();
+  recentRefresh = running;
+  void running.finally(() => { if (recentRefresh === running) recentRefresh = null; }).catch(() => undefined);
+  return running;
+}
 
 /** Set by the app once the core can answer `graph.answerHistory`; null turns the graph source off. */
 export function setGraphAnswerHistorySource(request: (() => Promise<unknown>) | null): void {
+  if (request === requester) return;
+  sourceGeneration += 1;
   requester = request;
-  if (!request) { byTalk = new Map(); bodies = new Map(); signature = ''; revision += 1; }
+  byTalk = new Map(); bodies = new Map(); signature = ''; revision += 1;
 }
 
 /** One graph answer record as the app's history record. */
@@ -59,7 +164,9 @@ export const refreshGraphAnswerHistory: () => Promise<boolean> = coalesced(() =>
 
 async function readGraphAnswerHistory(): Promise<boolean> {
   if (!requester) return false;
+  const generation = sourceGeneration;
   const records = await requester();
+  if (generation !== sourceGeneration) return false;
   if (!Array.isArray(records)) return false;
   const next = new Map<string, FlatAnswerHistoryRecord>();
   const nextBodies = new Map<string, Record<string, any>>();
@@ -72,7 +179,9 @@ async function readGraphAnswerHistory(): Promise<boolean> {
       if (!record.mine) nextBodies.set(record.appTalkId, { ...record.talk, id: record.appTalkId });
     } catch { /* a Talk the app cannot show */ }
   }
-  const nextSignature = JSON.stringify([...next.values()].map((r) => [r.id, r.answeredAt, r.items.map((i) => i.answerId)]));
+  // Text, mode, outcome and Talk bodies can change without answer IDs or times changing.
+  // Both consumers must see those updates, including the body used by answered-talk matching.
+  const nextSignature = JSON.stringify([[...next.entries()], [...nextBodies.entries()]]);
   if (nextSignature === signature) return false;
   signature = nextSignature;
   byTalk = next;

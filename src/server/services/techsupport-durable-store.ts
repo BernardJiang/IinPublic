@@ -4,6 +4,7 @@ import { logger } from '../logger';
 import { durableStoreDir } from './durable-store-dir';
 import { MAILBOX_MAX_CIPHERTEXT_BYTES, type MailboxEnvelope, type StoreEnvelopeResult } from './mailbox-store';
 import type { TechSupportStoredMessage } from './techsupport-message-store';
+import { installGunListenerRelease } from '../../shared/gun-listener-release';
 
 /**
  * Keyed by PORT so parallel Playwright workers (each its own server on 8080+N — see
@@ -63,6 +64,7 @@ export class TechSupportDurableStore {
   }
 
   private newGunInstance(): any {
+    installGunListenerRelease(Gun);
     return Gun({
       peers: [],
       axe: false,

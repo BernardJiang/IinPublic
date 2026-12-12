@@ -55,9 +55,19 @@ const TEST_ROOM_SCOPE = activeRoomScope({
   exchangeState: 'active',
   ...BASELINE_ROOM_PROTOCOL_CHECKPOINT,
 }, 1_000_000);
-const TEST_GROUP_CREDENTIALS = deriveOfflineGroupCredentials(TEST_ROOM_SCOPE);
+const TEST_GROUP_CREDENTIALS = deriveOfflineGroupCredentials(TEST_ROOM_SCOPE, 1_000_000);
 const scopedTxt = (input: Parameters<typeof encodeNearbyTxt>[0]) => encodeNearbyTxt({ ...input, roomToken: TEST_ROOM_SCOPE.roomToken });
 const scopedBle = (input: Parameters<typeof encodeBlePresence>[0]) => encodeBlePresence({ ...input, roomToken: TEST_ROOM_SCOPE.roomToken });
+
+// A test that fails before its own dispose() would leave the service's tick interval running and
+// keep Jest from ever exiting (a `jest src/test/unit/nearby-offline` hung for a day, 2026-12-05).
+const liveServices = new Set<NearbyOfflineService>();
+afterEach(() => {
+  for (const service of liveServices) {
+    if (!(service as unknown as { disposed: boolean }).disposed) service.dispose();
+  }
+  liveServices.clear();
+});
 
 function setup(options: { hubReachable?: boolean; readiness?: Readiness; wifiDirectAllowed?: boolean; roomPeers?: { count: number; pubs: string[] } | null } = {}) {
   const events = new EventTarget();
@@ -89,6 +99,7 @@ function setup(options: { hubReachable?: boolean; readiness?: Readiness; wifiDir
     tickMs: 60_000_000,
     random: () => 0,
   });
+  liveServices.add(service);
   return {
     service, events, native, calls, advertised, gunPeers, iceServers, relayStarts, gaps,
     setHub: (value: boolean) => { hubReachable = value; },
@@ -377,6 +388,73 @@ describe('NearbyOfflineService BLE presence', () => {
     t.service.dispose();
   });
 
+  it('the owner that keeps hosting yields after a minute to a rival that never leaves (it cannot hear us), even with clients', async () => {
+    const t = setup();
+    await t.service.start();
+    t.native.set({ state: 'owner', localIp: '192.168.49.1', clientCount: 2, ...TEST_GROUP_CREDENTIALS });
+    await flush();
+    const rival = () => t.emitBle(scopedBle({ id: 'ffffffffffff', canHost: true, joinByCredential: true, hostScore: 1, hosting: true }));
+    rival();
+    await t.tick();
+    t.advance(59_000);
+    rival();
+    await t.tick();
+    expect(t.native.left).toBe(0);
+    t.advance(1_000);
+    rival();
+    await t.tick();
+    expect(t.native.left).toBe(1);
+    t.advance(3_001);
+    rival();
+    await t.tick();
+    expect(t.native.joined).toEqual([TEST_GROUP_CREDENTIALS]);
+    t.service.dispose();
+  });
+
+  it('keeps hosting when the rival owner leaves within the minute', async () => {
+    const t = setup();
+    await t.service.start();
+    t.native.set({ state: 'owner', localIp: '192.168.49.1', clientCount: 1, ...TEST_GROUP_CREDENTIALS });
+    await flush();
+    t.emitBle(scopedBle({ id: 'ffffffffffff', canHost: true, joinByCredential: true, hostScore: 1, hosting: true }));
+    await t.tick();
+    t.advance(30_000);
+    // The rival left its group and is now an ordinary (joining) phone.
+    t.emitBle(scopedBle({ id: 'ffffffffffff', canHost: true, joinByCredential: true, hostScore: 1, hosting: false }));
+    await t.tick();
+    t.advance(40_000);
+    t.emitBle(scopedBle({ id: 'ffffffffffff', canHost: true, joinByCredential: true, hostScore: 1, hosting: false }));
+    await t.tick();
+    expect(t.native.left).toBe(0);
+    t.service.dispose();
+  });
+
+  it('keeps its group through the day change and leaves it a day later (native-app/30, 2026-12-04)', async () => {
+    const t = setup();
+    t.native.set({ state: 'owner', networkName: TEST_GROUP_CREDENTIALS.networkName, clientCount: 1 });
+    await t.service.start();
+    // Every phone used to leave a working group on each 15-minute token change.
+    t.advance(20 * 60_000);
+    await t.tick();
+    t.advance(24 * 60 * 60_000);
+    await t.tick();
+    expect(t.native.left).toBe(0);
+    t.advance(24 * 60 * 60_000);
+    await t.tick();
+    expect(t.native.left).toBe(1);
+    t.service.dispose();
+  });
+
+  it('joins a host whose group is on yesterday\'s credentials', async () => {
+    const t = setup();
+    await t.service.start();
+    t.advance(24 * 60 * 60_000);
+    t.emitBle(scopedBle({ id: '000000000000', canHost: true, joinByCredential: true, hostScore: 1, hosting: true, groupAge: 1 }));
+    await t.tick();
+    expect(t.native.joined).toEqual([TEST_GROUP_CREDENTIALS]);
+    t.service.dispose();
+  });
+
   it('joins the room-scoped rotating group when a BLE peer says it is hosting', async () => {
     const t = setup();
     await t.service.start();
@@ -416,6 +494,29 @@ describe('NearbyOfflineService Wi-Fi-only fallback', () => {
     t.service.dispose();
   });
 
+  it('after a failed join with today\'s credentials, tries yesterday\'s, then cools down', async () => {
+    const t = setup();
+    await t.service.start();
+    const yesterday = deriveOfflineGroupCredentials(TEST_ROOM_SCOPE, 1_000_000, 1);
+    const attempt = async () => {
+      t.emitPeers([phone('aa:bb:cc:00:00:01', true)]);
+      await t.tick();
+    };
+    await attempt();
+    expect(t.native.joined).toEqual([TEST_GROUP_CREDENTIALS]);
+    t.native.set({ state: 'failed', reason: 'join-timeout' });
+    await flush();
+    t.advance(25_000);
+    await attempt();
+    expect(t.native.joined).toEqual([TEST_GROUP_CREDENTIALS, yesterday]);
+    t.native.set({ state: 'failed', reason: 'join-timeout' });
+    await flush();
+    t.advance(25_000);
+    await attempt();
+    expect(t.native.joined).toHaveLength(2);
+    t.service.dispose();
+  });
+
   it('never hosts or joins from an unverified non-owner sighting', async () => {
     const t = setup();
     await t.service.start();
@@ -430,14 +531,52 @@ describe('NearbyOfflineService Wi-Fi-only fallback', () => {
     t.service.dispose();
   });
 
-  it('BLE presence takes precedence over the fallback', async () => {
+  it('a visible owner is tried before hosting a second group (Bluetooth-off phone, native-app/30 2026-12-04)', async () => {
     const t = setup();
     await t.service.start();
+    // This phone hears a non-hosting room peer (it would win the election) but not the host's
+    // record — only the host's bare Wi-Fi Direct sighting.
+    const emit = () => {
+      t.emitPeers([phone('aa:bb:cc:00:00:01', true)]);
+      t.emitBle(scopedBle({ id: 'ffffffffffff', canHost: true, joinByCredential: true, hostScore: 1, hosting: false }));
+    };
+    emit();
+    await t.tick();
+    expect(t.native.joined).toEqual([TEST_GROUP_CREDENTIALS]);
+    expect(t.native.created).toHaveLength(0);
+    t.service.dispose();
+  });
+
+  it('a phone waiting on the elected peer joins a visible owner instead of waiting forever', async () => {
+    const t = setup();
+    await t.service.start();
+    // The elected winner already joined the owner as a client, so its record never says hosting.
     t.emitPeers([phone('aa:bb:cc:00:00:01', true)]);
-    t.emitBle(scopedBle({ id: 'ffffffffffff', canHost: true, joinByCredential: true, hostScore: 1, hosting: false }));
+    t.emitBle(scopedBle({ id: '000000000000', canHost: true, joinByCredential: true, hostScore: 3, hosting: false }));
+    await t.tick();
+    expect(t.native.joined).toEqual([TEST_GROUP_CREDENTIALS]);
+    expect(t.native.created).toHaveLength(0);
+    t.service.dispose();
+  });
+
+  it('hosts after a visible owner refused both days\' credentials (not a room group)', async () => {
+    const t = setup();
+    await t.service.start();
+    const emit = () => {
+      t.emitPeers([phone('aa:bb:cc:00:00:01', true)]);
+      t.emitBle(scopedBle({ id: 'ffffffffffff', canHost: true, joinByCredential: true, hostScore: 1, hosting: false }));
+    };
+    for (let i = 0; i < 2; i += 1) {
+      emit();
+      await t.tick();
+      t.native.set({ state: 'failed', reason: 'join-timeout' });
+      await flush();
+      t.advance(25_000);
+    }
+    expect(t.native.joined).toHaveLength(2);
+    emit();
     await t.tick();
     expect(t.native.created).toEqual([TEST_GROUP_CREDENTIALS]);
-    expect(t.native.joined).toHaveLength(0);
     t.service.dispose();
   });
 });

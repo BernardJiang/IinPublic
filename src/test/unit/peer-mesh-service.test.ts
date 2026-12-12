@@ -339,6 +339,20 @@ describe('PeerMeshService', () => {
     expect(gaveUp.has('bob')).toBe(false);
   });
 
+  it('two neighbors offering the same manifest chain at once add it to the archive once', async () => {
+    // On phones with WebCrypto (Node 24) both checks awaited the same old state, then both
+    // appended: archive [m2, m3, m2, m3] (native-app/34, 2026-12-07).
+    const [k2, k3, k4, recovery] = await Promise.all([SEA.pair(), SEA.pair(), SEA.pair(), SEA.pair()]) as SeaSigningPair[];
+    const anchor = meshManifestAnchor(k2, recovery);
+    const m2 = await signProtocolManifest(meshManifestBody({ sequence: 2, previousManifestHash: anchor.manifestHash, nextSigner: k3, recovery }), k2);
+    const m3 = await signProtocolManifest(meshManifestBody({ sequence: 3, previousManifestHash: protocolManifestHash(m2), nextSigner: k4, recovery }), k3);
+    const controller = await ProtocolManifestController.create({ anchor, runtimePolicy: meshManifestRuntimePolicy });
+    const results = await Promise.all([controller.acceptManifestSuffix([m2, m3]), controller.acceptManifestSuffix([m2, m3])]);
+    expect(results.some((result) => result.ok)).toBe(true);
+    expect(controller.publicArchive()).toEqual([m2, m3]);
+    expect(controller.summary().sequence).toBe(3);
+  });
+
   it('synchronizes a complete authenticated manifest chain before exchanging room traffic', async () => {
     const [alicePair, bobPair, k2, k3, k4, recovery] = await Promise.all([
       SEA.pair(),
@@ -399,6 +413,10 @@ describe('PeerMeshService', () => {
       && bob.getDiagnostics().manifestReadyNeighborCount === 1);
 
     expect(aliceController.publicArchive()).toEqual([m2, m3]);
+    // Each learns the other's encryption key from the signed summary, with no hub to ask
+    // (offline graph links, native-app/30 2026-12-04).
+    expect(alice.neighborEpub('bob')).toBe(bobPair.epub);
+    expect(bob.neighborEpub('alice')).toBe(alicePair.epub);
     await alice.sendPing('manifest-synchronized');
     await waitUntil(() => bobPings.includes('alice'));
     alice.leaveRoom();

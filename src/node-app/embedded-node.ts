@@ -30,6 +30,10 @@ import {
 } from '../shared/embedded-node-config';
 import { compactGunChainWarnings, protectStdioFromWriteFailures } from '../server/logger';
 
+// Test stand-in for a node from before DM acknowledgements (v1.0.286, phone-path/25): the node's
+// DM links send no ack and ignore one, as the page does with `window.__test_legacy_dm_v1`.
+if (process.env.IINPUBLIC_TEST_LEGACY_DM_V1 === '1') (globalThis as { __test_legacy_dm_v1?: boolean }).__test_legacy_dm_v1 = true;
+
 protectStdioFromWriteFailures();
 compactGunChainWarnings();
 
@@ -407,7 +411,7 @@ export async function startEmbeddedNode(
   console.log(
     `[embedded-node] starting on 127.0.0.1:${config.localPort} ` +
       `(platform=${config.platform}, hub=${config.hubGunPeers.join(',') || 'none'}, ` +
-      `hubMode=${config.hubRelayMode}, ` +
+      `hubMode=${config.hubRelayMode}, node=${process.version}, ` +
       `dataDir=${config.dataDir})`,
   );
   if (typeof server.start === 'function') {

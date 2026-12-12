@@ -719,10 +719,18 @@ export class WebUserService {
     assertStageNameAllowed(newStageName, {
       allowTechSupportRoot: userId === TECHSUPPORT_ROOT_USER_ID,
     });
-    await this.gunService.put(`users/${userId}`, { stageName: newStageName });
-    // The API's copy of my public record too: other phones read it as my live name.
+    // The API's copy of my public record too: other phones read it as my live name. Sent beside
+    // the Gun write, not after its ~1 s acknowledgement (2026-12-03: the hub had a new name 2.2 s
+    // after the change, 1.1 s of it waiting for an unrelated ack).
+    // The in-memory user often has no keys on it; the stored pair does.
     const current = this.currentUserProvider?.();
-    if (current?.id === userId && current.pub) this.syncPublicUserToApiBestEffort({ ...current, stageName: newStageName });
+    const pair = this.gunService.getStoredPair?.();
+    const pub = current?.pub || pair?.pub;
+    const epub = current?.epub || pair?.epub;
+    if (current?.id === userId && pub) {
+      this.syncPublicUserToApiBestEffort({ ...current, stageName: newStageName, pub, ...(epub ? { epub } : {}) });
+    }
+    await this.gunService.put(`users/${userId}`, { stageName: newStageName });
   }
 
   async updateProfileFoundation(
@@ -775,7 +783,7 @@ export class WebUserService {
    */
   async syncQuestionAnswersFromTalkCompletion(
     talkData: { questions?: Array<{ id: string; text?: string }> },
-    answers: Array<{ questionId: string; answerId: string; answerText?: string }>,
+    answers: Array<{ questionId: string; answerId: string; answerText?: string; mode?: string }>,
     preferenceMap: Record<string, { mode?: string }>,
     pair: GunPair,
   ): Promise<void> {
@@ -785,7 +793,7 @@ export class WebUserService {
       const qText = (q?.text || '').trim();
       if (!qText) continue;
       const key = normalizeQuestionKey(qText);
-      const mode = preferenceMap[key]?.mode;
+      const mode = a.mode ?? preferenceMap[key]?.mode;
       const isAuto = mode !== 'manual';
       const qa: QuestionAnswer = {
         id: `qa_${a.questionId}_${a.answerId}`,

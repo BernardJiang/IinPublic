@@ -21,6 +21,24 @@ not a persisted globally ordered desired-state record across competing pages. A 
 must be available before an intent can be reconciled. Mixed-version coordination, conflicting
 page desires, physical-phone performance, and a full run on the integrated commit remain open.
 
+When a live page's Nearby stop fails, its lifecycle retains the pending local runtime cleanup.
+Its recovery drain retries that cleanup even if a different page abandons the journal intent
+because its own desired state is running. This retry is page-local and needs that page to remain
+alive; it does not make desired state globally ordered or recover an in-memory runtime after the
+owning page has closed.
+
+On the current host, a claim also checks that the committed command includes the intent at its
+recorded index and that its effect payload matches the command's canonical input. Failed intent
+write batches settle before the command lane accepts a retry. A partial write can still leave
+inert records on disk; they are not automatically removed. A corrupt or overwritten intent is
+not dispatched by the updated kernel or automatically repaired. Bounded aggregate diagnostics
+count uncommitted and mismatched records without exposing IDs or payloads; an uncommitted record
+can also be a normal in-progress write, so a single count does not establish corruption. Older
+hosts omit these counts and lack the claim checks, so a downgrade does not provide
+the same guarantee. An uncertain storage timeout can still complete later at the storage layer;
+the payload check prevents a mismatched effect from being claimed by an updated host, not loss of
+availability if a valid intent is overwritten.
+
 
 Historical baseline: 2026-11-29, source commit `fe650875`, before the architecture follow-on changes.
 This describes observed code contracts, not an independent assurance of delivery. The browser

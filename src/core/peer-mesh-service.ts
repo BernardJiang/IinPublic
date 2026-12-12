@@ -223,6 +223,8 @@ export class PeerMeshService {
   private currentRoomMemberIds = new Set<string>();
   private currentRoomMembers = new Map<string, RoomMember>();
   private readonly neighbors = new Map<string, Neighbor>();
+  /** Direct neighbors' encryption keys, from their signed manifest summaries. */
+  private readonly neighborEpubs = new Map<string, string>();
   private readonly knownPeerPubs = new Map<string, string>();
   private reconcileTimer: ReturnType<typeof setTimeout> | null = null;
   private reconcileInFlight: Promise<void> | null = null;
@@ -770,6 +772,11 @@ export class PeerMeshService {
   /** A direct neighbor's signing key, as its frames proved it. */
   neighborPub(userId: string): string | undefined {
     return this.neighbors.get(userId)?.pub || undefined;
+  }
+
+  /** A direct neighbor's encryption key, as its signed manifest summary carried it. */
+  neighborEpub(userId: string): string | undefined {
+    return this.neighborEpubs.get(userId);
   }
 
   /** Direct neighbors whose link is up and manifest-ready (graph links open for these). */
@@ -1360,9 +1367,11 @@ export class PeerMeshService {
   private async sendProtocolManifestSummary(neighbor: Neighbor): Promise<void> {
     const controller = this.protocolManifestController;
     if (!controller || !isNeighborLive(neighbor)) return;
+    const epub = String((this.gunService.getStoredPair() as { epub?: unknown } | null)?.epub || '');
     const payload: P2PProtocolManifestSummaryPayload = {
       ...controller.summary(),
       peerReady: this.manifestReadyPeerIds.has(neighbor.userId),
+      ...(epub ? { epub } : {}),
     };
     const frame = await this.buildFrame('protocol-manifest-summary', payload, {
       recipientUserId: neighbor.userId,
@@ -1390,6 +1399,8 @@ export class PeerMeshService {
   ): Promise<void> {
     const controller = this.protocolManifestController;
     if (!controller) return;
+    // One hop and signed by this neighbor's proven key (checked in handleRemoteFrame).
+    if (remote.epub) this.neighborEpubs.set(fromUserId, remote.epub);
     const local = controller.summary();
     if (remote.networkId !== local.networkId) {
       const firstRejection = !this.manifestRejectedPeerIds.has(fromUserId);

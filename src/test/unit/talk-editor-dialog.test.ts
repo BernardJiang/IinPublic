@@ -2,9 +2,10 @@
 
 import { showTalkEditorDialog } from '../../web/ui/talk-editor-dialog';
 
-function openEditor(existingTalk?: any): void {
+function openEditor(existingTalk?: any, startBroadcastOff = false): void {
   showTalkEditorDialog({
     existingTalk,
+    startBroadcastOff,
     currentUserId: 'self',
     escapeHtml: (value) => value,
     getSelfAnswer: () => undefined,
@@ -74,5 +75,16 @@ describe('talk editor compact layout', () => {
 
     document.getElementById('close-talk-editor-btn')?.click();
     expect(document.getElementById('talk-editor-modal')).toBeNull();
+  });
+
+  it('defaults selected starter templates to Broadcast Off while retaining the ordinary create default', () => {
+    openEditor({ title: 'Starter', type: 'tag', questions: [] }, true);
+    const starterPublic = document.getElementById('talk-send-to-chatroom') as HTMLInputElement;
+    expect(starterPublic.checked).toBe(false);
+    starterPublic.click();
+    expect(starterPublic.checked).toBe(true);
+    document.getElementById('close-talk-editor-btn')?.click();
+    openEditor();
+    expect((document.getElementById('talk-send-to-chatroom') as HTMLInputElement).checked).toBe(true);
   });
 });

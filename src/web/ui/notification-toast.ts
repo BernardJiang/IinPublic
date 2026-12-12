@@ -1,6 +1,7 @@
 import type { UiTranslationKey } from './ui-translations';
 
 export type NotificationOptions = {
+  durationMs?: number;
   persistent?: boolean;
   conversationId?: string;
   contentFilter?: string;
@@ -101,13 +102,13 @@ export function showNotification(
     if (headerBottom > 0) item.style.setProperty('--toast-top', `${Math.round(headerBottom) + 4}px`);
   });
 
-  const hideAfter = isMatchNotification
+  const hideAfter = options?.durationMs ?? (isMatchNotification
     ? 8000
     : message === deps.t('chatroomNoTalksToBroadcast')
       ? 10000
       : options?.retry
         ? 8000
-        : 3000;
+        : 3000);
   setTimeout(() => {
     if (document.body.contains(notification)) {
       document.body.removeChild(notification);

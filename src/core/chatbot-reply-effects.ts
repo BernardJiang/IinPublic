@@ -2,6 +2,7 @@
 import { buildTalkIdentityKey } from '../shared/cid';
 import { talkRevisionPairKey } from './talk-rules';
 import type { ChatbotReplyDecision } from './chatbot-reply';
+import { ANSWER_RETRY_DELAYS_MS } from './answer-outbox';
 
 export type ChatbotDecisionWithAnswers = ChatbotReplyDecision & { answers?: any[] | null };
 
@@ -15,14 +16,18 @@ export type ChatbotReplyParams = {
 export type ChatbotReplyEvent =
   | { type: 'skipped'; reason: string; talkId: string; authorId: string; retries?: number }
   | { type: 'passed'; talkId: string; authorId: string }
-  | { type: 'triggered'; talkId: string; contentId: string; authorId: string; authorName: string };
+  | { type: 'triggered'; talkId: string; contentId: string; authorId: string; authorName: string }
+  /** The reply threw (a storage stall): tried again after `delayMs`, or given up after `tries`. */
+  | { type: 'retrying'; talkId: string; authorId: string; tries: number; delayMs: number }
+  | { type: 'gave-up'; talkId: string; authorId: string; tries: number };
 
 export interface ChatbotReplyEffectsPorts {
   currentUserId(): string | undefined;
   decide(params: ChatbotReplyParams): Promise<ChatbotDecisionWithAnswers>;
   recordPass(params: ChatbotReplyParams): void;
   resolveAnswers(params: ChatbotReplyParams, graphAnswers: any[] | null): Promise<any[] | null>;
-  submitAnswer(params: ChatbotReplyParams, answers: any[]): void;
+  /** False means the response was not accepted; an exception likewise leaves it unanswered. */
+  submitAnswer(params: ChatbotReplyParams, answers: any[]): void | boolean | Promise<void | boolean>;
   classifyOutcome(params: ChatbotReplyParams, answers: any[]): Promise<'match' | 'mismatch'>;
   recordAnswer(params: ChatbotReplyParams, answers: any[], outcome: 'match' | 'mismatch'): void;
   incomingRows(): Promise<Array<Record<string, any>>>;
@@ -37,12 +42,16 @@ export type ChatbotReplyEffectsOptions = {
   slowRetries?: number;
   fastDelayMs?: number;
   slowDelayMs?: number;
+  /** Delays before trying again a reply that threw; its length is the number of retries. */
+  failureDelaysMs?: readonly number[];
 };
 
 export class ChatbotReplyEffects {
   private readonly handledPairs = new Set<string>();
   private readonly retryCounts = new Map<string, number>();
   private readonly retryScheduled = new Set<string>();
+  private readonly failures = new Map<string, number>();
+  private readonly failureDelaysMs: readonly number[];
   private readonly fastRetries: number;
   private readonly slowRetries: number;
   private readonly fastDelayMs: number;
@@ -56,6 +65,7 @@ export class ChatbotReplyEffects {
     this.slowRetries = options.slowRetries ?? 30;
     this.fastDelayMs = options.fastDelayMs ?? 500;
     this.slowDelayMs = options.slowDelayMs ?? 5_000;
+    this.failureDelaysMs = options.failureDelaysMs ?? ANSWER_RETRY_DELAYS_MS;
   }
 
   private pairKey(talkId: string, authorId: string, talkData: any): string {
@@ -131,18 +141,40 @@ export class ChatbotReplyEffects {
       authorId: params.authorId,
       authorName: params.authorName,
     });
+    let threw = false;
     const answered = await this.tryReply(params, decision.answers ?? null).catch((error) => {
       this.ports.onFailure?.(error);
+      threw = true;
       return false;
     });
-    if (!answered) this.handledPairs.delete(pairKey);
-    return answered ? 'answered' : 'failed';
+    if (answered) { this.failures.delete(pairKey); return 'answered'; }
+    this.handledPairs.delete(pairKey);
+    // A reply that threw met a storage stall (it never reached the answer outbox): nothing else
+    // asks again, so a tag both people like stayed unexchanged (four phones, 1.0.336 run 3). A
+    // refused answer (`false`) is not tried again.
+    if (threw) {
+      const tries = (this.failures.get(pairKey) ?? 0) + 1;
+      const delayMs = this.failureDelaysMs[tries - 1];
+      if (delayMs !== undefined && !this.retryScheduled.has(pairKey)) {
+        this.failures.set(pairKey, tries);
+        this.retryScheduled.add(pairKey);
+        this.ports.onEvent?.({ type: 'retrying', talkId: params.talkId, authorId: params.authorId, tries, delayMs });
+        this.ports.schedule(() => {
+          this.retryScheduled.delete(pairKey);
+          void this.reply(params).catch((error) => this.ports.onFailure?.(error));
+        }, delayMs);
+        return 'waiting';
+      }
+      this.failures.delete(pairKey);
+      this.ports.onEvent?.({ type: 'gave-up', talkId: params.talkId, authorId: params.authorId, tries });
+    }
+    return 'failed';
   }
 
   async tryReply(params: ChatbotReplyParams, graphAnswers: any[] | null = null): Promise<boolean> {
     const answers = await this.ports.resolveAnswers(params, graphAnswers);
     if (!answers?.length || !this.ports.currentUserId()) return false;
-    this.ports.submitAnswer(params, answers);
+    if (await this.ports.submitAnswer(params, answers) === false) return false;
     const outcome = await this.ports.classifyOutcome(params, answers);
     this.ports.recordAnswer(params, answers, outcome);
     return true;

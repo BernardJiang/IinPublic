@@ -40,6 +40,7 @@ const SECONDS = {
   '24-phone-browser-match-chat': 75,
   '25-legacy-peer-dm': 82,
   '26-sender-killed-after-burst': 70,
+  '28-unattended-match-share': 115,
 };
 
 export function phonePathShards(files, n) {

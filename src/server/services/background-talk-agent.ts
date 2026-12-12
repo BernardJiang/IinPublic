@@ -1,8 +1,10 @@
 import fs from 'fs/promises';
 import path from 'path';
+import { createHash } from 'crypto';
 import SEA from 'gun/sea';
 import {
   appendBackgroundEvent,
+  BACKGROUND_AGENT_MAX_EVENTS,
   backgroundTalkPassesPolicy,
   classifyBackgroundResponse,
   resolveBackgroundTalkAnswers,
@@ -19,6 +21,8 @@ import {
 type SeaPair = { pub: string; priv: string; epub: string; epriv: string };
 type RemoteEnvelope = { id: string; ciphertext: string };
 const DISCARD_ENVELOPE = Symbol('discard-envelope');
+class StaleBackgroundSessionError extends Error {}
+export class StaleBackgroundPolicyError extends Error {}
 
 export type BackgroundTalkAgentStatus = {
   provisioned: boolean;
@@ -27,12 +31,17 @@ export type BackgroundTalkAgentStatus = {
   pendingEvents: number;
 };
 
+export type BackgroundDrain = { events: BackgroundAgentEvent[]; discardedIds: string[] };
+
 /** Android-only, loopback-owned background mailbox processor. */
 export class BackgroundTalkAgent {
   private pair: SeaPair | null = null;
   private config: BackgroundTalkAgentConfig | null = null;
   private events: BackgroundAgentEvent[] = [];
-  private drainPromise: Promise<BackgroundAgentEvent[]> | null = null;
+  private drainPromise: Promise<{ result: BackgroundDrain; config: BackgroundTalkAgentConfig | null; pair: SeaPair | null }> | null = null;
+  private sessionReady: Promise<void> = Promise.resolve();
+  private journalWrites: Promise<void> = Promise.resolve();
+  private identityGeneration = 0;
 
   constructor(
     private readonly apiBase: string,
@@ -50,15 +59,66 @@ export class BackgroundTalkAgent {
     if (![pair.pub, pair.priv, pair.epub, pair.epriv].every((value) => typeof value === 'string' && value.length > 0)) {
       throw new Error('invalid SEA pair');
     }
-    const identityChanged = this.pair?.pub !== pair.pub;
-    this.pair = { ...pair };
-    this.config = {
+    if (config.publicKey !== undefined && config.publicKey !== pair.pub) {
+      // Native custody now holds another identity's keys than the policy was approved for. Stop
+      // the running session too: keeping it would go on answering under the previous snapshot.
+      this.stop();
+      throw new Error('background policy is for a different key');
+    }
+    if (config.revision !== undefined && (!Number.isSafeInteger(config.revision) || config.revision < 0)) {
+      throw new Error('invalid background policy revision');
+    }
+    const current = this.config;
+    if (current && this.pair?.pub === pair.pub && current.userId === config.userId.trim()
+      && current.revision !== undefined && config.revision !== undefined && config.revision < current.revision) {
+      throw new StaleBackgroundPolicyError('stale background policy revision');
+    }
+    const identityChanged = !this.pair || this.config?.userId !== config.userId.trim() || (['pub', 'priv', 'epub', 'epriv'] as const)
+      .some((key) => this.pair?.[key] !== pair[key]);
+    const nextConfig: BackgroundTalkAgentConfig = {
       ...config,
       userId: config.userId.trim(),
       stageName: config.stageName.trim().slice(0, 200),
       activeRoomId: config.activeRoomId.trim().slice(0, 256),
     };
-    if (identityChanged) await this.loadJournal();
+    // Native polls provision repeatedly. Keep a stable session for unchanged snapshots, while
+    // making a changed policy, scope or key immediately invalidate work currently awaiting I/O.
+    if (JSON.stringify(this.config) === JSON.stringify(nextConfig)
+      && this.pair && Object.keys(pair).every((key) => this.pair?.[key as keyof SeaPair] === pair[key as keyof SeaPair])) return this.sessionReady;
+    const previousReady = this.sessionReady;
+    const previousDrain = this.drainPromise;
+    const previousWrites = this.journalWrites;
+    this.pair = { ...pair };
+    this.config = nextConfig;
+    if (identityChanged) {
+      const generation = ++this.identityGeneration;
+      this.events = [];
+      this.sessionReady = previousReady.catch(() => undefined).then(async () => {
+        // An older drain may already be writing its encrypted journal. Let it settle before
+        // reading the new identity's journal, so the old write cannot overwrite newer work.
+        await previousDrain?.catch(() => undefined);
+        await previousWrites.catch(() => undefined);
+        if (this.identityGeneration === generation) await this.loadJournal(generation);
+      });
+    }
+    await this.sessionReady;
+  }
+
+  /**
+   * Drop the running session (keys and policy) without deleting the encrypted journal, so
+   * in-flight work sees a changed session and sends nothing more under it.
+   */
+  private stop(): void {
+    this.pair = null;
+    this.config = null;
+    this.events = [];
+    this.identityGeneration += 1;
+  }
+
+  /** Erase this device: drop the person's keys, settings and events, and their journal file. */
+  async forget(): Promise<void> {
+    this.stop();
+    await fs.rm(this.journalPath, { force: true });
   }
 
   status(): BackgroundTalkAgentStatus {
@@ -75,6 +135,7 @@ export class BackgroundTalkAgent {
   }
 
   async acknowledge(eventIds: string[]): Promise<void> {
+    await this.sessionReady;
     const ids = new Set(eventIds.map(String));
     if (ids.size === 0) return;
     this.events = this.events.filter((event) => !ids.has(event.id));
@@ -82,38 +143,67 @@ export class BackgroundTalkAgent {
   }
 
   async drain(): Promise<BackgroundAgentEvent[]> {
-    if (this.drainPromise) return this.drainPromise;
-    this.drainPromise = this.drainOnce().finally(() => { this.drainPromise = null; });
-    return this.drainPromise;
+    return (await this.drainDetailed()).events;
   }
 
-  private async drainOnce(): Promise<BackgroundAgentEvent[]> {
+  async drainDetailed(): Promise<BackgroundDrain> {
+    if (!this.drainPromise) {
+      const ready = this.sessionReady;
+      this.drainPromise = ready.then(async () => {
+        const config = this.config;
+        const pair = this.pair;
+        return { result: await this.drainOnce(), config, pair };
+      }).finally(() => { this.drainPromise = null; });
+    }
+    const completed = await this.drainPromise;
+    // A second caller may have joined an old drain after a new policy was provisioned. Never
+    // expose the old session's results to the new one, even if some work completed before the swap.
+    return completed.config === this.config && completed.pair === this.pair
+      ? completed.result : { events: [], discardedIds: [] };
+  }
+
+  private requireSession(config: BackgroundTalkAgentConfig, pair: SeaPair): void {
+    if (this.config !== config || this.pair !== pair || !config.enabled) throw new StaleBackgroundSessionError();
+  }
+
+  private async drainOnce(): Promise<BackgroundDrain> {
     const config = this.config;
     const pair = this.pair;
-    if (!config?.enabled || !pair || !config.activeRoomId) return [];
+    if (!config?.enabled || !pair || !config.activeRoomId) return { events: [], discardedIds: [] };
     const response = await fetch(`${this.apiBase}/api/mailbox/${encodeURIComponent(config.userId)}`, { cache: 'no-store' });
     if (!response.ok) throw new Error(`mailbox fetch failed: HTTP ${response.status}`);
     const body = await response.json() as { envelopes?: RemoteEnvelope[] };
+    this.requireSession(config, pair);
     const created: BackgroundAgentEvent[] = [];
+    const discardedIds: string[] = [];
     for (const envelope of Array.isArray(body.envelopes) ? body.envelopes : []) {
       if (!envelope?.id || !envelope.ciphertext) continue;
+      // Keep unacknowledged UI work rather than evicting it when the bounded journal fills.
+      // A replay of an already journaled envelope can still finish its interrupted deletion.
+      if (this.events.length >= BACKGROUND_AGENT_MAX_EVENTS
+        && !this.events.some((event) => event.id === `background:${envelope.id}`)) continue;
       try {
         const payload = await this.decryptOuter(envelope.ciphertext, pair);
+        this.requireSession(config, pair);
         const event = isP2PMeshTalkBodyPayload(payload as any)
           ? await this.processTalkBody(envelope.id, payload as any, config, pair)
           : isP2PMeshTalkResponsePayload(payload as any)
             ? await this.processTalkResponse(envelope.id, payload as P2PMeshTalkResponsePayload, config, pair)
             : null;
+        this.requireSession(config, pair);
         if (event === DISCARD_ENVELOPE) {
           await this.deleteEnvelope(config.userId, envelope.id);
+          discardedIds.push(envelope.id);
           continue;
         }
         if (!event) continue;
         this.events = appendBackgroundEvent(this.events, event);
         await this.saveJournal();
+        this.requireSession(config, pair);
         await this.deleteEnvelope(config.userId, envelope.id);
         created.push(event);
       } catch (error) {
+        if (error instanceof StaleBackgroundSessionError) break;
         // Leave the envelope for a later retry. Unsupported payloads intentionally reach here
         // only when malformed; other mailbox kinds are skipped above and remain for the UI.
         if (error instanceof UnsupportedEnvelopeError) continue;
@@ -121,7 +211,7 @@ export class BackgroundTalkAgent {
         console.warn(`[background-agent] envelope ${envelope.id} retained:`, error);
       }
     }
-    return created;
+    return { events: created, discardedIds };
   }
 
   private async processTalkBody(
@@ -141,6 +231,7 @@ export class BackgroundTalkAgent {
     } catch {
       // Match foreground behavior: an unavailable block-status lookup is not itself a block.
     }
+    this.requireSession(config, pair);
     const answers = resolveBackgroundTalkAnswers(config, payload);
     let responsePayload: P2PMeshTalkResponsePayload | undefined;
     if (answers && answers.length > 0) {
@@ -175,6 +266,7 @@ export class BackgroundTalkAgent {
         id: `mbx_${responseId}`,
         ciphertext: JSON.stringify({ senderEpub: pair.epub, ct: outerCiphertext }),
       };
+      this.requireSession(config, pair);
       const post = await fetch(`${this.apiBase}/api/mailbox/${encodeURIComponent(payload.authorId)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -184,6 +276,7 @@ export class BackgroundTalkAgent {
       // The generic embedded-node route relays asynchronously so the foreground UI stays fast.
       // An unattended outbox has a stronger contract: retain the incoming Talk until the shared
       // hub has accepted the response. Re-posting is idempotent on the deterministic envelope id.
+      this.requireSession(config, pair);
       if (this.relayEnvelope) await this.relayEnvelope(payload.authorId, envelope);
     }
     const event: BackgroundAgentEvent = {
@@ -243,27 +336,60 @@ export class BackgroundTalkAgent {
     if (!deleted.ok) throw new Error(`mailbox delete failed: HTTP ${deleted.status}`);
   }
 
-  private async loadJournal(): Promise<void> {
+  private async loadJournal(generation: number): Promise<void> {
     const pair = this.pair;
-    if (!pair) return;
+    const userId = this.config?.userId;
+    if (!pair || !userId) return;
     try {
-      const ciphertext = await fs.readFile(this.journalPath, 'utf8');
+      const scoped = this.journalFor(pair, userId);
+      let ciphertext: string;
+      let legacy = false;
+      try {
+        ciphertext = await fs.readFile(scoped, 'utf8');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        // A pre-migration journal belongs only to the identity that can decrypt it. A scoped
+        // journal, even an empty one, always wins so old acknowledged events cannot reappear.
+        ciphertext = await fs.readFile(this.journalPath, 'utf8');
+        legacy = true;
+      }
       const decrypted = await SEA.decrypt(ciphertext, pair as any);
       const parsed = typeof decrypted === 'string' ? JSON.parse(decrypted) : decrypted;
-      this.events = Array.isArray(parsed) ? parsed.slice(-500) : [];
+      if (legacy && Array.isArray(parsed)) {
+        // Bind an old unscoped journal to the first successfully decrypted user/key pair.
+        // The same SEA key later paired with a different app user must not inherit its events.
+        const marker = `${this.journalPath}.legacy-owner`;
+        const owner = path.basename(scoped);
+        try { await fs.writeFile(marker, owner, { flag: 'wx', mode: 0o600 }); }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || await fs.readFile(marker, 'utf8') !== owner) return;
+        }
+      }
+      if (this.identityGeneration === generation) this.events = Array.isArray(parsed) ? parsed.slice(-500) : [];
     } catch {
-      this.events = [];
+      if (this.identityGeneration === generation) this.events = [];
     }
   }
 
   private async saveJournal(): Promise<void> {
     const pair = this.pair;
-    if (!pair) return;
-    await fs.mkdir(path.dirname(this.journalPath), { recursive: true });
-    const ciphertext = await SEA.encrypt(JSON.stringify(this.events), pair as any);
-    const temporary = `${this.journalPath}.tmp`;
-    await fs.writeFile(temporary, String(ciphertext), { encoding: 'utf8', mode: 0o600 });
-    await fs.rename(temporary, this.journalPath);
+    const userId = this.config?.userId;
+    if (!pair || !userId) return;
+    const events = this.events;
+    const journal = this.journalFor(pair, userId);
+    const write = this.journalWrites.catch(() => undefined).then(async () => {
+      await fs.mkdir(path.dirname(journal), { recursive: true });
+      const ciphertext = await SEA.encrypt(JSON.stringify(events), pair as any);
+      const temporary = `${journal}.tmp`;
+      await fs.writeFile(temporary, String(ciphertext), { encoding: 'utf8', mode: 0o600 });
+      await fs.rename(temporary, journal);
+    });
+    this.journalWrites = write;
+    await write;
+  }
+
+  private journalFor(pair: SeaPair, userId: string): string {
+    return `${this.journalPath}.${createHash('sha256').update(JSON.stringify([pair.pub, userId])).digest('hex')}`;
   }
 }
 

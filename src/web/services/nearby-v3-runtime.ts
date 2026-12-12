@@ -14,8 +14,6 @@ import {
   type NearbyIntroductionsAnswer,
   type NearbyV3Hub,
 } from '../../core/nearby-v3-service';
-import type { WebGunService } from './web-gun-service';
-import { settingsStorageAsStorage } from './core-storage';
 
 import { fetchWithTimeout } from './fetch-with-timeout';
 
@@ -194,8 +192,16 @@ export class FetchNearbyV3Hub implements NearbyV3Hub {
 
 export type NearbyV3RosterMember = { userId: string; stageName: string; pub: string; isTraveler: boolean };
 
+/** What the runtime needs from the Gun service: the Gun (knocks, offline board) and my key pair. */
+export type NearbyV3GunPort = {
+  getGun(): unknown;
+  getStoredPair(): unknown;
+};
+
 export type NearbyV3RuntimeDeps = {
-  gunService: WebGunService;
+  gunService: NearbyV3GunPort;
+  /** Where the list and its state persist (the page's settings; a file or memory in the node). */
+  storage: Storage;
   mesh: NearbyV3MeshPort;
   apiBase: () => string;
   userId: string;
@@ -272,7 +278,7 @@ export class NearbyV3Runtime {
       hub: this.hub,
       link: new NearbyV3MeshLink(deps.mesh),
       localBoard: this.board,
-      storage: settingsStorageAsStorage,
+      storage: deps.storage,
       ...(deps.isPaused ? { isPaused: deps.isPaused } : {}),
       onChange: (entries) => {
         deps.onRoster(entries.map((entry) => ({

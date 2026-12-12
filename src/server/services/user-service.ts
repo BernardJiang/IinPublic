@@ -360,6 +360,9 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
     // server-side stage was silently exceeding on its own (~1200ms) before the second stage
     // even ran, so P2P mesh connections between devices could never learn each other's public
     // key and never formed at all. Still generous headroom above the confirmed resolve time.
+    // The age-verification read waits out its own not-found time for most people (500 ms); it
+    // ran after the two reads below, so a new user's public read took ~1.1 s (2026-12-03).
+    const ageVerificationRead = this.recentAgeVerificationWrites.has(userId) ? undefined : this.readPublicAgeVerification(userId);
     const [fromGun, publicProfileFromGun] = await Promise.all([
       this.gunService.getOptional(`users/${userId}`, 500) as Promise<Record<string, unknown> | null>,
       cachedPublicProfile
@@ -409,6 +412,7 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
       const reputation = await this.mergeAgeVerificationIntoReputation(
         userId,
         this.recentReputationWrites.get(userId) ?? user.reputation ?? (await this.readReputation(userId)),
+        ageVerificationRead,
       );
       return {
         ...user,
@@ -425,6 +429,7 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
       storedReputation
         ? { ...UserService.DEFAULT_REPUTATION, ...storedReputation }
         : await this.readReputation(userId),
+      ageVerificationRead,
     );
     const { headshot: _storedHeadshot, ...userWithoutStaleHeadshot } = user;
     return {
@@ -650,12 +655,21 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
   }
 
   /** Votes live on `user-age-verification`; merge into API reputation for GET /users/:id. */
-  private async mergeAgeVerificationIntoReputation(userId: string, reputation: Reputation): Promise<Reputation> {
+  /** The age-verification record for a public read (null when there is none or it times out). */
+  private readPublicAgeVerification(userId: string): Promise<{ votes?: number; verified?: boolean } | null> {
     // Every public user read waits on this, and most people have no record, so it must stay well
     // under an embedded node's 2.5 s relay limit. The age gate keeps its own longer read.
-    const ageVerifNode = this.recentAgeVerificationWrites.get(userId) ?? (await this.gunService.getPath([AGE_VERIF_KEY, userId], 300, AGE_VERIFICATION_PUBLIC_READ_MS).catch(() => null)) as
-      | { votes?: number; verified?: boolean }
-      | null;
+    return (this.gunService.getPath([AGE_VERIF_KEY, userId], 300, AGE_VERIFICATION_PUBLIC_READ_MS) as Promise<{ votes?: number; verified?: boolean } | null>)
+      .catch(() => null);
+  }
+
+  private async mergeAgeVerificationIntoReputation(
+    userId: string,
+    reputation: Reputation,
+    /** Started earlier, beside the user's own reads (`getUser`). */
+    read?: Promise<{ votes?: number; verified?: boolean } | null>,
+  ): Promise<Reputation> {
+    const ageVerifNode = this.recentAgeVerificationWrites.get(userId) ?? (await (read ?? this.readPublicAgeVerification(userId)));
     return {
       ...reputation,
       ageVerified: !!ageVerifNode?.verified,

@@ -19,21 +19,40 @@ import type { ActiveRoomScope } from './active-exchange-room';
  * channel but proved unreliable on hardware: queries time out while the peer is off channel
  * serving its access point.
  *
- * Group credentials are derived from the short-lived active-room rendezvous token. They rotate
- * with room sessions and are only useful to a peer that already has that authenticated room
- * capability; the app never asks for or advertises the user's home/work Wi-Fi credentials.
+ * Group credentials are derived from the active room scope and a UTC day. They used to follow the
+ * 15-minute rendezvous token, and every phone then left its working group on each quarter hour
+ * (it no longer matched the current name): Talks sent in the ~25 s re-forming gap were lost
+ * (native-app/30 offline, 2026-12-04). A running group now keeps its name across the day change:
+ * the host flags "yesterday's credentials" (TXT `h=2`, BLE flag bit 5), and a group from the day
+ * before yesterday is left. The SSID of a running group is broadcast anyway, so a longer-lived name
+ * reveals nothing new; the app never asks for or advertises the user's home/work Wi-Fi credentials.
  */
 
-/** Per-room/session credentials. There is intentionally no app-wide fallback credential. */
+/** Per-room credentials. There is intentionally no app-wide fallback credential. */
 /** Every room group's SSID starts with this; any other Wi-Fi Direct group is not the app's. */
 export const OFFLINE_GROUP_NAME_PREFIX = 'DIRECT-iP-';
+/** How long one set of group credentials is new; a group keeps them one period more. */
+export const OFFLINE_GROUP_EPOCH_MS = 24 * 60 * 60_000;
+/** 0 = today's credentials, 1 = yesterday's (a group formed before the day changed). */
+export type OfflineGroupAge = 0 | 1;
+type GroupScope = Pick<ActiveRoomScope, 'roomId' | 'networkId' | 'protocolEpoch'>;
 
-export function deriveOfflineGroupCredentials(scope: ActiveRoomScope): WifiDirectGroupCredentials {
-  const digest = portableSha256Hex(`iinpublic:wifi-direct-room:v1:${scope.roomToken}`);
+export function deriveOfflineGroupCredentials(scope: GroupScope, nowMs: number = Date.now(), age: OfflineGroupAge = 0): WifiDirectGroupCredentials {
+  const epoch = Math.floor(nowMs / OFFLINE_GROUP_EPOCH_MS) - age;
+  const digest = portableSha256Hex(['iinpublic:wifi-direct-room:v2', scope.networkId, scope.protocolEpoch, scope.roomId, epoch].join(':'));
   return {
     networkName: `${OFFLINE_GROUP_NAME_PREFIX}${digest.slice(0, 16)}`,
     passphrase: digest.slice(0, 32),
   };
+}
+
+/** Which day's credentials a group name uses, or null when it is not this room's group. */
+export function offlineGroupAge(scope: GroupScope, networkName: string | null | undefined, nowMs: number = Date.now()): OfflineGroupAge | null {
+  if (!networkName) return null;
+  for (const age of [0, 1] as const) {
+    if (deriveOfflineGroupCredentials(scope, nowMs, age).networkName === networkName) return age;
+  }
+  return null;
 }
 
 export const BLE_PRESENCE_VERSION = 1;
@@ -62,8 +81,10 @@ export type NearbyRecord = {
   seenAt: number;
   /** Opaque active-room rendezvous token. Raw room ids never enter radio records. */
   roomToken?: string;
-  /** Host signal only. Credentials are derived locally from the already-held full room token. */
+  /** Host signal only. Credentials are derived locally from the already-held room scope. */
   hostingHint?: boolean;
+  /** With `hostingHint`: the host's group uses yesterday's credentials. */
+  groupAge?: OfflineGroupAge;
   /**
    * True only when the sighting carried a proof bound to the FULL room token and its rotating id
    * (BLE v3, TXT `q`). A short token prefix alone can collide or be replayed with another id, so
@@ -109,7 +130,7 @@ export function verifyNearbyTxtProof(record: Pick<NearbyRecord, 'id' | 'roomProo
   return !!record.roomProof && nearbyRoomProof(roomToken, record.id).slice(0, 16) === record.roomProof;
 }
 /** TXT keys stay short: Wi-Fi Direct service responses are small. */
-export function encodeNearbyTxt(self: NearbySelf & { port: number; roomToken?: string; group?: WifiDirectGroupCredentials | null; online?: boolean }): Record<string, string> {
+export function encodeNearbyTxt(self: NearbySelf & { port: number; roomToken?: string; group?: WifiDirectGroupCredentials | null; groupAge?: OfflineGroupAge; online?: boolean }): Record<string, string> {
   const txt: Record<string, string> = {
     v: NEARBY_TXT_VERSION,
     id: self.id,
@@ -125,7 +146,7 @@ export function encodeNearbyTxt(self: NearbySelf & { port: number; roomToken?: s
     txt.q = nearbyRoomProof(self.roomToken, self.id).slice(0, 16);
   }
   if (self.group) {
-    txt.h = '1';
+    txt.h = self.groupAge === 1 ? '2' : '1';
   }
   if (self.online) txt.o = '1';
   return txt;
@@ -152,7 +173,8 @@ export function parseNearbyTxt(txt: unknown, seenAt: number, deviceAddress?: str
     if (!/^(?:[0-9a-f]{8}|[0-9a-f]{32})$/.test(roomToken)) return null;
     record.roomToken = roomToken;
   }
-  if (text('h') === '1') record.hostingHint = true;
+  if (text('h') === '1' || text('h') === '2') record.hostingHint = true;
+  if (text('h') === '2') record.groupAge = 1;
   if (text('o') === '1') record.online = true;
   const proof = text('q');
   if (proof) {
@@ -234,25 +256,28 @@ export function planOwnerConflict(input: {
   records: readonly NearbyRecord[];
   lanIds: ReadonlySet<string>;
   now: number;
-}): { action: 'keep' } | { action: 'yield'; record: NearbyRecord & { group: WifiDirectGroupCredentials } } {
+}): { action: 'keep'; rival?: NearbyRecord & { group: WifiDirectGroupCredentials } } | { action: 'yield'; record: NearbyRecord & { group: WifiDirectGroupCredentials } } {
   const owners = input.records
     .filter((record): record is NearbyRecord & { group: WifiDirectGroupCredentials } =>
       !!record.group && record.joinByCredential && record.id !== input.selfId
       && input.now - record.seenAt <= NEARBY_RECORD_TTL_MS && !input.lanIds.has(record.id))
     .sort((a, b) => a.id.localeCompare(b.id));
   const winner = owners[0];
-  return winner && winner.id.localeCompare(input.selfId) < 0 ? { action: 'yield', record: winner } : { action: 'keep' };
+  if (winner && winner.id.localeCompare(input.selfId) < 0) return { action: 'yield', record: winner };
+  // We keep hosting, but another room owner is still there: the caller yields to it anyway if it
+  // never leaves (it may not hear us — Bluetooth off, missed DNS-SD), so the groups still merge.
+  return winner ? { action: 'keep', rival: winner } : { action: 'keep' };
 }
 
 /**
  * BLE presence payload (hex, 12 bytes max — the native bridge refuses longer): version, 6-byte
  * rotating id, 4-byte room field, flags — bit 0 hosting the offline group, bit 1 joins by
  * credential, bits 2–3 host score, bit 4 online (reaches the hub — older
- * parsers ignore it). v3's room field is `nearbyRoomProof` (full-token bound,
+ * parsers ignore it), bit 5 the hosted group uses yesterday's credentials. v3's room field is `nearbyRoomProof` (full-token bound,
  * id bound, not linkable across rotations); only v3 is parsed.
  */
-export function encodeBlePresence(self: NearbySelf & { hosting: boolean; roomToken?: string; online?: boolean }): string {
-  const flags = (self.hosting ? 1 : 0) | (self.joinByCredential ? 2 : 0) | ((Math.max(0, Math.min(3, Math.round(self.hostScore))) & 3) << 2)
+export function encodeBlePresence(self: NearbySelf & { hosting: boolean; groupAge?: OfflineGroupAge; roomToken?: string; online?: boolean }): string {
+  const flags = (self.hosting ? 1 : 0) | (self.hosting && self.groupAge === 1 ? 32 : 0) | (self.joinByCredential ? 2 : 0) | ((Math.max(0, Math.min(3, Math.round(self.hostScore))) & 3) << 2)
     | (self.online && self.roomToken ? 16 : 0);
   if (self.roomToken) return `03${self.id}${nearbyRoomProof(self.roomToken, self.id).slice(0, 8)}${flags.toString(16).padStart(2, '0')}`;
   return `${BLE_PRESENCE_VERSION.toString(16).padStart(2, '0')}${self.id}${flags.toString(16).padStart(2, '0')}`;
@@ -265,7 +290,6 @@ export function parseBlePresence(payloadHex: unknown, seenAt: number, port: numb
   const id = payloadHex.slice(2, 14);
   if (nearbyRoomProof(expectedRoomToken, id).slice(0, 8) !== payloadHex.slice(14, 22)) return null;
   const flags = parseInt(payloadHex.slice(22, 24), 16);
-  const group = deriveOfflineGroupCredentials({ roomToken: expectedRoomToken } as ActiveRoomScope);
   return {
     id,
     port,
@@ -275,7 +299,8 @@ export function parseBlePresence(payloadHex: unknown, seenAt: number, port: numb
     roomToken: expectedRoomToken,
     roomVerified: true,
     ...((flags & 16) !== 0 ? { online: true } : {}),
-    ...((flags & 1) !== 0 ? { group } : {}),
+    // The caller derives the group credentials from its room scope (`deriveOfflineGroupCredentials`).
+    ...((flags & 1) !== 0 ? { hostingHint: true, ...((flags & 32) !== 0 ? { groupAge: 1 as const } : {}) } : {}),
   };
 }
 

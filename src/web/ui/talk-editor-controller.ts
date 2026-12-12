@@ -113,14 +113,15 @@ export function createTalkEditorController(deps: TalkEditorControllerDeps) {
     renderTalkTemplatePicker({
       t: deps.t,
       language: deps.getUiLanguage(),
-      openEditor: (existingTalk) => showTalkEditorDialog(existingTalk),
+      openEditor: (existingTalk, fromTemplate) => showTalkEditorDialog(existingTalk, fromTemplate),
     });
   };
 
-  const showTalkEditorDialog = (existingTalk?: any): void => {
+  const showTalkEditorDialog = (existingTalk?: any, fromTemplate = false): void => {
     routeQuestions = [];
     openTalkEditorDialog({
       existingTalk,
+      startBroadcastOff: fromTemplate,
       currentUserId: deps.getCurrentUserId(),
       text: deps.t,
       escapeHtml,

@@ -135,6 +135,41 @@ describe('the exchange index', () => {
     expect(await exchange.outcome('t1', 'bob')).toEqual({ outcome: 'matched', version: 2, responseId: 'r2', respondedAt: 'y' });
     expect(await exchange.responded('t1', 'tom')).toBeUndefined();
   });
+
+  it('preserves the local receipt time on replay and leaves old unknown times unknown', async () => {
+    const { exchange } = setup();
+    const record = { outcome: 'matched' as const, version: 1, responseId: 'r1', respondedAt: 'peer-time' };
+    await exchange.setOutcome('t1', 'one', { ...record, receivedAt: '2026-12-06T10:00:00.000Z' });
+    await exchange.setOutcome('t1', 'one', { ...record, receivedAt: '2026-12-06T11:00:00.000Z' });
+    expect((await exchange.outcome('t1', 'one'))?.receivedAt).toBe('2026-12-06T10:00:00.000Z');
+    await exchange.setOutcome('t1', 'one', { ...record, version: 2, responseId: 'r2', receivedAt: '2026-12-06T12:00:00.000Z' });
+    expect((await exchange.outcome('t1', 'one'))?.receivedAt).toBe('2026-12-06T12:00:00.000Z');
+    await exchange.setOutcome('t1', 'one', { ...record, responseId: 'legacy', respondedAt: '2026-12-06T13:00:00.000Z' });
+    expect(await exchange.outcome('t1', 'one')).toMatchObject({ responseId: 'r2', receivedAt: '2026-12-06T12:00:00.000Z' });
+    await exchange.setOutcome('t1', 'old', record);
+    await exchange.setOutcome('t1', 'old', { ...record, receivedAt: '2026-12-06T13:00:00.000Z' });
+    expect((await exchange.outcome('t1', 'old'))?.receivedAt).toBeUndefined();
+    await exchange.clearOutcome('t1', 'one');
+    expect(await exchange.outcome('t1', 'one')).toBeUndefined();
+    expect(await exchange.outcomeRecords('t1')).toEqual({ old: record });
+  });
+
+  it('bounds receipt-record reads without truncating the responder index', async () => {
+    const { exchange } = setup();
+    for (let i = 0; i < 205; i += 1) {
+      await exchange.setOutcome('t1', `peer-${String(i).padStart(3, '0')}`, {
+        outcome: 'matched', version: 1, responseId: `r${i}`, respondedAt: 'unknown',
+      });
+    }
+    expect(Object.keys(await exchange.outcomes('t1'))).toHaveLength(205);
+    expect(Object.keys(await exchange.outcomeRecords('t1'))).toHaveLength(200);
+    const ids = Object.keys(await exchange.outcomes('t1')).sort();
+    const first = await exchange.outcomeRecordsFor('t1', ids);
+    const second = await exchange.outcomeRecordsFor('t1', ids.slice(100, 200));
+    const third = await exchange.outcomeRecordsFor('t1', ids.slice(200));
+    expect([Object.keys(first).length, Object.keys(second).length, Object.keys(third).length]).toEqual([100, 100, 5]);
+    expect(new Set([...Object.keys(first), ...Object.keys(second), ...Object.keys(third)]).size).toBe(205);
+  });
 });
 
 describe('committing my answer', () => {

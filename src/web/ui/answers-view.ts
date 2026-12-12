@@ -14,7 +14,8 @@ import { getPinnedIds, pinnedFirst, toggleListItemPin } from './list-pins';
 import { createRowSelection, type RowSelection } from './list-row-selection';
 import { bindGraphLinks, clearMeFocus, getMeFocus, openContactsTopic, peopleForTopic, peopleLinkHtml, placeLinkHtml, placesOf, popularityHtml, syncFocusChip, tagFaceHtml, tagText, talksLinkHtml } from './graph-focus';
 import { STARTER_TAGS_SOURCE_ID } from '../../shared/starter-tags';
-import { refreshGraphAnswerHistory } from './graph-answer-history';
+import { graphRecentAnswerRecords, refreshGraphAnswerHistory, refreshGraphRecentAnswers, startGraphRecentBackfill } from './graph-answer-history';
+import { answerTalkIsPendingRemoval, pendingRecentAnswerRecords } from './answer-history-storage';
 
 /** TODO §R3: first-chunk size for the Me tab's Answers list, same precedent as R1/R2. */
 const ANSWERS_FIRST_CHUNK_SIZE = 25;
@@ -321,7 +322,8 @@ function buildQuestionGroups(deps: AnswersViewDeps): AnswerQuestionGroup[] {
   if (flatRecords.length > 0) {
     for (const record of flatRecords) {
       const language = String(record.language || 'en').toLowerCase();
-      const answeredAt = new Date(record.answeredAt || Date.now()).getTime();
+      const parsedTime = record.answeredAt ? new Date(record.answeredAt).getTime() : NaN;
+      const answeredAt = Number.isFinite(parsedTime) ? parsedTime : 0;
       (record.items || []).forEach((item, itemIndex) => {
         const questionMemory = getQuestionMemory(exactMemory, item.prompt, language);
         const matchingHistory = readHistory(questionMemory || null).filter(
@@ -365,7 +367,8 @@ function buildQuestionGroups(deps: AnswersViewDeps): AnswerQuestionGroup[] {
       .filter(([, talk]) => talk?.role === 'answered' || talk?.role === 'copied')
       .forEach(([talkId, talk]) => {
         const completedAnswers = Array.isArray(talk.completedAnswers) ? talk.completedAnswers : [];
-        const answeredAt = new Date(talk.lastInteraction || talk.timestamp || Date.now()).getTime();
+        // Legacy row timestamps describe the Talk, not necessarily when this answer was given.
+        const answeredAt = 0;
         const variants = buildAnswerItemModels(
           talk.fullTalk,
           completedAnswers,
@@ -465,6 +468,7 @@ function openAnswerTalk(row: HTMLElement, deps: AnswersViewDeps | null): void {
  */
 let answersRowSelection: RowSelection | null = null;
 let selectionDeps: AnswersViewDeps | null = null;
+let recentAnswersOpen = false;
 const rowTalkIds = (row: HTMLElement): string[] => (row.dataset.talkIds || row.dataset.talkId || '').split(' ').filter(Boolean);
 
 function answersSelection(deps: AnswersViewDeps): RowSelection {
@@ -519,6 +523,11 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   void refreshGraphAnswerHistory().then((changed) => {
     if (changed && renderSeq === answersRenderSeq && document.getElementById('answers-content')) displayAnswersList(deps);
   }, () => undefined);
+  const redrawRecent = () => {
+    if (renderSeq === answersRenderSeq && document.getElementById('answers-content')) displayAnswersList(deps);
+  };
+  startGraphRecentBackfill(redrawRecent);
+  void refreshGraphRecentAnswers().then((changed) => { if (changed) redrawRecent(); }, () => undefined);
 
   // docs/TODO.md §LL.2 follow-up: delegated on document.body (not #answers-content) so `deps`
   // stashed on the container and read at click time (not closed over at bind time) always
@@ -561,8 +570,21 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   const groupsByCurrentSort = buildQuestionGroups(deps);
   const groups = pinnedFirst(groupsByCurrentSort, 'answers', (group) => normalizeTagText(group.prompt));
   const pinnedAnswerIds = getPinnedIds('answers');
+  const recentByTalk = new Map<string, { record: ReturnType<NonNullable<AnswersViewDeps['getFlatAnswerHistory']>>[string]; when: number }>();
+  const indexedRecent = graphRecentAnswerRecords();
+  const recentCandidates = indexedRecent === null
+    ? Object.values(deps.getFlatAnswerHistory?.() ?? {})
+    : [...indexedRecent.filter((record) => !answerTalkIsPendingRemoval(record.talkId)), ...pendingRecentAnswerRecords()];
+  for (const record of recentCandidates) {
+    if (!record.talkId || record.supportMessage || record.supportChannel || !record.items?.length) continue;
+    const parsed = record.answeredAt ? Date.parse(record.answeredAt) : NaN;
+    const when = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+    const prior = recentByTalk.get(record.talkId);
+    if (!prior || when > prior.when) recentByTalk.set(record.talkId, { record, when });
+  }
+  const recentAnswers = [...recentByTalk.values()].sort((a, b) => b.when - a.when || a.record.talkId.localeCompare(b.record.talkId)).slice(0, 50);
 
-  if (groups.length === 0) {
+  if (groups.length === 0 && recentAnswers.length === 0 && indexedRecent === null) {
     container.innerHTML = `
       ${identityHeaderHtml}
       <div style="padding: 20px; text-align: center; color: #999;">
@@ -578,10 +600,18 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   container.innerHTML = `
     ${identityHeaderHtml}
     <div class="answers-view-inner" style="padding: 16px; max-width: min(980px, 96%); margin: 0 auto;">
+      ${recentAnswers.length || indexedRecent !== null ? `<details id="recent-answers-by-talk" data-testid="recent-answers-by-talk" data-source="${indexedRecent === null ? 'history' : 'graph'}" ${recentAnswersOpen ? 'open' : ''} style="margin-bottom:12px;">
+        <summary>${deps.escapeHtml(deps.text('meRecentAnswersByTalk'))}</summary>
+        <p>${deps.escapeHtml(deps.text('meRecentAnswersScope'))}</p>
+        <ol>${recentAnswers.map(({ record, when }) => `<li data-testid="recent-answer-talk"><strong>${deps.escapeHtml(record.title || deps.text('talksIncomingFallback'))}</strong> · ${deps.escapeHtml(when ? new Date(when).toLocaleString() : deps.text('meAnswerTimeUnknown'))}<ul>${record.items.map((item) => `<li>${deps.escapeHtml(item.prompt)}: ${deps.escapeHtml(item.choice)}</li>`).join('')}</ul></li>`).join('')}</ol>
+      </details>` : ''}
       <input id="answers-search-input" class="form-input" type="search" placeholder="${deps.text('meSearchAnswers')}" style="width:100%; margin-bottom:12px;">
       <div id="answers-list" class="answers-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
     </div>
   `;
+  container.querySelector<HTMLDetailsElement>('#recent-answers-by-talk')?.addEventListener('toggle', (event) => {
+    recentAnswersOpen = (event.currentTarget as HTMLDetailsElement).open;
+  });
 
   {
     // docs/TODO.md §LL.2 follow-up: one uniform row per question — no more checkbox-pill vs
@@ -649,6 +679,7 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
         <div class="answer-question-item answer-talk-item${primary.answeredByChatbot ? ' answer-answered-by-chatbot' : ''} ${talkTypes.map((t) => `talk-type-${deps.escapeHtml(t)}`).join(' ')}" data-question-id="${deps.escapeHtml(group.questionId)}" data-pin-id="${deps.escapeHtml(pinKey)}" data-talk-type="${deps.escapeHtml(talkTypes.join(' '))}" data-talk-ids="${deps.escapeHtml(talkIds.join(' '))}" data-tag-state="${tagState}" data-outcome="${deps.escapeHtml(primary.outcome)}" data-answered-at="${primary.answeredAt}" data-chatbot-use-count="${group.variants.reduce((t, v) => t + v.autoUseCount, 0)}" data-chatbot-last-used-at="${Math.max(0, ...group.variants.map((v) => v.latestAutoUseAt || 0))}" data-answer-text="${deps.escapeHtml(primary.choice.toLowerCase())}" data-search-text="${deps.escapeHtml(searchText)}" data-context-count="${rowVariants.length}" data-talk-id="${deps.escapeHtml(primary.talkId)}" data-talk-title="${deps.escapeHtml(primary.talkTitle)}" data-answer-question-id="${deps.escapeHtml(primary.questionId)}" data-has-senders="${primary.senderIds.length > 0 ? '1' : '0'}" data-people-count="${people.length}" data-topic="${deps.escapeHtml(group.prompt)}" style="display: flex;flex-direction:column;gap:2px;padding:10px 48px 10px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface);${people.length > 0 ? 'cursor:pointer;' : ''}">
           ${pinned ? `<span class="list-pin-badge" data-testid="answer-pin-badge" role="img" title="${deps.escapeHtml(pinLabel)}" aria-label="${deps.escapeHtml(pinLabel)}">📌</span>` : ''}
           ${bodyHtml}
+          <div class="answer-recent-context" style="font-size:0.8em;color:var(--text-secondary);">${deps.escapeHtml(primary.talkTitle || deps.text('talksIncomingFallback'))} · ${deps.escapeHtml(primary.answeredAt > 0 ? new Date(primary.answeredAt).toLocaleString() : deps.text('meAnswerTimeUnknown'))}</div>
         </div>
       `;
     };

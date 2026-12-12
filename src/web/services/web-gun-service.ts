@@ -9,6 +9,7 @@ import type { CoreRequest } from '../../core/protocol';
 import { getSEA } from '../sea-gun';
 import { isDevStageZero } from '../dev-stage-env';
 import type { User } from '../../shared/types';
+import { STARTER_TAGS_CONTACT_ID, STARTER_TAGS_SOURCE_ID } from '../../shared/starter-tags';
 import {
   KEY_RECOVERY_WARNINGS,
   toPublicSeaIdentity,
@@ -37,6 +38,7 @@ import {
 import { BrowserPasswordFreeCustodyStore } from './identity-password-free-custody-store';
 import { NativePasswordFreeCustodyManager } from './native-password-free-custody-manager';
 import { detectNativeCustodyBridge } from '../../shared/native-custody-bridge';
+import { installGunListenerRelease } from '../../shared/gun-listener-release';
 
 type PasswordFreeCustodyManager = BrowserPasswordFreeCustodyManager | NativePasswordFreeCustodyManager;
 
@@ -217,6 +219,16 @@ export function deriveBackendApiBaseFromLocation(protocol: string, hostname: str
     return `${protocol}//${hostname}:${DEV_E2E_GUN_PORT_RANGE_START}`;
   }
   return `${protocol}//${hostname}${port ? `:${port}` : ''}`;
+}
+
+/** The hub API as this page sees it (outside a page: the local default, as the node uses). */
+export function pageBackendApiBase(): string {
+  if (typeof window === 'undefined') {
+    const envPort = typeof process !== 'undefined' && process.env?.PORT ? parseInt(process.env.PORT, 10) : 8080;
+    return `https://127.0.0.1:${Number.isFinite(envPort) ? envPort : 8080}`;
+  }
+  const { hostname, protocol, port } = window.location;
+  return deriveBackendApiBaseFromLocation(protocol, hostname, port);
 }
 
 export function deriveGunHubUrlFromLocation(protocol: string, hostname: string, port: string): string {
@@ -543,6 +555,7 @@ export class WebGunService extends EventEmitter {
       );
       // Private namespaces never reach the hub, whatever writes them (OPEN-91 P2).
       installSharingPolicy(Gun);
+      installGunListenerRelease(Gun);
       this.gun = Gun({
         peers: this.peers,
         sharingRelayPeers: [...this.peers],
@@ -997,6 +1010,9 @@ export class WebGunService extends EventEmitter {
   private static readonly PUBLIC_USER_TTL_MS = 60_000;
 
   async getPublicUser(userId: string): Promise<Partial<User>> {
+    // The starter source is not a person: no record exists anywhere. Asking for it cost a phone's
+    // node ~1.4 s per 404, every 2 s, in the busiest minute of the starter exchange (1.0.336).
+    if (userId === STARTER_TAGS_SOURCE_ID || userId === STARTER_TAGS_CONTACT_ID) return {};
     if (!this.nativeNode) return this.readPublicUser(userId);
     const cached = this.publicUserCache.get(userId);
     if (cached && Date.now() - cached.at < WebGunService.PUBLIC_USER_TTL_MS) return cached.value;

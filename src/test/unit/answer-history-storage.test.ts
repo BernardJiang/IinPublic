@@ -2,6 +2,7 @@ import {
   deleteFlatAnswerHistoryForTalk,
   getFlatAnswerHistory,
   getTalkContentKey,
+  pendingRecentAnswerRecords,
   resetAnswerHistoryForTests,
   saveFlatAnswerHistoryRecord,
   setAnswerHistoryCore,
@@ -268,12 +269,14 @@ describe('the Me tab history is the device graph\'s (OPEN-106)', () => {
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(requests[0]).toMatchObject({ name: 'graph.recordAnswers' });
     expect(Object.values(getFlatAnswerHistory()).map((r) => r.talkId)).toEqual(['t1']);
+    expect(pendingRecentAnswerRecords().map((r) => r.talkId)).toEqual(['t1']);
 
     graphRecords = [{ appTalkId: 't1', when: Date.now() + 5000, mode: 'manual', mine: false, withUser: 'adam', talk, answers: [{ questionId: 'q', answerId: 'a', answerText: 'Yes', isMatch: true }] }];
     await refreshGraphAnswerHistory();
     const rows = Object.values(getFlatAnswerHistory());
     expect(rows).toHaveLength(1);
     expect(rows[0]!.senderIds).toEqual(['adam']);
+    expect(pendingRecentAnswerRecords()).toEqual([]);
   });
 
   it('removing a Talk\'s answers asks the core to delete them (telling its senders) and hides them', async () => {

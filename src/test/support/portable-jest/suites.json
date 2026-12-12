@@ -46,7 +46,9 @@
     "core-declined-retry.test.ts",
     "core-mailbox-delivery.test.ts",
     "core-mailbox-drain.test.ts",
+    "core-mailbox-envelope.test.ts",
     "core-my-talk-rules.test.ts",
+    "core-nearby-lifecycle-effects.test.ts",
     "core-pair-response-crypto.test.ts",
     "core-response-ingest-effects.test.ts",
     "core-response-ingest.test.ts",
@@ -57,6 +59,8 @@
     "core-runtime.test.ts",
     "core-sharing-audience.test.ts",
     "core-sharing-interests-index.test.ts",
+    "core-sharing-interests.test.ts",
+    "core-sharing-policy.test.ts",
     "core-tag-stats.test.ts",
     "core-talk-broadcast-effects.test.ts",
     "core-talk-intake.test.ts",
@@ -69,6 +73,7 @@
     "device-handoff.test.ts",
     "device-sync-authorization.test.ts",
     "device-sync-importer.test.ts",
+    "direct-p2p-conversation-transport.test.ts",
     "direct-talk-delivery-outbox.test.ts",
     "domain-capability-probe.test.ts",
     "domain-command-kernel.test.ts",
@@ -78,9 +83,11 @@
     "durable-recovery-runtime.test.ts",
     "durable-talk-delivery.test.ts",
     "embedded-gun-browser-storage.test.ts",
+    "embedded-hub-relay-client.test.ts",
     "embedded-node-config.test.ts",
     "embedded-node-runtime-gaps.test.ts",
     "exact-chatbot-memory.test.ts",
+    "fetch-with-timeout.test.ts",
     "financial-data-guard.test.ts",
     "find-similar.test.ts",
     "flattened-answer-keys.test.ts",
@@ -97,6 +104,8 @@
     "incoming-talk-ids.test.ts",
     "intake-filter-reasons.test.ts",
     "local-private-conversation-metadata-repository.test.ts",
+    "local-private-conversation-repository.test.ts",
+    "loopback-probe.test.ts",
     "map-match-counts.test.ts",
     "map-match-view.test.ts",
     "map-user-layout.test.ts",
@@ -137,6 +146,7 @@
     "peer-discovery-provider.test.ts",
     "peer-discovery-providers.test.ts",
     "peer-headshot-cache.test.ts",
+    "peer-mesh-service.test.ts",
     "peer-talk-delivery.test.ts",
     "person-row-name.test.ts",
     "place-descriptor.test.ts",
@@ -176,6 +186,7 @@
     "talk-types.test.ts",
     "talk-wake.test.ts",
     "tech-support-runtime.test.ts",
+    "techsupport-conversation-transport.test.ts",
     "techsupport-faq.test.ts",
     "techsupport-trust-anchors.test.ts",
     "techsupport-unblockable.test.ts",
@@ -385,24 +396,8 @@
       "reason": "needs a DOM test environment"
     },
     {
-      "file": "core-mailbox-envelope.test.ts",
-      "reason": "test ids differ from host Jest: mailbox envelopes › acknowledges passive or retired payloads without a host effect: {\"kind\":\"talk-wake-v1\"}"
-    },
-    {
-      "file": "core-nearby-lifecycle-effects.test.ts",
-      "reason": "fails under the portable runtime in host Node as embedded Node 18: NearbyLifecycleEffects › retries a failed stop before creating a replacement runtime: Cannot read properties of undefined (reading '1')"
-    },
-    {
       "file": "core-node-host.test.ts",
       "reason": "imports a Node built-in"
-    },
-    {
-      "file": "core-sharing-interests.test.ts",
-      "reason": "fails under the portable runtime in host Node as embedded Node 18: device read interests at the network boundary › rejects unsolicited public records and accepts only requested ancestor fields: setTimeout.each is not a function"
-    },
-    {
-      "file": "core-sharing-policy.test.ts",
-      "reason": "fails under the portable runtime in host Node as embedded Node 18: the sharing policy › rejects remote private injection before real Gun storage, including batched network messages: setTimeout.each is not a function"
     },
     {
       "file": "core-storage.test.ts",
@@ -537,10 +532,6 @@
       "reason": "needs a DOM test environment"
     },
     {
-      "file": "direct-p2p-conversation-transport.test.ts",
-      "reason": "fails under the portable runtime in host Node as embedded Node 18: DirectP2PConversationTransport (P2P-H) › starts the graph write first, shows an inbound message without waiting, and resolves once durable: Cannot read properties of undefined (reading '0')"
-    },
-    {
       "file": "dirty-word-editor.test.ts",
       "reason": "needs a DOM test environment"
     },
@@ -569,10 +560,6 @@
       "reason": "needs a DOM test environment"
     },
     {
-      "file": "embedded-hub-relay-client.test.ts",
-      "reason": "fails under the portable runtime in headless Chromium: (file failed to load): global is not defined"
-    },
-    {
       "file": "embedded-node-fatal-error.test.ts",
       "reason": "imports a Node built-in"
     },
@@ -595,10 +582,6 @@
     {
       "file": "exchange-activity-rows.test.ts",
       "reason": "needs a DOM test environment"
-    },
-    {
-      "file": "fetch-with-timeout.test.ts",
-      "reason": "fails under the portable runtime in headless Chromium: (file failed to load): global is not defined"
     },
     {
       "file": "first-run-skip-tour.test.ts",
@@ -745,10 +728,6 @@
       "reason": "needs a DOM test environment"
     },
     {
-      "file": "local-private-conversation-repository.test.ts",
-      "reason": "fails under the portable runtime in headless Chromium: LocalPrivateConversationRepository › stores and subscribes through private Gun without touching the public graph: setImmediate is not defined"
-    },
-    {
       "file": "local-read-scope.test.ts",
       "reason": "needs a DOM test environment"
     },
@@ -771,10 +750,6 @@
     {
       "file": "location.test.ts",
       "reason": "fails under the portable runtime in headless Chromium: LocationPrivacy › getCurrentLocation › should return mock location in test environment: Location error: User denied Geolocation"
-    },
-    {
-      "file": "loopback-probe.test.ts",
-      "reason": "fails under the portable runtime in headless Chromium: (file failed to load): global is not defined"
     },
     {
       "file": "map-broadcast-effects.test.ts",
@@ -894,7 +869,7 @@
     },
     {
       "file": "p2p-session-fresh-offer.test.ts",
-      "reason": "fails under the portable runtime in headless Chromium: P2P session: a fresh offer from a rebuilt connection (OPEN-74) › answers a new offer on a fresh connection while the old one still looks connected: setImmediate is not defined"
+      "reason": "fails under the portable runtime in headless Chromium: P2P session: a fresh offer from a rebuilt connection (OPEN-74) › a retired attempt cannot close its replacement after reconnect: timed out after 30000 ms"
     },
     {
       "file": "p2p-session-handshake-race.test.ts",
@@ -903,10 +878,6 @@
     {
       "file": "peer-controller.test.ts",
       "reason": "uses jest.mock (module mocks stay host-only)"
-    },
-    {
-      "file": "peer-mesh-service.test.ts",
-      "reason": "fails under the portable runtime in headless Chromium: PeerMeshService › ignores a connection completing after its neighbor was replaced: setImmediate is not defined"
     },
     {
       "file": "peer-name-cache.test.ts",
@@ -933,6 +904,10 @@
       "reason": "fails under the portable runtime in headless Chromium: portable-ecdsa — WebCrypto and pure-JS signatures are interchangeable (Honor FRD start-up freeze, 2026-11-09) › a signature made by either path verifies on the other, including high-S WebCrypto signatures: Buffer is not defined"
     },
     {
+      "file": "portable-jest-shim-scope.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
       "file": "presence-durable-row.test.ts",
       "reason": "imports server code"
     },
@@ -954,7 +929,7 @@
     },
     {
       "file": "remote-gun-rpc.test.ts",
-      "reason": "fails under the portable runtime in host Node as embedded Node 18: RemoteGun over the device Gun RPC › writes and reads back a node, and reports a missing one as undefined: Cannot read properties of undefined (reading 'name')"
+      "reason": "fails under the portable runtime in headless Chromium: RemoteGun over the device Gun RPC › writes and reads back a node, and reports a missing one as undefined: Cannot read properties of undefined (reading 'name')"
     },
     {
       "file": "render-list-progressively.test.ts",
@@ -1139,10 +1114,6 @@
     {
       "file": "techsupport-baseline.test.ts",
       "reason": "imports host test helpers"
-    },
-    {
-      "file": "techsupport-conversation-transport.test.ts",
-      "reason": "fails under the portable runtime in headless Chromium: TechSupportConversationTransport.subscribeToMessages › keeps a Gun-only message across subsequent poll ticks instead of dropping it: global is not defined"
     },
     {
       "file": "techsupport-delegate-cache.test.ts",
@@ -1330,7 +1301,7 @@
     },
     {
       "file": "web-user-service.test.ts",
-      "reason": "fails under the portable runtime in headless Chromium: WebUserService › a rename updates the API record too, after any sync still in flight: global is not defined"
+      "reason": "fails under the portable runtime in headless Chromium: WebUserService › a rename updates the API record too, after any sync still in flight: Cannot set property window of #<Window> which has only a getter"
     },
     {
       "file": "wifi-direct-link.test.ts",

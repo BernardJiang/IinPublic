@@ -44,7 +44,7 @@ import java.util.concurrent.Executors
 internal class MailboxWatcher(
     private val context: Context,
     private val port: Int,
-    private val processBackground: () -> Int = { 0 },
+    private val processBackground: () -> BackgroundDrainResult = { BackgroundDrainResult() },
 ) {
     companion object {
         private const val PREFS = "iinpublic_mailbox_watch"
@@ -61,6 +61,20 @@ internal class MailboxWatcher(
         private const val WAIT_TIMEOUT_MS = 4 * 60_000L
         private const val WAIT_RETRY_MIN_MS = 5_000L
         private const val WAIT_RETRY_MAX_MS = 5 * 60_000L
+        private const val WAITING_NOTIFIED_PREF = "waiting_notified_at"
+        private const val WAITING_NOTIF_ID = 5
+
+        /** `{ count, latestAt }` from the node's `GET /api/peer/waiting`; null for a malformed body. */
+        internal fun parseWaiting(body: String): Pair<Int, Long>? = try {
+            val json = JSONObject(body)
+            Pair(json.optInt("count", 0), json.optLong("latestAt", 0L))
+        } catch (_: Exception) {
+            null
+        }
+
+        /** A question the node kept for the user arrived since the last notification (pure, unit-tested). */
+        internal fun shouldNotifyWaiting(count: Int, latestAt: Long, notifiedAt: Long): Boolean =
+            count > 0 && latestAt > notifiedAt
 
         /** `{ changed, ids, latest }` from the long-poll; null for a malformed body. */
         internal fun parseWaitResponse(body: String): Triple<Boolean, List<String>, String>? = try {
@@ -86,11 +100,15 @@ internal class MailboxWatcher(
         /** Ids worth remembering: what still exists now (drained ones fall away), bounded. */
         internal fun nextSeen(current: Collection<String>): Set<String> = current.toSet().take(MAX_SEEN).toSet()
 
+        /** Recognized automatic answers and responses are not unanswered-question alerts. */
+        internal fun notificationCount(fresh: Set<String>, processed: BackgroundDrainResult): Int =
+            ((fresh - processed.processedIds) + processed.unansweredIds).size
+
         /**
          * Posts (or replaces) the single "new activity" notification. Shared by the mailbox poll
          * (page frozen) and the page itself (alive but hidden) so the user sees one entry.
          */
-        internal fun postActivityNotification(context: Context, text: String) {
+        internal fun postActivityNotification(context: Context, text: String, id: Int = NOTIF_ID) {
             val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val zh = Locale.getDefault().language == "zh"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -114,7 +132,7 @@ internal class MailboxWatcher(
                 .setAutoCancel(true)
                 .build()
             try {
-                mgr.notify(NOTIF_ID, notification)
+                mgr.notify(id, notification)
             } catch (_: SecurityException) {
                 // POST_NOTIFICATIONS not granted (Android 13+): the page still shows it on open.
             }
@@ -192,6 +210,8 @@ internal class MailboxWatcher(
     }
 
     private fun pollOnce() {
+        // Graph Talks reach the node over the mesh, not the mailbox: ask it what waits for the user.
+        if (!MainActivity.isInForeground) checkWaitingQuestions()
         val recipient = prefs.getString(RECIPIENT_PREF, "").orEmpty()
         if (recipient.isBlank()) return
         val ids = fetchEnvelopeIds(recipient)
@@ -201,12 +221,13 @@ internal class MailboxWatcher(
         }
         val seen = prefs.getStringSet(SEEN_PREF, emptySet()).orEmpty()
         val fresh = newIds(ids, seen)
-        val processed = if (ids.isNotEmpty() && !MainActivity.isInForeground) processBackground() else 0
+        val processed = if (ids.isNotEmpty() && !MainActivity.isInForeground) processBackground() else BackgroundDrainResult()
         prefs.edit().putStringSet(SEEN_PREF, nextSeen(ids)).apply()
         Log.i(TAG, "poll: ${ids.size} envelope(s), ${fresh.size} new, foreground=${MainActivity.isInForeground}")
         // In the foreground the page is live and handles everything itself.
-        if ((fresh.isEmpty() && processed == 0) || MainActivity.isInForeground) return
-        notifyNewActivity(if (processed > 0) processed else fresh.size)
+        if (MainActivity.isInForeground) return
+        val count = notificationCount(fresh, processed)
+        if (count > 0) notifyNewActivity(count)
     }
 
     /** OPEN-44: network-driven wake path; see the class comment. */
@@ -267,6 +288,34 @@ internal class MailboxWatcher(
         }
     } catch (_: Exception) {
         null
+    }
+
+    /** Talks the node kept for the user (its chatbot could not answer) while no window was open. */
+    private fun checkWaitingQuestions() {
+        val (count, latestAt) = try {
+            val conn = URL("http://127.0.0.1:$port/api/peer/waiting").openConnection() as HttpURLConnection
+            conn.connectTimeout = 5_000
+            conn.readTimeout = 10_000
+            try {
+                if (conn.responseCode != 200) return
+                parseWaiting(conn.inputStream.bufferedReader().use { it.readText() }) ?: return
+            } finally {
+                conn.disconnect()
+            }
+        } catch (_: Exception) {
+            return
+        }
+        if (!shouldNotifyWaiting(count, latestAt, prefs.getLong(WAITING_NOTIFIED_PREF, 0L))) return
+        prefs.edit().putLong(WAITING_NOTIFIED_PREF, latestAt).apply()
+        Log.i(TAG, "waiting: $count question(s) need the user")
+        val zh = Locale.getDefault().language == "zh"
+        postActivityNotification(
+            context,
+            if (zh) "有 $count 个问题等你回答 — 打开 IinPublic"
+            else if (count == 1) "A question needs your answer — open IinPublic"
+            else "$count questions need your answer — open IinPublic",
+            WAITING_NOTIF_ID,
+        )
     }
 
     private fun notifyNewActivity(count: Int) {

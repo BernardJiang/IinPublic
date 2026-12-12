@@ -49,6 +49,7 @@ export type GraphTalk = TalkStructure & {
 export const TALK_META_FIELDS = [
   'tags', 'ipfsAttachments', 'authorName', 'authorLocation', 'authorEpub',
   'originalAuthorId', 'originalCreatedAt', 'originalAuthorLocation', 'supersedesTalkId',
+  'starterManualAnswers',
 ] as const;
 
 export function talkMetaOf(talk: any): Record<string, unknown> | undefined {

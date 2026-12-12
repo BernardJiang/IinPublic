@@ -19,6 +19,8 @@ export interface TalkEventHandlerDeps {
   ui: UIManager;
   talks: WebTalkService;
   currentUser(): User | undefined;
+  /** The user once start-up has made one (resolves undefined if start-up fails or takes too long). */
+  waitForCurrentUser?(): Promise<User | undefined>;
   authorLocation(): { latitude: number; longitude: number } | undefined;
   publishMediaFile(file: File, talkId: string): Promise<IpfsAttachment>;
   pinAttachments(talkId: string, attachments: IpfsAttachment[]): Promise<void>;
@@ -48,7 +50,9 @@ export function registerTalkEventHandlers(deps: TalkEventHandlerDeps): void {
 
   ui.on('createTalk', async (talkData: CreateTalkInput) => {
     try {
-      const user = deps.currentUser();
+      // A Talk made while the app is still starting waits for start-up to make the user; it was
+      // dropped with an error before (responsiveness/04, 2026-12-04).
+      const user = deps.currentUser() ?? await deps.waitForCurrentUser?.();
       if (!user) throw new Error('Current user is unavailable');
       const { mediaFile, reviseSourceTalk, ...talkFields } = talkData;
       let ipfsAttachments = talkFields.ipfsAttachments;

@@ -35,6 +35,8 @@ describe('exchange recording', () => {
     expect(authorOutcomeFor(input({ meta: { answers: [{ answerId: 'a' }] } }))).toEqual({
       talkId: 't1', responderId: 'bob', record: { outcome: 'matched', version: 1, responseId: 'resp_t1_bob', respondedAt: NOW },
     });
+    expect(authorOutcomeFor(input({ meta: { responseId: 'r1', respondedAt: '2026-10-25T10:00:00.000Z' } }))?.record)
+      .toMatchObject({ responseId: 'r1', respondedAt: '2026-10-25T10:00:00.000Z', receivedAt: NOW });
     expect(authorOutcomeFor(input({ outcome: 'mismatch' }))!.record.outcome).toBe('ignored');
   });
 });

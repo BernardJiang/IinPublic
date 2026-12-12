@@ -1,7 +1,7 @@
 /**
  * OfficialBuildCredential — scenario 2 ("is this official/modified software?", distinct from
  * "is this Alice?"). Schema and trust-label mapping per
- * `docs/IinPublic Identity & Key Architecture TODO.md` §16.1/§16.5/§16.8.
+ * `docs/FEATURE-TODO.md` §16.1/§16.5/§16.8.
  *
  * Issued by the attestation verifier (`src/server/routes/attestation-routes.ts`, server-only —
  * it holds the signing key), evaluated by any peer receiving one over the P2P handshake

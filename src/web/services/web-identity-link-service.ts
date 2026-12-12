@@ -405,13 +405,23 @@ export class WebIdentityLinkService {
     };
   }
 
-  /** Re-resolve local candidate rows from signed graph state. */
+  /**
+   * Re-resolve local candidate rows from signed graph state. The lookups take a while; a row that
+   * changed meanwhile (Unlink tapped as the dialog opened) keeps its new state: writing the whole
+   * list read before the lookups put "Linked" back over the unlink (phone-path/23, 2026-12-07).
+   */
   async refreshLocalRecords(): Promise<LinkedDeviceRecord[]> {
     await this.flushPendingRevocations();
-    const refreshed = await Promise.all(this.listLocalRecords().map(async (record) => {
-      const locallyPending = this.hasPendingRevocation(record.pub);
+    const before = this.listLocalRecords();
+    const resolved = new Map(await Promise.all(before.map(async (record) => {
       const state = await this.linkStateWith(record.pub).catch(() => 'none' as ResolvedLinkState);
-      const displayState: LinkedDeviceRecord['state'] = locallyPending
+      return [record.pub, state] as const;
+    })));
+    const seen = new Map(before.map((record) => [record.pub, JSON.stringify(record)]));
+    const refreshed = this.listLocalRecords().map((record): LinkedDeviceRecord => {
+      const state = resolved.get(record.pub);
+      if (!state || seen.get(record.pub) !== JSON.stringify(record)) return record;
+      const displayState: LinkedDeviceRecord['state'] = this.hasPendingRevocation(record.pub)
         ? 'revocation-pending'
         : state === 'linked'
         ? 'linked'
@@ -423,7 +433,7 @@ export class WebIdentityLinkService {
               ? 'conflicted'
               : 'invalid';
       return { ...record, state: displayState };
-    }));
+    });
     this.writeJson(LOCAL_LINKS_KEY, refreshed);
     return refreshed;
   }

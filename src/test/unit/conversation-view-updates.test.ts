@@ -40,6 +40,64 @@ describe('conversation view and list update extraction', () => {
     localStorage.clear();
   });
 
+  it('offers one-time location to a named private contact only after confirmation', async () => {
+    document.body.innerHTML = '<div id="conversation-detail-overlay"></div><button id="conversation-location-btn"></button>';
+    let currentConversationId: string | undefined;
+    const blocked: string[] = [];
+    const emit = jest.fn();
+    const notify = jest.fn();
+    const conversations = { c1: { otherUserId: 'peer', otherUserName: 'Alex' } };
+    const deps = {
+      getMyConversations: () => conversations,
+      closeMediaGallery: jest.fn(),
+      getCurrentConversationId: () => currentConversationId,
+      setCurrentConversationId: (id: string | undefined) => { currentConversationId = id; },
+      getCurrentThreadTalkId: () => undefined,
+      setCurrentThreadTalkId: jest.fn(),
+      currentUserId: 'me', getCurrentUserId: () => 'me', getBlockedUserIds: () => blocked,
+      getPeerName: () => 'Alex', resolvePeerStageNameLive: async () => null,
+      t: (key: Parameters<typeof uiText>[1]) => uiText('en', key),
+      tf: (key: Parameters<typeof uiText>[1], values: Record<string, string | number>) => Object.entries(values)
+        .reduce((text, [name, value]) => text.replace(`{${name}}`, String(value)), uiText('en', key)),
+      showNotification: notify, updateMatchBadge: jest.fn(), emit,
+    } as unknown as ConversationDetailViewDeps;
+    const getCurrentPosition = jest.fn((success: PositionCallback) => success({
+      coords: { latitude: 37.1, longitude: -122.1, accuracy: 10 }, timestamp: Date.now(),
+    } as GeolocationPosition));
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } });
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    showConversationDetail('c1', undefined, deps);
+    const button = document.getElementById('conversation-location-btn') as HTMLButtonElement;
+    button.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(emit.mock.calls.filter(([event]) => event === 'sendConversationMessage')).toHaveLength(0);
+    button.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(emit).toHaveBeenCalledWith('sendConversationMessage', {
+      conversationId: 'c1', message: 'Shared location: 37.100000, -122.100000 (estimated accuracy: 10 m)',
+    });
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('to Alex?'));
+    blocked.push('peer');
+    button.click();
+    expect(getCurrentPosition).toHaveBeenCalledTimes(2);
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('blocked'), 'error');
+    confirm.mockRestore();
+    Reflect.deleteProperty(navigator, 'geolocation');
+  });
+
+  it('hides location sharing for a support conversation', () => {
+    document.body.innerHTML = '<div id="conversation-detail-overlay"></div><button id="conversation-location-btn"></button>';
+    const deps = {
+      getMyConversations: () => ({ conv_support_test: { otherUserId: 'peer', supportChannel: true } }),
+      closeMediaGallery: jest.fn(), setCurrentConversationId: jest.fn(),
+      getCurrentThreadTalkId: () => undefined, setCurrentThreadTalkId: jest.fn(),
+      currentUserId: 'me', t: (key: Parameters<typeof uiText>[1]) => uiText('en', key),
+      updateMatchBadge: jest.fn(), emit: jest.fn(),
+    } as unknown as ConversationDetailViewDeps;
+    showConversationDetail('conv_support_test', undefined, deps);
+    expect((document.getElementById('conversation-location-btn') as HTMLButtonElement).hidden).toBe(true);
+  });
+
   it('leaves the detail view untouched when the conversation is unknown', () => {
     const warning = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     const deps = { getMyConversations: () => ({}) } as unknown as ConversationDetailViewDeps;

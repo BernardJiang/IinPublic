@@ -4,6 +4,7 @@ import {
   STARTER_TALK_CATALOG_VERSION,
   TALK_TEMPLATES,
 } from '../../web/ui/talk-templates';
+import { TalkValidator } from '../../shared/talk-engine';
 
 describe('starter Talk catalog', () => {
   it('features six distinct real-life starters across tag, flow, survey, and route', () => {
@@ -46,5 +47,60 @@ describe('starter Talk catalog', () => {
     }));
     expect(draft.questions[0].text).toBe('Need a tennis partner?');
     expect(draft).not.toHaveProperty('id');
+  });
+
+  it.each(['en', 'zh'] as const)('builds an editable, unpublished %s offer survey', (locale) => {
+    const template = TALK_TEMPLATES.find((entry) => entry.id === 'offerFeedback')!;
+    const draft = template.build(locale);
+    expect(draft).toMatchObject({ type: 'survey', language: locale, isAdult: false });
+    expect(draft.questions).toHaveLength(3);
+    for (const question of draft.questions) {
+      expect(question.isAggregatable).toBe(true);
+      expect(question.answers).toHaveLength(4);
+      expect(question.answers[3]).toMatchObject({ isIgnore: true, isTerminal: true });
+    }
+    expect(() => TalkValidator.validateTalk(draft)).not.toThrow();
+    expect(draft).not.toHaveProperty('id');
+    expect(draft).not.toHaveProperty('recipients');
+    draft.questions[0].text = 'Edited';
+    expect(template.build(locale).questions[0].text).not.toBe('Edited');
+  });
+
+  it.each(['taxi', 'roommate', 'petSitting', 'tutor', 'dating'])(
+    'localizes every question and answer in the %s route without changing its branches',
+    (id) => {
+      const template = TALK_TEMPLATES.find((entry) => entry.id === id)!;
+      const english = template.build('en');
+      const chinese = template.build('zh');
+      expect(chinese.language).toBe('zh');
+      expect(chinese.title).not.toBe(english.title);
+      expect(chinese.questions).toHaveLength(english.questions.length);
+      for (let i = 0; i < english.questions.length; i++) {
+        const enQuestion = english.questions[i];
+        const zhQuestion = chinese.questions[i];
+        expect(zhQuestion.text).not.toBe(enQuestion.text);
+        expect(zhQuestion.contextPath).toEqual(enQuestion.contextPath);
+        expect(zhQuestion.answers).toHaveLength(enQuestion.answers.length);
+        for (let j = 0; j < enQuestion.answers.length; j++) {
+          const { text: enText, ...enRoute } = enQuestion.answers[j];
+          const { text: zhText, ...zhRoute } = zhQuestion.answers[j];
+          expect(zhText).not.toBe(enText);
+          expect(zhRoute).toEqual(enRoute);
+        }
+      }
+    },
+  );
+
+  it('keeps the Chinese dating draft adult-only with a shared reciprocal vocabulary', () => {
+    const draft = TALK_TEMPLATES.find((entry) => entry.id === 'dating')!.build('zh');
+    expect(draft.isAdult).toBe(true);
+    expect(draft.questions[0].builtIn.kind).toBe('ageRange');
+    expect(draft.questions[0].answers[0]).toMatchObject({
+      nextQuestionIds: ['q_1', 'q_2', 'q_3'], parallelMatchThreshold: 1,
+    });
+    const genderBranches = draft.questions.filter((question: any) => question.reciprocalTagContext);
+    expect(genderBranches.map((question: any) => question.text)).toEqual(['男性', '男性', '男性']);
+    expect(genderBranches.map((question: any) => question.answers[0].text)).toEqual(['男性', '女性', '非二元性别者']);
+    expect(genderBranches[0].text).toBe(genderBranches[0].answers[0].text);
   });
 });

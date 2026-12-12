@@ -3,11 +3,12 @@ import type { CoreRequester } from './node-core-link';
 import { DurableMailboxTransport } from './durable-mailbox-transport';
 import { DurableTalkDelivery, type TalkDeliveryInput } from './durable-talk-delivery';
 import type { TalkDeliveryOutcome } from './talk-transport-runtime';
+import type { TalkOfferReport } from '../../core/talk-broadcast-effects';
 
 export function createDurableDeliveryAdapters<SenderKey>(ports: {
   core(): CoreRequester | null;
   mailbox(): MailboxDeliveryTransport<SenderKey>;
-  talk(input: TalkDeliveryInput, onDelivered?: (count: number) => void): Promise<boolean | TalkDeliveryOutcome>;
+  talk(input: TalkDeliveryInput, onDelivered?: (count: number, report?: TalkOfferReport) => void): Promise<boolean | TalkDeliveryOutcome>;
   log(message: string, error: unknown): void;
 }): {
   mailbox: DurableMailboxTransport<SenderKey>;

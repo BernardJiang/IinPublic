@@ -17,7 +17,9 @@ import { resolveEmbeddedNodeConfig } from '../../shared/embedded-node-config';
 import { CONFIG } from '../../shared/config';
 import { installTransientSignalStoreFilter } from '../services/transient-signal-store-filter';
 import { installGunWireCounter, requestCounter } from '../services/runtime-profiler';
+import { startSignalSweep } from '../services/gun-signal-sweep';
 import { installGunConsoleGuard } from './gun-console-guard';
+import { installGunListenerRelease } from '../../shared/gun-listener-release';
 
 /** Origin the browser's MapLibre client fetches style/tile data from (chatroom map view).
  * Must be CSP connect-src allowed or the map fails with "could not be loaded" despite a
@@ -82,7 +84,9 @@ export function configureHttpMiddleware(app: express.Application): void {
           // this directive, the app loaded, the chatroom map view rendered (MapLibre worker +
           // WebGL init included), and no CSP-violation console errors appeared. Re-verify
           // this comment's claims before reintroducing 'unsafe-eval' for a new dependency.
-          scriptSrc: ["'self'"],
+          // 'wasm-unsafe-eval' lets the map's RTL text plugin (Arabic shaping, bidi) compile
+          // its WebAssembly; it does not allow JavaScript eval.
+          scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
           imgSrc: ["'self'", 'data:', 'https:'],
           connectSrc: [
             "'self'",
@@ -242,6 +246,18 @@ export function radiskFlushMs(env: NodeJS.ProcessEnv): number {
 }
 
 /**
+ * The largest file an embedded node's Radisk keeps (IINPUBLIC_RADISK_CHUNK_BYTES overrides 256 KB;
+ * Radisk's own default is 1 MB). Each flush parses and rewrites every file it touches whole, so a
+ * busy phone with ~1 MB files spent seconds per flush and its reads and writes timed out (four
+ * phones, starter tags, 1.0.336: writes averaged 3–6 s, stalls of ~30 s). Larger files split
+ * themselves on their next write.
+ */
+export function radiskChunkBytes(env: NodeJS.ProcessEnv): number {
+  const fromEnv = Number(env.IINPUBLIC_RADISK_CHUNK_BYTES);
+  return Number.isFinite(fromEnv) && fromEnv >= 16 * 1024 && fromEnv <= 10 * 1024 * 1024 ? Math.floor(fromEnv) : 256 * 1024;
+}
+
+/**
  * P2P-Z: Warn at startup if a stale radata/ directory exists while the server
  * is configured as a relay-only hub (no application-layer persistence).
  * The directory is harmless but indicates a misconfigured deployment.
@@ -326,6 +342,7 @@ export function attachGun(server: HttpServer): any {
 
   // OPEN-73: count Gun wire traffic by record shape for /api/debug/runtime-window (debug builds).
   if (process.env.NODE_ENV !== 'production') installGunWireCounter(Gun as unknown as Parameters<typeof installGunWireCounter>[0]);
+  installGunListenerRelease(Gun);
   const gun = Gun({
     web: server,
     localStorage: false,
@@ -337,7 +354,7 @@ export function attachGun(server: HttpServer): any {
     // every 250 ms puts 4× the writes in each, for the same per-file cost (five-phone starter tags,
     // 2026-11-21: flushes were ~30 % of a C10's CPU). The device graph's reads are answered from
     // RAM meanwhile (`cacheInRam`, core-routes.ts).
-    ...(embedded.enabled ? { until: radiskFlushMs(process.env) } : {}),
+    ...(embedded.enabled ? { until: radiskFlushMs(process.env), chunk: radiskChunkBytes(process.env) } : {}),
     // IINPUBLIC_HUB_AXE=1 turns Gun AXE (subscription-based routing) ON for a relay-only/isolated hub, so a
     // write is forwarded only to peers that asked for it instead of flooding every connected client.
     // Off by default (unchanged behaviour); used by scripts/load-test-room-heartbeat.mjs --axe.
@@ -346,6 +363,8 @@ export function attachGun(server: HttpServer): any {
       ? { peers: upstreamHubPeers, axe: false, multicast: false }
       : {}),
   });
+  // Expired WebRTC signaling frames leave Gun's memory (they piled up for good: OOM on phones).
+  startSignalSweep(gun, (message) => logger.info(message));
   logger.info(
     {
       radisk: embedded.enabled ? true : !isolatedGun,

@@ -51,6 +51,16 @@ const flow = (title: string, questions: Array<{ text: string; choices: string[] 
 });
 
 describe('the graph chatbot does what the answer engine did', () => {
+  it('does not automatically answer a manual-default starter even with a matching reusable rule', async () => {
+    const store = memoryNodeStore();
+    const device = createDeviceGraph(store, { randomBytes: (n) => new Uint8Array(n).fill(7) });
+    const talk = flow('Coffee', [{ text: 'Coffee or tea?', choices: ['Coffee', 'Tea'] }]);
+    await device.answers.answer({ talkId: 'prior', structure: talkStructureOf(talk), mode: 'manual', steps: [{ questionId: 'q_0', answerIds: ['a_0_0'], reuse: 'auto' }] });
+    const chatbot = createAppChatbot({ graph: device });
+    expect((await chatbot.answer(talk)).answers).not.toBeNull();
+    expect(await chatbot.answer({ ...talk, starterManualAnswers: true })).toEqual({ answers: null, passed: false, answered: false });
+    expect((await chatbot.answer({ ...talk, meta: { starterManualAnswers: true } })).answers).toBeNull();
+  });
   it('a Just once answer is a suggestion, never answered by itself', async () => {
     const g = graph();
     const coffee = flow('Coffee', [{ text: 'Coffee or tea?', choices: ['Coffee', 'Tea'] }]);

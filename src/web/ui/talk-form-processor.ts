@@ -255,6 +255,7 @@ export function processTalkForm(form: HTMLFormElement, deps: ProcessTalkFormDeps
       language,
       tags,
       isPublic,
+      ...(form.dataset.starterTemplate === 'true' ? { starterManualAnswers: true } : {}),
       expiresAt,
       locationRadiusMiles,
       matchThreshold,

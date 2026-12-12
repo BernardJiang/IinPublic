@@ -1,0 +1,16 @@
+# Phone path 29 — the phone node takes a waiting DM with no window (J-CHAT-02, D10)
+covers: SPEC-19.4, REQ-MOBILE-BG
+
+Alice is on a phone node this spec starts and stops; Bob is on a browser. They match and chat (the
+shared `journeys/talk-match-chat-journey.ts`). Alice's app closes and her node stops, then Bob
+writes to her, so his DM waits in her mailbox on the hub.
+
+Alice's node starts again **with no window** and resumes from her stored pair (`peer.resume`, what
+Android does from Keystore custody). The test then calls the background drain that Android's
+mailbox watcher calls after counting new envelopes (`POST /api/native/background-agent/drain`).
+The node's DM host takes the DM into the conversation and acknowledges the envelope, so it is gone
+from the hub before any window opens. Alice's app then shows the message once.
+
+Added 2026-12-08 with `DmHost.receiveMailbox` (unit: `node-dm-host-mailbox-receive`). Only an
+ordinary DM for a conversation already in the list, from that conversation's other person, is
+taken; anything else stays queued for the window.

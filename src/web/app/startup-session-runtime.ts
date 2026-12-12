@@ -14,14 +14,31 @@ export interface StartupSessionRuntimePorts {
 }
 
 /** Owns startup serialization and the crash-resistant local session cache. */
+/** How long a Talk made during start-up waits for the user (start-up's hub reads are bounded below this). */
+const USER_INITIALIZATION_WAIT_MS = 20_000;
+
 export class StartupSessionRuntime {
+  // Declared before `initialized`: its initializer sets this, and a later field would overwrite it.
+  private settleInitialized!: () => void;
+  /** Settles when start-up's user initialization has finished (made a user or failed). */
+  private readonly initialized = new Promise<void>((resolve) => { this.settleInitialized = resolve; });
+
   constructor(private readonly ports: StartupSessionRuntimePorts) {}
 
   async initializeOnce<T>(nativeNodePresent: boolean, initialize: () => Promise<T>): Promise<T> {
-    if (!nativeNodePresent && typeof navigator !== 'undefined' && navigator.locks) {
-      return navigator.locks.request('iinpublic-device-user-initialization', initialize);
+    try {
+      if (!nativeNodePresent && typeof navigator !== 'undefined' && navigator.locks) {
+        return await navigator.locks.request('iinpublic-device-user-initialization', initialize);
+      }
+      return await initialize();
+    } finally {
+      this.settleInitialized();
     }
-    return initialize();
+  }
+
+  /** Resolves once user initialization has finished, or after `timeoutMs`. */
+  whenInitialized(timeoutMs = USER_INITIALIZATION_WAIT_MS): Promise<void> {
+    return Promise.race([this.initialized, new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))]);
   }
 
   async readNewestCachedUser(expectedUserId: string): Promise<User | null> {

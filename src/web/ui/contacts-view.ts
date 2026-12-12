@@ -20,6 +20,7 @@ import { sharedTagCounter, sharedTagsChipHtml, similarityCounter } from './tag-g
 import { publicProfileFromFoundation } from './public-profile-foundation';
 import { getPrunedPeerIds } from '../services/contacts-prune';
 import { settingsStorage } from '../services/core-storage';
+import { graphLatestInteractions } from '../services/graph-tab-projection';
 
 /**
  * TODO §R1: how many contact rows render synchronously, immediately — matches
@@ -675,6 +676,7 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
     // OPEN-87: one graph snapshot per render, for the "Most tags in common" sort and each row.
     const sharedTags = sharedTagCounter();
     const similarity = similarityCounter();
+    const interactions = graphLatestInteractions();
     const similarityText = { alike: deps.text('contactsAlike'), mostAlike: deps.text('contactsMostAlike') };
     const visiblePeersByCurrentSort = peers
       .filter((peer) => {
@@ -726,7 +728,9 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
           if (aDist !== undefined && bDist === undefined) return -1;
           if (aDist === undefined && bDist !== undefined) return 1;
         }
-        const timeDiff = new Date(b.lastInteractionAt || 0).getTime() - new Date(a.lastInteractionAt || 0).getTime();
+        const timeDiff = sortOrder === 'recent'
+          ? (interactions?.get(b.peerId)?.when ?? 0) - (interactions?.get(a.peerId)?.when ?? 0)
+          : new Date(b.lastInteractionAt || 0).getTime() - new Date(a.lastInteractionAt || 0).getTime();
         return timeDiff !== 0 ? timeDiff : tieBreak(a, b);
       });
     // A Me row's people (contacts-focus.ts): only them, whoever most recently got my answer first.
@@ -786,6 +790,10 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
       // Sorting by match rate or relevance adds that figure to the same line (still one line).
       const matchRateChip = ` · <span class="contact-item-match-rate" data-match-percent="${matchPercent}" data-matched-talks="${metrics.matchedTalks}" data-total-talks="${peer.stats.totalTalks}" style="color:var(--accent);font-weight:700;">${deps.text('matchRate')} ${matchPercent}%</span>`;
       const rankChip = ` · <span class="contact-item-rank" title="${deps.escapeHtml(metrics.explanation)}" style="color:var(--text-secondary);">${deps.text('relevanceScore')} ${metrics.relevance}</span>`;
+      const interaction = interactions?.get(peer.peerId);
+      const interactionChip = interaction
+        ? ` · <span class="contact-item-last-interaction">${deps.escapeHtml(formatText(deps, 'contactsLastKnownInteraction', { date: new Date(interaction.when).toLocaleString() }))}</span>`
+        : ` · <span class="contact-item-last-interaction">${deps.escapeHtml(deps.text('contactsInteractionTimeUnknown'))}</span>`;
       const pinned = pinnedContactIds.has(peer.peerId);
       // Name, then at most two lines: the meta line and the tags-in-common chip (person-row.ts).
       return personRowHtml({
@@ -801,7 +809,7 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
           sent: peer.stats.sent.talks,
           received: peer.stats.received.talks,
         },
-        metaExtraHtml: sortOrder === 'match-rate' ? matchRateChip : sortOrder === 'weighted' ? rankChip : '',
+        metaExtraHtml: (sortOrder === 'match-rate' ? matchRateChip : sortOrder === 'weighted' ? rankChip : '') + interactionChip,
         chipHtml: sharedTagsChipHtml(sharedTags(peer.peerId), deps.text('tagsInCommon'), similarity(peer.peerId), similarityText),
         nameBadgesHtml: blockedBadge,
         trailingHtml: pinned ? `<span class="list-pin-badge" data-testid="contact-pin-badge" role="img" title="${deps.escapeHtml(deps.text('unpinItem'))}" aria-label="${deps.escapeHtml(deps.text('unpinItem'))}">📌</span>` : '',

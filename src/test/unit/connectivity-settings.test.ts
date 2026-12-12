@@ -5,6 +5,14 @@ import type { P2PMeshFrame } from '../../shared/p2p-mesh-protocol';
 
 describe('connectivity UI settings', () => {
   beforeEach(() => localStorage.clear());
+  test('the node switch is on by default, and the radios\' mode follows a saved switch', () => {
+    expect(defaultConnectivitySettings()).toEqual(expect.objectContaining({ backgroundNode: true, nearbyMode: 'always' }));
+    expect(loadConnectivitySettings().nearbyMode).toBe('always');
+    for (const backgroundNode of [false, true]) {
+      saveConnectivitySettings({ ...defaultConnectivitySettings(), backgroundNode });
+      expect(loadConnectivitySettings()).toEqual(expect.objectContaining({ backgroundNode, nearbyMode: backgroundNode ? 'always' : 'while-open' }));
+    }
+  });
   test('supports all presets and safe forwarding defaults', () => {
     expect(defaultConnectivitySettings()).toMatchObject({ nearbyPrivacyMode: 'neighborhood', meteredPermission: 'wait-for-free', forwarding: { enabled: false, wifiForwarding: true, cellularForwarding: false, lowBatteryPause: true, cellularByteBudget: 0 } });
     expect(applyConnectivityPreset('data-saver')).toMatchObject({ freeFirst: true, batteryAware: true, meteredPermission: 'wait-for-free', forwarding: { wifiForwarding: true, cellularForwarding: false, cellularByteBudget: 0 } });

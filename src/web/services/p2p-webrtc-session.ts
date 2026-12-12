@@ -215,6 +215,8 @@ type ChannelWirePayload = SignedChannelWirePayload | EncryptedChannelWirePayload
 
 /** Local/same-machine peers should connect well under this; longer waits usually mean a bug. */
 export const P2P_WEBRTC_CONNECT_TIMEOUT_MS = 10_000;
+/** Extra time, once, for an attempt whose ICE is still checking pairs when the timeout fires. */
+export const P2P_WEBRTC_CHECKING_GRACE_MS = 15_000;
 
 /**
  * After a connect attempt fails, don't retry a fresh full-length ICE/DTLS cycle for every
@@ -239,8 +241,42 @@ export const P2P_WEBRTC_RETRY_COOLDOWN_MS = 15_000;
  */
 export const P2P_SECURE_HANDSHAKE_TIMEOUT_MS = 15_000;
 
-/** HTTP signaling poll interval while the link is connected (600 ms otherwise). */
+/** HTTP signaling poll interval while a connect attempt is under way. */
+export const P2P_CONNECTING_SIGNAL_POLL_MS = 600;
+
+/** HTTP signaling poll interval otherwise: a connected link, or one whose peer left. */
 export const P2P_CONNECTED_SIGNAL_POLL_MS = 15_000;
+
+/**
+ * A failed attempt used to stop listening, so a link was made only if both sides dialled within
+ * the same 10 s: the node's DM links timed out on both phones when the two nodes learnt of their
+ * conversation 20 s apart (phone-path 28, native-app/50, 2026-12-07). A session with
+ * `standbyAfterFailure` keeps listening after a failure. The other side's fresh offer (I answer)
+ * or restart request (I offer) starts a new attempt. It polls the relay fast at first, then
+ * slowly; Gun pub/sub pushes a signal at once anyway.
+ */
+export const P2P_STANDBY_POLL_MS = 3_000;
+export const P2P_STANDBY_SLOW_POLL_MS = 12_000;
+export const P2P_STANDBY_FAST_FOR_MS = 120_000;
+/** An offer older than this is from an attempt that has already given up. */
+export const P2P_STANDBY_OFFER_MAX_AGE_MS = 30_000;
+/**
+ * Two sides that can never connect would otherwise wake each other for ever, each failure posting
+ * a fresh signal for the other. After each attempt woken from standby fails, standby ignores
+ * signals for a while: this, doubled each time up to P2P_STANDBY_MAX_QUIET_MS.
+ */
+export const P2P_STANDBY_FIRST_QUIET_MS = 10_000;
+export const P2P_STANDBY_MAX_QUIET_MS = 300_000;
+
+/**
+ * How often a session polls the hub's signaling relay in `state`. Only a connect attempt needs the
+ * fast rate. A link whose peer left stays 'failed' and keeps polling, so the peer's offer still
+ * reaches it when they come back (Gun pub/sub pushes it sooner) — but at 600 ms it polled forever:
+ * an always-open browser tab with ~28 dropped chats sent ~2.5 M hub requests a day (2026-12-05).
+ */
+export function signalPollIntervalMs(state: P2PConnectionState): number {
+  return state === 'connecting' ? P2P_CONNECTING_SIGNAL_POLL_MS : P2P_CONNECTED_SIGNAL_POLL_MS;
+}
 
 /**
  * Returns the ICE server list for `RTCPeerConnection`.
@@ -285,6 +321,32 @@ let cachedTurnServer: CachedTurnServer | null = null;
 const TURN_RETRY_AFTER_FAILURE_MS = 60_000;
 let turnUnavailableUntilMs = 0;
 
+/**
+ * TURN over TCP first. The phone node's WebRTC (werift) uses only the first TURN address; over UDP it
+ * waits out a lost allocation before trying TCP, and its close never releases an allocation, so each
+ * failed attempt held one of the server's relay ports for 10 minutes. The production relay has 64
+ * ports and logged "no available ports" 2,441 times in 6 hours (2026-12-09): two phones on mobile
+ * data, which meet only through a relay, then could not connect. Over TCP the server frees the
+ * allocation when the connection closes. Browsers gather every address at once; the order is moot.
+ */
+export function turnTcpFirst(urls: string[]): string[] {
+  const tcp = (url: string) => /[?&]transport=tcp\b/i.test(url) || /^turns:/i.test(url);
+  return [...urls.filter(tcp), ...urls.filter((url) => !tcp(url))];
+}
+
+/** `host`, `srflx`, `prflx` or `relay` from an ICE candidate line. */
+export function candidateType(line: string | undefined): string {
+  return /\btyp (\w+)/.exec(String(line ?? ''))?.[1] ?? 'unknown';
+}
+
+/** The kinds of ICE servers a connection has, e.g. `stun+turn(udp,tcp)`. */
+export function iceServerKinds(servers: RTCIceServer[] | undefined): string {
+  const urls = (servers ?? []).flatMap((server) => (Array.isArray(server.urls) ? server.urls : [server.urls]));
+  const stun = urls.some((url) => /^stuns?:/.test(String(url)));
+  const turn = urls.filter((url) => /^turns?:/.test(String(url))).map((url) => /transport=(\w+)/.exec(String(url))?.[1] ?? 'udp');
+  return [stun ? 'stun' : '', turn.length ? `turn(${turn.join(',')})` : ''].filter(Boolean).join('+');
+}
+
 async function fetchTurnServer(apiBase: string): Promise<{ server: RTCIceServer; ttlSeconds: number } | null> {
   try {
     const res = await boundedFetch(`${apiBase}/api/turn-credentials`, { cache: 'no-store' });
@@ -292,7 +354,7 @@ async function fetchTurnServer(apiBase: string): Promise<{ server: RTCIceServer;
     const body = (await res.json()) as { urls?: string[]; username?: string; credential?: string; ttl?: number };
     if (!Array.isArray(body.urls) || body.urls.length === 0 || !body.username || !body.credential) return null;
     return {
-      server: { urls: body.urls, username: body.username, credential: body.credential },
+      server: { urls: turnTcpFirst(body.urls), username: body.username, credential: body.credential },
       ttlSeconds: typeof body.ttl === 'number' && body.ttl > 0 ? body.ttl : 3600,
     };
   } catch {
@@ -336,7 +398,10 @@ async function resolveDefaultIceServers(apiBase: string): Promise<RTCIceServer[]
   // fetch would only add latency and a network dependency E2E specs don't need.
   const e2eOverride = typeof process !== 'undefined' ? process.env.E2E_WEBRTC_ICE_SERVERS : undefined;
   const sameMachineE2e = typeof process !== 'undefined' && process.env.DISABLE_HMR === 'true';
-  if ((e2eOverride && e2eOverride.trim()) || sameMachineE2e) return base;
+  // …unless the spec asks for the hub's TURN path (`?e2e_hub_turn=1`, e2e builds only): two WebKits
+  // on one host connect only through a relay (browser-matrix/04, with a local TURN server).
+  const hubTurnE2e = sameMachineE2e && typeof location !== 'undefined' && /[?&]e2e_hub_turn=1\b/.test(String(location.search || ''));
+  if ((e2eOverride && e2eOverride.trim()) || (sameMachineE2e && !hubTurnE2e)) return base;
 
   const now = Date.now();
   if (cachedTurnServer && cachedTurnServer.expiresAtMs > now) {
@@ -380,6 +445,11 @@ export type P2PSessionConfig = {
   apiBase: string;
   /** Enable the post-failure fail-fast window (see P2P_WEBRTC_RETRY_COOLDOWN_MS). DM send path only. */
   failFastAfterFailure?: boolean;
+  /**
+   * Keep listening after a failed attempt and answer the other side's next dial (the node's DM
+   * links, which no window reopens). See P2P_STANDBY_POLL_MS.
+   */
+  standbyAfterFailure?: boolean;
   conversationId: string;
   localUserId: string;
   localPub: string;
@@ -411,9 +481,9 @@ export type P2PSessionConfig = {
    * return them if this device holds them (the sender reads from its own content node), or
    * null to decline. Streamed back to the peer over the DataChannel in chunks.
    */
-  getAttachmentBytesForCid?: (cid: string) => Promise<Uint8Array | null>;
+  getAttachmentBytesForCid?: (cid: string, requesterId?: string) => Promise<Uint8Array | null>;
   /** P2P media: the peer streamed an attachment's bytes to us — hand them to the app. */
-  onAttachmentBytes?: (cid: string, bytes: Uint8Array) => void;
+  onAttachmentBytes?: (cid: string, bytes: Uint8Array, senderId?: string) => void;
   /** SDP/ICE frames travel over Gun pub/sub (`gun.get('p2p-signal')`). */
   gun: unknown;
   /**
@@ -439,6 +509,11 @@ type ContactIdentityResolver = (
 ) => string | undefined | Promise<string | undefined>;
 
 let contactIdentityResolver: ContactIdentityResolver | null = null;
+
+/** The resolver this page set (the node asks the window for pinned identities through it). */
+export function getP2PContactIdentityResolver(): ContactIdentityResolver | null {
+  return contactIdentityResolver;
+}
 
 /** Supplies the stable identity pinned in the local user's private Contacts record. */
 export function setP2PContactIdentityResolver(resolver: ContactIdentityResolver | null): void {
@@ -473,6 +548,12 @@ export class P2PConversationSession {
    * under parallel E2E CPU load ("no mesh neighbors" flake).
    */
   private currentOfferId: string | null = null;
+  /** What the current connect attempt had to work with, logged when it times out (cellular links, 2026-12-09). */
+  private step(name: string): void {
+    this.attemptIce.steps.push(`${name} +${Date.now() - this.attemptIce.started}ms`);
+  }
+
+  private attemptIce = { servers: '', local: new Set<string>(), remote: new Set<string>(), sent: {} as Record<string, number>, received: {} as Record<string, number>, steps: [] as string[], started: 0 };
   private ledgerLocalSent = false;
   private ledgerRemoteReceived = false;
   private ledgerReady = false;
@@ -515,14 +596,31 @@ export class P2PConversationSession {
   private iceConfigOverride: RTCConfiguration | null = null;
   /** Restart requests already acted on (the signaling queue may deliver one twice). */
   private readonly handledRestarts = new Set<string>();
+  /**
+   * The answerer's ICE candidates that came before any offer was applied. They may belong to an
+   * older offer: werift buffers them itself and then rejects the new offer when one does not match
+   * its ICE credentials ("No media section matched the ICE usernameFragment"). So they wait here,
+   * and only the applied offer's candidates are added.
+   */
+  private pendingRemoteIce: Array<{ offerId?: string; candidate: RTCIceCandidateInit }> = [];
+  /** Listening between attempts (standbyAfterFailure). */
+  private stopStandby: (() => void) | null = null;
+  private standbySince = 0;
+  /** The running attempt was started by the other side's signal while on standby. */
+  private attemptFromStandby = false;
+  /** Failed attempts woken from standby since the last connection. */
+  private standbyFailures = 0;
+  private standbyQuietUntil = 0;
+  private disposed = false;
 
   constructor(private config: P2PSessionConfig) {
     this.signaling = new CompositeSignalingTransport([
       new GunPubSubSignaler(config.gun, config.localPub, config.otherPub, config.conversationId),
       // A connected link needs signaling only for a renegotiation, which Gun pub/sub pushes; the
-      // HTTP fallback slows down meanwhile. Each session polled every 600 ms forever, which on a
-      // phone is a request through the embedded node per link per 0.6 s (native-app/39).
-      new HttpRelaySignaler(config.apiBase, () => (this._state === 'connected' ? P2P_CONNECTED_SIGNAL_POLL_MS : 600)),
+      // HTTP fallback slows down meanwhile, and so does a link whose peer left (failed). Each
+      // session polled every 600 ms forever, which on a phone is a request through the embedded
+      // node per link per 0.6 s (native-app/39).
+      new HttpRelaySignaler(config.apiBase, () => signalPollIntervalMs(this._state)),
     ]);
   }
 
@@ -531,6 +629,8 @@ export class P2PConversationSession {
   }
 
   get otherUserId(): string { return this.config.otherUserId; }
+  get conversationId(): string { return this.config.conversationId; }
+  get localUserId(): string { return this.config.localUserId; }
   get otherPub(): string { return this.config.otherPub; }
   get isInitiator(): boolean { return this.config.isInitiator; }
 
@@ -661,8 +761,8 @@ export class P2PConversationSession {
   }
 
   setAttachmentHooks(hooks: {
-    getAttachmentBytesForCid?: (cid: string) => Promise<Uint8Array | null>;
-    onAttachmentBytes?: (cid: string, bytes: Uint8Array) => void;
+    getAttachmentBytesForCid?: (cid: string, requesterId?: string) => Promise<Uint8Array | null>;
+    onAttachmentBytes?: (cid: string, bytes: Uint8Array, senderId?: string) => void;
   }): void {
     this.config = { ...this.config, ...hooks };
   }
@@ -706,7 +806,7 @@ export class P2PConversationSession {
     if (!key || !this.config.getAttachmentBytesForCid) return;
     let bytes: Uint8Array | null = null;
     try {
-      bytes = await this.config.getAttachmentBytesForCid(key);
+      bytes = await this.config.getAttachmentBytesForCid(key, this.config.otherUserId);
     } catch {
       bytes = null;
     }
@@ -756,7 +856,7 @@ export class P2PConversationSession {
     let offset = 0;
     for (const c of ordered) { full.set(c, offset); offset += c.length; }
     this.inboundAttachments.delete(key);
-    this.config.onAttachmentBytes(key, full);
+    this.config.onAttachmentBytes(key, full, this.config.otherUserId);
   }
 
   setOnRemoteDm(hook: (wire: DmWirePayload['message']) => void | Promise<void>): void {
@@ -781,7 +881,8 @@ export class P2PConversationSession {
     const changed = this._state !== state;
     this._state = state;
     if (state === 'failed') this.lastFailedAt = Date.now();
-    else if (state === 'connected') this.lastFailedAt = null;
+    else if (state === 'connected') { this.lastFailedAt = null; this.attemptFromStandby = false; this.standbyFailures = 0; this.standbyQuietUntil = 0; }
+    if (state === 'failed' && this.config.standbyAfterFailure) queueMicrotask(() => this.enterStandby());
     if (!changed) return;
     for (const listener of [...this.stateListeners]) {
       try { listener(state); } catch { /* listeners never disturb the transport */ }
@@ -842,6 +943,7 @@ export class P2PConversationSession {
   }
 
   private async postSignal(kind: PostSignalingBody['kind'], payload: SignalPayload): Promise<void> {
+    this.attemptIce.sent[kind] = (this.attemptIce.sent[kind] ?? 0) + 1;
     if (!this.config.localPair) throw new Error('P2P signaling requires a SEA signing pair');
     const signalCiphertext = encodeSignalingPayload(payload);
     const proof = await createSignedP2PEnvelopeProof({
@@ -891,7 +993,9 @@ export class P2PConversationSession {
       this.resetTransport();
     }
 
-    const requestOffer = !this.config.isInitiator && (options.requestOffer ?? this.hasStarted);
+    // A standby session's first attempt asks too: the initiator may be on standby, waiting for it.
+    const requestOffer = !this.config.isInitiator
+      && (options.requestOffer ?? (this.hasStarted || this.config.standbyAfterFailure === true));
     this.hasStarted = true;
     const attempt = new Promise<void>((resolve, reject) => {
       let settled = false;
@@ -906,15 +1010,32 @@ export class P2PConversationSession {
         else resolve();
       };
       const cancel = (error = new Error('WebRTC connection replaced')) => finish(error);
-      const timer = setTimeout(() => {
+      let graceGiven = false;
+      const onTimeout = () => {
         if (this._state !== 'connected') {
+          const ice = this.attemptIce;
+          // Both descriptions applied and ICE still checking pairs: this attempt is getting there.
+          // Two phones on mobile data reach each other only through the TURN relay, and the answer
+          // alone can take 2–6 s to arrive (the phone node's WebRTC gathers every candidate first),
+          // so their checks were cut off at 10 s on every attempt and both sides restarted out of
+          // step: a first Talk took up to 94 s, or never arrived (native-app/29, 2026-12-09).
+          if (!graceGiven && this.pc?.iceConnectionState === 'checking' && this.pc.signalingState === 'stable') {
+            graceGiven = true;
+            this.step('still checking');
+            timer = setTimeout(onTimeout, P2P_WEBRTC_CHECKING_GRACE_MS);
+            (timer as { unref?: () => void }).unref?.();
+            return;
+          }
+          const counts = (map: Record<string, number>) => Object.entries(map).map(([kind, n]) => `${kind} ${n}`).join(', ') || 'nothing';
+          console.info(`[p2p] ${this.config.conversationId.slice(-8)} connect attempt timed out (${this.config.isInitiator ? 'offering' : 'answering'} side): ice servers ${ice.servers || 'none'}, local candidates ${[...ice.local].join('/') || 'none'}, remote candidates ${[...ice.remote].join('/') || 'none'}; sent ${counts(ice.sent)}; received ${counts(ice.received)}; steps ${ice.steps.join(', ') || 'none'} (ice ${this.pc?.iceConnectionState ?? 'no connection'}, signaling ${this.pc?.signalingState ?? '-'})`);
           finish(new Error('WebRTC connection timeout'));
           this.setState('failed');
           // Free the leaked RTCPeerConnection now; otherwise failed attempts pile up against
           // Chromium's per-renderer connection cap (see closeTransport).
           this.closeTransport();
         }
-      }, timeoutMs);
+      };
+      let timer = setTimeout(onTimeout, timeoutMs);
       (timer as { unref?: () => void }).unref?.();
       this.cancelConnectAttempt = cancel;
 
@@ -978,6 +1099,7 @@ export class P2PConversationSession {
     this.remoteDescriptionSet = false;
     this.makingOffer = false;
     this.currentOfferId = null;
+    this.pendingRemoteIce = [];
   }
 
   private resetTransport(cancelError?: Error): void {
@@ -1003,8 +1125,56 @@ export class P2PConversationSession {
     this.dataChannelNonces.clear();
   }
 
+  /** Listen for the other side's next dial while no attempt runs (standbyAfterFailure). */
+  private enterStandby(): void {
+    if (this.disposed || this.stopStandby || this._state !== 'failed') return;
+    if (this.attemptFromStandby) {
+      this.attemptFromStandby = false;
+      this.standbyFailures += 1;
+      this.standbyQuietUntil = Date.now()
+        + Math.min(P2P_STANDBY_FIRST_QUIET_MS * 2 ** (this.standbyFailures - 1), P2P_STANDBY_MAX_QUIET_MS);
+    }
+    this.standbySince = Date.now();
+    const relay = new HttpRelaySignaler(this.config.apiBase, () => (
+      Date.now() - this.standbySince < P2P_STANDBY_FAST_FOR_MS ? P2P_STANDBY_POLL_MS : P2P_STANDBY_SLOW_POLL_MS));
+    const listeners = new CompositeSignalingTransport([
+      new GunPubSubSignaler(this.config.gun, this.config.localPub, this.config.otherPub, this.config.conversationId),
+      relay,
+    ]);
+    this.stopStandby = listeners.startPolling(this.config.conversationId, this.config.localPub, (envelope, raw) => {
+      const payload = raw as SignalPayload;
+      if (!this.stopStandby || this._state === 'connecting' || this._state === 'connected') return;
+      if (Date.now() < this.standbyQuietUntil) return;
+      if (this.config.isInitiator) {
+        if (payload?.type !== 'restart' || this.handledRestarts.has(payload.requestId)) return;
+        if (!Number.isFinite(payload.at) || Math.abs(Date.now() - payload.at) > RESTART_REQUEST_MAX_AGE_MS) return;
+        this.handledRestarts.add(payload.requestId);
+      } else {
+        if (payload?.type !== 'offer') return;
+        const sentAt = Date.parse(envelope.timestamp);
+        if (!Number.isFinite(sentAt) || Math.abs(Date.now() - sentAt) > P2P_STANDBY_OFFER_MAX_AGE_MS) return;
+      }
+      this.leaveStandby();
+      this.attemptFromStandby = true;
+      this.lastFailedAt = null; // the other side is dialling now: no cooldown
+      // As the answerer, ask for a fresh offer: this one was consumed here, and its attempt may
+      // already be over.
+      void this.ensureConnected(P2P_WEBRTC_CONNECT_TIMEOUT_MS, { requestOffer: true }).catch(() => undefined);
+    });
+  }
+
+  private leaveStandby(): void {
+    const stop = this.stopStandby;
+    this.stopStandby = null;
+    stop?.();
+  }
+
+  /** On standby between attempts (tests, diagnostics). */
+  isOnStandby(): boolean { return this.stopStandby !== null; }
+
   private async start(): Promise<void> {
     if (this._state === 'connecting' || this._state === 'connected') return;
+    this.leaveStandby();
     const generation = this.transportGeneration;
     this.resetSecureSession();
     this.setState('connecting');
@@ -1021,9 +1191,11 @@ export class P2PConversationSession {
     const iceConfig = this.iceConfigOverride ?? { iceServers: await resolveIceServers(this.config.apiBase) };
     if (generation !== this.transportGeneration) return;
     const pc = this.pc = new RTCPeerConnection(iceConfig);
+    this.attemptIce = { servers: iceServerKinds(iceConfig.iceServers), local: new Set(), remote: new Set(), sent: {}, received: {}, steps: [], started: Date.now() };
     pc.onicecandidate = (event) => {
       if (this.pc !== pc) return;
       if (!event.candidate) return;
+      this.attemptIce.local.add(candidateType(event.candidate.candidate));
       void this.postSignal('ice-candidate', {
         type: 'ice',
         candidate: event.candidate.toJSON(),
@@ -1063,7 +1235,12 @@ export class P2PConversationSession {
       this.config.localPub,
       async (_envelope, payload) => {
         if (this.pc !== pc) return;
-        await this.handleRemoteSignal(payload as SignalPayload);
+        const kind = String((payload as SignalPayload)?.type ?? 'unknown');
+        this.attemptIce.received[kind] = (this.attemptIce.received[kind] ?? 0) + 1;
+        // A signal this connection cannot take fails only itself: the attempt's timeout and the
+        // next dial recover, where a throw here went unhandled.
+        await this.handleRemoteSignal(payload as SignalPayload)
+          .catch((error) => console.warn(`[p2p] ${this.config.conversationId}: ${(payload as SignalPayload)?.type} signal not applied: ${String(error)}`));
       },
     );
 
@@ -1073,8 +1250,10 @@ export class P2PConversationSession {
       this.makingOffer = true;
       const offerId = this.currentOfferId = `offer_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
       const offer = await pc.createOffer();
+      this.step('offer made');
       if (this.pc !== pc) return;
       await pc.setLocalDescription(offer);
+      this.step('offer set');
       if (this.pc !== pc) return;
       await this.postSignal('offer', { type: 'offer', sdp: offer, offerId });
       if (this.pc === pc) this.makingOffer = false;
@@ -1661,11 +1840,17 @@ export class P2PConversationSession {
       const offerId = this.currentOfferId;
       const isCurrent = () => this.pc === pc && this.currentOfferId === offerId;
       await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+      this.step('remote offer set');
       if (!isCurrent()) return;
       this.remoteDescriptionSet = true;
+      const early = this.pendingRemoteIce.splice(0).filter((entry) => !entry.offerId || !offerId || entry.offerId === offerId);
+      for (const entry of early) await pc.addIceCandidate(new RTCIceCandidate(entry.candidate)).catch(() => undefined);
+      if (!isCurrent()) return;
       const answer = await pc.createAnswer();
+      this.step('answer made');
       if (!isCurrent()) return;
       await pc.setLocalDescription(answer);
+      this.step('answer set');
       if (!isCurrent()) return;
       await this.postSignal('answer', {
         type: 'answer',
@@ -1680,6 +1865,7 @@ export class P2PConversationSession {
       if (this.config.isInitiator && !this.remoteDescriptionSet) {
         const pc = this.pc;
         await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+        this.step('remote answer set');
         if (this.pc !== pc) return;
         this.remoteDescriptionSet = true;
       }
@@ -1689,6 +1875,13 @@ export class P2PConversationSession {
       if (payload.offerId && this.currentOfferId && payload.offerId !== this.currentOfferId) return;
       const droppedPrefix = debugDroppedRemoteCandidatePrefix();
       if (droppedPrefix && isDroppedHostCandidate(payload.candidate, droppedPrefix)) return;
+      this.attemptIce.remote.add(candidateType((payload.candidate as { candidate?: string })?.candidate));
+      if (!this.config.isInitiator && !this.remoteDescriptionSet) {
+        if (this.pendingRemoteIce.length < 64) {
+          this.pendingRemoteIce.push({ ...(payload.offerId ? { offerId: payload.offerId } : {}), candidate: payload.candidate });
+        }
+        return;
+      }
       try {
         await this.pc.addIceCandidate(new RTCIceCandidate(payload.candidate));
       } catch {
@@ -1754,11 +1947,15 @@ export class P2PConversationSession {
   }
 
   dispose(): void {
+    this.disposed = true;
+    this.leaveStandby();
     if (this.reDigestTimer) {
       clearTimeout(this.reDigestTimer);
       this.reDigestTimer = null;
     }
     this.clearSecureHandshakeWatchdog();
+    // An ending, not a rebuild: a Node (werift) connection then tells the other side at once.
+    (this.pc as { markFinal?: () => void } | null)?.markFinal?.();
     this.resetTransport(new Error('WebRTC session disposed'));
     this.connectPromise = null;
   }
@@ -1815,6 +2012,13 @@ export function getOrCreateP2PSession(config: P2PSessionConfig): P2PConversation
     try { listener(session); } catch { /* never block session creation */ }
   }
   return session;
+}
+
+/** End a session and forget it (the node's DM host stopping for an identity). */
+export function releaseP2PSession(conversationId: string, localUserId: string): void {
+  const key = sessionKey(conversationId, localUserId);
+  sessionRegistry.get(key)?.dispose();
+  sessionRegistry.delete(key);
 }
 
 /** Every live session, for services that start after some sessions already exist. */

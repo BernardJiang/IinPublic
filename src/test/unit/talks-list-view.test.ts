@@ -154,6 +154,31 @@ describe('displayTalksList', () => {
     expect(emit).toHaveBeenCalledWith('loadTalkForEdit', { talkId: 'talk-1' });
   });
 
+  it('labels local responder counts and incomplete observed receipt times', () => {
+    installTalksDom();
+    localStorage.setItem('myTalks', JSON.stringify({
+      'talk-1': { talkId: 'talk-1', title: 'My talk', type: 'flow', role: 'created', timestamp: '2026-12-06T00:00:00Z' },
+    }));
+    renderFresh(makeDeps({ talkStatsMap: { 'talk-1': {
+      responses: 2, matches: 1, ignores: 1, knownResponders: 2,
+      latestObservedAt: Date.parse('2026-12-06T12:00:00Z'), unknownReceiptCount: 1,
+    } } }));
+    const activity = document.querySelector('.talk-item-observed-activity')?.textContent;
+    expect(activity).toContain('talksKnownResponders:2');
+    expect(activity).toContain('talksLatestKnownReceivedPartial:');
+  });
+
+  it('shows locally observed responder activity on an outgoing tag', () => {
+    installTalksDom();
+    localStorage.setItem('myTalks', JSON.stringify({
+      tag: { talkId: 'tag', title: 'Tennis', type: 'tag', role: 'created', timestamp: '2026-12-06T00:00:00Z' },
+    }));
+    renderFresh(makeDeps({ talkStatsMap: { tag: { responses: 1, matches: 1, ignores: 0, knownResponders: 1, unknownReceiptCount: 1 } } }));
+    const activity = document.querySelector('.talk-tag-out .talk-item-observed-activity')?.textContent;
+    expect(activity).toContain('talksKnownResponders:1');
+    expect(activity).toContain('talksLatestReceivedUnknown');
+  });
+
   it('keeps outgoing Talks visible when incoming completion and outcome filters are active', () => {
     installTalksDom();
     localStorage.setItem('myTalks', JSON.stringify({

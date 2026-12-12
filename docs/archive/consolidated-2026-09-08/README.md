@@ -1,5 +1,6 @@
 # Archived — TODO consolidation 2026-09-08
 
+**2026-12-06:** Redundant archived TODO source files were removed from the current tree during the three-list consolidation. Their historical contents remain available in Git history. Current work is in `docs/OWNER-TODO.md`, `docs/TODO.md`, and `docs/FEATURE-TODO.md`.
 `docs/README.md`'s own maintenance rule says there is one canonical future-work document,
 [`docs/TODO.md`](../../TODO.md) — but six more TODO-shaped files had accumulated directly under
 `docs/` outside that convention. They were reviewed and moved here. The three still-active phased

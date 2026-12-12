@@ -1,6 +1,164 @@
 # IinPublic Completed Work
 
-Last updated: 2026-11-29
+Last updated: 2026-12-09
+
+## 2026-12-09 — OPEN-99 closed: no Bluetooth abort since the in-place beacon
+
+OPEN-99 (PH-1 Bluetooth crash loop during the 2026-10-31 walk) was kept open as an observation, to
+close if no PH-1 or C10 Bluetooth abort appeared in later runs. The beacon has been one advertising
+set updated in place since debug 1.0.291. On 2026-12-09 neither phone had a Bluetooth abort since
+2026-11-30: both crash buffers were empty, and the C10's dropbox (up 10 days) held no Bluetooth
+tombstone, only app crashes (now OPEN-125). IinPublic's part in the October loop stays unknown;
+reopen if a Bluetooth abort recurs with a BLE-using Always mode.
+
+## 2026-12-08 — D10 finished steps: the phone's node owns DMs, files, matches and mailbox posts
+
+D10 (Android unattended node) stays open in `docs/TODO.md`; these parts are done and checked.
+
+- **Node 24 on phones (e52da8bc, 1.0.317).** `libnode.so` is Node v24.23.0 from the community
+  nodejs-mobile port, 16 KB aligned for all three ABIs. Two bugs found on the way were fixed:
+  manifest chain appends now queue (two neighbours could both append the same chain once WebCrypto
+  yields), and a foreground test expected the old Nearby default. native-app/34 on five phones
+  (Android 7–16): two rounds, 1888/1889 in WebView and node; before the fixes 0 of 5 passed.
+- **DMs and shared files in the node (441edbee, 24f320a4, 1.0.323).** `DmHost` owns the DM links,
+  records each DM burst in one device-core write, serves attachments only when neither side blocked
+  the other, and keeps files shared with me (CID-checked). DM text is encrypted as a JSON string
+  (SEA in Node parsed `IPFS_SHARE:{…}` into an object). Settings → Network has "Keep running when I
+  leave the app" and one switch per network; Android's paused flag counts as hidden because the
+  WebView stays "visible" after HOME. C10 + FRD with the switch off: paused 3–6 s after HOME,
+  resumed 2–7 s after reopening. native-app/37, 45, 47 and 49 passed with DMs and files in the node.
+- **Steps B and D (becc5450, 5b5ba49b, 1.0.324).** D: a DM that finds no link is posted to the
+  mailbox by the node, drained at start and every minute. B: with no window, a match on my Talk
+  makes the node keep the conversation and share each file once (deterministic id, key envelope,
+  mailbox copy). phone-path/28; native-app/50 on P30 (app closed with BACK) + M10.
+- **Node ↔ node DM link (e312b2b6, 1.0.325).** Each node dialled once for 10 s and stopped
+  listening, so nodes that learnt of a conversation 20 s apart never linked. Sessions now wait on
+  standby, a fresh offer starts a new attempt, and two sides that never connect back off 10 s → 5 min.
+- **Answer and match speed (130cedd7, 2e6f2137, fbbc1612; 1.0.326–1.0.333).** Hub lookups for the
+  block check and the responder's key run side by side and are kept. The node takes an answer only
+  if no live window was handed it within 1.5 s; the Radisk flush stays fixed at 1 s (the 100 ms
+  pacer stalled 1 of 3 four-phone starter-tag runs; 1 s passed 3 of 3 on 1.0.330). A match shows
+  before the answer is sent and saved, and the commit's writes run together. A lost update in the
+  Linked devices refresh, exposed by the faster flush, was fixed. native-app/50 P30 + M10: answer →
+  share 46.5 s → 17.6 s; answer → open chat 16.5 s → 5.8 s (answerer sees the match in ~1 s, the
+  author in ~2.5 s).
+- **Answers lost to a storage stall (fbbc1612, 1.0.333).** A waiting answer was resent only when a
+  link, identity or Talk arrived, so a phone whose storage stalled during the starter-tag burst left
+  three phones without one of its answers (6 of 19 native-app/43 runs, 1.0.328–1.0.332). Waiting
+  answers are now retried at 5 s, 15 s, 30 s, 60 s and then every 2 min, and an answer the outbox
+  cannot save is kept in memory. The 1.0.333 four-phone confirmation is still open in D10.
+
+## 2026-12-08 — A phone with Bluetooth off no longer forms a second offline group
+
+Seen 2026-12-04 on the M10: with no BLE beacon it saw only bare Wi-Fi Direct owners, missed the
+host's record, elected itself, and the two owners never heard each other, so `planOwnerConflict`
+never ran. Fixed 2026-12-05 (e2249144): before hosting or waiting on an elected peer, a phone tries
+a visible Wi-Fi Direct owner with the room's credentials (only a room group accepts them; a refused
+owner is cooled down, then the election proceeds). Unit tests cover the host, wait and
+refused-owner paths. Real phones, 1.0.308 debug, spec 30 offline with
+`E2E_NEARBY_BLUETOOTH_OFF_SERIALS=<M10>` (M10 + C10 + PH-1): 2/2 passed, one group each time; the
+C10 joined the visible owner 15 s later through the new path. The "Bluetooth-off phone joins
+instead of hosting" order did not occur on phones and is covered by the unit test only. Two owners
+that both already have clients now merge too (9ecb84c7, unit tests only). Owners that see each
+other only as bare sightings (no record on either side) still cannot tell which group is the room's.
+
+## 2026-12-07 — DEFERRED-12 contact-group Talk sending closed
+
+The picker supports multiple contact groups, overlapping membership and individual exclusions;
+it rechecks membership and blocks before confirmation. It preserves Broadcast On/Off and reports
+queued offers, previously offered versions, connection needs, limits and ineligible recipients
+without claiming receipt. Repeating an unchanged version is suppressed; an edited version can be
+offered again. This does not add offline mailbox guarantees or forced repeat notifications.
+
+The two-person Chromium journeys passed with the send result awaited before teardown. The
+three-person Chromium journey passed for receiver-side exclusion, the immediate blocked state,
+unchanged repeats, edited versions and Broadcast Off; it also checked automatic receipt and a
+deduplicated group selection for a Broadcast On Talk. The blocked state was set directly in the
+same current-user state used by Contacts. Thirty-five focused unit tests passed, including picker
+rechecks, unavailable transport and durable retry after recovery. Type checking and lint passed for
+the implementation before this test-only follow-up. Browser teardown still logs nearby journal
+writes after the device core closes; the updated group journeys no longer logged pending group-send
+failures. No physical-device or offline-delivery claim is made.
+
+The following is the historical feature record; its dated in-progress descriptions describe earlier
+states, not the final acceptance status.
+
+<a id="feature-deferred-12"></a>
+- **DEFERRED-12 — Deliberate Talk sending to contact groups (owner idea, 2026-12-05).** Explore
+    repurposing the Contacts-tab Broadcast action as **Send Talk to group**: select a Talk and a
+    specific group of contacts for an explicit send, especially for a Talk whose automatic
+    Broadcast is Off. Public Broadcast On Talks already go automatically to eligible Nearby/Place
+    recipients (§6.1a), so a second public-broadcast control is potentially confusing. Here
+    “manual” means the user deliberately chooses the Talk and audience; it does not change the
+    separate Auto/Manual answer-privacy setting.
+
+    **Promoted 2026-12-06:** The owner asked to start the list in its new order. The first slice
+    includes both Broadcast Off and On Talks with Off listed first, labels
+    the setting, shows the recipient names, rechecks membership and blocks before confirmation,
+    and requires review again if the audience changed. A Talk that is no longer sendable is refused.
+    The dialog explains that the broadcast setting is unchanged and delivery depends on a connection;
+    it does not promise offline delivery. Group membership is resolved locally at confirmation.
+    The existing delivery and per-person deduplication rules still apply. Individual recipients can
+    be excluded with checkboxes; switching groups starts a fresh recipient selection, and an empty
+    selection cannot be sent. Additional groups can be combined in one send; overlapping contacts
+    appear once, blocks still apply, and exclusions remain selected when adding a group. Changing the
+    primary group resets the additional groups and individual choices.
+    A deliberate repeat of an unchanged version is reported as already offered or exchanged;
+    an edited version can be offered again. A repeat does not force a new notification to someone
+    who already has that version. Feedback distinguishes queued offers from already-known,
+    connection-needed, rate-limited, ineligible and other recipients, and offers a way to review
+    and retry when a connection or another issue prevented an offer. It does not claim receipt or
+    promise offline delivery. Recipients are filtered again before joining the transport room.
+    Feedback now reports the number of offers versus selected people without presenting an offer
+    as delivery confirmation; repeated unchanged Talks remain subject to graph deduplication.
+    The offer-count follow-on passed 27 focused tests, type checking, lint and both Chromium group
+    journeys. The journeys again reported device-core-closed errors during teardown.
+    Validation: type checking, lint, 15 focused unit tests, and both Chromium two-user group delivery
+    journeys passed on 2026-12-06. The browser journeys logged device-core-closed errors during
+    teardown; they do not establish offline delivery or physical-device behavior.
+    The recipient-exclusion follow-on passed type checking, lint, 17 focused unit tests and the two
+    Chromium journeys, including refusing a send with no recipients. Teardown again logged closed
+    device-core errors; a multi-recipient receiver-side exclusion journey is still needed.
+    The multi-group follow-on passed type checking, lint, 18 focused unit tests and both Chromium
+    journeys, including an overlapping contact selected through two groups and observed on the
+    receiver. Teardown again logged device-core-closed errors; broader offline and multi-recipient
+    qualification remains open.
+    The outcome and repeat follow-on passed type checking, lint, 54 focused unit tests, the
+    existing two-person Chromium group journeys, and a three-person Chromium journey. In the latter,
+    an excluded contact did not receive the Broadcast Off Talk,
+    each chosen contact received an offer, an unchanged repeat was suppressed, and an edited version
+    reached the selected contact while Broadcast remained Off. Browser teardown still logged
+    device-core-closed errors, including pending group sends in the existing journeys. Public-Talk
+    and blocked-recipient receiver-side qualification and
+    broader connection/recovery cases remain open; this is not yet a claim of full acceptance.
+
+    **Existing behavior:** Contacts already offers a group-and-Talk picker; groups come from
+    contact relationship labels, custom labels and All. The selector currently includes both
+    public and Broadcast Off created/copied Talks that have not expired, excludes blocked contacts
+    from the resolved audience, and sends the selected Talk to that group. See
+    `src/web/ui/broadcast-controller.ts`, `src/shared/contact-groups.ts` and
+    `src/core/broadcast-selection.ts`. Group sends are already documented in spec §6.1b; this
+    proposal is an enhancement and clarification of that path, not a new implementation from zero.
+
+    **Explore before promotion:** Decide whether the picker should show only Broadcast Off Talks,
+    default to them while permitting an explicit public-Talk send to contacts outside the automatic
+    audience, or offer both with clear labels. Decide whether to support multiple groups or
+    individual exclusions, how membership changes after confirmation affect the recipient set,
+    and how a deliberate resend or an edited Talk should behave. Distinguish private **audience**
+    selection from answer privacy and from group chat; do not silently make the Talk public.
+    Review per-recipient encryption, blocked contacts, deduplication, retraction and delivery
+    status, including contacts outside the active room and unavailable peers. Follow the current
+    direct-link/offline rules (§31.9); do not promise mailbox or offline delivery without a
+    separate approved design. Align any background processing with REQ-MOBILE-BG-01–08.
+
+    **Acceptance when promoted:** The user can see the selected Talk and intended recipients
+    before confirming; the explicit send targets only eligible selected contacts, with no change
+    to the Talk's Broadcast On/Off state or automatic public exchange. Preserve contact-group
+    membership privacy, block and audience rules, and report actual outcomes without implying
+    delivery to unreachable peers. Test public and Broadcast Off Talks, overlapping groups,
+    excluded/blocked contacts, repeats and edits, and verify results on recipients as well as the
+    sender. The first slice is promoted as described above; resolve remaining scope before treating
+    the whole feature as complete.
 
 ## 2026-11-29 — First-start rename and Nearby test reliability
 
@@ -12660,3 +12818,32 @@ soul fix. Android is no longer treated as an unshipped browser-profile stand-in.
   one cross-runtime match in a seven-node ring. The physical run passed in 5.0 minutes.
 - Physical WebView setup now supports deterministic serial-specific CDP attachment and removes
   accumulated high-volume test/Gun caches while retaining SEA custody and user preferences.
+
+## 2026-12-03 — Nearby startup cancellation
+
+Fixed stale Nearby startup completing after stop or identity change, including failed startup
+overlapping a pending stop. Three focused suites passed 23 tests; type and lint passed. Full
+qualification remains open; see `docs/architecture/architecture-improvements-todo.md`.
+
+## 2026-12-03 — Browser test reliability
+
+Removed the live-page dependency between separately scheduled Dealmaker tests by keeping the
+shared scenario together, surfaced broadcast errors, and stabilized the localized-message fixture.
+The four-user taxi test now budgets for its sequential bootstraps. Focused browser checks and a
+full local dirty-tree run passed; skips and unresolved intermittent causes are recorded in
+`docs/architecture/architecture-improvements-todo.md`.
+
+## 2026-12-04 — Live-page Nearby stop recovery
+
+Kept failed runtime cleanup retryable in its owning live page even if another page abandons the
+corresponding intent. Focused lifecycle and cross-page tests, worker and embedded-host checks,
+a real Nearby stop-failure journey and a full dirty-tree suite passed. Global desired-state
+ordering and closed-page recovery remain open in the architecture backlog.
+
+## 2026-12-03 — Partial journal write recovery
+
+Prevented a current host from claiming an orphan or mismatched intent after an incomplete command
+write, and wait for failed write batches to settle before a retry. Real Radisk and both browser
+worker modes passed restart tests, and embedded-node, mixed-version and full local suite checks
+passed. Older-host behavior, orphan retention and uncertain late-write availability remain open;
+see `docs/architecture/architecture-improvements-todo.md`.

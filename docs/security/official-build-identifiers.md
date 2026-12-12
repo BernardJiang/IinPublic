@@ -1,6 +1,6 @@
 # Official build identifiers (public data)
 
-Per `docs/IinPublic Identity & Key Architecture TODO.md` §16.2 ("Official release signing is the
+Per `docs/FEATURE-TODO.md` §16.2 ("Official release signing is the
 first boundary"). Everything in this file is intentionally public — it's what lets a peer or the
 attestation verifier confirm a build is genuinely official, not a secret.
 

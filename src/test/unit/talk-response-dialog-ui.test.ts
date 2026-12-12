@@ -40,6 +40,43 @@ describe('talk response dialog answer controls', () => {
     localStorage.clear(); resetAnswerHistoryForTests();
   });
 
+  it('retains the existing reusable choice for the ordinary tag checkbox', () => {
+    const options = deps({ talk: {
+      id: 'tag-1', authorId: 'sender-1', title: 'Coffee', type: 'tag', language: 'en',
+      questions: [{ id: 'q1', text: 'Coffee', answers: [
+        { id: 'yes', text: 'Coffee', isMatch: true, isTerminal: true },
+        { id: 'no', text: 'No', isIgnore: true, isTerminal: true },
+      ] }],
+    } });
+    showTalkResponseDialog(options);
+    (document.getElementById('tag-match-checkbox') as HTMLInputElement).checked = true;
+    (document.getElementById('tag-submit-response') as HTMLButtonElement).click();
+    expect(options.completeTalk).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({ mode: 'auto' })], 'match');
+  });
+
+  it('defaults a starter tag to manual and requires an explicit choice to reuse the answer', () => {
+    const flagged = {
+      id: 'starter-tag', authorId: 'sender-1', title: 'Coffee', type: 'tag', language: 'en', starterManualAnswers: true,
+      questions: [{ id: 'q1', text: 'Coffee', answers: [
+        { id: 'yes', text: 'Coffee', isMatch: true, isTerminal: true },
+        { id: 'no', text: 'No', isIgnore: true, isTerminal: true },
+      ] }],
+    };
+    const options = deps({ talk: flagged });
+    showTalkResponseDialog(options);
+    expect((document.getElementById('starter-tag-auto-opt-in') as HTMLInputElement).checked).toBe(false);
+    (document.getElementById('tag-match-checkbox') as HTMLInputElement).checked = true;
+    (document.getElementById('tag-submit-response') as HTMLButtonElement).click();
+    expect(options.completeTalk).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({ mode: 'manual' })], 'match');
+
+    const opted = deps({ talk: flagged });
+    showTalkResponseDialog(opted);
+    (document.getElementById('starter-tag-auto-opt-in') as HTMLInputElement).checked = true;
+    (document.getElementById('tag-match-checkbox') as HTMLInputElement).checked = true;
+    (document.getElementById('tag-submit-response') as HTMLButtonElement).click();
+    expect(opted.completeTalk).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({ mode: 'auto' })], 'match');
+  });
+
   it('shows only Auto and Manual for each answer and separates receiver Ignore', () => {
     const options = deps({ canIgnore: true, autoAnswerMode: 'whenever' });
     showTalkResponseDialog(options);

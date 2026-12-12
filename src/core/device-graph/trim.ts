@@ -36,6 +36,8 @@ import { chainHeadSoul, checkpointIndexSoul, serialized, writeCheckpoint, type C
 import { bucketOf, forgetIndexFolder, readIndex, removeFromIndex } from './index-buckets';
 import { isNearbyEventShape } from './nearby-events';
 import { isConversationMessageEvent } from './message-events';
+import { keyBucket } from './keyed-buckets';
+import { RECENT_ANSWER_INDEX } from './recent-answer-index';
 import { parseEventId } from './event-id';
 import { personIdOf } from './people-graph';
 import { structureSouls } from './redact';
@@ -334,6 +336,10 @@ export async function trimHistory(
       await removeFromIndex(store, souls.index(`person/${encodeURIComponent(byUser)}/ev`), { key: id, when });
     } else if (gave && talkId) {
       await applyClears(await answerIndexClears(store, souls, id));
+      const recentShard = `${souls.index(RECENT_ANSWER_INDEX)}/${bucketOf(when, 'day')}/${keyBucket(id)}`;
+      if (linkSoul((await store.get(recentShard))?.[id]) === eventSoul) await store.put(recentShard, { [id]: null });
+      const legacyRecentDay = `${souls.index('recent-answers')}/${bucketOf(when, 'day')}`;
+      if (linkSoul((await store.get(legacyRecentDay))?.[id]) === eventSoul) await store.put(legacyRecentDay, { [id]: null });
       await removeFromIndex(store, souls.index(`talk/${talkId}/ev`), { key: id, when });
       if (withUser) await removeFromIndex(store, souls.index(`person/${encodeURIComponent(withUser)}/ev`), { key: id, when });
     } else if (talkId && linkSoul(event.re) && withUser) {

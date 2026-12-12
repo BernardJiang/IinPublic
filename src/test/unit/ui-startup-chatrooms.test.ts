@@ -144,8 +144,8 @@ describe('startup chatroom first paint', () => {
     ui.initialize();
 
     const broadcastButton = document.querySelector('#contacts-broadcast-group-btn');
-    expect(broadcastButton?.getAttribute('title')).toBe('广播给分组…');
-    expect(broadcastButton?.getAttribute('aria-label')).toBe('广播给分组…');
+    expect(broadcastButton?.getAttribute('title')).toBe('发送话题给分组…');
+    expect(broadcastButton?.getAttribute('aria-label')).toBe('发送话题给分组…');
     expect(
       Array.from(document.querySelectorAll<HTMLElement>('.bottom-nav .nav-label')).map(
         (label) => label.textContent,

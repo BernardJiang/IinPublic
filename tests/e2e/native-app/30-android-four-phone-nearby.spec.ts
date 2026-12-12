@@ -50,6 +50,7 @@ const OFFLINE_WIFI_DIRECT = process.env.E2E_NEARBY_OFFLINE_WIFI_DIRECT === '1';
 const PRESERVE_APP_DATA = process.env.E2E_NEARBY_PRESERVE_APP_DATA === '1';
 /** Diagnostic: hub path only, LAN NSD off (isolates LAN-peer effects on delivery). */
 const LAN_OFF = process.env.E2E_NEARBY_LAN_OFF === '1';
+const BLUETOOTH_OFF_SERIALS = new Set((process.env.E2E_NEARBY_BLUETOOTH_OFF_SERIALS || '').split(',').map((value) => value.trim()).filter(Boolean));
 const OFFLINE_PHONE_COUNT = Number(process.env.E2E_NEARBY_OFFLINE_PHONE_COUNT || '3');
 /**
  * OPEN-86 E5: one area size per phone, in launch order (`close-nearby`, `neighborhood`, `citywide`,
@@ -114,11 +115,19 @@ async function wakeAndUnlock(serial: string): Promise<void> {
  * run splits the radio between the access point and the group channel, so drop it with a Wi-Fi
  * toggle before this run starts.
  */
-async function dropLeftoverWifiDirectGroup(serial: string): Promise<void> {
+async function dropLeftoverWifiDirectGroup(serial: string, always = false): Promise<void> {
   const p2p = await adb(serial, 'dumpsys', 'wifip2p').catch(() => '');
-  if (!/groupFormed: true/.test(p2p)) return;
-  console.log(`[four-phone-nearby] ${serial}: dropping a leftover Wi-Fi Direct group`);
-  await adb(serial, 'svc', 'wifi', 'disable');
+  if (!always && !/groupFormed: true/.test(p2p)) return;
+  console.log(`[four-phone-nearby] ${serial}: ${always ? 'restarting Wi-Fi for a clean LAN' : 'dropping a leftover Wi-Fi Direct group'}`);
+  try {
+    await adb(serial, 'svc', 'wifi', 'disable');
+  } catch (error) {
+    // Honor FRD (EMUI, Android 7) kills `svc wifi` (exit 137) and keeps Wi-Fi on; a plain restart
+    // is a nicety there, while a leftover group still has to go.
+    if (!always) throw error;
+    console.log(`[four-phone-nearby] ${serial}: this phone refuses a Wi-Fi restart over adb; continuing`);
+    return;
+  }
   await new Promise((resolve) => setTimeout(resolve, 3_000));
   await adb(serial, 'svc', 'wifi', 'enable');
   await expect.poll(async () => /inet \d/.test(await adb(serial, 'ip', '-4', 'addr', 'show', 'wlan0').catch(() => '')), {
@@ -142,6 +151,16 @@ async function grantOfflineNearbyPermissions(serial: string, sdk: number): Promi
       timeout: 5_000,
     });
   }
+  // The BLE beacon is how phones hear who hosts. A phone with Bluetooth off (the new M10 arrived
+  // that way) sees only bare Wi-Fi Direct owners, elected itself and formed a second group
+  // (2026-12-04). Best effort: `cmd bluetooth_manager` is Android 13+, `svc bluetooth` older.
+  // E2E_NEARBY_BLUETOOTH_OFF_SERIALS=<s1>[,<s2>] keeps those phones' Bluetooth OFF instead: users can
+  // turn it off, and such a phone must join the visible owner's group, not form its own.
+  if (BLUETOOTH_OFF_SERIALS.has(serial)) {
+    await adb(serial, 'cmd', 'bluetooth_manager', 'disable').catch(() => adb(serial, 'svc', 'bluetooth', 'disable')).catch(() => '');
+    return;
+  }
+  await adb(serial, 'cmd', 'bluetooth_manager', 'enable').catch(() => adb(serial, 'svc', 'bluetooth', 'enable')).catch(() => '');
 }
 
 async function readBattery(serial: string): Promise<BatterySnapshot> {
@@ -310,7 +329,11 @@ test.describe('Native app: four Android phones in one current Nearby room (OPEN-
 
     for (const device of available) {
       await wakeAndUnlock(device.serial);
-      await dropLeftoverWifiDirectGroup(device.serial);
+      // The online run follows the offline Wi-Fi Direct run in the sweep. PH-1 (Android 10), a group
+      // client there and with no group left, still had a stuck mDNS service: its NSD (even in a newly
+      // started app) found none of the three phones that found it, until Wi-Fi was restarted
+      // (1.0.300 sweep, 2026-12-03). Restart Wi-Fi on every phone so each starts with a clean LAN.
+      await dropLeftoverWifiDirectGroup(device.serial, !OFFLINE_WIFI_DIRECT);
       batteryBefore[device.serial] = await readBattery(device.serial);
     }
     if (PRESERVE_APP_DATA) {

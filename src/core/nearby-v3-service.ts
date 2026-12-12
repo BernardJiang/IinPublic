@@ -155,6 +155,13 @@ type NearbyPresenceState = { countKey: string; fingerprint: string; scopeRevisio
 export const NEARBY_V3_ATTESTATION_STORAGE_KEY = 'iinpublic_nearby_v3_attestation_v1';
 const MAX_ATTESTOR_KEYS = 4;
 const PAUSED_GOSSIP_FACTOR = 4;
+/**
+ * OPEN-124: a swap that changes nobody on the list doubles the time to the next one, up to this
+ * long; any change (someone new or gone, my own card changed, a move) goes back to the regular
+ * period. A link stays warm only 30 s, so each idle swap paid for a full knock and WebRTC connect
+ * (four idle phones: about one new link a minute per neighbour, 2026-12-06).
+ */
+const QUIET_GOSSIP_MAX_MS = 5 * 60_000;
 /** Covers opening a new link (WebRTC gives up after 10 s) plus the answer. */
 const SWAP_TIMEOUT_MS = 15_000;
 /**
@@ -201,6 +208,9 @@ export class NearbyV3Service {
   private hubReachable = true;
   /** My last heartbeat failed: send it again on the next pass, not at the next 3-min reissue. */
   private heartbeatOwed = false;
+  /** Swaps in a row that changed nobody on the list (OPEN-124), and list changes so far. */
+  private quietSwaps = 0;
+  private stirs = 0;
   /** The hub just became reachable again: reissue and announce on the next pass. */
   private backOnline = false;
   private lastLocalPostAt = 0;
@@ -329,7 +339,7 @@ export class NearbyV3Service {
       this.silent.set(pub, entry.issuedAtMs);
       if (this.silent.size > MAX_VERIFIED_CACHE) this.silent.delete(this.silent.keys().next().value as string);
     }
-    if (this.list?.remove(pub)) this.changed();
+    if (this.list?.remove(pub)) { this.stirred(); this.changed(); }
   }
 
   /**
@@ -555,7 +565,7 @@ export class NearbyV3Service {
     if (waiting) return;
     const config = this.deps.config();
     const nowMs = this.now();
-    if (list.prune(nowMs)) this.changed();
+    if (list.prune(nowMs)) { this.stirred(); this.changed(); }
 
     // A changed name, point or traveler flag reaches the nearest person at once (below); a plain
     // reissue before expiry travels with the next regular swap.
@@ -615,7 +625,8 @@ export class NearbyV3Service {
       this.deps.localBoard?.post(this.ownCard);
     }
 
-    const period = config.gossipPeriodMs * (this.deps.isPaused?.() ? PAUSED_GOSSIP_FACTOR : 1);
+    if (announce || changedCard) this.stirred();
+    const period = this.gossipPeriod(config, list.size) * (this.deps.isPaused?.() ? PAUSED_GOSSIP_FACTOR : 1);
     if ((announce || changedCard) && list.size > 0) {
       this.lastGossipAt = nowMs;
       const nearest = list.entries().slice(0, ANNOUNCE_SWAPS);
@@ -623,7 +634,9 @@ export class NearbyV3Service {
       await Promise.all(nearest.map((entry) => this.gossipOnce(entry.card)));
     } else if (nowMs - this.lastGossipAt >= period) {
       this.lastGossipAt = nowMs;
+      const stirs = this.stirs;
       await this.gossipOnce();
+      if (this.stirs === stirs) this.quietSwaps += 1;
     }
     this.persist();
   }
@@ -780,7 +793,25 @@ export class NearbyV3Service {
     if (!valid.length) return;
     const result = list.merge(valid, this.now());
     if (result.added && this.audience && !this.audience.pageable) this.audienceStale = true;
+    if (result.added || result.dropped) this.stirred();
     if (result.added || result.refreshed || result.dropped) this.changed();
+  }
+
+  /** The list's people changed: gossip goes back to the regular period (OPEN-124). */
+  private stirred(): void {
+    this.stirs += 1;
+    this.quietSwaps = 0;
+  }
+
+  /**
+   * The time between my own swaps: the regular period, doubled per quiet swap in a row. The cap
+   * leaves a refreshed card (reissued every few minutes) about three spreading rounds per doubling of
+   * the list before it expires: 100 s for four phones, the regular period for a full list.
+   */
+  private gossipPeriod(config: NearbyV3Config, size: number): number {
+    const rounds = 3 * Math.max(1, Math.ceil(Math.log2(size + 1)));
+    const cap = Math.max(config.gossipPeriodMs, Math.min(QUIET_GOSSIP_MAX_MS, config.cardLifetimeMs / rounds));
+    return Math.min(cap, config.gossipPeriodMs * 2 ** Math.min(this.quietSwaps, 10));
   }
 
   private async isValid(card: NearbyCard): Promise<boolean> {

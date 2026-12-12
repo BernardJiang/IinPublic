@@ -1,0 +1,238 @@
+/**
+ * The GUI as a client of the node's peer host (owner direction 2026-12-06, step 1). Two devices
+ * each run a real device-graph host (as the embedded node's core does) and a `PeerHostService`:
+ * the core peer mesh with the production protocol manifest, `GraphLinkBridge` pumping
+ * `graph.pull`, and the WebRTC session on werift. Each GUI is a `RemotePeerHost` that only sends
+ * `peer.*` requests and follows `peer.events`. A message sent with `graph.sendMessage` on one
+ * device is read from the other device's graph, and each GUI hears that its neighbor connected.
+ *
+ * Signalling uses the in-memory stand-in for the `p2p-signal` Gun calls (Gun does not echo writes
+ * inside Jest); everything else is the production code path.
+ */
+import { randomBytes } from 'crypto';
+import Gun from 'gun';
+import SEA from 'gun/sea';
+import { installSharingPolicy } from '../../core/sharing-policy';
+import { createDeviceGraph } from '../../core/device-graph/device-graph';
+import { gunNodeStore } from '../../core/device-graph/node-store';
+import { createGraphHost } from '../../core/device-graph/sync/graph-host';
+import type { GraphCrypto, SeaPair } from '../../core/device-graph/sync/graph-sync';
+import { portableEcdsaSign, portableEcdsaVerify } from '../../shared/portable-ecdsa';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { PeerHostService } from '../../node-app/peer-host-service';
+import { RemotePeerHost } from '../../peer-host/client';
+import type { PeerHostEvent } from '../../peer-host/peer-host';
+import { PEER_HOST_CAPABILITY } from '../../peer-host/protocol';
+import { NEARBY_V3_DEFAULTS } from '../../shared/nearby-v3-config';
+import { setP2PContactIdentityResolver } from '../../web/services/p2p-webrtc-session';
+
+jest.setTimeout(60_000);
+
+const crypto: GraphCrypto = {
+  secret: async (epub, pair) => (await (SEA as any).secret(epub, pair)) || undefined,
+  encrypt: async (data, key) => String(await (SEA as any).encrypt(data, key)),
+  decrypt: async (data, key) => (SEA as any).decrypt(data, key),
+  sign: portableEcdsaSign,
+  verify: portableEcdsaVerify,
+  randomHex: (bytes) => randomBytes(bytes).toString('hex'),
+};
+const HUB = 'https://hub.example/gun';
+
+/** A storage adapter that answers every read, found or not, as Radisk does. */
+function installMemoryStore(G: any) {
+  G.on('create', function (this: any, root: any) {
+    this.to.next(root);
+    if (!root.opt.memoryStore) return;
+    const disk = new Map<string, any>();
+    root.on('put', function (this: any, msg: any) {
+      this.to.next(msg);
+      if (msg._?.rad) return;
+      const p = msg.put;
+      const node = disk.get(p['#']) || { _: { '#': p['#'], '>': {} } };
+      node[p['.']] = p[':'];
+      node._['>'][p['.']] = p['>'];
+      disk.set(p['#'], node);
+      root.on('in', { '@': msg['#'], ok: 1 });
+    });
+    root.on('get', function (this: any, msg: any) {
+      this.to.next(msg);
+      const soul = msg.get?.['#'];
+      if (typeof soul !== 'string') return;
+      const node = disk.get(soul);
+      const faith: any = function () { /* from storage */ };
+      faith.faith = true;
+      faith.rad = msg.get;
+      root.on('in', { '@': msg['#'], put: node ? { [soul]: JSON.parse(JSON.stringify(node)) } : undefined, _: faith });
+    });
+  });
+}
+
+/** The `p2p-signal` subset of Gun the signaler uses, shared by both devices (the hub's role). */
+function memoryPubSub(): unknown {
+  const channels = new Map<string, Map<string, unknown>>();
+  const listeners = new Map<string, Set<(data: unknown, key: string) => void>>();
+  return {
+    get: (a: string) => ({
+      get: (b: string) => ({
+        get: (c: string) => ({
+          put: (data: unknown) => {
+            const id = `${a}/${b}`;
+            if (!channels.has(id)) channels.set(id, new Map());
+            channels.get(id)!.set(c, data);
+            for (const listener of listeners.get(id) ?? []) setImmediate(() => listener(data, c));
+          },
+        }),
+        map: () => ({
+          on: (listener: (data: unknown, key: string) => void) => {
+            const id = `${a}/${b}`;
+            if (!listeners.has(id)) listeners.set(id, new Set());
+            listeners.get(id)!.add(listener);
+            for (const [key, data] of channels.get(id) ?? []) setImmediate(() => listener(data, key));
+            return { off: () => listeners.get(id)?.delete(listener) };
+          },
+        }),
+      }),
+    }),
+  };
+}
+
+const until = async (check: () => Promise<boolean> | boolean, ms = 30_000) => {
+  const started = Date.now();
+  while (Date.now() - started < ms) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error('timed out');
+};
+
+// Test data in its own fixed folder, wiped at start (owner rule 2026-11-27).
+const DATA = path.join(os.tmpdir(), 'iinpublic-e2e-radata', 'node-peer-host-unit');
+
+describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s client', () => {
+  const env = process.env.DISABLE_HMR;
+  const hosts: Array<{ stop(): void }> = [];
+
+  beforeAll(() => {
+    process.env.DISABLE_HMR = 'true';
+    installSharingPolicy(Gun);
+    installMemoryStore(Gun);
+    fs.rmSync(DATA, { recursive: true, force: true });
+  });
+  afterAll(() => {
+    if (env === undefined) delete process.env.DISABLE_HMR; else process.env.DISABLE_HMR = env;
+  });
+  afterEach(() => {
+    for (const host of hosts.splice(0)) host.stop();
+    setP2PContactIdentityResolver(null);
+  });
+
+  it('carries a graph message between two node-owned devices, and tells each GUI', async () => {
+    const signal = memoryPubSub();
+    const pairs = new Map<string, SeaPair>();
+    const device = async (userId: string) => {
+      const pair = (await (SEA as any).pair()) as SeaPair;
+      pairs.set(userId, pair);
+      const gun = (Gun as any)({ peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
+      gun._.opt.peers[HUB] = { id: HUB, url: HUB, wire: { send: () => undefined } };
+      const store = gunNodeStore(gun, { missWaitMs: 60, readWaitMs: 10 });
+      const graph = createDeviceGraph(store, { randomBytes: (n) => new Uint8Array(randomBytes(n)) });
+      const core = createGraphHost({ gun, store, graph, crypto });
+      const service = new PeerHostService({
+        core: (request) => core.handle(request as any),
+        gun: signal,
+        apiBase: 'http://127.0.0.1:1',
+        dataDir: path.join(DATA, userId),
+        publicUser: async (id) => (pairs.get(id) ? { pub: pairs.get(id)!.pub, epub: pairs.get(id)!.epub } : null),
+        log: () => undefined,
+      });
+      hosts.push(service);
+      const events: PeerHostEvent[] = [];
+      const gui = new RemotePeerHost({
+        core: (request) => service.handle(request as any),
+        identity: () => ({ userId, stageName: userId, pair: pair as any }),
+        settings: () => ({ authoritativeDirectTalkDelivery: true, nearbyConfig: { ...NEARBY_V3_DEFAULTS } }),
+        emit: (event) => events.push(event),
+        log: () => undefined,
+      });
+      hosts.push(gui);
+      expect(await gui.startGraphLinks()).toBe(true);
+      return { userId, pair, core, gui, events };
+    };
+    const alice = await device('alice-node');
+    const bob = await device('bob-node');
+    expect(PeerHostService.capability).toBe(PEER_HOST_CAPABILITY);
+
+    const room = 'nearby-v3';
+    await Promise.all([
+      alice.gui.mesh.joinRoom(room, [{ userId: alice.userId, pub: alice.pair.pub }, { userId: bob.userId, pub: bob.pair.pub }], { replace: true }),
+      bob.gui.mesh.joinRoom(room, [{ userId: bob.userId, pub: bob.pair.pub }, { userId: alice.userId, pub: alice.pair.pub }], { replace: true }),
+    ]);
+    // The GUI learns of the link from the node's events, and reads it from the mirrored state.
+    await until(() => alice.gui.graph.isOpen(bob.userId) && bob.gui.graph.isOpen(alice.userId));
+    expect(alice.events.some((event) => event.type === 'neighbor-connected' && event.userId === bob.userId)).toBe(true);
+    expect(alice.gui.mesh.neighborPub(bob.userId)).toBe(bob.pair.pub);
+
+    const sent = await alice.core.handle({ name: 'graph.sendMessage', peerUserId: bob.userId, conv: 'c-node', text: 'from a node, no page' } as any) as { eventId: string };
+    expect(typeof sent.eventId).toBe('string');
+    await until(async () => {
+      const messages = await bob.core.handle({ name: 'graph.conversationMessages', conversationId: 'c-node' } as any) as Array<Record<string, unknown>>;
+      return messages.some((message) => message.text === 'from a node, no page' && message.direction === 'received');
+    });
+  });
+
+  it('a node restarted with no window resumes the last host from the custody pair, for that identity only', async () => {
+    const userId = 'resume-node';
+    const pair = (await (SEA as any).pair()) as SeaPair;
+    const other = (await (SEA as any).pair()) as SeaPair;
+    const dataDir = path.join(DATA, userId);
+    const node = () => {
+      const gun = (Gun as any)({ peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
+      gun._.opt.peers[HUB] = { id: HUB, url: HUB, wire: { send: () => undefined } };
+      const store = gunNodeStore(gun, { missWaitMs: 60, readWaitMs: 10 });
+      const core = createGraphHost({ gun, store, graph: createDeviceGraph(store, { randomBytes: (n) => new Uint8Array(randomBytes(n)) }), crypto });
+      const service = new PeerHostService({ core: (request) => core.handle(request as any), gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1', dataDir, log: () => undefined });
+      hosts.push(service);
+      return service;
+    };
+    const resumeFile = path.join(dataDir, 'peer-host-resume.json');
+    // Only me in the room: no link to open, so nothing keeps dialling after the test.
+    const members = [{ userId, pub: pair.pub }];
+
+    // The window starts the host and joins a room.
+    const first = node();
+    const gui = new RemotePeerHost({
+      core: (request) => first.handle(request as any),
+      identity: () => ({ userId, stageName: 'Resumer', pair: pair as any }),
+      settings: () => ({ authoritativeDirectTalkDelivery: true, nearbyConfig: { ...NEARBY_V3_DEFAULTS } }),
+      emit: () => undefined,
+      log: () => undefined,
+    });
+    hosts.push(gui);
+    expect(await gui.startGraphLinks()).toBe(true);
+    await gui.mesh.joinRoom('nearby-v3', members, { replace: true });
+    await until(() => fs.existsSync(resumeFile) && JSON.parse(fs.readFileSync(resumeFile, 'utf8')).room?.[0] === 'nearby-v3');
+    const saved = fs.readFileSync(resumeFile, 'utf8');
+    expect(saved).not.toContain(String(pair.priv));
+    expect(saved).not.toContain(String(pair.epriv));
+
+    // The process restarts; no window comes back.
+    first.stop();
+    const restarted = node();
+    const state = async () => ((await restarted.handle({ name: 'peer.events', waitMs: 0 } as any)) as { state: { running: boolean } }).state;
+    expect((await state()).running).toBe(false);
+    expect(await restarted.handle({ name: 'peer.resume', pair: other } as any)).toEqual({ resumed: false, reason: 'other-identity' });
+    expect(await restarted.handle({ name: 'peer.resume', pair } as any)).toEqual({ resumed: true });
+    await until(async () => (await state()).running);
+    const mesh = await restarted.handle({ name: 'peer.call', call: { method: 'testMeshDiagnostics', args: [] } } as any) as { roomId?: string };
+    expect(mesh.roomId).toBe('nearby-v3'); // the room the window had joined
+    // Already running: nothing more to do.
+    expect(await restarted.handle({ name: 'peer.resume', pair } as any)).toEqual({ resumed: false, reason: 'running' });
+
+    // The user stops the host: nothing to resume after that.
+    await restarted.handle({ name: 'peer.stop' } as any);
+    expect(fs.existsSync(resumeFile)).toBe(false);
+    expect(await node().handle({ name: 'peer.resume', pair } as any)).toEqual({ resumed: false, reason: 'nothing-to-resume' });
+  });
+});

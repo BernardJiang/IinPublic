@@ -180,6 +180,7 @@ export class WebTalkService {
     if (talkData.supersedesTalkId != null) talk.supersedesTalkId = talkData.supersedesTalkId;
     if (talkData.matchThreshold != null) talk.matchThreshold = talkData.matchThreshold;
     if (talkData.collectionImportance != null) talk.collectionImportance = talkData.collectionImportance;
+    if (talkData.starterManualAnswers === true) talk.starterManualAnswers = true;
 
     // Stamp each question with a CIDv1 content hash (excludes routing fields)
     talk.questions = await this.stampQuestionCids(talk.questions);

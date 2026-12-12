@@ -91,18 +91,25 @@ export type CoreRequest =
   | { name: 'graph.outcome'; talkId: string; responderId: string }
   /** Each answer to these Talks of mine: responder → outcome. */
   | { name: 'graph.outcomes'; talkIds: string[] }
+  /** Current response records, including locally observed receipt times where known. */
+  | { name: 'graph.outcomeRecords'; talkIds: string[] }
+  | { name: 'graph.outcomeRecordsFor'; talkId: string; responderIds: string[] }
   /** My latest answer to this Talk, per author who sent it. */
   | { name: 'graph.respondedTo'; talkId: string }
   /** When a Talk was deleted (mine, or one I received), if it was. */
   | { name: 'graph.deletedAt'; talkId: string }
   | { name: 'graph.retract'; talkId: string }
   | { name: 'graph.answerHistory'; months?: number }
+  | { name: 'graph.recentAnswerHistory'; limit?: number; cursor?: { day: string; eventId: string } }
+  | { name: 'graph.backfillRecentAnswerHistory'; restart?: boolean }
   /** The app accepted a Talk that arrived over a graph link: it goes on the incoming list. */
   | { name: 'graph.acceptArrival'; talkId: string; from: string; senderName: string; omit?: string[] }
   /** My intake refused a Talk that arrived over a graph link: tell its author (`declined`). */
   | { name: 'graph.declineArrival'; talkId: string; from: string }
   /** The incoming list, built from graph arrivals. */
   | { name: 'graph.incoming' }
+  /** Arrivals neither accepted onto the incoming list nor declined, newest first. */
+  | { name: 'graph.undecided'; limit?: number }
   /** A Talk's body from the graph: mine (by the app's id) or one I received. */
   | { name: 'graph.talkBody'; talkId: string }
   /** A new Talk id from the graph (an event id of this device), for a Talk about to be saved. */
@@ -157,6 +164,8 @@ export type CoreResponse<R extends CoreRequest> =
                           : R extends { name: 'graph.recordOutcome' } ? { ok: boolean }
                           : R extends { name: 'graph.outcome' } ? OutcomeRecord | null
                           : R extends { name: 'graph.outcomes' } ? Record<string, Record<string, Outcome>>
+                          : R extends { name: 'graph.outcomeRecords' } ? Record<string, Record<string, OutcomeRecord>>
+                          : R extends { name: 'graph.outcomeRecordsFor' } ? Record<string, OutcomeRecord>
                           : R extends { name: 'graph.respondedTo' } ? Record<string, OutcomeRecord>
                           : R extends { name: 'graph.deletedAt' } ? number | null
                           : R extends { name: 'graph.answer' } ? { sent: boolean; eventId?: string; reason?: string }
@@ -173,9 +182,12 @@ export type CoreResponse<R extends CoreRequest> =
                           : R extends { name: 'graph.tabSnapshot' } ? GraphTabSnapshot
                           : R extends { name: 'graph.retract' } ? { sent: number }
                           : R extends { name: 'graph.answerHistory' } ? AppAnswerRecord[]
+                          : R extends { name: 'graph.recentAnswerHistory' } ? { records: AppAnswerRecord[]; coverage: 'partial'; next?: { day: string; eventId: string } }
+                          : R extends { name: 'graph.backfillRecentAnswerHistory' } ? { done: boolean; missing: number; scanned: number; usable?: boolean }
                           : R extends { name: 'graph.newTalkId' } ? string | null
                           : R extends { name: 'graph.acceptArrival' | 'graph.declineArrival' } ? { ok: boolean }
                           : R extends { name: 'graph.incoming' } ? IncomingTalkClusterWire[]
+                          : R extends { name: 'graph.undecided' } ? Array<{ talkId: string; from: string; talk: Record<string, unknown>; when: number }>
                           : R extends { name: 'graph.talkBody' } ? Record<string, unknown> | null
                           : R extends { name: 'graph.chatbotView' } ? ChatbotView | null
                           : R extends { name: 'graph.chatbot' } ? { answers: AppChatbotAnswer[] | null; passed: boolean; answered: boolean }

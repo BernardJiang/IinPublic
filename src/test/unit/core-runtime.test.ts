@@ -37,4 +37,23 @@ describe('CoreRuntime host invalidations', () => {
     await expect(runtime.request({ name: 'exchanges.snapshot' })).resolves.toBe('new');
     expect(changes).toEqual([{ revision: 1, targets: ['*'], reset: true }]);
   });
+
+  it('settled() waits for requests already running, and gives up at its deadline', async () => {
+    let finish: (value: unknown) => void = () => {};
+    const runtime = new CoreRuntime(() => new Promise((resolve) => { finish = resolve; }));
+    void runtime.request({ name: 'collection.upsert', collection: 'myTalks', entries: { t: 1 } });
+    let settled = false;
+    const waiting = runtime.settled(5_000).then((done) => { settled = done; });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(settled).toBe(false);
+    finish('written');
+    await waiting;
+    expect(settled).toBe(true);
+
+    void runtime.request({ name: 'collection.upsert', collection: 'myTalks', entries: { t: 2 } });
+    await expect(runtime.settled(30)).resolves.toBe(false);
+    finish('written');
+    await expect(runtime.settled(1_000)).resolves.toBe(true);
+    await expect(new CoreRuntime(async () => 'idle').settled(0)).resolves.toBe(true);
+  });
 });

@@ -153,6 +153,10 @@ test.describe('Talk template picker — more use cases + customize/expand', () =
     await submitTalkEditorAndWaitForOut(page, 'Roommate Search');
 
     const { talkData } = await readCreatedTalkFromMyTalks(page, 'Roommate Search');
+    expect(talkData.starterManualAnswers).toBe(true);
+    const broadcastOff = await page.evaluate(() => Object.values((window as any).__iinpublic_collection?.('myTalks') ?? {})
+      .some((talk: any) => talk?.title === 'Roommate Search' && talk.role === 'created' && talk.disabled === true));
+    expect(broadcastOff).toBe(true);
     expect(talkData.questions).toHaveLength(6);
 
     const savedQ0 = talkData.questions.find((q: any) => q.id === 'q_0');

@@ -1,5 +1,5 @@
 import type { Talk } from '../../shared/types';
-import type { BroadcastMember } from '../../core/talk-broadcast-effects';
+import type { BroadcastMember, TalkOfferReport } from '../../core/talk-broadcast-effects';
 import type { DomainIntent } from '../../core/domain-command-kernel';
 import { domainCommandId } from './domain-command-id';
 import type { CoreRequester } from './node-core-link';
@@ -17,7 +17,7 @@ export type TalkDeliveryInput = {
 
 export type DurableTalkDeliveryPorts = {
   core(): CoreRequester | null;
-  deliver(input: TalkDeliveryInput, onDelivered?: (count: number) => void): Promise<boolean | TalkDeliveryOutcome>;
+  deliver(input: TalkDeliveryInput, onDelivered?: (count: number, report?: TalkOfferReport) => void): Promise<boolean | TalkDeliveryOutcome>;
   consumerId?: string;
   now?: () => number;
   onError?: (message: string, error: unknown) => void;
@@ -39,7 +39,7 @@ export class DurableTalkDelivery {
 
   resetCapability(): void { this.capability.reset(); }
 
-  async deliver(input: TalkDeliveryInput, onDelivered?: (count: number) => void): Promise<boolean> {
+  async deliver(input: TalkDeliveryInput, onDelivered?: (count: number, report?: TalkOfferReport) => void): Promise<boolean> {
     // Delivery and persistence start together. A successful return still waits for the journal;
     // if persistence fails, the remote outcome may be unknown to the caller.
     const effect = Promise.resolve().then(() => this.ports.deliver(input, onDelivered));

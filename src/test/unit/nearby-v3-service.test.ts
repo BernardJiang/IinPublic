@@ -59,11 +59,14 @@ function network(config: NearbyV3Config, points: PublicLocation[], options: { se
   let hubDown = false;
   let failHeartbeats = 0;
   const posted: NearbyCard[] = [];
+  /** Who started each swap. */
+  const swapsFrom: string[] = [];
   const link: NearbyV3Link = {
     ready: () => linkReady,
     async request(to, message) {
       const phone = phones.get(to.pub);
       const from = (message as { card?: NearbyCard }).card?.pub ?? '';
+      if ((message as { kind?: string }).kind === 'nearby-gossip-request') swapsFrom.push(from);
       // An offline phone reaches no one, and no one reaches it.
       if (!phone?.online || phones.get(from)?.online === false) return null;
       if (dropNext > 0) {
@@ -131,6 +134,7 @@ function network(config: NearbyV3Config, points: PublicLocation[], options: { se
     /** The next `count` heartbeats time out (a busy hub); other hub calls still work. */
     failHeartbeats(count: number) { failHeartbeats = count; },
     posted,
+    swapsFrom,
     /** The mesh is between rooms: nothing can be sent. */
     setLinkReady(ready: boolean) { linkReady = ready; },
     now: () => nowMs,
@@ -415,6 +419,34 @@ describe('NearbyV3Service', () => {
     expect(listOf(p0)).toEqual(['p1', 'p2']);
     expect(listOf(p1)).toEqual(['p0', 'p2']);
     expect(listOf(p2)).toEqual(['p0', 'p1']);
+  });
+
+  it('swaps less often while nothing changes, and at the regular period again after a change (OPEN-124)', async () => {
+    // Each swap on a phone opens a WebRTC link (a link stays warm only 30 s): four idle phones
+    // swapping every 30 s opened about one new link a minute per neighbour.
+    const cfg = config();
+    const net = network(cfg, [SD, SD, SD, SD]);
+    for (const phone of net.phones.values()) await phone.service.tick();
+    for (let i = 0; i < 4; i += 1) await net.round();
+    const idleSwaps = async (minutes: number, pub: string) => {
+      const before = net.swapsFrom.filter((from) => from === pub).length;
+      for (let t = 0; t < minutes * 6; t += 1) {
+        net.advance(10_000);
+        for (const phone of net.phones.values()) if (phone.online) await phone.service.tick();
+      }
+      return net.swapsFrom.filter((from) => from === pub).length - before;
+    };
+    await idleSwaps(5, 'p0'); // settle into the quiet period
+    // 30 minutes idle: every 30 s would be 60 swaps; the cap for four people is 100 s (18).
+    expect(await idleSwaps(30, 'p0')).toBeLessThanOrEqual(20);
+    // Nobody expired meanwhile: cards are reissued every 3 min and still spread in time.
+    for (const phone of net.phones.values()) expect(phone.service.entries()).toHaveLength(3);
+
+    // Someone new arrives: swaps go back to the regular period at once.
+    const newcomer = net.add('p4', SD);
+    await newcomer.service.tick();
+    expect(await idleSwaps(1, 'p0')).toBeGreaterThanOrEqual(1);
+    for (const phone of net.phones.values()) expect(phone.service.entries()).toHaveLength(4);
   });
 
   it('answers "busy" past its incoming limit', async () => {

@@ -4,7 +4,7 @@ import os from 'os';
 import path from 'path';
 import express from 'express';
 import request from 'supertest';
-import { localNodeToken, registerCoreRoutes, waitForRadiskTestBatches } from '../../server/routes/core-routes';
+import { forgetDeviceSouls, localNodeToken, registerCoreRoutes, waitForRadiskTestBatches } from '../../server/routes/core-routes';
 import { createCoreHandler } from '../../core/core-handler';
 import { memoryGraphStore } from '../../core/graph-store';
 import { migrateWorkerCoreToNode, type CoreRequester } from '../../web/services/node-core-link';
@@ -41,7 +41,7 @@ describe('the node core route', () => {
       fs.mkdirSync(path.join(dataDir, 'radata'));
       fs.writeFileSync(path.join(dataDir, 'radata', '!'), 'previous user');
       const core = registerCoreRoutes(server, gun, TOKEN, dataDir);
-      await core.resetForTesting();
+      await core.wipe();
       // Unknown/legacy Talk roots and signed private answer memory are device-local too.
       expect(Object.keys(gun._.next).sort()).toEqual(['public/cards', 'users/u1']);
       // The previous user's files are gone too; the store folder stays for the next write.
@@ -51,6 +51,29 @@ describe('the node core route', () => {
     }
     const response = await request(server).post('/api/core').set('authorization', `Bearer ${TOKEN}`).send({ request: { name: 'exchanges.snapshot' } }).expect(200);
     expect(response.body.value).toEqual([]);
+  });
+
+  it('erases the device core for the page with the secret, and not without it (Settings → Erase)', async () => {
+    const server = express();
+    server.use(express.json());
+    const gun = { get: () => ({ once: () => undefined }), _: { next: { 'local/collections/myTalks': {}, 'public/cards': {} } } };
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'core-node-erase-'));
+    try {
+      fs.mkdirSync(path.join(dataDir, 'radata'));
+      fs.writeFileSync(path.join(dataDir, 'radata', '!'), 'previous person');
+      let alsoWiped = 0;
+      registerCoreRoutes(server, gun, TOKEN, dataDir, { alsoWipe: async () => { alsoWiped += 1; } });
+      await request(server).post('/api/core/erase').expect(404);
+      await request(server).post('/api/core/erase').set('authorization', `Bearer ${'b'.repeat(64)}`).expect(404);
+      expect(fs.readdirSync(path.join(dataDir, 'radata'))).toEqual(['!']);
+      const erased = await request(server).post('/api/core/erase').set('authorization', `Bearer ${TOKEN}`).expect(200);
+      expect(erased.body).toEqual({ ok: true });
+      expect(fs.readdirSync(path.join(dataDir, 'radata'))).toEqual([]);
+      expect(Object.keys(gun._.next)).toEqual(['public/cards']);
+      expect(alsoWiped).toBe(1);
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it('takes the secret from the shell only when it is long enough', () => {
@@ -111,3 +134,18 @@ describe('moving the core from the WebView worker to the node', () => {
     expect(await migrateWorkerCoreToNode(requester(worker), requester(node))).toEqual({ migrated: false, records: 0 });
   });
 });
+
+// 2026-12-02 (phone-path/14 after /13 under test:all): the clear route empties `gun._.graph`, then
+// the wipe waits a second for disk batches; the old core's records that came back into the graph in
+// that second were never swept, and the next user's core started as the previous user.
+describe('forgetDeviceSouls', () => {
+  it('drops device-only souls from both the graph and the chain cache, keeping shared ones', () => {
+    const graph: Record<string, unknown> = { 'local/identity': {}, 'users/u1': {} };
+    const next: Record<string, unknown> = { 'local/identity': {}, 'users/u1': {} };
+    forgetDeviceSouls({ _: { graph, next } });
+    expect(Object.keys(graph)).toEqual(['users/u1']);
+    expect(Object.keys(next)).toEqual(['users/u1']);
+    expect(() => forgetDeviceSouls({})).not.toThrow();
+  });
+});
+

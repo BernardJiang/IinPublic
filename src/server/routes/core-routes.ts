@@ -5,6 +5,10 @@
  * shell's per-install secret (`IINPUBLIC_CORE_TOKEN`, or the background agent's on Android, which
  * the shell already passes in); without it the route does not exist (404).
  */
+import { pauseGunPeers, resumeGunPeers } from '../../node-app/gun-peer-pause';
+import { PeerHostService } from '../../node-app/peer-host-service';
+import { isPeerHostRequest, PEER_HOST_CAPABILITY } from '../../peer-host/protocol';
+import { ContentNodeService, isContentRequest } from '../../node-app/content-node-service';
 import fs from 'fs';
 import path from 'path';
 import type express from 'express';
@@ -80,20 +84,39 @@ function freshDataDir(dataDir: string): boolean {
 }
 
 /**
- * Forgets the device's own records in this Gun's memory. Emptying `gun._.graph` is not enough: each
- * soul's chain keeps its last value (`gun._.next[soul]`) and answers reads from it.
+ * Forgets the device's own records in this Gun's memory: the graph and each soul's chain, which
+ * keeps its last value (`gun._.next[soul]`) and answers reads from it. The clear route empties the
+ * graph before the wipe waits for disk batches, and anything written or read back during that wait
+ * went into the graph again, so both are swept here.
  */
-function forgetDeviceSouls(gun: any): void {
-  const next = gun?._?.next;
-  if (!next || typeof next !== 'object') return;
-  for (const soul of Object.keys(next)) if (!soulLeavesDevice(soul)) delete next[soul];
+export function forgetDeviceSouls(gun: any): void {
+  for (const map of [gun?._?.graph, gun?._?.next]) {
+    if (!map || typeof map !== 'object') continue;
+    for (const soul of Object.keys(map)) if (!soulLeavesDevice(soul)) delete map[soul];
+  }
 }
 
-/** The node's device core. `resetForTesting` is a wiped device (e2e clear-database). */
-export function registerCoreRoutes(app: express.Application, gun: unknown, token: string, dataDir: string): {
-  resetForTesting: () => Promise<void>;
+/** How long a wipe waits for requests still running in the old core. */
+const CORE_SETTLE_WAIT_MS = 10_000;
+
+/**
+ * The node's device core. `wipe` empties it: Settings → Erase this device (`POST /api/core/erase`,
+ * from the page's `eraseDeviceStorage`) and the e2e clear-database both use it.
+ */
+export function registerCoreRoutes(app: express.Application, gun: unknown, token: string, dataDir: string, options: {
+  /** Anything else on this node that holds the person's data (the background agent). */
+  alsoWipe?: () => Promise<void>;
+  /**
+   * This node's loopback API: given, the node runs the peer host (mesh, graph links, Nearby) and
+   * the GUI is its client (`peer.*` requests, the `peerHost` capability; owner 2026-12-06).
+   */
+  peerHostApiBase?: string;
+} = {}): {
+  wipe: () => Promise<void>;
+  /** With no window, the node's DM host takes waiting DMs (`PeerHostService.receiveMailbox`). */
+  receiveMailbox: () => Promise<{ taken: number; left: number } | null>;
   /** The same core, for the WebSocket device channel (device-channel.ts). */
-  request: (request: CoreRequest) => Promise<unknown>;
+  request: (request: CoreRequest, asker?: { open(): boolean }) => Promise<unknown>;
   subscribe: (listener: (change: CoreChange) => void) => () => void;
   snapshotReset: () => CoreChange;
 } {
@@ -117,19 +140,94 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   const runtime = new CoreRuntime(createCoreHandler(store(), {
     freshDevice: freshDataDir(dataDir), allowTestOverrides, logTimings, deviceGraph: deviceGraph(),
   }));
+  // The IPFS content service goes with the peer host: attachments stay available with no window
+  // (REQ-MOBILE-BG-02); the page that drives the peer host stores and fetches through it, and the
+  // node's DM links serve and keep shared files from it.
+  const content = options.peerHostApiBase ? new ContentNodeService({ dataDir }) : null;
+  let pausedGunPeers: string[] = [];
+  const peerHost = options.peerHostApiBase
+    ? new PeerHostService({
+      core: (request) => runtime.request(request), gun, apiBase: options.peerHostApiBase, dataDir,
+      content: content ? {
+        read: async (cid) => {
+          const found = await content.get(cid, { localOnly: true });
+          return found ? new Uint8Array(Buffer.from(found.bytes, 'base64')) : null;
+        },
+        store: async (cid, bytes) => {
+          if ((await content.cidOf(bytes)) !== cid) return false;
+          await content.put(bytes);
+          return true;
+        },
+        fetch: async (cid) => {
+          const found = await content.get(cid, { timeoutMs: 15_000 });
+          return found ? new Uint8Array(Buffer.from(found.bytes, 'base64')) : null;
+        },
+      } : null,
+      // The node switch is off and the app left the screen: IPFS and the hub link stop too.
+      onNetwork: async (on) => {
+        if (!on) {
+          pausedGunPeers = pauseGunPeers(gun);
+          await content?.stop();
+          return;
+        }
+        resumeGunPeers(gun, pausedGunPeers);
+        pausedGunPeers = [];
+        content?.startIfPinned();
+      },
+    })
+    : null;
+  content?.startIfPinned();
+  /** A core request, or a peer-host one; the capabilities answer names the peer host when it runs. */
+  const request = async (coreRequest: CoreRequest, asker?: { open(): boolean }): Promise<unknown> => {
+    if (peerHost && isPeerHostRequest(coreRequest)) return peerHost.handle(coreRequest, asker);
+    if (content && isContentRequest(coreRequest)) return content.handle(coreRequest);
+    const value = await runtime.request(coreRequest);
+    if (peerHost && coreRequest?.name === 'core.capabilities') {
+      const answer = value as { protocolVersion: number; features: string[] };
+      return { ...answer, features: [...answer.features, PEER_HOST_CAPABILITY] };
+    }
+    return value;
+  };
   const authorized = (req: express.Request): boolean => token.length >= 32 && req.get('authorization') === `Bearer ${token}`;
+
+  // Erase this device: the WebView's storage is not where a phone keeps the person's records, the
+  // node's disk is. Without this, the next identity on the phone listed the previous person's Talks
+  // (phone-path/23, 2026-12-03).
+  app.post('/api/core/erase', async (req, res) => {
+    if (!authorized(req)) {
+      res.status(404).end();
+      return;
+    }
+    try {
+      await wipe();
+      res.json({ ok: true });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: (error as Error).message });
+    }
+  });
 
   app.post('/api/core', async (req, res) => {
     if (!authorized(req)) {
       res.status(404).end();
       return;
     }
+    let open = true;
+    res.on('close', () => { open = false; });
     try {
-      res.json({ ok: true, value: await runtime.request(req.body?.request as CoreRequest) });
+      res.json({ ok: true, value: await request(req.body?.request as CoreRequest, { open: () => open && !res.writableEnded }) });
     } catch (error) {
       res.status(400).json({ ok: false, error: (error as Error).message });
     }
   });
+
+  // Talks the node kept for the user while no window was open: Android's watcher posts "a question
+  // needs your answer" from this (loopback only; counts, no content).
+  if (peerHost) {
+    app.get('/api/peer/waiting', (req, res) => {
+      if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(String(req.socket.remoteAddress || ''))) { res.status(403).end(); return; }
+      res.json(peerHost.waiting());
+    });
+  }
 
   // OPEN-106 on a phone (adb forward, loopback only, not in production builds): GET the counts of
   // my Talks written into the device graph.
@@ -142,30 +240,39 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   }
 
   return {
-    request: (request: CoreRequest) => runtime.request(request),
+    request,
     subscribe: (listener) => runtime.onCoreChange(listener),
     snapshotReset: () => runtime.snapshotReset(),
-    resetForTesting: async () => {
-      // A wiped device has nothing in storage either. Left there, the previous user's device id,
-      // chain head and events were read back by the next user's core, whose chain then failed its
-      // signature check at seq 0 (phone-path 12 after any spec on the same phone). Three places hold
-      // them: Gun's memory, radisk's write queue and parsed-file cache, and this node's radata
-      // (under its data dir, which the hub's clear of radata under cwd may not reach).
-      forgetDeviceSouls(gun);
-      // Writes still queued when the files go can recreate them. The embedded node batches for
-      // one second by default, and a sleep of that duration alone can end before its latest batch.
-      await new Promise((resolve) => setTimeout(resolve, RADISK_FLUSH_WAIT_MS));
-      const rad = (Radisk as any).has?.[String((gun as any)?._?.opt?.file ?? 'radata')];
-      await waitForRadiskTestBatches(rad);
-      if (fs.existsSync(dataDir)) {
-        fs.rmSync(radata, { recursive: true, force: true });
-        fs.mkdirSync(radata, { recursive: true });
-      }
-      if (rad) rad.disk = {};
-      forgetDeviceSouls(gun);
-      runtime.replace(createCoreHandler(store(), {
-        freshDevice: true, allowTestOverrides, logTimings, deviceGraph: deviceGraph(),
-      }));
-    },
+    wipe,
+    receiveMailbox: async () => (await peerHost?.receiveMailbox()) ?? null,
   };
+
+  async function wipe(): Promise<void> {
+    // A wiped device has nothing in storage either. Left there, the previous user's device id,
+    // chain head and events were read back by the next user's core, whose chain then failed its
+    // signature check at seq 0 (phone-path 12 after any spec on the same phone). Three places hold
+    // them: Gun's memory, radisk's write queue and parsed-file cache, and this node's radata
+    // (under its data dir, which the hub's clear of radata under cwd may not reach).
+    // The old core's running requests finish first, or their writes land after the wipe.
+    peerHost?.stop();
+    peerHost?.forgetResume();
+    await content?.wipe();
+    await runtime.settled(CORE_SETTLE_WAIT_MS);
+    forgetDeviceSouls(gun);
+    // Writes still queued when the files go can recreate them. The embedded node batches for
+    // one second by default, and a sleep of that duration alone can end before its latest batch.
+    await new Promise((resolve) => setTimeout(resolve, RADISK_FLUSH_WAIT_MS));
+    const rad = (Radisk as any).has?.[String((gun as any)?._?.opt?.file ?? 'radata')];
+    await waitForRadiskTestBatches(rad);
+    if (fs.existsSync(dataDir)) {
+      fs.rmSync(radata, { recursive: true, force: true });
+      fs.mkdirSync(radata, { recursive: true });
+    }
+    if (rad) rad.disk = {};
+    forgetDeviceSouls(gun);
+    runtime.replace(createCoreHandler(store(), {
+      freshDevice: true, allowTestOverrides, logTimings, deviceGraph: deviceGraph(),
+    }));
+    await options.alsoWipe?.();
+  }
 }

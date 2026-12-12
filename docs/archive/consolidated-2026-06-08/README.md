@@ -1,5 +1,6 @@
 # Archived — Docs consolidation 2026-06-08
 
+**2026-12-06:** Redundant archived TODO source files were removed from the current tree during the three-list consolidation. Their historical contents remain available in Git history. Current work is in `docs/OWNER-TODO.md`, `docs/TODO.md`, and `docs/FEATURE-TODO.md`.
 These documents were merged into the four canonical docs and moved here. They are historical
 sources only; do not treat them as authoritative. See `docs/completed.md` (2026-06-08 entry) for
 the full consolidation record.

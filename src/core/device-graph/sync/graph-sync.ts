@@ -1155,7 +1155,7 @@ export function createGraphSync(options: {
     async offerTalk(talkId: string, recipients: string[], context?: Record<string, unknown>,
       /** `detach`: return once the offers are queued (inside `holdOut`, where they are written only
        * when the hold ends); `afterWritten` runs once they are in the log, either way. */
-      opts: { detach?: boolean; afterWritten?: (sent: string[]) => Promise<unknown> } = {}): Promise<number> {
+      opts: { detach?: boolean; afterWritten?: (sent: string[]) => Promise<unknown>; onPlanned?: (recipients: string[]) => void } = {}): Promise<number> {
       // Which version is my latest: one read. The Talk itself is read only for a version whose
       // offer is not made yet (a Talk offered to many people is read once, not once per offer).
       const mine = await store.get(souls.mine(`talk/${talkId}`));
@@ -1171,6 +1171,7 @@ export function createGraphSync(options: {
       const sentSoul = `${prefix}sync/sent/${talkId}`;
       const sent = await getKeyedMany(store, sentSoul, recipients);
       const fresh = [...new Set(recipients)].filter((id) => id !== me.userId && sent[id] !== talk.versionId);
+      opts.onPlanned?.(fresh);
       // One entry per person; offers made at the same time share it (`append`).
       const written = (async () => {
         await Promise.all(fresh.map((peerUserId) => append(peerUserId, { offer: { talkId, versionId: talk.versionId, head, content, ...(context ? { context } : {}) } })));

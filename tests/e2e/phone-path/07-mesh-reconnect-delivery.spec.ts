@@ -33,10 +33,9 @@ test.describe('Direct link rebuilt: phone A reconnects to phone B, then sends a 
     await expect.poll(async () => (await currentRoomId(alice!.page)) !== '' && (await currentRoomId(alice!.page)) === (await currentRoomId(bob!.page)),
       { timeout: 60_000, message: 'Alice and Bob should share one Nearby room' }).toBe(true);
 
-    const sessionOf = (page: typeof alice.page, otherId: string) => page.evaluate((other) => {
-      const session = (window as any).__iinpublic_app?.getApp?.()?.peerMeshService?.neighbors?.get?.(other)?.session;
-      return session ? { id: String(session.secureSessionId || ''), confirmed: session.secureSessionConfirmed === true } : null;
-    }, otherId);
+    // The peer host's own view, wherever it runs (on a phone, in its node).
+    const sessionOf = (page: typeof alice.page, otherId: string) =>
+      page.evaluate((other) => (window as any).__iinpublic_peer_test?.()?.session(other) ?? null, otherId);
     const agreed = async () => {
       const [a, b] = [await sessionOf(alice!.page, bobId), await sessionOf(bob!.page, aliceId)];
       return !!a && !!b && a.confirmed && b.confirmed && a.id !== '' && a.id === b.id;
@@ -46,10 +45,7 @@ test.describe('Direct link rebuilt: phone A reconnects to phone B, then sends a 
     // The side that makes the WebRTC offer rebuilds the link, as the Wi-Fi Direct switch does.
     const [initiator, otherId] = aliceId.localeCompare(bobId) < 0 ? [alice, bobId] : [bob, aliceId];
     for (let rep = 0; rep < 3; rep += 1) {
-      await initiator.page.evaluate(async (other) => {
-        const session = (window as any).__iinpublic_app.getApp().peerMeshService.neighbors.get(other).session;
-        await session.reconnect(20_000).catch(() => undefined);
-      }, otherId);
+      await initiator.page.evaluate((other) => (window as any).__iinpublic_peer_test().reconnect(other, 20_000), otherId);
       await expect.poll(agreed, { timeout: 45_000, message: `after reconnect ${rep + 1} both sides should hold the same confirmed session` }).toBe(true);
     }
 

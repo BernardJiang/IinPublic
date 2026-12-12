@@ -67,6 +67,13 @@ Everything that is not drawing:
 - **View projections**: for each screen, the rows it shows, computed from the graph and pushed to
   the GUI as a snapshot followed by patches.
 
+For responsive screens, design query-specific, private and rebuildable Gun indexes or derived
+projections when existing graph paths cannot supply the required bounded result efficiently
+(REQ-GRAPH-54). Maintain them from graph changes, support recovery and honest incomplete states,
+and measure realistic read/write costs. The GUI's disposable view is a cache of the core's graph
+projection; a separate database is not required. Applying a display limit only after reading a
+full history does not make the query bounded. Existing screens are not automatically compliant.
+
 It depends on the environment only through small **adapters**, one implementation per host:
 
 | Adapter | Node.js host | Worker host |
