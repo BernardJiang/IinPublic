@@ -4,6 +4,7 @@
 // direct graph links carry a Talk as encrypted nodes, the answer back, edits and deletions; the
 // hub and a third person see none of it; a broken log is detected.
 
+import { gunFixture } from '../support/gun-fixture';
 import { randomBytes } from 'crypto';
 import Gun from 'gun';
 import SEA from 'gun/sea';
@@ -52,7 +53,7 @@ const devices: any[] = [];
 async function device(userId: string, deviceCrypto: GraphCrypto = crypto) {
   const pair = (await (SEA as any).pair()) as SeaPair;
   keys.set(userId, { pub: pair.pub, epub: pair.epub });
-  const gun = (Gun as any)({ peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
+  const gun = gunFixture(Gun, { peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
   const hubWire: string[] = [];
   gun._.opt.peers[HUB] = { id: HUB, url: HUB, wire: { send: (raw: string) => hubWire.push(raw) } };
   const heard: string[] = [];

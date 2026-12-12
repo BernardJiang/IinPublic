@@ -84,6 +84,31 @@ test.describe('Nearby and Places list/map views', () => {
     await expect(map.locator('[data-testid="map-tile-card"]')).toHaveCount(0);
   });
 
+  test('daily track labels approximate and partial coverage and clears when disabled', async () => {
+    await openList();
+    await page!.locator('[data-testid="chatroom-map-view-btn"]').click();
+    const map = page!.locator('[data-testid="chatroom-map"]');
+    await expect(map).toHaveClass(/maplibregl-map/, { timeout: 20_000 });
+    await page!.evaluate(() => {
+      (window as any).__iinpublic_app.getApp().uiManager.setMapDailyTrackSource({
+        dateLabel: 'Track date', partialText: 'Partial track', approximateText: 'Approximate area',
+        load: async (from: number) => ({
+          complete: false,
+          points: [true, true, false].map((precise, i) => ({
+            eventId: String(i), when: from + i * 60_000, latitude: 32.71 + i / 100, longitude: -117.16, precise,
+          })),
+        }),
+      });
+    });
+    await expect(map).toHaveAttribute('data-track-point-count', '3');
+    await expect(map.getByLabel('Track date')).toBeVisible();
+    await expect(map.locator('.chatroom-map-track-coverage')).toHaveText('Partial track · Approximate area');
+    await page!.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.setMapDailyTrackSource(null));
+    await expect(map).toHaveAttribute('data-track-point-count', '0');
+    await expect(map.getByLabel('Track date')).toHaveCount(0);
+    await expect(map.locator('.chatroom-map-track-coverage')).toHaveCount(0);
+  });
+
   test('center on me keeps bottom navigation responsive', async () => {
     await openList();
     await page!.locator('[data-testid="chatroom-map-view-btn"]').click();

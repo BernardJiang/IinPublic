@@ -6,6 +6,7 @@
 // the verified acknowledgement and its clock skew, and a legacy or tampered head clears nothing
 // it should not.
 
+import { gunFixture } from '../support/gun-fixture';
 import { randomBytes } from 'crypto';
 import Gun from 'gun';
 import SEA from 'gun/sea';
@@ -56,7 +57,7 @@ const devices: any[] = [];
 async function device(userId: string, options: { now?: () => number } = {}) {
   const pair = (await (SEA as any).pair()) as SeaPair;
   keys.set(userId, { pub: pair.pub, epub: pair.epub });
-  const gun = (Gun as any)({ peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
+  const gun = gunFixture(Gun, { peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
   gun._.opt.peers[HUB] = { id: HUB, url: HUB, wire: { send: () => undefined } };
   const store = gunNodeStore(gun, { missWaitMs: 60, readWaitMs: 10 });
   let saved: { deviceId?: string; counter?: number } = {};

@@ -31,6 +31,38 @@ describe('DomainCommandKernel', () => {
       .rejects.toThrow('command id reused with different input');
   });
 
+  it('overlaps distinct ID reads without letting a failed lookup release the aggregate early', async () => {
+    const base = memoryGraphStore();
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => { release = resolve; });
+    const reads: string[] = [];
+    const writes: string[] = [];
+    const kernel = new DomainCommandKernel({
+      ...base,
+      get: async (path) => {
+        const id = path.split('/').pop()!;
+        reads.push(id);
+        if (id === 'first') await blocked;
+        if (id === 'second') throw new Error('storage unavailable');
+        return base.get(path);
+      },
+      put: async (path, value) => {
+        if (path.startsWith(`${DOMAIN_COMMANDS_PATH}/`)) writes.push(path.split('/').pop()!);
+        await base.put(path, value);
+      },
+    });
+    const submit = (commandId: string) => kernel.execute(command({ commandId, intents: [] }));
+    const first = submit('first');
+    const second = expect(submit('second')).rejects.toThrow('storage unavailable');
+    const third = submit('third');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(reads).toEqual(['first', 'second', 'third']);
+    expect(writes).toEqual([]);
+    release();
+    await Promise.all([first, second, third]);
+    expect(writes).toEqual(['first', 'third']);
+  });
+
   it('rejects concurrent reuse of a command ID across different aggregates', async () => {
     const base = memoryGraphStore();
     let release!: () => void;

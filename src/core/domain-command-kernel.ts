@@ -203,16 +203,24 @@ export class DomainCommandKernel {
       assertId('consumerId', initialLease.consumerId);
       if (!Number.isFinite(initialLease.leaseMs)) throw new Error('leaseMs is invalid');
     }
-    // Aggregate ordering and command-id idempotency are separate concerns. Two aggregates may
-    // submit the same ID concurrently, so serialize both checks with that command's receipts.
-    return this.inLane(`aggregate:${command.aggregateId}`, () =>
-      this.inLane(`command:${command.commandId}`, () => this.executeInLane(command, initialLease)));
+    // A new ID can cost 1.5 s to confirm absent on IndexedDB. Overlap those lookups, but
+    // only after earlier users of the same ID (even on other aggregates) have finished.
+    // Reserve both lanes now. Even a failed lookup must wait its turn before releasing them.
+    const aggregate = `aggregate:${command.aggregateId}`;
+    const id = `command:${command.commandId}`;
+    const lookup = this.afterLane(id).then(() => this.readCommand(command.commandId));
+    const work = Promise.allSettled([lookup, this.afterLane(aggregate)]).then(([existing]) => {
+      if (existing.status === 'rejected') throw existing.reason;
+      return this.executeInLane(command, existing.value, initialLease);
+    });
+    this.trackLane(aggregate, work);
+    this.trackLane(id, work);
+    return work;
   }
 
-  private async executeInLane(command: DomainCommand, initialLease?: { consumerId: string; leaseMs: number }): Promise<DomainExecuteResult> {
+  private async executeInLane(command: DomainCommand, existing: CommandRecord | null, initialLease?: { consumerId: string; leaseMs: number }): Promise<DomainExecuteResult> {
     const inputJson = canonicalDomainJson(command);
     const inputHash = fingerprint(inputJson);
-    const existing = await this.readCommand(command.commandId);
     if (existing) {
       if (existing.inputHash !== inputHash || existing.inputJson !== inputJson) {
         throw new Error(`domain command id reused with different input: ${command.commandId}`);
@@ -389,11 +397,18 @@ export class DomainCommandKernel {
   }
 
   private inLane<T>(lane: string, run: () => Promise<T>): Promise<T> {
-    const previous = this.lanes.get(lane) ?? Promise.resolve();
-    const work = previous.catch(() => undefined).then(run);
+    const work = this.afterLane(lane).then(run);
+    this.trackLane(lane, work);
+    return work;
+  }
+
+  private afterLane(lane: string): Promise<unknown> {
+    return this.lanes.get(lane)?.catch(() => undefined) ?? Promise.resolve();
+  }
+
+  private trackLane(lane: string, work: Promise<unknown>): void {
     this.lanes.set(lane, work);
     void work.finally(() => { if (this.lanes.get(lane) === work) this.lanes.delete(lane); }).catch(() => undefined);
-    return work;
   }
 
   private readCommand(commandId: string): Promise<CommandRecord | null> {

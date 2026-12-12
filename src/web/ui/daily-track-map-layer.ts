@@ -10,34 +10,49 @@ export type MapDailyTrackPoint = {
 export type MapDailyTrackSource = {
   load: (from?: number, to?: number) => Promise<{ points: MapDailyTrackPoint[]; complete: boolean }>;
   partialText?: string;
+  approximateText?: string;
   dateLabel?: string;
 };
 
 const SOURCE_ID = 'iinpublic-daily-track';
 const LAYER_ID = 'iinpublic-daily-track-line';
 const CACHE_MS = 30_000;
+// A long pause, a stop or a lost GPS signal is not evidence of a straight-line journey.
+const GAP_MS = 5 * 60_000;
 const layerByContainer = new WeakMap<HTMLElement, DailyTrackMapLayer>();
 
 /** A new Node-owned sample landed while the map is open; bypass its short display cache. */
-export function invalidateDailyTrack(container: HTMLElement): void {
-  layerByContainer.get(container)?.invalidate();
+export function invalidateDailyTrack(container: HTMLElement, clear = true): void {
+  layerByContainer.get(container)?.invalidate(clear);
 }
 
-export function trackGeoJson(points: ReadonlyArray<MapDailyTrackPoint>): GeoJSON.FeatureCollection<GeoJSON.LineString> {
-  return {
-    type: 'FeatureCollection',
-    features: points.length < 2 ? [] : [{
-      type: 'Feature',
-      properties: {},
-      geometry: { type: 'LineString', coordinates: points.map((point) => [point.longitude, point.latitude]) },
-    }],
+export function trackGeoJson(points: ReadonlyArray<MapDailyTrackPoint>): GeoJSON.FeatureCollection<GeoJSON.LineString | GeoJSON.Point> {
+  const features: GeoJSON.Feature<GeoJSON.LineString | GeoJSON.Point>[] = [];
+  let segment: GeoJSON.Position[] = [];
+  let previous = 0;
+  const flush = () => {
+    if (segment.length) features.push({
+      type: 'Feature', properties: {},
+      geometry: segment.length === 1 ? { type: 'Point', coordinates: segment[0]! }
+        : { type: 'LineString', coordinates: segment },
+    });
+    segment = [];
   };
+  for (const point of points) {
+    if (!point.precise || point.when - previous > GAP_MS) flush();
+    const coordinates = [point.longitude, point.latitude];
+    if (point.precise) segment.push(coordinates);
+    else features.push({ type: 'Feature', properties: { approximate: true }, geometry: { type: 'Point', coordinates } });
+    previous = point.when;
+  }
+  flush();
+  return { type: 'FeatureCollection', features };
 }
 
 /** Private current-day line owned by one MapLibre view. */
 export class DailyTrackMapLayer {
   private request = 0;
-  private cache?: { at: number; points: MapDailyTrackPoint[]; complete: boolean };
+  private cache?: { at: number; from: number; points: MapDailyTrackPoint[]; complete: boolean };
   private selectedDay?: number;
   private loader: MapDailyTrackSource | undefined;
   private loaded = false;
@@ -53,6 +68,7 @@ export class DailyTrackMapLayer {
       id: LAYER_ID,
       type: 'line',
       source: SOURCE_ID,
+      filter: ['==', ['geometry-type'], 'LineString'],
       paint: {
         'line-color': '#7c3aed',
         'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2, 14, 5],
@@ -60,23 +76,41 @@ export class DailyTrackMapLayer {
       },
       layout: { 'line-cap': 'round', 'line-join': 'round' },
     });
+    this.map.addLayer({
+      id: 'iinpublic-daily-track-stops', type: 'circle', source: SOURCE_ID,
+      filter: ['==', ['geometry-type'], 'Point'],
+      paint: {
+        'circle-color': '#7c3aed',
+        'circle-radius': ['case', ['has', 'approximate'], 9, 4],
+        'circle-opacity': ['case', ['has', 'approximate'], 0.22, 0.88],
+      },
+    });
   }
 
-  invalidate(): void { delete this.cache; }
+  invalidate(clear = true): void {
+    ++this.request;
+    delete this.cache;
+    if (!clear) return;
+    const source = this.map.getSource(SOURCE_ID) as import('maplibre-gl').GeoJSONSource | undefined;
+    source?.setData(trackGeoJson([]));
+    this.container.dataset.trackPointCount = '0';
+    delete this.container.dataset.trackCoverage;
+    this.coverageNotice('');
+  }
 
   async sync(loader: MapDailyTrackSource | undefined, loaded: boolean): Promise<void> {
+    if (loader !== this.loader || !loaded) this.invalidate();
     this.loader = loader;
     this.loaded = loaded;
-    const source = this.map.getSource(SOURCE_ID) as import('maplibre-gl').GeoJSONSource | undefined;
-    if (!source) return;
     if (!loader) {
-      source.setData(trackGeoJson([]));
-      this.container.dataset.trackPointCount = '0';
-      this.coverageNotice(true);
+      delete this.selectedDay;
       this.container.querySelector('.chatroom-map-track-date')?.remove();
       return;
     }
+    const source = this.map.getSource(SOURCE_ID) as import('maplibre-gl').GeoJSONSource | undefined;
+    if (!source || !loaded) return;
     const from = this.ensureDateControl(loader);
+    if (this.cache && this.cache.from !== from) this.invalidate();
     const end = new Date(from);
     end.setDate(end.getDate() + 1);
     const request = ++this.request;
@@ -84,9 +118,11 @@ export class DailyTrackMapLayer {
     if (!result) {
       try {
         const next = await loader.load(from, end.getTime());
-        result = { at: Date.now(), points: next.points, complete: next.complete };
+        if (request !== this.request) return;
+        result = { at: Date.now(), from, points: next.points, complete: next.complete };
         this.cache = result;
       } catch {
+        if (request === this.request) this.invalidate();
         return;
       }
     }
@@ -94,7 +130,10 @@ export class DailyTrackMapLayer {
     source.setData(trackGeoJson(result.points));
     this.container.dataset.trackPointCount = String(result.points.length);
     this.container.dataset.trackCoverage = result.complete ? 'complete' : 'partial';
-    this.coverageNotice(result.complete, loader.partialText);
+    const notices = [];
+    if (!result.complete) notices.push(loader.partialText || 'Partial track');
+    if (result.points.some((point) => !point.precise)) notices.push(loader.approximateText || 'Shaded dots are approximate');
+    this.coverageNotice(notices.join(' · '));
   }
 
   private ensureDateControl(loader: MapDailyTrackSource): number {
@@ -104,36 +143,38 @@ export class DailyTrackMapLayer {
       const pad = (part: number) => String(part).padStart(2, '0');
       return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
     };
-    this.selectedDay ??= localStart();
+    const today = localStart();
     let input = this.container.querySelector<HTMLInputElement>('.chatroom-map-track-date');
     if (!input) {
       input = document.createElement('input');
       input.type = 'date';
       input.className = 'chatroom-map-track-date';
-      input.max = dateValue(Date.now());
       input.addEventListener('change', () => {
         const parts = input!.value.split('-').map(Number);
         if (parts.length !== 3 || parts.some((part) => !Number.isFinite(part))) return;
-        this.selectedDay = new Date(parts[0]!, parts[1]! - 1, parts[2]!).getTime();
+        const selected = new Date(parts[0]!, parts[1]! - 1, parts[2]!).getTime();
+        if (selected >= localStart()) delete this.selectedDay;
+        else this.selectedDay = selected;
         this.invalidate();
         void this.sync(this.loader, this.loaded);
       });
       this.container.appendChild(input);
     }
-    input.value = dateValue(this.selectedDay);
+    input.max = dateValue(today);
+    input.value = dateValue(this.selectedDay ?? today);
     input.setAttribute('aria-label', loader.dateLabel || 'Track date');
-    return this.selectedDay;
+    return this.selectedDay ?? today;
   }
 
-  private coverageNotice(complete: boolean, text?: string): void {
+  private coverageNotice(text: string): void {
     let notice = this.container.querySelector<HTMLElement>('.chatroom-map-track-coverage');
-    if (complete) { notice?.remove(); return; }
+    if (!text) { notice?.remove(); return; }
     if (!notice) {
       notice = document.createElement('div');
       notice.className = 'chatroom-map-track-coverage';
       notice.setAttribute('role', 'status');
       this.container.appendChild(notice);
     }
-    notice.textContent = text || 'Showing the latest part of the selected day’s track';
+    notice.textContent = text;
   }
 }

@@ -1,5 +1,6 @@
 /** OPEN-91 P5/P6: a GUI with no Gun of its own uses the device's through RemoteGun → runGunRpc. */
 // radisk reads `Radix.object`, which Jest's module order leaves unset unless radix loads first.
+import { gunFixture } from '../support/gun-fixture';
 import 'gun/lib/radix';
 import Gun from 'gun';
 import { closeGunRpcSession, createGunRpcSession, runGunRpc } from '../../core/gun-rpc';
@@ -83,7 +84,7 @@ describe('RemoteGun over the device Gun RPC', () => {
     put: (key: string, data: unknown, cb: (err: unknown, ok?: unknown) => void) => { files.set(key, data); cb(null, 1); },
     get: (key: string, cb: (err: unknown, data?: unknown) => void) => cb(null, files.get(key) ?? null),
   };
-  const gun = (Gun as any)({ peers: [], localStorage: false, store, axe: false, multicast: false });
+  const gun = gunFixture(Gun, { peers: [], localStorage: false, store, axe: false, multicast: false });
 
   it('writes and reads back a node, and reports a missing one as undefined', async () => {
     const remote = new RemoteGun(inProcess(gun).transport);

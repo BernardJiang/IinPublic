@@ -9,6 +9,7 @@
  * Signalling uses the in-memory stand-in for the `p2p-signal` Gun calls (Gun does not echo writes
  * inside Jest); everything else is the production code path.
  */
+import { gunFixture } from '../support/gun-fixture';
 import { randomBytes } from 'crypto';
 import Gun from 'gun';
 import SEA from 'gun/sea';
@@ -124,8 +125,26 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     if (env === undefined) delete process.env.DISABLE_HMR; else process.env.DISABLE_HMR = env;
   });
   afterEach(() => {
-    for (const host of hosts.splice(0)) host.stop();
+    for (const host of hosts.splice(0).reverse()) host.stop();
     setP2PContactIdentityResolver(null);
+  });
+
+  it('releases expired polls and wakes every waiting window on stop', async () => {
+    const service = new PeerHostService({
+      core: async () => undefined, gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1', dataDir: path.join(DATA, 'polls'),
+    });
+    hosts.push(service);
+    const poll = (waitMs: number) => service.handle({ name: 'peer.events', waitMs });
+    const waiters = () => (service as any).waiters.size;
+    await poll(5);
+    expect(waiters()).toBe(0);
+    const pending = Promise.all([poll(20_000), poll(20_000)]);
+    await until(() => waiters() === 2);
+    service.stop();
+    expect(waiters()).toBe(0);
+    expect(await pending).toEqual([
+      expect.objectContaining({ events: [] }), expect.objectContaining({ events: [] }),
+    ]);
   });
 
   it('carries a graph message between two node-owned devices, and tells each GUI', async () => {
@@ -134,11 +153,12 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     const device = async (userId: string) => {
       const pair = (await (SEA as any).pair()) as SeaPair;
       pairs.set(userId, pair);
-      const gun = (Gun as any)({ peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
+      const gun = gunFixture(Gun, { peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
       gun._.opt.peers[HUB] = { id: HUB, url: HUB, wire: { send: () => undefined } };
       const store = gunNodeStore(gun, { missWaitMs: 60, readWaitMs: 10 });
       const graph = createDeviceGraph(store, { randomBytes: (n) => new Uint8Array(randomBytes(n)) });
       const core = createGraphHost({ gun, store, graph, crypto });
+      hosts.push({ stop: () => core.sync()?.wakePull() });
       const service = new PeerHostService({
         core: (request) => core.handle(request as any),
         gun: signal,
@@ -188,10 +208,11 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     const other = (await (SEA as any).pair()) as SeaPair;
     const dataDir = path.join(DATA, userId);
     const node = () => {
-      const gun = (Gun as any)({ peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
+      const gun = gunFixture(Gun, { peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
       gun._.opt.peers[HUB] = { id: HUB, url: HUB, wire: { send: () => undefined } };
       const store = gunNodeStore(gun, { missWaitMs: 60, readWaitMs: 10 });
       const core = createGraphHost({ gun, store, graph: createDeviceGraph(store, { randomBytes: (n) => new Uint8Array(randomBytes(n)) }), crypto });
+      hosts.push({ stop: () => core.sync()?.wakePull() });
       const service = new PeerHostService({ core: (request) => core.handle(request as any), gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1', dataDir, log: () => undefined });
       hosts.push(service);
       return service;

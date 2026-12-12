@@ -379,6 +379,13 @@ export async function resolveIceServers(apiBase: string): Promise<RTCIceServer[]
   return localLinkIceServer ? [...servers, localLinkIceServer] : servers;
 }
 
+/** Same-host WebKit can connect directly. The loopback TURN journey must prove relay use.
+ * Webpack replaces DISABLE_HMR in both browser builds, even without a global process. */
+function relayOnlyTest(): boolean {
+  return process.env.DISABLE_HMR === 'true' && typeof location !== 'undefined'
+    && new URLSearchParams(location.search).get('e2e_hub_turn') === '1';
+}
+
 /**
  * Same priority-ordered ICE server list as defaultIceServers(), plus a TURN relay (priority 4)
  * fetched from the relay's own `/api/turn-credentials` endpoint when one is configured
@@ -398,10 +405,7 @@ async function resolveDefaultIceServers(apiBase: string): Promise<RTCIceServer[]
   // fetch would only add latency and a network dependency E2E specs don't need.
   const e2eOverride = typeof process !== 'undefined' ? process.env.E2E_WEBRTC_ICE_SERVERS : undefined;
   const sameMachineE2e = typeof process !== 'undefined' && process.env.DISABLE_HMR === 'true';
-  // …unless the spec asks for the hub's TURN path (`?e2e_hub_turn=1`, e2e builds only): two WebKits
-  // on one host connect only through a relay (browser-matrix/04, with a local TURN server).
-  const hubTurnE2e = sameMachineE2e && typeof location !== 'undefined' && /[?&]e2e_hub_turn=1\b/.test(String(location.search || ''));
-  if ((e2eOverride && e2eOverride.trim()) || (sameMachineE2e && !hubTurnE2e)) return base;
+  if ((e2eOverride && e2eOverride.trim()) || (sameMachineE2e && !relayOnlyTest())) return base;
 
   const now = Date.now();
   if (cachedTurnServer && cachedTurnServer.expiresAtMs > now) {
@@ -1188,7 +1192,10 @@ export class P2PConversationSession {
     // reconnect attempt, the initiator's offer (posted fast on retry, since resolveIceServers'
     // result is cached) reached the answerer before the answerer's own `await
     // resolveIceServers()` had assigned `this.pc`, permanently stalling both sides' DM channel.
-    const iceConfig = this.iceConfigOverride ?? { iceServers: await resolveIceServers(this.config.apiBase) };
+    const iceConfig: RTCConfiguration = this.iceConfigOverride ?? {
+      iceServers: await resolveIceServers(this.config.apiBase),
+      ...(relayOnlyTest() ? { iceTransportPolicy: 'relay' } : {}),
+    };
     if (generation !== this.transportGeneration) return;
     const pc = this.pc = new RTCPeerConnection(iceConfig);
     this.attemptIce = { servers: iceServerKinds(iceConfig.iceServers), local: new Set(), remote: new Set(), sent: {}, received: {}, steps: [], started: Date.now() };
@@ -1391,12 +1398,14 @@ export class P2PConversationSession {
     this.secureHandshakeWatchdog = null;
   }
 
-  private async waitForSecureSession(timeoutMs = P2P_WEBRTC_CONNECT_TIMEOUT_MS): Promise<void> {
+  private async waitForSecureSession(generation = this.secureGeneration): Promise<void> {
     const started = Date.now();
-    while (!this.secureSessionConfirmed && Date.now() - started < timeoutMs) {
+    while (!this.disposed && generation === this.secureGeneration && !this.secureSessionConfirmed
+      && Date.now() - started < P2P_WEBRTC_CONNECT_TIMEOUT_MS) {
       if (this._state === 'failed') throw new Error('Encrypted P2P handshake failed');
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
+    if (this.disposed || generation !== this.secureGeneration) throw new Error('Encrypted P2P session ended');
     if (!this.secureSessionConfirmed) throw new Error('Encrypted P2P handshake timeout');
   }
 
@@ -1443,6 +1452,8 @@ export class P2PConversationSession {
 
   private attachDataChannel(channel: RTCDataChannel): void {
     channel.onopen = () => {
+      if (this.disposed || this.dc !== channel) return;
+      const generation = this.secureGeneration;
       this.setState('connected');
       this.clearSecureHandshakeWatchdog();
       this.secureHandshakeWatchdog = setTimeout(() => {
@@ -1452,7 +1463,7 @@ export class P2PConversationSession {
         }
       }, P2P_SECURE_HANDSHAKE_TIMEOUT_MS);
       void this.sendHandshake()
-        .then(() => this.waitForSecureSession())
+        .then(() => this.waitForSecureSession(generation))
         .then(() => this.sendLedgerState())
         .then(() => this.sendConversationControlSnapshot())
         .then(() => this.sendSyncDigest())

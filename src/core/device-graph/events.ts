@@ -24,6 +24,7 @@
  * so the rebuild does not add it for them either.
  */
 import { keyBucket, keyedBucketSoul } from './keyed-buckets';
+import { trackAnchor } from './location-graph';
 import { isNearbyEventShape } from './nearby-events';
 import { isConversationMessageEvent } from './message-events';
 import { answerIndexClears, theirAnswerClears, theirQuestionsSoul } from './answers';
@@ -88,6 +89,7 @@ export async function rebuildIndexes(store: NodeStore, options: { prefix?: strin
   forgetRecentAnswerShards(store);
   const souls = graphSouls(options.prefix);
   const prefix = options.prefix ?? 'local/';
+  await trackAnchor(store, prefix);
   const idOf = (soul: string | undefined) => (soul || '').slice(souls.event('').length);
   const entries = await readIndex(store, souls.index('day'), options.fromDay ? { from: options.fromDay } : {});
   const loaded: Array<{ id: string; event: GraphNode }> = [];

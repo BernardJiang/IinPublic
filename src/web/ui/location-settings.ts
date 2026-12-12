@@ -71,11 +71,11 @@ export function renderLocationSection(input: {
         <small style="${help}">${t('locationAreaHelp')}</small>
       </label>
     </div>`;
-  const whereabouts = traveler || input.whereaboutsAvailable === false ? '' : `<div style="${card}" data-testid="settings-whereabouts-track-card">
-      <label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;">
+  const whereabouts = input.whereaboutsAvailable === false ? '' : `<div style="${card}" data-testid="settings-whereabouts-track-card">
+      ${traveler ? '' : `<label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;">
         <input type="checkbox" id="settings-whereabouts-tracking" data-testid="settings-whereabouts-tracking" ${input.whereaboutsTracking ? 'checked' : ''}>
         <span><strong>${t('whereaboutsTrackingTitle')}</strong><br><small style="${help}">${t('whereaboutsTrackingHelp')}</small></span>
-      </label>
+      </label>`}
       <button type="button" class="btn btn-secondary" id="settings-whereabouts-erase" data-testid="settings-whereabouts-erase" style="margin-top:10px;">${t('whereaboutsErase')}</button>
     </div>`;
   return `${useMine}${source}${traveler ? input.encounterBlock : ''}${area}${whereabouts}${traveler ? '' : renderQuietPlaces(t, loadQuietSettings())}`;

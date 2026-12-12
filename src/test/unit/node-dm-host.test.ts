@@ -11,6 +11,7 @@
  * Signalling uses the in-memory stand-in for the `p2p-signal` Gun calls; block status comes from
  * a small local hub stand-in. Everything else is the production code path.
  */
+import { gunFixture } from '../support/gun-fixture';
 import { mailboxEnvelopeId } from '../../core/mailbox-delivery';
 import { createHash, randomBytes } from 'crypto';
 import http from 'http';
@@ -178,19 +179,33 @@ describe('DmHost: the node owns the DM links, the window is its client', () => {
     if (env === undefined) delete process.env.DISABLE_HMR; else process.env.DISABLE_HMR = env;
   });
   afterEach(() => {
-    for (const host of hosts.splice(0)) host.stop();
+    for (const host of hosts.splice(0).reverse()) host.stop();
     setP2PContactIdentityResolver(null);
     blocked.clear();
   });
 
   const pairs = new Map<string, SeaPair>();
+  it('detaches the old window and stops pushing settings when its transport is replaced', async () => {
+    const detach = jest.fn();
+    const node = { onDm: jest.fn(() => detach), dmCall: jest.fn().mockResolvedValue({}), dmConnections: () => ({}) };
+    const transport = new RemoteDmTransport(() => node);
+    transport.attach();
+    expect(node.dmCall).toHaveBeenCalledTimes(1);
+    transport.stopOutboxResend();
+    transport.stopOutboxResend();
+    expect(detach).toHaveBeenCalledTimes(1);
+    transport.setBuildTrustHooks({ officialApplicationId: 'changed' });
+    expect(node.dmCall).toHaveBeenCalledTimes(1);
+  });
+
   async function device(userId: string, signal: unknown, content: ReturnType<typeof memoryContent>, opts: { mailbox?: ReturnType<typeof fakeMailbox>; unattended?: Record<string, unknown>; background?: boolean; onNetwork?: (on: boolean) => void; network?: () => 'wifi' | 'cellular' | 'other' | null; networks?: { cellular?: boolean; wifi?: boolean } } = {}) {
     const pair = (await (SEA as any).pair()) as SeaPair;
     pairs.set(userId, pair);
-    const gun = (Gun as any)({ peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
+    const gun = gunFixture(Gun, { peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
     gun._.opt.peers[HUB] = { id: HUB, url: HUB, wire: { send: () => undefined } };
     const store = gunNodeStore(gun, { missWaitMs: 60, readWaitMs: 10 });
     const graphHost = createGraphHost({ gun, store, graph: createDeviceGraph(store, { randomBytes: (n) => new Uint8Array(randomBytes(n)) }), crypto });
+    hosts.push({ stop: () => graphHost.sync()?.wakePull() });
     // The device core's collections (only what the DM host reads), in front of the graph.
     const collections = new Map<string, Record<string, unknown>>();
     const core = {
@@ -226,6 +241,7 @@ describe('DmHost: the node owns the DM links, the window is its client', () => {
     gui.onDm((event) => { if (event.type !== 'gui-call') dmEvents.push(event); });
     expect(await gui.startGraphLinks()).toBe(true);
     const transport = new RemoteDmTransport(() => gui);
+    hosts.push({ stop: () => transport.stopOutboxResend() });
     transport.attach();
     return { userId, pair, core, service, gui, transport, content, dmEvents };
   }

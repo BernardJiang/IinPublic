@@ -7,9 +7,12 @@
 // one event, the receiver's signed ack covers the message entry, `rebuildIndexes` puts the
 // conversation indexes back, and a message event trims like any other event.
 
+import { gunFixture } from '../support/gun-fixture';
 import { randomBytes } from 'crypto';
 import Gun from 'gun';
 import SEA from 'gun/sea';
+import { createCoreHandler } from '../../core/core-handler';
+import { memoryGraphStore } from '../../core/graph-store';
 import { installSharingPolicy } from '../../core/sharing-policy';
 import { createAnswerGraph } from '../../core/device-graph/answers';
 import { createArrivalGraph } from '../../core/device-graph/arrivals';
@@ -18,7 +21,7 @@ import { createDeviceGraph } from '../../core/device-graph/device-graph';
 import { createEventIdSource } from '../../core/device-graph/event-id';
 import { rebuildIndexes } from '../../core/device-graph/events';
 import { readIndex } from '../../core/device-graph/index-buckets';
-import { gunNodeStore, linkSoul } from '../../core/device-graph/node-store';
+import { gunNodeStore, linkSoul, memoryNodeStore } from '../../core/device-graph/node-store';
 import { personSoul } from '../../core/device-graph/people-graph';
 import { createTalkGraph } from '../../core/device-graph/talk-events';
 import { canonicalJson } from '../../core/device-graph/keys';
@@ -43,13 +46,43 @@ const crypto: GraphCrypto = {
 
 const souls = graphSouls('local/');
 const HUB = 'https://hub.example/gun';
+
+it('deduplicates concurrent delivery and waits for this conversation to persist before reading history', async () => {
+  let release!: () => void;
+  let entered!: () => void;
+  const writing = new Promise<void>((resolve) => { entered = resolve; });
+  const blocked = new Promise<void>((resolve) => { release = resolve; });
+  const nodeStore = { ...memoryNodeStore(), durable: jest.fn(async () => { entered(); await blocked; }) };
+  const handle = createCoreHandler(memoryGraphStore(), {
+    deviceGraph: { nodeStore, randomBytes, crypto, gun: { _: { opt: {} } } },
+  });
+  await handle({ name: 'graph.identity', userId: 'me', pair: await (SEA as any).pair() });
+  const incoming = {
+    name: 'graph.recordMessages' as const, conversationId: 'c', otherUserId: 'peer',
+    messages: [{ sourceMessageId: 'same-message', senderId: 'peer', text: 'hello', when: Date.now() }],
+  };
+  const live = handle(incoming);
+  const replay = handle(incoming);
+  const read = (conversationId: string) => handle({ name: 'graph.conversationMessages', conversationId, limit: 10 });
+  const history = jest.fn();
+  const pending = read('c').then(history);
+  await writing;
+  await expect(read('other')).resolves.toEqual([]);
+  expect(history).not.toHaveBeenCalled();
+  release();
+  await pending;
+  const { eventIds } = await live as { eventIds: Record<string, string> };
+  expect(await replay).toEqual({ recorded: 0, eventIds });
+  expect(history).toHaveBeenCalledWith([expect.objectContaining({ eventId: eventIds['same-message'], text: 'hello' })]);
+  expect(nodeStore.durable).toHaveBeenCalledTimes(1);
+});
 const keys = new Map<string, { pub: string; epub: string }>();
 const devices: any[] = [];
 
 async function device(userId: string) {
   const pair = (await (SEA as any).pair()) as SeaPair;
   keys.set(userId, { pub: pair.pub, epub: pair.epub });
-  const gun = (Gun as any)({ peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
+  const gun = gunFixture(Gun, { peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
   gun._.opt.peers[HUB] = { id: HUB, url: HUB, wire: { send: () => undefined } };
   const store = gunNodeStore(gun, { missWaitMs: 60, readWaitMs: 10 });
   let saved: { deviceId?: string; counter?: number } = {};
@@ -119,7 +152,13 @@ function installMemoryStore(G: any) {
 }
 
 beforeAll(() => { installSharingPolicy(Gun); installMemoryStore(Gun); });
-afterAll(() => { pumping = false; for (const d of devices) d.gun.off?.(); });
+afterAll(() => {
+  pumping = false;
+  for (const device of devices) {
+    for (const peer of device.sync.openLinks()) device.sync.close(peer);
+    device.gun.off?.();
+  }
+});
 
 const convEntries = (d: any, conv: string) => readIndex(d.store, souls.index(`conv/${conv}`));
 
@@ -303,7 +342,7 @@ describe('chat messages as chained graph events', () => {
     const hostDevice = async (userId: string) => {
       const pair = (await (SEA as any).pair()) as SeaPair;
       keys.set(userId, { pub: pair.pub, epub: pair.epub });
-      const gun = (Gun as any)({ peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
+      const gun = gunFixture(Gun, { peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
       gun._.opt.peers[HUB] = { id: HUB, url: HUB, wire: { send: () => undefined } };
       const store = gunNodeStore(gun, { missWaitMs: 60, readWaitMs: 10 });
       const graph = createDeviceGraph(store, { randomBytes: (n) => new Uint8Array(randomBytes(n)) });
@@ -415,7 +454,7 @@ describe('chat messages as chained graph events', () => {
     const userId = 'adam-ob';
     const pair = (await (SEA as any).pair()) as SeaPair;
     keys.set(userId, { pub: pair.pub, epub: pair.epub });
-    const gun = (Gun as any)({ peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
+    const gun = gunFixture(Gun, { peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
     const toHub: string[] = [];
     gun._.opt.peers[HUB] = { id: HUB, url: HUB, wire: { send: (raw: unknown) => { toHub.push(String(raw)); } } };
     const store = gunNodeStore(gun, { missWaitMs: 60, readWaitMs: 10 });

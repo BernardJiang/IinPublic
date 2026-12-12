@@ -13,7 +13,7 @@
 import { PUBLIC_LOCATION_PRECISIONS, publicLocationRegion, snapPublicLocation } from '../../shared/public-location';
 import { addToIndex, bucketOf } from './index-buckets';
 import { link, linkSoul, type GraphNode, type NodeStore } from './node-store';
-import { GRAPH_SCHEMA_VERSION } from './talk-structure';
+import { GRAPH_SCHEMA_VERSION, graphSouls } from './talk-structure';
 
 export const GPS_RETENTION_DAYS = 30;
 const DAY_MS = 86_400_000;
@@ -21,6 +21,17 @@ const DAY_MS = 86_400_000;
 const PRECISION_LADDER = PUBLIC_LOCATION_PRECISIONS;
 
 export type GpsPoint = { latitude: number; longitude: number; accuracy?: number | undefined; source: 'gps' | 'traveler' };
+
+/** Early track builds duplicated the last fix here. Gun merges fields, so writing just the
+ * event id cannot remove old coordinates. Also run this migration on stores with no GPS left. */
+export async function trackAnchor(store: NodeStore, prefix: string): Promise<string | undefined> {
+  const soul = graphSouls(prefix).mine('track-state');
+  const state = await store.get(soul);
+  if (state && (state.latitude != null || state.longitude != null || state.accuracy != null)) {
+    await store.put(soul, { latitude: null, longitude: null, accuracy: null, source: null, when: null });
+  }
+  return typeof state?.event === 'string' ? state.event : undefined;
+}
 
 /**
  * Stamp an event I write with where it happened (REQ-GRAPH-42): `where` links the blurred cell,
@@ -125,6 +136,7 @@ export function createLocationGraph(store: NodeStore, options: { prefix?: string
      * many points were erased.
      */
     async sweep(options: { retentionDays?: number } = {}): Promise<number> {
+      await trackAnchor(store, prefix);
       const cutoff = bucketOf(now() - (options.retentionDays ?? GPS_RETENTION_DAYS) * DAY_MS, 'day');
       const directory = await store.get(gpsList);
       let erased = 0;

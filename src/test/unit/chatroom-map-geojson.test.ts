@@ -87,7 +87,39 @@ describe('daily track GeoJSON', () => {
   it('does not invent a route for a single point', () => {
     expect(trackGeoJson([
       { eventId: 'one', when: 1, latitude: 32.7157, longitude: -117.1611, precise: true },
-    ]).features).toEqual([]);
+    ]).features).toEqual([expect.objectContaining({ geometry: { type: 'Point', coordinates: [-117.1611, 32.7157] } })]);
+  });
+
+  it('splits lines at long gaps and displays blurred locations as separate approximate dots', () => {
+    const points = [1, 2, 400_000, 400_001, 400_002, 400_003].map((when, index) => ({
+      eventId: String(index), when, latitude: index, longitude: 2, precise: index !== 4,
+    }));
+    const { features } = trackGeoJson(points);
+    expect(features.map((f) => f.geometry.type)).toEqual(['LineString', 'LineString', 'Point', 'Point']);
+    expect(features[2]?.properties).toEqual({ approximate: true });
+  });
+
+  it.each(['erase', 'hide'])('never caches or draws a late precise read after %s', async (mode) => {
+    const setData = jest.fn();
+    const map = { getSource: () => ({ setData }) } as unknown as import('maplibre-gl').Map;
+    const container = document.createElement('div');
+    const layer = new DailyTrackMapLayer(map, container);
+    const fix = { eventId: 'one', when: 1, latitude: 32.7157, longitude: -117.1611, precise: true };
+    const stale = { points: [fix], complete: true };
+    let finish!: (value: typeof stale) => void;
+    const load = jest.fn().mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValue({ points: [{ ...fix, latitude: 32.7, precise: false }], complete: true });
+    const source = { load, approximateText: 'Approximate only' };
+    const pending = layer.sync(source, true);
+    if (mode === 'erase') layer.invalidate();
+    else await layer.sync(undefined, true);
+    finish(stale);
+    await pending;
+    expect(container.dataset.trackPointCount).toBe('0');
+    await layer.sync(source, true);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain('Approximate only');
+    expect(JSON.stringify(setData.mock.calls)).not.toContain('32.7157');
   });
 
   it('visibly labels a bounded partial result', async () => {
@@ -124,5 +156,14 @@ describe('daily track GeoJSON', () => {
       new Date(2026, 11, 10).getTime(),
       new Date(2026, 11, 11).getTime(),
     );
+    // Local midnights can be 23 or 25 hours apart (America/Los_Angeles).
+    for (const [value, month, day] of [['2026-03-08', 2, 8], ['2026-11-01', 10, 1]] as const) {
+      date.value = value;
+      date.dispatchEvent(new Event('change'));
+      expect(load).toHaveBeenLastCalledWith(
+        new Date(2026, month, day).getTime(),
+        new Date(2026, month, day + 1).getTime(),
+      );
+    }
   });
 });

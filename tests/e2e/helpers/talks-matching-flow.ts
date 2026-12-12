@@ -442,8 +442,9 @@ export async function bootstrapUser(
     // test injection below. This keeps the identity a Resident on every code path; no fallback
     // encounter point or Traveler mode is needed.
     geolocation: { latitude: location.latitude, longitude: location.longitude, accuracy: 10 },
-    permissions: ['geolocation'],
   });
+  // Firefox WebDriver BiDi rejects the wildcard origin used by newContext({ permissions }).
+  await context.grantPermissions(['geolocation'], { origin: new URL(appUrl).origin });
   if (process.env.E2E_FORCE_DEDICATED_WORKER === '1') {
     await context.addInitScript(() => {
       Object.defineProperty(window, 'SharedWorker', { value: undefined, configurable: true });

@@ -8,6 +8,9 @@ import {
   shouldRecordTrackPoint,
 } from '../../core/device-graph/location-track';
 import { memoryNodeStore } from '../../core/device-graph/node-store';
+import { addToIndex } from '../../core/device-graph/index-buckets';
+import { formatEventId } from '../../core/device-graph/event-id';
+import { filterOutgoingGunMessage, soulLeavesDevice } from '../../core/sharing-policy';
 
 const DAY = 86_400_000;
 const base = Date.UTC(2026, 11, 11, 8);
@@ -16,6 +19,99 @@ const point = (latitude: number, longitude: number, when: number, accuracy = 5) 
 });
 
 describe('adaptive daily whereabouts track', () => {
+  const options = { randomBytes: (n: number) => new Uint8Array(n).fill(7), now: () => base };
+  const signer = { pub: 'pub', sign: async () => 'sig' };
+  const gps = { latitude: 32.71571, longitude: -117.16112, accuracy: 6, source: 'gps' as const };
+
+  it('leaves no precise copy if signing the event fails', async () => {
+    const store = memoryNodeStore();
+    const graph = createDeviceGraph(store, options);
+    graph.setChain({ pub: 'pub', sign: async () => { throw new Error('signing failed'); } });
+    await expect(graph.locationTrack.record(gps)).rejects.toThrow('signing failed');
+    expect(store.souls().some((soul) => soul.startsWith('local/gps/'))).toBe(false);
+    expect(await store.get('local/mine/track-state')).toBeNull();
+  });
+
+  it.each(['erase', 'expiry', 'rebuild'])('scrubs the legacy duplicate during %s and never rehydrates erased GPS', async (mode) => {
+    const store = memoryNodeStore();
+    const graph = createDeviceGraph(store, options);
+    graph.setChain(signer);
+    const { eventId } = await graph.locationTrack.record(gps);
+    expect(await store.get('local/mine/track-state')).toEqual({ event: eventId });
+    await store.put('local/mine/track-state', { ...gps, when: base });
+    const restart = createDeviceGraph(store, { ...options, now: () => base + 31 * DAY });
+    if (mode === 'expiry') expect(await restart.location.sweep()).toBe(1);
+    else if (mode === 'erase') expect(await restart.locationTrack.erasePrecise(base, base + DAY)).toBe(1);
+    else await rebuildIndexes(store);
+    const state = await store.get('local/mine/track-state');
+    expect(state).toMatchObject({ latitude: null, longitude: null, accuracy: null });
+    if (mode === 'rebuild') {
+      expect(await restart.location.point(eventId!)).toEqual(gps);
+      await restart.locationTrack.erasePrecise(base, base + DAY);
+    }
+    await rebuildIndexes(store);
+    const reopened = createDeviceGraph(store, options);
+    reopened.setChain(signer);
+    expect(await reopened.location.point(eventId!)).toBeUndefined();
+    const stored = await Promise.all(store.souls().map((key) => store.get(key)));
+    expect(JSON.stringify(stored)).not.toContain(String(gps.latitude));
+    expect(JSON.stringify(stored)).not.toContain(String(gps.longitude));
+    expect((await reopened.locationTrack.range(base, base + DAY)).points[0]?.precise).toBe(false);
+    expect((await reopened.locationTrack.record(gps, base + 1_000)).recorded).toBe(true);
+  });
+
+  it('uses the retained sidecar across restart and protects all track writes from replication', async () => {
+    const store = memoryNodeStore();
+    const graph = createDeviceGraph(store, options);
+    graph.setChain(signer);
+    await graph.locationTrack.record(gps);
+    const next = createDeviceGraph(store, options);
+    next.setChain(signer);
+    expect(await next.locationTrack.record(gps, base + 60_000)).toEqual({ recorded: false, reason: 'adaptive' });
+    for (const soul of store.souls()) {
+      expect(soulLeavesDevice(soul)).toBe(false);
+      expect(filterOutgoingGunMessage({ put: { [soul]: await store.get(soul) } })).toBeNull();
+    }
+  });
+
+  it.each([15, 30, 45])('filters partial hours before limiting and erasing at minute %i', async (minute) => {
+    const store = memoryNodeStore();
+    const graph = createDeviceGraph(store, options);
+    graph.setChain(signer);
+    const boundary = base + minute * 60_000;
+    for (const offset of [-120_000, -60_000, 0, 60_000]) {
+      await graph.locationTrack.record({ ...gps, latitude: 32 + offset / 60_000 }, boundary + offset);
+    }
+    const day = await graph.locationTrack.range(boundary - DAY, boundary, 1);
+    expect(day.complete).toBe(false);
+    expect(day.points.map((p) => p.when)).toEqual([boundary - 60_000]);
+    expect((await graph.locationTrack.range(boundary - DAY, boundary, 2)).complete).toBe(true);
+    expect(await graph.locationTrack.erasePrecise(boundary - DAY, boundary)).toBe(2);
+    const all = await graph.locationTrack.range(base, base + DAY);
+    expect(all.points.map((p) => p.precise)).toEqual([false, false, true, true]);
+  });
+
+  it('caps a dense day at its newest 2,000 points and reports a missing event as partial', async () => {
+    const store = memoryNodeStore();
+    const graph = createDeviceGraph(store, options);
+    const deviceId = 'b'.repeat(32);
+    const cell = await graph.location.cell(gps);
+    for (let i = 0; i < 2_002; i++) {
+      const when = base + i * 5_000;
+      const key = formatEventId({ when, deviceId, counter: i });
+      const target = `local/ev/${key}`;
+      if (i !== 0) await store.put(target, { when, track: true, where: { '#': `local/cell/${cell}` } });
+      await addToIndex(store, 'local/ix/track', { key, target, when }, 'hour');
+    }
+    const get = jest.spyOn(store, 'get');
+    const result = await graph.locationTrack.range(base, base + DAY, 9_999);
+    expect(get.mock.calls.filter(([soul]) => soul.startsWith('local/ev/'))).toHaveLength(2_000);
+    expect(result.points).toHaveLength(2_000);
+    expect(result.points[0]?.when).toBe(base + 10_000);
+    expect(result.complete).toBe(false);
+    expect(await graph.locationTrack.range(base, base + 5_000)).toEqual({ points: [], complete: false });
+  });
+
   it('keeps stops sparse and walking/running displacement detailed', () => {
     const home = point(32.7157, -117.1611, base);
     expect(shouldRecordTrackPoint(null, home)).toBe(true);

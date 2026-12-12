@@ -1,3 +1,4 @@
+import { gunFixture } from '../support/gun-fixture';
 import Gun from 'gun';
 import { filterGraphAudience, filterPeerAudience, guardMeshSay, installSharingPolicy } from '../../core/sharing-policy';
 
@@ -46,7 +47,7 @@ describe('pair and room peer audiences', () => {
   it('filters each real mesh destination and refuses a LAN peer probing a locally stored pair', async () => {
     installSharingPolicy(Gun);
     const url = 'https://relay.example/gun';
-    const gun = (Gun as any)({ peers: [], sharingRelayPeers: [url], localStorage: false, radisk: false, axe: false, multicast: false });
+    const gun = gunFixture(Gun, { peers: [], sharingRelayPeers: [url], localStorage: false, radisk: false, axe: false, multicast: false });
     const relayWire: string[] = [];
     const lanWire: string[] = [];
     const relay = { id: url, url, wire: { send: (raw: string) => relayWire.push(raw) } };

@@ -1,5 +1,6 @@
 /** @jest-environment node */
 
+import { gunFixture } from '../support/gun-fixture';
 import Gun from 'gun';
 import {
   installTransientSignalStoreFilter,
@@ -31,7 +32,7 @@ describe('transient signal store filter', () => {
       });
     });
     installTransientSignalStoreFilter(Gun as unknown as Parameters<typeof installTransientSignalStoreFilter>[0], { sweepIntervalMs: 3_600_000 });
-    const gun = (Gun as any)({ radisk: false, localStorage: false, peers: [], multicast: false, axe: false });
+    const gun = gunFixture(Gun, { radisk: false, localStorage: false, peers: [], multicast: false, axe: false });
 
     gun.get('p2p-signal/pairkey/nonce-1').put({ frame: 'SDP-OFFER' });
     gun.get('users/alice').put({ stageName: 'Alice' });

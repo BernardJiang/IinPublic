@@ -45,6 +45,25 @@ their identifiers preserve traceability to the detailed records below.
 30. **[iPhone app and coverage (OPEN-21)](#feature-open-21) — Deferred.** Build and qualify an iOS shell with clean-profile automation when suitable devices are available.
 31. **[React Native / Expo (DEFERRED-10)](#feature-deferred-10) — Deferred.** Consider native presentation only with a separate owner, budget and migration plan.
 
+## Recommended feature experiments after stabilization
+
+These are proposals for the next iteration, in suggested order. Keep them out of the
+[release candidate](TODO.md#release-plan) and preserve the original priorities above.
+
+1. **Catch up since my last visit** (OPEN-123). Add a filter for Talks with new answers and
+   one tap to the latest response. Use local receipt time, deduplicate replays and preserve
+   the unread state across restart. Compare time to find a new answer with the current list.
+2. **Preview my first Talk** (DEFERRED-13, DRAFT-OPEN-82). Let a newcomer edit a starter,
+   preview who can see it and save it privately. Test whether new users can create a Talk
+   unaided and correctly predict its audience. Keep Broadcast Off and manual answers by default.
+3. **Private day summary** (OPEN-127). Show time covered, gaps and approximate distance only
+   for sufficiently accurate segments. Offer a timed pause with a visible resume time. Test
+   with synthetic walks, long stops and missing fixes. Never count a gap as distance traveled.
+
+Use bounded reads from private, rebuildable Gun projections for each view. Check recovery,
+partial results and large histories before expanding scope. Measure usability in voluntary
+tests without uploading personal activity or routes.
+
 ## Detailed feature records
 
 On 2026-12-06 the owner directed work through the original first ten numbered items; DEFERRED-12
@@ -70,17 +89,27 @@ apply. Plans also contain requirements and acceptance checks for existing behavi
   choose what to retain.
 
   **Implemented slice 2026-12-11:** The device core now creates signed `track` events and a private
-  hour-bucketed `ix/track` projection. Its accuracy-aware sampler stores a stationary anchor at most
-  every two hours, rejects fixes closer than five seconds, and retains meaningful movement (with a
-  two-minute maximum interval). Exact GPS uses the existing 30-day sidecar/sweep; older reads fall
-  back to the signed event's blurred cell. Rebuild and trim restore/remove the track index. Location
-  Settings offers a default-off English/Chinese opt-in. While the GUI can observe GPS it forwards
+  hour-bucketed `ix/track` projection. The sampler rejects fixes less than five seconds apart.
+  Within 25 m it waits at least two hours. At 25 m or more it accepts a fix once it clears the
+  accuracy threshold or two minutes have passed. This does not guarantee a fix every two minutes.
+  After GPS sidecar deletion, reads fall back to the signed event's blurred cell. Rebuild and
+  trim restore/remove the track index. Location Settings offers a default-off English/Chinese
+  opt-in. While the GUI can observe GPS it forwards
   raw fixes, and the Chatrooms map draws the selected day's Node-provided route as a purple line,
   visibly labels partial reads, and provides a date picker. Settings includes a confirmed action
-  that erases precise track sidecars while retaining signed blurred event history. Remaining:
-  qualify Android permissions, screen-off behavior and battery on real phones; add an approved
-  native sensor feed if continuous screen-off tracks are required, without moving sampling or
-  storage policy out of Node.js.
+  that erases precise track sidecars while retaining signed blurred event history.
+
+  **Local checks passed 2026-12-12.** See [verification evidence](completed.md#track-privacy).
+  Exact coordinates live in the GPS sidecar only. Disabling tracking hides the map layer.
+  A break longer than five minutes splits the route. Pale dots show approximate areas
+  after erasure or expiry.
+
+  - [ ] Verify the packaged app on an upgraded profile. Confirm OS permission denial and
+    revocation, opt-out, erasure across restart and no track data in outbound traffic.
+  - [ ] When phones are available, compare tracking off/on for a stationary period, a known
+    walk/run, screen lock and restart. Record sample counts, gaps and battery cost without
+    attaching the route. Describe actual coverage. If continuous capture is needed, qualify
+    an approved native sensor feed while keeping sampling and storage policy in Node.js.
 
 <a id="feature-open-123"></a>
 - [ ] **OPEN-123 — Three useful recent-activity figures (owner priority, 2026-12-05).** Start

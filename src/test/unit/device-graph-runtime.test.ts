@@ -3,6 +3,52 @@ import { DeviceGraphRuntime } from '../../web/app/device-graph-runtime';
 import type { NativeNode } from '../../web/services/node-core-link';
 
 describe('DeviceGraphRuntime', () => {
+  it('waits for an outbox removal chained to a worker save and skips the graph long poll', async () => {
+    const runtime = new DeviceGraphRuntime(new DeviceGraphHostFacade({ applyTabSnapshot: jest.fn() }),
+      { drainDurableWork: jest.fn(), log: jest.fn() });
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => { release = resolve; });
+    const core = runtime.connect({
+      core: async (request) => {
+        if (request.name === 'graph.pull') return new Promise(() => {});
+        if (request.name === 'graph.dmOutboxDone') await blocked;
+        return undefined;
+      },
+      onCoreChange: () => () => {},
+    }, null).core!;
+    runtime.stop();
+    void core({ name: 'graph.pull' });
+    const saving = core({ name: 'graph.recordMessages', conversationId: 'c', otherUserId: 'peer', messages: [] });
+    const receipt = saving.then(async () => {
+      await Promise.resolve();
+      await core({ name: 'graph.dmOutboxDone', messageIds: ['message'] });
+    });
+    const shutdown = jest.fn();
+    const settled = runtime.settleWorker(500).then(shutdown);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(shutdown).not.toHaveBeenCalled();
+    release();
+    await Promise.all([receipt, settled]);
+    expect(shutdown).toHaveBeenCalledWith(true);
+  });
+
+  it('bounds shutdown, reports only request names, and preserves worker failures', async () => {
+    const log = jest.fn();
+    const runtime = new DeviceGraphRuntime(new DeviceGraphHostFacade({ applyTabSnapshot: jest.fn() }),
+      { drainDurableWork: jest.fn(), log });
+    let fail!: (error: Error) => void;
+    const core = runtime.connect({
+      core: () => new Promise((_, reject) => { fail = reject; }), onCoreChange: () => () => {},
+    }, null).core!;
+    runtime.stop();
+    const write = core({ name: 'graph.dmOutboxDone', messageIds: ['private'] });
+    await expect(runtime.settleWorker(20)).resolves.toBe(false);
+    expect(log).toHaveBeenCalledWith('[core] worker still busy at shutdown', 'graph.dmOutboxDone');
+    fail(new Error('disk full'));
+    await expect(write).rejects.toThrow('disk full');
+    await expect(runtime.settleWorker(100)).resolves.toBe(true);
+  });
+
   it('selects the web worker, connects live changes, and resumes durable work', async () => {
     const facade = new DeviceGraphHostFacade({ applyTabSnapshot: jest.fn() });
     const drainDurableWork = jest.fn();

@@ -47,7 +47,7 @@ describe('Settings → daily whereabouts', () => {
     expect(document.body.textContent).toContain('whereaboutsTrackingHelp');
   });
 
-  it('does not offer GPS history to a Traveler', () => {
+  it('allows a Traveler to erase prior GPS history without turning recording back on', () => {
     document.body.innerHTML = renderLocationSection({
       t: (key) => key,
       connectivity: loadConnectivitySettings(),
@@ -57,6 +57,7 @@ describe('Settings → daily whereabouts', () => {
       encounterBlock: '',
     });
     expect(document.querySelector('[data-testid="settings-whereabouts-tracking"]')).toBeNull();
+    expect(document.querySelector('[data-testid="settings-whereabouts-erase"]')).not.toBeNull();
   });
 
   it('does not offer Node-owned precise history in a browser-only session', () => {

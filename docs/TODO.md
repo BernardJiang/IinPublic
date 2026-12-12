@@ -1,6 +1,6 @@
 # IinPublic TODO
 
-Last organized: 2026-12-06. Historical status and evidence retain their original dates.
+Last reviewed 2026-12-12. Historical status and evidence retain their original dates.
 
 This is the maintenance, bug-fix and architecture list. The other two current lists are
 [owner actions](OWNER-TODO.md) and [new and deferred features](FEATURE-TODO.md). Completed
@@ -13,28 +13,96 @@ reliability, performance, privacy or release-readiness need. Run the Android ava
 before physical-device work. When work is completed, move its outcome and verification evidence to
 `docs/completed.md` and do not reuse its issue ID.
 
-## Current status (2026-12-10)
+## Current status (2026-12-12)
 
-- **Release:** 1.0.286 is live — deployed to iinpublic.com, tagged `release-v1` (32974e1c), and in
-  Google Play Closed testing (Alpha). Play Console counts 12 testers opted in for 9 days in a row
-  (2026-12-08); the earliest "Apply for production" is about 2026-12-14. Tag, deploy, Play or APK
-  upload stay gated on the owner's word. The current build is 1.0.346 on `dev.claude` (pushed
-  2026-12-10), with `dev.codex` merged in (fast-forward to 95e952f0, 2026-12-08).
-- **Main work: the phone's node owns the mesh (D10, below).** Since 2026-12-06 the Android node runs
+**Recommendation — hold public release.** The local track erasure fix passed restart testing.
+Verify the packaged app, delivery, resource use and upgrades before the next closed build.
+
+- **Live and development versions.** The [live downloads API](https://iinpublic.com/api/downloads)
+  reports 1.0.286, also the last recorded Play Alpha build. `origin/dev` matches `release-v1`
+  (`32974e1c`). `dev.codex` at `956cd5b9` includes `origin/dev.claude` at `194c09d2` and is
+  294 commits ahead of that release baseline. Development still reports 1.0.346 (1000346).
+  The Dec 10 phone soak predates the new daily tracks despite the identical version number.
+- **Play testing.** The [tester log](guides/PLAY_CLOSED_TEST_TESTERS.md) last recorded 12 testers
+  for 10 consecutive days on Dec 10. Dec 14 is an estimate for applying for production access.
+  Check the Console and [owner checklist](OWNER-TODO.md#current-actions) before scheduling launch.
+- **Android background services (D10).** Since 2026-12-06 the Android node runs
   the peer host, Nearby, unattended Talk answers, DM links, shared-file serving, Helia and mailbox
   posts; the GUI is its client (`docs/architecture/android-unattended-talk-design.md`). The phone
   node is Node 24.23.0 since 1.0.317 (16 KB pages). Answer → open chat on two phones is 5.8 s
   (1.0.333, was 16.5 s).
 - **Architecture follow-on complete:** device core (OPEN-91), device graph (OPEN-106), signed event
   chain, trimming and the four tabs from the log (OPEN-108..110) remain closed. OPEN-104 is complete.
-- **Next release, website APK (OPEN-115):** use Play's signed universal APK via `npm run release:website-apk` after the bundle upload.
-- **Health:** 2026-12-09: type check, lint and all unit tests pass (4,320). Four-phone starter tags
-  (native-app/43) pass 6 of 6 on 1.0.338.
-  Phone path on 2026-12-06: 35 passed, shards 614/732/641 s. Last clean `test:all`: 2026-11-29/30
-  (~21.5 min).
-- **Recommended maintenance order:** the phone node's memory leak (OPEN-125); OPEN-124 idle cost;
-  the rest of D10 (storage stall under load, slow reopen, real-phone alert check); continue
-  OPEN-121 speed.
+- **User features.** Starter tags passed 6/6 on four phones (1.0.338). Recent activity
+  (OPEN-123), confirmed one-time location messages and optional local daily tracks have working
+  slices. The map depends on fixes supplied by the GUI. Screen-off recording remains unverified.
+- **Local checks Dec 12 on top of `956cd5b9`.** TypeScript, lint, web and server builds and
+  production protocol verification passed. Jest passed 4,258 unit tests with 12 skipped and
+  exited cleanly. Webpack flagged bundle sizes. [Map checks](completed.md#track-privacy),
+  [messaging and browser checks](completed.md#browser-shutdown) and both Firefox pairings passed.
+  Last documented clean `test:all` was Nov 29–30. Full release and Android checks remain open.
+
+## Release plan
+
+Suggested order and acceptance criteria for the website and Android. Record each result with
+commit, version, build type, test environment, skips and links to reports. Keep test identities
+and precise locations out of shared logs.
+
+### 1. Resolve blockers and test locally
+
+- [ ] **Location privacy (OPEN-127).** The [local regression tests](completed.md#track-privacy)
+  verify deletion, expiry, replay prevention and map behavior. Check the updated privacy page,
+  [Play submission draft](guides/PLAY_STORE_SUBMISSION.md), permissions and Data safety against
+  the signed candidate. Complete the [remaining device checks](FEATURE-TODO.md#feature-open-127).
+- [ ] **Recovery and compatibility (D10, OPEN-121).** Exercise a populated 1.0.286 profile and
+  a fresh profile against the candidate. Cover interrupted writes, low storage, restart,
+  index rebuild and reconnect. Verify identity, contacts, Talks, answers, blocks and DMs survive,
+  with no duplicate sends. Measure cold reopen and storage stalls after 1,300 Talks.
+- [ ] **Browser and desktop journeys.** Extend the Dec 12 browser checks to the macOS app,
+  file transfers and an older peer. Verify delivery at the receiver and no send to a
+  blocked or unintended recipient. Force-close a sender during a burst, then reopen it.
+  Check that retries keep the original IDs, each message appears once at the receiver,
+  and acknowledgements clear the outbox. [Explicit shutdown and reload](completed.md#browser-shutdown)
+  passed locally.
+  Repeat `npm run test:e2e:mixed-browsers` separately from `test:all` on the candidate.
+  Run `npm run test:all` on a clean candidate and review skips, retries and the combined report.
+
+### 2. Qualify Android when the phones are available
+
+- [ ] **Memory and idle cost (OPEN-125, OPEN-124).** Five phones survived 6.3 hours, but heap
+  grew from 58 to 73–85 MB. Repeat spec 39 after the same Talk load. Take two heap snapshots an
+  hour apart before teardown. Require no crashes and a stable post-GC trend after warm-up.
+  Compare CPU and network bytes per 15 minutes with prior runs. Measure unplugged battery
+  separately under OPEN-76 (three or more phones, six hours screen off and one hour active).
+  Compare tracking off and on under the same conditions.
+- [ ] **Delivery and alerts (OPEN-126, D10).** Before the TURN change 3/12 cellular trials
+  missed the first Talk. Repeat spec 29 with both sender directions, targeting 12/12 deliveries
+  per direction. Record first Talk and DM median, slowest time and failures. Repeat with
+  Wi-Fi handoff, locked screen and process restart. Verify one alert per question needing
+  action and none for automatic answers. Record field results separately for OPEN-81 and OPEN-127.
+
+### 3. Release and observe
+
+1. **Freeze and authorize.** Resolve failures, review [journey coverage](testing/journey-coverage.md)
+   and verify the previous web build can be restored. Obtain owner approval for the release,
+   including two disposable test installs. Follow the [deployment guide](guides/DEPLOY_PRODUCTION.md).
+   `npm run release` runs the suite before bumping the version, builds signed artifacts, runs
+   **debug** phone smoke, pushes the branch and tag and deploys the **live website**. Record
+   the resulting commit and artifact hashes. Verify web health, downloads and an old-client chat.
+2. **Closed testing.** Upload the matching AAB to Play Alpha with approval. Test clean install
+   and in-place Play 1.0.286 upgrade on the Play-signed build. Verify retained identity and
+   data. Rehearse migration separately for the differently signed legacy website APK. Keep
+   the original installation intact until recovery is verified. Follow OPEN-115 for the
+   separate website APK publication after qualification and approval.
+3. **First public Play release.** Collect tester feedback and triage failures for a proposed
+   72 hours on the unchanged candidate. Require production access, owner sign-off, verified
+   upgrade and no unresolved privacy, data-loss, crash or delivery blockers. Promote the tested
+   bundle. Google limits [percentage rollouts](https://support.google.com/googleplay/android-developer/answer/6346149?hl=en)
+   to updates, so use closed testing for the initial trial.
+4. **Monitor and recover.** Check service health, crashes, ANRs, failed deliveries and battery
+   feedback at 1, 24 and 72 hours. On a blocker, stop further distribution where possible,
+   restore the known-good web build if compatible and retest. For installed Android clients
+   issue a corrected build with a higher version code. Preserve user data throughout.
 
 ## Existing behavior: bug fixes, maintenance and architecture
 

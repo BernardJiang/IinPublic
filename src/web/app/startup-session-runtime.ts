@@ -37,8 +37,11 @@ export class StartupSessionRuntime {
   }
 
   /** Resolves once user initialization has finished, or after `timeoutMs`. */
-  whenInitialized(timeoutMs = USER_INITIALIZATION_WAIT_MS): Promise<void> {
-    return Promise.race([this.initialized, new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))]);
+  async whenInitialized(timeoutMs = USER_INITIALIZATION_WAIT_MS): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([this.initialized, new Promise<void>((resolve) => { timer = setTimeout(resolve, timeoutMs); })]);
+    } finally { clearTimeout(timer); }
   }
 
   async readNewestCachedUser(expectedUserId: string): Promise<User | null> {

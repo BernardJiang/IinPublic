@@ -1217,6 +1217,7 @@ export class IinPublicApp {
       refreshMap: () => this.uiManager.refreshMapDailyTrack(),
       isTraveler: usesSelfDefinedEncounterLocation,
       partialText: () => this.uiText('mapTrackPartial'),
+      approximateText: () => this.uiText('mapTrackApproximate'),
       dateLabel: () => this.uiText('mapTrackDate'),
       erased: (count) => this.uiManager.showNotification(this.uiText('whereaboutsEraseDone').replace('{count}', String(count)), 'success'),
       eraseFailed: () => this.uiManager.showNotification(this.uiText('whereaboutsEraseFailed'), 'error'),
@@ -2460,10 +2461,6 @@ export class IinPublicApp {
     } catch (error) {
       console.warn('Room list refresh failed (non-fatal):', error);
     }
-  }
-
-  private stopNearbyV3(): void {
-    void this.nearbyRuntime.stop();
   }
 
   /**
@@ -8368,7 +8365,8 @@ export class IinPublicApp {
     console.log('🧹 Manual cleanup called');
     this.deviceGraphRuntime.stop();
     this.whereaboutsTracking.stop();
-    this.stopNearbyV3();
+    this.conversationService.stopOutboxResend();
+    void this.nearbyRuntime.stop().catch((error) => console.warn('[nearby] stop failed', error));
     if (this.activeRoomsTimer) clearInterval(this.activeRoomsTimer);
     this.activeRoomsTimer = undefined;
     if (this.quietTimer) clearInterval(this.quietTimer);
@@ -8391,18 +8389,18 @@ export class IinPublicApp {
       this.deviceSyncTimer = undefined;
     }
     this.stopTechSupportDelegateRelayPolling();
+    if (this.peerHost?.where !== 'remote') this.graphLinks?.stop();
     this.peerMeshService?.leaveRoom();
     for (const unsubscribe of this.conversationPreviewUnsubscribers.values()) unsubscribe();
     this.conversationPreviewUnsubscribers.clear();
-    if (this.currentUser && this.currentChatroomId) {
-      console.log(`🧹 Cleanup: user=${this.currentUser.id}, chatroom=${this.currentChatroomId}`);
-      this.chatroomService.unsubscribeAllMemberCounts();
-      // Leave current chatroom
-      await this.chatroomService.leaveChatroom(this.currentChatroomId, this.currentUser.id);
-      await this.userService.setUserStatus(this.currentUser.id, 'offline');
-      console.log('✅ Manual cleanup complete');
-    } else {
-      console.log('⚠️ Manual cleanup skipped - no user or chatroom');
+    try {
+      if (this.currentUser && this.currentChatroomId) {
+        this.chatroomService.unsubscribeAllMemberCounts();
+        await this.chatroomService.leaveChatroom(this.currentChatroomId, this.currentUser.id);
+        await this.userService.setUserStatus(this.currentUser.id, 'offline');
+      }
+    } finally {
+      await this.deviceGraphRuntime.settleWorker();
     }
   }
 }

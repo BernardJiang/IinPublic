@@ -26,3 +26,5 @@ One location-enabled user verifies that:
    targeting Places; refreshes preserve event identity and effects expire. Self opens Me and Back
    returns to the list.
 10. Place member lists show self first and animate in both directions toward the visible member.
+11. OPEN-127 uses a synthetic daily-track source to check the date control, approximate and
+    partial coverage notices and clearing the layer on opt-out. No GPS or physical device is used.

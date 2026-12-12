@@ -4,7 +4,7 @@ import { nearbyBasePrecisionMeters, isNearbyPublicMode, type NearbyPrivacyMode }
  * The one place a device's location becomes something other people can see: the map dot,
  * `users/<id>/location`, and a Talk's `authorLocation` all use this snapped point.
  *
- * The exact fix never leaves the device. It is replaced by the centre of a grid square at least
+ * Automatic publication replaces the exact fix with the centre of a grid square at least
  * PUBLIC_LOCATION_MIN_METERS wide (coarser when the user's privacy setting or GPS accuracy is
  * coarser), so everyone in one square publishes exactly the same point. A snapped point re-snaps
  * to itself, which lets a receiver reject any point that is not a grid centre.

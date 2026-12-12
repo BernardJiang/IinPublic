@@ -7,10 +7,11 @@
  * `ix/track` is a private, rebuildable, hour-bucketed projection for bounded map reads.
  */
 import type { EventChainSigner } from './chain';
+import { parseEventId } from './event-id';
 import { putEvent } from './events';
 import { addToIndex, bucketOf, readIndex, removeFromIndex } from './index-buckets';
-import { createLocationGraph, stampEventWhere, type GpsPoint } from './location-graph';
-import { linkSoul, type GraphNode, type NodeStore } from './node-store';
+import { createLocationGraph, trackAnchor, type GpsPoint } from './location-graph';
+import { link, linkSoul, type GraphNode, type NodeStore } from './node-store';
 import { GRAPH_SCHEMA_VERSION, graphSouls } from './talk-structure';
 import type { EventIds } from './talk-events';
 
@@ -78,17 +79,21 @@ export function createLocationTrack(
   const location = createLocationGraph(store, options);
 
   const readAccepted = async (): Promise<AcceptedPoint | null> => {
-    const state = await store.get(stateSoul);
-    if (!state || typeof state.latitude !== 'number' || typeof state.longitude !== 'number'
-      || typeof state.when !== 'number') return null;
-    return {
-      latitude: state.latitude,
-      longitude: state.longitude,
-      when: state.when,
-      source: state.source === 'traveler' ? 'traveler' : 'gps',
-      ...(typeof state.accuracy === 'number' ? { accuracy: state.accuracy } : {}),
-    };
+    const id = await trackAnchor(store, prefix);
+    if (!id) return null;
+    const when = parseEventId(id)?.when;
+    const point = await location.point(id);
+    return point && when !== undefined ? { ...point, when } : null;
   };
+
+  const inRange = (from: number, to: number) => ({
+    from: bucketOf(from, 'hour'),
+    to: bucketOf(Math.max(from, to - 1), 'hour'),
+    includeKey: (key: string) => {
+      const when = parseEventId(key)?.when;
+      return when !== undefined && when >= from && when < to;
+    },
+  });
 
   return {
     /** Record a sampled fix. Without an installed identity signer, wait instead of writing an
@@ -107,36 +112,28 @@ export function createLocationTrack(
         when: at,
         device: await ids.deviceId(),
         track: true,
+        where: link(`${prefix}cell/${await location.cell(point)}`),
       };
-      const exact = await stampEventWhere(location, prefix, point, event, eventId);
-      await Promise.all([
-        putEvent(store, souls, eventId, event, options.chain),
-        exact,
-        addToIndex(store, listSoul, { key: eventId, target: souls.event(eventId), when: at }, 'hour'),
-      ]);
+      // An interrupted write may leave a blurred event. Never leave a precise point that
+      // the track eraser cannot discover because signing or indexing failed.
+      await putEvent(store, souls, eventId, event, options.chain);
+      await addToIndex(store, listSoul, { key: eventId, target: souls.event(eventId), when: at }, 'hour');
+      await location.record(eventId, point, at);
       // Advance the adaptive-sampling anchor only after the event and its projections commit. If
       // the process dies during those writes, the next fix may retry instead of silently leaving a
       // missing section of the route because the sampler remembered a point that never existed.
-      await store.put(stateSoul, {
-        event: eventId,
-        latitude: point.latitude,
-        longitude: point.longitude,
-        when: at,
-        source: point.source,
-        ...(typeof point.accuracy === 'number' ? { accuracy: point.accuracy } : { accuracy: null }),
-      });
+      await store.put(stateSoul, { event: eventId });
       return { recorded: true, eventId };
     },
 
-    /** Exact range query for the GUI. Reads only day buckets intersecting the requested range. */
+    /** Keep the newest points in the selected interval, returned in drawing order. */
     async range(from: number, to: number, limit = TRACK_MAX_POINTS_PER_QUERY): Promise<{ points: LocationTrackPoint[]; complete: boolean }> {
       const capped = Math.max(1, Math.min(TRACK_MAX_POINTS_PER_QUERY, Math.floor(limit)));
       const entries = await readIndex(store, listSoul, {
-        from: bucketOf(from, 'hour'),
-        to: bucketOf(Math.max(from, to - 1), 'hour'),
+        ...inRange(from, to),
         limitEntries: capped + 1,
       });
-      const selected = entries.slice(0, capped + 1);
+      const selected = entries.slice(0, capped);
       const rows = await Promise.all(selected.map(async (entry): Promise<LocationTrackPoint | null> => {
         const event = await store.get(entry.target);
         const when = Number(event?.when);
@@ -167,24 +164,21 @@ export function createLocationTrack(
         };
       }));
       const points = rows.filter((row): row is LocationTrackPoint => row !== null)
-        .sort((a, b) => a.when - b.when || a.eventId.localeCompare(b.eventId))
-        .slice(0, capped);
-      return { points, complete: entries.length <= capped };
+        .sort((a, b) => a.when - b.when || a.eventId.localeCompare(b.eventId));
+      return { points, complete: entries.length <= capped && points.length === selected.length };
     },
 
     /** Delete exact track sidecars in a bounded time range; signed events keep their blurred cell. */
     async erasePrecise(from: number, to: number): Promise<number> {
-      const entries = await readIndex(store, listSoul, {
-        from: bucketOf(from, 'hour'),
-        to: bucketOf(Math.max(from, to - 1), 'hour'),
-      });
+      await trackAnchor(store, prefix);
+      const entries = await readIndex(store, listSoul, inRange(from, to));
       let erased = 0;
       for (let offset = 0; offset < entries.length; offset += 100) {
         const chunk = entries.slice(offset, offset + 100);
         const rows = await Promise.all(chunk.map(async (entry) => ({ entry, exact: await store.get(`${prefix}gps/${entry.key}`) })));
         await Promise.all(rows.map(async ({ entry, exact }) => {
           const when = Number(exact?.when);
-          if (!Number.isFinite(when) || when < from || when >= to
+          if (!Number.isFinite(when)
             || typeof exact?.latitude !== 'number' || typeof exact.longitude !== 'number') return;
           await Promise.all([
             store.put(`${prefix}gps/${entry.key}`, { latitude: null, longitude: null, accuracy: null, source: null, when: null }),
@@ -193,6 +187,7 @@ export function createLocationTrack(
           erased++;
         }));
       }
+      await store.durable?.();
       return erased;
     },
   };

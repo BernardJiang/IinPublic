@@ -4,6 +4,7 @@
 // its fixes (`deviceGraph.setLocation`) and the core stamps the events I write with their blurred
 // cell (REQ-GRAPH-42, OPEN-108). A stale, malformed or withdrawn fix stamps nothing.
 
+import { gunFixture } from '../support/gun-fixture';
 import { randomBytes } from 'crypto';
 import Gun from 'gun';
 import SEA from 'gun/sea';
@@ -21,6 +22,45 @@ jest.setTimeout(30_000);
 const POINT = { latitude: 37.7694, longitude: -122.4862, accuracy: 12, source: 'gps' as const };
 
 describe('a location the page reports (REQ-GRAPH-42)', () => {
+  const trackFix = { name: 'deviceGraph.setLocation', point: null, trackPoint: POINT, trackEnabled: true } as const;
+
+  it('rejects a track write on a worker even when a caller requests recording', async () => {
+    const nodeStore = memoryNodeStore();
+    const handle = createCoreHandler(memoryGraphStore(), { deviceGraph: { nodeStore, randomBytes } });
+    expect(await handle(trackFix)).toEqual({ ok: true });
+    expect(nodeStore.souls()).toEqual([]);
+  });
+
+  it.each(['fresh', 'stale', 'erase', 'opt-out'])('handles the startup fix once across identity setup (%s)', async (mode) => {
+    const nodeStore = memoryNodeStore();
+    const handle = createCoreHandler(memoryGraphStore(), { deviceGraph: {
+      allowLocationTrack: true, nodeStore, randomBytes, gun: { _: { opt: {} } },
+      crypto: seaGraphCrypto(SEA, randomBytes),
+    } });
+    const identity = { name: 'graph.identity' as const, userId: 'me', pair: await (SEA as any).pair() };
+    const from = Date.now() - 1_000;
+    const to = from + 86_400_000;
+    const read = { name: 'deviceGraph.locationTrack' as const, from, to };
+    const erase = { name: 'deviceGraph.eraseLocationTrackPrecise' as const, from, to };
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(from + 1_000);
+    try {
+      await handle(trackFix);
+      if (mode === 'erase') await handle(erase);
+      if (mode === 'opt-out') await handle({ name: 'deviceGraph.setLocation', point: null, trackEnabled: false });
+      if (mode === 'stale') clock.mockReturnValue(from + 61_000);
+      await handle(identity);
+      const history = await handle(read) as { points: unknown[] };
+      expect(history.points).toHaveLength(mode === 'fresh' ? 1 : 0);
+      await handle(erase);
+      clock.mockReturnValue(from + 3 * 3_600_000);
+      await handle(identity);
+      expect((await handle(read) as { points: unknown[] }).points).toEqual(history.points.map(() => expect.objectContaining({ precise: false })));
+      const [, result] = await Promise.all([handle(trackFix), handle(erase)]);
+      expect(result).toEqual({ erased: 1 });
+      expect((await handle(read) as { points: Array<{ precise: boolean }> }).points.every((p) => !p.precise)).toBe(true);
+    } finally { clock.mockRestore(); }
+  });
+
   it('is used while fresh, and not once it is older than the limit', async () => {
     let now = 1_000_000;
     const reported = createReportedLocation({ now: () => now });
@@ -55,9 +95,10 @@ describe('a location the page reports (REQ-GRAPH-42)', () => {
 
   it('stamps the events the core writes once the page reports it, and stops when it is withdrawn', async () => {
     const nodeStore = memoryNodeStore();
-    const gun = (Gun as any)({ localStorage: false, radisk: false, file: false, peers: [], axe: false, multicast: false });
+    const gun = gunFixture(Gun, { localStorage: false, radisk: false, file: false, peers: [], axe: false, multicast: false });
     const handle = createCoreHandler(memoryGraphStore(), {
       deviceGraph: {
+        allowLocationTrack: true,
         nodeStore,
         randomBytes: (n) => new Uint8Array(randomBytes(n)),
         gun,

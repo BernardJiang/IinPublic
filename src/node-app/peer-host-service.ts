@@ -134,7 +134,7 @@ export class PeerHostService {
   private seq = 0;
   /** The newest event a window has been given (it runs the match step for answers it got). */
   private deliveredSeq = 0;
-  private waiters: Array<() => void> = [];
+  private readonly waiters = new Set<() => void>();
   private readonly epubs = new Map<string, string>();
   private readonly publicUsers = new Map<string, { pub?: unknown; epub?: unknown }>();
   private readonly matchBlockAnswers = new Map<string, { at: number; answer: Promise<boolean> }>();
@@ -621,13 +621,13 @@ export class PeerHostService {
     this.host = null;
     this.dm?.stop();
     this.dm = null;
+    for (const wake of this.waiters) wake();
   }
 
   private push(event: PeerHostEvent): void {
     this.queue.push({ seq: ++this.seq, event });
     while (this.queue.length > MAX_QUEUED_EVENTS) this.queue.shift();
-    const waiters = this.waiters.splice(0);
-    for (const wake of waiters) wake();
+    for (const wake of this.waiters) wake();
     if (event.type === 'graph' && event.event.type === 'answer') {
       const seq = this.seq;
       const answer = event.event;
@@ -665,9 +665,13 @@ export class PeerHostService {
     try {
       if (!this.queue.length && waitMs > 0) {
         await new Promise<void>((resolve) => {
+          const done = () => {
+            clearTimeout(timer);
+            this.waiters.delete(done);
+            resolve();
+          };
           const timer = setTimeout(done, Math.min(waitMs, EVENTS_WAIT_MAX_MS));
-          function done() { clearTimeout(timer); resolve(); }
-          this.waiters.push(done);
+          this.waiters.add(done);
         });
       }
     } finally {

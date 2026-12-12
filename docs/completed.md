@@ -1,6 +1,64 @@
 # IinPublic Completed Work
 
-Last updated: 2026-12-09
+Last updated 2026-12-12
+
+<a id="browser-shutdown"></a>
+## 2026-12-12 — OPEN-121 browser shutdown and message persistence
+
+- The reconnect test caught an offline message whose text survived reload but whose event ID
+  changed. History had exposed the in-memory copy before the IndexedDB save finished. The core
+  now orders live and mailbox writes per conversation and waits for earlier saves before reading
+  history. The test requires one copy with the original event ID across reload.
+- Explicit web cleanup stops new work and allows up to eight seconds for outstanding worker
+  requests and follow-up receipts. Independent command lookups can overlap while writes stay
+  ordered per aggregate and per command ID. The one-time location test checks both histories
+  and the sender's outbox immediately after cleanup.
+- All four Chromium two-user cases passed together. A sudden reload cannot wait for cleanup.
+  In the unread-message test the browser reported a closed bridge and kept unsaved settings
+  and conversation writes. Both journals cleared after reload and the badge stayed clear.
+  Reloading before the outbox saves an acknowledgement can trigger a retry with the same ID.
+  History showed one copy. Forced process termination during a burst remains untested.
+- Six Chromium/WebKit cases passed with no closed-bridge journal errors or shutdown timeouts.
+  Three platform cases skipped in that run. Both installed macOS Firefox pairings passed
+  separately. Windows Edge, native apps and older peers remain open.
+- Fixed outstanding timers, subscriptions, poll waiters and a paused HTTP test client. The Gun
+  test fixture allows internal request and duplicate timers to release Jest workers. All 80
+  focused tests passed with `--detectOpenHandles`. The full unit selection passed 4,258 with
+  12 skipped and exited cleanly. TypeScript, lint, server protocol verification and both
+  builds passed. Webpack still flagged asset and entrypoint sizes (2.27 MiB main bundle).
+
+<a id="track-privacy"></a>
+## 2026-12-12 — OPEN-127 local privacy and map checks
+
+- The sampler on `956cd5b9` retained a second exact location after erase and expiry. It now
+  resolves an event ID through the private GPS sidecar. Sampling, cleanup, rebuild and manual
+  erasure scrub legacy coordinates. The signed event and track index precede the GPS write.
+- `location-track-disk.test.ts` wrote three days and a legacy anchor to Gun/Radisk. Independent
+  Node processes confirmed all three points, ran retention and selective erasure, then verified
+  that only the middle day remained precise. This checks logical deletion through the store.
+- Synthetic tests cover signing failure, restart, trim, rebuild, outbound Gun filtering, startup
+  replay, delayed callbacks, withdrawal of consent and a stale map read. A 2,002-point day
+  returns the latest 2,000 points and reports partial coverage. Tests check fractional-hour
+  boundaries and local midnights across both Los Angeles clock changes.
+- Stage 1 spec 54 passed 8/8 on Chromium with synthetic map data. Stage 2 spec 00am also
+  verified cancellation and confirmed one-time location delivery. Location disclosures were
+  updated in Settings, the privacy and tester pages and the Play draft. Real-device verification
+  and owner review remain open under [OPEN-127](FEATURE-TODO.md#feature-open-127).
+
+## 2026-12-12 — OPEN-121 browser qualification
+
+The default mixed-browser matrix passed six cases covering Chromium and WebKit, including
+reconnect, reload and local TURN. Three platform-specific cases were skipped. The two macOS
+Firefox cases passed separately with installed Firefox 155.0.1, leaving Windows Edge untested.
+Firefox BiDi needs an explicit app origin for geolocation. WebKit can connect directly on one
+host, so the dedicated E2E relay journey now requires relay-only ICE and checks the allocation.
+The normal connection policy is unchanged. Closed-bridge errors in this run prompted the
+[shutdown and persistence follow-up](#browser-shutdown).
+
+On the working tree based on `956cd5b9`, the full Jest unit selection passed 4,250, skipped
+12 and warned about worker shutdown. The five focused track suites passed 33 tests with
+`--detectOpenHandles` and exited cleanly. TypeScript, lint, server and web builds passed.
+Webpack reported asset and entry size warnings (2.27 MiB main bundle).
 
 ## 2026-12-09 — OPEN-99 closed: no Bluetooth abort since the in-place beacon
 

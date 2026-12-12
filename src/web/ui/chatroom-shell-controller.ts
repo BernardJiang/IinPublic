@@ -459,7 +459,7 @@ export function createChatroomShellController(deps: ChatroomShellControllerDeps)
 
   const refreshMapDailyTrack = (): void => {
     const container = document.getElementById('chatroom-map');
-    if (container) invalidateDailyTrack(container);
+    if (container) invalidateDailyTrack(container, false);
     if (deps.getChatroomBrowseMode() === 'map') refreshBrowser();
   };
 

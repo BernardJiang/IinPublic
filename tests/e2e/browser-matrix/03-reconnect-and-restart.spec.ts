@@ -25,6 +25,7 @@ import {
   type FastDmPair,
 } from '../helpers/fast-dm-setup';
 import { openConversationViaServer } from '../helpers/conversation-e2e';
+import { readDeviceGraphConversationMessages } from '../helpers/p2p-transport-e2e';
 import { afterLoad, afterSync, E2E_ASSERT_TIMEOUT_MS } from '../helpers/timing';
 import { WEBRTC_CHROMIUM_ARGS } from '../helpers/webrtc-chromium';
 
@@ -32,7 +33,8 @@ test.describe('mixed browsers: reconnect and restart persistence (Chromium <-> W
   let chromiumBrowser: Browser | undefined;
   let webkitBrowser: Browser | undefined;
   let pair: FastDmPair | undefined;
-
+  const offlineMessage = `webkit-to-offline-chromium-${Date.now()}`;
+  let receivedId: string;
   test.beforeAll(async ({ e2eWorkerSlot: _workerSlot }) => {
     await clearGunForStage2Spec();
     chromiumBrowser = await chromium.launch({ headless: true, args: WEBRTC_CHROMIUM_ARGS });
@@ -53,7 +55,6 @@ test.describe('mixed browsers: reconnect and restart persistence (Chromium <-> W
 
     await pageA.context().setOffline(true);
 
-    const offlineMessage = `webkit-to-offline-chromium-${Date.now()}`;
     await sendConversationMessage(pageB, conversationId, userIdB, offlineMessage);
 
     // No assertion of absence while offline: proving a message HASN'T arrived yet is
@@ -63,12 +64,17 @@ test.describe('mixed browsers: reconnect and restart persistence (Chromium <-> W
     await afterSync();
 
     await waitForMessageVisible(pageA, offlineMessage, 30_000);
+    const matchingEvents = async () => (await readDeviceGraphConversationMessages(pageA, conversationId))
+      .filter((row) => row.text === offlineMessage && row.direction === 'received' && row.otherUserId === userIdB);
+    await expect.poll(matchingEvents, { timeout: 30_000 }).toHaveLength(1);
+    receivedId = (await matchingEvents())[0].eventId;
+    expect(receivedId).toBeTruthy();
   });
 
   test('reloading chromium-alice preserves her identity and the matched conversation', async () => {
     test.setTimeout(60_000);
     if (!pair) throw new Error('pair not set up — run after the reconnect test');
-    const { pageA, userIdA, userIdB, nameB } = pair;
+    const { pageA, userIdA, userIdB, nameB, conversationId } = pair;
 
     const stageNameBefore = await pageA.evaluate(
       () => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.stageName ?? '',
@@ -91,6 +97,9 @@ test.describe('mixed browsers: reconnect and restart persistence (Chromium <-> W
 
     // Conversation + prior message history survive the restart (same IndexedDB-backed Gun graph).
     await openConversationViaServer(pageA, userIdA, nameB, userIdB);
-    await expect(pageA.locator('#conversation-messages .message-text')).not.toHaveCount(0);
+    await expect(pageA.locator('#conversation-messages').getByText(offlineMessage, { exact: true }))
+      .toHaveCount(1, { timeout: E2E_ASSERT_TIMEOUT_MS });
+    const rows = await readDeviceGraphConversationMessages(pageA, conversationId);
+    expect(rows.filter((row) => row.text === offlineMessage).map((row) => row.eventId)).toEqual([receivedId]);
   });
 });

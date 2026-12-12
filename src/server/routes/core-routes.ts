@@ -128,6 +128,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   const randomBytes = (length: number) => new Uint8Array(crypto.randomBytes(length));
   const radata = path.join(dataDir, 'radata');
   const deviceGraph = () => ({
+    allowLocationTrack: true,
     // The same node store as the browser worker's (RAM copy in front of the disk).
     nodeStore: hostDeviceGraphNodeStore(gun, { cacheInRam: true }),
     randomBytes,

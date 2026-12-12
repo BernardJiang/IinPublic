@@ -6,8 +6,8 @@ through the UI against a Chromium peer, twice: once writing the Talk, once answe
 checks the broadcast, the matching answer, the conversation and the direct link, a message on the
 other screen and the DM speed checks. (`00-chromium-webkit-talk` uses a shortcut match.)
 
-**WebKit ↔ WebKit goes through a TURN relay (2026-12-03).** Two headless WebKits on one host never
-connect directly (WebKit offers only mDNS-hidden host candidates, with no switch to show real ones).
+**WebKit ↔ WebKit goes through a TURN relay (updated 2026-12-12).** Two WebKits on the same host
+can connect directly. This test explicitly requests relay-only ICE to exercise the relay.
 The third test starts a TURN server on loopback (`tests/e2e/helpers/local-turn-server.ts`, node-turn)
 that checks credentials the way production coturn does (`use-auth-secret`). In mixed-browser runs
 the hub mints them (`TURN_SHARED_SECRET`/`TURN_SERVER_HOST` from playwright.config.ts), and the

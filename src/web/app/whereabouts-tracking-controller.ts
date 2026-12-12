@@ -24,8 +24,9 @@ export function createLocationReport(input: {
     ...(Number.isFinite(fix.accuracy) ? { accuracy: fix.accuracy } : {}),
     source: (input.travel || input.selfDefined ? 'traveler' : 'gps') as 'gps' | 'traveler',
   } : null;
-  const track = !input.travel && !input.selfDefined && input.confirmed
-    ? input.trackFix ?? input.current : undefined;
+  // An ordinary location report may contain a cached home position. Only a fresh watch
+  // callback is evidence of being there now.
+  const track = !input.travel && !input.selfDefined ? input.trackFix : undefined;
   return {
     point,
     ...(track ? { trackPoint: {
@@ -44,6 +45,8 @@ export function createLocationReport(input: {
 export class WhereaboutsTrackingController {
   private nodeOwned = false;
   private watchId: number | undefined;
+  private watchGeneration = 0;
+  private recording = false;
   private requestKey = '';
   private write: Promise<void> = Promise.resolve();
 
@@ -55,6 +58,7 @@ export class WhereaboutsTrackingController {
     refreshMap: () => void;
     isTraveler: () => boolean;
     partialText: () => string;
+    approximateText: () => string;
     dateLabel: () => string;
     erased: (count: number) => void;
     eraseFailed: () => void;
@@ -66,18 +70,20 @@ export class WhereaboutsTrackingController {
     const core = this.deps.core();
     if (!core) return;
     const snapshot = this.deps.snapshot(fix);
-    const trackEnabled = this.nodeOwned && this.deps.enabled() && !!snapshot.trackPoint;
+    const trackEnabled = this.recording && this.deps.enabled() && !this.deps.isTraveler() && !!fix && !!snapshot.trackPoint;
     const request = {
       name: 'deviceGraph.setLocation' as const,
       point: snapshot.point,
       trackEnabled,
       ...(trackEnabled ? { trackPoint: snapshot.trackPoint } : {}),
     };
-    const key = JSON.stringify(request);
-    if (key === this.requestKey) return;
+    const key = trackEnabled ? '' : JSON.stringify(request);
+    // Node decides when another identical stationary fix is due. Do not cache exact track fixes.
+    if (!trackEnabled && key === this.requestKey) return;
     this.requestKey = key;
+    const generation = this.watchGeneration;
     this.write = core(request)
-      .then((result) => { if (result?.track?.recorded) this.deps.refreshMap(); })
+      .then((result) => { if (generation === this.watchGeneration && result?.track?.recorded) this.deps.refreshMap(); })
       .catch(() => { if (this.requestKey === key) this.requestKey = ''; });
   }
 
@@ -88,54 +94,82 @@ export class WhereaboutsTrackingController {
 
   sync(enabled = this.deps.enabled()): void {
     this.stopWatch();
-    enabled = enabled && this.nodeOwned;
-    this.requestKey = '';
+    this.recording = enabled && this.nodeOwned && this.deps.enabled() && !this.deps.isTraveler();
     this.report();
-    this.deps.setMapSource(this.nodeOwned && this.deps.core() ? this.todaySource() : null);
-    if (!enabled || this.deps.isTraveler() || typeof navigator === 'undefined'
+    this.deps.setMapSource(this.recording && this.deps.core() ? this.todaySource() : null);
+    if (!this.recording || typeof navigator === 'undefined'
       || !navigator.geolocation?.watchPosition) return;
+    const generation = this.watchGeneration;
+    const started = Date.now();
     this.watchId = navigator.geolocation.watchPosition(
-      ({ coords, timestamp }) => this.report({
-        latitude: coords.latitude,
-        longitude: coords.longitude,
-        accuracy: coords.accuracy,
-        timestamp: new Date(timestamp),
-      }),
-      () => undefined,
-      { enableHighAccuracy: true, maximumAge: 10_000, timeout: 30_000 },
+      ({ coords, timestamp }) => {
+        const age = Date.now() - timestamp;
+        if (generation !== this.watchGeneration || !Number.isFinite(timestamp)
+          || timestamp < started || age < 0 || age > 30_000) return;
+        this.report({
+          latitude: coords.latitude, longitude: coords.longitude,
+          accuracy: coords.accuracy, timestamp: new Date(timestamp),
+        });
+      },
+      (error) => {
+        if (generation === this.watchGeneration && error.code === 1) this.sync(false);
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 30_000 },
     );
   }
 
-  stop(): void { this.stopWatch(); }
+  stop(): void {
+    this.stopWatch();
+    this.deps.setMapSource(null);
+  }
 
   async erasePrecise(): Promise<void> {
     const core = this.deps.core();
-    if (!core) { this.deps.eraseFailed(); return; }
-    const now = Date.now();
+    if (!this.nodeOwned || !core) { this.deps.eraseFailed(); return; }
+    const resume = this.recording;
+    this.stopWatch();
+    const generation = this.watchGeneration;
+    this.deps.setMapSource(null);
     try {
+      await this.write;
+      const now = Date.now();
       const result = await core({
         name: 'deviceGraph.eraseLocationTrackPrecise', from: now - 31 * 86_400_000, to: now + 1,
       });
-      this.deps.refreshMap();
       this.deps.erased(result.erased);
     } catch {
       this.deps.eraseFailed();
+    } finally {
+      if (generation === this.watchGeneration && resume) this.sync();
     }
   }
 
   private stopWatch(): void {
+    this.recording = false;
+    this.watchGeneration++;
+    this.requestKey = '';
     if (this.watchId === undefined || typeof navigator === 'undefined' || !navigator.geolocation) return;
     navigator.geolocation.clearWatch(this.watchId);
     this.watchId = undefined;
   }
 
   private todaySource(): MapDailyTrackSource {
-    return { partialText: this.deps.partialText(), dateLabel: this.deps.dateLabel(), load: async (from, to) => {
-      const start = from ?? new Date().setHours(0, 0, 0, 0);
-      const end = to ?? start + 86_400_000;
-      return this.deps.core()?.({
-        name: 'deviceGraph.locationTrack', from: start, to: end, limit: 2_000,
-      }) ?? { points: [], complete: true };
-    } };
+    const generation = this.watchGeneration;
+    return {
+      partialText: this.deps.partialText(),
+      approximateText: this.deps.approximateText(),
+      dateLabel: this.deps.dateLabel(),
+      load: async (from, to) => {
+        const empty = { points: [], complete: true };
+        if (generation !== this.watchGeneration) return empty;
+        const start = from ?? new Date().setHours(0, 0, 0, 0);
+        const next = new Date(start);
+        const end = to ?? next.setDate(next.getDate() + 1);
+        const result = await this.deps.core()?.({
+          name: 'deviceGraph.locationTrack', from: start, to: end, limit: 2_000,
+        });
+        return generation === this.watchGeneration && result ? result : empty;
+      },
+    };
   }
 }
