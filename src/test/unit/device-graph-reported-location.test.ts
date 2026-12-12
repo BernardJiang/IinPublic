@@ -71,6 +71,20 @@ describe('a location the page reports (REQ-GRAPH-42)', () => {
     expect(await whereOf(before.eventId)).toBeUndefined();
 
     expect(await handle({ name: 'deviceGraph.setLocation', point: POINT })).toEqual({ ok: true });
+    // Supplying a precise point is not consent by itself. Only the explicit per-device opt-in may
+    // ask the Node core to consider it for private history.
+    expect(await handle({
+      name: 'deviceGraph.setLocation',
+      point: POINT,
+      trackEnabled: false,
+      trackPoint: POINT,
+    })).toEqual({ ok: true });
+    expect(await handle({
+      name: 'deviceGraph.setLocation',
+      point: POINT,
+      trackEnabled: true,
+      trackPoint: POINT,
+    })).toEqual({ ok: true, track: { recorded: false, reason: 'identity' } });
     const during = await handle({ name: 'graph.recordEncounter', personUserId: 'ben' }) as { eventId: string };
     expect(await whereOf(during.eventId)).toMatch(/^local\/cell\/cell_/);
     expect(await nodeStore.get(`local/gps/${during.eventId}`)).toMatchObject({ latitude: POINT.latitude, source: 'gps' });

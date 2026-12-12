@@ -29,6 +29,7 @@ import {
   getDefaultTalkLanguagePreference,
   getKeepOldTalkOnEdit,
   getLocationAutoMatchConsent,
+  getWhereaboutsTrackingEnabled,
   type ColorScheme,
   getNearbyProviderEnabled,
   type NearbyProviderSetting,
@@ -581,6 +582,8 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
             connectivity,
             hasGps: deviceHasGps(),
             traveler: usesSelfDefinedEncounterLocation(),
+            whereaboutsTracking: getWhereaboutsTrackingEnabled(),
+            whereaboutsAvailable: appPlatform !== 'web',
             gpsFixUnavailable: isGpsFixUnavailable(),
             encounterBlock: renderEncounterLocationBlock(deps.t),
           })}

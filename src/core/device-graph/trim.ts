@@ -295,6 +295,9 @@ export async function trimHistory(
     // The index footprint, per event shape (the events.ts rebuild switch, inverted). A Nearby
     // encounter or Place visit also leaves its cell listing, the same scope the rebuild indexes.
     const whereCell = linkSoul(event.where);
+    if (event.track === true && whereCell) {
+      await removeFromIndex(store, souls.index('track'), { key: id, when }, 'hour');
+    }
     if ((isNearbyEventShape(event, prefix) || isConversationMessageEvent(event, prefix))
       && whereCell?.startsWith(`${prefix}cell/`)) {
       await removeFromIndex(store, souls.index(`cell/${whereCell.slice(`${prefix}cell/`.length)}/ev`), { key: id, when });

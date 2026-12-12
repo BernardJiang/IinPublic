@@ -9,6 +9,7 @@ import type { EventChainSigner } from './chain';
 import { createEventIdSource } from './event-id';
 import { createExchangeIndex } from './exchanged';
 import { createLocationGraph, type Locator } from './location-graph';
+import { createLocationTrack } from './location-track';
 import { createMessageEventGraph } from './message-events';
 import { createNearbyGraph } from './nearby-events';
 import type { NodeStore } from './node-store';
@@ -53,6 +54,8 @@ export function createDeviceGraph(store: NodeStore, options: {
     /** Existing DM transport records, mirrored idempotently as immutable events during migration. */
     messages: createMessageEventGraph(store, ids, graphOptions),
     location: createLocationGraph(store, graphOptions),
+    /** Private daily whereabouts, adaptively sampled by the Node-owned core. */
+    locationTrack: createLocationTrack(store, ids, graphOptions),
     /** Who I already exchanged what with (REQ-LEDGER-16). */
     exchange: createExchangeIndex(store, graphOptions),
     budget: options.budget,

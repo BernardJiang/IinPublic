@@ -72,7 +72,7 @@ export async function removeFromIndex(store: NodeStore, listSoul: string, entry:
 export async function readIndex(
   store: NodeStore,
   listSoul: string,
-  options: { from?: string; to?: string; limitBuckets?: number } = {},
+  options: { from?: string; to?: string; limitBuckets?: number; limitEntries?: number } = {},
 ): Promise<Array<{ key: string; target: string; bucket: string }>> {
   const directory = await store.get(listSoul);
   if (!directory) return [];
@@ -82,12 +82,14 @@ export async function readIndex(
     .reverse()
     .slice(0, options.limitBuckets ?? Infinity);
   const out: Array<{ key: string; target: string; bucket: string }> = [];
-  for (const bucket of buckets) {
+  const entryLimit = Math.max(0, options.limitEntries ?? Infinity);
+  outer: for (const bucket of buckets) {
     const node = await store.get(linkSoul(directory[bucket])!);
     // Keys are event ids, which sort by time: newest first within the bucket too.
     for (const key of Object.keys(node || {}).sort().reverse()) {
       const target = linkSoul(node![key]);
       if (target) out.push({ key, target, bucket });
+      if (out.length >= entryLimit) break outer;
     }
   }
   return out;

@@ -15,6 +15,7 @@ import { normalizeStringList, normalizeTalkFilterShape } from './settings-view';
 import type { CustomChatroomDraft } from './custom-chatroom-dialogs';
 
 import { createMapUserDots, type MapUserDotSource, type RoomMemberCardSource } from './chatroom-map-view';
+import { invalidateDailyTrack, type MapDailyTrackSource } from './daily-track-map-layer';
 import { filterProfileAttributesForViewer } from '../../shared/profile-privacy';
 import type { QuestionAnswer } from '../../shared/types';
 import { MAP_BROADCAST_DURATION_MS, type MapBroadcastEvent } from './map-broadcast-effects';
@@ -74,6 +75,7 @@ export type ChatroomShellController = ReturnType<typeof createChatroomShellContr
 export function createChatroomShellController(deps: ChatroomShellControllerDeps) {
   /** Set by the app once Nearby runs: my point (★) and a loader for my list's dots and the heat. */
   let mapUserDotSource: MapUserDotSource | undefined;
+  let mapDailyTrackSource: MapDailyTrackSource | undefined;
   let roomMembers: ReadonlyArray<{ userId: string; stageName: string; isTraveler?: boolean }> = [];
 
   const parseList = <T>(json: string | undefined): T[] => {
@@ -162,6 +164,7 @@ export function createChatroomShellController(deps: ChatroomShellControllerDeps)
     customChatrooms: deps.getCustomChatrooms(),
     travelModeActive: deps.getTravelModeActive(),
       ...(mapUserDots ? { mapUserDots, roomMemberCard: roomMemberCard() } : {}),
+      ...(mapDailyTrackSource ? { mapDailyTrack: mapDailyTrackSource } : {}),
       ...(activeRooms ? { activeRooms } : {}),
       ...(nearbyOnline !== undefined ? { nearbyOnline } : {}),
       ...(nearbyCount !== undefined ? { nearbyCount } : {}),
@@ -447,9 +450,24 @@ export function createChatroomShellController(deps: ChatroomShellControllerDeps)
     if (deps.getChatroomBrowseMode() === 'map') renderChatroomList();
   };
 
+  const setMapDailyTrackSource = (source: MapDailyTrackSource | null): void => {
+    mapDailyTrackSource = source ?? undefined;
+    const container = document.getElementById('chatroom-map');
+    if (container) invalidateDailyTrack(container);
+    if (deps.getChatroomBrowseMode() === 'map') renderChatroomList();
+  };
+
+  const refreshMapDailyTrack = (): void => {
+    const container = document.getElementById('chatroom-map');
+    if (container) invalidateDailyTrack(container);
+    if (deps.getChatroomBrowseMode() === 'map') refreshBrowser();
+  };
+
   return {
     handleCreateCustomChatroomClick,
     setMapUserDotSource,
+    setMapDailyTrackSource,
+    refreshMapDailyTrack,
     animateMapBroadcast,
     refreshMapMatches,
     setMapMatchCounts,

@@ -73,6 +73,17 @@ export function setLocationAutoMatchConsent(consent: boolean): void {
   settingsStorage.setItem('locationAutoMatchConsent', String(consent));
 }
 
+const WHEREABOUTS_TRACKING_KEY = 'iinpublic_whereabouts_tracking_v1';
+
+/** Precise daily whereabouts are sensitive and therefore opt-in on every device. */
+export function getWhereaboutsTrackingEnabled(): boolean {
+  return settingsStorage.getItem(WHEREABOUTS_TRACKING_KEY) === 'true';
+}
+
+export function setWhereaboutsTrackingEnabled(enabled: boolean): void {
+  settingsStorage.setItem(WHEREABOUTS_TRACKING_KEY, String(enabled));
+}
+
 export function getUiLanguagePreference(defaultLanguage: UiLanguage = 'en'): UiLanguage {
   const stored = String(settingsStorage.getItem('iinpublic_ui_language') || '').toLowerCase();
   if (stored === 'en' || stored === 'zh') return stored;

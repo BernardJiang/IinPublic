@@ -1115,9 +1115,10 @@ export class UIManager extends EventEmitter {
       syncReturnHomeButton: () => this.syncReturnHomeButton(),
     });
   }
-
   /** Map user dots: my published point plus a viewport loader; null hides them. */
   setMapUserDotSource(source: MapUserDotSource | null): void { this.chatroomShell().setMapUserDotSource(source); }
+  setMapDailyTrackSource(source: import('./daily-track-map-layer').MapDailyTrackSource | null): void { this.chatroomShell().setMapDailyTrackSource(source); }
+  refreshMapDailyTrack(): void { this.chatroomShell().refreshMapDailyTrack(); }
   setActiveRooms(view: Parameters<ChatroomShellController['setActiveRooms']>[0]): void { this.chatroomShell().setActiveRooms(view); }
   /** The hub's count of everyone online in Nearby (§3.7 "N near you · M online"). */
   setNearbyOnline(online: number): void {

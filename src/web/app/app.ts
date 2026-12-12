@@ -73,6 +73,7 @@ import { DeviceGraphHostFacade } from './device-graph-host-facade';
 import { registerConnectivityEventHandlers } from './connectivity-event-handlers';
 import { registerConversationSessionHandlers } from './conversation-session-handlers';
 import { registerGunUiForwarding } from './host-lifecycle-handlers';
+import { createLocationReport, WhereaboutsTrackingController } from './whereabouts-tracking-controller';
 import type { BroadcastAudiencePreview } from '../ui/broadcast-audience-preview';
 import { LocationPrivacy } from '../../shared/location';
 import { isPlaceRoomId, parseAnchorCell } from '../../shared/place-rooms';
@@ -177,7 +178,7 @@ import {
   type TechSupportDelegateRequest,
 } from '../../shared/techsupport-delegate-invite';
 import { uiLanguageFromProfile, uiText, type UiTranslationKey } from '../ui/ui-translations';
-import { getChatbotTemplates, getMatchCollectionEnabled, getNearbyBluetoothEnabled, getNearbyProviderEnabled, getNearbyWifiDirectEnabled, getUiLanguagePreference, NEARBY_SETTINGS_EVENT, setMatchCollectionEnabled } from '../ui/ui-settings-storage';
+import { getChatbotTemplates, getMatchCollectionEnabled, getNearbyBluetoothEnabled, getNearbyProviderEnabled, getNearbyWifiDirectEnabled, getUiLanguagePreference, getWhereaboutsTrackingEnabled, NEARBY_SETTINGS_EVENT, setMatchCollectionEnabled } from '../ui/ui-settings-storage';
 import { discoveryPolicyTimingFromSearch, hubDiscoveryPathAllowed, type DiscoveryNetworkPath } from '../../shared/nearby-discovery-policy';
 import { CONFIG } from '../../shared/config';
 import { assignRandomEncounterLocation, deviceHasGps, readDeviceLocation, ENCOUNTER_LOCATION_EVENT, encounterLocationCoordinate, getEncounterLocation, isGpsFixUnavailable, setEncounterLocation, setGpsFixUnavailable, usesSelfDefinedEncounterLocation, type EncounterLocation } from '../services/encounter-location';
@@ -410,10 +411,7 @@ export class IinPublicApp {
   /** Room members marked as Travelers (for the "Residents only" Talk audience). */
   private roomTravelerIds: ReadonlySet<string> = new Set();
   private nearbyPointShownKey = '';
-  /** The fix last reported to the device core (REQ-GRAPH-42), so an unchanged one is not resent. */
-  private coreLocationKey = '';
-  /** The current location write settles before encounter/visit events use it. */
-  private coreLocationWrite: Promise<void> = Promise.resolve();
+  private readonly whereaboutsTracking: WhereaboutsTrackingController;
   /** Serialize the local presence events so event ids and their chain are committed in order. */
   private graphPresenceWrites: Promise<void> = Promise.resolve();
   /** App-side request throttle; the graph has the same durable 15-minute dedupe. */
@@ -1206,6 +1204,23 @@ export class IinPublicApp {
       void this.deviceSyncService.enqueuePreferencesChange(user.pub || '', user.talkFilters);
     });
     this.uiManager = new UIManager();
+    this.whereaboutsTracking = new WhereaboutsTrackingController({
+      core: () => this.coreRequest,
+      enabled: getWhereaboutsTrackingEnabled,
+      snapshot: (trackFix) => createLocationReport({
+        current: this.currentLocation, confirmed: this.locationConfirmed,
+        travel: this.travelModeActive ? this.travelNearbyPoint : undefined,
+        selfDefined: usesSelfDefinedEncounterLocation(),
+        sharing: publicLocationPrecisionMeters(this.effectiveNearbyMode()) !== null, trackFix,
+      }),
+      setMapSource: (source) => this.uiManager.setMapDailyTrackSource(source),
+      refreshMap: () => this.uiManager.refreshMapDailyTrack(),
+      isTraveler: usesSelfDefinedEncounterLocation,
+      partialText: () => this.uiText('mapTrackPartial'),
+      dateLabel: () => this.uiText('mapTrackDate'),
+      erased: (count) => this.uiManager.showNotification(this.uiText('whereaboutsEraseDone').replace('{count}', String(count)), 'success'),
+      eraseFailed: () => this.uiManager.showNotification(this.uiText('whereaboutsEraseFailed'), 'error'),
+    });
     this.techSupportRuntime = new TechSupportRuntime({
       currentUser: () => this.currentUser,
       locale: (user) => getUiLanguagePreference(uiLanguageFromProfile(user.languages)),
@@ -1287,7 +1302,7 @@ export class IinPublicApp {
         ),
       clearLegacyMessages: (conversationId) =>
         this.conversationService.clearLegacyOrdinaryMessages(conversationId),
-      waitForGraphWrite: () => this.coreLocationWrite,
+      waitForGraphWrite: () => this.whereaboutsTracking.waitForWrite(),
       recordMessages: async ({ conversationId, otherUserId, messages }) => {
         if (!this.coreRequest) throw new Error('Device graph is unavailable');
         await this.coreRequest({
@@ -2456,27 +2471,7 @@ export class IinPublicApp {
    * their blurred cell. A Traveler's events happen at the point they appear at; with location off
    * (Contacts only) or no real fix yet, the core is told there is none.
    */
-  private reportLocationToCore(): void {
-    const core = this.coreRequest;
-    if (!core) return;
-    const travel = this.travelModeActive ? this.travelNearbyPoint : undefined;
-    const fix = travel ?? (this.locationConfirmed ? this.currentLocation : undefined);
-    const shared = fix && publicLocationPrecisionMeters(this.effectiveNearbyMode()) !== null;
-    const point = shared
-      ? {
-        latitude: fix.latitude,
-        longitude: fix.longitude,
-        ...(Number.isFinite(fix.accuracy) ? { accuracy: fix.accuracy } : {}),
-        source: (travel || usesSelfDefinedEncounterLocation() ? 'traveler' : 'gps') as 'gps' | 'traveler',
-      }
-      : null;
-    const key = JSON.stringify(point);
-    if (key === this.coreLocationKey) return;
-    this.coreLocationKey = key;
-    this.coreLocationWrite = core({ name: 'deviceGraph.setLocation', point })
-      .then(() => undefined)
-      .catch(() => { if (this.coreLocationKey === key) this.coreLocationKey = ''; });
-  }
+  private reportLocationToCore(): void { this.whereaboutsTracking?.report(); }
 
   /**
    * The live Nearby/Place roster is mutable projection state. Each person it shows also leaves a
@@ -2498,7 +2493,7 @@ export class IinPublicApp {
       .filter((peerId) => peerId && peerId !== me)
       .filter((peerId) => now - (this.graphEncounterRequestedAt.get(peerId) ?? -Infinity) >= NEARBY_REPEAT_WINDOW_MS);
     for (const peerId of due) this.graphEncounterRequestedAt.set(peerId, now);
-    const locationReady = this.coreLocationWrite;
+    const locationReady = this.whereaboutsTracking.waitForWrite();
     this.graphPresenceWrites = this.graphPresenceWrites.then(async () => {
       await locationReady;
       const kind = isPlaceRoomId(scopeId) ? 'place'
@@ -2532,7 +2527,7 @@ export class IinPublicApp {
     const now = Date.now();
     if (now - (this.graphPlaceVisitRequestedAt.get(placeId) ?? -Infinity) < NEARBY_REPEAT_WINDOW_MS) return;
     this.graphPlaceVisitRequestedAt.set(placeId, now);
-    const locationReady = this.coreLocationWrite;
+    const locationReady = this.whereaboutsTracking.waitForWrite();
     const placeName = this.getChatroomDisplayName(placeId);
     this.graphPresenceWrites = this.graphPresenceWrites.then(async () => {
       await locationReady;
@@ -5995,8 +5990,7 @@ export class IinPublicApp {
     this.coreChanges = connection.changes;
     this.offerBatcher = connection.offerBatcher;
     this.manyOfferBatcher = connection.manyOfferBatcher;
-    this.coreLocationKey = '';
-    this.reportLocationToCore();
+    this.whereaboutsTracking.useNodeHost(connection.host === 'app-node');
     // The chatbot and the Preferences dialog read the device graph (OPEN-106 step 2e v).
     const chatbotCore = this.coreRequest;
     setGraphChatbotSource(chatbotCore ? (request) => chatbotCore(request) : null);
@@ -7867,6 +7861,7 @@ export class IinPublicApp {
           if (pub) this.initNearbyOffline(String(pub));
         }
         await this.applyNearbyPrivacyMode(settings);
+        this.whereaboutsTracking.sync();
         this.syncNativeBackgroundAgent();
       },
       setMatchCollection: (enabled) => {
@@ -7876,6 +7871,10 @@ export class IinPublicApp {
         this.syncNativeBackgroundAgent();
       },
     });
+    this.uiManager.on('whereaboutsTrackingChanged', ({ enabled }: { enabled?: boolean }) => {
+      this.whereaboutsTracking.sync(enabled === true);
+    });
+    this.uiManager.on('eraseWhereaboutsPrecise', () => { void this.whereaboutsTracking.erasePrecise(); });
 
     registerConversationSessionHandlers({
       ui: this.uiManager,
@@ -8368,6 +8367,7 @@ export class IinPublicApp {
   public async manualCleanup(): Promise<void> {
     console.log('🧹 Manual cleanup called');
     this.deviceGraphRuntime.stop();
+    this.whereaboutsTracking.stop();
     this.stopNearbyV3();
     if (this.activeRoomsTimer) clearInterval(this.activeRoomsTimer);
     this.activeRoomsTimer = undefined;

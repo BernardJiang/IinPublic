@@ -17,7 +17,7 @@ import { MapTalkConnections, type MapTalkConnection } from './map-talk-connectio
 import { layoutMapUsers, selfMapPosition, type UserDotGroup } from './map-user-layout';
 import { hideTransientMapHint, showTransientMapHint } from './transient-map-hint';
 import { loadMapLibre } from './maplibre-loader';
-
+import { DailyTrackMapLayer, type MapDailyTrackSource } from './daily-track-map-layer';
 export { loadMapLibre };
 export { groupUserDots } from './map-user-layout';
 
@@ -53,7 +53,7 @@ type ChatroomMapOptions = {
   userLegendHintSession?: number;
   /** Tap a green dot (someone in my room): a brief profile card with Message and Profile. */
   roomMemberCard?: RoomMemberCardSource;
-  broadcastEvents?: readonly MapBroadcastEvent[];
+  broadcastEvents?: readonly MapBroadcastEvent[]; dailyTrack?: MapDailyTrackSource;
 };
 
 /** Brief profile shown on the map for a member of my room. */
@@ -173,7 +173,7 @@ type MapState = {
   userDotMarkers: MapLibreMarker[];
   userDotGroups?: UserDotGroup[];
   broadcastEffects?: MapBroadcastEffects;
-  talkConnections?: MapTalkConnections;
+  talkConnections?: MapTalkConnections; dailyTrackLayer: DailyTrackMapLayer;
   userDotTimer?: ReturnType<typeof setTimeout> | undefined;
   userDotRequest: number;
   /** Last dot query, reused for the same view for USER_DOT_REUSE_MS (the list re-renders often). */
@@ -203,8 +203,8 @@ const CLUSTER_LAYER_ID = 'iinpublic-chatroom-clusters';
 const ROOM_LAYER_ID = 'iinpublic-chatroom-points';
 const USER_DENSITY_SOURCE_ID = 'iinpublic-user-density';
 const USER_REGION_SOURCE_ID = 'iinpublic-user-region';
-
 const stateByContainer = new WeakMap<HTMLElement, MapState>();
+
 function directRoomLocation(room: ChatroomMapRoom): ChatroomMapLocation | undefined {
   return room.location ?? getChatroomMapLocation(room.id);
 }
@@ -745,7 +745,7 @@ function createMap(maplibre: MapLibre, options: ChatroomMapOptions): MapState {
     options,
     ready,
     userDotMarkers: [],
-    userDotRequest: 0,
+    userDotRequest: 0, dailyTrackLayer: new DailyTrackMapLayer(map, options.container),
     awaitingSelfCenter: false,
   };
   stateByContainer.set(options.container, state);
@@ -801,7 +801,7 @@ function createMap(maplibre: MapLibre, options: ChatroomMapOptions): MapState {
     map.addLayer({
       id: 'iinpublic-user-region-outline', type: 'line', source: USER_REGION_SOURCE_ID,
       paint: { 'line-color': '#2563eb', 'line-width': 2, 'line-dasharray': [3, 2] },
-    });
+    }); state.dailyTrackLayer.install();
     // Where the crowd is: the hub's anonymous headcount per cell, drawn as heat.
     map.addSource(USER_DENSITY_SOURCE_ID, { type: 'geojson', data: densityGeoJson([]) as never });
     map.addLayer({
@@ -1178,7 +1178,7 @@ export async function renderChatroomMap(options: ChatroomMapOptions): Promise<vo
     await state.ready;
     updateSource(state);
     focusCurrentRoom(state);
-    syncBroadcastEffects(state);
+    syncBroadcastEffects(state); void state.dailyTrackLayer.sync(state.options.dailyTrack, state.loaded);
     scheduleUserDots(maplibre, state, 0);
     requestAnimationFrame(() => state.map.resize());
   } catch {

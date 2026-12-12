@@ -32,6 +32,46 @@ describe('Settings → "Use my location"', () => {
   });
 });
 
+describe('Settings → daily whereabouts', () => {
+  it('is an explicit resident-device opt-in with a precise-history disclosure', () => {
+    document.body.innerHTML = renderLocationSection({
+      t: (key) => key,
+      connectivity: loadConnectivitySettings(),
+      hasGps: true,
+      traveler: false,
+      whereaboutsTracking: true,
+      encounterBlock: '',
+    });
+    expect(document.querySelector<HTMLInputElement>('[data-testid="settings-whereabouts-tracking"]')?.checked).toBe(true);
+    expect(document.querySelector('[data-testid="settings-whereabouts-erase"]')).not.toBeNull();
+    expect(document.body.textContent).toContain('whereaboutsTrackingHelp');
+  });
+
+  it('does not offer GPS history to a Traveler', () => {
+    document.body.innerHTML = renderLocationSection({
+      t: (key) => key,
+      connectivity: loadConnectivitySettings(),
+      hasGps: true,
+      traveler: true,
+      whereaboutsTracking: true,
+      encounterBlock: '',
+    });
+    expect(document.querySelector('[data-testid="settings-whereabouts-tracking"]')).toBeNull();
+  });
+
+  it('does not offer Node-owned precise history in a browser-only session', () => {
+    document.body.innerHTML = renderLocationSection({
+      t: (key) => key,
+      connectivity: loadConnectivitySettings(),
+      hasGps: true,
+      traveler: false,
+      whereaboutsAvailable: false,
+      encounterBlock: '',
+    });
+    expect(document.querySelector('[data-testid="settings-whereabouts-tracking"]')).toBeNull();
+  });
+});
+
 // 2026-10-17 (native-app/35 on a P30): location turned off after a session that saved a real fix.
 // The boot reused the saved fix, the denial was treated like a slow fix, and the phone stayed at
 // its old position with no "Use my location". A denial must be told apart from other failures.

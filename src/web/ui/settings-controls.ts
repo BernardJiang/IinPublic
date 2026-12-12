@@ -21,6 +21,7 @@ import {
   setDefaultTalkLanguagePreference,
   setKeepOldTalkOnEdit,
   setLocationAutoMatchConsent,
+  setWhereaboutsTrackingEnabled,
   setMatchCollectionEnabled,
   setUiLanguagePreference,
   type ColorScheme,
@@ -136,6 +137,14 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
     }
   };
   bindAppPermissionsSettings(deps.t);
+  document.getElementById('settings-whereabouts-tracking')?.addEventListener('change', (event) => {
+    const enabled = (event.currentTarget as HTMLInputElement).checked;
+    setWhereaboutsTrackingEnabled(enabled);
+    deps.emit('whereaboutsTrackingChanged', { enabled });
+  });
+  document.getElementById('settings-whereabouts-erase')?.addEventListener('click', () => {
+    if (confirm(deps.t('whereaboutsEraseConfirm'))) deps.emit('eraseWhereaboutsPrecise', undefined);
+  });
   document.getElementById('settings-use-my-location')?.addEventListener('click', () => {
     deps.emit('requestLocationPermission', undefined);
   });

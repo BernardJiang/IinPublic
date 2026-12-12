@@ -99,7 +99,7 @@ const OFFER_MANY_CONCURRENCY = 3;
  * sends `deviceGraph.setLocation` (memory only) before its start-up snapshots; ending the fresh
  * state there made every new user's start-up snapshots read an empty store for ~1.5 s (OPEN-121).
  */
-const LEAVES_STORE_UNTOUCHED = new Set<string>(['delivery.get', 'deviceGraph.setLocation']);
+const LEAVES_STORE_UNTOUCHED = new Set<string>(['delivery.get', 'deviceGraph.setLocation', 'deviceGraph.locationTrack']);
 
 /**
  * Also kept fresh, but only by a host that reports writes reaching storage by other paths
@@ -123,6 +123,7 @@ export function createCoreHandler(store: GraphStore, options: {
   // entry keeps only what the graph does not give back, and the body comes from the graph.
   // Where the device is, as the page reports it (REQ-GRAPH-42), unless the host has its own locator.
   const reportedLocation = createReportedLocation();
+  let pendingTrackPoint: Extract<CoreRequest, { name: 'deviceGraph.setLocation' }>['trackPoint'];
   const graph = deviceGraphGate(options.deviceGraph, async (appTalkId) => {
     const entry = await (myTalks ? myTalks.get(appTalkId) : collections.get('myTalks', appTalkId)) as { fullTalk?: Record<string, any> } | undefined;
     return entry?.fullTalk;
@@ -190,7 +191,10 @@ export function createCoreHandler(store: GraphStore, options: {
       // No durable work is pending in an empty store.
       if (watched && request.name === 'domain.pending') return [];
       // Any other request may write: storage holds something now.
-      if (!LEAVES_STORE_UNTOUCHED.has(request.name) && !(watched && LEAVES_WATCHED_STORE_UNTOUCHED.has(request.name))) fresh = false;
+      const locationTrackWrite = request.name === 'deviceGraph.setLocation'
+        && request.trackEnabled === true && request.trackPoint !== undefined;
+      if ((!LEAVES_STORE_UNTOUCHED.has(request.name) || locationTrackWrite)
+        && !(watched && LEAVES_WATCHED_STORE_UNTOUCHED.has(request.name))) fresh = false;
     }
     switch (request.name) {
       case 'core.capabilities':
@@ -234,7 +238,34 @@ export function createCoreHandler(store: GraphStore, options: {
         return graph.ownTalks ? { enabled: true, ...(await graph.ownTalks.status()), bodies: myTalks?.status() } : null;
       case 'deviceGraph.setLocation':
         reportedLocation.set(request.point);
-        return { ok: true };
+        pendingTrackPoint = request.trackEnabled === true ? request.trackPoint : undefined;
+        return {
+          ok: true,
+          ...(request.trackEnabled === true && request.trackPoint && graph.graph
+            ? { track: await graph.graph.locationTrack.record(request.trackPoint) }
+            : {}),
+        };
+      case 'deviceGraph.locationTrack': {
+        if (!graph.graph) return { points: [], complete: true };
+        const from = Number(request.from);
+        const to = Number(request.to);
+        if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 32 * 86_400_000) {
+          throw new Error('invalid location track range');
+        }
+        if (request.limit !== undefined && (!Number.isFinite(request.limit) || request.limit <= 0)) {
+          throw new Error('invalid location track limit');
+        }
+        return graph.graph.locationTrack.range(from, to, request.limit);
+      }
+      case 'deviceGraph.eraseLocationTrackPrecise': {
+        if (!graph.graph) return { erased: 0 };
+        const from = Number(request.from);
+        const to = Number(request.to);
+        if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 32 * 86_400_000) {
+          throw new Error('invalid location track erase range');
+        }
+        return { erased: await graph.graph.locationTrack.erasePrecise(from, to) };
+      }
       case 'deviceGraph.redact':
         // Erase the record's content (spec §31.13); the event and its hash stay.
         return graph.graph && nodeStore ? redactEvent(nodeStore, souls, request.eventId) : null;
@@ -416,6 +447,9 @@ export function createCoreHandler(store: GraphStore, options: {
       case 'graph.open': {
         if (!graph.host) throw new Error('this core has no graph links');
         const result = await graph.host.handle(request);
+        if (request.name === 'graph.identity' && pendingTrackPoint && graph.graph) {
+          await graph.graph.locationTrack.record(pendingTrackPoint);
+        }
         // An identity or a link can be what a waiting answer lacked (OPEN-96 a).
         void answerOutbox.resend();
         return result;

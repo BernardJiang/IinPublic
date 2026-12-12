@@ -35,6 +35,9 @@ export function renderLocationSection(input: {
   connectivity: ConnectivitySettings;
   hasGps: boolean;
   traveler: boolean;
+  whereaboutsTracking?: boolean;
+  /** Precise history is owned by the packaged app's embedded Node core, never a web worker. */
+  whereaboutsAvailable?: boolean;
   /** A GPS device whose fix was denied or never came (OPEN-54): offer to ask the OS again. */
   gpsFixUnavailable?: boolean;
   encounterBlock: string;
@@ -68,7 +71,14 @@ export function renderLocationSection(input: {
         <small style="${help}">${t('locationAreaHelp')}</small>
       </label>
     </div>`;
-  return `${useMine}${source}${traveler ? input.encounterBlock : ''}${area}${traveler ? '' : renderQuietPlaces(t, loadQuietSettings())}`;
+  const whereabouts = traveler || input.whereaboutsAvailable === false ? '' : `<div style="${card}" data-testid="settings-whereabouts-track-card">
+      <label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;">
+        <input type="checkbox" id="settings-whereabouts-tracking" data-testid="settings-whereabouts-tracking" ${input.whereaboutsTracking ? 'checked' : ''}>
+        <span><strong>${t('whereaboutsTrackingTitle')}</strong><br><small style="${help}">${t('whereaboutsTrackingHelp')}</small></span>
+      </label>
+      <button type="button" class="btn btn-secondary" id="settings-whereabouts-erase" data-testid="settings-whereabouts-erase" style="margin-top:10px;">${t('whereaboutsErase')}</button>
+    </div>`;
+  return `${useMine}${source}${traveler ? input.encounterBlock : ''}${area}${whereabouts}${traveler ? '' : renderQuietPlaces(t, loadQuietSettings())}`;
 }
 
 function renderQuietPlaces(t: T, quiet: QuietSettings): string {
