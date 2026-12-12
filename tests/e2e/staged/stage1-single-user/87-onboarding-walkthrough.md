@@ -22,6 +22,8 @@ covers: SPEC-12.4, SPEC-13.2
 
 - The automatic experience is the straightforward introduction slide deck.
 - “Say it once. Let your digital you repeat it.” is the first slide's main promise.
+- The Chatrooms slide says public Talks are shared automatically and does not refer to the removed
+  Broadcast button.
 - The close icon is the only early exit; Back and Next provide unambiguous navigation.
 - After the tour the user lands on Talks: starter interest tags first, then seven ordinary incoming
   Talks from four removable demo contacts.

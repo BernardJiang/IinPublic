@@ -56,8 +56,8 @@ const STEPS: WalkthroughStep[] = [
     bodyKey: 'walkthroughChatroomsBody',
     bodyFallback: 'Join a room by location or topic and meet people nearby.',
     points: [
-      { icon: '📣', key: 'walkthroughChatroomsBroadcast', fallback: 'Broadcast your Talks to people in the room.' },
-      { icon: '📥', key: 'walkthroughChatroomsReceive', fallback: "Receive others' Talks from the room." },
+      { icon: '📤', key: 'walkthroughChatroomsShare', fallback: 'Public Talks are shared automatically with people in the room.' },
+      { icon: '📥', key: 'walkthroughChatroomsReceive', fallback: "Receive others' public Talks from the room." },
     ],
   },
   {
