@@ -64,7 +64,7 @@ import type { ActiveRoomScope } from '../../shared/active-exchange-room';
 import { CONFIG } from '../../shared/config';
 import { TechSupportMessageStore, type TechSupportStoredMessage } from '../services/techsupport-message-store';
 import type { TechSupportDurableStore } from '../services/techsupport-durable-store';
-import { BoundedNonceCache, P2PAbuseDefenseContext } from '../../shared/p2p-abuse-defense';
+import { BoundedNonceCache, P2PAbuseDefenseContext, SIGNED_FRAME_NONCE_LIFETIME_MS } from '../../shared/p2p-abuse-defense';
 import {
   DELEGATE_GRANTS_ROOT,
   DELEGATE_REVOCATIONS_ROOT,
@@ -255,9 +255,9 @@ export function registerSystemRoutes(
   let nearbyAttestor: NearbyAttestor | null = null;
   const getNearbyAttestor = () => (nearbyAttestor ??= new NearbyAttestor());
   const peerAckInbox = new Map<string, PeerAckMessage[]>();
-  const peerAckNonces = new BoundedNonceCache();
-  const relayNonces = new BoundedNonceCache();
-  const signalingNonces = new BoundedNonceCache();
+  const peerAckNonces = new BoundedNonceCache(10_000, SIGNED_FRAME_NONCE_LIFETIME_MS);
+  const relayNonces = new BoundedNonceCache(10_000, SIGNED_FRAME_NONCE_LIFETIME_MS);
+  const signalingNonces = new BoundedNonceCache(10_000, SIGNED_FRAME_NONCE_LIFETIME_MS);
   // P2P-V: shared abuse-defense context for all relay POST routes.
   // When no explicit config is injected, allow env overrides so parallel E2E runs
   // (many browsers × ICE/signaling POSTs per minute sharing one per-peer budget)
@@ -1226,7 +1226,7 @@ export function registerSystemRoutes(
         .catch((error) => res.status(500).json({ error: (error as Error).message }));
     });
 
-    // A full heap snapshot written next to the system temp files (loopback-only): two of them, minutes
+    // A full heap snapshot written to the data folder or system temp files (loopback-only): two of them, minutes
     // apart on an idle node, show by constructor what is kept (OPEN-125).
     app.get('/api/debug/heap-snapshot', async (req, res) => {
       const remoteAddress = String(req.socket.remoteAddress || '');
@@ -1242,8 +1242,15 @@ export function registerSystemRoutes(
       const path = require('path') as typeof import('path');
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const os = require('os') as typeof import('os');
-      const file = v8.writeHeapSnapshot(path.join(os.tmpdir(), `iinpublic-heap-${process.pid}-${label}.heapsnapshot`));
-      res.json({ file, heapUsed: process.memoryUsage().heapUsed });
+      // On Android `os.tmpdir()` is `/tmp`, which does not exist: the phone node writes in its data
+      // folder. A failed write is answered, never thrown (it took the whole node down, 2026-12-10).
+      const dir = process.env.IINPUBLIC_DATA_DIR || os.tmpdir();
+      try {
+        const file = v8.writeHeapSnapshot(path.join(dir, `iinpublic-heap-${process.pid}-${label}.heapsnapshot`));
+        res.json({ file, heapUsed: process.memoryUsage().heapUsed });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      }
     });
 
     // What Gun keeps in memory, by record shape (loopback-only): Gun never forgets a record, so a

@@ -18,6 +18,7 @@ import { CONFIG } from '../../shared/config';
 import { installTransientSignalStoreFilter } from '../services/transient-signal-store-filter';
 import { installGunWireCounter, requestCounter } from '../services/runtime-profiler';
 import { startSignalSweep } from '../services/gun-signal-sweep';
+import { startColdRecordSweep } from '../services/gun-cold-record-sweep';
 import { installGunConsoleGuard } from './gun-console-guard';
 import { installGunListenerRelease } from '../../shared/gun-listener-release';
 
@@ -365,6 +366,9 @@ export function attachGun(server: HttpServer): any {
   });
   // Expired WebRTC signaling frames leave Gun's memory (they piled up for good: OOM on phones).
   startSignalSweep(gun, (message) => logger.info(message));
+  // On-device nodes: write-once device-graph events stay on disk but leave Gun's memory once cold
+  // (encounters every 15 min with each nearby person grew the heap all night — OPEN-125).
+  if (embedded.enabled) startColdRecordSweep(gun, (message) => logger.info(message));
   logger.info(
     {
       radisk: embedded.enabled ? true : !isolatedGun,
