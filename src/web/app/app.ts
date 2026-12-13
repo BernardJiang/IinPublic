@@ -8198,7 +8198,11 @@ export class IinPublicApp {
       const newLocation = nextLocation || (encounter ? encounterLocationCoordinate(encounter) : gpsFix!);
       this.currentLocation = newLocation;
       this.locationConfirmed = true;
-      this.reportLocationToCore();
+      this.uiManager.setCurrentLocation(newLocation);
+      // The map's star and cell box and my Nearby card follow the new fix at once (this reports the
+      // location to the core too). Without it the card moved and the map kept the first fix:
+      // neighbours were drawn nowhere near me (spec 39, 2026-12-12).
+      this.refreshNearbyPoint();
 
       if (this.currentUser) {
         await this.userService.updateUserLocation(this.currentUser.id, this.publicHomeLocation());
