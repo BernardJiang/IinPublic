@@ -1,6 +1,6 @@
 # IinPublic TODO
 
-Last reviewed 2026-12-12. Historical status and evidence retain their original dates.
+Last reviewed 2026-12-13. Historical status and evidence retain their original dates.
 
 This is the maintenance, bug-fix and architecture list. The other two current lists are
 [owner actions](OWNER-TODO.md) and [new and deferred features](FEATURE-TODO.md). Completed
@@ -47,6 +47,11 @@ Verify the packaged app, delivery, resource use and upgrades before the next clo
 
 ## Release plan
 
+Current scope is the Android app and web build. Windows and macOS builds and
+their native qualification are deferred. The Android sweep builds a desktop app
+only when explicitly run with `IINPUBLIC_ANDROID_SWEEP_DESKTOP=1`.
+Its Android exchanges with Chromium, WebKit and Firefox run in the default sweep.
+
 Suggested order and acceptance criteria for the website and Android. Record each result with
 commit, version, build type, test environment, skips and links to reports. Keep test identities
 and precise locations out of shared logs.
@@ -64,7 +69,7 @@ and precise locations out of shared logs.
   On a disposable test profile, erase while the hub is paused. Verify the old identity
   stays gone after a service restart and the new identity can reconnect on an allowed
   network. Exercise OS-keystore failure and retry on a packaged build.
-- [ ] **Browser and desktop journeys.** Extend the Dec 12 browser checks to the macOS app,
+- [ ] **Browser and Android journeys.** Extend the Dec 12 browser and Android checks to
   file transfers and an older peer. Verify delivery at the receiver and no send to a
   blocked or unintended recipient. Force-close a sender during a burst, then reopen it.
   Check that retries keep the original IDs, each message appears once at the receiver,
@@ -81,11 +86,13 @@ and precise locations out of shared logs.
   journeys. The Node 24.23.0 ARM64 debug APK passed the 16 KB alignment check. The first sweep used
   an older local Node library, so keep the two rounds separate when comparing results.
   The mismatch and block journeys timed out before the first Talk arrived on both builds.
-  On Node 24, the unattended answer timed out with the Activity closed, and the unattended
-  match-and-share case stopped at Talk registration. The mixed-version test still waits for
-  manifest acceptance in the WebView. Move its probe to the Node-owned peer host and rerun it.
-  The short LAN measurement also missed a Talk sent after five minutes in the background.
-  Local evidence is in `test-logs/android-frd-ph1-20261212/summary.md`.
+  The follow-up passed unattended answer, attachment sharing, and actionable alerts during
+  forced idle on both phones. Both Android mismatch and block attempts still timed
+  out before the first Talk appeared. The same journeys pass on host-simulated phone nodes.
+  The mixed-version fixture verifies that the Node-owned checkpoint survives a restart.
+  Re-establishing the peer link and exchanging another Talk after restart still needs verification.
+  A short LAN measurement also missed a Talk sent after five minutes in the background.
+  See the [Activity handoff results](completed.md#android-node-activity).
 - [ ] **Memory and idle cost (OPEN-125, OPEN-124).** Five phones survived 6.3 hours, but heap
   grew from 58 to 73–85 MB. Repeat spec 39 after the same Talk load. Take two heap snapshots an
   hour apart before teardown. Require no crashes and a stable post-GC trend after warm-up.
@@ -240,8 +247,13 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     **D10 tests (2026-12-09):** phone-path 30 (chatbot off: the node keeps the Talk, no answer, the
     reopened app has it); the unattended journey checks the kept question is in the reopened app and
     the waiting count drops to 0.
-    **Open:** the storage stall's size on phones after the two load fixes; reopen → conversation is
-    ~18 s (P30), ~48 s cold on the FRD; the waiting-question alert on a real phone.
+    **2026-12-12:** Android forwards Activity resume and pause independently of the WebView.
+    The peer host takes arriving Talks while hidden and leaves the GUI events queued for
+    reopening. Browser attendance still follows polling.
+    **Open:** move outgoing catch-up for eligible new peers from the WebView to the Node host.
+    Share the existing broadcast and audience rules, use the durable exchange ledger, and
+    verify blocks and scope changes on both hosts. Measure the remaining storage stalls and
+    cold reopen on slower phones.
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
     auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must
     not generate that alert. Recognized auto-answered legacy Talks, responses and discarded/blocked
@@ -252,7 +264,10 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     (`GET /api/peer/waiting`, loopback, counts only; cleared when a window is back); Android's
     watcher asks every minute while the app is not in front and posts "A question needs your
     answer" once per new one (`MailboxWatcherTest`, phone-path 27). Answered, declined and duplicate
-    Talks do not count. Not on a phone yet.
+    Talks do not count. **2026-12-12:** the Honor retained a question in Node during forced
+    Doze but did not post the alarm-driven alert. Android now also opens an authenticated
+    loopback wait so Node can wake the watcher when it keeps a question. The new path
+    passed on Honor FRD and PH-1 during forced idle. Verify recovery after a process restart.
   - [ ] Implement and qualify the service-owned IPFS/Helia lifecycle and attachment availability
     in the background, retaining lazy initialization when no content work or availability needs it.
     Respect encryption, pinning, retraction and best-effort peer availability rules in §25.4.

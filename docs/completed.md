@@ -1,6 +1,28 @@
 # IinPublic Completed Work
 
-Last updated 2026-12-12
+Last updated 2026-12-13
+
+<a id="android-node-activity"></a>
+## 2026-12-13 — Android Activity handoff and Nearby shutdown
+
+- The embedded peer host receives Android Activity visibility independently of the WebView.
+  It processes arriving Talks while the app is hidden and keeps GUI events for reopening.
+  The Android watcher waits for changes to Node's question count through an authenticated
+  loopback request and keeps the alarm fallback.
+- On the Honor FRD and PH-1, the Activity-closed answer journey reached a match in
+  16.9 seconds. In the attachment journey, the closed app shared the file once,
+  12.1 seconds after the answer. Both phones also posted the waiting-question alert while
+  forced idle and showed the Talk on waking.
+- Added a generation check to Nearby scheduling. An in-flight timer can finish
+  after a device erase without reading the retired peer host's settings or scheduling another
+  tick. A regression test reproduces the stop between timer dispatch and completion.
+- The production web smoke passed five cases. The Chromium and WebKit matrix passed
+  all six enabled cases. The Node 24.23.0 ARM64 debug APK passed 16 KB alignment and
+  installed on both phones. Android and its three browser peers can run the directional
+  Talk test independently of the packaged desktop app.
+- The reopened page retries queued graph Talk intake while its room is starting, then applies
+  the normal room and audience checks. The browser-driven regression now shows the unanswered
+  question after reopening and preserves the automatic answer across a Node restart.
 
 <a id="device-core-hosts"></a>
 ## 2026-12-12 — Shared device core and erase recovery

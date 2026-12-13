@@ -38,12 +38,12 @@ async function sameRoomAndVisible(alice: TestActor, bob: TestActor): Promise<{ a
   return { aliceId, bobId, roomId: await currentRoomId(alice.page) };
 }
 
-async function broadcastTalk(page: Page, title: string): Promise<void> {
+async function broadcastTalk(page: Page, title: string, minSent = 1): Promise<void> {
   await createSimpleFlowTalk(page, title, MATCH, MISMATCH, { isPublic: false });
   await goToChatrooms(page);
   await openCurrentRoom(page);
   try {
-    await clickBroadcastUntilBulkAck(page, { minSent: 0 });
+    await clickBroadcastUntilBulkAck(page, { minSent });
   } catch (error) {
     const state = await page.evaluate(() => {
       const visible = (selector: string) => {
@@ -182,7 +182,7 @@ export async function blockJourney(alice: TestActor, bob: TestActor): Promise<vo
 
   // Alice broadcasts again; nothing reaches Bob.
   const after = `After block ${Date.now()}`;
-  await broadcastTalk(alice.page, after);
+  await broadcastTalk(alice.page, after, 0);
   await bob.page.waitForTimeout(15_000);
   expect(await localIncomingClustersIncludeTitle(bob.page, after)).toBe(false);
 

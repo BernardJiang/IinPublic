@@ -14,6 +14,7 @@ const apkPath = path.join(root, 'android', 'app', 'build', 'outputs', 'apk', 'de
 const playwright = path.join(root, 'node_modules', '.bin', 'playwright');
 const nativeConfig = 'tests/e2e/native-app/playwright.config.ts';
 const planOnly = process.argv.includes('--plan');
+const includeDesktop = process.env.IINPUBLIC_ANDROID_SWEEP_DESKTOP === '1';
 const configured = JSON.parse(fs.readFileSync(configPath, 'utf8')).android || [];
 const failures = [];
 const omissions = [];
@@ -239,14 +240,16 @@ try {
     if (!latestInstalled) {
       omissions.push('all current-version gates (latest APK was not installed on every selected phone)');
     } else {
-      // Native specs 06/10/11 launch the packaged macOS app. Build it from the same current web
+      // Native specs 06/10 and the optional desktop leg of 11 use the packaged macOS app. Build it from the same current web
       // tree as the just-installed APK; otherwise a months-old app bundle can make a phone gate
       // look like a protocol regression. The launcher also verifies build-id + content checksums.
-      const desktopBuildReady = runStep('build current macOS test bundle', 'npm', [
+      const desktopBuildReady = includeDesktop && runStep('build current macOS test bundle', 'npm', [
         'run', 'desktop:dist:dir',
       ]);
       if (!desktopBuildReady) {
-        omissions.push('desktop/phone gates 06/10/11 (current macOS test bundle build failed)');
+        omissions.push(includeDesktop
+          ? 'desktop/phone gates 06/10 and the desktop leg of 11 (current macOS test bundle build failed)'
+          : 'desktop/phone gates 06/10, the desktop leg of 11 and TechSupport delegate gate 09 (desktop deferred)');
       }
 
       // The one-phone gates and X3 each need a single phone, so they run at once on different
@@ -268,6 +271,7 @@ try {
         E2E_REAL_ANDROID_TALK_COMMIT: '1',
         E2E_REAL_ANDROID_DESKTOP_DEVICE_SYNC: '1',
         E2E_REAL_ANDROID_DIRECTIONAL_PAIRS: '1',
+        IINPUBLIC_ANDROID_SWEEP_DESKTOP: desktopBuildReady ? '1' : '0',
         E2E_REAL_ANDROID_LIFECYCLE: '1',
         E2E_REAL_ANDROID_CAMERA: '1',
         E2E_REAL_ANDROID_LOCATION: '1',
@@ -287,13 +291,13 @@ try {
         },
       });
       await runSteps([
-        nativeStep(`one-phone app, Talk, and desktop/browser gates on ${first}`, [
+        nativeStep(`one-phone app and Talk gates on ${first}`, [
           'tests/e2e/native-app/05-android-device-boots.spec.ts',
           'tests/e2e/native-app/07-android-authoritative-talk-commit.spec.ts',
           ...(desktopBuildReady ? [
             'tests/e2e/native-app/10-android-macmini-device-sync-conversation-merge.spec.ts',
-            'tests/e2e/native-app/11-android-cross-engine-directional-pairs.spec.ts',
           ] : []),
+          'tests/e2e/native-app/11-android-cross-engine-directional-pairs.spec.ts',
         ], oneEnv(first, 9078)),
         nativeStep(`one-phone lifecycle, custody, camera, and location gates on ${oneLaneB}`, [
           'tests/e2e/native-app/12-android-lifecycle-and-network-resilience.spec.ts',
@@ -330,7 +334,7 @@ try {
 
       // TechSupport gates sign as the real TechSupport identity; without its keys in .env.local
       // they would only skip, so say so in the summary instead of running them.
-      if (process.env.TECHSUPPORT_SEA_PAIR_JSON?.trim()) {
+      if (desktopBuildReady && process.env.TECHSUPPORT_SEA_PAIR_JSON?.trim()) {
         // 08's desktop operator signs in with the root TechSupport key, which production web
         // bundles have refused since 2026-09-21 (OPEN-27: use a delegated operator). 09 answers a
         // phone asker through a delegate, the production route, so it stands in for 08.
@@ -353,7 +357,7 @@ try {
           await runSteps(twoPhoneSteps);
           twoPhoneSteps.splice(0, 1, delegateStep);
         }
-      } else {
+      } else if (desktopBuildReady) {
         omissions.push('TechSupport answer and delegate gates 08/09 (TECHSUPPORT_SEA_PAIR_JSON not set in .env.local)');
       }
       await runSteps(twoPhoneSteps);
