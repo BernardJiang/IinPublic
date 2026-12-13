@@ -363,6 +363,15 @@ describe('DmHost: the node owns the DM links, the window is its client', () => {
     expect(bob.service.state().running).toBe(true);
   });
 
+  it('with both network switches on, the node does not read the network interfaces (OPEN-124: every 2 s)', async () => {
+    let reads = 0;
+    const dave = await device('dave-reads', memoryPubSub(), memoryContent(), { network: () => { reads += 1; return 'wifi'; }, networks: { cellular: true, wifi: true } });
+    await dave.service.takeUnattended();
+    await dave.service.takeUnattended();
+    expect(reads).toBe(0);
+    expect(dave.service.state().running).toBe(true);
+  });
+
   it('a node on mobile data with Mobile data switched off stops using the network, even with the app open, and resumes on Wi-Fi', async () => {
     let on: 'wifi' | 'cellular' = 'cellular';
     const network: boolean[] = [];

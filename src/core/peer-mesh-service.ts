@@ -240,7 +240,11 @@ export class PeerMeshService {
   private readonly forwardingPolicy: MeshForwardingPolicy;
   private protocolManifestController: ProtocolManifestController | undefined;
   /** Nearby v3: peers a link must open to now, until the given time. */
-  private readonly pinnedPeers = new Map<string, { pub: string; until: number }>();
+  /**
+   * `ownUntil`: until when a reason of mine (a swap, a send) keeps the pin. Past it, only the other
+   * person's knock holds it: the link is theirs to keep, so when it ends it is not reopened here.
+   */
+  private readonly pinnedPeers = new Map<string, { pub: string; until: number; ownUntil: number }>();
   private readonly gossipWaiters = new Map<string, (message: Record<string, unknown>) => void>();
   /** The current room is a personal list (Nearby v3) rather than a shared room. */
   private personalMode = false;
@@ -449,7 +453,11 @@ export class PeerMeshService {
     }
     const until = (this.opts.now?.() ?? Date.now()) + Math.max(0, ttlMs);
     const existing = this.pinnedPeers.get(userId);
-    this.pinnedPeers.set(userId, { pub, until: Math.max(until, existing?.until ?? 0) });
+    this.pinnedPeers.set(userId, {
+      pub,
+      until: Math.max(until, existing?.until ?? 0),
+      ownUntil: Math.max(options.fromKnock ? 0 : until, existing?.ownUntil ?? 0),
+    });
     this.knownPeerPubs.set(userId, pub);
     if (!this.currentRoomId) return;
     void this.reconcileNeighbors().then(() => this.scheduleReconcile()).catch(() => undefined);
@@ -458,6 +466,14 @@ export class PeerMeshService {
   unpinPeer(userId: string): void {
     if (!this.pinnedPeers.delete(userId) || !this.currentRoomId) return;
     void this.reconcileNeighbors().catch(() => undefined);
+  }
+
+  /** The link is kept only for the other person's knock: no reason of mine, nothing I owe them. */
+  private onlyTheirKnockHolds(userId: string): boolean {
+    const pin = this.pinnedPeers.get(userId);
+    if (!pin) return false;
+    const nowMs = this.opts.now?.() ?? Date.now();
+    return pin.ownUntil <= nowMs && !this.graphOwed.has(userId) && (this.warmUntil.get(userId) ?? 0) <= nowMs;
   }
 
   isPinned(userId: string): boolean {
@@ -700,7 +716,14 @@ export class PeerMeshService {
     await Promise.all(candidates.map(async ({ member, pub }) => {
       const existing = this.neighbors.get(member.userId);
       if (existing) {
-        if (!isNeighborLive(existing)) this.connectNeighbor(existing);
+        if (isNeighborLive(existing)) return;
+        if (this.isPersonal() && existing.wasLive && !existing.connecting && this.onlyTheirKnockHolds(member.userId)) {
+          // The link they knocked for is down: theirs to reopen (see the failure branch below).
+          this.pinnedPeers.delete(member.userId);
+          this.dropNeighbor(member.userId);
+          return;
+        }
+        this.connectNeighbor(existing);
         return;
       }
       if (this.currentRoomId !== roomId || !wanted.has(member.userId)) return;
@@ -862,6 +885,13 @@ export class PeerMeshService {
           // Still waiting for the other side to answer our knock, or they just knocked us and are
           // opening their side: not a failure.
           this.knockIfPersonal(neighbor);
+        } else if (this.isPersonal() && this.neighbors.get(neighbor.userId) === neighbor && this.onlyTheirKnockHolds(neighbor.userId)) {
+          // They knocked, the link served them, and they closed it. Reopening it here and knocking
+          // back pinned them in turn, and the two phones redialled each other every minute for good
+          // (three idle phones: ~10 offers a minute per pair, OPEN-124). If they need it, they knock.
+          this.pinnedPeers.delete(neighbor.userId);
+          this.dropNeighbor(neighbor.userId);
+          console.info(`[mesh] ${neighbor.userId.slice(0, 8)} closed the link they asked for: not reopened`);
         } else if (this.isPersonal() && this.neighbors.get(neighbor.userId) === neighbor) {
           const failures = (this.connectFailures.get(neighbor.userId) ?? 0) + 1;
           this.connectFailures.set(neighbor.userId, failures);

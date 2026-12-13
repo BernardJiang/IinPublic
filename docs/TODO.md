@@ -199,6 +199,20 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   4,691 s CPU = 20 % of a core (1.0.351: 33 %), C10 (screen off) 2,526 s = 11 % (1.0.351: 28 %);
   Wi-Fi ~250 MB in and 97–128 MB out per phone (1.0.351: ~2 GB each way over 9 h), mesh ~5 MB. Still
   well above an idle target; the P30's CPU reading (~3 s) is wrong on Android 10. Next as above.
+  **2026-12-13, per thread (spec 39 now reads `/proc/<pid>/task/*/stat` over the idle window):**
+  the node was ~75 % of the app's CPU (M10/P30/C10 node 10.3/9.4/11.1 % of a core, WebView 2–5 %,
+  renderer 1.7–4.4 %), and its work was `p2p-signal` traffic: one idle pair sent 106 frames a minute
+  (11 offers, 10 answers, 7 restarts; runtime window `signalChannels`, debug log tail
+  `GET /api/debug/log-tail`). **Fixed (1.0.366):** a swap's link, closed by the swapper at 45 s,
+  was redialled by the receiver, still pinned 60 s by the swapper's knock; the empty attempt timed
+  out, counted as a failure and knocked back, pinning the swapper in turn, every ~56 s for good. A
+  link only the other person's knock holds is now let go when it ends (`onlyTheirKnockHolds`).
+  Also: the node read the network interfaces every 2 s with no network switch off. **10-min idle
+  after:** app 17.5/11.5/10.9 → 11.2/7.5/7.7 % of a core, node thread 8.1/5.5/5.5 → 4.3/3.2/3.6 %.
+  Left: (a) the hub forwards every `p2p-signal` get to every phone (all three phones see the same
+  113–345 gets a minute, each read from disk) — a hub routing change; (b) both sides of a pair
+  swap with each other independently, and each connect opens a second, replaced attempt; (c) the
+  WebView (map redraws, status polling) ~3–5 %.
 
 - [ ] **OPEN-126 — Two phones on mobile data connect slowly or not at all (2026-12-09).** Since D10
   the node (werift) makes the links. native-app/29 with both P30 and PH-1 on AT&T data: first Talk
