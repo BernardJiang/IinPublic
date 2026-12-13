@@ -385,8 +385,14 @@ export function createChatroomShellController(deps: ChatroomShellControllerDeps)
   };
 
   /** The room list from the hub; re-render whichever chatroom view is showing. */
+  let activeRoomsSignature = '';
   const setActiveRooms = (view: NonNullable<ChatroomsViewDeps['activeRooms']>): void => {
     activeRooms = view;
+    // The list is fetched every 20 s and rarely changes: redrawing it (and the map) each time cost an
+    // idle phone a full list and map render every 20 s (OPEN-124).
+    const signature = JSON.stringify(view);
+    if (signature === activeRoomsSignature) return;
+    activeRoomsSignature = signature;
     renderChatroomList();
   };
 

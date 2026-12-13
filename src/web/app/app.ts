@@ -2392,7 +2392,8 @@ export class IinPublicApp {
   /** Room list: every Place with ≥ 1 person, refreshed every 20 s and on demand. */
   private startActiveRooms(): void {
     if (this.activeRoomsTimer) return;
-    this.activeRoomsTimer = setInterval(() => { void this.refreshActiveRooms(); }, 20_000);
+    // Nobody reads the list while the app is hidden (screen off): ask every 2 min then (OPEN-124).
+    this.activeRoomsTimer = setInterval(throttleWhileHidden(() => { void this.refreshActiveRooms(); }, 120_000), 20_000);
     // Coalesce bursts of roster changes.
     this.uiManager.on('activeRoomsRefresh', () => {
       if (this.activeRoomsRefreshTimer) clearTimeout(this.activeRoomsRefreshTimer);
