@@ -40,7 +40,7 @@ import { quietStateFor, type QuietState } from '../../shared/quiet-places';
 import { LOCATION_FOLLOW_MS, movedEnough, shouldFollowGps } from '../../shared/location-follow';
 import { setCachedLocation } from '../services/location-cache';
 import { boundsContain, type MapBounds } from '../../shared/map-dots';
-import { publicLocationFor, publicLocationWithHysteresis, snapPublicLocation, publicLocationPrecisionMeters, type PublicLocation } from '../../shared/public-location';
+import { publicLocationWithHysteresis, snapPublicLocation, publicLocationPrecisionMeters, type PublicLocation } from '../../shared/public-location';
 import { isNearbyAudienceCandidate } from '../../shared/nearby-v3-audience';
 import { getAnsweredTalkId } from '../ui/answered-talks';
 import { setGraphChatbotSource } from '../ui/graph-chatbot';
@@ -2303,7 +2303,8 @@ export class IinPublicApp {
         readDeviceLocation(),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error('no fresh fix in time')), BROADCAST_FIX_WAIT_MS)),
       ]).catch((error) => { if (confirmed) return confirmed; throw error; });
-      const point = publicLocationFor(fix, this.effectiveNearbyMode());
+      // The same square the map and Nearby show (a fuzzy fix keeps it), not a raw re-snap.
+      const point = publicLocationWithHysteresis(fix, this.effectiveNearbyMode(), this.lastPublicHomeLocation);
       return point ? { source: 'gps', point } : { source: 'unavailable' };
     } catch {
       return { source: 'unavailable' };
