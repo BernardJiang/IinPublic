@@ -6360,19 +6360,12 @@ export class IinPublicApp {
       talk = trimmed.filtered as Record<string, any>;
     }
     const appTalkId = event.talkId;
-    // Nearby receiving limit: Talks from strangers beyond the per-minute budget are not shown.
-    const contacts = this.currentUser?.knownPeople;
     // A Talk my intake refuses is declined to its author (their record of passing it to me goes,
     // so it can come again once my filters or my age verification allow it).
     const decline = () => {
       void this.coreRequest?.({ name: 'graph.declineArrival', talkId: event.talkId, from: event.from })
         .catch((error) => console.warn(`[intake] decline of ${event.talkId} to ${event.from.slice(0, 8)} failed: the author still counts it sent`, error));
     };
-    if (!(Array.isArray(contacts) && contacts.some((known) => known?.userId === event.from)) && !this.incomingTalkBudget.tryAdmitFrom(event.from, Date.now())) {
-      console.warn(`[intake] receiving limit full: declined ${event.talkId} from ${event.from}`);
-      decline();
-      return;
-    }
     const authorName = String(context.authorName || talk.authorName || 'Unknown');
     const payload = {
       roomId: typeof context.roomId === 'string' ? context.roomId : '',
@@ -6392,11 +6385,28 @@ export class IinPublicApp {
     const diag = this.meshAnnounceDiagnostics;
     if (!diag.received.some((r) => r.talkId === appTalkId && r.authorId === event.from)) diag.received.push({ talkId: appTalkId, authorId: event.from });
     const omit = Array.isArray(context.omit) ? context.omit.map(String) : [];
-    const take = () => this.handleMeshTalkBody(payload, { graphArrival: { omit } }).then((accepted) => {
+    let admitted = false;
+    const take = async () => {
+      // A restarted WebView can receive Node's queued graph events before room activation.
+      // Wait for room setup before deciding the arrival under the normal room and intake rules.
+      const active = this.activeExchangeRoomController?.getActiveRoom();
+      const roomId = this.chatroomService.getCurrentChatroomId?.() || this.currentChatroomId;
+      if (payload.roomId && (!active || active.exchangeState === 'starting') && (!roomId || roomId === payload.roomId)) {
+        throw new Error('room exchange is still starting');
+      }
+      if (!admitted) {
+        const known = this.currentUser?.knownPeople?.some((contact) => contact.userId === event.from);
+        if (!known && !this.incomingTalkBudget.tryAdmitFrom(event.from, Date.now())) {
+          decline();
+          return;
+        }
+        admitted = true;
+      }
+      const accepted = await this.handleMeshTalkBody(payload, { graphArrival: { omit } });
       if (accepted) return;
       console.info(`[intake] not accepted: declined ${event.talkId} from ${event.from.slice(0, 8)}`);
       decline();
-    });
+    };
     // A storage stall must not lose the arrival: its intake is tried again (src/core/arrival-retry.ts).
     take().catch((error) => { console.warn('[graph-link] incoming Talk failed:', error); this.arrivalRetry.later(`${event.from}|${event.talkId}`, take); });
   }
