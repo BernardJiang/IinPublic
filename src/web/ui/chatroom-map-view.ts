@@ -188,6 +188,8 @@ type MapState = {
   framedList?: string | undefined;
   /** The user panned or zoomed by hand since the last fit: the view no longer refits on its own. */
   movedByHand?: boolean;
+  /** My public cell when the view was last fitted: entering another cell refits it. */
+  framedCell?: string | undefined;
   /** Zoom that fits my current room; "center on me" returns to it. */
   roomZoom?: number | undefined;
   /**
@@ -628,6 +630,7 @@ function fitToList(state: MapState): boolean {
   state.options.container.dataset.mapFitPoints = String(points.length);
   state.framedList = listSignature(state);
   state.framedSelf = self ? [self.longitude, self.latitude] : state.framedSelf;
+  state.framedCell = cellKey(state);
   delete state.options.container.dataset.mapWorldView;
   const cell = dots?.selfPoint ? publicLocationBounds(dots.selfPoint) : undefined;
   if (cell && self) {
@@ -685,6 +688,11 @@ function centerOnSelf(state: MapState): void {
 /** A move this far takes me out of my public cell: GPS jitter stays well under it. */
 const REFRAME_AFTER_MOVE_METERS = 1_000;
 
+function cellKey(state: MapState): string | undefined {
+  const cell = state.options.userDots?.selfPoint;
+  return cell ? `${cell.latitude},${cell.longitude},${cell.precisionMeters}` : undefined;
+}
+
 function metersBetween(a: [number, number], b: [number, number]): number {
   const dLat = b[1] - a[1];
   const dLng = (b[0] - a[0]) * Math.cos(((a[1] + b[1]) / 2) * Math.PI / 180);
@@ -699,8 +707,11 @@ function focusCurrentRoom(state: MapState): void {
     // were off screen (three phones moved by spec 39, 2026-12-12).
     // Once the user has moved the map by hand it stays where they put it (owner 2026-12-12); the
     // "center on me" button brings the default view back.
+    // On the move (a car, a train): every new cell refits the view, so I stay at the centre with my
+    // whole new box on the screen (owner 2026-12-12).
     const now = selfCenter(state);
-    if (now && !state.movedByHand && state.framedSelf && metersBetween(state.framedSelf, now) > REFRAME_AFTER_MOVE_METERS) {
+    const newCell = state.framedCell !== undefined && cellKey(state) !== undefined && cellKey(state) !== state.framedCell;
+    if (now && !state.movedByHand && state.framedSelf && (newCell || metersBetween(state.framedSelf, now) > REFRAME_AFTER_MOVE_METERS)) {
       state.framedSelf = now;
       if (isNearbyRoomId(focusKey) && fitToList(state)) { state.awaitingListFit = false; return; }
       state.map.jumpTo({ center: now, zoom: state.roomZoom ?? SELF_ZOOM });

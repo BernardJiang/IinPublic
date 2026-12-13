@@ -316,6 +316,21 @@ test.describe('Nearby and Places list/map views', () => {
     await map.locator('.chatroom-map-locate-self').click();
     await expect.poll(offCentre, { timeout: 10_000 }).toBeLessThan(30);
     expect(Math.abs(await boxShare() - defaultShare)).toBeLessThan(0.05);
+
+    // On the move (a car): I cross into the next cell, only ~400 m on; the view refits to it.
+    await page!.evaluate(() => {
+      const cell = { latitude: 32.721001, longitude: -117.163947, precisionMeters: 1000 };
+      (window as any).__iinpublic_app.getApp().uiManager.setMapUserDotSource({
+        selfPoint: cell, selfGpsPoint: { latitude: 32.7193, longitude: -117.1611 }, selfTraveler: false,
+        // The same list as before: only my cell changes.
+        listPoints: () => Array.from({ length: 4 }, () => ({ latitude: 32.712001, longitude: -117.163947, precisionMeters: 1000 })),
+        load: async () => ({ dots: [], density: [] }),
+      });
+    });
+    // On the same redraw (without the cell rule the star sat ~190 px off centre for seconds). A
+    // poll would pass on its first sample, before the redraw moved anything, so wait one redraw.
+    await page!.waitForTimeout(1_000);
+    expect(await offCentre()).toBeLessThan(30);
   });
 
   test('list puts me first and Places last, with downward sending and upward receiving waves', async () => {

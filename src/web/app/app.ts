@@ -36,7 +36,8 @@ import { IncomingTalkBudget } from '../../shared/incoming-talk-budget';
 import { placeCatalogueDue, placesMissingFromCatalogue } from '../ui/room-list-view';
 import { ACTIVE_ROOMS_PAGE } from '../../shared/active-rooms';
 import { loadQuietSettings, QUIET_SETTINGS_EVENT } from '../services/quiet-settings-store';
-import { QUIET_GPS_REFRESH_MS, quietStateFor, shouldRefreshQuietGps, type QuietState } from '../../shared/quiet-places';
+import { quietStateFor, type QuietState } from '../../shared/quiet-places';
+import { LOCATION_FOLLOW_MS, movedEnough, shouldFollowGps } from '../../shared/location-follow';
 import { setCachedLocation } from '../services/location-cache';
 import { boundsContain, type MapBounds } from '../../shared/map-dots';
 import { publicLocationFor, publicLocationWithHysteresis, snapPublicLocation, publicLocationPrecisionMeters, type PublicLocation } from '../../shared/public-location';
@@ -407,6 +408,8 @@ export class IinPublicApp {
   private quietTimer: ReturnType<typeof setInterval> | undefined;
   private quietGpsTimer: ReturnType<typeof setInterval> | undefined;
   private quietGpsInFlight = false;
+  /** A point was set directly (a test or dev build): the GPS follow leaves it alone. */
+  private locationPinned = false;
   /** Room members marked as Travelers (for the "Residents only" Talk audience). */
   private roomTravelerIds: ReadonlySet<string> = new Set();
   private nearbyPointShownKey = '';
@@ -2212,29 +2215,31 @@ export class IinPublicApp {
     this.refreshQuietState();
     this.quietTimer = setInterval(() => this.applyQuietStateIfChanged(), 60_000);
     window.addEventListener(QUIET_SETTINGS_EVENT, () => this.applyQuietStateIfChanged());
-    // Arriving at a quiet place while the app stays open: re-read GPS every few minutes, and
-    // at once when the app returns to the foreground (e.g. unlocked at home).
-    this.quietGpsTimer = setInterval(() => { void this.refreshGpsForQuietPlaces(); }, QUIET_GPS_REFRESH_MS);
+    // On the move (a car, a train) or arriving at a quiet place while the app stays open: re-read
+    // GPS every 30 s, and at once when the app returns to the foreground (e.g. unlocked at home).
+    this.quietGpsTimer = setInterval(() => { void this.followGps(); }, LOCATION_FOLLOW_MS);
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') void this.refreshGpsForQuietPlaces();
+      if (document.visibilityState === 'visible') void this.followGps();
     });
   }
 
-  private async refreshGpsForQuietPlaces(): Promise<void> {
-    if (this.quietGpsInFlight || !shouldRefreshQuietGps({
+  /** Follow my GPS while the app is open: a move of 50 m or more updates me, my cell and the map. */
+  private async followGps(): Promise<void> {
+    if (this.quietGpsInFlight || !shouldFollowGps({
       resident: !usesSelfDefinedEncounterLocation(),
       // Only a real phone GPS; dev/test builds keep their injected test location.
       hasRealGps: deviceHasGps(undefined, false),
-      quietPlaceCount: loadQuietSettings().places.length,
       visible: document.visibilityState === 'visible',
+      pinned: this.locationPinned,
     })) return;
     this.quietGpsInFlight = true;
     try {
       const location = await readDeviceLocation();
+      if (this.locationPinned) return;
       setCachedLocation(location);
-      this.updateCurrentLocation(location);
+      if (movedEnough(this.locationConfirmed ? this.currentLocation : undefined, location)) this.updateCurrentLocation(location);
     } catch (error) {
-      console.warn('Quiet-place GPS refresh failed (keeping the last fix):', error);
+      console.warn('GPS follow failed (keeping the last fix):', error);
     } finally {
       this.quietGpsInFlight = false;
     }
@@ -8165,6 +8170,8 @@ export class IinPublicApp {
   }
 
   public async updateLocationAndMaybeSwitch(nextLocation?: GPSCoordinate): Promise<void> {
+    // A point given directly (tests, dev tools) stays: the GPS follow must not move it back.
+    if (nextLocation) this.locationPinned = true;
     try {
       // A phone that is a Traveler only for lack of GPS tries the real fix again first.
       if (!nextLocation && isGpsFixUnavailable() && deviceHasGps()) {

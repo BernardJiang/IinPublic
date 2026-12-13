@@ -39,3 +39,5 @@ Last, everyone on my list is in my own public cell (three phones on one desk). T
 the edge of my cell I stay at the centre and the whole box stays on the screen.
 Then the user drags the map: it stays where they put it even when the list changes, and the
 "center on me" button brings the default view back (me at the centre, my whole cell).
+Finally, on the move: I cross into the next cell only ~400 m on, and the view refits so I am at
+the centre again.
