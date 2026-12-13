@@ -72,6 +72,16 @@ const PROFILE = process.env.E2E_MEASURE_PROFILE === '1';
 const PROFILE_SECONDS = 60;
 /** Idle with the screens off, the way a phone in a pocket idles (otherwise the screen stays on). */
 const SCREEN_OFF = process.env.E2E_MEASURE_SCREEN_OFF === '1';
+const serialSet = (name: string) => new Set((process.env[name] || '').split(',').map((s) => s.trim()).filter(Boolean));
+/** Only these phones go screen-off for the idle window (owner 2026-12-12: the C10 overnight). */
+const SCREEN_OFF_SERIALS = serialSet('E2E_MEASURE_SCREEN_OFF_SERIALS');
+/**
+ * These phones stay awake and unlocked the whole run. The M10 (WebView Dev, kept for the WebView
+ * 158 libhwui SIGSEGV) force-stops WebView Dev on lock ("lock screen and clean up apps"), which
+ * kills the app and its node with it; the owner chose to run it screen-on (2026-12-12).
+ */
+const SCREEN_ON_SERIALS = serialSet('E2E_MEASURE_SCREEN_ON_SERIALS');
+const screenGoesOff = (serial: string) => !SCREEN_ON_SERIALS.has(serial) && (SCREEN_OFF || SCREEN_OFF_SERIALS.has(serial));
 const ONLINE_SERIAL = process.env.E2E_MEASURE_ONLINE_SERIAL?.trim() || '';
 const timingNumber = (name: string): number | undefined => {
   const value = Number(process.env[name]);
@@ -386,6 +396,7 @@ test.describe('Native app: transport measurements on real phones', () => {
 
   test.afterAll(async () => {
     for (const phone of phones) {
+      if (SCREEN_ON_SERIALS.has(phone.device.serial)) await adb(phone.device.serial, 'svc', 'power', 'stayon', 'false').catch(() => '');
       await adb(phone.device.serial, 'dumpsys', 'battery', 'reset').catch(() => '');
       if (CELLULAR_SERIALS.has(phone.device.serial)) await setWifi(phone.device.serial, true).catch(() => {});
       await clearAndroidE2ETestProjections(phone.user).catch(() => {});
@@ -475,6 +486,10 @@ test.describe('Native app: transport measurements on real phones', () => {
         });
       }
       const readyMs = Date.now() - launchedAt;
+      if (SCREEN_ON_SERIALS.has(device.serial)) {
+        await adb(device.serial, 'svc', 'power', 'stayon', 'true').catch(() => '');
+        await wakeAndUnlock(device.serial);
+      }
       const phone: Phone = { device, user, id, sdk, model: String(metadata.model), release: String(metadata.release), uid: await appUid(device.serial), roomId: '' };
       phones.push(phone);
       evidence.phones.push({ name: device.name, serial: device.serial, model: phone.model, android: phone.release, sdk, onMobileData: CELLULAR_SERIALS.has(device.serial) });
@@ -657,8 +672,13 @@ test.describe('Native app: transport measurements on real phones', () => {
         await adb(phone.device.serial, 'dumpsys', 'batterystats', '--reset').catch(() => '');
       }
       evidence.notes.push('Battery: Android\'s per-app power estimate with charging hidden (dumpsys battery unplug); the phones stay on USB, so this is the model estimate, not measured drain.');
-      evidence.notes.push(SCREEN_OFF ? 'Idle window with the screens off.' : 'Idle window with the screens on.');
-      if (SCREEN_OFF) for (const phone of phones) await adb(phone.device.serial, 'input', 'keyevent', 'KEYCODE_SLEEP').catch(() => '');
+      const offNames = phones.filter((p) => screenGoesOff(p.device.serial)).map((p) => p.device.name);
+      evidence.notes.push(offNames.length === 0 ? 'Idle window with the screens on.'
+        : offNames.length === phones.length ? 'Idle window with the screens off.'
+          : `Idle window with the screens off on ${offNames.join(', ')}, on for the others.`);
+      for (const phone of phones) {
+        if (screenGoesOff(phone.device.serial)) await adb(phone.device.serial, 'input', 'keyevent', 'KEYCODE_SLEEP').catch(() => '');
+      }
       const states: Record<string, string[]> = Object.fromEntries(phones.map((p) => [p.device.name, []]));
       if (PROFILE) {
         // The page is served by the embedded node on loopback, so it may call the loopback-only window.

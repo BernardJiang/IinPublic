@@ -45,8 +45,14 @@ and changes only that launched measurement process.
 
 Diagnostics:
 
-- `E2E_MEASURE_SCREEN_OFF=1` idles with the screens off (a phone in a pocket); otherwise they stay
-  on.
+- `E2E_MEASURE_SCREEN_OFF=1` idles with the screens off (a phone in a pocket);
+  `E2E_MEASURE_SCREEN_OFF_SERIALS=<s1>,…` turns off only those phones' screens. Others are left
+  alone, so they sleep on their own screen timeout.
+- `E2E_MEASURE_SCREEN_ON_SERIALS=<s1>,…` keeps those phones awake and unlocked for the whole run
+  (`svc power stayon`, undone at the end), and they never go screen-off. The M10 needs this: its
+  WebView is WebView Dev (the built-in 158 crashed in `libhwui`), and its "lock screen and clean up
+  apps" force-stops WebView Dev on lock, killing the app and its node (owner 2026-12-12: run the
+  M10 screen-on, the C10 screen-off overnight).
 - `E2E_MEASURE_PROFILE=1` also records, for 60 s of the idle window: a CPU profile of each phone's
   embedded node with its requests by route and Gun writes by record shape
   (`GET /api/debug/runtime-window`, loopback-only, debug builds), a CPU profile and main-thread
