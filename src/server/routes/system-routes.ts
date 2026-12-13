@@ -87,6 +87,7 @@ import { captureHeapGrowth, captureRuntimeWindow, collectGarbage, soulShape } fr
 import { getStorageStress, startStorageStress } from '../services/storage-stress';
 import { isActiveRoomSort, summarizeActiveRooms } from '../../shared/active-rooms';
 import { isPlaceRoomId } from '../../shared/place-rooms';
+import { coldSweepStats, describeColdGunRecords } from '../services/gun-cold-record-sweep';
 import {
   FAQ_ENTRIES_ROOT,
   faqEntryRecordPath,
@@ -1283,6 +1284,24 @@ export function registerSystemRoutes(
         byShape: count(root?.graph),
         chainsByShape: count(root?.next),
         heapUsed: process.memoryUsage().heapUsed,
+        // `?cold=1`: the cold-record sweep's counters and why each record it looks at stays.
+        ...(req.query.cold === '1' ? {
+          coldSweep: coldSweepStats,
+          cold: describeColdGunRecords(gun),
+          signals: (() => {
+            const graph = root?.graph ?? {};
+            const frames = Object.keys(graph).filter((soul) => soul.startsWith('p2p-signal/') && soul.split('/').length === 3);
+            const noFrame = frames.filter((soul) => typeof graph[soul]?.frame !== 'string');
+            const chains = Object.keys(root?.next ?? {}).filter((soul) => soul.startsWith('p2p-signal/') && soul.split('/').length === 3);
+            return {
+              frames: frames.length,
+              noFrame: noFrame.length,
+              noFrameSample: noFrame.slice(0, 5).map((soul) => ({ soul, fields: Object.keys(graph[soul] ?? {}) })),
+              chains: chains.length,
+              chainsWithoutRecord: chains.filter((soul) => !graph[soul]).length,
+            };
+          })(),
+        } : {}),
       });
     });
 

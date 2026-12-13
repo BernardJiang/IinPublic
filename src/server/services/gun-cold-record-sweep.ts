@@ -40,6 +40,23 @@ function watched(cat: any): boolean {
   return false;
 }
 
+/** Why each cold-prefix record in memory is kept or would go (debug: /api/debug/gun-memory?cold=1). */
+export function describeColdGunRecords(gun: any, now = Date.now(), coldAfterMs = COLD_AFTER_MS): Array<{ soul: string; ageMs: number | null; watched: boolean; cold: boolean }> {
+  const root = gun?._;
+  const graph = root?.graph && typeof root.graph === 'object' ? root.graph : {};
+  const next = root?.next && typeof root.next === 'object' ? root.next : {};
+  return Object.keys(graph).filter((soul) => COLD_RECORD_PREFIXES.some((prefix) => soul.startsWith(prefix))).map((soul) => {
+    const written = newestWrite(graph[soul]);
+    const chain = next[soul];
+    const isWatched = watched(chain?._ ?? chain);
+    const ageMs = written === undefined ? null : now - written;
+    return { soul, ageMs, watched: isWatched, cold: ageMs !== null && ageMs >= coldAfterMs && !isWatched };
+  });
+}
+
+/** Sweep counters for the debug route. */
+export const coldSweepStats = { runs: 0, swept: 0, lastSweptAt: 0 };
+
 /** Forget cold, unwatched write-once records from Gun's memory. Returns how many went. */
 export function sweepColdGunRecords(gun: any, now = Date.now(), coldAfterMs = COLD_AFTER_MS): number {
   const root = gun?._;
@@ -66,6 +83,9 @@ export function startColdRecordSweep(gun: any, log?: (message: string) => void):
   const timer = setInterval(() => {
     const swept = sweepColdGunRecords(gun);
     total += swept;
+    coldSweepStats.runs += 1;
+    coldSweepStats.swept = total;
+    if (swept) coldSweepStats.lastSweptAt = Date.now();
     if (swept >= 50) log?.(`[cold-sweep] forgot ${swept} cold device-graph records (${total} since start)`);
   }, SWEEP_EVERY_MS);
   (timer as { unref?: () => void }).unref?.();
