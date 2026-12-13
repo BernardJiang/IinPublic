@@ -32,7 +32,7 @@ before physical-device work. When work is completed, move its outcome and verifi
   (native-app/43) pass 6 of 6 on 1.0.338.
   Phone path on 2026-12-06: 35 passed, shards 614/732/641 s. Last clean `test:all`: 2026-11-29/30
   (~21.5 min).
-- **Recommended maintenance order:** the phone node's memory leak (OPEN-125); OPEN-124 idle cost;
+- **Recommended maintenance order:** OPEN-124 idle cost (OPEN-125 leak closed 2026-12-13);
   the rest of D10 (storage stall under load, slow reopen, real-phone alert check); continue
   OPEN-121 speed.
 
@@ -195,6 +195,10 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   elsewhere. A leaked-polling-loop theory was checked and was wrong. Next: find what moves the
   ~60 MB and burns the CPU on an idle phone (node profile, per-socket byte counts), then re-measure
   on the current build. Evidence: `docs/testing/android-transport-measurements.md`.
+  **2026-12-13, 1.0.362 (after the OPEN-125 fixes), 390-min idle, three phones:** M10 (screen on)
+  4,691 s CPU = 20 % of a core (1.0.351: 33 %), C10 (screen off) 2,526 s = 11 % (1.0.351: 28 %);
+  Wi-Fi ~250 MB in and 97–128 MB out per phone (1.0.351: ~2 GB each way over 9 h), mesh ~5 MB. Still
+  well above an idle target; the P30's CPU reading (~3 s) is wrong on Android 10. Next as above.
 
 - [ ] **OPEN-126 — Two phones on mobile data connect slowly or not at all (2026-12-09).** Since D10
   the node (werift) makes the links. native-app/29 with both P30 and PH-1 on AT&T data: first Talk
@@ -205,7 +209,7 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   Server option for the owner: widen coturn's relay range (49160–49223) and the firewall with it.
   Details: `tests/e2e/native-app/29-android-cellular-talk-exchange.md`.
 
-- [ ] **OPEN-125 — The phone node's heap grows without end (2026-12-09).** The C10's node died of
+- [x] **OPEN-125 — The phone node's heap grows without end (2026-12-09).** The C10's node died of
   `FatalProcessOutOfMemory` four times on the night of 2026-12-06 (21:39, 22:12, 23:11, 00:34;
   Android dropbox `data_app_native_crash`, `node::OOMErrorHandler`); crashes are bugs (node lifetime
   decision). Locally, two idle phone nodes grow 35 → 52 MB in 40 min and never level off. First
@@ -247,6 +251,15 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   Idle CPU on 1.0.339 (15 min, spec 39): C10 285 s, FRD 302 s, M10 343 s (1.0.312: 354, 341,
   563); P30 Wi-Fi traffic ~31/29 MB (was ~60 each way).
   `GET /api/debug/gun-memory` (loopback, non-production) counts Gun's records by shape.
+  (6) **1.0.359 (2026-12-12):** signal frame chains with no record piled up in Gun's `root.next`
+  (8 → 33 → 50 → 73 in snapshots; 65 of 109 chains bare, Gun objects 746 → 944): the sweep removed
+  the records but not the chains. `sweepEmptySignalChains` (`gun-signal-sweep.ts`, 98643513, 1.0.362)
+  forgets a frame chain that stays empty past the 240 s keep window. **Proof run 1.0.362,
+  2026-12-12 23:16 → 2026-12-13 05:32 (spec 39, 390-min idle; M10 screen on, C10 screen off; P30 and
+  C10 snapshotted every 30 min after GC, no crash):** heapUsed P30 55.7 → 60.3 MB in the first 2 h,
+  then 60.3 → 61.4 MB over 4 h; C10 54.5 → 58.8 MB, then flat (58.2 at the end). Gun's records and
+  chains return to the same floor at every quiet snapshot (P30 316/384, C10 288/359); Gun objects
+  +164 between quiet P30 snapshots 2 h apart (~5 KB). **Closed 2026-12-13**; the heap levels off.
 
 - [ ] **Architecture reliability follow-on (2026-11-29).** Implement and qualify the promoted
   baseline, durable recovery, internal delivery-state and selective boundary work in
