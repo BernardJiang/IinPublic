@@ -17,6 +17,7 @@ import { resolveEmbeddedNodeConfig } from '../../shared/embedded-node-config';
 import { CONFIG } from '../../shared/config';
 import { installTransientSignalStoreFilter } from '../services/transient-signal-store-filter';
 import { installGunWireCounter, installLogTail, requestCounter } from '../services/runtime-profiler';
+import { stopRelayingSignalReads } from '../services/hub-signal-routing';
 import { startSignalSweep } from '../services/gun-signal-sweep';
 import { startColdRecordSweep } from '../services/gun-cold-record-sweep';
 import { installGunConsoleGuard } from './gun-console-guard';
@@ -369,6 +370,8 @@ export function attachGun(server: HttpServer): any {
   });
   // Expired WebRTC signaling frames leave Gun's memory (they piled up for good: OOM on phones).
   startSignalSweep(gun, (message) => logger.info(message));
+  // A hub answers signalling reads from its own memory and never asks every phone for them (OPEN-124).
+  if (!embedded.enabled) stopRelayingSignalReads(gun);
   // On-device nodes: write-once device-graph events stay on disk but leave Gun's memory once cold
   // (encounters every 15 min with each nearby person grew the heap all night — OPEN-125).
   if (embedded.enabled) startColdRecordSweep(gun, (message) => logger.info(message));
