@@ -6,7 +6,7 @@ import {
   chatroomsToGeoJson,
   type ChatroomMapFeatureProperties,
 } from '../../shared/chatroom-map-geojson';
-import type { MapBounds, MapDensityCell, MapPresenceDot } from '../../shared/map-dots';
+import type { MapBounds, MapDensityCell, MapPresenceDot, MapSquareCount } from '../../shared/map-dots';
 import { publicLocationBounds, type PublicLocation } from '../../shared/public-location';
 import {
   getChatroomMapLocation,
@@ -104,7 +104,7 @@ export type MapUserDotSource = {
    * people on it. Everyone else in view is yellow.
    */
   isCandidate?: (dot: MapPresenceDot) => boolean;
-  load: (bounds: MapBounds) => Promise<{ dots: MapPresenceDot[]; density: MapDensityCell[] }>;
+  load: (bounds: MapBounds) => Promise<{ dots: MapPresenceDot[]; density: MapDensityCell[]; squares?: MapSquareCount[] }>;
 };
 
 type MapUserDotTextKey =
@@ -153,7 +153,7 @@ export type MapUserDots = {
   talkIdsByPeer?: ReadonlyMap<string, readonly string[]>;
   roomTravelerIds?: ReadonlySet<string>;
   isCandidate?: (dot: MapPresenceDot) => boolean;
-  load: (bounds: MapBounds) => Promise<{ dots: MapPresenceDot[]; density: MapDensityCell[] }>;
+  load: (bounds: MapBounds) => Promise<{ dots: MapPresenceDot[]; density: MapDensityCell[]; squares?: MapSquareCount[] }>;
   selfText: string;
   roomText: (count: number) => string;
   otherText: (count: number) => string;
@@ -177,7 +177,7 @@ type MapState = {
   userDotTimer?: ReturnType<typeof setTimeout> | undefined;
   userDotRequest: number;
   /** Last dot query, reused for the same view for USER_DOT_REUSE_MS (the list re-renders often). */
-  userDotCache?: { key: string; at: number; dots: MapPresenceDot[]; density: MapDensityCell[] };
+  userDotCache?: { key: string; at: number; dots: MapPresenceDot[]; density: MapDensityCell[]; squares?: MapSquareCount[] };
   /** The room has no place of its own and my position was not known yet when it was focused. */
   awaitingSelfCenter: boolean;
   /** Nearby was focused before my list had anyone: fit to the list once it does. */
@@ -1137,6 +1137,7 @@ async function refreshUserDots(maplibre: MapLibre, state: MapState): Promise<voi
   const view = state.map.getBounds();
   let dots: MapPresenceDot[] = [];
   let density: MapDensityCell[] = [];
+  let squares: MapSquareCount[] | undefined;
   const bounds = {
     west: Math.max(-180, view.getWest()),
     south: Math.max(-90, view.getSouth()),
@@ -1147,11 +1148,11 @@ async function refreshUserDots(maplibre: MapLibre, state: MapState): Promise<voi
   const cached = state.userDotCache;
   if (cached && cached.key === key && Date.now() - cached.at < USER_DOT_REUSE_MS) {
     // Same view, recent answer: redraw with the current roster without asking the hub again.
-    ({ dots, density } = cached);
+    ({ dots, density, squares } = cached);
   } else {
     try {
-      ({ dots, density } = await source.load(bounds));
-      state.userDotCache = { key, at: Date.now(), dots, density };
+      ({ dots, density, squares } = await source.load(bounds));
+      state.userDotCache = { key, at: Date.now(), dots, density, ...(squares ? { squares } : {}) };
     } catch {
       dots = [];
       density = [];
@@ -1163,7 +1164,7 @@ async function refreshUserDots(maplibre: MapLibre, state: MapState): Promise<voi
     zoom: state.map.getZoom(),
     project: (point) => state.map.project(point),
     unproject: (point) => state.map.unproject(point),
-  }, currentPlaceLocation(state));
+  }, currentPlaceLocation(state), squares);
   const groups = laidOut.filter((group) => showStrangers || group.kind !== 'other' || group.displayPoint);
   state.userDotGroups = groups;
   syncTalkConnections(state);

@@ -12,7 +12,7 @@ import {
   type PyramidPoint,
 } from '../../shared/nearby-v3-pyramid';
 import { nearbyDailyBeacon, type NearbyRankKey } from '../../shared/nearby-v3-ranking';
-import { isPublicLocation, snapPublicLocation, type PublicLocation } from '../../shared/public-location';
+import { isPublicLocation, publicLocationBounds, snapPublicLocation, type PublicLocation } from '../../shared/public-location';
 
 type PresenceWriter = {
   card: NearbyCard;
@@ -63,9 +63,17 @@ export type NearbyStats = {
   dots?: NearbyMapDot[];
   /** True when the view held more identities than `dots` carries. */
   dotsTruncated?: boolean;
+  /**
+   * Exact headcount per published square reaching into the view, with `dots`: `dots` stops at
+   * `MAX_MAP_DOTS`, but 10,000 people in one arena still read as 10,000 on that square (owner
+   * 2026-12-13).
+   */
+  squares?: NearbyMapSquare[];
   level: number | null;
   countRevision: number;
 };
+
+export type NearbyMapSquare = PublicLocation & { count: number };
 
 const MAX_HEAT_CELLS = 2_500;
 /** Most person dots one map answer carries. */
@@ -313,12 +321,19 @@ export class NearbyV3Hub {
     const dots: NearbyMapDot[] = [];
     let dotsTruncated = false;
     const withDots = width <= MAP_DOT_MAX_SPAN_DEGREES && bounds.north - bounds.south <= MAP_DOT_MAX_SPAN_DEGREES;
+    const squares = new Map<string, NearbyMapSquare>();
     if (withDots) {
       for (const lease of this.leases.values()) {
-        if (lease.scope !== 'nearby' || !pointInBounds(lease.point, bounds)) continue;
+        if (lease.scope !== 'nearby') continue;
+        const point = lease.point;
+        const key = `${point.latitude},${point.longitude},${point.precisionMeters}`;
+        const square = squares.get(key);
+        if (square) square.count += 1;
+        else if (squares.size < MAX_HEAT_CELLS && squareReachesBounds(point, bounds)) squares.set(key, { ...point, count: 1 });
+        if (!pointInBounds(lease.point, bounds)) continue;
         if (dots.length >= MAX_MAP_DOTS) {
           dotsTruncated = true;
-          break;
+          continue;
         }
         const card = this.representativeCard(lease);
         dots.push({ ...lease.point, userId: card.userId, traveler: card.traveler });
@@ -336,7 +351,7 @@ export class NearbyV3Hub {
     return {
       online,
       heat,
-      ...(withDots ? { dots, ...(dotsTruncated ? { dotsTruncated } : {}) } : {}),
+      ...(withDots ? { dots, ...(dotsTruncated ? { dotsTruncated } : {}), squares: [...squares.values()] } : {}),
       level,
       countRevision: this.revision,
     };
@@ -480,6 +495,14 @@ export class NearbyV3Hub {
     ]);
     return forward && reverse;
   }
+}
+
+/** A published square overlaps the view (its centre may lie outside it). */
+function squareReachesBounds(point: PublicLocation, bounds: { west: number; south: number; east: number; north: number }): boolean {
+  if (pointInBounds(point, bounds)) return true;
+  if (bounds.west > bounds.east) return false;
+  const square = publicLocationBounds(point);
+  return square.south <= bounds.north && square.north >= bounds.south && square.west <= bounds.east && square.east >= bounds.west;
 }
 
 function pointInBounds(

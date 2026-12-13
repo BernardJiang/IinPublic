@@ -39,7 +39,7 @@ import { loadQuietSettings, QUIET_SETTINGS_EVENT } from '../services/quiet-setti
 import { quietStateFor, type QuietState } from '../../shared/quiet-places';
 import { LOCATION_FOLLOW_MS, movedEnough, shouldFollowGps } from '../../shared/location-follow';
 import { setCachedLocation } from '../services/location-cache';
-import { boundsContain, type MapBounds } from '../../shared/map-dots';
+import type { MapBounds } from '../../shared/map-dots';
 import { publicLocationWithHysteresis, snapPublicLocation, publicLocationPrecisionMeters, type PublicLocation } from '../../shared/public-location';
 import { isNearbyAudienceCandidate } from '../../shared/nearby-v3-audience';
 import { getAnsweredTalkId } from '../ui/answered-talks';
@@ -2581,21 +2581,22 @@ export class IinPublicApp {
   }
 
   /**
-   * The people on my list in view, then every other live Nearby identity the hub has in a
+   * The people on my list, then every other live Nearby identity the hub has in a
    * city-sized view (OPEN-86 E3); the map colours them green or yellow. Heat: the hub's count per
    * cell.
    */
   private async loadNearbyMapDots(bounds: MapBounds): Promise<{
     dots: Array<PublicLocation & { userId: string; traveler: boolean }>;
     density: Array<{ latitude: number; longitude: number; count: number }>;
+    squares?: Array<PublicLocation & { count: number }>;
   }> {
     const runtime = this.nearbyV3;
     if (!runtime) return { dots: [], density: [] };
+    // Everyone on my list, in view or not: they stand on my box (map-user-layout.ts).
     const dots = runtime.service.entries()
-      .filter((entry) => boundsContain(bounds, entry.card.point))
       .map((entry) => ({ ...entry.card.point, userId: entry.card.userId, traveler: entry.card.traveler }));
     const stats = await runtime.hub.stats(bounds).catch(() => null);
-    return { dots: [...dots, ...(stats?.dots ?? [])], density: stats?.heat ?? [] };
+    return { dots: [...dots, ...(stats?.dots ?? [])], density: stats?.heat ?? [], ...(stats?.squares ? { squares: stats.squares } : {}) };
   }
 
   /**

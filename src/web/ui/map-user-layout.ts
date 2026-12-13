@@ -1,4 +1,4 @@
-import type { MapPresenceDot } from '../../shared/map-dots';
+import type { MapPresenceDot, MapSquareCount } from '../../shared/map-dots';
 import { publicLocationBounds, publicLocationContains, type PublicLocation } from '../../shared/public-location';
 
 export type MapPoint = { latitude: number; longitude: number };
@@ -68,6 +68,20 @@ export function groupUserDots(source: UserLayoutSource, dots: ReadonlyArray<MapP
 }
 
 /**
+ * In my area: their point is inside my square, or they publish a coarser square that holds mine.
+ * A phone with only a rough fix (no GPS: ±2 km) publishes a 10 km square; its centre can be 5 km off,
+ * so drawing it there put two phones on the same desk far outside my box (OPEN-81 walk 2026-12-13).
+ */
+function sameSquare(a: PublicLocation, b: PublicLocation): boolean {
+  return a.latitude === b.latitude && a.longitude === b.longitude && a.precisionMeters === b.precisionMeters;
+}
+
+function sharesMyArea(self: PublicLocation, dot: PublicLocation): boolean {
+  if (publicLocationContains(self, dot)) return true;
+  return dot.precisionMeters > self.precisionMeters && publicLocationContains(dot, self);
+}
+
+/**
  * Separate people in my public cell, or in my current Place. No offset is ever published.
  * GPS uses the actual public grid bounds. A Place has no geographic extent: its dashed box
  * is a 144 px arrangement around the shared pin, shown from street zoom onwards.
@@ -77,6 +91,8 @@ export function layoutMapUsers(
   dots: ReadonlyArray<MapPresenceDot>,
   viewport: Viewport,
   place?: MapPoint & { memberCount?: number },
+  /** The hub's exact headcount per published square: dots stop at its cap, these do not. */
+  squares?: ReadonlyArray<MapSquareCount>,
 ): { groups: UserDotGroup[]; boundary: Coordinate[] } {
   const center = place ?? source.selfPoint;
   if (!center) return { groups: groupUserDots(source, dots), boundary: [] };
@@ -93,7 +109,9 @@ export function layoutMapUsers(
   const local: MapPresenceDot[] = [];
   const elsewhere: MapPresenceDot[] = [];
   for (const dot of unique.values()) {
-    const belongs = place ? source.roomMemberIds.has(dot.userId) : publicLocationContains(source.selfPoint!, dot);
+    // The box holds exactly my "N nearby" (owner 2026-12-13), wherever their own square is, plus
+    // anyone else in my area; other people stay at their own point, in their own colour.
+    const belongs = source.roomMemberIds.has(dot.userId) || (!place && sharesMyArea(source.selfPoint!, dot));
     (belongs ? local : elsewhere).push(dot);
   }
   // Give matched people individual, directly tappable markers before the overflow summary.
@@ -135,11 +153,20 @@ export function layoutMapUsers(
     }
   }
   const unlisted = place ? Math.max(0, (place.memberCount ?? 0) - 1 - local.length) : 0;
+  // Everyone else in my area stands on my box in yellow, also past the hub's dot cap (10,000 in an
+  // arena, 498 of them nearby: the other 9,500 are counted here; owner 2026-12-13).
+  const uncountedHere = !place && squares ? (() => {
+    const here = squares.filter((square) => sharesMyArea(source.selfPoint!, square));
+    const total = here.reduce((sum, square) => sum + square.count, 0);
+    const drawn = local.filter((dot) => here.some((square) => sameSquare(square, dot))).length;
+    const me = here.some((square) => sameSquare(square, source.selfPoint!)) ? 1 : 0;
+    return Math.max(0, total - me - drawn);
+  })() : 0;
   const byKind = (['room', 'other'] as const).map((kind) => ({
     kind,
     dots: local.filter((dot) => (source.roomMemberIds.has(dot.userId) || source.isCandidate?.(dot) === true) === (kind === 'room')),
     slots: 1,
-    unlisted: kind === 'room' ? unlisted : 0,
+    unlisted: kind === 'room' ? unlisted : uncountedHere,
   })).filter((bucket) => bucket.dots.length > 0 || bucket.unlisted > 0);
   // Reserve a summary for each colour; spend the remaining bounded slots on individual people.
   let available = slots.length - byKind.length;

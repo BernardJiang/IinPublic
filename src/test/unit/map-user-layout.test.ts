@@ -13,6 +13,49 @@ const viewport = (scale = 25_000, zoom = 15) => ({
 });
 
 describe('map shared-location layout', () => {
+  // OPEN-81 walk 2026-12-13: two GPS-less phones on the same desk published 10 km squares centred
+  // 5 km away and were drawn off-screen, outside the viewer's 1 km box.
+  it('puts people whose coarser square holds mine on my box, not at that square’s far centre', () => {
+    const home = snapPublicLocation({ latitude: 32.9183, longitude: -117.1789 }, 1_000);
+    const rough = { ...snapPublicLocation({ latitude: 32.9189, longitude: -117.1785 }, 10_000), userId: 'tablet', traveler: false };
+    const elsewhere = { ...snapPublicLocation({ latitude: 33.2, longitude: -117.1789 }, 10_000), userId: 'far', traveler: false };
+    expect(publicLocationContains(home, rough)).toBe(false);
+    const { groups } = layoutMapUsers({ selfUserId: 'me', selfPoint: home, roomMemberIds: new Set() }, [rough, elsewhere], viewport());
+    const bounds = publicLocationBounds(home);
+    const tablet = groups.find((group) => group.userIds.includes('tablet'))!;
+    expect(tablet.displayPoint).toBeDefined();
+    expect(tablet.displayPoint!.latitude).toBeGreaterThanOrEqual(bounds.south);
+    expect(tablet.displayPoint!.latitude).toBeLessThanOrEqual(bounds.north);
+    expect(tablet).toMatchObject({ latitude: rough.latitude, longitude: rough.longitude });
+    const far = groups.find((group) => group.userIds.includes('far'))!;
+    expect(far.displayPoint).toBeUndefined();
+  });
+
+  it('counts everyone else in my square on my box in yellow, past the hub’s dot cap', () => {
+    // 10,000 in an arena, 3 of them on my list; the hub sent 1,000 dots but counted all 10,000.
+    const listed = new Set(['n0', 'n1', 'n2']);
+    const dots = Array.from({ length: 1_000 }, (_, i) => dot(i < 3 ? `n${i}` : `s${i}`));
+    const { groups } = layoutMapUsers({ ...source, roomMemberIds: listed }, dots, viewport(), undefined,
+      [{ ...center, count: 10_000 }]);
+    const sum = (kind: string) => groups.filter((group) => group.kind === kind).reduce((total, group) => total + group.count, 0);
+    expect(sum('room')).toBe(3);
+    expect(sum('other')).toBe(10_000 - 1 - 3);
+    expect(groups.filter((group) => group.kind !== 'self').every((group) => group.displayPoint)).toBe(true);
+  });
+
+  it('draws everyone counted as nearby on my box and everyone else at their own point', () => {
+    const away = { ...snapPublicLocation({ latitude: 32.8, longitude: -117.1611 }, 1_000), traveler: false };
+    const { groups } = layoutMapUsers(source, [{ ...away, userId: 'friend' }, { ...away, userId: 'stranger' }], viewport());
+    const bounds = publicLocationBounds(center);
+    const friend = groups.find((group) => group.userIds.includes('friend'))!;
+    expect(friend.kind).toBe('room');
+    expect(friend.displayPoint!.latitude).toBeGreaterThanOrEqual(bounds.south);
+    expect(friend.displayPoint!.latitude).toBeLessThanOrEqual(bounds.north);
+    const stranger = groups.find((group) => group.userIds.includes('stranger'))!;
+    expect(stranger).toMatchObject({ kind: 'other', latitude: away.latitude });
+    expect(stranger.displayPoint).toBeUndefined();
+  });
+
   it('draws the actual public bounds, keeps me centered, and separates both colours on the edges', () => {
     const dots = [dot('me'), dot('friend'), dot('stranger'), dot('friend')];
     const before = JSON.stringify(dots);

@@ -177,6 +177,8 @@ export class FetchNearbyV3Hub implements NearbyV3Hub {
     heat: Array<{ latitude: number; longitude: number; count: number }>;
     /** Live Nearby identities in a city-sized view: public points only (OPEN-86 E3). */
     dots?: MapPresenceDot[];
+    /** Exact headcount per published square in view (dots stop at the hub's cap). */
+    squares?: Array<PublicLocation & { count: number }>;
     countRevision?: number;
   }> {
     const query = bounds ? `?${new URLSearchParams(Object.entries(bounds).map(([key, value]) => [key, String(value)]))}` : '';
@@ -186,6 +188,7 @@ export class FetchNearbyV3Hub implements NearbyV3Hub {
       online: number;
       heat: Array<{ latitude: number; longitude: number; count: number }>;
       dots?: unknown;
+      squares?: unknown;
       countRevision?: number;
     };
     // A dot is drawn only from a valid public grid point; anything else from the wire is dropped.
@@ -196,8 +199,13 @@ export class FetchNearbyV3Hub implements NearbyV3Hub {
           latitude: dot.latitude, longitude: dot.longitude, precisionMeters: dot.precisionMeters, userId: dot.userId, traveler: dot.traveler,
         }))
       : undefined;
-    const { dots: _wire, ...rest } = body;
-    return dots ? { ...rest, dots } : rest;
+    const squares = Array.isArray(body.squares)
+      ? body.squares.filter((square): square is PublicLocation & { count: number } => isPublicLocation(square)
+        && Number.isInteger((square as { count?: unknown }).count) && (square as unknown as { count: number }).count > 0)
+        .map((square) => ({ latitude: square.latitude, longitude: square.longitude, precisionMeters: square.precisionMeters, count: square.count }))
+      : undefined;
+    const { dots: _wire, squares: _squares, ...rest } = body;
+    return { ...rest, ...(dots ? { dots } : {}), ...(squares ? { squares } : {}) };
   }
 }
 

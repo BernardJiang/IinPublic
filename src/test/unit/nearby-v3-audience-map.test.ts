@@ -54,6 +54,21 @@ describe('hub map dots (OPEN-86 E3)', () => {
     expect(dense.dots).toHaveLength(MAX_MAP_DOTS);
     expect(dense.dotsTruncated).toBe(true);
   });
+
+  it('counts every person per published square, past the dot cap (an arena of thousands)', () => {
+    const hub = new NearbyV3Hub(NEARBY_V3_DEFAULTS, NOW);
+    for (let i = 0; i < MAX_MAP_DOTS + 500; i += 1) hub.ingest(card(`p${i}`, SD), NOW);
+    hub.ingest(card('la', LA), NOW);
+    hub.ingest(card('cafe', SD, 'place:cafe'), NOW);
+    // A 10 km square centred just outside the view (32.743) still reaches into it.
+    const rough = snapPublicLocation({ latitude: 32.77, longitude: -117.16 }, 10_000);
+    hub.ingest(card('rough', rough), NOW);
+    const view = { west: -117.18, south: 32.70, east: -117.15, north: 32.73 };
+    const stats = hub.stats(view, NOW);
+    expect(stats.dots).toHaveLength(MAX_MAP_DOTS);
+    expect(stats.squares).toHaveLength(2);
+    expect(stats.squares).toEqual(expect.arrayContaining([{ ...SD, count: MAX_MAP_DOTS + 500 }, { ...rough, count: 1 }]));
+  });
 });
 
 describe('green and yellow dots (OPEN-86 E3)', () => {

@@ -1,0 +1,11 @@
+# Map: a rough fix next to me is on my box
+
+OPEN-81 walk, 2026-12-13: the author's top bar said "3 nearby", but its map's 1 km box showed only
+one browser user. The two GPS-less phones on the same desk (fix ±2 km) published 10 km squares
+centred about 5 km away; the map dropped them (their centre was outside the view) or drew them
+there.
+
+Tom has a precise fix in Kearny Mesa; Jerry sits 100 m away with a ±2 km fix, so Jerry's card
+carries a 10 km square. The test checks that Tom's map shows exactly one green dot on screen (Tom's
+"1 nearby"), standing on Tom's box. Owner rule: everyone counted in "N nearby" stands on my box;
+other people in view keep their own point and colour.
