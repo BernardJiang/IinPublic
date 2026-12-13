@@ -54,6 +54,7 @@ type SignalPayload =
 
 /** A restart request older than this is a replay from the signaling queue, not a live request. */
 const RESTART_REQUEST_MAX_AGE_MS = 20_000;
+const REMOTE_OFFER_HISTORY_LIMIT = 64;
 
 /** Binary ↔ base64 helpers for streaming attachment chunks over the text DataChannel. */
 function uint8ToBase64(bytes: Uint8Array): string {
@@ -541,7 +542,6 @@ export class P2PConversationSession {
   private cancelConnectAttempt: ((error?: Error) => void) | null = null;
   private hasStarted = false;
   private remoteDescriptionSet = false;
-  private makingOffer = false;
   /**
    * Correlates answers/ICE with the offer generation they belong to. Each connect
    * cycle (fresh RTCPeerConnection) gets a new offerId; the responder echoes the
@@ -600,6 +600,11 @@ export class P2PConversationSession {
   private iceConfigOverride: RTCConfiguration | null = null;
   /** Restart requests already acted on (the signaling queue may deliver one twice). */
   private readonly handledRestarts = new Set<string>();
+  // A subscription can see queued offers from before this transport was rebuilt.
+  private readonly handledRemoteOffers = new BoundedNonceCache(REMOTE_OFFER_HISTORY_LIMIT, SIGNED_FRAME_NONCE_LIFETIME_MS);
+  private latestRemoteOfferAt = 0;
+  private applyingRemoteOffer = 0;
+  private applyingRemoteAnswer = false;
   /**
    * The answerer's ICE candidates that came before any offer was applied. They may belong to an
    * older offer: werift buffers them itself and then rejects the new offer when one does not match
@@ -1101,7 +1106,7 @@ export class P2PConversationSession {
     this.dc = null;
     this.pc = null;
     this.remoteDescriptionSet = false;
-    this.makingOffer = false;
+    this.applyingRemoteAnswer = false;
     this.currentOfferId = null;
     this.pendingRemoteIce = [];
   }
@@ -1240,13 +1245,13 @@ export class P2PConversationSession {
     this.stopPolling = this.signaling.startPolling(
       this.config.conversationId,
       this.config.localPub,
-      async (_envelope, payload) => {
+      async (envelope, payload) => {
         if (this.pc !== pc) return;
         const kind = String((payload as SignalPayload)?.type ?? 'unknown');
         this.attemptIce.received[kind] = (this.attemptIce.received[kind] ?? 0) + 1;
         // A signal this connection cannot take fails only itself: the attempt's timeout and the
         // next dial recover, where a throw here went unhandled.
-        await this.handleRemoteSignal(payload as SignalPayload)
+        await this.handleRemoteSignal(payload as SignalPayload, Date.parse(envelope.timestamp))
           .catch((error) => console.warn(`[p2p] ${this.config.conversationId}: ${(payload as SignalPayload)?.type} signal not applied: ${String(error)}`));
       },
     );
@@ -1254,7 +1259,6 @@ export class P2PConversationSession {
     if (this.config.isInitiator) {
       this.dc = pc.createDataChannel('iinpublic-dm', { ordered: true });
       this.attachDataChannel(this.dc);
-      this.makingOffer = true;
       const offerId = this.currentOfferId = `offer_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
       const offer = await pc.createOffer();
       this.step('offer made');
@@ -1262,8 +1266,9 @@ export class P2PConversationSession {
       await pc.setLocalDescription(offer);
       this.step('offer set');
       if (this.pc !== pc) return;
-      await this.postSignal('offer', { type: 'offer', sdp: offer, offerId });
-      if (this.pc === pc) this.makingOffer = false;
+      // Node gathers candidates while setting the description. Keep them in the SDP even if the
+      // peer switched its signaling subscription and missed their standalone trickle messages.
+      await this.postSignal('offer', { type: 'offer', sdp: pc.localDescription ?? offer, offerId });
     }
   }
 
@@ -1822,7 +1827,7 @@ export class P2PConversationSession {
     this.notify();
   }
 
-  private async handleRemoteSignal(payload: SignalPayload): Promise<void> {
+  private async handleRemoteSignal(payload: SignalPayload, sentAt = Date.now()): Promise<void> {
     if (!this.pc) return;
     if (payload.type === 'restart') {
       if (!this.config.isInitiator || this.handledRestarts.has(payload.requestId)) return;
@@ -1832,24 +1837,26 @@ export class P2PConversationSession {
       return;
     }
     if (payload.type === 'offer') {
-      if (this.makingOffer) return;
-      // The same offer again (the signaling queue replays, or both subscriptions deliver it while
-      // the first copy is still being answered): already handled.
-      if (payload.offerId && payload.offerId === this.currentOfferId) return;
+      if (this.config.isInitiator) return;
+      if (!Number.isFinite(sentAt) || Date.now() - sentAt > P2P_STANDBY_OFFER_MAX_AGE_MS) return;
+      if (sentAt < this.latestRemoteOfferAt || (payload.offerId && this.handledRemoteOffers.has(payload.offerId))) return;
+      this.latestRemoteOfferAt = sentAt;
+      if (payload.offerId) this.handledRemoteOffers.add(payload.offerId);
+      const generation = ++this.applyingRemoteOffer;
       // A new offer while this connection already has one: the other side rebuilt its connection
       // (reconnect, the Wi-Fi Direct switch). Applying it to this connection fails — its DTLS
       // identity is new — so every first reconnect failed until ICE gave up on the old one
       // (OPEN-74). Answer it on a fresh connection instead.
       if (this.currentOfferId || this.remoteDescriptionSet || this.pc.signalingState !== 'stable') {
         await this.rebuildForRemote();
-        if (!this.pc) return;
+        if (!this.pc || generation !== this.applyingRemoteOffer) return;
       }
       // Track which offer generation we are answering so the initiator can
       // correlate our answer (and discard answers to retired offers).
       this.currentOfferId = payload.offerId ?? null;
       const pc = this.pc;
       const offerId = this.currentOfferId;
-      const isCurrent = () => this.pc === pc && this.currentOfferId === offerId;
+      const isCurrent = () => this.pc === pc && generation === this.applyingRemoteOffer;
       await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
       this.step('remote offer set');
       if (!isCurrent()) return;
@@ -1865,7 +1872,7 @@ export class P2PConversationSession {
       if (!isCurrent()) return;
       await this.postSignal('answer', {
         type: 'answer',
-        sdp: answer,
+        sdp: pc.localDescription ?? answer,
         ...(offerId ? { offerId } : {}),
       });
     } else if (payload.type === 'answer') {
@@ -1873,12 +1880,17 @@ export class P2PConversationSession {
       // applying them would consume `remoteDescriptionSet` and the real answer
       // for the current offer would then be ignored.
       if (payload.offerId && payload.offerId !== this.currentOfferId) return;
-      if (this.config.isInitiator && !this.remoteDescriptionSet) {
+      if (this.config.isInitiator && !this.remoteDescriptionSet && !this.applyingRemoteAnswer) {
         const pc = this.pc;
-        await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
-        this.step('remote answer set');
-        if (this.pc !== pc) return;
-        this.remoteDescriptionSet = true;
+        this.applyingRemoteAnswer = true;
+        try {
+          await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+          if (this.pc !== pc) return;
+          this.step('remote answer set');
+          this.remoteDescriptionSet = true;
+        } finally {
+          if (this.pc === pc) this.applyingRemoteAnswer = false;
+        }
       }
     } else if (payload.type === 'ice' && payload.candidate) {
       // Same correlation for ICE: candidates from a retired connect cycle target a
