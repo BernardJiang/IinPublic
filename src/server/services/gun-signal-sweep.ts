@@ -31,6 +31,9 @@ function frameTime(node: any): number | undefined {
   }
 }
 
+/** When each signal chain without a record was first seen empty, per Gun instance. */
+const emptySince = new WeakMap<object, Map<string, number>>();
+
 /**
  * Forget signal frames older than `keepMs` (and unreadable ones, which a reader drops anyway).
  * A frame whose fields have not all arrived yet (no `frame`) is left for the next sweep.
@@ -71,7 +74,37 @@ export function sweepExpiredSignals(gun: any, now = Date.now(), keepMs = SIGNAL_
       if (root._?.['>']) delete root._['>'][key];
     }
   }
+  sweepEmptySignalChains(graph, next, now, keepMs);
   return swept;
+}
+
+/**
+ * A peer replaying a pair channel that still lists old frames makes the signaler's
+ * `.map().on()` follow each link and open a chain (`next`) for that frame; the store filter then
+ * drops the stale frame, so the chain stays empty for good. On a P30 node idle with one other phone
+ * these grew 8 → 33 → 50 → 73 in 90 min (2026-12-12, OPEN-125). A live frame lands within seconds,
+ * so a chain still empty after `keepMs` is forgotten. Returns how many went.
+ */
+function sweepEmptySignalChains(graph: any, next: any, now: number, keepMs: number): number {
+  if (!next || typeof next !== 'object') return 0;
+  let seen = emptySince.get(next);
+  if (!seen) emptySince.set(next, seen = new Map());
+  const empty = new Set<string>();
+  let forgotten = 0;
+  for (const soul of Object.keys(next)) {
+    const parts = soul.split('/');
+    if (parts.length !== 3 || parts[0] !== SIGNAL_ROOT || graph[soul]) continue;
+    empty.add(soul);
+    const since = seen.get(soul);
+    if (since === undefined) { seen.set(soul, now); continue; }
+    if (now - since <= keepMs) continue;
+    delete next[soul];
+    seen.delete(soul);
+    empty.delete(soul);
+    forgotten += 1;
+  }
+  for (const soul of seen.keys()) if (!empty.has(soul)) seen.delete(soul);
+  return forgotten;
 }
 
 /** Sweep every minute for the life of the process. */

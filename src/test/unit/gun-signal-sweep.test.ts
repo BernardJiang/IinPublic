@@ -70,4 +70,22 @@ describe('signal sweep', () => {
   it('does nothing to a Gun without a graph', () => {
     expect(sweepExpiredSignals({}, NOW)).toBe(0);
   });
+  it('forgets a frame chain that stays empty past the keep window, keeps one a frame lands in', () => {
+    // A replayed channel link opens a chain for a stale frame the store filter drops: it never
+    // gets a record (P30 node, 8 → 73 such chains in 90 min, OPEN-125).
+    const gun = gunWith({ 'p2p-signal/pairA/fresh': frame(10_000) });
+    const next = gun._.next;
+    next['p2p-signal/pairA/stale'] = { soul: 'p2p-signal/pairA/stale' };
+    next['p2p-signal/pairA/arriving'] = { soul: 'p2p-signal/pairA/arriving' };
+    sweepExpiredSignals(gun, NOW); // first seen empty: kept
+    expect(next['p2p-signal/pairA/stale']).toBeDefined();
+    sweepExpiredSignals(gun, NOW + SIGNAL_KEEP_MS); // still inside the window: kept
+    expect(next['p2p-signal/pairA/stale']).toBeDefined();
+    // The awaited frame lands; the stale one never does.
+    gun._.graph['p2p-signal/pairA/arriving'] = { _: { '#': 'p2p-signal/pairA/arriving', '>': {} }, ...frame(-SIGNAL_KEEP_MS) }; // signed as it lands
+    sweepExpiredSignals(gun, NOW + SIGNAL_KEEP_MS + 1_000);
+    expect(next['p2p-signal/pairA/stale']).toBeUndefined();
+    expect(next['p2p-signal/pairA/arriving']).toBeDefined();
+    expect(next['p2p-signal/pairA']).toBeDefined(); // pair channels are not frame chains
+  });
 });
