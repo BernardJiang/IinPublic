@@ -40,6 +40,7 @@ import { quietStateFor, type QuietState } from '../../shared/quiet-places';
 import { LOCATION_FOLLOW_MS, movedEnough, shouldFollowGps } from '../../shared/location-follow';
 import { setCachedLocation } from '../services/location-cache';
 import type { MapBounds } from '../../shared/map-dots';
+import { freshBroadcastPoint, placePinPoint } from './public-point-sources';
 import { publicLocationWithHysteresis, snapPublicLocation, publicLocationPrecisionMeters, type PublicLocation } from '../../shared/public-location';
 import { isNearbyAudienceCandidate } from '../../shared/nearby-v3-audience';
 import { getAnsweredTalkId } from '../ui/answered-talks';
@@ -356,9 +357,6 @@ function manifestRoomCheckpoint(controller: { roomCheckpoint(baseline: RoomProto
   const capacity = chatroomCapacityTestOverride();
   return capacity === null ? checkpoint : { ...checkpoint, chatroomCapacity: capacity };
 }
-
-/** How long a Broadcast waits for a fresh location fix before using the confirmed one. */
-const BROADCAST_FIX_WAIT_MS = 3_000;
 
 export class IinPublicApp {
   private gunService: WebGunService;
@@ -2284,31 +2282,16 @@ export class IinPublicApp {
     point?: PublicLocation;
   }> {
     if (isPlaceRoomId(chatroomId)) {
-      const pin = this.uiManager.getCustomChatroomMeta(chatroomId)?.location;
-      const latitude = Number(pin?.latitude);
-      const longitude = Number(pin?.longitude);
-      return Number.isFinite(latitude) && Number.isFinite(longitude)
-        ? { source: 'place', point: snapPublicLocation({ latitude, longitude }, 1_000) }
-        : { source: 'unavailable' };
+      const point = placePinPoint(this.uiManager.getCustomChatroomMeta(chatroomId)?.location);
+      return point ? { source: 'place', point } : { source: 'unavailable' };
     }
     if (usesSelfDefinedEncounterLocation() || this.travelModeActive) {
       const point = this.nearbyPublicPoint();
       return point ? { source: 'traveler', point } : { source: 'unavailable' };
     }
-    // A Broadcast does not wait long for a fresh fix: the one the app already confirmed stands in
-    // (a browser's location prompt nobody answered held every Broadcast, native-app/06).
-    const confirmed = this.locationConfirmed ? this.currentLocation : undefined;
-    try {
-      const fix = await Promise.race([
-        readDeviceLocation(),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('no fresh fix in time')), BROADCAST_FIX_WAIT_MS)),
-      ]).catch((error) => { if (confirmed) return confirmed; throw error; });
-      // The same square the map and Nearby show (a fuzzy fix keeps it), not a raw re-snap.
-      const point = publicLocationWithHysteresis(fix, this.effectiveNearbyMode(), this.lastPublicHomeLocation);
-      return point ? { source: 'gps', point } : { source: 'unavailable' };
-    } catch {
-      return { source: 'unavailable' };
-    }
+    const point = await freshBroadcastPoint(this.locationConfirmed ? this.currentLocation : undefined,
+      this.effectiveNearbyMode(), this.lastPublicHomeLocation);
+    return point ? { source: 'gps', point } : { source: 'unavailable' };
   }
 
   private async createNearbyV3Runtime(identityKey: string): Promise<NearbyRuntimePort | null> {
@@ -2336,12 +2319,7 @@ export class IinPublicApp {
     // In a Place my card is scoped to it and sits at its public pin, so every member is "at"
     // the Place and the order is the hash order alone (§3.7 "Places in v3").
     if (roomId && isPlaceRoomId(roomId)) {
-      const pin = this.uiManager.getCustomChatroomMeta(roomId)?.location;
-      const lat = Number(pin?.latitude);
-      const lng = Number(pin?.longitude);
-      const point = Number.isFinite(lat) && Number.isFinite(lng)
-        ? snapPublicLocation({ latitude: lat, longitude: lng }, 1_000)
-        : this.nearbyPublicPoint();
+      const point = placePinPoint(this.uiManager.getCustomChatroomMeta(roomId)?.location) ?? this.nearbyPublicPoint();
       return point ? { point, traveler: this.appearsAsTraveler(), scope: `place:${roomId}` as const } : null;
     }
     if (!isNearbyRoomId(roomId)) return null;
