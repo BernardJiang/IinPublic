@@ -379,6 +379,8 @@ test.describe('Native app: transport measurements on real phones', () => {
   test.skip(!SERIALS, 'Name the phones in NATIVE_APP_ANDROID_SERIALS (they are shared; never measure unnamed phones).');
 
   const phones: Phone[] = [];
+  /** Screen-on phones' own screen timeouts, put back at the end. */
+  const screenTimeouts = new Map<string, string>();
   const consoleLines: Record<string, string[]> = {};
   const evidence: Evidence = {
     mode: MODE,
@@ -396,7 +398,8 @@ test.describe('Native app: transport measurements on real phones', () => {
 
   test.afterAll(async () => {
     for (const phone of phones) {
-      if (SCREEN_ON_SERIALS.has(phone.device.serial)) await adb(phone.device.serial, 'svc', 'power', 'stayon', 'false').catch(() => '');
+      const timeout = screenTimeouts.get(phone.device.serial);
+      if (timeout) await adb(phone.device.serial, 'settings', 'put', 'system', 'screen_off_timeout', timeout).catch(() => '');
       await adb(phone.device.serial, 'dumpsys', 'battery', 'reset').catch(() => '');
       if (CELLULAR_SERIALS.has(phone.device.serial)) await setWifi(phone.device.serial, true).catch(() => {});
       await clearAndroidE2ETestProjections(phone.user).catch(() => {});
@@ -487,7 +490,11 @@ test.describe('Native app: transport measurements on real phones', () => {
       }
       const readyMs = Date.now() - launchedAt;
       if (SCREEN_ON_SERIALS.has(device.serial)) {
-        await adb(device.serial, 'svc', 'power', 'stayon', 'true').catch(() => '');
+        // A long screen timeout, not `svc power stayon`: that holds only while plugged in, and the
+        // idle window reports the phones unplugged for battery accounting. Restored in afterAll.
+        const timeout = (await adb(device.serial, 'settings', 'get', 'system', 'screen_off_timeout').catch(() => '')).trim();
+        if (/^\d+$/.test(timeout) && timeout !== '86400000') screenTimeouts.set(device.serial, timeout);
+        await adb(device.serial, 'settings', 'put', 'system', 'screen_off_timeout', '86400000').catch(() => '');
         await wakeAndUnlock(device.serial);
       }
       const phone: Phone = { device, user, id, sdk, model: String(metadata.model), release: String(metadata.release), uid: await appUid(device.serial), roomId: '' };

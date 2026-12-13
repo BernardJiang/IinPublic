@@ -49,7 +49,8 @@ Diagnostics:
   `E2E_MEASURE_SCREEN_OFF_SERIALS=<s1>,…` turns off only those phones' screens. Others are left
   alone, so they sleep on their own screen timeout.
 - `E2E_MEASURE_SCREEN_ON_SERIALS=<s1>,…` keeps those phones awake and unlocked for the whole run
-  (`svc power stayon`, undone at the end), and they never go screen-off. The M10 needs this: its
+  (a 24 h screen timeout, the phone's own put back at the end; `svc power stayon` holds only
+  while plugged in, and the idle window reports the phones unplugged), and they never go screen-off. The M10 needs this: its
   WebView is WebView Dev (the built-in 158 crashed in `libhwui`), and its "lock screen and clean up
   apps" force-stops WebView Dev on lock, killing the app and its node (owner 2026-12-12: run the
   M10 screen-on, the C10 screen-off overnight).
