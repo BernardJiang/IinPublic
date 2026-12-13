@@ -209,10 +209,15 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   link only the other person's knock holds is now let go when it ends (`onlyTheirKnockHolds`).
   Also: the node read the network interfaces every 2 s with no network switch off. **10-min idle
   after:** app 17.5/11.5/10.9 → 11.2/7.5/7.7 % of a core, node thread 8.1/5.5/5.5 → 4.3/3.2/3.6 %.
-  Left: (a) the hub forwards every `p2p-signal` get to every phone (all three phones see the same
-  113–345 gets a minute, each read from disk) — a hub routing change; (b) both sides of a pair
-  swap with each other independently, and each connect opens a second, replaced attempt; (c) the
-  WebView (map redraws, status polling) ~3–5 %.
+  **Then (1.0.367):** (a) a hub no longer relays signalling reads to every phone; it answers them
+  from memory (`hub-signal-routing.ts`); (b) answering a swap counts as my own swap (four idle
+  phones, 30 min: 48 → 32 swaps); (c) the Nearby list and map are not redrawn for an unchanged
+  active-rooms view, fetched every 2 min instead of 20 s while hidden. **10-min idle:** app
+  9.4/6.2/5.8 % of a core (start of the day 17.5/11.5/10.9), node thread 2.6–4.2 %, renderer
+  1.5–2.6 %, ~7 signalling frames a minute per pair (was 59–106), Wi-Fi ~11 MB an hour.
+  Left: phones linked over the LAN still pass each other's signalling reads (42 a minute, each a
+  disk read); each connect still opens a second, replaced attempt (one restart + extra offer);
+  an overnight idle run to confirm.
 
 - [ ] **OPEN-126 — Two phones on mobile data connect slowly or not at all (2026-12-09).** Since D10
   the node (werift) makes the links. native-app/29 with both P30 and PH-1 on AT&T data: first Talk
