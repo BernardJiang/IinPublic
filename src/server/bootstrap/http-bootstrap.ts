@@ -16,7 +16,7 @@ import { resolveP2PRuntimeFlags } from '../../shared/p2p-runtime';
 import { resolveEmbeddedNodeConfig } from '../../shared/embedded-node-config';
 import { CONFIG } from '../../shared/config';
 import { installTransientSignalStoreFilter } from '../services/transient-signal-store-filter';
-import { installGunWireCounter, requestCounter } from '../services/runtime-profiler';
+import { installGunWireCounter, installLogTail, requestCounter } from '../services/runtime-profiler';
 import { startSignalSweep } from '../services/gun-signal-sweep';
 import { startColdRecordSweep } from '../services/gun-cold-record-sweep';
 import { installGunConsoleGuard } from './gun-console-guard';
@@ -342,7 +342,10 @@ export function attachGun(server: HttpServer): any {
   if (embedded.enabled) installSharingPolicy(Gun);
 
   // OPEN-73: count Gun wire traffic by record shape for /api/debug/runtime-window (debug builds).
-  if (process.env.NODE_ENV !== 'production') installGunWireCounter(Gun as unknown as Parameters<typeof installGunWireCounter>[0]);
+  if (process.env.NODE_ENV !== 'production') {
+    installGunWireCounter(Gun as unknown as Parameters<typeof installGunWireCounter>[0]);
+    installLogTail();
+  }
   installGunListenerRelease(Gun);
   const gun = Gun({
     web: server,

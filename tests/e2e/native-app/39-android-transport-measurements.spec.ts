@@ -335,6 +335,43 @@ async function sampleAppCpu(serial: string, seconds: number): Promise<{ processe
   return { processes, threads };
 }
 
+/** Per-thread CPU (ms, utime + stime) of the app and of the WebView renderers, read from /proc. */
+type ThreadCpu = Record<string, number>;
+async function threadCpu(serial: string): Promise<ThreadCpu> {
+  const pid = (await adb(serial, 'pidof', PACKAGE).catch(() => '')).trim().split(/\s+/)[0];
+  const renderers = (await adb(serial, 'ps -A -o PID,NAME | grep -i sandboxed').catch(() => ''))
+    .split('\n').map((line) => line.trim().split(/\s+/)[0]).filter((id) => /^\d+$/.test(id ?? ''));
+  const out: ThreadCpu = {};
+  const read = async (processId: string, prefix: string) => {
+    const text = await adb(serial, `cat /proc/${processId}/task/*/stat 2>/dev/null`).catch(() => '');
+    for (const line of text.split('\n')) {
+      const open = line.indexOf('(');
+      const close = line.lastIndexOf(')');
+      if (open < 0 || close < open) continue;
+      // Thread names repeat (V8Worker, pool threads): one total per name.
+      const name = `${prefix}${line.slice(open + 1, close).replace(/[-_]?\d+$/, '')}`;
+      const fields = line.slice(close + 2).split(' ');
+      const ticks = Number(fields[11]) + Number(fields[12]);
+      if (Number.isFinite(ticks)) out[name] = (out[name] ?? 0) + ticks * 10;
+    }
+  };
+  if (pid) await read(pid, 'app:');
+  for (const id of renderers) await read(id, 'renderer:');
+  return out;
+}
+
+function threadCpuDelta(before: ThreadCpu, after: ThreadCpu, minutes: number): Record<string, unknown> {
+  const rows = Object.entries(after).map(([name, ms]) => [name, ms - (before[name] ?? 0)] as const)
+    .filter(([, ms]) => ms > 0).sort((a, b) => b[1] - a[1]);
+  const total = (prefix: string) => rows.filter(([n]) => n.startsWith(prefix)).reduce((sum, [, ms]) => sum + ms, 0);
+  const pct = (ms: number) => Math.round((ms / (minutes * 60_000)) * 1000) / 10;
+  return {
+    appCorePct: pct(total('app:')),
+    rendererCorePct: pct(total('renderer:')),
+    topThreads: rows.slice(0, 15).map(([name, ms]) => ({ name, corePct: pct(ms) })),
+  };
+}
+
 /** CDP profile of the WebView page plus how its main thread spent the window. */
 async function profileWebViewPage(page: AndroidUser['window'], seconds: number): Promise<{ profile?: CpuProfile; metrics?: Record<string, number>; error?: string }> {
   try {
@@ -726,6 +763,7 @@ test.describe('Native app: transport measurements on real phones', () => {
             eventLoopUtilization: report.eventLoopUtilization,
             requests: report.requests,
             gun: (report as { gun?: unknown }).gun,
+            signalChannels: (report as { signalChannels?: unknown }).signalChannels,
             topSelfTime: report.profile ? topSelfTime(report.profile) : null,
             profileUnavailable: report.profileUnavailable ?? report.error,
           };
@@ -733,11 +771,30 @@ test.describe('Native app: transport measurements on real phones', () => {
           console.log(`[measure] runtime ${phone.device.name} ${JSON.stringify(summary)}`);
         });
       }
+      const threadsBefore = await Promise.all(phones.map((phone) => threadCpu(phone.device.serial)));
+      const idleStarted = Date.now();
       const samples = Math.max(1, Math.round((IDLE_MINUTES * 60) / SAMPLE_SECONDS));
       for (let sample = 0; sample < samples; sample += 1) {
         for (const phone of phones) states[phone.device.name]!.push(await discoveryState(phone));
         await sleep(SAMPLE_SECONDS * 1_000);
       }
+      const threadsAfter = await Promise.all(phones.map((phone) => threadCpu(phone.device.serial)));
+      // The node's own console lines (debug builds keep a tail): why links open while idle (OPEN-124).
+      for (const phone of phones) {
+        const tail = await phone.user.window.evaluate(async () => {
+          const response = await fetch('/api/debug/log-tail', { cache: 'no-store' });
+          return response.ok ? ((await response.json()) as { lines: string[] }).lines : [`${response.status}`];
+        }).catch((error) => [String(error)]);
+        const dir = path.resolve('test-results', 'android-measurements');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, `${MODE}-${phone.device.name}-log-${evidence.startedAt.replace(/[:.]/g, '-')}.txt`), tail.join('\n'));
+      }
+      const idleMinutes = (Date.now() - idleStarted) / 60_000;
+      phones.forEach((phone, index) => {
+        const threads = threadCpuDelta(threadsBefore[index]!, threadsAfter[index]!, idleMinutes);
+        (evidence.idle as Record<string, unknown>)[`${phone.device.name}-threads`] = threads;
+        console.log(`[measure] threads ${phone.device.name} ${JSON.stringify(threads)}`);
+      });
       for (const phone of phones) {
         const checkin = await adb(phone.device.serial, 'dumpsys', 'batterystats', '--checkin').catch(() => '');
         const series = states[phone.device.name]!;
