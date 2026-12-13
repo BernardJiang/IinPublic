@@ -94,6 +94,8 @@ export type PeerHostCall =
   | { method: 'testSession'; args: [userId: string] }
   | { method: 'testReconnect'; args: [userId: string, timeoutMs: number] }
   | { method: 'testMeshDiagnostics'; args: [] }
+  /** Android debug qualification only. Pause or inspect the Node-owned manifest exchange. */
+  | { method: 'testProtocolManifest'; args: [action: 'hold' | 'status' | 'release'] }
   | { method: 'nearbyHubStats'; args: [bounds?: NearbyStatsBounds] }
   | { method: 'nearbyMeetNewPeople'; args: [] }
   | { method: 'nearbyBackToFirstGroup'; args: [] }

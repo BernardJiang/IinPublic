@@ -6,8 +6,12 @@ plugins {
 // Test-only ABI subset for phone sweeps (scripts/lib/android-test-abis.mjs).
 def testAbis = (System.getenv('IINPUBLIC_ANDROID_ABIS') ?: '').split(',').collect { it.trim() }.findAll { it }
 gradle.taskGraph.whenReady { graph ->
-    if (testAbis && graph.allTasks.any { it.name.toLowerCase().contains('release') }) {
+    final boolean releaseBuild = graph.allTasks.any { it.name.toLowerCase().contains('release') }
+    if (testAbis && releaseBuild) {
         throw new GradleException("IINPUBLIC_ANDROID_ABIS=${testAbis.join(',')} is for test builds only; unset it to build a release.")
+    }
+    if (System.getenv('IINPUBLIC_E2E_PROTOCOL_RELEASE1') == '1' && releaseBuild) {
+        throw new GradleException("IINPUBLIC_E2E_PROTOCOL_RELEASE1 is for debug APKs only.")
     }
 }
 

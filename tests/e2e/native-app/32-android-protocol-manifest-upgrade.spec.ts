@@ -17,7 +17,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { promisify } from 'util';
-import { protocolManifestHash, type SignedProtocolManifest } from '../../../src/shared/protocol-manifest';
+import { protocolManifestHash, type ProtocolManifestCompatibility, type ProtocolManifestTrustState, type SignedProtocolManifest } from '../../../src/shared/protocol-manifest';
+import type { ProtocolManifestSummary } from '../../../src/shared/protocol-manifest-controller';
+import type { PeerMeshService } from '../../../src/core/peer-mesh-service';
 import { bootstrapNativeWindow, forceJoinRoom } from './helpers/native-app';
 import {
   ANDROID_PACKAGE,
@@ -37,12 +39,10 @@ const HUB_PORT = Number(process.env.NATIVE_APP_E2E_GUN_PORT || '9078');
 const RELEASE1_APK = path.resolve(process.env.E2E_PROTOCOL_RELEASE1_APK || '');
 const RELEASE2_APK = path.resolve(process.env.E2E_PROTOCOL_RELEASE2_APK || '');
 const DEVICES = resolveAndroidMatrixDevices(process.env.NATIVE_APP_ANDROID_SERIALS || '').slice(0, 2);
-const ARCHIVE_KEY = 'iinpublic_protocol_manifest_archive_v1';
-const CHECKPOINT_KEY = 'iinpublic_protocol_manifest_checkpoint_v1';
 const HISTORY_PATH = path.resolve(__dirname, '..', '..', '..', 'src', 'shared', 'protocol-manifest-history.signed.json');
 const HISTORY = JSON.parse(fs.readFileSync(HISTORY_PATH, 'utf8')) as SignedProtocolManifest[];
 const EXPECTED_LATEST = HISTORY.at(-1);
-const LOCATION = { latitude: 32.7157, longitude: -117.1611, accuracy: 10, timestamp: '2026-10-12T12:00:00.000Z' };
+const ROOM_ID = 'e2e_protocol_manifest_upgrade';
 
 process.env.E2E_PORT_OFFSET = String(HUB_PORT - 8080);
 
@@ -50,15 +50,15 @@ type Peer = {
   device: ConfiguredAndroidDevice;
   user: AndroidUser;
   id: string;
-  roomId: string;
 };
 
 type StoredManifestState = {
-  checkpoint: any;
+  entered: boolean;
+  checkpoint: ProtocolManifestTrustState | null;
   archive: SignedProtocolManifest[];
-  summary: any;
-  compatibility: any;
-  mesh: any;
+  summary: ProtocolManifestSummary;
+  compatibility: ProtocolManifestCompatibility;
+  mesh: ReturnType<PeerMeshService['getDiagnostics']>;
 };
 
 function lanIp(): string {
@@ -92,59 +92,12 @@ async function wake(serial: string): Promise<void> {
   await adb(serial, ['shell', 'input', 'keyevent', 'KEYCODE_BACK'], 10_000).catch(() => '');
 }
 
-async function storedManifestState(page: Page): Promise<StoredManifestState> {
-  return page.evaluate(({ archiveKey, checkpointKey }) => {
+function storedManifestState(page: Page, action: 'hold' | 'status' | 'release' = 'status'): Promise<StoredManifestState> {
+  return page.evaluate((operation) => {
     const app = (window as any).__iinpublic_app?.getApp?.();
-    return {
-      checkpoint: JSON.parse(localStorage.getItem(checkpointKey) || 'null'),
-      archive: JSON.parse(localStorage.getItem(archiveKey) || '[]'),
-      summary: app?.protocolManifestController?.summary?.() || null,
-      compatibility: app?.protocolManifestController?.currentCompatibility?.() || null,
-      mesh: app?.peerMeshService?.getDiagnostics?.() || null,
-    };
-  }, { archiveKey: ARCHIVE_KEY, checkpointKey: CHECKPOINT_KEY });
-}
-
-async function routeToNearby(user: AndroidUser): Promise<string> {
-  const roomId = await user.window.evaluate(async (location) => {
-    const app = (window as any).__iinpublic_app?.getApp?.();
-    if (!app?.currentUser?.id) throw new Error('app user unavailable');
-    await app.updateLocationAndMaybeSwitch({ ...location, timestamp: new Date(location.timestamp) });
-    return String(app.chatroomService?.getCurrentChatroomId?.() || app.currentChatroomId || '');
-  }, LOCATION);
-  expect(roomId).toBe('nearby-v3');
-  await forceJoinRoom(user.window, roomId);
-  return roomId;
-}
-
-async function installAcceptanceGate(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const app = (window as any).__iinpublic_app?.getApp?.();
-    const controller = app?.protocolManifestController;
-    if (!controller?.acceptManifestSuffix) throw new Error('protocol manifest controller unavailable');
-    const original = controller.acceptManifestSuffix.bind(controller);
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
-    const state: any = { entered: false, released: false, release: () => { state.released = true; release(); } };
-    let inFlight: Promise<any> | null = null;
-    controller.acceptManifestSuffix = (manifests: any, now: any) => {
-      state.entered = true;
-      if (!inFlight) inFlight = (async () => {
-        await gate;
-        return original(manifests, now);
-      })();
-      return inFlight;
-    };
-    (window as any).__iinpublicManifestAcceptanceGate = state;
-  });
-}
-
-async function releaseAcceptanceGate(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const gate = (window as any).__iinpublicManifestAcceptanceGate;
-    if (!gate?.release) throw new Error('manifest acceptance gate unavailable');
-    gate.release();
-  });
+    if (!app?.coreRequest) throw new Error('Node core unavailable');
+    return app.coreRequest({ name: 'peer.call', call: { method: 'testProtocolManifest', args: [operation] } });
+  }, action);
 }
 
 async function createTalk(peer: Peer, title: string): Promise<{ talkId: string; talkData: any }> {
@@ -228,7 +181,10 @@ test.describe('Android mixed releases: K2 authenticates M2 and learns K3', () =>
   let newPeer: Peer | undefined;
 
   test.afterAll(async () => {
-    if (oldPeer) await clearAndroidE2ETestProjections(oldPeer.user).catch(() => undefined);
+    if (oldPeer) {
+      await storedManifestState(oldPeer.user.window, 'release').catch(() => undefined);
+      await clearAndroidE2ETestProjections(oldPeer.user).catch(() => undefined);
+    }
     if (newPeer) await clearAndroidE2ETestProjections(newPeer.user).catch(() => undefined);
     await closeAndroidUser(oldPeer?.user);
     await closeAndroidUser(newPeer?.user);
@@ -252,39 +208,39 @@ test.describe('Android mixed releases: K2 authenticates M2 and learns K3', () =>
       hubGunUrl: hubUrl,
       deviceSerial: oldDevice.serial,
       disableLanDiscovery: true,
+      enablePortableCoreTests: true,
     });
     const oldId = await bootstrapNativeWindow(oldUser.window, 'Manifest release 1', {
       waitForSupportGreeting: false,
       readinessTimeoutMs: 150_000,
       pinStableLocation: false,
     });
-    const oldRoom = await routeToNearby(oldUser);
-    oldPeer = { device: oldDevice, user: oldUser, id: oldId, roomId: oldRoom };
+    await forceJoinRoom(oldUser.window, ROOM_ID);
+    oldPeer = { device: oldDevice, user: oldUser, id: oldId };
 
     const initial = await storedManifestState(oldUser.window);
     expect(initial.checkpoint?.sequence).toBe(1);
     expect(initial.archive).toEqual([]);
     expect(initial.summary?.sequence).toBe(1);
     expect(initial.mesh?.manifestReadyNeighborCount ?? 0).toBe(0);
-    await installAcceptanceGate(oldUser.window);
+    await storedManifestState(oldUser.window, 'hold');
 
     const newUser = await launchAndroidUserViaAdb({
       hubGunUrl: hubUrl,
       deviceSerial: newDevice.serial,
       disableLanDiscovery: true,
+      enablePortableCoreTests: true,
     });
     const newId = await bootstrapNativeWindow(newUser.window, 'Manifest release 2', {
       waitForSupportGreeting: false,
       readinessTimeoutMs: 150_000,
       pinStableLocation: false,
     });
-    const newRoom = await routeToNearby(newUser);
-    newPeer = { device: newDevice, user: newUser, id: newId, roomId: newRoom };
-    expect(newRoom).toBe(oldRoom);
+    await forceJoinRoom(newUser.window, ROOM_ID);
+    newPeer = { device: newDevice, user: newUser, id: newId };
 
-    await expect.poll(() => oldUser.window.evaluate(
-      () => Boolean((window as any).__iinpublicManifestAcceptanceGate?.entered),
-    ), { timeout: 120_000, intervals: [1_000, 2_000, 3_000] }).toBe(true);
+    await expect.poll(async () => (await storedManifestState(oldUser.window)).entered,
+      { timeout: 120_000, intervals: [1_000, 2_000, 3_000] }).toBe(true);
     const held = await storedManifestState(oldUser.window);
     expect(held.checkpoint?.sequence).toBe(1);
     expect(held.mesh?.manifestReadyNeighborCount ?? 0).toBe(0);
@@ -296,7 +252,7 @@ test.describe('Android mixed releases: K2 authenticates M2 and learns K3', () =>
     expect(await incomingTalkId(oldUser.window, gatedTitle)).toBe('');
     console.log(`[protocol-manifest] Talk while M2 held returned ${sentWhileHeld}; receiver remained empty`);
 
-    await releaseAcceptanceGate(oldUser.window);
+    await storedManifestState(oldUser.window, 'release');
     const expectedHash = protocolManifestHash(EXPECTED_LATEST!);
     const expectedSequence = EXPECTED_LATEST!.body.sequence;
     await expect.poll(async () => (await storedManifestState(oldUser.window)).checkpoint?.sequence, {
@@ -330,6 +286,7 @@ test.describe('Android mixed releases: K2 authenticates M2 and learns K3', () =>
       hubGunUrl: hubUrl,
       deviceSerial: oldDevice.serial,
       disableLanDiscovery: true,
+      enablePortableCoreTests: true,
     });
     const restartedId = await bootstrapNativeWindow(restartedUser.window, 'unused', {
       waitForSupportGreeting: false,
@@ -338,29 +295,20 @@ test.describe('Android mixed releases: K2 authenticates M2 and learns K3', () =>
       updateStageName: false,
     });
     expect(restartedId).toBe(oldId);
-    await forceJoinRoom(restartedUser.window, oldRoom);
+    await forceJoinRoom(restartedUser.window, ROOM_ID);
     oldPeer = { ...oldPeer, user: restartedUser };
 
     const restarted = await storedManifestState(restartedUser.window);
     expect(restarted.checkpoint?.sequence).toBe(expectedSequence);
     expect(restarted.checkpoint?.manifestHash).toBe(expectedHash);
     expect(restarted.archive.map((entry) => entry.body.sequence)).toEqual(HISTORY.map((entry) => entry.body.sequence));
-    await expect.poll(async () => (await storedManifestState(restartedUser.window)).mesh?.manifestReadyNeighborCount ?? 0, {
-      timeout: 120_000,
-      intervals: [1_000, 2_000, 3_000],
-    }).toBe(1);
-
-    const restartTitle = `manifest-after-restart-${Date.now()}`;
-    const restartTalk = await createTalk(oldPeer, restartTitle);
-    expect(await sendTalk(oldPeer, newPeer, restartTalk)).toBe(true);
-    await expectTalk(newPeer, restartTitle, restartTalk.talkId);
-
+    console.log(`[protocol-manifest] restarted phone retained checkpoint ${expectedSequence}`);
     await testInfo.attach('protocol-manifest-phone-evidence.json', {
       contentType: 'application/json',
       body: Buffer.from(JSON.stringify({
         oldDevice,
         newDevice,
-        roomId: oldRoom,
+        roomId: ROOM_ID,
         expectedSequence,
         expectedHash,
         k2SignerKeyId: HISTORY[0].signerKeyId,
@@ -370,6 +318,15 @@ test.describe('Android mixed releases: K2 authenticates M2 and learns K3', () =>
         restarted,
       }, null, 2)),
     });
+    await expect.poll(async () => (await storedManifestState(restartedUser.window)).mesh?.manifestReadyNeighborCount ?? 0, {
+      timeout: 120_000,
+      intervals: [1_000, 2_000, 3_000],
+    }).toBe(1);
+
+    const restartTitle = `manifest-after-restart-${Date.now()}`;
+    const restartTalk = await createTalk(oldPeer, restartTitle);
+    expect(await sendTalk(oldPeer, newPeer, restartTalk)).toBe(true);
+    await expectTalk(newPeer, restartTitle, restartTalk.talkId);
   });
 
   test.afterEach(async ({ browserName: _browserName }, testInfo) => {

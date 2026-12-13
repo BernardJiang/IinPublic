@@ -152,6 +152,7 @@ export class PeerHostService {
   private nearby: NearbyV3Runtime | null = null;
   private nearbyGeneration: number | undefined;
   private controller: ProtocolManifestController | null = null;
+  private manifestTestGate: { entered: boolean; wait: Promise<void>; release(): void } | null = null;
   private readonly storage: ReturnType<typeof fileStorage>;
   private retired = false;
   private readonly queue: Array<{ seq: number; event: PeerHostEvent }> = [];
@@ -700,6 +701,7 @@ export class PeerHostService {
   retire(): void {
     this.retired = true;
     clearInterval(this.unattendedTimer);
+    this.manifestTestGate?.release();
     this.stop();
     this.identity = null;
     this.settings = null;
@@ -850,6 +852,7 @@ export class PeerHostService {
       case 'testSession': return localPeerHostTestHooks(host).session(call.args[0]);
       case 'testReconnect': return localPeerHostTestHooks(host).reconnect(call.args[0], call.args[1]);
       case 'testMeshDiagnostics': return localPeerHostTestHooks(host).meshDiagnostics();
+      case 'testProtocolManifest': return this.testProtocolManifest(call.args[0], host);
       case 'nearbyRefreshCounts': await this.nearby?.service.refreshCounts(); return null;
       case 'nearbyHubStats':
         if (!this.nearby) throw new Error('Nearby is not running');
@@ -858,6 +861,46 @@ export class PeerHostService {
       case 'nearbyBackToFirstGroup': await this.nearby?.service.backToFirstGroup(); return null;
       default: throw new Error(`unknown peer call ${(call as { method?: string }).method}`);
     }
+  }
+
+  private async testProtocolManifest(action: 'hold' | 'status' | 'release', host: PeerHost): Promise<unknown> {
+    const controller = this.controller;
+    // Android passes this flag only for an explicitly enabled debug Activity.
+    if (process.env.NODE_ENV === 'production' || process.env.IINPUBLIC_E2E_PORTABLE_CORE !== '1' || !controller) {
+      throw new Error('manifest test controls unavailable');
+    }
+    if (action === 'hold') {
+      if (this.manifestTestGate) throw new Error('manifest test gate already installed');
+      const original = controller.acceptManifestSuffix.bind(controller);
+      let resolveWait!: () => void;
+      const wait = new Promise<void>((resolve) => { resolveWait = resolve; });
+      const gate = {
+        entered: false, wait,
+        release: () => {
+          controller.acceptManifestSuffix = original;
+          resolveWait();
+        },
+      };
+      this.manifestTestGate = gate;
+      controller.acceptManifestSuffix = async (...args) => {
+        gate.entered = true;
+        await gate.wait;
+        if (this.retired) throw new Error('peer host retired');
+        return original(...args);
+      };
+    } else if (action === 'release') {
+      this.manifestTestGate?.release();
+    } else if (action !== 'status') {
+      throw new Error('unknown manifest test action');
+    }
+    return {
+      entered: this.manifestTestGate?.entered ?? false,
+      checkpoint: JSON.parse(this.storage.getItem(PROTOCOL_MANIFEST_CHECKPOINT_STORAGE_KEY) ?? 'null'),
+      archive: controller.publicArchive(),
+      summary: controller.summary(),
+      compatibility: controller.currentCompatibility(),
+      mesh: await localPeerHostTestHooks(host).meshDiagnostics(),
+    };
   }
 
   private startNearby(generation?: number): boolean {
