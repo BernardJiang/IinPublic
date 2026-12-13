@@ -76,6 +76,16 @@ and precise locations out of shared logs.
 
 ### 2. Qualify Android when the phones are available
 
+- [ ] **Follow up the Dec 12 two-phone sweep.** Honor FRD (Android 7) and PH-1 (Android 10)
+  passed device-core parity, foreground Talk and DM exchange, Place cases and several recovery
+  journeys. The Node 24.23.0 ARM64 debug APK passed the 16 KB alignment check. The first sweep used
+  an older local Node library, so keep the two rounds separate when comparing results.
+  The mismatch and block journeys timed out before the first Talk arrived on both builds.
+  On Node 24, the unattended answer timed out with the Activity closed, and the unattended
+  match-and-share case stopped at Talk registration. The mixed-version test still waits for
+  manifest acceptance in the WebView. Move its probe to the Node-owned peer host and rerun it.
+  The short LAN measurement also missed a Talk sent after five minutes in the background.
+  Local evidence is in `test-logs/android-frd-ph1-20261212/summary.md`.
 - [ ] **Memory and idle cost (OPEN-125, OPEN-124).** Five phones survived 6.3 hours, but heap
   grew from 58 to 73–85 MB. Repeat spec 39 after the same Talk load. Take two heap snapshots an
   hour apart before teardown. Require no crashes and a stable post-GC trend after warm-up.

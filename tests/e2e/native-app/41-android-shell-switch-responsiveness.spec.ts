@@ -54,7 +54,7 @@ test.describe('Native app: shell responsiveness after launch', () => {
       await expect(button).toBeVisible();
       const startedAt = await user.window.evaluate(() => performance.now());
       await button.click();
-      await expect(user.window.locator(`.nav-btn[data-view="${view}".active`)).toBeVisible({ timeout: 1_500 });
+      await expect(button).toHaveClass(/\bactive\b/, { timeout: 1_500 });
       const elapsed = await user.window.evaluate(() => performance.now()) - startedAt;
       expect(elapsed).toBeLessThan(1_500);
     }
@@ -62,25 +62,23 @@ test.describe('Native app: shell responsiveness after launch', () => {
     // Top app-bar controls must remain responsive immediately after launch. Keep the same
     // priority as the shipped shell: map/list, create talk and DM inbox should all react without
     // waiting for the background recovery storm (no Broadcast button since OPEN-112).
-    const topSelectors = [
-      '#chatroom-map-view-btn',
-      '#chatroom-list-view-btn',
-      '#create-talk-btn',
-      '#dm-inbox-btn',
-    ];
-
-    const visibleTopButtons = await Promise.all(topSelectors.map(async (selector) => ({
-      selector,
-      visible: await user!.window.locator(selector).isVisible().catch(() => false),
-    })));
-    expect(visibleTopButtons.filter((button) => button.visible)).toHaveLength(topSelectors.length);
+    const chatroomsTab = user.window.locator('.nav-btn[data-view="chatrooms"]');
+    await chatroomsTab.click();
+    await expect(chatroomsTab).toHaveClass(/\bactive\b/);
+    const showAction = async (selector: string) => {
+      const page = user!.window;
+      const button = page.locator(selector);
+      // The app moves the original button into More when the header is narrow.
+      if (!(await button.isVisible())) await page.locator('#app-bar-overflow-btn').click();
+      await expect(button).toBeVisible();
+      return button;
+    };
 
     // Use explicit toggles so both map and list states are checked rather than just a single
     // default render path. The shell keeps the selected state in localStorage and the visual
     // flag on the button's aria-pressed state.
     for (const selector of ['#chatroom-map-view-btn', '#chatroom-list-view-btn']) {
-      const button = user.window.locator(selector);
-      await expect(button).toBeVisible();
+      const button = await showAction(selector);
       const startedAt = await user.window.evaluate(() => performance.now());
       await button.click();
       await expect(button).toHaveAttribute('aria-pressed', 'true', { timeout: 1_500 });
@@ -88,13 +86,23 @@ test.describe('Native app: shell responsiveness after launch', () => {
       expect(elapsed).toBeLessThan(1_500);
     }
 
-    for (const selector of ['#create-talk-btn', '#dm-inbox-btn']) {
-      const button = user.window.locator(selector);
-      if (!(await button.isVisible().catch(() => false))) continue;
-      const startedAt = await user.window.evaluate(() => performance.now());
-      await button.click();
-      const elapsed = await user.window.evaluate(() => performance.now()) - startedAt;
-      expect(elapsed).toBeLessThan(1_500);
+    const talksTab = user.window.locator('.nav-btn[data-view="talks"]');
+    await talksTab.click();
+    await expect(talksTab).toHaveClass(/\bactive\b/);
+    const createTalk = await showAction('#create-talk-btn');
+    const startedAt = await user.window.evaluate(() => performance.now());
+    await createTalk.click();
+    await expect(user.window.locator('#talk-editor-form')).toBeVisible({ timeout: 1_500 });
+    expect(await user.window.evaluate(() => performance.now()) - startedAt).toBeLessThan(1_500);
+    await user.window.locator('#close-talk-editor-btn').click();
+    // The test can reuse a profile. The inbox is actionable when it has unread messages.
+    const inbox = user.window.locator('#dm-inbox-btn');
+    await expect(inbox).toBeVisible();
+    if (await inbox.isEnabled()) {
+      const inboxStartedAt = await user.window.evaluate(() => performance.now());
+      await inbox.click();
+      await expect(user.window.locator('#dm-inbox-modal')).toBeVisible({ timeout: 1_500 });
+      expect(await user.window.evaluate(() => performance.now()) - inboxStartedAt).toBeLessThan(1_500);
     }
   });
 });
