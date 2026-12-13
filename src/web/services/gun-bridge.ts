@@ -20,6 +20,7 @@
 
 import { isSerialCoreRequest, SERIAL_CORE_REQUEST_TIMEOUT_MS, type CoreRequest, type CoreResponse } from '../../core/protocol';
 import type { CoreChange, CoreChangeSource } from '../../core/core-runtime';
+import { newClientLease, registerDeviceClient } from './device-session-lock';
 import type { GunRpcTransport } from './remote-gun';
 
 export type GunPair = { pub: string; priv: string; epub: string; epriv: string };
@@ -225,14 +226,12 @@ export class GunBridge implements CoreChangeSource {
     if (this.closed) throw new Error('Device core bridge is closed');
     this.initOptions = options;
     if (!options.isolated && typeof navigator !== 'undefined' && navigator.locks && !this.clientLease) {
-      this.clientLease = `iinpublic-core-client:${crypto.randomUUID()}`;
-      // The page owns this lease, so the worker can discard its session even after a tab crash
-      // (MessagePort has no reliable remote-close event). Never use a throttled heartbeat for it.
-      await new Promise<void>((resolve, reject) => {
-        void navigator.locks.request(this.clientLease!, async () => {
-          await new Promise<void>((release) => { this.releaseLease = release; if (this.closed) release(); resolve(); });
-        }).catch(reject);
+      this.clientLease = newClientLease();
+      await registerDeviceClient(this.clientLease, (release) => {
+        this.releaseLease = release;
+        if (this.closed) release();
       });
+      if (this.closed) throw new Error('Device core bridge is closed');
     }
     this.startWorker(options.isolated === true);
     await this.send('init', { ...options, clientLease: this.clientLease });

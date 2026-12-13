@@ -24,7 +24,10 @@ export interface CoreChangeSource {
   onCoreChange(listener: (change: CoreChange) => void): () => void;
 }
 
-export type CoreHandler = (request: CoreRequest) => Promise<unknown>;
+export type CoreHandler = ((request: CoreRequest) => Promise<unknown>) & {
+  wakePull?: () => void;
+  dispose?: () => void;
+};
 
 const GRAPH_WRITES = new Set<CoreRequest['name']>([
   'response.commit',
@@ -127,7 +130,17 @@ export class CoreRuntime implements CoreChangeSource {
     return true;
   }
 
+  /** Stop a long poll from delaying erase. No write is cancelled. */
+  wakePull(): void { this.handler.wakePull?.(); }
+
+  /** Called only after draining requests, before deleting the host's backing files. */
+  retire(): void {
+    this.handler.dispose?.();
+    this.handler = async () => { throw new Error('device core retired'); };
+  }
+
   replace(handler: CoreHandler): void {
+    if (handler !== this.handler) this.handler.dispose?.();
     this.handler = handler;
     this.emit({ revision: ++this.revision, targets: ['*'], reset: true });
   }

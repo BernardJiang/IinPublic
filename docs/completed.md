@@ -2,6 +2,29 @@
 
 Last updated 2026-12-12
 
+<a id="device-core-hosts"></a>
+## 2026-12-12 — Shared device core and erase recovery
+
+- The browser worker and embedded Node service use the same factory for the command
+  handler and private graph. Each host supplies its storage and runtime capabilities.
+  Replay tests cover signed messages, stable event IDs and invalidations across both
+  hosts. [Android and browser architecture](architecture/android-vs-web.md)
+- Node drains active core requests before deletion, retires the previous peer service
+  and rebuilds the core from the resulting store. The existing WebView's core and Gun
+  clients stop issuing commands once erasure begins. A three-process test verified
+  the previous private record stayed gone across restart and a new record persisted.
+- Browsers with Web Locks prompt users to close other tabs before erasing. The browser
+  waits for IndexedDB deletion before reloading. Tests cover cancel, confirm, a
+  second tab, a blocked deletion and a failed deletion.
+- TypeScript, lint, production protocol verification and both builds passed. Webpack
+  reported bundle size warnings. The full unit run passed 4,283 tests with 12 skipped
+  and reported a Jest worker teardown warning. A focused run traced open handles to
+  Gun RPC fallback timers. The RPC now clears its timer on reply. All 32 focused
+  tests passed after the fix, with no open handles reported.
+- The targeted Chromium batch passed 15 cases, and both erase cases passed again
+  after the WebView changes. Abrupt tab closure still logged interrupted settings
+  and Nearby writes. Packaged Android and release-candidate checks remain open.
+
 <a id="browser-shutdown"></a>
 ## 2026-12-12 — OPEN-121 browser shutdown and message persistence
 

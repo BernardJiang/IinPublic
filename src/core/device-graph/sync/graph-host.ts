@@ -279,6 +279,7 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
 }) {
   const { store, graph } = options;
   let sync: ReturnType<typeof createGraphSync> | undefined;
+  let replayTimer: ReturnType<typeof setTimeout> | undefined;
   let userId: string | undefined;
   // The installed identity as the chain is verified with (set at `graph.identity`).
   let chainMe: { pub: string; deviceId: string } | undefined;
@@ -480,7 +481,8 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
       switch (request.name) {
         case 'graph.identity': {
           if (sync && userId === request.userId) return { ok: true };
-          if (sync) for (const peer of sync.openLinks()) sync.close(peer);
+          clearTimeout(replayTimer);
+          sync?.dispose();
           userId = request.userId;
           // My event chain (REQ-GRAPH-40) is signed with the same identity as the sync log.
           const signer = { sign: (message: string) => options.crypto.sign(message, request.pair.priv), pub: request.pair.pub };
@@ -527,7 +529,7 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
           await sync.start();
           push({ type: 'owed', peers: sync.owed() });
           // Answers a restart left undecided, once whoever decides them has had time to start listening.
-          const replayTimer = setTimeout(() => { void replayPendingAnswers().catch(() => undefined); }, ANSWER_REPLAY_DELAY_MS);
+          replayTimer = setTimeout(() => { void replayPendingAnswers().catch(() => undefined); }, ANSWER_REPLAY_DELAY_MS);
           (replayTimer as { unref?: () => void }).unref?.();
           return { ok: true };
         }
@@ -785,6 +787,11 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
         default:
           throw new Error(`Unknown graph request: ${(request as { name?: string }).name}`);
       }
+    },
+    dispose(): void {
+      clearTimeout(replayTimer);
+      sync?.dispose();
+      sync = undefined;
     },
     sync: () => sync,
     userId: () => userId,

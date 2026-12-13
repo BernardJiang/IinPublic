@@ -1,6 +1,5 @@
 /**
- * Answers the GUI's core requests (OPEN-91): one function every host calls — the web worker today,
- * the native Node process later — so the app logic behind it exists once.
+ * The browser worker and embedded Node use the same command handler (OPEN-91).
  */
 import type { GraphStore } from './graph-store';
 import { CollectionStore } from './collections';
@@ -57,14 +56,6 @@ function deviceGraphGate(options: DeviceGraphOptions | undefined, localTalk?: (a
   const budget = options.storageUsage ? createStorageBudget({ usage: options.storageUsage }) : undefined;
   const locate = options.locate ?? reportedLocate;
   const graph = createDeviceGraph(options.nodeStore, { randomBytes: options.randomBytes, ...(budget ? { budget } : {}), ...(locate ? { locate } : {}) });
-  // Exact GPS points older than 30 days are erased at start and once a day (spec §31.7).
-  if (options.gun) {
-    const sweep = () => { void graph.location.sweep().catch((error) => options.log?.(`[device-graph] GPS sweep failed: ${(error as Error).message}`)); };
-    const initial = setTimeout(sweep, 60_000);
-    (initial as { unref?: () => void }).unref?.();
-    const daily = setInterval(sweep, 86_400_000);
-    (daily as { unref?: () => void }).unref?.();
-  }
   if (!options.gun || !options.crypto) return { graph, ownTalks: undefined, host: undefined, appAnswers: undefined };
   const ownTalks = createOwnTalks({ store: options.nodeStore, graph, ...(options.log ? { log: options.log } : {}) });
   let appAnswers: AppAnswers | undefined;
@@ -121,7 +112,7 @@ export function createCoreHandler(store: GraphStore, options: {
   allowTestOverrides?: boolean;
   logTimings?: boolean;
   deviceGraph?: DeviceGraphOptions;
-} = {}): (request: CoreRequest) => Promise<unknown> {
+} = {}) {
   // A Talk only the app has is answered from the body its `myTalks` entry keeps (`app-answers.ts`).
   // Through My Talks' bodies: once such a Talk is also my graph Talk (a copy I sent), its stored
   // entry keeps only what the graph does not give back, and the body comes from the graph.
@@ -134,6 +125,13 @@ export function createCoreHandler(store: GraphStore, options: {
     const entry = await (myTalks ? myTalks.get(appTalkId) : collections.get('myTalks', appTalkId)) as { fullTalk?: Record<string, any> } | undefined;
     return entry?.fullTalk;
   }, reportedLocation.locate);
+  // Retention belongs to this handler, even though Gun outlives it on a device erase.
+  const location = graph.graph?.location;
+  const sweep = () => { void location?.sweep().catch((error) => options.deviceGraph?.log?.(`[device-graph] GPS sweep failed: ${(error as Error).message}`)); };
+  const initial = options.deviceGraph?.gun ? setTimeout(sweep, 60_000) : undefined;
+  const daily = options.deviceGraph?.gun ? setInterval(sweep, 86_400_000) : undefined;
+  (initial as { unref?: () => void } | undefined)?.unref?.();
+  (daily as { unref?: () => void } | undefined)?.unref?.();
   let fresh = options.freshDevice === true;
   const exchanges = new ExchangeStore(store);
   const delivery = new DeliveryStore(store);
@@ -621,7 +619,9 @@ export function createCoreHandler(store: GraphStore, options: {
     result.then(done, done);
     return result;
   };
-  return (request) => {
+  let retired = false;
+  const handle = (request: CoreRequest): Promise<unknown> => {
+    if (retired) return Promise.reject(new Error('device core retired'));
     if (request.name === 'test.slowSerialQueue') {
       if (options.allowTestOverrides !== true) return Promise.reject(new Error('test.slowSerialQueue: test builds only'));
       serialDelayMs = Math.max(0, Number(request.ms) || 0);
@@ -653,4 +653,16 @@ export function createCoreHandler(store: GraphStore, options: {
     void settled.then(() => { if (serialLanes.get(lane) === settled) serialLanes.delete(lane); });
     return result;
   };
+  return Object.assign(handle, {
+    wakePull: () => graph.host?.sync()?.wakePull(),
+    dispose(): void {
+      if (retired) return;
+      retired = true;
+      clearTimeout(initial);
+      clearInterval(daily);
+      clearTimeout(timingsTimer);
+      graph.host?.dispose();
+      options.deviceGraph?.nodeStore.dispose?.();
+    },
+  });
 }

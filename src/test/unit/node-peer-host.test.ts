@@ -147,6 +147,33 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     ]);
   });
 
+  it('keeps a replacement host offline until the new identity permits the network', async () => {
+    const network = jest.fn();
+    const service = new PeerHostService({
+      core: async () => undefined, gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1',
+      dataDir: path.join(DATA, 'paused'), networkInitiallyPaused: true,
+      activeNetwork: () => 'cellular', onNetwork: network,
+    });
+    try {
+      await service.takeUnattended();
+      await service.handle({ name: 'peer.events', waitMs: 0 });
+      expect(network).not.toHaveBeenCalled();
+      const identity = { userId: 'new', stageName: 'New', pair: await (SEA as any).pair() };
+      const settings = { authoritativeDirectTalkDelivery: true, nearbyConfig: { ...NEARBY_V3_DEFAULTS }, networks: { cellular: false } };
+      await service.handle({ name: 'peer.start', identity, settings });
+      expect(service.state().networkPaused).toBe(true);
+      expect(network).not.toHaveBeenCalled();
+      // Stop at the network boundary before opening any real links.
+      network.mockImplementationOnce(() => { service.retire(); });
+      await expect(service.handle({ name: 'peer.start', identity,
+        settings: { ...settings, networks: { cellular: true } } })).rejects.toThrow('retired');
+      expect(network.mock.calls).toEqual([[true]]);
+      expect(service.state().running).toBe(false);
+    } finally {
+      service.retire();
+    }
+  });
+
   it('carries a graph message between two node-owned devices, and tells each GUI', async () => {
     const signal = memoryPubSub();
     const pairs = new Map<string, SeaPair>();

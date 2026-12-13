@@ -5,14 +5,11 @@
  * operations (`type: 'gunRpc'`, src/core/gun-rpc.ts), answering subscriptions as `type: 'gun-event'`.
  * Replaces the hand-written `public/worker.js`, keeping its message types for `GunBridge`
  * (`{ id, type, payload }` in, `{ id, err, data }` and `{ type: 'subscription', … }` out) and adding
- * `type: 'core'` for core requests. The native host will run the same core in Node.js.
+ * `type: 'core'` for core requests. The native host runs the same core in Node.js.
  *
  * Loaded via `new Worker('/core-worker.js')` (webpack entry `core-worker`).
  */
-import { gunGraphStore } from '../graph-store';
-import { createCoreHandler } from '../core-handler';
-import { hostDeviceGraphNodeStore } from '../device-graph/node-store';
-import { seaGraphCrypto } from '../device-graph/sync/sea-crypto';
+import { createHostedCore } from './device-core';
 import type { CoreRequest } from '../protocol';
 import { closeGunRpcSession, createGunRpcSession, runGunRpc } from '../gun-rpc';
 import { cancelSharingRead } from '../sharing-interests';
@@ -43,15 +40,31 @@ const SEA = scope.SEA;
 const IDB_NAME = 'gun-idb';
 const IDB_STORE = 'nodes';
 let database: IDBDatabase | null = null;
+let retired = false;
 let idbWritesInFlight = 0;
 let idbWriteGeneration = 0;
 
 function openDatabase(): Promise<IDBDatabase> {
+  if (retired) return Promise.reject(new Error('Device storage retired'));
   if (database) return Promise.resolve(database);
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(IDB_NAME, 1);
     request.onupgradeneeded = () => request.result.createObjectStore(IDB_STORE);
-    request.onsuccess = () => { database = request.result; resolve(request.result); };
+    request.onsuccess = () => {
+      const db = request.result;
+      if (retired) { db.close(); reject(new Error('Device storage retired')); return; }
+      db.onversionchange = () => {
+        // An erase must release every open connection before IndexedDB reports
+        // success. Prevent delayed Radisk writes from reopening the old store.
+        retired = true;
+        db.close();
+        database = null;
+        coreRuntime?.retire();
+        for (const clientId of clients.keys()) disconnect(clientId);
+      };
+      database = db;
+      resolve(db);
+    };
     request.onerror = () => reject(request.error);
   });
 }
@@ -158,23 +171,13 @@ function initGun(options: { hubUrl?: string; peer?: boolean } = {}): Promise<voi
     }))
     .catch(() => false)
     .then((freshDevice) => {
-      coreRuntime = new CoreRuntime(createCoreHandler(gunGraphStore(gun), {
-        freshDevice,
+      coreRuntime = new CoreRuntime(createHostedCore({
+        host: 'web-worker', gun, sea: SEA || Gun.SEA, freshDevice,
         storeTouched: () => storeTouched,
         allowTestOverrides: process.env.DISABLE_HMR === 'true',
-        // Like the phone node: development builds log how long the core's requests take.
         logTimings: process.env.NODE_ENV !== 'production',
-        // OPEN-106: the device graph. A miss there is final: a false miss only rewrites identical
-        // content.
-        deviceGraph: {
-          nodeStore: hostDeviceGraphNodeStore(gun, { cacheInRam: true }),
-          randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
-          log: (message) => console.warn(message),
-          // OPEN-106 step 3: direct links carry the graph through this Gun.
-          gun,
-          crypto: seaGraphCrypto((self as any).SEA || (Gun as any).SEA, (length) => crypto.getRandomValues(new Uint8Array(length))),
-          storageUsage: async () => (await (navigator as any).storage?.estimate?.())?.usage,
-        },
+        randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
+        storageUsage: async () => (await (navigator as any).storage?.estimate?.())?.usage,
       }));
       coreRuntime.onCoreChange((change) => {
         for (const client of clients.values()) client.emit({ type: 'core-change', change });
@@ -265,6 +268,7 @@ function gunGet(path: string): Promise<unknown> {
 
 /* Each tab has independent request IDs, subscriptions and private-record login state. */
 coordinateWorker(scope, { disconnect, async receive(clientId, message, emit) {
+  if (retired) { emit({ id: message?.id, err: 'Device storage retired' }); return; }
   let client = clients.get(clientId);
   if (!client) {
     client = { currentUser: null, generation: 0, subscriptions: new Map(), rpc: createGunRpcSession((event) => emit({ type: 'gun-event', ...event })), emit };

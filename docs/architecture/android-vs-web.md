@@ -98,7 +98,8 @@ does not grant access to the device core.
 
 Both [worker startup](../../src/core/host/worker-host.ts) and
 [Node startup](../../src/server/routes/core-routes.ts) use the same
-[CoreRuntime](../../src/core/core-runtime.ts), [command handler](../../src/core/core-handler.ts),
+[host factory](../../src/core/host/device-core.ts) to assemble the command handler and graph.
+They share [CoreRuntime](../../src/core/core-runtime.ts), [command handler](../../src/core/core-handler.ts),
 Gun graph store, device graph and [request contract](../../src/core/protocol.ts).
 The host supplies the resources required by that code. This is dependency injection.
 
@@ -113,6 +114,32 @@ A matching rule can take a Talk, answers and policy as inputs regardless of wher
 inputs were stored. Likewise, both runtimes can use the same signature checks, message
 format, duplicate rules and event schema. A change in a shared handler reaches both builds.
 Native permissions, storage timing and connection lifetimes still require separate tests.
+
+### Store ownership and erasure
+
+The factory sets storage policy at startup. A worker can retry a cold IndexedDB read,
+while the embedded node can treat a disk miss as final. Only the embedded node can
+record daily tracks, and the user still has to opt in.
+
+On Node, overlapping erase requests share one operation. The host rejects new device
+commands, wakes waiting graph polls and waits for active core requests to finish.
+It then retires the old handler and peer service, clears local data and builds a new
+handler against the store. Existing subscribers receive a reset. A paused connection
+stays paused until the next identity permits network use. If a disk operation
+fails, the host reports the failure and checks the actual store on reopening.
+
+The old WebView can still be open when Node finishes. A peer client normally restarts
+after the node restarts, using its identity to sign in again. Starting erasure retires
+that page's existing core and Gun clients, including queued writes and HTTP retries.
+The separate erase endpoint remains available if the user needs to retry. This guard
+cannot cancel operations already delivered to the node.
+
+In browsers with Web Locks, each connected tab holds a lease. Erasure checks for other
+tabs before starting and blocks new registrations during deletion. Close other tabs
+and retry if prompted. Without Web Locks the advance check is unavailable. In both
+cases the app waits for IndexedDB to confirm deletion. A failure or timeout leaves
+the page open for retry. Erasure spans several stores and cannot roll back earlier
+deletions if a later step fails.
 
 ## 5. Example — Alice sends Bob “Let's meet at 6 PM”
 
@@ -190,7 +217,7 @@ is independent of these decisions.
 | P0 | One owner per store, peer connection and retry timer | Reattach and restart with no duplicate sends or listeners |
 | P0 | Bound UI reads through private, rebuildable graph indexes | Query size and latency on populated profiles, honest partial-result labels |
 | P0 | Verify interrupted writes and event replay | Stable IDs, one displayed copy and drained outbox after recovery |
-| P1 | Share host setup and transport logic | Run identical command scenarios against worker and Node |
+| P1 | Keep the shared host factory and transport adapters in sync | Run identical command scenarios against worker and Node |
 | P1 | Batch UI calls and limit mirrored data | Request counts, payload sizes and heap measurements |
 | P1 | Move portable code out of browser-only directories | Both builds and cross-platform communication tests |
 | P2 | Keep controllers thin and evaluate native GPS acquisition | Input responsiveness, permission, battery and screen-off checks |

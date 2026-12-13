@@ -13,6 +13,7 @@
 import { IDENTITY_CUSTODY_DATABASE_NAME } from './identity-custody-store';
 import { PASSWORD_FREE_CUSTODY_DATABASE_NAME } from './identity-password-free-custody-store';
 import { detectNativeCustodyBridge } from '../../shared/native-custody-bridge';
+import { withExclusiveErase } from './device-session-lock';
 import { eraseNodeCore } from './node-core-link';
 
 export interface EraseHooks {
@@ -42,70 +43,44 @@ export async function eraseDeviceStorage(): Promise<void> {
   // On a phone or desktop app the person's records are in the embedded node's store, not the
   // page's. Wiped first, while the page still holds the shell's secret; a refusal fails the erase.
   await eraseNodeCore();
-  try {
-    localStorage.clear();
-  } catch {
-    /* ignore */
-  }
-  try {
-    sessionStorage.clear();
-  } catch {
-    /* ignore */
-  }
-  // IndexedDB (Gun radata and any app DBs).
-  try {
-    const idb = globalThis.indexedDB;
-    if (idb) {
-      const names: string[] = [];
-      if (typeof (idb as any).databases === 'function') {
-        const dbs = await (idb as any).databases();
-        for (const d of dbs || []) if (d?.name) names.push(d.name);
-      }
-      // Known fixed names as a fallback when databases() is unavailable.
-      for (const n of [
-        'radata',
-        'gun',
-        'gun-idb', // the device core's Gun (src/core/host/worker-host.ts)
-        'iinpublic',
-        IDENTITY_CUSTODY_DATABASE_NAME,
-        PASSWORD_FREE_CUSTODY_DATABASE_NAME,
-      ]) {
-        if (!names.includes(n)) names.push(n);
-      }
-      await Promise.all(
-        names.map(
-          (name) =>
-            new Promise<void>((resolve) => {
-              try {
-                const req = idb.deleteDatabase(name);
-                req.onsuccess = req.onerror = (req as any).onblocked = () => resolve();
-              } catch {
-                resolve();
-              }
-            }),
-        ),
-      );
+  localStorage.clear();
+  sessionStorage.clear();
+  const idb = globalThis.indexedDB;
+  if (idb) {
+    const names = new Set(['radata', 'gun', 'gun-idb', 'iinpublic',
+      IDENTITY_CUSTODY_DATABASE_NAME, PASSWORD_FREE_CUSTODY_DATABASE_NAME]);
+    if (typeof idb.databases === 'function') {
+      for (const db of await idb.databases()) if (db.name) names.add(db.name);
     }
-  } catch {
-    /* ignore */
+    // A blocked deletion is pending, never proof that the user's records are gone.
+    const results = await Promise.allSettled([...names].map((name) => new Promise<void>((resolve, reject) => {
+      const request = idb.deleteDatabase(name);
+      const timer = setTimeout(() => reject(new Error('Device database deletion timed out')), 10_000);
+      request.onsuccess = () => { clearTimeout(timer); resolve(); };
+      request.onerror = () => { clearTimeout(timer); reject(request.error ?? new Error('Could not erase device database')); };
+    })));
+    const failed = results.find((result) => result.status === 'rejected');
+    if (failed?.status === 'rejected') throw failed.reason;
   }
-  // Cache Storage.
-  try {
-    const cs = (globalThis as any).caches;
-    if (cs?.keys) {
-      const keys = await cs.keys();
-      await Promise.all(keys.map((k: string) => cs.delete(k)));
-    }
-  } catch {
-    /* ignore */
+  const storage = globalThis.caches;
+  if (storage?.keys) {
+    const keys = await storage.keys();
+    await Promise.all(keys.map((key) => storage.delete(key)));
   }
+  // Background callbacks may have written again while the persistent store closed.
+  localStorage.clear();
+  sessionStorage.clear();
 }
 
 /**
  * Full erase: best-effort revocations + retired marker while still online, then
  * wipe storage and reload to a fresh boot.
  */
-export async function eraseDevice(hooks: EraseHooks = {}): Promise<void> {
+export function eraseDevice(hooks: EraseHooks = {}): Promise<void> {
+  return withExclusiveErase(() => eraseAndReload(hooks));
+}
+
+async function eraseAndReload(hooks: EraseHooks): Promise<void> {
   try {
     await hooks.revokeLinks?.();
   } catch {

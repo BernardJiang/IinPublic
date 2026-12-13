@@ -237,7 +237,10 @@ export function createGraphSync(options: {
   /** The last signed acknowledgement each person sent that verified (REQ-GRAPH-43/45). */
   const lastAcks = new Map<string, { n: number; when: number; skewMs: number }>();
   const outbox: Array<{ to: string; raw: string }> = [];
-  let wake: (() => void) | undefined;
+  // A reconnect can overlap a previous long poll. Never let an older timeout
+  // remove the replacement's callback or make two live tabs wake each other.
+  const polls = new Set<() => void>();
+  const wake = () => { for (const finish of polls) finish(); };
   const queues = new Map<string, Promise<unknown>>();
   const serial = <T>(key: string, task: () => Promise<T>): Promise<T> => {
     const run = (queues.get(key) ?? Promise.resolve()).then(task, task);
@@ -741,14 +744,14 @@ export function createGraphSync(options: {
   function sendFrame(peerUserId: string, link: Link, frame: Record<string, unknown>): void {
     // Every frame says my last entry (`h`): any frame that gets through tells them what they miss.
     const raw = JSON.stringify({ gx: FRAME_VERSION, p: link.pairTag, h: link.myHead, ...frame });
-    if (raw.length <= link.frameMax) { outbox.push({ to: peerUserId, raw }); wake?.(); return; }
+    if (raw.length <= link.frameMax) { outbox.push({ to: peerUserId, raw }); wake(); return; }
     const size = Math.max(64, link.frameMax - 160);
     const id = crypto.randomHex(8);
     const count = Math.ceil(raw.length / size);
     for (let i = 0; i < count; i += 1) {
       outbox.push({ to: peerUserId, raw: JSON.stringify({ gx: FRAME_VERSION, t: 'part', id, i, count, d: raw.slice(i * size, (i + 1) * size) }) });
     }
-    wake?.();
+    wake();
   }
 
   async function myOutState(peerUserId: string): Promise<{ n: number; hash: string }> {
@@ -1075,6 +1078,18 @@ export function createGraphSync(options: {
   return {
     audience,
 
+    /** Release this identity only. A newer core may already own the same Gun. */
+    dispose(): void {
+      if (root.opt.graphAudience === audience) delete root.opt.graphAudience;
+      wake();
+      for (const peer of links.keys()) this.close(peer);
+      for (const hold of answerHolds.values()) {
+        clearTimeout(hold.idle);
+        clearTimeout(hold.cap);
+      }
+      answerHolds.clear();
+    },
+
     /** Load the grants. Call once before opening links. */
     async start(): Promise<void> {
       await audience.load();
@@ -1128,15 +1143,16 @@ export function createGraphSync(options: {
     async pull(waitMs = 0): Promise<Array<{ to: string; raw: string }>> {
       if (!outbox.length && waitMs > 0) {
         await new Promise<void>((resolve) => {
-          const timer = setTimeout(() => { wake = undefined; resolve(); }, waitMs);
-          wake = () => { clearTimeout(timer); wake = undefined; resolve(); };
+          const finish = () => { clearTimeout(timer); polls.delete(finish); resolve(); };
+          const timer = setTimeout(finish, waitMs);
+          polls.add(finish);
         });
       }
       return outbox.splice(0, outbox.length);
     },
 
     /** End a waiting `pull` now (the host has events to hand over). */
-    wakePull(): void { wake?.(); },
+    wakePull(): void { wake(); },
 
     /**
      * Offer my Talk's latest version to these people. A person already offered this version is

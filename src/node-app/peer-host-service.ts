@@ -19,7 +19,9 @@ import {
   type PeerHostSettings,
   type PeerHostState,
 } from '../peer-host/protocol';
-import { ProtocolManifestController } from '../shared/protocol-manifest-controller';
+import {
+  ProtocolManifestController, PROTOCOL_MANIFEST_ARCHIVE_STORAGE_KEY, PROTOCOL_MANIFEST_CHECKPOINT_STORAGE_KEY,
+} from '../shared/protocol-manifest-controller';
 import {
   BUNDLED_PROTOCOL_MANIFEST_HISTORY,
   PRODUCTION_PROTOCOL_MANIFEST_ANCHOR,
@@ -70,12 +72,13 @@ const EVENTS_WAIT_MAX_MS = 25_000;
 const ANSWER_HANDOFF_MS = 1_500;
 
 /** A `Storage` kept in one JSON file (Nearby's list state, the manifest archive). */
-export function fileStorage(file: string): Storage {
+export function fileStorage(file: string): Storage & { retire(): void } {
+  let retired = false;
   let data: Record<string, string> = {};
   try { data = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, string>; } catch { /* first start */ }
   let timer: ReturnType<typeof setTimeout> | null = null;
   const save = () => {
-    if (timer) return;
+    if (timer || retired) return;
     timer = setTimeout(() => {
       timer = null;
       try {
@@ -92,6 +95,22 @@ export function fileStorage(file: string): Storage {
     setItem: (key: string, value: string) => { data[key] = String(value); save(); },
     removeItem: (key: string) => { delete data[key]; save(); },
     clear: () => { data = {}; save(); },
+    retire(): void {
+      // The protocol trust checkpoint belongs to the installation. Nearby data
+      // belongs to the erased identity. A delayed save must never put it back.
+      retired = true;
+      if (timer) clearTimeout(timer);
+      const keep = [PROTOCOL_MANIFEST_ARCHIVE_STORAGE_KEY, PROTOCOL_MANIFEST_CHECKPOINT_STORAGE_KEY];
+      data = Object.fromEntries(Object.entries(data).filter(([key]) => keep.includes(key)));
+      if (Object.keys(data).length) {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(`${file}.tmp`, JSON.stringify(data));
+        fs.renameSync(`${file}.tmp`, file);
+      } else {
+        fs.rmSync(file, { force: true });
+        fs.rmSync(`${file}.tmp`, { force: true });
+      }
+    },
   };
 }
 
@@ -108,6 +127,8 @@ export type PeerHostServiceOptions = {
   /** The node switch is off and no window shows the app: stop (false) or resume (true) the rest
    *  of this node's network use (IPFS, the hub link); the peer host stops its own links itself. */
   onNetwork?: (on: boolean) => void | Promise<void>;
+  /** Gun and content can still be paused when erasure replaces the peer service. */
+  networkInitiallyPaused?: boolean;
   /** Tests: the DM host's mailbox (a fake) and its retry timing. */
   dmTest?: Partial<Pick<DmHostPorts, 'mailboxTransport' | 'mailboxAttempts' | 'mailboxRetryMs'>>;
   /** The network the device is on now (default: read from its interfaces). */
@@ -129,7 +150,8 @@ export class PeerHostService {
   private nearby: NearbyV3Runtime | null = null;
   private nearbyGeneration: number | undefined;
   private controller: ProtocolManifestController | null = null;
-  private readonly storage: Storage;
+  private readonly storage: ReturnType<typeof fileStorage>;
+  private retired = false;
   private readonly queue: Array<{ seq: number; event: PeerHostEvent }> = [];
   private seq = 0;
   /** The newest event a window has been given (it runs the match step for answers it got). */
@@ -156,7 +178,14 @@ export class PeerHostService {
 
   private readonly resumeFile: string;
 
-  constructor(private readonly options: PeerHostServiceOptions) {
+  private readonly options: PeerHostServiceOptions;
+  constructor(options: PeerHostServiceOptions) {
+    // An async callback from a retired service must never acquire the next device's core.
+    this.options = {
+      ...options,
+      core: (request) => this.retired ? Promise.reject(new Error('peer host retired')) : options.core(request),
+    };
+    this.networkPaused = options.networkInitiallyPaused ?? false;
     this.storage = fileStorage(path.join(options.dataDir, 'peer-host-storage.json'));
     this.resumeFile = path.join(options.dataDir, 'peer-host-resume.json');
     this.unattended = new UnattendedTalks({
@@ -263,6 +292,7 @@ export class PeerHostService {
 
   /** Stop or resume the node's network use to match the switch and the window. */
   private applyNetworkRule(): Promise<void> {
+    if (this.retired || !this.identity) return Promise.resolve();
     if (this.networkChange) return this.networkChange;
     const want = this.networkWanted();
     if (want === !this.networkPaused) return Promise.resolve();
@@ -453,6 +483,7 @@ export class PeerHostService {
 
   /** `asker.open()` says whether the window that asked is still connected (a long poll's events). */
   async handle(request: PeerHostRequest, asker?: { open(): boolean }): Promise<unknown> {
+    if (this.retired) throw new Error('peer host retired');
     switch (request.name) {
       case 'peer.start': {
         const state = await this.start(request.identity, request.settings);
@@ -470,7 +501,7 @@ export class PeerHostService {
         if (renamed) await this.nearby?.service.refresh().catch(() => undefined);
         return { ok: true };
       }
-      case 'peer.stop': this.stop(); this.forgetResume(); this.networkPaused = false; return { ok: true };
+      case 'peer.stop': this.stop(); this.forgetResume(); this.identity = null; this.settings = null; return { ok: true };
       case 'peer.events': {
         // A window polling again (and showing) brings the network back before it hears anything.
         this.lastPollAt = Date.now();
@@ -490,6 +521,13 @@ export class PeerHostService {
     if (settings.stageName) identity = { ...identity, stageName: settings.stageName };
     const same = this.identity && this.identity.userId === identity.userId && this.identity.pair.pub === identity.pair.pub;
     this.identity = identity;
+    // Wait for the new identity's network settings before resuming a paused hub.
+    if (this.networkPaused) {
+      if (!this.networkWanted()) return this.state();
+      this.networkPaused = false;
+      await this.options.onNetwork?.(true);
+      if (this.retired) throw new Error('peer host retired');
+    }
     if (!same || !this.host) {
       this.stop();
       (await import('./werift-webrtc')).installNodeWebRtcGlobals();
@@ -499,6 +537,7 @@ export class PeerHostService {
         storage: this.storage,
         bundledManifests: BUNDLED_PROTOCOL_MANIFEST_HISTORY,
       });
+      if (this.retired) throw new Error('peer host retired');
       this.host = this.createHost();
       this.host.setProtocolManifestController(this.controller);
       this.unattended.reset();
@@ -522,6 +561,7 @@ export class PeerHostService {
   private saveResume(change: Partial<Omit<ResumeState, 'userId' | 'stageName' | 'pub' | 'epub'>>): void {
     const identity = this.identity;
     if (!identity) return;
+    if (this.retired) return;
     const previous = this.readResume();
     const same = previous?.pub === identity.pair.pub;
     const next: ResumeState = {
@@ -624,7 +664,24 @@ export class PeerHostService {
     for (const wake of this.waiters) wake();
   }
 
+  /** Permanent device erasure, distinct from pausing connections or closing the WebView. */
+  retire(): void {
+    this.retired = true;
+    clearInterval(this.unattendedTimer);
+    this.stop();
+    this.identity = null;
+    this.settings = null;
+    this.queue.length = 0;
+    this.waitingForUser.clear();
+    for (const done of this.guiCalls.values()) done(undefined);
+    setP2PContactIdentityResolver(null);
+    this.storage.retire();
+    fs.rmSync(this.resumeFile, { force: true });
+    fs.rmSync(`${this.resumeFile}.tmp`, { force: true });
+  }
+
   private push(event: PeerHostEvent): void {
+    if (this.retired) return;
     this.queue.push({ seq: ++this.seq, event });
     while (this.queue.length > MAX_QUEUED_EVENTS) this.queue.shift();
     for (const wake of this.waiters) wake();
@@ -663,7 +720,7 @@ export class PeerHostService {
     this.activePolls += 1;
     this.lastPollAt = Date.now();
     try {
-      if (!this.queue.length && waitMs > 0) {
+      if (!this.retired && !this.queue.length && waitMs > 0) {
         await new Promise<void>((resolve) => {
           const done = () => {
             clearTimeout(timer);

@@ -8,6 +8,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { nativeDeviceSessionGuard, RetiredDeviceSession } from '../../shared/native-device-session';
 import { DeviceChannelUnavailable, type DeviceChannel } from './device-channel';
 
 type Callback = (data: any, key: string, msg?: unknown, ev?: { off: () => void }) => void;
@@ -28,8 +29,10 @@ export interface GunRpcTransport {
 
 /** The app's node over loopback (native): POST /api/gun-rpc, events on one streamed response. */
 export function httpGunTransport(baseUrl: string, token: string): GunRpcTransport {
+  const checkSession = nativeDeviceSessionGuard();
   return {
     async call(body) {
+      checkSession();
       const response = await fetch(`${baseUrl}/api/gun-rpc`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
@@ -39,7 +42,8 @@ export function httpGunTransport(baseUrl: string, token: string): GunRpcTranspor
       if (!response.ok || !answer) throw new Error(answer?.err || `node Gun answered ${response.status}`);
       return answer;
     },
-    open(onEvent, onClose) {
+    async open(onEvent, onClose) {
+      checkSession();
       return new Promise<string>((resolveSession, rejectSession) => {
         void (async () => {
           try {
@@ -79,18 +83,25 @@ export function httpGunTransport(baseUrl: string, token: string): GunRpcTranspor
  * down, operations go over HTTP; a session opened then is an HTTP stream session.
  */
 export function channelGunTransport(channel: DeviceChannel, http: GunRpcTransport): GunRpcTransport {
+  const checkSession = nativeDeviceSessionGuard();
   return {
     async call(body) {
+      checkSession();
       if (!channel.isReady) return http.call(body);
       try {
         return await channel.request('gun', body, 'ui');
       } catch (error) {
-        if (error instanceof DeviceChannelUnavailable) return http.call(body);
+        if (error instanceof DeviceChannelUnavailable) {
+          checkSession();
+          return http.call(body);
+        }
         throw error;
       }
     },
     async open(onEvent, onClose) {
+      checkSession();
       const session = channel.isReady ? channel.sessionId : await channel.connect().catch(() => null);
+      checkSession();
       if (!session) return http.open(onEvent, onClose);
       const stopEvents = channel.onGunEvent(onEvent);
       const stopClose = channel.onClose(() => {
@@ -168,8 +179,8 @@ export class RemoteGun {
     try {
       const session = await this.openSession();
       for (const [id, sub] of this.subs) await this.rpc({ op: 'on', session, sub: id, path: sub.path, map: sub.map });
-    } catch {
-      setTimeout(() => void this.resubscribeAll(), 2_000);
+    } catch (error) {
+      if (!(error instanceof RetiredDeviceSession)) setTimeout(() => void this.resubscribeAll(), 2_000);
     }
   }
 
@@ -178,7 +189,9 @@ export class RemoteGun {
     this.subs.set(id, { path, map, cb });
     void this.openSession()
       .then((session) => this.rpc({ op: 'on', session, sub: id, path, map }))
-      .catch(() => setTimeout(() => void this.resubscribeAll(), 2_000));
+      .catch((error) => {
+        if (!(error instanceof RetiredDeviceSession)) setTimeout(() => void this.resubscribeAll(), 2_000);
+      });
     return id;
   }
 

@@ -196,7 +196,13 @@ export class BrowserIdentityCustodyStore implements IdentityCustodyStore {
           database.createObjectStore(CUSTODY_STORE, { keyPath: 'key' });
         }
       });
-      request.addEventListener('success', () => resolve(request.result), { once: true });
+      request.addEventListener('success', () => {
+        const db = request.result;
+        // Erase this device waits for the actual deletion. Release this page's
+        // cached connection and keep stale callbacks from silently reopening it.
+        db.onversionchange = () => db.close();
+        resolve(db);
+      }, { once: true });
       request.addEventListener('error', () => reject(request.error ?? new Error('Unable to open identity custody')), {
         once: true,
       });

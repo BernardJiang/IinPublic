@@ -38,6 +38,29 @@ const eventually = async (check: () => boolean, ms = 2_000): Promise<void> => {
 };
 
 describe('RemoteGun over the device Gun RPC', () => {
+  it('releases the write timeout on acknowledgement and retains the fallback when no ack arrives', async () => {
+    jest.useFakeTimers();
+    try {
+      let acknowledge: ((ack: { ok: true }) => void) | undefined;
+      const node = {
+        get: () => node,
+        put: (_data: unknown, callback: typeof acknowledge) => { acknowledge = callback; },
+      };
+      const body = { op: 'put', path: ['local'], data: { value: 1 }, timeoutMs: 50 };
+      const pending = runGunRpc(node, body);
+      expect(jest.getTimerCount()).toBe(1);
+      acknowledge?.({ ok: true });
+      await expect(pending).resolves.toMatchObject({ ok: true });
+      expect(jest.getTimerCount()).toBe(0);
+
+      const noAck = runGunRpc(node, body);
+      await jest.advanceTimersByTimeAsync(50);
+      await expect(noAck).resolves.toEqual({ ok: true });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('releases fire-and-forget signaling RPCs without waiting for storage acknowledgements', async () => {
     jest.useFakeTimers();
     try {

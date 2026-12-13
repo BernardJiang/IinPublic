@@ -5,6 +5,9 @@ import path from 'path';
 import express from 'express';
 import request from 'supertest';
 import { forgetDeviceSouls, localNodeToken, registerCoreRoutes, waitForRadiskTestBatches } from '../../server/routes/core-routes';
+import { CoreRuntime } from '../../core/core-runtime';
+import { NEARBY_V3_STORAGE_KEY } from '../../core/nearby-v3-service';
+import { PROTOCOL_MANIFEST_CHECKPOINT_STORAGE_KEY } from '../../shared/protocol-manifest-controller';
 import { createCoreHandler } from '../../core/core-handler';
 import { memoryGraphStore } from '../../core/graph-store';
 import { migrateWorkerCoreToNode, type CoreRequester } from '../../web/services/node-core-link';
@@ -72,6 +75,58 @@ describe('the node core route', () => {
       expect(Object.keys(gun._.next)).toEqual(['public/cards']);
       expect(alsoWiped).toBe(1);
     } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('joins simultaneous erase requests and fences writes until the new host is ready', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'core-wipe-'));
+    const file = path.join(dataDir, 'peer-host-storage.json');
+    const resume = path.join(dataDir, 'peer-host-resume.json');
+    const trust = { [PROTOCOL_MANIFEST_CHECKPOINT_STORAGE_KEY]: 'trust-checkpoint' };
+    fs.writeFileSync(file, JSON.stringify({ ...trust, [NEARBY_V3_STORAGE_KEY]: 'private-list' }));
+    fs.writeFileSync(resume, 'old identity');
+    const alsoWipe = jest.fn(async () => undefined);
+    const gun = { _: { opt: {} } };
+    const host = registerCoreRoutes(express(), gun, TOKEN, dataDir, { alsoWipe, peerHostApiBase: 'http://127.0.0.1:1' });
+    const reset = jest.fn();
+    host.subscribe(reset);
+    try {
+      const before = await host.request({ name: 'peer.events', waitMs: 0 }) as { epoch: string };
+      const erase = host.wipe();
+      expect(host.wipe()).toBe(erase);
+      await expect(host.request({ name: 'collection.upsert', collection: 'settings', entries: { stale: true } }))
+        .rejects.toThrow('erase in progress');
+      await expect(host.request({ name: 'peer.events', waitMs: 0 })).rejects.toThrow('erase in progress');
+      await erase;
+      expect(alsoWipe).toHaveBeenCalledTimes(1);
+      expect(reset).toHaveBeenCalledTimes(1);
+      expect(reset).toHaveBeenCalledWith({ revision: 1, targets: ['*'], reset: true });
+      expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual(trust);
+      expect(fs.existsSync(resume)).toBe(false);
+      const after = await host.request({ name: 'peer.events', waitMs: 0 }) as { epoch: string; events: unknown[] };
+      expect(after.epoch).not.toBe(before.epoch);
+      expect(after.events).toEqual([]);
+      expect(await host.request({ name: 'collection.snapshot', collection: 'settings' })).toEqual({});
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the disk and core intact when an old write cannot drain', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'core-busy-'));
+    const file = path.join(dataDir, 'radata', 'old');
+    fs.mkdirSync(path.dirname(file));
+    fs.writeFileSync(file, 'old record');
+    const host = registerCoreRoutes(express(), {}, TOKEN, dataDir);
+    const settled = jest.spyOn(CoreRuntime.prototype, 'settled').mockResolvedValueOnce(false);
+    try {
+      await expect(host.wipe()).rejects.toThrow('timed out');
+      expect(fs.readFileSync(file, 'utf8')).toBe('old record');
+      expect(host.snapshotReset().revision).toBe(0);
+      await expect(host.request({ name: 'core.capabilities' })).resolves.toHaveProperty('features');
+    } finally {
+      settled.mockRestore();
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
   });

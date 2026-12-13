@@ -4,6 +4,7 @@
  * the core channel and keeps a mirror of its state for the GUI's synchronous reads.
  * Owner direction 2026-12-06: the GUI is a client of the Node service.
  */
+import { RetiredDeviceSession } from '../shared/native-device-session';
 import type { CoreRequest } from '../core/protocol';
 import type { ForwardingSettings } from '../shared/mesh-forwarding-policy';
 import type { NearbyListEntry } from '../shared/nearby-v3-list';
@@ -328,6 +329,11 @@ export class RemotePeerHost implements PeerHostClient, DmNodePort {
           }
           this.ack = answer.seq;
         } catch (error) {
+          if (error instanceof RetiredDeviceSession) {
+            this.stopped = true;
+            if (this.settingsTimer) clearInterval(this.settingsTimer);
+            break;
+          }
           failures += 1;
           this.log(`[peer-host] events poll failed: ${String(error)}`);
           await new Promise((resolve) => setTimeout(resolve, Math.min(10_000, 500 * 2 ** Math.min(failures, 5))));

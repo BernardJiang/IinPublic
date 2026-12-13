@@ -20,27 +20,30 @@ Verify the packaged app, delivery, resource use and upgrades before the next clo
 
 - **Live and development versions.** The [live downloads API](https://iinpublic.com/api/downloads)
   reports 1.0.286, also the last recorded Play Alpha build. `origin/dev` matches `release-v1`
-  (`32974e1c`). `dev.codex` at `956cd5b9` includes `origin/dev.claude` at `194c09d2` and is
-  294 commits ahead of that release baseline. Development still reports 1.0.346 (1000346).
-  The Dec 10 phone soak predates the new daily tracks despite the identical version number.
+  (`32974e1c`). `dev.codex` merged `origin/dev.claude` at `29ee97cf` in `e573f7d7`.
+  Development reports 1.0.352 (1000352). The Dec 10 phone soak predates daily tracks
+  and the latest changes to device erasure.
 - **Play testing.** The [tester log](guides/PLAY_CLOSED_TEST_TESTERS.md) last recorded 12 testers
-  for 10 consecutive days on Dec 10. Dec 14 is an estimate for applying for production access.
+  for 11 consecutive days on Dec 11. Dec 14 is an estimate for applying for production access.
   Check the Console and [owner checklist](OWNER-TODO.md#current-actions) before scheduling launch.
 - **Android background services (D10).** Since 2026-12-06 the Android node runs
   the peer host, Nearby, unattended Talk answers, DM links, shared-file serving, Helia and mailbox
   posts; the GUI is its client (`docs/architecture/android-unattended-talk-design.md`). The phone
   node is Node 24.23.0 since 1.0.317 (16 KB pages). Answer → open chat on two phones is 5.8 s
   (1.0.333, was 16.5 s).
+- **[Android and browser architecture](architecture/android-vs-web.md).** Both hosts now share
+  device core setup. [Local recovery checks](completed.md#device-core-hosts) cover browser
+  tabs and Node restarts. Verify the packaged app with its OS keystore and service lifecycle.
 - **Architecture follow-on complete:** device core (OPEN-91), device graph (OPEN-106), signed event
   chain, trimming and the four tabs from the log (OPEN-108..110) remain closed. OPEN-104 is complete.
 - **User features.** Starter tags passed 6/6 on four phones (1.0.338). Recent activity
   (OPEN-123), confirmed one-time location messages and optional local daily tracks have working
   slices. The map depends on fixes supplied by the GUI. Screen-off recording remains unverified.
-- **Local checks Dec 12 on top of `956cd5b9`.** TypeScript, lint, web and server builds and
+- **Earlier Dec 12 checks before the merge.** TypeScript, lint, web and server builds and
   production protocol verification passed. Jest passed 4,258 unit tests with 12 skipped and
   exited cleanly. Webpack flagged bundle sizes. [Map checks](completed.md#track-privacy),
   [messaging and browser checks](completed.md#browser-shutdown) and both Firefox pairings passed.
-  Last documented clean `test:all` was Nov 29–30. Full release and Android checks remain open.
+  The Dec 4 full run used a dirty tree. Full release and Android checks remain open.
 
 ## Release plan
 
@@ -58,12 +61,16 @@ and precise locations out of shared logs.
   a fresh profile against the candidate. Cover interrupted writes, low storage, restart,
   index rebuild and reconnect. Verify identity, contacts, Talks, answers, blocks and DMs survive,
   with no duplicate sends. Measure cold reopen and storage stalls after 1,300 Talks.
+  On a disposable test profile, erase while the hub is paused. Verify the old identity
+  stays gone after a service restart and the new identity can reconnect on an allowed
+  network. Exercise OS-keystore failure and retry on a packaged build.
 - [ ] **Browser and desktop journeys.** Extend the Dec 12 browser checks to the macOS app,
   file transfers and an older peer. Verify delivery at the receiver and no send to a
   blocked or unintended recipient. Force-close a sender during a burst, then reopen it.
   Check that retries keep the original IDs, each message appears once at the receiver,
   and acknowledgements clear the outbox. [Explicit shutdown and reload](completed.md#browser-shutdown)
-  passed locally.
+  passed locally. [Abrupt tab closure](completed.md#device-core-hosts) still logs
+  interrupted writes. Verify pending app settings and Nearby intents after cold restart.
   Repeat `npm run test:e2e:mixed-browsers` separately from `test:all` on the candidate.
   Run `npm run test:all` on a clean candidate and review skips, retries and the combined report.
 
