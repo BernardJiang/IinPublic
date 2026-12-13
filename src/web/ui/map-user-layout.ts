@@ -32,7 +32,25 @@ type Viewport = {
 
 /** Residents see their own fix; Travelers see the shared public/Place center. */
 export function selfMapPosition(source: Pick<UserLayoutSource, 'selfPoint' | 'selfGpsPoint' | 'selfTraveler'>, place?: MapPoint): MapPoint | undefined {
-  return (!source.selfTraveler ? source.selfGpsPoint : undefined) ?? place ?? source.selfPoint;
+  const gps = !source.selfTraveler ? source.selfGpsPoint : undefined;
+  if (gps && !place && source.selfPoint) return insideMyBox(source.selfPoint, gps);
+  return gps ?? place ?? source.selfPoint;
+}
+
+/**
+ * My fix, kept inside my public box. The box is held near its edges so it does not flip (hysteresis),
+ * and a rough fix (±2 km, no GPS) can then sit just past the edge: the C10 drew itself 600 m outside
+ * its own 10 km box (OPEN-81 walk 2026-12-13). Within the fix's uncertainty, so show it just inside.
+ */
+function insideMyBox(box: PublicLocation, point: MapPoint): MapPoint {
+  const bounds = publicLocationBounds(box);
+  if (point.latitude >= bounds.south && point.latitude <= bounds.north
+    && point.longitude >= bounds.west && point.longitude <= bounds.east) return point;
+  const insetLat = (bounds.north - bounds.south) * 0.04;
+  const insetLng = (bounds.east - bounds.west) * 0.04;
+  const latitude = Math.min(bounds.north - insetLat, Math.max(bounds.south + insetLat, point.latitude));
+  const longitude = Math.min(bounds.east - insetLng, Math.max(bounds.west + insetLng, point.longitude));
+  return { latitude, longitude };
 }
 
 /** Users sharing one public point and one colour become a single dot with a count. */
@@ -119,6 +137,7 @@ export function layoutMapUsers(
     || (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0));
   const groups = groupUserDots({ ...source, selfPoint: { ...center, precisionMeters: source.selfPoint?.precisionMeters ?? 400 } }, elsewhere);
   const self = groups.pop()!;
+  if (!place && self.displayPoint) self.displayPoint = insideMyBox(source.selfPoint!, self.displayPoint);
   let corners: Coordinate[];
   if (place) {
     const pixel = viewport.project([place.longitude, place.latitude]);

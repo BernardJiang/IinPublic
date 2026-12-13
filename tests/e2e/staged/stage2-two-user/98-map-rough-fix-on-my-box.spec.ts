@@ -10,11 +10,13 @@ import { chromium, Browser } from '@playwright/test';
 import { test, expect } from '../../helpers/fixtures';
 import { clearGunForStage2Spec } from '../../helpers/e2e-stage-pipeline';
 import { headless } from '../../helpers/timing';
-import { bootstrapUser } from '../../helpers/talks-matching-flow';
+import { bootstrapUser, pinStableE2eLocation } from '../../helpers/talks-matching-flow';
+import { publicLocationBounds, snapPublicLocation } from '../../../../src/shared/public-location';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 
 // The walk's home: its 10 km square is centred about 5 km west, outside a 1 km box around here.
 const HOME = { latitude: 32.9183, longitude: -117.1789 };
+const JERRY = { latitude: HOME.latitude + 0.0006, longitude: HOME.longitude + 0.0004 };
 
 test.describe('Map: a rough fix next to me is on my box', () => {
   let browserTom: Browser;
@@ -36,7 +38,7 @@ test.describe('Map: a rough fix next to me is on my box', () => {
     test.setTimeout(180_000);
     const { page: tom } = await bootstrapUser(browserTom, 'Tom', 'Tom Precise', undefined, undefined, HOME);
     const { page: jerry } = await bootstrapUser(browserJerry, 'Jerry', 'Jerry Rough', undefined, undefined,
-      { latitude: HOME.latitude + 0.0006, longitude: HOME.longitude + 0.0004, accuracy: 2_000 });
+      { ...JERRY, accuracy: 2_000 });
     await expect(tom.locator('[data-testid="nearby-headcount"]')).toContainText('1 nearby', { timeout: 60_000 });
     // Jerry's rough fix publishes a 10 km square, as the C10 and M10 did on the walk.
     await expect.poll(() => jerry.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.nearbyV3?.service?.card?.()?.point?.precisionMeters),
@@ -57,5 +59,26 @@ test.describe('Map: a rough fix next to me is on my box', () => {
         })
         .reduce((sum, dot) => sum + Number(dot.dataset.count || '1'), 0);
     }), { timeout: 90_000, intervals: [1_000, 2_000, 5_000] }).toBe(1);
+
+    // The C10 case: Jerry's rough fix drifts 600 m past the east edge of his 10 km square. The app
+    // keeps that square (hysteresis), and Jerry's own marker must still stand inside his box.
+    const square = snapPublicLocation(JERRY, 10_000);
+    const box = publicLocationBounds(square);
+    await pinStableE2eLocation(jerry, { latitude: JERRY.latitude, longitude: box.east + 0.006, accuracy: 2_000 });
+    expect(await jerry.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.nearbyV3?.service?.card?.()?.point))
+      .toEqual(square);
+    await jerry.locator('[data-testid="chatroom-map-view-btn"]').click();
+    await expect.poll(() => jerry.evaluate((b) => {
+      const map = (document.querySelector('#chatroom-map') as any)?.__iinpublicMap;
+      const self = document.querySelector<HTMLElement>('[data-testid="map-user-dot-self"]');
+      if (!map || !self) return null;
+      const frame = document.querySelector('#chatroom-map')!.getBoundingClientRect();
+      const nw = map.project([b.west, b.north]);
+      const se = map.project([b.east, b.south]);
+      const dot = self.getBoundingClientRect();
+      const x = dot.left + dot.width / 2 - frame.left;
+      const y = dot.top + dot.height / 2 - frame.top;
+      return x >= nw.x && x <= se.x && y >= nw.y && y <= se.y;
+    }, box), { timeout: 30_000 }).toBe(true);
   });
 });

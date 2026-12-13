@@ -31,6 +31,23 @@ describe('map shared-location layout', () => {
     expect(far.displayPoint).toBeUndefined();
   });
 
+  // OPEN-81 walk 2026-12-13: the C10's ±2 km fix sat 600 m east of the 10 km square hysteresis kept.
+  it('keeps my marker inside my box when my fix sits just past a held square’s edge', () => {
+    const box = { latitude: 32.923105, longitude: -117.233854, precisionMeters: 10_000 as const };
+    const gps = { latitude: 32.91891891891892, longitude: -117.17371818878938 };
+    const bounds = publicLocationBounds(box);
+    const shown = selfMapPosition({ selfPoint: box, selfGpsPoint: gps })!;
+    expect(shown.latitude).toBe(gps.latitude);
+    expect(shown.longitude).toBeLessThan(bounds.east);
+    expect(shown.longitude).toBeGreaterThan(bounds.west);
+    const self = layoutMapUsers({ selfUserId: 'me', selfPoint: box, selfGpsPoint: gps, roomMemberIds: new Set() }, [], viewport())
+      .groups.find((group) => group.kind === 'self')!;
+    expect(self.displayPoint).toEqual(shown);
+    // Inside the box, my exact fix is shown unchanged.
+    const inside = { latitude: 32.92, longitude: -117.2 };
+    expect(selfMapPosition({ selfPoint: box, selfGpsPoint: inside })).toEqual(inside);
+  });
+
   it('counts everyone else in my square on my box in yellow, past the hub’s dot cap', () => {
     // 10,000 in an arena, 3 of them on my list; the hub sent 1,000 dots but counted all 10,000.
     const listed = new Set(['n0', 'n1', 'n2']);

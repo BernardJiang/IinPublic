@@ -9,3 +9,7 @@ Tom has a precise fix in Kearny Mesa; Jerry sits 100 m away with a ±2 km fix, s
 carries a 10 km square. The test checks that Tom's map shows exactly one green dot on screen (Tom's
 "1 nearby"), standing on Tom's box. Owner rule: everyone counted in "N nearby" stands on my box;
 other people in view keep their own point and colour.
+
+Then the C10 case from the same walk: Jerry's rough fix drifts 600 m past the east edge of his
+10 km square. The app keeps that square (hysteresis, so it does not flip), and Jerry's own map must
+still draw his marker inside his box, not just outside it.
