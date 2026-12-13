@@ -536,6 +536,10 @@ export class NearbyV3Service {
       };
       await this.ingest([message.card], fromPub);
       this.counters.answered += 1;
+      // A swap trades cards both ways (they push theirs after my reply), so answering one is my
+      // swap too: my own waits a full period. Both sides of a pair each swapped with the other
+      // on their own clocks, a link and a knock apiece (OPEN-124).
+      this.lastGossipAt = nowMs;
       return reply;
     } finally {
       this.incoming -= 1;

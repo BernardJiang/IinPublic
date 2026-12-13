@@ -449,6 +449,27 @@ describe('NearbyV3Service', () => {
     for (const phone of net.phones.values()) expect(phone.service.entries()).toHaveLength(4);
   });
 
+  it('an answered swap counts as my own: a pair does not swap with each other twice (OPEN-124)', async () => {
+    // A swap trades cards both ways, and each one costs both phones a knock and a WebRTC link.
+    const cfg = config();
+    const net = network(cfg, [SD, SD, SD, SD]);
+    for (const phone of net.phones.values()) await phone.service.tick();
+    for (let i = 0; i < 4; i += 1) await net.round();
+    const idle = async (minutes: number) => {
+      const before = net.swapsFrom.length;
+      for (let t = 0; t < minutes * 6; t += 1) {
+        net.advance(10_000);
+        for (const phone of net.phones.values()) if (phone.online) await phone.service.tick();
+      }
+      return net.swapsFrom.length - before;
+    };
+    await idle(5);
+    const swaps = await idle(30);
+    expect(swaps).toBeLessThanOrEqual(40); // 48 when each side swapped on its own clock
+    // Cards are reissued every 3 min and still reach everyone in time.
+    for (const phone of net.phones.values()) expect(phone.service.entries()).toHaveLength(3);
+  });
+
   it('answers "busy" past its incoming limit', async () => {
     const net = network(config({ incomingConnections: 1 }), [SD, SD]);
     for (const phone of net.phones.values()) await phone.service.tick();
