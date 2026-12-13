@@ -232,6 +232,21 @@ export class NearbyV3Hub {
     return userIds.filter((userId) => live.has(userId));
   }
 
+  /**
+   * Which of these public keys have a live writer in `scope` (§3.7 "Staying listed"): phones keep a
+   * vouched card on their list past its signed expiry, so an idle area needs no gossip to stay
+   * listed (OPEN-124). Only keys, never cards or points.
+   */
+  alivePubs(pubs: readonly string[], scope: string, nowMs = Date.now()): string[] {
+    this.purgeExpired(nowMs);
+    const live = new Set<string>();
+    for (const lease of this.leases.values()) {
+      if (lease.scope !== scope) continue;
+      for (const pub of lease.writers.keys()) live.add(pub);
+    }
+    return pubs.filter((pub) => live.has(pub));
+  }
+
   online(nowMs = Date.now()): number {
     this.purgeExpired(nowMs);
     return this.leases.size;

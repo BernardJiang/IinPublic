@@ -215,6 +215,15 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   active-rooms view, fetched every 2 min instead of 20 s while hidden. **10-min idle:** app
   9.4/6.2/5.8 % of a core (start of the day 17.5/11.5/10.9), node thread 2.6–4.2 %, renderer
   1.5–2.6 %, ~7 signalling frames a minute per pair (was 59–106), Wi-Fi ~11 MB an hour.
+  **Then (2026-12-13, spec §3.7 "Spreading news and staying listed"):** online, the hub vouches for
+  who is listed (`POST /api/nearby/v3/alive` every 5 min; a vouched card outlives its signed
+  expiry), news travels as an outward rumour that stops at "known" answers, and swaps are a
+  10-minute repair; the offline-discovery check runs every 30 s while online. Model: four idle
+  phones 60 min → ≤ 26 swaps and no rumours; a newcomer among 24 reaches exactly the 8 who should
+  hold it with 18 rumours (5 one step past the edge, all "known"). **1.0.368, 10-min idle:** app
+  6.0/5.0/3.8 % of a core (1.0.367: 9.4/6.2/5.8), no signalling at all in the profiled minute,
+  Wi-Fi ~5 MB an hour. What is left is polling: mailbox 5/min, knocks 3/min, delegate-grants and
+  recovery 3–4/min, active-rooms and stats 3/min (screen on).
   Left: phones linked over the LAN still pass each other's signalling reads (42 a minute, each a
   disk read); each connect still opens a second, replaced attempt (one restart + extra offer);
   an overnight idle run to confirm.

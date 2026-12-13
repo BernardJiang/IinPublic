@@ -17,6 +17,7 @@ import {
   type NearbyV3Position,
 } from '../../core/nearby-v3-service';
 import { seededRandom } from '../support/seeded-random';
+import { metersBetween } from '../../shared/active-rooms';
 
 const START = Date.parse('2026-10-19T12:00:00Z');
 const SD = snapPublicLocation({ latitude: 32.7157, longitude: -117.1611 }, 1_000);
@@ -48,7 +49,7 @@ const fakeSign = async (input: {
 
 type Phone = { service: NearbyV3Service; position: NearbyV3Position; online: boolean; storage: Map<string, string>; stageName?: string };
 
-function network(config: NearbyV3Config, points: PublicLocation[], options: { seed?: number } = {}) {
+function network(config: NearbyV3Config, points: PublicLocation[], options: { seed?: number; vouching?: boolean } = {}) {
   let nowMs = START;
   const hub = new HubStore(config, nowMs);
   const phones = new Map<string, Phone>();
@@ -61,6 +62,8 @@ function network(config: NearbyV3Config, points: PublicLocation[], options: { se
   const posted: NearbyCard[] = [];
   /** Who started each swap. */
   const swapsFrom: string[] = [];
+  /** Rumour messages sent, and whether the receiver already knew. */
+  const rumours: Array<{ from: string; to: string; known: boolean | null }> = [];
   const link: NearbyV3Link = {
     ready: () => linkReady,
     async request(to, message) {
@@ -73,7 +76,11 @@ function network(config: NearbyV3Config, points: PublicLocation[], options: { se
         dropNext -= 1;
         return null;
       }
-      return phone.service.handleMessage(from, JSON.parse(JSON.stringify(message)));
+      const answer = await phone.service.handleMessage(from, JSON.parse(JSON.stringify(message)));
+      if ((message as { kind?: string }).kind === 'nearby-gossip-rumour') {
+        rumours.push({ from, to: to.pub, known: (answer as { known?: boolean } | null)?.known ?? null });
+      }
+      return answer;
     },
   };
   const add = (pub: string, point: PublicLocation, storage = new Map<string, string>()) => {
@@ -100,6 +107,12 @@ function network(config: NearbyV3Config, points: PublicLocation[], options: { se
           if (hubDown || !phone.online) throw new Error('hub unreachable');
           return hub.introductions({ ...input, now: new Date(nowMs) });
         },
+        ...(options.vouching ? {
+          async alive(input: { pubs: string[]; scope: string }) {
+            if (hubDown || !phone.online) throw new Error('hub unreachable');
+            return hub.alivePubs(input.pubs, input.scope, nowMs);
+          },
+        } : {}),
       },
       link,
       // The board as Gun peered over a LAN: every other phone reads what one posts.
@@ -135,6 +148,7 @@ function network(config: NearbyV3Config, points: PublicLocation[], options: { se
     failHeartbeats(count: number) { failHeartbeats = count; },
     posted,
     swapsFrom,
+    rumours,
     /** The mesh is between rooms: nothing can be sent. */
     setLinkReady(ready: boolean) { linkReady = ready; },
     now: () => nowMs,
@@ -468,6 +482,84 @@ describe('NearbyV3Service', () => {
     expect(swaps).toBeLessThanOrEqual(40); // 48 when each side swapped on its own clock
     // Cards are reissued every 3 min and still reach everyone in time.
     for (const phone of net.phones.values()) expect(phone.service.entries()).toHaveLength(3);
+  });
+
+  it('online, the hub vouches for who is listed: an idle area swaps only every 10 min (OPEN-124)', async () => {
+    const cfg = config();
+    const net = network(cfg, [SD, SD, SD, SD], { vouching: true });
+    for (const phone of net.phones.values()) await phone.service.tick();
+    for (let i = 0; i < 4; i += 1) await net.round();
+    const idle = async (minutes: number) => {
+      const before = net.swapsFrom.length;
+      for (let t = 0; t < minutes * 6; t += 1) {
+        net.advance(10_000);
+        for (const phone of net.phones.values()) if (phone.online) await phone.service.tick();
+      }
+      return net.swapsFrom.length - before;
+    };
+    await idle(5);
+    const rumoursBefore = net.rumours.length;
+    const swaps = await idle(60);
+    // Four phones, one repair swap each per 10 min (32 in 30 min when gossip kept cards alive).
+    expect(swaps).toBeLessThanOrEqual(26);
+    // Cards expire after 15 min, yet nobody fell off: the hub vouched for them.
+    for (const phone of net.phones.values()) expect(phone.service.entries()).toHaveLength(3);
+    expect(net.rumours.length).toBe(rumoursBefore); // no news, no rumours
+
+    // Someone leaves without a word: the hub's lease lapses and the others drop them by the next check.
+    net.phones.get('p3')!.online = false;
+    await idle(12);
+    for (const pub of ['p0', 'p1', 'p2']) {
+      expect(net.phones.get(pub)!.service.entries().map((entry) => entry.card.pub).sort()).toEqual(['p0', 'p1', 'p2'].filter((p) => p !== pub));
+    }
+  });
+
+  it('a newcomer spreads as a rumour to the people it matters to, and stops there (OPEN-124)', async () => {
+    const cfg = config({ capacity: 8 });
+    // 24 people in a row about 1.5 km apart; each list holds its 8 nearest.
+    const at = (i: number) => snapPublicLocation({ latitude: 32.70 + i * 0.0135, longitude: -117.16 }, 1_000);
+    const net = network(cfg, Array.from({ length: 24 }, (_, i) => at(i)), { vouching: true });
+    for (const phone of net.phones.values()) await phone.service.tick();
+    for (let i = 0; i < 30; i += 1) await net.round();
+    const minutes = async (count: number) => {
+      for (let t = 0; t < 6 * count; t += 1) {
+        net.advance(10_000);
+        for (const phone of net.phones.values()) await phone.service.tick();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    };
+    await minutes(15);
+    const rumoursBefore = net.rumours.length;
+    const swapsBefore = net.swapsFrom.length;
+    // A newcomer near one end of the row.
+    const newcomer = net.add('new', at(3.5));
+    await newcomer.service.tick();
+    await minutes(1);
+    // Who should hold them: everyone with the newcomer among their 8 nearest.
+    const dist = (a: PublicLocation, b: PublicLocation) => metersBetween(a, b);
+    const belongs = [...net.phones.keys()].filter((pub) => pub !== 'new').filter((pub) => {
+      const me = net.phones.get(pub)!.position.point;
+      const others = [...net.phones.entries()].filter(([other]) => other !== pub).map(([, phone]) => dist(me, phone.position.point)).sort((a, b) => a - b);
+      return dist(me, newcomer.position.point) <= others[cfg.capacity - 1]!;
+    });
+    const holders = [...net.phones.keys()].filter((pub) => pub !== 'new'
+      && net.phones.get(pub)!.service.entries().some((entry) => entry.card.pub === 'new'));
+    expect(holders.sort()).toEqual(belongs.sort());
+    expect(belongs.length).toBeLessThan(23);
+    const rumours = net.rumours.slice(rumoursBefore);
+    // About two per holder, and hardly any to people it does not concern.
+    expect(rumours.length).toBeLessThanOrEqual(2 * holders.length + 4);
+    // A phone judges the edge from its own list only, so a few reach the next person out, who answers
+    // "known" (the card does not make their list) and stops it.
+    const outside = rumours.filter((rumour) => !belongs.includes(rumour.to));
+    expect(outside.length).toBeLessThanOrEqual(6);
+    expect(outside.every((rumour) => rumour.known === true)).toBe(true);
+    console.log(`[rumour] ${holders.length} holders, ${rumours.length} rumours, ${outside.length} past the edge, ${net.swapsFrom.length - swapsBefore} swaps`);
+    // The arrival did not send the area back to fast swaps: the newcomer's three, plus repairs due.
+    expect(net.swapsFrom.length - swapsBefore).toBeLessThanOrEqual(3 + 6);
+    const settled = net.rumours.length;
+    await minutes(5);
+    expect(net.rumours.length).toBe(settled);
   });
 
   it('answers "busy" past its incoming limit', async () => {

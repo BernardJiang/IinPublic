@@ -145,6 +145,17 @@ export class FetchNearbyV3Hub implements NearbyV3Hub {
     };
   }
 
+  async alive(input: { pubs: string[]; scope: string }): Promise<string[]> {
+    const response = await boundedFetch(`${this.apiBase()}/api/nearby/v3/alive`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    if (!response.ok) throw new Error(`alive query failed (${response.status})`);
+    const body = await response.json() as { alive?: unknown };
+    return Array.isArray(body.alive) ? body.alive.filter((pub): pub is string => typeof pub === 'string') : [];
+  }
+
   /** Which of these users are online now (§3.7 "Contacts online"), 500 ids per hub call. */
   async online(userIds: readonly string[]): Promise<Set<string>> {
     const online = new Set<string>();

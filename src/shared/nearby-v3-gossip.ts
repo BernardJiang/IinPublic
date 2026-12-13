@@ -37,7 +37,14 @@ export type NearbyGossipReply = {
 export type NearbyGossipPush = { kind: 'nearby-gossip-push'; version: 1; card: NearbyCard; cards: NearbyCard[] };
 /** "Not now": the partner is at its incoming limit; try someone else. */
 export type NearbyGossipBusy = { kind: 'nearby-gossip-busy'; version: 1; retryAfterMs: number };
-export type NearbyGossipMessage = NearbyGossipRequest | NearbyGossipReply | NearbyGossipPush | NearbyGossipBusy;
+/**
+ * News passed on (§3.7 "Spreading news"): cards that just entered the sender's list or changed
+ * there, one way, with the number of hops so far. Answered by an ack saying whether any was new.
+ */
+export type NearbyGossipRumour = { kind: 'nearby-gossip-rumour'; version: 1; card: NearbyCard; cards: NearbyCard[]; hop: number };
+export type NearbyGossipRumourAck = { kind: 'nearby-gossip-rumour-ack'; version: 1; known: boolean };
+export type NearbyGossipMessage = NearbyGossipRequest | NearbyGossipReply | NearbyGossipPush | NearbyGossipBusy
+  | NearbyGossipRumour | NearbyGossipRumourAck;
 
 /** Most cards one message may carry, whatever the manifest says (bounds a hostile sender). */
 export const NEARBY_GOSSIP_MAX_CARDS = 256;
@@ -71,6 +78,9 @@ export function parseNearbyGossipMessage(value: unknown): NearbyGossipMessage | 
       ? { kind: 'nearby-gossip-busy', version: 1, retryAfterMs: Math.min(retryAfterMs, 3_600_000) }
       : null;
   }
+  if (message.kind === 'nearby-gossip-rumour-ack') {
+    return typeof message.known === 'boolean' ? { kind: 'nearby-gossip-rumour-ack', version: 1, known: message.known } : null;
+  }
   const card = parseNearbyCard(message.card);
   if (!card) return null;
   const beacon = parseNearbyBeacon(message.beacon);
@@ -83,6 +93,10 @@ export function parseNearbyGossipMessage(value: unknown): NearbyGossipMessage | 
   const cards = parseCards(message.cards);
   if (!cards) return null;
   if (message.kind === 'nearby-gossip-push') return { kind: 'nearby-gossip-push', version: 1, card, cards };
+  if (message.kind === 'nearby-gossip-rumour') {
+    const hop = Number(message.hop);
+    return Number.isSafeInteger(hop) && hop >= 0 && hop <= 64 ? { kind: 'nearby-gossip-rumour', version: 1, card, cards, hop } : null;
+  }
   if (message.kind === 'nearby-gossip-reply') {
     const digest = parseDigest(message.digest);
     return digest ? { kind: 'nearby-gossip-reply', version: 1, card, digest, cards, ...withBeacon } : null;
