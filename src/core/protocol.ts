@@ -16,6 +16,7 @@ import type { Outcome, OutcomeRecord } from './device-graph/exchanged';
 import type { OwnTalksStatus } from './device-graph/sync/own-talks';
 import type { IncomingTalkClusterWire } from '../shared/peer-talk-delivery';
 import type { MyTalksBodiesStatus } from './device-graph/sync/my-talks-bodies';
+import type { UndecidedTalkArrival } from './device-graph/sync/incoming-list';
 import type { GraphConversationMessage, GraphHostRequest, GraphHostStatus, GraphPersonHistoryItem, GraphPull, GraphTabSnapshot, GraphTalkPerson } from './device-graph/sync/graph-host';
 import type { AppAnswerRecord } from './device-graph/sync/app-answers';
 import type { AppChatbotAnswer } from './device-graph/sync/app-chatbot';
@@ -194,7 +195,7 @@ export type CoreResponse<R extends CoreRequest> =
                           : R extends { name: 'graph.newTalkId' } ? string | null
                           : R extends { name: 'graph.acceptArrival' | 'graph.declineArrival' } ? { ok: boolean }
                           : R extends { name: 'graph.incoming' } ? IncomingTalkClusterWire[]
-                          : R extends { name: 'graph.undecided' } ? Array<{ talkId: string; from: string; talk: Record<string, unknown>; when: number }>
+                          : R extends { name: 'graph.undecided' } ? UndecidedTalkArrival[]
                           : R extends { name: 'graph.talkBody' } ? Record<string, unknown> | null
                           : R extends { name: 'graph.chatbotView' } ? ChatbotView | null
                           : R extends { name: 'graph.chatbot' } ? { answers: AppChatbotAnswer[] | null; passed: boolean; answered: boolean }

@@ -45,6 +45,20 @@ export type IncomingTalk = {
   structureHeld?: boolean;
 };
 
+/** Delivery fields carried by the authenticated offer and needed when its arrival is replayed. */
+export type TalkArrivalContext = { roomId?: string; broadcastAt?: string; authorName?: string; omit?: string[] };
+
+export function talkArrivalContext(value: Record<string, unknown> | undefined): TalkArrivalContext {
+  const { roomId, broadcastAt, authorName, omit } = value ?? {};
+  const text = (entry: unknown): entry is string => typeof entry === 'string';
+  return {
+    ...(text(roomId) ? { roomId } : {}),
+    ...(text(broadcastAt) ? { broadcastAt } : {}),
+    ...(text(authorName) ? { authorName } : {}),
+    ...(Array.isArray(omit) && omit.every(text) ? { omit } : {}),
+  };
+}
+
 export function createArrivalGraph(store: NodeStore, ids: EventIds, options: { prefix?: string; now?: () => number; chain?: EventChainSigner; budget?: Pick<StorageBudget, 'acceptsIncoming'> } = {}) {
   const souls = graphSouls(options.prefix);
   const prefix = options.prefix ?? 'local/';
@@ -58,7 +72,7 @@ export function createArrivalGraph(store: NodeStore, ids: EventIds, options: { p
      * `importing`: a Talk from today's collections (spec §31.10). Old texts predate the filter and
      * are kept for the owner's history, so they are not checked.
      */
-    async receive(incoming: IncomingTalk, from: { userId: string; pub?: string; link?: string; where?: string; importing?: boolean;
+    async receive(incoming: IncomingTalk, from: { userId: string; pub?: string; link?: string; where?: string; importing?: boolean; context?: TalkArrivalContext;
       /** The sender's log entry that carried this offer (`n`, hash, `when`), so an answer can name
        * it back (REQ-GRAPH-44). Stored flat (`entryN`/`entryHash`/`entryWhen`): a graph node's
        * values are scalars and links only. */
@@ -94,6 +108,7 @@ export function createArrivalGraph(store: NodeStore, ids: EventIds, options: { p
       };
       if (from.link) arrival.link = from.link;
       if (from.entry) { arrival.entryN = from.entry.n; arrival.entryHash = from.entry.hash; arrival.entryWhen = from.entry.when; }
+      if (from.context && Object.keys(from.context).length) arrival.offerContext = JSON.stringify(from.context);
       if (from.importing) arrival.mode = 'import';
       if (from.where) arrival.where = link(`${prefix}cell/${from.where}`);
       if (ignored) arrival.ignored = ignored;

@@ -6,6 +6,7 @@
 
 import { memoryNodeStore } from '../../core/device-graph/node-store';
 import { createDeviceGraph } from '../../core/device-graph/device-graph';
+import type { TalkArrivalContext } from '../../core/device-graph/arrivals';
 import { formatEventId } from '../../core/device-graph/event-id';
 import { createIncomingList } from '../../core/device-graph/sync/incoming-list';
 import { buildTagIdentityKeys } from '../../shared/tag-identity';
@@ -26,11 +27,11 @@ function setup() {
   const store = memoryNodeStore();
   const graph = createDeviceGraph(store, { randomBytes: (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 13 + 5) % 256), now: () => (clock += 1000) });
   const list = createIncomingList({ store, graph });
-  async function receive(author: string, talk: any = tennis(), talkId?: string) {
+  async function receive(author: string, talk: any = tennis(), talkId?: string, context?: TalkArrivalContext) {
     const when = Date.parse('2026-11-04T09:00:00.000Z');
     const device = (author.charCodeAt(0) % 16).toString(16).repeat(32);
     const id = talkId ?? formatEventId({ when, deviceId: device, counter: counter++ });
-    await graph.arrivals.receive({ talkId: id, versionId: id, authorId: author, when, device, talk }, { userId: author });
+    await graph.arrivals.receive({ talkId: id, versionId: id, authorId: author, when, device, talk }, { userId: author, ...(context ? { context } : {}) });
     return id;
   }
   return { graph, list, receive };
@@ -82,13 +83,16 @@ describe('the incoming list from graph arrivals', () => {
   it('lists the arrivals nobody decided on, newest first, for the node to catch up on', async () => {
     const d = setup();
     const accepted = await d.receive('adam');
-    const open1 = await d.receive('bea', tennis('Chess'));
+    const context = { roomId: 'nearby-v3', broadcastAt: '2026-11-04T10:00:00.000Z', authorName: 'Bea', omit: ['tag-id'] };
+    const open1 = await d.receive('bea', tennis('Chess'), undefined, context);
     const open2 = await d.receive('carl', tennis('Golf'));
     await d.list.accept(accepted, 'adam', 'Adam');
 
     const undecided = await d.list.undecided();
     expect(undecided.map((row) => `${row.talkId}|${row.from}`).sort()).toEqual([`${open1}|bea`, `${open2}|carl`].sort());
     expect(undecided.find((row) => row.from === 'bea')!.talk).toMatchObject({ title: 'Chess' });
+    expect(undecided.find((row) => row.from === 'bea')!.context).toEqual(context);
+    expect(undecided.find((row) => row.from === 'carl')!.context).toBeUndefined();
     // Accepting one takes it off.
     await d.list.accept(open1, 'bea', 'Bea');
     expect((await d.list.undecided()).map((row) => row.from)).toEqual(['carl']);
@@ -98,5 +102,20 @@ describe('the incoming list from graph arrivals', () => {
     await d.list.decline(open2, 'carl', 0);
     expect((await d.list.undecided()).map((row) => row.from)).toEqual(['carl']);
     expect(await d.list.undecided(0)).toEqual([]);
+  });
+
+  it('replays each sender with the version that arrived with their offer', async () => {
+    const d = setup();
+    const talkId = await d.receive('adam', tennis('Original'), undefined, { roomId: 'nearby-v3' });
+    const when = Date.parse('2026-11-04T09:01:00.000Z');
+    const device = 'b'.repeat(32);
+    const versionId = formatEventId({ when, deviceId: device, counter: 1 });
+    await d.graph.arrivals.receive({
+      talkId, versionId, previousVersionId: talkId, authorId: 'adam', when, device, talk: tennis('Edit'),
+    }, { userId: 'bea', context: { roomId: 'place_example' } });
+    expect(await d.list.undecided()).toMatchObject([
+      { from: 'bea', talk: { title: 'Edit', graphVersionId: versionId }, context: { roomId: 'place_example' } },
+      { from: 'adam', talk: { title: 'Original', graphVersionId: talkId }, context: { roomId: 'nearby-v3' } },
+    ]);
   });
 });

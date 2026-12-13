@@ -8,7 +8,7 @@ import { activeNetworkOf, type ActiveNetwork } from './active-network';
 import fs from 'fs';
 import SEA from 'gun/sea';
 import path from 'path';
-import type { CoreRequest } from '../core/protocol';
+import type { CoreRequest, CoreResponse } from '../core/protocol';
 import type { GraphEvent } from '../core/device-graph/sync/graph-host';
 import { localPeerHostTestHooks, PeerHost, type PeerHostEvent, type PeerHostIdentity } from '../peer-host/peer-host';
 import {
@@ -155,6 +155,7 @@ export class PeerHostService {
   private readonly storage: ReturnType<typeof fileStorage>;
   private retired = false;
   private readonly queue: Array<{ seq: number; event: PeerHostEvent }> = [];
+  private graphOwedPeers: string[] = [];
   private seq = 0;
   /** The newest event a window has been given (it runs the match step for answers it got). */
   private deliveredSeq = 0;
@@ -423,6 +424,7 @@ export class PeerHostService {
     if (this.retired || this.nativeForeground === foreground) return;
     this.nativeForeground = foreground;
     if (foreground) this.lastPollAt = Date.now();
+    else this.host?.mesh.setGraphOwed(this.graphOwedPeers);
     for (const wake of this.waiters) wake();
     this.checkUnattended();
   }
@@ -478,6 +480,10 @@ export class PeerHostService {
       }
       for (const event of events) {
         if (this.attended()) break;
+        // A queued offer can outlive its room. Leave it undecided so the visible app
+        // can apply the room policy when it returns.
+        const roomId = event.type === 'talk' ? event.context?.roomId : undefined;
+        if (typeof roomId === 'string' && roomId && roomId !== this.host?.mesh.getDiagnostics().roomId) continue;
         const outcome = await this.unattended.handle(event);
         if (outcome !== 'skipped') this.log(`[unattended] ${outcome}: ${(event as { talkId?: string }).talkId ?? ''}`);
         // Kept = the chatbot could not answer (or is off): a question that needs the user.
@@ -496,12 +502,12 @@ export class PeerHostService {
 
   /** Arrivals neither accepted nor declined, as the graph events they came as (newest first). */
   private async undecidedArrivals(): Promise<GraphEvent[]> {
-    const rows = await (this.options.core({ name: 'graph.undecided' } as CoreRequest) as Promise<Array<{ talkId: string; from: string; talk: Record<string, unknown> }>>)
+    const rows = await (this.options.core({ name: 'graph.undecided' }) as Promise<CoreResponse<{ name: 'graph.undecided' }>>)
       .catch(() => []);
     return (rows ?? []).map((row) => ({
       type: 'talk', talkId: row.talkId, from: row.from, talk: row.talk,
-      context: { authorName: String(row.talk.authorName || row.from) },
-    }) as GraphEvent);
+      context: { authorName: String(row.talk.authorName || row.from), ...row.context },
+    }));
   }
 
   static readonly capability = PEER_HOST_CAPABILITY;
@@ -684,6 +690,7 @@ export class PeerHostService {
     if (this.nearby) { this.nearby.stop(); this.host?.releaseNearby(this.nearby); this.nearby = null; }
     this.host?.stop();
     this.host = null;
+    this.graphOwedPeers = [];
     this.dm?.stop();
     this.dm = null;
     for (const wake of this.waiters) wake();
@@ -709,6 +716,10 @@ export class PeerHostService {
 
   private push(event: PeerHostEvent): void {
     if (this.retired) return;
+    if (event.type === 'graph' && event.event.type === 'owed') {
+      this.graphOwedPeers = event.event.peers;
+      if (this.nativeForeground === false) this.host?.mesh.setGraphOwed(this.graphOwedPeers);
+    }
     this.queue.push({ seq: ++this.seq, event });
     while (this.queue.length > MAX_QUEUED_EVENTS) this.queue.shift();
     if (this.nativeForeground !== false) for (const wake of this.waiters) wake();
@@ -817,7 +828,9 @@ export class PeerHostService {
       case 'leaveRoom': mesh.leaveRoom(); this.saveResume({ room: undefined }); return null;
       case 'networkChanged': mesh.networkChanged(); return null;
       case 'resumeRoomConnections': await mesh.resumeRoomConnections(); return null;
-      case 'setGraphOwed': mesh.setGraphOwed(call.args[0]); return null;
+      case 'setGraphOwed':
+        mesh.setGraphOwed(this.nativeForeground === false ? this.graphOwedPeers : call.args[0]);
+        return null;
       case 'offeredTo': mesh.offeredTo(call.args[0]); return null;
       case 'cacheTalkBody': mesh.cacheTalkBody(call.args[0], call.args[1]); return null;
       case 'openPersonalLink': return mesh.openPersonalLink(call.args[0]);

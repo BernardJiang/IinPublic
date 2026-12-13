@@ -22,7 +22,7 @@ import { talkGrammarErrors } from '../../../shared/grammar-filter';
 import type { AnswerSetEntry } from '../keys';
 import { canonicalJson, answerKey, questionKey } from '../keys';
 import type { createAnswerGraph } from '../answers';
-import type { createArrivalGraph } from '../arrivals';
+import { talkArrivalContext, type createArrivalGraph } from '../arrivals';
 import type { createTalkGraph, EventIds } from '../talk-events';
 import type { EventChainSigner } from '../chain';
 import { putEvent } from '../events';
@@ -648,6 +648,7 @@ export function createGraphSync(options: {
         ...(held ? { structureHeld: true } : {}),
       }, {
         userId: fromUserId, pub: keys.pub, link,
+        context: talkArrivalContext(body.offer.context),
         // The log entry that carried the offer, so the answer can name it back (REQ-GRAPH-44).
         entry: { n: entry.n, hash: entryHash(entry), when: Number(entry.when) },
       });

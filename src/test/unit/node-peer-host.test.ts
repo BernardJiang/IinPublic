@@ -199,6 +199,43 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     }
   });
 
+  it('routes undelivered graph entries from the hidden host without a WebView update', async () => {
+    const service = new PeerHostService({
+      core: async () => undefined, gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1',
+      dataDir: path.join(DATA, 'hidden-graph-owed'), nativeForeground: false,
+    });
+    const setGraphOwed = jest.fn();
+    (service as any).host = { mesh: { setGraphOwed }, stop: jest.fn() };
+    try {
+      (service as any).push({ type: 'graph', event: { type: 'owed', peers: ['bob'] } });
+      expect(setGraphOwed).toHaveBeenLastCalledWith(['bob']);
+      await service.handle({ name: 'peer.call', call: { method: 'setGraphOwed', args: [[]] } });
+      expect(setGraphOwed).toHaveBeenLastCalledWith(['bob']);
+      (service as any).push({ type: 'graph', event: { type: 'owed', peers: [] } });
+      expect(setGraphOwed).toHaveBeenLastCalledWith([]);
+    } finally {
+      service.retire();
+    }
+  });
+
+  it('leaves a recovered offer from another room for the visible window to decide', async () => {
+    const offer = { talkId: 'talk', from: 'bob', talk: { title: 'Question' }, context: { roomId: 'place_previous' } };
+    const service = new PeerHostService({
+      core: async (request) => request.name === 'graph.undecided' ? [offer] : undefined,
+      gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1',
+      dataDir: path.join(DATA, 'hidden-previous-room'), nativeForeground: false,
+    });
+    (service as any).host = { mesh: { getDiagnostics: () => ({ roomId: 'nearby-v3' }) }, stop: jest.fn() };
+    const handle = jest.spyOn((service as any).unattended, 'handle');
+    try {
+      await service.takeUnattended();
+      expect(handle).not.toHaveBeenCalled();
+      expect(service.waiting()).toEqual({ count: 0, latestAt: 0 });
+    } finally {
+      service.retire();
+    }
+  });
+
   it('carries a graph message between two node-owned devices, and tells each GUI', async () => {
     const signal = memoryPubSub();
     const pairs = new Map<string, SeaPair>();

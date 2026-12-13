@@ -18,14 +18,22 @@ import {
   type IncomingTalkClusterWire,
 } from '../../../shared/peer-talk-delivery';
 import { filterTalkForRecipient } from '../../../shared/tag-identity';
+import { talkArrivalContext, type TalkArrivalContext } from '../arrivals';
 import type { DeviceGraph } from '../device-graph';
-import { linkSoul, type NodeStore } from '../node-store';
+import { linkSoul, type GraphNode, type NodeStore } from '../node-store';
 import { graphSouls } from '../talk-structure';
 import { appTalkOf } from './graph-host';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 type Shown = { name: string; omit?: string[] };
+export type UndecidedTalkArrival = {
+  talkId: string;
+  from: string;
+  talk: Record<string, unknown>;
+  when: number;
+  context?: TalkArrivalContext;
+};
 
 export function createIncomingList(options: { store: NodeStore; graph: DeviceGraph; maxRows?: number }) {
   const { store, graph } = options;
@@ -42,14 +50,14 @@ export function createIncomingList(options: { store: NodeStore; graph: DeviceGra
     } catch { return undefined; }
   }
 
-  /** When each sender's latest arrival of this Talk was written. */
-  async function arrivalTimes(talkId: string): Promise<Map<string, number>> {
+  /** Each sender's latest arrival of this Talk. */
+  async function arrivals(talkId: string): Promise<Map<string, GraphNode>> {
     const received = await store.get(souls.index(`received/${talkId}`));
-    const out = new Map<string, number>();
+    const out = new Map<string, GraphNode>();
     await Promise.all(Object.entries(received || {}).map(async ([userId, value]) => {
       const soul = linkSoul(value);
       const arrival = soul ? await store.get(soul) : null;
-      if (arrival && !arrival.ignored) out.set(userId, Number(arrival.when) || 0);
+      if (arrival && !arrival.ignored) out.set(userId, arrival);
     }));
     return out;
   }
@@ -66,19 +74,32 @@ export function createIncomingList(options: { store: NodeStore; graph: DeviceGra
      * first: what arrived while no one handled it, e.g. the node restarted before it did. The node
      * takes these in when no window is open (owner direction 2026-12-06, step 3 catch-up).
      */
-    async undecided(limit = 50): Promise<Array<{ talkId: string; from: string; talk: Record<string, unknown>; when: number }>> {
+    async undecided(limit = 50): Promise<UndecidedTalkArrival[]> {
+      if (limit <= 0) return [];
       const perTalk = await Promise.all((await graph.arrivals.incoming()).map(async (talkId) => {
-        const [shown, declined, talk, times] = await Promise.all([
-          store.get(shownSoul(talkId)), store.get(declinedSoul(talkId)), graph.arrivals.read(talkId), arrivalTimes(talkId),
+        const [shown, declined, deleted, latest] = await Promise.all([
+          store.get(shownSoul(talkId)), store.get(declinedSoul(talkId)),
+          store.get(souls.index(`deleted/${talkId}`)), arrivals(talkId),
         ]);
-        if (!talk) return [];
-        const body = appTalkOf(talk as any) as Record<string, unknown>;
-        return talk.senders
-          .filter((senderId: string) => times.has(senderId) && !parseShown(shown?.[senderId])
-            && !(Number(declined?.[senderId]) >= times.get(senderId)!))
-          .map((senderId: string) => ({ talkId, from: senderId, talk: body, when: times.get(senderId)! }));
+        if (linkSoul(deleted?.ev)) return [];
+        return [...latest.entries()].flatMap(([from, arrival]) => {
+          const when = Number(arrival.when) || 0;
+          const version = linkSoul(arrival.re);
+          if (!version?.startsWith(souls.event('')) || parseShown(shown?.[from]) || Number(declined?.[from]) >= when) return [];
+          return [{ talkId, from, when, versionId: version.slice(souls.event('').length), rawContext: arrival.offerContext }];
+        });
       }));
-      return perTalk.flat().sort((a, b) => b.when - a.when).slice(0, limit);
+      const selected = perTalk.flat().sort((a, b) => b.when - a.when).slice(0, limit);
+      const results = await Promise.all(selected.map(async ({ talkId, from, when, versionId, rawContext }) => {
+        const talk = await graph.talks.readVersion(talkId, versionId);
+        if (!talk) return undefined;
+        let context: TalkArrivalContext | undefined;
+        if (typeof rawContext === 'string') {
+          try { context = talkArrivalContext(JSON.parse(rawContext)); } catch { /* older or damaged context */ }
+        }
+        return { talkId, from, when, talk: appTalkOf(talk), ...(context ? { context } : {}) };
+      }));
+      return results.filter((arrival) => arrival !== undefined);
     },
 
     /** The app refused this arrival: it is decided, until the sender's next arrival of it. */
@@ -95,19 +116,20 @@ export function createIncomingList(options: { store: NodeStore; graph: DeviceGra
         const found: Delivery[] = [];
         const shown = await store.get(shownSoul(talkId));
         if (!shown) return found;
-        const [talk, times] = await Promise.all([graph.arrivals.read(talkId), arrivalTimes(talkId)]);
+        const [talk, latest] = await Promise.all([graph.arrivals.read(talkId), arrivals(talkId)]);
         if (!talk) return found;
         const base = appTalkOf(talk as any);
         for (const senderId of talk.senders) {
           const accepted = parseShown(shown[senderId]);
-          if (!accepted || !times.has(senderId)) continue;
+          const arrival = latest.get(senderId);
+          if (!accepted || !arrival) continue;
           let body: Record<string, any> = base;
           if (accepted.omit?.length) {
             const trimmed = filterTalkForRecipient(base as any, new Set(accepted.omit));
             if (!trimmed) continue;
             body = trimmed.filtered as Record<string, any>;
           }
-          found.push({ talkId, senderId, senderName: accepted.name, when: times.get(senderId)!, talkData: { ...body, id: talkId, authorId: senderId, authorName: accepted.name } });
+          found.push({ talkId, senderId, senderName: accepted.name, when: Number(arrival.when) || 0, talkData: { ...body, id: talkId, authorId: senderId, authorName: accepted.name } });
         }
         return found;
       }));

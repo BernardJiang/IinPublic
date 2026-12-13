@@ -153,7 +153,8 @@ describe('Talk exchange by Gun sync', () => {
     // Links come up only between Adam and Eve, and between Adam and Carol later.
     await Promise.all([adam.sync.open('eve'), eve.sync.open('adam')]);
     const planned = jest.fn();
-    expect(await adam.sync.offerTalk(talkId, ['eve', 'carol'], undefined, { onPlanned: planned })).toBe(2);
+    const delivery = { roomId: 'nearby-v3', broadcastAt: '2026-11-04T10:00:00.000Z', authorName: 'Adam' };
+    expect(await adam.sync.offerTalk(talkId, ['eve', 'carol'], delivery, { onPlanned: planned })).toBe(2);
     expect(planned).toHaveBeenLastCalledWith(['eve', 'carol']);
     expect(await adam.sync.offerTalk(talkId, ['eve'], undefined, { onPlanned: planned })).toBe(0); // already offered this version
     expect(planned).toHaveBeenLastCalledWith([]);
@@ -161,6 +162,8 @@ describe('Talk exchange by Gun sync', () => {
     await until(async () => !!(await eve.graph.arrivals.read(talkId)));
     const received = (await eve.graph.arrivals.read(talkId))!;
     expect(received).toMatchObject({ id: talkId, title: 'Tennis partner', senders: ['adam'] });
+    const arrival = await eve.store.get(`local/ev/${received.latestArrival}`);
+    expect(JSON.parse(String(arrival?.offerContext))).toEqual(delivery);
     expect(talkStructureOf(received)).toEqual(talkStructureOf(tennis()));
     expect(eve.events).toContainEqual(['talk', talkId, 'adam']);
 
