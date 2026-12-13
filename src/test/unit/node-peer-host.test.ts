@@ -174,6 +174,31 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     }
   });
 
+  it('keeps pending events for the next visible Android window without treating background polls as attendance', async () => {
+    const service = new PeerHostService({
+      core: async () => undefined, gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1', dataDir: path.join(DATA, 'foreground'),
+    });
+    try {
+      const pending = service.handle({ name: 'peer.events', waitMs: 20_000 });
+      await until(() => service.attended());
+      service.setNativeForeground(false);
+      expect(service.attended()).toBe(false);
+      expect(await pending).toEqual(expect.objectContaining({ events: [], seq: 0 }));
+
+      const notice = { type: 'link-opened', userId: 'someone' };
+      (service as any).push(notice);
+      expect(await service.handle({ name: 'peer.events', waitMs: 0 }))
+        .toEqual(expect.objectContaining({ events: [], seq: 0 }));
+      expect(service.attended()).toBe(false);
+      service.setNativeForeground(true);
+      expect(service.attended()).toBe(true);
+      expect(await service.handle({ name: 'peer.events', waitMs: 0 }))
+        .toEqual(expect.objectContaining({ events: [notice], seq: 1 }));
+    } finally {
+      service.retire();
+    }
+  });
+
   it('carries a graph message between two node-owned devices, and tells each GUI', async () => {
     const signal = memoryPubSub();
     const pairs = new Map<string, SeaPair>();

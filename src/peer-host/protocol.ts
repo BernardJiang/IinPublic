@@ -104,6 +104,8 @@ export type PeerHostRequest =
   | { name: 'peer.start'; identity: PeerHostIdentity; settings: PeerHostSettings }
   | { name: 'peer.settings'; settings: Partial<PeerHostSettings> }
   | { name: 'peer.stop' }
+  /** Android service reports Activity visibility independently of the WebView. */
+  | { name: 'peer.nativeForeground'; foreground: boolean }
   /**
    * The app's service started the node with no window (Android restarts a crashed service): the
    * pair from OS keystore custody restarts the host the last window ran, for the same identity only.

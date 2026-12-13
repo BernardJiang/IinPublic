@@ -129,6 +129,8 @@ export type PeerHostServiceOptions = {
   onNetwork?: (on: boolean) => void | Promise<void>;
   /** Gun and content can still be paused when erasure replaces the peer service. */
   networkInitiallyPaused?: boolean;
+  /** When Android reports visibility, it takes precedence over the WebView's poll activity. */
+  nativeForeground?: boolean;
   /** Tests: the DM host's mailbox (a fake) and its retry timing. */
   dmTest?: Partial<Pick<DmHostPorts, 'mailboxTransport' | 'mailboxAttempts' | 'mailboxRetryMs'>>;
   /** The network the device is on now (default: read from its interfaces). */
@@ -168,12 +170,14 @@ export class PeerHostService {
   private sharesSent = new Set<string>();
   private activePolls = 0;
   private lastPollAt = 0;
+  private nativeForeground: boolean | undefined;
   private readonly unattendedTimer: ReturnType<typeof setInterval>;
   private unattendedRunning = false;
   private unattendedSince = 0;
   private undecidedCheckedAt = 0;
   /** Talks kept for the user while no window was open (talkId|from → when): the phone says so. */
   private readonly waitingForUser = new Map<string, number>();
+  private readonly waitingListeners = new Set<() => void>();
   private readonly epoch = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
   private readonly resumeFile: string;
@@ -186,6 +190,7 @@ export class PeerHostService {
       core: (request) => this.retired ? Promise.reject(new Error('peer host retired')) : options.core(request),
     };
     this.networkPaused = options.networkInitiallyPaused ?? false;
+    this.nativeForeground = options.nativeForeground;
     this.storage = fileStorage(path.join(options.dataDir, 'peer-host-storage.json'));
     this.resumeFile = path.join(options.dataDir, 'peer-host-resume.json');
     this.unattended = new UnattendedTalks({
@@ -212,7 +217,7 @@ export class PeerHostService {
       log: this.options.log ?? ((message) => console.warn(message)),
     });
     // Checked all along (it does nothing while no host runs); unref'd, so it never keeps a process up.
-    this.unattendedTimer = setInterval(() => { void this.takeUnattended(); }, UNATTENDED_CHECK_MS);
+    this.unattendedTimer = setInterval(() => this.checkUnattended(), UNATTENDED_CHECK_MS);
     this.unattendedTimer.unref?.();
   }
 
@@ -287,7 +292,7 @@ export class PeerHostService {
     if (active === 'cellular' && this.settings?.networks?.cellular === false) return false;
     if (active === 'wifi' && this.settings?.networks?.wifi === false) return false;
     if (this.settings?.background !== false) return true;
-    return this.attended() && this.settings?.windowHidden !== true;
+    return this.attended() && (this.nativeForeground ?? (this.settings?.windowHidden !== true));
   }
 
   /** Stop or resume the node's network use to match the switch and the window. */
@@ -411,7 +416,19 @@ export class PeerHostService {
 
   /** A window is following my events (polling now, or did so within the grace). */
   attended(): boolean {
-    return this.activePolls > 0 || Date.now() - this.lastPollAt < UNATTENDED_GRACE_MS;
+    return this.nativeForeground !== false && (this.activePolls > 0 || Date.now() - this.lastPollAt < UNATTENDED_GRACE_MS);
+  }
+
+  setNativeForeground(foreground: boolean): void {
+    if (this.retired || this.nativeForeground === foreground) return;
+    this.nativeForeground = foreground;
+    if (foreground) this.lastPollAt = Date.now();
+    for (const wake of this.waiters) wake();
+    this.checkUnattended();
+  }
+
+  private checkUnattended(): void {
+    void this.takeUnattended().catch((error) => this.log(`[unattended] check failed: ${String(error)}`));
   }
 
   /**
@@ -420,6 +437,11 @@ export class PeerHostService {
    */
   waiting(): { count: number; latestAt: number } {
     return { count: this.waitingForUser.size, latestAt: Math.max(0, ...this.waitingForUser.values()) };
+  }
+
+  onWaitingQuestion(listener: () => void): () => void {
+    this.waitingListeners.add(listener);
+    return () => { this.waitingListeners.delete(listener); };
   }
 
   /** What the node did with Talks while no window was open (diagnostics and tests). */
@@ -446,7 +468,7 @@ export class PeerHostService {
       const nowMs = Date.now();
       if (!this.unattendedSince) {
         this.unattendedSince = nowMs;
-        this.log(`[unattended] no window for ${Math.round(UNATTENDED_GRACE_MS / 1000)} s: the node takes arriving Talks (${events.length} queued)`);
+        this.log(`[unattended] the node takes arriving Talks (${events.length} queued)`);
       }
       // Catch-up: arrivals nobody decided on (a window that closed before it did, a node restart
       // that lost its queue), looked up when the node goes unattended and every few minutes after.
@@ -461,7 +483,10 @@ export class PeerHostService {
         // Kept = the chatbot could not answer (or is off): a question that needs the user.
         if (outcome === 'kept' && event.type === 'talk') {
           const key = `${event.talkId}|${event.from}`;
-          if (!this.waitingForUser.has(key)) this.waitingForUser.set(key, Date.now());
+          if (!this.waitingForUser.has(key)) {
+            this.waitingForUser.set(key, Math.max(Date.now(), this.waiting().latestAt + 1));
+            for (const listener of this.waitingListeners) listener();
+          }
         }
       }
     } finally {
@@ -673,6 +698,8 @@ export class PeerHostService {
     this.settings = null;
     this.queue.length = 0;
     this.waitingForUser.clear();
+    for (const listener of this.waitingListeners) listener();
+    this.waitingListeners.clear();
     for (const done of this.guiCalls.values()) done(undefined);
     setP2PContactIdentityResolver(null);
     this.storage.retire();
@@ -684,7 +711,7 @@ export class PeerHostService {
     if (this.retired) return;
     this.queue.push({ seq: ++this.seq, event });
     while (this.queue.length > MAX_QUEUED_EVENTS) this.queue.shift();
-    for (const wake of this.waiters) wake();
+    if (this.nativeForeground !== false) for (const wake of this.waiters) wake();
     if (event.type === 'graph' && event.event.type === 'answer') {
       const seq = this.seq;
       const answer = event.event;
@@ -720,7 +747,7 @@ export class PeerHostService {
     this.activePolls += 1;
     this.lastPollAt = Date.now();
     try {
-      if (!this.retired && !this.queue.length && waitMs > 0) {
+      if (!this.retired && (this.nativeForeground === false || !this.queue.length) && waitMs > 0) {
         await new Promise<void>((resolve) => {
           const done = () => {
             clearTimeout(timer);
@@ -734,6 +761,9 @@ export class PeerHostService {
     } finally {
       this.activePolls -= 1;
       this.lastPollAt = Date.now();
+    }
+    if (this.nativeForeground === false) {
+      return { events: [], seq: ack ?? 0, epoch: this.epoch, state: this.state() };
     }
     // Given to a window only if it is still there: a closed app leaves its last long poll open here
     // until it times out, and an answer handed to that would wait for the 30 s check.

@@ -132,10 +132,12 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   // node's DM links serve and keep shared files from it.
   const content = options.peerHostApiBase ? new ContentNodeService({ dataDir }) : null;
   let pausedGunPeers: string[] | null = null;
+  let nativeForeground: boolean | undefined;
   let wiping: Promise<void> | undefined;
   const makePeerHost = () => options.peerHostApiBase
     ? new PeerHostService({
       networkInitiallyPaused: pausedGunPeers !== null,
+      ...(nativeForeground === undefined ? {} : { nativeForeground }),
       core: (request) => wiping ? Promise.reject(new Error('device erase in progress')) : runtime.request(request),
       gun, apiBase: options.peerHostApiBase, dataDir,
       content: content ? {
@@ -173,6 +175,12 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     if (wiping) throw new Error('device erase in progress');
     if (isPeerHostRequest(coreRequest)) {
       if (!peerHost) throw new Error('peer host unavailable');
+      if (coreRequest.name === 'peer.nativeForeground') {
+        if (typeof coreRequest.foreground !== 'boolean') throw new Error('foreground must be a boolean');
+        nativeForeground = coreRequest.foreground;
+        peerHost.setNativeForeground(nativeForeground);
+        return { ok: true };
+      }
       return peerHost.handle(coreRequest, asker);
     }
     if (isContentRequest(coreRequest)) {
@@ -221,9 +229,37 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   // Talks the node kept for the user while no window was open: Android's watcher posts "a question
   // needs your answer" from this (loopback only; counts, no content).
   if (peerHost) {
+    let questionPollOpen = false;
     app.get('/api/peer/waiting', (req, res) => {
       if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(String(req.socket.remoteAddress || ''))) { res.status(403).end(); return; }
-      res.json(peerHost?.waiting() ?? { count: 0, latestAt: 0 });
+      const host = peerHost;
+      const snapshot = () => host?.waiting() ?? { count: 0, latestAt: 0 };
+      const since = Number(req.query.since);
+      const waitMs = Math.min(240_000, Math.max(0, Number(req.query.waitMs) || 0));
+      if (!host || !waitMs || !authorized(req) || !Number.isSafeInteger(since) || snapshot().latestAt > since) {
+        res.json(snapshot());
+        return;
+      }
+      if (questionPollOpen) {
+        res.status(409).end();
+        return;
+      }
+      questionPollOpen = true;
+      let finished = false;
+      const cleanup = () => {
+        if (finished) return;
+        finished = true;
+        questionPollOpen = false;
+        clearTimeout(timer);
+        stop();
+      };
+      const finish = () => {
+        cleanup();
+        if (!res.destroyed) res.json(snapshot());
+      };
+      const stop = host.onWaitingQuestion(finish);
+      const timer = setTimeout(finish, waitMs);
+      res.once('close', cleanup);
     });
   }
 

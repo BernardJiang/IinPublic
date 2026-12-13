@@ -185,6 +185,7 @@ export class NearbyV3Service {
   private lastGossipAt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running = false;
+  private runGeneration = 0;
   private ticking: Promise<void> | null = null;
   private incoming = 0;
   private readonly counters = { swaps: 0, failedSwaps: 0, busy: 0, answered: 0 };
@@ -252,6 +253,7 @@ export class NearbyV3Service {
   start(): void {
     if (this.running) return;
     this.running = true;
+    this.runGeneration++;
     this.schedule(0);
   }
 
@@ -1171,9 +1173,11 @@ export class NearbyV3Service {
   private schedule(delayMs: number): void {
     if (!this.running) return;
     if (this.timer) clearTimeout(this.timer);
+    const generation = this.runGeneration;
     this.timer = setTimeout(() => {
       this.timer = null;
       void this.tick().catch((error) => this.log(`tick failed: ${String(error)}`)).finally(() => {
+        if (!this.running || generation !== this.runGeneration) return;
         const config = this.deps.config();
         const regular = Math.min(config.gossipPeriodMs, config.cardReissueMs);
         if (this.waitingForLink) {

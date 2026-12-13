@@ -35,6 +35,21 @@ describe('the node core route', () => {
     expect(bad.body.ok).toBe(false);
   });
 
+  it('keeps waiting-question reads compatible and permits only authenticated long polls', async () => {
+    const server = express();
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'core-node-waiting-'));
+    const host = registerCoreRoutes(server, {}, TOKEN, dataDir, { peerHostApiBase: 'http://127.0.0.1:1' });
+    try {
+      await request(server).get('/api/peer/waiting').query({ since: 0, waitMs: 240_000 })
+        .timeout(1_000).expect(200, { count: 0, latestAt: 0 });
+      await request(server).get('/api/peer/waiting').set('Authorization', `Bearer ${TOKEN}`)
+        .query({ since: 0, waitMs: 5 }).expect(200, { count: 0, latestAt: 0 });
+    } finally {
+      await host.wipe();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
   it('forgets the device on a test wipe: its own cached souls go, shared ones stay (phone-path reset)', async () => {
     const server = express();
     server.use(express.json());

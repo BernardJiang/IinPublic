@@ -172,7 +172,12 @@ The returning UI reconciles events and performs its remaining steps without send
 second response. Questions requiring user input still need the user.
 
 Background operation depends on settings, connectivity, available identity and service
-lifetime. Some conversation metadata and ledger requests still depend on the window.
+lifetime. Android now reports Activity visibility to Node over the authenticated
+loopback API. A background WebView poll does not claim graph events. Node keeps them
+available until the next visible window, while its own unattended handlers can
+process them. The Android watcher waits for changes to Node's waiting-question count
+and keeps its existing alarm as a fallback. Some conversation metadata and ledger
+requests still depend on the window.
 Private track sampling runs in Node, but the current
 [location controller](../../src/web/app/whereabouts-tracking-controller.ts) obtains fixes
 through the GUI. Screen-off tracking needs separate qualification.

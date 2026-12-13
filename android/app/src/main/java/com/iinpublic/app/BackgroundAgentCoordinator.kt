@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 internal data class SnapshotKey(val userId: String, val publicKey: String, val revision: Long?)
 
@@ -23,6 +24,29 @@ internal class BackgroundAgentCoordinator(
     private val appContext = context.applicationContext
     private val store = BackgroundAgentStore(appContext)
     private val io = Executors.newSingleThreadExecutor()
+    // Keep visibility updates independent of mailbox work and deliver them in order.
+    private val lifecycleIo = Executors.newSingleThreadScheduledExecutor()
+    @Volatile private var lifecycleRevision = 0L
+
+    /** Called on Android's main thread, including before the embedded listener is ready. */
+    fun updatePeerForeground(foreground: Boolean) {
+        val revision = ++lifecycleRevision
+        val body = JSONObject().put("request", JSONObject()
+            .put("name", "peer.nativeForeground").put("foreground", foreground)).toString()
+        val deadline = android.os.SystemClock.elapsedRealtime() + 90_000
+        fun send() {
+            if (revision != lifecycleRevision || lifecycleIo.isShutdown) return
+            if (request("POST", "/api/core", body, 1_000) != null) return
+            if (revision == lifecycleRevision && android.os.SystemClock.elapsedRealtime() < deadline) {
+                runCatching { lifecycleIo.schedule({ send() }, 1L, TimeUnit.SECONDS) }
+            }
+        }
+        runCatching { lifecycleIo.execute { send() } }
+    }
+
+    fun stopLifecycleUpdates() {
+        lifecycleIo.shutdownNow()
+    }
 
     fun configure(configJson: String) {
         val parsed = JSONObject(configJson)
@@ -120,18 +144,18 @@ internal class BackgroundAgentCoordinator(
         return request("POST", "/api/native/background-agent/provision", body) != null
     }
 
-    private fun request(method: String, path: String, body: String?): JSONObject? = try {
+    private fun request(method: String, path: String, body: String?, timeoutMs: Int? = null): JSONObject? = try {
         val connection = URL("http://127.0.0.1:$port$path").openConnection() as HttpURLConnection
         connection.requestMethod = method
-        connection.connectTimeout = 5_000
-        connection.readTimeout = 20_000
+        connection.connectTimeout = timeoutMs ?: 5_000
+        connection.readTimeout = timeoutMs ?: 20_000
         connection.setRequestProperty("Authorization", "Bearer $token")
-        if (body != null) {
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-        }
         try {
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
             if (connection.responseCode !in 200..299) null
             else JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
         } finally {

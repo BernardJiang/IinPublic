@@ -537,6 +537,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         isInForeground = true
+        NodeForegroundService.updatePeerForeground(true)
         if (awaitingLocationFromSettings && hasLocationPermission()) {
             awaitingLocationFromSettings = false
             notifyPageLocationGranted()
@@ -555,6 +556,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         isInForeground = false
+        NodeForegroundService.updatePeerForeground(false)
         // The page's visibilityState stays "visible" when the screen turns off or the app goes to
         // the background (this Activity never pauses the WebView). Tell the SPA, so background
         // polls can slow down (OPEN-73); JavaScript keeps running for mesh delivery.

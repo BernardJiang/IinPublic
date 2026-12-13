@@ -150,6 +150,26 @@ function config(overrides: Partial<NearbyV3Config> = {}): NearbyV3Config {
 }
 
 describe('NearbyV3Service', () => {
+  it('does not read retired settings when an in-flight scheduled tick finishes', async () => {
+    const service = network(config(), [SD]).phones.get('p0')!.service;
+    let finishTick!: () => void;
+    let beginTick!: () => void;
+    const pendingTick = new Promise<void>((resolve) => { finishTick = resolve; });
+    const started = new Promise<void>((resolve) => { beginTick = resolve; });
+    const settings = jest.spyOn((service as any).deps, 'config');
+    jest.spyOn(service, 'tick').mockImplementation(() => {
+      beginTick();
+      return pendingTick;
+    });
+
+    service.start();
+    await started;
+    service.stop();
+    finishTick();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(settings).not.toHaveBeenCalled();
+  });
+
   it('heartbeats a signed card, starts from the hub\'s introductions and fills the list by gossip', async () => {
     const points = Array.from({ length: 20 }, () => SD);
     const net = network(config(), points);
