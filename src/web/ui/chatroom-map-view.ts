@@ -624,24 +624,33 @@ function fitToList(state: MapState): boolean {
   if (points.length === 0) return false;
   const self = dots ? selfMapPosition(dots) : undefined;
   if (self) points.push(self);
-  // I am at the centre (owner 2026-12-12): the view is symmetric around me and holds everyone, and
-  // it is the smallest that does: everyone in my public cell shows just my cell (its box), not a
-  // city. Before, people in my own cell were fitted as one point and the view stayed far out.
   const centre = self ?? points[0]!;
-  const cell = dots?.selfPoint ? publicLocationBounds(dots.selfPoint) : undefined;
-  const cellCorners = cell ? [{ latitude: cell.south, longitude: cell.west }, { latitude: cell.north, longitude: cell.east }] : [];
-  const reach = [...points, ...cellCorners];
-  const dLat = Math.max(...reach.map((point) => Math.abs(point.latitude - centre.latitude)));
-  const dLng = Math.max(...reach.map((point) => Math.abs(point.longitude - centre.longitude)));
-  const [south, north, west, east] = [centre.latitude - dLat, centre.latitude + dLat, centre.longitude - dLng, centre.longitude + dLng];
   state.options.container.dataset.mapFitPoints = String(points.length);
   state.framedList = listSignature(state);
   state.framedSelf = self ? [self.longitude, self.latitude] : state.framedSelf;
   delete state.options.container.dataset.mapWorldView;
-  if (south === north && west === east) {
-    state.map.jumpTo({ center: [west, south], zoom: SELF_ZOOM });
+  const cell = dots?.selfPoint ? publicLocationBounds(dots.selfPoint) : undefined;
+  if (cell && self) {
+    // The ideal view (owner 2026-12-12): me at the centre and my public cell's box about 2/3 of the
+    // screen, so the people in my cell stand on its edges and anyone just outside it shows in the
+    // margin. If I am near an edge of my cell, zoom out until the whole box fits around me.
+    const { width, height } = state.map.getContainer().getBoundingClientRect();
+    const side = Math.min(width, height);
+    const asCell = state.map.cameraForBounds([[cell.west, cell.south], [cell.east, cell.north]], { padding: Math.max(8, side / 6) });
+    const dLat = Math.max(Math.abs(cell.north - centre.latitude), Math.abs(centre.latitude - cell.south));
+    const dLng = Math.max(Math.abs(cell.east - centre.longitude), Math.abs(centre.longitude - cell.west));
+    const aroundMe = state.map.cameraForBounds(
+      [[centre.longitude - dLng, centre.latitude - dLat], [centre.longitude + dLng, centre.latitude + dLat]],
+      { padding: Math.max(8, side / 20) },
+    );
+    const zoom = Math.min(asCell?.zoom ?? SELF_ZOOM, aroundMe?.zoom ?? SELF_ZOOM, 17);
+    state.map.jumpTo({ center: [centre.longitude, centre.latitude], zoom });
   } else {
-    state.map.fitBounds([[west, south], [east, north]], { padding: 48, maxZoom: 16, duration: 0 });
+    // No public cell (a Traveler's chosen point is one): the smallest view around me holding my list.
+    const dLat = Math.max(...points.map((point) => Math.abs(point.latitude - centre.latitude)));
+    const dLng = Math.max(...points.map((point) => Math.abs(point.longitude - centre.longitude)));
+    if (dLat === 0 && dLng === 0) state.map.jumpTo({ center: [centre.longitude, centre.latitude], zoom: SELF_ZOOM });
+    else state.map.fitBounds([[centre.longitude - dLng, centre.latitude - dLat], [centre.longitude + dLng, centre.latitude + dLat]], { padding: 48, maxZoom: 16, duration: 0 });
   }
   state.roomZoom = state.map.getZoom();
   return true;

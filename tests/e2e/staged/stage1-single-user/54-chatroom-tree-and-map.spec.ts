@@ -273,21 +273,31 @@ test.describe('Nearby and Places list/map views', () => {
     await expect.poll(offCentre, { timeout: 10_000 }).toBeLessThan(30);
     await place(32.7157, -117.1611);
     await expect.poll(offCentre, { timeout: 10_000 }).toBeLessThan(30);
-    const zoom = async () => Number(await map.getAttribute('data-map-zoom'));
-    const farZoom = await zoom();
-
-    // Everyone in my own public cell (three phones on one desk): the view is my cell, not a city.
-    await page!.evaluate(() => {
-      const me = { latitude: 32.7157, longitude: -117.1611 };
-      const near = [{ latitude: 32.7158, longitude: -117.1612, precisionMeters: 1000 }, { latitude: 32.7156, longitude: -117.161, precisionMeters: 1000 }];
+    // The ideal view (owner 2026-12-12): me at the centre and my 1 km cell's box about 2/3 of the
+    // screen, so the people in my cell stand on its edges (three phones on one desk showed a city).
+    const boxShare = async (): Promise<number> => {
+      const zoom = Number(await map.getAttribute('data-map-zoom'));
+      const box = (await map.boundingBox())!;
+      const metersPerPixel = 40_075_016.686 * Math.cos(32.712 * Math.PI / 180) / (512 * 2 ** zoom);
+      return (1000 / metersPerPixel) / Math.min(box.width, box.height);
+    };
+    const sameCell = (me: { latitude: number; longitude: number }, neighbours = 2) => page!.evaluate(([gps, count]) => {
+      const near = Array.from({ length: count }, () => ({ latitude: 32.712001, longitude: -117.163947, precisionMeters: 1000 }));
       (window as any).__iinpublic_app.getApp().uiManager.setMapUserDotSource({
         selfPoint: { latitude: 32.712001, longitude: -117.163947, precisionMeters: 1000 },
-        selfGpsPoint: me, selfTraveler: false, listPoints: () => near,
+        selfGpsPoint: gps, selfTraveler: false, listPoints: () => near,
         load: async () => ({ dots: [], density: [] }),
       });
-    });
-    await expect.poll(zoom, { timeout: 10_000 }).toBeGreaterThan(Math.max(farZoom, 12.5));
+    }, [me, neighbours] as const);
+    await sameCell({ latitude: 32.712001, longitude: -117.163947 });
+    await expect.poll(boxShare, { timeout: 10_000 }).toBeGreaterThan(0.55);
+    expect(await boxShare()).toBeLessThan(0.8);
     await expect.poll(offCentre, { timeout: 10_000 }).toBeLessThan(30);
+    // Near the edge of my cell (and someone else arrives, so the view refits): still at the
+    // centre, and the whole box stays on the screen.
+    await sameCell({ latitude: 32.7157, longitude: -117.1611 }, 3);
+    await expect.poll(offCentre, { timeout: 10_000 }).toBeLessThan(30);
+    await expect.poll(boxShare, { timeout: 10_000 }).toBeLessThan(0.6);
   });
 
   test('list puts me first and Places last, with downward sending and upward receiving waves', async () => {

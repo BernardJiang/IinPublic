@@ -33,5 +33,7 @@ Gives the map my point and two people on my list to the north-east: my star must
 of the map (the view is fitted symmetrically around me so both are in view). Then moves me 20 km:
 the view follows once, and my star is at the centre again. On three phones the star and my cell's
 box were off-centre, and after a location update off the screen (spec 39, 2026-12-12).
-Last, everyone on my list is in my own public cell (three phones on one desk): the view must be
-my cell, zoomed in further than the city-wide view, with me still at the centre.
+Last, everyone on my list is in my own public cell (three phones on one desk). The ideal view
+(owner 2026-12-12): me at the centre and my 1 km cell's box about 2/3 of the map's shorter side
+(55–80 %), so my neighbours stand on its edges and people just outside show in the margin. Near
+the edge of my cell I stay at the centre and the whole box stays on the screen.
