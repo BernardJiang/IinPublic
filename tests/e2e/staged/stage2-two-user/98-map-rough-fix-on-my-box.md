@@ -13,3 +13,7 @@ other people in view keep their own point and colour.
 Then the C10 case from the same walk: Jerry's rough fix drifts 600 m past the east edge of his
 10 km square. The app keeps that square (hysteresis, so it does not flip), and Jerry's own map must
 still draw his marker inside his box, not just outside it.
+
+Heat: the hub's heat layer spreads Jerry's 10 km square evenly over its cells, so Tom's close view
+shows only a thin slice of it and no hot spot at its far centre; the only whole-person heat cell
+is in Tom's own 1 km square.

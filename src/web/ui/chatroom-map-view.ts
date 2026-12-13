@@ -883,7 +883,8 @@ function createMap(maplibre: MapLibre, options: ChatroomMapOptions): MapState {
       type: 'heatmap',
       source: USER_DENSITY_SOURCE_ID,
       paint: {
-        'heatmap-weight': ['interpolate', ['linear'], ['get', 'count'], 1, 0.5, 10, 0.9, 100, 1],
+        // A coarse square's people are spread over its cells (hub), so a cell can hold a fraction.
+        'heatmap-weight': ['interpolate', ['linear'], ['get', 'count'], 0, 0, 1, 0.5, 10, 0.9, 100, 1],
         'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 0, 1.5, 10, 2.5, 14, 3],
         'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 0, 26, 8, 36, 14, 46],
         'heatmap-opacity': 0.75,

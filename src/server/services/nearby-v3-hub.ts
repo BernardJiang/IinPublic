@@ -311,11 +311,21 @@ export class NearbyV3Hub {
     const width = bounds.west <= bounds.east ? bounds.east - bounds.west : 360 - bounds.west + bounds.east;
     const span = Math.max(width / 360, (bounds.north - bounds.south) / 180, 1e-9);
     const level = Math.max(0, Math.min(this.config.pyramidFinestLevel, Math.floor(Math.log2(48 / span))));
-    const cells = new Map<string, number>();
+    // Group by published square first, then place each square's people on the heat cells. A square
+    // larger than a cell is spread evenly over it: a rough fix's 10 km square painted a hot spot at
+    // its centre, 5 km from the phones (OPEN-81 walk 2026-12-13).
+    const published = new Map<string, NearbyMapSquare>();
     for (const lease of this.leases.values()) {
       if (lease.scope !== 'nearby') continue;
-      const id = pyramidCellId(pyramidCell(lease.point, level));
-      cells.set(id, (cells.get(id) ?? 0) + 1);
+      const point = lease.point;
+      const key = `${point.latitude},${point.longitude},${point.precisionMeters}`;
+      const square = published.get(key);
+      if (square) square.count += 1;
+      else published.set(key, { ...point, count: 1 });
+    }
+    const cells = new Map<string, number>();
+    for (const square of published.values()) {
+      for (const [id, share] of spreadOverCells(square, level)) cells.set(id, (cells.get(id) ?? 0) + share);
     }
     const heat: NearbyHeatCell[] = [];
     const dots: NearbyMapDot[] = [];
@@ -345,7 +355,7 @@ export class NearbyV3Hub {
       const box = pyramidCellBounds(cell);
       const point = { latitude: (box.south + box.north) / 2, longitude: (box.west + box.east) / 2 };
       if (!pointInBounds(point, bounds)) continue;
-      heat.push({ ...point, count });
+      heat.push({ ...point, count: Math.round(count * 10_000) / 10_000 });
       if (heat.length >= MAX_HEAT_CELLS) break;
     }
     return {
@@ -495,6 +505,38 @@ export class NearbyV3Hub {
     ]);
     return forward && reverse;
   }
+}
+
+/** Most sample points per side when spreading one square's people over heat cells. */
+const HEAT_SPREAD_SAMPLES = 8;
+
+/**
+ * A square's headcount on the heat cells of one level: all on its centre's cell when the square fits
+ * in a cell, else spread evenly over a bounded grid of points across the square.
+ */
+function spreadOverCells(square: NearbyMapSquare, level: number): Map<string, number> {
+  const out = new Map<string, number>();
+  const bounds = publicLocationBounds(square);
+  const cellWidth = 360 / 2 ** level;
+  const cellHeight = 180 / 2 ** level;
+  const columns = Math.min(HEAT_SPREAD_SAMPLES, Math.ceil((bounds.east - bounds.west) / cellWidth));
+  const rows = Math.min(HEAT_SPREAD_SAMPLES, Math.ceil((bounds.north - bounds.south) / cellHeight));
+  if (columns <= 1 && rows <= 1) {
+    out.set(pyramidCellId(pyramidCell(square, level)), square.count);
+    return out;
+  }
+  const share = square.count / (columns * rows);
+  for (let i = 0; i < columns; i += 1) {
+    for (let j = 0; j < rows; j += 1) {
+      const point = {
+        longitude: bounds.west + ((i + 0.5) / columns) * (bounds.east - bounds.west),
+        latitude: bounds.south + ((j + 0.5) / rows) * (bounds.north - bounds.south),
+      };
+      const id = pyramidCellId(pyramidCell(point, level));
+      out.set(id, (out.get(id) ?? 0) + share);
+    }
+  }
+  return out;
 }
 
 /** A published square overlaps the view (its centre may lie outside it). */

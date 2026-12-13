@@ -13,6 +13,7 @@ import { headless } from '../../helpers/timing';
 import { bootstrapUser, pinStableE2eLocation } from '../../helpers/talks-matching-flow';
 import { publicLocationBounds, snapPublicLocation } from '../../../../src/shared/public-location';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
+import { gunBaseURL } from '../../helpers/ports';
 
 // The walk's home: its 10 km square is centred about 5 km west, outside a 1 km box around here.
 const HOME = { latitude: 32.9183, longitude: -117.1789 };
@@ -59,6 +60,27 @@ test.describe('Map: a rough fix next to me is on my box', () => {
         })
         .reduce((sum, dot) => sum + Number(dot.dataset.count || '1'), 0);
     }), { timeout: 90_000, intervals: [1_000, 2_000, 5_000] }).toBe(1);
+
+    // Heat: Jerry's 10 km square is spread thin over its cells, not a hot spot at its far centre;
+    // only Tom's own 1 km square carries a whole person on one cell.
+    const tomSquare = publicLocationBounds(snapPublicLocation(HOME, 1_000));
+    const view = await tom.evaluate(() => {
+      const b = (document.querySelector('#chatroom-map') as any).__iinpublicMap.getBounds();
+      return { west: String(b.getWest()), south: String(b.getSouth()), east: String(b.getEast()), north: String(b.getNorth()) };
+    });
+    const stats = await (await fetch(`${gunBaseURL()}/api/nearby/v3/stats?${new URLSearchParams(view)}`)).json() as {
+      heat: Array<{ latitude: number; longitude: number; count: number }>;
+    };
+    // Jerry adds only the slice of his spread square that falls in this close view.
+    expect(stats.heat.reduce((sum, cell) => sum + cell.count, 0)).toBeGreaterThan(1);
+    const hot = stats.heat.filter((cell) => cell.count >= 0.5);
+    expect(hot.length).toBeGreaterThanOrEqual(1);
+    for (const cell of hot) {
+      expect(cell.latitude).toBeGreaterThan(tomSquare.south - 0.01);
+      expect(cell.latitude).toBeLessThan(tomSquare.north + 0.01);
+      expect(cell.longitude).toBeGreaterThan(tomSquare.west - 0.01);
+      expect(cell.longitude).toBeLessThan(tomSquare.east + 0.01);
+    }
 
     // The C10 case: Jerry's rough fix drifts 600 m past the east edge of his 10 km square. The app
     // keeps that square (hysteresis), and Jerry's own marker must still stand inside his box.
