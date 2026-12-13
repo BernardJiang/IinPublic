@@ -23,6 +23,11 @@ Last updated 2026-12-13
 - The reopened page retries queued graph Talk intake while its room is starting, then applies
   the normal room and audience checks. The browser-driven regression now shows the unanswered
   question after reopening and preserves the automatic answer across a Node restart.
+- A restarted Node can restore each sender's offered Talk version with its room, timestamp,
+  author name and excluded tags. The hidden peer host also reads the graph's undelivered-peer
+  list directly so a suspended WebView cannot replace it with a stale list. The graph exchange
+  and replay tests cover these paths.
+- Both the Honor FRD and PH-1 passed Chromium → Android, Android → WebKit and Android → Firefox.
 
 <a id="device-core-hosts"></a>
 ## 2026-12-12 — Shared device core and erase recovery

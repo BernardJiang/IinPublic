@@ -87,7 +87,8 @@ and precise locations out of shared logs.
   an older local Node library, so keep the two rounds separate when comparing results.
   The mismatch and block journeys timed out before the first Talk arrived on both builds.
   The follow-up passed unattended answer, attachment sharing, and actionable alerts during
-  forced idle on both phones. Both Android mismatch and block attempts still timed
+  forced idle on both phones. Both phones passed the three Android and browser directions.
+  The earlier Android mismatch and block attempts timed
   out before the first Talk appeared. The same journeys pass on host-simulated phone nodes.
   The mixed-version fixture verifies that the Node-owned checkpoint survives a restart.
   Re-establishing the peer link and exchanging another Talk after restart still needs verification.
@@ -249,7 +250,9 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     the waiting count drops to 0.
     **2026-12-12:** Android forwards Activity resume and pause independently of the WebView.
     The peer host takes arriving Talks while hidden and leaves the GUI events queued for
-    reopening. Browser attendance still follows polling.
+    reopening. Browser attendance still follows polling. Recovered offers keep the sender's
+    version and delivery context. When hidden, Node keeps links wanted for undelivered graph
+    entries without waiting for a WebView poll.
     **Open:** move outgoing catch-up for eligible new peers from the WebView to the Node host.
     Share the existing broadcast and audience rules, use the durable exchange ledger, and
     verify blocks and scope changes on both hosts. Measure the remaining storage stalls and
