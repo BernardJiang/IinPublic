@@ -3616,7 +3616,11 @@ export class IinPublicApp {
     // Awareness: the Settings screen shows what nearby mode is doing right now.
     const statusTimer = setInterval(() => {
       const el = document.getElementById('settings-nearby-status');
-      if (el) el.textContent = this.nearbyStatusText(service.getStatus());
+      // Only while the line is on screen: each status read calls into Android twice, and this ran
+      // every 2 s on every idle phone, Settings open or not (OPEN-124).
+      if (el && !isPageHidden() && el.isConnected && el.getClientRects().length > 0) {
+        el.textContent = this.nearbyStatusText(service.getStatus());
+      }
     }, 2_000);
     (statusTimer as ReturnType<typeof setInterval> & { unref?: () => void }).unref?.();
     void service.start().catch((error) => console.warn('[nearby-offline] start failed', error));
