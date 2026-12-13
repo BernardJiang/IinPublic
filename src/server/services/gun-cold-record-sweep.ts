@@ -25,13 +25,15 @@ function newestWrite(node: any): number | undefined {
   return newest || undefined;
 }
 
+// Not `ask`: Gun leaves `ask['']` (and `ask[field]`) on a chain for good after a single `once()`, as
+// a note that the node was requested. Counting it kept every event the device graph had read in
+// memory (1.0.354 on three phones: 23–27 events, all "watched", up to 84 min old; OPEN-125).
 const listening = (cat: any): boolean => !!cat && (
   (cat.any && typeof cat.any === 'object' && Object.keys(cat.any).length > 0)
   || (cat.echo && typeof cat.echo === 'object' && Object.keys(cat.echo).length > 0)
-  || (cat.ask && typeof cat.ask === 'object' && Object.keys(cat.ask).length > 0)
 );
 
-/** A chain someone still reads from: its own listeners, a pending read, or a field chain's. */
+/** A chain someone still reads from: its own listeners or a field chain's. */
 function watched(cat: any): boolean {
   if (!cat || typeof cat !== 'object') return false;
   if (listening(cat)) return true;
