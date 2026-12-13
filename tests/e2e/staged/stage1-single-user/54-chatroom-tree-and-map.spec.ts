@@ -246,6 +246,50 @@ test.describe('Nearby and Places list/map views', () => {
     await page!.setViewportSize({ width: 900, height: 1100 });
   });
 
+  test('I am at the centre of the map, with my list in view, and it follows me when I move', async () => {
+    // Spec 39 phones (2026-12-12): the fit put me off-centre, and after a location update my star
+    // and cell box left the screen because the camera stayed where I had been.
+    await openList();
+    await page!.locator('[data-testid="chatroom-map-view-btn"]').click();
+    const map = page!.locator('[data-testid="chatroom-map"]');
+    await expect(map).toHaveClass(/maplibregl-map/, { timeout: 20_000 });
+    const place = (lat: number, lng: number) => page!.evaluate(([la, ln]) => {
+      const list = [{ latitude: la + 0.01, longitude: ln + 0.02, precisionMeters: 1000 }, { latitude: la + 0.015, longitude: ln + 0.01, precisionMeters: 1000 }];
+      (window as any).__iinpublic_app.getApp().uiManager.setMapUserDotSource({
+        selfPoint: { latitude: la, longitude: ln, precisionMeters: 1000 },
+        selfGpsPoint: { latitude: la, longitude: ln },
+        selfTraveler: false,
+        listPoints: () => list,
+        load: async () => ({ dots: [], density: [] }),
+      });
+    }, [lat, lng] as const);
+    const offCentre = async (): Promise<number> => {
+      const box = (await map.boundingBox())!;
+      const star = await map.locator('[data-testid="map-user-dot-self"]').boundingBox();
+      if (!star) return Infinity;
+      return Math.hypot(star.x + star.width / 2 - (box.x + box.width / 2), star.y + star.height / 2 - (box.y + box.height / 2));
+    };
+    await place(32.91, -117.14);
+    await expect.poll(offCentre, { timeout: 10_000 }).toBeLessThan(30);
+    await place(32.7157, -117.1611);
+    await expect.poll(offCentre, { timeout: 10_000 }).toBeLessThan(30);
+    const zoom = async () => Number(await map.getAttribute('data-map-zoom'));
+    const farZoom = await zoom();
+
+    // Everyone in my own public cell (three phones on one desk): the view is my cell, not a city.
+    await page!.evaluate(() => {
+      const me = { latitude: 32.7157, longitude: -117.1611 };
+      const near = [{ latitude: 32.7158, longitude: -117.1612, precisionMeters: 1000 }, { latitude: 32.7156, longitude: -117.161, precisionMeters: 1000 }];
+      (window as any).__iinpublic_app.getApp().uiManager.setMapUserDotSource({
+        selfPoint: { latitude: 32.712001, longitude: -117.163947, precisionMeters: 1000 },
+        selfGpsPoint: me, selfTraveler: false, listPoints: () => near,
+        load: async () => ({ dots: [], density: [] }),
+      });
+    });
+    await expect.poll(zoom, { timeout: 10_000 }).toBeGreaterThan(Math.max(farZoom, 12.5));
+    await expect.poll(offCentre, { timeout: 10_000 }).toBeLessThan(30);
+  });
+
   test('list puts me first and Places last, with downward sending and upward receiving waves', async () => {
     await openList();
     await page!.setViewportSize({ width: 390, height: 844 });
@@ -332,34 +376,5 @@ test.describe('Nearby and Places list/map views', () => {
     }).toPass({ timeout: 20_000, intervals: [800] });
     await page!.screenshot({ path: '/tmp/iinpublic-list-broadcast-place.png' });
     await expect(effects.locator('[data-event-id]')).toHaveCount(0, { timeout: 5_000 });
-  });
-
-  test('I am at the centre of the map, with my list in view, and it follows me when I move', async () => {
-    // Spec 39 phones (2026-12-12): the fit put me off-centre, and after a location update my star
-    // and cell box left the screen because the camera stayed where I had been.
-    await openList();
-    await page!.locator('[data-testid="chatroom-map-view-btn"]').click();
-    const map = page!.locator('[data-testid="chatroom-map"]');
-    await expect(map).toHaveClass(/maplibregl-map/, { timeout: 20_000 });
-    const place = (lat: number, lng: number) => page!.evaluate(([la, ln]) => {
-      const list = [{ latitude: la + 0.01, longitude: ln + 0.02, precisionMeters: 1000 }, { latitude: la + 0.015, longitude: ln + 0.01, precisionMeters: 1000 }];
-      (window as any).__iinpublic_app.getApp().uiManager.setMapUserDotSource({
-        selfPoint: { latitude: la, longitude: ln, precisionMeters: 1000 },
-        selfGpsPoint: { latitude: la, longitude: ln },
-        selfTraveler: false,
-        listPoints: () => list,
-        load: async () => ({ dots: [], density: [] }),
-      });
-    }, [lat, lng] as const);
-    const offCentre = async (): Promise<number> => {
-      const box = (await map.boundingBox())!;
-      const star = await map.locator('[data-testid="map-user-dot-self"]').boundingBox();
-      if (!star) return Infinity;
-      return Math.hypot(star.x + star.width / 2 - (box.x + box.width / 2), star.y + star.height / 2 - (box.y + box.height / 2));
-    };
-    await place(32.91, -117.14);
-    await expect.poll(offCentre, { timeout: 10_000 }).toBeLessThan(30);
-    await place(32.7157, -117.1611);
-    await expect.poll(offCentre, { timeout: 10_000 }).toBeLessThan(30);
   });
 });

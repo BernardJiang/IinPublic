@@ -7,7 +7,7 @@ import {
   type ChatroomMapFeatureProperties,
 } from '../../shared/chatroom-map-geojson';
 import type { MapBounds, MapDensityCell, MapPresenceDot } from '../../shared/map-dots';
-import type { PublicLocation } from '../../shared/public-location';
+import { publicLocationBounds, type PublicLocation } from '../../shared/public-location';
 import {
   getChatroomMapLocation,
   type ChatroomMapLocation,
@@ -184,6 +184,10 @@ type MapState = {
   awaitingListFit?: boolean;
   /** Where I was when the view was last fitted or centred on me ([lng, lat]). */
   framedSelf?: [number, number] | undefined;
+  /** My list's points when the view was last fitted to it. */
+  framedList?: string | undefined;
+  /** The user panned or zoomed by hand since the last fit: the view no longer refits on its own. */
+  movedByHand?: boolean;
   /** Zoom that fits my current room; "center on me" returns to it. */
   roomZoom?: number | undefined;
   /**
@@ -620,18 +624,24 @@ function fitToList(state: MapState): boolean {
   if (points.length === 0) return false;
   const self = dots ? selfMapPosition(dots) : undefined;
   if (self) points.push(self);
-  // I am at the centre (owner 2026-12-12): the box is symmetric around me and holds everyone.
+  // I am at the centre (owner 2026-12-12): the view is symmetric around me and holds everyone, and
+  // it is the smallest that does: everyone in my public cell shows just my cell (its box), not a
+  // city. Before, people in my own cell were fitted as one point and the view stayed far out.
   const centre = self ?? points[0]!;
-  const dLat = Math.max(...points.map((point) => Math.abs(point.latitude - centre.latitude)));
-  const dLng = Math.max(...points.map((point) => Math.abs(point.longitude - centre.longitude)));
+  const cell = dots?.selfPoint ? publicLocationBounds(dots.selfPoint) : undefined;
+  const cellCorners = cell ? [{ latitude: cell.south, longitude: cell.west }, { latitude: cell.north, longitude: cell.east }] : [];
+  const reach = [...points, ...cellCorners];
+  const dLat = Math.max(...reach.map((point) => Math.abs(point.latitude - centre.latitude)));
+  const dLng = Math.max(...reach.map((point) => Math.abs(point.longitude - centre.longitude)));
   const [south, north, west, east] = [centre.latitude - dLat, centre.latitude + dLat, centre.longitude - dLng, centre.longitude + dLng];
   state.options.container.dataset.mapFitPoints = String(points.length);
+  state.framedList = listSignature(state);
   state.framedSelf = self ? [self.longitude, self.latitude] : state.framedSelf;
   delete state.options.container.dataset.mapWorldView;
   if (south === north && west === east) {
     state.map.jumpTo({ center: [west, south], zoom: SELF_ZOOM });
   } else {
-    state.map.fitBounds([[west, south], [east, north]], { padding: 48, maxZoom: 14, duration: 0 });
+    state.map.fitBounds([[west, south], [east, north]], { padding: 48, maxZoom: 16, duration: 0 });
   }
   state.roomZoom = state.map.getZoom();
   return true;
@@ -650,9 +660,14 @@ function selfCenter(state: MapState): [number, number] | undefined {
   return self ? [self.longitude, self.latitude] : undefined;
 }
 
+function listSignature(state: MapState): string {
+  return JSON.stringify((state.options.userDots?.listPoints?.() ?? []).map((point) => [point.latitude.toFixed(4), point.longitude.toFixed(4)]).sort());
+}
+
 function centerOnSelf(state: MapState): void {
   const center = selfCenter(state);
   if (!center) return;
+  state.movedByHand = false;
   state.map.easeTo({ center, zoom: state.roomZoom ?? state.map.getZoom() });
 }
 
@@ -674,8 +689,14 @@ function focusCurrentRoom(state: MapState): void {
     const now = selfCenter(state);
     if (now && state.framedSelf && metersBetween(state.framedSelf, now) > REFRAME_AFTER_MOVE_METERS) {
       state.framedSelf = now;
+      state.movedByHand = false; // a new place: the view is mine again until the user moves it
       if (isNearbyRoomId(focusKey) && fitToList(state)) { state.awaitingListFit = false; return; }
       state.map.jumpTo({ center: now, zoom: state.roomZoom ?? SELF_ZOOM });
+      return;
+    }
+    // My list changed (someone arrived, left, or moved): refit, unless the user has moved the map.
+    if (isNearbyRoomId(focusKey) && !state.movedByHand && state.framedList !== undefined && listSignature(state) !== state.framedList && fitToList(state)) {
+      state.awaitingListFit = false;
       return;
     }
     if (state.awaitingListFit && fitToList(state)) {
@@ -693,6 +714,7 @@ function focusCurrentRoom(state: MapState): void {
     return;
   }
   state.focusedChatroom = focusKey;
+  state.movedByHand = false;
   const currentRoom = state.options.rooms.find((room) => room.id === state.options.currentChatroom);
   const focus = currentRoom ? roomLocation(currentRoom, state.options.rooms) : undefined;
   // A Place shows its pin; Nearby fits itself to me and my list (§3.7); Contacts only shows my
@@ -818,6 +840,9 @@ function createMap(maplibre: MapLibre, options: ChatroomMapOptions): MapState {
     map.on('idle', refreshMarkers);
     map.on('moveend', refreshMarkers);
     map.on('moveend', () => scheduleUserDots(maplibre, state));
+    map.on('moveend', () => { state.options.container.dataset.mapZoom = map.getZoom().toFixed(2); });
+    // A pan, pinch or zoom button by the user (fits and jumps carry no originalEvent).
+    map.on('movestart', (event: { originalEvent?: unknown }) => { if (event.originalEvent) state.movedByHand = true; });
     map.on('resize', () => scheduleUserDots(maplibre, state));
     map.addSource(USER_REGION_SOURCE_ID, { type: 'geojson', data: regionGeoJson([]) });
     map.addLayer({
