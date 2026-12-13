@@ -37,3 +37,5 @@ Last, everyone on my list is in my own public cell (three phones on one desk). T
 (owner 2026-12-12): me at the centre and my 1 km cell's box about 2/3 of the map's shorter side
 (55–80 %), so my neighbours stand on its edges and people just outside show in the margin. Near
 the edge of my cell I stay at the centre and the whole box stays on the screen.
+Then the user drags the map: it stays where they put it even when the list changes, and the
+"center on me" button brings the default view back (me at the centre, my whole cell).

@@ -270,6 +270,8 @@ test.describe('Nearby and Places list/map views', () => {
       return Math.hypot(star.x + star.width / 2 - (box.x + box.width / 2), star.y + star.height / 2 - (box.y + box.height / 2));
     };
     await place(32.91, -117.14);
+    // The test before zoomed by hand; "center on me" hands the view back to the default.
+    await map.locator('.chatroom-map-locate-self').click();
     await expect.poll(offCentre, { timeout: 10_000 }).toBeLessThan(30);
     await place(32.7157, -117.1611);
     await expect.poll(offCentre, { timeout: 10_000 }).toBeLessThan(30);
@@ -298,6 +300,22 @@ test.describe('Nearby and Places list/map views', () => {
     await sameCell({ latitude: 32.7157, longitude: -117.1611 }, 3);
     await expect.poll(offCentre, { timeout: 10_000 }).toBeLessThan(30);
     await expect.poll(boxShare, { timeout: 10_000 }).toBeLessThan(0.6);
+    const defaultShare = await boxShare();
+
+    // Moved by hand, the map stays where the user put it, even when the list changes...
+    const box = (await map.boundingBox())!;
+    await page!.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page!.mouse.down();
+    await page!.mouse.move(box.x + box.width / 2 + 200, box.y + box.height / 2 + 120, { steps: 8 });
+    await page!.mouse.up();
+    await expect.poll(offCentre, { timeout: 5_000 }).toBeGreaterThan(150);
+    await sameCell({ latitude: 32.7157, longitude: -117.1611 }, 4);
+    await page!.waitForTimeout(1_000);
+    expect(await offCentre()).toBeGreaterThan(150);
+    // ...until "center on me" brings the default view back: me at the centre, my whole cell.
+    await map.locator('.chatroom-map-locate-self').click();
+    await expect.poll(offCentre, { timeout: 10_000 }).toBeLessThan(30);
+    expect(Math.abs(await boxShare() - defaultShare)).toBeLessThan(0.05);
   });
 
   test('list puts me first and Places last, with downward sending and upward receiving waves', async () => {

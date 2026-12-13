@@ -673,10 +673,12 @@ function listSignature(state: MapState): string {
   return JSON.stringify((state.options.userDots?.listPoints?.() ?? []).map((point) => [point.latitude.toFixed(4), point.longitude.toFixed(4)]).sort());
 }
 
+/** The "center on me" button: back to the default view (in Nearby: me at the centre, my whole cell). */
 function centerOnSelf(state: MapState): void {
   const center = selfCenter(state);
   if (!center) return;
   state.movedByHand = false;
+  if (isNearbyRoomId(state.options.currentChatroom) && fitToList(state)) return;
   state.map.easeTo({ center, zoom: state.roomZoom ?? state.map.getZoom() });
 }
 
@@ -695,10 +697,11 @@ function focusCurrentRoom(state: MapState): void {
     // I moved out of my cell (a new fix, a location refresh): the view follows once, to me and my
     // list again. Before, the star and box moved and the camera stayed where I had been, so both
     // were off screen (three phones moved by spec 39, 2026-12-12).
+    // Once the user has moved the map by hand it stays where they put it (owner 2026-12-12); the
+    // "center on me" button brings the default view back.
     const now = selfCenter(state);
-    if (now && state.framedSelf && metersBetween(state.framedSelf, now) > REFRAME_AFTER_MOVE_METERS) {
+    if (now && !state.movedByHand && state.framedSelf && metersBetween(state.framedSelf, now) > REFRAME_AFTER_MOVE_METERS) {
       state.framedSelf = now;
-      state.movedByHand = false; // a new place: the view is mine again until the user moves it
       if (isNearbyRoomId(focusKey) && fitToList(state)) { state.awaitingListFit = false; return; }
       state.map.jumpTo({ center: now, zoom: state.roomZoom ?? SELF_ZOOM });
       return;
