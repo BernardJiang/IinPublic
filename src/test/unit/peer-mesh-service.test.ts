@@ -258,6 +258,27 @@ describe('PeerMeshService', () => {
     service.leaveRoom();
   });
 
+  it('keeps an in-flight personal-room connection when the peer knocks again', async () => {
+    const [alicePair, bobPair] = await Promise.all([SEA.pair(), SEA.pair()]) as SeaSigningPair[];
+    const service = new PeerMeshService(mockGunService(alicePair, { bob: { pub: bobPair.pub } }), {
+      apiBase: 'http://127.0.0.1:8080',
+      localUserId: 'alice',
+      localStageName: 'Alice',
+      personalRoster: true,
+    });
+    const neighbor = {
+      userId: 'bob', pub: bobPair.pub, connected: false, connecting: true,
+      session: { getState: () => 'connecting', dispose: jest.fn() },
+    };
+    const mesh = service as any;
+    mesh.neighbors.set('bob', neighbor);
+    mesh.personalLinkOpenedAt.set('bob', Date.now() - 9_000);
+    service.pinPeer('bob', bobPair.pub, 60_000, { fromKnock: true });
+    expect(mesh.neighbors.get('bob')).toBe(neighbor);
+    expect(neighbor.session.dispose).not.toHaveBeenCalled();
+    service.leaveRoom();
+  });
+
   it('counts one failed connect once, however often reconcile asked while it waited', async () => {
     // Browser starter-tags (2026-11-22): reconcile asked about once a second while a link was down;
     // a dozen waiting attempts failed together and gave the person up for five minutes at once.

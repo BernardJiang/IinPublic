@@ -441,11 +441,13 @@ export class PeerMeshService {
       this.knockedAt.set(userId, Number.isFinite(options.knockedAtMs) ? options.knockedAtMs! : Date.now());
       this.connectFailures.delete(userId);
       this.gaveUpAt.delete(userId);
-      // A peer knocks only while opening a link it does not have, so a session of ours older than
-      // the connect grace is stale even if it still reads "connected" (their page restarted; ICE has
-      // not timed out yet). Start it over; a session still within the grace is the same attempt.
+      // Replace an old live session when its peer knocks after restarting. An in-flight
+      // negotiation already works on the new link, so keep it through repeated knocks.
       const openedAt = this.personalLinkOpenedAt.get(userId) ?? 0;
-      if (this.neighbors.has(userId) && Date.now() - openedAt >= PERSONAL_CONNECT_GRACE_MS) this.dropNeighbor(userId);
+      const neighbor = this.neighbors.get(userId);
+      if (neighbor && Date.now() - openedAt >= PERSONAL_CONNECT_GRACE_MS && isNeighborLive(neighbor)) {
+        this.dropNeighbor(userId);
+      }
     }
     const until = (this.opts.now?.() ?? Date.now()) + Math.max(0, ttlMs);
     const existing = this.pinnedPeers.get(userId);
