@@ -188,6 +188,8 @@ import {
   recordMatchCollectionDelivery,
   recordMatchCollectionExchange,
   recordMatchCollectionExchangeForSession,
+  recordMatchCollectionOffer,
+  recordMatchCollectionTalkAuthored,
   startMatchCollectionSession,
 } from '../services/match-collection-session';
 import { showEncounterLocationPicker } from '../ui/encounter-location-picker';
@@ -536,6 +538,7 @@ export class IinPublicApp {
     retryLater: (ids) => this.retryOfferLater(ids),
     resetRetry: (id) => { const retry = this.offerRetries.get(id); if (retry?.attempt) retry.attempt = 0; },
     noteDelivery: (talkId, recipientId) => this.noteNearbyDelivery(talkId, recipientId),
+    noteOffered: (talkId, recipientIds) => recipientIds.forEach((id) => recordMatchCollectionOffer(id, talkId)),
     showOutgoing: (ids) => this.uiManager.showExchangeActivity('outgoing', ids),
     addWaiting: (ids) => { this.graphWaiting.add(ids); this.pushGraphOwedToMesh(); },
     refreshExchangeState,
@@ -7948,6 +7951,8 @@ export class IinPublicApp {
       broadcastCreated: (talk) => {
         const roomId = this.chatroomService.getCurrentChatroomId();
         if (!roomId) return false;
+        // The Talk joins the outing now: its sends may run after the outing ends (OPEN-81 walk).
+        if (this.ensureMatchCollectionSession(roomId)) recordMatchCollectionTalkAuthored(talk.id);
         const release = this.markTalkBroadcastsInFlight([talk.id]);
         void (async () => {
           const receivers = await this.resolveBroadcastReceivers(roomId, this.uiManager.getCurrentChatroomMembers());
