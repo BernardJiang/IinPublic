@@ -182,6 +182,8 @@ type MapState = {
   awaitingSelfCenter: boolean;
   /** Nearby was focused before my list had anyone: fit to the list once it does. */
   awaitingListFit?: boolean;
+  /** Where I was when the view was last fitted or centred on me ([lng, lat]). */
+  framedSelf?: [number, number] | undefined;
   /** Zoom that fits my current room; "center on me" returns to it. */
   roomZoom?: number | undefined;
   /**
@@ -618,10 +620,13 @@ function fitToList(state: MapState): boolean {
   if (points.length === 0) return false;
   const self = dots ? selfMapPosition(dots) : undefined;
   if (self) points.push(self);
-  const lats = points.map((point) => point.latitude);
-  const lngs = points.map((point) => point.longitude);
-  const [south, north, west, east] = [Math.min(...lats), Math.max(...lats), Math.min(...lngs), Math.max(...lngs)];
+  // I am at the centre (owner 2026-12-12): the box is symmetric around me and holds everyone.
+  const centre = self ?? points[0]!;
+  const dLat = Math.max(...points.map((point) => Math.abs(point.latitude - centre.latitude)));
+  const dLng = Math.max(...points.map((point) => Math.abs(point.longitude - centre.longitude)));
+  const [south, north, west, east] = [centre.latitude - dLat, centre.latitude + dLat, centre.longitude - dLng, centre.longitude + dLng];
   state.options.container.dataset.mapFitPoints = String(points.length);
+  state.framedSelf = self ? [self.longitude, self.latitude] : state.framedSelf;
   delete state.options.container.dataset.mapWorldView;
   if (south === north && west === east) {
     state.map.jumpTo({ center: [west, south], zoom: SELF_ZOOM });
@@ -651,9 +656,28 @@ function centerOnSelf(state: MapState): void {
   state.map.easeTo({ center, zoom: state.roomZoom ?? state.map.getZoom() });
 }
 
+/** A move this far takes me out of my public cell: GPS jitter stays well under it. */
+const REFRAME_AFTER_MOVE_METERS = 1_000;
+
+function metersBetween(a: [number, number], b: [number, number]): number {
+  const dLat = b[1] - a[1];
+  const dLng = (b[0] - a[0]) * Math.cos(((a[1] + b[1]) / 2) * Math.PI / 180);
+  return Math.hypot(dLat, dLng) * 111_320;
+}
+
 function focusCurrentRoom(state: MapState): void {
   const focusKey = state.options.currentChatroom;
   if (focusKey === state.focusedChatroom) {
+    // I moved out of my cell (a new fix, a location refresh): the view follows once, to me and my
+    // list again. Before, the star and box moved and the camera stayed where I had been, so both
+    // were off screen (three phones moved by spec 39, 2026-12-12).
+    const now = selfCenter(state);
+    if (now && state.framedSelf && metersBetween(state.framedSelf, now) > REFRAME_AFTER_MOVE_METERS) {
+      state.framedSelf = now;
+      if (isNearbyRoomId(focusKey) && fitToList(state)) { state.awaitingListFit = false; return; }
+      state.map.jumpTo({ center: now, zoom: state.roomZoom ?? SELF_ZOOM });
+      return;
+    }
     if (state.awaitingListFit && fitToList(state)) {
       state.awaitingListFit = false;
       state.awaitingSelfCenter = false;
@@ -663,6 +687,7 @@ function focusCurrentRoom(state: MapState): void {
     const self = state.awaitingSelfCenter ? selfCenter(state) : undefined;
     if (self) {
       state.awaitingSelfCenter = false;
+      state.framedSelf = self;
       state.map.jumpTo({ center: self, zoom: state.roomZoom ?? SELF_ZOOM });
     }
     return;
@@ -681,8 +706,9 @@ function focusCurrentRoom(state: MapState): void {
   // Nearby, no one else on my list: the world with my dot, until someone arrives (owner 2026-11-19).
   if (nearby) state.options.container.dataset.mapWorldView = 'true';
   state.awaitingSelfCenter = !focus && !self && !nearby;
+  state.framedSelf = focus ? undefined : self;
   state.map.jumpTo({
-    center: focus ? [focus.longitude, focus.latitude] : nearby ? [self?.[0] ?? 0, 20] : self ?? [0, 20],
+    center: focus ? [focus.longitude, focus.latitude] : self ?? [0, 20],
     zoom: nearby ? WORLD_ZOOM : focus || self ? state.roomZoom : zoomForRoom(currentRoom),
   });
 }

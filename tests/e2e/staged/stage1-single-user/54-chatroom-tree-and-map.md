@@ -26,3 +26,10 @@ One location-enabled user verifies that:
    targeting Places; refreshes preserve event identity and effects expire. Self opens Me and Back
    returns to the list.
 10. Place member lists show self first and animate in both directions toward the visible member.
+
+## I am at the centre of the map, and it follows me
+
+Gives the map my point and two people on my list to the north-east: my star must be at the centre
+of the map (the view is fitted symmetrically around me so both are in view). Then moves me 20 km:
+the view follows once, and my star is at the centre again. On three phones the star and my cell's
+box were off-centre, and after a location update off the screen (spec 39, 2026-12-12).
