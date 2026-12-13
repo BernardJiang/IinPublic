@@ -846,10 +846,15 @@ export class PeerMeshService {
         // should consume the personal-peer failure budget.
         const replacementState = neighbor.session.getState?.();
         if (replacementState === 'connected') {
+          const reconnected = neighbor.wasLive;
           neighbor.connected = true;
           // The replacement is already up, but frames sent on the connection it replaced are lost.
-          if (neighbor.wasLive) this.notifyNeighborReconnected(neighbor.userId);
           neighbor.wasLive = true;
+          this.connectFailures.delete(neighbor.userId);
+          this.gaveUpAt.delete(neighbor.userId);
+          void this.sendProtocolManifestSummary(neighbor);
+          if (reconnected) this.notifyNeighborReconnected(neighbor.userId);
+          else this.notifyNeighborConnected(neighbor.userId);
           return;
         }
         neighbor.connected = false;

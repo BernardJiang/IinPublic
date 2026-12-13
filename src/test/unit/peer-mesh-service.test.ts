@@ -228,6 +228,36 @@ describe('PeerMeshService', () => {
     expect(dispose).not.toHaveBeenCalled();
   });
 
+  it('exchanges a manifest summary when a replacement connects before the previous attempt rejects', async () => {
+    const [alicePair, bobPair] = await Promise.all([SEA.pair(), SEA.pair()]) as SeaSigningPair[];
+    const connected = jest.fn();
+    const service = new PeerMeshService(mockGunService(alicePair, { bob: { pub: bobPair.pub } }), {
+      apiBase: 'http://127.0.0.1:8080',
+      localUserId: 'alice',
+      localStageName: 'Alice',
+      onNeighborConnected: connected,
+    });
+    const mesh = service as any;
+    const sendSummary = jest.spyOn(mesh, 'sendProtocolManifestSummary').mockResolvedValue(undefined);
+    const neighbor = {
+      userId: 'bob', pub: bobPair.pub, connected: false,
+      session: {
+        ensureConnected: jest.fn().mockRejectedValue(new Error('WebRTC connection replaced')),
+        getState: () => 'connected',
+      },
+    };
+    mesh.currentRoomId = 'room';
+    mesh.neighbors.set('bob', neighbor);
+
+    mesh.connectNeighbor(neighbor);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(sendSummary).toHaveBeenCalledWith(neighbor);
+    expect(connected).toHaveBeenCalledWith('bob', 'room');
+    expect(neighbor.connected).toBe(true);
+    service.leaveRoom();
+  });
+
   it('counts one failed connect once, however often reconcile asked while it waited', async () => {
     // Browser starter-tags (2026-11-22): reconcile asked about once a second while a link was down;
     // a dozen waiting attempts failed together and gave the person up for five minutes at once.
