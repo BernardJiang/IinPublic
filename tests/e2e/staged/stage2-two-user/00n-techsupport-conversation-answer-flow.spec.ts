@@ -150,10 +150,14 @@ test.describe('TechSupport conversation UI: operator answers multiple questions 
     await expect(inboxItem).toBeVisible({ timeout: 20_000 });
     const conversationId = await inboxItem.getAttribute('data-conversation-id');
     expect(conversationId).toBeTruthy();
-    await techSupportPage.evaluate((id) => {
-      (window as any).__iinpublic_app?.getApp?.()?.uiManager?.showConversationDetail?.(id);
-    }, conversationId);
-    await expect(techSupportPage.locator('#conversation-detail-overlay')).toBeVisible({ timeout: 15_000 });
+    // One call can land before the operator's copy of the conversation is loaded under test:all
+    // load (overlay stayed hidden, 2026-12-14); open it again until it shows.
+    await expect(async () => {
+      await techSupportPage.evaluate((id) => {
+        (window as any).__iinpublic_app?.getApp?.()?.uiManager?.showConversationDetail?.(id);
+      }, conversationId);
+      await expect(techSupportPage.locator('#conversation-detail-overlay')).toBeVisible({ timeout: 3_000 });
+    }).toPass({ timeout: 30_000 });
 
     // All three questions (and their auto-acks) are visible from the operator's side — proof
     // this is the SAME conversation the user has been writing into, not a disconnected one.
