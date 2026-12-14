@@ -28,6 +28,10 @@ Last updated 2026-12-13
   list directly so a suspended WebView cannot replace it with a stale list. The graph exchange
   and replay tests cover these paths.
 - Both the Honor FRD and PH-1 passed Chromium → Android, Android → WebKit and Android → Firefox.
+- Closed links reopened from the session cache now start a fresh signed handshake. On Android,
+  WebView reattachment reconciles routes while the Node host retains healthy connections.
+  Focused tests cover both cases. The combined 1.0.374 web run passed 17 checks, including the
+  mixed-browser, daily-track, map and Place cases. Three desktop-specific browser cases were skipped.
 
 <a id="device-core-hosts"></a>
 ## 2026-12-12 — Shared device core and erase recovery
