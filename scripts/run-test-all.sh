@@ -502,13 +502,36 @@ maybe_wait 1
 # heavy-staged follows the talk matrix (one ~6-min test, 1 worker), not stage5: behind stage5 that
 # lane ran 697 s, longer than light; behind the matrix it ends with light (2026-11-30).
 start_lane stage5
+S5_LANE_PID=$!
 if [ "$SEQUENTIAL_TAIL" != "1" ]; then
   start_lane matrix heavy-staged
 else
   start_lane matrix
 fi
-wait_wave 1
-RC_LIGHT=$(cat "$LOG_DIR/light.rc"); RC_S5=$(cat "$LOG_DIR/stage5.rc"); RC_MATRIX=$(cat "$LOG_DIR/matrix.rc")
+MATRIX_LANE_PID=$!
+# EARLY_TAIL (default since 2026-12-14; TEST_ALL_EARLY_TAIL=0 restores waves 1 → 2 → 3): the
+# phone path starts the moment stage5 ends, and wave 2 the moment stage5 and the matrix → heavy
+# lane are both done, all in light's shadow; only mass still waits for light. Light (12.6 min)
+# followed by the phone path (11.6 min) had set a 25.7-min run. Stage5 never overlaps the phone
+# path (the 2026-11-15 failures beside wave 1 were stage5's); mesh-batch moves off light's band.
+EARLY_TAIL="${TEST_ALL_EARLY_TAIL:-1}"
+[ "$SEQUENTIAL_TAIL" = "1" ] && EARLY_TAIL=0
+[ "$CONCURRENT_WAVES" = "1" ] || EARLY_TAIL=0
+MESH_BATCH_OFFSET=0
+if [ "$EARLY_TAIL" = "1" ]; then
+  MESH_BATCH_OFFSET=700
+  if [ "${TEST_ALL_PHONE_PATH:-1}" != "0" ] && [ "$PHONE_PATH_OVERLAP" = "1" ]; then
+    echo "[test:all]   ▶ phone-path (after stage5, $PHONE_PATH_SHARD_COUNT shards starting at port $((18180 + 10#$PHONE_PATH_BASE_OFFSET)))"
+    ( while kill -0 "$S5_LANE_PID" 2>/dev/null; do sleep 2; done; run_phone_path ) &
+    PP_PID=$!
+  fi
+  # Lanes write their rc files as they finish; a lane that died without one ends the wait too.
+  while kill -0 "$S5_LANE_PID" 2>/dev/null || kill -0 "$MATRIX_LANE_PID" 2>/dev/null; do sleep 2; done
+  echo "[test:all] stage5 and the matrix lane are done: wave 2 starts beside light"
+else
+  wait_wave 1
+  RC_LIGHT=$(cat "$LOG_DIR/light.rc"); RC_S5=$(cat "$LOG_DIR/stage5.rc"); RC_MATRIX=$(cat "$LOG_DIR/matrix.rc")
+fi
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Wave 2: mesh phases + find-similar + isolated + heavy-staged (all concurrent at offset
@@ -522,7 +545,7 @@ RC_LIGHT=$(cat "$LOG_DIR/light.rc"); RC_S5=$(cat "$LOG_DIR/stage5.rc"); RC_MATRI
 # timeout regression, but on an M4 the extra capacity absorbed it without issue. Rollback
 # per-run with TEST_ALL_SEQUENTIAL_TAIL=1 if you see Gun-sync flakes or port conflicts.
 # heavy-staged moved to wave 1, behind stage5 (2026-11-16).
-start_phase mesh-batch 0 \
+start_phase mesh-batch "$MESH_BATCH_OFFSET" \
   env PW_WORKERS="$MESH_WORKERS" npx playwright test \
     tests/e2e/talks-matching/01-mesh-ping-overlay.spec.ts \
     tests/e2e/talks-matching/03-mesh-response-match.spec.ts \
@@ -572,6 +595,9 @@ if [ "$SEQUENTIAL_TAIL" != "1" ]; then
     env E2E_RUN_ISOLATED=1 E2E_SKIP_ALL_MESH=1 PW_WORKERS=1 npx playwright test tests/e2e/isolated
 fi
 wait_wave 2
+if [ "$EARLY_TAIL" = "1" ]; then
+  RC_LIGHT=$(cat "$LOG_DIR/light.rc"); RC_S5=$(cat "$LOG_DIR/stage5.rc"); RC_MATRIX=$(cat "$LOG_DIR/matrix.rc")
+fi
 RC_MESH=$(cat "$LOG_DIR/mesh-batch.rc"); RC_MESHISO=$(cat "$LOG_DIR/mesh-isolated.rc"); RC_FS=$(cat "$LOG_DIR/find-similar.rc")
 RC_XB=0
 [ "$CROSS_BROWSER_PHASE" = "1" ] && RC_XB=$(cat "$LOG_DIR/cross-browser.rc")
@@ -583,7 +609,7 @@ fi
 # wave 1 it pushed stage5 over the edge (starter-tags short of Talks, 14-nearby-place-pagination);
 # beside wave 2's five phases its 02 chat channel failed to connect twice running, while it
 # passes alone and mass passed beside it in every run (2026-11-15).
-if [ "${TEST_ALL_PHONE_PATH:-1}" != "0" ] && [ "$PHONE_PATH_OVERLAP" = "1" ]; then
+if [ "${TEST_ALL_PHONE_PATH:-1}" != "0" ] && [ "$PHONE_PATH_OVERLAP" = "1" ] && [ -z "$PP_PID" ]; then
   echo "[test:all]   ▶ phone-path (beside wave 3, $PHONE_PATH_SHARD_COUNT shards starting at port $((18180 + 10#$PHONE_PATH_BASE_OFFSET)))"
   run_phone_path &
   PP_PID=$!
