@@ -6287,13 +6287,13 @@ export class IinPublicApp {
   }
 
   private async startGraphLinks(): Promise<void> {
-    this.pushGraphOwedToMesh();
     const core = this.coreRequest;
     const host = this.ensurePeerHost();
     if (!core || !host) return;
     if (!this.graphEventListeners.size) this.graphEventListeners.add((event) => this.handleGraphEvent(event));
     try {
       if (!(await host.startGraphLinks())) return;
+      this.pushGraphOwedToMesh();
       await this.refreshGraphTabSnapshot();
       if (typeof window !== 'undefined') {
         (window as any).__iinpublic_graph_status = () => this.coreRequest?.({ name: 'graph.status' }) ?? null;
