@@ -317,10 +317,17 @@ test.describe('Contacts tab recency sort with two independent matches sharing a 
     await expect(pageC.locator(`.contact-item[data-contact-user-id="${userIdB}"]`)).toBeVisible({ timeout: 15_000 });
     mark('row B visible after reload');
 
-    const idxAAfterReload = await contactRowIndex(userIdA);
-    const idxBAfterReload = await contactRowIndex(userIdB);
-    expect(idxBAfterReload).toBeGreaterThanOrEqual(0);
-    expect(idxAAfterReload).toBeGreaterThanOrEqual(0);
-    expect(idxBAfterReload).toBeLessThan(idxAAfterReload);
+    // The rows draw before the history snapshot loads (a few seconds after a reload), so the
+    // recency order settles once it arrives: wait for it as before the reload (test:all 2026-12-14).
+    await expect
+      .poll(
+        async () => {
+          const idxA = await contactRowIndex(userIdA);
+          const idxB = await contactRowIndex(userIdB);
+          return idxA >= 0 && idxB >= 0 && idxB < idxA;
+        },
+        { timeout: 20_000, message: 'B should still rank above A after C reloads' },
+      )
+      .toBe(true);
   });
 });

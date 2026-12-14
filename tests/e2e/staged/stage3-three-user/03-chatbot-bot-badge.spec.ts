@@ -214,8 +214,10 @@ test.describe('Talks matching — chatbot + bot badge', () => {
     await pageJerry.click('.nav-btn[data-view="talks"]');
     await afterSync();
     await openIncomingTalkModal(pageJerry, CHATBOT_TALK_TITLE);
+    // Jerry answers by hand but lets his chatbot reuse the answer (Auto): an answer in Manual
+    // mode is never saved as a chatbot template (answer-reuse-policy.ts, 2026-12-06).
     await pageJerry
-      .locator('input.choice-radio[data-answer-text="Yes, lets play."][data-mode="manual"]')
+      .locator('input.choice-radio[data-answer-text="Yes, lets play."]:not([data-mode="manual"])')
       .first()
       .click();
     await waitForResponseModalClosed(pageJerry);

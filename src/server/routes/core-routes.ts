@@ -304,7 +304,9 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     // (under its data dir, which the hub's clear of radata under cwd may not reach).
     // The old core's running requests finish first, or their writes land after the wipe.
     runtime.wakePull();
+    runtime.quiesce();
     if (!await runtime.settled(CORE_SETTLE_WAIT_MS)) {
+      runtime.resume();
       throw new Error(`device erase timed out waiting for core requests: ${runtime.pendingNames().join(', ')}`);
     }
     runtime.retire();

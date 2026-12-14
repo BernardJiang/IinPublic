@@ -21,6 +21,33 @@ const command = (overrides: Partial<DomainCommand> = {}): DomainCommand => ({
 });
 
 describe('DomainCommandKernel', () => {
+  // test:all 2026-12-14: commands queued on one aggregate (two writes each, ~2 s apiece on a phone
+  // node) outlasted the erase's wait, and every phone-path reset after a Nearby action failed.
+  it('close() refuses queued commands, lets the running one finish, and reopen() accepts work again', async () => {
+    const base = memoryGraphStore();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let first = true;
+    const store: GraphStore = {
+      ...base,
+      put: async (path, value) => {
+        if (first) { first = false; await gate; }
+        return base.put(path, value);
+      },
+    };
+    const kernel = new DomainCommandKernel(store, () => 1_000);
+    const running = kernel.execute(command({ commandId: 'run-1', aggregateId: 'nearby-runtime' }));
+    const queued = kernel.execute(command({ commandId: 'queued-1', aggregateId: 'nearby-runtime' }));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    kernel.close();
+    release();
+    await expect(running).resolves.toEqual(expect.objectContaining({ commandId: 'run-1' }));
+    await expect(queued).rejects.toThrow('device erase in progress');
+    await expect(kernel.execute(command({ commandId: 'late-1' }))).rejects.toThrow('device erase in progress');
+    kernel.reopen();
+    await expect(kernel.execute(command({ commandId: 'after-1' }))).resolves.toEqual(expect.objectContaining({ replayed: false }));
+  });
+
   it('stages intents once and replays the durable result for the same command', async () => {
     const kernel = new DomainCommandKernel(memoryGraphStore(), () => 1_000);
     await expect(kernel.execute(command())).resolves.toEqual({

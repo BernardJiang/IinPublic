@@ -679,6 +679,8 @@ export function createCoreHandler(store: GraphStore, options: {
   };
   return Object.assign(handle, {
     wakePull: () => graph.host?.sync()?.wakePull(),
+    quiesce: () => domain.close(),
+    resume: () => domain.reopen(),
     dispose(): void {
       if (retired) return;
       retired = true;

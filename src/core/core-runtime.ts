@@ -29,6 +29,10 @@ export type CoreBroadcastGuard = (peerId: string) => boolean;
 
 export type CoreHandler = ((request: CoreRequest, broadcastGuard?: CoreBroadcastGuard) => Promise<unknown>) & {
   wakePull?: () => void;
+  /** Refuse queued durable work before an erase (`DomainCommandKernel.close`). */
+  quiesce?: () => void;
+  /** Undo `quiesce` when the erase gives up. */
+  resume?: () => void;
   dispose?: () => void;
 };
 
@@ -140,6 +144,12 @@ export class CoreRuntime implements CoreChangeSource {
 
   /** Stop a long poll from delaying erase. No write is cancelled. */
   wakePull(): void { this.handler.wakePull?.(); }
+
+  /** Before an erase: queued durable work is refused, so only the running writes are waited for. */
+  quiesce(): void { this.handler.quiesce?.(); }
+
+  /** The erase gave up: the same core takes work again. */
+  resume(): void { this.handler.resume?.(); }
 
   /** Called only after draining requests, before deleting the host's backing files. */
   retire(): void {

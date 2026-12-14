@@ -149,6 +149,8 @@ export class DomainCommandKernel {
   private readonly lanes = new Map<string, Promise<unknown>>();
   private claimLane: Promise<unknown> = Promise.resolve();
   private readonly claimCursors = new Map<string, string>();
+  /** Set while the device erases: queued work that has not started is refused (`close`). */
+  private closed = false;
 
   constructor(private readonly store: GraphStore, private readonly now: () => number = Date.now) {}
 
@@ -208,9 +210,10 @@ export class DomainCommandKernel {
     // Reserve both lanes now. Even a failed lookup must wait its turn before releasing them.
     const aggregate = `aggregate:${command.aggregateId}`;
     const id = `command:${command.commandId}`;
-    const lookup = this.afterLane(id).then(() => this.readCommand(command.commandId));
+    const lookup = this.afterLane(id).then(() => { this.assertOpen(); return this.readCommand(command.commandId); });
     const work = Promise.allSettled([lookup, this.afterLane(aggregate)]).then(([existing]) => {
       if (existing.status === 'rejected') throw existing.reason;
+      this.assertOpen();
       return this.executeInLane(command, existing.value, initialLease);
     });
     this.trackLane(aggregate, work);
@@ -396,8 +399,22 @@ export class DomainCommandKernel {
     return intents.every((intent) => intent?.state === 'succeeded' || intent?.state === 'abandoned');
   }
 
+  /**
+   * A device erase waits for the requests already running; commands queued behind one another
+   * on the same aggregate (two storage writes each, ~2 s apiece on a phone node) outlasted that
+   * wait (phone-path, test:all 2026-12-14). Refuse the queued ones; the one writing finishes.
+   */
+  close(): void { this.closed = true; }
+
+  /** The erase did not happen after all: accept work again. */
+  reopen(): void { this.closed = false; }
+
+  private assertOpen(): void {
+    if (this.closed) throw new Error('device erase in progress');
+  }
+
   private inLane<T>(lane: string, run: () => Promise<T>): Promise<T> {
-    const work = this.afterLane(lane).then(run);
+    const work = this.afterLane(lane).then(() => { this.assertOpen(); return run(); });
     this.trackLane(lane, work);
     return work;
   }
