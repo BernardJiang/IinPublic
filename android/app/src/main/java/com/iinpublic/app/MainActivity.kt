@@ -460,11 +460,11 @@ class MainActivity : AppCompatActivity() {
         /** Test harness: no human can answer the first-launch location sheet. */
         const val SKIP_FIRST_LAUNCH_LOCATION_EXTRA = "skip_first_launch_location"
         const val SKIP_FIRST_RUN_TOUR_EXTRA = "skip_first_run_tour"
-        // FINE is declared with maxSdkVersion 32 — on 33+ asking for it would be auto-denied.
+        // Precise and approximate together on every version: the dialog still lets the user pick
+        // "Approximate". COARSE only (Android 13+, until 2026-12-14) put my own map 1-3 km off;
+        // others only ever get the public grid square (owner 2026-12-14).
         private val LOCATION_PERMISSIONS =
-            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2)
-                listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-            else listOf(Manifest.permission.ACCESS_COARSE_LOCATION)
+            listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         private const val WIFI_DIRECT_LINK_EXTRA = "wifi_direct_link"
         private const val DROP_REMOTE_CANDIDATES_EXTRA = "p2p_drop_remote_candidates"
 

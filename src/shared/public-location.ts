@@ -139,6 +139,25 @@ export function isPublicLocation(value: unknown): value is PublicLocation {
   return again.latitude === candidate.latitude && again.longitude === candidate.longitude;
 }
 
+/**
+ * Someone else's location as this device keeps and shows it: never finer than the public grid
+ * (owner 2026-12-14: the app holds my own precise location, never anyone else's). A point that is
+ * a grid centre at an allowed precision (what an honest sender sends) is kept; any other point,
+ * from a modified sender, is snapped to the finest public square. Not a point: undefined.
+ */
+export function receivedPublicPoint(value: unknown): { latitude: number; longitude: number } | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const { latitude, longitude } = value as { latitude?: unknown; longitude?: unknown };
+  if (typeof latitude !== 'number' || typeof longitude !== 'number' || !Number.isFinite(latitude) || !Number.isFinite(longitude)
+    || Math.abs(latitude) > MAX_LATITUDE || Math.abs(longitude) > 180) return undefined;
+  for (const precision of PUBLIC_LOCATION_PRECISIONS) {
+    const centre = snapPublicLocation({ latitude, longitude }, precision);
+    if (centre.latitude === latitude && centre.longitude === longitude) return { latitude, longitude };
+  }
+  const snapped = snapPublicLocation({ latitude, longitude }, PUBLIC_LOCATION_MIN_METERS);
+  return { latitude: snapped.latitude, longitude: snapped.longitude };
+}
+
 /** Geographic bounds of a published cell; longitude stays unwrapped for map rendering. */
 export function publicLocationBounds(point: PublicLocation): { west: number; south: number; east: number; north: number } {
   const latHalf = point.precisionMeters / METERS_PER_DEGREE / 2;

@@ -18,6 +18,7 @@ import { parseEventId } from '../event-id';
 import type { ImportedMessage } from '../message-events';
 import { builtInFromValues, graphSouls, type Perspective, type TalkStructure } from '../talk-structure';
 import { formatTypedAnswerValue, typedAnswerValueFromBuiltIn, type TypedAnswerValue } from '../../../shared/typed-preference-store';
+import { receivedPublicPoint } from '../../../shared/public-location';
 import { createGraphSync, type GraphCrypto, type GraphLinkStatus, type PeerKeys, type SeaPair } from './graph-sync';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -242,7 +243,15 @@ export function appAnswersOf(talk: TalkStructure, set: Record<string, AnswerSetE
 /** A graph Talk as the app's `Talk` object: structure, delivery fields and meta. */
 export function appTalkOf(talk: Record<string, any>): Record<string, unknown> {
   const { meta, senders: _senders, latestArrival: _latest, versionId, active: _active, isTemplate: _template, grammar: _grammar, updatedAt, createdAt, ...rest } = talk;
-  return { ...rest, ...(meta && typeof meta === 'object' ? meta : {}), graphTalkId: talk.id, graphVersionId: versionId, createdAt: new Date(Number(createdAt) || Date.now()).toISOString(), updatedAt };
+  const out: Record<string, unknown> = { ...rest, ...(meta && typeof meta === 'object' ? meta : {}), graphTalkId: talk.id, graphVersionId: versionId, createdAt: new Date(Number(createdAt) || Date.now()).toISOString(), updatedAt };
+  // Never finer than the public grid, whoever sent it (`receivedPublicPoint`).
+  for (const field of ['authorLocation', 'originalAuthorLocation'] as const) {
+    if (out[field] === undefined) continue;
+    const point = receivedPublicPoint(out[field]);
+    if (point) out[field] = point;
+    else delete out[field];
+  }
+  return out;
 }
 
 /**

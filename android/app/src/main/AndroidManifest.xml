@@ -10,7 +10,9 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Optional, only if location-based chatrooms are enabled in-app -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="32" />
+    <!-- Precise location for my own map and Nearby square on every Android version (owner 2026-12-14);
+         only the public grid square leaves the device (public-location.ts). -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" />
     <!-- Android 11 and older: BLE scan/advertise for offline nearby presence (OPEN-36). -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
