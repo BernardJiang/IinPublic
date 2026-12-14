@@ -87,11 +87,10 @@ and precise locations out of shared logs.
   passed device-core parity, foreground Talk and DM exchange, Place cases and several recovery
   journeys. The Node 24.23.0 ARM64 debug APK passed the 16 KB alignment check. The first sweep used
   an older local Node library, so keep the two rounds separate when comparing results.
-  The mismatch and block journeys timed out before the first Talk arrived on both builds.
   The follow-up passed unattended answer, attachment sharing, and actionable alerts during
   forced idle on both phones. Both phones passed the three Android and browser directions.
-  The earlier Android mismatch and block attempts timed
-  out before the first Talk appeared. The same journeys pass on host-simulated phone nodes.
+  The 1.0.374 ARM64 debug build passed the physical mismatch and block journeys after restoring
+  the signed handshake on reused links. Earlier builds timed out before the first Talk appeared.
   The mixed-version fixture verifies that the Node-owned checkpoint survives a restart.
   Re-establishing the peer link and exchanging another Talk after restart still needs verification.
   A short LAN measurement also missed a Talk sent after five minutes in the background.
