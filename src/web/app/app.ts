@@ -19,7 +19,6 @@ import { showDeviceSyncConflictDialog } from '../ui/device-sync-conflict-dialog'
 import { readLinkedDeviceRecords } from '../ui/linked-devices-dialog';
 import {
   WebChatroomService,
-  chatroomCapacityTestOverride,
 } from '../services/web-chatroom-service';
 import { PlaceChatClient } from '../services/place-chat-client';
 import { WebTalkService } from '../services/web-talk-service';
@@ -41,6 +40,8 @@ import { LOCATION_FOLLOW_MS, movedEnough, shouldFollowGps } from '../../shared/l
 import { setCachedLocation } from '../services/location-cache';
 import type { MapBounds } from '../../shared/map-dots';
 import { freshBroadcastPoint, placePinPoint } from './public-point-sources';
+import { baselineRoomCheckpoint, manifestRoomCheckpoint } from './room-checkpoint';
+import { installPlaceAutoLeave, placeLeftNotice } from './place-auto-leave';
 import { publicLocationWithHysteresis, snapPublicLocation, publicLocationPrecisionMeters, type PublicLocation } from '../../shared/public-location';
 import { isNearbyAudienceCandidate } from '../../shared/nearby-v3-audience';
 import { getAnsweredTalkId } from '../ui/answered-talks';
@@ -212,7 +213,6 @@ import { AndroidWifiDirectNative, EmbeddedNodeLocalRelay, readAndroidWifiDirectB
 import { NearbyOfflineService, readNearbyOfflineBridge, type NearbyReadinessGap, type NearbyStatus } from '../services/nearby-offline-service';
 import {
   ActiveExchangeRoomController,
-  BASELINE_ROOM_PROTOCOL_CHECKPOINT,
   roomDeliveryMatchesActiveRoom,
   type ActiveExchangeRoom,
   type RoomProtocolCheckpoint,
@@ -334,29 +334,6 @@ const NATIVE_MAILBOX_SAFETY_DRAIN_MS = 15_000;
 /** A DM that reached neither the peer nor the mailbox exists only here, so keep trying a while. */
 const DM_MAILBOX_POST_ATTEMPTS = 5;
 const DM_MAILBOX_POST_RETRY_MS = 3_000;
-
-/**
- * The room protocol baseline. Outside production a local-debug/E2E capacity (`?e2e_capacity=`)
- * replaces the baseline capacity so a full Nearby list or Place can be exercised with a few users;
- * production always uses the bundled manifest's capacity.
- */
-function baselineRoomCheckpoint(): RoomProtocolCheckpoint {
-  const capacity = chatroomCapacityTestOverride();
-  return capacity === null
-    ? BASELINE_ROOM_PROTOCOL_CHECKPOINT
-    : { ...BASELINE_ROOM_PROTOCOL_CHECKPOINT, chatroomCapacity: capacity };
-}
-
-/**
- * The checkpoint actually used for rooms. An activated bundled manifest supplies its own capacity
- * (498) and would silently replace the local-debug/E2E capacity, so a test capacity is re-applied
- * on top. `chatroomCapacityTestOverride()` is always null in production.
- */
-function manifestRoomCheckpoint(controller: { roomCheckpoint(baseline: RoomProtocolCheckpoint): RoomProtocolCheckpoint }): RoomProtocolCheckpoint {
-  const checkpoint = controller.roomCheckpoint(baselineRoomCheckpoint());
-  const capacity = chatroomCapacityTestOverride();
-  return capacity === null ? checkpoint : { ...checkpoint, chatroomCapacity: capacity };
-}
 
 export class IinPublicApp {
   private gunService: WebGunService;
@@ -2214,6 +2191,16 @@ export class IinPublicApp {
   private startQuietWatch(): void {
     if (this.quietTimer) return;
     this.refreshQuietState();
+    installPlaceAutoLeave({
+      currentPlaceId: () => (this.currentChatroomId && isPlaceRoomId(this.currentChatroomId) ? this.currentChatroomId : null),
+      atPlace: () => !this.appearsAsTraveler(), // a Resident there, not a visitor from afar
+      leave: (placeId, reason) => {
+        if (this.currentChatroomId !== placeId) return;
+        const name = this.uiManager.getCustomChatroomMeta(placeId)?.name ?? '';
+        this.uiManager.showNotification(placeLeftNotice(reason, name, (key) => this.uiText(key)), 'info');
+        void this.resolveAutomaticNearbyRoom().then((roomId) => this.uiManager.emit('chatroomChanged', roomId));
+      },
+    });
     this.quietTimer = setInterval(() => this.applyQuietStateIfChanged(), 60_000);
     window.addEventListener(QUIET_SETTINGS_EVENT, () => this.applyQuietStateIfChanged());
     // On the move (a car, a train) or arriving at a quiet place while the app stays open: re-read

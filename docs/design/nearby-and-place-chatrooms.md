@@ -1138,7 +1138,18 @@ the map and draws people in. The Place descriptor, pin, lifecycle and creation l
 unchanged.
 
 - **Entering a Place** switches my Talk audience from my nearby list to the Place's members, as
-  today.
+  today. Entering is always my own tap (a row, the map pin); a business cannot pull people in, and
+  being near a Place does not mean wanting it.
+- **Leaving happens on its own (owner decision 2026-12-13)**, so nobody stays "in the coffee shop"
+  all day and missing from Nearby. Leaving always returns me to Nearby:
+  1. I open Nearby or another Place (as before);
+  2. I walk away: I entered while physically at the Place (my GPS fix in the Place's blurred area,
+     the same test that makes me a Resident there) and my fix has been outside that area for
+     5 minutes. Someone visiting from afar (a Traveler there) is never removed for distance;
+  3. I go idle: the app was in the background for 30 minutes; when it comes back I am in Nearby.
+  A short notice says why ("You left <Place>: you walked away" / "...: the app was idle"). No new
+  button: leaving uses actions that exist or happens by itself. Both times are app constants for
+  now (`src/web/app/place-auto-leave.ts`).
 - **Members find each other the same way as Nearby**, scoped to the Place: the hub keeps the
   Place's headcount and a bounded sample of its members' cards, and members gossip cards tagged with
   the Place id. Inside a Place everyone is "at" the Place, so ranking is my hash order alone.
