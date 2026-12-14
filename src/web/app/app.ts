@@ -19,7 +19,6 @@ import { showDeviceSyncConflictDialog } from '../ui/device-sync-conflict-dialog'
 import { readLinkedDeviceRecords } from '../ui/linked-devices-dialog';
 import {
   WebChatroomService,
-  chatroomCapacityTestOverride,
 } from '../services/web-chatroom-service';
 import { PlaceChatClient } from '../services/place-chat-client';
 import { WebTalkService } from '../services/web-talk-service';
@@ -36,10 +35,14 @@ import { IncomingTalkBudget } from '../../shared/incoming-talk-budget';
 import { placeCatalogueDue, placesMissingFromCatalogue } from '../ui/room-list-view';
 import { ACTIVE_ROOMS_PAGE } from '../../shared/active-rooms';
 import { loadQuietSettings, QUIET_SETTINGS_EVENT } from '../services/quiet-settings-store';
-import { QUIET_GPS_REFRESH_MS, quietStateFor, shouldRefreshQuietGps, type QuietState } from '../../shared/quiet-places';
+import { quietStateFor, type QuietState } from '../../shared/quiet-places';
+import { LOCATION_FOLLOW_MS, movedEnough, shouldFollowGps } from '../../shared/location-follow';
 import { setCachedLocation } from '../services/location-cache';
-import { boundsContain, type MapBounds } from '../../shared/map-dots';
-import { publicLocationFor, publicLocationWithHysteresis, snapPublicLocation, publicLocationPrecisionMeters, type PublicLocation } from '../../shared/public-location';
+import type { MapBounds } from '../../shared/map-dots';
+import { freshBroadcastPoint, placePinPoint } from './public-point-sources';
+import { baselineRoomCheckpoint, manifestRoomCheckpoint } from './room-checkpoint';
+import { installPlaceAutoLeave, placeLeftNotice } from './place-auto-leave';
+import { publicLocationWithHysteresis, snapPublicLocation, publicLocationPrecisionMeters, type PublicLocation } from '../../shared/public-location';
 import { isNearbyAudienceCandidate } from '../../shared/nearby-v3-audience';
 import { getAnsweredTalkId } from '../ui/answered-talks';
 import { setGraphChatbotSource } from '../ui/graph-chatbot';
@@ -188,6 +191,8 @@ import {
   recordMatchCollectionDelivery,
   recordMatchCollectionExchange,
   recordMatchCollectionExchangeForSession,
+  recordMatchCollectionOffer,
+  recordMatchCollectionTalkAuthored,
   startMatchCollectionSession,
 } from '../services/match-collection-session';
 import { showEncounterLocationPicker } from '../ui/encounter-location-picker';
@@ -209,7 +214,6 @@ import { AndroidWifiDirectNative, EmbeddedNodeLocalRelay, readAndroidWifiDirectB
 import { NearbyOfflineService, readNearbyOfflineBridge, type NearbyReadinessGap, type NearbyStatus } from '../services/nearby-offline-service';
 import {
   ActiveExchangeRoomController,
-  BASELINE_ROOM_PROTOCOL_CHECKPOINT,
   roomDeliveryMatchesActiveRoom,
   type ActiveExchangeRoom,
   type RoomProtocolCheckpoint,
@@ -332,32 +336,6 @@ const NATIVE_MAILBOX_SAFETY_DRAIN_MS = 15_000;
 const DM_MAILBOX_POST_ATTEMPTS = 5;
 const DM_MAILBOX_POST_RETRY_MS = 3_000;
 
-/**
- * The room protocol baseline. Outside production a local-debug/E2E capacity (`?e2e_capacity=`)
- * replaces the baseline capacity so a full Nearby list or Place can be exercised with a few users;
- * production always uses the bundled manifest's capacity.
- */
-function baselineRoomCheckpoint(): RoomProtocolCheckpoint {
-  const capacity = chatroomCapacityTestOverride();
-  return capacity === null
-    ? BASELINE_ROOM_PROTOCOL_CHECKPOINT
-    : { ...BASELINE_ROOM_PROTOCOL_CHECKPOINT, chatroomCapacity: capacity };
-}
-
-/**
- * The checkpoint actually used for rooms. An activated bundled manifest supplies its own capacity
- * (498) and would silently replace the local-debug/E2E capacity, so a test capacity is re-applied
- * on top. `chatroomCapacityTestOverride()` is always null in production.
- */
-function manifestRoomCheckpoint(controller: { roomCheckpoint(baseline: RoomProtocolCheckpoint): RoomProtocolCheckpoint }): RoomProtocolCheckpoint {
-  const checkpoint = controller.roomCheckpoint(baselineRoomCheckpoint());
-  const capacity = chatroomCapacityTestOverride();
-  return capacity === null ? checkpoint : { ...checkpoint, chatroomCapacity: capacity };
-}
-
-/** How long a Broadcast waits for a fresh location fix before using the confirmed one. */
-const BROADCAST_FIX_WAIT_MS = 3_000;
-
 export class IinPublicApp {
   private gunService: WebGunService;
   private readonly startupSession: StartupSessionRuntime;
@@ -408,6 +386,8 @@ export class IinPublicApp {
   private quietTimer: ReturnType<typeof setInterval> | undefined;
   private quietGpsTimer: ReturnType<typeof setInterval> | undefined;
   private quietGpsInFlight = false;
+  /** A point was set directly (a test or dev build): the GPS follow leaves it alone. */
+  private locationPinned = false;
   /** Room members marked as Travelers (for the "Residents only" Talk audience). */
   private roomTravelerIds: ReadonlySet<string> = new Set();
   private nearbyPointShownKey = '';
@@ -531,6 +511,7 @@ export class IinPublicApp {
     retryLater: (ids) => this.retryOfferLater(ids),
     resetRetry: (id) => { const retry = this.offerRetries.get(id); if (retry?.attempt) retry.attempt = 0; },
     noteDelivery: (talkId, recipientId) => this.noteNearbyDelivery(talkId, recipientId),
+    noteOffered: (talkId, recipientIds) => recipientIds.forEach((id) => recordMatchCollectionOffer(id, talkId)),
     showOutgoing: (ids) => this.uiManager.showExchangeActivity('outgoing', ids),
     addWaiting: (ids) => { this.graphWaiting.add(ids); this.pushGraphOwedToMesh(); },
     refreshExchangeState,
@@ -2226,31 +2207,43 @@ export class IinPublicApp {
   private startQuietWatch(): void {
     if (this.quietTimer) return;
     this.refreshQuietState();
+    installPlaceAutoLeave({
+      currentPlaceId: () => (this.currentChatroomId && isPlaceRoomId(this.currentChatroomId) ? this.currentChatroomId : null),
+      atPlace: () => !this.appearsAsTraveler(), // a Resident there, not a visitor from afar
+      leave: (placeId, reason) => {
+        if (this.currentChatroomId !== placeId) return;
+        const name = this.uiManager.getCustomChatroomMeta(placeId)?.name ?? '';
+        this.uiManager.showNotification(placeLeftNotice(reason, name, (key) => this.uiText(key)), 'info');
+        void this.resolveAutomaticNearbyRoom().then((roomId) => this.uiManager.emit('chatroomChanged', roomId));
+      },
+    });
     this.quietTimer = setInterval(() => this.applyQuietStateIfChanged(), 60_000);
     window.addEventListener(QUIET_SETTINGS_EVENT, () => this.applyQuietStateIfChanged());
-    // Arriving at a quiet place while the app stays open: re-read GPS every few minutes, and
-    // at once when the app returns to the foreground (e.g. unlocked at home).
-    this.quietGpsTimer = setInterval(() => { void this.refreshGpsForQuietPlaces(); }, QUIET_GPS_REFRESH_MS);
+    // On the move (a car, a train) or arriving at a quiet place while the app stays open: re-read
+    // GPS every 30 s, and at once when the app returns to the foreground (e.g. unlocked at home).
+    this.quietGpsTimer = setInterval(() => { void this.followGps(); }, LOCATION_FOLLOW_MS);
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') void this.refreshGpsForQuietPlaces();
+      if (document.visibilityState === 'visible') void this.followGps();
     });
   }
 
-  private async refreshGpsForQuietPlaces(): Promise<void> {
-    if (this.quietGpsInFlight || !shouldRefreshQuietGps({
+  /** Follow my GPS while the app is open: a move of 50 m or more updates me, my cell and the map. */
+  private async followGps(): Promise<void> {
+    if (this.quietGpsInFlight || !shouldFollowGps({
       resident: !usesSelfDefinedEncounterLocation(),
       // Only a real phone GPS; dev/test builds keep their injected test location.
       hasRealGps: deviceHasGps(undefined, false),
-      quietPlaceCount: loadQuietSettings().places.length,
       visible: document.visibilityState === 'visible',
+      pinned: this.locationPinned,
     })) return;
     this.quietGpsInFlight = true;
     try {
       const location = await readDeviceLocation();
+      if (this.locationPinned) return;
       setCachedLocation(location);
-      this.updateCurrentLocation(location);
+      if (movedEnough(this.locationConfirmed ? this.currentLocation : undefined, location)) this.updateCurrentLocation(location);
     } catch (error) {
-      console.warn('Quiet-place GPS refresh failed (keeping the last fix):', error);
+      console.warn('GPS follow failed (keeping the last fix):', error);
     } finally {
       this.quietGpsInFlight = false;
     }
@@ -2292,30 +2285,16 @@ export class IinPublicApp {
     point?: PublicLocation;
   }> {
     if (isPlaceRoomId(chatroomId)) {
-      const pin = this.uiManager.getCustomChatroomMeta(chatroomId)?.location;
-      const latitude = Number(pin?.latitude);
-      const longitude = Number(pin?.longitude);
-      return Number.isFinite(latitude) && Number.isFinite(longitude)
-        ? { source: 'place', point: snapPublicLocation({ latitude, longitude }, 1_000) }
-        : { source: 'unavailable' };
+      const point = placePinPoint(this.uiManager.getCustomChatroomMeta(chatroomId)?.location);
+      return point ? { source: 'place', point } : { source: 'unavailable' };
     }
     if (usesSelfDefinedEncounterLocation() || this.travelModeActive) {
       const point = this.nearbyPublicPoint();
       return point ? { source: 'traveler', point } : { source: 'unavailable' };
     }
-    // A Broadcast does not wait long for a fresh fix: the one the app already confirmed stands in
-    // (a browser's location prompt nobody answered held every Broadcast, native-app/06).
-    const confirmed = this.locationConfirmed ? this.currentLocation : undefined;
-    try {
-      const fix = await Promise.race([
-        readDeviceLocation(),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('no fresh fix in time')), BROADCAST_FIX_WAIT_MS)),
-      ]).catch((error) => { if (confirmed) return confirmed; throw error; });
-      const point = publicLocationFor(fix, this.effectiveNearbyMode());
-      return point ? { source: 'gps', point } : { source: 'unavailable' };
-    } catch {
-      return { source: 'unavailable' };
-    }
+    const point = await freshBroadcastPoint(this.locationConfirmed ? this.currentLocation : undefined,
+      this.effectiveNearbyMode(), this.lastPublicHomeLocation);
+    return point ? { source: 'gps', point } : { source: 'unavailable' };
   }
 
   private async createNearbyV3Runtime(identityKey: string): Promise<NearbyRuntimePort | null> {
@@ -2343,12 +2322,7 @@ export class IinPublicApp {
     // In a Place my card is scoped to it and sits at its public pin, so every member is "at"
     // the Place and the order is the hash order alone (§3.7 "Places in v3").
     if (roomId && isPlaceRoomId(roomId)) {
-      const pin = this.uiManager.getCustomChatroomMeta(roomId)?.location;
-      const lat = Number(pin?.latitude);
-      const lng = Number(pin?.longitude);
-      const point = Number.isFinite(lat) && Number.isFinite(lng)
-        ? snapPublicLocation({ latitude: lat, longitude: lng }, 1_000)
-        : this.nearbyPublicPoint();
+      const point = placePinPoint(this.uiManager.getCustomChatroomMeta(roomId)?.location) ?? this.nearbyPublicPoint();
       return point ? { point, traveler: this.appearsAsTraveler(), scope: `place:${roomId}` as const } : null;
     }
     if (!isNearbyRoomId(roomId)) return null;
@@ -2403,7 +2377,8 @@ export class IinPublicApp {
   /** Room list: every Place with ≥ 1 person, refreshed every 20 s and on demand. */
   private startActiveRooms(): void {
     if (this.activeRoomsTimer) return;
-    this.activeRoomsTimer = setInterval(() => { void this.refreshActiveRooms(); }, 20_000);
+    // Nobody reads the list while the app is hidden (screen off): ask every 2 min then (OPEN-124).
+    this.activeRoomsTimer = setInterval(throttleWhileHidden(() => { void this.refreshActiveRooms(); }, 120_000), 20_000);
     // Coalesce bursts of roster changes.
     this.uiManager.on('activeRoomsRefresh', () => {
       if (this.activeRoomsRefreshTimer) clearTimeout(this.activeRoomsRefreshTimer);
@@ -2563,21 +2538,22 @@ export class IinPublicApp {
   }
 
   /**
-   * The people on my list in view, then every other live Nearby identity the hub has in a
+   * The people on my list, then every other live Nearby identity the hub has in a
    * city-sized view (OPEN-86 E3); the map colours them green or yellow. Heat: the hub's count per
    * cell.
    */
   private async loadNearbyMapDots(bounds: MapBounds): Promise<{
     dots: Array<PublicLocation & { userId: string; traveler: boolean }>;
     density: Array<{ latitude: number; longitude: number; count: number }>;
+    squares?: Array<PublicLocation & { count: number }>;
   }> {
     const runtime = this.nearbyV3;
     if (!runtime) return { dots: [], density: [] };
+    // Everyone on my list, in view or not: they stand on my box (map-user-layout.ts).
     const dots = runtime.service.entries()
-      .filter((entry) => boundsContain(bounds, entry.card.point))
       .map((entry) => ({ ...entry.card.point, userId: entry.card.userId, traveler: entry.card.traveler }));
     const stats = await runtime.hub.stats(bounds).catch(() => null);
-    return { dots: [...dots, ...(stats?.dots ?? [])], density: stats?.heat ?? [] };
+    return { dots: [...dots, ...(stats?.dots ?? [])], density: stats?.heat ?? [], ...(stats?.squares ? { squares: stats.squares } : {}) };
   }
 
   /**
@@ -3602,7 +3578,11 @@ export class IinPublicApp {
     // Awareness: the Settings screen shows what nearby mode is doing right now.
     const statusTimer = setInterval(() => {
       const el = document.getElementById('settings-nearby-status');
-      if (el) el.textContent = this.nearbyStatusText(service.getStatus());
+      // Only while the line is on screen: each status read calls into Android twice, and this ran
+      // every 2 s on every idle phone, Settings open or not (OPEN-124).
+      if (el && !isPageHidden() && el.isConnected && el.getClientRects().length > 0) {
+        el.textContent = this.nearbyStatusText(service.getStatus());
+      }
     }, 2_000);
     (statusTimer as ReturnType<typeof setInterval> & { unref?: () => void }).unref?.();
     void service.start().catch((error) => console.warn('[nearby-offline] start failed', error));
@@ -7944,6 +7924,8 @@ export class IinPublicApp {
       broadcastCreated: (talk) => {
         const roomId = this.chatroomService.getCurrentChatroomId();
         if (!roomId) return false;
+        // The Talk joins the outing now: its sends may run after the outing ends (OPEN-81 walk).
+        if (this.ensureMatchCollectionSession(roomId)) recordMatchCollectionTalkAuthored(talk.id);
         const release = this.markTalkBroadcastsInFlight([talk.id]);
         void (async () => {
           const receivers = await this.resolveBroadcastReceivers(roomId, this.uiManager.getCurrentChatroomMembers());
@@ -8171,6 +8153,8 @@ export class IinPublicApp {
   }
 
   public async updateLocationAndMaybeSwitch(nextLocation?: GPSCoordinate): Promise<void> {
+    // A point given directly (tests, dev tools) stays: the GPS follow must not move it back.
+    if (nextLocation) this.locationPinned = true;
     try {
       // A phone that is a Traveler only for lack of GPS tries the real fix again first.
       if (!nextLocation && isGpsFixUnavailable() && deviceHasGps()) {
@@ -8204,7 +8188,11 @@ export class IinPublicApp {
       const newLocation = nextLocation || (encounter ? encounterLocationCoordinate(encounter) : gpsFix!);
       this.currentLocation = newLocation;
       this.locationConfirmed = true;
-      this.reportLocationToCore();
+      this.uiManager.setCurrentLocation(newLocation);
+      // The map's star and cell box and my Nearby card follow the new fix at once (this reports the
+      // location to the core too). Without it the card moved and the map kept the first fix:
+      // neighbours were drawn nowhere near me (spec 39, 2026-12-12).
+      this.refreshNearbyPoint();
 
       if (this.currentUser) {
         await this.userService.updateUserLocation(this.currentUser.id, this.publicHomeLocation());

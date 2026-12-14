@@ -54,6 +54,38 @@ describe('hub map dots (OPEN-86 E3)', () => {
     expect(dense.dots).toHaveLength(MAX_MAP_DOTS);
     expect(dense.dotsTruncated).toBe(true);
   });
+
+  it('counts every person per published square, past the dot cap (an arena of thousands)', () => {
+    const hub = new NearbyV3Hub(NEARBY_V3_DEFAULTS, NOW);
+    for (let i = 0; i < MAX_MAP_DOTS + 500; i += 1) hub.ingest(card(`p${i}`, SD), NOW);
+    hub.ingest(card('la', LA), NOW);
+    hub.ingest(card('cafe', SD, 'place:cafe'), NOW);
+    // A 10 km square centred just outside the view (32.743) still reaches into it.
+    const rough = snapPublicLocation({ latitude: 32.77, longitude: -117.16 }, 10_000);
+    hub.ingest(card('rough', rough), NOW);
+    const view = { west: -117.18, south: 32.70, east: -117.15, north: 32.73 };
+    const stats = hub.stats(view, NOW);
+    expect(stats.dots).toHaveLength(MAX_MAP_DOTS);
+    expect(stats.squares).toHaveLength(2);
+    expect(stats.squares).toEqual(expect.arrayContaining([{ ...SD, count: MAX_MAP_DOTS + 500 }, { ...rough, count: 1 }]));
+  });
+});
+
+describe('heat for rough squares (OPEN-81 walk 2026-12-13)', () => {
+  it('spreads a 10 km square over its cells in a close view instead of a hot spot at its centre', () => {
+    const hub = new NearbyV3Hub(NEARBY_V3_DEFAULTS, NOW);
+    const rough = snapPublicLocation({ latitude: 32.9189, longitude: -117.1737 }, 10_000);
+    hub.ingest(card('c10', rough), NOW);
+    hub.ingest(card('p30', SD), NOW);
+    const close = { west: -117.30, south: 32.85, east: -117.05, north: 33.00 };
+    const heat = hub.stats(close, NOW).heat;
+    expect(heat.length).toBeGreaterThan(4);
+    expect(Math.max(...heat.map((cell) => cell.count))).toBeLessThan(0.5);
+    expect(heat.reduce((sum, cell) => sum + cell.count, 0)).toBeCloseTo(1, 1);
+    // A 1 km square in a city view stays one whole person on one cell.
+    const city = hub.stats(SD_VIEW, NOW).heat;
+    expect(city.filter((cell) => cell.count === 1)).toHaveLength(1);
+  });
 });
 
 describe('green and yellow dots (OPEN-86 E3)', () => {

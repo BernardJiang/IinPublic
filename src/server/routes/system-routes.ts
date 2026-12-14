@@ -83,10 +83,11 @@ import { NearbyV3Hub } from '../services/nearby-v3-hub';
 import { NearbyAttestor } from '../services/nearby-attestor';
 import { NearbyKnockMailbox } from '../services/nearby-knock-mailbox';
 import { hubNearbyV3Config, registerNearbyV3Routes } from './nearby-v3-routes';
-import { captureHeapGrowth, captureRuntimeWindow, collectGarbage, soulShape } from '../services/runtime-profiler';
+import { captureHeapGrowth, captureRuntimeWindow, collectGarbage, readLogTail, soulShape } from '../services/runtime-profiler';
 import { getStorageStress, startStorageStress } from '../services/storage-stress';
 import { isActiveRoomSort, summarizeActiveRooms } from '../../shared/active-rooms';
 import { isPlaceRoomId } from '../../shared/place-rooms';
+import { coldSweepStats, describeColdGunRecords } from '../services/gun-cold-record-sweep';
 import {
   FAQ_ENTRIES_ROOT,
   faqEntryRecordPath,
@@ -1213,6 +1214,16 @@ export function registerSystemRoutes(
         .catch((error) => res.status(500).json({ error: (error as Error).message }));
     });
 
+    // The node's last console lines (loopback-only): a phone node's stdout goes nowhere (OPEN-124).
+    app.get('/api/debug/log-tail', (req, res) => {
+      const remoteAddress = String(req.socket.remoteAddress || '');
+      if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remoteAddress)) {
+        res.status(403).json({ error: 'log tail is loopback-only' });
+        return;
+      }
+      res.json({ lines: readLogTail(typeof req.query.filter === 'string' ? req.query.filter : undefined) });
+    });
+
     // What is filling a phone's heap (loopback-only, for adb-forwarded use, like the route above).
     app.get('/api/debug/heap-growth', (req, res) => {
       const remoteAddress = String(req.socket.remoteAddress || '');
@@ -1283,6 +1294,24 @@ export function registerSystemRoutes(
         byShape: count(root?.graph),
         chainsByShape: count(root?.next),
         heapUsed: process.memoryUsage().heapUsed,
+        // `?cold=1`: the cold-record sweep's counters and why each record it looks at stays.
+        ...(req.query.cold === '1' ? {
+          coldSweep: coldSweepStats,
+          cold: describeColdGunRecords(gun),
+          signals: (() => {
+            const graph = root?.graph ?? {};
+            const frames = Object.keys(graph).filter((soul) => soul.startsWith('p2p-signal/') && soul.split('/').length === 3);
+            const noFrame = frames.filter((soul) => typeof graph[soul]?.frame !== 'string');
+            const chains = Object.keys(root?.next ?? {}).filter((soul) => soul.startsWith('p2p-signal/') && soul.split('/').length === 3);
+            return {
+              frames: frames.length,
+              noFrame: noFrame.length,
+              noFrameSample: noFrame.slice(0, 5).map((soul) => ({ soul, fields: Object.keys(graph[soul] ?? {}) })),
+              chains: chains.length,
+              chainsWithoutRecord: chains.filter((soul) => !graph[soul]).length,
+            };
+          })(),
+        } : {}),
       });
     });
 

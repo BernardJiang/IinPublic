@@ -26,6 +26,8 @@ const once = (soul) => new Promise((resolve) => gun.get(soul).once((d) => resolv
   let heard = 0;
   gun.get('local/ev/e4').on(() => { heard++; });
   await sleep(1500);
+  // A finished read leaves Gun's ask[''] marker on the chain: not a listener (1.0.354 kept every read event).
+  await once('local/ev/e1');
   const graph = gun._.graph;
   const out = {};
   out.recent = sweepColdGunRecords(gun, Date.now());

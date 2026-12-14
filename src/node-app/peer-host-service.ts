@@ -290,9 +290,14 @@ export class PeerHostService {
    * switch is on, or while a window shows the app.
    */
   private networkWanted(): boolean {
-    const active = (this.options.activeNetwork ?? activeNetworkOf)();
-    if (active === 'cellular' && this.settings?.networks?.cellular === false) return false;
-    if (active === 'wifi' && this.settings?.networks?.wifi === false) return false;
+    // Reading the interfaces costs a system call every 2 s (OPEN-124): only a switch that is off
+    // needs to know which network this is.
+    const networks = this.settings?.networks;
+    if (networks?.cellular === false || networks?.wifi === false) {
+      const active = (this.options.activeNetwork ?? activeNetworkOf)();
+      if (active === 'cellular' && networks.cellular === false) return false;
+      if (active === 'wifi' && networks.wifi === false) return false;
+    }
     if (this.settings?.background !== false) return true;
     return this.attended() && (this.nativeForeground ?? (this.settings?.windowHidden !== true));
   }

@@ -227,6 +227,13 @@ apply. Plans also contain requirements and acceptance checks for existing behavi
       took 10 minutes; journey-bob's `walk-late` reply never arrived, with the PH-1 rebooted and
       its app opened by hand during that step; distance walked and GPS loss were not recorded.
       See OPEN-99; OPEN-95, OPEN-96 (closed 2026-11-11 on phone journeys, no walk), OPEN-97, OPEN-98, OPEN-100 and OPEN-102 are complete. Rerun after OPEN-96. Transit remains not run.
+      **2026-12-13 walking attempt, app 1.0.369, not passed:** P30 (author) + Magic V3 carried
+      ~1 km on cellular, C10 + M10 at home. Every reply reached the author once, in 6–48 s; the
+      outing survived an app restart. Failed: the outing recorded sends only from catch-up resends
+      (a Tag Talk sends itself on save without telling it), so the C10 never appeared, 4 of 6
+      replies were dropped and the late reply was lost — fixed 67c3dfcc (stage2/98). The map area
+      jumped between a 1 km and a 10 km square on fuzzy fixes — fixed 617db958. Evidence:
+      `test-results/open81-field-2026-12-13/`. Rerun the walk on a build with both; transit not run.
   - [ ] **G8 — Adoption and abuse edges.** Measure the cold-start case where receivers lack saved
     auto-answers, add actionable pending states, carry the completed starter credit/block-count
     policy into launch review, and treat iOS as unsupported until its native background/discovery

@@ -15,6 +15,7 @@ import {
   type NearbyGossipReply,
 } from '../shared/nearby-v3-gossip';
 import { NearbyList, type NearbyListEntry, type NearbyListOwner } from '../shared/nearby-v3-list';
+import { metersBetween } from '../shared/active-rooms';
 import { parseNearbyRankKey, type NearbyRankKey } from '../shared/nearby-v3-ranking';
 import {
   isEstablishedBefore,
@@ -85,6 +86,8 @@ export type NearbyV3Hub = {
     /** The last rank key of my previous group (a crowded area or Place only). */
     after?: NearbyRankKey;
   }): Promise<NearbyCard[] | NearbyIntroductionsAnswer>;
+  /** Which of these keys are live in this scope (§3.7 "Staying listed"); absent on an old hub client. */
+  alive?(input: { pubs: string[]; scope: NearbyCardScope }): Promise<string[]>;
 };
 
 export type NearbyV3Link = {
@@ -169,6 +172,21 @@ const SWAP_TIMEOUT_MS = 15_000;
  * group sees a new arrival right away instead of one gossip period later for all but one of them.
  */
 const ANNOUNCE_SWAPS = 3;
+/**
+ * Online, the hub vouches for who is still there and news travels as a rumour, so a swap is only a
+ * slow repair (§3.7 "Spreading news and staying listed", OPEN-124 2026-12-13).
+ */
+const ONLINE_REPAIR_MS = 10 * 60_000;
+/** How often a phone asks the hub which people on its list are live; a vouch lasts twice that. */
+const ALIVE_CHECK_MS = 5 * 60_000;
+const VOUCH_HOLD_MS = 2 * ALIVE_CHECK_MS;
+/** A card this new stays even when the hub does not vouch for it yet (its heartbeat is on its way). */
+const UNVOUCHED_GRACE_MS = 60_000;
+/** A rumour stops after two "known" answers, after two "new" ones, or after four tries. */
+const RUMOUR_NEW_ANSWERS = 2;
+const RUMOUR_KNOWN_ANSWERS = 2;
+const RUMOUR_MAX_TRIES = 4;
+const RUMOUR_MAX_HOPS = 8;
 /** How soon a tick that found the mesh between rooms tries again. */
 const LINK_WAIT_RETRY_MS = 1_000;
 const MAX_VERIFIED_CACHE = 4_096;
@@ -188,7 +206,8 @@ export class NearbyV3Service {
   private runGeneration = 0;
   private ticking: Promise<void> | null = null;
   private incoming = 0;
-  private readonly counters = { swaps: 0, failedSwaps: 0, busy: 0, answered: 0 };
+  private readonly counters = { swaps: 0, failedSwaps: 0, busy: 0, answered: 0, rumours: 0, rumoursKnown: 0, vouchChecks: 0 };
+  private lastAliveCheckAt = 0;
   private listCapacity = 0;
   private persistedSignature: string | null = null;
   /** The last hub search found nobody: the next one that finds someone announces us. */
@@ -348,8 +367,8 @@ export class NearbyV3Service {
    * A card that reached me outside gossip (a knock carries the knocker's own card): merge it like a
    * swapped one, so the person who knocked is on my list before our link is even up.
    */
-  offerCard(card: NearbyCard): Promise<void> {
-    return this.ingest([card], card.pub);
+  async offerCard(card: NearbyCard): Promise<void> {
+    await this.ingest([card], card.pub, { from: card.pub, hop: 0 });
   }
 
   /** The group I am meeting in the current scope (1 when nothing was switched today). */
@@ -480,7 +499,10 @@ export class NearbyV3Service {
   }
 
   /** Swaps started, failed (partner dropped), refused busy, and swaps this phone answered. */
-  stats(): { swaps: number; failedSwaps: number; busy: number; answered: number; size: number } {
+  stats(): {
+    swaps: number; failedSwaps: number; busy: number; answered: number;
+    rumours: number; rumoursKnown: number; vouchChecks: number; size: number;
+  } {
     return { ...this.counters, size: this.list?.size ?? 0 };
   }
 
@@ -501,7 +523,8 @@ export class NearbyV3Service {
    */
   async handleMessage(fromPub: string, value: unknown): Promise<NearbyGossipMessage | null> {
     const message = parseNearbyGossipMessage(value);
-    if (!message || message.kind === 'nearby-gossip-busy' || message.kind === 'nearby-gossip-reply') return null;
+    if (!message || message.kind === 'nearby-gossip-busy' || message.kind === 'nearby-gossip-reply'
+      || message.kind === 'nearby-gossip-rumour-ack') return null;
     if (message.card.pub !== fromPub) return null;
     const list = this.ensureList();
     const config = this.deps.config();
@@ -509,8 +532,15 @@ export class NearbyV3Service {
     if (message.card.scope !== list.ownerInfo.scope) return null;
     if (message.kind === 'nearby-gossip-request' && message.beacon) await this.adoptBeacon(message.beacon);
     if (message.kind === 'nearby-gossip-push') {
-      await this.ingest([message.card, ...message.cards], fromPub);
+      // Only the sender's own card is passed on as news; the cards they offer came by gossip.
+      await this.ingest([message.card], fromPub, { from: fromPub, hop: 0 });
+      await this.ingest(message.cards, fromPub);
       return null;
+    }
+    if (message.kind === 'nearby-gossip-rumour') {
+      await this.ingest([message.card], fromPub);
+      const useful = await this.ingest(message.cards, fromPub, { from: fromPub, hop: message.hop });
+      return { kind: 'nearby-gossip-rumour-ack', version: 1, known: useful === 0 };
     }
     if (this.incoming >= config.incomingConnections) {
       return { kind: 'nearby-gossip-busy', version: 1, retryAfterMs: config.gossipPeriodMs };
@@ -536,8 +566,12 @@ export class NearbyV3Service {
         ...(this.beacon ? { beacon: this.beacon } : {}),
         ...(list.ownerInfo.after ? { after: list.ownerInfo.after } : {}),
       };
-      await this.ingest([message.card], fromPub);
+      await this.ingest([message.card], fromPub, { from: fromPub, hop: 0 });
       this.counters.answered += 1;
+      // A swap trades cards both ways (they push theirs after my reply), so answering one is my
+      // swap too: my own waits a full period. Both sides of a pair each swapped with the other
+      // on their own clocks, a link and a knock apiece (OPEN-124).
+      this.lastGossipAt = nowMs;
       return reply;
     } finally {
       this.incoming -= 1;
@@ -627,8 +661,15 @@ export class NearbyV3Service {
       this.deps.localBoard?.post(this.ownCard);
     }
 
+    const vouching = this.hubReachable && !!this.deps.hub.alive;
+    if (vouching && list.size > 0 && nowMs - this.lastAliveCheckAt >= ALIVE_CHECK_MS) {
+      this.lastAliveCheckAt = nowMs;
+      await this.checkAlive(list, position.scope, nowMs);
+    }
+
     if (announce || changedCard) this.stirred();
-    const period = this.gossipPeriod(config, list.size) * (this.deps.isPaused?.() ? PAUSED_GOSSIP_FACTOR : 1);
+    const period = (vouching ? ONLINE_REPAIR_MS : this.gossipPeriod(config, list.size))
+      * (this.deps.isPaused?.() ? PAUSED_GOSSIP_FACTOR : 1);
     if ((announce || changedCard) && list.size > 0) {
       this.lastGossipAt = nowMs;
       const nearest = list.entries().slice(0, ANNOUNCE_SWAPS);
@@ -774,10 +815,10 @@ export class NearbyV3Service {
    * to mine). That is proof they are alive, so it lifts their tombstone; the tombstone only keeps
    * others' gossip and the hub from bringing back someone who stopped answering.
    */
-  private async ingest(cards: NearbyCard[], alivePub?: string): Promise<void> {
+  private async ingest(cards: NearbyCard[], alivePub?: string, spread?: { from: string; hop: number }): Promise<number> {
     const list = this.list;
     if (alivePub) this.silent.delete(alivePub);
-    if (!list || !cards.length) return;
+    if (!list || !cards.length) return 0;
     const fresh = cards.filter((card) => {
       const silentSince = this.silent.get(card.pub);
       if (silentSince === undefined) return true;
@@ -792,11 +833,108 @@ export class NearbyV3Service {
       await this.checkAge(card);
       valid.push(card);
     }
-    if (!valid.length) return;
+    if (!valid.length) return 0;
+    // News: a person new to my list, or a held card whose point, scope, flag or name changed. A
+    // plain reissue is not news (§3.7 "Spreading news").
+    const news = spread ? valid.filter((card) => {
+      const held = list.get(card.pub)?.card;
+      return !held || held.scope !== card.scope || held.traveler !== card.traveler
+        || (held.stageName ?? '') !== (card.stageName ?? '')
+        || held.point.latitude !== card.point.latitude || held.point.longitude !== card.point.longitude;
+    }) : [];
     const result = list.merge(valid, this.now());
     if (result.added && this.audience && !this.audience.pageable) this.audienceStale = true;
     if (result.added || result.dropped) this.stirred();
     if (result.added || result.refreshed || result.dropped) this.changed();
+    const kept = news.filter((card) => list.get(card.pub)?.card === card);
+    if (spread && kept.length) void this.spreadRumour(kept, spread.from, spread.hop);
+    return valid.length;
+  }
+
+  /**
+   * Pass news on (§3.7 "Spreading news"): outward only (to people farther from the card's point than
+   * I am, nearest it first), skipping its owner and the person I heard it from; stop after two
+   * "known", two "new", or four tries. Outward, because the people nearer than me heard it first:
+   * the three a newcomer announces to are each other's nearest.
+   * Someone the card would not rank among their `C` nearest (counted among the cards I hold) is
+   * skipped: the rumour stops at the edge of the people it matters to.
+   */
+  private async spreadRumour(cards: NearbyCard[], fromPub: string, hop: number): Promise<void> {
+    if (hop >= RUMOUR_MAX_HOPS) return;
+    const config = this.deps.config();
+    for (const card of cards) {
+      const list = this.list;
+      const own = this.ownCard;
+      if (!list || !own || this.deps.link.ready?.() === false) return;
+      const placeScoped = card.scope !== 'nearby';
+      const distance = (a: NearbyCard) => (placeScoped ? 0 : metersBetween(a.point, card.point));
+      const people = list.entries().map((entry) => entry.card);
+      const mine = placeScoped ? 0 : metersBetween(own.point, card.point);
+      const candidates = people
+        .filter((other) => other.pub !== card.pub && other.pub !== fromPub)
+        .filter((other) => placeScoped || distance(other) > mine)
+        .filter((other) => placeScoped || people.length < config.capacity
+          || people.filter((third) => third.pub !== other.pub
+            && metersBetween(third.point, other.point) < metersBetween(card.point, other.point)).length < config.capacity)
+        .sort((a, b) => distance(a) - distance(b));
+      let fresh = 0;
+      let known = 0;
+      let tries = 0;
+      for (const target of candidates) {
+        if (fresh >= RUMOUR_NEW_ANSWERS || known >= RUMOUR_KNOWN_ANSWERS || tries >= RUMOUR_MAX_TRIES) break;
+        tries += 1;
+        this.counters.rumours += 1;
+        let answer: unknown = null;
+        try {
+          answer = await this.deps.link.request(target, {
+            kind: 'nearby-gossip-rumour', version: 1, card: own, cards: [card], hop: hop + 1,
+          }, SWAP_TIMEOUT_MS);
+        } catch {
+          answer = null;
+        }
+        const ack = parseNearbyGossipMessage(answer);
+        // No answer is no proof they left: try the next person.
+        if (!ack || ack.kind !== 'nearby-gossip-rumour-ack') continue;
+        if (ack.known) {
+          this.counters.rumoursKnown += 1;
+          known += 1;
+        } else {
+          fresh += 1;
+        }
+      }
+      if (tries) this.log(`passed on ${card.userId.slice(0, 8)} (hop ${hop + 1}): ${fresh} new of ${tries}`);
+    }
+  }
+
+  /**
+   * Ask the hub which people on my list are live in my scope (§3.7 "Staying listed"): those stay
+   * past their card's expiry until the next check plus a margin; the others leave now, unless
+   * their card is under a minute old.
+   */
+  private async checkAlive(list: NearbyList, scope: NearbyCardScope, nowMs: number): Promise<void> {
+    const pubs = list.entries().map((entry) => entry.card.pub);
+    let alive: string[];
+    try {
+      alive = await this.deps.hub.alive!({ pubs, scope });
+    } catch (error) {
+      this.log(`hub alive check failed: ${String(error)}`);
+      return;
+    }
+    if (this.list !== list || list.ownerInfo.scope !== scope) return;
+    this.counters.vouchChecks += 1;
+    const live = new Set(alive);
+    list.vouch(live, nowMs + VOUCH_HOLD_MS);
+    let gone = 0;
+    for (const pub of pubs) {
+      const entry = list.get(pub);
+      if (!entry || live.has(pub) || nowMs - entry.issuedAtMs < UNVOUCHED_GRACE_MS) continue;
+      if (list.remove(pub)) gone += 1;
+    }
+    if (gone) {
+      this.log(`the hub no longer lists ${gone} of my ${pubs.length}: dropped`);
+      this.stirred();
+      this.changed();
+    }
   }
 
   /** The list's people changed: gossip goes back to the regular period (OPEN-124). */

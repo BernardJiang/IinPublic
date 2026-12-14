@@ -26,6 +26,58 @@ export function soulShape(soul: unknown): string {
 type GunHookTarget = { to: { next: (value: unknown) => void } };
 type GunWithEvents = { on: (event: string, fn: (this: GunHookTarget, value: any) => void) => void };
 
+/** Signalling traffic by channel during a runtime window (OPEN-124): many channels = many sessions,
+ * many messages per frame = the same frames asked for and sent again. */
+type SignalChannelCounts = { inPut: number; inGet: number; outPut: number; outGet: number; frames: Set<string>; kinds: Map<string, Set<string>> };
+let signalWindow: Map<string, SignalChannelCounts> | null = null;
+
+function countSignal(direction: string, op: 'put' | 'get', soul: unknown, frameText?: unknown): void {
+  if (!signalWindow || typeof soul !== 'string' || !soul.startsWith('p2p-signal')) return;
+  const [, channel = '(root)', frame] = soul.split('/');
+  let entry = signalWindow.get(channel);
+  if (!entry) signalWindow.set(channel, entry = { inPut: 0, inGet: 0, outPut: 0, outGet: 0, frames: new Set(), kinds: new Map() });
+  const field = `${direction}${op === 'put' ? 'Put' : 'Get'}` as 'inPut' | 'inGet' | 'outPut' | 'outGet';
+  entry[field] += 1;
+  if (frame) entry.frames.add(frame);
+  if (frame && typeof frameText === 'string') {
+    // The record's plain fields: which link (`mesh:…` or a conversation) and which message kind.
+    try {
+      const record = JSON.parse(frameText) as { conversationId?: unknown; kind?: unknown; type?: unknown };
+      const link = typeof record.conversationId === 'string' ? record.conversationId.split(':').slice(0, 2).join(':') : 'other';
+      const label = `${link} ${String(record.kind ?? record.type ?? '?')}`;
+      let frames = entry.kinds.get(label);
+      if (!frames) entry.kinds.set(label, frames = new Set());
+      frames.add(frame);
+    } catch { /* not JSON */ }
+  }
+}
+
+/** The node's last console lines (debug builds): a phone node's stdout goes nowhere (OPEN-124). */
+const LOG_TAIL_MAX = 2_000;
+const logTail: string[] = [];
+let logTailInstalled = false;
+
+export function installLogTail(): void {
+  if (logTailInstalled) return;
+  logTailInstalled = true;
+  for (const level of ['log', 'info', 'warn', 'error'] as const) {
+    const original = console[level].bind(console);
+    console[level] = (...args: unknown[]) => {
+      try {
+        const text = args.map((arg) => (typeof arg === 'string' ? arg : arg instanceof Error ? arg.message : JSON.stringify(arg))).join(' ');
+        logTail.push(`${new Date().toISOString().slice(11, 23)} ${level} ${text.slice(0, 500)}`);
+        if (logTail.length > LOG_TAIL_MAX) logTail.splice(0, logTail.length - LOG_TAIL_MAX);
+      } catch { /* never let logging fail */ }
+      original(...args);
+    };
+  }
+}
+
+/** The kept lines, optionally only those containing `filter`. */
+export function readLogTail(filter?: string): string[] {
+  return filter ? logTail.filter((line) => line.includes(filter)) : [...logTail];
+}
+
 /** Count Gun wire messages (debug builds only; call before the Gun instance is created). */
 export function installGunWireCounter(Gun: GunWithEvents): void {
   if (gunCounterInstalled) return;
@@ -37,12 +89,14 @@ export function installGunWireCounter(Gun: GunWithEvents): void {
       for (const soul of souls) {
         const key = `${direction} put ${soulShape(soul)}`;
         gunCounts.set(key, (gunCounts.get(key) ?? 0) + 1);
+        countSignal(direction, 'put', soul, typeof put['#'] === 'string' ? (put['.'] === 'frame' ? put[':'] : undefined) : put[soul]?.frame);
       }
     }
     const get = msg?.get;
     if (get && typeof get === 'object') {
       const key = `${direction} get ${soulShape(get['#'])}`;
       gunCounts.set(key, (gunCounts.get(key) ?? 0) + 1);
+      countSignal(direction, 'get', get['#']);
     }
   };
   Gun.on('create', function (this: GunHookTarget, root: any) {
@@ -78,6 +132,8 @@ export type RuntimeWindowReport = {
   eventLoopUtilization: number;
   requests: Array<{ route: string; count: number; bytes: number }>;
   gun: Array<{ key: string; count: number }>;
+  /** `p2p-signal` traffic by channel (first 12 characters), with how many distinct frames. */
+  signalChannels: Array<{ channel: string; inPut: number; inGet: number; outPut: number; outGet: number; frames: number; kinds: Record<string, number> }>;
   profile: unknown | null;
   profileUnavailable?: string;
 };
@@ -126,6 +182,8 @@ export async function captureRuntimeWindow(seconds: number, withProfile: boolean
   const gunBefore = new Map(gunCounts);
   const bytesBefore = new Map(requestBytes);
   const eluBefore = performance.eventLoopUtilization();
+  const signals = new Map<string, SignalChannelCounts>();
+  signalWindow = signals;
   const inspector = withProfile ? loadInspector() : null;
   let session: InspectorSession | null = null;
   let profileUnavailable: string | undefined;
@@ -152,6 +210,14 @@ export async function captureRuntimeWindow(seconds: number, withProfile: boolean
     }
   }
   const elu = performance.eventLoopUtilization(eluBefore);
+  if (signalWindow === signals) signalWindow = null;
+  const signalChannels = [...signals.entries()]
+    .map(([channel, c]) => ({
+      channel: channel.slice(0, 12), inPut: c.inPut, inGet: c.inGet, outPut: c.outPut, outGet: c.outGet, frames: c.frames.size,
+      kinds: Object.fromEntries([...c.kinds].map(([label, frames]) => [label, frames.size])),
+    }))
+    .sort((a, b) => (b.inPut + b.inGet + b.outPut + b.outGet) - (a.inPut + a.inGet + a.outPut + a.outGet))
+    .slice(0, 20);
   const requests = [...requestCounts.entries()]
     .map(([route, count]) => ({ route, count: count - (countsBefore.get(route) ?? 0), bytes: (requestBytes.get(route) ?? 0) - (bytesBefore.get(route) ?? 0) }))
     .filter((entry) => entry.count > 0)
@@ -166,6 +232,7 @@ export async function captureRuntimeWindow(seconds: number, withProfile: boolean
     eventLoopUtilization: Math.round(elu.utilization * 1000) / 1000,
     requests,
     gun,
+    signalChannels,
     profile,
     ...(profileUnavailable ? { profileUnavailable } : {}),
   };

@@ -82,6 +82,16 @@ describe('Nearby v3 hub', () => {
     expect(hub.onlineUserIds(['user-a', 'user-b'], stale)).toEqual([]);
   });
 
+  it('vouches only for keys live in the asked scope, and answers keys only (OPEN-124)', () => {
+    const hub = new NearbyV3Hub(config(), NOW);
+    hub.ingest(card('a', SD), NOW);
+    hub.ingest(card('b', LA, NOW, 'place:cafe'), NOW);
+    expect(hub.alivePubs(['a', 'b', 'nobody'], 'nearby', NOW + 1)).toEqual(['a']);
+    expect(hub.alivePubs(['a', 'b'], 'place:cafe', NOW + 1)).toEqual(['b']);
+    // A lapsed lease (no heartbeat for two reissue periods) is no longer vouched for.
+    expect(hub.alivePubs(['a'], 'nearby', NOW + 2 * NEARBY_V3_DEFAULTS.cardReissueMs + 1)).toEqual([]);
+  });
+
   it('reports the whole local crowd separately from the global online total', () => {
     const hub = new NearbyV3Hub(config({ capacity: 3 }), NOW);
     for (let index = 0; index < 14; index += 1) hub.ingest(card(`sd-${index}`, SD), NOW);

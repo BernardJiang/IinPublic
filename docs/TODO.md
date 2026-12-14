@@ -20,9 +20,8 @@ Verify the packaged app, delivery, resource use and upgrades before the next clo
 
 - **Live and development versions.** The [live downloads API](https://iinpublic.com/api/downloads)
   reports 1.0.286, also the last recorded Play Alpha build. `origin/dev` matches `release-v1`
-  (`32974e1c`). `dev.codex` merged `origin/dev.claude` at `29ee97cf` in `e573f7d7`.
-  Development reports 1.0.352 (1000352). The Dec 10 phone soak predates daily tracks
-  and the latest changes to device erasure.
+  (`32974e1c`). `dev.codex` includes `origin/dev.claude` through `3f1622ed`.
+  Development reports 1.0.374 (1000374).
 - **Play testing.** The [tester log](guides/PLAY_CLOSED_TEST_TESTERS.md) last recorded 12 testers
   for 11 consecutive days on Dec 11. Dec 14 is an estimate for applying for production access.
   Check the Console and [owner checklist](OWNER-TODO.md#current-actions) before scheduling launch.
@@ -43,7 +42,10 @@ Verify the packaged app, delivery, resource use and upgrades before the next clo
   production protocol verification passed. Jest passed 4,258 unit tests with 12 skipped and
   exited cleanly. Webpack flagged bundle sizes. [Map checks](completed.md#track-privacy),
   [messaging and browser checks](completed.md#browser-shutdown) and both Firefox pairings passed.
-  The Dec 4 full run used a dirty tree. Full release and Android checks remain open.
+  The Dec 4 full run used a dirty tree. The Dec 6 phone-path run passed 35 cases.
+- **Maintenance priorities.** Measure idle cost under OPEN-124 after closing the unbounded
+  heap growth in OPEN-125. Continue D10 phone delivery, storage and reopen checks and
+  OPEN-121 performance work.
 
 ## Release plan
 
@@ -94,9 +96,9 @@ and precise locations out of shared logs.
   Re-establishing the peer link and exchanging another Talk after restart still needs verification.
   A short LAN measurement also missed a Talk sent after five minutes in the background.
   See the [Activity handoff results](completed.md#android-node-activity).
-- [ ] **Memory and idle cost (OPEN-125, OPEN-124).** Five phones survived 6.3 hours, but heap
-  grew from 58 to 73–85 MB. Repeat spec 39 after the same Talk load. Take two heap snapshots an
-  hour apart before teardown. Require no crashes and a stable post-GC trend after warm-up.
+- [ ] **Memory and idle cost (OPEN-124).** The OPEN-125 overnight check on 1.0.362 found a
+  stable heap. Repeat spec 39 after the same Talk load on the combined Android build.
+  Require no crashes and a stable post-GC trend after warm-up.
   Compare CPU and network bytes per 15 minutes with prior runs. Measure unplugged battery
   separately under OPEN-76 (three or more phones, six hours screen off and one hour active).
   Compare tracking off and on under the same conditions.
@@ -298,6 +300,38 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   elsewhere. A leaked-polling-loop theory was checked and was wrong. Next: find what moves the
   ~60 MB and burns the CPU on an idle phone (node profile, per-socket byte counts), then re-measure
   on the current build. Evidence: `docs/testing/android-transport-measurements.md`.
+  **2026-12-13, 1.0.362 (after the OPEN-125 fixes), 390-min idle, three phones:** M10 (screen on)
+  4,691 s CPU = 20 % of a core (1.0.351: 33 %), C10 (screen off) 2,526 s = 11 % (1.0.351: 28 %);
+  Wi-Fi ~250 MB in and 97–128 MB out per phone (1.0.351: ~2 GB each way over 9 h), mesh ~5 MB. Still
+  well above an idle target; the P30's CPU reading (~3 s) is wrong on Android 10. Next as above.
+  **2026-12-13, per thread (spec 39 now reads `/proc/<pid>/task/*/stat` over the idle window):**
+  the node was ~75 % of the app's CPU (M10/P30/C10 node 10.3/9.4/11.1 % of a core, WebView 2–5 %,
+  renderer 1.7–4.4 %), and its work was `p2p-signal` traffic: one idle pair sent 106 frames a minute
+  (11 offers, 10 answers, 7 restarts; runtime window `signalChannels`, debug log tail
+  `GET /api/debug/log-tail`). **Fixed (1.0.366):** a swap's link, closed by the swapper at 45 s,
+  was redialled by the receiver, still pinned 60 s by the swapper's knock; the empty attempt timed
+  out, counted as a failure and knocked back, pinning the swapper in turn, every ~56 s for good. A
+  link only the other person's knock holds is now let go when it ends (`onlyTheirKnockHolds`).
+  Also: the node read the network interfaces every 2 s with no network switch off. **10-min idle
+  after:** app 17.5/11.5/10.9 → 11.2/7.5/7.7 % of a core, node thread 8.1/5.5/5.5 → 4.3/3.2/3.6 %.
+  **Then (1.0.367):** (a) a hub no longer relays signalling reads to every phone; it answers them
+  from memory (`hub-signal-routing.ts`); (b) answering a swap counts as my own swap (four idle
+  phones, 30 min: 48 → 32 swaps); (c) the Nearby list and map are not redrawn for an unchanged
+  active-rooms view, fetched every 2 min instead of 20 s while hidden. **10-min idle:** app
+  9.4/6.2/5.8 % of a core (start of the day 17.5/11.5/10.9), node thread 2.6–4.2 %, renderer
+  1.5–2.6 %, ~7 signalling frames a minute per pair (was 59–106), Wi-Fi ~11 MB an hour.
+  **Then (2026-12-13, spec §3.7 "Spreading news and staying listed"):** online, the hub vouches for
+  who is listed (`POST /api/nearby/v3/alive` every 5 min; a vouched card outlives its signed
+  expiry), news travels as an outward rumour that stops at "known" answers, and swaps are a
+  10-minute repair; the offline-discovery check runs every 30 s while online. Model: four idle
+  phones 60 min → ≤ 26 swaps and no rumours; a newcomer among 24 reaches exactly the 8 who should
+  hold it with 18 rumours (5 one step past the edge, all "known"). **1.0.368, 10-min idle:** app
+  6.0/5.0/3.8 % of a core (1.0.367: 9.4/6.2/5.8), no signalling at all in the profiled minute,
+  Wi-Fi ~5 MB an hour. What is left is polling: mailbox 5/min, knocks 3/min, delegate-grants and
+  recovery 3–4/min, active-rooms and stats 3/min (screen on).
+  Left: phones linked over the LAN still pass each other's signalling reads (42 a minute, each a
+  disk read); each connect still opens a second, replaced attempt (one restart + extra offer);
+  an overnight idle run to confirm.
 
 - [ ] **OPEN-126 — Two phones on mobile data connect slowly or not at all (2026-12-09).** Since D10
   the node (werift) makes the links. native-app/29 with both P30 and PH-1 on AT&T data: first Talk
@@ -308,7 +342,7 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   Server option for the owner: widen coturn's relay range (49160–49223) and the firewall with it.
   Details: `tests/e2e/native-app/29-android-cellular-talk-exchange.md`.
 
-- [ ] **OPEN-125 — The phone node's heap grows without end (2026-12-09).** The C10's node died of
+- [x] **OPEN-125 — The phone node's heap grows without end (2026-12-09).** The C10's node died of
   `FatalProcessOutOfMemory` four times on the night of 2026-12-06 (21:39, 22:12, 23:11, 00:34;
   Android dropbox `data_app_native_crash`, `node::OOMErrorHandler`); crashes are bugs (node lifetime
   decision). Locally, two idle phone nodes grow 35 → 52 MB in 40 min and never level off. First
@@ -350,6 +384,15 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   Idle CPU on 1.0.339 (15 min, spec 39): C10 285 s, FRD 302 s, M10 343 s (1.0.312: 354, 341,
   563); P30 Wi-Fi traffic ~31/29 MB (was ~60 each way).
   `GET /api/debug/gun-memory` (loopback, non-production) counts Gun's records by shape.
+  (6) **1.0.359 (2026-12-12):** signal frame chains with no record piled up in Gun's `root.next`
+  (8 → 33 → 50 → 73 in snapshots; 65 of 109 chains bare, Gun objects 746 → 944): the sweep removed
+  the records but not the chains. `sweepEmptySignalChains` (`gun-signal-sweep.ts`, 98643513, 1.0.362)
+  forgets a frame chain that stays empty past the 240 s keep window. **Proof run 1.0.362,
+  2026-12-12 23:16 → 2026-12-13 05:32 (spec 39, 390-min idle; M10 screen on, C10 screen off; P30 and
+  C10 snapshotted every 30 min after GC, no crash):** heapUsed P30 55.7 → 60.3 MB in the first 2 h,
+  then 60.3 → 61.4 MB over 4 h; C10 54.5 → 58.8 MB, then flat (58.2 at the end). Gun's records and
+  chains return to the same floor at every quiet snapshot (P30 316/384, C10 288/359); Gun objects
+  +164 between quiet P30 snapshots 2 h apart (~5 KB). **Closed 2026-12-13**; the heap levels off.
 
 - [ ] **Architecture reliability follow-on (2026-11-29).** Implement and qualify the promoted
   baseline, durable recovery, internal delivery-state and selective boundary work in

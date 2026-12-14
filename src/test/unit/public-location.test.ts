@@ -77,4 +77,22 @@ describe('public location', () => {
     expect(publicLocationWithHysteresis(justOver, 'citywide', previous)?.precisionMeters).toBe(10_000);
     expect(publicLocationWithHysteresis(justOver, 'location-off', previous)).toBeNull();
   });
+
+  // OPEN-81 walk 2026-12-13: the P30's fixes alternated between ~20 m and ~600 m accuracy; each poor
+  // one moved it to a 10 km square centred 5 km west, so the people next to it fell outside its area.
+  it('keeps the finer square while a less accurate fix still agrees with it', () => {
+    const home = { latitude: 32.9186, longitude: -117.1782 };
+    const previous = snapPublicLocation(home, 1_000);
+    const fuzzy = { latitude: home.latitude + 0.002, longitude: home.longitude - 0.003, accuracy: 600 };
+    expect(publicLocationFor(fuzzy, 'neighborhood')?.precisionMeters).toBe(10_000);
+    expect(publicLocationWithHysteresis(fuzzy, 'neighborhood', previous)).toEqual(previous);
+
+    // A fuzzy fix that rules the square out (moved well beyond its uncertainty) switches.
+    const away = { latitude: home.latitude + 0.05, longitude: home.longitude, accuracy: 600 };
+    expect(metersBetween(away, previous)).toBeGreaterThan(5_000);
+    expect(publicLocationWithHysteresis(away, 'neighborhood', previous)).toEqual(publicLocationFor(away, 'neighborhood'));
+    // A coarser setting is never held back, and a fix without accuracy is taken as it is.
+    expect(publicLocationWithHysteresis(fuzzy, 'citywide', previous)?.precisionMeters).toBe(10_000);
+    expect(publicLocationWithHysteresis({ latitude: fuzzy.latitude, longitude: fuzzy.longitude }, 'neighborhood', previous)?.precisionMeters).toBe(1_000);
+  });
 });

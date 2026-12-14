@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { Bonjour, type Browser, type Service } from 'bonjour-service';
+import { addGunPeers } from '../../core/gun-peers';
 import { logger } from '../logger';
 
 const SERVICE_TYPE = 'iinpublic';
@@ -79,7 +80,7 @@ export class LanGunDiscovery {
     const url = `http://${address}:${port}${path}`;
     if (this.connectedUrls.has(url)) return;
     this.connectedUrls.add(url);
-    this.gun.opt({ peers: [url] });
+    addGunPeers(this.gun, [url]);
     logger.info({ peer: url, service: service.name }, 'LAN Gun peer discovered and added');
   }
 }

@@ -14,10 +14,12 @@ class FakeSocket {
   close(): void { /* no-op */ }
 }
 
-function fakeService() {
+function fakeService(remote = false) {
   const opt = jest.fn();
   const emit = jest.fn();
-  const self = { gun: { _: { opt: { peers: {} as Record<string, unknown> } }, opt }, pendingPeerProbes: new Set<string>(), emit };
+  // RemoteGun, the phone GUI's Gun, has no `_.opt.peers` to tell what it already has.
+  const gun = remote ? { opt } : { _: { opt: { peers: {} as Record<string, unknown> } }, opt };
+  const self = { gun, pendingPeerProbes: new Set<string>(), addedPeers: new Set<string>(), emit };
   const addPeer = (url: string, probe?: { attempts?: number; intervalMs?: number }) =>
     (WebGunService.prototype.addPeer as (this: unknown, url: string, probe?: unknown) => void).call(self, url, probe);
   return { self, opt, emit, addPeer };
@@ -61,5 +63,19 @@ describe('WebGunService.addPeer (OPEN-36 offline peers)', () => {
     expect(FakeSocket.urls).toHaveLength(2);
     // Never answered: still handed to Gun, but no "new peer" announcement.
     expect(emit).not.toHaveBeenCalled();
+  });
+
+  it('hands a peer to a RemoteGun once, however often discovery finds it again (OPEN-125)', async () => {
+    // Every repeat reached the node's gun.opt, which stacks a WebSocket server listener each time:
+    // 730 repeats took the P30's node to 730 MB.
+    const { opt, addPeer } = fakeService(true);
+    FakeSocket.outcomes = ['open', 'open', 'open'];
+    addPeer('http://192.168.10.34:8088/gun');
+    await jest.advanceTimersByTimeAsync(10);
+    addPeer('http://192.168.10.34:8088/gun');
+    addPeer('http://192.168.10.34:8088/gun');
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(opt).toHaveBeenCalledTimes(1);
+    expect(FakeSocket.urls).toHaveLength(1);
   });
 });

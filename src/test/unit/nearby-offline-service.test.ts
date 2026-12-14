@@ -69,7 +69,7 @@ afterEach(() => {
   liveServices.clear();
 });
 
-function setup(options: { hubReachable?: boolean; readiness?: Readiness; wifiDirectAllowed?: boolean; roomPeers?: { count: number; pubs: string[] } | null } = {}) {
+function setup(options: { hubReachable?: boolean; readiness?: Readiness; wifiDirectAllowed?: boolean; roomPeers?: { count: number; pubs: string[] } | null; tickMs?: number } = {}) {
   const events = new EventTarget();
   const native = new FakeNative();
   const { bridge, calls, advertised } = fakeBridge(options.readiness);
@@ -79,6 +79,7 @@ function setup(options: { hubReachable?: boolean; readiness?: Readiness; wifiDir
   const gaps: NearbyReadinessGap[] = [];
   let now = 1_000_000;
   let hubReachable = options.hubReachable ?? false;
+  let hubChecks = 0;
   let roomPeers = options.roomPeers;
   const service = new NearbyOfflineService({
     localPub: 'local-pub',
@@ -89,19 +90,20 @@ function setup(options: { hubReachable?: boolean; readiness?: Readiness; wifiDir
     localRelay: { start: async (address) => { relayStarts.push(address); return relayServer; }, stop: async () => undefined },
     addGunPeer: (url) => gunPeers.push(url),
     setLocalLinkIceServer: (server) => iceServers.push(server),
-    hubReachable: async () => hubReachable,
+    hubReachable: async () => { hubChecks += 1; return hubReachable; },
     requestPermission: () => native.requestPermission(),
     wifiDirectAllowed: options.wifiDirectAllowed ?? true,
     ...(options.roomPeers !== undefined ? { getRoomPeers: () => roomPeers ?? null } : {}),
     onReadinessGap: (gap) => gaps.push(gap),
     events,
     now: () => now,
-    tickMs: 60_000_000,
+    tickMs: options.tickMs ?? 60_000_000,
     random: () => 0,
   });
   liveServices.add(service);
   return {
     service, events, native, calls, advertised, gunPeers, iceServers, relayStarts, gaps,
+    hubChecks: () => hubChecks,
     setHub: (value: boolean) => { hubReachable = value; },
     setRoomPeers: (value: { count: number; pubs: string[] } | null) => { roomPeers = value; },
     advance: (ms: number) => { now += ms; },
@@ -116,6 +118,29 @@ function setup(options: { hubReachable?: boolean; readiness?: Readiness; wifiDir
 }
 
 describe('NearbyOfflineService', () => {
+  it('checks every 5 s offline but only every 30 s while the hub is reachable (OPEN-124)', async () => {
+    jest.useFakeTimers();
+    try {
+      const t = setup({ hubReachable: true, tickMs: 5_000 });
+      await t.service.start();
+      expect((t.service as any).lastDecision?.stage).toBe('online-peers');
+      // Count the checks the timer starts (each one reads the bridge and asks the node about the hub).
+      const internals = t.service as unknown as { tick: () => Promise<void>; lastTickAt: number; hubOnline: boolean };
+      let ticks = 0;
+      internals.tick = async () => { ticks += 1; internals.lastTickAt = (t.service as any).now(); };
+      const step = (n: number) => { for (let i = 0; i < n; i += 1) { t.advance(5_000); jest.advanceTimersByTime(5_000); } };
+      step(12);
+      expect(ticks).toBe(2); // 60 s online: every 30 s, not every 5 s
+      internals.hubOnline = false;
+      ticks = 0;
+      step(3);
+      expect(ticks).toBe(3); // offline: every 5 s
+      t.service.dispose();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('leaves a room group from an earlier room token so the current group can form', async () => {
     const t = setup();
     // The OS keeps a Wi-Fi Direct group after the app is killed or its data cleared.

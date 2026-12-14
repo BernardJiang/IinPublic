@@ -5,12 +5,15 @@ import {
   getActiveMatchCollectionSession,
   getLatestMatchCollectionSession,
   getMatchCollectionReviewPeople,
+  getMatchCollectionSession,
   summarizeMatchCollectionSession,
   listMatchCollectionSessions,
   MATCH_COLLECTION_STORE_KEY,
   recordMatchCollectionDelivery,
   recordMatchCollectionExchange,
   recordMatchCollectionExchangeForSession,
+  recordMatchCollectionOffer,
+  recordMatchCollectionTalkAuthored,
   startMatchCollectionSession,
   updateMatchCollectionPeerReview,
 } from '../../web/services/match-collection-session';
@@ -40,7 +43,6 @@ describe('match collection sessions', () => {
     }, new Date('2026-10-20T10:01:00Z'));
     endMatchCollectionSession(new Date('2026-10-20T10:30:00Z'));
 
-    expect(recordMatchCollectionExchange('bob', 'talk-a', 'match')).toBeNull();
     expect(recordMatchCollectionExchange('bob', 'talk-b', 'match', new Date('2026-10-20T11:00:00Z'))).toEqual({
       collectionSessionId: started.id,
       collectionLabel: 'Subway',
@@ -134,6 +136,54 @@ describe('match collection sessions', () => {
     )?.collectionSessionId).toBe(first.id);
     expect(summarizeMatchCollectionSession(first.id)).toMatchObject({ deliveries: 1, replies: 1, pending: 0, matches: 1 });
     expect(summarizeMatchCollectionSession(second.id)).toMatchObject({ deliveries: 1, replies: 1, pending: 0, mismatches: 1 });
+  });
+
+  // OPEN-81 walk, 2026-12-13: Tag Talks sent themselves on save, so the outing recorded no send to
+  // the people who got them; their replies and the late reply were dropped, and a phone that only
+  // received never appeared among the people reached.
+  it('keeps a Talk written during the outing and every reply to it, even with no recorded send', () => {
+    const walk = startMatchCollectionSession({ label: 'Walk', scopeId: 'nearby-v3' }, new Date('2026-12-13T12:53:00Z'));
+    expect(recordMatchCollectionTalkAuthored('tea')?.talkIds).toEqual(['tea']);
+    expect(recordMatchCollectionExchange('v3', 'tea', 'match', new Date('2026-12-13T13:24:00Z'))?.collectionSessionId).toBe(walk.id);
+    expect(recordMatchCollectionExchange('m10', 'tea', 'mismatch', new Date('2026-12-13T13:25:00Z'))?.collectionSessionId).toBe(walk.id);
+    expect(recordMatchCollectionExchange('v3', 'never-in-an-outing', 'match')).toBeNull();
+    expect(getActiveMatchCollectionSession()).toMatchObject({ talkIds: ['tea'], reachedPeerIds: ['v3', 'm10'] });
+    expect(summarizeMatchCollectionSession(walk.id)).toMatchObject({ reached: 2, deliveries: 2, replies: 2, pending: 0 });
+  });
+
+  it('counts a late reply to a Talk written just before the outing ended', () => {
+    const walk = startMatchCollectionSession({ label: 'Walk', scopeId: 'nearby-v3' }, new Date('2026-12-13T13:00:00Z'));
+    recordMatchCollectionTalkAuthored('cats');
+    endMatchCollectionSession(new Date('2026-12-13T13:59:28Z'));
+    expect(recordMatchCollectionTalkAuthored('after-the-end')).toBeNull();
+
+    expect(recordMatchCollectionExchange('v3', 'cats', 'match', new Date('2026-12-13T13:59:45Z'))?.collectionSessionId).toBe(walk.id);
+    expect(summarizeMatchCollectionSession(walk.id)).toMatchObject({ reached: 1, replies: 1, late: 1 });
+    // A native background reply naming the outing binds the same way.
+    expect(recordMatchCollectionExchangeForSession(walk.id, 'm10', 'cats', 'match')?.collectionSessionId).toBe(walk.id);
+    expect(recordMatchCollectionExchangeForSession(walk.id, 'm10', 'after-the-end', 'match')).toBeNull();
+  });
+
+  it('lists everyone a Talk was offered to, replied or not, in the outing of the send', () => {
+    const walk = startMatchCollectionSession({ label: 'Walk', scopeId: 'nearby-v3' }, new Date('2026-12-13T13:00:00Z'));
+    recordMatchCollectionTalkAuthored('dogs');
+    recordMatchCollectionOffer('c10', 'dogs');
+    recordMatchCollectionOffer('c10', 'dogs');
+    recordMatchCollectionOffer('v3', 'dogs');
+    expect(getMatchCollectionReviewPeople(walk.id).map((person) => [person.peerId, person.pending])).toEqual([['c10', 1], ['v3', 1]]);
+
+    // Sent after the outing ended, with none running: still that outing's Talk.
+    endMatchCollectionSession(new Date('2026-12-13T14:00:00Z'));
+    recordMatchCollectionOffer('m10', 'dogs');
+    expect(getMatchCollectionSession(walk.id)?.reachedPeerIds).toEqual(['c10', 'v3', 'm10']);
+    expect(recordMatchCollectionOffer('m10', 'unknown-talk')).toBeNull();
+
+    // A new outing is running: sending the old Talk again is an encounter of the new outing.
+    const train = startMatchCollectionSession({ label: 'Train', scopeId: 'nearby-v3' }, new Date('2026-12-14T08:00:00Z'));
+    recordMatchCollectionOffer('stranger', 'dogs');
+    expect(getMatchCollectionSession(train.id)).toMatchObject({ talkIds: ['dogs'], reachedPeerIds: ['stranger'] });
+    expect(recordMatchCollectionExchange('stranger', 'dogs', 'match')?.collectionSessionId).toBe(train.id);
+    expect(recordMatchCollectionExchange('v3', 'dogs', 'match')?.collectionSessionId).toBe(walk.id);
   });
 
   it('ends an earlier active outing when a new one starts and ignores corrupt storage', () => {

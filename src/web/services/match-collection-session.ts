@@ -504,6 +504,66 @@ function distanceMeters(
 }
 
 /** Preserve an outcome in its original outing, even if that outing has since ended. */
+/**
+ * The outing a Talk belongs to: the newest one that holds it. A Talk stays with the outing it was
+ * written or first sent in, so a delivery or reply that comes after that outing ended still counts
+ * there (late), and an outing that never recorded a send still knows its own Talks.
+ */
+function sessionHoldingTalk(store: MatchCollectionStore, talkId: string): MatchCollectionSession | undefined {
+  return [...store.sessions].reverse().find((session) => session.talkIds.includes(talkId));
+}
+
+/** Record that this person was sent this Talk in this outing (once per pair), and that they were reached. */
+function linkPair(store: MatchCollectionStore, session: MatchCollectionSession, peerId: string, talkId: string, now: Date): MatchCollectionSession {
+  if (!store.associations.some((row) => row.sessionId === session.id && row.peerId === peerId && row.talkId === talkId)) {
+    store.associations = [...store.associations, { sessionId: session.id, peerId, talkId, sentAt: now.toISOString() }];
+  }
+  const next: MatchCollectionSession = {
+    ...session,
+    talkIds: session.talkIds.includes(talkId) ? session.talkIds : [...session.talkIds, talkId],
+    reachedPeerIds: session.reachedPeerIds.includes(peerId) ? session.reachedPeerIds : [...session.reachedPeerIds, peerId],
+  };
+  store.sessions = store.sessions.map((candidate) => candidate.id === session.id ? next : candidate);
+  return next;
+}
+
+/**
+ * A Talk I just wrote joins the active outing, before any delivery: a Tag Talk sends itself on save
+ * (OPEN-81 walk 2026-12-13: Talks written during an outing were missing from it).
+ */
+export function recordMatchCollectionTalkAuthored(talkIdInput: string): MatchCollectionSession | null {
+  const talkId = clean(talkIdInput);
+  if (!talkId) return null;
+  const store = readStore();
+  const session = store.sessions.find((candidate) => candidate.id === store.activeSessionId && !candidate.endedAt);
+  if (!session) return null;
+  if (session.talkIds.includes(talkId)) return session;
+  const next = { ...session, talkIds: [...session.talkIds, talkId] };
+  store.sessions = store.sessions.map((candidate) => candidate.id === session.id ? next : candidate);
+  writeStore(store);
+  return next;
+}
+
+/**
+ * The transport offered this Talk to this person (sent over a link, or queued in their log until one
+ * opens). Every Talk delivery passes here, whatever started it — save, catch-up, retry — so this is
+ * what fills an outing's reached people. A send during an outing is that outing's encounter; a send
+ * after the outing that wrote the Talk ended (no outing active now) still belongs to it.
+ * Not a receipt: the person may still be out of range.
+ */
+export function recordMatchCollectionOffer(peerIdInput: string, talkIdInput: string, now: Date = new Date()): MatchCollectionSession | null {
+  const peerId = clean(peerIdInput);
+  const talkId = clean(talkIdInput);
+  if (!peerId || !talkId) return null;
+  const store = readStore();
+  const session = store.sessions.find((candidate) => candidate.id === store.activeSessionId && !candidate.endedAt)
+    ?? sessionHoldingTalk(store, talkId);
+  if (!session) return null;
+  const next = linkPair(store, session, peerId, talkId, now);
+  writeStore(store);
+  return next;
+}
+
 export function recordMatchCollectionExchange(
   peerIdInput: string,
   talkIdInput: string,
@@ -515,8 +575,13 @@ export function recordMatchCollectionExchange(
   if (!peerId || !talkId) return null;
   const store = readStore();
   const association = [...store.associations].reverse().find((row) => row.peerId === peerId && row.talkId === talkId);
-  if (!association) return null;
-  return appendMatchCollectionExchange(store, association.sessionId, peerId, talkId, outcome, now);
+  if (association) return appendMatchCollectionExchange(store, association.sessionId, peerId, talkId, outcome, now);
+  // A reply proves they got the Talk, even when no send to them was recorded (a forward, or a send
+  // from before this fix): it belongs to the Talk's outing.
+  const session = sessionHoldingTalk(store, talkId);
+  if (!session) return null;
+  linkPair(store, session, peerId, talkId, now);
+  return appendMatchCollectionExchange(store, session.id, peerId, talkId, outcome, now);
 }
 
 /** Bind a delayed native/background reply to the outing captured when it was authored. */
@@ -535,7 +600,11 @@ export function recordMatchCollectionExchangeForSession(
   const associated = store.associations.some((row) => (
     row.sessionId === sessionId && row.peerId === peerId && row.talkId === talkId
   ));
-  if (!associated) return null;
+  if (!associated) {
+    const session = store.sessions.find((candidate) => candidate.id === sessionId);
+    if (!session?.talkIds.includes(talkId)) return null;
+    linkPair(store, session, peerId, talkId, now);
+  }
   return appendMatchCollectionExchange(store, sessionId, peerId, talkId, outcome, now);
 }
 

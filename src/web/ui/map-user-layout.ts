@@ -1,4 +1,4 @@
-import type { MapPresenceDot } from '../../shared/map-dots';
+import type { MapPresenceDot, MapSquareCount } from '../../shared/map-dots';
 import { publicLocationBounds, publicLocationContains, type PublicLocation } from '../../shared/public-location';
 
 export type MapPoint = { latitude: number; longitude: number };
@@ -32,7 +32,25 @@ type Viewport = {
 
 /** Residents see their own fix; Travelers see the shared public/Place center. */
 export function selfMapPosition(source: Pick<UserLayoutSource, 'selfPoint' | 'selfGpsPoint' | 'selfTraveler'>, place?: MapPoint): MapPoint | undefined {
-  return (!source.selfTraveler ? source.selfGpsPoint : undefined) ?? place ?? source.selfPoint;
+  const gps = !source.selfTraveler ? source.selfGpsPoint : undefined;
+  if (gps && !place && source.selfPoint) return insideMyBox(source.selfPoint, gps);
+  return gps ?? place ?? source.selfPoint;
+}
+
+/**
+ * My fix, kept inside my public box. The box is held near its edges so it does not flip (hysteresis),
+ * and a rough fix (±2 km, no GPS) can then sit just past the edge: the C10 drew itself 600 m outside
+ * its own 10 km box (OPEN-81 walk 2026-12-13). Within the fix's uncertainty, so show it just inside.
+ */
+function insideMyBox(box: PublicLocation, point: MapPoint): MapPoint {
+  const bounds = publicLocationBounds(box);
+  if (point.latitude >= bounds.south && point.latitude <= bounds.north
+    && point.longitude >= bounds.west && point.longitude <= bounds.east) return point;
+  const insetLat = (bounds.north - bounds.south) * 0.04;
+  const insetLng = (bounds.east - bounds.west) * 0.04;
+  const latitude = Math.min(bounds.north - insetLat, Math.max(bounds.south + insetLat, point.latitude));
+  const longitude = Math.min(bounds.east - insetLng, Math.max(bounds.west + insetLng, point.longitude));
+  return { latitude, longitude };
 }
 
 /** Users sharing one public point and one colour become a single dot with a count. */
@@ -68,6 +86,20 @@ export function groupUserDots(source: UserLayoutSource, dots: ReadonlyArray<MapP
 }
 
 /**
+ * In my area: their point is inside my square, or they publish a coarser square that holds mine.
+ * A phone with only a rough fix (no GPS: ±2 km) publishes a 10 km square; its centre can be 5 km off,
+ * so drawing it there put two phones on the same desk far outside my box (OPEN-81 walk 2026-12-13).
+ */
+function sameSquare(a: PublicLocation, b: PublicLocation): boolean {
+  return a.latitude === b.latitude && a.longitude === b.longitude && a.precisionMeters === b.precisionMeters;
+}
+
+function sharesMyArea(self: PublicLocation, dot: PublicLocation): boolean {
+  if (publicLocationContains(self, dot)) return true;
+  return dot.precisionMeters > self.precisionMeters && publicLocationContains(dot, self);
+}
+
+/**
  * Separate people in my public cell, or in my current Place. No offset is ever published.
  * GPS uses the actual public grid bounds. A Place has no geographic extent: its dashed box
  * is a 144 px arrangement around the shared pin, shown from street zoom onwards.
@@ -77,6 +109,8 @@ export function layoutMapUsers(
   dots: ReadonlyArray<MapPresenceDot>,
   viewport: Viewport,
   place?: MapPoint & { memberCount?: number },
+  /** The hub's exact headcount per published square: dots stop at its cap, these do not. */
+  squares?: ReadonlyArray<MapSquareCount>,
 ): { groups: UserDotGroup[]; boundary: Coordinate[] } {
   const center = place ?? source.selfPoint;
   if (!center) return { groups: groupUserDots(source, dots), boundary: [] };
@@ -93,7 +127,9 @@ export function layoutMapUsers(
   const local: MapPresenceDot[] = [];
   const elsewhere: MapPresenceDot[] = [];
   for (const dot of unique.values()) {
-    const belongs = place ? source.roomMemberIds.has(dot.userId) : publicLocationContains(source.selfPoint!, dot);
+    // The box holds exactly my "N nearby" (owner 2026-12-13), wherever their own square is, plus
+    // anyone else in my area; other people stay at their own point, in their own colour.
+    const belongs = source.roomMemberIds.has(dot.userId) || (!place && sharesMyArea(source.selfPoint!, dot));
     (belongs ? local : elsewhere).push(dot);
   }
   // Give matched people individual, directly tappable markers before the overflow summary.
@@ -101,6 +137,7 @@ export function layoutMapUsers(
     || (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0));
   const groups = groupUserDots({ ...source, selfPoint: { ...center, precisionMeters: source.selfPoint?.precisionMeters ?? 400 } }, elsewhere);
   const self = groups.pop()!;
+  if (!place && self.displayPoint) self.displayPoint = insideMyBox(source.selfPoint!, self.displayPoint);
   let corners: Coordinate[];
   if (place) {
     const pixel = viewport.project([place.longitude, place.latitude]);
@@ -135,11 +172,20 @@ export function layoutMapUsers(
     }
   }
   const unlisted = place ? Math.max(0, (place.memberCount ?? 0) - 1 - local.length) : 0;
+  // Everyone else in my area stands on my box in yellow, also past the hub's dot cap (10,000 in an
+  // arena, 498 of them nearby: the other 9,500 are counted here; owner 2026-12-13).
+  const uncountedHere = !place && squares ? (() => {
+    const here = squares.filter((square) => sharesMyArea(source.selfPoint!, square));
+    const total = here.reduce((sum, square) => sum + square.count, 0);
+    const drawn = local.filter((dot) => here.some((square) => sameSquare(square, dot))).length;
+    const me = here.some((square) => sameSquare(square, source.selfPoint!)) ? 1 : 0;
+    return Math.max(0, total - me - drawn);
+  })() : 0;
   const byKind = (['room', 'other'] as const).map((kind) => ({
     kind,
     dots: local.filter((dot) => (source.roomMemberIds.has(dot.userId) || source.isCandidate?.(dot) === true) === (kind === 'room')),
     slots: 1,
-    unlisted: kind === 'room' ? unlisted : 0,
+    unlisted: kind === 'room' ? unlisted : uncountedHere,
   })).filter((bucket) => bucket.dots.length > 0 || bucket.unlisted > 0);
   // Reserve a summary for each colour; spend the remaining bounded slots on individual people.
   let available = slots.length - byKind.length;

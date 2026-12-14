@@ -6,8 +6,8 @@ import {
   chatroomsToGeoJson,
   type ChatroomMapFeatureProperties,
 } from '../../shared/chatroom-map-geojson';
-import type { MapBounds, MapDensityCell, MapPresenceDot } from '../../shared/map-dots';
-import type { PublicLocation } from '../../shared/public-location';
+import type { MapBounds, MapDensityCell, MapPresenceDot, MapSquareCount } from '../../shared/map-dots';
+import { publicLocationBounds, type PublicLocation } from '../../shared/public-location';
 import {
   getChatroomMapLocation,
   type ChatroomMapLocation,
@@ -15,6 +15,7 @@ import {
 import { MapBroadcastEffects, type MapBroadcastEvent, type MapEffectAnchors } from './map-broadcast-effects';
 import { MapTalkConnections, type MapTalkConnection } from './map-talk-connections';
 import { layoutMapUsers, selfMapPosition, type UserDotGroup } from './map-user-layout';
+import { memberCardElement, type RoomMemberCardSource } from './map-member-card';
 import { hideTransientMapHint, showTransientMapHint } from './transient-map-hint';
 import { loadMapLibre } from './maplibre-loader';
 import { DailyTrackMapLayer, type MapDailyTrackSource } from './daily-track-map-layer';
@@ -56,40 +57,7 @@ type ChatroomMapOptions = {
   broadcastEvents?: readonly MapBroadcastEvent[]; dailyTrack?: MapDailyTrackSource;
 };
 
-/** Brief profile shown on the map for a member of my room. */
-export type RoomMemberSummary = {
-  stageName: string;
-  online: boolean;
-  matched: boolean;
-  traveler: boolean;
-};
-
-export type RoomMemberProfile = {
-  headshot?: string | null;
-  languages: string[];
-  /** Public profile lines ("Q: A"), already filtered to what any viewer may see. */
-  highlights: string[];
-};
-
-export type RoomMemberCardSource = {
-  describe: (userId: string) => RoomMemberSummary;
-  loadProfile?: (userId: string) => Promise<RoomMemberProfile | null>;
-  message: (userId: string, stageName: string) => void;
-  contact?: (userId: string, stageName: string) => void;
-  matchText?: (count: number) => string;
-  navigation?: {
-    me: () => void;
-    talks: (userId: string, stageName: string) => void;
-    meText: string;
-    relationshipText: string;
-    talksText: string;
-    travelText: string;
-    countText: (count: number) => string;
-    withText: (name: string) => string;
-  };
-  profile: (userId: string, stageName: string) => void;
-  text: { message: string; profile: string; online: string; away: string; matched: string; traveler: string };
-};
+export type { RoomMemberCardSource, RoomMemberProfile, RoomMemberSummary } from './map-member-card';
 
 /** Published points and viewport loader, plus an optional device-only fix for my own marker. */
 export type MapUserDotSource = {
@@ -104,7 +72,7 @@ export type MapUserDotSource = {
    * people on it. Everyone else in view is yellow.
    */
   isCandidate?: (dot: MapPresenceDot) => boolean;
-  load: (bounds: MapBounds) => Promise<{ dots: MapPresenceDot[]; density: MapDensityCell[] }>;
+  load: (bounds: MapBounds) => Promise<{ dots: MapPresenceDot[]; density: MapDensityCell[]; squares?: MapSquareCount[] }>;
 };
 
 type MapUserDotTextKey =
@@ -153,7 +121,7 @@ export type MapUserDots = {
   talkIdsByPeer?: ReadonlyMap<string, readonly string[]>;
   roomTravelerIds?: ReadonlySet<string>;
   isCandidate?: (dot: MapPresenceDot) => boolean;
-  load: (bounds: MapBounds) => Promise<{ dots: MapPresenceDot[]; density: MapDensityCell[] }>;
+  load: (bounds: MapBounds) => Promise<{ dots: MapPresenceDot[]; density: MapDensityCell[]; squares?: MapSquareCount[] }>;
   selfText: string;
   roomText: (count: number) => string;
   otherText: (count: number) => string;
@@ -177,11 +145,19 @@ type MapState = {
   userDotTimer?: ReturnType<typeof setTimeout> | undefined;
   userDotRequest: number;
   /** Last dot query, reused for the same view for USER_DOT_REUSE_MS (the list re-renders often). */
-  userDotCache?: { key: string; at: number; dots: MapPresenceDot[]; density: MapDensityCell[] };
+  userDotCache?: { key: string; at: number; dots: MapPresenceDot[]; density: MapDensityCell[]; squares?: MapSquareCount[] };
   /** The room has no place of its own and my position was not known yet when it was focused. */
   awaitingSelfCenter: boolean;
   /** Nearby was focused before my list had anyone: fit to the list once it does. */
   awaitingListFit?: boolean;
+  /** Where I was when the view was last fitted or centred on me ([lng, lat]). */
+  framedSelf?: [number, number] | undefined;
+  /** My list's points when the view was last fitted to it. */
+  framedList?: string | undefined;
+  /** The user panned or zoomed by hand since the last fit: the view no longer refits on its own. */
+  movedByHand?: boolean;
+  /** My public cell when the view was last fitted: entering another cell refits it. */
+  framedCell?: string | undefined;
   /** Zoom that fits my current room; "center on me" returns to it. */
   roomZoom?: number | undefined;
   /**
@@ -269,108 +245,13 @@ function showRoomMemberCard(maplibre: MapLibre, state: MapState, group: UserDotG
   if (!source) return;
   state.awaitingListFit = false;
   clearSelection(state);
-  const card = document.createElement('div');
-  card.className = 'chatroom-map-tile-card chatroom-map-member-card';
-  card.setAttribute('data-testid', 'map-member-card');
-  card.addEventListener('click', (event) => event.stopPropagation());
-  card.addEventListener('dblclick', (event) => { event.preventDefault(); event.stopPropagation(); });
-  for (const userId of group.userIds) {
-    const summary = source.describe(userId);
-    const row = document.createElement('div');
-    row.className = 'chatroom-map-member';
-    row.setAttribute('data-testid', 'map-member');
-    row.dataset.userId = userId;
-    const avatar = document.createElement('div');
-    avatar.className = 'chatroom-map-member-avatar';
-    avatar.textContent = summary.stageName.charAt(0).toUpperCase();
-    const info = document.createElement('div');
-    info.className = 'chatroom-map-member-info';
-    const matchCount = state.options.userDots?.matchCounts?.get(userId) ?? 0;
-    const name = document.createElement(matchCount && source.contact ? 'button' : 'strong');
-    name.textContent = matchCount ? `${summary.stageName} · ♥ ${matchCount}` : summary.stageName;
-    if (name instanceof HTMLButtonElement) {
-      name.type = 'button';
-      name.className = 'chatroom-map-member-contact';
-      name.addEventListener('click', () => { clearSelection(state); source.contact?.(userId, summary.stageName); });
-    }
-    const status = document.createElement('span');
-    status.className = 'chatroom-map-member-status';
-    status.textContent = [
-      summary.online ? source.text.online : source.text.away,
-      summary.matched ? source.text.matched : '',
-      summary.traveler ? `✈ ${source.text.traveler}` : '',
-    ].filter(Boolean).join(' · ');
-    const details = document.createElement('div');
-    details.className = 'chatroom-map-member-details';
-    details.setAttribute('data-testid', 'map-member-details');
-    info.append(name, status, details);
-    const actions = document.createElement('div');
-    actions.className = 'chatroom-map-member-actions';
-    const message = document.createElement('button');
-    message.type = 'button';
-    message.className = 'chatroom-map-tile-enter';
-    message.setAttribute('data-testid', 'map-member-message');
-    message.textContent = `💬 ${source.text.message}`;
-    message.addEventListener('click', (event) => {
-      event.stopPropagation();
-      clearSelection(state);
-      source.message(userId, summary.stageName);
-    });
-    const profile = document.createElement('button');
-    profile.type = 'button';
-    profile.className = 'chatroom-map-member-profile';
-    profile.setAttribute('data-testid', 'map-member-profile');
-    profile.textContent = `👤 ${source.navigation?.relationshipText ?? source.text.profile}`;
-    profile.addEventListener('click', (event) => {
-      event.stopPropagation();
-      clearSelection(state);
-      source.profile(userId, summary.stageName);
-    });
-    actions.append(message, profile);
-    if (source.navigation) {
-      const talks = document.createElement('button');
-      talks.type = 'button';
-      talks.className = 'chatroom-map-member-profile';
-      talks.dataset.testid = 'map-member-talks';
-      talks.textContent = source.navigation.talksText;
-      talks.addEventListener('click', () => {
-        clearSelection(state);
-        state.awaitingListFit = false;
-        source.navigation!.talks(userId, summary.stageName);
-      });
-      actions.appendChild(talks);
-      if (group.kind === 'other' && state.options.selectNearbyPoint) {
-        const travel = document.createElement('button');
-        travel.type = 'button';
-        travel.className = 'chatroom-map-member-profile';
-        travel.dataset.testid = 'map-member-travel';
-        travel.textContent = source.navigation.travelText;
-        travel.addEventListener('click', () => handleMapTap(maplibre, state, group.latitude, group.longitude));
-        actions.appendChild(travel);
-      }
-    }
-    row.append(avatar, info, actions);
-    card.appendChild(row);
-    void source.loadProfile?.(userId).then((loaded) => {
-      if (!loaded || !row.isConnected) return;
-      if (loaded.headshot) {
-        const image = document.createElement('img');
-        image.src = loaded.headshot;
-        image.alt = '';
-        avatar.textContent = '';
-        avatar.appendChild(image);
-      }
-      const lines = [
-        loaded.languages.length ? `🗣 ${loaded.languages.join(', ')}` : '',
-        ...loaded.highlights.slice(0, 3),
-      ].filter(Boolean);
-      for (const line of lines) {
-        const item = document.createElement('span');
-        item.textContent = line;
-        details.appendChild(item);
-      }
-    }).catch(() => undefined);
-  }
+  const card = memberCardElement(source, group.userIds, {
+    matchCount: (userId) => state.options.userDots?.matchCounts?.get(userId) ?? 0,
+    close: () => clearSelection(state),
+    stopFit: () => { state.awaitingListFit = false; },
+    ...(group.kind === 'other' && state.options.selectNearbyPoint
+      ? { travel: () => handleMapTap(maplibre, state, group.latitude, group.longitude) } : {}),
+  });
   state.selectionMarker = new maplibre.Marker({ element: card, anchor: 'bottom', offset: [0, -14] })
     .setLngLat([group.displayPoint?.longitude ?? group.longitude, group.displayPoint?.latitude ?? group.latitude])
     .addTo(state.map);
@@ -618,15 +499,34 @@ function fitToList(state: MapState): boolean {
   if (points.length === 0) return false;
   const self = dots ? selfMapPosition(dots) : undefined;
   if (self) points.push(self);
-  const lats = points.map((point) => point.latitude);
-  const lngs = points.map((point) => point.longitude);
-  const [south, north, west, east] = [Math.min(...lats), Math.max(...lats), Math.min(...lngs), Math.max(...lngs)];
+  const centre = self ?? points[0]!;
   state.options.container.dataset.mapFitPoints = String(points.length);
+  state.framedList = listSignature(state);
+  state.framedSelf = self ? [self.longitude, self.latitude] : state.framedSelf;
+  state.framedCell = cellKey(state);
   delete state.options.container.dataset.mapWorldView;
-  if (south === north && west === east) {
-    state.map.jumpTo({ center: [west, south], zoom: SELF_ZOOM });
+  const cell = dots?.selfPoint ? publicLocationBounds(dots.selfPoint) : undefined;
+  if (cell && self) {
+    // The ideal view (owner 2026-12-12): me at the centre and my public cell's box about 2/3 of the
+    // screen, so the people in my cell stand on its edges and anyone just outside it shows in the
+    // margin. If I am near an edge of my cell, zoom out until the whole box fits around me.
+    const { width, height } = state.map.getContainer().getBoundingClientRect();
+    const side = Math.min(width, height);
+    const asCell = state.map.cameraForBounds([[cell.west, cell.south], [cell.east, cell.north]], { padding: Math.max(8, side / 6) });
+    const dLat = Math.max(Math.abs(cell.north - centre.latitude), Math.abs(centre.latitude - cell.south));
+    const dLng = Math.max(Math.abs(cell.east - centre.longitude), Math.abs(centre.longitude - cell.west));
+    const aroundMe = state.map.cameraForBounds(
+      [[centre.longitude - dLng, centre.latitude - dLat], [centre.longitude + dLng, centre.latitude + dLat]],
+      { padding: Math.max(8, side / 20) },
+    );
+    const zoom = Math.min(asCell?.zoom ?? SELF_ZOOM, aroundMe?.zoom ?? SELF_ZOOM, 17);
+    state.map.jumpTo({ center: [centre.longitude, centre.latitude], zoom });
   } else {
-    state.map.fitBounds([[west, south], [east, north]], { padding: 48, maxZoom: 14, duration: 0 });
+    // No public cell (a Traveler's chosen point is one): the smallest view around me holding my list.
+    const dLat = Math.max(...points.map((point) => Math.abs(point.latitude - centre.latitude)));
+    const dLng = Math.max(...points.map((point) => Math.abs(point.longitude - centre.longitude)));
+    if (dLat === 0 && dLng === 0) state.map.jumpTo({ center: [centre.longitude, centre.latitude], zoom: SELF_ZOOM });
+    else state.map.fitBounds([[centre.longitude - dLng, centre.latitude - dLat], [centre.longitude + dLng, centre.latitude + dLat]], { padding: 48, maxZoom: 16, duration: 0 });
   }
   state.roomZoom = state.map.getZoom();
   return true;
@@ -645,15 +545,56 @@ function selfCenter(state: MapState): [number, number] | undefined {
   return self ? [self.longitude, self.latitude] : undefined;
 }
 
+function listSignature(state: MapState): string {
+  return JSON.stringify((state.options.userDots?.listPoints?.() ?? []).map((point) => [point.latitude.toFixed(4), point.longitude.toFixed(4)]).sort());
+}
+
+/** The "center on me" button: back to the default view (in Nearby: me at the centre, my whole cell). */
 function centerOnSelf(state: MapState): void {
   const center = selfCenter(state);
   if (!center) return;
+  state.movedByHand = false;
+  if (isNearbyRoomId(state.options.currentChatroom) && fitToList(state)) return;
   state.map.easeTo({ center, zoom: state.roomZoom ?? state.map.getZoom() });
+}
+
+/** A move this far takes me out of my public cell: GPS jitter stays well under it. */
+const REFRAME_AFTER_MOVE_METERS = 1_000;
+
+function cellKey(state: MapState): string | undefined {
+  const cell = state.options.userDots?.selfPoint;
+  return cell ? `${cell.latitude},${cell.longitude},${cell.precisionMeters}` : undefined;
+}
+
+function metersBetween(a: [number, number], b: [number, number]): number {
+  const dLat = b[1] - a[1];
+  const dLng = (b[0] - a[0]) * Math.cos(((a[1] + b[1]) / 2) * Math.PI / 180);
+  return Math.hypot(dLat, dLng) * 111_320;
 }
 
 function focusCurrentRoom(state: MapState): void {
   const focusKey = state.options.currentChatroom;
   if (focusKey === state.focusedChatroom) {
+    // I moved out of my cell (a new fix, a location refresh): the view follows once, to me and my
+    // list again. Before, the star and box moved and the camera stayed where I had been, so both
+    // were off screen (three phones moved by spec 39, 2026-12-12).
+    // Once the user has moved the map by hand it stays where they put it (owner 2026-12-12); the
+    // "center on me" button brings the default view back.
+    // On the move (a car, a train): every new cell refits the view, so I stay at the centre with my
+    // whole new box on the screen (owner 2026-12-12).
+    const now = selfCenter(state);
+    const newCell = state.framedCell !== undefined && cellKey(state) !== undefined && cellKey(state) !== state.framedCell;
+    if (now && !state.movedByHand && state.framedSelf && (newCell || metersBetween(state.framedSelf, now) > REFRAME_AFTER_MOVE_METERS)) {
+      state.framedSelf = now;
+      if (isNearbyRoomId(focusKey) && fitToList(state)) { state.awaitingListFit = false; return; }
+      state.map.jumpTo({ center: now, zoom: state.roomZoom ?? SELF_ZOOM });
+      return;
+    }
+    // My list changed (someone arrived, left, or moved): refit, unless the user has moved the map.
+    if (isNearbyRoomId(focusKey) && !state.movedByHand && state.framedList !== undefined && listSignature(state) !== state.framedList && fitToList(state)) {
+      state.awaitingListFit = false;
+      return;
+    }
     if (state.awaitingListFit && fitToList(state)) {
       state.awaitingListFit = false;
       state.awaitingSelfCenter = false;
@@ -663,11 +604,13 @@ function focusCurrentRoom(state: MapState): void {
     const self = state.awaitingSelfCenter ? selfCenter(state) : undefined;
     if (self) {
       state.awaitingSelfCenter = false;
+      state.framedSelf = self;
       state.map.jumpTo({ center: self, zoom: state.roomZoom ?? SELF_ZOOM });
     }
     return;
   }
   state.focusedChatroom = focusKey;
+  state.movedByHand = false;
   const currentRoom = state.options.rooms.find((room) => room.id === state.options.currentChatroom);
   const focus = currentRoom ? roomLocation(currentRoom, state.options.rooms) : undefined;
   // A Place shows its pin; Nearby fits itself to me and my list (§3.7); Contacts only shows my
@@ -681,8 +624,9 @@ function focusCurrentRoom(state: MapState): void {
   // Nearby, no one else on my list: the world with my dot, until someone arrives (owner 2026-11-19).
   if (nearby) state.options.container.dataset.mapWorldView = 'true';
   state.awaitingSelfCenter = !focus && !self && !nearby;
+  state.framedSelf = focus ? undefined : self;
   state.map.jumpTo({
-    center: focus ? [focus.longitude, focus.latitude] : nearby ? [self?.[0] ?? 0, 20] : self ?? [0, 20],
+    center: focus ? [focus.longitude, focus.latitude] : self ?? [0, 20],
     zoom: nearby ? WORLD_ZOOM : focus || self ? state.roomZoom : zoomForRoom(currentRoom),
   });
 }
@@ -792,6 +736,9 @@ function createMap(maplibre: MapLibre, options: ChatroomMapOptions): MapState {
     map.on('idle', refreshMarkers);
     map.on('moveend', refreshMarkers);
     map.on('moveend', () => scheduleUserDots(maplibre, state));
+    map.on('moveend', () => { state.options.container.dataset.mapZoom = map.getZoom().toFixed(2); });
+    // A pan, pinch or zoom button by the user (fits and jumps carry no originalEvent).
+    map.on('movestart', (event: { originalEvent?: unknown }) => { if (event.originalEvent) state.movedByHand = true; });
     map.on('resize', () => scheduleUserDots(maplibre, state));
     map.addSource(USER_REGION_SOURCE_ID, { type: 'geojson', data: regionGeoJson([]) });
     map.addLayer({
@@ -809,7 +756,8 @@ function createMap(maplibre: MapLibre, options: ChatroomMapOptions): MapState {
       type: 'heatmap',
       source: USER_DENSITY_SOURCE_ID,
       paint: {
-        'heatmap-weight': ['interpolate', ['linear'], ['get', 'count'], 1, 0.5, 10, 0.9, 100, 1],
+        // A coarse square's people are spread over its cells (hub), so a cell can hold a fraction.
+        'heatmap-weight': ['interpolate', ['linear'], ['get', 'count'], 0, 0, 1, 0.5, 10, 0.9, 100, 1],
         'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 0, 1.5, 10, 2.5, 14, 3],
         'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 0, 26, 8, 36, 14, 46],
         'heatmap-opacity': 0.75,
@@ -1063,6 +1011,7 @@ async function refreshUserDots(maplibre: MapLibre, state: MapState): Promise<voi
   const view = state.map.getBounds();
   let dots: MapPresenceDot[] = [];
   let density: MapDensityCell[] = [];
+  let squares: MapSquareCount[] | undefined;
   const bounds = {
     west: Math.max(-180, view.getWest()),
     south: Math.max(-90, view.getSouth()),
@@ -1073,11 +1022,11 @@ async function refreshUserDots(maplibre: MapLibre, state: MapState): Promise<voi
   const cached = state.userDotCache;
   if (cached && cached.key === key && Date.now() - cached.at < USER_DOT_REUSE_MS) {
     // Same view, recent answer: redraw with the current roster without asking the hub again.
-    ({ dots, density } = cached);
+    ({ dots, density, squares } = cached);
   } else {
     try {
-      ({ dots, density } = await source.load(bounds));
-      state.userDotCache = { key, at: Date.now(), dots, density };
+      ({ dots, density, squares } = await source.load(bounds));
+      state.userDotCache = { key, at: Date.now(), dots, density, ...(squares ? { squares } : {}) };
     } catch {
       dots = [];
       density = [];
@@ -1089,7 +1038,7 @@ async function refreshUserDots(maplibre: MapLibre, state: MapState): Promise<voi
     zoom: state.map.getZoom(),
     project: (point) => state.map.project(point),
     unproject: (point) => state.map.unproject(point),
-  }, currentPlaceLocation(state));
+  }, currentPlaceLocation(state), squares);
   const groups = laidOut.filter((group) => showStrangers || group.kind !== 'other' || group.displayPoint);
   state.userDotGroups = groups;
   syncTalkConnections(state);

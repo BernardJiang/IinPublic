@@ -349,6 +349,45 @@ describe('PeerMeshService', () => {
     (service as any).leaveRoom?.();
   });
 
+  it('does not reopen or knock back a link that only the other person knocked for (OPEN-124 redial loop)', async () => {
+    // Three idle phones: a swap's link closed on the swapper's side, the receiver (pinned only by
+    // the swapper's knock) redialled, failed, knocked back, and the two pinned each other in turn
+    // every minute for good (~10 offers a minute per pair).
+    const [alicePair, bobPair] = await Promise.all([SEA.pair(), SEA.pair()]) as SeaSigningPair[];
+    const knockPeer = jest.fn(async () => undefined);
+    const service = new PeerMeshService(mockGunService(alicePair, { bob: { pub: bobPair.pub } }), {
+      apiBase: 'http://127.0.0.1:8080',
+      localUserId: 'alice',
+      localStageName: 'Alice',
+      personalRoster: true,
+      createSession: () => { throw new Error('not used'); },
+      knockPeer,
+    });
+    service.pinPeer('bob', bobPair.pub, 60_000, { fromKnock: true, knockedAtMs: Date.now() - 50_000 });
+    const neighbor = {
+      userId: 'bob', stageName: 'Bob', pub: bobPair.pub, connected: false, wasLive: true,
+      session: { ensureConnected: jest.fn().mockRejectedValue(new Error('WebRTC connection timeout')), getState: jest.fn(() => 'failed'), sendMeshFrame: jest.fn(), setOnRemoteMeshFrame: jest.fn(), dispose: jest.fn() },
+    };
+    (service as any).neighbors.set('bob', neighbor);
+    (service as any).personalLinkOpenedAt.set('bob', 0);
+    (service as any).connectNeighbor(neighbor);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(knockPeer).not.toHaveBeenCalled();
+    expect(service.isPinned('bob')).toBe(false);
+    expect((service as any).neighbors.has('bob')).toBe(false);
+    expect((service as any).connectFailures.has('bob')).toBe(false);
+
+    // A reason of my own (my swap) still knocks when the link fails.
+    service.pinPeer('bob', bobPair.pub, 45_000);
+    service.pinPeer('bob', bobPair.pub, 60_000, { fromKnock: true, knockedAtMs: Date.now() - 50_000 });
+    (service as any).neighbors.set('bob', neighbor);
+    (service as any).connectNeighbor(neighbor);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(knockPeer).toHaveBeenCalledTimes(1);
+    expect(service.isPinned('bob')).toBe(true);
+    (service as any).leaveRoom?.();
+  });
+
   it('tries again someone it gave up on once they are owed something new or the network changes', async () => {
     // native-app/30 (2026-11-05): a client tried another client a moment before the Wi-Fi Direct
     // group formed, gave up, and did not try again for five minutes while a Talk waited for them.
