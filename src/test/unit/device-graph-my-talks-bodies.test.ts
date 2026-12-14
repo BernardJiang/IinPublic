@@ -34,6 +34,23 @@ function setup() {
 }
 
 describe('my Talks read from the device graph (my-talks-bodies)', () => {
+  it('rebuilds Broadcast On metadata from stored rows and updates the projection on edits and removals', async () => {
+    const d = setup();
+    const publicId = await d.graph.ids.next();
+    await d.bodies.upsert({ [publicId]: d.entry(publicId) });
+    await d.bodies.idle();
+    await d.collections.upsert('myTalks', {
+      private: d.entry('private', undefined, { disabled: true }),
+      expired: d.entry('expired', undefined, { expiresAt: Date.now() - 1 }),
+      copied: d.entry('copied', undefined, { role: 'copied' }),
+      answered: d.entry('answered', undefined, { role: 'answered' }),
+    });
+    expect((await d.bodies.broadcastIds()).sort()).toEqual([publicId, 'copied'].sort());
+    await d.bodies.upsert({ [publicId]: d.entry(publicId, undefined, { disabled: true }) });
+    await d.bodies.remove(['copied']);
+    expect(await d.bodies.broadcastIds()).toEqual([]);
+    await d.bodies.idle();
+  });
   it('an entry being written is read back whole before storage confirms it (release smoke 07)', async () => {
     const d = setup();
     const id = await d.graph.ids.next(Date.parse('2026-11-04T09:00:00.000Z'));

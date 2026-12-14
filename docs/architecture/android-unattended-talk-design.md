@@ -29,11 +29,12 @@ real phones (native-app/49, 1.0.321): P30→C10 and FRD→M10, 1.6–1.8 s from 
 - `NodeForegroundService` owns node startup, native discovery and the mailbox watcher. Native
   custody provisions a loopback-only legacy background mailbox agent. Android can still suspend
   networking or stop the process; Force stop and reboot do not promise unattended operation.
-- Device-graph Talk storage, answer memory and the `graph.chatbot`/`graph.answer` commands live in
-  the core. But `GraphLinkBridge` in the page owns peer-key lookup, link lifecycle, direct frames,
-  `graph.pull` acknowledgment and dispatch of graph events. `IinPublicApp` owns roster catch-up,
-  intake admission and chatbot orchestration. A running node by itself does not replace these.
-  `peer-mesh-service.ts` and `p2p-webrtc-session.ts` implement the direct transport in the page.
+- The Android Node service owns peer links, the graph pump, unattended intake and automatic
+  Broadcast On catch-up. It uses its current Nearby or Place list, saved Talk and audience
+  settings, and pairwise block status to select eligible offers. The shared graph records each
+  offer and checks its eligibility before committing it to the encrypted pair log. The WebView
+  processes presentation events, including sent-to indicators and match collection associations.
+  The browser runs its peer links and catch-up in the page.
 - The old background mailbox agent recognizes legacy Talk bodies and responses. The current graph
   route must not be assumed to deliver those bodies to it. Its policy snapshot is not a substitute
   for graph-owned saved answers and versioned answer state. Its journal holds at most 500 events;

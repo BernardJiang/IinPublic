@@ -70,6 +70,7 @@ export interface PeerHostClient {
   createNearby(options: PeerHostNearbyOptions): NearbyRuntimePort | null;
   releaseNearby(runtime: NearbyRuntimePort): void;
   stop(): void;
+  syncSettings?(): Promise<void>;
   testHooks(): PeerHostTestHooks;
 }
 
@@ -273,6 +274,8 @@ export class RemotePeerHost implements PeerHostClient, DmNodePort {
 
   /** The node's last reported state (diagnostics, tests). */
   snapshot(): PeerHostState { return this.state; }
+
+  syncSettings(): Promise<void> { return this.pushSettings(); }
 
   private inOrder<T>(work: () => Promise<T>): Promise<T> {
     const next = this.nearbyQueue.then(work, work);

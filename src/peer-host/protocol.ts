@@ -14,6 +14,7 @@ import type { UnattendedPolicy } from './unattended-talks';
 import type { DmCall, DmConnection } from './dm-host';
 
 export const PEER_HOST_CAPABILITY = 'peerHost';
+export const NODE_BROADCAST_CAPABILITY = 'nodeBroadcastOn';
 
 export type NearbyStatsBounds = { west: number; south: number; east: number; north: number };
 
@@ -31,6 +32,8 @@ export type PeerHostSettings = {
   paused?: boolean;
   /** What the node may do with arriving Talks while no window is open (step 3). */
   unattended?: UnattendedPolicy;
+  /** Current account blocks, in addition to the node's pairwise block lookup. */
+  broadcastBlockedUserIds?: string[];
   /** Attestors whose Nearby beacons this app trusts (from the signed manifest). */
   pinnedAttestorKeys?: NearbyAttestorKey[];
   /**

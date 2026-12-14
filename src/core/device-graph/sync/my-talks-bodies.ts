@@ -21,6 +21,7 @@ import type { DeviceGraph } from '../device-graph';
 import { canonicalJson } from '../keys';
 import { appTalkOf } from './graph-host';
 import type { OwnTalks } from './own-talks';
+import { isBroadcastableTalk, resolveExpiresAtMs } from '../../broadcast-selection';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -36,6 +37,15 @@ export function createMyTalksBodies(options: { collections: CollectionStore; gra
   /** Entries whose write is not confirmed yet (whole, as the app sent them), by generation. */
   const writing = new Map<string, { entry: unknown; at: number }>();
   const pending = new Set<Promise<unknown>>();
+  // Private projection of Broadcast On entries. Rebuilt from collection metadata after startup
+  // or a failed write, without reconstructing any of the Talks' graph bodies.
+  let broadcastIndex: Promise<Map<string, number>> | undefined;
+  function indexBroadcastEntry(index: Map<string, number>, key: string, entry: any): void {
+    if (isBroadcastableTalk(entry, Date.now())) {
+      const expiry = resolveExpiresAtMs(entry.expiresAt ?? entry.fullTalk?.expiresAt ?? entry.fullTalkRest?.expiresAt);
+      index.set(key, expiry);
+    } else index.delete(key);
+  }
   const counts: MyTalksBodiesStatus = { stripped: 0, kept: 0, unreadable: 0 };
 
   async function bodyOf(talkId: string, versionId: string): Promise<Record<string, unknown> | undefined> {
@@ -104,6 +114,13 @@ export function createMyTalksBodies(options: { collections: CollectionStore; gra
       let written: number;
       try {
         written = await collections.upsert(COLLECTION, entries);
+        const index = await broadcastIndex;
+        if (index) for (const [key, entry] of Object.entries(entries)) {
+          if (generation.get(key) === at.get(key)) indexBroadcastEntry(index, key, entry);
+        }
+      } catch (error) {
+        broadcastIndex = undefined;
+        throw error;
       } finally {
         for (const key of Object.keys(entries)) if (writing.get(key)?.at === at.get(key)) writing.delete(key);
       }
@@ -116,9 +133,40 @@ export function createMyTalksBodies(options: { collections: CollectionStore; gra
 
     /** The app removed entries: a body taken out later must not bring one back. */
     async remove(keys: string[]): Promise<number> {
-      for (const key of keys) generation.set(key, (generation.get(key) ?? 0) + 1);
-      return collections.remove(COLLECTION, keys);
+      const at = keys.map((key) => {
+        const next = (generation.get(key) ?? 0) + 1;
+        generation.set(key, next);
+        writing.set(key, { entry: undefined, at: next });
+        return next;
+      });
+      try {
+        const removed = await collections.remove(COLLECTION, keys);
+        const index = await broadcastIndex;
+        if (index) keys.forEach((key, i) => { if (generation.get(key) === at[i]) index.delete(key); });
+        return removed;
+      } catch (error) {
+        broadcastIndex = undefined;
+        throw error;
+      } finally {
+        keys.forEach((key, i) => { if (writing.get(key)?.at === at[i]) writing.delete(key); });
+      }
     },
+
+    async broadcastIds(): Promise<string[]> {
+      const read = broadcastIndex ??= collections.all(COLLECTION).then((stored) => {
+        const index = new Map<string, number>();
+        for (const [key, entry] of Object.entries(stored)) indexBroadcastEntry(index, key, entry);
+        return index;
+      });
+      const index = await read.catch((error) => {
+        if (broadcastIndex === read) broadcastIndex = undefined;
+        throw error;
+      });
+      const now = Date.now();
+      return [...index].flatMap(([key, expiry]) => !Number.isFinite(expiry) || expiry >= now ? [key] : []);
+    },
+
+    revision(key: string): number { return generation.get(key) ?? 0; },
 
     /** Every entry, bodies read back from the graph. */
     async all(): Promise<Record<string, unknown>> {
@@ -128,9 +176,9 @@ export function createMyTalksBodies(options: { collections: CollectionStore; gra
       return out;
     },
 
-    async get(key: string): Promise<unknown> {
+    async get(key: string, committedOnly = false): Promise<unknown> {
       const inFlight = writing.get(key);
-      if (inFlight) return inFlight.entry;
+      if (inFlight) return committedOnly ? undefined : inFlight.entry;
       return rebuild(key, await collections.get(COLLECTION, key));
     },
 

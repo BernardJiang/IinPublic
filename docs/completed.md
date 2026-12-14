@@ -2,6 +2,19 @@
 
 Last updated 2026-12-13
 
+<a id="android-node-broadcast-on"></a>
+## 2026-12-13 — Android Node owns Broadcast On catch-up
+
+- The embedded Node peer host offers saved Broadcast On Talks as eligible peers join the current
+  Nearby or Place audience. The shared device graph applies the usual version, duplicate and send
+  limit rules. Node rechecks room, audience and Talk state before committing each encrypted offer.
+- On the Honor FRD and PH-1, the foreground journey passed through delivery, reply, chatbot match
+  and starter-tag exchange. Each phone received a public Talk after the other phone's Activity
+  closed. The simulated Android journey verified that a private Talk stayed on the sender.
+- Two Chromium journeys passed, including sender-side suppression. The Android and web builds,
+  16 KB APK alignment, Android JVM tests, TypeScript, lint, 4,335 unit tests and 143 integration
+  tests passed. Signed Android release qualification remains open.
+
 <a id="android-node-activity"></a>
 ## 2026-12-13 — Android Activity handoff and Nearby shutdown
 

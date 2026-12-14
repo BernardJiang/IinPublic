@@ -24,7 +24,10 @@ export interface CoreChangeSource {
   onCoreChange(listener: (change: CoreChange) => void): () => void;
 }
 
-export type CoreHandler = ((request: CoreRequest) => Promise<unknown>) & {
+/** In-process policy supplied by the peer host, never deserialized from a core request. */
+export type CoreBroadcastGuard = (peerId: string) => boolean;
+
+export type CoreHandler = ((request: CoreRequest, broadcastGuard?: CoreBroadcastGuard) => Promise<unknown>) & {
   wakePull?: () => void;
   dispose?: () => void;
 };
@@ -37,6 +40,7 @@ const GRAPH_WRITES = new Set<CoreRequest['name']>([
   'graph.hear',
   'graph.offer',
   'graph.offerMany',
+  'graph.broadcastOn',
   'graph.recordOutcome',
   'graph.retract',
   'graph.answer',
@@ -62,6 +66,7 @@ const EXCHANGE_WRITES = new Set<CoreRequest['name']>([
   'exchanges.removePeers',
   'graph.offer',
   'graph.offerMany',
+  'graph.broadcastOn',
   'graph.acceptArrival',
   'graph.recordOutcome',
   'graph.retract',
@@ -97,8 +102,8 @@ export class CoreRuntime implements CoreChangeSource {
 
   constructor(private handler: CoreHandler) {}
 
-  request = async (request: CoreRequest): Promise<unknown> => {
-    const pending = this.handler(request);
+  request = async (request: CoreRequest, broadcastGuard?: CoreBroadcastGuard): Promise<unknown> => {
+    const pending = this.handler(request, broadcastGuard);
     this.inFlight.add(pending);
     try {
       const result = await pending;

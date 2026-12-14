@@ -23,6 +23,7 @@ export interface ProfileEventHandlerDeps {
   writeCachedUser(user: User): void;
   refreshStatusBar(): void;
   refreshNearby(): void;
+  syncPeerPolicy?(): void;
   currentRoomId(): string | undefined;
   backendApiBase(): string;
   renderSupportGreeting(): Promise<unknown>;
@@ -36,6 +37,7 @@ export function registerProfileEventHandlers(deps: ProfileEventHandlerDeps): voi
     if (!user) return;
     user.talkFilters = filters;
     deps.writeCachedUser(user);
+    deps.syncPeerPolicy?.();
     try {
       await users.updateTalkFilters(user.id, filters);
     } catch (error) {
@@ -142,6 +144,7 @@ export function registerProfileEventHandlers(deps: ProfileEventHandlerDeps): voi
         deps.blockStatus.invalidate(data.userId);
         user.blockedUserIds = blockedUserIds;
         deps.writeCachedUser(user);
+        deps.syncPeerPolicy?.();
         ui.adoptSessionUser(user);
         ui.showNotification(ui.formatUserBlockChanged(data.blocked), 'success');
         if (data.blocked && data.notify) {

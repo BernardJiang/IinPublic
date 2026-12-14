@@ -26,6 +26,9 @@ import { redactEvent } from './device-graph/redact';
 import { linkSoul } from './device-graph/node-store';
 import { getKeyedMany, readKeyed } from './device-graph/keyed-buckets';
 import { graphSouls } from './device-graph/talk-structure';
+import { isBroadcastableTalk, receiversExcludingAuthor } from './broadcast-selection';
+import type { CoreBroadcastGuard } from './core-runtime';
+import { talkExpiresAtMs } from './talk-intake';
 
 /**
  * OPEN-106: the device graph. `nodeStore` is the same Gun as `store`, written by exact soul. With
@@ -182,11 +185,12 @@ export function createCoreHandler(store: GraphStore, options: {
    * log entries wait for the batch). A flag saved and restored per request was turned off by the
    * first to finish while another still held its entries: that one then waited for itself. */
   let offerManyRunning = 0;
-  const execute = async (request: CoreRequest, receivedAt?: number): Promise<unknown> => {
+  const execute = async (request: CoreRequest, receivedAt?: number, broadcastGuard?: CoreBroadcastGuard): Promise<unknown> => {
     if (fresh && options.storeTouched?.()) fresh = false;
     if (fresh) {
       if (request.name === 'exchanges.snapshot') return [];
       if (request.name === 'collection.snapshot') return {};
+      if (request.name === 'graph.broadcastIds') return [];
       if (request.name === 'private.get' || request.name === 'device.get') return null;
       if (request.name === 'private.keys') return [];
       // Nothing retired to erase in an empty store; the app sends this at start-up (OPEN-121).
@@ -310,6 +314,16 @@ export function createCoreHandler(store: GraphStore, options: {
         }
         return { results };
       }
+      case 'graph.broadcastIds': return myTalks?.broadcastIds() ?? [];
+      case 'graph.broadcastOn': {
+        if (!broadcastGuard) throw new Error('automatic broadcast requires an active peer host');
+        const results = [];
+        for (const offer of request.offers) {
+          results.push(await execute({ ...offer, name: 'graph.offer' }, undefined, broadcastGuard)
+            .catch((error: unknown) => ({ error: String(error) })));
+        }
+        return { results };
+      }
       case 'graph.offer': {
         // My Talk as the app keys it (`myTalks`), written into the graph first if it is not yet.
         const sync = graph.host?.sync();
@@ -317,8 +331,17 @@ export function createCoreHandler(store: GraphStore, options: {
         if (!sync || !graph.ownTalks) return none;
         // Whatever I send is my Talk: one I wrote, a copy I keep, or a body the app holds only in
         // memory. Each is written (or versioned) as my own graph Talk before it is offered.
-        const stored = await (myTalks ? myTalks.get(request.talkId) : collections.get('myTalks', request.talkId)) as Record<string, any> | undefined;
-        const body = stored?.fullTalk ?? request.talk;
+        const revision = myTalks?.revision(request.talkId);
+        const stored = await (myTalks ? myTalks.get(request.talkId, !!broadcastGuard) : collections.get('myTalks', request.talkId)) as Record<string, any> | undefined;
+        const body = stored?.fullTalk ?? (broadcastGuard ? undefined : request.talk);
+        const bodyExpiry = broadcastGuard ? talkExpiresAtMs(body) : Number.NaN;
+        const eligible = broadcastGuard && ((peerId: string) => broadcastGuard(peerId)
+          && myTalks?.revision(request.talkId) === revision && isBroadcastableTalk(stored, Date.now())
+          && (!Number.isFinite(bodyExpiry) || Date.now() <= bodyExpiry));
+        const recipients = eligible
+          ? receiversExcludingAuthor(request.recipients, body?.authorId).filter(eligible)
+          : request.recipients;
+        if (broadcastGuard && (!Array.isArray(body?.questions) || !recipients.length)) return none;
         const entry = body && Array.isArray(body.questions)
           ? { ...(stored ?? {}), talkId: request.talkId, title: stored?.title ?? body.title, type: stored?.type ?? body.type, timestamp: stored?.timestamp ?? body.createdAt, fullTalk: body, role: 'created' }
           : undefined;
@@ -329,15 +352,15 @@ export function createCoreHandler(store: GraphStore, options: {
         // out the tags they have; the send limit counts distinct Talks per person.
         const exchange = graph.graph.exchange;
         const atoms = exchangeAtoms(appTalkOf(current as Record<string, any>));
-        const sentTo = await getKeyedMany(nodeStore, sentSoul(talkId), request.recipients);
-        const suppress = !(options.allowTestOverrides === true && request.suppress === false);
-        const unlimited = options.allowTestOverrides === true && request.unlimitedForTesting === true;
+        const sentTo = await getKeyedMany(nodeStore, sentSoul(talkId), recipients);
+        const suppress = !!broadcastGuard || !(options.allowTestOverrides === true && request.suppress === false);
+        const unlimited = !broadcastGuard && options.allowTestOverrides === true && request.unlimitedForTesting === true;
         const skipped: Record<string, string> = {};
         const groups = new Map<string, { omit: string[]; recipients: string[] }>();
         const waiting: string[] = [];
         // Each recipient's checks are independent reads: all at once, then grouped in order.
-        const sendCounts = offerSendCounts;
-        const plans = await Promise.all([...new Set(request.recipients)].map(async (recipient) => {
+        const sendCounts = broadcastGuard ? undefined : offerSendCounts;
+        const plans = await Promise.all([...new Set(recipients)].map(async (recipient) => {
           const had = suppress ? await exchange.has(recipient, atoms.map((a) => a.atom)) : new Set<string>();
           const sentVersion = typeof sentTo[recipient] === 'string' ? sentTo[recipient] as string : undefined;
           let plan: OfferPlan = planOffer({ versionId: current.versionId, sentVersion, atoms, has: (atom) => had.has(atom) });
@@ -374,13 +397,14 @@ export function createCoreHandler(store: GraphStore, options: {
           // whole batch is queued (`offerManyRunning`), so this request does not wait for it.
           let planned: string[] = [];
           offered += await sync.offerTalk(talkId, recipients, { ...(request.context ?? {}), ...(omit.length ? { omit } : {}) }, {
-            detach: offerManyRunning > 0,
+            detach: !broadcastGuard && offerManyRunning > 0,
+            ...(eligible ? { eligible } : {}),
             onPlanned: (fresh) => { planned = fresh; },
             afterWritten: (fresh) => Promise.all(fresh.map((recipient) => exchange.recordOffer(recipient, talkId, current.versionId, atoms, omit))),
           });
           const actual = new Set(planned);
           for (const recipient of recipients) {
-            if (!actual.has(recipient)) { skipped[recipient] = 'sent'; continue; }
+            if (!actual.has(recipient)) { skipped[recipient] = eligible && !eligible(recipient) ? 'ineligible' : 'sent'; continue; }
             sent.push(recipient);
             if (omit.length) omitted[recipient] = omit;
           }
@@ -620,7 +644,7 @@ export function createCoreHandler(store: GraphStore, options: {
     return result;
   };
   let retired = false;
-  const handle = (request: CoreRequest): Promise<unknown> => {
+  const handle = (request: CoreRequest, broadcastGuard?: CoreBroadcastGuard): Promise<unknown> => {
     if (retired) return Promise.reject(new Error('device core retired'));
     if (request.name === 'test.slowSerialQueue') {
       if (options.allowTestOverrides !== true) return Promise.reject(new Error('test.slowSerialQueue: test builds only'));
@@ -638,7 +662,7 @@ export function createCoreHandler(store: GraphStore, options: {
       return writing ? writing.then(read) : read();
     }
     const serial = isSerialCoreRequest(request);
-    if (!trackWrite && request.name !== 'graph.recordMessages' && !serial) return timed(request, () => execute(request));
+    if (!trackWrite && request.name !== 'graph.recordMessages' && !serial) return timed(request, () => execute(request, undefined, broadcastGuard));
     // One lane per Talk and person (or per response and recipient): what must not overtake is a
     // newer write to the same record. One lane for everything held every answer behind every other
     // (five-phone starter tags, 2026-11-21: 2–3 s each, a dozen a minute on a C10).

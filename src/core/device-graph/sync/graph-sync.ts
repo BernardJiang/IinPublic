@@ -284,11 +284,18 @@ export function createGraphSync(options: {
    * Append to my log for this person; resolves with the entry's number. Bodies that arrive while
    * an entry is being written wait and go into the next entry together (OPEN-114, `{ batch }`).
    */
-  const pendingOut = new Map<string, Array<{ body: LogBody; size: number; resolve: (n: number) => void; reject: (error: unknown) => void }>>();
-  function append(peerUserId: string, body: LogBody): Promise<number> {
+  type PendingLogItem = {
+    body: LogBody;
+    size: number;
+    resolve: (n: number) => void;
+    reject: (error: unknown) => void;
+    eligible?: () => boolean;
+  };
+  const pendingOut = new Map<string, PendingLogItem[]>();
+  function append(peerUserId: string, body: LogBody, eligible?: () => boolean): Promise<number> {
     return new Promise<number>((resolve, reject) => {
       const queue = pendingOut.get(peerUserId) ?? [];
-      queue.push({ body, size: JSON.stringify(body).length, resolve, reject });
+      queue.push({ body, size: JSON.stringify(body).length, resolve, reject, ...(eligible ? { eligible } : {}) });
       pendingOut.set(peerUserId, queue);
       if ('answer' in body) noteAnswerHeld(peerUserId);
       // Held (a many-offer request, or answers to a batch that just arrived): written when the hold
@@ -391,7 +398,22 @@ export function createGraphSync(options: {
     else if (!isHeld(peerUserId) || queue.length >= BATCH_MAX_ITEMS) startFlush(peerUserId);
     if (!take.length) return;
     try {
-      const n = await writeEntry(peerUserId, take.length === 1 ? take[0]!.body : { batch: take.map((item) => item.body) });
+      // A room, audience or Broadcast setting can change while an offer waits behind earlier
+      // writes. Revalidate the automatically selected entries at the pair log's commit boundary.
+      let body: LogBody | undefined;
+      let included = -1;
+      const n = await writeEntry(peerUserId, () => {
+        for (let i = take.length - 1; i >= 0; i -= 1) {
+          const item = take[i]!;
+          if (item.eligible && !item.eligible()) { take.splice(i, 1); item.resolve(-1); }
+        }
+        if (included !== take.length) {
+          included = take.length;
+          body = included === 0 ? undefined : included === 1 ? take[0]!.body : { batch: take.map((item) => item.body) };
+        }
+        return body;
+      });
+      if (n < 0) return;
       batching.entries += 1;
       batching.items += take.length;
       batching.largest = Math.max(batching.largest, take.length);
@@ -408,20 +430,25 @@ export function createGraphSync(options: {
   }
 
   /** Write one entry to my log for this person (inside its `out:` queue). */
-  async function writeEntry(peerUserId: string, body: LogBody): Promise<number> {
+  async function writeEntry(peerUserId: string, currentBody: () => LogBody | undefined): Promise<number> {
     const { secret, pairTag } = await pairWith(peerUserId);
     const stateSoul = `${prefix}sync/out/${encodeURIComponent(peerUserId)}`;
     const state = await store.get(stateSoul);
     const n = typeof state?.n === 'number' ? state.n + 1 : 0;
+    const body = currentBody();
+    if (!body) return -1;
     const unsigned = { n, prev: typeof state?.hash === 'string' ? state.hash : '', when: now(), by: me.userId, body };
     const entry: LogEntry = { ...unsigned, sig: await crypto.sign(signedPart(unsigned), me.pair.priv) };
     const hash = entryHash(entry);
     const [cipher, head] = await Promise.all([encryptJson(entry, secret), encryptJson({ n, hash }, secret)]);
     // A large entry is its own node, written before the block names it.
     const large = cipher.length > INLINE_ENTRY_MAX_CHARS;
+    const logValue = large ? await encryptJson({ ptr: n }, secret) : cipher;
+    if (currentBody() !== body) return writeEntry(peerUserId, currentBody);
     if (large) await store.put(entrySoul(me.userId, pairTag, n), { c: cipher });
+    if (currentBody() !== body) return writeEntry(peerUserId, currentBody);
     await Promise.all([
-      store.put(mine.logBlock(pairTag, Math.floor(n / LOG_BLOCK)), { [String(n)]: large ? await encryptJson({ ptr: n }, secret) : cipher }),
+      store.put(mine.logBlock(pairTag, Math.floor(n / LOG_BLOCK)), { [String(n)]: logValue }),
       store.put(mine.head(pairTag), { head }),
       store.put(stateSoul, { n, hash }),
       store.put(owedSoul, { [peerUserId]: n }),
@@ -1172,7 +1199,7 @@ export function createGraphSync(options: {
     async offerTalk(talkId: string, recipients: string[], context?: Record<string, unknown>,
       /** `detach`: return once the offers are queued (inside `holdOut`, where they are written only
        * when the hold ends); `afterWritten` runs once they are in the log, either way. */
-      opts: { detach?: boolean; afterWritten?: (sent: string[]) => Promise<unknown>; onPlanned?: (recipients: string[]) => void } = {}): Promise<number> {
+      opts: { detach?: boolean; afterWritten?: (sent: string[]) => Promise<unknown>; onPlanned?: (recipients: string[]) => void; eligible?: (peerId: string) => boolean } = {}): Promise<number> {
       // Which version is my latest: one read. The Talk itself is read only for a version whose
       // offer is not made yet (a Talk offered to many people is read once, not once per offer).
       const mine = await store.get(souls.mine(`talk/${talkId}`));
@@ -1187,24 +1214,29 @@ export function createGraphSync(options: {
       // The version each person was last sent, in keyed buckets (`keyed-buckets.ts`).
       const sentSoul = `${prefix}sync/sent/${talkId}`;
       const sent = await getKeyedMany(store, sentSoul, recipients);
-      const fresh = [...new Set(recipients)].filter((id) => id !== me.userId && sent[id] !== talk.versionId);
-      opts.onPlanned?.(fresh);
+      const fresh = [...new Set(recipients)].filter((id) => id !== me.userId && sent[id] !== talk.versionId && (!opts.eligible || opts.eligible(id)));
+      if (opts.detach) opts.onPlanned?.(fresh);
       // One entry per person; offers made at the same time share it (`append`).
       const written = (async () => {
-        await Promise.all(fresh.map((peerUserId) => append(peerUserId, { offer: { talkId, versionId: talk.versionId, head, content, ...(context ? { context } : {}) } })));
+        const logBody = { offer: { talkId, versionId: talk.versionId, head, content, ...(context ? { context } : {}) } };
+        const committed = (await Promise.all(fresh.map(async (peerUserId) => (
+          await append(peerUserId, logBody, opts.eligible && (() => opts.eligible!(peerUserId))) >= 0 ? peerUserId : null
+        )))).filter((peer): peer is string => peer !== null);
         // Only a hint for the next offer (skip who has this version): the offers are in the pair logs
         // already. A write the store never acknowledges (Gun in a busy browser stalls some for over
         // 8 s) must not fail them — at worst the version is offered again and the receiver, holding
         // it, ignores it (stage5 starter-tags sent 28 of 30, 2026-11-15).
-        if (fresh.length) {
-          await putKeyed(store, sentSoul, Object.fromEntries(fresh.map((peerUserId) => [peerUserId, talk.versionId])))
+        if (committed.length) {
+          await putKeyed(store, sentSoul, Object.fromEntries(committed.map((peerUserId) => [peerUserId, talk.versionId])))
             .catch((error) => console.warn(`[graph-sync] who was sent ${talkId} was not recorded:`, error));
         }
-        if (opts.afterWritten) await opts.afterWritten(fresh);
+        if (opts.afterWritten && committed.length) await opts.afterWritten(committed);
+        return committed;
       })();
       if (opts.detach) written.catch((error) => options.log?.(`[graph-sync] offer of ${talkId} failed: ${(error as Error)?.message || error}`));
-      else await written;
-      return fresh.length;
+      const offered = opts.detach ? fresh : await written;
+      if (!opts.detach) opts.onPlanned?.(offered);
+      return offered.length;
     },
 
     /**

@@ -9,6 +9,9 @@ import fs from 'fs';
 import SEA from 'gun/sea';
 import path from 'path';
 import type { CoreRequest, CoreResponse } from '../core/protocol';
+import type { CoreBroadcastGuard, CoreChangeSource } from '../core/core-runtime';
+import { fetchWithTimeout } from '../web/services/fetch-with-timeout';
+import { BroadcastCatchUp } from './broadcast-catch-up';
 import type { GraphEvent } from '../core/device-graph/sync/graph-host';
 import { localPeerHostTestHooks, PeerHost, type PeerHostEvent, type PeerHostIdentity } from '../peer-host/peer-host';
 import {
@@ -115,7 +118,9 @@ export function fileStorage(file: string): Storage & { retire(): void } {
 }
 
 export type PeerHostServiceOptions = {
-  core: (request: CoreRequest) => Promise<unknown>;
+  core: (request: CoreRequest, guard?: CoreBroadcastGuard) => Promise<unknown>;
+  coreChanges?: CoreChangeSource;
+  broadcastOn?: boolean;
   gun: unknown;
   /** This node's own loopback API (it relays to the hub). */
   apiBase: string;
@@ -185,16 +190,32 @@ export class PeerHostService {
   private readonly resumeFile: string;
 
   private readonly options: PeerHostServiceOptions;
+  private readonly catchUp: BroadcastCatchUp;
+  private readonly stopCoreChanges: (() => void) | undefined;
   constructor(options: PeerHostServiceOptions) {
     // An async callback from a retired service must never acquire the next device's core.
     this.options = {
       ...options,
-      core: (request) => this.retired ? Promise.reject(new Error('peer host retired')) : options.core(request),
+      core: (request, guard) => this.retired ? Promise.reject(new Error('peer host retired')) : options.core(request, guard),
     };
     this.networkPaused = options.networkInitiallyPaused ?? false;
     this.nativeForeground = options.nativeForeground;
     this.storage = fileStorage(path.join(options.dataDir, 'peer-host-storage.json'));
     this.resumeFile = path.join(options.dataDir, 'peer-host-resume.json');
+    this.catchUp = new BroadcastCatchUp({
+      host: () => this.host,
+      identity: () => this.identity,
+      settings: () => this.settings,
+      allowed: () => this.ownsBroadcastOn && !!this.settings?.unattended && !this.retired
+        && !this.networkPaused && this.networkWanted() && this.controller?.isRoomExchangeAllowed() === true,
+      core: this.options.core,
+      blocked: (myId, peerId) => this.lookupBlockStatus(myId, peerId),
+      offered: (roomId, talkId, peers, at) => this.push({ type: 'broadcast-offered', roomId, talkId, peers, at }),
+      log: (message) => this.log(message),
+    });
+    if (this.ownsBroadcastOn) this.stopCoreChanges = options.coreChanges?.onCoreChange(({ targets }) => {
+      if (targets.includes('collection:myTalks')) this.catchUp.recheck();
+    });
     this.unattended = new UnattendedTalks({
       core: (request) => this.options.core(request) as Promise<any>,
       identity: () => this.identity,
@@ -225,6 +246,8 @@ export class PeerHostService {
 
   private log(message: string): void { (this.options.log ?? ((line: string) => console.warn(line)))(message); }
 
+  get ownsBroadcastOn(): boolean { return this.options.broadcastOn === true; }
+
   /** Either of us blocked the other, as the hub says (an unanswered lookup is not a block). */
   private blocked(userId: string): Promise<boolean> {
     const me = this.identity?.userId;
@@ -248,11 +271,17 @@ export class PeerHostService {
   }
 
   private async lookUpBlocked(me: string, userId: string): Promise<boolean> {
+    return (await this.lookupBlockStatus(me, userId)) === true;
+  }
+
+  private async lookupBlockStatus(me: string, userId: string): Promise<boolean | null> {
     try {
-      const response = await fetch(`${this.options.apiBase}/api/users/${encodeURIComponent(me)}/block-status/${encodeURIComponent(userId)}`, { cache: 'no-store' });
-      return response.ok && !!((await response.json()) as { eitherBlocked?: boolean }).eitherBlocked;
+      const response = await fetchWithTimeout(`${this.options.apiBase}/api/users/${encodeURIComponent(me)}/block-status/${encodeURIComponent(userId)}`, { cache: 'no-store' });
+      if (!response.ok) return null;
+      const { eitherBlocked } = await response.json() as { eitherBlocked?: boolean };
+      return typeof eitherBlocked === 'boolean' ? eitherBlocked : null;
     } catch {
-      return false;
+      return null;
     }
   }
 
@@ -336,6 +365,8 @@ export class PeerHostService {
     if (!saved || !this.host || saved.pub !== this.identity?.pair.pub) return { room: false, nearby: false };
     if (Array.isArray(saved.room) && saved.room.length) {
       await (this.host.mesh.joinRoom as (...args: unknown[]) => Promise<void>)(...saved.room).catch((error) => this.log(`[peer-host] could not rejoin: ${String(error)}`));
+      const [roomId, members] = saved.room as Extract<PeerHostCall, { method: 'joinRoom' }>['args'];
+      this.catchUp.roomJoined(roomId, members);
     }
     if (saved.nearby) this.startNearby();
     return { room: !!saved.room?.length, nearby: !!saved.nearby };
@@ -529,6 +560,7 @@ export class PeerHostService {
       }
       case 'peer.resume': return this.resume(request.pair);
       case 'peer.settings': {
+        const previous = this.settings;
         if (this.settings) this.settings = { ...this.settings, ...request.settings };
         if (this.settings) this.saveResume({ settings: this.settings });
         if (request.settings.forwarding) this.host?.mesh.updateForwardingSettings(request.settings.forwarding);
@@ -536,6 +568,12 @@ export class PeerHostService {
         const renamed = this.rename(request.settings.stageName);
         // A new name goes on my Nearby card now, not at the next heartbeat.
         if (renamed) await this.nearby?.service.refresh().catch(() => undefined);
+        if (this.ownsBroadcastOn && (
+          JSON.stringify(previous?.unattended) !== JSON.stringify(this.settings?.unattended)
+          || JSON.stringify(previous?.broadcastBlockedUserIds) !== JSON.stringify(this.settings?.broadcastBlockedUserIds)
+          || previous?.position?.scope !== this.settings?.position?.scope
+          || !!previous?.position !== !!this.settings?.position
+        )) this.catchUp.recheck();
         return { ok: true };
       }
       case 'peer.stop': this.stop(); this.forgetResume(); this.identity = null; this.settings = null; return { ok: true };
@@ -693,6 +731,7 @@ export class PeerHostService {
   }
 
   stop(): void {
+    this.catchUp.leaveRoom();
     if (this.nearby) { this.nearby.stop(); this.host?.releaseNearby(this.nearby); this.nearby = null; }
     this.host?.stop();
     this.host = null;
@@ -705,6 +744,7 @@ export class PeerHostService {
   /** Permanent device erasure, distinct from pausing connections or closing the WebView. */
   retire(): void {
     this.retired = true;
+    this.stopCoreChanges?.();
     clearInterval(this.unattendedTimer);
     this.manifestTestGate?.release();
     this.stop();
@@ -723,6 +763,11 @@ export class PeerHostService {
 
   private push(event: PeerHostEvent): void {
     if (this.retired) return;
+    if (this.ownsBroadcastOn) {
+      if (event.type === 'nearby-roster' || event.type === 'neighbor-connected' || event.type === 'link-opened'
+        || event.type === 'manifest-compatibility') this.catchUp.schedule();
+      if (event.type === 'graph' && event.event.type === 'declined') this.catchUp.declined(event.event.from);
+    }
     if (event.type === 'graph' && event.event.type === 'owed') {
       this.graphOwedPeers = event.event.peers;
       if (this.nativeForeground === false) this.host?.mesh.setGraphOwed(this.graphOwedPeers);
@@ -831,8 +876,14 @@ export class PeerHostService {
     if (!host) throw new Error('peer host is not started');
     const mesh = host.mesh;
     switch (call.method) {
-      case 'joinRoom': await mesh.joinRoom(...call.args); this.saveResume({ room: [...call.args] }); return null;
-      case 'leaveRoom': mesh.leaveRoom(); this.saveResume({ room: undefined }); return null;
+      case 'joinRoom': {
+        const joined = mesh.joinRoom(...call.args);
+        this.catchUp.roomJoined(call.args[0], call.args[1]);
+        await joined;
+        if (this.host === host && mesh.getDiagnostics().roomId === call.args[0]) this.saveResume({ room: [...call.args] });
+        return null;
+      }
+      case 'leaveRoom': this.catchUp.leaveRoom(); mesh.leaveRoom(); this.saveResume({ room: undefined }); return null;
       case 'networkChanged': mesh.networkChanged(); return null;
       case 'resumeRoomConnections':
         // The Android service keeps its own transports running while the WebView is detached.

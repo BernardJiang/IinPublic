@@ -38,6 +38,8 @@ export type PeerHostEvent =
   | { type: 'neighbor-connected'; userId: string; roomId: string; linkOpen: boolean }
   /** A graph link opened later than its connection (the neighbor's keys arrived late). */
   | { type: 'link-opened'; userId: string }
+  /** The Node host committed an automatic offer to the encrypted pair logs. */
+  | { type: 'broadcast-offered'; roomId: string; talkId: string; peers: string[]; at: string }
   /** The Nearby list changed: the roster of the current scope. */
   | { type: 'nearby-roster'; members: NearbyV3RosterMember[]; entries: NearbyListEntry[] }
   /** Fresh hub headcounts from this identity's own heartbeat. */

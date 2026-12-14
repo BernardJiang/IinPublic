@@ -19,7 +19,19 @@ export function resolveExpiresAtMs(value: unknown): number {
 
 /** My Talks I can broadcast or send: created or copied, not disabled, not expired. */
 export function broadcastableTalkIds(myTalks: Record<string, any>, nowMs: number): string[] {
-  return sendableTalkIds(myTalks, nowMs).filter((id) => !myTalks[id]?.disabled);
+  return Object.keys(myTalks).filter((id) => isBroadcastableTalk(myTalks[id], nowMs));
+}
+
+type BroadcastEntry = { role?: string; disabled?: boolean; expiresAt?: unknown; fullTalk?: { expiresAt?: unknown } };
+
+export function isBroadcastableTalk(entry: BroadcastEntry | undefined, nowMs: number): boolean {
+  return !!entry && !entry.disabled && isSendableTalk(entry, nowMs);
+}
+
+function isSendableTalk(entry: BroadcastEntry | undefined, nowMs: number): boolean {
+  if (entry?.role !== 'created' && entry?.role !== 'copied') return false;
+  const expiresAt = resolveExpiresAtMs(entry.expiresAt ?? entry.fullTalk?.expiresAt);
+  return !(Number.isFinite(expiresAt) && nowMs > expiresAt);
 }
 
 /**
@@ -27,13 +39,7 @@ export function broadcastableTalkIds(myTalks: Record<string, any>, nowMs: number
  * expired, public or private. Public only decides the automatic exchange nearby (OPEN-112).
  */
 export function sendableTalkIds(myTalks: Record<string, any>, nowMs: number): string[] {
-  return Object.entries(myTalks)
-    .filter(([, talk]) => {
-      if (talk?.role !== 'created' && talk?.role !== 'copied') return false;
-      const expiresAt = resolveExpiresAtMs(talk?.expiresAt ?? talk?.fullTalk?.expiresAt);
-      return !(Number.isFinite(expiresAt) && nowMs > expiresAt);
-    })
-    .map(([id]) => id);
+  return Object.keys(myTalks).filter((id) => isSendableTalk(myTalks[id], nowMs));
 }
 
 /**
