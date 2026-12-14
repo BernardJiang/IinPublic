@@ -106,7 +106,7 @@ import {
 } from '../../shared/system-announcements';
 import { pickLatestTalkIdFromIncomingCluster } from '../../shared/incoming-talk-ids';
 import { graphAnswerHistoryTalkIds, refreshGraphAnswerHistory, setGraphAnswerHistorySource, setGraphRecentAnswerSource } from '../ui/graph-answer-history';
-import { getFlatAnswerHistory, getTalkContentKey, setAnswerHistoryCore, setFlatAnswerHistory, upsertFlatAnswerHistory } from '../ui/answer-history-storage';
+import { getFlatAnswerHistory, getTalkContentKey, onAnswersRecorded, setAnswerHistoryCore, setFlatAnswerHistory, upsertFlatAnswerHistory } from '../ui/answer-history-storage';
 import { checkIfMatch } from '../../shared/talk-engine';
 import { computeTalkIdFromTalkData } from '../../shared/cid';
 import { getDevStageZeroMaxGlobalMembers, isDevStageZero, isDevStageZeroSelfHeal } from '../dev-stage-env';
@@ -456,6 +456,7 @@ export class IinPublicApp {
   private readonly deviceGraphHost: DeviceGraphHostFacade;
   private readonly deviceGraphRuntime: DeviceGraphRuntime;
   private coreChanges: CoreChangeSource | null = null;
+  private stopAnswersRecorded: (() => void) | undefined;
   private get coreRequest(): CoreRequester | null {
     return this.deviceGraphHost?.current() ?? null;
   }
@@ -5858,12 +5859,11 @@ export class IinPublicApp {
    * chatbot answers (`graph.chatbot`, asked only when the chatbot is on and the Talk is not mine).
    */
   private async chatbotReplyDecision(talkId: string, talkData: any, authorId: string): Promise<ChatbotReplyDecision & { answers?: any[] | null }> {
-    const starterAllowed = talkData?.starterManualAnswers !== true;
     const asks = !!authorId && authorId !== this.currentUser?.id && this.uiManager.getChatbotEnabled()
-      && starterAllowed && !this.chatbotReplyEffects.isHandled(talkId, authorId, talkData);
+      && !this.chatbotReplyEffects.isHandled(talkId, authorId, talkData);
     const graph = asks ? await this.uiManager.chatbotAnswersFor(talkData, talkId) : { answers: null, passed: false, answered: false };
     const decision = decideChatbotReply(authorId, this.currentUser?.id, {
-      enabled: () => this.uiManager.getChatbotEnabled() && starterAllowed,
+      enabled: () => this.uiManager.getChatbotEnabled(),
       handled: () => this.chatbotReplyEffects.isHandled(talkId, authorId, talkData),
       contentId: () => computeTalkIdFromTalkData(talkData),
       // This version answered already (the graph; an edit is a new version), or this content
@@ -5878,7 +5878,7 @@ export class IinPublicApp {
   /**
    * A starter interest tag decided on its Talks row: people who already sent me the same tag are
    * merged into that row, and the decision answered only the local starter. Their Talk arrived
-   * while I was undecided, so the chatbot waited and gave up; now it knows my answer, so let it
+   * while I was undecided and waits; now the chatbot knows my answer, so let it
    * answer each of them (a like matches, a pass is passed quietly). Without this a tag in common
    * was never exchanged between us (starter-tags spec under load; 1.0.248 phones).
    */
@@ -6058,6 +6058,8 @@ export class IinPublicApp {
           setGraphAnswerHistorySource(() => core({ name: 'graph.answerHistory' }));
           setGraphRecentAnswerSource(core);
           setAnswerHistoryCore((request) => core(request));
+          // My answer is in the graph: the chatbot repeats it to every waiting copy of that content.
+          this.stopAnswersRecorded ??= onAnswersRecorded((records) => records.forEach((r) => void core({ name: 'graph.talkBody', talkId: r.talkId }).then((t) => t && this.answerSendersOfStarterTag(t)).catch(() => undefined)));
           if (typeof window !== 'undefined') {
             // e2e: the Me tab's history (the graph's, with what this page saved), and seeding it
             // as the app saves an answer (`answer-history-storage.ts`).
@@ -6601,7 +6603,6 @@ export class IinPublicApp {
     authorName: string,
     graphAnswers: any[] | null = null,
   ): Promise<boolean> {
-    if (talkData?.starterManualAnswers === true) return false;
     return this.chatbotReplyEffects.tryReply(
       { talkId, talkData, authorId, authorName },
       graphAnswers,
@@ -6866,8 +6867,6 @@ export class IinPublicApp {
 
     // Step 3 — submit via direct mesh P2P path (P0 step 7: server delivery removed).
     // All match/conversation creation happens inside submitTalkResponsePairDirect.
-    // The row's other senders get this answer through the chatbot (their copies' wait may be over).
-    if (!isChatbot && data.talkData) void this.answerSendersOfStarterTag(data.talkData).catch(() => undefined);
 
     if (data.talkData?.authorId && data.talkData.authorId !== this.currentUser?.id) {
       await this.submitTalkResponsePairDirect({

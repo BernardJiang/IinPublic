@@ -60,6 +60,26 @@ function dropOutgoing(talkId: string): void {
   for (const [id, record] of Object.entries(outgoing)) if (record.talkId === talkId) delete outgoing[id];
 }
 
+/** Listeners told when my answers are in the graph (`onAnswersRecorded`). */
+const recordedListeners = new Set<(records: FlatAnswerHistoryRecord[]) => void>();
+
+/**
+ * My answers are in the device graph: the event the chatbot answers waiting copies of the same
+ * content from (owner 2026-12-14: event-driven, no timer). Only answers I gave, not the chatbot's.
+ */
+export function onAnswersRecorded(listener: (records: FlatAnswerHistoryRecord[]) => void): () => void {
+  recordedListeners.add(listener);
+  return () => recordedListeners.delete(listener);
+}
+
+function announceRecorded(records: Record<string, FlatAnswerHistoryRecord>): void {
+  const mine = Object.values(records).filter((record) => record.answeredBy !== 'chatbot');
+  if (!mine.length) return;
+  for (const listener of recordedListeners) {
+    try { listener(mine); } catch (error) { console.warn('[answer-history] recorded listener failed:', error); }
+  }
+}
+
 function flushOutgoing(): void {
   outgoingTimer = null;
   const copy = outgoing;
@@ -70,7 +90,7 @@ function flushOutgoing(): void {
   // graph) before my answers to it, or they are taken for answers to a Talk only the app has.
   void myTalksView.flush().catch(() => undefined)
     .then(() => request({ name: 'graph.recordAnswers', records: copy }))
-    .then(() => scheduleRefresh())
+    .then(() => { scheduleRefresh(); announceRecorded(copy); })
     .catch((error) => console.warn('[answer-history] not saved to the device graph:', error));
 }
 

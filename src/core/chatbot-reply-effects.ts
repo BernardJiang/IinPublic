@@ -182,9 +182,10 @@ export class ChatbotReplyEffects {
 
   /**
    * Every other sender of this content (one Talks row, several people's copies): the chatbot
-   * answers each copy not answered yet. Also called after I answer a row by hand: a copy that
-   * arrived before my answer had its chatbot wait run out (~2.6 min) and nothing asked again, so
-   * the first sender of "Like cats?" never got the answer the others did (OPEN-81 walk 2026-12-14).
+   * answers each copy not answered yet. Also run on my answer event (the app, once my answer is in
+   * the graph), however late I answer: the ~2.6 min wait below is for answers still being saved,
+   * not for me, and a copy whose wait ran out was never answered (OPEN-81 walk 2026-12-14: the
+   * first sender of "Like cats?" never got the answer the others did; owner: count my late answers).
    */
   async answerSendersOfStarterTag(starterTalk: any): Promise<number> {
     const currentUserId = this.ports.currentUserId();

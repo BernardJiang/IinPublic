@@ -2,6 +2,7 @@ import {
   deleteFlatAnswerHistoryForTalk,
   getFlatAnswerHistory,
   getTalkContentKey,
+  onAnswersRecorded,
   pendingRecentAnswerRecords,
   resetAnswerHistoryForTests,
   saveFlatAnswerHistoryRecord,
@@ -277,6 +278,23 @@ describe('the Me tab history is the device graph\'s (OPEN-106)', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]!.senderIds).toEqual(['adam']);
     expect(pendingRecentAnswerRecords()).toEqual([]);
+  });
+
+  // Owner 2026-12-14: the chatbot answers waiting copies from this event, not from a timer.
+  it('tells listeners once my answer is in the graph, never before, and not for the chatbot\'s answers', async () => {
+    let release!: () => void;
+    const written = new Promise<void>((resolve) => { release = resolve; });
+    setAnswerHistoryCore(async () => { await written; return { ok: true }; });
+    const heard: string[][] = [];
+    const stop = onAnswersRecorded((records) => heard.push(records.map((r) => r.talkId)));
+    saveFlatAnswerHistoryRecord('t1', talk, [{ questionId: 'q', answerId: 'a', answerText: 'Yes' }], 'match', ['adam']);
+    saveFlatAnswerHistoryRecord('t2', { ...talk, id: 't2', title: 'Golf' }, [{ questionId: 'q', answerId: 'a', answerText: 'Yes' }], 'match', ['eve'], { answeredBy: 'chatbot' });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(heard).toEqual([]);
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(heard).toEqual([['t1']]);
+    stop();
   });
 
   it('removing a Talk\'s answers asks the core to delete them (telling its senders) and hides them', async () => {
