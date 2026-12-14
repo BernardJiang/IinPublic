@@ -163,4 +163,39 @@ describe('ChatbotReplyEffects', () => {
     expect(host.talkBody).toHaveBeenCalledTimes(1);
     expect(host.submitAnswer).toHaveBeenCalledTimes(1);
   });
+
+  // OPEN-81 walk 2026-12-14: the M10 answered "Like cats?" by hand 3½ h after the P30's copy
+  // arrived; the answer went to the C10 (the row's newest copy) only, since the P30 copy's chatbot
+  // wait had run out long before. After a manual answer the other copies are answered, once each.
+  it('after a manual answer, answers the earlier senders whose wait ran out, not the one answered', async () => {
+    const tag = { type: 'tag', title: 'Like cats?', questions: [{ id: 'q_0', text: 'Like cats?' }] };
+    const identityKey = buildTalkIdentityKey(tag);
+    let decides = 0;
+    const host = ports({
+      decide: jest.fn(async (): Promise<ChatbotDecisionWithAnswers> => (++decides <= 1
+        ? { act: 'wait', contentId: 'content-1' }
+        : { act: 'answer', contentId: 'content-1', answers: [{ questionId: 'q_0', answerId: 'a_0_match' }] })),
+      schedule: jest.fn(),
+      incomingRows: jest.fn(async () => [{
+        identityKey,
+        senders: {
+          p30: { senderId: 'p30', senderName: 'P30', lastTalkId: 'talk-p30' },
+          c10: { senderId: 'c10', senderName: 'C10', lastTalkId: 'talk-c10' },
+        },
+      }]),
+      talkBody: jest.fn(async () => ({ ...tag })),
+    });
+    const effects = new ChatbotReplyEffects(host, { fastRetries: 0, slowRetries: 0 });
+    // 09:39 the P30's copy arrives; nothing remembered yet, and the wait gives up at once here.
+    await expect(effects.reply({ talkId: 'talk-p30', talkData: { ...tag, authorId: 'p30' }, authorId: 'p30', authorName: 'P30' }))
+      .resolves.toBe('skipped');
+    // 13:12 I answer the C10's copy by hand (app: markHandled, then the sweep).
+    effects.markHandled('talk-c10', 'c10', { ...tag, authorId: 'c10' });
+    await expect(effects.answerSendersOfStarterTag(tag)).resolves.toBe(1);
+    expect(host.submitAnswer).toHaveBeenCalledTimes(1);
+    expect((host.submitAnswer as jest.Mock).mock.calls[0][0]).toEqual(expect.objectContaining({ talkId: 'talk-p30', authorId: 'p30' }));
+    // A second sweep sends nothing again.
+    await expect(effects.answerSendersOfStarterTag(tag)).resolves.toBe(0);
+    expect(host.submitAnswer).toHaveBeenCalledTimes(1);
+  });
 });

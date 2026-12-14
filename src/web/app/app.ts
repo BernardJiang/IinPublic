@@ -6866,11 +6866,8 @@ export class IinPublicApp {
 
     // Step 3 — submit via direct mesh P2P path (P0 step 7: server delivery removed).
     // All match/conversation creation happens inside submitTalkResponsePairDirect.
-    const localAuthorName =
-      data.talkData?.authorName && data.talkData.authorName !== 'Unknown'
-        ? data.talkData.authorName
-        : undefined;
-    void localAuthorName; // referenced in submitTalkResponsePairDirect indirectly via authorName param
+    // The row's other senders get this answer through the chatbot (their copies' wait may be over).
+    if (!isChatbot && data.talkData) void this.answerSendersOfStarterTag(data.talkData).catch(() => undefined);
 
     if (data.talkData?.authorId && data.talkData.authorId !== this.currentUser?.id) {
       await this.submitTalkResponsePairDirect({

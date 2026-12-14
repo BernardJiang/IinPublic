@@ -180,6 +180,12 @@ export class ChatbotReplyEffects {
     return true;
   }
 
+  /**
+   * Every other sender of this content (one Talks row, several people's copies): the chatbot
+   * answers each copy not answered yet. Also called after I answer a row by hand: a copy that
+   * arrived before my answer had its chatbot wait run out (~2.6 min) and nothing asked again, so
+   * the first sender of "Like cats?" never got the answer the others did (OPEN-81 walk 2026-12-14).
+   */
   async answerSendersOfStarterTag(starterTalk: any): Promise<number> {
     const currentUserId = this.ports.currentUserId();
     if (!currentUserId) return 0;
@@ -199,7 +205,7 @@ export class ChatbotReplyEffects {
         const talkId = String(sender?.lastTalkId || '');
         if (!authorId || !talkId || authorId === currentUserId) continue;
         const body = await this.ports.talkBody(talkId);
-        if (!body) continue;
+        if (!body || this.isHandled(talkId, authorId, { ...body, authorId })) continue;
         const outcome = await this.reply({
           talkId,
           talkData: { ...body, authorId },
