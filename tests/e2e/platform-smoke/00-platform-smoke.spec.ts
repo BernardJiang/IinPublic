@@ -17,7 +17,7 @@ import { BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures';
 import { injectIdbClear, gotoWebApp } from '../helpers/clear-database';
 import { clearGunForStage1Spec } from '../helpers/e2e-stage-pipeline';
-import { afterNav, afterSync, afterLoad } from '../helpers/timing';
+import { afterNav, afterSync, afterLoad, waitForAppReady } from '../helpers/timing';
 import { webBaseURL } from '../helpers/ports';
 import { openSettingsSection, SETTINGS_SECTION } from '../helpers/settings-nav';
 
@@ -162,7 +162,9 @@ test.describe('@smoke platform smoke set', () => {
     }, runId);
 
     await p.reload();
-    await afterLoad();
+    // Gun exists only once the app has booted again; a fixed wait lost that race in Firefox under
+    // test:all load ("this.gun is undefined", 2026-12-14).
+    await waitForAppReady(p, 30_000);
 
     const persisted = await p.evaluate(async (id) => {
       const indexedDbValue = await new Promise<string>((resolve, reject) => {
