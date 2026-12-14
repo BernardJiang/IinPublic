@@ -834,7 +834,12 @@ export class PeerHostService {
       case 'joinRoom': await mesh.joinRoom(...call.args); this.saveResume({ room: [...call.args] }); return null;
       case 'leaveRoom': mesh.leaveRoom(); this.saveResume({ room: undefined }); return null;
       case 'networkChanged': mesh.networkChanged(); return null;
-      case 'resumeRoomConnections': await mesh.resumeRoomConnections(); return null;
+      case 'resumeRoomConnections':
+        // The Android service keeps its own transports running while the WebView is detached.
+        // Reconcile failed routes without dropping links the service may still be using.
+        if (this.nativeForeground === undefined) await mesh.resumeRoomConnections();
+        else mesh.networkChanged();
+        return null;
       case 'setGraphOwed':
         mesh.setGraphOwed(this.nativeForeground === false ? this.graphOwedPeers : call.args[0]);
         return null;

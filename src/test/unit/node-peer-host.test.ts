@@ -218,6 +218,23 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     }
   });
 
+  it('reconciles Node-owned Android links when a WebView reattaches', async () => {
+    const service = new PeerHostService({
+      core: async () => undefined, gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1',
+      dataDir: path.join(DATA, 'reattach-mesh'), nativeForeground: true,
+    });
+    const resumeRoomConnections = jest.fn();
+    const networkChanged = jest.fn();
+    (service as any).host = { mesh: { resumeRoomConnections, networkChanged }, stop: jest.fn() };
+    try {
+      await service.handle({ name: 'peer.call', call: { method: 'resumeRoomConnections', args: [] } });
+      expect(networkChanged).toHaveBeenCalledTimes(1);
+      expect(resumeRoomConnections).not.toHaveBeenCalled();
+    } finally {
+      service.retire();
+    }
+  });
+
   it('leaves a recovered offer from another room for the visible window to decide', async () => {
     const offer = { talkId: 'talk', from: 'bob', talk: { title: 'Question' }, context: { roomId: 'place_previous' } };
     const service = new PeerHostService({
