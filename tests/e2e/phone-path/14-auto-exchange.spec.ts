@@ -58,9 +58,16 @@ test.describe('Automatic Talk exchange across two phones', () => {
       return [rows.find((row) => row.title === title)?.disabled, rows.find((row) => row.title === privateTitle)?.disabled];
     }, { timeout: 30_000 }).toEqual([false, true]);
     await core({ name: 'peer.nativeForeground', foreground: false });
-    await alice.page.close();
-    bob = await openUser(browser, 'Bob', 'phoneB');
-    await expect.poll(() => localIncomingClustersIncludeTitle(bob!.page, title), { timeout: 120_000 }).toBe(true);
-    expect(await localIncomingClustersIncludeTitle(bob.page, privateTitle)).toBe(false);
+    try {
+      await alice.page.close();
+      bob = await openUser(browser, 'Bob', 'phoneB');
+      await expect.poll(() => localIncomingClustersIncludeTitle(bob!.page, title), { timeout: 120_000 }).toBe(true);
+      expect(await localIncomingClustersIncludeTitle(bob.page, privateTitle)).toBe(false);
+    } finally {
+      // The node keeps this flag across a device erase (a real phone's app stays in front), so
+      // left false it held phone A in the background for every later spec on the same node:
+      // spec 15's starter tags never reached Bob (phone-path shard 1, test:all 2026-12-14).
+      await core({ name: 'peer.nativeForeground', foreground: true });
+    }
   });
 });
