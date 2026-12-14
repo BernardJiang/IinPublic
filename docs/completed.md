@@ -9,8 +9,8 @@ Last updated 2026-12-13
   Nearby or Place audience. The shared device graph applies the usual version, duplicate and send
   limit rules. Node rechecks room, audience and Talk state before committing each encrypted offer.
 - On the Honor FRD and PH-1, the foreground journey passed through delivery, reply, chatbot match
-  and starter-tag exchange. The PH-1 also received a public Talk after the Honor's Activity closed.
-  The simulated Android journey verified that a private Talk stayed on the sender.
+  and starter-tag exchange. Each phone received a public Talk after the other phone's Activity
+  closed. The simulated Android journey verified that a private Talk stayed on the sender.
 - Two Chromium journeys passed, including sender-side suppression. The Android and web builds,
   16 KB APK alignment, Android JVM tests, TypeScript, lint, 4,335 unit tests and 143 integration
   tests passed. Signed Android release qualification remains open.
