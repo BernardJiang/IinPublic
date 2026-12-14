@@ -61,7 +61,7 @@ async function takePhone(origin: PhonePathOrigin): Promise<{ url: string; releas
 export async function resetPhonePath(request: APIRequestContext): Promise<void> {
   for (const origin of Object.keys(PHONE_PATH_PORTS) as PhonePathOrigin[]) {
     const res = await request.post(`${phonePathURL(origin)}/api/test/clear-database`, { timeout: 30_000 });
-    expect(res.ok(), `clear-database on ${origin}`).toBeTruthy();
+    expect(res.ok(), `clear-database on ${origin}: ${res.ok() ? '' : await res.text()}`).toBeTruthy();
   }
 }
 

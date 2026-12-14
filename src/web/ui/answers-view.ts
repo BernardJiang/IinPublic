@@ -584,7 +584,9 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   }
   const recentAnswers = [...recentByTalk.values()].sort((a, b) => b.when - a.when || a.record.talkId.localeCompare(b.record.talkId)).slice(0, 50);
 
-  if (groups.length === 0 && recentAnswers.length === 0 && indexedRecent === null) {
+  // Nothing answered yet reads the same before and after the recent-answer index loads (an empty
+  // loaded index used to show the filter panel with "no choices match", a race on a new user).
+  if (groups.length === 0 && recentAnswers.length === 0 && !indexedRecent?.length) {
     container.innerHTML = `
       ${identityHeaderHtml}
       <div style="padding: 20px; text-align: center; color: #999;">

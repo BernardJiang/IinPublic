@@ -1,5 +1,6 @@
 import { CoreRuntime, coreChangeTargets, type CoreChange } from '../../core/core-runtime';
 import type { CoreRequest } from '../../core/protocol';
+import { CORE_SETTLE_WAIT_MS } from '../../server/routes/core-routes';
 
 describe('CoreRuntime host invalidations', () => {
   it('classifies collection, exchange and graph mutations without invalidating reads', () => {
@@ -55,5 +56,22 @@ describe('CoreRuntime host invalidations', () => {
     finish('written');
     await expect(runtime.settled(1_000)).resolves.toBe(true);
     await expect(new CoreRuntime(async () => 'idle').settled(0)).resolves.toBe(true);
+  });
+
+  it('names the requests still running, so an erase that gives up says what held it', async () => {
+    let finish: (value: unknown) => void = () => {};
+    const runtime = new CoreRuntime(() => new Promise((resolve) => { finish = resolve; }));
+    void runtime.request({ name: 'graph.broadcastIds' } as CoreRequest);
+    expect(runtime.pendingNames()).toEqual(['graph.broadcastIds']);
+    finish('done');
+    await runtime.settled(1_000);
+    expect(runtime.pendingNames()).toEqual([]);
+  });
+
+  // test:all 2026-12-14: a durable outbox write (`domain.execute`) is two storage writes in a row,
+  // each waiting up to 8 s for its acknowledgement; phone nodes took ~15 s and every phone-path reset
+  // failed with the old 10 s wait.
+  it('an erase waits longer than two unacknowledged storage writes', () => {
+    expect(CORE_SETTLE_WAIT_MS).toBeGreaterThan(2 * 8_000);
   });
 });

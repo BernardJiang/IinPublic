@@ -93,8 +93,13 @@ export function forgetDeviceSouls(gun: any): void {
   }
 }
 
-/** How long a wipe waits for requests still running in the old core. */
-const CORE_SETTLE_WAIT_MS = 10_000;
+/**
+ * How long a wipe waits for requests still running in the old core. A durable outbox write
+ * (`domain.execute`) is two storage writes in a row, each waiting up to 8 s for its acknowledgement
+ * (`gunGraphStore`), and phone nodes took ~15 s: with 10 s every test reset after a Place or Talk
+ * action failed (phone-path, test:all 2026-12-14).
+ */
+export const CORE_SETTLE_WAIT_MS = 25_000;
 type DeviceRequest = CoreRequest | PeerHostRequest | ContentRequest;
 
 /**
@@ -299,7 +304,9 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     // (under its data dir, which the hub's clear of radata under cwd may not reach).
     // The old core's running requests finish first, or their writes land after the wipe.
     runtime.wakePull();
-    if (!await runtime.settled(CORE_SETTLE_WAIT_MS)) throw new Error('device erase timed out waiting for core requests');
+    if (!await runtime.settled(CORE_SETTLE_WAIT_MS)) {
+      throw new Error(`device erase timed out waiting for core requests: ${runtime.pendingNames().join(', ')}`);
+    }
     runtime.retire();
     try {
       peerHost?.retire();

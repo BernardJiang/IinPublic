@@ -98,13 +98,13 @@ export function coreChangeTargets(request: CoreRequest): CoreChangeTarget[] {
 export class CoreRuntime implements CoreChangeSource {
   private revision = 0;
   private readonly listeners = new Set<(change: CoreChange) => void>();
-  private readonly inFlight = new Set<Promise<unknown>>();
+  private readonly inFlight = new Map<Promise<unknown>, string>();
 
   constructor(private handler: CoreHandler) {}
 
   request = async (request: CoreRequest, broadcastGuard?: CoreBroadcastGuard): Promise<unknown> => {
     const pending = this.handler(request, broadcastGuard);
-    this.inFlight.add(pending);
+    this.inFlight.set(pending, String(request?.name ?? '?'));
     try {
       const result = await pending;
       const targets = coreChangeTargets(request);
@@ -127,13 +127,16 @@ export class CoreRuntime implements CoreChangeSource {
       if (left <= 0) return false;
       let timer: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([
-        Promise.allSettled([...this.inFlight]),
+        Promise.allSettled([...this.inFlight.keys()]),
         new Promise((resolve) => { timer = setTimeout(resolve, left); }),
       ]);
       if (timer) clearTimeout(timer);
     }
     return true;
   }
+
+  /** The names of the requests still running (for the erase timeout message). */
+  pendingNames(): string[] { return [...this.inFlight.values()]; }
 
   /** Stop a long poll from delaying erase. No write is cancelled. */
   wakePull(): void { this.handler.wakePull?.(); }

@@ -339,7 +339,7 @@ test.describe('Chatrooms and Talks UI regressions', () => {
     expect(jerryRole).not.toBe('');
     await pageJerry.click('.nav-btn[data-view="me"]');
     await afterSync();
-    await expect(pageJerry.locator('#answers-content').getByText(ignoredTitle).first()).toBeVisible({ timeout: 30_000 });
+    await expect(pageJerry.locator('#answers-list').getByText(ignoredTitle).first()).toBeVisible({ timeout: 30_000 });
     await expect(pageJerry.locator('#answers-content').locator('.answer-edit-talk-btn')).toHaveCount(0);
   });
 });

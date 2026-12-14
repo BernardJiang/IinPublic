@@ -128,7 +128,7 @@ test.describe('Super user: copy talk broadcast toggle + delete', () => {
 
     await pageTom.click('.nav-btn[data-view="me"]');
     await afterNav();
-    await expect(pageTom.locator('#answers-content').getByText(copyTalkTitle).first()).toBeVisible({ timeout: 15000 });
+    await expect(pageTom.locator('#answers-list').getByText(copyTalkTitle).first()).toBeVisible({ timeout: 15000 });
     await expect(pageTom.locator('.answer-copy-talk-jump')).toHaveCount(0);
 
     await pageTom.click('.nav-btn[data-view="talks"]');
