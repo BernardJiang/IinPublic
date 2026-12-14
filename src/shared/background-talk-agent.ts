@@ -138,9 +138,7 @@ export function resolveBackgroundTalkAnswers(
   const talk = { ...payload.talkData, id: payload.talkId, authorId: payload.authorId } as any;
   const contentId = computeTalkIdFromTalkData(talk);
   const directTemplate = config.chatbotTemplates[payload.talkId];
-  // Reusing an answer and authorizing automatic replies to this Talk are separate choices.
-  // Until the latter has its own durable consent, fail closed.
-  if (talk.starterManualAnswers === true) return null;
+  // A template-made Talk is answered like any other, from reusable answers only (owner 2026-12-14).
   const template = directTemplate || (contentId ? config.chatbotTemplates[contentId] : undefined);
   if (containsManualTemplateAnswer(template?.answers)) return null;
   const questions: any[] = Array.isArray(talk.questions) ? talk.questions : [];

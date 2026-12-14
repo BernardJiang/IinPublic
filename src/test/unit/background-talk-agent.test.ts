@@ -144,12 +144,14 @@ describe('background Talk agent core', () => {
     expect(resolveBackgroundTalkAnswers(snapshot, body)).toBeNull();
   });
 
-  test('requires separate per-Talk authorization before auto-answering a starter', () => {
+  // Owner 2026-12-14: a template-made Talk is answered from my reusable answers like any other.
+  test('answers a template-made Talk from a reusable answer, like any other', () => {
     const flagged = { ...body, talkData: { ...body.talkData, starterManualAnswers: true } };
     const snapshot = config({ chatbotTemplates: { 'talk-1': {
       answers: [{ questionId: 'q1', answerId: 'no', mode: 'auto' }], talkData: talk,
     } } });
-    expect(resolveBackgroundTalkAnswers(snapshot, flagged)).toBeNull();
+    expect(resolveBackgroundTalkAnswers(snapshot, flagged)).toEqual(resolveBackgroundTalkAnswers(snapshot, body));
+    expect(resolveBackgroundTalkAnswers(snapshot, flagged)).not.toBeNull();
   });
 
   test('applies the same audience and age policy before unattended processing', () => {

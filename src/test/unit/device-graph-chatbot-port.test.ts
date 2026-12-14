@@ -51,15 +51,17 @@ const flow = (title: string, questions: Array<{ text: string; choices: string[] 
 });
 
 describe('the graph chatbot does what the answer engine did', () => {
-  it('does not automatically answer a manual-default starter even with a matching reusable rule', async () => {
+  // Owner 2026-12-14: the chatbot repeats my reusable choices on any Talk, one made from a
+  // template included (it used to refuse those outright, failing stage2/96).
+  it('answers a template-made Talk from my matching reusable rule, like any other Talk', async () => {
     const store = memoryNodeStore();
     const device = createDeviceGraph(store, { randomBytes: (n) => new Uint8Array(n).fill(7) });
     const talk = flow('Coffee', [{ text: 'Coffee or tea?', choices: ['Coffee', 'Tea'] }]);
     await device.answers.answer({ talkId: 'prior', structure: talkStructureOf(talk), mode: 'manual', steps: [{ questionId: 'q_0', answerIds: ['a_0_0'], reuse: 'auto' }] });
     const chatbot = createAppChatbot({ graph: device });
     expect((await chatbot.answer(talk)).answers).not.toBeNull();
-    expect(await chatbot.answer({ ...talk, starterManualAnswers: true })).toEqual({ answers: null, passed: false, answered: false });
-    expect((await chatbot.answer({ ...talk, meta: { starterManualAnswers: true } })).answers).toBeNull();
+    expect((await chatbot.answer({ ...talk, starterManualAnswers: true })).answers).toEqual((await chatbot.answer(talk)).answers);
+    expect((await chatbot.answer({ ...talk, meta: { starterManualAnswers: true } })).answers).toEqual((await chatbot.answer(talk)).answers);
   });
   it('a Just once answer is a suggestion, never answered by itself', async () => {
     const g = graph();
