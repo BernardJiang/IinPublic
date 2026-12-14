@@ -434,6 +434,8 @@ export class PeerMeshService {
     return [...this.currentRoomMemberIds].filter((id) => id !== this.opts.localUserId);
   }
 
+  getRoomId(): string | null { return this.currentRoomId; }
+
   /** How many people the Nearby v3 broadcast loop links to at once now. */
   getPersonalConcurrency(): number {
     return this.personalConcurrencyLimit();
@@ -809,6 +811,11 @@ export class PeerMeshService {
     return [...this.neighbors.values()].filter((n) => isNeighborLive(n) && this.manifestReadyPeerIds.has(n.userId)).map((n) => n.userId);
   }
 
+  isLiveNeighbor(userId: string): boolean {
+    const neighbor = this.neighbors.get(userId);
+    return !!neighbor && isNeighborLive(neighbor) && this.manifestReadyPeerIds.has(userId);
+  }
+
   private notifyNeighborConnected(userId: string): void {
     const roomId = this.currentRoomId;
     if (!roomId) return;
@@ -1027,10 +1034,11 @@ export class PeerMeshService {
    * Nearby v3: links open only for a reason. Open one to this person now (pin, knock) and wait for
    * it, as a swap does; they need not be on my list. False outside personal mode.
    */
-  async openPersonalLink(userId: string, timeoutMs = PERSONAL_RESPONSE_CONNECT_MS): Promise<boolean> {
+  async openPersonalLink(userId: string, timeoutMs = PERSONAL_RESPONSE_CONNECT_MS, signedRosterPub?: string): Promise<boolean> {
     if (!this.isPersonal() || !this.currentRoomId || !userId || userId === this.opts.localUserId) return false;
-    const pub = this.knownPeerPubs.get(userId) ?? await this.resolveUserPub(userId, 2);
-    if (!pub) return false;
+    const roomId = this.currentRoomId;
+    const pub = signedRosterPub ?? this.knownPeerPubs.get(userId) ?? await this.resolveUserPub(userId, 2);
+    if (!pub || this.currentRoomId !== roomId) return false;
     this.pinPeer(userId, pub, PERSONAL_RESPONSE_PIN_MS);
     return this.waitForConnectedNeighbor(userId, timeoutMs);
   }

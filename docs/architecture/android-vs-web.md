@@ -178,6 +178,13 @@ available until the next visible window, while its own unattended handlers can
 process them. The Android watcher waits for changes to Node's waiting-question count
 and keeps its existing alarm as a fallback. Some conversation metadata and ledger
 requests still depend on the window.
+
+On Android, the same peer host offers Broadcast On Talks to eligible newcomers while the
+Activity is closed. It reads saved Talk settings from the device core and uses the current
+Nearby or Place list to choose recipients. The shared exchange log applies version suppression
+and send limits. The host checks eligibility again at the pair log write. A returning window
+can show the offers it made. Browsers continue to run catch-up in the page peer host.
+
 Private track sampling runs in Node, but the current
 [location controller](../../src/web/app/whereabouts-tracking-controller.ts) obtains fixes
 through the GUI. Screen-off tracking needs separate qualification.

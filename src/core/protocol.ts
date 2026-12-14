@@ -90,6 +90,10 @@ export type CoreRequest =
   | { name: 'graph.offer'; talkId: string; recipients: string[]; context?: Record<string, unknown>; talk?: Record<string, unknown>; suppress?: boolean; unlimitedForTesting?: boolean }
   /** Many `graph.offer`s in one request, run in order; each result as `graph.offer` answers it, or `{ error }`. */
   | { name: 'graph.offerMany'; offers: Array<Omit<GraphOfferRequest, 'name'>> }
+  /** Local metadata projection for the peer host. Bodies are read only when offering. */
+  | { name: 'graph.broadcastIds' }
+  /** Host-driven automatic offers read only committed Broadcast On Talks. */
+  | { name: 'graph.broadcastOn'; offers: Array<Pick<GraphOfferRequest, 'talkId' | 'recipients' | 'context'>> }
   | { name: 'graph.exchangeState' }
   /** How I decided someone's answer to my Talk. */
   | { name: 'graph.recordOutcome'; talkId: string; responderId: string; record: OutcomeRecord }
@@ -167,7 +171,8 @@ export type CoreResponse<R extends CoreRequest> =
                           : R extends { name: 'graph.identity' | 'graph.open' | 'graph.close' | 'graph.hear' } ? { ok: true }
                           : R extends { name: 'graph.trimLog' } ? { trimmed: number; checkpointN?: number }
                           : R extends { name: 'graph.offer' } ? GraphOfferResult
-                          : R extends { name: 'graph.offerMany' } ? { results: Array<GraphOfferResult | { error: string }> }
+                          : R extends { name: 'graph.offerMany' | 'graph.broadcastOn' } ? { results: Array<GraphOfferResult | { error: string }> }
+                          : R extends { name: 'graph.broadcastIds' } ? string[]
                           : R extends { name: 'graph.exchangeState' } ? ExchangeStateSnapshot
                           : R extends { name: 'graph.recordOutcome' } ? { ok: boolean }
                           : R extends { name: 'graph.outcome' } ? OutcomeRecord | null

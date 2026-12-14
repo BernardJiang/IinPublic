@@ -202,9 +202,7 @@ import { getTalkIntakeFilters, setTalkIntakeFilters, setTalkIntakeFiltersOwner }
 import { P2PPresenceClient } from '../services/p2p-presence-client';
 import { P2PLocalNodeBridgeClient } from '../services/p2p-local-node-bridge-client';
 import type { GraphLinksPort, NearbyRuntimePort, PeerHostClient, PeerMeshPort, RemotePeerHost } from '../../peer-host/client';
-import { createPeerHostClient, libp2pMeshSessions, peerHostEventHandler, peerHostIdentity, pinnedIdentitiesOf, windowHidden, unattendedAnswerFinisher, unattendedPolicy } from './peer-host-events';
-import { DomainCapabilityProbe } from '../services/domain-capability-probe';
-import { PEER_HOST_CAPABILITY } from '../../peer-host/protocol';
+import { createPeerHostClient, libp2pMeshSessions, nodePeerCapabilities, peerHostEventHandler, peerHostIdentity, pinnedIdentitiesOf, presentNodeBroadcast, windowHidden, unattendedAnswerFinisher, unattendedPolicy } from './peer-host-events';
 import { WebMailboxClient } from '../services/web-mailbox-client';
 import { eraseDevice } from '../services/device-wipe';
 import { parseLinkFragmentPayload, clearLinkFragmentFromUrl } from '../services/identity-link-fragment';
@@ -476,6 +474,7 @@ export class IinPublicApp {
   private peerHost: PeerHostClient | null = null;
   /** The app's node runs the peer host (`peerHost` capability): this page is only its client. */
   private peerHostInNode = false;
+  private nodeOwnsBroadcastOn = false;
   private get peerMeshService(): PeerMeshPort | null { return this.peerHost?.mesh ?? null; }
   /** OPEN-106 step 3: direct links carry the device graph's Gun (graph-link-bridge.ts). */
   private get graphLinks(): GraphLinksPort | null { return this.peerHost?.graph ?? null; }
@@ -1150,6 +1149,7 @@ export class IinPublicApp {
         // user.talkFilters but the Settings page would keep rendering the stale local copy.
         setTalkIntakeFilters(filters);
         setTalkIntakeFiltersOwner(this.currentUser.id);
+        if (this.nodeOwnsBroadcastOn) void this.peerHost?.syncSettings?.();
         this.uiManager.refreshSettingsViewIfActive(this.currentUser);
         void this.userService.updateTalkFilters(this.currentUser.id, filters);
       },
@@ -3658,6 +3658,7 @@ export class IinPublicApp {
         },
         // A link that opened after the neighbor connected (their keys came late): offer what waited.
         linkOpened: (userId) => this.graphWaiting.opened(userId),
+        broadcastOffered: (event) => presentNodeBroadcast(event, this.currentChatroomId, (id, peer) => this.noteNearbyDelivery(id, peer), (peers) => this.uiManager.showExchangeActivity('outgoing', peers)),
         manifestCompatibility: () => { void this.syncActiveRoomProtocolCheckpoint(); },
         pings: () => this.meshPingDiagnostics,
         nearbyCounts: (nearby, online, roomId) => { this.uiManager.setNearbyCount(nearby, roomId); this.uiManager.setNearbyOnline(online); },
@@ -3672,6 +3673,7 @@ export class IinPublicApp {
         apiBase: () => this.getBackendApiBase(), gunService: this.gunService, ensureLibp2pNode: () => this.ensureContentLibp2pInitialized(),
       }) } : {}),
     }, () => ({ countIdentity: this.nearbyCountIdentity, position: this.nearbyPosition(), unattended: unattendedPolicy(this.uiManager.getChatbotEnabled(), this.currentUser, this.roomTravelerIds), pinnedIdentities: pinnedIdentitiesOf(this.currentUser), background: loadConnectivitySettings().backgroundNode, windowHidden: windowHidden(), networks: { cellular: getNearbyProviderEnabled('cellular'), wifi: getNearbyProviderEnabled('lan') },
+      ...(this.nodeOwnsBroadcastOn ? { broadcastBlockedUserIds: this.currentUser?.blockedUserIds ?? [] } : {}),
       pinnedAttestorKeys: nearbyV3AttestorKeysFromManifest(BUNDLED_PROTOCOL_MANIFEST_HISTORY.at(-1)?.body.extensions ? { extensions: BUNDLED_PROTOCOL_MANIFEST_HISTORY.at(-1)!.body.extensions! } : null) }));
     if (this.protocolManifestController) this.peerHost.setProtocolManifestController(this.protocolManifestController);
     void this.startGraphLinks();
@@ -3777,6 +3779,7 @@ export class IinPublicApp {
    * a Talk is created, edited or switched to Broadcast On. Each person gets only what they are owed.
    */
   private exchangeWithCurrentList(): void {
+    if (this.nodeOwnsBroadcastOn) return;
     const roomId = this.currentChatroomId;
     if (!roomId) return;
     const people = new Map<string, string | undefined>();
@@ -3795,6 +3798,7 @@ export class IinPublicApp {
     stageName?: string,
     options: { ignoreInterval?: boolean } = {},
   ): void {
+    if (this.nodeOwnsBroadcastOn) return;
     const peerId = String(userId || '').trim();
     if (!peerId || !this.currentUser || isTechSupportUser(this.currentUser) || peerId === this.currentUser.id) return;
     if (peerId === TECHSUPPORT_ROOT_USER_ID) return;
@@ -3827,6 +3831,7 @@ export class IinPublicApp {
 
   private flushCatchUps(): void {
     this.catchUpFlushTimer = undefined;
+    if (this.nodeOwnsBroadcastOn) { this.pendingCatchUps.clear(); return; }
     const byRoom = new Map<string, Array<[string, { stageName?: string; talkIds: string[] }]>>();
     for (const [peerId, pending] of this.pendingCatchUps) {
       const list = byRoom.get(pending.roomId) ?? [];
@@ -5978,14 +5983,12 @@ export class IinPublicApp {
       (window as any).__iinpublic_graph_remembered = () => chatbotCore?.({ name: 'graph.remembered' }) ?? [];
       (window as any).__iinpublic_graph_chatbot_view = (talk: Record<string, unknown>, mine = false) => chatbotCore?.({ name: 'graph.chatbotView', talk, mine }) ?? null;
     }
-    // The app's node may run the peer host itself; then this page must not run a second one.
-    const inNode = connection.host === 'app-node' && connection.core
-      ? await new DomainCapabilityProbe(PEER_HOST_CAPABILITY).supports(connection.core).catch(() => false) : false;
+    const { inNode, broadcastOn } = await nodePeerCapabilities(connection.host === 'app-node' ? connection.core : null);
+    this.nodeOwnsBroadcastOn = broadcastOn;
     if (inNode !== this.peerHostInNode) { this.peerHost?.stop(); this.peerHost = null; this.peerHostInNode = inNode; }
     this.contentNodeService.useHost(inNode && connection.core ? connection.core : null); this.conversationService.useNodeHost(inNode ? () => this.ensurePeerHost() as RemotePeerHost | null : null); // attachments and DM links live in the node too (REQ-MOBILE-BG-02)
     if (typeof window !== 'undefined') Object.assign(window as any, { __iinpublic_peer_host: () => ({ where: this.peerHost?.where ?? null, inNode }), __iinpublic_peer_test: () => this.ensurePeerHost()?.testHooks() ?? null });
     if (this.peerMeshService || inNode) void this.startGraphLinks();
-    // Diagnostics and e2e: counts of my Talks written into the device graph (OPEN-106), from either host.
     if (typeof window !== 'undefined') {
       (window as any).__iinpublic_device_graph_status = () => this.coreRequest?.({ name: 'deviceGraph.status' }) ?? null;
       // E2E fixtures that write my Talks directly take a graph id for them (OPEN-106 step 2e).
@@ -6319,7 +6322,7 @@ export class IinPublicApp {
    * list and chatbot as one that arrived in a Talk frame, under its graph id (OPEN-106 step 2e).
    */
   private handleGraphEvent(event: GraphEvent): void {
-    if (event.type === 'declined') { this.declinedRetry.declined(event.from); return; }
+    if (event.type === 'declined') { if (!this.nodeOwnsBroadcastOn) this.declinedRetry.declined(event.from); return; }
     if (event.type !== 'owed') void this.refreshGraphTabSnapshot();
     if (event.type === 'owed') { this.graphOwedPeers = event.peers; this.pushGraphOwedToMesh(); return; }
     if (event.type === 'answer') { this.handleGraphAnswer(event); return; }
@@ -7905,6 +7908,7 @@ export class IinPublicApp {
       writeCachedUser: (user) => this.writeCachedUser(user),
       refreshStatusBar: () => this.refreshStatusBar(),
       refreshNearby: () => { void this.nearbyRuntime.refresh(); },
+      syncPeerPolicy: () => { if (this.nodeOwnsBroadcastOn) void this.peerHost?.syncSettings?.(); },
       currentRoomId: () => this.currentChatroomId,
       backendApiBase: () => this.getBackendApiBase(),
       renderSupportGreeting: () => this.techSupportRuntime.renderGreeting({ notify: false }),
@@ -7926,6 +7930,7 @@ export class IinPublicApp {
         if (!roomId) return false;
         // The Talk joins the outing now: its sends may run after the outing ends (OPEN-81 walk).
         if (this.ensureMatchCollectionSession(roomId)) recordMatchCollectionTalkAuthored(talk.id);
+        if (this.nodeOwnsBroadcastOn) return true;
         const release = this.markTalkBroadcastsInFlight([talk.id]);
         void (async () => {
           const receivers = await this.resolveBroadcastReceivers(roomId, this.uiManager.getCurrentChatroomMembers());

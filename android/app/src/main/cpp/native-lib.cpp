@@ -233,6 +233,7 @@ Java_com_iinpublic_app_NodeBridge_nativeStartNode(
     g_script_path_full.append(script_path);
 
     setenv("IINPUBLIC_DATA_DIR",  data_dir, 1);
+    setenv("IINPUBLIC_PLATFORM", "android", 1);
     env->ReleaseStringUTFChars(data_dir_j,   data_dir);
 
     const char* hub = env->GetStringUTFChars(hub_j, nullptr);

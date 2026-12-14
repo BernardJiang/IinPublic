@@ -145,6 +145,23 @@ afterAll(() => { pumping = false; for (const d of devices) d.gun.off?.(); });
 
 describe('Talk exchange by Gun sync', () => {
 
+  it('drops an automatic offer if its audience changes while the log batch is held', async () => {
+    const [sender, receiver] = [await device('auto-guard-sender'), await device('auto-guard-receiver')];
+    const talkId = await sender.graph.talks.create(tennis());
+    const written = jest.fn();
+    let eligible = true;
+    await sender.sync.holdOut(async () => {
+      expect(await sender.sync.offerTalk(talkId, [receiver.userId], undefined, {
+        detach: true, eligible: () => eligible, afterWritten: written,
+      })).toBe(1);
+      eligible = false;
+    });
+    // A later valid offer of the same version must be the first entry on this pair's log.
+    expect(await sender.sync.offerTalk(talkId, [receiver.userId])).toBe(1);
+    expect((await sender.sync.status(receiver.userId)).sentUpTo).toBe(0);
+    expect(written).not.toHaveBeenCalled();
+  });
+
   it('carries a Talk, the answer, an edit and both deletions; the hub and a third person see nothing of it', async () => {
     const [adam, eve, carol] = [await device('adam'), await device('eve'), await device('carol')];
     void pump();

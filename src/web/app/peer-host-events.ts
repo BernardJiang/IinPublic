@@ -20,6 +20,30 @@ import type { ChatbotReplyEffects } from '../../core/chatbot-reply-effects';
 import type { KnownPerson } from '../../shared/types';
 import { getTalkIntakeFilters } from '../ui/talk-intake-filters';
 import { getLocationAutoMatchConsent } from '../ui/ui-settings-storage';
+import { recordMatchCollectionOffer } from '../services/match-collection-session';
+import { NODE_BROADCAST_CAPABILITY, PEER_HOST_CAPABILITY } from '../../peer-host/protocol';
+import type { CoreRequester } from '../services/node-core-link';
+
+export async function nodePeerCapabilities(core: CoreRequester | null | undefined) {
+  const answer = core ? await core({ name: 'core.capabilities' }).catch(() => null) : null;
+  const features: unknown[] = Array.isArray(answer?.features) ? answer.features : [];
+  const inNode = features.includes(PEER_HOST_CAPABILITY);
+  return { inNode, broadcastOn: inNode && features.includes(NODE_BROADCAST_CAPABILITY) };
+}
+
+export function presentNodeBroadcast(
+  { roomId, talkId, peers, at }: Extract<PeerHostEvent, { type: 'broadcast-offered' }>,
+  currentRoomId: string | undefined,
+  noteDelivery: (talkId: string, peerId: string) => void,
+  showOutgoing: (peers: string[]) => void,
+): void {
+  const when = new Date(at);
+  for (const peerId of peers) {
+    recordMatchCollectionOffer(peerId, talkId, when);
+    noteDelivery(talkId, peerId);
+  }
+  if (roomId === currentRoomId) showOutgoing(peers);
+}
 
 export type MeshPingDiagnostics = {
   lastPingFrom: string | null;
@@ -33,6 +57,7 @@ export type PeerHostGui = {
   /** A neighbor's link is up (and its graph link was asked to open first). */
   neighborConnected(userId: string, roomId: string): void;
   linkOpened(userId: string): void;
+  broadcastOffered?(event: Extract<PeerHostEvent, { type: 'broadcast-offered' }>): void;
   manifestCompatibility(): void;
   pings: () => MeshPingDiagnostics;
   nearbyCounts(nearby: number, online: number, roomId: string): void;
@@ -46,6 +71,7 @@ export function peerHostEventHandler(gui: PeerHostGui): (event: PeerHostEvent) =
       case 'graph': gui.graphEvent(event.event); return;
       case 'neighbor-connected': gui.neighborConnected(event.userId, event.roomId); return;
       case 'link-opened': gui.linkOpened(event.userId); return;
+      case 'broadcast-offered': gui.broadcastOffered?.(event); return;
       case 'manifest-compatibility': gui.manifestCompatibility(); return;
       case 'ping': case 'pong': {
         const diag = gui.pings();
@@ -80,7 +106,7 @@ export function peerHostIdentity(
 export function createPeerHostClient(
   nodeCore: ((request: CoreRequest) => Promise<any>) | null,
   ports: PeerHostPorts,
-  nearby: () => Pick<PeerHostSettings, 'countIdentity' | 'position' | 'pinnedAttestorKeys' | 'unattended' | 'pinnedIdentities' | 'background' | 'windowHidden' | 'networks'>,
+  nearby: () => Pick<PeerHostSettings, 'countIdentity' | 'position' | 'pinnedAttestorKeys' | 'unattended' | 'pinnedIdentities' | 'background' | 'windowHidden' | 'networks' | 'broadcastBlockedUserIds'>,
 ): PeerHostClient {
   if (!nodeCore) return new PeerHost(ports);
   return new RemotePeerHost({

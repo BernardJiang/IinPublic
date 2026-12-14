@@ -16,5 +16,8 @@ There is no Broadcast button. Two people on each other's Nearby list:
    other within a minute: a like is exchanged at once, not at the next catch-up (found on 1.0.248
    phones, where it took about three minutes).
 
+The closed-sender case also saves a public Talk before the receiver joins, closes the sender
+Activity, and checks for the Talk on the receiver. The sender's Node service continues running.
+
 The same journey (`tests/e2e/journeys/auto-exchange-journey.ts`) runs in browsers in
 `staged/stage2-two-user/98-auto-exchange.spec.ts`. Clears both phones' app data.

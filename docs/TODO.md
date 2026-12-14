@@ -25,9 +25,9 @@ Verify the packaged app, delivery, resource use and upgrades before the next clo
 - **Play testing.** The [tester log](guides/PLAY_CLOSED_TEST_TESTERS.md) last recorded 12 testers
   for 11 consecutive days on Dec 11. Dec 14 is an estimate for applying for production access.
   Check the Console and [owner checklist](OWNER-TODO.md#current-actions) before scheduling launch.
-- **Android background services (D10).** Since 2026-12-06 the Android node runs
-  the peer host, Nearby, unattended Talk answers, DM links, shared-file serving, Helia and mailbox
-  posts; the GUI is its client (`docs/architecture/android-unattended-talk-design.md`). The phone
+- **Android background services (D10).** The Android node runs the peer host, Nearby, automatic
+  Broadcast On, unattended Talk answers, DM links, shared-file serving, Helia and mailbox
+  posts. The GUI is its client. [Broadcast On checks](completed.md#android-node-broadcast-on). The phone
   node is Node 24.23.0 since 1.0.317 (16 KB pages). Answer → open chat on two phones is 5.8 s
   (1.0.333, was 16.5 s).
 - **[Android and browser architecture](architecture/android-vs-web.md).** Both hosts now share
@@ -254,10 +254,13 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     reopening. Browser attendance still follows polling. Recovered offers keep the sender's
     version and delivery context. When hidden, Node keeps links wanted for undelivered graph
     entries without waiting for a WebView poll.
-    **Open:** move outgoing catch-up for eligible new peers from the WebView to the Node host.
-    Share the existing broadcast and audience rules, use the durable exchange ledger, and
-    verify blocks and scope changes on both hosts. Measure the remaining storage stalls and
-    cold reopen on slower phones.
+    Android's Node host now catches up eligible peers when they join the current audience or
+    a Broadcast On Talk changes. It checks scope, audience and blocks before writing to the
+    existing encrypted exchange log. The Honor FRD and PH-1 passed the foreground journey and
+    closed-Activity delivery on the 1.0.374 debug build. Simulated Android coverage verifies that
+    Broadcast Off Talks stay on the sender. [Test results](completed.md#android-node-broadcast-on)
+    Measure remaining storage stalls and cold reopen on slower phones, and qualify the
+    behavior on a signed release build.
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
     auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must
     not generate that alert. Recognized auto-answered legacy Talks, responses and discarded/blocked

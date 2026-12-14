@@ -7,7 +7,7 @@
  */
 import { pauseGunPeers, resumeGunPeers } from '../../node-app/gun-peer-pause';
 import { PeerHostService } from '../../node-app/peer-host-service';
-import { isPeerHostRequest, PEER_HOST_CAPABILITY, type PeerHostRequest } from '../../peer-host/protocol';
+import { isPeerHostRequest, PEER_HOST_CAPABILITY, NODE_BROADCAST_CAPABILITY, type PeerHostRequest } from '../../peer-host/protocol';
 import { ContentNodeService, isContentRequest, type ContentRequest } from '../../node-app/content-node-service';
 import fs from 'fs';
 import path from 'path';
@@ -138,7 +138,9 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     ? new PeerHostService({
       networkInitiallyPaused: pausedGunPeers !== null,
       ...(nativeForeground === undefined ? {} : { nativeForeground }),
-      core: (request) => wiping ? Promise.reject(new Error('device erase in progress')) : runtime.request(request),
+      core: (request, guard) => wiping ? Promise.reject(new Error('device erase in progress')) : runtime.request(request, guard),
+      coreChanges: runtime,
+      broadcastOn: process.env.IINPUBLIC_PLATFORM === 'android',
       gun, apiBase: options.peerHostApiBase, dataDir,
       content: content ? {
         read: async (cid) => {
@@ -190,7 +192,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     const value = await runtime.request(coreRequest);
     if (peerHost && coreRequest?.name === 'core.capabilities') {
       const answer = value as { protocolVersion: number; features: string[] };
-      return { ...answer, features: [...answer.features, PEER_HOST_CAPABILITY] };
+      return { ...answer, features: [...answer.features, PEER_HOST_CAPABILITY, ...(peerHost.ownsBroadcastOn ? [NODE_BROADCAST_CAPABILITY] : [])] };
     }
     return value;
   };
