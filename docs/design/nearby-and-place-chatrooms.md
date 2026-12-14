@@ -457,7 +457,8 @@ must not be presented as an empirically optimal capacity.
 The map shows people so users can see where the crowd is:
 
 - **★ me**, larger, drawn at my own public point, so I see exactly what others see of me.
-- **Green dots:** the complete candidate population represented by my Nearby headcount, including
+- **Green dots** (current; to become "my N nearby only", see §3.7 "Planned: Nearby uncapped, two
+  colours"): the complete candidate population represented by my Nearby headcount, including
   people on later pages. When my blurred area is sparse this is the nearest `C`; when it is crowded
   it is everyone in that area.
 - **Yellow dots:** other Nearby-eligible identities in the visible area, outside that candidate
@@ -734,6 +735,27 @@ The manifest also carries the other v3 tunables, so they can change the same way
 period, cards per swap, card lifetime, the hub's sample size per cell and the incoming limits. The
 v2 floor of `C ≥ 128` (OPEN-69) comes from the split depth and does not apply to v3; v3 sets its
 own range once device measurements exist.
+
+#### Planned: Nearby uncapped, two colours (owner decision 2026-12-13)
+
+Not implemented yet; `C` stays 498 for now. Reasons: even 498 online people are more than a user
+reaches today, and the idle-cost work (OPEN-124) left a long list cheap while the phone is quiet.
+What `C` still bounds is the burst when a crowd is active: a Talk's fan-out, the Nearby list's
+cards and the hub's introductions. That traffic grows with the square of the crowd (10,000 people
+each sending one Talk: about 5 million deliveries at `C = 498`, about 100 million uncapped), so it
+is revisited with measurements from a real crowd, not before.
+
+The planned model, which replaces the candidate-population headcount and the green/yellow rule
+below once implemented:
+
+- **"N nearby" = the people I reach**: directly connected and receiving my Talks. In the near
+  future `N` is not capped by `C`; while a cap exists, `N` is the people on my page.
+- **Two colours only.** Green = my `N nearby`, standing on my public box. Yellow = everyone else
+  online, out of my reach: people in my area beyond my page stand on my box as one counted bubble;
+  people in other areas stay at their own points (reached by travel).
+- **"M online"** stays everyone, everywhere, including people in Places.
+- A crowd larger than `C` must be visible to the user (the yellow count on the box) rather than
+  silently paged; moving to another page stays a manual choice.
 
 #### Cards
 
@@ -1040,7 +1062,13 @@ only the existing core-backed exchange and answer views.
   including later pages; yellow dots are other Nearby-eligible identities in view; ★ is me; and the
   heat layer represents wider or larger crowds. People inside Places are represented by a Place
   type icon with the room headcount, not individual yellow dots.
-  In my current blurred cell, a dashed box shows the published grid bounds. A Resident sees their
+  In my current blurred cell, a dashed box shows the published grid bounds. Everyone on my Nearby
+  list stands on that box, wherever their own published square is (a GPS-less phone publishes a
+  10 km square centred kilometres away); anyone else whose point is in my square, or whose coarser
+  square holds mine, stands there in yellow, counted from the hub's exact per-square headcounts
+  past its 1,000-dot cap. My own marker stays inside my box when a held square's edge is just past
+  my fix. The heat layer spreads a square larger than its cell evenly over the square
+  (OPEN-81 walk, 2026-12-13). A Resident sees their
   own star at their device’s actual GPS fix; a Traveler sees their star at the shared center.
   The exact fix is local to the viewer’s map; everyone else still receives only the public point. Once the box spans at least 96 screen pixels per side, other people are arranged along
   its edges, with at most 12 markers and a person/count symbol for overflow. Wider views keep
@@ -1098,7 +1126,8 @@ only the existing core-backed exchange and answer views.
   cross them. No database schema, persistence, or transport is added for these effects.
   The overlapping Nearby groups ("Here · 2…") disappear.
 - **Headcounts:** "N nearby · G online". `N` is the candidate-population formula above and may be
-  larger than the visible page while Nearby is active. Inside a Place, `N` is that Place's
+  larger than the visible page while Nearby is active (planned: `N` = the people I reach, see
+  "Planned: Nearby uncapped, two colours"). Inside a Place, `N` is that Place's
   occupancy minus me (the room list and map icon show the full occupancy). `G` is the number of live count keys across Nearby and Places.
   Neither number claims unique physical humans. TechSupport stays a Contact and is never counted.
 
