@@ -304,6 +304,18 @@ describe('P2P session: a fresh offer from a rebuilt connection (OPEN-74)', () =>
     void bob.session.ensureConnected(1_000).catch(() => undefined);
     await settle();
     expect(bob.posted.filter((post) => post.payload.type === 'restart')).toHaveLength(1);
+
+    // The mesh reuses the cached session after dropping a neighbor. Its new data channel must
+    // begin the signed handshake even though the preceding channel was disposed.
+    const current = FakePeerConnection.instances.at(-1)!;
+    const channel = new FakeChannel();
+    const sendHandshake = jest.spyOn(bob.session as any, 'sendHandshake')
+      .mockRejectedValue(new Error('stop after checking handshake startup'));
+    (current.ondatachannel as (event: { channel: FakeChannel }) => void)({ channel });
+    channel.readyState = 'open';
+    channel.onopen?.();
+    expect(sendHandshake).toHaveBeenCalledTimes(1);
+    expect(bob.session.getState()).toBe('connected');
   });
 
   it.each(['reconnect', 'dispose'])('a retired attempt cannot close its replacement after %s', async (action) => {

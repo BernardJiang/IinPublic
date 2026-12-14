@@ -1003,6 +1003,7 @@ export class P2PConversationSession {
     }
 
     // A standby session's first attempt asks too: the initiator may be on standby, waiting for it.
+    this.disposed = false; // Nearby may reopen this cached session after releasing its old link.
     const requestOffer = !this.config.isInitiator
       && (options.requestOffer ?? (this.hasStarted || this.config.standbyAfterFailure === true));
     this.hasStarted = true;
@@ -1980,6 +1981,7 @@ export class P2PConversationSession {
     // An ending, not a rebuild: a Node (werift) connection then tells the other side at once.
     (this.pc as { markFinal?: () => void } | null)?.markFinal?.();
     this.resetTransport(new Error('WebRTC session disposed'));
+    this.resetSecureSession();
     this.connectPromise = null;
   }
 }
