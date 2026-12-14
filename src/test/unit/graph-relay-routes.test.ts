@@ -9,6 +9,7 @@
  * after a 3 s wait. Pages write these records at the full path as one soul
  * (`gun.get('identity-links/<a>/<b>')`), so the relay now reads and writes that same soul.
  */
+import { gunFixture } from '../support/gun-fixture';
 import express from 'express';
 import request from 'supertest';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -18,7 +19,7 @@ import { registerGraphRelayRoutes } from '../../server/routes/graph-relay-routes
 
 function hub(): { app: express.Application; gun: any } {
   // The hub's memory-only options (http-bootstrap.ts attachGun with isolatedGun).
-  const gun = Gun({ localStorage: false, radisk: false, peers: [], axe: false, multicast: false });
+  const gun = gunFixture(Gun, { localStorage: false, radisk: false, peers: [], axe: false, multicast: false });
   const app = express();
   app.use(express.json());
   registerGraphRelayRoutes(app, { gunService: new GunService(gun) });

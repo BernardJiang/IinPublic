@@ -26,6 +26,8 @@ export interface TalkTransportRuntimePorts {
   retryLater(receiverIds: string[]): void;
   resetRetry(recipientId: string): void;
   noteDelivery(talkId: string, recipientId: string): void;
+  /** Everyone this Talk was just offered to: sent over a link, or queued for one (match collections). */
+  noteOffered?(talkId: string, recipientIds: string[]): void;
   showOutgoing(recipientIds: string[]): void;
   addWaiting(recipientIds: string[]): void;
   refreshExchangeState(): Promise<unknown> | void;
@@ -118,6 +120,7 @@ export class TalkTransportRuntime {
       this.ports.noteDelivery(talkId, recipientId);
     });
     mesh.offeredTo([...offer.sent, ...(offer.waiting ?? [])]);
+    if (offer.sent.length || offer.waiting?.length) this.ports.noteOffered?.(talkId, [...offer.sent, ...(offer.waiting ?? [])]);
     if (offer.sent.length > 0) this.ports.showOutgoing(offer.sent);
     if (offer.waiting?.length) {
       this.log('info', `[graph-link] ${talkId} waits for a link to ${offer.waiting.length} person(s)`);

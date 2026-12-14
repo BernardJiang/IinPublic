@@ -2,7 +2,7 @@
 
 covers: SPEC-7.6, SPEC-19.4  <!-- auto-seeded; refine by hand -->
 
-Merged spec (speed re-organization): one shared boot instead of 3. Sections below are the original per-spec narratives.
+The three cases in `29-messaging-semantics.spec.ts` share a browser launch. Each starts with a fresh matched pair.
 
 ---
 
@@ -10,7 +10,6 @@ Merged spec (speed re-organization): one shared boot instead of 3. Sections belo
 
 # Test: Messaging — Concurrent Interleaved Sends Converge to the Same Order
 
-**File:** 29-messaging-concurrent-order.spec.ts
 **Features tested:** Message ordering determinism under concurrent (non-sequential) sends from both participants, Gun-as-source-of-truth convergence, direct-p2p message store sort tie-breaking
 
 ---
@@ -43,7 +42,6 @@ Fix: added a deterministic tie-breaker — when timestamps are equal, sort by me
 
 # Test: Messaging — Unread Badge Lifecycle Persists Across Reload
 
-**File:** 30-messaging-read-state.spec.ts
 **Features tested:** Unread conversation badge on Me nav, badge clear on open, durable read-cursor persistence in `localStorage` surviving a full page reload
 
 ---
@@ -56,7 +54,9 @@ Fix: added a deterministic tie-breaker — when timestamps are equal, sort by me
 
 3. **B opens the conversation:** the badge clears, and the read cursor for this conversation is recorded in `localStorage['iinpublic:conversation-read-cursors']` (see `ui-manager.ts` `syncConversationMessageSummary`, ~line 7393-7422).
 
-4. **B reloads the page.** The conversation-preview subscription is torn down and re-established from scratch on boot, but the read cursor is durable `localStorage` state — so even though the subscription re-delivers both historical messages, they are older than the recorded cursor and must NOT re-trigger the unread badge.
+4. **B reloads the page.** The settings and conversation recovery journals must clear after
+   reconnecting to storage. When the preview subscription returns both messages, the saved
+   read cursor must keep the unread badge clear.
 
 > **Why this matters:** Without a durable, per-conversation read cursor, a page reload would make every already-read conversation look unread again (the preview subscription necessarily replays history on re-subscribe). The cursor is what lets `syncConversationMessageSummary` tell "read before reload" apart from "arrived after."
 
@@ -70,7 +70,6 @@ Fix: added a deterministic tie-breaker — when timestamps are equal, sort by me
 
 # Test: Messaging — Long Alternating History Renders in Full, Identical Order on Both Sides
 
-**File:** 31-messaging-history-order.spec.ts
 **Features tested:** Gun-backed ordered delivery for a direct-p2p conversation, support-channel vs pair-thread classification, reload recovery of the canonical pair history, >50-row conversation rendering, scroll reachability, and explicit unsupported-state coverage for message edit/delete controls.
 
 ---
@@ -93,7 +92,9 @@ Fix: added a deterministic tie-breaker — when timestamps are equal, sort by me
 
 6. **Large-history renderer:** The UI is then given a 54-message snapshot (2 warmups + 12 real-history rows + 40 bulk rows) on both pages. The test asserts all 54 message rows render and that both top and bottom scroll positions remain reachable.
 
-7. **Unsupported edit/delete state:** The conversation overlay currently exposes only navigation, share-media and send buttons (back, shared-media, back-from-media, the three media-gallery tabs, attach and send), and message rows expose no action buttons. This pins edit/delete as explicitly unsupported instead of half-present.
+7. The overlay has navigation, media tabs, attachment, one-time location, deal confirmation
+   and send controls. Deal confirmation stays hidden for ordinary conversations. Individual
+   message rows have no edit or delete buttons.
 
 8. **Reload recovery:** B reloads, reopens the same canonical `conv_pair_...` conversation, and the 12-message ordered Gun-backed core history reappears in the same order.
 
@@ -103,7 +104,10 @@ Fix: added a deterministic tie-breaker — when timestamps are equal, sort by me
 
 ## Verification
 
-`npm run test:type && E2E_PORT_OFFSET=433 E2E_GUN_MEMORY_ONLY=1 DISABLE_HMR=true PW_WORKERS=1 npx playwright test tests/e2e/staged/stage2-two-user/31-messaging-history-order.spec.ts` — 1 passed.
+```sh
+E2E_PORT_OFFSET=791 E2E_GUN_MEMORY_ONLY=1 DISABLE_HMR=true PW_WORKERS=1 \
+  npx playwright test tests/e2e/staged/stage2-two-user/29-messaging-semantics.spec.ts --project=chromium
+```
 
 ---
 

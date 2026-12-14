@@ -23,6 +23,8 @@ export interface NodeStore {
    * the RAM copy's write-behind). Bounded: a write storage never confirms is waited for 1.5 s at most.
    */
   durable?(): Promise<void>;
+  /** Release this store's cache listener before reusing the Gun for a new core. */
+  dispose?(): void;
 }
 
 export const link = (soul: string): GraphLink => ({ '#': soul });
@@ -93,7 +95,7 @@ function createRamCache(gun: any, max: number) {
     if (!fields.size) own.delete(soul);
     return true;
   };
-  gun._?.on?.('put', function (this: any, msg: any) {
+  const listener = gun._?.on?.('put', function (this: any, msg: any) {
     // An answer to a read (`@` names the request: a load from disk or a peer's reply) changes
     // nothing; only writes, local or a peer's, are checked against the copy.
     if (msg?.['@']) { this.to.next(msg); return; }
@@ -109,6 +111,12 @@ function createRamCache(gun: any, max: number) {
     this.to.next(msg);
   });
   return {
+    dispose(): void {
+      listener?.off?.();
+      nodes.clear();
+      own.clear();
+      for (const entry of reading.values()) entry.written = true;
+    },
     has: (soul: string) => nodes.has(soul),
     get: (soul: string): GraphNode | null => {
       const node = nodes.get(soul) ?? null;
@@ -163,7 +171,13 @@ export function gunNodeStore(gun: any, options: { putTimeoutMs?: number; cacheIn
   };
   /** Write-behind writes Gun has not confirmed yet (`durable`). */
   const unconfirmed = new Set<Promise<void>>();
+  let disposed = false;
   return {
+    dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      ram?.dispose();
+    },
     async durable(): Promise<void> {
       const waiting = [...unconfirmed];
       if (!waiting.length) return;
@@ -172,11 +186,13 @@ export function gunNodeStore(gun: any, options: { putTimeoutMs?: number; cacheIn
       if (timer) clearTimeout(timer);
     },
     get: async (soul) => {
+      if (disposed) throw new Error('device graph store retired');
       if (ram?.has(soul)) return ram.get(soul);
       if (ram) return ram.read(soul, async () => strip(await read(soul)));
       return strip(await read(soul));
     },
     put: (soul, value) => {
+      if (disposed) return Promise.reject(new Error('device graph store retired'));
       if (ram) {
         // Write-behind: the write is done once it is in RAM (this copy and Gun's graph); Radisk puts
         // it on disk with the others in its next flush. A write the disk refuses is logged and its

@@ -1,6 +1,6 @@
 /**
- * A TURN server on loopback for specs whose browsers cannot connect directly: two headless WebKits
- * on one host offer only mDNS-hidden host candidates, so they meet only through a relay
+ * A TURN server on loopback for specs that require relay connectivity, including two headless WebKits
+ * on one host configured to meet only through a relay
  * (browser-matrix/04). It checks credentials the way production coturn does (`use-auth-secret`:
  * username `<expiry>:<label>`, password base64 HMAC-SHA1 of it), so the hub's
  * `/api/turn-credentials` and the app's TURN fetch are exercised as on the VPS.

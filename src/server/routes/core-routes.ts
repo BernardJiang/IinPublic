@@ -7,20 +7,17 @@
  */
 import { pauseGunPeers, resumeGunPeers } from '../../node-app/gun-peer-pause';
 import { PeerHostService } from '../../node-app/peer-host-service';
-import { isPeerHostRequest, PEER_HOST_CAPABILITY } from '../../peer-host/protocol';
-import { ContentNodeService, isContentRequest } from '../../node-app/content-node-service';
+import { isPeerHostRequest, PEER_HOST_CAPABILITY, type PeerHostRequest } from '../../peer-host/protocol';
+import { ContentNodeService, isContentRequest, type ContentRequest } from '../../node-app/content-node-service';
 import fs from 'fs';
 import path from 'path';
 import type express from 'express';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import crypto from 'crypto';
-import { createCoreHandler } from '../../core/core-handler';
-import { hostDeviceGraphNodeStore } from '../../core/device-graph/node-store';
-import { seaGraphCrypto } from '../../core/device-graph/sync/sea-crypto';
+import { createHostedCore } from '../../core/host/device-core';
 import SEA from 'gun/sea';
 import Radisk from 'gun/lib/radisk';
-import { gunGraphStore } from '../../core/graph-store';
 import type { CoreRequest } from '../../core/protocol';
 import { soulLeavesDevice } from '../../core/sharing-policy';
 import { CoreRuntime, type CoreChange } from '../../core/core-runtime';
@@ -98,6 +95,7 @@ export function forgetDeviceSouls(gun: any): void {
 
 /** How long a wipe waits for requests still running in the old core. */
 const CORE_SETTLE_WAIT_MS = 10_000;
+type DeviceRequest = CoreRequest | PeerHostRequest | ContentRequest;
 
 /**
  * The node's device core. `wipe` empties it: Settings → Erase this device (`POST /api/core/erase`,
@@ -116,38 +114,32 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   /** With no window, the node's DM host takes waiting DMs (`PeerHostService.receiveMailbox`). */
   receiveMailbox: () => Promise<{ taken: number; left: number } | null>;
   /** The same core, for the WebSocket device channel (device-channel.ts). */
-  request: (request: CoreRequest, asker?: { open(): boolean }) => Promise<unknown>;
+  request: (request: DeviceRequest, asker?: { open(): boolean }) => Promise<unknown>;
   subscribe: (listener: (change: CoreChange) => void) => () => void;
   snapshotReset: () => CoreChange;
 } {
-  // The node's disk is its Gun's only storage: a miss it reports is final (no cold-load grace).
-  const store = () => gunGraphStore(gun, { missWaitMs: 0 });
-  const allowTestOverrides = process.env.E2E_GUN_MEMORY_ONLY === '1';
-  // Debug builds log how long the core's requests take (a phone's node-stdio.log).
-  const logTimings = process.env.NODE_ENV !== 'production';
-  const randomBytes = (length: number) => new Uint8Array(crypto.randomBytes(length));
   const radata = path.join(dataDir, 'radata');
-  const deviceGraph = () => ({
-    // The same node store as the browser worker's (RAM copy in front of the disk).
-    nodeStore: hostDeviceGraphNodeStore(gun, { cacheInRam: true }),
-    randomBytes,
-    log: (message: string) => console.warn(message),
-    // OPEN-106 step 3: direct links carry the graph through this Gun.
-    gun,
-    crypto: seaGraphCrypto(SEA, randomBytes),
-    storageUsage: async () => directoryBytes(radata),
+  const makeCore = (freshDevice: boolean) => createHostedCore({
+    host: 'app-node', gun, sea: SEA, freshDevice,
+    allowTestOverrides: process.env.E2E_GUN_MEMORY_ONLY === '1',
+    logTimings: process.env.NODE_ENV !== 'production',
+    randomBytes: (length) => new Uint8Array(crypto.randomBytes(length)),
+    storageUsage: () => directoryBytes(radata),
   });
-  const runtime = new CoreRuntime(createCoreHandler(store(), {
-    freshDevice: freshDataDir(dataDir), allowTestOverrides, logTimings, deviceGraph: deviceGraph(),
-  }));
+  const runtime = new CoreRuntime(makeCore(freshDataDir(dataDir)));
   // The IPFS content service goes with the peer host: attachments stay available with no window
   // (REQ-MOBILE-BG-02); the page that drives the peer host stores and fetches through it, and the
   // node's DM links serve and keep shared files from it.
   const content = options.peerHostApiBase ? new ContentNodeService({ dataDir }) : null;
-  let pausedGunPeers: string[] = [];
-  const peerHost = options.peerHostApiBase
+  let pausedGunPeers: string[] | null = null;
+  let nativeForeground: boolean | undefined;
+  let wiping: Promise<void> | undefined;
+  const makePeerHost = () => options.peerHostApiBase
     ? new PeerHostService({
-      core: (request) => runtime.request(request), gun, apiBase: options.peerHostApiBase, dataDir,
+      networkInitiallyPaused: pausedGunPeers !== null,
+      ...(nativeForeground === undefined ? {} : { nativeForeground }),
+      core: (request) => wiping ? Promise.reject(new Error('device erase in progress')) : runtime.request(request),
+      gun, apiBase: options.peerHostApiBase, dataDir,
       content: content ? {
         read: async (cid) => {
           const found = await content.get(cid, { localOnly: true });
@@ -166,21 +158,35 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
       // The node switch is off and the app left the screen: IPFS and the hub link stop too.
       onNetwork: async (on) => {
         if (!on) {
-          pausedGunPeers = pauseGunPeers(gun);
+          pausedGunPeers ??= pauseGunPeers(gun);
           await content?.stop();
           return;
         }
-        resumeGunPeers(gun, pausedGunPeers);
-        pausedGunPeers = [];
+        resumeGunPeers(gun, pausedGunPeers ?? []);
+        pausedGunPeers = null;
         content?.startIfPinned();
       },
     })
     : null;
   content?.startIfPinned();
+  let peerHost = makePeerHost();
   /** A core request, or a peer-host one; the capabilities answer names the peer host when it runs. */
-  const request = async (coreRequest: CoreRequest, asker?: { open(): boolean }): Promise<unknown> => {
-    if (peerHost && isPeerHostRequest(coreRequest)) return peerHost.handle(coreRequest, asker);
-    if (content && isContentRequest(coreRequest)) return content.handle(coreRequest);
+  const request = async (coreRequest: DeviceRequest, asker?: { open(): boolean }): Promise<unknown> => {
+    if (wiping) throw new Error('device erase in progress');
+    if (isPeerHostRequest(coreRequest)) {
+      if (!peerHost) throw new Error('peer host unavailable');
+      if (coreRequest.name === 'peer.nativeForeground') {
+        if (typeof coreRequest.foreground !== 'boolean') throw new Error('foreground must be a boolean');
+        nativeForeground = coreRequest.foreground;
+        peerHost.setNativeForeground(nativeForeground);
+        return { ok: true };
+      }
+      return peerHost.handle(coreRequest, asker);
+    }
+    if (isContentRequest(coreRequest)) {
+      if (!content) throw new Error('content service unavailable');
+      return content.handle(coreRequest);
+    }
     const value = await runtime.request(coreRequest);
     if (peerHost && coreRequest?.name === 'core.capabilities') {
       const answer = value as { protocolVersion: number; features: string[] };
@@ -214,7 +220,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     let open = true;
     res.on('close', () => { open = false; });
     try {
-      res.json({ ok: true, value: await request(req.body?.request as CoreRequest, { open: () => open && !res.writableEnded }) });
+      res.json({ ok: true, value: await request(req.body?.request as DeviceRequest, { open: () => open && !res.writableEnded }) });
     } catch (error) {
       res.status(400).json({ ok: false, error: (error as Error).message });
     }
@@ -223,9 +229,37 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   // Talks the node kept for the user while no window was open: Android's watcher posts "a question
   // needs your answer" from this (loopback only; counts, no content).
   if (peerHost) {
+    let questionPollOpen = false;
     app.get('/api/peer/waiting', (req, res) => {
       if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(String(req.socket.remoteAddress || ''))) { res.status(403).end(); return; }
-      res.json(peerHost.waiting());
+      const host = peerHost;
+      const snapshot = () => host?.waiting() ?? { count: 0, latestAt: 0 };
+      const since = Number(req.query.since);
+      const waitMs = Math.min(240_000, Math.max(0, Number(req.query.waitMs) || 0));
+      if (!host || !waitMs || !authorized(req) || !Number.isSafeInteger(since) || snapshot().latestAt > since) {
+        res.json(snapshot());
+        return;
+      }
+      if (questionPollOpen) {
+        res.status(409).end();
+        return;
+      }
+      questionPollOpen = true;
+      let finished = false;
+      const cleanup = () => {
+        if (finished) return;
+        finished = true;
+        questionPollOpen = false;
+        clearTimeout(timer);
+        stop();
+      };
+      const finish = () => {
+        cleanup();
+        if (!res.destroyed) res.json(snapshot());
+      };
+      const stop = host.onWaitingQuestion(finish);
+      const timer = setTimeout(finish, waitMs);
+      res.once('close', cleanup);
     });
   }
 
@@ -235,6 +269,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     const loopback = (req: express.Request) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(String(req.socket.remoteAddress || ''));
     app.get('/api/debug/device-graph', async (req, res) => {
       if (!loopback(req)) { res.status(403).end(); return; }
+      if (wiping) { res.status(503).end(); return; }
       res.json(await runtime.request({ name: 'deviceGraph.status' }));
     });
   }
@@ -244,20 +279,40 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     subscribe: (listener) => runtime.onCoreChange(listener),
     snapshotReset: () => runtime.snapshotReset(),
     wipe,
-    receiveMailbox: async () => (await peerHost?.receiveMailbox()) ?? null,
+    receiveMailbox: async () => wiping ? null : (await peerHost?.receiveMailbox()) ?? null,
   };
 
-  async function wipe(): Promise<void> {
+  // A retry while erasure is in progress joins the same operation. Never replay a
+  // command submitted by the previous window against a newly empty device.
+  function wipe(): Promise<void> {
+    wiping ??= Promise.resolve().then(erase).finally(() => { wiping = undefined; });
+    return wiping;
+  }
+
+  async function erase(): Promise<void> {
     // A wiped device has nothing in storage either. Left there, the previous user's device id,
     // chain head and events were read back by the next user's core, whose chain then failed its
     // signature check at seq 0 (phone-path 12 after any spec on the same phone). Three places hold
     // them: Gun's memory, radisk's write queue and parsed-file cache, and this node's radata
     // (under its data dir, which the hub's clear of radata under cwd may not reach).
     // The old core's running requests finish first, or their writes land after the wipe.
-    peerHost?.stop();
-    peerHost?.forgetResume();
-    await content?.wipe();
-    await runtime.settled(CORE_SETTLE_WAIT_MS);
+    runtime.wakePull();
+    if (!await runtime.settled(CORE_SETTLE_WAIT_MS)) throw new Error('device erase timed out waiting for core requests');
+    runtime.retire();
+    try {
+      peerHost?.retire();
+      await content?.wipe();
+      await eraseGraph();
+      await options.alsoWipe?.();
+    } finally {
+      // After a disk error, resnapshot the actual store. Never report a successful
+      // erase or assume the directory is empty just because the handler changed.
+      peerHost = makePeerHost();
+      runtime.replace(makeCore(freshDataDir(dataDir)));
+    }
+  }
+
+  async function eraseGraph(): Promise<void> {
     forgetDeviceSouls(gun);
     // Writes still queued when the files go can recreate them. The embedded node batches for
     // one second by default, and a sleep of that duration alone can end before its latest batch.
@@ -270,9 +325,5 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     }
     if (rad) rad.disk = {};
     forgetDeviceSouls(gun);
-    runtime.replace(createCoreHandler(store(), {
-      freshDevice: true, allowTestOverrides, logTimings, deviceGraph: deviceGraph(),
-    }));
-    await options.alsoWipe?.();
   }
 }

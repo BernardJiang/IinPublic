@@ -36,8 +36,8 @@ class WebApp {
     return this.app;
   }
 
-  cleanup(): void {
-    this.app.manualCleanup();
+  cleanup(): Promise<void> {
+    return this.app.manualCleanup();
   }
 
   async initialize(): Promise<void> {

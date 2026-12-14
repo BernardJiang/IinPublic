@@ -12,7 +12,7 @@ import {
   type PyramidPoint,
 } from '../../shared/nearby-v3-pyramid';
 import { nearbyDailyBeacon, type NearbyRankKey } from '../../shared/nearby-v3-ranking';
-import { isPublicLocation, snapPublicLocation, type PublicLocation } from '../../shared/public-location';
+import { isPublicLocation, publicLocationBounds, snapPublicLocation, type PublicLocation } from '../../shared/public-location';
 
 type PresenceWriter = {
   card: NearbyCard;
@@ -63,9 +63,17 @@ export type NearbyStats = {
   dots?: NearbyMapDot[];
   /** True when the view held more identities than `dots` carries. */
   dotsTruncated?: boolean;
+  /**
+   * Exact headcount per published square reaching into the view, with `dots`: `dots` stops at
+   * `MAX_MAP_DOTS`, but 10,000 people in one arena still read as 10,000 on that square (owner
+   * 2026-12-13).
+   */
+  squares?: NearbyMapSquare[];
   level: number | null;
   countRevision: number;
 };
+
+export type NearbyMapSquare = PublicLocation & { count: number };
 
 const MAX_HEAT_CELLS = 2_500;
 /** Most person dots one map answer carries. */
@@ -232,6 +240,21 @@ export class NearbyV3Hub {
     return userIds.filter((userId) => live.has(userId));
   }
 
+  /**
+   * Which of these public keys have a live writer in `scope` (§3.7 "Staying listed"): phones keep a
+   * vouched card on their list past its signed expiry, so an idle area needs no gossip to stay
+   * listed (OPEN-124). Only keys, never cards or points.
+   */
+  alivePubs(pubs: readonly string[], scope: string, nowMs = Date.now()): string[] {
+    this.purgeExpired(nowMs);
+    const live = new Set<string>();
+    for (const lease of this.leases.values()) {
+      if (lease.scope !== scope) continue;
+      for (const pub of lease.writers.keys()) live.add(pub);
+    }
+    return pubs.filter((pub) => live.has(pub));
+  }
+
   online(nowMs = Date.now()): number {
     this.purgeExpired(nowMs);
     return this.leases.size;
@@ -288,22 +311,39 @@ export class NearbyV3Hub {
     const width = bounds.west <= bounds.east ? bounds.east - bounds.west : 360 - bounds.west + bounds.east;
     const span = Math.max(width / 360, (bounds.north - bounds.south) / 180, 1e-9);
     const level = Math.max(0, Math.min(this.config.pyramidFinestLevel, Math.floor(Math.log2(48 / span))));
-    const cells = new Map<string, number>();
+    // Group by published square first, then place each square's people on the heat cells. A square
+    // larger than a cell is spread evenly over it: a rough fix's 10 km square painted a hot spot at
+    // its centre, 5 km from the phones (OPEN-81 walk 2026-12-13).
+    const published = new Map<string, NearbyMapSquare>();
     for (const lease of this.leases.values()) {
       if (lease.scope !== 'nearby') continue;
-      const id = pyramidCellId(pyramidCell(lease.point, level));
-      cells.set(id, (cells.get(id) ?? 0) + 1);
+      const point = lease.point;
+      const key = `${point.latitude},${point.longitude},${point.precisionMeters}`;
+      const square = published.get(key);
+      if (square) square.count += 1;
+      else published.set(key, { ...point, count: 1 });
+    }
+    const cells = new Map<string, number>();
+    for (const square of published.values()) {
+      for (const [id, share] of spreadOverCells(square, level)) cells.set(id, (cells.get(id) ?? 0) + share);
     }
     const heat: NearbyHeatCell[] = [];
     const dots: NearbyMapDot[] = [];
     let dotsTruncated = false;
     const withDots = width <= MAP_DOT_MAX_SPAN_DEGREES && bounds.north - bounds.south <= MAP_DOT_MAX_SPAN_DEGREES;
+    const squares = new Map<string, NearbyMapSquare>();
     if (withDots) {
       for (const lease of this.leases.values()) {
-        if (lease.scope !== 'nearby' || !pointInBounds(lease.point, bounds)) continue;
+        if (lease.scope !== 'nearby') continue;
+        const point = lease.point;
+        const key = `${point.latitude},${point.longitude},${point.precisionMeters}`;
+        const square = squares.get(key);
+        if (square) square.count += 1;
+        else if (squares.size < MAX_HEAT_CELLS && squareReachesBounds(point, bounds)) squares.set(key, { ...point, count: 1 });
+        if (!pointInBounds(lease.point, bounds)) continue;
         if (dots.length >= MAX_MAP_DOTS) {
           dotsTruncated = true;
-          break;
+          continue;
         }
         const card = this.representativeCard(lease);
         dots.push({ ...lease.point, userId: card.userId, traveler: card.traveler });
@@ -315,13 +355,13 @@ export class NearbyV3Hub {
       const box = pyramidCellBounds(cell);
       const point = { latitude: (box.south + box.north) / 2, longitude: (box.west + box.east) / 2 };
       if (!pointInBounds(point, bounds)) continue;
-      heat.push({ ...point, count });
+      heat.push({ ...point, count: Math.round(count * 10_000) / 10_000 });
       if (heat.length >= MAX_HEAT_CELLS) break;
     }
     return {
       online,
       heat,
-      ...(withDots ? { dots, ...(dotsTruncated ? { dotsTruncated } : {}) } : {}),
+      ...(withDots ? { dots, ...(dotsTruncated ? { dotsTruncated } : {}), squares: [...squares.values()] } : {}),
       level,
       countRevision: this.revision,
     };
@@ -465,6 +505,46 @@ export class NearbyV3Hub {
     ]);
     return forward && reverse;
   }
+}
+
+/** Most sample points per side when spreading one square's people over heat cells. */
+const HEAT_SPREAD_SAMPLES = 8;
+
+/**
+ * A square's headcount on the heat cells of one level: all on its centre's cell when the square fits
+ * in a cell, else spread evenly over a bounded grid of points across the square.
+ */
+function spreadOverCells(square: NearbyMapSquare, level: number): Map<string, number> {
+  const out = new Map<string, number>();
+  const bounds = publicLocationBounds(square);
+  const cellWidth = 360 / 2 ** level;
+  const cellHeight = 180 / 2 ** level;
+  const columns = Math.min(HEAT_SPREAD_SAMPLES, Math.ceil((bounds.east - bounds.west) / cellWidth));
+  const rows = Math.min(HEAT_SPREAD_SAMPLES, Math.ceil((bounds.north - bounds.south) / cellHeight));
+  if (columns <= 1 && rows <= 1) {
+    out.set(pyramidCellId(pyramidCell(square, level)), square.count);
+    return out;
+  }
+  const share = square.count / (columns * rows);
+  for (let i = 0; i < columns; i += 1) {
+    for (let j = 0; j < rows; j += 1) {
+      const point = {
+        longitude: bounds.west + ((i + 0.5) / columns) * (bounds.east - bounds.west),
+        latitude: bounds.south + ((j + 0.5) / rows) * (bounds.north - bounds.south),
+      };
+      const id = pyramidCellId(pyramidCell(point, level));
+      out.set(id, (out.get(id) ?? 0) + share);
+    }
+  }
+  return out;
+}
+
+/** A published square overlaps the view (its centre may lie outside it). */
+function squareReachesBounds(point: PublicLocation, bounds: { west: number; south: number; east: number; north: number }): boolean {
+  if (pointInBounds(point, bounds)) return true;
+  if (bounds.west > bounds.east) return false;
+  const square = publicLocationBounds(point);
+  return square.south <= bounds.north && square.north >= bounds.south && square.west <= bounds.east && square.east >= bounds.west;
 }
 
 function pointInBounds(

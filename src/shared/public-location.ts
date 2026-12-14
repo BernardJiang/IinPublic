@@ -4,7 +4,7 @@ import { nearbyBasePrecisionMeters, isNearbyPublicMode, type NearbyPrivacyMode }
  * The one place a device's location becomes something other people can see: the map dot,
  * `users/<id>/location`, and a Talk's `authorLocation` all use this snapped point.
  *
- * The exact fix never leaves the device. It is replaced by the centre of a grid square at least
+ * Automatic publication replaces the exact fix with the centre of a grid square at least
  * PUBLIC_LOCATION_MIN_METERS wide (coarser when the user's privacy setting or GPS accuracy is
  * coarser), so everyone in one square publishes exactly the same point. A snapped point re-snaps
  * to itself, which lets a receiver reject any point that is not a grid centre.
@@ -90,13 +90,40 @@ export function publicLocationWithHysteresis(
   previous: PublicLocation | null | undefined,
 ): PublicLocation | null {
   const next = publicLocationFor(location, mode);
-  if (!next || !previous || previous.precisionMeters !== next.precisionMeters) return next;
+  if (!next || !previous) return next;
+  if (next.precisionMeters > previous.precisionMeters) {
+    return keepsFinerSquare(location, mode, previous) ? previous : next;
+  }
+  if (previous.precisionMeters !== next.precisionMeters) return next;
   const latHalf = (previous.precisionMeters / METERS_PER_DEGREE) / 2;
   const lonHalf = Math.min(180, previous.precisionMeters / (METERS_PER_DEGREE * Math.cos((previous.latitude * Math.PI) / 180))) / 2;
   const slack = 1 + 2 * PUBLIC_LOCATION_HYSTERESIS_RATIO;
   const withinLatitude = Math.abs(location.latitude - previous.latitude) <= latHalf * slack;
   const longitudeGap = Math.abs(((((location.longitude - previous.longitude) + 540) % 360) - 180));
   return withinLatitude && longitudeGap <= lonHalf * slack ? previous : next;
+}
+
+/**
+ * A fix that is only less accurate than the last one asks for a coarser square, whose centre can be
+ * kilometres away (OPEN-81 walk 2026-12-13: a P30 flipped between its 1 km square and a 10 km one
+ * centred 5 km west, so its map area jumped away from the people beside it). Keep the finer square
+ * while the setting still allows it and the fuzzy fix does not contradict it: the square lies within
+ * the fix's own uncertainty. A real move away, or a coarser setting, still switches.
+ */
+function keepsFinerSquare(
+  location: { latitude: number; longitude: number; accuracy?: number },
+  mode: NearbyPrivacyMode,
+  previous: PublicLocation,
+): boolean {
+  const allowed = publicLocationPrecisionMeters(mode);
+  if (allowed === null || previous.precisionMeters < allowed) return false;
+  const accuracy = Number(location.accuracy);
+  if (!Number.isFinite(accuracy) || accuracy <= 0) return false;
+  const northMeters = (location.latitude - previous.latitude) * METERS_PER_DEGREE;
+  const longitudeGap = ((((location.longitude - previous.longitude) + 540) % 360) - 180);
+  const eastMeters = longitudeGap * METERS_PER_DEGREE * Math.cos((previous.latitude * Math.PI) / 180);
+  const halfDiagonal = previous.precisionMeters / Math.SQRT2;
+  return Math.hypot(northMeters, eastMeters) <= accuracy + halfDiagonal;
 }
 
 /** True when `value` is exactly a grid centre at an allowed precision (what a sender must send). */

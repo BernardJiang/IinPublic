@@ -54,6 +54,7 @@ type Internals = {
   connectPromise: Promise<void> | null;
   attachDataChannel(channel: FakeChannel): void;
   resetSecureSession(): void;
+  waitForSecureSession(): Promise<void>;
   failSecureHandshake(reason: string): void;
   getState(): string;
 };
@@ -117,6 +118,16 @@ describe('P2P session encrypted handshake across a reconnect', () => {
     });
     return [alice, bob];
   }
+
+  it('ends pending handshake waits when a session is reset or disposed', async () => {
+    const [alice, bob] = sessions();
+    const ended = [alice, bob].map((session) =>
+      expect(internals(session).waitForSecureSession()).rejects.toThrow('Encrypted P2P session ended'));
+    internals(alice).resetSecureSession();
+    bob.dispose();
+    await Promise.all(ended);
+    alice.dispose();
+  });
 
   it('agrees on one session on a fresh channel', async () => {
     const [alice, bob] = sessions();

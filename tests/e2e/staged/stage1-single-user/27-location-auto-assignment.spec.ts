@@ -75,4 +75,22 @@ test.describe('Location-based chatroom assignment', () => {
     expect(await currentRoom()).toBe(before);
     expect(before).not.toMatch(/^(global|tile_)/);
   });
+
+  test('a location update moves my point on the map, not only on my Nearby card', async () => {
+    // Spec 39 on three phones (2026-12-12): updateLocationAndMaybeSwitch moved the Nearby card, but
+    // the map kept the first fix, so every neighbour was drawn 20 km away and none showed.
+    const p = page!;
+    const shown = () => p.evaluate(() => {
+      const app = (window as any).__iinpublic_app?.getApp?.();
+      const key = JSON.parse(String(app?.nearbyPointShownKey || '{}'));
+      return { gps: key.selfGpsPoint?.latitude ?? null, cell: key.location?.latitude ?? null };
+    });
+    await expect.poll(async () => (await shown()).gps).toBeCloseTo(37.7749, 3);
+    await p.evaluate(async () => {
+      const app = (window as any).__iinpublic_app?.getApp?.();
+      await app?.updateLocationAndMaybeSwitch?.({ latitude: 40.7128, longitude: -74.006, accuracy: 25, timestamp: new Date() });
+    });
+    await expect.poll(async () => (await shown()).gps).toBeCloseTo(40.7128, 3);
+    expect(Math.abs(Number((await shown()).cell) - 40.7128)).toBeLessThan(0.05);
+  });
 });

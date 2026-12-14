@@ -1,6 +1,6 @@
 {
   "name": "iinpublic",
-  "version": "1.0.346",
+  "version": "1.0.374",
   "description": "IinPublic - Location-Based Chatbot Matching & Talk System",
   "main": "dist/server/server/index.js",
   "scripts": {
@@ -71,7 +71,7 @@
     "test:e2e:phone-path:slow-hub": "E2E_HUB_API_DELAY_MS=400 node scripts/run-phone-path.mjs",
     "test:e2e:native-app": "npm run desktop:dist:dir && playwright test --config tests/e2e/native-app/playwright.config.ts",
     "test:e2e:real-device-matrix": "npm run desktop:dist:dir && E2E_REAL_DEVICE_MATRIX=1 playwright test --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/06-seven-client-real-device-matrix.spec.ts",
-    "test:e2e:android-directional-pairs": "npm run desktop:dist:dir && E2E_REAL_ANDROID_DIRECTIONAL_PAIRS=1 playwright test --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/11-android-cross-engine-directional-pairs.spec.ts",
+    "test:e2e:android-directional-pairs": "npm run build:embedded && E2E_REAL_ANDROID_DIRECTIONAL_PAIRS=1 playwright test --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/11-android-cross-engine-directional-pairs.spec.ts",
     "test:e2e:android-lifecycle": "npm run build:embedded && E2E_REAL_ANDROID_LIFECYCLE=1 playwright test --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/12-android-lifecycle-and-network-resilience.spec.ts",
     "test:e2e:android-three-phone-resync": "npm run build:embedded && E2E_REAL_ANDROID_THREE_PHONE_RESYNC=1 playwright test --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/13-android-three-phone-offline-resync.spec.ts",
     "test:e2e:android-four-phone-nearby": "npm run build:embedded && E2E_REAL_ANDROID_FOUR_PHONE_NEARBY=1 playwright test --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/30-android-four-phone-nearby.spec.ts",

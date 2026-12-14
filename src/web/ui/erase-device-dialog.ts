@@ -7,6 +7,7 @@
  * dialog; erase stays disabled while a sync is in flight. Never surfaced in a
  * `⋯` overflow (too destructive).
  */
+import { OtherDeviceTabOpen } from '../services/device-session-lock';
 import { HANDOFF_CATEGORIES, type HandoffCategory } from '../../shared/device-handoff';
 
 export interface EraseDeviceDeps {
@@ -46,8 +47,10 @@ export function showEraseDeviceDialog(deps: EraseDeviceDeps): void {
         'eraseWarning',
         'This removes your identity and all data from this computer. Without a sync it is gone forever.',
       )}</p>
+      <p>${deps.text('eraseDeviceLimits', 'Public posts and messages already delivered to other devices will remain there.')}</p>
       <label style="display:block;font-size:0.85em;margin:10px 0 4px;">${deps.text('eraseTypeToConfirm', 'Type ERASE to confirm')}</label>
       <input type="text" class="form-input" id="erase-confirm-input" data-testid="erase-confirm-input" autocomplete="off" style="width:100%;">
+      <div id="erase-device-error" role="alert" style="color:var(--danger-hover);"></div>
       <div class="modal-actions" style="flex-direction:column;gap:8px;margin-top:14px;">
         ${syncOffer}
         <button type="button" class="btn" id="erase-cancel-btn">${deps.text('cancel', 'Cancel')}</button>
@@ -58,17 +61,21 @@ export function showEraseDeviceDialog(deps: EraseDeviceDeps): void {
 
   const input = modal.querySelector('#erase-confirm-input') as HTMLInputElement;
   const eraseBtn = modal.querySelector('#erase-device-btn') as HTMLButtonElement;
+  const cancel = modal.querySelector<HTMLButtonElement>('#erase-cancel-btn')!;
+  const sync = modal.querySelector<HTMLButtonElement>('#erase-sync-first-btn');
+  const error = modal.querySelector<HTMLElement>('#erase-device-error')!;
+  let erasing = false;
   let syncing = false;
 
   const refreshEraseEnabled = (): void => {
-    const ok = input.value === CONFIRM_WORD && !syncing;
+    const ok = input.value === CONFIRM_WORD && !syncing && !erasing;
     eraseBtn.disabled = !ok;
     eraseBtn.style.opacity = ok ? '1' : '0.5';
   };
   input.addEventListener('input', refreshEraseEnabled);
 
   const close = (): void => modal.remove();
-  modal.querySelector('#erase-cancel-btn')?.addEventListener('click', close);
+  cancel.addEventListener('click', close);
   // Scrim closes only before the user starts typing the confirm word.
   modal.addEventListener('click', (e) => {
     if (e.target === modal && input.value.length === 0) close();
@@ -76,12 +83,29 @@ export function showEraseDeviceDialog(deps: EraseDeviceDeps): void {
 
   eraseBtn.addEventListener('click', async () => {
     if (eraseBtn.disabled) return;
-    await deps.onErase();
-    // onErase typically reloads; if not, close.
-    close();
+    erasing = true;
+    cancel.disabled = input.disabled = true;
+    if (sync) sync.disabled = true;
+    refreshEraseEnabled();
+    error.textContent = '';
+    try {
+      await deps.onErase();
+      close();
+    } catch (cause) {
+      // Native custody or storage may already have changed. Do not claim a rollback.
+      error.textContent = cause instanceof OtherDeviceTabOpen
+        ? deps.text('eraseDeviceOtherTabs', cause.message)
+        : deps.text('eraseDeviceFailed', 'Erase did not finish. Some data may remain. Try again before sharing this device.');
+      erasing = false;
+      cancel.disabled = input.disabled = false;
+      if (sync) sync.disabled = false;
+      input.value = '';
+      refreshEraseEnabled();
+      input.focus();
+    }
   });
 
-  modal.querySelector('#erase-sync-first-btn')?.addEventListener('click', async () => {
+  sync?.addEventListener('click', async () => {
     // With no transfer hook wired (X7), the progress dialog still runs its
     // local default (all categories collected locally) so the flow is testable.
     syncing = true;

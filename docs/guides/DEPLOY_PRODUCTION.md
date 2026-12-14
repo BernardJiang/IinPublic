@@ -21,8 +21,10 @@ pass) → `npm version patch` + commit `release: <v>` → `build:production` →
 `.apk` (verified `CN=IinPublic`, versionName = `<v>`) → real-phone release smoke on the two
 phones with the debug APK of `<v>` (`docs/testing/journey-coverage.md`, "Release smoke") → push `HEAD:dev`, branch and tag `v<v>` →
 VPS fast-forward, stop service, `npm ci`, `build:production`, start → `/api/downloads` reports
-`<v>` and the APK is published. Artifacts: `dist/release/<v>/`. Upload the `.aab` to Play
-Console by hand.
+`<v>` and the service is active. Artifacts are in `dist/release/<v>/`. Upload the `.aab` to Play
+Console by hand. The website APK is a separate publication using Play's signed universal APK
+under [OPEN-115](../OWNER-TODO.md#open-115--website-apk-at-the-next-release).
+`--no-deploy` still creates a local release commit and runs phone smoke by default.
 
 ## Local production check
 
@@ -160,9 +162,8 @@ used as the ordinary next-release key.
 
 ### Google Play submission (Android App Bundle)
 
-Play Console requires an `.aab` (Android App Bundle) upload, not the sideload
-APK above — the APK above is for direct/website distribution only (this repo's
-own `/downloads` page) and is never uploaded to Play.
+Upload the signed `.aab` (Android App Bundle) to Play Console. Keep the locally signed APK
+for verification only. Publish the Play-signed universal APK on the website under OPEN-115.
 
 ```bash
 cd android
@@ -201,9 +202,9 @@ in this app's actual code), the content rating questionnaire, and
 permission-usage justifications for sensitive runtime permissions (camera,
 location, nearby devices) in the Console's app content section.
 
-### Android distribution channel strategy (decided 2026-09-28)
+### Android distribution channel strategy
 
-Both the website's sideload `.apk` (`downloads:stage -- android`) and the
+Both the legacy 1.0.286 website sideload `.apk` and the
 Play Store's `.aab`-derived install share one fixed `applicationId
 "com.iinpublic.app"` (`android/app/build.gradle`) — there is no flavor split
 between them. Once Play App Signing is enrolled (mandatory for all new apps
@@ -222,10 +223,8 @@ device installed from — a sideloaded user and a Play Store user find and
 talk to each other exactly like any other two devices. The channel only
 affects how one phone installs the app, never who it can reach afterward.
 
-**Decision (owner, 2026-11-24): every release ships both.** `npm run release` uploads the
-signed `.apk` to the VPS's `public/downloads/` and `/api/downloads` offers it in the same release
-as the `.aab` goes to Play Console (by hand); step 9 fails if the APK is not offered. This replaces
-the 2026-09-28 decision that forced `android: null` (Play only).
+**Superseded procedure (2026-11-24).** The release command previously published the locally
+signed APK directly to the website. The next release follows OPEN-115 below.
 
 **Decision (owner, 2026-11-25, OPEN-115): the website offers Play's own signed APK.** Google
 signs a universal APK from each uploaded bundle with the Play app signing key, so the website

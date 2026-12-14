@@ -16,6 +16,7 @@ import type { Outcome, OutcomeRecord } from './device-graph/exchanged';
 import type { OwnTalksStatus } from './device-graph/sync/own-talks';
 import type { IncomingTalkClusterWire } from '../shared/peer-talk-delivery';
 import type { MyTalksBodiesStatus } from './device-graph/sync/my-talks-bodies';
+import type { UndecidedTalkArrival } from './device-graph/sync/incoming-list';
 import type { GraphConversationMessage, GraphHostRequest, GraphHostStatus, GraphPersonHistoryItem, GraphPull, GraphTabSnapshot, GraphTalkPerson } from './device-graph/sync/graph-host';
 import type { AppAnswerRecord } from './device-graph/sync/app-answers';
 import type { AppChatbotAnswer } from './device-graph/sync/app-chatbot';
@@ -71,8 +72,12 @@ export type CoreRequest =
   | { name: 'device.get'; path: string }
   | { name: 'device.put'; path: string; value: unknown }
   | { name: 'deviceGraph.status' }
-  /** Where the device is now (REQ-GRAPH-42): the page's latest fix, `null` when location is off. */
-  | { name: 'deviceGraph.setLocation'; point: { latitude: number; longitude: number; accuracy?: number; source: 'gps' | 'traveler' } | null }
+  /** Where the device is now (REQ-GRAPH-42). `point` stamps ordinary events; the separately
+   * opted-in `trackPoint` is adaptively sampled into the private daily whereabouts log. */
+  | { name: 'deviceGraph.setLocation'; point: { latitude: number; longitude: number; accuracy?: number; source: 'gps' | 'traveler' } | null; trackEnabled?: boolean; trackPoint?: { latitude: number; longitude: number; accuracy?: number; source: 'gps' } }
+  /** Bounded, private track range for a map. `to` is exclusive. */
+  | { name: 'deviceGraph.locationTrack'; from: number; to: number; limit?: number }
+  | { name: 'deviceGraph.eraseLocationTrackPrecise'; from: number; to: number }
   /** Erase a record's content (redaction, spec §31.13): its event and the event's hash stay. */
   | { name: 'deviceGraph.redact'; eventId: string }
   | GraphHostRequest
@@ -151,7 +156,10 @@ export type CoreResponse<R extends CoreRequest> =
                   : R extends { name: 'private.get' } ? string | null
                     : R extends { name: 'private.keys' } ? string[]
                       : R extends { name: 'device.get' } ? unknown
-                        : R extends { name: 'private.put' | 'device.put' | 'deviceGraph.setLocation' | 'test.slowSerialQueue' } ? { ok: true }
+                        : R extends { name: 'private.put' | 'device.put' | 'test.slowSerialQueue' } ? { ok: true }
+                          : R extends { name: 'deviceGraph.setLocation' } ? { ok: true; track?: { recorded: boolean; eventId?: string; reason?: 'identity' | 'adaptive' } }
+                          : R extends { name: 'deviceGraph.locationTrack' } ? { points: import('./device-graph/location-track').LocationTrackPoint[]; complete: boolean }
+                            : R extends { name: 'deviceGraph.eraseLocationTrackPrecise' } ? { erased: number }
                           : R extends { name: 'deviceGraph.status' } ? (OwnTalksStatus & { enabled: boolean; bodies?: MyTalksBodiesStatus }) | null
                           : R extends { name: 'deviceGraph.redact' } ? { cleared: string[] } | null
                           : R extends { name: 'graph.pull' } ? GraphPull
@@ -187,7 +195,7 @@ export type CoreResponse<R extends CoreRequest> =
                           : R extends { name: 'graph.newTalkId' } ? string | null
                           : R extends { name: 'graph.acceptArrival' | 'graph.declineArrival' } ? { ok: boolean }
                           : R extends { name: 'graph.incoming' } ? IncomingTalkClusterWire[]
-                          : R extends { name: 'graph.undecided' } ? Array<{ talkId: string; from: string; talk: Record<string, unknown>; when: number }>
+                          : R extends { name: 'graph.undecided' } ? UndecidedTalkArrival[]
                           : R extends { name: 'graph.talkBody' } ? Record<string, unknown> | null
                           : R extends { name: 'graph.chatbotView' } ? ChatbotView | null
                           : R extends { name: 'graph.chatbot' } ? { answers: AppChatbotAnswer[] | null; passed: boolean; answered: boolean }

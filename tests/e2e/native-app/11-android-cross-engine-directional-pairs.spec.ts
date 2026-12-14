@@ -7,9 +7,8 @@
  *   - Android -> Firefox
  *   - Android -> macOS App ("Android publishes a Talk and desktop receives it")
  *
- * One real Android phone plus the macOS Electron app, Chromium, WebKit, and Firefox share one
- * LAN Gun hub. Each authors and broadcasts one tag Talk; then each of the four pairs above is
- * exercised as an explicit, individually-assertable completion rather than an implicit ring edge.
+ * One real Android phone shares a LAN Gun hub with Chromium, WebKit and Firefox. Set
+ * IINPUBLIC_ANDROID_SWEEP_DESKTOP=1 to include the packaged macOS app as a fourth destination.
  */
 import { chromium, firefox, test, expect, webkit, type Browser, type Page } from '@playwright/test';
 import * as fs from 'fs';
@@ -40,6 +39,7 @@ const WEB_PORT = HUB_GUN_PORT - 8080 + 3001;
 const APP_PORT = 19162;
 const ANDROID_SERIAL = process.env.NATIVE_APP_ANDROID_SERIAL?.trim() || configuredAndroidDevices()[0]?.serial || '';
 const RUN = process.env.E2E_REAL_ANDROID_DIRECTIONAL_PAIRS === '1';
+const INCLUDE_DESKTOP = process.env.IINPUBLIC_ANDROID_SWEEP_DESKTOP === '1';
 const WEBRTC_ARGS = ['--disable-features=WebRtcHideLocalIpsWithMdns'];
 const SHARED_ROOM_ID = 'e2e_directional_pairs';
 
@@ -108,15 +108,18 @@ test.describe('Native app: Android <-> browser-engine directional pairs', () => 
 
     await resetAndroidAppData(ANDROID_SERIAL);
 
-    userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-directional-pairs-e2e-'));
-    electron = await launchNativeUser({ localPort: APP_PORT, hubGunUrl: loopbackHubUrl, userDataDir });
-    const macId = await bootstrapNativeWindow(electron.window, 'Pairs Mac', {
-      waitForSupportGreeting: false,
-      readinessTimeoutMs: 110_000,
-      pinStableLocation: false,
-    });
-    const macPeer: Peer = { name: 'Pairs Mac', runtime: 'macOS Electron', page: electron.window, id: macId };
-    peers.push(macPeer);
+    let macPeer: Peer | undefined;
+    if (INCLUDE_DESKTOP) {
+      userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-directional-pairs-e2e-'));
+      electron = await launchNativeUser({ localPort: APP_PORT, hubGunUrl: loopbackHubUrl, userDataDir });
+      const macId = await bootstrapNativeWindow(electron.window, 'Pairs Mac', {
+        waitForSupportGreeting: false,
+        readinessTimeoutMs: 110_000,
+        pinStableLocation: false,
+      });
+      macPeer = { name: 'Pairs Mac', runtime: 'macOS Electron', page: electron.window, id: macId };
+      peers.push(macPeer);
+    }
 
     androidUser = await launchAndroidUserViaAdb({
       hubGunUrl: lanHubUrl,
@@ -198,8 +201,8 @@ test.describe('Native app: Android <-> browser-engine directional pairs', () => 
     // Android -> Firefox
     await complete('Android -> Firefox', firefoxPeer, androidTalk);
     // Android -> macOS App ("Android publishes a Talk and desktop receives it")
-    await complete('Android -> macOS App', macPeer, androidTalk);
+    if (macPeer) await complete('Android -> macOS App', macPeer, androidTalk);
 
-    console.log('[directional-pairs] all four directional pairs completed');
+    console.log(`[directional-pairs] all ${macPeer ? 'four' : 'three'} directional pairs completed`);
   });
 });

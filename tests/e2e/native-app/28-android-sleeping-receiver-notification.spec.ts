@@ -1,9 +1,7 @@
 /**
- * OPEN-38 on real hardware: an Android 12+ phone (the C10 tablet, Android 14) freezes its WebView
- * page while dozing, so the page's mesh can't take delivery. The sender falls back to the
- * encrypted mailbox; the always-on foreground service's MailboxWatcher polls the embedded node's
- * mailbox and posts a "new activity" notification while the phone sleeps. Waking and opening the
- * app lets the page drain the mailbox, and the Talk appears.
+ * OPEN-38 on real hardware: the receiving phone is asleep, and the foreground service notifies
+ * the user when a Talk arrives. The embedded node can receive through the mesh or the encrypted
+ * mailbox while the Activity is hidden. The Talk appears when the user reopens the app.
  *
  * Phones: NATIVE_APP_ANDROID_SENDER (default the P30) sends; NATIVE_APP_ANDROID_SLEEPER (default
  * the C10 tablet) is put to sleep with `input keyevent KEYCODE_SLEEP` + `dumpsys deviceidle
@@ -52,13 +50,13 @@ async function adb(serial: string, ...args: string[]): Promise<string> {
   return String(stdout);
 }
 
-/** True when our "new activity" notification is posted on the phone. */
-async function hasActivityNotification(serial: string): Promise<boolean> {
+/** Recognize both the node's waiting-question alert and the mailbox fallback. */
+async function talkNotification(serial: string): Promise<'waiting question' | 'mailbox activity' | undefined> {
   const dump = await adb(serial, 'dumpsys', 'notification', '--noredact').catch(() => '');
-  // Match by channel, or by the activity notification's fixed id (MailboxWatcher NOTIF_ID = 2):
-  // MagicOS masks the channel in records ("channel=***") even with --noredact.
-  return dump.split('\n').some((line) => line.includes('pkg=com.iinpublic.app')
-    && (line.includes('iinpublic_activity') || /\bid=2\b/.test(line)));
+  const appRecords = dump.split('\n').filter((line) => line.includes('NotificationRecord')
+    && line.includes('pkg=com.iinpublic.app'));
+  if (appRecords.some((line) => /\bid=5\b/.test(line))) return 'waiting question';
+  if (appRecords.some((line) => /\bid=2\b/.test(line))) return 'mailbox activity';
 }
 
 async function sleepPhone(serial: string): Promise<void> {
@@ -76,7 +74,7 @@ async function wakePhone(serial: string): Promise<void> {
   await adb(serial, 'am', 'start', '-n', 'com.iinpublic.app/.MainActivity');
 }
 
-test.describe('Native app: a sleeping Android 12+ phone is notified of a Talk (OPEN-38)', () => {
+test.describe('Native app: a sleeping Android phone is notified of a Talk (OPEN-38)', () => {
   test.skip(!RUN, 'Set E2E_REAL_ANDROID_SLEEP_NOTIFY=1 to run the physical sleeping-receiver test.');
 
   let sender: AndroidUser | undefined;
@@ -123,28 +121,31 @@ test.describe('Native app: a sleeping Android 12+ phone is notified of a Talk (O
 
     const title = `open38-sleep-${Date.now()}`;
     const talk = await createTagTalkViaEditor(sender.window, { title, timeoutMs: 90_000 });
-    expect(await hasActivityNotification(SLEEPER)).toBe(false);
+    expect(await talkNotification(SLEEPER)).toBeUndefined();
 
     // Receiver goes to sleep; give Android time to freeze the WebView page.
     await sleepPhone(SLEEPER);
     await sender.window.waitForTimeout(SLEEP_SETTLE_MS);
 
-    // A real room broadcast (the Broadcast button's path). The frozen receiver can't ACK, so the
-    // sender's flood/ack loop falls back to the mailbox.
+    // Use normal room delivery. The sender can fall back to the mailbox.
     const sent = await sender.window.evaluate(
       () => (window as any).__iinpublic_app?.getApp?.()?.deliverPendingBroadcastTalksForE2e?.(1),
     );
     console.log('[open38] broadcast result', JSON.stringify(sent));
 
     const startedAt = Date.now();
-    await expect.poll(() => hasActivityNotification(SLEEPER), {
+    let receivedNotification: Awaited<ReturnType<typeof talkNotification>>;
+    await expect.poll(async () => {
+      receivedNotification = await talkNotification(SLEEPER);
+      return receivedNotification;
+    }, {
       message: 'activity notification on the sleeping phone',
       timeout: NOTIFY_TIMEOUT_MS,
       intervals: [5_000],
-    }).toBe(true);
-    console.log(`[open38] notification after ${Math.round((Date.now() - startedAt) / 1000)} s asleep`);
+    }).toBeDefined();
+    console.log(`[open38] ${receivedNotification!} notification after ${Math.round((Date.now() - startedAt) / 1000)} s asleep`);
 
-    // Wake and open: the page drains the mailbox and the Talk shows up.
+    // Wake and open. The page shows the Talk.
     await wakePhone(SLEEPER);
     await expect.poll(async () => {
       try {

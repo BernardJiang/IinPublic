@@ -76,6 +76,20 @@ describe('TalkTransportRuntime', () => {
     ]);
   });
 
+  it('tells match collections everyone the Talk was offered to, sent or waiting for a link', async () => {
+    const noteOffered = jest.fn();
+    const host = ports({
+      noteOffered,
+      offer: jest.fn(async () => ({
+        known: true, offered: 1, sent: ['near'], waiting: ['away'], skipped: { known: 'sent' }, omitted: {},
+      })),
+    });
+    const members = ['near', 'away', 'known'].map((userId) => ({ userId, stageName: userId }));
+    await new TalkTransportRuntime(host).deliver('talk-1', talk(), members);
+    // Not `known`: it was offered before, so that offer already recorded it.
+    expect(noteOffered).toHaveBeenCalledWith('talk-1', ['near', 'away']);
+  });
+
   it('keeps the Talk pending when graph delivery is unavailable', async () => {
     const host = ports({ ensureGraphDelivery: async () => false });
     const runtime = new TalkTransportRuntime(host);

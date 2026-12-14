@@ -209,6 +209,17 @@ describe('chatroom shell controller', () => {
     expect(deps.showNotification).toHaveBeenCalledWith('chatroomCreateNeedsLocation', 'error');
   });
 
+  it('redraws the list for a changed active-rooms view, not for the same view fetched again (OPEN-124)', () => {
+    const controller = createChatroomShellController(makeDeps({}));
+    renderRooms.mockClear();
+    const view = { totalOnline: 3, rooms: [] } as never;
+    controller.setActiveRooms(view);
+    controller.setActiveRooms({ totalOnline: 3, rooms: [] } as never);
+    expect(renderRooms).toHaveBeenCalledTimes(1);
+    controller.setActiveRooms({ totalOnline: 4, rooms: [] } as never);
+    expect(renderRooms).toHaveBeenCalledTimes(2);
+  });
+
   it('updates member names and delegates live member rendering', () => {
     const deps = makeDeps();
     const members = [{ userId: 'peer', stageName: 'Peer Name' }];

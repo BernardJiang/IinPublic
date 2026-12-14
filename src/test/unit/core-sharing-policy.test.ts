@@ -1,4 +1,5 @@
 /** OPEN-91 P2: the sender's delivery records live in the device core, and private souls never leave the device. */
+import { gunFixture } from '../support/gun-fixture';
 import Gun from 'gun';
 import { createCoreHandler } from '../../core/core-handler';
 import { DeliveryStore, DELIVERY_JOURNAL_PATH, SENT_RESPONSES_PATH } from '../../core/delivery';
@@ -176,7 +177,7 @@ describe('the sharing policy', () => {
 
   it('rejects remote private injection before real Gun storage, including batched network messages', async () => {
     installSharingPolicy(Gun);
-    const gun = (Gun as any)({ peers: [], localStorage: false, radisk: false, axe: false, multicast: false });
+    const gun = gunFixture(Gun, { peers: [], localStorage: false, radisk: false, axe: false, multicast: false });
     const mesh = gun._.opt.mesh || (Gun as any).Mesh(gun._);
     guardMeshSay(mesh);
     const peer = { id: 'untrusted', wire: { send: jest.fn() } };
@@ -206,7 +207,7 @@ describe('the sharing policy', () => {
         this.to.next(msg);
       });
     });
-    const gun = (Gun as any)({ peers: [], localStorage: false, radisk: false, axe: false, multicast: false });
+    const gun = gunFixture(Gun, { peers: [], localStorage: false, radisk: false, axe: false, multicast: false });
     // Direct souls: with nothing to answer the parent lookup, a chained put never resolves in Node.
     gun.get('local/secret').put({ answer: 'mine' });
     gun.get('users/u1').put({ name: 'Ann' });

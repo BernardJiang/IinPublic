@@ -228,8 +228,7 @@ export async function teardownFastDmPair(pair: Partial<FastDmPair>): Promise<voi
       /* ignore */
     }
   };
-  await cleanup(pair.pageA);
-  await cleanup(pair.pageB);
+  await Promise.all([cleanup(pair.pageA), cleanup(pair.pageB)]);
   await pair.pageA?.close().catch(() => {});
   await pair.pageB?.close().catch(() => {});
   await pair.contextA?.close().catch(() => {});

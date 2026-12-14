@@ -121,6 +121,8 @@ export type NearbyOfflineServiceOptions = {
   now?: () => number;
   random?: () => number;
   tickMs?: number;
+  /** While the hub is reachable and no offline link is in use, the check runs this often (default 30 s). */
+  onlineTickMs?: number;
   /** Debug/measurement override; production callers omit this and use the signed defaults. */
   discoveryTiming?: DiscoveryPolicyTiming;
 };
@@ -321,7 +323,13 @@ export class NearbyOfflineService {
     this.events.addEventListener('iinpublic-nearby-ble', this.bleEvent);
     this.events.addEventListener('iinpublic-nearby-wd-peers', this.peersEvent);
     this.unsubscribeNative = this.opts.native.onState((state) => { void this.handleGroupState(state); });
-    this.timer = setInterval(() => { void this.tick(); }, this.opts.tickMs ?? 5_000);
+    this.timer = setInterval(() => {
+      // Online and idle, each check (bridge reads, a hub-status request through the node) ran every
+      // 5 s for nothing (OPEN-124). Offline or searching, it keeps the 5 s pace; events tick at once.
+      const relaxed = this.hubOnline && !this.wifiDirectActive && this.lastDecision?.stage?.startsWith('online') === true;
+      if (relaxed && this.now() - this.lastTickAt < (this.opts.onlineTickMs ?? 30_000)) return;
+      void this.tick();
+    }, this.opts.tickMs ?? 5_000);
     // A group left over from before a restart (Android keeps it) still needs its relay and peer —
     // and must not be re-created by the planner, which would drop its clients.
     this.opts.bridge.refreshWifiDirectState?.();
@@ -461,9 +469,12 @@ export class NearbyOfflineService {
 
   // ── Periodic work ─────────────────────────────────────────────────────────────────────────
 
+  private lastTickAt = 0;
+
   private async tick(): Promise<void> {
     if (this.disposed || this.ticking) return;
     this.ticking = true;
+    this.lastTickAt = this.now();
     try {
       await this.refreshId();
       const scope = this.opts.getRoomScope();

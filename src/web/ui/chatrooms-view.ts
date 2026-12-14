@@ -21,6 +21,7 @@ import { bindGraphLinks, openMapMe, renderGraphPlaceView } from './graph-focus';
 import { getL1TileInfo, parseTileId, tileBounds, tileCenter, TILE_BOTTOM_LAYER } from '../../shared/room-tiles';
 import type { ChatroomMapLocation } from '../../shared/chatroom-map-locations';
 import { renderChatroomMap, type ChatroomMapRoom, type MapUserDots, type RoomMemberCardSource } from './chatroom-map-view';
+import type { MapDailyTrackSource } from './daily-track-map-layer';
 import { hideTransientMapHint, showTransientMapHint } from './transient-map-hint';
 
 type ChatroomMember = {
@@ -53,6 +54,7 @@ type ChatroomsViewDeps = {
   /** User dots on the map (★ me, green my Nearby list) and the crowd heat layer. */
   mapUserDots?: MapUserDots;
   mapBroadcastEvents?: readonly MapBroadcastEvent[];
+  mapDailyTrack?: MapDailyTrackSource;
   /** Tap a green dot: brief profile card with Message (DM) and Profile. */
   roomMemberCard?: RoomMemberCardSource;
   /** The room list: every Place with ≥ 1 person, nearest first (shared/active-rooms.ts). */
@@ -486,6 +488,7 @@ export function renderChatroomList(deps: ChatroomsViewDeps): void {
       ...(deps.roomMemberCard ? { roomMemberCard: deps.roomMemberCard } : {}),
       userLegendHintSession: mapHintSession,
       ...(deps.mapBroadcastEvents ? { broadcastEvents: deps.mapBroadcastEvents } : {}),
+      ...(deps.mapDailyTrack ? { dailyTrack: deps.mapDailyTrack } : {}),
       openChatroom: (chatroomId) => enterRoom(deps, chatroomId, roomRows.find((row) => row.roomId === chatroomId)),
       selectNearbyPoint: (location) => deps.emit('travelNearbyAtPoint', location),
       nearbyPointTitle: deps.text('chatroomNearbyPointTitle'),

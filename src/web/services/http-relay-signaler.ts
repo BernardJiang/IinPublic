@@ -1,5 +1,5 @@
 import type { P2PSignalingEnvelope } from '../../shared/p2p-runtime';
-import { BoundedNonceCache } from '../../shared/p2p-abuse-defense';
+import { BoundedNonceCache, SIGNED_FRAME_NONCE_LIFETIME_MS } from '../../shared/p2p-abuse-defense';
 import type { PostSignalingBody, SignalingTransport } from './signaling-transport';
 import { handleSignalingFrame } from './gun-pubsub-signaler';
 
@@ -13,7 +13,7 @@ type SignalingRelayResponse = {
 };
 
 export class HttpRelaySignaler implements SignalingTransport {
-  private readonly nonces = new BoundedNonceCache();
+  private readonly nonces = new BoundedNonceCache(10_000, SIGNED_FRAME_NONCE_LIFETIME_MS);
 
   constructor(
     private readonly apiBase: string,

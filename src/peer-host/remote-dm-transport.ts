@@ -72,8 +72,14 @@ export class RemoteDmTransport implements ConversationTransport {
   setUndeliverableHandler(handler: UndeliverableHandler): void { this.undeliverable = handler; }
   /** The node records DMs in the device core itself. */
   setMessageLogHooks(_hooks: ConversationMessageLogHooks): void { /* node-owned */ }
-  /** The node resends its outbox each minute on its own. */
-  stopOutboxResend(): void { /* node-owned */ }
+  /** Release the old window's subscription and settings pump. The node owns outbox retries. */
+  stopOutboxResend(): void {
+    if (this.settingsTimer) clearInterval(this.settingsTimer);
+    this.settingsTimer = null;
+    this.detach?.();
+    this.detach = null;
+    this.attached = null;
+  }
 
   // ── what the app asks ──
   async sendMessage(conversationId: string, senderId: string, text: string, opts?: SendMessageOptions): Promise<void> {

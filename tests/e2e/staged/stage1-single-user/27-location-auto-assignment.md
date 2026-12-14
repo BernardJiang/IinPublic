@@ -15,3 +15,11 @@ covers: SPEC-6.3  <!-- auto-seeded; refine by hand -->
    (`src/shared/nearby-partition.ts`): one world-wide root group that splits by location only once
    it overflows capacity, so a lone user is not moved. The room is never Global or a `tile_…` room
    (both retired with the tile tree).
+
+## A location update moves my point on the map
+
+1. Waits until the map has my starting fix (San Francisco).
+2. Moves the user to New York through the same location update.
+3. Verifies the map's point (the star and my public cell's box) moved to New York too, not only my
+   Nearby card. On three phones the card moved and the map kept the first fix, so every neighbour
+   was drawn 20 km away and none showed (spec 39, 2026-12-12).

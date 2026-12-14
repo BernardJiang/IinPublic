@@ -8,7 +8,7 @@ import { activeNetworkOf, type ActiveNetwork } from './active-network';
 import fs from 'fs';
 import SEA from 'gun/sea';
 import path from 'path';
-import type { CoreRequest } from '../core/protocol';
+import type { CoreRequest, CoreResponse } from '../core/protocol';
 import type { GraphEvent } from '../core/device-graph/sync/graph-host';
 import { localPeerHostTestHooks, PeerHost, type PeerHostEvent, type PeerHostIdentity } from '../peer-host/peer-host';
 import {
@@ -19,7 +19,9 @@ import {
   type PeerHostSettings,
   type PeerHostState,
 } from '../peer-host/protocol';
-import { ProtocolManifestController } from '../shared/protocol-manifest-controller';
+import {
+  ProtocolManifestController, PROTOCOL_MANIFEST_ARCHIVE_STORAGE_KEY, PROTOCOL_MANIFEST_CHECKPOINT_STORAGE_KEY,
+} from '../shared/protocol-manifest-controller';
 import {
   BUNDLED_PROTOCOL_MANIFEST_HISTORY,
   PRODUCTION_PROTOCOL_MANIFEST_ANCHOR,
@@ -70,12 +72,13 @@ const EVENTS_WAIT_MAX_MS = 25_000;
 const ANSWER_HANDOFF_MS = 1_500;
 
 /** A `Storage` kept in one JSON file (Nearby's list state, the manifest archive). */
-export function fileStorage(file: string): Storage {
+export function fileStorage(file: string): Storage & { retire(): void } {
+  let retired = false;
   let data: Record<string, string> = {};
   try { data = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, string>; } catch { /* first start */ }
   let timer: ReturnType<typeof setTimeout> | null = null;
   const save = () => {
-    if (timer) return;
+    if (timer || retired) return;
     timer = setTimeout(() => {
       timer = null;
       try {
@@ -92,6 +95,22 @@ export function fileStorage(file: string): Storage {
     setItem: (key: string, value: string) => { data[key] = String(value); save(); },
     removeItem: (key: string) => { delete data[key]; save(); },
     clear: () => { data = {}; save(); },
+    retire(): void {
+      // The protocol trust checkpoint belongs to the installation. Nearby data
+      // belongs to the erased identity. A delayed save must never put it back.
+      retired = true;
+      if (timer) clearTimeout(timer);
+      const keep = [PROTOCOL_MANIFEST_ARCHIVE_STORAGE_KEY, PROTOCOL_MANIFEST_CHECKPOINT_STORAGE_KEY];
+      data = Object.fromEntries(Object.entries(data).filter(([key]) => keep.includes(key)));
+      if (Object.keys(data).length) {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(`${file}.tmp`, JSON.stringify(data));
+        fs.renameSync(`${file}.tmp`, file);
+      } else {
+        fs.rmSync(file, { force: true });
+        fs.rmSync(`${file}.tmp`, { force: true });
+      }
+    },
   };
 }
 
@@ -108,6 +127,10 @@ export type PeerHostServiceOptions = {
   /** The node switch is off and no window shows the app: stop (false) or resume (true) the rest
    *  of this node's network use (IPFS, the hub link); the peer host stops its own links itself. */
   onNetwork?: (on: boolean) => void | Promise<void>;
+  /** Gun and content can still be paused when erasure replaces the peer service. */
+  networkInitiallyPaused?: boolean;
+  /** When Android reports visibility, it takes precedence over the WebView's poll activity. */
+  nativeForeground?: boolean;
   /** Tests: the DM host's mailbox (a fake) and its retry timing. */
   dmTest?: Partial<Pick<DmHostPorts, 'mailboxTransport' | 'mailboxAttempts' | 'mailboxRetryMs'>>;
   /** The network the device is on now (default: read from its interfaces). */
@@ -129,12 +152,15 @@ export class PeerHostService {
   private nearby: NearbyV3Runtime | null = null;
   private nearbyGeneration: number | undefined;
   private controller: ProtocolManifestController | null = null;
-  private readonly storage: Storage;
+  private manifestTestGate: { entered: boolean; wait: Promise<void>; release(): void } | null = null;
+  private readonly storage: ReturnType<typeof fileStorage>;
+  private retired = false;
   private readonly queue: Array<{ seq: number; event: PeerHostEvent }> = [];
+  private graphOwedPeers: string[] = [];
   private seq = 0;
   /** The newest event a window has been given (it runs the match step for answers it got). */
   private deliveredSeq = 0;
-  private waiters: Array<() => void> = [];
+  private readonly waiters = new Set<() => void>();
   private readonly epubs = new Map<string, string>();
   private readonly publicUsers = new Map<string, { pub?: unknown; epub?: unknown }>();
   private readonly matchBlockAnswers = new Map<string, { at: number; answer: Promise<boolean> }>();
@@ -146,17 +172,27 @@ export class PeerHostService {
   private sharesSent = new Set<string>();
   private activePolls = 0;
   private lastPollAt = 0;
+  private nativeForeground: boolean | undefined;
   private readonly unattendedTimer: ReturnType<typeof setInterval>;
   private unattendedRunning = false;
   private unattendedSince = 0;
   private undecidedCheckedAt = 0;
   /** Talks kept for the user while no window was open (talkId|from → when): the phone says so. */
   private readonly waitingForUser = new Map<string, number>();
+  private readonly waitingListeners = new Set<() => void>();
   private readonly epoch = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
   private readonly resumeFile: string;
 
-  constructor(private readonly options: PeerHostServiceOptions) {
+  private readonly options: PeerHostServiceOptions;
+  constructor(options: PeerHostServiceOptions) {
+    // An async callback from a retired service must never acquire the next device's core.
+    this.options = {
+      ...options,
+      core: (request) => this.retired ? Promise.reject(new Error('peer host retired')) : options.core(request),
+    };
+    this.networkPaused = options.networkInitiallyPaused ?? false;
+    this.nativeForeground = options.nativeForeground;
     this.storage = fileStorage(path.join(options.dataDir, 'peer-host-storage.json'));
     this.resumeFile = path.join(options.dataDir, 'peer-host-resume.json');
     this.unattended = new UnattendedTalks({
@@ -183,7 +219,7 @@ export class PeerHostService {
       log: this.options.log ?? ((message) => console.warn(message)),
     });
     // Checked all along (it does nothing while no host runs); unref'd, so it never keeps a process up.
-    this.unattendedTimer = setInterval(() => { void this.takeUnattended(); }, UNATTENDED_CHECK_MS);
+    this.unattendedTimer = setInterval(() => this.checkUnattended(), UNATTENDED_CHECK_MS);
     this.unattendedTimer.unref?.();
   }
 
@@ -254,15 +290,21 @@ export class PeerHostService {
    * switch is on, or while a window shows the app.
    */
   private networkWanted(): boolean {
-    const active = (this.options.activeNetwork ?? activeNetworkOf)();
-    if (active === 'cellular' && this.settings?.networks?.cellular === false) return false;
-    if (active === 'wifi' && this.settings?.networks?.wifi === false) return false;
+    // Reading the interfaces costs a system call every 2 s (OPEN-124): only a switch that is off
+    // needs to know which network this is.
+    const networks = this.settings?.networks;
+    if (networks?.cellular === false || networks?.wifi === false) {
+      const active = (this.options.activeNetwork ?? activeNetworkOf)();
+      if (active === 'cellular' && networks.cellular === false) return false;
+      if (active === 'wifi' && networks.wifi === false) return false;
+    }
     if (this.settings?.background !== false) return true;
-    return this.attended() && this.settings?.windowHidden !== true;
+    return this.attended() && (this.nativeForeground ?? (this.settings?.windowHidden !== true));
   }
 
   /** Stop or resume the node's network use to match the switch and the window. */
   private applyNetworkRule(): Promise<void> {
+    if (this.retired || !this.identity) return Promise.resolve();
     if (this.networkChange) return this.networkChange;
     const want = this.networkWanted();
     if (want === !this.networkPaused) return Promise.resolve();
@@ -381,7 +423,20 @@ export class PeerHostService {
 
   /** A window is following my events (polling now, or did so within the grace). */
   attended(): boolean {
-    return this.activePolls > 0 || Date.now() - this.lastPollAt < UNATTENDED_GRACE_MS;
+    return this.nativeForeground !== false && (this.activePolls > 0 || Date.now() - this.lastPollAt < UNATTENDED_GRACE_MS);
+  }
+
+  setNativeForeground(foreground: boolean): void {
+    if (this.retired || this.nativeForeground === foreground) return;
+    this.nativeForeground = foreground;
+    if (foreground) this.lastPollAt = Date.now();
+    else this.host?.mesh.setGraphOwed(this.graphOwedPeers);
+    for (const wake of this.waiters) wake();
+    this.checkUnattended();
+  }
+
+  private checkUnattended(): void {
+    void this.takeUnattended().catch((error) => this.log(`[unattended] check failed: ${String(error)}`));
   }
 
   /**
@@ -390,6 +445,11 @@ export class PeerHostService {
    */
   waiting(): { count: number; latestAt: number } {
     return { count: this.waitingForUser.size, latestAt: Math.max(0, ...this.waitingForUser.values()) };
+  }
+
+  onWaitingQuestion(listener: () => void): () => void {
+    this.waitingListeners.add(listener);
+    return () => { this.waitingListeners.delete(listener); };
   }
 
   /** What the node did with Talks while no window was open (diagnostics and tests). */
@@ -416,7 +476,7 @@ export class PeerHostService {
       const nowMs = Date.now();
       if (!this.unattendedSince) {
         this.unattendedSince = nowMs;
-        this.log(`[unattended] no window for ${Math.round(UNATTENDED_GRACE_MS / 1000)} s: the node takes arriving Talks (${events.length} queued)`);
+        this.log(`[unattended] the node takes arriving Talks (${events.length} queued)`);
       }
       // Catch-up: arrivals nobody decided on (a window that closed before it did, a node restart
       // that lost its queue), looked up when the node goes unattended and every few minutes after.
@@ -426,12 +486,19 @@ export class PeerHostService {
       }
       for (const event of events) {
         if (this.attended()) break;
+        // A queued offer can outlive its room. Leave it undecided so the visible app
+        // can apply the room policy when it returns.
+        const roomId = event.type === 'talk' ? event.context?.roomId : undefined;
+        if (typeof roomId === 'string' && roomId && roomId !== this.host?.mesh.getDiagnostics().roomId) continue;
         const outcome = await this.unattended.handle(event);
         if (outcome !== 'skipped') this.log(`[unattended] ${outcome}: ${(event as { talkId?: string }).talkId ?? ''}`);
         // Kept = the chatbot could not answer (or is off): a question that needs the user.
         if (outcome === 'kept' && event.type === 'talk') {
           const key = `${event.talkId}|${event.from}`;
-          if (!this.waitingForUser.has(key)) this.waitingForUser.set(key, Date.now());
+          if (!this.waitingForUser.has(key)) {
+            this.waitingForUser.set(key, Math.max(Date.now(), this.waiting().latestAt + 1));
+            for (const listener of this.waitingListeners) listener();
+          }
         }
       }
     } finally {
@@ -441,18 +508,19 @@ export class PeerHostService {
 
   /** Arrivals neither accepted nor declined, as the graph events they came as (newest first). */
   private async undecidedArrivals(): Promise<GraphEvent[]> {
-    const rows = await (this.options.core({ name: 'graph.undecided' } as CoreRequest) as Promise<Array<{ talkId: string; from: string; talk: Record<string, unknown> }>>)
+    const rows = await (this.options.core({ name: 'graph.undecided' }) as Promise<CoreResponse<{ name: 'graph.undecided' }>>)
       .catch(() => []);
     return (rows ?? []).map((row) => ({
       type: 'talk', talkId: row.talkId, from: row.from, talk: row.talk,
-      context: { authorName: String(row.talk.authorName || row.from) },
-    }) as GraphEvent);
+      context: { authorName: String(row.talk.authorName || row.from), ...row.context },
+    }));
   }
 
   static readonly capability = PEER_HOST_CAPABILITY;
 
   /** `asker.open()` says whether the window that asked is still connected (a long poll's events). */
   async handle(request: PeerHostRequest, asker?: { open(): boolean }): Promise<unknown> {
+    if (this.retired) throw new Error('peer host retired');
     switch (request.name) {
       case 'peer.start': {
         const state = await this.start(request.identity, request.settings);
@@ -470,7 +538,7 @@ export class PeerHostService {
         if (renamed) await this.nearby?.service.refresh().catch(() => undefined);
         return { ok: true };
       }
-      case 'peer.stop': this.stop(); this.forgetResume(); this.networkPaused = false; return { ok: true };
+      case 'peer.stop': this.stop(); this.forgetResume(); this.identity = null; this.settings = null; return { ok: true };
       case 'peer.events': {
         // A window polling again (and showing) brings the network back before it hears anything.
         this.lastPollAt = Date.now();
@@ -490,6 +558,13 @@ export class PeerHostService {
     if (settings.stageName) identity = { ...identity, stageName: settings.stageName };
     const same = this.identity && this.identity.userId === identity.userId && this.identity.pair.pub === identity.pair.pub;
     this.identity = identity;
+    // Wait for the new identity's network settings before resuming a paused hub.
+    if (this.networkPaused) {
+      if (!this.networkWanted()) return this.state();
+      this.networkPaused = false;
+      await this.options.onNetwork?.(true);
+      if (this.retired) throw new Error('peer host retired');
+    }
     if (!same || !this.host) {
       this.stop();
       (await import('./werift-webrtc')).installNodeWebRtcGlobals();
@@ -499,6 +574,7 @@ export class PeerHostService {
         storage: this.storage,
         bundledManifests: BUNDLED_PROTOCOL_MANIFEST_HISTORY,
       });
+      if (this.retired) throw new Error('peer host retired');
       this.host = this.createHost();
       this.host.setProtocolManifestController(this.controller);
       this.unattended.reset();
@@ -522,6 +598,7 @@ export class PeerHostService {
   private saveResume(change: Partial<Omit<ResumeState, 'userId' | 'stageName' | 'pub' | 'epub'>>): void {
     const identity = this.identity;
     if (!identity) return;
+    if (this.retired) return;
     const previous = this.readResume();
     const same = previous?.pub === identity.pair.pub;
     const next: ResumeState = {
@@ -619,15 +696,40 @@ export class PeerHostService {
     if (this.nearby) { this.nearby.stop(); this.host?.releaseNearby(this.nearby); this.nearby = null; }
     this.host?.stop();
     this.host = null;
+    this.graphOwedPeers = [];
     this.dm?.stop();
     this.dm = null;
+    for (const wake of this.waiters) wake();
+  }
+
+  /** Permanent device erasure, distinct from pausing connections or closing the WebView. */
+  retire(): void {
+    this.retired = true;
+    clearInterval(this.unattendedTimer);
+    this.manifestTestGate?.release();
+    this.stop();
+    this.identity = null;
+    this.settings = null;
+    this.queue.length = 0;
+    this.waitingForUser.clear();
+    for (const listener of this.waitingListeners) listener();
+    this.waitingListeners.clear();
+    for (const done of this.guiCalls.values()) done(undefined);
+    setP2PContactIdentityResolver(null);
+    this.storage.retire();
+    fs.rmSync(this.resumeFile, { force: true });
+    fs.rmSync(`${this.resumeFile}.tmp`, { force: true });
   }
 
   private push(event: PeerHostEvent): void {
+    if (this.retired) return;
+    if (event.type === 'graph' && event.event.type === 'owed') {
+      this.graphOwedPeers = event.event.peers;
+      if (this.nativeForeground === false) this.host?.mesh.setGraphOwed(this.graphOwedPeers);
+    }
     this.queue.push({ seq: ++this.seq, event });
     while (this.queue.length > MAX_QUEUED_EVENTS) this.queue.shift();
-    const waiters = this.waiters.splice(0);
-    for (const wake of waiters) wake();
+    if (this.nativeForeground !== false) for (const wake of this.waiters) wake();
     if (event.type === 'graph' && event.event.type === 'answer') {
       const seq = this.seq;
       const answer = event.event;
@@ -663,16 +765,23 @@ export class PeerHostService {
     this.activePolls += 1;
     this.lastPollAt = Date.now();
     try {
-      if (!this.queue.length && waitMs > 0) {
+      if (!this.retired && (this.nativeForeground === false || !this.queue.length) && waitMs > 0) {
         await new Promise<void>((resolve) => {
+          const done = () => {
+            clearTimeout(timer);
+            this.waiters.delete(done);
+            resolve();
+          };
           const timer = setTimeout(done, Math.min(waitMs, EVENTS_WAIT_MAX_MS));
-          function done() { clearTimeout(timer); resolve(); }
-          this.waiters.push(done);
+          this.waiters.add(done);
         });
       }
     } finally {
       this.activePolls -= 1;
       this.lastPollAt = Date.now();
+    }
+    if (this.nativeForeground === false) {
+      return { events: [], seq: ack ?? 0, epoch: this.epoch, state: this.state() };
     }
     // Given to a window only if it is still there: a closed app leaves its last long poll open here
     // until it times out, and an answer handed to that would wait for the 30 s check.
@@ -725,8 +834,15 @@ export class PeerHostService {
       case 'joinRoom': await mesh.joinRoom(...call.args); this.saveResume({ room: [...call.args] }); return null;
       case 'leaveRoom': mesh.leaveRoom(); this.saveResume({ room: undefined }); return null;
       case 'networkChanged': mesh.networkChanged(); return null;
-      case 'resumeRoomConnections': await mesh.resumeRoomConnections(); return null;
-      case 'setGraphOwed': mesh.setGraphOwed(call.args[0]); return null;
+      case 'resumeRoomConnections':
+        // The Android service keeps its own transports running while the WebView is detached.
+        // Reconcile failed routes without dropping links the service may still be using.
+        if (this.nativeForeground === undefined) await mesh.resumeRoomConnections();
+        else mesh.networkChanged();
+        return null;
+      case 'setGraphOwed':
+        mesh.setGraphOwed(this.nativeForeground === false ? this.graphOwedPeers : call.args[0]);
+        return null;
       case 'offeredTo': mesh.offeredTo(call.args[0]); return null;
       case 'cacheTalkBody': mesh.cacheTalkBody(call.args[0], call.args[1]); return null;
       case 'openPersonalLink': return mesh.openPersonalLink(call.args[0]);
@@ -746,6 +862,7 @@ export class PeerHostService {
       case 'testSession': return localPeerHostTestHooks(host).session(call.args[0]);
       case 'testReconnect': return localPeerHostTestHooks(host).reconnect(call.args[0], call.args[1]);
       case 'testMeshDiagnostics': return localPeerHostTestHooks(host).meshDiagnostics();
+      case 'testProtocolManifest': return this.testProtocolManifest(call.args[0], host);
       case 'nearbyRefreshCounts': await this.nearby?.service.refreshCounts(); return null;
       case 'nearbyHubStats':
         if (!this.nearby) throw new Error('Nearby is not running');
@@ -754,6 +871,46 @@ export class PeerHostService {
       case 'nearbyBackToFirstGroup': await this.nearby?.service.backToFirstGroup(); return null;
       default: throw new Error(`unknown peer call ${(call as { method?: string }).method}`);
     }
+  }
+
+  private async testProtocolManifest(action: 'hold' | 'status' | 'release', host: PeerHost): Promise<unknown> {
+    const controller = this.controller;
+    // Android passes this flag only for an explicitly enabled debug Activity.
+    if (process.env.NODE_ENV === 'production' || process.env.IINPUBLIC_E2E_PORTABLE_CORE !== '1' || !controller) {
+      throw new Error('manifest test controls unavailable');
+    }
+    if (action === 'hold') {
+      if (this.manifestTestGate) throw new Error('manifest test gate already installed');
+      const original = controller.acceptManifestSuffix.bind(controller);
+      let resolveWait!: () => void;
+      const wait = new Promise<void>((resolve) => { resolveWait = resolve; });
+      const gate = {
+        entered: false, wait,
+        release: () => {
+          controller.acceptManifestSuffix = original;
+          resolveWait();
+        },
+      };
+      this.manifestTestGate = gate;
+      controller.acceptManifestSuffix = async (...args) => {
+        gate.entered = true;
+        await gate.wait;
+        if (this.retired) throw new Error('peer host retired');
+        return original(...args);
+      };
+    } else if (action === 'release') {
+      this.manifestTestGate?.release();
+    } else if (action !== 'status') {
+      throw new Error('unknown manifest test action');
+    }
+    return {
+      entered: this.manifestTestGate?.entered ?? false,
+      checkpoint: JSON.parse(this.storage.getItem(PROTOCOL_MANIFEST_CHECKPOINT_STORAGE_KEY) ?? 'null'),
+      archive: controller.publicArchive(),
+      summary: controller.summary(),
+      compatibility: controller.currentCompatibility(),
+      mesh: await localPeerHostTestHooks(host).meshDiagnostics(),
+    };
   }
 
   private startNearby(generation?: number): boolean {

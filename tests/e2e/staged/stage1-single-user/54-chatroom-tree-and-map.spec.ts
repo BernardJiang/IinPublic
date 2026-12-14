@@ -84,6 +84,31 @@ test.describe('Nearby and Places list/map views', () => {
     await expect(map.locator('[data-testid="map-tile-card"]')).toHaveCount(0);
   });
 
+  test('daily track labels approximate and partial coverage and clears when disabled', async () => {
+    await openList();
+    await page!.locator('[data-testid="chatroom-map-view-btn"]').click();
+    const map = page!.locator('[data-testid="chatroom-map"]');
+    await expect(map).toHaveClass(/maplibregl-map/, { timeout: 20_000 });
+    await page!.evaluate(() => {
+      (window as any).__iinpublic_app.getApp().uiManager.setMapDailyTrackSource({
+        dateLabel: 'Track date', partialText: 'Partial track', approximateText: 'Approximate area',
+        load: async (from: number) => ({
+          complete: false,
+          points: [true, true, false].map((precise, i) => ({
+            eventId: String(i), when: from + i * 60_000, latitude: 32.71 + i / 100, longitude: -117.16, precise,
+          })),
+        }),
+      });
+    });
+    await expect(map).toHaveAttribute('data-track-point-count', '3');
+    await expect(map.getByLabel('Track date')).toBeVisible();
+    await expect(map.locator('.chatroom-map-track-coverage')).toHaveText('Partial track · Approximate area');
+    await page!.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.setMapDailyTrackSource(null));
+    await expect(map).toHaveAttribute('data-track-point-count', '0');
+    await expect(map.getByLabel('Track date')).toHaveCount(0);
+    await expect(map.locator('.chatroom-map-track-coverage')).toHaveCount(0);
+  });
+
   test('center on me keeps bottom navigation responsive', async () => {
     await openList();
     await page!.locator('[data-testid="chatroom-map-view-btn"]').click();
@@ -246,6 +271,93 @@ test.describe('Nearby and Places list/map views', () => {
     await page!.setViewportSize({ width: 900, height: 1100 });
   });
 
+  test('I am at the centre of the map, with my list in view, and it follows me when I move', async () => {
+    // Spec 39 phones (2026-12-12): the fit put me off-centre, and after a location update my star
+    // and cell box left the screen because the camera stayed where I had been.
+    await openList();
+    await page!.locator('[data-testid="chatroom-map-view-btn"]').click();
+    const map = page!.locator('[data-testid="chatroom-map"]');
+    await expect(map).toHaveClass(/maplibregl-map/, { timeout: 20_000 });
+    const place = (lat: number, lng: number) => page!.evaluate(([la, ln]) => {
+      const list = [{ latitude: la + 0.01, longitude: ln + 0.02, precisionMeters: 1000 }, { latitude: la + 0.015, longitude: ln + 0.01, precisionMeters: 1000 }];
+      (window as any).__iinpublic_app.getApp().uiManager.setMapUserDotSource({
+        selfPoint: { latitude: la, longitude: ln, precisionMeters: 1000 },
+        selfGpsPoint: { latitude: la, longitude: ln },
+        selfTraveler: false,
+        listPoints: () => list,
+        load: async () => ({ dots: [], density: [] }),
+      });
+    }, [lat, lng] as const);
+    const offCentre = async (): Promise<number> => {
+      const box = (await map.boundingBox())!;
+      const star = await map.locator('[data-testid="map-user-dot-self"]').boundingBox();
+      if (!star) return Infinity;
+      return Math.hypot(star.x + star.width / 2 - (box.x + box.width / 2), star.y + star.height / 2 - (box.y + box.height / 2));
+    };
+    await place(32.91, -117.14);
+    // The test before zoomed by hand; "center on me" hands the view back to the default.
+    await map.locator('.chatroom-map-locate-self').click();
+    await expect.poll(offCentre, { timeout: 10_000 }).toBeLessThan(30);
+    await place(32.7157, -117.1611);
+    await expect.poll(offCentre, { timeout: 10_000 }).toBeLessThan(30);
+    // The ideal view (owner 2026-12-12): me at the centre and my 1 km cell's box about 2/3 of the
+    // screen, so the people in my cell stand on its edges (three phones on one desk showed a city).
+    const boxShare = async (): Promise<number> => {
+      const zoom = Number(await map.getAttribute('data-map-zoom'));
+      const box = (await map.boundingBox())!;
+      const metersPerPixel = 40_075_016.686 * Math.cos(32.712 * Math.PI / 180) / (512 * 2 ** zoom);
+      return (1000 / metersPerPixel) / Math.min(box.width, box.height);
+    };
+    const sameCell = (me: { latitude: number; longitude: number }, neighbours = 2) => page!.evaluate(([gps, count]) => {
+      const near = Array.from({ length: count }, () => ({ latitude: 32.712001, longitude: -117.163947, precisionMeters: 1000 }));
+      (window as any).__iinpublic_app.getApp().uiManager.setMapUserDotSource({
+        selfPoint: { latitude: 32.712001, longitude: -117.163947, precisionMeters: 1000 },
+        selfGpsPoint: gps, selfTraveler: false, listPoints: () => near,
+        load: async () => ({ dots: [], density: [] }),
+      });
+    }, [me, neighbours] as const);
+    await sameCell({ latitude: 32.712001, longitude: -117.163947 });
+    await expect.poll(boxShare, { timeout: 10_000 }).toBeGreaterThan(0.55);
+    expect(await boxShare()).toBeLessThan(0.8);
+    await expect.poll(offCentre, { timeout: 10_000 }).toBeLessThan(30);
+    // Near the edge of my cell (and someone else arrives, so the view refits): still at the
+    // centre, and the whole box stays on the screen.
+    await sameCell({ latitude: 32.7157, longitude: -117.1611 }, 3);
+    await expect.poll(offCentre, { timeout: 10_000 }).toBeLessThan(30);
+    await expect.poll(boxShare, { timeout: 10_000 }).toBeLessThan(0.6);
+    const defaultShare = await boxShare();
+
+    // Moved by hand, the map stays where the user put it, even when the list changes...
+    const box = (await map.boundingBox())!;
+    await page!.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page!.mouse.down();
+    await page!.mouse.move(box.x + box.width / 2 + 200, box.y + box.height / 2 + 120, { steps: 8 });
+    await page!.mouse.up();
+    await expect.poll(offCentre, { timeout: 5_000 }).toBeGreaterThan(150);
+    await sameCell({ latitude: 32.7157, longitude: -117.1611 }, 4);
+    await page!.waitForTimeout(1_000);
+    expect(await offCentre()).toBeGreaterThan(150);
+    // ...until "center on me" brings the default view back: me at the centre, my whole cell.
+    await map.locator('.chatroom-map-locate-self').click();
+    await expect.poll(offCentre, { timeout: 10_000 }).toBeLessThan(30);
+    expect(Math.abs(await boxShare() - defaultShare)).toBeLessThan(0.05);
+
+    // On the move (a car): I cross into the next cell, only ~400 m on; the view refits to it.
+    await page!.evaluate(() => {
+      const cell = { latitude: 32.721001, longitude: -117.163947, precisionMeters: 1000 };
+      (window as any).__iinpublic_app.getApp().uiManager.setMapUserDotSource({
+        selfPoint: cell, selfGpsPoint: { latitude: 32.7193, longitude: -117.1611 }, selfTraveler: false,
+        // The same list as before: only my cell changes.
+        listPoints: () => Array.from({ length: 4 }, () => ({ latitude: 32.712001, longitude: -117.163947, precisionMeters: 1000 })),
+        load: async () => ({ dots: [], density: [] }),
+      });
+    });
+    // On the same redraw (without the cell rule the star sat ~190 px off centre for seconds). A
+    // poll would pass on its first sample, before the redraw moved anything, so wait one redraw.
+    await page!.waitForTimeout(1_000);
+    expect(await offCentre()).toBeLessThan(30);
+  });
+
   test('list puts me first and Places last, with downward sending and upward receiving waves', async () => {
     await openList();
     await page!.setViewportSize({ width: 390, height: 844 });
@@ -333,5 +445,4 @@ test.describe('Nearby and Places list/map views', () => {
     await page!.screenshot({ path: '/tmp/iinpublic-list-broadcast-place.png' });
     await expect(effects.locator('[data-event-id]')).toHaveCount(0, { timeout: 5_000 });
   });
-
 });

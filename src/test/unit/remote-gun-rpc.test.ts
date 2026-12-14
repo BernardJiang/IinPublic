@@ -1,5 +1,6 @@
 /** OPEN-91 P5/P6: a GUI with no Gun of its own uses the device's through RemoteGun → runGunRpc. */
 // radisk reads `Radix.object`, which Jest's module order leaves unset unless radix loads first.
+import { gunFixture } from '../support/gun-fixture';
 import 'gun/lib/radix';
 import Gun from 'gun';
 import { closeGunRpcSession, createGunRpcSession, runGunRpc } from '../../core/gun-rpc';
@@ -37,6 +38,29 @@ const eventually = async (check: () => boolean, ms = 2_000): Promise<void> => {
 };
 
 describe('RemoteGun over the device Gun RPC', () => {
+  it('releases the write timeout on acknowledgement and retains the fallback when no ack arrives', async () => {
+    jest.useFakeTimers();
+    try {
+      let acknowledge: ((ack: { ok: true }) => void) | undefined;
+      const node = {
+        get: () => node,
+        put: (_data: unknown, callback: typeof acknowledge) => { acknowledge = callback; },
+      };
+      const body = { op: 'put', path: ['local'], data: { value: 1 }, timeoutMs: 50 };
+      const pending = runGunRpc(node, body);
+      expect(jest.getTimerCount()).toBe(1);
+      acknowledge?.({ ok: true });
+      await expect(pending).resolves.toMatchObject({ ok: true });
+      expect(jest.getTimerCount()).toBe(0);
+
+      const noAck = runGunRpc(node, body);
+      await jest.advanceTimersByTimeAsync(50);
+      await expect(noAck).resolves.toEqual({ ok: true });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('releases fire-and-forget signaling RPCs without waiting for storage acknowledgements', async () => {
     jest.useFakeTimers();
     try {
@@ -83,7 +107,7 @@ describe('RemoteGun over the device Gun RPC', () => {
     put: (key: string, data: unknown, cb: (err: unknown, ok?: unknown) => void) => { files.set(key, data); cb(null, 1); },
     get: (key: string, cb: (err: unknown, data?: unknown) => void) => cb(null, files.get(key) ?? null),
   };
-  const gun = (Gun as any)({ peers: [], localStorage: false, store, axe: false, multicast: false });
+  const gun = gunFixture(Gun, { peers: [], localStorage: false, store, axe: false, multicast: false });
 
   it('writes and reads back a node, and reports a missing one as undefined', async () => {
     const remote = new RemoteGun(inProcess(gun).transport);

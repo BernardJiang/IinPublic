@@ -23,26 +23,46 @@ their identifiers preserve traceability to the detailed records below.
 8. **[Linked-device person identifier (DEFERRED-02)](#feature-deferred-02) — Promoted.** Consider a durable person identifier for a cluster of linked devices.
 9. **[Cross-device aggregation policy (DEFERRED-03)](#feature-deferred-03) — Promoted.** Define how linked devices combine contacts, blocks, conversations, answers, credit and reputation.
 10. **[BLE discovery and route upgrade (OPEN-23)](#feature-open-23) — Deferred.** Measure BLE discovery, battery and background behavior and its upgrade to a higher-bandwidth connection.
-11. **[Nearby business coupons (DRAFT-OPEN-83)](#feature-draft-open-83) — Draft.** Explore opt-in, targeted business offers with eligibility, frequency limits and anti-spam controls.
-12. **[Broader statistics and aggregation (DEFERRED-14)](#feature-deferred-14) — Deferred.** Extend person, Talk and answer statistics over time using Gun.js, with explicit scope, time and privacy rules.
-13. **[Encrypted migration and two-device sync (WP5)](#feature-wp5) — Partially implemented.** Finish authorized encrypted migration and synchronization, including remaining revocation and erase gates.
-14. **[Additional exchange transports and storage (OPEN-119)](#feature-open-119) — Deferred.** Explore BLE transport, Android content-only UDP multicast and storage costs, subject to platform and reliability limits.
-15. **[BLE Gun data transport (DEFERRED-08)](#feature-deferred-08) — Deferred.** Consider BLE as a Gun data route only after OPEN-23 demonstrates a measured need.
-16. **[Geographic and topic indexes (DEFERRED-06)](#feature-deferred-06) — Deferred.** Explore DHT indexes after privacy and enumeration review.
-17. **[Talk bridging through another person (DEFERRED-05)](#feature-deferred-05) — Deferred.** Explore forwarding Talk content through a middle person, beyond existing discovery gossip.
-18. **[Multiple identities on one device (DEFERRED-01)](#feature-deferred-01) — Deferred.** Allow separate personas or profile switching without silently linking identities.
-19. **[Separate TechSupport authorities (OPEN-28)](#feature-open-28) — Deferred.** Separate root/delegation, support messaging and announcement signing with distinct trust and rotation rules.
-20. **[Separate device and session keys (WP6)](#feature-wp6) — Future plan.** Introduce device-bound authentication and forward-secret sessions without changing SEA authorship.
-21. **[Optional service authentication (WP8)](#feature-wp8) — Future plan.** Explore optional device challenges and passkeys without granting the service identity-controller authority.
-22. **[Enterprise TechSupport custody (DEFERRED-11)](#feature-deferred-11) — Deferred.** Consider stronger key custody, two-person controls, monitoring and audit when justified.
-23. **[Automatic reach in large crowds (CROWD-REACH)](#feature-crowd-reach) — Deferred proposal.** Explore opt-in rotation across Nearby groups, with bounded resources, progress and privacy controls.
-24. **[Advanced relay guarantees (DEFERRED-07)](#feature-deferred-07) — Deferred.** Consider stronger relay guarantees, incentives and accounting.
-25. **[Identity continuity and lifecycle (WP9)](#feature-wp9) — Future plan.** Explore recovery capabilities, social-key rotation, independent personas and related lifecycle choices.
-26. **[Server-assisted continuity (WP10)](#feature-wp10) — Future plan.** Explore explicitly authorized recovery with narrow authority, controls, and independent security and privacy review.
-27. **[Official app authentication (WP7)](#feature-wp7) — Future plan; Android path approved.** Complete the separately gated platform attestation and device-bound official-build credentials; preserve offline baseline use.
-28. **[Apple Wi-Fi Aware (OPEN-22)](#feature-open-22) — Deferred.** Prototype and verify supported iPhone–Android discovery and data paths on physical devices.
-29. **[iPhone app and coverage (OPEN-21)](#feature-open-21) — Deferred.** Build and qualify an iOS shell with clean-profile automation when suitable devices are available.
-30. **[React Native / Expo (DEFERRED-10)](#feature-deferred-10) — Deferred.** Consider native presentation only with a separate owner, budget and migration plan.
+11. **[Adaptive daily whereabouts tracks (OPEN-127)](#feature-open-127) — In progress.** Record private daily tracks as signed device events, sampling sparsely while stationary and with useful resolution while moving; Node.js owns policy and storage, and the map is a read-only projection.
+12. **[Nearby business coupons (DRAFT-OPEN-83)](#feature-draft-open-83) — Draft.** Explore opt-in, targeted business offers with eligibility, frequency limits and anti-spam controls.
+13. **[Broader statistics and aggregation (DEFERRED-14)](#feature-deferred-14) — Deferred.** Extend person, Talk and answer statistics over time using Gun.js, with explicit scope, time and privacy rules.
+14. **[Encrypted migration and two-device sync (WP5)](#feature-wp5) — Partially implemented.** Finish authorized encrypted migration and synchronization, including remaining revocation and erase gates.
+15. **[Additional exchange transports and storage (OPEN-119)](#feature-open-119) — Deferred.** Explore BLE transport, Android content-only UDP multicast and storage costs, subject to platform and reliability limits.
+16. **[BLE Gun data transport (DEFERRED-08)](#feature-deferred-08) — Deferred.** Consider BLE as a Gun data route only after OPEN-23 demonstrates a measured need.
+17. **[Geographic and topic indexes (DEFERRED-06)](#feature-deferred-06) — Deferred.** Explore DHT indexes after privacy and enumeration review.
+18. **[Talk bridging through another person (DEFERRED-05)](#feature-deferred-05) — Deferred.** Explore forwarding Talk content through a middle person, beyond existing discovery gossip.
+19. **[Multiple identities on one device (DEFERRED-01)](#feature-deferred-01) — Deferred.** Allow separate personas or profile switching without silently linking identities.
+20. **[Separate TechSupport authorities (OPEN-28)](#feature-open-28) — Deferred.** Separate root/delegation, support messaging and announcement signing with distinct trust and rotation rules.
+21. **[Separate device and session keys (WP6)](#feature-wp6) — Future plan.** Introduce device-bound authentication and forward-secret sessions without changing SEA authorship.
+22. **[Optional service authentication (WP8)](#feature-wp8) — Future plan.** Explore optional device challenges and passkeys without granting the service identity-controller authority.
+23. **[Enterprise TechSupport custody (DEFERRED-11)](#feature-deferred-11) — Deferred.** Consider stronger key custody, two-person controls, monitoring and audit when justified.
+24. **[Automatic reach in large crowds (CROWD-REACH)](#feature-crowd-reach) — Deferred proposal.** Explore opt-in rotation across Nearby groups, with bounded resources, progress and privacy controls.
+25. **[Advanced relay guarantees (DEFERRED-07)](#feature-deferred-07) — Deferred.** Consider stronger relay guarantees, incentives and accounting.
+26. **[Identity continuity and lifecycle (WP9)](#feature-wp9) — Future plan.** Explore recovery capabilities, social-key rotation, independent personas and related lifecycle choices.
+27. **[Server-assisted continuity (WP10)](#feature-wp10) — Future plan.** Explore explicitly authorized recovery with narrow authority, controls, and independent security and privacy review.
+28. **[Official app authentication (WP7)](#feature-wp7) — Future plan; Android path approved.** Complete the separately gated platform attestation and device-bound official-build credentials; preserve offline baseline use.
+29. **[Apple Wi-Fi Aware (OPEN-22)](#feature-open-22) — Deferred.** Prototype and verify supported iPhone–Android discovery and data paths on physical devices.
+30. **[iPhone app and coverage (OPEN-21)](#feature-open-21) — Deferred.** Build and qualify an iOS shell with clean-profile automation when suitable devices are available.
+31. **[React Native / Expo (DEFERRED-10)](#feature-deferred-10) — Deferred.** Consider native presentation only with a separate owner, budget and migration plan.
+
+## Recommended feature experiments after stabilization
+
+These are proposals for the next iteration, in suggested order. Keep them out of the
+[release candidate](TODO.md#release-plan) and preserve the original priorities above.
+
+1. **Catch up since my last visit** (OPEN-123). Add a filter for Talks with new answers and
+   one tap to the latest response. Use local receipt time, deduplicate replays and preserve
+   the unread state across restart. Compare time to find a new answer with the current list.
+2. **Preview my first Talk** (DEFERRED-13, DRAFT-OPEN-82). Let a newcomer edit a starter,
+   preview who can see it and save it privately. Test whether new users can create a Talk
+   unaided and correctly predict its audience. Keep Broadcast Off and manual answers by default.
+3. **Private day summary** (OPEN-127). Show time covered, gaps and approximate distance only
+   for sufficiently accurate segments. Offer a timed pause with a visible resume time. Test
+   with synthetic walks, long stops and missing fixes. Never count a gap as distance traveled.
+
+Use bounded reads from private, rebuildable Gun projections for each view. Check recovery,
+partial results and large histories before expanding scope. Measure usability in voluntary
+tests without uploading personal activity or routes.
 
 ## Detailed feature records
 
@@ -53,6 +73,43 @@ not cancel this direction; dependencies, explicit privacy requirements and accep
 apply. Plans also contain requirements and acceptance checks for existing behavior.
 
 ### Owner-prioritized new feature
+
+<a id="feature-open-127"></a>
+- [ ] **OPEN-127 — Adaptive daily whereabouts tracks (owner direction 2026-12-11).** Add the
+  familiar walking/running-map view of this device's daily whereabouts as a private projection of
+  the signed event log. The GUI or native sensor layer may report raw fixes, but Node.js owns
+  validation, adaptive sampling, event creation, exact-point retention and bounded reads. Store
+  very few points while the person stays inside the accuracy-aware stationary radius; while moving,
+  retain enough points to show a useful walking/running route. Never upload the track, place it in
+  another user's graph, or infer that a blurred public location grants consent to precise history.
+  The feature is opt-in per device. Exact coordinates use deletable private GPS sidecars and follow
+  the existing 30-day retention rule; immutable signed events keep only time and blurred cells.
+  `ix/track` must remain a private, rebuildable, hour-bucketed index with bounded range queries under
+  REQ-GRAPH-54. The GUI draws the returned points and labels partial coverage honestly; it does not
+  choose what to retain.
+
+  **Implemented slice 2026-12-11:** The device core now creates signed `track` events and a private
+  hour-bucketed `ix/track` projection. The sampler rejects fixes less than five seconds apart.
+  Within 25 m it waits at least two hours. At 25 m or more it accepts a fix once it clears the
+  accuracy threshold or two minutes have passed. This does not guarantee a fix every two minutes.
+  After GPS sidecar deletion, reads fall back to the signed event's blurred cell. Rebuild and
+  trim restore/remove the track index. Location Settings offers a default-off English/Chinese
+  opt-in. While the GUI can observe GPS it forwards
+  raw fixes, and the Chatrooms map draws the selected day's Node-provided route as a purple line,
+  visibly labels partial reads, and provides a date picker. Settings includes a confirmed action
+  that erases precise track sidecars while retaining signed blurred event history.
+
+  **Local checks passed 2026-12-12.** See [verification evidence](completed.md#track-privacy).
+  Exact coordinates live in the GPS sidecar only. Disabling tracking hides the map layer.
+  A break longer than five minutes splits the route. Pale dots show approximate areas
+  after erasure or expiry.
+
+  - [ ] Verify the packaged app on an upgraded profile. Confirm OS permission denial and
+    revocation, opt-out, erasure across restart and no track data in outbound traffic.
+  - [ ] When phones are available, compare tracking off/on for a stationary period, a known
+    walk/run, screen lock and restart. Record sample counts, gaps and battery cost without
+    attaching the route. Describe actual coverage. If continuous capture is needed, qualify
+    an approved native sensor feed while keeping sampling and storage policy in Node.js.
 
 <a id="feature-open-123"></a>
 - [ ] **OPEN-123 — Three useful recent-activity figures (owner priority, 2026-12-05).** Start
@@ -170,6 +227,13 @@ apply. Plans also contain requirements and acceptance checks for existing behavi
       took 10 minutes; journey-bob's `walk-late` reply never arrived, with the PH-1 rebooted and
       its app opened by hand during that step; distance walked and GPS loss were not recorded.
       See OPEN-99; OPEN-95, OPEN-96 (closed 2026-11-11 on phone journeys, no walk), OPEN-97, OPEN-98, OPEN-100 and OPEN-102 are complete. Rerun after OPEN-96. Transit remains not run.
+      **2026-12-13 walking attempt, app 1.0.369, not passed:** P30 (author) + Magic V3 carried
+      ~1 km on cellular, C10 + M10 at home. Every reply reached the author once, in 6–48 s; the
+      outing survived an app restart. Failed: the outing recorded sends only from catch-up resends
+      (a Tag Talk sends itself on save without telling it), so the C10 never appeared, 4 of 6
+      replies were dropped and the late reply was lost — fixed 67c3dfcc (stage2/98). The map area
+      jumped between a 1 km and a 10 km square on fuzzy fixes — fixed 617db958. Evidence:
+      `test-results/open81-field-2026-12-13/`. Rerun the walk on a build with both; transit not run.
   - [ ] **G8 — Adoption and abuse edges.** Measure the cold-start case where receivers lack saved
     auto-answers, add actionable pending states, carry the completed starter credit/block-count
     policy into launch review, and treat iOS as unsupported until its native background/discovery
@@ -247,6 +311,10 @@ only when it receives an owner and product scope.
   paths do not send. Support channels cannot use this action. The two-browser journey exercised
   cancel and recipient delivery; teardown logged device-core-closed errors, including an outbox
   acknowledgement that may retry. Device permission and restart/recovery qualification remain open.
+  Focused tests also verify that a denied geolocation request sends nothing and that a fix arriving
+  after a conversation change is discarded. Location settings now distinguish automatic blurred
+  location from an explicitly sent precise location in English and Chinese. These simulated checks
+  do not qualify real device permissions or message recovery.
 <a id="feature-deferred-05"></a>
 - **DEFERRED-05 — Talk bridging through a middle person.** Discovery gossip and configurable
    mesh forwarding remain v1; content bridging remains v2.

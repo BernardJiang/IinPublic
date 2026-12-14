@@ -54,6 +54,8 @@ export type NearbyListEntry = {
   key: NearbyRankKey;
   issuedAtMs: number;
   shortId: string;
+  /** The hub vouched this person is live in my scope: kept past the card's expiry until then. */
+  vouchedUntilMs?: number;
 };
 
 /**
@@ -187,6 +189,21 @@ export class NearbyList {
     return before - this.byPub.size;
   }
 
+  /**
+   * The hub says these people are live in my scope (§3.7 "Staying listed"): keep their cards until
+   * `untilMs` even past the signed expiry. A vouched card past its expiry is never offered on.
+   */
+  vouch(pubs: Iterable<string>, untilMs: number): number {
+    let vouched = 0;
+    for (const pub of pubs) {
+      const entry = this.byPub.get(pub);
+      if (!entry) continue;
+      entry.vouchedUntilMs = untilMs;
+      vouched += 1;
+    }
+    return vouched;
+  }
+
   /** A swap or delivery to this person got no answer: they leave the list at once. */
   remove(pub: string): boolean {
     if (!this.byPub.delete(pub)) return false;
@@ -253,7 +270,9 @@ export class NearbyList {
   }
 
   private dropExpired(nowMs: number): void {
-    for (const [pub, entry] of this.byPub) if (!isNearbyCardLive(entry.card, nowMs)) this.byPub.delete(pub);
+    for (const [pub, entry] of this.byPub) {
+      if (!isNearbyCardLive(entry.card, nowMs) && !((entry.vouchedUntilMs ?? 0) > nowMs)) this.byPub.delete(pub);
+    }
   }
 
   private resort(): void {

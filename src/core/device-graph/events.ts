@@ -24,6 +24,7 @@
  * so the rebuild does not add it for them either.
  */
 import { keyBucket, keyedBucketSoul } from './keyed-buckets';
+import { trackAnchor } from './location-graph';
 import { isNearbyEventShape } from './nearby-events';
 import { isConversationMessageEvent } from './message-events';
 import { answerIndexClears, theirAnswerClears, theirQuestionsSoul } from './answers';
@@ -88,6 +89,7 @@ export async function rebuildIndexes(store: NodeStore, options: { prefix?: strin
   forgetRecentAnswerShards(store);
   const souls = graphSouls(options.prefix);
   const prefix = options.prefix ?? 'local/';
+  await trackAnchor(store, prefix);
   const idOf = (soul: string | undefined) => (soul || '').slice(souls.event('').length);
   const entries = await readIndex(store, souls.index('day'), options.fromDay ? { from: options.fromDay } : {});
   const loaded: Array<{ id: string; event: GraphNode }> = [];
@@ -132,6 +134,9 @@ export async function rebuildIndexes(store: NodeStore, options: { prefix?: strin
     // listed under its blurred cell (§31.8). Scoped to the shapes that write ix/cell at write
     // time: a rebuild must put back what the writers write, no more (REQ-GRAPH-02).
     const whereCell = linkSoul(event.where);
+    if (event.track === true && whereCell) {
+      await ensureListed(souls.index('track'), id, souls.event(id), when, 'hour');
+    }
     if ((isNearbyEventShape(event, prefix) || isConversationMessageEvent(event, prefix))
       && whereCell?.startsWith(`${prefix}cell/`)) {
       await ensureListed(souls.index(`cell/${whereCell.slice(`${prefix}cell/`.length)}/ev`), id, souls.event(id), when, 'day');

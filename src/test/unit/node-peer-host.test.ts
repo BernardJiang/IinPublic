@@ -9,6 +9,7 @@
  * Signalling uses the in-memory stand-in for the `p2p-signal` Gun calls (Gun does not echo writes
  * inside Jest); everything else is the production code path.
  */
+import { gunFixture } from '../support/gun-fixture';
 import { randomBytes } from 'crypto';
 import Gun from 'gun';
 import SEA from 'gun/sea';
@@ -124,8 +125,132 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     if (env === undefined) delete process.env.DISABLE_HMR; else process.env.DISABLE_HMR = env;
   });
   afterEach(() => {
-    for (const host of hosts.splice(0)) host.stop();
+    for (const host of hosts.splice(0).reverse()) host.stop();
     setP2PContactIdentityResolver(null);
+  });
+
+  it('releases expired polls and wakes every waiting window on stop', async () => {
+    const service = new PeerHostService({
+      core: async () => undefined, gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1', dataDir: path.join(DATA, 'polls'),
+    });
+    hosts.push(service);
+    const poll = (waitMs: number) => service.handle({ name: 'peer.events', waitMs });
+    const waiters = () => (service as any).waiters.size;
+    await poll(5);
+    expect(waiters()).toBe(0);
+    const pending = Promise.all([poll(20_000), poll(20_000)]);
+    await until(() => waiters() === 2);
+    service.stop();
+    expect(waiters()).toBe(0);
+    expect(await pending).toEqual([
+      expect.objectContaining({ events: [] }), expect.objectContaining({ events: [] }),
+    ]);
+  });
+
+  it('keeps a replacement host offline until the new identity permits the network', async () => {
+    const network = jest.fn();
+    const service = new PeerHostService({
+      core: async () => undefined, gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1',
+      dataDir: path.join(DATA, 'paused'), networkInitiallyPaused: true,
+      activeNetwork: () => 'cellular', onNetwork: network,
+    });
+    try {
+      await service.takeUnattended();
+      await service.handle({ name: 'peer.events', waitMs: 0 });
+      expect(network).not.toHaveBeenCalled();
+      const identity = { userId: 'new', stageName: 'New', pair: await (SEA as any).pair() };
+      const settings = { authoritativeDirectTalkDelivery: true, nearbyConfig: { ...NEARBY_V3_DEFAULTS }, networks: { cellular: false } };
+      await service.handle({ name: 'peer.start', identity, settings });
+      expect(service.state().networkPaused).toBe(true);
+      expect(network).not.toHaveBeenCalled();
+      // Stop at the network boundary before opening any real links.
+      network.mockImplementationOnce(() => { service.retire(); });
+      await expect(service.handle({ name: 'peer.start', identity,
+        settings: { ...settings, networks: { cellular: true } } })).rejects.toThrow('retired');
+      expect(network.mock.calls).toEqual([[true]]);
+      expect(service.state().running).toBe(false);
+    } finally {
+      service.retire();
+    }
+  });
+
+  it('keeps pending events for the next visible Android window without treating background polls as attendance', async () => {
+    const service = new PeerHostService({
+      core: async () => undefined, gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1', dataDir: path.join(DATA, 'foreground'),
+    });
+    try {
+      const pending = service.handle({ name: 'peer.events', waitMs: 20_000 });
+      await until(() => service.attended());
+      service.setNativeForeground(false);
+      expect(service.attended()).toBe(false);
+      expect(await pending).toEqual(expect.objectContaining({ events: [], seq: 0 }));
+
+      const notice = { type: 'link-opened', userId: 'someone' };
+      (service as any).push(notice);
+      expect(await service.handle({ name: 'peer.events', waitMs: 0 }))
+        .toEqual(expect.objectContaining({ events: [], seq: 0 }));
+      expect(service.attended()).toBe(false);
+      service.setNativeForeground(true);
+      expect(service.attended()).toBe(true);
+      expect(await service.handle({ name: 'peer.events', waitMs: 0 }))
+        .toEqual(expect.objectContaining({ events: [notice], seq: 1 }));
+    } finally {
+      service.retire();
+    }
+  });
+
+  it('routes undelivered graph entries from the hidden host without a WebView update', async () => {
+    const service = new PeerHostService({
+      core: async () => undefined, gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1',
+      dataDir: path.join(DATA, 'hidden-graph-owed'), nativeForeground: false,
+    });
+    const setGraphOwed = jest.fn();
+    (service as any).host = { mesh: { setGraphOwed }, stop: jest.fn() };
+    try {
+      (service as any).push({ type: 'graph', event: { type: 'owed', peers: ['bob'] } });
+      expect(setGraphOwed).toHaveBeenLastCalledWith(['bob']);
+      await service.handle({ name: 'peer.call', call: { method: 'setGraphOwed', args: [[]] } });
+      expect(setGraphOwed).toHaveBeenLastCalledWith(['bob']);
+      (service as any).push({ type: 'graph', event: { type: 'owed', peers: [] } });
+      expect(setGraphOwed).toHaveBeenLastCalledWith([]);
+    } finally {
+      service.retire();
+    }
+  });
+
+  it('reconciles Node-owned Android links when a WebView reattaches', async () => {
+    const service = new PeerHostService({
+      core: async () => undefined, gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1',
+      dataDir: path.join(DATA, 'reattach-mesh'), nativeForeground: true,
+    });
+    const resumeRoomConnections = jest.fn();
+    const networkChanged = jest.fn();
+    (service as any).host = { mesh: { resumeRoomConnections, networkChanged }, stop: jest.fn() };
+    try {
+      await service.handle({ name: 'peer.call', call: { method: 'resumeRoomConnections', args: [] } });
+      expect(networkChanged).toHaveBeenCalledTimes(1);
+      expect(resumeRoomConnections).not.toHaveBeenCalled();
+    } finally {
+      service.retire();
+    }
+  });
+
+  it('leaves a recovered offer from another room for the visible window to decide', async () => {
+    const offer = { talkId: 'talk', from: 'bob', talk: { title: 'Question' }, context: { roomId: 'place_previous' } };
+    const service = new PeerHostService({
+      core: async (request) => request.name === 'graph.undecided' ? [offer] : undefined,
+      gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1',
+      dataDir: path.join(DATA, 'hidden-previous-room'), nativeForeground: false,
+    });
+    (service as any).host = { mesh: { getDiagnostics: () => ({ roomId: 'nearby-v3' }) }, stop: jest.fn() };
+    const handle = jest.spyOn((service as any).unattended, 'handle');
+    try {
+      await service.takeUnattended();
+      expect(handle).not.toHaveBeenCalled();
+      expect(service.waiting()).toEqual({ count: 0, latestAt: 0 });
+    } finally {
+      service.retire();
+    }
   });
 
   it('carries a graph message between two node-owned devices, and tells each GUI', async () => {
@@ -134,11 +259,12 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     const device = async (userId: string) => {
       const pair = (await (SEA as any).pair()) as SeaPair;
       pairs.set(userId, pair);
-      const gun = (Gun as any)({ peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
+      const gun = gunFixture(Gun, { peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
       gun._.opt.peers[HUB] = { id: HUB, url: HUB, wire: { send: () => undefined } };
       const store = gunNodeStore(gun, { missWaitMs: 60, readWaitMs: 10 });
       const graph = createDeviceGraph(store, { randomBytes: (n) => new Uint8Array(randomBytes(n)) });
       const core = createGraphHost({ gun, store, graph, crypto });
+      hosts.push({ stop: () => core.sync()?.wakePull() });
       const service = new PeerHostService({
         core: (request) => core.handle(request as any),
         gun: signal,
@@ -188,10 +314,11 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     const other = (await (SEA as any).pair()) as SeaPair;
     const dataDir = path.join(DATA, userId);
     const node = () => {
-      const gun = (Gun as any)({ peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
+      const gun = gunFixture(Gun, { peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
       gun._.opt.peers[HUB] = { id: HUB, url: HUB, wire: { send: () => undefined } };
       const store = gunNodeStore(gun, { missWaitMs: 60, readWaitMs: 10 });
       const core = createGraphHost({ gun, store, graph: createDeviceGraph(store, { randomBytes: (n) => new Uint8Array(randomBytes(n)) }), crypto });
+      hosts.push({ stop: () => core.sync()?.wakePull() });
       const service = new PeerHostService({ core: (request) => core.handle(request as any), gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1', dataDir, log: () => undefined });
       hosts.push(service);
       return service;

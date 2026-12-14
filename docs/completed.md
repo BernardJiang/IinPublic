@@ -1,6 +1,121 @@
 # IinPublic Completed Work
 
-Last updated: 2026-12-09
+Last updated 2026-12-13
+
+<a id="android-node-activity"></a>
+## 2026-12-13 — Android Activity handoff and Nearby shutdown
+
+- The embedded peer host receives Android Activity visibility independently of the WebView.
+  It processes arriving Talks while the app is hidden and keeps GUI events for reopening.
+  The Android watcher waits for changes to Node's question count through an authenticated
+  loopback request and keeps the alarm fallback.
+- On the Honor FRD and PH-1, the Activity-closed answer journey reached a match in
+  16.9 seconds. In the attachment journey, the closed app shared the file once,
+  12.1 seconds after the answer. Both phones also posted the waiting-question alert while
+  forced idle and showed the Talk on waking.
+- Added a generation check to Nearby scheduling. An in-flight timer can finish
+  after a device erase without reading the retired peer host's settings or scheduling another
+  tick. A regression test reproduces the stop between timer dispatch and completion.
+- The production web smoke passed five cases. The Chromium and WebKit matrix passed
+  all six enabled cases. The Node 24.23.0 ARM64 debug APK passed 16 KB alignment and
+  installed on both phones. Android and its three browser peers can run the directional
+  Talk test independently of the packaged desktop app.
+- The reopened page retries queued graph Talk intake while its room is starting, then applies
+  the normal room and audience checks. The browser-driven regression now shows the unanswered
+  question after reopening and preserves the automatic answer across a Node restart.
+- A restarted Node can restore each sender's offered Talk version with its room, timestamp,
+  author name and excluded tags. The hidden peer host also reads the graph's undelivered-peer
+  list directly so a suspended WebView cannot replace it with a stale list. The graph exchange
+  and replay tests cover these paths.
+- Both the Honor FRD and PH-1 passed Chromium → Android, Android → WebKit and Android → Firefox.
+- Closed links reopened from the session cache now start a fresh signed handshake. On Android,
+  WebView reattachment reconciles routes while the Node host retains healthy connections.
+  Focused tests cover both cases. The combined 1.0.374 web run passed 17 checks, including the
+  mixed-browser, daily-track, map and Place cases. Three desktop-specific browser cases were skipped.
+- On the Honor FRD and PH-1, 1.0.374 passed the mismatch and block journeys. The mixed-manifest
+  debug fixtures also passed. The older fixture gated delivery during verification, accepted the
+  signed chain, kept checkpoint 3 after a process restart and delivered a new Talk after reconnecting.
+
+<a id="device-core-hosts"></a>
+## 2026-12-12 — Shared device core and erase recovery
+
+- The browser worker and embedded Node service use the same factory for the command
+  handler and private graph. Each host supplies its storage and runtime capabilities.
+  Replay tests cover signed messages, stable event IDs and invalidations across both
+  hosts. [Android and browser architecture](architecture/android-vs-web.md)
+- Node drains active core requests before deletion, retires the previous peer service
+  and rebuilds the core from the resulting store. The existing WebView's core and Gun
+  clients stop issuing commands once erasure begins. A three-process test verified
+  the previous private record stayed gone across restart and a new record persisted.
+- Browsers with Web Locks prompt users to close other tabs before erasing. The browser
+  waits for IndexedDB deletion before reloading. Tests cover cancel, confirm, a
+  second tab, a blocked deletion and a failed deletion.
+- TypeScript, lint, production protocol verification and both builds passed. Webpack
+  reported bundle size warnings. The full unit run passed 4,283 tests with 12 skipped
+  and reported a Jest worker teardown warning. A focused run traced open handles to
+  Gun RPC fallback timers. The RPC now clears its timer on reply. All 32 focused
+  tests passed after the fix, with no open handles reported.
+- The targeted Chromium batch passed 15 cases, and both erase cases passed again
+  after the WebView changes. Abrupt tab closure still logged interrupted settings
+  and Nearby writes. Packaged Android and release-candidate checks remain open.
+
+<a id="browser-shutdown"></a>
+## 2026-12-12 — OPEN-121 browser shutdown and message persistence
+
+- The reconnect test caught an offline message whose text survived reload but whose event ID
+  changed. History had exposed the in-memory copy before the IndexedDB save finished. The core
+  now orders live and mailbox writes per conversation and waits for earlier saves before reading
+  history. The test requires one copy with the original event ID across reload.
+- Explicit web cleanup stops new work and allows up to eight seconds for outstanding worker
+  requests and follow-up receipts. Independent command lookups can overlap while writes stay
+  ordered per aggregate and per command ID. The one-time location test checks both histories
+  and the sender's outbox immediately after cleanup.
+- All four Chromium two-user cases passed together. A sudden reload cannot wait for cleanup.
+  In the unread-message test the browser reported a closed bridge and kept unsaved settings
+  and conversation writes. Both journals cleared after reload and the badge stayed clear.
+  Reloading before the outbox saves an acknowledgement can trigger a retry with the same ID.
+  History showed one copy. Forced process termination during a burst remains untested.
+- Six Chromium/WebKit cases passed with no closed-bridge journal errors or shutdown timeouts.
+  Three platform cases skipped in that run. Both installed macOS Firefox pairings passed
+  separately. Windows Edge, native apps and older peers remain open.
+- Fixed outstanding timers, subscriptions, poll waiters and a paused HTTP test client. The Gun
+  test fixture allows internal request and duplicate timers to release Jest workers. All 80
+  focused tests passed with `--detectOpenHandles`. The full unit selection passed 4,258 with
+  12 skipped and exited cleanly. TypeScript, lint, server protocol verification and both
+  builds passed. Webpack still flagged asset and entrypoint sizes (2.27 MiB main bundle).
+
+<a id="track-privacy"></a>
+## 2026-12-12 — OPEN-127 local privacy and map checks
+
+- The sampler on `956cd5b9` retained a second exact location after erase and expiry. It now
+  resolves an event ID through the private GPS sidecar. Sampling, cleanup, rebuild and manual
+  erasure scrub legacy coordinates. The signed event and track index precede the GPS write.
+- `location-track-disk.test.ts` wrote three days and a legacy anchor to Gun/Radisk. Independent
+  Node processes confirmed all three points, ran retention and selective erasure, then verified
+  that only the middle day remained precise. This checks logical deletion through the store.
+- Synthetic tests cover signing failure, restart, trim, rebuild, outbound Gun filtering, startup
+  replay, delayed callbacks, withdrawal of consent and a stale map read. A 2,002-point day
+  returns the latest 2,000 points and reports partial coverage. Tests check fractional-hour
+  boundaries and local midnights across both Los Angeles clock changes.
+- Stage 1 spec 54 passed 8/8 on Chromium with synthetic map data. Stage 2 spec 00am also
+  verified cancellation and confirmed one-time location delivery. Location disclosures were
+  updated in Settings, the privacy and tester pages and the Play draft. Real-device verification
+  and owner review remain open under [OPEN-127](FEATURE-TODO.md#feature-open-127).
+
+## 2026-12-12 — OPEN-121 browser qualification
+
+The default mixed-browser matrix passed six cases covering Chromium and WebKit, including
+reconnect, reload and local TURN. Three platform-specific cases were skipped. The two macOS
+Firefox cases passed separately with installed Firefox 155.0.1, leaving Windows Edge untested.
+Firefox BiDi needs an explicit app origin for geolocation. WebKit can connect directly on one
+host, so the dedicated E2E relay journey now requires relay-only ICE and checks the allocation.
+The normal connection policy is unchanged. Closed-bridge errors in this run prompted the
+[shutdown and persistence follow-up](#browser-shutdown).
+
+On the working tree based on `956cd5b9`, the full Jest unit selection passed 4,250, skipped
+12 and warned about worker shutdown. The five focused track suites passed 33 tests with
+`--detectOpenHandles` and exited cleanly. TypeScript, lint, server and web builds passed.
+Webpack reported asset and entry size warnings (2.27 MiB main bundle).
 
 ## 2026-12-09 — OPEN-99 closed: no Bluetooth abort since the in-place beacon
 

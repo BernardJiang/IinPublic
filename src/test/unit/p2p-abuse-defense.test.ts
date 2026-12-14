@@ -241,3 +241,48 @@ describe('P2PAbuseDefenseContext', () => {
     expect(entry?.counters['blocked-peer-attempt']).toBe(2);
   });
 });
+
+// Idle phone nodes held ~6,000 signaling nonces and scanned them all on every add at the cap
+// (OPEN-125, 2026-12-11): eviction takes the oldest directly, and a lifetime lets entries go.
+describe('BoundedNonceCache lifetime and eviction', () => {
+  it('evicts the oldest entry first when full', () => {
+    const cache = new BoundedNonceCache(3);
+    for (const n of ['a', 'b', 'c', 'd']) cache.add(n);
+    expect(cache.has('a')).toBe(false);
+    expect(['b', 'c', 'd'].every((n) => cache.has(n))).toBe(true);
+    expect(cache.size).toBe(3);
+  });
+
+  it('forgets a nonce once its lifetime has passed, and still rejects a fresh one', () => {
+    let now = 1_000_000;
+    const cache = new BoundedNonceCache(10_000, 240_000, () => now);
+    cache.add('old');
+    now += 200_000;
+    cache.add('fresh');
+    expect(cache.has('old')).toBe(true);
+    now += 50_000; // 'old' is 250 s old, 'fresh' 50 s
+    expect(cache.has('old')).toBe(false);
+    expect(cache.has('fresh')).toBe(true);
+    expect(cache.size).toBe(1);
+  });
+
+  it('keeps every nonce without a lifetime (the default)', () => {
+    let now = 0;
+    const cache = new BoundedNonceCache(10_000, 0, () => now);
+    cache.add('x');
+    now += 365 * 24 * 3600_000;
+    expect(cache.has('x')).toBe(true);
+  });
+});
+
+describe('SIGNED_FRAME_NONCE_LIFETIME_MS', () => {
+  it('outlasts the window in which a signed frame still verifies', () => {
+    // A nonce dropped while its frame could still verify would let that frame be replayed.
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { SIGNALING_TTL_SECONDS, PRESENCE_TTL_SECONDS } = require('../../shared/p2p-runtime');
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { SIGNED_FRAME_NONCE_LIFETIME_MS } = require('../../shared/p2p-abuse-defense');
+    expect(SIGNED_FRAME_NONCE_LIFETIME_MS).toBeGreaterThanOrEqual(2 * SIGNALING_TTL_SECONDS * 1000);
+    expect(SIGNED_FRAME_NONCE_LIFETIME_MS).toBeGreaterThanOrEqual(2 * PRESENCE_TTL_SECONDS * 1000);
+  });
+});

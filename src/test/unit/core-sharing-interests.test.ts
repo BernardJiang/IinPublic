@@ -1,3 +1,4 @@
+import { gunFixture } from '../support/gun-fixture';
 import Gun from 'gun';
 import { installSharingPolicy } from '../../core/sharing-policy';
 import { SharingInterests } from '../../core/sharing-interests';
@@ -7,7 +8,7 @@ import { closeGunRpcSession, createGunRpcSession, runGunRpc } from '../../core/g
 installSharingPolicy(Gun);
 const wait = () => new Promise((resolve) => setTimeout(resolve, 80));
 function device() {
-  const gun = (Gun as any)({ peers: [], localStorage: false, radisk: false, axe: false, multicast: false });
+  const gun = gunFixture(Gun, { peers: [], localStorage: false, radisk: false, axe: false, multicast: false });
   const peer = { id: 'relay', wire: { send: jest.fn() } };
   let index = 0;
   const put = (soul: string, fields: Record<string, unknown>) => gun._.opt.mesh.hear(JSON.stringify({

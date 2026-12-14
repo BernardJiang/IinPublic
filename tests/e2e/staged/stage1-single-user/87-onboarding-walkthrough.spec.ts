@@ -51,8 +51,9 @@ test.describe('First-run introduction', () => {
 
     await p.locator('[data-testid="walkthrough-next-btn"]').click();
     await expect(p.locator('[data-testid="walkthrough-step-1"]')).toBeVisible();
-    await expect(p.locator('[data-testid="walkthrough-step-1"]')).toContainText('Broadcast your Talks');
-    await expect(p.locator('[data-testid="walkthrough-step-1"]')).toContainText("Receive others' Talks");
+    await expect(p.locator('[data-testid="walkthrough-step-1"]')).toContainText('Public Talks are shared automatically');
+    await expect(p.locator('[data-testid="walkthrough-step-1"]')).toContainText("Receive others' public Talks");
+    await expect(p.locator('[data-testid="walkthrough-step-1"]')).not.toContainText('Broadcast');
     await expect(p.locator('[data-testid="walkthrough-back-btn"]')).toBeVisible();
     await p.locator('[data-testid="walkthrough-next-btn"]').click();
     await expect(p.locator('[data-testid="walkthrough-step-2"]')).toContainText('Contacts');

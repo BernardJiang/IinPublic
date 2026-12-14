@@ -33,8 +33,8 @@ import java.net.URL
  *   2. Poll the local port until the node is listening.
  *   3. Load http://127.0.0.1:LOCAL_PORT/ — the SAME web UI as the browser.
  *
- * The node owns on-device storage and graph state. The WebView currently owns the WebRTC
- * transport and graph-link pump; a running node alone cannot exchange Talks without it.
+ * The node owns storage and graph state. When it advertises peerHost it also runs WebRTC,
+ * graph links and eligible unattended exchanges. Older nodes leave peer work to the WebView.
  */
 class MainActivity : AppCompatActivity() {
 
@@ -537,6 +537,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         isInForeground = true
+        NodeForegroundService.updatePeerForeground(true)
         if (awaitingLocationFromSettings && hasLocationPermission()) {
             awaitingLocationFromSettings = false
             notifyPageLocationGranted()
@@ -555,6 +556,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         isInForeground = false
+        NodeForegroundService.updatePeerForeground(false)
         // The page's visibilityState stays "visible" when the screen turns off or the app goes to
         // the background (this Activity never pauses the WebView). Tell the SPA, so background
         // polls can slow down (OPEN-73); JavaScript keeps running for mesh delivery.

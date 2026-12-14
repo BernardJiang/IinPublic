@@ -1,6 +1,5 @@
 /**
- * Answers the GUI's core requests (OPEN-91): one function every host calls — the web worker today,
- * the native Node process later — so the app logic behind it exists once.
+ * The browser worker and embedded Node use the same command handler (OPEN-91).
  */
 import type { GraphStore } from './graph-store';
 import { CollectionStore } from './collections';
@@ -35,6 +34,8 @@ import { graphSouls } from './device-graph/talk-structure';
  */
 export type DeviceGraphOptions = {
   nodeStore: NodeStore;
+  /** Only the packaged app's embedded Node host may keep a private track. */
+  allowLocationTrack?: boolean;
   randomBytes: (length: number) => Uint8Array;
   log?: (message: string) => void;
   /** The core's Gun and the host's crypto: with both, direct links carry the graph (`graph.*`). */
@@ -55,13 +56,6 @@ function deviceGraphGate(options: DeviceGraphOptions | undefined, localTalk?: (a
   const budget = options.storageUsage ? createStorageBudget({ usage: options.storageUsage }) : undefined;
   const locate = options.locate ?? reportedLocate;
   const graph = createDeviceGraph(options.nodeStore, { randomBytes: options.randomBytes, ...(budget ? { budget } : {}), ...(locate ? { locate } : {}) });
-  // Exact GPS points older than 30 days are erased at start and once a day (spec §31.7).
-  if (options.gun) {
-    const sweep = () => { void graph.location.sweep().catch((error) => options.log?.(`[device-graph] GPS sweep failed: ${(error as Error).message}`)); };
-    setTimeout(sweep, 60_000);
-    const daily = setInterval(sweep, 86_400_000);
-    (daily as { unref?: () => void }).unref?.();
-  }
   if (!options.gun || !options.crypto) return { graph, ownTalks: undefined, host: undefined, appAnswers: undefined };
   const ownTalks = createOwnTalks({ store: options.nodeStore, graph, ...(options.log ? { log: options.log } : {}) });
   let appAnswers: AppAnswers | undefined;
@@ -85,6 +79,7 @@ function deviceGraphGate(options: DeviceGraphOptions | undefined, localTalk?: (a
  */
 /** The record a serial request writes: requests for the same one run in order (`isSerialCoreRequest`). */
 function serialLaneOf(request: CoreRequest): string {
+  if (request.name === 'graph.recordMessages' || request.name === 'graph.conversationMessages') return `messages:${request.conversationId}`;
   if (request.name === 'response.commit') return `answer:${request.input.talkId}|${request.input.authorId}`;
   if (request.name === 'graph.recordOutcome') return `outcome:${request.talkId}|${request.responderId}`;
   if (request.name === 'delivery.record') return `delivery:${request.input.objectId}|${request.input.recipientId}`;
@@ -99,7 +94,7 @@ const OFFER_MANY_CONCURRENCY = 3;
  * sends `deviceGraph.setLocation` (memory only) before its start-up snapshots; ending the fresh
  * state there made every new user's start-up snapshots read an empty store for ~1.5 s (OPEN-121).
  */
-const LEAVES_STORE_UNTOUCHED = new Set<string>(['delivery.get', 'deviceGraph.setLocation']);
+const LEAVES_STORE_UNTOUCHED = new Set<string>(['delivery.get', 'deviceGraph.setLocation', 'deviceGraph.locationTrack']);
 
 /**
  * Also kept fresh, but only by a host that reports writes reaching storage by other paths
@@ -117,16 +112,26 @@ export function createCoreHandler(store: GraphStore, options: {
   allowTestOverrides?: boolean;
   logTimings?: boolean;
   deviceGraph?: DeviceGraphOptions;
-} = {}): (request: CoreRequest) => Promise<unknown> {
+} = {}) {
   // A Talk only the app has is answered from the body its `myTalks` entry keeps (`app-answers.ts`).
   // Through My Talks' bodies: once such a Talk is also my graph Talk (a copy I sent), its stored
   // entry keeps only what the graph does not give back, and the body comes from the graph.
   // Where the device is, as the page reports it (REQ-GRAPH-42), unless the host has its own locator.
   const reportedLocation = createReportedLocation();
+  type TrackPoint = NonNullable<Extract<CoreRequest, { name: 'deviceGraph.setLocation' }>['trackPoint']>;
+  let pendingTrack: { point: TrackPoint; at: number } | undefined;
+  const allowTrack = options.deviceGraph?.allowLocationTrack === true;
   const graph = deviceGraphGate(options.deviceGraph, async (appTalkId) => {
     const entry = await (myTalks ? myTalks.get(appTalkId) : collections.get('myTalks', appTalkId)) as { fullTalk?: Record<string, any> } | undefined;
     return entry?.fullTalk;
   }, reportedLocation.locate);
+  // Retention belongs to this handler, even though Gun outlives it on a device erase.
+  const location = graph.graph?.location;
+  const sweep = () => { void location?.sweep().catch((error) => options.deviceGraph?.log?.(`[device-graph] GPS sweep failed: ${(error as Error).message}`)); };
+  const initial = options.deviceGraph?.gun ? setTimeout(sweep, 60_000) : undefined;
+  const daily = options.deviceGraph?.gun ? setInterval(sweep, 86_400_000) : undefined;
+  (initial as { unref?: () => void } | undefined)?.unref?.();
+  (daily as { unref?: () => void } | undefined)?.unref?.();
   let fresh = options.freshDevice === true;
   const exchanges = new ExchangeStore(store);
   const delivery = new DeliveryStore(store);
@@ -177,7 +182,7 @@ export function createCoreHandler(store: GraphStore, options: {
    * log entries wait for the batch). A flag saved and restored per request was turned off by the
    * first to finish while another still held its entries: that one then waited for itself. */
   let offerManyRunning = 0;
-  const execute = async (request: CoreRequest): Promise<unknown> => {
+  const execute = async (request: CoreRequest, receivedAt?: number): Promise<unknown> => {
     if (fresh && options.storeTouched?.()) fresh = false;
     if (fresh) {
       if (request.name === 'exchanges.snapshot') return [];
@@ -190,7 +195,10 @@ export function createCoreHandler(store: GraphStore, options: {
       // No durable work is pending in an empty store.
       if (watched && request.name === 'domain.pending') return [];
       // Any other request may write: storage holds something now.
-      if (!LEAVES_STORE_UNTOUCHED.has(request.name) && !(watched && LEAVES_WATCHED_STORE_UNTOUCHED.has(request.name))) fresh = false;
+      const locationTrackWrite = allowTrack && request.name === 'deviceGraph.setLocation'
+        && request.trackEnabled === true && request.trackPoint !== undefined;
+      if ((!LEAVES_STORE_UNTOUCHED.has(request.name) || locationTrackWrite)
+        && !(watched && LEAVES_WATCHED_STORE_UNTOUCHED.has(request.name))) fresh = false;
     }
     switch (request.name) {
       case 'core.capabilities':
@@ -232,9 +240,40 @@ export function createCoreHandler(store: GraphStore, options: {
       }
       case 'deviceGraph.status':
         return graph.ownTalks ? { enabled: true, ...(await graph.ownTalks.status()), bodies: myTalks?.status() } : null;
-      case 'deviceGraph.setLocation':
+      case 'deviceGraph.setLocation': {
         reportedLocation.set(request.point);
-        return { ok: true };
+        pendingTrack = undefined;
+        if (!allowTrack || request.trackEnabled !== true || !request.trackPoint || !graph.graph) return { ok: true };
+        const at = receivedAt ?? Date.now();
+        const track = await graph.graph.locationTrack.record(request.trackPoint, at);
+        if (track.reason === 'identity') pendingTrack = { point: request.trackPoint, at };
+        return { ok: true, track };
+      }
+      case 'deviceGraph.locationTrack': {
+        if (!allowTrack || !graph.graph) return { points: [], complete: true };
+        const from = Number(request.from);
+        const to = Number(request.to);
+        if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 32 * 86_400_000) {
+          throw new Error('invalid location track range');
+        }
+        if (request.limit !== undefined && (!Number.isFinite(request.limit) || request.limit <= 0)) {
+          throw new Error('invalid location track limit');
+        }
+        return graph.graph.locationTrack.range(from, to, request.limit);
+      }
+      case 'deviceGraph.eraseLocationTrackPrecise': {
+        if (!allowTrack || !graph.graph) return { erased: 0 };
+        const from = Number(request.from);
+        const to = Number(request.to);
+        if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 32 * 86_400_000) {
+          throw new Error('invalid location track erase range');
+        }
+        pendingTrack = undefined;
+        // After a long time offline, the first scheduled retention sweep may still be pending.
+        // Do not leave expired GPS behind the UI's bounded erase window.
+        await graph.graph.location.sweep();
+        return { erased: await graph.graph.locationTrack.erasePrecise(from, to) };
+      }
       case 'deviceGraph.redact':
         // Erase the record's content (spec §31.13); the event and its hash stay.
         return graph.graph && nodeStore ? redactEvent(nodeStore, souls, request.eventId) : null;
@@ -416,6 +455,12 @@ export function createCoreHandler(store: GraphStore, options: {
       case 'graph.open': {
         if (!graph.host) throw new Error('this core has no graph links');
         const result = await graph.host.handle(request);
+        if (request.name === 'graph.identity' && pendingTrack && graph.graph) {
+          const { point, at } = pendingTrack;
+          pendingTrack = undefined;
+          const age = Date.now() - at;
+          if (age >= 0 && age <= 30_000) await graph.graph.locationTrack.record(point, at);
+        }
         // An identity or a link can be what a waiting answer lacked (OPEN-96 a).
         void answerOutbox.resend();
         return result;
@@ -567,29 +612,57 @@ export function createCoreHandler(store: GraphStore, options: {
         timings.clear();
         console.log(`[core-timing] last 30 s: ${rows.join(' · ')}`);
       }, 30_000);
+      // Debug timing summaries must not keep a stopped Node host alive.
+      (timingsTimer as { unref?: () => void }).unref?.();
     };
     const result = run();
     result.then(done, done);
     return result;
   };
-  return (request) => {
+  let retired = false;
+  const handle = (request: CoreRequest): Promise<unknown> => {
+    if (retired) return Promise.reject(new Error('device core retired'));
     if (request.name === 'test.slowSerialQueue') {
       if (options.allowTestOverrides !== true) return Promise.reject(new Error('test.slowSerialQueue: test builds only'));
       serialDelayMs = Math.max(0, Number(request.ms) || 0);
       return Promise.resolve({ ok: true });
     }
-    if (!isSerialCoreRequest(request)) return timed(request, () => execute(request));
+    // A pending startup fix, a new fix and an erase must commit in submission order.
+    const trackWrite = allowTrack && (request.name === 'deviceGraph.setLocation'
+      || request.name === 'deviceGraph.eraseLocationTrackPrecise' || request.name === 'graph.identity');
+    // Live and mailbox delivery can race on the same source marker. Keep imports ordered
+    // per conversation, and don't expose the RAM copy to history readers before durability.
+    if (request.name === 'graph.conversationMessages') {
+      const writing = serialLanes.get(serialLaneOf(request));
+      const read = () => timed(request, () => execute(request));
+      return writing ? writing.then(read) : read();
+    }
+    const serial = isSerialCoreRequest(request);
+    if (!trackWrite && request.name !== 'graph.recordMessages' && !serial) return timed(request, () => execute(request));
     // One lane per Talk and person (or per response and recipient): what must not overtake is a
     // newer write to the same record. One lane for everything held every answer behind every other
     // (five-phone starter tags, 2026-11-21: 2–3 s each, a dozen a minute on a C10).
-    const lane = serialLaneOf(request);
+    const lane = trackWrite ? 'location-track' : serialLaneOf(request);
+    const receivedAt = trackWrite ? Date.now() : undefined;
     const previous = serialLanes.get(lane) ?? Promise.resolve();
     const result = previous
-      .then(() => (serialDelayMs ? new Promise((resolve) => setTimeout(resolve, serialDelayMs)) : undefined))
-      .then(() => timed(request, () => execute(request)));
+      .then(() => (serial && serialDelayMs ? new Promise((resolve) => setTimeout(resolve, serialDelayMs)) : undefined))
+      .then(() => timed(request, () => execute(request, receivedAt)));
     const settled = result.catch(() => undefined);
     serialLanes.set(lane, settled);
     void settled.then(() => { if (serialLanes.get(lane) === settled) serialLanes.delete(lane); });
     return result;
   };
+  return Object.assign(handle, {
+    wakePull: () => graph.host?.sync()?.wakePull(),
+    dispose(): void {
+      if (retired) return;
+      retired = true;
+      clearTimeout(initial);
+      clearInterval(daily);
+      clearTimeout(timingsTimer);
+      graph.host?.dispose();
+      options.deviceGraph?.nodeStore.dispose?.();
+    },
+  });
 }

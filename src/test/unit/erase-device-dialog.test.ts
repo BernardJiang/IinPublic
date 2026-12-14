@@ -6,7 +6,7 @@
  * verify/decrypt failure) must show an error and never enable Done.
  */
 
-import { showSyncProgressDialog, type EraseDeviceDeps } from '../../web/ui/erase-device-dialog';
+import { showEraseDeviceDialog, showSyncProgressDialog, type EraseDeviceDeps } from '../../web/ui/erase-device-dialog';
 
 function baseDeps(overrides: Partial<EraseDeviceDeps> = {}): EraseDeviceDeps {
   return {
@@ -68,4 +68,32 @@ describe('showSyncProgressDialog', () => {
     await Promise.resolve();
     await Promise.resolve();
   });
+});
+
+it('blocks duplicate erases, reports an incomplete wipe and requires confirmation again', async () => {
+  let reject!: () => void;
+  const onErase = jest.fn().mockImplementationOnce(() => new Promise<void>((_, fail) => {
+    reject = () => fail(new Error('private failure details'));
+  })).mockResolvedValue(undefined);
+  showEraseDeviceDialog(baseDeps({ onErase }));
+  const input = document.querySelector<HTMLInputElement>('#erase-confirm-input')!;
+  const erase = document.querySelector<HTMLButtonElement>('#erase-device-btn')!;
+  const cancel = document.querySelector<HTMLButtonElement>('#erase-cancel-btn')!;
+  const confirm = () => { input.value = 'ERASE'; input.dispatchEvent(new Event('input')); erase.click(); };
+  confirm();
+  erase.click();
+  cancel.click();
+  expect(onErase).toHaveBeenCalledTimes(1);
+  expect(input.disabled).toBe(true);
+  expect(cancel.disabled).toBe(true);
+  reject();
+  await Promise.resolve();
+  expect(document.querySelector('#erase-device-error')?.textContent).toContain('Some data may remain');
+  expect(input.value).toBe('');
+  expect(erase.disabled).toBe(true);
+  expect(cancel.disabled).toBe(false);
+  confirm();
+  await Promise.resolve();
+  expect(onErase).toHaveBeenCalledTimes(2);
+  expect(document.querySelector('#erase-device-modal')).toBeNull();
 });

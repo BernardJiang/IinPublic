@@ -12,6 +12,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { addGunPeers } from './gun-peers';
 import { cancelSharingRead } from './sharing-interests';
 
 export type GunRpcRequest = Record<string, any> & { op: string };
@@ -53,10 +54,16 @@ export function closeGunRpcSession(session: GunRpcSession): void {
 export function runGunRpc(gun: any, body: GunRpcRequest, session?: GunRpcSession | null): Promise<any> {
   return new Promise((answer, fail) => {
     let answered = false;
+    let fallback: ReturnType<typeof setTimeout> | undefined;
     const reply = (value: any): void => {
       if (answered) return;
       answered = true;
+      clearTimeout(fallback);
       answer(value);
+    };
+    const waitForReply = (value: unknown, ms: number): void => {
+      // Gun can call back before the timeout is registered.
+      if (!answered) fallback = setTimeout(() => reply(value), ms);
     };
     try {
       switch (body.op) {
@@ -72,7 +79,7 @@ export function runGunRpc(gun: any, body: GunRpcRequest, session?: GunRpcSession
           }
           resolve(gun, body.path).put(body.data, (ack: any) => reply({ ok: !ack?.err, err: ack?.err ? String(ack.err) : undefined }));
           // The device acks from its own storage; a missing ack is not a failed write.
-          setTimeout(() => reply({ ok: true }), Number(body.timeoutMs) || 8_000);
+          waitForReply({ ok: true }, Number(body.timeoutMs) || 8_000);
           return;
         }
         case 'once': {
@@ -81,13 +88,13 @@ export function runGunRpc(gun: any, body: GunRpcRequest, session?: GunRpcSession
             // `.map().once()`: every child seen within the wait, as [key, data] pairs.
             const items: Array<[string, unknown]> = [];
             ref.map().once((data: unknown, key: string) => { items.push([key, plain(data)]); });
-            setTimeout(() => reply({ ok: true, items }), Math.min(Number(body.waitMs) || 300, 5_000));
+            waitForReply({ ok: true, items }, Math.min(Number(body.waitMs) || 300, 5_000));
             return;
           }
           ref.once((data: unknown, key: string) => {
             reply({ ok: true, data: plain(data), key, missing: data === undefined });
           }, body.waitMs ? { wait: Number(body.waitMs) } : undefined);
-          setTimeout(() => reply({ ok: true, data: null, missing: true }), Math.min(Number(body.timeoutMs) || 8_000, 30_000));
+          waitForReply({ ok: true, data: null, missing: true }, Math.min(Number(body.timeoutMs) || 8_000, 30_000));
           return;
         }
         case 'on': {
@@ -116,13 +123,13 @@ export function runGunRpc(gun: any, body: GunRpcRequest, session?: GunRpcSession
         case 'auth': {
           // The owner's keypair, from this app's own GUI, so `~user` writes are signed here.
           gun.user().auth(body.pair, (ack: any) => reply({ ok: !ack?.err, err: ack?.err ? String(ack.err) : undefined }));
-          setTimeout(() => reply({ ok: true, timedOut: true }), 5_000);
+          waitForReply({ ok: true, timedOut: true }, 5_000);
           return;
         }
         case 'peer': {
           // Another phone's node (OPEN-36 offline mode: LAN or Wi-Fi Direct), found by the GUI.
           const urls = (Array.isArray(body.urls) ? body.urls : []).map(String).filter((url: string) => /^https?:\/\//.test(url));
-          if (urls.length) gun.opt({ peers: urls });
+          if (urls.length) addGunPeers(gun, urls);
           reply({ ok: true });
           return;
         }
@@ -135,6 +142,7 @@ export function runGunRpc(gun: any, body: GunRpcRequest, session?: GunRpcSession
       }
     } catch (error) {
       answered = true;
+      clearTimeout(fallback);
       fail(error);
     }
   });

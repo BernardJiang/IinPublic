@@ -163,6 +163,12 @@ class NodeForegroundService : Service() {
 
         internal fun mailboxWatcherOrNull(): MailboxWatcher? = serviceInstance?.mailboxWatcher
 
+        internal fun updatePeerForeground(foreground: Boolean) {
+            serviceInstance?.let { service ->
+                if (service::backgroundAgent.isInitialized) service.backgroundAgent.updatePeerForeground(foreground)
+            }
+        }
+
         /** OPEN-38: the page (alive but not visible) asks for the activity notification. */
         internal fun notifyFromPage(text: String) {
             val context = serviceInstance?.applicationContext ?: return
@@ -256,7 +262,8 @@ class NodeForegroundService : Service() {
                 nearbyListener?.onWifiDirectService(deviceAddress, txt) ?: Unit
         })
         backgroundAgent = BackgroundAgentCoordinator(applicationContext, LOCAL_PORT, backgroundAgentToken)
-        mailboxWatcher = MailboxWatcher(applicationContext, LOCAL_PORT) {
+        backgroundAgent.updatePeerForeground(MainActivity.isInForeground)
+        mailboxWatcher = MailboxWatcher(applicationContext, LOCAL_PORT, backgroundAgentToken) {
             backgroundAgent.drainBlocking()
         }.also { it.start() }
     }
@@ -334,6 +341,7 @@ class NodeForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        backgroundAgent.stopLifecycleUpdates()
         mailboxWatcher?.stop()
         nearbyManager.stop()
         if (serviceInstance === this) serviceInstance = null

@@ -13,3 +13,26 @@ describe('production static-file boundary', () => {
     await request(app).get('/.env').expect(404);
   });
 });
+
+describe('static mounts skip API paths (OPEN-124)', () => {
+  it('serves files but never an /api/ or /gun path, which go to the routes', async () => {
+    const fs = await import('fs');
+    const os = await import('os');
+    const path = await import('path');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-static-'));
+    try {
+      fs.mkdirSync(path.join(root, 'api'));
+      fs.writeFileSync(path.join(root, 'api', 'ping'), 'from disk');
+      fs.writeFileSync(path.join(root, 'hello.txt'), 'hello');
+      const { staticFiles } = await import('../../server/bootstrap/http-bootstrap');
+      const app = express();
+      app.use(staticFiles(root));
+      app.get('/api/ping', (_req, res) => { res.json({ ok: true }); });
+      const api = await request(app).get('/api/ping').expect(200);
+      expect(api.body).toEqual({ ok: true });
+      await request(app).get('/hello.txt').expect(200, 'hello');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

@@ -44,6 +44,7 @@ import java.util.concurrent.Executors
 internal class MailboxWatcher(
     private val context: Context,
     private val port: Int,
+    private val nodeToken: String,
     private val processBackground: () -> BackgroundDrainResult = { BackgroundDrainResult() },
 ) {
     companion object {
@@ -151,6 +152,8 @@ internal class MailboxWatcher(
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val io = Executors.newSingleThreadExecutor()
     private val waiter = Executors.newSingleThreadExecutor()
+    private val questionWaiter = Executors.newSingleThreadExecutor()
+    @Volatile private var questionConnection: HttpURLConnection? = null
     @Volatile private var running = false
     @Volatile private var waitLoopStarted = false
 
@@ -165,6 +168,7 @@ internal class MailboxWatcher(
         if (running) return
         running = true
         scheduleNext()
+        questionWaiter.execute { waitForQuestions() }
         if (!waitLoopStarted) {
             waitLoopStarted = true
             waiter.execute { waitLoop() }
@@ -174,6 +178,8 @@ internal class MailboxWatcher(
     fun stop() {
         running = false
         alarmManager().cancel(pollIntent())
+        questionConnection?.disconnect()
+        questionWaiter.shutdownNow()
     }
 
     /** One alarm-driven poll: keep the CPU up while it runs, then schedule the next one. */
@@ -305,7 +311,37 @@ internal class MailboxWatcher(
         } catch (_: Exception) {
             return
         }
-        if (!shouldNotifyWaiting(count, latestAt, prefs.getLong(WAITING_NOTIFIED_PREF, 0L))) return
+        notifyWaitingQuestion(count, latestAt)
+    }
+
+    private fun waitForQuestions() {
+        while (running) {
+            val since = prefs.getLong(WAITING_NOTIFIED_PREF, 0L)
+            val answer = try {
+                val conn = URL("http://127.0.0.1:$port/api/peer/waiting?since=$since&waitMs=$WAIT_TIMEOUT_MS")
+                    .openConnection() as HttpURLConnection
+                questionConnection = conn
+                conn.connectTimeout = 5_000
+                conn.readTimeout = (WAIT_TIMEOUT_MS + 15_000L).toInt()
+                conn.setRequestProperty("Authorization", "Bearer $nodeToken")
+                try {
+                    if (!running || conn.responseCode != 200) null
+                    else parseWaiting(conn.inputStream.bufferedReader().use { it.readText() })
+                } finally {
+                    questionConnection = null
+                    conn.disconnect()
+                }
+            } catch (_: Exception) { null }
+            if (!running) break
+            if (answer != null) notifyWaitingQuestion(answer.first, answer.second)
+            if (answer == null || (answer.second > since && MainActivity.isInForeground)) {
+                try { Thread.sleep(WAIT_RETRY_MIN_MS) } catch (_: InterruptedException) { break }
+            }
+        }
+    }
+
+    @Synchronized private fun notifyWaitingQuestion(count: Int, latestAt: Long) {
+        if (MainActivity.isInForeground || !shouldNotifyWaiting(count, latestAt, prefs.getLong(WAITING_NOTIFIED_PREF, 0L))) return
         prefs.edit().putLong(WAITING_NOTIFIED_PREF, latestAt).apply()
         Log.i(TAG, "waiting: $count question(s) need the user")
         val zh = Locale.getDefault().language == "zh"

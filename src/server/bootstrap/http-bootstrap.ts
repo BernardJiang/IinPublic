@@ -16,8 +16,10 @@ import { resolveP2PRuntimeFlags } from '../../shared/p2p-runtime';
 import { resolveEmbeddedNodeConfig } from '../../shared/embedded-node-config';
 import { CONFIG } from '../../shared/config';
 import { installTransientSignalStoreFilter } from '../services/transient-signal-store-filter';
-import { installGunWireCounter, requestCounter } from '../services/runtime-profiler';
+import { installGunWireCounter, installLogTail, requestCounter } from '../services/runtime-profiler';
+import { stopRelayingSignalReads } from '../services/hub-signal-routing';
 import { startSignalSweep } from '../services/gun-signal-sweep';
+import { startColdRecordSweep } from '../services/gun-cold-record-sweep';
 import { installGunConsoleGuard } from './gun-console-guard';
 import { installGunListenerRelease } from '../../shared/gun-listener-release';
 
@@ -155,7 +157,7 @@ export function configureHttpMiddleware(app: express.Application): void {
     : path.resolve(process.cwd(), 'dist', 'web');
   const servingSpa = fs.existsSync(path.join(webRoot, 'index.html'));
   if (servingSpa) {
-    app.use(express.static(webRoot));
+    app.use(staticFiles(webRoot));
     app.get('/', (_req, res) => res.sendFile(path.join(webRoot, 'index.html')));
     logger.info(
       { webRoot, embedded: embedded.enabled },
@@ -170,7 +172,7 @@ export function configureHttpMiddleware(app: express.Application): void {
   // populated with real release artifacts mid-deploy (those must never leak into test assertions
   // that expect a deterministic "nothing published" manifest).
   registerDownloadRoutes(app, process.env.IINPUBLIC_DOWNLOADS_DIR || undefined);
-  app.use(express.static('public'));
+  app.use(staticFiles('public'));
 
   // The core worker (/core-worker.js) imports Gun directly. Mount only that dependency instead of the
   // repository root: express.static('.') would otherwise publish source files,
@@ -190,7 +192,7 @@ export function configureHttpMiddleware(app: express.Application): void {
       ? path.resolve(process.env.IINPUBLIC_PUBLIC_ROOT)
       : path.resolve(webRoot, '..', '..', 'public');
     if (fs.existsSync(publicRoot)) {
-      app.use(express.static(publicRoot));
+      app.use(staticFiles(publicRoot));
       logger.info({ publicRoot }, 'S3 embedded-node: serving public assets from local node');
     } else {
       logger.warn({ publicRoot }, 'S3 embedded-node: public asset root missing');
@@ -341,7 +343,10 @@ export function attachGun(server: HttpServer): any {
   if (embedded.enabled) installSharingPolicy(Gun);
 
   // OPEN-73: count Gun wire traffic by record shape for /api/debug/runtime-window (debug builds).
-  if (process.env.NODE_ENV !== 'production') installGunWireCounter(Gun as unknown as Parameters<typeof installGunWireCounter>[0]);
+  if (process.env.NODE_ENV !== 'production') {
+    installGunWireCounter(Gun as unknown as Parameters<typeof installGunWireCounter>[0]);
+    installLogTail();
+  }
   installGunListenerRelease(Gun);
   const gun = Gun({
     web: server,
@@ -365,6 +370,11 @@ export function attachGun(server: HttpServer): any {
   });
   // Expired WebRTC signaling frames leave Gun's memory (they piled up for good: OOM on phones).
   startSignalSweep(gun, (message) => logger.info(message));
+  // A hub answers signalling reads from its own memory and never asks every phone for them (OPEN-124).
+  if (!embedded.enabled) stopRelayingSignalReads(gun);
+  // On-device nodes: write-once device-graph events stay on disk but leave Gun's memory once cold
+  // (encounters every 15 min with each nearby person grew the heap all night — OPEN-125).
+  if (embedded.enabled) startColdRecordSweep(gun, (message) => logger.info(message));
   logger.info(
     {
       radisk: embedded.enabled ? true : !isolatedGun,
@@ -435,4 +445,17 @@ function configureDevFreshGunIsolation(gun: any): void {
   };
 
   gun.on('hi', () => scheduleScrub('peer-hi'));
+}
+
+/**
+ * A static mount that never looks at `/api/` or `/gun` paths: without it each API call through a
+ * phone's node checked two or three folders for a file of that name first, a failed disk lookup per
+ * request (OPEN-124: ~0.13 s of node time a minute on an idle phone).
+ */
+export function staticFiles(root: string): express.RequestHandler {
+  const serve = express.static(root);
+  return (req, res, next) => {
+    if (req.path.startsWith('/api/') || req.path === '/gun' || req.path.startsWith('/gun/')) return next();
+    return serve(req, res, next);
+  };
 }

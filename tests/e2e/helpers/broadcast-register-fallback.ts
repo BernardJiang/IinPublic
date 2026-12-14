@@ -60,8 +60,13 @@ export async function waitForChatroomMemberCountViaApi(
         if (count >= minPeersExcludingSelf) return 'ok';
         const localCount = await page.evaluate(async ({ room, self, techSupportId }) => {
           const app = (window as unknown as { __iinpublic_app?: { getApp: () => any } }).__iinpublic_app?.getApp?.();
-          const ids: string[] = (await app?.chatroomService?.getActiveMembers?.(room)) || [];
-          return ids.filter((id: string) => id && id !== self && id !== techSupportId).length;
+          // Nearby and Places use this device's personal list. Their shared roster
+          // can be empty even after the peer host has found a receiver.
+          const personal = room === 'nearby-v3' || room.startsWith('place_');
+          const ids: string[] = personal
+            ? (app?.uiManager?.getCurrentChatroomMembers?.() ?? []).map((member: { userId: string }) => member.userId)
+            : (await app?.chatroomService?.getActiveMembers?.(room)) ?? [];
+          return new Set(ids.filter((id) => id && id !== self && id !== techSupportId)).size;
         }, { room: roomId, self: me, techSupportId: TECHSUPPORT_ROOT_USER_ID });
         return localCount >= minPeersExcludingSelf ? 'ok' : String(Math.max(count, localCount));
       },

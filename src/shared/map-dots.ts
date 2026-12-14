@@ -8,6 +8,9 @@ import type { PublicLocation } from './public-location';
 /** One person on my list, as the map draws them: no keys, no proofs. */
 export type MapPresenceDot = PublicLocation & { userId: string; traveler: boolean };
 
+/** Exact headcount of one published square (public grid point) reaching into the view. */
+export type MapSquareCount = PublicLocation & { count: number };
+
 /** Anonymous headcount for one square of the viewed area (heat-map input). */
 export type MapDensityCell = { latitude: number; longitude: number; count: number };
 

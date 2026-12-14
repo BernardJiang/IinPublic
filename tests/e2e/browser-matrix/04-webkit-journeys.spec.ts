@@ -6,9 +6,8 @@
  * (J-TALK-01..03, J-CHAT-01, J-CHAT-04) — once with WebKit writing the Talk and once answering it.
  * The peer is Chromium. 00-chromium-webkit-talk pairs the two engines through a shortcut match.
  *
- * WebKit ↔ WebKit (the iPhone ↔ iPhone stand-in) goes through a TURN server: two headless WebKits
- * on one host never connect directly (2026-11-29: "not connected after ~9 s", every attempt), since
- * WebKit offers only mDNS-hidden host candidates and has no switch to turn that off. Since
+ * WebKit ↔ WebKit (the iPhone ↔ iPhone stand-in) uses relay-only ICE to prevent a same-host
+ * connection from silently bypassing the local TURN server. Since
  * 2026-12-03 the spec runs a local TURN server that checks credentials as production coturn does,
  * the hub mints them (`/api/turn-credentials`), and the pages ask for them (`?e2e_hub_turn=1`), so
  * this also covers the app's TURN relay path, which no other test reached.

@@ -75,6 +75,13 @@ async function main() {
     // nodejs-mobile v18.20.4 is the on-device runtime (see platforms/mobile/README.md).
     target: 'node18',
     format: 'cjs',
+    // The mixed-release runner builds the old fixture as a separate APK. Set
+    // the same build-time history selection as webpack uses for its WebView.
+    define: {
+      'process.env.IINPUBLIC_E2E_PROTOCOL_RELEASE1': JSON.stringify(
+        process.env.IINPUBLIC_E2E_PROTOCOL_RELEASE1 === '1' ? '1' : '',
+      ),
+    },
     sourcemap: true,
     logLevel: 'info',
     metafile: true,

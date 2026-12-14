@@ -21,6 +21,7 @@ const runtimePackages = [
   'helmet',
   'socket.io',
   'uuid',
+  'werift',
 ];
 const rootPackage = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
 const dependencies = Object.fromEntries(

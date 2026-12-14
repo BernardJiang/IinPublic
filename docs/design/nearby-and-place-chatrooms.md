@@ -457,7 +457,8 @@ must not be presented as an empirically optimal capacity.
 The map shows people so users can see where the crowd is:
 
 - **★ me**, larger, drawn at my own public point, so I see exactly what others see of me.
-- **Green dots:** the complete candidate population represented by my Nearby headcount, including
+- **Green dots** (current; to become "my N nearby only", see §3.7 "Planned: Nearby uncapped, two
+  colours"): the complete candidate population represented by my Nearby headcount, including
   people on later pages. When my blurred area is sparse this is the nearest `C`; when it is crowded
   it is everyone in that area.
 - **Yellow dots:** other Nearby-eligible identities in the visible area, outside that candidate
@@ -735,6 +736,27 @@ period, cards per swap, card lifetime, the hub's sample size per cell and the in
 v2 floor of `C ≥ 128` (OPEN-69) comes from the split depth and does not apply to v3; v3 sets its
 own range once device measurements exist.
 
+#### Planned: Nearby uncapped, two colours (owner decision 2026-12-13)
+
+Not implemented yet; `C` stays 498 for now. Reasons: even 498 online people are more than a user
+reaches today, and the idle-cost work (OPEN-124) left a long list cheap while the phone is quiet.
+What `C` still bounds is the burst when a crowd is active: a Talk's fan-out, the Nearby list's
+cards and the hub's introductions. That traffic grows with the square of the crowd (10,000 people
+each sending one Talk: about 5 million deliveries at `C = 498`, about 100 million uncapped), so it
+is revisited with measurements from a real crowd, not before.
+
+The planned model, which replaces the candidate-population headcount and the green/yellow rule
+below once implemented:
+
+- **"N nearby" = the people I reach**: directly connected and receiving my Talks. In the near
+  future `N` is not capped by `C`; while a cap exists, `N` is the people on my page.
+- **Two colours only.** Green = my `N nearby`, standing on my public box. Yellow = everyone else
+  online, out of my reach: people in my area beyond my page stand on my box as one counted bubble;
+  people in other areas stay at their own points (reached by travel).
+- **"M online"** stays everyone, everywhere, including people in Places.
+- A crowd larger than `C` must be visible to the user (the yellow count on the box) rather than
+  silently paged; moving to another page stays a manual choice.
+
 #### Cards
 
 A **card** is a signed, expiring record: count key, public key, active scope, scope revision,
@@ -836,6 +858,10 @@ Every gossip period (30 s in the model), each phone swaps cards with one person 
    much older copy of, ranked the way the other would rank them.
 4. Merge, verify signatures, keep the freshest copy, drop expired cards, keep the top `C`.
 
+**Online, these swaps are only a slow repair** (revised 2026-12-13, next subsection): news travels
+as a rumour, the hub vouches for who is still there, and a phone swaps once every 10 minutes. The
+rules below hold while the hub is unreachable.
+
 While nothing changes, the period stretches (OPEN-124, 2026-12-06): each swap that adds or drops
 nobody doubles the time to my next one. The cap leaves a reissued card about three spreading rounds
 per doubling of the list before it expires (card lifetime / (3 · ⌈log₂(n+1)⌉), at most 5 minutes,
@@ -857,6 +883,63 @@ memory only. Offline its Gun is peered only with the phones it found over LAN or
 only they read it; each reads its own cell and the eight around it, merges the cards like
 introductions and swaps with anyone new at once. Back online it stops posting
 (`nearby-v3-local.ts`, `GunNearbyLocalBoard`).
+
+#### Spreading news and staying listed (OPEN-124, revised 2026-12-13)
+
+**Why.** Under the rules above, one arrival set off a chain reaction: everyone whose list gained the
+newcomer went back to swapping every 30 s, so the whole area swapped fast for minutes, mostly
+trading cards the other side already had. And an area with no arrivals never went quiet, because
+every card expires after 15 minutes and had to keep travelling by gossip to stay listed. Each swap
+costs a knock and a WebRTC link on two phones (measured: an idle phone spent about 6–9 % of a CPU
+core, 2026-12-13).
+
+The fix separates two jobs that gossip did at once: **spreading news** and **staying listed**.
+
+**1. Staying listed: the hub vouches, online.** Every phone already heartbeats its card to the hub
+(its presence lease, two reissue periods). Every 5 minutes a phone asks the hub which people on its
+list are live in its scope (`POST /api/nearby/v3/alive`, the list's public keys, at most `C`; the
+answer is only the live keys — no cards, no points). A vouched card stays on my list past its
+signed expiry until the next check plus a margin (10 minutes); a person the hub does not vouch for
+leaves my list at once, unless their card is under a minute old. So departures show within about
+5 minutes, faster than 15-minute expiry, and an idle area needs no mesh traffic to stay listed. A
+plain reissue (same point, scope and name) no longer travels by gossip online. A vouched card past
+its signed expiry is kept, but never offered to anyone else: others hold or fetch their own copy.
+The hub answers only "live in this scope or not", as for Contacts online; a person who moved to
+another scope reads as gone, and their own rumour brings them back where they still belong.
+Offline, the hub vouches for nobody and the 15-minute expiry with gossip refresh stays as above.
+
+**2. Spreading news: a rumour with feedback** (rumour mongering, Demers et al. 1987). News is a
+card that enters my list or changes a held card's point, scope, traveler flag or name — never a
+plain reissue.
+
+- The newcomer (or someone who moved, or whose card changed) swaps with the three nearest people,
+  as before. That swap is how they hear of the newcomer.
+- A phone that learns news forwards it once, as a one-way **rumour** message (`nearby-gossip-rumour`:
+  the card and a hop count), to people on its list nearest the card's point, nearest first,
+  skipping the card's owner, the person it heard it from, and anyone it already knows has it.
+- Each receiver answers **new** or **known**. The forwarder stops at the first **known** (the
+  news has reached people who know it already) or after two **new** answers, and makes at most three
+  attempts. An unanswered rumour is skipped; it is no proof someone left.
+- **Geographic stop:** the order is public (§3.7 "Ranking"), so the forwarder skips a person for whom
+  the card would not rank in their `C` nearest, counted among the cards it holds. The rumour stops
+  at the edge of the people it matters to.
+- A card is forwarded at most once per phone (per public key and signing time), and a rumour past 8
+  hops is not forwarded.
+- Learning news does not reset anyone's swap period: the rumour does the spreading.
+
+Each person who needs the card hears it about once or twice, within about log₂(n) hops, and the
+spreading ends at the first duplicates.
+
+**3. Repair swaps.** Online, each phone still swaps with one random person from its list every
+10 minutes, never sooner for news. A repair swap catches anything the rumour missed (a lost
+message, a phone that was asleep). Offline, the period rules above stay.
+
+**4. Links.** A rumour or swap goes over a link that is already open when there is one; a new
+WebRTC link opens only when nothing else reaches that person.
+
+Tests: the idle model test (four phones, 30 minutes) counts swaps and rumours; an arrival test
+checks that a newcomer reaches everyone's list and that rumours stop; the hub test checks
+`/alive` answers only live keys in the asked scope.
 
 **Beyond `C`: page only inside a crowded area or Place** (revised product decision 2026-10-24).
 
@@ -979,7 +1062,13 @@ only the existing core-backed exchange and answer views.
   including later pages; yellow dots are other Nearby-eligible identities in view; ★ is me; and the
   heat layer represents wider or larger crowds. People inside Places are represented by a Place
   type icon with the room headcount, not individual yellow dots.
-  In my current blurred cell, a dashed box shows the published grid bounds. A Resident sees their
+  In my current blurred cell, a dashed box shows the published grid bounds. Everyone on my Nearby
+  list stands on that box, wherever their own published square is (a GPS-less phone publishes a
+  10 km square centred kilometres away); anyone else whose point is in my square, or whose coarser
+  square holds mine, stands there in yellow, counted from the hub's exact per-square headcounts
+  past its 1,000-dot cap. My own marker stays inside my box when a held square's edge is just past
+  my fix. The heat layer spreads a square larger than its cell evenly over the square
+  (OPEN-81 walk, 2026-12-13). A Resident sees their
   own star at their device’s actual GPS fix; a Traveler sees their star at the shared center.
   The exact fix is local to the viewer’s map; everyone else still receives only the public point. Once the box spans at least 96 screen pixels per side, other people are arranged along
   its edges, with at most 12 markers and a person/count symbol for overflow. Wider views keep
@@ -1037,7 +1126,8 @@ only the existing core-backed exchange and answer views.
   cross them. No database schema, persistence, or transport is added for these effects.
   The overlapping Nearby groups ("Here · 2…") disappear.
 - **Headcounts:** "N nearby · G online". `N` is the candidate-population formula above and may be
-  larger than the visible page while Nearby is active. Inside a Place, `N` is that Place's
+  larger than the visible page while Nearby is active (planned: `N` = the people I reach, see
+  "Planned: Nearby uncapped, two colours"). Inside a Place, `N` is that Place's
   occupancy minus me (the room list and map icon show the full occupancy). `G` is the number of live count keys across Nearby and Places.
   Neither number claims unique physical humans. TechSupport stays a Contact and is never counted.
 
@@ -1048,7 +1138,18 @@ the map and draws people in. The Place descriptor, pin, lifecycle and creation l
 unchanged.
 
 - **Entering a Place** switches my Talk audience from my nearby list to the Place's members, as
-  today.
+  today. Entering is always my own tap (a row, the map pin); a business cannot pull people in, and
+  being near a Place does not mean wanting it.
+- **Leaving happens on its own (owner decision 2026-12-13)**, so nobody stays "in the coffee shop"
+  all day and missing from Nearby. Leaving always returns me to Nearby:
+  1. I open Nearby or another Place (as before);
+  2. I walk away: I entered while physically at the Place (my GPS fix in the Place's blurred area,
+     the same test that makes me a Resident there) and my fix has been outside that area for
+     5 minutes. Someone visiting from afar (a Traveler there) is never removed for distance;
+  3. I go idle: the app was in the background for 30 minutes; when it comes back I am in Nearby.
+  A short notice says why ("You left <Place>: you walked away" / "...: the app was idle"). No new
+  button: leaving uses actions that exist or happens by itself. Both times are app constants for
+  now (`src/web/app/place-auto-leave.ts`).
 - **Members find each other the same way as Nearby**, scoped to the Place: the hub keeps the
   Place's headcount and a bounded sample of its members' cards, and members gossip cards tagged with
   the Place id. Inside a Place everyone is "at" the Place, so ranking is my hash order alone.

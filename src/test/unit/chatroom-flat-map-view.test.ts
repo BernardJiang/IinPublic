@@ -24,6 +24,7 @@ describe('flat chatroom map', () => {
         <div id="chatroom-map"></div>
       </div>`;
     const emit = jest.fn();
+    const dailyTrack = { load: jest.fn() } as any;
 
     renderChatroomList({
       currentChatroom: NEARBY_ID,
@@ -48,6 +49,7 @@ describe('flat chatroom map', () => {
         type: 'business',
         location: { latitude: 32.71, longitude: -117.17 },
       }],
+      mapDailyTrack: dailyTrack,
       travelModeActive: false,
       setChatroomBrowseMode: jest.fn(),
       setCurrentChatroom: jest.fn(),
@@ -77,6 +79,7 @@ describe('flat chatroom map', () => {
     expect(options).not.toHaveProperty('openTile');
     expect(options.rooms).toHaveLength(1);
     expect(options.nearbyPointAction).toBe('Join as traveler');
+    expect(options.dailyTrack).toBe(dailyTrack);
     expect(document.getElementById('chatroom-map-status')?.textContent).not.toContain('groups share');
     const status = document.getElementById('chatroom-map-status') as HTMLElement;
     expect(status.hidden).toBe(false);

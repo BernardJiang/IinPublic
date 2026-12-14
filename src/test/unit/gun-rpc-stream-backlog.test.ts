@@ -7,6 +7,7 @@ describe('Gun RPC stream backlog (OPEN-100)', () => {
     const limit = 256 * 1024;
     const chunk = 'x'.repeat(64 * 1024);
     let peakBacklog = 0;
+    let reader: http.ClientRequest | undefined;
     const closed = new Promise<void>((resolve) => {
       const server = http.createServer((_req, res) => {
         res.flushHeaders();
@@ -22,7 +23,7 @@ describe('Gun RPC stream backlog (OPEN-100)', () => {
       });
       server.listen(0, '127.0.0.1', () => {
         const { port } = server.address() as AddressInfo;
-        http.get({ host: '127.0.0.1', port }, (response) => {
+        reader = http.get({ host: '127.0.0.1', port }, (response) => {
           // A frozen WebView: connected, reading nothing.
           response.pause();
           response.on('error', () => undefined);
@@ -31,6 +32,8 @@ describe('Gun RPC stream backlog (OPEN-100)', () => {
     });
 
     await closed;
+    // A paused reader never consumes the server's end-of-stream notification.
+    reader?.destroy();
     expect(peakBacklog).toBeLessThanOrEqual(limit + chunk.length * 2);
   }, 30_000);
 

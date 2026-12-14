@@ -401,6 +401,24 @@ describe('WifiDirectLinkService', () => {
     }
   });
 
+  test('a failed switch after disposal cannot start a fallback connection or retry timer', async () => {
+    const t = setup();
+    let reject!: (error: Error) => void;
+    const connection = new Promise<void>((_, fail) => { reject = fail; });
+    const reconnect = jest.spyOn(t.sessionA, 'reconnect').mockReturnValue(connection);
+    try {
+      await waitFor(() => reconnect.mock.calls.length === 1);
+    } finally {
+      t.serviceA.dispose();
+      t.serviceB.dispose();
+    }
+    const changes = t.sessionA.overrideCalls.length;
+    reject(new Error('closed'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(t.sessionA.overrideCalls).toHaveLength(changes);
+    expect(reconnect).toHaveBeenCalledTimes(1);
+  });
+
   test('a relay switch that cannot connect falls back to normal ICE and tears the group down', async () => {
     const t = setup();
     t.sessionA.relayBroken = true;

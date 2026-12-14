@@ -32,9 +32,11 @@ describe('onboarding walkthrough', () => {
 
     expect(document.querySelector('[data-testid="walkthrough-step-1"]')).not.toBeNull();
     expect(document.querySelector('[data-testid="walkthrough-step-1"]')?.textContent)
-      .toContain('Broadcast your Talks');
+      .toContain('Public Talks are shared automatically');
     expect(document.querySelector('[data-testid="walkthrough-step-1"]')?.textContent)
-      .toContain("Receive others' Talks");
+      .toContain("Receive others' public Talks");
+    expect(document.querySelector('[data-testid="walkthrough-step-1"]')?.textContent)
+      .not.toContain('Broadcast');
     expect(document.querySelector('[data-testid="walkthrough-back-btn"]')).not.toBeNull();
   });
 

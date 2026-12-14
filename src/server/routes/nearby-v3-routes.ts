@@ -25,6 +25,8 @@ export function hubNearbyV3Config(): NearbyV3Config {
 
 /** Most ids one online query may ask about. */
 export const NEARBY_ONLINE_MAX_IDS = 500;
+/** Most keys one `/alive` call may ask about: a full list at the largest manifest C. */
+export const NEARBY_ALIVE_MAX_PUBS = 10_000;
 
 export function registerNearbyV3Routes(
   app: express.Application,
@@ -155,6 +157,20 @@ export function registerNearbyV3Routes(
       return;
     }
     res.json({ online: hub.onlineUserIds(ids) });
+  });
+
+  // Which people on my list are live in my scope (§3.7 "Staying listed", OPEN-124): keys only.
+  app.post('/api/nearby/v3/alive', async (req, res) => {
+    if (await relay(res, '/api/nearby/v3/alive', 'POST', req.body || {})) return;
+    const pubs = req.body?.pubs;
+    const scope = req.body?.scope;
+    if (!Array.isArray(pubs) || pubs.length > NEARBY_ALIVE_MAX_PUBS
+      || !pubs.every((pub) => typeof pub === 'string' && pub.length <= 256)
+      || typeof scope !== 'string' || scope.length > 256) {
+      res.status(400).json({ error: `pubs must be at most ${NEARBY_ALIVE_MAX_PUBS} strings, with a scope` });
+      return;
+    }
+    res.json({ alive: hub.alivePubs(pubs, scope) });
   });
 
   app.get('/api/nearby/v3/stats', async (req, res) => {

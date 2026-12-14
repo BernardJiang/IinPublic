@@ -57,7 +57,7 @@ export function gunNodeReader(gun: any, options: GunReadOptions = {}): (soul: st
         if (reask) clearTimeout(reask);
         resolve(data ?? null);
       }, { wait });
-      if (every > 0) {
+      if (!done && every > 0) {
         const delay = wait + every;
         every *= 2;
         reask = setTimeout(() => { if (!done) ask(); }, delay);

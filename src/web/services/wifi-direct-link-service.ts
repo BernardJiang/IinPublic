@@ -480,8 +480,9 @@ export class WifiDirectLinkService {
   }
 
   private async verifyPath(peer: PeerLink, attempt: number): Promise<void> {
-    if (peer.phase !== 'switching') return;
+    if (this.disposed || peer.phase !== 'switching') return;
     const path = classifySelectedPath(await peer.session.getSelectedCandidatePair());
+    if (this.disposed || peer.phase !== 'switching') return;
     this.opts.onEvent?.({ type: 'path', userId: peer.session.otherUserId, path });
     if (path === 'wifi-direct') {
       this.finishUpgrade(peer, 'active');
@@ -544,7 +545,7 @@ export class WifiDirectLinkService {
   }
 
   private fail(peer: PeerLink, reason: string, options: { notify?: boolean } = {}): void {
-    if (!this.isUpgrading(peer)) return;
+    if (this.disposed || !this.isUpgrading(peer)) return;
     const linkId = peer.linkId;
     peer.lastReason = reason;
     peer.cooldownUntil = this.now() + (isTransientReason(reason) ? BUSY_COOLDOWN_MS : this.opts.retryCooldownMs ?? WIFI_DIRECT_RETRY_COOLDOWN_MS);
@@ -598,6 +599,7 @@ export class WifiDirectLinkService {
   }
 
   private later(peer: PeerLink, delayMs: number, fn: () => void): void {
+    if (this.disposed) return;
     const timer = setTimeout(() => { peer.timers.delete(timer); fn(); }, delayMs);
     peer.timers.add(timer);
   }

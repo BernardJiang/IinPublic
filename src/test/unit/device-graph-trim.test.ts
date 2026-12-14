@@ -98,6 +98,17 @@ async function setup() {
 }
 
 describe('trim old history (REQ-GRAPH-47)', () => {
+  it('trims a track, including GPS and the legacy anchor copy, without resurrecting it on rebuild', async () => {
+    const { store, graph, souls, at, trim, usage } = await setup();
+    const point = { latitude: 32.71571, longitude: -117.16112, source: 'gps' as const };
+    const { eventId } = await at(40, () => graph.locationTrack.record(point));
+    await store.put(souls.mine('track-state'), { ...point, when: BASE - 40 * DAY });
+    expect((await trim(await usage())).events).toBe(1);
+    await rebuildIndexes(store);
+    expect(await graph.location.point(eventId!)).toBeUndefined();
+    expect(await store.get(souls.mine('track-state'))).toMatchObject({ latitude: null, longitude: null });
+    expect(await graph.locationTrack.range(BASE - 41 * DAY, BASE)).toEqual({ points: [], complete: true });
+  });
 
   it('removes recent-answer links without relying on a store-wide soul listing', async () => {
     const { store, graph, souls, signer, at } = await setup();

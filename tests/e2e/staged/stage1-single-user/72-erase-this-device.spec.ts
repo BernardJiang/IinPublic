@@ -7,9 +7,9 @@
  */
 import { BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../../helpers/fixtures';
-import { injectIdbClear, gotoWebApp } from '../../helpers/clear-database';
+import { gotoWebApp } from '../../helpers/clear-database';
 import { clearGunForStage1Spec } from '../../helpers/e2e-stage-pipeline';
-import { afterNav, afterSync, afterLoad } from '../../helpers/timing';
+import { afterNav, afterSync, waitForAppReady } from '../../helpers/timing';
 import { webBaseURL } from '../../helpers/ports';
 import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
 
@@ -20,15 +20,45 @@ test.describe('Erase this device', () => {
   test.beforeEach(async ({ browser }) => {
     await clearGunForStage1Spec();
     context = await browser.newContext({ viewport: { width: 1000, height: 1100 }, deviceScaleFactor: 1 });
+
+    // The new context is empty. A helper that deletes IndexedDB again after
+    // localStorage.clear() could mask a production erase failure.
+    await context.addInitScript(() => {
+      localStorage.setItem('iinpublic_walkthrough_seen', 'true');
+      localStorage.setItem('iinpublic_starter_contacts_disabled', 'true');
+    });
     page = await context.newPage();
-    await injectIdbClear(page);
     await gotoWebApp(page, webBaseURL());
-    await afterLoad();
   });
 
   test.afterEach(async () => {
     await context?.close().catch(() => {});
     await clearGunForStage1Spec();
+  });
+
+  test('a second open tab prevents erasing under a running identity, then retry succeeds', async () => {
+    const p = page!;
+    const other = await context!.newPage();
+    await gotoWebApp(other, webBaseURL());
+    const user = (tab: Page) => tab.evaluate(() => (window as any).__iinpublic_app.getApp().currentUser.id);
+    const before = await user(other);
+    expect(await user(p)).toBe(before);
+    await p.locator('.nav-btn[data-view="settings"]').click();
+    await openSettingsSection(p, SETTINGS_SECTION.eraseDevice);
+    await p.getByTestId('settings-erase-device-btn').click();
+    await p.getByTestId('erase-confirm-input').fill('ERASE');
+    await p.getByTestId('erase-device-btn').click();
+    await expect(p.getByRole('alert').filter({ hasText: 'other IinPublic tabs' })).toBeVisible({ timeout: 5000 });
+    expect(await user(other)).toBe(before);
+    expect(await user(p)).toBe(before);
+    await other.close();
+    await p.getByTestId('erase-confirm-input').fill('ERASE');
+    await Promise.all([
+      p.waitForEvent('framenavigated', { predicate: (frame) => frame === p.mainFrame(), timeout: 30_000 }),
+      p.getByTestId('erase-device-btn').click(),
+    ]);
+    await waitForAppReady(p, 30_000);
+    expect(await user(p)).not.toBe(before);
   });
 
   test('typed-confirm gate, cancel intact, wipe verified, fresh identity', async () => {
@@ -37,7 +67,14 @@ test.describe('Erase this device', () => {
     // Establish an identity + a marker we can check for after the wipe.
     const idBefore = await p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.id || '');
     expect(idBefore).not.toEqual('');
-    await p.evaluate(() => localStorage.setItem('iinpublic_test_marker', 'present'));
+    await p.evaluate(async () => {
+      localStorage.setItem('iinpublic_test_marker', 'present');
+      const bridge = (window as any).__iinpublic_app.getApp().gunService.getBridge();
+      await bridge.core({ name: 'private.put', key: 'erase-test-marker', value: 'present' });
+    });
+    const marker = () => p.evaluate(() => (window as any).__iinpublic_app.getApp().gunService.getBridge()
+      .core({ name: 'private.get', key: 'erase-test-marker' }));
+    expect(await marker()).toBe('present');
 
     await p.locator('.nav-btn[data-view="settings"]').click();
     await afterNav();
@@ -61,25 +98,26 @@ test.describe('Erase this device', () => {
     expect(await p.evaluate(() => localStorage.getItem('iinpublic_test_marker'))).toBe('present');
     expect(await p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.id || '')).toBe(idBefore);
 
+    expect(await marker()).toBe('present');
+
     // Confirm the wipe → storage cleared + reload to fresh boot.
     await p.locator('[data-testid="settings-erase-device-btn"]').click();
     await afterNav();
     await p.fill('[data-testid="erase-confirm-input"]', 'ERASE');
-    await p.locator('[data-testid="erase-device-btn"]').click();
-
-    // The app reloads; wait for a fresh boot.
+    // Wait for the navigation triggered by the asynchronous erase. The old
+    // document is already loaded and still has a valid user until navigation.
+    await Promise.all([
+      p.waitForEvent('framenavigated', { predicate: (frame) => frame === p.mainFrame(), timeout: 30_000 }),
+      p.locator('[data-testid="erase-device-btn"]').click(),
+    ]);
     await p.waitForLoadState('load');
-    await afterLoad();
-    await expect
-      .poll(async () => p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.id || ''), {
-        timeout: 30_000,
-      })
-      .not.toEqual('');
+    await waitForAppReady(p, 30_000);
 
     // The prior marker is gone and a new identity exists.
     expect(await p.evaluate(() => localStorage.getItem('iinpublic_test_marker'))).toBeNull();
     const idAfter = await p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.id || '');
     expect(idAfter).not.toEqual(idBefore);
+    expect(await marker()).toBeNull();
 
     await p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {});
   });

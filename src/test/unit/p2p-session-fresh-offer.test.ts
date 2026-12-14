@@ -80,7 +80,7 @@ function harness(pair: SeaSigningPair, otherPub: string, isInitiator: boolean) {
   };
   session.setIceConfigOverride({ iceServers: [] });
   created.push(session);
-  const signal = (payload: unknown) => (session as any).handleRemoteSignal(payload);
+  const signal = (payload: unknown, sentAt?: number) => (session as any).handleRemoteSignal(payload, sentAt);
   return { session, posted, signal };
 }
 
@@ -171,6 +171,38 @@ describe('P2P session: a fresh offer from a rebuilt connection (OPEN-74)', () =>
     await oldOffer;
     expect(first.closed).toBe(true);
     expect(bob.posted.filter((post) => post.kind === 'answer').map((post) => post.payload.offerId)).toEqual(['offer-2']);
+  });
+
+  it('keeps the current connection when the queue delivers earlier offers late', async () => {
+    const bob = harness(bobPair, alicePair.pub, false);
+    void bob.session.ensureConnected(1_000).catch(() => undefined);
+    await settle();
+    const at = Date.now();
+    const offer = (id: string) => ({ type: 'offer', sdp: { type: 'offer', sdp: id }, offerId: id });
+    await bob.signal(offer('first'), at - 2_000);
+    await bob.signal(offer('latest'), at);
+    const current = FakePeerConnection.instances.at(-1)!;
+    await bob.signal(offer('first'), at - 2_000);
+    await bob.signal(offer('late'), at - 1_000);
+    expect(current.closed).toBe(false);
+    expect(bob.posted.filter((post) => post.kind === 'answer').map((post) => post.payload.offerId)).toEqual(['first', 'latest']);
+  });
+
+  it('applies only one answer when a second arrives while SDP is being set', async () => {
+    const alice = harness(alicePair, bobPair.pub, true);
+    void alice.session.ensureConnected(1_000).catch(() => undefined);
+    await settle();
+    const pc = FakePeerConnection.instances.at(-1)!;
+    let release: () => void = () => undefined;
+    const apply = jest.spyOn(pc, 'setRemoteDescription').mockImplementation(
+      () => new Promise<void>((resolve) => { release = resolve; }),
+    );
+    const answer = { type: 'answer', sdp: { type: 'answer', sdp: 'bob-pc' }, offerId: alice.posted[0].payload.offerId };
+    const first = alice.signal(answer);
+    await alice.signal(answer);
+    release();
+    await first;
+    expect(apply).toHaveBeenCalledTimes(1);
   });
 
   it('does not apply a retired answer to a replacement connection', async () => {
@@ -272,6 +304,18 @@ describe('P2P session: a fresh offer from a rebuilt connection (OPEN-74)', () =>
     void bob.session.ensureConnected(1_000).catch(() => undefined);
     await settle();
     expect(bob.posted.filter((post) => post.payload.type === 'restart')).toHaveLength(1);
+
+    // The mesh reuses the cached session after dropping a neighbor. Its new data channel must
+    // begin the signed handshake even though the preceding channel was disposed.
+    const current = FakePeerConnection.instances.at(-1)!;
+    const channel = new FakeChannel();
+    const sendHandshake = jest.spyOn(bob.session as any, 'sendHandshake')
+      .mockRejectedValue(new Error('stop after checking handshake startup'));
+    (current.ondatachannel as (event: { channel: FakeChannel }) => void)({ channel });
+    channel.readyState = 'open';
+    channel.onopen?.();
+    expect(sendHandshake).toHaveBeenCalledTimes(1);
+    expect(bob.session.getState()).toBe('connected');
   });
 
   it.each(['reconnect', 'dispose'])('a retired attempt cannot close its replacement after %s', async (action) => {

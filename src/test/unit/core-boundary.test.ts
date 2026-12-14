@@ -1,5 +1,5 @@
 /**
- * OPEN-91: the device core runs in a web worker today and in the native Node process later, so it
+ * OPEN-91: the device core runs in both a web worker and the native Node process, so it
  * must not reach into the GUI. Every module under src/core/ imports only src/core/ and src/shared/
  * and uses no page globals; src/core/host/ alone may use its host's APIs (the worker scope,
  * IndexedDB).

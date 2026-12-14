@@ -9,7 +9,7 @@
 import { test } from '@playwright/test';
 import type { ChildProcess } from 'child_process';
 import * as os from 'os';
-import { closeAndroidUser, isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser } from './helpers/native-app-android';
+import { closeAndroidUser, collectAndroidDiagnostics, isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser } from './helpers/native-app-android';
 import { preparePlacePhone, startReleaseCapacityHub } from './helpers/release-hub';
 import { blockJourney, leaveJourney, mismatchJourney } from '../journeys/mismatch-block-leave-journey';
 import type { TestActor } from '../helpers/test-actor';
@@ -39,7 +39,16 @@ test.describe('Two real phones: mismatch, block and leave', () => {
   test.beforeEach(async () => {
     hub = await startReleaseCapacityHub(HUB_PORT);
   });
-  test.afterEach(async () => {
+  test.afterEach(async ({}, testInfo) => {
+    if (testInfo.status !== testInfo.expectedStatus) {
+      await Promise.all(users.map(async (user) => {
+        if (!user) return;
+        const diagnostics = await collectAndroidDiagnostics(user.deviceSerial);
+        await testInfo.attach(`${user.deviceSerial}-node-stdio.txt`, {
+          body: Buffer.from(diagnostics.nodeStdio), contentType: 'text/plain',
+        });
+      }));
+    }
     for (const user of users) await closeAndroidUser(user);
     users = [];
     hub?.kill('SIGTERM');

@@ -8,6 +8,7 @@
  * (`replayPendingAnswers`): one whose outcome is recorded, or that was handed out three times
  * already, is dropped instead.
  */
+import { gunFixture } from '../support/gun-fixture';
 import Gun from 'gun';
 import { installSharingPolicy } from '../../core/sharing-policy';
 import { gunNodeStore } from '../../core/device-graph/node-store';
@@ -55,7 +56,7 @@ const PREFIX = 'local/';
 const SOUL = pendingAnswersSoul(PREFIX);
 
 function setup(outcomes: Record<string, { responseId: string }> = {}) {
-  const gun = (Gun as any)({ peers: [], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
+  const gun = gunFixture(Gun, { peers: [], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
   guns.push(gun);
   const store = gunNodeStore(gun, { missWaitMs: 60, readWaitMs: 10 });
   const graph = {

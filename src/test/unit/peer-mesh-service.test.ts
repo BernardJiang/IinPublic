@@ -228,6 +228,57 @@ describe('PeerMeshService', () => {
     expect(dispose).not.toHaveBeenCalled();
   });
 
+  it('exchanges a manifest summary when a replacement connects before the previous attempt rejects', async () => {
+    const [alicePair, bobPair] = await Promise.all([SEA.pair(), SEA.pair()]) as SeaSigningPair[];
+    const connected = jest.fn();
+    const service = new PeerMeshService(mockGunService(alicePair, { bob: { pub: bobPair.pub } }), {
+      apiBase: 'http://127.0.0.1:8080',
+      localUserId: 'alice',
+      localStageName: 'Alice',
+      onNeighborConnected: connected,
+    });
+    const mesh = service as any;
+    const sendSummary = jest.spyOn(mesh, 'sendProtocolManifestSummary').mockResolvedValue(undefined);
+    const neighbor = {
+      userId: 'bob', pub: bobPair.pub, connected: false,
+      session: {
+        ensureConnected: jest.fn().mockRejectedValue(new Error('WebRTC connection replaced')),
+        getState: () => 'connected',
+      },
+    };
+    mesh.currentRoomId = 'room';
+    mesh.neighbors.set('bob', neighbor);
+
+    mesh.connectNeighbor(neighbor);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(sendSummary).toHaveBeenCalledWith(neighbor);
+    expect(connected).toHaveBeenCalledWith('bob', 'room');
+    expect(neighbor.connected).toBe(true);
+    service.leaveRoom();
+  });
+
+  it('keeps an in-flight personal-room connection when the peer knocks again', async () => {
+    const [alicePair, bobPair] = await Promise.all([SEA.pair(), SEA.pair()]) as SeaSigningPair[];
+    const service = new PeerMeshService(mockGunService(alicePair, { bob: { pub: bobPair.pub } }), {
+      apiBase: 'http://127.0.0.1:8080',
+      localUserId: 'alice',
+      localStageName: 'Alice',
+      personalRoster: true,
+    });
+    const neighbor = {
+      userId: 'bob', pub: bobPair.pub, connected: false, connecting: true,
+      session: { getState: () => 'connecting', dispose: jest.fn() },
+    };
+    const mesh = service as any;
+    mesh.neighbors.set('bob', neighbor);
+    mesh.personalLinkOpenedAt.set('bob', Date.now() - 9_000);
+    service.pinPeer('bob', bobPair.pub, 60_000, { fromKnock: true });
+    expect(mesh.neighbors.get('bob')).toBe(neighbor);
+    expect(neighbor.session.dispose).not.toHaveBeenCalled();
+    service.leaveRoom();
+  });
+
   it('counts one failed connect once, however often reconcile asked while it waited', async () => {
     // Browser starter-tags (2026-11-22): reconcile asked about once a second while a link was down;
     // a dozen waiting attempts failed together and gave the person up for five minutes at once.
@@ -295,6 +346,45 @@ describe('PeerMeshService', () => {
     expect(unreachable).toHaveBeenCalledWith('bob', bobPair.pub);
     expect((service as any).gaveUpAt.has('bob')).toBe(false);
     expect((service as any).neighbors.get('bob')).toBe(neighbor);
+    (service as any).leaveRoom?.();
+  });
+
+  it('does not reopen or knock back a link that only the other person knocked for (OPEN-124 redial loop)', async () => {
+    // Three idle phones: a swap's link closed on the swapper's side, the receiver (pinned only by
+    // the swapper's knock) redialled, failed, knocked back, and the two pinned each other in turn
+    // every minute for good (~10 offers a minute per pair).
+    const [alicePair, bobPair] = await Promise.all([SEA.pair(), SEA.pair()]) as SeaSigningPair[];
+    const knockPeer = jest.fn(async () => undefined);
+    const service = new PeerMeshService(mockGunService(alicePair, { bob: { pub: bobPair.pub } }), {
+      apiBase: 'http://127.0.0.1:8080',
+      localUserId: 'alice',
+      localStageName: 'Alice',
+      personalRoster: true,
+      createSession: () => { throw new Error('not used'); },
+      knockPeer,
+    });
+    service.pinPeer('bob', bobPair.pub, 60_000, { fromKnock: true, knockedAtMs: Date.now() - 50_000 });
+    const neighbor = {
+      userId: 'bob', stageName: 'Bob', pub: bobPair.pub, connected: false, wasLive: true,
+      session: { ensureConnected: jest.fn().mockRejectedValue(new Error('WebRTC connection timeout')), getState: jest.fn(() => 'failed'), sendMeshFrame: jest.fn(), setOnRemoteMeshFrame: jest.fn(), dispose: jest.fn() },
+    };
+    (service as any).neighbors.set('bob', neighbor);
+    (service as any).personalLinkOpenedAt.set('bob', 0);
+    (service as any).connectNeighbor(neighbor);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(knockPeer).not.toHaveBeenCalled();
+    expect(service.isPinned('bob')).toBe(false);
+    expect((service as any).neighbors.has('bob')).toBe(false);
+    expect((service as any).connectFailures.has('bob')).toBe(false);
+
+    // A reason of my own (my swap) still knocks when the link fails.
+    service.pinPeer('bob', bobPair.pub, 45_000);
+    service.pinPeer('bob', bobPair.pub, 60_000, { fromKnock: true, knockedAtMs: Date.now() - 50_000 });
+    (service as any).neighbors.set('bob', neighbor);
+    (service as any).connectNeighbor(neighbor);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(knockPeer).toHaveBeenCalledTimes(1);
+    expect(service.isPinned('bob')).toBe(true);
     (service as any).leaveRoom?.();
   });
 

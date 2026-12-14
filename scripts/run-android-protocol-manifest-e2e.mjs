@@ -6,6 +6,7 @@ import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { listReporterArgs } from './lib/android-sweep-report.mjs';
+import { useTestAbisFor } from './lib/android-test-abis.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-protocol-manifest-'));
@@ -32,6 +33,7 @@ function selectedSerials() {
 try {
   const serials = selectedSerials();
   if (serials.length !== 2) throw new Error('Exactly two Android phone serials are required.');
+  useTestAbisFor(serials);
   fs.mkdirSync(artifactDir);
 
   run('npm', ['run', 'android:build']);

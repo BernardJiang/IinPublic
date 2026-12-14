@@ -1,5 +1,9 @@
 # Google Play Console submission text (draft)
 
+> **Location draft updated 2026-12-12.** Recheck [one-time messages](../FEATURE-TODO.md#feature-deferred-04),
+> [private daily history](../FEATURE-TODO.md#feature-open-127) and Nearby precision on the
+> signed candidate before submitting. Verify the live privacy page matches that build.
+
 This is prep material for the parts of Play Console's submission flow that
 ask for free-text or form answers, grounded in what the app actually does
 per the codebase as of 2026-09-27. It is a starting draft, not a substitute
@@ -56,9 +60,9 @@ There's no email, password, or sign-up. Your identity is a cryptographic
 key generated on your own device the first time you open the app.
 
 PEER-TO-PEER BY DESIGN
-Talks and messages travel directly between members' devices, not through a
-central company database. Your precise location is never shared — only a
-coarse (~2 km) region, and only if you allow location access at all.
+Nearby shows an approximate area. You can review and confirm a one-time
+location message with exact coordinates for a contact. Optional daily
+tracks stay on your device. You can erase precise track history in Settings.
 
 YOU CONTROL WHAT'S PUBLIC
 Every answer you give can be public, visible to contacts only, or private.
@@ -113,17 +117,17 @@ Thanks for testing!
 
 ## Data Safety form
 
-Play's Data Safety form asks, per data type: does the app **collect** it
-(transmit off-device), does it **share** it with third parties, is it
-optional or required, and why. "Third party" in Play's sense means outside
-the app's own ecosystem — other IinPublic members receiving your talks and
-messages as the app's core function is not third-party sharing; an ad
-network or analytics vendor would be. IinPublic has neither.
+Check the [Play Data safety definitions](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en)
+for each flow in the submitted build. Review collection and sharing separately. Google's
+precise-location category includes areas smaller than 3 km². The 400 m and 1 km Nearby squares
+fall within that definition even though the user sees a blurred point. Verify recipients,
+relay access and applicable exceptions for user-initiated transfers or end-to-end encryption.
+Local daily history is a separate on-device use. Record the findings before finalizing the form.
 
 | Data type | Collected? | Shared with 3rd parties? | Purpose | Optional? | User can request deletion? |
 |---|---|---|---|---|---|
-| Approximate location | Yes | No | App functionality (regional chat rooms, distance-based matching) | Yes | Yes — local only, no server record beyond the coarse region |
-| Precise location | **No** | No | Blurred to ~2km on-device before anything leaves the device; raw GPS is never transmitted | — | — |
+| Approximate location | Yes | Review Nearby recipients | App functionality (larger Nearby areas and matching) | Yes | Check retained copies by destination |
+| Precise location | Yes for fine Nearby areas | Review automatic publication separately from confirmed messages | App functionality (small Nearby areas, one-time exact messages) | Yes | Exact track history can be erased locally. Recipients may retain messages |
 | Photos (profile photo) | Yes | No | App functionality (profile photo) | Yes | Yes — removable from profile |
 | Videos, files (talk/chat attachments) | **No** | No | Sent directly device-to-device over IPFS (a peer-to-peer file network), not through our servers | Yes | N/A — never held by us |
 | Messages — "Other in-app messages" | Yes* | No | App functionality (talks and post-match conversations) | N/A (core feature) | Local-only storage; see note below |
@@ -162,8 +166,8 @@ Relevant "yes" answers based on actual app behavior:
 
 - **User interaction / user-generated content:** Yes — users exchange
   free-text questions, answers, and messages with people they may not know.
-- **Users can share their location with other users:** Yes, but only a
-  coarse (~2km) region, never precise coordinates.
+- **Users can share their location with other users:** Yes. Nearby shows an approximate
+  area and a member can confirm an exact location message to a selected contact.
 - **Profanity / crude humor:** Possible — chat and talk content is
   free-text and not moderated by the operator; an optional profanity filter
   (`blockDirtyWords`) exists but is receiver-opt-in, not a default
@@ -192,11 +196,10 @@ app declares a sensitive runtime permission. Suggested text per permission
 actually declared in `android/app/src/main/AndroidManifest.xml`:
 
 **ACCESS_FINE_LOCATION / ACCESS_COARSE_LOCATION**
-> IinPublic uses location to place members into a regional chat room and to
-> support distance-based matching between members. The precise coordinate
-> never leaves the device — it is rounded to a coarse (~2km) area on-device
-> before anything is shared with other members or our servers. Location
-> access is optional; declining it only disables region-based features.
+> Location access is optional. Nearby and distance matching use a grid area
+> selected by the member, at least 400 meters across. Members can confirm
+> a one-time exact location message to a contact. They can separately opt
+> into a private daily track on this device and erase its precise points.
 
 **CAMERA**
 > Used only when a member chooses to take a profile photo or scan a QR code

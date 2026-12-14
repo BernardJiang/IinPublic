@@ -72,6 +72,16 @@ const PROFILE = process.env.E2E_MEASURE_PROFILE === '1';
 const PROFILE_SECONDS = 60;
 /** Idle with the screens off, the way a phone in a pocket idles (otherwise the screen stays on). */
 const SCREEN_OFF = process.env.E2E_MEASURE_SCREEN_OFF === '1';
+const serialSet = (name: string) => new Set((process.env[name] || '').split(',').map((s) => s.trim()).filter(Boolean));
+/** Only these phones go screen-off for the idle window (owner 2026-12-12: the C10 overnight). */
+const SCREEN_OFF_SERIALS = serialSet('E2E_MEASURE_SCREEN_OFF_SERIALS');
+/**
+ * These phones stay awake and unlocked the whole run. The M10 (WebView Dev, kept for the WebView
+ * 158 libhwui SIGSEGV) force-stops WebView Dev on lock ("lock screen and clean up apps"), which
+ * kills the app and its node with it; the owner chose to run it screen-on (2026-12-12).
+ */
+const SCREEN_ON_SERIALS = serialSet('E2E_MEASURE_SCREEN_ON_SERIALS');
+const screenGoesOff = (serial: string) => !SCREEN_ON_SERIALS.has(serial) && (SCREEN_OFF || SCREEN_OFF_SERIALS.has(serial));
 const ONLINE_SERIAL = process.env.E2E_MEASURE_ONLINE_SERIAL?.trim() || '';
 const timingNumber = (name: string): number | undefined => {
   const value = Number(process.env[name]);
@@ -325,6 +335,43 @@ async function sampleAppCpu(serial: string, seconds: number): Promise<{ processe
   return { processes, threads };
 }
 
+/** Per-thread CPU (ms, utime + stime) of the app and of the WebView renderers, read from /proc. */
+type ThreadCpu = Record<string, number>;
+async function threadCpu(serial: string): Promise<ThreadCpu> {
+  const pid = (await adb(serial, 'pidof', PACKAGE).catch(() => '')).trim().split(/\s+/)[0];
+  const renderers = (await adb(serial, 'ps -A -o PID,NAME | grep -i sandboxed').catch(() => ''))
+    .split('\n').map((line) => line.trim().split(/\s+/)[0]).filter((id) => /^\d+$/.test(id ?? ''));
+  const out: ThreadCpu = {};
+  const read = async (processId: string, prefix: string) => {
+    const text = await adb(serial, `cat /proc/${processId}/task/*/stat 2>/dev/null`).catch(() => '');
+    for (const line of text.split('\n')) {
+      const open = line.indexOf('(');
+      const close = line.lastIndexOf(')');
+      if (open < 0 || close < open) continue;
+      // Thread names repeat (V8Worker, pool threads): one total per name.
+      const name = `${prefix}${line.slice(open + 1, close).replace(/[-_]?\d+$/, '')}`;
+      const fields = line.slice(close + 2).split(' ');
+      const ticks = Number(fields[11]) + Number(fields[12]);
+      if (Number.isFinite(ticks)) out[name] = (out[name] ?? 0) + ticks * 10;
+    }
+  };
+  if (pid) await read(pid, 'app:');
+  for (const id of renderers) await read(id, 'renderer:');
+  return out;
+}
+
+function threadCpuDelta(before: ThreadCpu, after: ThreadCpu, minutes: number): Record<string, unknown> {
+  const rows = Object.entries(after).map(([name, ms]) => [name, ms - (before[name] ?? 0)] as const)
+    .filter(([, ms]) => ms > 0).sort((a, b) => b[1] - a[1]);
+  const total = (prefix: string) => rows.filter(([n]) => n.startsWith(prefix)).reduce((sum, [, ms]) => sum + ms, 0);
+  const pct = (ms: number) => Math.round((ms / (minutes * 60_000)) * 1000) / 10;
+  return {
+    appCorePct: pct(total('app:')),
+    rendererCorePct: pct(total('renderer:')),
+    topThreads: rows.slice(0, 15).map(([name, ms]) => ({ name, corePct: pct(ms) })),
+  };
+}
+
 /** CDP profile of the WebView page plus how its main thread spent the window. */
 async function profileWebViewPage(page: AndroidUser['window'], seconds: number): Promise<{ profile?: CpuProfile; metrics?: Record<string, number>; error?: string }> {
   try {
@@ -369,6 +416,8 @@ test.describe('Native app: transport measurements on real phones', () => {
   test.skip(!SERIALS, 'Name the phones in NATIVE_APP_ANDROID_SERIALS (they are shared; never measure unnamed phones).');
 
   const phones: Phone[] = [];
+  /** Screen-on phones' own screen timeouts, put back at the end. */
+  const screenTimeouts = new Map<string, string>();
   const consoleLines: Record<string, string[]> = {};
   const evidence: Evidence = {
     mode: MODE,
@@ -386,6 +435,8 @@ test.describe('Native app: transport measurements on real phones', () => {
 
   test.afterAll(async () => {
     for (const phone of phones) {
+      const timeout = screenTimeouts.get(phone.device.serial);
+      if (timeout) await adb(phone.device.serial, 'settings', 'put', 'system', 'screen_off_timeout', timeout).catch(() => '');
       await adb(phone.device.serial, 'dumpsys', 'battery', 'reset').catch(() => '');
       if (CELLULAR_SERIALS.has(phone.device.serial)) await setWifi(phone.device.serial, true).catch(() => {});
       await clearAndroidE2ETestProjections(phone.user).catch(() => {});
@@ -475,6 +526,14 @@ test.describe('Native app: transport measurements on real phones', () => {
         });
       }
       const readyMs = Date.now() - launchedAt;
+      if (SCREEN_ON_SERIALS.has(device.serial)) {
+        // A long screen timeout, not `svc power stayon`: that holds only while plugged in, and the
+        // idle window reports the phones unplugged for battery accounting. Restored in afterAll.
+        const timeout = (await adb(device.serial, 'settings', 'get', 'system', 'screen_off_timeout').catch(() => '')).trim();
+        if (/^\d+$/.test(timeout) && timeout !== '86400000') screenTimeouts.set(device.serial, timeout);
+        await adb(device.serial, 'settings', 'put', 'system', 'screen_off_timeout', '86400000').catch(() => '');
+        await wakeAndUnlock(device.serial);
+      }
       const phone: Phone = { device, user, id, sdk, model: String(metadata.model), release: String(metadata.release), uid: await appUid(device.serial), roomId: '' };
       phones.push(phone);
       evidence.phones.push({ name: device.name, serial: device.serial, model: phone.model, android: phone.release, sdk, onMobileData: CELLULAR_SERIALS.has(device.serial) });
@@ -657,8 +716,13 @@ test.describe('Native app: transport measurements on real phones', () => {
         await adb(phone.device.serial, 'dumpsys', 'batterystats', '--reset').catch(() => '');
       }
       evidence.notes.push('Battery: Android\'s per-app power estimate with charging hidden (dumpsys battery unplug); the phones stay on USB, so this is the model estimate, not measured drain.');
-      evidence.notes.push(SCREEN_OFF ? 'Idle window with the screens off.' : 'Idle window with the screens on.');
-      if (SCREEN_OFF) for (const phone of phones) await adb(phone.device.serial, 'input', 'keyevent', 'KEYCODE_SLEEP').catch(() => '');
+      const offNames = phones.filter((p) => screenGoesOff(p.device.serial)).map((p) => p.device.name);
+      evidence.notes.push(offNames.length === 0 ? 'Idle window with the screens on.'
+        : offNames.length === phones.length ? 'Idle window with the screens off.'
+          : `Idle window with the screens off on ${offNames.join(', ')}, on for the others.`);
+      for (const phone of phones) {
+        if (screenGoesOff(phone.device.serial)) await adb(phone.device.serial, 'input', 'keyevent', 'KEYCODE_SLEEP').catch(() => '');
+      }
       const states: Record<string, string[]> = Object.fromEntries(phones.map((p) => [p.device.name, []]));
       if (PROFILE) {
         // The page is served by the embedded node on loopback, so it may call the loopback-only window.
@@ -699,6 +763,7 @@ test.describe('Native app: transport measurements on real phones', () => {
             eventLoopUtilization: report.eventLoopUtilization,
             requests: report.requests,
             gun: (report as { gun?: unknown }).gun,
+            signalChannels: (report as { signalChannels?: unknown }).signalChannels,
             topSelfTime: report.profile ? topSelfTime(report.profile) : null,
             profileUnavailable: report.profileUnavailable ?? report.error,
           };
@@ -706,11 +771,30 @@ test.describe('Native app: transport measurements on real phones', () => {
           console.log(`[measure] runtime ${phone.device.name} ${JSON.stringify(summary)}`);
         });
       }
+      const threadsBefore = await Promise.all(phones.map((phone) => threadCpu(phone.device.serial)));
+      const idleStarted = Date.now();
       const samples = Math.max(1, Math.round((IDLE_MINUTES * 60) / SAMPLE_SECONDS));
       for (let sample = 0; sample < samples; sample += 1) {
         for (const phone of phones) states[phone.device.name]!.push(await discoveryState(phone));
         await sleep(SAMPLE_SECONDS * 1_000);
       }
+      const threadsAfter = await Promise.all(phones.map((phone) => threadCpu(phone.device.serial)));
+      // The node's own console lines (debug builds keep a tail): why links open while idle (OPEN-124).
+      for (const phone of phones) {
+        const tail = await phone.user.window.evaluate(async () => {
+          const response = await fetch('/api/debug/log-tail', { cache: 'no-store' });
+          return response.ok ? ((await response.json()) as { lines: string[] }).lines : [`${response.status}`];
+        }).catch((error) => [String(error)]);
+        const dir = path.resolve('test-results', 'android-measurements');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, `${MODE}-${phone.device.name}-log-${evidence.startedAt.replace(/[:.]/g, '-')}.txt`), tail.join('\n'));
+      }
+      const idleMinutes = (Date.now() - idleStarted) / 60_000;
+      phones.forEach((phone, index) => {
+        const threads = threadCpuDelta(threadsBefore[index]!, threadsAfter[index]!, idleMinutes);
+        (evidence.idle as Record<string, unknown>)[`${phone.device.name}-threads`] = threads;
+        console.log(`[measure] threads ${phone.device.name} ${JSON.stringify(threads)}`);
+      });
       for (const phone of phones) {
         const checkin = await adb(phone.device.serial, 'dumpsys', 'batterystats', '--checkin').catch(() => '');
         const series = states[phone.device.name]!;

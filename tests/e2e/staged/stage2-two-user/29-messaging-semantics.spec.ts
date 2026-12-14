@@ -154,9 +154,10 @@ test.describe('Messaging semantics — concurrent order, read state, history ord
     await afterAction();
     await expect(meNavB.locator('.notification-badge')).not.toBeVisible({ timeout: 10_000 });
 
-    // Reload B: read cursor must survive (localStorage), so the badge stays cleared even
-    // though the conversation preview subscription re-establishes from scratch.
+    // Reload while settings and conversation changes may still be in the recovery journal.
     await reloadAppReady(pageB);
+    await expect.poll(() => pageB.evaluate(() => ['settings', 'myConversations'].filter((collection) =>
+      localStorage.getItem(`iinpublic_core_unsaved_${collection}_v1`) !== null)), { timeout: 20_000 }).toEqual([]);
     await pageB.click('.nav-btn[data-view="me"]');
     await afterAction();
     await expect(meNavB.locator('.notification-badge')).not.toBeVisible({ timeout: 15_000 });
@@ -289,7 +290,7 @@ test.describe('Messaging semantics — concurrent order, read state, history ord
     expect(deepHistoryB).toEqual(deepHistoryA);
 
     // Conversation message edit/delete is intentionally unsupported right now: the overlay has
-    // only navigation, share-media, deal-confirmation and send controls, and message rows
+    // only navigation, sharing, deal-confirmation and send controls, and message rows
     // expose no action buttons. Media-gallery tab buttons carry no id, so they are identified
     // by their data-media-tab value. `conversation-confirm-deal-btn` (spec §30.2) is always in
     // the DOM but `display:none` unless the conversation's talk declares a Pair-tag question
@@ -306,6 +307,7 @@ test.describe('Messaging semantics — concurrent order, read state, history ord
       'back-from-media',
       'conversation-attach-btn',
       'conversation-confirm-deal-btn',
+      'conversation-location-btn',
       'conversation-media-btn',
       'send-conversation-message',
       'tab:files',

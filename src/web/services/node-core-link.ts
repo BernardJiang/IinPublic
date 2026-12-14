@@ -7,6 +7,7 @@
  * desktop preload's `iinpublicNative.localNodeToken()` — never from the page the node serves,
  * which any app on the device could fetch. `__IINPUBLIC_LOCAL_NODE_TOKEN__` is for e2e harnesses.
  */
+import { nativeDeviceSessionGuard, retireNativeDeviceSession } from '../../shared/native-device-session';
 import { CORE_COLLECTIONS } from '../../core/collections';
 import { isSerialCoreRequest, SERIAL_CORE_REQUEST_TIMEOUT_MS, type CoreRequest } from '../../core/protocol';
 import { DeviceChannel, DeviceChannelUnavailable, coreLane } from './device-channel';
@@ -61,11 +62,16 @@ function httpCoreRequester(baseUrl: string, token: string): CoreRequester {
  * `collection.upsert`s to one collection made in the same moment go as one request.
  */
 export function channelCoreRequester(channel: DeviceChannel | null, http: CoreRequester): CoreRequester {
-  const send: CoreRequester = (body) => {
+  const checkSession = nativeDeviceSessionGuard();
+  const send: CoreRequester = async (body) => {
+    checkSession();
     if (!channel?.isReady) return http(body);
     const timeoutMs = isSerialCoreRequest(body as CoreRequest) ? SERIAL_CORE_REQUEST_TIMEOUT_MS : undefined;
     return channel.request('core', body, coreLane(body), timeoutMs).catch((error) => {
-      if (error instanceof DeviceChannelUnavailable) return http(body);
+      if (error instanceof DeviceChannelUnavailable) {
+        checkSession();
+        return http(body);
+      }
       throw error;
     });
   };
@@ -145,6 +151,9 @@ export async function resolveNativeNode(baseUrl = typeof window === 'undefined' 
 export async function eraseNodeCore(baseUrl = typeof window === 'undefined' ? '' : window.location.origin): Promise<boolean> {
   const token = await shellToken();
   if (!token) return false;
+  // A failed erase can already have changed the store. Only a fresh boot
+  // may resume ordinary requests. The erase endpoint itself stays retryable.
+  retireNativeDeviceSession();
   const response = await fetch(`${baseUrl}/api/core/erase`, { method: 'POST', headers: { authorization: `Bearer ${token}` } });
   const answer = await response.json().catch(() => null) as { ok?: boolean; error?: string } | null;
   if (!response.ok || !answer?.ok) throw new Error(answer?.error || `the device core did not erase (${response.status})`);
