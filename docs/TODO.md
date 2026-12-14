@@ -91,8 +91,8 @@ and precise locations out of shared logs.
   forced idle on both phones. Both phones passed the three Android and browser directions.
   The 1.0.374 ARM64 debug build passed the physical mismatch and block journeys after restoring
   the signed handshake on reused links. Earlier builds timed out before the first Talk appeared.
-  The mixed-version fixture verifies that the Node-owned checkpoint survives a restart.
-  Re-establishing the peer link and exchanging another Talk after restart still needs verification.
+  The 1.0.374 mixed-manifest debug fixtures gated delivery during verification, exchanged Talks
+  after accepting the signed history and delivered another Talk after the older phone restarted.
   A short LAN measurement also missed a Talk sent after five minutes in the background.
   See the [Activity handoff results](completed.md#android-node-activity).
 - [ ] **Memory and idle cost (OPEN-124).** The OPEN-125 overnight check on 1.0.362 found a

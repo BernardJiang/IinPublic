@@ -32,6 +32,9 @@ Last updated 2026-12-13
   WebView reattachment reconciles routes while the Node host retains healthy connections.
   Focused tests cover both cases. The combined 1.0.374 web run passed 17 checks, including the
   mixed-browser, daily-track, map and Place cases. Three desktop-specific browser cases were skipped.
+- On the Honor FRD and PH-1, 1.0.374 passed the mismatch and block journeys. The mixed-manifest
+  debug fixtures also passed. The older fixture gated delivery during verification, accepted the
+  signed chain, kept checkpoint 3 after a process restart and delivered a new Talk after reconnecting.
 
 <a id="device-core-hosts"></a>
 ## 2026-12-12 — Shared device core and erase recovery
