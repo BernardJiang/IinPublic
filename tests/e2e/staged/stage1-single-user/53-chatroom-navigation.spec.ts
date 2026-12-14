@@ -37,7 +37,7 @@ test.describe('Nearby and Place navigation — back, list/map, create, return ho
   });
 
   test.afterAll(async () => {
-    await page?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {});
+    await page?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {});
     await context?.close().catch(() => {});
     await clearGunForStage1Spec();
   });

@@ -134,7 +134,7 @@ test('four tabs traverse people, non-tag Talks, answers and historical Places wi
     expect(await page.evaluate(() => (window as any).__iinpublic_app.getApp().getCurrentChatroomId())).toBe(originalRoom);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   } finally {
-    await page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {});
+    await page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {});
     await context.close();
     await clearGunForStage1Spec();
   }

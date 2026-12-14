@@ -21,7 +21,7 @@ test.describe('P2 — TechSupport identity public-Gun bootstrap', () => {
   });
 
   test.afterEach(async () => {
-    await page?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {});
+    await page?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {});
     await context?.close().catch(() => {});
     await clearGunForStage1Spec();
   });

@@ -33,7 +33,7 @@ test.describe('Peer/contact layout parity', () => {
 
   test.afterAll(async () => {
     for (const p of [pageTom, pageJerry]) {
-      await p?.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup?.()).catch(() => {});
+      await p?.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup?.({ settle: false })).catch(() => {});
     }
     await contextTom?.close().catch(() => {});
     await contextJerry?.close().catch(() => {});

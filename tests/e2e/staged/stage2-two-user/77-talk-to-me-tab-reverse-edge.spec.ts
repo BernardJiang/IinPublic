@@ -107,8 +107,8 @@ test.describe('Talk -> Me-tab Q&A reverse edge', () => {
       await expect(highlighted).toBeVisible({ timeout: 10_000 });
       await expect(highlighted).toContainText('Reverse edge smoke?');
     } finally {
-      await pageTom.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
-      await pageJerry.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
+      await pageTom.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
+      await pageJerry.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
       await tom.context.close().catch(() => {});
       await jerry.context.close().catch(() => {});
     }

@@ -149,8 +149,8 @@ test.describe('device handoff transfer (§J)', () => {
       await expect(a.page.locator('[data-testid="erase-device-btn"]')).toBeEnabled();
     } finally {
       await Promise.all([
-        a.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {}),
-        b.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {}),
+        a.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {}),
+        b.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {}),
       ]);
       await Promise.all([a.context.close(), b.context.close()]);
     }

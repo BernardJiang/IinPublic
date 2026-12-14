@@ -122,8 +122,8 @@ test.describe('device sync (WP5): continuous preferences sync between linked dev
       ).toBe(!before);
     } finally {
       await Promise.all([
-        a.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {}),
-        b.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {}),
+        a.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {}),
+        b.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {}),
       ]);
       await Promise.all([a.context.close(), b.context.close()]);
     }

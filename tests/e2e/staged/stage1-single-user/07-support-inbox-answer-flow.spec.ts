@@ -132,8 +132,8 @@ test.describe('TechSupport support-inbox: operator answers a pending question (d
 
     expect(stageName).toBeTruthy();
 
-    await userPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
-    await techSupportPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
+    await userPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
+    await techSupportPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
     await userPage.close();
     await techSupportPage.close();
     await userContext.close();

@@ -8360,7 +8360,8 @@ export class IinPublicApp {
     this.subscribeToAllChatroomMemberCounts();
   }
 
-  public async manualCleanup(): Promise<void> {
+  /** `settle: false` is for a test teardown that throws the profile away: no worker write is waited for. */
+  public async manualCleanup(options: { settle?: boolean } = {}): Promise<void> {
     console.log('🧹 Manual cleanup called');
     this.deviceGraphRuntime.stop();
     this.whereaboutsTracking.stop();
@@ -8399,7 +8400,7 @@ export class IinPublicApp {
         await this.userService.setUserStatus(this.currentUser.id, 'offline');
       }
     } finally {
-      await this.deviceGraphRuntime.settleWorker();
+      if (options.settle !== false) await this.deviceGraphRuntime.settleWorker();
     }
   }
 }

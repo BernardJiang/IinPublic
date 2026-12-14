@@ -170,7 +170,7 @@ test.describe('Multi-value checkbox questions (§FF)', () => {
 
   test.afterEach(async () => {
     for (const page of [pageBuyer, pageSeller]) {
-      await page?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {});
+      await page?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {});
     }
     await Promise.all([contextBuyer?.close?.().catch(() => {}), contextSeller?.close?.().catch(() => {})]);
     await Promise.all([browserBuyer?.close().catch(() => {}), browserSeller?.close().catch(() => {})]);

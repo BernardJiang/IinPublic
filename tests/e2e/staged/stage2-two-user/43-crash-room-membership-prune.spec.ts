@@ -23,7 +23,7 @@ test.describe('Nearby list cleanup after an OS-level browser crash', () => {
   });
 
   test.afterAll(async () => {
-    await pageA?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {});
+    await pageA?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {});
     await contextA?.close().catch(() => {});
     await contextB?.close().catch(() => {});
     await browserA?.close().catch(() => {});

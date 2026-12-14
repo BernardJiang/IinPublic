@@ -167,7 +167,7 @@ test.describe('macOS host recovery', () => {
       }, { timeout: 45_000, intervals: [1000, 2000, 4000] }).toBe(true);
     } finally {
       await native?.window.evaluate(
-        () => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.(),
+        () => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false }),
       ).catch(() => {});
       // eslint-disable-next-line no-console
       console.log('[macos-sleep] main events:', JSON.stringify(

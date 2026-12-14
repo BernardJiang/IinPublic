@@ -51,7 +51,7 @@ test.describe('Survey: Ignore on a non-last question does not end the response e
       try {
         await page.evaluate(() => {
           const webApp = (window as any).__iinpublic_app;
-          if (webApp?.getApp) webApp.getApp().manualCleanup();
+          if (webApp?.getApp) webApp.getApp().manualCleanup({ settle: false });
         });
       } catch {
         // ignore

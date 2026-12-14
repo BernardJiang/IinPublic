@@ -30,7 +30,7 @@ test.describe('Thread isolation across three users', () => {
 
   test.afterAll(async () => {
     for (const p of pages) {
-      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup?.()).catch(() => {});
+      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup?.({ settle: false })).catch(() => {});
     }
     await Promise.all(contexts.map((c) => c.close().catch(() => {})));
     await Promise.all(browsers.map((b) => b.close().catch(() => {})));

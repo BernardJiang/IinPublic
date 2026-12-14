@@ -54,8 +54,8 @@ test.describe('Reconnect recovery', () => {
         jerry.page.locator('.talk-list-item[data-role="incoming"]').filter({ hasText: title }).first(),
       ).toBeVisible({ timeout: 30_000 });
     } finally {
-      await tom.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {});
-      await jerry.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {});
+      await tom.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {});
+      await jerry.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {});
       await tom.context?.close().catch(() => {});
       await jerry.context?.close().catch(() => {});
     }

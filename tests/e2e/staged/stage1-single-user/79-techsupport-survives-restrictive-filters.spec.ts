@@ -144,10 +144,10 @@ test.describe('TechSupport DM survives maximally restrictive intake filters (doc
     });
     expect(stillMaxed).toBe(true);
 
-    await techSupportPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
+    await techSupportPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
     await techSupportPage.close();
     await techSupportContext.close();
-    await userPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
+    await userPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
     await userPage.close();
     await userContext.close();
   });

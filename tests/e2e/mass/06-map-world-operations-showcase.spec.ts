@@ -529,7 +529,7 @@ test.describe('M6 map world operations showcase', () => {
       await users[0]!.page.waitForTimeout(5_000);
     } finally {
       await Promise.all(users.map((user) =>
-        user.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {})));
+        user.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {})));
       await Promise.all(users.map((user) => user.context.close().catch(() => {})));
       await browser.close().catch(() => {});
       await clearGunForStage1Spec();

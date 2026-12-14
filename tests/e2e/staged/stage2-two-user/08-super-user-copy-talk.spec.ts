@@ -54,7 +54,7 @@ test.describe('Super user: copy talk broadcast toggle + delete', () => {
       try {
         await page.evaluate(() => {
           const webApp = (window as any).__iinpublic_app;
-          if (webApp?.getApp) webApp.getApp().manualCleanup();
+          if (webApp?.getApp) webApp.getApp().manualCleanup({ settle: false });
         });
       } catch {
         // ignore

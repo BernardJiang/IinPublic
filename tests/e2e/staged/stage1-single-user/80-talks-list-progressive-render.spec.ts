@@ -34,7 +34,7 @@ test.describe('Talks tab: progressive render for long lists (R2)', () => {
   });
 
   test.afterAll(async () => {
-    if (page) await page.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup?.()).catch(() => {});
+    if (page) await page.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup?.({ settle: false })).catch(() => {});
     if (page) await page.close();
     if (context) await context.close();
     if (browser) await browser.close();

@@ -119,8 +119,8 @@ test.describe('GPS grid room navigation and room-scoped broadcast', () => {
         }),
       ).toBeVisible({ timeout: 60_000 });
     } finally {
-      await pageTom.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
-      await pageJerry.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
+      await pageTom.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
+      await pageJerry.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
       await tom.context.close().catch(() => {});
       await jerry.context.close().catch(() => {});
     }
@@ -175,8 +175,8 @@ test.describe('GPS grid room navigation and room-scoped broadcast', () => {
         )
         .toBe('absent');
     } finally {
-      await pageTom.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
-      await pageJerry.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
+      await pageTom.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
+      await pageJerry.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
       await tom.context.close().catch(() => {});
       await jerry.context.close().catch(() => {});
     }
@@ -200,7 +200,7 @@ test.describe('GPS grid room navigation and room-scoped broadcast', () => {
       await expect(pageTom.locator('#current-chatroom-title')).toContainText('📍 Around Tokyo', { timeout: 20_000 });
       await expect(pageTom.locator('#current-chatroom-status')).toBeVisible();
     } finally {
-      await pageTom.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
+      await pageTom.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
       await tom.context.close().catch(() => {});
     }
   });

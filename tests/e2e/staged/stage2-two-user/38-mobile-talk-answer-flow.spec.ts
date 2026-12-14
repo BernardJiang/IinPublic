@@ -37,7 +37,7 @@ test.describe('Mobile talk answer flow: B on 390x844 answers through the real re
     const cleanup = async (p?: import('@playwright/test').Page) => {
       if (!p) return;
       try {
-        await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
+        await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
       } catch {
         /* ignore */
       }

@@ -26,7 +26,7 @@ test.describe('Talk, match and chat journey on the web route', () => {
 
   test.afterAll(async () => {
     await Promise.all(pages.map((page) =>
-      page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {})));
+      page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {})));
     await Promise.all(browsers.map((browser) => browser.close().catch(() => {})));
     await clearGunForStage2Spec();
   });

@@ -123,8 +123,8 @@ test.describe('Me tab: an answer links to its talk and to the sender\'s contact'
       await waitForContactDetailReady(pageJerry, 20_000);
       await expect(pageJerry.locator('.peer-history-item').filter({ hasText: 'Trivia Night' })).toBeVisible({ timeout: 10_000 });
     } finally {
-      await pageTom.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
-      await pageJerry.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
+      await pageTom.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
+      await pageJerry.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
       await tom.context.close().catch(() => {});
       await jerry.context.close().catch(() => {});
     }

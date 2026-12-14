@@ -125,10 +125,10 @@ test.describe('Broadcast cancellation — talk deletion mid-flight', () => {
       }
     } finally {
       await pageTom
-        .evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.())
+        .evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false }))
         .catch(() => {});
       await pageJerry
-        .evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.())
+        .evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false }))
         .catch(() => {});
       await tom.context?.close().catch(() => {});
       await jerry.context?.close().catch(() => {});

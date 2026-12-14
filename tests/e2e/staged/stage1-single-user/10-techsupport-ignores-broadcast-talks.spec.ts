@@ -137,8 +137,8 @@ test.describe('TechSupport ignores broadcast talks entirely (docs/TODO.md K5, in
     await expect.poll(() => techSupportPage.evaluate(() =>
       (window as any).__iinpublic_app?.getApp?.()?.currentChatroomId || '')).toBe(CONTACTS_ONLY_SCOPE_ID);
 
-    await techSupportPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
-    await alicePage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
+    await techSupportPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
+    await alicePage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
     await techSupportPage.close();
     await alicePage.close();
     await techSupportContext.close();

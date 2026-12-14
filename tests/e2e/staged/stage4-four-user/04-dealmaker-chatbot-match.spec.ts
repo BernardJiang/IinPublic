@@ -193,7 +193,7 @@ test.describe('Dealmaker: chatbot auto-matches strangers who broadcast compatibl
   test.afterAll(async () => {
     const cleanup = async (p?: Page) => {
       if (!p) return;
-      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
+      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
     };
     await Promise.all([cleanup(pageAdam), cleanup(pageEve), cleanup(pageBob), cleanup(pageAlice)]);
     await Promise.all([
@@ -316,8 +316,8 @@ test.describe('Dealmaker: chatbot auto-matches strangers who broadcast compatibl
         expect(partners.filter((id) => otherBuyerIds.includes(id)), 'a buyer matched another buyer').toEqual([]);
       }
     } finally {
-      await buyer1.page.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
-      await buyer2.page.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
+      await buyer1.page.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
+      await buyer2.page.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
       await buyer1.context.close().catch(() => {});
       await buyer2.context.close().catch(() => {});
       await clearGunForStage4Spec();

@@ -84,8 +84,8 @@ test.describe('Login — two users headcount', () => {
     await expect(activeHeadcount(page)).toContainText('1 nearby', { timeout: 20000 });
     await expect(activeHeadcount(page2)).toContainText('1 nearby', { timeout: 20000 });
 
-    await page.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
-    await page2.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
+    await page.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
+    await page2.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
     await page.close();
     await page2.close();
     await context.close();

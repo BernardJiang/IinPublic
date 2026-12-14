@@ -189,7 +189,7 @@ test.describe('Built-in question ASK_USER fallback to the human inbox (§BB)', (
 
   test.afterEach(async () => {
     for (const page of [pageAlice, pageBob]) {
-      await page?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {});
+      await page?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {});
     }
     await Promise.all([contextAlice?.close?.().catch(() => {}), contextBob?.close?.().catch(() => {})]);
     await Promise.all([browserAlice?.close().catch(() => {}), browserBob?.close().catch(() => {})]);

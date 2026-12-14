@@ -121,7 +121,7 @@ test.describe('TechSupport FAQ: a re-asked known question is a hit, not a re-ans
     await expect(inboxItem).toHaveCount(0, { timeout: 15_000 });
     await expect(userPage.locator('#conversation-messages')).toContainText(answer, { timeout: 20_000 });
 
-    await techSupportPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
+    await techSupportPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
     await techSupportPage.close();
     await techSupportContext.close();
 
@@ -197,7 +197,7 @@ test.describe('TechSupport FAQ: a re-asked known question is a hit, not a re-ans
     expect(localFaqState.entries.length).toBeLessThanOrEqual(1);
     expect(graphAfterReask[`techsupport-inbox/${questionKey}`]?.status).toBe('answered');
 
-    await userPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
+    await userPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
     await userPage.close();
     await userContext.close();
   });

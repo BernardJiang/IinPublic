@@ -262,7 +262,7 @@ test.describe('X8: same-device link (app <-> browser)', () => {
       await expect(appPageRetry.locator('[data-testid="enter-link-code-error"]')).toContainText('already linked');
       await appPageRetry.close().catch(() => {});
     } finally {
-      await browserSide.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {});
+      await browserSide.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {});
       await browserSide.context.close().catch(() => {});
       await appContext.close().catch(() => {});
     }

@@ -81,7 +81,7 @@ test.describe('Ledger + message checkpoint pruning end to end', () => {
     const cleanup = async (p?: Page) => {
       if (!p) return;
       try {
-        await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
+        await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
       } catch { /* best effort */ }
     };
     await cleanup(pageTom);

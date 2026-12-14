@@ -92,7 +92,7 @@ test.describe('FR-FIN-1: once-per-day pre-send and post-match safety toasts', ()
     const manualCleanup = async (page?: Page) => {
       if (!page) return;
       try {
-        await page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.());
+        await page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false }));
       } catch { /* ignore */ }
     };
     await manualCleanup(pageAlice);

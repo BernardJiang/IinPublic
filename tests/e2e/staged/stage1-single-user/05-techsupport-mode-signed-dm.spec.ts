@@ -138,8 +138,8 @@ test.describe('TechSupport-mode boot authenticates with the canonical DM key (do
     const authorPub = await readTechSupportPublishedPub();
     expect(isTrustedTechSupportDmPub(authorPub)).toBe(true);
 
-    await userPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
-    await techSupportPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
+    await userPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
+    await techSupportPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
     await userPage.close();
     await techSupportPage.close();
     await userContext.close();

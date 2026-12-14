@@ -64,7 +64,7 @@ test.describe('Reciprocal buy/sell matching with overlapping price ranges (§BB)
 
   test.afterEach(async () => {
     for (const page of [pageAdam, pageEve]) {
-      await page?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {});
+      await page?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {});
     }
     await Promise.all([contextAdam?.close?.().catch(() => {}), contextEve?.close?.().catch(() => {})]);
     await Promise.all([browserAdam?.close().catch(() => {}), browserEve?.close().catch(() => {})]);

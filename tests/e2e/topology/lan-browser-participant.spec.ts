@@ -193,7 +193,7 @@ test.describe('LAN browser development topology', () => {
   });
 
   test.afterAll(async () => {
-    await Promise.allSettled(users.map((user) => user.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.())));
+    await Promise.allSettled(users.map((user) => user.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false }))));
     await Promise.allSettled(users.map((user) => user.context.close()));
     await localBrowser?.close().catch(() => {});
     await lanBrowser?.close().catch(() => {});

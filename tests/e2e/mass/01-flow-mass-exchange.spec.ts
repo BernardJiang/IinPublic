@@ -85,7 +85,7 @@ test.describe('M1 real flow mass exchange', () => {
       }, created.talkId);
       expect(matchRateActual).toBeCloseTo(expectedMatchCount / GOLDEN.length, 4);
     } finally {
-      await Promise.all(pages.map((page) => page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {})));
+      await Promise.all(pages.map((page) => page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {})));
       await Promise.all(contexts.map((context) => context.close().catch(() => {})));
       await Promise.all(browsers.map((browser) => browser.close().catch(() => {})));
       await clearGunForStage1Spec();

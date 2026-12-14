@@ -46,9 +46,9 @@ export async function disposeE2eSessionList(sessions: { page: Page; context: Bro
   for (const s of copy) {
     try {
       await s.page.evaluate(() =>
-        (window as unknown as { __iinpublic_app?: { getApp: () => { manualCleanup?: () => void } } }).__iinpublic_app
+        (window as unknown as { __iinpublic_app?: { getApp: () => { manualCleanup?: (options?: { settle?: boolean }) => void } } }).__iinpublic_app
           ?.getApp?.()
-          ?.manualCleanup?.(),
+          ?.manualCleanup?.({ settle: false }),
       );
     } catch {
       /* ignore */

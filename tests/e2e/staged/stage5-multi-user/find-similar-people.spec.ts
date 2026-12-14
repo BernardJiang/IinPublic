@@ -142,7 +142,7 @@ test.describe('Find similar people', () => {
     await Promise.all(
       pages.map((p) =>
         p
-          .evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.())
+          .evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false }))
           .catch(() => {}),
       ),
     );

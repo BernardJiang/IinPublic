@@ -79,7 +79,7 @@ test.describe('Super user: 20 talks completed by Tom', () => {
       try {
         await page.evaluate(() => {
           const webApp = (window as any).__iinpublic_app;
-          if (webApp?.getApp) webApp.getApp().manualCleanup();
+          if (webApp?.getApp) webApp.getApp().manualCleanup({ settle: false });
         });
       } catch {
         // ignore

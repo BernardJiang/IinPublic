@@ -95,8 +95,8 @@ test.describe('Compact talk rows (M2) — IN row 2-line collapse + popup details
       await row.locator('.view-talk-btn').click();
       await expect(pageJerry.locator('#talk-response-modal')).toBeVisible({ timeout: 10_000 });
     } finally {
-      await pageTom.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
-      await pageJerry.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
+      await pageTom.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
+      await pageJerry.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
       await tom.context.close().catch(() => {});
       await jerry.context.close().catch(() => {});
     }

@@ -107,7 +107,7 @@ test.describe('TechSupport FAQ: a different user gets the same question auto-ans
     await expect(tomPage.locator('#conversation-messages')).toContainText(answer, { timeout: 20_000 });
 
     // TechSupport is done for this test — closed before Jerry ever appears.
-    await techSupportPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
+    await techSupportPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
     await techSupportPage.close();
     await techSupportContext.close();
     techSupportPage = undefined;

@@ -97,7 +97,7 @@ test.describe('Native app: Android user + desktop TechSupport operator conversat
     if (androidUser) await clearAndroidE2ETestProjections(androidUser);
     await closeAndroidUser(androidUser);
     androidUser = undefined;
-    await techSupportPage?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {});
+    await techSupportPage?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {});
     await techSupportContext?.close().catch(() => {});
     await desktopBrowser?.close().catch(() => {});
     techSupportPage = undefined;

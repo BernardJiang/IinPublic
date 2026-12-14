@@ -98,8 +98,8 @@ test.describe('Peer-detail exchanged-talk history is clickable (O)', () => {
       }, jerryId);
       expect(conversationExistsAfter).toBe(true);
     } finally {
-      await pageTom.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
-      await pageJerry.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
+      await pageTom.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
+      await pageJerry.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
       await tom.context.close().catch(() => {});
       await jerry.context.close().catch(() => {});
     }

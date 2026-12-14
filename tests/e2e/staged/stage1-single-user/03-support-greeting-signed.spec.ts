@@ -149,7 +149,7 @@ test.describe('TechSupport — signed greeting renders once and verifies (docs/T
     expect(reloginRecords[0].greetingSignature).toBe(record.greetingSignature);
     expect(await verifyStoredGreeting(reloginRecords[0])).not.toBeNull();
 
-    await page.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
+    await page.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
     await page.close();
     await context.close();
   });

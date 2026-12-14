@@ -92,7 +92,7 @@ test.describe('Dating template: multi-gender preference matching (§DD)', () => 
 
   test.afterEach(async () => {
     for (const page of [pageAdam, pageOther]) {
-      await page?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {});
+      await page?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {});
     }
     await Promise.all([contextAdam?.close?.().catch(() => {}), contextOther?.close?.().catch(() => {})]);
     await Promise.all([browserAdam?.close().catch(() => {}), browserOther?.close().catch(() => {})]);

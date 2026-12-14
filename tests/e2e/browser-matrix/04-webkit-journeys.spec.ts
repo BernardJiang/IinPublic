@@ -49,7 +49,7 @@ test.describe('WebKit through the UI: first start, Talk, match and chat', () => 
 
   test.afterEach(async () => {
     await Promise.all(pages.splice(0).map((page) =>
-      page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {})));
+      page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {})));
     await Promise.all(browsers.splice(0).map((browser) => browser.close().catch(() => {})));
     await clearGunForStage2Spec();
   });

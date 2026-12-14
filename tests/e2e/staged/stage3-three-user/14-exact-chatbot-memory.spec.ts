@@ -263,7 +263,7 @@ test.describe('Talks matching — contextual chatbot Q/A memory', () => {
 
   test.beforeEach(async () => {
     for (const page of [pageAdam, pageAlice]) {
-      await page?.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
+      await page?.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
       await page?.close().catch(() => {});
     }
     await contextAdam?.close().catch(() => {});
@@ -279,7 +279,7 @@ test.describe('Talks matching — contextual chatbot Q/A memory', () => {
 
   test.afterAll(async () => {
     for (const page of [pageAdam, pageAlice]) {
-      await page?.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
+      await page?.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
       await page?.close().catch(() => {});
     }
     await contextAdam?.close().catch(() => {});

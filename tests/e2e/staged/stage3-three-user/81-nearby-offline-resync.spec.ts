@@ -31,7 +31,7 @@ test.describe('Three people nearby: concurrent Talks, one offline, catch-up on r
   test.afterAll(async () => {
     await Promise.all(contexts.map((context) => context.setOffline(false).catch(() => {})));
     await Promise.all(pages.map((page) =>
-      page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {})));
+      page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {})));
     await Promise.all(contexts.map((context) => context.close().catch(() => {})));
     await Promise.all(browsers.map((browser) => browser.close().catch(() => {})));
     await clearGunForStage3Spec();

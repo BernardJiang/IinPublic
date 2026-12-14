@@ -158,7 +158,7 @@ test.describe('Asymmetric exact match (buyer wants "any iPhone") + IPFS photo au
 
   test.afterEach(async () => {
     for (const page of [pageEve, pageAdam]) {
-      await page?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {});
+      await page?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {});
     }
     await Promise.all([contextEve?.close?.().catch(() => {}), contextAdam?.close?.().catch(() => {})]);
     await Promise.all([browserEve?.close().catch(() => {}), browserAdam?.close().catch(() => {})]);

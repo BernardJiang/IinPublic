@@ -47,7 +47,7 @@ test.describe('Contacts: stranger default label → save relationship → sort (
 
   test.afterAll(async () => {
     for (const p of [pageTom, pageJerry]) {
-      await p?.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup?.()).catch(() => {});
+      await p?.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup?.({ settle: false })).catch(() => {});
     }
     await pageTom?.close();
     await pageJerry?.close();

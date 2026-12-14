@@ -96,10 +96,10 @@ test.describe('Broadcast — chatroom boundary matching', () => {
       await expect(pageJerry.locator('#status-bar-text')).toContainText(/match/i, { timeout: 30_000 });
     } finally {
       await pageTom
-        .evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.())
+        .evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false }))
         .catch(() => {});
       await pageJerry
-        .evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.())
+        .evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false }))
         .catch(() => {});
       await tom.context?.close().catch(() => {});
       await jerry.context?.close().catch(() => {});

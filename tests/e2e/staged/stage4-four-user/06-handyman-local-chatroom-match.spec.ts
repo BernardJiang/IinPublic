@@ -237,7 +237,7 @@ test.describe('Handyman ↔ customer matching in a local chatroom with detailed 
   test.afterAll(async () => {
     const cleanup = async (p?: Page) => {
       if (!p) return;
-      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
+      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
     };
     await Promise.all([cleanup(pageAdam), cleanup(pageEve), cleanup(pageBob), cleanup(pageAlice)]);
     await Promise.all([

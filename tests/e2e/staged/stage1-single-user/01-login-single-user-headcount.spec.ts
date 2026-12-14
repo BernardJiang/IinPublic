@@ -108,7 +108,7 @@ test.describe('Login — single user headcount', () => {
     );
     await page.screenshot({ path: path.join(screenshotDir, '02-re-login.png'), fullPage: true });
 
-    await page.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
+    await page.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
     await page.close();
     await context.close();
   });

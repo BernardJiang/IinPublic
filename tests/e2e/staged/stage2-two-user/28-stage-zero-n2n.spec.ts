@@ -266,7 +266,7 @@ test.describe('Stage zero N2N smoke', () => {
     await afterLoad();
     await expect.poll(currentRoom, { timeout: 45_000 }).toBe(homeRoomId);
 
-    await page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {});
+    await page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {});
     await context.close();
   });
 });

@@ -183,7 +183,7 @@ test.describe('Contacts tab recency sort with two independent matches sharing a 
     const cleanup = async (p?: Page) => {
       if (!p) return;
       try {
-        await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
+        await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
       } catch {
         /* ignore */
       }

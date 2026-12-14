@@ -82,7 +82,7 @@ test.describe('OPEN-33 Android update-reminder banner (real-browser DOM lifecycl
   });
 
   test.afterEach(async () => {
-    await page?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {});
+    await page?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {});
     await context?.close().catch(() => {});
   });
 

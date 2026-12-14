@@ -117,7 +117,7 @@ test.describe('GUI responsiveness: click sweep with the hub stalled', () => {
 
   test.afterAll(async () => {
     await fault?.clear().catch(() => undefined);
-    await page?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {});
+    await page?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {});
     await context?.close().catch(() => {});
     await clearGunForStage1Spec();
     const { unexpected, known, nowFixed } = judge(reports);

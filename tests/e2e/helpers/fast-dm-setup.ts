@@ -223,7 +223,7 @@ export async function teardownFastDmPair(pair: Partial<FastDmPair>): Promise<voi
   const cleanup = async (p?: Page) => {
     if (!p) return;
     try {
-      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
+      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
     } catch {
       /* ignore */
     }

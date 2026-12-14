@@ -390,9 +390,9 @@ test.describe('M5 full-layout screenshot tour', () => {
       fs.writeFileSync(path.join(SCREENSHOT_DIR, 'manifest.json'), JSON.stringify(manifest, null, 2));
       console.log(`[tour] captured ${manifest.length} screenshots -> ${SCREENSHOT_DIR}`);
     } finally {
-      await senderPage?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {});
+      await senderPage?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {});
       await senderContext?.close().catch(() => {});
-      await page?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {});
+      await page?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {});
       await context?.close().catch(() => {});
       await browser.close().catch(() => {});
       await clearGunForStage1Spec();

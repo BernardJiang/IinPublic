@@ -155,7 +155,7 @@ export async function closeUsers(...users: Array<JourneyUser | undefined>): Prom
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
-        user.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {}),
+        user.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {}),
         new Promise<void>((resolve) => { timer = setTimeout(resolve, 5_000); }),
       ]);
     } finally {

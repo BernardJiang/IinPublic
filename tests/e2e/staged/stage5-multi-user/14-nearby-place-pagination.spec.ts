@@ -279,7 +279,7 @@ test.describe('20-user San Diego/Los Angeles Nearby and Place pagination demo', 
 
   test.afterAll(async () => {
     await Promise.all(pages.map((page) =>
-      page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {})));
+      page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {})));
     await Promise.all(contexts.map((context) => context.close().catch(() => {})));
     await Promise.all(browsers.map((browser) => browser.close().catch(() => {})));
     await clearGunForStage5Spec();

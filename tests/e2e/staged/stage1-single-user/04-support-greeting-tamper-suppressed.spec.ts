@@ -124,7 +124,7 @@ test.describe('TechSupport — tampered greeting suppressed, never rendered (doc
     const notificationCountAfter = await page.locator('.notification').count();
     expect(notificationCountAfter).toBeLessThanOrEqual(notificationCountBefore);
 
-    await page.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
+    await page.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
     await page.close();
     await context.close();
   });

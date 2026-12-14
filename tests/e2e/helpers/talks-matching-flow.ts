@@ -873,7 +873,7 @@ export async function resetTalksMatchingSession(
   const closePage = async (p?: Page) => {
     if (!p) return;
     try {
-      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
+      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
     } catch {}
     await p.close().catch(() => {});
   };
@@ -893,7 +893,7 @@ export async function finalCleanupPages(
   const cleanup = async (p?: Page) => {
     if (!p) return;
     try {
-      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
+      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
     } catch {}
   };
   await cleanup(pages.tom);

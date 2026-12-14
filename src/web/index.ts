@@ -36,8 +36,8 @@ class WebApp {
     return this.app;
   }
 
-  cleanup(): Promise<void> {
-    return this.app.manualCleanup();
+  cleanup(options?: { settle?: boolean }): Promise<void> {
+    return this.app.manualCleanup(options);
   }
 
   async initialize(): Promise<void> {

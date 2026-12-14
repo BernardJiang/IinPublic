@@ -46,7 +46,7 @@ test.describe('Route: shared builtIn root branching into per-item questions (§B
     const manualCleanup = async (page?: Page) => {
       if (!page) return;
       try {
-        await page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.());
+        await page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false }));
       } catch { /* ignore */ }
     };
     await manualCleanup(pageAlice);

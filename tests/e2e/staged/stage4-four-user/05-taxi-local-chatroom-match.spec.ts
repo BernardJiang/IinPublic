@@ -272,7 +272,7 @@ test.describe('Taxi driver ↔ passenger matching in a local chatroom (§GG)', (
   test.afterAll(async () => {
     const cleanup = async (p?: Page) => {
       if (!p) return;
-      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
+      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
     };
     await Promise.all([cleanup(pageAdam), cleanup(pageEve), cleanup(pageBob), cleanup(pageAlice)]);
     await Promise.all([
@@ -442,7 +442,7 @@ test.describe('Taxi: two drivers reach the same passenger; a confirmed deal (not
   test.afterAll(async () => {
     const cleanup = async (p?: Page) => {
       if (!p) return;
-      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
+      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
     };
     await Promise.all([cleanup(pageAdam), cleanup(pageFrank), cleanup(pageAlice)]);
     await Promise.all([
@@ -572,7 +572,7 @@ test.describe('Taxi: confirming one deal does not disable an unrelated simultane
   test.afterAll(async () => {
     const cleanup = async (p?: Page) => {
       if (!p) return;
-      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
+      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
     };
     await Promise.all([cleanup(pageAdam), cleanup(pageAlice)]);
     await Promise.all([pageAdam?.close().catch(() => {}), pageAlice?.close().catch(() => {})]);
@@ -673,7 +673,7 @@ test.describe('Taxi: chatbot auto-reply on the responder side narrows to the spe
   test.afterAll(async () => {
     const cleanup = async (p?: Page) => {
       if (!p) return;
-      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
+      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
     };
     await Promise.all([cleanup(pageAdam), cleanup(pageFrank), cleanup(pageAlice)]);
     await Promise.all([
@@ -780,7 +780,7 @@ test.describe('Taxi: simplest form — a single-question tag talk per side (§GG
   test.afterAll(async () => {
     const cleanup = async (p?: Page) => {
       if (!p) return;
-      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup()).catch(() => {});
+      await p.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});
     };
     await Promise.all([cleanup(pageDriver), cleanup(pagePassenger)]);
     await Promise.all([pageDriver?.close().catch(() => {}), pagePassenger?.close().catch(() => {})]);

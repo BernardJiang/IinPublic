@@ -1197,9 +1197,11 @@ describeWithRealTechSupportPair('per-entry FAQ routes (docs/TODO.md OPEN-31)', (
     const techSupportStore = fakeStore();
     const { app } = buildApp('test', undefined, { techSupportStore });
     for (let i = 0; i < 4; i++) {
-      await request(app)
+      const posted = await request(app)
         .post('/api/support/faq-entries')
         .send(await signFaqEntry(answer(`q${i}`, `a${i}`, `2026-09-0${i + 1}T00:00:00.000Z`), DEV_PAIR));
+      // A lost entry once showed only as a short list (test:all 2026-12-14): say which POST failed.
+      expect({ i, status: posted.status, body: posted.body }).toMatchObject({ i, status: 200 });
     }
     const listed = await request(app).get('/api/support/faq-entries?limit=2');
     expect(listed.body.entries.map((e: any) => e.answer)).toEqual(['a3', 'a2']);

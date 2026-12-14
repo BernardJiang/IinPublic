@@ -96,7 +96,7 @@ test.describe('mutual direct identity linking', () => {
       await b.page.locator('#enter-link-code-cancel').click();
 
       // B disappears before revocation, modeling a lost/offline installation.
-      await b.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {});
+      await b.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {});
       await b.page.close();
 
       // A denies local trust immediately and publishes a unilateral signed
@@ -145,8 +145,8 @@ test.describe('mutual direct identity linking', () => {
       expect(replacementPub).not.toBe(retiredPub);
     } finally {
       await Promise.all([
-        a.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {}),
-        b.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.()).catch(() => {}),
+        a.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {}),
+        b.page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {}),
       ]);
       await Promise.all([a.context.close(), b.context.close()]);
     }

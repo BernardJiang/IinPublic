@@ -129,7 +129,7 @@ test.describe('TechSupport — a brand-new question renders a signed ack (docs/T
     });
     expect(verified).not.toBeNull();
 
-    await page.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
+    await page.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
     await page.close();
     await context.close();
   });

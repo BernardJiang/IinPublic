@@ -49,7 +49,7 @@ test.describe('Talk Response: option paths', () => {
   test.afterAll(async () => {
     for (const p of [pageAlice, pageTom]) {
       try {
-        await p?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.());
+        await p?.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false }));
       } catch {
         /* ignore */
       }
