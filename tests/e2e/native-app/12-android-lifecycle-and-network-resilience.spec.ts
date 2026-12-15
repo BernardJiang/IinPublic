@@ -47,7 +47,8 @@ import { promisify } from 'util';
 import {
   bootstrapBrowserUserOnOrigin,
   bootstrapNativeWindow,
-  forceJoinGlobal,
+  enterNearbyAt,
+  nearbyListIds,
 } from './helpers/native-app';
 import {
   ANDROID_MAIN_ACTIVITY,
@@ -68,6 +69,8 @@ const HUB_GUN_PORT = Number(process.env.NATIVE_APP_E2E_GUN_PORT || '9078');
 const WEB_PORT = HUB_GUN_PORT - 8080 + 3001;
 const ANDROID_SERIAL = process.env.NATIVE_APP_ANDROID_SERIAL?.trim() || configuredAndroidDevices()[0]?.serial || '';
 const RUN = process.env.E2E_REAL_ANDROID_LIFECYCLE === '1';
+/** Phone and Chrome stand at the same spot, so each is in the other's Nearby (design §3.7). */
+const FIXED_LOCATION = { latitude: 32.7157, longitude: -117.1611, accuracy: 10 };
 
 process.env.E2E_PORT_OFFSET = String(HUB_GUN_PORT - 8080);
 
@@ -197,6 +200,22 @@ async function establishRealMatchAndOpenConversation(
   return conversationId;
 }
 
+/**
+ * Puts the phone and Chrome in Nearby at the same spot and waits until each lists the other.
+ * Nearby is each device's own list (no `global` room since node-owns-mesh, 1.0.324): a room id
+ * that is not `nearby-v3` withdraws the user's card, and the two never link.
+ */
+async function enterNearbyTogether(
+  a: import('@playwright/test').Page, aId: string,
+  b: import('@playwright/test').Page, bId: string,
+): Promise<void> {
+  const at = { ...FIXED_LOCATION, timestamp: Date.now() };
+  await Promise.all([enterNearbyAt(a, at), enterNearbyAt(b, at)]);
+  await expect.poll(async () => (await nearbyListIds(a)).includes(bId) && (await nearbyListIds(b)).includes(aId), {
+    timeout: 90_000, intervals: [1_000], message: 'phone and Chrome should list each other in Nearby',
+  }).toBe(true);
+}
+
 async function sendMessage(page: import('@playwright/test').Page, conversationId: string, senderId: string, text: string): Promise<void> {
   await page.evaluate(
     async ({ cid, sid, body }) => {
@@ -258,12 +277,11 @@ test.describe('Native app: Android real-hardware lifecycle and network resilienc
       waitForSupportGreeting: false,
       readinessTimeoutMs: 110_000,
     });
-    await forceJoinGlobal(android.window);
 
     browser = await chromium.launch({ headless: true });
     const chromiumUser = await bootstrapBrowserUserOnOrigin(browser, `http://127.0.0.1:${WEB_PORT}`, 'Resilience Chrome', 'Resilience Chrome', { waitForSupportGreeting: false });
     browserClose = chromiumUser.close;
-    await forceJoinGlobal(chromiumUser.page);
+    await enterNearbyTogether(android.window, androidId, chromiumUser.page, chromiumUser.userId);
     // Where the offline message went (direct link, mailbox, drain): the failure log needs it.
     const DELIVERY_LINE = /dm-notify|Mailbox|mailbox|Direct P2P|Message sent/;
     chromiumUser.page.on('console', (message) => {
@@ -338,12 +356,11 @@ test.describe('Native app: Android real-hardware lifecycle and network resilienc
       waitForSupportGreeting: false,
       readinessTimeoutMs: 110_000,
     });
-    await forceJoinGlobal(android.window);
 
     browser = await chromium.launch({ headless: true });
     const chromiumUser = await bootstrapBrowserUserOnOrigin(browser, `http://127.0.0.1:${WEB_PORT}`, 'Background Chrome', 'Background Chrome', { waitForSupportGreeting: false });
     browserClose = chromiumUser.close;
-    await forceJoinGlobal(chromiumUser.page);
+    await enterNearbyTogether(android.window, androidId, chromiumUser.page, chromiumUser.userId);
 
     const talkId = `resilience-bg-${Date.now()}`;
     const conversationId = await establishRealMatchAndOpenConversation(
