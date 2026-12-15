@@ -92,5 +92,57 @@
     },
     "signerKeyId": "8e9d36b195d631c47f2bb6286e553499eb52da963d9d297a3544363d778f2c62",
     "signature": "6MYh6dNaV1liySOY3iqiW3a5x7SIGsjUgGvRQW5nI7H8lNFQd44KorNpnFErZd3V0gQq1ojkb2Gy9OGHStBsWA"
+  },
+  {
+    "body": {
+      "kind": "iinpublic-protocol-manifest",
+      "formatVersion": 1,
+      "networkId": "iinpublic-production",
+      "sequence": 4,
+      "previousManifestHash": "1eec0f468e33e2f30ee6b4ca9cec30e0fbc134ac2c7a44a14433aa7a358f573c",
+      "protocolEpoch": 1,
+      "effectiveAt": "2026-12-15T02:46:00.000Z",
+      "minimumManifestEngine": 1,
+      "minimumRoomProtocol": 1,
+      "chatroomCapacity": 498,
+      "requiredCapabilities": [
+        "manifest-relay-v1",
+        "room-presence-v2",
+        "room-scoped-discovery-v1",
+        "sparse-room-mesh-v1"
+      ],
+      "optionalCapabilities": [],
+      "retirementMode": "none",
+      "nextReleaseKeys": [
+        {
+          "keyId": "6c9141ec60ac61beaa20dc20a2e9525f1537b03944b37cd2093a5411bf2eff6d",
+          "algorithm": "p256-sha256",
+          "publicKey": "osRsvSJVy1WaUtjeGLI0gxD1Gz_J1DWy6KviME0dw8g.DjYv08lBgvz2YMeUSN5LoCqP5ySWRkZyroxoKE6ie2o"
+        }
+      ],
+      "recoveryPolicy": {
+        "threshold": 1,
+        "keys": [
+          {
+            "keyId": "9fb95f13f196dec5dd8ca0c8a424823208ba8298f748f77b3b63090aa7f246f6",
+            "algorithm": "p256-sha256",
+            "publicKey": "IgR2RyMBPxKONffDvQT_EMPi2k77UEF8Nr-yzQPdvMQ.EtjJL3g78nzDa9TMQP4l2EREqRDLzEUcUzmn4V7YJ9Y"
+          }
+        ]
+      },
+      "signatureAlgorithm": "p256-sha256",
+      "extensions": {
+        "nearby-v3": {
+          "attestorKeys": [
+            {
+              "keyId": "63276944e73dbe650db73d40de1a35fb",
+              "publicKey": "kUXTHDJ94m0kfWZzyjCN3M8lj_J5IA8dFxBimgADF_M.IvKyls4cMpkvNKkV5JRoZxpmakP9ACeo4JS2LClwTU8"
+            }
+          ]
+        }
+      }
+    },
+    "signerKeyId": "8488a89b81aa1d7256da9dcc4ea53340aa8f7f03a4cf2a14ef367a0c36ed6edf",
+    "signature": "fwcy1Qy61kkTCeKQrwJutJODRkSwynz1IpiuRFOUUk9NdpP6kZfBtoGmOgxxyQ4NjFS_WxMwJk4zL5RS-ROMYg"
   }
 ]
