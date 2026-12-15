@@ -498,9 +498,11 @@ describe('PeerMeshService', () => {
 
     await alice.joinRoom('global', members);
     await bob.joinRoom('global', members);
+    // Signature checks on a slow phone's embedded Node, beside 3 other phones' runs, took over
+    // 2 s once (C10, 1.0.378 sweep).
     await waitUntil(() => aliceController.summary().sequence === 3
       && alice.getDiagnostics().manifestReadyNeighborCount === 1
-      && bob.getDiagnostics().manifestReadyNeighborCount === 1);
+      && bob.getDiagnostics().manifestReadyNeighborCount === 1, 10_000);
 
     expect(aliceController.publicArchive()).toEqual([m2, m3]);
     // Each learns the other's encryption key from the signed summary, with no hub to ask
