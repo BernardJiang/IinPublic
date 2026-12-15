@@ -13,7 +13,7 @@
  *
  * Two scenarios, proving the discrimination actually works both ways, not just that SOME match
  * forms:
- * 1. Adam's talk (template default: accepts men/women/non-binary people) receives Eve, who
+ * 1. Adam's talk ("men", accepts all 3 template branches: men/women/non-binary people) receives Eve, who
  *    edits her own counterpart talk to declare herself "women" — matches, via the "women"
  *    branch specifically (the "men"/"non-binary people" branches correctly fail to auto-answer
  *    for her, per the chatbot's existing PREFERENCE_CONFLICT gate — this is what proves it's
@@ -50,6 +50,18 @@ async function setGenderContract(page: Page, myGender: string, interestedInGende
   for (const [qid, aid] of [['q_1', 'a_1_match'], ['q_2', 'a_2_match'], ['q_3', 'a_3_match']]) {
     await page.locator(`.route-question-text[data-qid="${qid}"]`).fill(myGender);
     await page.locator(`.route-answer-text[data-qid="${qid}"][data-aid="${aid}"]`).fill(interestedInGender);
+  }
+}
+
+/** The author's own facts, which the template leaves blank (owner 2026-12-14): their age, the
+ *  partner age range, and the "I am" word on each gender branch still in the Talk. */
+async function fillOwnFacts(page: Page, myGender: string, age: number): Promise<void> {
+  await page.locator('.route-builtin-agerange-age[data-qid="q_0"]').fill(String(age));
+  await page.locator('.route-builtin-agerange-min[data-qid="q_0"]').fill('21');
+  await page.locator('.route-builtin-agerange-max[data-qid="q_0"]').fill('45');
+  for (const qid of ['q_1', 'q_2', 'q_3']) {
+    const question = page.locator(`.route-question-text[data-qid="${qid}"]`);
+    if (await question.count()) await question.fill(myGender);
   }
 }
 
@@ -99,7 +111,7 @@ test.describe('Dating template: multi-gender preference matching (§DD)', () => 
     await clearGunForStage2Spec();
   });
 
-  test('Eve, declared "women", matches Adam\'s default talk (accepts men/women/non-binary people) — zero manual clicks', async () => {
+  test('Eve, declared "women", matches Adam\'s talk (accepts men/women/non-binary people) — zero manual clicks', async () => {
     test.setTimeout(120_000);
     const adam = await bootstrapUser(browserAdam, 'Adam', 'AdamDatingMulti');
     contextAdam = adam.context;
@@ -108,16 +120,22 @@ test.describe('Dating template: multi-gender preference matching (§DD)', () => 
     contextOther = eve.context;
     pageOther = eve.page;
 
-    // Adam: template as-is.
+    // Adam: the template with his own facts filled in. As picked, it cannot be saved: the author's
+    // own values are blanks without a default.
     await pickDatingTemplate(pageAdam);
     await pageAdam.locator('#talk-send-to-chatroom').setChecked(false);
-    await expect(pageAdam.locator('#talk-validation-errors')).not.toBeVisible();
+    await pageAdam.click('#talk-submit-btn');
+    await expect(pageAdam.locator('#talk-validation-errors')).toBeVisible();
+    await expect(pageAdam.locator('#talk-editor-modal')).toBeVisible();
+    await fillOwnFacts(pageAdam, 'men', 30);
+    // The refused Save's message stays until the next Save, which now goes through.
     await submitTalkEditorAndWaitForOut(pageAdam, 'Dating');
 
     // Eve: her own reciprocal counterpart talk declares `women -> men`, the inverse of Adam's
     // matching q_2 branch (`men -> women`). Never broadcasts; it exists purely to seed Eve's
     // exact contextual chatbot memory, same counterpart-talk pattern used by buy/sell tests.
     await pickDatingTemplate(pageOther);
+    await fillOwnFacts(pageOther, 'women', 28);
     await setGenderContract(pageOther, 'women', 'men');
     await pageOther.locator('#talk-send-to-chatroom').setChecked(false);
     await expect(pageOther.locator('#talk-validation-errors')).not.toBeVisible();
@@ -156,12 +174,14 @@ test.describe('Dating template: multi-gender preference matching (§DD)', () => 
     // affordance every other route-editor spec uses (`.route-remove-question-btn`).
     await pickDatingTemplate(pageAdam);
     await pageAdam.locator('.route-remove-question-btn[data-qid="q_1"]').click();
+    await fillOwnFacts(pageAdam, 'men', 30);
     await pageAdam.locator('#talk-send-to-chatroom').setChecked(false);
     await expect(pageAdam.locator('#talk-validation-errors')).not.toBeVisible();
     await submitTalkEditorAndWaitForOut(pageAdam, 'Dating');
 
-    // Chris: a man — template as-is (default "myGender" is "men").
+    // Chris: a man, who accepts every gender the template lists.
     await pickDatingTemplate(pageOther);
+    await fillOwnFacts(pageOther, 'men', 32);
     await pageOther.locator('#talk-send-to-chatroom').setChecked(false);
     await expect(pageOther.locator('#talk-validation-errors')).not.toBeVisible();
     await submitTalkEditorAndWaitForOut(pageOther, 'Dating');

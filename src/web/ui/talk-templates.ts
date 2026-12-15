@@ -197,7 +197,7 @@ type RouteQuestionSpec = {
   /** A built-in comparator leaf (e.g. Dating's ageRange, Buy/Sell's price range) — `answers`
    * stays empty; TalkAutofix synthesizes the Compatible/Not-compatible pair. */
   builtIn?:
-    | { kind: 'ageRange'; ageRange: { age: number; acceptableRange: { min: number; max: number } } }
+    | { kind: 'ageRange'; ageRange?: { age: number; acceptableRange: { min: number; max: number } } }
     | { kind: 'priceRange'; priceRange: { min: number; max: number } };
   answers: RouteAnswerSpec[];
 };
@@ -474,9 +474,9 @@ function buildTutorTemplate(locale: UiLanguage = 'en'): any {
  *    men"/"...women"/"...non-binary people") doubles as the SHARED, predictable topic label two
  *    independently-authored talks both need to ask about for chatbot auto-matching to find each
  *    other at all — the exact same role "What model?"/"What price range?" plays in Buy/Sell.
- *    The 3 branches' OWN `myGender` text is deliberately left identical across all 3 (plain
- *    "men", not disambiguated) — `checkIfMatch`'s veto needs it to equal EXACTLY the literal
- *    word an author's own counterpart talk declares (see `myGender`'s own note below), so
+ *    The 3 branches' OWN "I am" text is the same author word in all 3 (e.g. plain "men", not
+ *    disambiguated) — `checkIfMatch`'s veto needs it to equal EXACTLY the literal word an
+ *    author's own counterpart talk declares (see the note on the author's own facts below), so
  *    nothing may be appended to it. 3 identical short question texts in one talk used to trip
  *    the mesh delivery intake filter's grammar/spam heuristic before matching ever ran
  *    (`intakeFilterRejectReasons`/`intake_grammar`, talk-intake-filters.ts) — fixed at the
@@ -498,15 +498,14 @@ function buildTutorTemplate(locale: UiLanguage = 'en'): any {
  * editor's own `.route-builtin-kind` selects, regardless of what the editor UI does or doesn't
  * otherwise enforce).
  *
- * `myGender` defaults to "men" for all 3 branches — deliberately drawn from the SAME 3-word
- * vocabulary ("men"/"women"/"non-binary people") the `acceptedGender` side uses, not a
- * different word like "male": a responder's own counterpart talk must declare `myGender` using
- * literally the word this or any other author's talk accepts (`checkIfMatch`'s veto is exact-text
- * — see `92`'s buy/sell precedent needing "buy"/"sell" on both sides, not synonyms), so keeping
- * both roles in one shared vocabulary is what makes swapping the default an obvious, correct
- * edit rather than a subtle trap. The author is expected to edit it when the default doesn't
- * apply — same as every other template's placeholder text (e.g. Buy/Sell's item names) is
- * expected to be customized, not used verbatim by everyone.
+ * The author's own facts are template parameters with no default (owner 2026-12-14): "I am"
+ * (`myGender`, each branch's question text) and the age range (my age, the partner range) start
+ * blank, and the editor will not save until they are filled in. Like a C++ template, nothing
+ * exists until the author instantiates it, and the saved Talk is an ordinary Talk: every value in
+ * it is the author's own choice, so the chatbot may reuse the author's answers on it. The words
+ * to use are the shared vocabulary of the accepted side ("men"/"women"/"non-binary people"):
+ * `checkIfMatch`'s veto is exact-text, so a responder's own Talk must declare literally the word
+ * another author accepts.
  */
 function buildDatingTemplate(locale: UiLanguage = 'en'): any {
   const zh = language(locale) === 'zh';
@@ -515,12 +514,12 @@ function buildDatingTemplate(locale: UiLanguage = 'en'): any {
     confirmId: string,
     answerId: string,
     confirmAnswerId: string,
-    myGender: string,
     acceptedGender: string,
   ): any[] => [
     {
       id,
-      text: myGender,
+      // "I am": the author's own word, never a default.
+      text: '',
       contextPath: [{ questionId: 'q_0', answerId: 'q_0_compatible' }],
       reciprocalTagContext: true,
       answers: [{ id: answerId, text: acceptedGender, nextQuestionId: confirmId }],
@@ -546,7 +545,8 @@ function buildDatingTemplate(locale: UiLanguage = 'en'): any {
         id: 'q_0',
         text: zh ? '年龄范围' : 'Age range',
         contextPath: [],
-        builtIn: { kind: 'ageRange', ageRange: { age: 28, acceptableRange: { min: 21, max: 45 } } },
+        // My age and the partner range: the author's own values, entered before saving.
+        builtIn: { kind: 'ageRange' },
         answers: [
           {
             id: 'q_0_compatible',
@@ -558,9 +558,9 @@ function buildDatingTemplate(locale: UiLanguage = 'en'): any {
           { id: 'q_0_incompatible', text: zh ? '不符合' : 'Not compatible', isIgnore: true, isTerminal: true },
         ],
       },
-      ...genderBranch('q_1', 'q_1c', 'a_1_match', 'a_1c_match', zh ? '男性' : 'men', zh ? '男性' : 'men'),
-      ...genderBranch('q_2', 'q_2c', 'a_2_match', 'a_2c_match', zh ? '男性' : 'men', zh ? '女性' : 'women'),
-      ...genderBranch('q_3', 'q_3c', 'a_3_match', 'a_3c_match', zh ? '男性' : 'men', zh ? '非二元性别者' : 'non-binary people'),
+      ...genderBranch('q_1', 'q_1c', 'a_1_match', 'a_1c_match', zh ? '男性' : 'men'),
+      ...genderBranch('q_2', 'q_2c', 'a_2_match', 'a_2c_match', zh ? '女性' : 'women'),
+      ...genderBranch('q_3', 'q_3c', 'a_3_match', 'a_3c_match', zh ? '非二元性别者' : 'non-binary people'),
     ],
   };
 }

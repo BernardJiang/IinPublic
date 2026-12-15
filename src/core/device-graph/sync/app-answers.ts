@@ -75,7 +75,7 @@ const isTyped = (answer: AppAnswerInput) => answer.typedValue !== undefined || S
  * own values are, so the questions after it are in the same situations as when I answer someone's
  * Talk asking it. Someone else's Talk's built-in values are compared each time, not answered.
  */
-function stepsOf(answers: AppAnswerInput[], structure: TalkStructure, perspective: Perspective, starterManual = false): AnswerStep[] {
+function stepsOf(answers: AppAnswerInput[], structure: TalkStructure, perspective: Perspective): AnswerStep[] {
   const steps: AnswerStep[] = [];
   for (const answer of answers) {
     const questionId = String(answer.questionId);
@@ -86,16 +86,14 @@ function stepsOf(answers: AppAnswerInput[], structure: TalkStructure, perspectiv
       // The app's value, not the graph Talk's: an edit's new version may not be written yet.
       const typed = builtInValues((answer.typedValue as BuiltInQuestionSpec | undefined) ?? question.builtIn);
       if (!typed) continue;
-      steps.push({ questionId, answerIds: [compatible.id], typed, reuse: starterManual ? 'once' : 'auto', ...(starterManual ? { isolated: true } : {}) });
+      steps.push({ questionId, answerIds: [compatible.id], typed, reuse: 'auto' });
       continue;
     }
-    const isolate = starterManual && (perspective === 'author' || !['auto', 'whenever', 'permanent'].includes(String(answer.mode ?? '')));
-    const reuse = isolate ? 'once' : perspective === 'author' ? 'auto' : reuseOf(answer.mode);
+    const reuse = perspective === 'author' ? 'auto' : reuseOf(answer.mode);
     const step = steps.find((s) => s.questionId === questionId);
     if (step) {
       step.answerIds!.push(String(answer.answerId));
-      if (isolate) { step.reuse = 'once'; step.isolated = true; }
-    } else steps.push({ questionId, answerIds: [String(answer.answerId)], reuse, ...(isolate ? { isolated: true } : {}) });
+    } else steps.push({ questionId, answerIds: [String(answer.answerId)], reuse });
   }
   // My own Talk's declarations are in the Talk's order (the app lists built-in values last).
   if (perspective === 'author') {
@@ -150,7 +148,7 @@ export function createAppAnswers(options: {
     const body = await options.localTalk?.(appTalkId).catch(() => undefined);
     if (!body || !Array.isArray(body.questions)) return undefined;
     try {
-      return { talkId: appTalkId, talk: { ...talkStructureOf(body), title: String(body.title ?? ''), ...(body.starterManualAnswers === true ? { starterManualAnswers: true } : {}) } as any, perspective: 'responder', local: true };
+      return { talkId: appTalkId, talk: { ...talkStructureOf(body), title: String(body.title ?? '') } as any, perspective: 'responder', local: true };
     } catch {
       return undefined;
     }
@@ -191,7 +189,6 @@ export function createAppAnswers(options: {
     const others = new Set(authors.filter((author) => author !== base.author));
     if (!others.size) return out;
     const key = talkStructureKey(talkStructureOf(base.talk));
-    const isStarter = (talk: any) => talk.starterManualAnswers === true || talk.meta?.starterManualAnswers === true;
     // Read in chunks side by side, matched in list order as before: one read after another this
     // walked every arrival for each starter-tag answer, 27 s a call on a phone (2026-11-21).
     const incoming = (await graph.arrivals.incoming()).filter((talkId) => talkId !== base.talkId);
@@ -201,7 +198,7 @@ export function createAppAnswers(options: {
       chunk.forEach((talkId, index) => {
         const talk = talks[index];
         const author = talk?.senders.find((sender) => others.has(sender));
-        if (!talk || !author || isStarter(talk) !== isStarter(base.talk) || talkStructureKey(talkStructureOf(talk)) !== key) return;
+        if (!talk || !author || talkStructureKey(talkStructureOf(talk)) !== key) return;
         others.delete(author);
         out.push({ talkId, talk: talk as any, perspective: 'responder', author });
       });
@@ -222,8 +219,7 @@ export function createAppAnswers(options: {
 
   /** Write these answers unless they are already my latest answer event; returns its id. */
   async function write(target: Target, answers: AppAnswerInput[], mode: 'manual' | 'chatbot'): Promise<{ eventId: string; sent: boolean }> {
-    const starterManual = target.talk.starterManualAnswers === true || target.talk.meta?.starterManualAnswers === true;
-    const steps = stepsOf(answers, target.talk, target.perspective, starterManual);
+    const steps = stepsOf(answers, target.talk, target.perspective);
     if (!steps.length) return { eventId: '', sent: false };
     const sig = signatureOf(steps, mode);
     const known = await store.get(appAnswerSoul(prefix, target.talkId));

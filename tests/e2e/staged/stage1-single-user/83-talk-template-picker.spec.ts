@@ -179,9 +179,10 @@ test.describe('Talk template picker', () => {
     await expect(page.locator('.route-node-advanced[data-qid="q_0"]')).toHaveJSProperty('open', true);
     await expect(page.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('Age range');
     await expect(page.locator('.route-builtin-kind[data-qid="q_0"]')).toHaveValue('ageRange');
-    await expect(page.locator('.route-builtin-agerange-age[data-qid="q_0"]')).toHaveValue('28');
-    await expect(page.locator('.route-builtin-agerange-min[data-qid="q_0"]')).toHaveValue('21');
-    await expect(page.locator('.route-builtin-agerange-max[data-qid="q_0"]')).toHaveValue('45');
+    // The author's own facts have no default (owner 2026-12-14): age, range and "I am" start blank.
+    await expect(page.locator('.route-builtin-agerange-age[data-qid="q_0"]')).toHaveValue('');
+    await expect(page.locator('.route-builtin-agerange-min[data-qid="q_0"]')).toHaveValue('');
+    await expect(page.locator('.route-builtin-agerange-max[data-qid="q_0"]')).toHaveValue('');
     await expect(page.locator('#talk-is-adult')).toBeChecked();
     await expect(page.locator('#talk-is-adult')).toBeDisabled();
     // The age root's Compatible outcome fans out (parallel, threshold 1 — any ONE accepted
@@ -189,16 +190,16 @@ test.describe('Talk template picker', () => {
     // followed by a trivial confirmation leaf (needed for the responder-tag veto to have
     // something to run against — a bare Pair-tag leaf has nothing after it for the existing
     // mid-tree veto mechanism to gate, see talk-templates.ts's own doc comment).
-    await expect(page.locator('.route-question-text[data-qid="q_1"]')).toHaveValue('men');
+    await expect(page.locator('.route-question-text[data-qid="q_1"]')).toHaveValue('');
     await expect(page.locator('.route-question-reciprocal-tag[data-qid="q_1"]')).toBeChecked();
     await expect(page.locator('.route-answer-text[data-qid="q_1"][data-aid="a_1_match"]')).toHaveValue('men');
     await expect(page.locator('.route-question-text[data-qid="q_1c"]')).toHaveValue('Confirm: interested in men');
     await expect(page.locator('.route-answer-text[data-qid="q_1c"][data-aid="a_1c_match"]')).toHaveValue('Yes');
-    await expect(page.locator('.route-question-text[data-qid="q_2"]')).toHaveValue('men');
+    await expect(page.locator('.route-question-text[data-qid="q_2"]')).toHaveValue('');
     await expect(page.locator('.route-question-reciprocal-tag[data-qid="q_2"]')).toBeChecked();
     await expect(page.locator('.route-answer-text[data-qid="q_2"][data-aid="a_2_match"]')).toHaveValue('women');
     await expect(page.locator('.route-question-text[data-qid="q_2c"]')).toHaveValue('Confirm: interested in women');
-    await expect(page.locator('.route-question-text[data-qid="q_3"]')).toHaveValue('men');
+    await expect(page.locator('.route-question-text[data-qid="q_3"]')).toHaveValue('');
     await expect(page.locator('.route-question-reciprocal-tag[data-qid="q_3"]')).toBeChecked();
     await expect(page.locator('.route-answer-text[data-qid="q_3"][data-aid="a_3_match"]')).toHaveValue('non-binary people');
     await expect(page.locator('.route-question-text[data-qid="q_3c"]')).toHaveValue('Confirm: interested in non-binary people');

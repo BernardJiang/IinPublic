@@ -33,3 +33,9 @@ Pair-tag contract `women -> men`, matching Adam's `men -> women` branch under co
 tag scope; changing only one side would correctly be treated as a different context.
 `83-talk-template-picker.spec.ts` covers the template's structural prefill;
 `talk-engine.test.ts` unit-tests the fan-out veto directly.
+
+Since 2026-12-14 the template leaves the author's own facts blank (age, partner range, the "I am"
+word on each branch), like a C++ template parameter with no default: Save is refused until they are
+filled in, and the saved Talk is an ordinary Talk, so the chatbot may reuse the author's answers on
+it. Each user here fills them in (`fillOwnFacts`); Adam first tries to save the untouched template
+and sees the validation error.

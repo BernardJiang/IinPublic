@@ -179,6 +179,13 @@ export function collectRouteEditorQuestions(
         ) {
           errors.push(text('editorBuiltInPriceRangeRequired'));
         }
+      } else if (kind === 'ageRange') {
+        // My age and the partner range: a template leaves them blank for the author to fill in.
+        const value = question.builtIn.ageRange;
+        const range = value?.acceptableRange;
+        if (!value || !(value.age > 0) || !range || !(range.min > 0) || !(range.max > 0) || range.min > range.max) {
+          errors.push(text('editorBuiltInAgeRangeRequired'));
+        }
       } else if (kind === 'timeFrame') {
         const range = question.builtIn.timeFrame;
         if (
@@ -237,6 +244,8 @@ export function collectRouteEditorQuestions(
       };
     }
 
+    // A question the author left blank (a template's "I am" word) cannot be saved.
+    if (!question.text.trim()) errors.push(text('editorRouteQuestionTextRequired'));
     return {
       id: question.id,
       text: question.text.trim(),

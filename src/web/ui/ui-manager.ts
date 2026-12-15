@@ -1756,10 +1756,6 @@ export class UIManager extends EventEmitter {
   }
 
   private quickCompleteTagTalk(talk: any, checked: boolean): void {
-    if (talk?.starterManualAnswers === true) {
-      this.showTalkResponseDialog(talk, { skipAutoAnswer: true });
-      return;
-    }
     if (String(talk?.type || '').toLowerCase() !== 'tag') {
       this.showTalkResponseDialog(talk, { skipAutoAnswer: true });
       return;
@@ -2375,9 +2371,7 @@ export class UIManager extends EventEmitter {
       talk,
       canIgnore: String(talk?.authorId || '') !== String(this.currentUser?.id || ''),
       autoAnswerMode: getAutoAnswerPreferenceMode(),
-      ...(options?.skipAutoAnswer !== undefined || talk?.starterManualAnswers === true
-        ? { skipAutoAnswer: options?.skipAutoAnswer === true || talk?.starterManualAnswers === true }
-        : {}),
+      ...(options?.skipAutoAnswer !== undefined ? { skipAutoAnswer: options.skipAutoAnswer === true } : {}),
       ...(options?.isTalkSuperseded ? { isTalkSuperseded: true } : {}),
       ...(options?.senderName ? { senderName: options.senderName } : {}),
       ...(options?.targetQuestionId ? { targetQuestionId: options.targetQuestionId } : {}),
@@ -2460,7 +2454,7 @@ export class UIManager extends EventEmitter {
     _fullSessionAnswersIncludingCurrent: unknown,
     mode: 'auto' | 'manual' | 'whenever' | 'permanent' | 'suppressed' = 'auto',
   ): string {
-    if (mode === 'suppressed' && talk?.starterManualAnswers !== true) graphPassTag(talk, true);
+    if (mode === 'suppressed') graphPassTag(talk, true);
     return '';
   }
 

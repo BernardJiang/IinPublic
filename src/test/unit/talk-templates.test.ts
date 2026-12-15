@@ -78,7 +78,9 @@ describe('starter Talk catalog', () => {
       for (let i = 0; i < english.questions.length; i++) {
         const enQuestion = english.questions[i];
         const zhQuestion = chinese.questions[i];
-        expect(zhQuestion.text).not.toBe(enQuestion.text);
+        // A blank question is the author's own word (dating's "I am"): nothing to translate.
+        if (enQuestion.text) expect(zhQuestion.text).not.toBe(enQuestion.text);
+        else expect(zhQuestion.text).toBe('');
         expect(zhQuestion.contextPath).toEqual(enQuestion.contextPath);
         expect(zhQuestion.answers).toHaveLength(enQuestion.answers.length);
         for (let j = 0; j < enQuestion.answers.length; j++) {
@@ -99,8 +101,15 @@ describe('starter Talk catalog', () => {
       nextQuestionIds: ['q_1', 'q_2', 'q_3'], parallelMatchThreshold: 1,
     });
     const genderBranches = draft.questions.filter((question: any) => question.reciprocalTagContext);
-    expect(genderBranches.map((question: any) => question.text)).toEqual(['男性', '男性', '男性']);
     expect(genderBranches.map((question: any) => question.answers[0].text)).toEqual(['男性', '女性', '非二元性别者']);
-    expect(genderBranches[0].text).toBe(genderBranches[0].answers[0].text);
+  });
+
+  // Like a C++ template (owner 2026-12-14): the author's own facts have no default, so a saved
+  // dating Talk holds only values the author chose.
+  it.each(['en', 'zh'] as const)('leaves the author\'s own facts blank in the %s dating draft', (locale) => {
+    const draft = TALK_TEMPLATES.find((entry) => entry.id === 'dating')!.build(locale);
+    expect(draft.questions[0].builtIn).toEqual({ kind: 'ageRange' });
+    const genderBranches = draft.questions.filter((question: any) => question.reciprocalTagContext);
+    expect(genderBranches.map((question: any) => question.text)).toEqual(['', '', '']);
   });
 });

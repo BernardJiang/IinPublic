@@ -54,9 +54,10 @@ describe('talk response dialog answer controls', () => {
     expect(options.completeTalk).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({ mode: 'auto' })], 'match');
   });
 
-  it('defaults a starter tag to manual and requires an explicit choice to reuse the answer', () => {
+  it('answers a Talk made from a template like any other tag (owner 2026-12-14)', () => {
+    // An older Talk may still carry the retired template mark: it changes nothing.
     const flagged = {
-      id: 'starter-tag', authorId: 'sender-1', title: 'Coffee', type: 'tag', language: 'en', starterManualAnswers: true,
+      id: 'template-tag', authorId: 'sender-1', title: 'Coffee', type: 'tag', language: 'en', starterManualAnswers: true,
       questions: [{ id: 'q1', text: 'Coffee', answers: [
         { id: 'yes', text: 'Coffee', isMatch: true, isTerminal: true },
         { id: 'no', text: 'No', isIgnore: true, isTerminal: true },
@@ -64,17 +65,11 @@ describe('talk response dialog answer controls', () => {
     };
     const options = deps({ talk: flagged });
     showTalkResponseDialog(options);
-    expect((document.getElementById('starter-tag-auto-opt-in') as HTMLInputElement).checked).toBe(false);
+    expect(document.getElementById('starter-tag-auto-opt-in')).toBeNull();
+    expect(options.resolveAnswerPreferenceForTalkQuestion).toHaveBeenCalled();
     (document.getElementById('tag-match-checkbox') as HTMLInputElement).checked = true;
     (document.getElementById('tag-submit-response') as HTMLButtonElement).click();
-    expect(options.completeTalk).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({ mode: 'manual' })], 'match');
-
-    const opted = deps({ talk: flagged });
-    showTalkResponseDialog(opted);
-    (document.getElementById('starter-tag-auto-opt-in') as HTMLInputElement).checked = true;
-    (document.getElementById('tag-match-checkbox') as HTMLInputElement).checked = true;
-    (document.getElementById('tag-submit-response') as HTMLButtonElement).click();
-    expect(opted.completeTalk).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({ mode: 'auto' })], 'match');
+    expect(options.completeTalk).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({ mode: 'auto' })], 'match');
   });
 
   it('shows only Auto and Manual for each answer and separates receiver Ignore', () => {

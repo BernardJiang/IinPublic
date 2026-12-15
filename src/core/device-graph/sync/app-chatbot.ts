@@ -129,9 +129,8 @@ export function createAppChatbot(options: {
      * question it reaches), whether it is a tag I passed, and whether I answered it already.
      */
     async answer(talk: Record<string, any>, opts: AppChatbotOptions & { talkId?: string } = {}): Promise<{ answers: AppChatbotAnswer[] | null; passed: boolean; answered: boolean }> {
-      // A Talk made from a template is answered like any other: the chatbot only repeats choices I
-      // made and allowed to be reused (owner 2026-12-14). Template defaults the author never chose
-      // stay out of my reusable answers (`app-answers.ts`, `starterManualAnswers`).
+      // A Talk made from a template is an ordinary Talk (owner 2026-12-14): a template leaves the
+      // author's own values blank, so everything in it is a choice the author made.
       const perspective: Perspective = opts.mine ? 'author' : 'responder';
       const structure = talkStructureOf(talk);
       const view = await graph.answers.chatbotView(structure, perspective, await viewOptionsFor(talk, perspective, opts.locationConsent === true));

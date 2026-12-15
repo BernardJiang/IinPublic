@@ -320,21 +320,21 @@ export function renderRouteEditor(host: HTMLElement, deps: RouteEditorRenderDeps
     inp.addEventListener('input', () => {
       const q = byId.get(inp.dataset.qid!);
       if (!q?.builtIn) return;
-      q.builtIn.quantity = Number(inp.value);
+      q.builtIn.quantity = (inp.value === '' ? NaN : Number(inp.value));
     });
   });
   host.querySelectorAll<HTMLInputElement>('.route-builtin-pricerange-min').forEach((inp) => {
     inp.addEventListener('input', () => {
       const q = byId.get(inp.dataset.qid!);
       if (!q?.builtIn) return;
-      q.builtIn.priceRange = { min: Number(inp.value), max: q.builtIn.priceRange?.max ?? NaN };
+      q.builtIn.priceRange = { min: (inp.value === '' ? NaN : Number(inp.value)), max: q.builtIn.priceRange?.max ?? NaN };
     });
   });
   host.querySelectorAll<HTMLInputElement>('.route-builtin-pricerange-max').forEach((inp) => {
     inp.addEventListener('input', () => {
       const q = byId.get(inp.dataset.qid!);
       if (!q?.builtIn) return;
-      q.builtIn.priceRange = { min: q.builtIn.priceRange?.min ?? NaN, max: Number(inp.value) };
+      q.builtIn.priceRange = { min: q.builtIn.priceRange?.min ?? NaN, max: (inp.value === '' ? NaN : Number(inp.value)) };
     });
   });
   host.querySelectorAll<HTMLInputElement>('.route-builtin-timeframe-start').forEach((inp) => {
@@ -358,7 +358,7 @@ export function renderRouteEditor(host: HTMLElement, deps: RouteEditorRenderDeps
       const q = byId.get(inp.dataset.qid!);
       if (!q?.builtIn) return;
       q.builtIn.ageRange = {
-        age: Number(inp.value),
+        age: (inp.value === '' ? NaN : Number(inp.value)),
         acceptableRange: q.builtIn.ageRange?.acceptableRange ?? { min: NaN, max: NaN },
       };
     });
@@ -369,7 +369,7 @@ export function renderRouteEditor(host: HTMLElement, deps: RouteEditorRenderDeps
       if (!q?.builtIn) return;
       q.builtIn.ageRange = {
         age: q.builtIn.ageRange?.age ?? NaN,
-        acceptableRange: { min: Number(inp.value), max: q.builtIn.ageRange?.acceptableRange?.max ?? NaN },
+        acceptableRange: { min: (inp.value === '' ? NaN : Number(inp.value)), max: q.builtIn.ageRange?.acceptableRange?.max ?? NaN },
       };
     });
   });
@@ -379,7 +379,7 @@ export function renderRouteEditor(host: HTMLElement, deps: RouteEditorRenderDeps
       if (!q?.builtIn) return;
       q.builtIn.ageRange = {
         age: q.builtIn.ageRange?.age ?? NaN,
-        acceptableRange: { min: q.builtIn.ageRange?.acceptableRange?.min ?? NaN, max: Number(inp.value) },
+        acceptableRange: { min: q.builtIn.ageRange?.acceptableRange?.min ?? NaN, max: (inp.value === '' ? NaN : Number(inp.value)) },
       };
     });
   });
@@ -409,7 +409,7 @@ export function renderRouteEditor(host: HTMLElement, deps: RouteEditorRenderDeps
       if (!q) return;
       const a = q.answers.find((x) => x.id === inp.dataset.aid);
       if (!a) return;
-      const n = Number(inp.value);
+      const n = (inp.value === '' ? NaN : Number(inp.value));
       if (inp.value.trim() && Number.isInteger(n) && n > 0) {
         a.parallelMatchThreshold = n;
       } else {

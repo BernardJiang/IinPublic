@@ -175,47 +175,37 @@ describe('app answers in the device graph', () => {
     expect(new Set(recent.records.map((item) => item.appTalkId))).toEqual(new Set(history.map((item) => item.appTalkId)));
   });
 
-  it('keeps starter manual answers in history without changing remembered answers, even after index rebuild', async () => {
-    const d = setup();
-    const prior = await received(d, 'adam');
-    await d.app.recordHistory(record(prior, weekly.map((a) => ({ ...a, mode: 'auto' }))));
-    const before = await d.graph.answers.remembered();
-    expect(before).not.toHaveLength(0);
-    const starter = await received(d, 'bea', { ...tennis(), starterManualAnswers: true });
-    expect((await d.graph.arrivals.read(starter))?.meta).toMatchObject({ starterManualAnswers: true });
-    await d.app.recordHistory(record(starter, [
-      { questionId: 'q_0', answerId: 'a_0_1', mode: 'manual' },
-    ]));
-    expect((await d.app.history()).some((h) => h.appTalkId === starter)).toBe(true);
-    expect(await d.graph.answers.remembered()).toEqual(before);
-    const crashed = memoryNodeStore();
-    for (const soul of d.store.souls()) {
-      if ((soul.startsWith('local/ix/') && !soul.startsWith('local/ix/day')) || soul.startsWith('local/mine/')) continue;
-      await crashed.put(soul, (await d.store.get(soul))!);
-    }
-    await rebuildIndexes(crashed);
-    const rebuilt = createDeviceGraph(crashed, { randomBytes: (n) => new Uint8Array(n).fill(5) });
-    expect(await rebuilt.answers.remembered()).toEqual(before);
-  });
-
-  it('only teaches starter answers when a respondent explicitly opts into reuse', async () => {
+  // A Talk made from a template is an ordinary Talk (owner 2026-12-14). Older Talks may still carry
+  // the retired template mark (`starterManualAnswers`): it changes nothing.
+  it('reuses my answers on my own template-made Talk like on any Talk of mine', async () => {
     const d = setup();
     const mine = await d.graph.talks.create({ ...tennis(), starterManualAnswers: true });
-    d.own.set('my-starter', mine);
-    await d.app.recordHistory(record('my-starter', weekly));
-    expect(await d.graph.answers.remembered()).toEqual([]);
-    const fromOther = await received(d, 'bea', { ...tennis(), starterManualAnswers: true });
-    await d.app.recordHistory(record(fromOther, weekly.map((a) => ({ ...a, mode: 'auto' }))));
+    d.own.set('my-template-talk', mine);
+    await d.app.recordHistory(record('my-template-talk', weekly));
+    const fromTemplate = (await d.graph.answers.remembered()).map((r) => r.answerTexts).sort();
+
+    const e = setup();
+    const ordinary = await e.graph.talks.create(tennis());
+    e.own.set('my-talk', ordinary);
+    await e.app.recordHistory(record('my-talk', weekly));
+    expect(fromTemplate).not.toHaveLength(0);
+    expect(fromTemplate).toEqual((await e.graph.answers.remembered()).map((r) => r.answerTexts).sort());
+  });
+
+  it('remembers my answer to a template-made Talk as it would on any Talk', async () => {
+    const d = setup();
+    const marked = await received(d, 'bea', { ...tennis(), starterManualAnswers: true });
+    await d.app.recordHistory(record(marked, weekly.map((a) => ({ ...a, mode: 'auto' }))));
     expect((await d.graph.answers.remembered()).map((r) => r.answerTexts).sort()).toEqual([['Weekly'], ['Yes']]);
   });
 
-  it('does not spread an answer between otherwise identical starter and ordinary Talks', async () => {
+  it('my answer reaches the same content from another sender, template mark or not', async () => {
     const d = setup();
-    const starter = await received(d, 'ann', { ...tennis(), starterManualAnswers: true });
+    const marked = await received(d, 'ann', { ...tennis(), starterManualAnswers: true });
     const ordinary = await received(d, 'cy');
-    await d.app.recordHistory(record(starter, weekly.map((a) => ({ ...a, mode: 'manual' })), { senderIds: ['ann', 'cy'] }));
-    expect(await d.graph.answers.answered(starter)).toBeTruthy();
-    expect(await d.graph.answers.answered(ordinary)).toBeUndefined();
+    await d.app.recordHistory(record(marked, weekly.map((a) => ({ ...a, mode: 'manual' })), { senderIds: ['ann', 'cy'] }));
+    expect(await d.graph.answers.answered(marked)).toBeTruthy();
+    expect(await d.graph.answers.answered(ordinary)).toBeTruthy();
   });
 
   it('a received Talk: saved once, sent once, listed for the Me tab, deleted with a notice to its author', async () => {
