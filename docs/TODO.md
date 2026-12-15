@@ -138,6 +138,60 @@ preserved. Broader redesign remains paused unless explicitly promoted.
 
 ### Active maintenance queue — website and Android first
 
+<a id="open-129"></a>
+- [ ] **OPEN-129 — Run the full Android test sweep in 10 minutes and fix offline Wi-Fi Direct device selection (owner, 2026-12-15).**
+  Bring `npm run test:android:full` to **10 minutes or less wall-clock** with the usual five
+  connected phones, from command start through restoration and the merged report. Keep the existing
+  assertions and report failures, unavailable hardware, and skips explicitly. This is the Android
+  follow-up to [OPEN-121](#open-121-android-speed).
+
+  **Baseline.** The Dec 14 1.0.378 sweep took **47m01s** with four phones and passed 26 of 29 steps.
+  The two-phone Talk, block, leave and signed-chain lane took **16m34s**. Spec 38 accounted for
+  **12m32s**, including an **8.2-minute** room-leave case. The force-stop leg waits for the receiver
+  to see the departed peer age out, including a Nearby headcount backed by a lease of up to six
+  minutes. Three-phone offline Wi-Fi Direct timed out in **4m33s**. The five-phone attempt earlier
+  that day did not reach the current-version phone journeys because the FCP rejected the APK
+  install. Keep successful runs and runs with unscheduled cases distinguishable in timing reports.
+  Evidence is in `test-logs/android-full-1.0.378b.log`, `test-logs/android-full-1.0.378.log` and the
+  `android-full-20261215-035041` step and spec timings in `test-logs/android-sweeps/`.
+
+  **Wi-Fi Direct diagnosis.** The sweep takes the first three ready phones in configured order
+  for both offline tests. In the 1.0.378 failure those were P30, C10, and Honor FRD-L04 (Android 7,
+  API 24). Spec 30 requires all three to join one app-created group. IinPublic's offline group
+  planner requires app-selected credentials, which its Android bridge enables from Android 10
+  (API 29). The FRD can advertise Wi-Fi Direct hardware and still be ineligible for this scenario.
+  The focused Dec 14 run passed in **3.2 minutes** with FCP, P30, and C10. The C10 owned the group
+  and the FCP joined as a client. Older P30/C10/PH-1 runs and a four-phone run without FCP also
+  passed. On Dec 15, read-only ADB checks found four connected Wi-Fi Direct-capable models on
+  API 29 or newer (M10, P30, C10, PH-1), plus the FRD on API 24. Their current three-phone
+  offline result is pending. [Sweep device selection](../scripts/run-android-phone-e2e-sweep.mjs#L422)
+  · [Credential requirement](../src/shared/nearby-offline.ts#L229)
+  · [Earlier Wi-Fi Direct evidence](#open-121-offline-wifi-direct)
+
+  - [ ] **Schedule by resources and capabilities.** Reserve each phone for one state-changing test
+    at a time. Use two independent pairs and one single-phone lane, or a three-phone lane and an
+    independent pair, whenever the radio and hub setups allow. Release devices as individual jobs
+    finish. Allocate separate hub ports, state directories, identities and report paths. Preserve
+    mixed-manifest fixture installation and restoration order per device. Run host-only checks
+    alongside physical lanes where they do not rebuild the same artifacts or saturate the host.
+  - [ ] **Shorten the slow cases.** Break down setup, assertion and cleanup time starting with spec
+    38. Evaluate isolated test clock or lease controls to exercise the same expiry path and
+    receiver assertions without waiting through the production lease each run. Keep production
+    lease configuration and expiry semantics covered. Replace fixed waits with readiness checks
+    where possible, build the current APK once per run, and avoid reinstalling an identical APK.
+    Measure actual per-job elapsed time and time waiting for phones, hubs and builds.
+  - [ ] **Make the Wi-Fi Direct test independent of FCP.** Give the offline group test a separate
+    capability-based phone selection and preflight. Check the credential capability, Wi-Fi Direct
+    feature, permissions and radio state. Keep FRD in applicable LAN and legacy Android tests.
+    Report a clear skip when fewer than three eligible, reserved phones are available. Run the
+    hub-unreachable, LAN-disabled ring and background-delivery case with P30/C10/PH-1 and with an
+    alternate eligible trio. Verify all three share one group and every Talk arrives. If a supported
+    trio fails, capture discovery, group election, join and receiver evidence separately.
+  - [ ] **Verify the target.** Record three comparable five-phone full runs with comparable cases,
+    a timing report, explicit skips and retries, and the device roles used. Report clean-build
+    time separately and include the build, test and report time for the normal full command in
+    the 10-minute measurement.
+
 - [ ] **Android unattended node, Talk and IPFS services (existing D10; clarified 2026-12-05).**
   Implement the authoritative requirements `docs/specs/iinpublic-technical-specifications.md`
   §10.4 (REQ-MOBILE-BG-01–08), §6.1a, §25.4 and §31.1 D10. This is completion of existing
@@ -576,7 +630,7 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     rejoined 2 s after). `WifiDirectGroupController` now waits 15 s after a Wi-Fi turn-on before a
     discovery round (`STA_REJOIN_GRACE_MS`, `WifiDirectRejoinGraceTest`) and stops the last peer
     scan when discovery stops. After: 6/6 passed (before: 2 of the last 6 runs failed).
-  - **Fixed 2026-12-04 (Claude) — offline Wi-Fi Direct groups broke every 15 minutes, and a
+  - <a id="open-121-offline-wifi-direct"></a>**Fixed 2026-12-04 (Claude) — offline Wi-Fi Direct groups broke every 15 minutes, and a
     phone could not open a graph link to a neighbor offline** (native-app/30 offline failed in
     every recent sweep; it was blamed on PH-1 or on the missing FCP). Two bugs:
     1. Group name and passphrase came from the 15-minute rendezvous token, so on every :00/:15/
@@ -607,6 +661,7 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     05 and the whole mass folder (6/6) on one memory-only hub printed none
     (`E2E_HUB_STDOUT=1` shows the hub's console). The console guard stays.
 
+<a id="open-121-android-speed"></a>
 - [ ] **OPEN-121 — Faster tests with more coverage (owner, 2026-11-26).** Baseline (test:all
   2026-11-25): 23.5 min wall; 419 browser results = 128 test-minutes. The critical path is the
   "light" phase (stages 1–3 + responsiveness, 252 files): 85 test-minutes on 6 workers = 16.1 min,
@@ -632,6 +687,7 @@ preserved. Broader redesign remains paused unless explicitly promoted.
      on the phone's Node (5 of 280 candidates). A few key journeys on WebKit (iPhone stand-in).
      Release smoke pairs the oldest and newest Android (FRD 7 + C10 14).
   5. **Android sweep.** Step times; run independent phone pairs in parallel; track flaky specs.
+     [OPEN-129](#open-129) tracks the five-phone, 10-minute target and device selection.
   **Progress 2026-11-26:** step 1 done: test:all prints a per-phase / per-spec timing table
   against the previous run (`scripts/test-timing-report.mjs`, saved to `test-logs/timing-*.json`);
   Android sweeps keep their step and spec times in `test-logs/android-sweeps/` (test:all used to
