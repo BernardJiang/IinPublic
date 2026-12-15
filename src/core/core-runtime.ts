@@ -2,6 +2,14 @@ import { CORE_COLLECTIONS, type CoreCollection } from './collections';
 import type { CoreRequest } from './protocol';
 
 /** A host-owned read model that changed after a core command committed. */
+/**
+ * How long a wipe waits for requests still running in the old core. A durable outbox write
+ * (`domain.execute`) is two storage writes in a row, each waiting up to 8 s for its acknowledgement
+ * (`gunGraphStore`), and phone nodes took ~15 s: with 10 s every test reset after a Place or Talk
+ * action failed (phone-path, test:all 2026-12-14).
+ */
+export const CORE_SETTLE_WAIT_MS = 25_000;
+
 export type CoreChangeTarget =
   | '*'
   | `collection:${CoreCollection}`

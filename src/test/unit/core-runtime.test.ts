@@ -1,6 +1,5 @@
-import { CoreRuntime, coreChangeTargets, type CoreChange } from '../../core/core-runtime';
+import { CORE_SETTLE_WAIT_MS, CoreRuntime, coreChangeTargets, type CoreChange } from '../../core/core-runtime';
 import type { CoreRequest } from '../../core/protocol';
-import { CORE_SETTLE_WAIT_MS } from '../../server/routes/core-routes';
 
 describe('CoreRuntime host invalidations', () => {
   it('classifies collection, exchange and graph mutations without invalidating reads', () => {

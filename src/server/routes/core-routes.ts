@@ -20,7 +20,7 @@ import SEA from 'gun/sea';
 import Radisk from 'gun/lib/radisk';
 import type { CoreRequest } from '../../core/protocol';
 import { soulLeavesDevice } from '../../core/sharing-policy';
-import { CoreRuntime, type CoreChange } from '../../core/core-runtime';
+import { CORE_SETTLE_WAIT_MS, CoreRuntime, type CoreChange } from '../../core/core-runtime';
 
 export function localNodeToken(env: NodeJS.ProcessEnv): string {
   const token = String(env.IINPUBLIC_CORE_TOKEN || env.IINPUBLIC_BACKGROUND_AGENT_TOKEN || '');
@@ -93,13 +93,9 @@ export function forgetDeviceSouls(gun: any): void {
   }
 }
 
-/**
- * How long a wipe waits for requests still running in the old core. A durable outbox write
- * (`domain.execute`) is two storage writes in a row, each waiting up to 8 s for its acknowledgement
- * (`gunGraphStore`), and phone nodes took ~15 s: with 10 s every test reset after a Place or Talk
- * action failed (phone-path, test:all 2026-12-14).
- */
-export const CORE_SETTLE_WAIT_MS = 25_000;
+/** Re-exported for callers that only know the route module (`src/core/core-runtime.ts`). */
+export { CORE_SETTLE_WAIT_MS };
+
 type DeviceRequest = CoreRequest | PeerHostRequest | ContentRequest;
 
 /**
