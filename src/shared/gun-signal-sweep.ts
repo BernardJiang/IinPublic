@@ -10,7 +10,7 @@
  * it as stale. This sweep forgets older ones from Gun's memory (`graph` and the chain cache
  * `next`) and unlinks them from their pair's channel record.
  */
-import { SIGNALING_TTL_SECONDS } from '../../shared/p2p-runtime';
+import { SIGNALING_TTL_SECONDS } from './p2p-runtime';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 

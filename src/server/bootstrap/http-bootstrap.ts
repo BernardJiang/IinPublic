@@ -18,7 +18,7 @@ import { CONFIG } from '../../shared/config';
 import { installTransientSignalStoreFilter } from '../services/transient-signal-store-filter';
 import { installGunWireCounter, installLogTail, requestCounter } from '../services/runtime-profiler';
 import { stopRelayingSignalReads } from '../services/hub-signal-routing';
-import { startSignalSweep } from '../services/gun-signal-sweep';
+import { startSignalSweep } from '../../shared/gun-signal-sweep';
 import { startColdRecordSweep } from '../services/gun-cold-record-sweep';
 import { installGunConsoleGuard } from './gun-console-guard';
 import { installGunListenerRelease } from '../../shared/gun-listener-release';

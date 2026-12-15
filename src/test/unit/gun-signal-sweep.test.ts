@@ -3,7 +3,7 @@
 // Expired WebRTC signaling frames leave Gun's memory (idle phone nodes grew 0.4 MB/min; a C10 node
 // died of OOM four times in a night, 2026-12-06): frames past twice the signaling lifetime go
 // from `graph` and `next` and their pair channel; fresh, incomplete and other records stay.
-import { SIGNAL_KEEP_MS, sweepExpiredSignals } from '../../server/services/gun-signal-sweep';
+import { SIGNAL_KEEP_MS, sweepExpiredSignals } from '../../shared/gun-signal-sweep';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 

@@ -275,6 +275,11 @@ export class GunBridge implements CoreChangeSource {
     };
   }
 
+  /** Diagnostics: the core worker's Gun graph size by soul prefix (memory-leak checks). */
+  gunMemory(): Promise<{ souls: number; fields: number; prefixes: Record<string, number> }> {
+    return this.send('gunMemory', {});
+  }
+
   /* ── Core graph operations ────────────────────────────────────── */
 
   put(path: string, data: any): Promise<void> {

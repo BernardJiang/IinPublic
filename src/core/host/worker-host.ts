@@ -17,6 +17,7 @@ import { installSharingPolicy } from '../sharing-policy';
 import { coordinateWorker } from './worker-coordinator';
 import { CoreRuntime } from '../core-runtime';
 import { installGunListenerRelease } from '../../shared/gun-listener-release';
+import { startSignalSweep } from '../../shared/gun-signal-sweep';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare function importScripts(...urls: string[]): void;
@@ -157,6 +158,10 @@ function initGun(options: { hubUrl?: string; peer?: boolean } = {}): Promise<voi
   const peers = options.peer && options.hubUrl ? [options.hubUrl] : [];
   installGunListenerRelease(Gun);
   gun = Gun({ peers, sharingRelayPeers: peers, localStorage: false, store: idbAdapter, axe: false, multicast: false });
+  // Expired WebRTC signaling frames leave Gun's memory here too, as on phone nodes and the hub: a
+  // browser left open beside failing or repeated peer connections kept every frame for good
+  // (+8-9 records per peer per retry; an iinpublic.com tab crashed after hours idle, 2026-12-14).
+  startSignalSweep(gun);
   gun.on('hi', () => {
     hubPeerSeen = true;
     for (const client of clients.values()) client.emit({ type: 'gun-hi' });
@@ -319,6 +324,20 @@ coordinateWorker(scope, { disconnect, async receive(clientId, message, emit) {
           if (payload.path?.[0] === '~user' && !client.currentUser) throw new Error('Not logged in');
           reply(id, null, await runGunRpc(gun, payload, client.rpc));
         }
+        break;
+      }
+      case 'gunMemory': {
+        // Diagnostics (the browser's /api/debug/gun-memory): what this worker's Gun keeps in memory.
+        const graph: Record<string, Record<string, unknown>> = gun?._?.graph ?? {};
+        const prefixes: Record<string, number> = {};
+        let fields = 0;
+        for (const soul of Object.keys(graph)) {
+          const parts = soul.split('/');
+          const key = parts.length > 2 ? `${parts[0]}/${parts[1]}/` : parts.length > 1 ? `${parts[0]}/` : soul.slice(0, 12);
+          prefixes[key] = (prefixes[key] ?? 0) + 1;
+          fields += Object.keys(graph[soul] ?? {}).length;
+        }
+        reply(id, null, { souls: Object.keys(graph).length, fields, prefixes });
         break;
       }
       case 'core':
