@@ -257,28 +257,47 @@ function answerTextById(
 }
 
 export function summarize(talkId: string, talkType: TalkType, responses: TalkResponse[]): StatsSummary {
-  const byQ: Record<string, Map<string, number>> = {};
+  const questions = new Map<string, {
+    total: number;
+    options: Map<string, { answerText: string; count: number }>;
+  }>();
   let matches = 0;
   let ignores = 0;
-  for (const r of responses) {
-    if (r.outcome === 'match') matches += 1;
-    else if (r.outcome === 'ignore') ignores += 1;
-    for (const a of r.answers) {
-      const m = (byQ[a.questionId] ||= new Map<string, number>());
-      m.set(a.answerId, (m.get(a.answerId) ?? 0) + 1);
+  for (const response of responses) {
+    if (response.outcome === 'match') matches += 1;
+    else if (response.outcome === 'ignore') ignores += 1;
+
+    const selectedByQuestion = new Map<string, Set<string>>();
+    for (const { questionId, answerId, answerText } of response.answers) {
+      let question = questions.get(questionId);
+      if (!question) {
+        question = { total: 0, options: new Map() };
+        questions.set(questionId, question);
+      }
+
+      let selected = selectedByQuestion.get(questionId);
+      if (!selected) {
+        selected = new Set();
+        selectedByQuestion.set(questionId, selected);
+        question.total += 1;
+      }
+      if (selected.has(answerId)) continue;
+      selected.add(answerId);
+
+      const option = question.options.get(answerId);
+      if (option) option.count += 1;
+      else question.options.set(answerId, { answerText, count: 1 });
     }
   }
   const totalResponses = responses.length;
-  const byQuestion = Object.entries(byQ).map(([questionId, counts]) => {
-    // total = unique respondents who answered this question (each respondent answers once per question)
-    const total = Array.from(counts.values()).reduce((s, n) => s + n, 0);
-    const skipCount = Math.max(0, totalResponses - total);
-    const completionRate = totalResponses > 0 ? +((total * 100) / totalResponses).toFixed(1) : 0;
-    const answers = Array.from(counts.entries()).map(([answerId, count]) => ({
+  const byQuestion = Array.from(questions, ([questionId, { total, options }]) => {
+    const skipCount = totalResponses - total;
+    const completionRate = +((total * 100) / totalResponses).toFixed(1);
+    const answers = Array.from(options, ([answerId, { answerText, count }]) => ({
       answerId,
-      answerText: answerTextById(questionId, answerId, responses),
+      answerText,
       count,
-      percentage: total > 0 ? +((count * 100) / total).toFixed(2) : 0,
+      percentage: +((count * 100) / total).toFixed(2),
     }));
     answers.sort((a, b) => b.count - a.count);
     return { questionId, total, skipCount, completionRate, answers };

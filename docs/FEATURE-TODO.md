@@ -25,7 +25,7 @@ their identifiers preserve traceability to the detailed records below.
 10. **[BLE discovery and route upgrade (OPEN-23)](#feature-open-23) — Deferred.** Measure BLE discovery, battery and background behavior and its upgrade to a higher-bandwidth connection.
 11. **[Adaptive daily whereabouts tracks (OPEN-127)](#feature-open-127) — In progress.** Record private daily tracks as signed device events, sampling sparsely while stationary and with useful resolution while moving; Node.js owns policy and storage, and the map is a read-only projection.
 12. **[Nearby business coupons (DRAFT-OPEN-83)](#feature-draft-open-83) — Draft.** Explore opt-in, targeted business offers with eligibility, frequency limits and anti-spam controls.
-13. **[Broader statistics and aggregation (DEFERRED-14)](#feature-deferred-14) — Deferred.** Extend person, Talk and answer statistics over time using Gun.js, with explicit scope, time and privacy rules.
+13. **[Broader statistics and aggregation (DEFERRED-14)](#feature-deferred-14) — Design review open under [OPEN-128](#feature-open-128).** Review how to summarize hundreds of Talks and peers. Implementation scope will follow the review.
 14. **[Encrypted migration and two-device sync (WP5)](#feature-wp5) — Partially implemented.** Finish authorized encrypted migration and synchronization, including remaining revocation and erase gates.
 15. **[Additional exchange transports and storage (OPEN-119)](#feature-open-119) — Deferred.** Explore BLE transport, Android content-only UDP multicast and storage costs, subject to platform and reliability limits.
 16. **[BLE Gun data transport (DEFERRED-08)](#feature-deferred-08) — Deferred.** Consider BLE as a Gun data route only after OPEN-23 demonstrates a measured need.
@@ -393,7 +393,8 @@ only when it receives an owner and product scope.
     treating U.S. activity statistics as local popularity. Work is in progress, not complete.
 <a id="feature-deferred-14"></a>
 - **DEFERRED-14 — Broader person, Talk and own-answer statistics over time (2026-12-05).**
-    The three initial product figures are promoted as OPEN-123; keep broader analytics deferred.
+    OPEN-123 covers the three initial product figures. [OPEN-128](#feature-open-128) reviews the
+    broader design. Implementation decisions remain under review.
     Explore further statistics and recent-activity views for people, Talks and the user's answers, with
     explicit time windows and clear meanings for “most recent.” The source audit, example user
     journeys, time/count/privacy contracts and open decisions are in
@@ -2881,6 +2882,92 @@ Today a Nearby group defaults to at most 498 people. In a pageable crowded area 
 
 Rotating groups allows one user to attempt more recipients without connecting to everyone simultaneously. If every attendee sends to every other attendee, however, the total number of directed deliveries grows approximately with the square of the crowd size. Automatic rotation alone does not solve that venue-wide load or guarantee delivery to everyone.
 
+<a id="feature-open-128"></a>
+### OPEN-128 — Statistics and aggregation design review
+
+**Open for design review, 2026-12-14.** Baseline is 1.0.378. Design for one user's device with
+hundreds of authored and received Talks and hundreds of peer identities, including repeated encounters
+and late replies. The review should settle which results are useful, what they count, and how the
+device can calculate them without scanning the full exchange history when a screen opens. Reuse
+[OPEN-123](#feature-open-123) and the existing Match Collection review under [OPEN-81](#feature-open-81).
+
+#### What already works
+
+- **Talk results.** Per-Talk response and match counts cover Tag, Flow, Survey and Route. The local
+  statistics code also has answer distributions, time buckets and survey filters. It currently
+  derives summaries from the UI's exchange view. The existing dashboard can supplement that view
+  with hub-provided broadcast-tag counters, which measure a different population. [Aggregation
+  code](../src/shared/talk-stats.ts) · [Dashboard data sources](../src/web/ui/local-statistics.ts)
+- **People and recent answers.** OPEN-123 ships the last locally known interaction in Contacts,
+  distinct known responders and latest observed reply on outgoing Talks, and recent current answers
+  in Me. The recent-answer Gun index supports paged reads and backfill. Other Me and statistics
+  paths still use broader history reads. Local tag statistics already count distinct liking
+  identities and rank shared interests. [Recent-answer index](../src/core/device-graph/recent-answer-index.ts)
+  · [Tag statistics](../src/core/tag-stats.ts)
+- **Match Collections.** An outing can track people reached, replies and pending exchanges, and
+  rank people against selected Talks and must-have questions. The deterministic 498-person model
+  covers storage and ranking. The 1.0.378 browser run passed four-type statistics and the late-reply
+  collection journey. Eight focused suites passed 51 tests on Dec 14. These checks cover individual
+  paths. The combined hundreds-of-Talks and hundreds-of-peers workload still needs qualification.
+  [Scale model](../src/test/unit/match-collection-scale.test.ts) · [Four-type journey](../tests/e2e/staged/stage2-two-user/41-stats-aggregation-four-types.md)
+  · [Late-reply journey](../tests/e2e/staged/stage2-two-user/98-match-collection-reached-and-late.md)
+- **Multi-select counting fixed.** The survey dialog counts each response once per question and
+  once per selected option. Option percentages use the number of responses that answered the
+  question. The regression tests cover a duplicate selection and one skipped question. Two answers
+  in three responses now show 66.7% completion and one skip.
+  [Summary calculation](../src/shared/talk-stats.ts#L259) · [Regression test](../src/test/unit/talk-stats.test.ts)
+
+#### Proposed collection and presentation
+
+| View | What to present | What to count |
+|---|---|---|
+| **My Talks** | A sortable results list with known reach, distinct respondents, latest reply, and match counts where applicable. Open a Talk for its revision history and underlying replies. | Count each peer once at the displayed scope. Separate offers, confirmed receipt where the protocol supplies evidence, replies, and delivery still pending. Show `answered / confirmed reached` only if both values use the same known cohort. |
+| **Answers and trends** | Show counts and horizontal bars by answer, then a daily or weekly chart for a stated period. Start with 7-day and 30-day filters. Display sample size and scope alongside each result. | Use the latest authorized response for current choices. Show answer edits in an explicitly labeled activity view. Compare only compatible questions and revisions. For Route questions, show reached, answered and skipped when known. For multi-select, each option's denominator is the number of respondents who answered the question. |
+| **People and Match Collections** | Show last interaction, matching Talks, unanswered or pending exchanges, and a shortlist with reasons and links to the underlying Talks. Keep the user's ranking criteria visible. | Count interaction events separately from distinct peer identities and Talk–peer pairs. Use current app identities and authorized links for identity resolution. Group by outing when selected, including late replies to its original offers. |
+| **Me** | Keep a private, paginated list of current answers and their Talk context, with manual or automatic mode where recorded. | Treat an edit as replacement in the current view and a separate event in retained history. Use the local answer time. |
+
+For one Talk revision with all replies scored, a summary could read **120 confirmed recipients ·
+36 answered (30%) · 9 matches (25% of replies)**. When delivery evidence is incomplete, show the known counts
+and omit the reply rate. Across Talks or days, calculate distinct people from the union for the
+selected scope. Adding per-Talk or daily person counts measures participations, which should have
+its own label. Keep new replies, edited replies and new recipients distinguishable in time views.
+
+#### Proposed architecture and review checks
+
+- [ ] Agree on a metric contract for each view. Specify the graph sources, counted unit, identity
+  and revision keys, denominator, time basis, filters, and coverage. Prefer author-observed receipt
+  time for incoming replies and local event time for the user's own actions. Keep peer-claimed times
+  and unknown times explicit. Use UTC instants and close calendar buckets in the chosen timezone.
+  Define how late events enter a window and how results change when an
+  offer, answer, or Talk becomes ineligible. Treat repeated sends and shared content according to
+  their graph identities and links.
+- [ ] Prototype one useful first slice on **My Talks**. Compare a results list and one drill-down
+  against today's list and survey view. Start with current exact counts and one useful time filter.
+  Record the multi-select and branching denominator regressions, and align the same definitions in
+  detail views and any existing export. Defer cross-Talk correlations and additional charts until
+  the first slice is useful.
+- [ ] Specify private, rebuildable Gun projections and bounded queries under
+  [REQ-GRAPH-54](specs/iinpublic-technical-specifications.md#318-indexes). Use eligible offers,
+  arrivals or acknowledgements where available, versioned answers and existing outcomes as source
+  facts. Reuse person, Talk and time access paths where they fit. In the shared device core, replace
+  a response's prior contribution when it changes and make replay idempotent. Use stable cursors
+  for detail, resumable rebuilds and separate incremental updates for interactive views. Android's
+  embedded Node and the browser worker can serve the same query contract. Keep derived data local
+  in Gun, without a second datastore or analytics collector. The UI should say when history is
+  partial, backfill is running, or a denominator is unavailable. Review small-cohort disclosure
+  before broadening sharing or export.
+- [ ] Qualify a synthetic fixture with **300 Talks and 500 peers**, including sparse exchanges, a
+  heavily answered Talk, repeated identities across Talks, and edits or late replies across window
+  boundaries. Compare exact results with a reference reconstruction on replay, restart, rebuild,
+  deletion, retraction, block and retention changes. Include partial or older local histories and
+  interrupted writes. Measure first result, filter latency, graph reads, writes, and disk use on
+  a browser and a slower Android phone. Set budgets from those measurements and verify that first
+  paint and refresh have explicit read bounds.
+
+The review is complete when the metric contract, first screen and source paths are agreed, the
+scale baseline and current correctness gaps are recorded, and implementation work is split into
+small follow-ups.
+
 ### Talk statistics and aggregation — retained plan
 
 #### Product vision
@@ -2928,7 +3015,7 @@ Use the event times already available where they actually represent these meanin
 remain unknown. Start with the current local data and a simple time display; advanced charts,
 arbitrary date ranges, cross-Talk correlations, global rankings and a new aggregation platform are
 later possibilities. These three figures are a product scope to build and validate, not a claim
-that current bounded projections already meet the definitions. See OPEN-123 in `docs/TODO.md`.
+that current bounded projections already meet the definitions. See [OPEN-123](#feature-open-123).
 
 #### Existing implementation audit (2026-12-05)
 
