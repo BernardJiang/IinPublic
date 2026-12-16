@@ -47,6 +47,13 @@ export class CoreCollectionView<T> {
     return this.core !== null;
   }
 
+  /** Whether the core's stored entries are in the view (connected and its snapshot read). */
+  hasSnapshot(): boolean {
+    return this.core !== null && this.snapshotRead;
+  }
+
+  private snapshotRead = false;
+
   get(key: string): T | undefined {
     this.load();
     return this.entries.get(key);
@@ -105,6 +112,7 @@ export class CoreCollectionView<T> {
       else this.entries.set(key, value);
     }
     this.save(unsaved);
+    this.snapshotRead = true;
     this.notify();
   }
 
@@ -153,6 +161,7 @@ export class CoreCollectionView<T> {
     this.localUnconfirmed.clear();
     this.core = null;
     this.loaded = false;
+    this.snapshotRead = false;
   }
 
   /**

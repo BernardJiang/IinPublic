@@ -562,6 +562,35 @@ The flat answer list for Q2 contains two distinct entries, keyed by their differ
 
 **Context-aware answers in summary:** Every question has a context containing its question frame and complete choice set. Flow and route additionally inherit one parent context/answer edge; tag and survey start from `ROOT`. The chatbot repeats only a stored choice under the identical resulting hash.
 
+#### 3.6.1a A Talk is a natural-language program (owner, 2026-12-15)
+
+A Talk is the programming tool for people who do not program. It is written in words and run
+exactly:
+
+| Programming | Talk |
+|---|---|
+| Inputs | The questions, in the author's own words |
+| Branches (if / else) | The answer choices; a Route's `next` pointers |
+| Return value | Match or Pass (a Survey returns its counts) |
+| Parameters | A template's blanks: the author's own facts (age, range, "I am"), filled before saving |
+| Loop | None. The chatbot repeats the Talk for every person and every new sender, from the user's earlier answers |
+
+Rules that follow from it:
+
+- **No loops in a Talk.** Repetition happens across people and over time (the chatbot, late
+  answers), never inside a Talk. Every Talk graph is acyclic (§3.6.1).
+- **Words to write, exact to run.** Natural language belongs to authoring: the questions and
+  choices are the author's own words, and a future "describe your Talk" helper may turn a sentence
+  into a draft that the author checks before saving. Matching stays exact (identical context hash,
+  exact tag match, the chatbot repeats only the user's own choices), so a Talk runs the same way on
+  every device and its outcome can be explained. No model judges whether two answers mean the same.
+- **Templates are instantiated by their author** (like a C++ template, 2026-12-14). Picking a
+  template only fills the editor; the author's own facts are blank and required; the saved Talk is
+  an ordinary Talk with no template mark.
+- **Starter Talks are ready programs, not demos** (§12.4). Each new user gets the expected everyday
+  uses as complete Talks in My Talks with Broadcast Off, sample values where the author's facts go;
+  the user turns them on, edits or deletes them like any Talk they wrote.
+
 #### 3.6.2 Talk Requirements
 
 - **FR-TK-1**: A talk SHALL be defined as a directed acyclic graph (DAG); no loops are permitted.
@@ -2026,11 +2055,28 @@ On the very first launch the runtime establishes identity and room context:
 2. The SEA key pair is stored locally — it is the sole proof of identity.
 3. The user is immediately placed in the appropriate chatroom based on device location.
 4. The app opens its normal shell and shows the product introduction. Finishing or skipping it
-   opens the Talks tab, whose incoming list starts with the starter interest tags and ends with the
-   demo contacts' Talks (docs/design/actionable-first-run-starter-talks.md, OPEN-87). Starter tags
-   are ordinary incoming tags with no sender: answering sends nothing and creates no Contact, while
-   Like still teaches the chatbot and copies the tag into My Talks for normal Nearby delivery.
+   opens the Talks tab, whose incoming list starts with the starter interest tags
+   (docs/design/actionable-first-run-starter-talks.md, OPEN-87). Starter tags are ordinary
+   incoming tags with no sender: answering sends nothing and creates no Contact, while Like still
+   teaches the chatbot and copies the tag into My Talks for normal Nearby delivery.
    The three-step guide described below is superseded by this flow.
+5. **Starter Talks** (owner, 2026-12-15; they replace the four demo-bot contacts and their
+   practice Talks). A new identity gets the expected everyday uses as complete Talks, taken from
+   the e2e scenarios and the usage cases of §15 (`src/web/ui/starter-talk-catalog.ts`): Tennis
+   partner (TC-TEN-01), Hiking buddy (TC-HOBBY-01), Meet for coffee, Dog lovers, Dating
+   (TC-DATE-01), Buying a used dining table (TC-BUY-01), Selling a used bike (TC-SELL-01), a
+   job-seeker route, a restaurant survey and a customer satisfaction survey (TC-SURVEY-01), in
+   English and Chinese. They are saved in **My Talks** as the user's own Talks with **Broadcast
+   Off**: nothing is sent until the user turns one on with the normal Broadcast switch; the user
+   edits them in the normal editor and deletes them like any Talk. They carry no starter mark: once
+   saved they are ordinary Talks (§3.6.1a). Where a Talk needs the author's own facts (a time, a
+   place, a price range, an age range, "I am") it holds **sample values** (owner's choice), which the
+   user is expected to change before turning it on; Broadcast Off is what keeps a sample from being
+   sent unseen. Places are public ones only (a park's public courts, a trailhead, a café downtown),
+   never where someone lives, and a starter Talk carries no GPS position: at first launch the device
+   is most likely at home (owner, 2026-12-15). Seeding happens once per identity, only for a new one (no Talks, Contacts or
+   conversations of its own, its stored data read first), and a deleted starter Talk does not come
+   back. Templates are different: their author facts stay blank and required (§3.6.1a).
 
 The guide is a drafting aid, not an automation grant. It MUST NOT save, publish, broadcast, or send
 anything. Those effects remain behind the editor's explicit **Create** action. Its versioned seen

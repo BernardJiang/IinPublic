@@ -172,7 +172,7 @@ export function buildCustomPromptTalkDraft(prompt: string, locale: UiLanguage = 
 }
 
 /** One node of a hand-authored route DAG, before ids/contextPath are assigned. */
-type RouteAnswerSpec = {
+export type RouteAnswerSpec = {
   text: string;
   isIgnore?: boolean;
   isMatch?: boolean;
@@ -186,7 +186,7 @@ type RouteAnswerSpec = {
   parallelThreshold?: number;
 };
 
-type RouteQuestionSpec = {
+export type RouteQuestionSpec = {
   text: string;
   /** Pair-tag root marker — mirrors `Question.reciprocalTagContext`. */
   reciprocalTagContext?: boolean;
@@ -247,7 +247,7 @@ function flattenRouteTree(root: RouteQuestionSpec): any[] {
   return out;
 }
 
-function buildRouteTalk(title: string, root: RouteQuestionSpec, isAdult = false, locale: UiLanguage = 'en'): any {
+export function buildRouteTalk(title: string, root: RouteQuestionSpec, isAdult = false, locale: UiLanguage = 'en'): any {
   return { type: 'route', title, isAdult, language: language(locale), questions: flattenRouteTree(root) };
 }
 
@@ -507,7 +507,7 @@ function buildTutorTemplate(locale: UiLanguage = 'en'): any {
  * `checkIfMatch`'s veto is exact-text, so a responder's own Talk must declare literally the word
  * another author accepts.
  */
-function buildDatingTemplate(locale: UiLanguage = 'en'): any {
+export function buildDatingTemplate(locale: UiLanguage = 'en'): any {
   const zh = language(locale) === 'zh';
   const genderBranch = (
     id: string,

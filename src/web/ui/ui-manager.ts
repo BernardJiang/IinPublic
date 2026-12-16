@@ -106,12 +106,12 @@ import {
 import {
   adoptLikedStarterTag,
   findStarterTalk,
-  removeStarterPracticeContact,
   starterSeedsFor,
+  starterTalkDrafts,
   placeInStarterSlot,
-  type StarterPracticeContactId,
 } from './starter-talk-seeds';
 import { isStarterTagTalk } from '../../shared/starter-tags';
+import { myConversationsView, myTalksView } from '../services/core-views';
 import { filterIncomingTalkClustersByContactPolicy } from '../../shared/talk-contact-policy';
 import { showActionableFirstRun, showFirstRunIfNeeded, showProductReferenceTour } from './first-run-controller';
 import { showMyTalksDialog as openMyTalksDialog } from './my-talks-dialog';
@@ -979,8 +979,6 @@ export class UIManager extends EventEmitter {
       updateStatsStrip: () => this.refreshStatusLinks(),
       getMyConversations: this.getMyConversations.bind(this),
       getMyTalks: this.getMyTalks.bind(this),
-      getStarterPracticeContacts: () => this.starterSeeds().contacts,
-      removeStarterPracticeContact: (id) => this.removeStarterPracticeContact(id),
       saveKnownPerson: peer.saveKnownPerson,
       submitPeerReview: peer.submitPeerReview,
       vouchAgeVerified: peer.vouchAgeVerified,
@@ -2467,11 +2465,17 @@ export class UIManager extends EventEmitter {
   showWalkthrough(onClose: () => void = () => {}): void { showProductReferenceTour(this.firstRunDeps(), onClose); }
   showActionableGuide(): void { showActionableFirstRun(this.firstRunDeps()); }
 
-  /** Demo contacts and starter clusters (interest tags first, OPEN-87, then the demo Talks). */
+  /**
+   * The starter interest tags (OPEN-87). The first time a new identity is seen, its starter Talks
+   * are asked for too: the app makes them as the user's own Talks with Broadcast Off (spec §12.4).
+   */
   private starterSeeds() {
-    return starterSeedsFor(this.currentUserId, this.getUiLanguage(), {
+    const seeds = starterSeedsFor(this.currentUserId, this.getUiLanguage(), {
       myTalks: readMyTalks() as MyTalkMap, conversations: this.getMyConversations(), knownPeople: this.currentUser?.knownPeople || [], incoming: this.incomingTalkClusters,
+      storedDataLoaded: myTalksView.hasSnapshot() && myConversationsView.hasSnapshot() && !!this.currentUser,
     });
+    if (seeds.seedStarterTalks) this.emit('seedStarterTalks', { userId: this.currentUserId, drafts: starterTalkDrafts(this.getUiLanguage()) });
+    return seeds;
   }
 
   private allIncomingTalkClusters(): any[] {
@@ -2482,12 +2486,6 @@ export class UIManager extends EventEmitter {
     );
     const seeds = this.starterSeeds();
     return [...seeds.clusters, ...actualIncoming.map((cluster) => placeInStarterSlot(cluster, seeds.slots))];
-  }
-
-  private removeStarterPracticeContact(id: StarterPracticeContactId): void {
-    removeStarterPracticeContact(this.currentUserId, id);
-    this.displayContactsList();
-    this.displayTalksList();
   }
 
   private firstRunDeps() {

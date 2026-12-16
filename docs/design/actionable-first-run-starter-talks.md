@@ -1,6 +1,6 @@
-# First-run Demo Contacts and Starter Talks
+# First-run Starter Tags and Starter Talks
 
-Status: implementation design, revised 2026-10-24 (starter interest tags)
+Status: implementation design, revised 2026-12-15 (starter Talks replace the demo contacts)
 Tracking: `OPEN-32`, `OPEN-87`
 
 ## Product promise
@@ -8,10 +8,10 @@ Tracking: `OPEN-32`, `OPEN-87`
 > Say it once. Let your digital you repeat it.
 
 A new user should not face an empty Talks list or be asked to understand the Talk editor before
-experiencing the product. IinPublic therefore enrolls a new local identity with four removable
-demo contacts. Each contact sends ordinary incoming Talks of one type. The user learns the real
-interaction model by answering, copying, or ignoring them; there is no separate tutorial wizard
-or multi-step instructor state machine.
+experiencing the product. IinPublic therefore gives a new local identity the starter interest
+tags to answer and the starter Talks, its own Talks with Broadcast Off, to turn on, edit or delete.
+The user learns the real interaction model on real Talks; there is no separate tutorial wizard,
+multi-step instructor state machine or demo contact.
 
 This follows established interaction guidance: suggested actions reduce typing and make available
 choices explicit, while one-question-at-a-time flows reduce cognitive load.
@@ -28,16 +28,15 @@ early-exit control. A new user is never asked to choose between unfamiliar produ
 
 Completion or closing sets `iinpublic_actionable_guide_seen_v1` and then opens the **Talks** tab on
 the incoming list, where the starter interest tags come first (below). Existing users are not enrolled
-retroactively: enrollment occurs only when the identity has no real Talks, contacts, or non-support
-conversations. Enrollment state is stored per user ID, so answering the first Talk does not make
-the remaining demo contacts disappear.
+retroactively: enrollment occurs only when the identity has no real Talks (its untouched starter
+Talks aside), contacts, or non-support conversations. Enrollment state is stored per user ID, so
+answering the first tag does not make the rest disappear.
 
 ## Starter interest tags (OPEN-87)
 
 After the introduction (finished or skipped) the user lands on the Talks tab. The incoming list
-starts with about 24 **starter interest tags** (🥾 Hiking, ☕ Coffee, 📚 Books, …), followed by the
-demo contacts' Talks below. The demo Talks come last on purpose: once the user has liked a few
-interests, the Tag Guide and the other guides lead to the next step, creating their own Tags.
+holds the **starter interest tags** (🥾 Hiking, ☕ Coffee, 📚 Books, …); My Talks holds the
+starter Talks (below).
 
 - **Ordinary incoming tags.** A starter tag is a normal single-keyword `tag` Talk rendered by the
   normal incoming list. Its only difference from a tag received from a nearby person is that no
@@ -70,8 +69,7 @@ interests, the Tag Guide and the other guides lead to the next step, creating th
   TODO2 (DRAFT-OPEN-82).
 - **Create my tag.** After the last starter tag a "Something more specific?" prompt explains that a
   tag only a few people share finds your people best; **＋ Create my tag** opens the editor on a new
-  tag. Right below it the Tag Guide's examples sit under their own heading, indented like the
-  starter groups, showing how. Rarer tags are what bond people most, and creating them is what
+  tag. Rarer tags are what bond people most, and creating them is what
   keeps people engaged.
 - **After matches** the user travels a person↔tag graph built from local data, in any order: a tag
   page lists who likes the tag (senders of that tag ∪ people whose tag exchange with me matched); a
@@ -83,52 +81,46 @@ interests, the Tag Guide and the other guides lead to the next step, creating th
   Contacts) until a new exchange brings them back. Explicit Contacts, people with messages, pinned,
   blocked and TechSupport always stay.
 
-## Demo contacts
+## Starter Talks (owner, 2026-12-15)
 
-The Contacts tab shows four clearly marked **Demo bot** rows:
+They replace the four demo contacts (Tag, Flow, Survey and Route Guide), which were local bots
+sending practice Talks. A Talk is a natural-language program (spec §3.6.1a); a new user should start
+with working programs of their own, not with demos.
 
-1. **Tag Guide** sends simple Tags and complementary Tag pairs.
-2. **Flow Guide** sends a short sequential Flow.
-3. **Survey Guide** sends an aggregatable Survey.
-4. **Route Guide** sends a branching Route.
-
-Each row explains the single Talk type it sends and has a visible **Remove** action. Removal is
-permanent for that local identity and removes the contact's still-pending seeded Talks. Answers
-already given remain in the user's Q&A history.
-
-The demo contacts are local fixtures, not network identities. Their Talks pass the same validator,
-render in the same incoming list, and use the same answer/copy/ignore controls as Talks from real
-people. Completion updates the normal answer-preference and flat Q&A stores, so Me shows questions
-and answers—not Talk cards. The final peer-delivery step is skipped because no remote demo identity
-exists.
-
-## Seed catalog
-
-The initial catalog is intentionally small:
-
-- Tag Guide: Weekend hiking, Language exchange, mentoring pair, hiring/job-seeking pair.
-- Flow Guide: Meet for coffee? (interest, then availability).
-- Survey Guide: Which activity do you prefer?
-- Route Guide: Find an activity that fits (indoor/outdoor branches).
-
-All content is available in English and Chinese. IDs are content-derived and stable. The catalog
-can be versioned later without changing the behavior of existing enrolled users.
+- **What:** the uses people are expected to have most, taken from the e2e scenarios and the spec's
+  usage cases (`src/web/ui/starter-talk-catalog.ts`): Tennis partner, Hiking buddy, Meet for
+  coffee, Dog lovers, Dating, Buying a used dining table, Selling a used bike, a job-seeker route,
+  a restaurant survey and a customer satisfaction survey. English and Chinese.
+- **Where:** My Talks, as the user's own Talks (role `created`), saved through the normal Talk
+  service like a Talk written in the editor. No starter mark.
+- **Broadcast Off:** nothing is sent until the user turns a Talk on with the normal Broadcast
+  switch. Editing keeps it off; ✕ deletes it.
+- **Sample values** where the author's own facts go (time, place, price range, age range, "I
+  am"), the owner's choice. The user changes them before turning a Talk on; Broadcast Off keeps a
+  sample from going out unseen. Templates differ: their author facts stay blank and required.
+- **Public places only:** the wording names public places (a park's public courts, a trailhead, a
+  café downtown), never where someone lives, and a starter Talk carries no GPS position, since at
+  first launch the device is most likely at home (owner, 2026-12-15).
+- **Once:** seeded once per new identity, after its stored Talks and conversations are read; a
+  deleted starter Talk does not come back. The untouched starter Talks do not make the identity
+  look established, so it still gets new starter tags. The E2E harness turns seeding off
+  (`iinpublic_starter_contacts_disabled`) like the starter tags.
 
 ## Visibility rules
 
-- Seeded items are incoming Talks and respect the normal Incoming and type filters.
+- Starter tags are incoming Talks and starter Talks are outgoing ones; both respect the normal
+  Incoming/Outgoing and type filters.
 - Completion/outcome filters apply only to incoming rows; they must never hide newly authored
   outgoing Talks.
 - Saving a newly created Talk turns on Outgoing, enables its type, and clears stale text/date
   filters so the user immediately sees what they created.
 - Me remains a flat question/answer history regardless of whether an answer came from a real
-  contact, a demo contact, or the user's own authored Talk.
+  contact, a starter tag, or the user's own authored Talk.
 
 ## Product language
 
 User-facing positioning is **Build your digital you**, not **Build your own bot**. The exact repeat
-promise is **Say it once. Let your digital you repeat it.** “Bot” remains only as the concise badge
-that distinguishes removable demo contacts from real people.
+promise is **Say it once. Let your digital you repeat it.** There are no demo bots.
 
 ## Acceptance
 
@@ -136,8 +128,10 @@ that distinguishes removable demo contacts from real people.
   starter answers sending nothing and creating no Contact, the chatbot template on Like, copies
   without the starter marker, and the like/pass ordering; a journey where five users like
   overlapping starter tags and Talk exchange matches exactly the shared ones.
-- Unit coverage validates all seven seeded Talks, per-user enrollment, localization, removal,
-  ordinary Q&A persistence, outgoing-filter isolation, and contact rendering.
-- Browser coverage checks the direct first-run introduction, the opening repeat promise, simple
-  navigation, seven incoming Talks, four removable demo contacts, persistence, and 320px layout.
+- Starter Talks: unit coverage that every catalog Talk validates in both languages with no blank
+  and sample built-in values, one-time seeding per new identity only after stored data is read,
+  the E2E opt-out, and the handler saving each with Broadcast Off and sending nothing
+  (`starter-talk-seeds.test.ts`, `talk-event-handlers.test.ts`). Browser: `stage1/87` (all off;
+  turn one on, edit one, delete one, reload) and `stage2/102` (from the other person's side, only
+  the Talk turned on arrives).
 - Android and iOS use the same web runtime; one phone is enough for final shell smoke testing.

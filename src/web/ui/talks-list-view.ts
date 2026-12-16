@@ -923,7 +923,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
       : [...inSection, ...outSection];
     const inPayloads = mergedRows.filter((row) => row.direction === 'in').map((row) => row.payload);
     starterHeadings = starterGroupHeadings(inPayloads);
-    // The last starter interest tag carries the "Create my tag" prompt, just above the Tag Guide demo.
+    // The last starter interest tag carries the "Create my tag" prompt.
     lastStarterKey = String([...inPayloads].reverse()
       .find(isStarterTagRow)?.identityKey || '');
     const renderMergedRow = (row: MergedTalkRow): string =>

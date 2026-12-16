@@ -56,18 +56,16 @@ describe('starter interest tags', () => {
     }
   });
 
-  it('lists interest tags first, then the demo Talks, from a source that is no sender', () => {
-    const { clusters, contacts } = starterSeedsFor('u1', 'en', fresh);
-    expect(clusters.slice(0, EN.length).every((cluster) => cluster.starterContactId === STARTER_TAGS_CONTACT_ID)).toBe(true);
-    expect(clusters.length).toBe(EN.length + 7);
+  it('lists the interest tags, from a source that is no sender, and nothing else (no demo Talks)', () => {
+    const { clusters } = starterSeedsFor('u1', 'en', fresh);
+    expect(clusters.every((cluster) => cluster.starterContactId === STARTER_TAGS_CONTACT_ID)).toBe(true);
+    expect(clusters.length).toBe(EN.length);
     expect(clusters[0].starterGroup).toEqual({ id: EN[0]!.group.id, icon: EN[0]!.group.icon, label: EN[0]!.group.label });
     // A Chinese UI gets the Chinese set.
     expect(starterSeedsFor('u9', 'zh', fresh).clusters[0].title).toBe(`${ZH[0]!.emoji} ${ZH[0]!.text}`);
-    expect(contacts.map((contact) => contact.id)).not.toContain(STARTER_TAGS_CONTACT_ID);
-    // Newer than the demo Talks and in catalog order, so the incoming list shows them first.
+    // In catalog order, newest first, so the incoming list shows them in that order.
     const times = clusters.map((cluster) => Date.parse(cluster.updatedAt));
-    expect(times[0]).toBeGreaterThan(times[1]!);
-    expect(times[EN.length - 1]).toBeGreaterThan(times[EN.length]!);
+    expect(times.every((time, i) => i === 0 || times[i - 1]! > time)).toBe(true);
   });
 
   it('stays enrolled after the first answer, skips existing users and the E2E opt-out', () => {
@@ -79,12 +77,13 @@ describe('starter interest tags', () => {
     expect(starterSeedsFor('u3', 'en', fresh).clusters).toHaveLength(0);
   });
 
-  it('an identity still on the demo contacts gets the tags even with Talks of its own (enrolled before them)', () => {
-    // Demo contacts were enrolled while the identity was new; the starter tag version came later.
-    localStorage.setItem('iinpublic_starter_contacts_v1:u4', JSON.stringify({ activeIds: ['flow-guide'] }));
-    const madeTalks = { ...fresh, myTalks: { liked: { role: 'copied' } as any } };
-    const { clusters } = starterSeedsFor('u4', 'en', madeTalks);
-    expect(clusters.filter((cluster) => cluster.starterContactId === STARTER_TAGS_CONTACT_ID)).toHaveLength(EN.length);
+  it('an identity with only its untouched starter Talks still gets the tags; one Talk of its own ends that', () => {
+    localStorage.setItem('iinpublic_starter_talks_v1:u4', JSON.stringify({ seeded: true, talkIds: ['s1', 's2'] }));
+    const starters = { ...fresh, myTalks: { s1: { role: 'created' } as any, s2: { role: 'created' } as any } };
+    expect(starterSeedsFor('u4', 'en', starters).clusters).toHaveLength(EN.length);
+    localStorage.setItem('iinpublic_starter_talks_v1:u5', JSON.stringify({ seeded: true, talkIds: ['s1', 's2'] }));
+    const ownToo = { ...fresh, myTalks: { ...starters.myTalks, mine: { role: 'created' } as any } };
+    expect(starterSeedsFor('u5', 'en', ownToo).clusters).toHaveLength(0);
   });
 
   it('gives way to the same tag sent by a real person, so answering reaches them', () => {

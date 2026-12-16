@@ -12,10 +12,8 @@ import {
 import { renderListProgressively } from './render-list-progressively';
 import { getPinnedIds, pinnedFirst } from './list-pins';
 import { showBlockNotifyModal, type BlockNotifyResult } from './block-notify-modal';
-import type { StarterPracticeContact, StarterPracticeContactId } from './starter-talk-seeds';
-import { renderStarterContactRows } from './starter-contacts-view';
 import { contactsRowSelection } from './contacts-row-selection';
-import { clearContactsFocus, getContactsFocus, openTalksFocus, syncFocusChip, syncTopicOptions } from './graph-focus';
+import { clearContactsFocus, getContactsFocus, syncFocusChip, syncTopicOptions } from './graph-focus';
 import { sharedTagCounter, sharedTagsChipHtml, similarityCounter } from './tag-graph-view';
 import { publicProfileFromFoundation } from './public-profile-foundation';
 import { getPrunedPeerIds } from '../services/contacts-prune';
@@ -66,8 +64,6 @@ export type ContactsViewDeps = {
   updateStatsStrip: (prefix: string) => void;
   getMyConversations: () => Record<string, any>;
   getMyTalks: () => Record<string, any>;
-  getStarterPracticeContacts: () => StarterPracticeContact[];
-  removeStarterPracticeContact: (id: StarterPracticeContactId) => void;
   saveKnownPerson: (
     userId: string,
     details: { labels: KnownPerson['labels']; nickname?: string; customLabel?: string; rating?: number; notes?: string },
@@ -666,11 +662,6 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
     const sortOrder = controls.sort?.value || 'recent';
     const supportNameMatches = !nameFilter || TECHSUPPORT_STAGE_NAME.toLowerCase().includes(nameFilter);
     const showSupportContact = deps.hasSupportContact() && relationFilter === 'all' && supportNameMatches;
-    const visibleStarterContacts = deps.getStarterPracticeContacts().filter((contact) => {
-      if (relationFilter !== 'all' || onlineOnly) return false;
-      if (outcomeFilter === 'matched') return false;
-      return !nameFilter || `${contact.name} ${contact.description}`.toLowerCase().includes(nameFilter);
-    });
     const tieBreak = (a: PeerSummary, b: PeerSummary): number =>
       deps.getPeerName(a.peerId, a.stageName).localeCompare(deps.getPeerName(b.peerId, b.stageName));
     // OPEN-87: one graph snapshot per render, for the "Most tags in common" sort and each row.
@@ -745,13 +736,13 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
       : pinnedFirst(visiblePeersByCurrentSort, 'contacts', (peer) => peer.peerId);
     const pinnedContactIds = getPinnedIds('contacts');
 
-    if (peers.length === 0 && !showSupportContact && visibleStarterContacts.length === 0) {
+    if (peers.length === 0 && !showSupportContact) {
       listEl.innerHTML = `
         <p style="text-align: center; padding: 40px 20px; color: #999;">${deps.text('contactsEmpty')}</p>
       `;
       return;
     }
-    if (visiblePeers.length === 0 && !showSupportContact && visibleStarterContacts.length === 0) {
+    if (visiblePeers.length === 0 && !showSupportContact) {
       listEl.innerHTML = `
         <p style="text-align: center; padding: 40px 20px; color: #999;">${deps.text('contactsNoMatch')}</p>
       `;
@@ -759,7 +750,7 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
     }
 
     // The count goes to the AppBar's links line, not a line inside the view.
-    deps.updateStatsStrip(formatCountText(deps, visiblePeers.length + (focus ? 0 : visibleStarterContacts.length), 'contactsCountOne', 'contactsCount') + ' · ');
+    deps.updateStatsStrip(formatCountText(deps, visiblePeers.length, 'contactsCountOne', 'contactsCount') + ' · ');
 
     const supportOnline = deps.isTechSupportOnline();
     // TODO §M5: compact to a single line — the "Built-in" badge already conveys what the old
@@ -777,7 +768,6 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
           </div>
         `
       : '';
-    const starterRows = focus ? '' : renderStarterContactRows(visibleStarterContacts, deps);
     const renderContactRow = (peer: PeerSummary): string => {
       const known = knownMap.get(peer.peerId);
       const resolvedStageName = deps.getPeerName(peer.peerId, peer.stageName);
@@ -828,13 +818,13 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
     // nodes when it does.
     renderListProgressively(listEl, visiblePeers, {
       firstChunkSize: CONTACTS_FIRST_CHUNK_SIZE,
-      prefixHtml: starterRows + supportRow,
+      prefixHtml: supportRow,
       renderRow: renderContactRow,
       isStale: () => coreSeq !== contactsCoreRenderSeq,
-      onFirstChunkRendered: () => contactsRowSelection({ rerender: () => void displayContactsList(deps), removeStarterPracticeContact: deps.removeStarterPracticeContact }).reapply(),
-      onRemainderRendered: () => contactsRowSelection({ rerender: () => void displayContactsList(deps), removeStarterPracticeContact: deps.removeStarterPracticeContact }).reapply(),
+      onFirstChunkRendered: () => contactsRowSelection({ rerender: () => void displayContactsList(deps) }).reapply(),
+      onRemainderRendered: () => contactsRowSelection({ rerender: () => void displayContactsList(deps) }).reapply(),
     });
-    contactsRowSelection({ rerender: () => void displayContactsList(deps), removeStarterPracticeContact: deps.removeStarterPracticeContact }).reapply();
+    contactsRowSelection({ rerender: () => void displayContactsList(deps) }).reapply();
 
     // Delegated click handling (bound once, survives every re-render/re-chunk): a row
     // rendered into the deferred remainder is clickable the instant it lands in the DOM,
@@ -851,13 +841,6 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
         if (!currentDeps) return;
         const target = event.target as HTMLElement;
         const row = target.closest('.contact-item') as HTMLElement | null;
-        // A demo guide is not a person: a tap shows the practice Talks it sent, on the Talks tab.
-        const starterId = row?.dataset.starterContactId;
-        if (starterId) {
-          const guide = currentDeps.getStarterPracticeContacts().find((contact) => contact.id === starterId);
-          if (guide) openTalksFocus({ label: `${guide.icon} ${guide.name}`, talkIds: guide.talks.map((talk) => String(talk.id)) });
-          return;
-        }
         const userId = row?.dataset.contactUserId;
         const stageName = row?.dataset.contactName;
         if (!userId || !stageName) return;

@@ -13,7 +13,6 @@ import { clearContactsFocus, openContactsTopic } from '../../web/ui/graph-focus'
 import type { KnownPerson } from '../../shared/types';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
 import { languageOptionLabel, uiText } from '../../web/ui/ui-translations';
-import type { StarterPracticeContact } from '../../web/ui/starter-talk-seeds';
 import { resetGraphTabSnapshotForTests, setGraphTabSnapshot } from '../../web/services/graph-tab-projection';
 
 describe('Contacts ranking and relationship filters', () => {
@@ -173,8 +172,6 @@ describe('Contacts ranking and relationship filters', () => {
       updateStatsStrip: jest.fn(),
       getMyConversations: () => ({}),
       getMyTalks: () => ({}),
-      getStarterPracticeContacts: () => [] as StarterPracticeContact[],
-      removeStarterPracticeContact: jest.fn(),
       saveKnownPerson: jest.fn().mockResolvedValue(undefined),
       submitPeerReview: jest.fn().mockResolvedValue(undefined),
       vouchAgeVerified: jest.fn().mockResolvedValue(undefined),
@@ -189,42 +186,6 @@ describe('Contacts ranking and relationship filters', () => {
       getProfileLanguages: () => ['en'],
     };
   }
-
-  it('renders removable starter bots as contacts', async () => {
-    localStorage.removeItem('localTalkExchanges');
-    const removeStarterPracticeContact = jest.fn();
-    const contactDeps = deps([]);
-    contactDeps.getStarterPracticeContacts = () => [{
-      id: 'tag-guide' as const,
-      userId: 'iinpublic-demo-tag-guide',
-      icon: '🏷️',
-      talkType: 'tag' as const,
-      name: 'Tag Guide',
-      description: 'Sends Tag Talks',
-      talks: [],
-    }];
-    contactDeps.removeStarterPracticeContact = removeStarterPracticeContact;
-
-    document.body.insertAdjacentHTML('beforeend', '<button id="contacts-remove-btn" disabled></button><button id="contacts-pin-btn" disabled></button>');
-
-    await displayContactsList(contactDeps);
-    const bot = document.querySelector('.starter-practice-contact')!;
-    expect(bot.textContent).toContain('Tag Guide');
-    expect(bot.querySelector('button')).toBeNull();
-    // No button on the row: a long-press selects it and the AppBar's ✕ Remove acts on it.
-    jest.useFakeTimers();
-    try {
-      longPress(bot);
-    } finally {
-      jest.useRealTimers();
-    }
-    expect(bot.classList.contains('is-selected')).toBe(true);
-    expect((document.getElementById('contacts-pin-btn') as HTMLButtonElement).disabled).toBe(true);
-    const remove = document.getElementById('contacts-remove-btn') as HTMLButtonElement;
-    expect(remove.disabled).toBe(false);
-    remove.click();
-    expect(removeStarterPracticeContact).toHaveBeenCalledWith('tag-guide');
-  });
 
   async function waitForElementById(id: string): Promise<HTMLElement> {
     for (let attempt = 0; attempt < 20; attempt += 1) {

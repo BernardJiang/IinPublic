@@ -1,15 +1,12 @@
 /**
- * Contacts rows carry no buttons: a long-press selects a row, and the AppBar's 📌 Pin and
- * ✕ Remove (demo bots only) act on it (`list-row-selection.ts`). Created once; actions use the
+ * Contacts rows carry no buttons: a long-press selects a row, and the AppBar's 📌 Pin acts on it (`list-row-selection.ts`). Created once; actions use the
  * latest render's callbacks.
  */
 import { toggleListItemPin } from './list-pins';
 import { createRowSelection, type RowSelection } from './list-row-selection';
-import type { StarterPracticeContactId } from './starter-talk-seeds';
 
 export type ContactsRowSelectionDeps = {
   rerender: () => void;
-  removeStarterPracticeContact: (id: StarterPracticeContactId) => void;
 };
 
 let selection: RowSelection | null = null;
@@ -19,8 +16,8 @@ export function contactsRowSelection(deps: ContactsRowSelectionDeps): RowSelecti
   latest = deps;
   selection ??= createRowSelection({
     list: '#contacts-list',
-    row: '.contact-item[data-contact-user-id], .starter-practice-contact',
-    key: (row) => row.dataset.contactUserId || `starter:${row.dataset.starterContactId || ''}`,
+    row: '.contact-item[data-contact-user-id]',
+    key: (row) => row.dataset.contactUserId || '',
     actions: [
       {
         buttonId: 'contacts-pin-btn',
@@ -29,11 +26,6 @@ export function contactsRowSelection(deps: ContactsRowSelectionDeps): RowSelecti
           toggleListItemPin('contacts', row.dataset.contactUserId!);
           latest?.rerender();
         },
-      },
-      {
-        buttonId: 'contacts-remove-btn',
-        applies: (row) => row.classList.contains('starter-practice-contact'),
-        run: (row) => latest?.removeStarterPracticeContact(row.dataset.starterContactId as StarterPracticeContactId),
       },
     ],
   });

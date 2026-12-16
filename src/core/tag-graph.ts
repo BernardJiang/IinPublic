@@ -38,7 +38,7 @@ export function tagNodeFor(graph: TagGraph, key: string): TagNode | undefined {
 const isTag = (value: any): boolean => String(value?.type || '').toLowerCase() === 'tag';
 /** Local fixtures (starter source, demo guides) and TechSupport are not people in this graph. */
 const isPerson = (id: string, me: string): boolean =>
-  !!id && id !== me && id !== STARTER_TAGS_SOURCE_ID && id !== TECHSUPPORT_ROOT_USER_ID && !id.startsWith('iinpublic-demo-');
+  !!id && id !== me && id !== STARTER_TAGS_SOURCE_ID && id !== TECHSUPPORT_ROOT_USER_ID;
 
 /** Whether this entry of my Talks is a tag I like (sharing it or not). */
 export function likesMyTag(entry: any): boolean {

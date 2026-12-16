@@ -1,6 +1,7 @@
 /**
- * First-run product introduction, then the Talks tab with the starter interest tags first and the
- * removable demo contacts' Talks last (OPEN-87).
+ * First-run product introduction, then the Talks tab with the starter interest tags (OPEN-87) and
+ * the starter Talks: complete Talks in My Talks with Broadcast Off, which the user turns on, edits
+ * or deletes like any Talk (spec §12.4, owner 2026-12-15; they replaced the demo-bot contacts).
  */
 import type { BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../../helpers/fixtures';
@@ -10,10 +11,11 @@ import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-na
 import { afterNav, reloadAppReady } from '../../helpers/timing';
 import { webAppURLStableChatroom } from '../../helpers/ports';
 import { starterTagsFor } from '../../../../src/shared/starter-tags';
-import { rowToolbarAction } from '../../helpers/list-row-actions';
+import { starterTalkDrafts } from '../../../../src/web/ui/starter-talk-seeds';
 
 const STARTER_TAGS = starterTagsFor('en');
 const STARTER_TAG_COUNT = STARTER_TAGS.length;
+const STARTER_TALK_TITLES = starterTalkDrafts('en').map((talk) => String(talk.title));
 
 test.describe('First-run introduction', () => {
   let context: BrowserContext | undefined;
@@ -32,7 +34,7 @@ test.describe('First-run introduction', () => {
     await clearGunForStage1Spec();
   });
 
-  test('introduces digital you first, then lets a demo contact be removed', async () => {
+  test('introduces digital you first, then gives starter Talks to turn on, edit or delete', async () => {
     const p = page!;
     const url = new URL(webAppURLStableChatroom());
     url.searchParams.set('e2e_walkthrough', '1');
@@ -66,46 +68,77 @@ test.describe('First-run introduction', () => {
     await expect(p.locator('[data-testid="walkthrough-step-2"]')).toBeVisible();
     await p.locator('[data-testid="walkthrough-close-btn"]').click();
     await expect(introduction).toHaveCount(0);
-    // Closing the introduction opens Talks by itself: starter interest tags first, demo Talks last.
+    // Closing the introduction opens Talks by itself: the starter interest tags come in.
     await expect(p.locator('.nav-btn[data-view="talks"]')).toHaveClass(/active/);
     const incoming = p.locator('.talk-list-item[data-role="incoming"]');
-    await expect(incoming).toHaveCount(STARTER_TAG_COUNT + 7);
+    await expect(incoming).toHaveCount(STARTER_TAG_COUNT);
     await expect(incoming.first()).toHaveAttribute('data-starter-tag', 'true');
     await expect(incoming.first()).toContainText(`${STARTER_TAGS[0]!.emoji} ${STARTER_TAGS[0]!.text}`);
     // Grouped under icon headings, one per group, the first above the first tag.
     const headings = p.locator('[data-testid="starter-tag-group-heading"]');
     await expect(headings.first()).toContainText(STARTER_TAGS[0]!.group.label);
-    // One per starter group, plus the Tag Guide demo's.
-    await expect(headings).toHaveCount(new Set(STARTER_TAGS.map((tag) => tag.group.id)).size + 1);
-    await expect(incoming.nth(STARTER_TAG_COUNT - 1)).toHaveAttribute('data-starter-tag', 'true');
-    await expect(incoming.nth(STARTER_TAG_COUNT)).not.toHaveAttribute('data-starter-tag', 'true');
+    await expect(headings).toHaveCount(new Set(STARTER_TAGS.map((tag) => tag.group.id)).size);
     await expect.poll(() => p.evaluate(() => localStorage.getItem('iinpublic_actionable_guide_seen_v1'))).toBe('true');
-    // After the last starter tag: "Create my tag", then the Tag Guide's examples under their heading.
+    // After the last starter tag: "Create my tag".
     const prompt = p.locator('[data-testid="starter-tag-create-prompt"]');
     await expect(prompt).toHaveCount(1);
-    // Chips sit side by side in a wrapping row, so the prompt follows the last starter group's row.
-    // Polled: the Tag Guide group can land a render after the prompt (failed once under test:all load).
     await expect.poll(() => prompt.evaluate((element) =>
-      element.previousElementSibling?.lastElementChild?.getAttribute('data-starter-tag') === 'true'
-      && element.nextElementSibling?.getAttribute('data-starter-group') === 'tag-guide')).toBe(true);
-    await expect(p.locator('[data-testid="starter-tag-group-heading"][data-starter-group="tag-guide"]')).toHaveText(/Tag Guide/);
+      element.previousElementSibling?.lastElementChild?.getAttribute('data-starter-tag') === 'true')).toBe(true);
     await prompt.locator('[data-testid="starter-tag-create-btn"]').click();
     await expect(p.locator('#talk-editor-form')).toBeVisible();
     await expect(p.locator('input[name="talk-type-radio"][value="tag"]')).toBeChecked();
     await p.locator('#cancel-talk-btn').click();
 
+    // The starter Talks are the user's own Talks, every one with Broadcast Off.
+    const mine = p.locator('.talk-list-item.talk-direction-out');
+    await expect(mine).toHaveCount(STARTER_TALK_TITLES.length, { timeout: 15_000 });
+    for (const title of STARTER_TALK_TITLES) {
+      const row = mine.filter({ hasText: title });
+      await expect(row).toHaveCount(1);
+      await expect(row).toHaveClass(/talk-broadcast-disabled/);
+      await expect(row.locator('.talk-broadcast-toggle-checkbox')).not.toBeChecked();
+    }
+    const stored = () => p.evaluate(async () => {
+      const talks: Record<string, any> = await (window as any).__iinpublic_collection('myTalks');
+      return Object.values(talks).map((entry: any) => ({ title: entry.title, role: entry.role, disabled: entry.disabled === true, starter: entry.fullTalk?.starterContactId ?? null }));
+    });
+    expect((await stored()).every((entry) => entry.role === 'created' && entry.disabled && entry.starter === null)).toBe(true);
+
+    // Turn one on with the normal Broadcast switch.
+    const coffee = mine.filter({ hasText: STARTER_TALK_TITLES[0]! });
+    await coffee.locator('.talk-broadcast-toggle-checkbox').check();
+    await expect(coffee).toHaveClass(/talk-broadcast-enabled/);
+    await expect.poll(async () => (await stored()).find((entry) => entry.title === STARTER_TALK_TITLES[0])?.disabled).toBe(false);
+
+    // Edit one in the normal editor.
+    const survey = mine.filter({ hasText: STARTER_TALK_TITLES[2]! });
+    await survey.click();
+    await expect(p.locator('#talk-editor-modal')).toBeVisible();
+    const edited = `${STARTER_TALK_TITLES[2]} (edited)`;
+    await p.locator('#talk-title').fill(edited);
+    await p.click('#talk-submit-btn');
+    await expect(mine.filter({ hasText: edited })).toHaveCount(1, { timeout: 15_000 });
+    await expect(mine.filter({ hasText: edited })).toHaveClass(/talk-broadcast-disabled/); // an edit keeps it off
+
+    // Delete one with the row's ✕.
+    const language = mine.filter({ hasText: STARTER_TALK_TITLES[1]! });
+    await language.locator('[data-testid="talk-row-pass"]').click();
+    await expect(mine.filter({ hasText: STARTER_TALK_TITLES[1]! })).toHaveCount(0);
+
+    // No demo bots in Contacts any more.
     await p.locator('.nav-btn[data-view="contacts"]').click();
     await afterNav();
-    await expect(p.locator('.starter-practice-contact')).toHaveCount(4);
-    await rowToolbarAction(p, p.locator('.starter-practice-contact[data-starter-contact-id="tag-guide"]'), 'contacts-remove-btn');
-    await expect(p.locator('.starter-practice-contact')).toHaveCount(3);
+    await expect(p.locator('.starter-practice-contact')).toHaveCount(0);
+    await expect(p.locator('#contacts-remove-btn')).toHaveCount(0);
 
-    await p.locator('.nav-btn[data-view="talks"]').click();
-    await afterNav();
-    await expect(p.locator('.talk-list-item[data-role="incoming"]')).toHaveCount(STARTER_TAG_COUNT + 3);
-
+    // After a reload the deleted starter Talk stays deleted and none is made again.
     await reloadAppReady(p);
     await expect(introduction).toHaveCount(0);
+    await p.locator('.nav-btn[data-view="talks"]').click();
+    await afterNav();
+    await expect(mine).toHaveCount(STARTER_TALK_TITLES.length - 1, { timeout: 15_000 });
+    await expect(mine.filter({ hasText: STARTER_TALK_TITLES[1]! })).toHaveCount(0);
+    await expect(mine.filter({ hasText: STARTER_TALK_TITLES[0]! })).toHaveClass(/talk-broadcast-enabled/);
     await p.locator('.nav-btn[data-view="settings"]').click();
     await afterNav();
     await openSettingsSection(p, SETTINGS_SECTION.help);
@@ -128,6 +161,6 @@ test.describe('First-run introduction', () => {
     expect(widths.scroll).toBeLessThanOrEqual(widths.client);
     await p.locator('[data-testid="walkthrough-close-btn"]').click();
     await expect(p.locator('.nav-btn[data-view="talks"]')).toHaveClass(/active/);
-    await expect(p.locator('.talk-list-item[data-role="incoming"]')).toHaveCount(STARTER_TAG_COUNT + 7);
+    await expect(p.locator('.talk-list-item[data-role="incoming"]')).toHaveCount(STARTER_TAG_COUNT);
   });
 });
