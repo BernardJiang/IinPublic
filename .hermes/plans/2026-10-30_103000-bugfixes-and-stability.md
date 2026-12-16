@@ -20,7 +20,7 @@ GREEN (verified this session):
 RED (verified this session):
 - `npm run test:all` has FAILED every night since at least 2026-10-01 (30 consecutive cron reports, `~/.hermes/cron/output/7c9724ccb9f2/`). All 9 E2E phases die at webServer boot; ~13 jest suites fail. Zero full-suite signal for a month, spanning the 1.0.200–1.0.203 releases.
 - Root cause: `.env.local` in THIS worktree still sets `TECHSUPPORT_SEA_PAIR_JSON` to the pre-rotation key (`mYRexx…`). Trust anchors (`src/shared/techsupport-trust-anchors.json`) were rotated 2026-09-27 (commit b4b58d6c, current = `g35P25RL…`). The server correctly fails closed: "Configured TechSupport announcement key … is not the current announcement key".
-- The current key exists on this machine: `/Users/hongyujiang/IinPublic.claude/.env.local` has the correct pair; the encrypted vault is `/Users/hongyujiang/IinPublic.claude/secrets/techsupport-master.key.json` (+ `.passphrase`). The 9/27 rotation happened in that worktree; this one was never synced.
+- The current key exists on this machine: `~/IinPublic.claude/.env.local` has the correct pair; the encrypted vault is `~/IinPublic.claude/secrets/techsupport-master.key.json` (+ `.passphrase`). The 9/27 rotation happened in that worktree; this one was never synced.
 
 RISKS / DEBT:
 - 27 unpushed commits on dev.qwen (single-machine durability risk).
@@ -40,9 +40,9 @@ RISKS / DEBT:
 
 **Files:**
 - Modify: `.env.local` (git-ignored, never committed)
-- Source of truth: `/Users/hongyujiang/IinPublic.claude/.env.local` (verified pub prefix `g35P25RL1NgXjTZz` = anchor current)
+- Source of truth: `~/IinPublic.claude/.env.local` (verified pub prefix `g35P25RL1NgXjTZz` = anchor current)
 
-**Step 1: Replace only the `TECHSUPPORT_SEA_PAIR_JSON` line** in `/Users/hongyujiang/IinPublic/.env.local` with the line from `/Users/hongyujiang/IinPublic.claude/.env.local`. Do not print the value to chat/logs; copy file-to-file (e.g. a small node script that reads both files and rewrites the one line). Keep file mode 600.
+**Step 1: Replace only the `TECHSUPPORT_SEA_PAIR_JSON` line** in `~/IinPublic/.env.local` with the line from `~/IinPublic.claude/.env.local`. Do not print the value to chat/logs; copy file-to-file (e.g. a small node script that reads both files and rewrites the one line). Keep file mode 600.
 
 **Step 2: Verify pub matches anchor without printing secrets**
 

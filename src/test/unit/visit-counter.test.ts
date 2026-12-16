@@ -199,7 +199,7 @@ describe('legacy migration', () => {
 });
 
 /**
- * docs/TODO.md L2 — Bernard's 2026-08-01 decision: prune by time by default, oldest
+ * docs/TODO.md L2 — the owner's 2026-08-01 decision: prune by time by default, oldest
  * `lastVisitedAt` first, once a room's live slot count crosses a threshold; fold each
  * pruned slot into a small aggregate before deleting it so the lifetime badges never
  * change value across a prune — only the per-user detail behind an old slot is gone.

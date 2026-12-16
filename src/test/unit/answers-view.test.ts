@@ -798,7 +798,7 @@ describe('answers view models', () => {
     it('renders the pinned identity header (StageName) above the answer list', () => {
       displayAnswersList(
         baseDeps({
-          getCurrentIdentity: () => ({ stageName: 'Bernard' }),
+          getCurrentIdentity: () => ({ stageName: 'Robin' }),
           getFlatAnswerHistory: () => ({
             a: {
               id: 'a', talkId: 'talk-a', title: 'Hobby', type: 'tag', language: 'en', outcome: 'match',
@@ -811,7 +811,7 @@ describe('answers view models', () => {
 
       const header = document.querySelector('[data-testid="me-identity-header"]');
       expect(header).toBeTruthy();
-      expect(document.querySelector('[data-testid="me-identity-stage-name"]')?.textContent).toBe('Bernard');
+      expect(document.querySelector('[data-testid="me-identity-stage-name"]')?.textContent).toBe('Robin');
     });
 
     it('omits the identity header when no identity is supplied (deps.getCurrentIdentity absent)', () => {

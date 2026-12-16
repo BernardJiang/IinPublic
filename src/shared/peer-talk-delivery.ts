@@ -28,7 +28,7 @@ export type IncomingTalkClusterWire = {
  * delete path. Mirrors `planVisitCounterPrune` (`src/shared/visit-counter.ts`) exactly — oldest
  * `updatedAt` first, pruned back to `maxSlots` — except there's no lifetime aggregate to fold
  * into first: a cluster's own Q&A record already lives independently in the Me tab's answer
- * history (Bernard, 2026-08-01, closing the tombstone half of this item), so a pruned cluster
+ * history (owner, 2026-08-01, closing the tombstone half of this item), so a pruned cluster
  * has nothing that needs preserving. Delete outright.
  *
  * TODO §S2: no longer a flat guess — `deriveRetentionCap`'s

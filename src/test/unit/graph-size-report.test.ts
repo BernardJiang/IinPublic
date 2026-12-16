@@ -135,7 +135,7 @@ describe('unboundedGrowthCategories', () => {
 });
 
 /**
- * docs/TODO.md L2 — Bernard's 2026-08-01 request: "build size report tool based on
+ * docs/TODO.md L2 — the owner's 2026-08-01 request: "build size report tool based on
  * time location event or user ... so that we know which take space and what to trim."
  */
 describe('buildGraphSizeReport — location/user/age breakdowns', () => {

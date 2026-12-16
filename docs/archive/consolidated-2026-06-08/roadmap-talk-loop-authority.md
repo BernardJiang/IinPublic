@@ -14,7 +14,7 @@ paths are authoritative long-term."
 ### 1. Full talk loading
 
 - Primary codepath:
-  [src/web/services/web-talk-service.ts](/Users/hongyujiang/IinPublic/src/web/services/web-talk-service.ts)
+  [src/web/services/web-talk-service.ts](~/IinPublic/src/web/services/web-talk-service.ts)
 - Current behavior:
   `getTalkWithRetry()` checks Gun once (cache), then immediately tries the server (authoritative),
   then enters a retry loop alternating Gun and server until one returns a complete payload.
@@ -29,8 +29,8 @@ paths are authoritative long-term."
 ### 2. Incoming talk registration / delivery
 
 - Primary codepath:
-  [src/server/routes/talk-delivery-routes.ts](/Users/hongyujiang/IinPublic/src/server/routes/talk-delivery-routes.ts)
-  plus helpers in [src/server/index.ts](/Users/hongyujiang/IinPublic/src/server/index.ts)
+  [src/server/routes/talk-delivery-routes.ts](~/IinPublic/src/server/routes/talk-delivery-routes.ts)
+  plus helpers in [src/server/index.ts](~/IinPublic/src/server/index.ts)
 - Current behavior:
   Broadcast first registers intended receivers server-side, then announces the talk into chatroom Gun paths.
   The web app also refreshes incoming clusters from `/api/users/:id/incoming-talks`.
@@ -44,7 +44,7 @@ paths are authoritative long-term."
 ### 3. Talk answer submission
 
 - Primary codepath:
-  [src/web/app/app.ts](/Users/hongyujiang/IinPublic/src/web/app/app.ts)
+  [src/web/app/app.ts](~/IinPublic/src/web/app/app.ts)
   event `talkCompleted`
 - Current behavior:
   The client prefers `submitTalkResponse()` to the server.
@@ -59,9 +59,9 @@ paths are authoritative long-term."
 ### 4. Match and conversation creation
 
 - Primary codepaths:
-  [src/server/index.ts](/Users/hongyujiang/IinPublic/src/server/index.ts)
+  [src/server/index.ts](~/IinPublic/src/server/index.ts)
   helper `createOrGetConversation()`
-  and [src/web/services/web-conversation-service.ts](/Users/hongyujiang/IinPublic/src/web/services/web-conversation-service.ts)
+  and [src/web/services/web-conversation-service.ts](~/IinPublic/src/web/services/web-conversation-service.ts)
 - Current behavior:
   Server-backed response submission creates or reuses conversations authoritatively.
   The direct Gun client-side conversation-creation fallback has been removed from the
@@ -77,7 +77,7 @@ paths are authoritative long-term."
 ### 5. Talk stats in the Talks tab
 
 - Primary codepath:
-  [src/web/app/app.ts](/Users/hongyujiang/IinPublic/src/web/app/app.ts)
+  [src/web/app/app.ts](~/IinPublic/src/web/app/app.ts)
   event `needTalkStats`
 - Current behavior:
   `summary.total`, `summary.matches`, and `summary.ignores` all come from
@@ -91,7 +91,7 @@ paths are authoritative long-term."
 ### 6. Status bar match count
 
 - Primary codepath:
-  [src/web/ui/ui-manager.ts](/Users/hongyujiang/IinPublic/src/web/ui/ui-manager.ts)
+  [src/web/ui/ui-manager.ts](~/IinPublic/src/web/ui/ui-manager.ts)
 - Current behavior:
   The status bar now prefers actual conversation-backed match count when conversations exist,
   falling back to talk stats only before that local conversation state is available.

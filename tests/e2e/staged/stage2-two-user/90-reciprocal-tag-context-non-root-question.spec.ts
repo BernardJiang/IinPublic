@@ -1,5 +1,5 @@
 /**
- * `reciprocalTagContext` per-question checkbox — docs/TODO.md §LL follow-up (Bernard,
+ * `reciprocalTagContext` per-question checkbox — docs/TODO.md §LL follow-up (owner,
  * 2026-08-20).
  *
  * §LL (committed `55389658`) removed `selfTag`/`preferenceSet` from `type: 'tag'` talks

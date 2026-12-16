@@ -2252,7 +2252,7 @@ export class UIManager extends EventEmitter {
   }
 
   /**
-   * docs/TODO.md §V — Auto Linear Capture's mandatory confirmation step. Bernard, 2026-08-01:
+   * docs/TODO.md §V — Auto Linear Capture's mandatory confirmation step. Owner, 2026-08-01:
    * "yes, make it mandatory" — a successful shorthand parse never silently diverts a send;
    * the sender always confirms first. Declining sends the typed text as an ordinary message
    * instead (the caller falls through to the normal send path on `false`).

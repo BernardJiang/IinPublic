@@ -4,7 +4,7 @@ import type { Talk } from '../../shared/types';
 /**
  * docs/TODO.md §V — Auto Linear Capture (FR-TK-7, spec'd 2026-01-19, implemented 2026-08-01).
  *
- * Grammar decided 2026-08-01 (Bernard, "keep it simple enough"): no `**`/`*` markers —
+ * Grammar decided 2026-08-01 (owner, "keep it simple enough"): no `**`/`*` markers —
  * plain `Question? Answer1; Answer2; ...; AnswerN.`, first answer matches and advances,
  * every other answer ends the flow. No synthetic "Ignore"/"Let's talk in person" buttons.
  */
@@ -154,7 +154,7 @@ describe('FlowCapture.assembleCapturedTalk', () => {
 });
 
 /**
- * docs/TODO.md §V — two-author credit model. Bernard, 2026-08-01: "after editing a talk, it
+ * docs/TODO.md §V — two-author credit model. owner, 2026-08-01: "after editing a talk, it
  * gets a new id, then treat it as a new talk ... new talk can hold a reference to old talk
  * in case that further work is needed."
  */

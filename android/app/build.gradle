@@ -194,9 +194,16 @@ task stageNodeProject(type: Copy) {
 // Sync (not Copy) so a server tree staged by a build predating this change (the old, unbundled
 // dist/server/** copy) gets cleaned out of assets/ instead of lingering alongside the new bundle
 // — same rationale as stageNodePublic's Sync below.
+// Source maps (*.js.map) are for debugging only: nothing reads them at run time. Debug builds keep
+// them for WebView DevTools on the test phones; release builds (Play) leave them out -- they
+// carried the readable source with its comments and build paths, and ~35 MB of size.
+def releaseBuildRequested = gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }
 task stageNodeDist(type: Sync) {
     from("${repoRoot}/dist/embedded-mobile") { include 'server/**' }
     from("${repoRoot}/dist") { include 'web/**' }
+    if (releaseBuildRequested) {
+        exclude '**/*.map'
+    }
     into("${projectDir}/src/main/assets/nodejs-project/dist")
 }
 // Sync (not Copy): mirrors the source exactly, deleting anything already staged that the

@@ -204,7 +204,7 @@ export function legacyMigrationState(legacyVisitCount: unknown, now: string): Vi
 /**
  * TODO §L2 (docs/TODO.md): one node per user per room, forever, is the "worst offender
  * but one node not one per visit" growth path this module's own doc comment flags.
- * Per Bernard's 2026-08-01 decision: prune by time by default (oldest `lastVisitedAt`
+ * Per the owner's 2026-08-01 decision: prune by time by default (oldest `lastVisitedAt`
  * first) once a room's slot count crosses a threshold; each pruned slot's count is
  * folded into a small aggregate node first (not deleted outright) so the lifetime
  * `visitCount`/`uniqueVisitorCount` badges stay numerically correct even after the

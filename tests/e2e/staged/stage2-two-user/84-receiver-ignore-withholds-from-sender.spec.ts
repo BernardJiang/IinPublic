@@ -14,7 +14,7 @@ import { openCurrentChatroom } from '../../helpers/chatroom-nav';
 import { openTalkEditor } from '../../helpers/open-talk-editor';
 
 /**
- * Bernard, 2026-08-02: "outside of all answers to a question provided by asker, the receiver
+ * owner, 2026-08-02: "outside of all answers to a question provided by asker, the receiver
  * always has an option to ignore the question. for any multiple question talk, if receiver
  * chooses to ignore any question, then he ignore the whole talk, the sender will never get
  * answer." — verifies the dedicated "Ignore" choice (the always-present opt-out row, distinct

@@ -1,6 +1,6 @@
 # OPEN-109 slice 2 — Trim old history (REQ-GRAPH-47)
 
-Repo: /Users/hongyujiang/IinPublic (branch dev.qwen). Do NOT commit.
+Repo: ~/IinPublic (branch dev.qwen). Do NOT commit.
 git binary: /Library/Developer/CommandLineTools/usr/bin/git.
 
 Spec §31.13 REQ-GRAPH-47: "From 90% of the limit (REQ-GRAPH-36), whole days are removed, oldest

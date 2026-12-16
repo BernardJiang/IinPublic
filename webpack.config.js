@@ -125,6 +125,13 @@ module.exports = {
         },
       },
       {
+        // Keep the build machine's path out of the bundle: webpack would bake MapLibre's
+        // `import.meta.url` as an absolute file:// path (scripts/webpack-neutral-import-meta-loader.js).
+        test: /maplibre-gl\.mjs$/,
+        include: /node_modules[\\/]maplibre-gl[\\/]dist/,
+        use: [path.resolve(__dirname, 'scripts/webpack-neutral-import-meta-loader.js')],
+      },
+      {
         // The RTL text plugin (Arabic shaping + bidi) is loaded by the MapLibre worker from a
         // URL. A `.mjs` URL is loaded with import(); any other is fetched and eval'd, which our
         // CSP blocks. So emit the plugin's self-registering script under a `.mjs` name.

@@ -1263,7 +1263,7 @@ export class FlowCapture {
    * Assembles captured chat lines (docs/TODO.md §V, FR-TK-7) into a draft `flow` Talk.
    *
    * Each line's *first* answer continues to the next captured line (or becomes the terminal
-   * match, if it's the last one); every other answer terminates as ignore — Bernard,
+   * match, if it's the last one); every other answer terminates as ignore — owner,
    * 2026-08-01: "first answer matches and goes further, the rest are ignored, keep it simple
    * enough." No synthetic "Ignore"/"Let's talk in person" buttons are appended — the captured
    * answers themselves carry the match/ignore split, via the same normalization every ordinary

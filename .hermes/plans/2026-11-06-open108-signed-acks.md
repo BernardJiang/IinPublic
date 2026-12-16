@@ -1,6 +1,6 @@
 # OPEN-108 slice 4 — Signed acknowledgements + linked exchange sides (REQ-GRAPH-43/44/45)
 
-Repo: /Users/hongyujiang/IinPublic (branch dev.qwen, TypeScript, jest). Do NOT commit.
+Repo: ~/IinPublic (branch dev.qwen, TypeScript, jest). Do NOT commit.
 git binary: /Library/Developer/CommandLineTools/usr/bin/git (the /usr/bin/git shim fails on this Mac).
 
 ## Current protocol (src/core/device-graph/sync/graph-sync.ts — read fully first)

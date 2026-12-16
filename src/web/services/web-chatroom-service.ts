@@ -578,7 +578,7 @@ export class WebChatroomService {
     });
     slotRef.put(incrementVisitSlot(existing, userId, now));
     // TODO §L2: fire-and-forget prune check, mirrored from the server's own recordVisit —
-    // "trim occurs on device side" (Bernard, 2026-08-01): every Gun peer, browser included,
+    // "trim occurs on device side" (owner, 2026-08-01): every Gun peer, browser included,
     // evaluates and prunes its own local graph. No relay-is-authoritative special case.
     void this.pruneVisitCounterIfNeeded(chatroomId).catch((err) => {
       console.warn('[WebChatroomService] visit-counter prune failed (non-fatal):', chatroomId, err);

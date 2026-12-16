@@ -1,6 +1,6 @@
 # OPEN-110 slice 1 — Chat messages as chain events over the pair log (REQ-GRAPH-49, message half)
 
-Repo: /Users/hongyujiang/IinPublic (branch dev.qwen). Do NOT commit.
+Repo: ~/IinPublic (branch dev.qwen). Do NOT commit.
 git binary: /Library/Developer/CommandLineTools/usr/bin/git.
 
 Spec: a chat message is an event `by, with, conv, text, re?` (§31.5 table), encrypted when it

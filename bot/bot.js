@@ -5,13 +5,21 @@ const fs = require("fs");
 const path = require("path");
 
 // 🔑 Set your Telegram bot token here
-const token = process.env.TELEGRAM_TOKEN || "8639168961:AAE9BYdCww3PZPc75XmY-ZGSaFpErbnDHIA";
+const token = process.env.TELEGRAM_TOKEN;
+if (!token) {
+  console.error("Set TELEGRAM_TOKEN (from @BotFather) in the environment.");
+  process.exit(1);
+}
 
-// 🔒 Replace with your Telegram user ID (IMPORTANT)
-const ALLOWED_USER_ID =  594959684;
+// 🔒 Your Telegram user ID: only this user may send commands.
+const ALLOWED_USER_ID = Number(process.env.TELEGRAM_ALLOWED_USER_ID);
+if (!Number.isSafeInteger(ALLOWED_USER_ID) || ALLOWED_USER_ID <= 0) {
+  console.error("Set TELEGRAM_ALLOWED_USER_ID in the environment.");
+  process.exit(1);
+}
 
 // 📁 Your project directory
-const WORK_DIR = "/Users/hongyujiang/IinPublic";
+const WORK_DIR = process.env.IINPUBLIC_WORK_DIR || path.resolve(__dirname, "..");
 
 // 🚀 Create bot
 const bot = new TelegramBot(token, { polling: true });

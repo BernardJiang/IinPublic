@@ -1,6 +1,6 @@
 # OPEN-110 slice 2 — Nearby encounters and Place visits as events (REQ-GRAPH-49, nearby half)
 
-Repo: /Users/hongyujiang/IinPublic (branch dev.qwen). Do NOT commit.
+Repo: ~/IinPublic (branch dev.qwen). Do NOT commit.
 git binary: /Library/Developer/CommandLineTools/usr/bin/git.
 
 Spec: a Nearby encounter and a Place visit become events (`with` / `place`, `where`) —

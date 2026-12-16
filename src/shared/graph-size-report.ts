@@ -128,7 +128,7 @@ function fieldOf(value: unknown, field: string): string | null {
  * breakdown of a category with exactly one node per user is always flat 1-per-id and
  * finds nothing. They're included only where a room/user can genuinely have more than
  * one node in that category, which is where "what to trim" actually has an answer
- * (docs/TODO.md L2, Bernard's 2026-08-01 size-report request).
+ * (docs/TODO.md L2, the owner's 2026-08-01 size-report request).
  */
 const MATCHERS: Matcher[] = [
   {

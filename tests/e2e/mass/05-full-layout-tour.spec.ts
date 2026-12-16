@@ -10,6 +10,7 @@
  *   E2E_SCREENSHOT_DIR=/tmp/tour-shots npx playwright test tests/e2e/mass/05-full-layout-tour.spec.ts
  */
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { chromium, type Browser, type BrowserContext, type Page, type Locator } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures';
@@ -34,7 +35,7 @@ import { openCurrentChatroom } from '../helpers/chatroom-nav';
 import { openTalkEditor } from '../helpers/open-talk-editor';
 
 const SCREENSHOT_DIR = process.env.E2E_SCREENSHOT_DIR
-  || '/private/tmp/claude-501/-Users-hongyujiang-IinPublic/a5595cad-1624-446a-8073-3572797821c4/scratchpad/tour-shots-full';
+  || path.join(os.tmpdir(), 'iinpublic-tour-shots-full');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
 type Manifest = { file: string; section: string; caption: string }[];

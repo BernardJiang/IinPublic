@@ -3513,7 +3513,7 @@ Human identity is established separately (stage name, vouches, age verification,
 { "PeerID": "A8D4E6F9...", "pub": "03AF4C8B..." }
 
 // Profile (mutable, stored in zone B under ~{ownerPub}/private/profile/)
-{ "displayName": "Hongyu", "avatar": "...", "bio": "..." }
+{ "displayName": "Alex", "avatar": "...", "bio": "..." }
 ```
 
 **Code anchors:** `src/web/services/web-gun-service.ts` (SEA custody), `src/shared/p2p-presence.ts` (`PeerAckMessage`), `src/shared/p2p-runtime.ts` (`P2PDiscoveryMessage`, relay envelopes).

@@ -1,7 +1,7 @@
 # IinPublic Current Status Review
 
 **Assessment date:** 2026-07-25 (America/Los_Angeles)  
-**Repository:** `/Users/hongyujiang/IinPublic`  
+**Repository:** `~/IinPublic`  
 **Branch/snapshot:** `dev`, seven commits ahead of `origin/dev`; HEAD `5be7839d` plus existing uncommitted TechSupport-related changes  
 **Method:** read-only source/configuration inspection and diagnostics. No project code or configuration was changed.
 

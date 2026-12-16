@@ -2,7 +2,7 @@
 
 **Version:** 1.0  
 **Date:** 2026-05-25  
-**Author:** Hongyu Jiang  
+**Author:** IinPublic Team  
 **Status:** Living document
 
 > This file merges three previously separate documents: the Software Requirements Specification, the P2P Architecture design, and the Blockchain/DAG Survey. Cross-references between them are now in-document anchor links.

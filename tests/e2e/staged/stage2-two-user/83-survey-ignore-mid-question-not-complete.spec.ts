@@ -13,7 +13,7 @@ import { openCurrentChatroom } from '../../helpers/chatroom-nav';
 import { openTalkEditor } from '../../helpers/open-talk-editor';
 
 /**
- * docs/TODO.md §W Gap 2 completeness note — Bernard, 2026-08-01: "if receiver answers 2 out of
+ * docs/TODO.md §W Gap 2 completeness note — owner, 2026-08-01: "if receiver answers 2 out of
  * 3 questions talk, it is considered not yet done on his side. the sender should not receive
  * incomplete answer and should consider not yet answered."
  *

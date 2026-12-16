@@ -14,7 +14,7 @@
  * Bob each use their own distinctly-reworded criteria, so neither matches Adam/Alice or each
  * other — mirroring the existing dealmaker spec's Bob/Alice "never match anyone" pattern.
  *
- * Two things in Bernard's original scenario don't exist as real app features and are
+ * Two things in the owner's original scenario don't exist as real app features and are
  * deliberately NOT built here (see docs/TODO.md §GG's analysis for the reasoning):
  *   - "Adam gets Alice's precise location to pick her up" — there is no
  *     share-precise-location-on-match feature (explicitly deferred/unscoped, see §X's

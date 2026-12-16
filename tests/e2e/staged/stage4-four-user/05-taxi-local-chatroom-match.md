@@ -35,7 +35,7 @@ them from each side's own self-answer history — same mechanic as
 `04-dealmaker-chatbot-match.spec.ts`. Eve's and Bob's talks use wording nobody else ever answered
 before, so neither matches anyone.
 
-**Two things from Bernard's original scenario don't exist as real app features and are
+**Two things from the owner's original scenario don't exist as real app features and are
 deliberately simulated instead of built** (see `docs/TODO.md` §GG's analysis):
 
 - **"Adam gets Alice's precise location to pick her up"** — no share-precise-location-on-match

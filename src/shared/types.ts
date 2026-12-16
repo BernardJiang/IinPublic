@@ -261,7 +261,7 @@ export interface Talk {
    * first edit, seeded from the predecessor's own `original*` fields if it has them,
    * or from its plain `authorId`/`createdAt`/`authorLocation` otherwise (so a talk that
    * predates this field degrades cleanly) — then copied forward unchanged down the
-   * `supersedesTalkId` chain. Title-only edits touch none of this (Bernard, 2026-08-01:
+   * `supersedesTalkId` chain. Title-only edits touch none of this (owner, 2026-08-01:
    * "changing the title doesn't count as creator or editor").
    */
   originalAuthorId?: string;
@@ -271,7 +271,7 @@ export interface Talk {
   /**
    * Set when a content edit supersedes an earlier talk — the predecessor's id, a
    * provenance pointer only ("new talk can hold a reference to old talk in case that
-   * further work is needed", Bernard 2026-08-01), not a functional coupling. The new
+   * further work is needed", owner 2026-08-01), not a functional coupling. The new
    * talk otherwise stands alone as an ordinary independent `Talk`, same shape as the
    * ledger's own `TALK_ANSWERED`-supersedes-prior pattern.
    */

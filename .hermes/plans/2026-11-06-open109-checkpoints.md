@@ -1,6 +1,6 @@
 # OPEN-109 slice 1 — Signed chain checkpoints (REQ-GRAPH-46)
 
-Repo: /Users/hongyujiang/IinPublic (branch dev.qwen). Do NOT commit.
+Repo: ~/IinPublic (branch dev.qwen). Do NOT commit.
 git binary: /Library/Developer/CommandLineTools/usr/bin/git.
 
 Spec §31.13 REQ-GRAPH-46: "Before events are removed, the device writes a signed checkpoint

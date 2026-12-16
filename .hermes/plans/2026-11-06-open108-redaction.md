@@ -1,6 +1,6 @@
 # OPEN-108 slice 5 — Redaction (erase a deleted record's content, keep its event and hash)
 
-Repo: /Users/hongyujiang/IinPublic (branch dev.qwen, TypeScript, jest). Do NOT commit.
+Repo: ~/IinPublic (branch dev.qwen, TypeScript, jest). Do NOT commit.
 git binary: /Library/Developer/CommandLineTools/usr/bin/git.
 
 Spec §31.13: "A change or deletion is a new event; no signed event is rewritten. A deleted record's

@@ -128,7 +128,7 @@ export function setColorSchemePreference(scheme: ColorScheme): void {
 /**
  * docs/TODO.md §V — when a content edit mints a new talk, the predecessor is deleted by
  * default; advanced users can flip this to keep it (disabled) instead. Default false
- * (delete) matches Bernard's 2026-08-01 decision.
+ * (delete) matches the owner's 2026-08-01 decision.
  */
 export function getKeepOldTalkOnEdit(): boolean {
   return settingsStorage.getItem('keepOldTalkOnEdit') === 'true';

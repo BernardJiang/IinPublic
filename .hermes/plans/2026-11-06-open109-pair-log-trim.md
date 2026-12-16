@@ -1,6 +1,6 @@
 # OPEN-109 slice 3 — Pair-log trimming below the peer's signed acknowledgement (REQ-GRAPH-48)
 
-Repo: /Users/hongyujiang/IinPublic (branch dev.qwen). Do NOT commit.
+Repo: ~/IinPublic (branch dev.qwen). Do NOT commit.
 git binary: /Library/Developer/CommandLineTools/usr/bin/git.
 
 Spec §31.13 REQ-GRAPH-48: "A pair log is trimmed only below the other person's last signed

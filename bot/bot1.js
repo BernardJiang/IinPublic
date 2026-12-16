@@ -1,11 +1,19 @@
 const TelegramBot = require("node-telegram-bot-api");
 const { exec } = require("child_process");
 
-// 🔑 put your token here
-const token = "8639168961:AAE9BYdCww3PZPc75XmY-ZGSaFpErbnDHIA";
+// 🔑 Bot token from @BotFather, never committed.
+const token = process.env.TELEGRAM_TOKEN;
+if (!token) {
+  console.error("Set TELEGRAM_TOKEN in the environment.");
+  process.exit(1);
+}
 
-// 🔒 replace with your Telegram user ID (important!)
-const ALLOWED_USER_ID = 594959684;
+// 🔒 Only this Telegram user may send commands.
+const ALLOWED_USER_ID = Number(process.env.TELEGRAM_ALLOWED_USER_ID);
+if (!Number.isSafeInteger(ALLOWED_USER_ID) || ALLOWED_USER_ID <= 0) {
+  console.error("Set TELEGRAM_ALLOWED_USER_ID in the environment.");
+  process.exit(1);
+}
 
 const fs = require("fs");
 
