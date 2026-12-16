@@ -1,0 +1,119 @@
+# Production listing: review and drafts (2026-12-15)
+
+Read-only check of Play Console before the first production release. Nothing in Play Console was
+changed. The drafts below are for the owner to approve before anything is pasted.
+
+## What Play Console has now
+
+| Item | Status | Action |
+|---|---|---|
+| Location permissions declaration (App content) | Saved 2026-12-15, not yet sent for review. Was **needs attention.** The bundle asks for `ACCESS_FINE_LOCATION`; Play wants a declaration. Deadline **Jan 28, 2027**; after that, updates are blocked | Submit the declaration below |
+| App name | IinPublic | Keep |
+| Short description | "Build your digital you, one answer at a time" | Replace (below) |
+| Full description | 807 characters, last updated Sep 28; talks about "chat rooms by location or topic" (retired) | Replace (below) |
+| Screenshots | 4 from the first build: welcome, chatrooms, talks, settings | Retake: Nearby list, map, a Talk, a match chat |
+| Icon, feature graphic | Present | Keep |
+| Category | App → Social | Keep |
+| Store contact | iinpublic2026@gmail.com, https://iinpublic.com | Keep |
+| Privacy policy | https://iinpublic.com/privacy.html; the repo copy covers location blur, one-time exact messages and the 30-day track cleanup | Make sure the live site matches `public/privacy.html` at release |
+| Target audience | 18 and over, minors blocked | Keep (matches the production application) |
+| Data safety | Answers recorded in `PLAY_STORE_SUBMISSION.md` ("Data Safety form") | Re-check precise location and TechSupport rows against the release build |
+| Pre-launch report | None generated ("Upload artifacts to generate…") | Check Pre-launch report → Settings is on before the production build |
+
+## Location permissions declaration (draft)
+
+**User-facing features that need ACCESS_FINE_LOCATION** (tick):
+- Search nearby
+- One-time location sharing
+- Live tracking (the optional private track history; owner 2026-12-15)
+- Automated location tagging (Talks carry the author's grid square; exact event locations on the device)
+- Nearby devices
+
+**Precise location reason** (Play allows 4000 characters):
+
+> IinPublic shows people near you and lets you meet them. Precise location is used for five
+> user-facing features, always while the app is in use and never in the background:
+>
+> 1. Your own position on the map and Nearby list. With approximate location only, a user's own
+>    dot was placed 1–3 km away from where they stand, so the nearest-people list and the map were
+>    wrong for them. Other users never receive the precise point: the app only publishes the
+>    centre of a grid square (at least 400 meters across, larger depending on the user's
+>    settings and GPS accuracy), so precise location stays on the device.
+> 2. One-time location messages. In a chat with a match, the user can choose to send their exact
+>    location once (for example to meet). They see the location before confirming; it does not
+>    update afterwards.
+> 3. Nearby devices on Android 12 and older. Wi-Fi Direct and Bluetooth discovery between two
+>    phones requires ACCESS_FINE_LOCATION on those Android versions; on Android 13 and newer the
+>    app uses NEARBY_WIFI_DEVICES and Bluetooth permissions instead, marked "neverForLocation".
+> 4. Optional private track history. If the user turns it on in Settings > Location (off by
+>    default), the app saves their own exact positions on the device while the app is in use, so
+>    they can review where they have been. These points are never sent to other users or to us,
+>    and are erased after 30 days or on request.
+> 5. Automatic location on the user's own content. When a user creates a Talk, the app attaches
+>    the centre of their grid square (never the precise point) so people nearby can find it and see
+>    roughly how far away it is. On the device, the app also stores the exact location alongside
+>    the user's own events for their private history; exact event locations are removed after 30
+>    days.
+>
+> Location is optional: the permission dialog still lets the user choose "Approximate", and the
+> app works without location.
+
+Update this declaration in the release that adds an automatic move-by-move event log, Talks that
+publish a precise location (for example a taxi pair-tag), or any background location: those can
+add "Location tagging by user", shared live tracking, or a separate background-location
+declaration (owner 2026-12-15).
+
+## Short description (draft, ≤ 80 characters)
+
+> Meet people near you who answer life's questions the way you do.
+
+(64 characters)
+
+Alternative: "Answer once, find people nearby who think like you. No account needed." (70)
+
+## Full description (draft, ≤ 4000 characters)
+
+> Meet people near you who answer life's questions the way you do.
+>
+> IinPublic matches you with people by what you actually think, not by swiping photos. Answer short
+> questions and tags once; the app finds the people nearest to you who answered alike and lists
+> them as your most similar contacts. Then you chat phone to phone.
+>
+> HOW IT WORKS
+> • Talks: a Talk is a question, or a short set of questions, written in plain language. Answer
+>   the ones you like, or write your own.
+> • Your chatbot: when the same Talk reaches you again, your chatbot repeats the answer you already
+>   gave. It never invents an answer for you.
+> • Matches: when you and someone else answer a Talk compatibly, you find each other in Contacts
+>   and can start a real one-to-one conversation.
+> • Nearby: see the people nearest to you on a list and a map. While IinPublic is new, "nearest"
+>   can mean another city or country, so you can meet people anywhere from day one.
+> • Places: create or join a Place for an event, a venue or a campus and see who is there.
+>
+> PRIVATE BY DESIGN
+> • No account, no email, no phone number, no password. Your identity is a key on your phone.
+> • Your answers, contacts and chats are stored on your device and travel phone to phone.
+> • Others never see your exact location: Nearby uses the centre of a grid square. You can send
+>   your exact location to a match once, only when you choose to.
+> • No ads, no analytics, no data sold.
+> • Open source (MIT): github.com/BernardJiang/IinPublic
+>
+> FOR ADULTS
+> IinPublic is for people 18 and over. Dating-related Talks reach only members verified as adults.
+> Block anyone from their profile; ask TechSupport in the app for help at any time.
+
+(About 1,660 characters.)
+
+Check before pasting: every claim matches the release build (Places, Nearby wording, "No ads").
+The app's own tab label is still "Chatrooms" (`navChatrooms` in `src/web/ui/ui-translations.ts`), so
+the description avoids naming that tab.
+
+## Screenshots to retake (phone, 1080×2200 or similar)
+
+1. Nearby list with a few people and the similarity order.
+2. The map with my dot and others' squares.
+3. A Talk being answered (tag or flow).
+4. A match: the contact and a short chat.
+5. Optional: a Place.
+
+Use test users, not real people's names or faces, and no real precise location.
