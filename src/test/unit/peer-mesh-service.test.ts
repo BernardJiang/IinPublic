@@ -115,7 +115,10 @@ function meshManifestBody(params: {
   };
 }
 
-async function waitUntil(predicate: () => boolean, timeoutMs = 2_000): Promise<void> {
+// 10 s: these waits only decide pass or fail. Every mesh frame is signed and verified, and a slow
+// phone's embedded Node (PH-1, release attempt 14, 2026-12-17: the signed ping after manifest sync)
+// overran 2 s beside the other phones' runs. No test here relies on a wait running out.
+async function waitUntil(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!predicate()) {
     if (Date.now() >= deadline) throw new Error('Timed out waiting for condition');
