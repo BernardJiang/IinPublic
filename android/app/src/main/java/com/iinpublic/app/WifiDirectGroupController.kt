@@ -60,19 +60,29 @@ class WifiDirectGroupController(
         private const val JOIN_TIMEOUT_MS = 35_000L
 
         /**
-         * After Wi-Fi turns on, discovery waits this long so the phone can rejoin its saved network
-         * first. A peer scan holds the radio: on the PH-1 (one radio) Wi-Fi did not scan at all
-         * while one ran, so the phone stayed on mobile data, could not reach a LAN hub, went
+         * After Wi-Fi turns on, discovery waits until the phone has rejoined a Wi-Fi network, at
+         * most this long. A peer scan holds the radio: on the PH-1 (one radio) Wi-Fi did not scan
+         * at all while one ran, so the phone stayed on mobile data, could not reach a LAN hub, went
          * "offline", and scanned again (native-app/12 failed often on PH-1, 2026-11-09 to
-         * 2026-12-04; Wi-Fi rejoined 2 s after the app's P2P client was removed).
+         * 2026-12-04; Wi-Fi rejoined 2 s after the app's P2P client was removed). A fixed 15 s was
+         * not enough under load: the PH-1 had not rejoined 19 s after Wi-Fi came back, the scan
+         * started, and the hub stayed out of reach for the rest of the test (release attempt 11,
+         * 2026-12-17). A phone with no saved network in range still starts discovery after the cap.
          */
-        const val STA_REJOIN_GRACE_MS = 15_000L
+        const val STA_REJOIN_MAX_MS = 45_000L
 
-        /** How long a discovery round should still wait for Wi-Fi to rejoin; 0 = run it now. */
-        fun rejoinGraceRemainingMs(nowMs: Long, wifiEnabledAtMs: Long): Long {
-            if (wifiEnabledAtMs <= 0L) return 0L
+        /** While waiting for the rejoin, look again this often. */
+        const val STA_REJOIN_RECHECK_MS = 3_000L
+
+        /**
+         * How long a discovery round should still wait for Wi-Fi to rejoin; 0 = run it now.
+         * `stationConnected`: the phone is on a Wi-Fi network again (the wait is over).
+         */
+        fun rejoinGraceRemainingMs(nowMs: Long, wifiEnabledAtMs: Long, stationConnected: Boolean): Long {
+            if (wifiEnabledAtMs <= 0L || stationConnected) return 0L
             val since = nowMs - wifiEnabledAtMs
-            return if (since in 0 until STA_REJOIN_GRACE_MS) STA_REJOIN_GRACE_MS - since else 0L
+            if (since !in 0 until STA_REJOIN_MAX_MS) return 0L
+            return minOf(STA_REJOIN_RECHECK_MS, STA_REJOIN_MAX_MS - since)
         }
     }
 
@@ -339,7 +349,7 @@ class WifiDirectGroupController(
             return
         }
         // Wi-Fi just came back: let it rejoin its network before a peer scan takes the radio.
-        val grace = rejoinGraceRemainingMs(SystemClock.elapsedRealtime(), wifiEnabledAtMs)
+        val grace = rejoinGraceRemainingMs(SystemClock.elapsedRealtime(), wifiEnabledAtMs, wifiStationConnected())
         if (grace > 0L) {
             handler.postDelayed(serviceDiscoveryRound, grace)
             return
@@ -546,6 +556,17 @@ class WifiDirectGroupController(
         if (state != "owner") return 0
         val wifi = context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java) ?: return 0
         return runCatching { wifi.connectionInfo?.frequency ?: 0 }.getOrDefault(0).coerceAtLeast(0)
+    }
+
+    /** The phone is on a Wi-Fi network (not a Wi-Fi Direct group, which Android does not list). */
+    @Suppress("DEPRECATION")
+    private fun wifiStationConnected(): Boolean {
+        val connectivity = context.applicationContext.getSystemService(android.net.ConnectivityManager::class.java) ?: return false
+        return runCatching {
+            connectivity.allNetworks.any {
+                connectivity.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
+            }
+        }.getOrDefault(false)
     }
 
     private fun localGroupIp(current: WifiP2pGroup): String? {
