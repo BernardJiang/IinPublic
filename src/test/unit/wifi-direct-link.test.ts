@@ -284,7 +284,9 @@ function setup(options: { path?: PathRef['kind']; capsB?: { wifiDirect: boolean;
   // upgradeTimeoutMs: no test relies on it running out. At 2 s, event-loop stalls under the full
   // parallel Jest run timed an upgrade out into the 60 s cooldown (release attempt 13, 2026-12-17;
   // reproduced with injected stalls: reasons ["timeout","timeout"], phases cooldown/cooldown).
-  const timing = { decisionDelayMs: 5, verifyDelayMs: 5, switchDelayMs: 5, switchTimeoutMs: 500, verifyAttempts: 3, idleTeardownMs: 20, upgradeTimeoutMs: 20_000, retryCooldownMs: 60_000 };
+  // idleTeardownMs: at 20 ms a stalled normal-ICE reconnect let the group be removed and a second
+  // one formed (production waits 60 s); 1 s still lets the teardown tests see 'leave' in time.
+  const timing = { decisionDelayMs: 5, verifyDelayMs: 5, switchDelayMs: 5, switchTimeoutMs: 500, verifyAttempts: 3, idleTeardownMs: 1_000, upgradeTimeoutMs: 20_000, retryCooldownMs: 60_000 };
   const serviceA = new WifiDirectLinkService({ localPub: 'pub-alice', native: radioA, localRelay: relayA, ...timing });
   const serviceB = new WifiDirectLinkService({ localPub: 'pub-bob', native: radioB, localRelay: relayB, ...timing });
   serviceA.attach(sessionA);
