@@ -243,7 +243,11 @@ export function appAnswersOf(talk: TalkStructure, set: Record<string, AnswerSetE
 /** A graph Talk as the app's `Talk` object: structure, delivery fields and meta. */
 export function appTalkOf(talk: Record<string, any>): Record<string, unknown> {
   const { meta, senders: _senders, latestArrival: _latest, versionId, active: _active, isTemplate: _template, grammar: _grammar, updatedAt, createdAt, ...rest } = talk;
-  const out: Record<string, unknown> = { ...rest, ...(meta && typeof meta === 'object' ? meta : {}), graphTalkId: talk.id, graphVersionId: versionId, createdAt: new Date(Number(createdAt) || Date.now()).toISOString(), updatedAt };
+  // A first version this device never held reads as 0: the version's own time stands in. Never
+  // the time of reading — that made every read a different body, and the Me tab redrew in a loop
+  // (stage3/82, 2026-12-17: ~1,700 redraws in 25 s).
+  const created = Number(createdAt) || Number(updatedAt) || 0;
+  const out: Record<string, unknown> = { ...rest, ...(meta && typeof meta === 'object' ? meta : {}), graphTalkId: talk.id, graphVersionId: versionId, ...(created ? { createdAt: new Date(created).toISOString() } : {}), updatedAt };
   // Never finer than the public grid, whoever sent it (`receivedPublicPoint`).
   for (const field of ['authorLocation', 'originalAuthorLocation'] as const) {
     if (out[field] === undefined) continue;
