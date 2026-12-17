@@ -54,10 +54,15 @@ async function tamperOnPhone(serial: string, deviceId: string): Promise<number> 
   const local = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-tamper-')), 'radata-file');
   fs.writeFileSync(local, tampered.text);
   const staged = '/data/local/tmp/iinpublic-tamper';
-  await adb(serial, ['push', local, staged]);
-  await adb(serial, ['shell', 'chmod', '644', staged]);
-  await adb(serial, ['shell', 'run-as', ANDROID_PACKAGE, 'cp', staged, `${RADATA}/${tampered.file}`]);
-  await adb(serial, ['shell', 'rm', '-f', staged]);
+  try {
+    await adb(serial, ['push', local, staged]);
+    await adb(serial, ['shell', 'chmod', '644', staged]);
+    await adb(serial, ['shell', 'run-as', ANDROID_PACKAGE, 'cp', staged, `${RADATA}/${tampered.file}`]);
+  } finally {
+    // /data/local/tmp is never cleaned by the app: remove the staged file whatever happened.
+    await adb(serial, ['shell', 'rm', '-f', staged]).catch(() => undefined);
+    fs.rmSync(path.dirname(local), { recursive: true, force: true });
+  }
   const check = String((await adb(serial, ['exec-out', 'run-as', ANDROID_PACKAGE, 'cat', `${RADATA}/${tampered.file}`])).stdout);
   expect(check, 'the tampered file is what the phone now stores').toContain('HACKED ');
   return tampered.seq;
