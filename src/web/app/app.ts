@@ -3146,6 +3146,12 @@ export class IinPublicApp {
         return (await this.chatroomService.getActiveMembers(roomId)).includes(peerId);
       },
     });
+    if (!decision.accept && typeof window !== 'undefined') {
+      // Diagnostics (e2e dumps): why an offer was not listed, newest 50.
+      const log = ((window as any).__iinpublic_intake_rejections ||= []) as unknown[];
+      log.push({ senderId: offer.senderId, talkId: String(offer.talkData?.id ?? ''), reason: decision.reason, deliveryRoom: offer.deliveryChatroomId ?? null, myRoom: this.currentChatroomId ?? null, at: Date.now() });
+      if (log.length > 50) log.splice(0, log.length - 50);
+    }
     return decision.accept;
   }
 
@@ -6371,23 +6377,32 @@ export class IinPublicApp {
     if (!diag.received.some((r) => r.talkId === appTalkId && r.authorId === event.from)) diag.received.push({ talkId: appTalkId, authorId: event.from });
     const omit = Array.isArray(context.omit) ? context.omit.map(String) : [];
     let admitted = false;
+    const trace = (step: string): void => {
+      if (typeof window === 'undefined') return;
+      const log = ((window as any).__iinpublic_intake_trace ||= []) as unknown[];
+      log.push({ talkId: appTalkId, from: event.from, step, at: Date.now() });
+      if (log.length > 200) log.splice(0, log.length - 200);
+    };
     const take = async () => {
       // A restarted WebView can receive Node's queued graph events before room activation.
       // Wait for room setup before deciding the arrival under the normal room and intake rules.
       const active = this.activeExchangeRoomController?.getActiveRoom();
       const roomId = this.chatroomService.getCurrentChatroomId?.() || this.currentChatroomId;
       if (payload.roomId && (!active || active.exchangeState === 'starting') && (!roomId || roomId === payload.roomId)) {
+        trace('room-starting');
         throw new Error('room exchange is still starting');
       }
       if (!admitted) {
         const known = this.currentUser?.knownPeople?.some((contact) => contact.userId === event.from);
         if (!known && !this.incomingTalkBudget.tryAdmitFrom(event.from, Date.now())) {
+          trace('over-budget');
           decline();
           return;
         }
         admitted = true;
       }
       const accepted = await this.handleMeshTalkBody(payload, { graphArrival: { omit } });
+      trace(accepted ? 'accepted' : 'not-accepted');
       if (accepted) return;
       console.info(`[intake] not accepted: declined ${event.talkId} from ${event.from.slice(0, 8)}`);
       decline();

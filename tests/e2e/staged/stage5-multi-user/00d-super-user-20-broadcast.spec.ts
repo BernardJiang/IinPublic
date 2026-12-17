@@ -199,19 +199,35 @@ test.describe('Super user: 20 talks completed by Tom', () => {
       }, tomUserId).catch((error) => ({ error: String(error) }));
       const tom = await pageTom.evaluate(() => {
         const w = window as any;
-        return { events: (w.__iinpublic_graph_events ?? []).slice(-80) };
+        return { trace: w.__iinpublic_intake_trace ?? [], rejections: w.__iinpublic_intake_rejections ?? [], events: (w.__iinpublic_graph_events ?? []).slice(-80).map((e: any) => ({ type: e.type, talkId: e.talkId, context: e.context, at: e.at })) };
       }).catch((error) => ({ error: String(error) }));
       console.log(`[00d arrival dump] alice=${JSON.stringify(alice)}`);
       console.log(`[00d arrival dump] tom=${JSON.stringify(tom)}`);
+      const rows = await pageTom.evaluate(async () => {
+        const clusters = (await (window as any).__iinpublic_app?.getApp?.()?.getLocalIncomingClustersForE2e?.()) ?? [];
+        return clusters.map((c: any) => ({ key: c?.identityKey, latest: c?.latestTalkId, ids: Object.keys(c?.talkIds || {}), title: c?.title ?? c?.talkData?.title }));
+      }).catch((error) => ({ error: String(error) }));
+      console.log(`[00d arrival dump] tomRows=${JSON.stringify(rows)}`);
+      console.log(`[00d arrival dump] created=${JSON.stringify(createdTalks.map((t) => [t.title, t.talkId]))}`);
     };
+    // Tom knows each Talk by the id it arrived with. That is Alice's id only when she created it
+    // after her graph link started (graph.newTalkId); a Talk created before that keeps its content
+    // id on her side and goes out as a graph copy with a new id (own-talks.ts, ix/copy). Titles are
+    // unique here, so Alice's Talks are found on Tom's list by title and answered by Tom's ids
+    // (failed about half the runs on 2026-12-16 when compared by Alice's ids).
+    const tomIdByTitle = new Map<string, string>();
     await expect
       .poll(
         async () => {
-          const held: string[] = await pageTom.evaluate(async () => {
+          const rows: Array<{ title: string; id: string }> = await pageTom.evaluate(async () => {
             const clusters = (await (window as any).__iinpublic_app?.getApp?.()?.getLocalIncomingClustersForE2e?.()) ?? [];
-            return clusters.flatMap((c: any) => [String(c?.latestTalkId || '').split('__')[0], ...Object.keys(c?.talkIds || {}).map((k) => k.split('__')[0])]);
+            return clusters.map((c: any) => ({
+              title: String(c?.title ?? c?.talkData?.title ?? ''),
+              id: String(c?.latestTalkId || Object.keys(c?.talkIds || {})[0] || '').split('__')[0],
+            }));
           });
-          const missing = createdTalks.filter((talk) => !held.includes(String(talk.talkId))).map((talk) => talk.talkData?.title);
+          for (const row of rows) if (row.title && row.id) tomIdByTitle.set(row.title, row.id);
+          const missing = createdTalks.filter((talk) => !tomIdByTitle.has(talk.title)).map((talk) => talk.title);
           return missing.length === 0 ? 'ok' : `arrived ${wanted.length - missing.length}/20; missing ${missing.join(', ')}`;
         },
         { message: 'all 20 of Alice\'s Talks should reach Tom', timeout: 90_000, intervals: [1_000] },
@@ -221,8 +237,8 @@ test.describe('Super user: 20 talks completed by Tom', () => {
     await completeTalksInAppByAnswerIds(
       pageTom,
       createdTalks.map((talk) => ({
-        talkId: talk.talkId,
-        talkData: talk.talkData,
+        talkId: tomIdByTitle.get(talk.title)!,
+        talkData: { ...talk.talkData, id: tomIdByTitle.get(talk.title)! },
         answerIds: matchingAnswerIds(talk.talkData),
         outcome: 'match',
       })),

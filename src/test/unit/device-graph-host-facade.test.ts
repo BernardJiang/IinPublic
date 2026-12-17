@@ -2,6 +2,18 @@ import { DeviceGraphHostFacade } from '../../web/app/device-graph-host-facade';
 import { createExchangeIndex } from '../../core/device-graph/exchanged';
 import { memoryNodeStore } from '../../core/device-graph/node-store';
 
+
+/** Retries an assertion until it holds (5 s): a fixed 30 ms wait failed on a loaded host (test:all). */
+async function eventually(check: () => void, timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try { check(); return; } catch (error) {
+      if (Date.now() > deadline) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
+}
+
 describe('DeviceGraphHostFacade', () => {
   it('returns safe empty views before a core connects', async () => {
     const facade = new DeviceGraphHostFacade({ applyTabSnapshot: jest.fn() });
@@ -73,10 +85,9 @@ describe('DeviceGraphHostFacade', () => {
     }));
     const initial = await facade.talkStats(['first', 'later'], progress);
     expect(initial?.later?.unknownReceiptCount).toBe(2);
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(progress).toHaveBeenLastCalledWith(expect.objectContaining({ later: expect.objectContaining({
+    await eventually(() => expect(progress).toHaveBeenLastCalledWith(expect.objectContaining({ later: expect.objectContaining({
       knownResponders: 2, unknownReceiptCount: 0, latestObservedAt: Date.parse('2026-12-06T12:00:00Z'),
-    }) }));
+    }) })));
   });
 
   it('finds a newer receipt beyond the initial 200 without rereading the sample', async () => {
@@ -90,11 +101,10 @@ describe('DeviceGraphHostFacade', () => {
     const progress = jest.fn();
     facade.connect(request);
     expect((await facade.talkStats(['talk'], progress))?.talk?.unknownReceiptCount).toBe(5);
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(request).toHaveBeenCalledWith({ name: 'graph.outcomeRecordsFor', talkId: 'talk', responderIds: ids.slice(200) });
-    expect(progress).toHaveBeenLastCalledWith({ talk: expect.objectContaining({
+    await eventually(() => expect(progress).toHaveBeenLastCalledWith({ talk: expect.objectContaining({
       knownResponders: 205, unknownReceiptCount: 0, latestObservedAt: Date.parse('2026-12-06T12:00:00Z'),
-    }) });
+    }) }));
+    expect(request).toHaveBeenCalledWith({ name: 'graph.outcomeRecordsFor', talkId: 'talk', responderIds: ids.slice(200) });
   });
 
   it('loads an actual graph receipt beyond the initial sample', async () => {
@@ -151,7 +161,7 @@ describe('DeviceGraphHostFacade', () => {
       return {};
     }));
     await facade.talkStats(['a', 'b'], jest.fn());
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await eventually(() => expect(pages).toHaveLength(4));
     expect(pages).toEqual(['a:100', 'b:100', 'a:1', 'b:1']);
   });
 

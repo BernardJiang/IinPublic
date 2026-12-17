@@ -85,6 +85,13 @@ async function pump(ca: FakeChannel, cb: FakeChannel, rounds = 20): Promise<void
   await settle();
 }
 
+/** Pumps until `done` holds (at most 10 s): a fixed number of rounds was too few on a loaded host
+ * (test:all, 2026-12-16), where SEA work takes longer than the rounds' short settles. */
+async function pumpUntil(ca: FakeChannel, cb: FakeChannel, done: () => boolean, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!done() && Date.now() < deadline) await pump(ca, cb, 1);
+}
+
 describe('P2P session encrypted handshake across a reconnect', () => {
   let alicePair: SeaSigningPair;
   let bobPair: SeaSigningPair;
@@ -153,7 +160,7 @@ describe('P2P session encrypted handshake across a reconnect', () => {
 
     // First channel: Bob's handshake reaches Alice and sits in the slow lookup.
     const [oldA, oldB] = openChannel(alice, bob);
-    await pump(oldA, oldB, 5);
+    await pumpUntil(oldA, oldB, () => lookups >= 1);
     expect(lookups).toBe(1);
 
     // Reconnect: both sides get a new channel (closeTransport + start reset the secure session).
@@ -169,6 +176,7 @@ describe('P2P session encrypted handshake across a reconnect', () => {
     releaseFirstLookup();
     await settle();
     await pump(newA, newB);
+    await pumpUntil(newA, newB, () => internals(alice).secureSessionConfirmed === true && internals(bob).secureSessionConfirmed === true);
 
     expect(internals(alice).secureSessionId).toBeTruthy();
     expect(internals(alice).secureSessionId).toBe(internals(bob).secureSessionId);
@@ -184,7 +192,7 @@ describe('P2P session encrypted handshake across a reconnect', () => {
     });
     const [alice, bob] = sessions();
     const [ca, cb] = openChannel(alice, bob);
-    await pump(ca, cb);
+    await pumpUntil(ca, cb, () => alice.getState() === 'failed');
     expect(alice.getState()).toBe('failed');
     expect(internals(alice).secureSessionConfirmed).toBe(false);
     alice.dispose();
