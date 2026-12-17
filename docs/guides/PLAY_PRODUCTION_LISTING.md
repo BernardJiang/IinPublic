@@ -20,6 +20,49 @@ changed. The drafts below are for the owner to approve before anything is pasted
 | Data safety | Answers recorded in `PLAY_STORE_SUBMISSION.md` ("Data Safety form") | Re-check precise location and TechSupport rows against the release build |
 | Pre-launch report | None generated ("Upload artifacts to generate…") | Check Pre-launch report → Settings is on before the production build |
 
+## Production release draft (2026-12-16)
+
+Production access was granted 2026-12-16. Claude saved a **draft** production release (not sent):
+bundle 1000378 (1.0.378), release name "1000378 (1.0.378)", 39.7 MB for new installs, en-US notes:
+
+> First public release of IinPublic.
+> - Answer short Talks and tags; people nearby who answer alike become your most similar contacts.
+> - Chat phone to phone after a match.
+> - No account, email or password. Others never see your exact location.
+
+Preview shows one error: **no countries / regions selected** for the Production track. Publishing
+overview lists only the location permissions declaration as unsent. The live
+iinpublic.com/privacy.html matches `public/privacy.html` (both "Updated December 12, 2026").
+
+Later 12-16 (owner: "All countries"): Production → Countries / regions set to all **178**
+countries / regions and saved (staged in Publishing overview, not sent). The release preview now
+says **Ready to release**, no errors. Play offers no staged-rollout percentage on a first
+production release, so it goes to 100%. The release itself was left as a draft (not saved to
+Publishing overview), because with managed publishing off "Send for review" sends every staged
+change together, so it can't go out early with the old listing.
+
+Left for the owner, in order:
+1. ~~Countries~~ done. Changed the same day (owner: the app speaks English and Chinese only, no
+   capacity for other languages or moderating them) from all 178 to **12**: United States, Canada,
+   United Kingdom, Ireland, Australia, New Zealand, India, Philippines (English); Taiwan, Hong Kong,
+   Singapore, Malaysia (Chinese). Saved, staged, not sent. Mainland China has no Google Play; it
+   gets the APK from iinpublic.com. Add countries later without a new build.
+2. ~~Store text~~ pasted 2026-12-16 (owner: "Paste the drafts"): Store listings → Default store
+   listing → short (64 chars) and full (1,653 chars) descriptions below, verbatim, **Save as draft**.
+   The review step (Next) asks an **AI asset declaration** ("Don't label assets" / "Label assets
+   created or edited using AI"): left unanswered for the owner, its Save not clicked. Old full
+   description (807 chars, Sep 28) kept below under "Previous full description".
+3. ~~Retake screenshots~~ taken 2026-12-16: `assets/screenshots/play-store-2026-12/` (1-tags,
+   2-nearby-most-alike, 3-nearby-map, 4-answer-a-talk, 5-chat), 1080×2160 PNG, made-up test users
+   (Maya, Leo, Sofia, Ken, Priya) around downtown San Diego, app in Android mode. Made by the
+   untracked `tests/e2e/scratch-play-store-screenshots.spec.ts`. Uploaded 2026-12-16 (owner's ask)
+   to Default store listing → Phone screenshots in order 1–5; the 4 old ones were taken off the
+   listing (still in the asset library). Saved as draft.
+4. Production release → Next → Save (no rollout % on a first release); then Publishing overview →
+   **Send for review** (sends the release, the listing changes and the location declaration together).
+5. After it goes live: download Play's signed universal APK for 1000378 and run
+   `npm run release:website-apk` (owner rule, OPEN-115) if the website should offer 1.0.378.
+
 ## Location permissions declaration (draft)
 
 **User-facing features that need ACCESS_FINE_LOCATION** (tick):
@@ -27,11 +70,12 @@ changed. The drafts below are for the owner to approve before anything is pasted
 - One-time location sharing
 - Live tracking (the optional private track history; owner 2026-12-15)
 - Automated location tagging (Talks carry the author's grid square; exact event locations on the device)
+- Geofencing (Quiet places: home/work radius blurs or hides the user; `src/shared/quiet-places.ts`)
 - Nearby devices
 
 **Precise location reason** (Play allows 4000 characters):
 
-> IinPublic shows people near you and lets you meet them. Precise location is used for five
+> IinPublic shows people near you and lets you meet them. Precise location is used for six
 > user-facing features, always while the app is in use and never in the background:
 >
 > 1. Your own position on the map and Nearby list. With approximate location only, a user's own
@@ -54,6 +98,10 @@ changed. The drafts below are for the owner to approve before anything is pasted
 >    roughly how far away it is. On the device, the app also stores the exact location alongside
 >    the user's own events for their private history; exact event locations are removed after 30
 >    days.
+> 6. Quiet places. The user can save places such as home or work with a radius. While they are
+>    inside one, the app automatically blurs their Nearby position to a large region or hides them
+>    from Nearby and the map. Quiet places are stored only on the device and never sent to other
+>    users or to us.
 >
 > Location is optional: the permission dialog still lets the user choose "Approximate", and the
 > app works without location.
@@ -117,3 +165,24 @@ the description avoids naming that tab.
 5. Optional: a Place.
 
 Use test users, not real people's names or faces, and no real precise location.
+
+## Previous full description (replaced 2026-12-16)
+
+Short: "Build your digital you, one answer at a time"
+
+> Build your digital you, one answer at a time.
+>
+> IinPublic lets you talk to hundreds of people about hundreds of topics at
+> once — without scrolling through profiles or repeating yourself. Write a
+> question in plain language (a "Talk"), other people answer it, and the app
+> surfaces who you're actually compatible with.
+>
+> HOW IT WORKS
+> • Write a Talk once — a real question you'd genuinely ask or answer often.
+> • Your chatbot repeats your approved answer whenever the same question
+>   comes up again. It never invents an answer for you — only reuses one you
+>   already gave.
+> • When you and someone else answer a Talk compatibly, that's a match —
+>   find them in Contacts and start a real conversation.
+> • Join chat rooms by location or topic to discover who's around. The
+>   conversation itself always stays one-to-one.
