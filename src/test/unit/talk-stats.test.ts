@@ -4,6 +4,7 @@ import {
   aggregatePeerReputationStats,
   aggregateTimeSeriesOverview,
   buildStatsDashboard,
+  summarize,
   type TalkResponse,
 } from '../../shared/talk-stats';
 
@@ -54,6 +55,40 @@ const responses: TalkResponse[] = [
 ];
 
 describe('talk stats aggregations', () => {
+  it('counts each response once per question and once per selected option', () => {
+    const multiSelectResponses = [
+      {
+        ...responses[0]!,
+        answers: [
+          { questionId: 'q_color', answerId: 'blue', answerText: 'Blue' },
+          { questionId: 'q_color', answerId: 'green', answerText: 'Green' },
+          { questionId: 'q_color', answerId: 'blue', answerText: 'Blue' },
+        ],
+      },
+      { ...responses[1]!, answers: [responses[1]!.answers[0]!] },
+    ];
+
+    expect(summarize('talk_stats', 'survey', multiSelectResponses).byQuestion).toEqual([
+      {
+        questionId: 'q_color',
+        total: 2,
+        skipCount: 0,
+        completionRate: 100,
+        answers: [
+          { answerId: 'blue', answerText: 'Blue', count: 2, percentage: 100 },
+          { answerId: 'green', answerText: 'Green', count: 1, percentage: 50 },
+        ],
+      },
+    ]);
+
+    const skippingResponse = { ...responses[2]!, answers: [responses[2]!.answers[1]!] };
+    const withSkip = summarize('talk_stats', 'survey', [...multiSelectResponses, skippingResponse]);
+    expect(withSkip.byQuestion).toEqual(expect.arrayContaining([
+      expect.objectContaining({ questionId: 'q_color', total: 2, skipCount: 1, completionRate: 66.7 }),
+      expect.objectContaining({ questionId: 'q_sport', total: 1, skipCount: 2, completionRate: 33.3 }),
+    ]));
+  });
+
   it('builds cross-question cells with percentages and privacy masks', () => {
     const result = aggregateCrossQuestion('talk_stats', responses, 'q_color', 'q_sport', 2);
 
