@@ -51,7 +51,17 @@ test.describe('Two real phones: talk → answer → match → P2P chat', () => {
     }
     // OPEN-106: both phones write their Talks and answers into the device graph.
     const { timings } = await talkMatchChatJourney(actors[0]!, actors[1]!);
-    await expectDeviceGraph(actors[0]!.page, actors[0]!.id, { talks: 1 });
+    // The device graph holds every Talk of Alice's: the journey's one and the starter Talks a new
+    // identity gets (Broadcast Off, a4ec5e6d), whose seeding can finish after boot.
+    const ownTalks = (): Promise<number> => actors[0]!.page.evaluate(() => {
+      const myTalks = ((window as any).__iinpublic_collection?.('myTalks') ?? {}) as Record<string, { role?: string }>;
+      return Object.values(myTalks).filter((talk) => talk?.role === 'created').length;
+    });
+    await expect.poll(async () => {
+      const [graph, own] = [Number((await deviceGraphStatus(actors[0]!.page))?.talks ?? -1), await ownTalks()];
+      return own >= 1 && graph === own ? 'ok' : `graph ${graph}, own ${own}`;
+    }, { timeout: 30_000, message: `${actors[0]!.id}: my Talks in the device graph` }).toBe('ok');
+    await expectDeviceGraph(actors[0]!.page, actors[0]!.id, { errors: 0 });
     // The Talk reached the responder over a graph link, and the answer came back over it.
     await expectGraphEvent(actors[1]!.page, actors[1]!.id, 'talk');
     await expectGraphEvent(actors[0]!.page, actors[0]!.id, 'answer');

@@ -24,6 +24,9 @@ const phoneStatus = run('scripts/run-android-phone-e2e-sweep.mjs');
 // A phone journey failure must not suppress the latest-version core parity gate. The phone sweep
 // always restores the current APK in its finally path, so this second phase remains meaningful and
 // is deliberately last in the combined command.
-const coreStatus = run('scripts/run-android-core-sweep.mjs');
+// --install: the core gate runs on every connected phone, also one the phone sweep does not use
+// (M10 ran a stale 1.0.378 from 12-14 on 2026-12-17 and missed a new unit test); a phone that
+// already has the current APK is skipped.
+const coreStatus = run('scripts/run-android-core-sweep.mjs', ['--install']);
 finishSweepReport();
 process.exit(phoneStatus !== 0 ? phoneStatus : coreStatus);

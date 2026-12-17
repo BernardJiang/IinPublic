@@ -171,7 +171,16 @@ async function establishRealMatchAndOpenConversation(
         return (((await app.getLocalIncomingClustersForE2e?.()) ?? []) as any[]).find((r) => r.title === title)?.latestTalkId ?? '';
       }, talkTitle);
       if (id) return String(id);
-      if (Date.now() > deadline) throw new Error(`${talkTitle} did not reach ${responderName}`);
+      if (Date.now() > deadline) {
+        // Where it stopped: the responder's graph arrivals and intake steps (intake-diagnostics.ts).
+        const responder = await responderPage.evaluate(() => {
+          const w = window as any;
+          return { trace: w.__iinpublic_intake_trace ?? [], rejections: w.__iinpublic_intake_rejections ?? [], events: (w.__iinpublic_graph_events ?? []).slice(-20).map((e: any) => ({ type: e.type, talkId: e.talkId, from: e.from?.slice?.(0, 8), at: e.at })) };
+        }).catch((error) => ({ error: String(error) }));
+        const author = await authorPage.evaluate(() => (window as any).__iinpublic_graph_status?.()).catch((error) => ({ error: String(error) }));
+        console.log(`[lifecycle] arrival dump responder=${JSON.stringify(responder)} authorGraph=${JSON.stringify(author)}`);
+        throw new Error(`${talkTitle} did not reach ${responderName}`);
+      }
       await responderPage.waitForTimeout(500);
     }
   })();
