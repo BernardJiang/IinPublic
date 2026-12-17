@@ -443,7 +443,11 @@ test.describe('Native app: four Android phones in one current Nearby room (OPEN-
         message: `every offline phone should have the other ${expectedPhoneCount - 1} on its Nearby list`,
       }).toEqual(peers.map(() => peers.length - 1));
     } else {
-      await everyoneListsEveryone(peers.map(participant));
+      // 4 min: a phone that missed two swaps (a link still opening) is dropped and tombstoned, and
+      // others' gossip cannot bring it back before its next card reissue, 3 min (cardReissueMs;
+      // nearby-v3-service.ts setHubReachable). Release attempt 16 (2026-12-17): PH-1 lacked the C10
+      // after 120 s with 3 failed swaps; 2 of 2 reruns converged.
+      await everyoneListsEveryone(peers.map(participant), 240_000);
       // Online, the hub counts everyone else whatever their area size: all fit on one page here.
       if (AREA_SIZES.length) {
         await expect.poll(() => Promise.all(peers.map((peer) => peer.user.window.evaluate(() =>
