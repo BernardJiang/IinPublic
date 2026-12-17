@@ -174,15 +174,15 @@ test.describe('TechSupport FAQ: a re-asked known question is a hit, not a re-ans
     // (conversations-view.ts). Asserted as durable localStorage state rather than by navigating
     // through the peer-detail overlay this test opened the conversation from (durable state over
     // a UI click chain — this repo's own testing convention).
-    const respondedByBot = await userPage.evaluate((convIdPrefix: string) => {
+    // The bubble is drawn before the conversation record is saved: wait for the record.
+    await expect.poll(() => userPage.evaluate((convIdPrefix: string) => {
       const conversations = ((window as any).__iinpublic_collection?.('myConversations') ?? {}) as Record<
         string,
         { respondedByBot?: boolean }
       >;
       const entry = Object.entries(conversations).find(([id]) => id.startsWith(convIdPrefix));
       return entry?.[1]?.respondedByBot ?? null;
-    }, `conv_support_${TECHSUPPORT_ROOT_USER_ID}_`);
-    expect(respondedByBot).toBe(true);
+    }, `conv_support_${TECHSUPPORT_ROOT_USER_ID}_`), { timeout: 15_000, message: 'conversation record carries respondedByBot' }).toBe(true);
 
     // 4. No duplicate FAQ row and no inbox regression: handleSupportQuestion's 'known' branch never
     // calls postSupportQuestionToMailbox, so the re-ask cannot touch techsupport-inbox at all, and

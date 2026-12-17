@@ -569,7 +569,9 @@ export async function sweepClickables(
       ...(options.deadlineMs !== undefined ? { deadlineMs: options.deadlineMs } : {}),
       ...(options.ignoredMutationRoots ? { ignoredMutationRoots: options.ignoredMutationRoots } : {}),
     });
-    if (!result.clicked && /detached|not answering|covered by .*(modal-overlay|app-bar)/.test(result.evidence ?? '')) {
+    // No evidence at all: present and on top, but Playwright's actionability wait (stable,
+    // receiving events) outlasted 3 s on a loaded host; a frozen page is the probe's to report.
+    if (!result.clicked && (!result.evidence || /detached|not answering|covered by .*(modal-overlay|app-bar)/.test(result.evidence))) {
       // A list that re-sorted under the click (positional keys), a late async dialog from the
       // previous control that landed after restore(), or a control scrolled to the top edge under
       // the sticky AppBar: try once more from a fresh starting screen, the control centred.
