@@ -144,11 +144,15 @@ test.describe('Contacts relationship dialog', () => {
       has: pageTom.locator('.contact-item-name', { hasText: /^J$/ }),
     }).first();
     await expect(finalContact).toBeVisible({ timeout: 10000 });
-    await finalContact.evaluate((row) => (row as HTMLElement).click());
-    await afterSync();
     // contacts-view.ts tap-target split: the row click lands directly on the shared
     // ⟨User⟩ layout (peer-detail) — no DM conversation step to back out of first.
-    await expect(pageTom.locator('#peer-detail-overlay')).toBeVisible({ timeout: 10000 });
+    // A filter-triggered redraw can replace the row just as it is clicked, and the click then lands
+    // on a detached row (release attempt 15, 2026-12-17: row on screen, overlay never opened), so
+    // the tap is repeated on the current row until the overlay opens.
+    await expect(async () => {
+      await finalContact.evaluate((row) => (row as HTMLElement).click());
+      await expect(pageTom.locator('#peer-detail-overlay')).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 15_000 });
     await expect(pageTom.locator('#peer-detail-name')).toContainText('Jerry');
     await expect(pageTom.locator('.contact-context-relationship')).toContainText('Coffee Circle');
     await expect(pageTom.locator('.contact-context-notes')).toContainText('coffee buddy');
