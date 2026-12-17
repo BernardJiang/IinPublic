@@ -42,6 +42,7 @@
  */
 import { chromium, test, expect, type Browser } from '@playwright/test';
 import { execFile } from 'child_process';
+import * as fs from 'fs';
 import * as os from 'os';
 import { promisify } from 'util';
 import {
@@ -121,6 +122,21 @@ async function bringAndroidAppToForeground(serial: string): Promise<void> {
  * shortcut skips the SEA `epub` exchange a real match carries, and messages silently never
  * rendered — not even for the sender — without it.
  */
+/** Graph-link and mesh console lines per page, printed when a Talk does not arrive. */
+const graphLog = new WeakMap<import('@playwright/test').Page, string[]>();
+const GRAPH_LINE = /graph-link|graph-sync|\[mesh\]|Mesh Talk/;
+function recordGraphLog(page: import('@playwright/test').Page): void {
+  if (graphLog.has(page)) return;
+  const lines: string[] = [];
+  graphLog.set(page, lines);
+  page.on('console', (message) => {
+    const text = message.text();
+    if (!GRAPH_LINE.test(text)) return;
+    lines.push(`${new Date().toISOString().slice(11, 23)} ${text.slice(0, 300)}`);
+    if (lines.length > 200) lines.shift();
+  });
+}
+
 async function establishRealMatchAndOpenConversation(
   authorPage: import('@playwright/test').Page,
   authorId: string,
@@ -131,6 +147,8 @@ async function establishRealMatchAndOpenConversation(
   talkId: string,
 ): Promise<string> {
   const talkTitle = `Resilience match ${talkId}`;
+  recordGraphLog(authorPage);
+  recordGraphLog(responderPage);
   const baseQuestions = [{ id: 'q1', text: 'Want to chat?', answers: [
     { id: 'a-match', text: 'Yes, lets chat.', isMatch: true },
     { id: 'a-ignore', text: 'No thanks.', isMatch: false, isIgnore: true },
@@ -178,7 +196,21 @@ async function establishRealMatchAndOpenConversation(
           return { trace: w.__iinpublic_intake_trace ?? [], rejections: w.__iinpublic_intake_rejections ?? [], events: (w.__iinpublic_graph_events ?? []).slice(-20).map((e: any) => ({ type: e.type, talkId: e.talkId, from: e.from?.slice?.(0, 8), at: e.at })) };
         }).catch((error) => ({ error: String(error) }));
         const author = await authorPage.evaluate(() => (window as any).__iinpublic_graph_status?.()).catch((error) => ({ error: String(error) }));
-        console.log(`[lifecycle] arrival dump responder=${JSON.stringify(responder)} authorGraph=${JSON.stringify(author)}`);
+        // Chrome's end of the link: open or not, the author's keys known, the mesh neighbour live.
+        const responderLink = await responderPage.evaluate(async (peer: string) => {
+          const app = (window as any).__iinpublic_app?.getApp?.();
+          const host = app?.peerHost;
+          return {
+            linkOpen: host?.graph?.isOpen?.(peer) ?? null,
+            pub: Boolean(host?.mesh?.neighborPub?.(peer)), epub: Boolean(host?.mesh?.neighborEpub?.(peer)),
+            members: (host?.mesh?.roomMemberIds?.() ?? []).map((id: string) => id.slice(0, 8)),
+            graph: await (window as any).__iinpublic_graph_status?.().catch?.((error: unknown) => String(error)),
+            sessions: (window as any).__iinpublic_p2p_sessions?.() ?? null,
+          };
+        }, authorId).catch((error) => ({ error: String(error) }));
+        console.log(`[lifecycle] arrival dump responder=${JSON.stringify(responder)} responderLink=${JSON.stringify(responderLink)} authorGraph=${JSON.stringify(author)}`);
+        console.log(`[lifecycle] responder graph log:\n${(graphLog.get(responderPage) ?? []).slice(-40).join('\n')}`);
+        console.log(`[lifecycle] author graph log:\n${(graphLog.get(authorPage) ?? []).slice(-40).join('\n')}`);
         throw new Error(`${talkTitle} did not reach ${responderName}`);
       }
       await responderPage.waitForTimeout(500);
@@ -260,8 +292,13 @@ test.describe('Native app: Android real-hardware lifecycle and network resilienc
   test.afterEach(async ({}, testInfo) => {
     if (testInfo.status !== testInfo.expectedStatus) {
       const diagnostics = await collectAndroidDiagnostics(ANDROID_SERIAL);
-      await testInfo.attach('android-logcat.txt', { body: Buffer.from(diagnostics.logcat), contentType: 'text/plain' });
-      await testInfo.attach('android-node-stdio.txt', { body: Buffer.from(diagnostics.nodeStdio), contentType: 'text/plain' });
+      // Kept as files in the test's output folder too: the sweep's lanes share one HTML report
+      // folder, and a later lane's report replaced this one's attachments (release attempt 11).
+      for (const [name, text] of [['android-logcat.txt', diagnostics.logcat], ['android-node-stdio.txt', diagnostics.nodeStdio]] as const) {
+        const file = testInfo.outputPath(name);
+        await fs.promises.writeFile(file, text);
+        await testInfo.attach(name, { path: file, contentType: 'text/plain' });
+      }
     }
     // Make sure Wi-Fi is back on regardless of test outcome — a failed assertion mid-test must
     // not leave the phone off the network for whatever runs next.
@@ -277,7 +314,7 @@ test.describe('Native app: Android real-hardware lifecycle and network resilienc
 
   test('Wi-Fi disconnect/reconnect: a message sent while offline converges once the phone reconnects', async () => {
     test.skip(!(await supportsWifiToggle(ANDROID_SERIAL!)), `${ANDROID_SERIAL} denies adb Wi-Fi toggling (OEM restriction).`);
-    test.setTimeout(180_000);
+    test.setTimeout(270_000);
     await resetAndroidAppData(ANDROID_SERIAL);
     const lanHubUrl = `http://${resolveLanIp()}:${HUB_GUN_PORT}/gun`;
 
@@ -319,6 +356,14 @@ test.describe('Native app: Android real-hardware lifecycle and network resilienc
     // fast Gun's own local write fires and isn't the behavior this bullet cares about.
     console.log(`[lifecycle] re-enabling Wi-Fi on ${ANDROID_SERIAL}`);
     await setAndroidWifiEnabled(ANDROID_SERIAL, true);
+    // "Once the phone reconnects": the clock starts when the phone is back on the network. The
+    // PH-1 itself takes 4–24 s to rejoin (its scheduled scans; measured with the app stopped and
+    // idle, 2026-12-17) and once took over a minute, which failed the convergence wait below.
+    const rejoinStart = Date.now();
+    const lanIp = resolveLanIp();
+    await expect.poll(() => execFileAsync('adb', ['-s', ANDROID_SERIAL!, 'shell', 'ping', '-c', '1', '-W', '1', lanIp], { timeout: 5_000 })
+      .then(() => true, () => false), { timeout: 90_000, intervals: [1_000], message: `${ANDROID_SERIAL} should rejoin Wi-Fi and reach ${lanIp}` }).toBe(true);
+    console.log(`[lifecycle] ${ANDROID_SERIAL} back on Wi-Fi after ${Math.round((Date.now() - rejoinStart) / 1000)} s`);
 
     // Diagnostic until the ENETUNREACH-after-reconnect bug is fixed (2026-11-09): what the phone's
     // own node answers for its mailbox each 5 s after reconnecting, next to what the hub holds.
