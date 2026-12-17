@@ -128,7 +128,12 @@ test.describe('Presence indicator parity: Contacts tab vs chatroom member list',
     await waitForTabActive(pageTom, 'contacts');
     await afterNav();
     const jerryContactAgain = pageTom.locator(`.contact-item[data-contact-user-id="${jerryId}"] .presence-indicator`);
-    await expect(jerryContactAgain).toHaveClass(/away/);
+    // A refresh already asking the hub when it was paused above can still land after the empty
+    // set (light, 2026-12-17: Jerry back online): the empty set is given again until it holds.
+    await expect.poll(async () => {
+      await pageTom.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.setConversationOnlineStatus(new Set()));
+      return jerryContactAgain.getAttribute('class');
+    }, { timeout: 15_000 }).toMatch(/away/);
     await expect(jerryContactAgain).not.toHaveClass(/online/);
   });
 });

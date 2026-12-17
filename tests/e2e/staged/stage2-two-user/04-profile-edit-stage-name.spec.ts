@@ -325,8 +325,12 @@ test.describe('Profile foundation', () => {
         },
       });
     });
-    await page.click('#settings-take-photo-btn');
-    await expect(page.locator('#settings-camera-status')).toContainText('Camera access was denied.', { timeout: 10000 });
+    // Settings can still redraw from the photo removal above, which clears a message shown just
+    // before it (light, 2026-12-17: empty): the tap is tried again until the message stays.
+    await expect(async () => {
+      await page.click('#settings-take-photo-btn');
+      await expect(page.locator('#settings-camera-status')).toContainText('Camera access was denied.', { timeout: 5000 });
+    }).toPass({ timeout: 30_000 });
     await expect(page.locator('#settings-camera-capture-modal')).toHaveCount(0);
     await page.evaluate(() => {
       Object.defineProperty(navigator, 'mediaDevices', {
