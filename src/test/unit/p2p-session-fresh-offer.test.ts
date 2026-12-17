@@ -88,6 +88,12 @@ async function settle(rounds = 30): Promise<void> {
   for (let i = 0; i < rounds; i += 1) await new Promise((resolve) => setImmediate(resolve));
 }
 
+/** Pumps until `done` holds (signing is real SEA crypto: a loaded host needs more than 30 rounds). */
+async function settleUntil(done: () => boolean, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!done() && Date.now() < deadline) await settle(5);
+}
+
 describe('P2P session: a fresh offer from a rebuilt connection (OPEN-74)', () => {
   let alicePair: SeaSigningPair;
   let bobPair: SeaSigningPair;
@@ -132,16 +138,16 @@ describe('P2P session: a fresh offer from a rebuilt connection (OPEN-74)', () =>
   it('the answering side asks for a fresh offer when it rebuilds, and the offering side makes one', async () => {
     const bob = harness(bobPair, alicePair.pub, false);
     void bob.session.reconnect(1_000).catch(() => undefined);
-    await settle();
+    await settleUntil(() => bob.posted.some((post) => post.payload.type === 'restart'));
     const restart = bob.posted.find((post) => post.payload.type === 'restart');
     expect(restart?.kind).toBe('connection-state');
 
     const alice = harness(alicePair, bobPair.pub, true);
     void alice.session.ensureConnected(1_000).catch(() => undefined);
-    await settle();
+    await settleUntil(() => alice.posted.some((post) => post.kind === 'offer'));
     expect(alice.posted.filter((post) => post.kind === 'offer')).toHaveLength(1);
     await alice.signal(restart!.payload);
-    await settle();
+    await settleUntil(() => alice.posted.filter((post) => post.kind === 'offer').length >= 2);
     expect(alice.posted.filter((post) => post.kind === 'offer')).toHaveLength(2);
     // Acted on once, even if the queue delivers it again.
     await alice.signal(restart!.payload);

@@ -69,7 +69,7 @@ function runShard(list, index) {
         pending += chunk.toString();
         const lines = pending.split('\n');
         pending = lines.pop() ?? '';
-        for (const line of lines) if (/✓|✘|-\s+\d+ \[|passed|failed|flaky|skipped|Error:|\[timing\]/.test(line)) out.write(`${prefix}${line}\n`);
+        for (const line of lines) if (/✓|✘|-\s+\d+ \[|passed|failed|flaky|skipped|Error:|Received:|\[timing\]/.test(line)) out.write(`${prefix}${line}\n`);
       });
     };
     forward(child.stdout, process.stdout);

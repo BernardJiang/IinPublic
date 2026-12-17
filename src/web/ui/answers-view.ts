@@ -632,9 +632,11 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
       const contextSuffix = variant.contextLabel
         ? ` <span style="color:var(--text-tertiary);font-size:0.85em;">(${deps.escapeHtml(variant.contextLabel.replace(/→/g, ' -> '))})</span>`
         : '';
+      // No pointer of its own: the line has no action (its old jump is gone); the row is the link,
+      // and shows a pointer only when it opens someone (phone-path/10 tapped a dead line).
       return `
         <span style="${indent ? 'display:block;padding:2px 0;' : 'display:inline;'}">
-          <span class="answer-context-jump" data-talk-id="${deps.escapeHtml(variant.talkId)}" data-talk-title="${deps.escapeHtml(variant.talkTitle)}" data-question-id="${deps.escapeHtml(variant.questionId)}" data-has-senders="${hasSenders ? '1' : '0'}" style="cursor:pointer;">
+          <span class="answer-context-jump" data-talk-id="${deps.escapeHtml(variant.talkId)}" data-talk-title="${deps.escapeHtml(variant.talkTitle)}" data-question-id="${deps.escapeHtml(variant.questionId)}" data-has-senders="${hasSenders ? '1' : '0'}">
             → ${deps.escapeHtml(formatChoiceForDisplay(variant, deps))}${chatbotMark(variant)}${contextSuffix}
           </span>
         </span>

@@ -582,6 +582,36 @@ describe('answers view models', () => {
     expect(document.querySelector<HTMLElement>('.answer-context-jump')?.dataset.talkId).toBe('answered_talk');
   });
 
+  it('shows a pointer only where a tap does something (phone-path/10, 2026-12-17)', () => {
+    // An answer line has no action of its own: only the row opens Contacts, and only when someone
+    // exchanged the question with me. A pointer on a dead line made the hung-hub sweep tap it.
+    document.body.innerHTML = '<div id="answers-content"></div>';
+    displayAnswersList({
+      getMyTalks: () => ({}),
+      getFlatAnswerHistory: () => ({
+        history: {
+          id: 'starter-history', talkId: 'starter-talk', title: 'Bike', type: 'flow', language: 'en',
+          outcome: 'match' as const, answeredAt: '2026-12-16T00:00:00.000Z', senderIds: [],
+          items: [{ questionId: 'q_price', answerId: 'a_range', prompt: 'Price?', choice: '80 – 150', kind: 'question' as const, contextPath: [], contextHash: 'h', contextLabel: 'Sell→Buy' }],
+        },
+      }),
+      escapeHtml: (value) => value,
+      showTalkDetail: jest.fn(),
+      showItemDetailsPopup: jest.fn(),
+      getTalkContentKey: jest.fn(),
+      text: (key) => uiText('en', key),
+      formatDate: () => 'date',
+      formatType: () => 'Flow',
+      formatLanguage: () => 'English',
+    });
+    const lines = Array.from(document.querySelectorAll<HTMLElement>('.answer-context-jump'));
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line.style.cursor).toBe('');
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('.answer-talk-item'));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(row.style.cursor).toBe(Number(row.dataset.peopleCount || 0) > 0 ? 'pointer' : '');
+  });
+
   it('matches answer history search queries against normalized rendered text', () => {
     const model = { searchText: 'coffee survey choose a cafe blue bottle auto' };
 

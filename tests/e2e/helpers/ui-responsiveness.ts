@@ -569,13 +569,15 @@ export async function sweepClickables(
       ...(options.deadlineMs !== undefined ? { deadlineMs: options.deadlineMs } : {}),
       ...(options.ignoredMutationRoots ? { ignoredMutationRoots: options.ignoredMutationRoots } : {}),
     });
-    if (!result.clicked && /detached|not answering|covered by .*modal-overlay/.test(result.evidence ?? '')) {
-      // A list that re-sorted under the click (positional keys), or a late async dialog from the
-      // previous control that landed after restore(): try once more from a fresh starting screen.
+    if (!result.clicked && /detached|not answering|covered by .*(modal-overlay|app-bar)/.test(result.evidence ?? '')) {
+      // A list that re-sorted under the click (positional keys), a late async dialog from the
+      // previous control that landed after restore(), or a control scrolled to the top edge under
+      // the sticky AppBar: try once more from a fresh starting screen, the control centred.
       // If the control no longer exists there, it is gone, not dead.
       await options.restore();
       const again = page.locator(control.key).first();
       if (!(await again.isVisible().catch(() => false))) continue;
+      await again.evaluate((el) => el.scrollIntoView({ block: 'center' })).catch(() => undefined);
       result = await clickAndMeasure(page, again, {
         ...(options.deadlineMs !== undefined ? { deadlineMs: options.deadlineMs } : {}),
         ...(options.ignoredMutationRoots ? { ignoredMutationRoots: options.ignoredMutationRoots } : {}),

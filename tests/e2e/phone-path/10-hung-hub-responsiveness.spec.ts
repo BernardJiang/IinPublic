@@ -46,6 +46,10 @@ test.describe('Phone with a hung hub', () => {
       permissions: ['geolocation'],
     });
     await installMainThreadProbe(context);
+    // A real phone opens the page with ?native_platform=android and never shows the web-only
+    // "download the app" banner; here the page is plain web, and with a hung hub its
+    // /api/downloads fetch gives up late, so the banner drops in mid-sweep and covers a row.
+    await context.addInitScript(() => sessionStorage.setItem('iinpublic_dismissed_app_download_banner', '1'));
     const started = Date.now();
     hana = await openUser(browser, 'Hana', 'phoneA', { baseUrl: node!.url, context });
     console.log(`[phone] ready with a hung hub in ${Date.now() - started} ms`);

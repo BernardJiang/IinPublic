@@ -212,8 +212,11 @@ test.describe('Find similar people', () => {
         await waitForTabActive(page, 'talks');
         for (let j = 0; j < TAGS_PER_USER; j++) {
           const keyword = INTEREST_POOL[(idx + j) % INTEREST_POOL.length];
-          await openTalkEditor(page);
-          await page.waitForSelector('#talk-editor-form', { timeout: 15_000 });
+          // Ten browsers at once: a tap can be lost while the page is busy, so the open is retried.
+          await expect(async () => {
+            if (!(await page.locator('#talk-editor-form').isVisible())) await openTalkEditor(page);
+            await page.waitForSelector('#talk-editor-form', { timeout: 10_000 });
+          }).toPass({ timeout: 40_000 });
           await page.locator('input[name="talk-type-radio"][value="tag"]').check();
           await afterAction();
           await page.fill('#talk-title', keyword);
