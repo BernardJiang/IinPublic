@@ -184,6 +184,36 @@ describe('P2P session encrypted handshake across a reconnect', () => {
     expect(internals(bob).secureSessionConfirmed).toBe(true);
   });
 
+  it('agrees again when one side derived its key from a handshake of an earlier channel', async () => {
+    // native-app/12 after a fresh install (release attempt 11, 2026-12-17): Chrome dropped every
+    // frame of the phone's as `encrypted-other-session` and the watchdog rebuilt the link every
+    // 15 s for minutes. One side had keyed its session to an offer the other no longer used, and
+    // ignored the other's current handshake (`if (this.secureSessionKey) return`).
+    const [alice, bob] = sessions();
+    const [oldA, oldB] = openChannel(alice, bob);
+    await settle();
+    const bobsOldHandshake = [...oldB.outbox];
+    expect(bobsOldHandshake.length).toBeGreaterThan(0);
+    oldA.close();
+    oldB.close();
+    internals(alice).resetSecureSession();
+    internals(bob).resetSecureSession();
+
+    const [newA, newB] = openChannel(alice, bob);
+    await settle();
+    // Bob's handshake of the earlier channel reaches Alice first.
+    for (const data of bobsOldHandshake) newA.onmessage?.({ data });
+    await settle();
+    await pumpUntil(newA, newB, () => internals(alice).secureSessionConfirmed === true && internals(bob).secureSessionConfirmed === true);
+
+    expect(internals(alice).secureSessionId).toBeTruthy();
+    expect(internals(alice).secureSessionId).toBe(internals(bob).secureSessionId);
+    expect(internals(alice).secureSessionConfirmed).toBe(true);
+    expect(internals(bob).secureSessionConfirmed).toBe(true);
+    alice.dispose();
+    bob.dispose();
+  });
+
   it.each(['changed pin', 'unavailable private store'])('rejects a handshake with %s', async (reason) => {
     setP2PContactIdentityResolver((localUserId) => {
       if (localUserId !== 'alice') return undefined;

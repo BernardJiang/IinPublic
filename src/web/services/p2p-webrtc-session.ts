@@ -584,6 +584,14 @@ export class P2PConversationSession {
   private secureSessionId: string | null = null;
   private secureSessionConfirmed = false;
   private secureConfirmSent = false;
+  /** DataChannel frames dropped without an error, by reason (`debugSnapshot`, e2e failure dumps). */
+  private readonly dropped: Record<string, number> = {};
+  /** The remote offer my session key was derived from (`acceptRemoteHandshake`). */
+  private derivedFromRemoteOffer: string | null = null;
+  /** Session ids of theirs I already answered with my handshake again (once each). */
+  private readonly answeredOtherSessions = new Set<string>();
+  private lastSecureFailure: string | null = null;
+  private drop(reason: string): void { this.dropped[reason] = (this.dropped[reason] ?? 0) + 1; }
   /**
    * Bumped by every resetSecureSession(). Handshake work started before a reset (a slow
    * contact-key lookup, key derivation) checks it after each await and is dropped, so it cannot
@@ -727,6 +735,17 @@ export class P2PConversationSession {
   /** P2P-Q: Returns a snapshot of the handshake negotiation diagnostics. */
   getHandshakeDiagnostics(): HandshakeDiagnostics | null {
     return this.handshakeDiagnostics;
+  }
+
+  /** Where this link stands, for e2e failure dumps: why frames are not getting through. */
+  debugSnapshot(): Record<string, unknown> {
+    return {
+      conversationId: this.config.conversationId.slice(-12), otherUserId: this.config.otherUserId.slice(0, 8),
+      otherPub: this.config.otherPub.slice(0, 10), state: this._state, channel: this.dc?.readyState ?? null,
+      secureKey: !!this.secureSessionKey, secureConfirmed: this.secureSessionConfirmed, secureConfirmSent: this.secureConfirmSent,
+      localHandshake: !!this.localHandshakePayload, remoteHandshake: !!this.remoteHandshakePayload,
+      lastSecureFailure: this.lastSecureFailure, dropped: { ...this.dropped },
+    };
   }
 
   getMessages(): Message[] {
@@ -1128,6 +1147,8 @@ export class P2PConversationSession {
     this.secureSessionId = null;
     this.secureSessionConfirmed = false;
     this.secureConfirmSent = false;
+    this.derivedFromRemoteOffer = null;
+    this.answeredOtherSessions.clear();
     this.pendingEncryptedFrames.splice(0);
     this.ledgerLocalSent = false;
     this.ledgerRemoteReceived = false;
@@ -1353,7 +1374,24 @@ export class P2PConversationSession {
       return this.failSecureHandshake(result.ok ? 'encrypted protocol required' : result.reason);
     }
     this.remoteHandshakePayload = remote;
-    if (this.secureSessionKey) return;
+    const remoteOffer = JSON.stringify(remote.secureSession);
+    if (this.secureSessionKey) {
+      // Two keys from two different offers of theirs: the two sides never agree on a session and
+      // drop each other's frames until the 15 s watchdog, then often again on the next connection
+      // (native-app/12 after a fresh install, release attempt 11: `encrypted-other-session`).
+      // Until the session is confirmed, their newest signed handshake wins.
+      if (remoteOffer === this.derivedFromRemoteOffer) {
+        // The same handshake again: they dropped my confirm (they had derived another session).
+        if (this.secureSessionId) {
+          await this.sendEncryptedFrame({ type: 'secure-confirm', sessionId: this.secureSessionId }, true).catch(() => undefined);
+        }
+        return;
+      }
+      if (this.secureSessionConfirmed) return;
+      this.secureSessionKey = null;
+      this.secureSessionId = null;
+      this.secureConfirmSent = false;
+    }
     try {
       const derived = await deriveSecureSession({
         conversationId: this.config.conversationId,
@@ -1372,6 +1410,7 @@ export class P2PConversationSession {
       if (generation !== this.secureGeneration) return;
       this.secureSessionKey = derived.key;
       this.secureSessionId = derived.sessionId;
+      this.derivedFromRemoteOffer = remoteOffer;
       if (!this.secureConfirmSent) {
         this.secureConfirmSent = true;
         await this.sendEncryptedFrame({ type: 'secure-confirm', sessionId: derived.sessionId }, true);
@@ -1385,6 +1424,7 @@ export class P2PConversationSession {
   }
 
   private failSecureHandshake(reason: string): void {
+    this.lastSecureFailure = reason;
     if (this.localHandshakePayload) {
       this.handshakeDiagnostics = {
         ...buildHandshakeDiagnostics(this.localHandshakePayload, this.remoteHandshakePayload, null),
@@ -1617,7 +1657,8 @@ export class P2PConversationSession {
   }
 
   private async handleSignedChannelFrame(parsed: SignedChannelWirePayload): Promise<void> {
-    if (parsed?.type !== 'signed-frame' || !parsed.frame || parsed.pub !== this.config.otherPub) return;
+    if (parsed?.type !== 'signed-frame' || !parsed.frame) return this.drop('signed-malformed');
+    if (parsed.pub !== this.config.otherPub) return this.drop('signed-foreign-pub');
     const verification = await verifySignedP2PEnvelopeProof({
       proof: {
         peerId: parsed.peerId,
@@ -1633,7 +1674,7 @@ export class P2PConversationSession {
       }),
       nonceCache: this.dataChannelNonces,
     });
-    if (!verification.ok) return;
+    if (!verification.ok) return this.drop('signed-unverified');
     if (parsed.frame.type === 'handshake') {
       await this.handleHandshake(parsed.frame.payload, parsed.pub, parsed.peerId);
     }
@@ -1650,13 +1691,19 @@ export class P2PConversationSession {
       this.pendingEncryptedFrames.push(parsed);
       return;
     }
-    if (
-      parsed?.type !== 'encrypted-frame' ||
-      parsed.pub !== this.config.otherPub ||
-      !this.secureSessionKey ||
-      !this.secureSessionId ||
-      parsed.sessionId !== this.secureSessionId
-    ) return;
+    if (parsed?.type !== 'encrypted-frame') return this.drop('encrypted-malformed');
+    if (parsed.pub !== this.config.otherPub) return this.drop('encrypted-foreign-pub');
+    if (!this.secureSessionKey || !this.secureSessionId) return this.drop('encrypted-before-key');
+    if (parsed.sessionId !== this.secureSessionId) {
+      this.drop('encrypted-other-session');
+      // They derived their key from an offer of mine that is not my current one: send my current
+      // handshake again so they derive the same session I did (once per session id of theirs).
+      if (!this.secureSessionConfirmed && this.localHandshakePayload && !this.answeredOtherSessions.has(parsed.sessionId)) {
+        this.answeredOtherSessions.add(parsed.sessionId);
+        void this.sendSignedHandshake({ type: 'handshake', payload: this.localHandshakePayload }).catch(() => undefined);
+      }
+      return;
+    }
     const signedBody = {
       type: 'encrypted-payload',
       sessionId: parsed.sessionId,
@@ -1678,7 +1725,7 @@ export class P2PConversationSession {
       }),
       nonceCache: this.dataChannelNonces,
     });
-    if (!verification.ok) return;
+    if (!verification.ok) return this.drop('encrypted-unverified');
     let frame: ChannelFramePayload | SecureConfirmPayload;
     try {
       frame = await decryptSecureSessionJson<ChannelFramePayload | SecureConfirmPayload>(
@@ -1687,10 +1734,10 @@ export class P2PConversationSession {
         { iv: parsed.iv, ciphertext: parsed.ciphertext },
       );
     } catch {
-      return;
+      return this.drop('encrypted-undecryptable');
     }
     if (frame.type === 'secure-confirm') {
-      if (frame.sessionId !== this.secureSessionId) return;
+      if (frame.sessionId !== this.secureSessionId) return this.drop('confirm-other-session');
       this.secureSessionConfirmed = true;
       this.clearSecureHandshakeWatchdog();
       return;
@@ -2049,6 +2096,11 @@ export function releaseP2PSession(conversationId: string, localUserId: string): 
 /** Every live session, for services that start after some sessions already exist. */
 export function listP2PSessions(): P2PConversationSession[] {
   return [...sessionRegistry.values()];
+}
+
+/** Every session's `debugSnapshot()` (e2e failure dumps: `__iinpublic_p2p_sessions`). */
+export function p2pSessionsSnapshot(): Array<Record<string, unknown>> {
+  return [...sessionRegistry.values()].map((session) => session.debugSnapshot());
 }
 
 export function getP2PSession(

@@ -719,7 +719,8 @@ export class WebDeviceSyncService {
       if (!pair?.pub) return;
       await this.retryPendingActivations().catch(() => {});
       for (const peerPub of this.custodyStores.keys()) {
-        if (pair.pub.localeCompare(peerPub) < 0) await this.bootstrapOutboxIfNeeded(peerPub).catch(() => {});
+        // Code-unit order: both devices must pick the same side, and a phone's Node has no ICU.
+        if (pair.pub < peerPub) await this.bootstrapOutboxIfNeeded(peerPub).catch(() => {});
       }
       await this.syncPreferencesToAllPeers();
       await this.syncConversationsToAllPeers();

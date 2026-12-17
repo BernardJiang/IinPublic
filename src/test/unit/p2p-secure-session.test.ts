@@ -5,6 +5,7 @@ import {
   encryptSecureSessionJson,
   generateSecureSessionOffer,
   pinnedIdentityAccepts,
+  secureSessionTranscript,
 } from '../../shared/p2p-secure-session';
 
 Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true });
@@ -71,5 +72,33 @@ describe('P2P encrypted stranger session', () => {
     expect(pinnedIdentityAccepts(undefined, 'pub-new')).toBe(true);
     expect(pinnedIdentityAccepts('pub-pinned', 'pub-pinned')).toBe(true);
     expect(pinnedIdentityAccepts('pub-pinned', 'pub-replacement')).toBe(false);
+  });
+});
+
+describe('P2P secure session transcript is the same on every runtime', () => {
+  // A phone's Node has no ICU: `localeCompare` there compares code units, a browser collates.
+  // The two sides then ordered the endpoints differently and derived different sessions
+  // (native-app/12, release attempt 11, 2026-12-17).
+  const endpoint = (publicKey: string, userId: string) => ({
+    version: 1 as const, userId, publicKey, ephemeralPublicKey: `eph-${userId}`, sessionNonce: `nonce-${userId}`,
+  });
+
+  it('orders endpoints by code unit, whatever the collation', () => {
+    const upper = endpoint('WLyySczDag.x', 'phone');
+    const lower = endpoint('nlZUngEGTT.y', 'chrome');
+    const original = String.prototype.localeCompare;
+    try {
+      // A collating runtime puts 'nlZ…' first; a code-unit one puts 'WLy…' first.
+      String.prototype.localeCompare = function (this: string, other: string) {
+        return this.toLowerCase() < other.toLowerCase() ? -1 : this.toLowerCase() > other.toLowerCase() ? 1 : 0;
+      };
+      const collated = [secureSessionTranscript('c', upper, lower), secureSessionTranscript('c', lower, upper)];
+      String.prototype.localeCompare = function (this: string, other: string) { return this < other ? -1 : this > other ? 1 : 0; };
+      const codeUnit = secureSessionTranscript('c', lower, upper);
+      expect(new Set([...collated, codeUnit]).size).toBe(1);
+      expect(JSON.parse(codeUnit).endpoints.map((e: { userId: string }) => e.userId)).toEqual(['phone', 'chrome']);
+    } finally {
+      String.prototype.localeCompare = original;
+    }
   });
 });

@@ -113,7 +113,11 @@ export function secureSessionTranscript(
       ephemeralPublicKey: endpoint.ephemeralPublicKey,
       sessionNonce: endpoint.sessionNonce,
     }))
-    .sort((a, b) => a.publicKey.localeCompare(b.publicKey));
+    // Code-unit order, never `localeCompare`: the phone's Node has no ICU and compares code units,
+    // while a browser collates ('nlZ…' before 'WLy…'). For about one key pair in four the two sides
+    // hashed different transcripts, never agreed on a session, and dropped each other's frames
+    // (native-app/12 phone ↔ Chrome, release attempt 11, 2026-12-17).
+    .sort((a, b) => (a.publicKey < b.publicKey ? -1 : a.publicKey > b.publicKey ? 1 : 0));
   return JSON.stringify({ version: 1, conversationId, endpoints });
 }
 
