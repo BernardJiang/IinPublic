@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 
-import { displayContextualStatistics, displayStatisticsDashboard, type LocalStatisticsDeps } from '../../web/ui/local-statistics';
+import { displayContextualStatistics, displayStatisticsDashboard, showStatisticsDialog, type LocalStatisticsDeps } from '../../web/ui/local-statistics';
 
 function setExchanges(entries: Array<{
   peerId: string;
@@ -89,50 +89,61 @@ describe('displayContextualStatistics', () => {
 });
 
 describe('displayStatisticsDashboard', () => {
-  it('does nothing when the statistics-content container is absent', async () => {
-    global.fetch = jest.fn();
-    await displayStatisticsDashboard(deps({ apiBase: 'http://api.test' }));
-    expect(global.fetch).not.toHaveBeenCalled();
+  it('does nothing when the statistics-content container is absent', () => {
+    expect(() => displayStatisticsDashboard(deps())).not.toThrow();
   });
 
-  it('does not call the downloads-style stats API when apiBase is blank', async () => {
-    document.body.innerHTML = '<div id="statistics-content"></div>';
-    global.fetch = jest.fn();
-    await displayStatisticsDashboard(deps({ apiBase: '' }));
-    expect(global.fetch).not.toHaveBeenCalled();
-    expect(document.getElementById('statistics-content')!.innerHTML).not.toBe('');
-  });
-
-  it('fetches broadcast-tag popularity and trends when apiBase is set, and renders the dashboard', async () => {
-    document.body.innerHTML = '<div id="statistics-content"></div>';
-    global.fetch = jest.fn((url: string) => {
-      if (String(url).includes('/trends')) {
-        return Promise.resolve({ ok: true, json: async () => ({ days: ['d1'], tags: [] }) });
-      }
-      return Promise.resolve({ ok: true, json: async () => ({ tags: [{ id: 'sell', count: 3 }] }) });
-    }) as unknown as typeof fetch;
-    await displayStatisticsDashboard(deps({ apiBase: 'http://api.test' }));
-    expect(global.fetch).toHaveBeenCalledWith('http://api.test/api/stats/broadcast-tags', expect.objectContaining({ cache: 'no-store', signal: expect.any(AbortSignal) }));
-    expect(global.fetch).toHaveBeenCalledWith('http://api.test/api/stats/broadcast-tags/trends', expect.objectContaining({ cache: 'no-store', signal: expect.any(AbortSignal) }));
-    expect(document.getElementById('statistics-content')!.innerHTML.length).toBeGreaterThan(0);
-  });
-
-  it('still renders the dashboard when the stats API is unreachable', async () => {
-    document.body.innerHTML = '<div id="statistics-content"></div>';
-    global.fetch = jest.fn().mockRejectedValue(new Error('offline'));
-    await expect(displayStatisticsDashboard(deps({ apiBase: 'http://api.test' }))).resolves.toBeUndefined();
-    expect(document.getElementById('statistics-content')!.innerHTML.length).toBeGreaterThan(0);
-  });
-
-  it('the refresh callback wired into the rendered dashboard re-runs displayStatisticsDashboard', async () => {
+  it('counts only on this device: no hub call even with an apiBase', () => {
     setExchanges([{ peerId: 'p1', talkId: 't1', outcome: 'match' }]);
     document.body.innerHTML = '<div id="statistics-content"></div>';
-    global.fetch = jest.fn().mockResolvedValue({ ok: false });
-    await displayStatisticsDashboard(deps());
-    const refreshBtn = document.querySelector('[data-action="refresh-stats"], button');
-    // Refresh affordance exists somewhere in the rendered dashboard; clicking it must not throw.
-    if (refreshBtn) {
-      expect(() => (refreshBtn as HTMLElement).click()).not.toThrow();
-    }
+    global.fetch = jest.fn();
+    displayStatisticsDashboard(deps({ apiBase: 'http://api.test' }));
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-testid="stats-dashboard"]')).not.toBeNull();
+  });
+
+  it('names Talks and people instead of showing their ids, and a Talk row opens its results', () => {
+    setExchanges([
+      { peerId: 'peer-abcdef-123456', talkId: 'talk-id-1', title: 'Exchange title', outcome: 'match' },
+      { peerId: 'p2', talkId: 'other-talk', title: 'Their Talk', outcome: 'match', direction: 'received' },
+    ]);
+    document.body.innerHTML = '<div id="statistics-content"></div>';
+    const opened: string[] = [];
+    displayStatisticsDashboard(deps({
+      myTalks: () => ({ 'talk-id-1': { title: 'Tennis partner' } }),
+      openTalkResults: (talkId) => opened.push(talkId),
+    }));
+    const html = document.getElementById('statistics-content')!.innerHTML;
+    expect(html).toContain('Tennis partner');
+    expect(html).toContain('Peer');
+    expect(html).not.toContain('talk-id-1</td>');
+    expect(html).not.toContain('peer-abcdef-123456</td>');
+    // My answer to someone else's Talk is not a row of my Talks, but is counted.
+    expect(document.querySelectorAll('[data-testid="stats-talk-row"]')).toHaveLength(1);
+    (document.querySelector('[data-testid="stats-talk-row"]') as HTMLElement).click();
+    expect(opened).toEqual(['talk-id-1']);
+  });
+
+  it('has no buttons inside the view', () => {
+    setExchanges([{ peerId: 'p1', talkId: 't1', outcome: 'match' }]);
+    document.body.innerHTML = '<div id="statistics-content"></div>';
+    displayStatisticsDashboard(deps());
+    expect(document.querySelectorAll('#statistics-content button')).toHaveLength(0);
+  });
+});
+
+describe('showStatisticsDialog', () => {
+  it('opens one dialog whose Close removes it; a Talk row closes it and opens the results', () => {
+    setExchanges([{ peerId: 'p1', talkId: 't1', outcome: 'match' }]);
+    const opened: string[] = [];
+    showStatisticsDialog(deps({ openTalkResults: (talkId) => opened.push(talkId) }));
+    showStatisticsDialog(deps({ openTalkResults: (talkId) => opened.push(talkId) }));
+    expect(document.querySelectorAll('#statistics-dialog')).toHaveLength(1);
+    (document.querySelector('[data-testid="stats-talk-row"]') as HTMLElement).click();
+    expect(opened).toEqual(['t1']);
+    expect(document.getElementById('statistics-dialog')).toBeNull();
+    showStatisticsDialog(deps());
+    (document.querySelector('[data-testid="statistics-close-btn"]') as HTMLElement).click();
+    expect(document.getElementById('statistics-dialog')).toBeNull();
   });
 });

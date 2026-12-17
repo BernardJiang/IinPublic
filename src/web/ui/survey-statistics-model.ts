@@ -23,6 +23,7 @@ type SurveyQuestionSource = {
 
 export type SurveyStatisticsEntry = {
   title?: string;
+  type?: string;
   fullTalk?: {
     type?: string;
     questions?: SurveyQuestionSource[];

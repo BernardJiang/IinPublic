@@ -11,19 +11,15 @@ records; never share private keys, passwords or passphrases in chat.
 
 ### Next website and Android release
 
-**Recommended on 2026-12-12 — hold public release.** Use the [release plan](TODO.md#release-plan)
+**Updated 2026-12-16 — production access granted; release candidate being built.** Use the [release plan](TODO.md#release-plan)
 for technical results. The following decisions and checks need the owner or release operator.
 
-- [ ] **Check Play Console now.** Open IinPublic → Dashboard and record the date, continuous
-  opt-in progress and whether **Apply for production** is available in the
-  [tester log](guides/PLAY_CLOSED_TEST_TESTERS.md). The Dec 10 entry shows 12 testers for
-  10 days. Keep testers opted in and gathering feedback. Dec 14 is an estimate. Under
-  [Google's testing requirements](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en),
-  this account needs 12 testers continuously opted in for 14 days to apply.
-- [ ] **Prepare the application.** Record recruitment, actual tasks tried, feedback,
-  fixes and unresolved issues by build. Ask testers to try first Talk, answer, private chat
-  and reconnect. Use test data. When eligible and ready, submit the production access
-  questionnaire and record Google's decision separately from the launch decision.
+- [x] **Production access.** 12 testers for 14 days passed Dec 14; applied Dec 15; **granted Dec 16.**
+- [ ] **Finish the Play Console steps.** Send the saved location permissions declaration for review.
+  Check the store listing draft (new text and screenshots) and the AI asset declaration. The
+  Production release draft (1.0.378, 12 countries) is saved, not sent: decide whether to promote
+  1.0.378 or the new candidate with starter Talks and statistics
+  ([listing notes](guides/PLAY_PRODUCTION_LISTING.md)).
 - [ ] **Review location disclosures before shipping.** Check the privacy page, app settings,
   Play listing, Data safety and permission explanations together. Separate coarse matching,
   a one-time exact message and optional local history. Review the [disk test](completed.md#track-privacy)

@@ -1,17 +1,20 @@
 import { buildAllLocalTalkResponses, readLocalTalkExchanges } from '../services/local-peer-derivation';
-import { buildStatsDashboard, type StatsDashboard } from '../../shared/talk-stats';
-import { renderStatisticsDashboard as renderLocalStatisticsDashboard } from './statistics-dashboard';
+import { buildStatsDashboard } from '../../shared/talk-stats';
+import { tagPopularity } from '../../core/tag-stats';
+import { currentTagGraph } from './graph-focus';
+import { renderStatisticsDashboard, type StatisticsTagRow } from './statistics-dashboard';
+import { escapeHtml } from './ui-formatters';
 import type { UiTranslationKey } from './ui-translations';
 
-import { fetchWithTimeout } from '../services/fetch-with-timeout';
-
-/** Every hub call here gives up after 5 s (docs/testing/gui-responsiveness-audit.md F16). */
-const boundedFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => fetchWithTimeout(input, init, 5_000);
 export type LocalStatisticsDeps = {
   apiBase: string;
   currentUserId: string;
   t: (key: UiTranslationKey) => string;
   tf: (key: UiTranslationKey, values: Record<string, string | number>) => string;
+  /** My Talks (`myTalks`): their titles name the rows. */
+  myTalks?: () => Record<string, any>;
+  /** Tap on a Talk row: that Talk's results. */
+  openTalkResults?: (talkId: string) => void;
 };
 
 export function displayContextualStatistics(elementId: string, prefix: string, deps: LocalStatisticsDeps): void {
@@ -40,51 +43,80 @@ export function displayContextualStatistics(elementId: string, prefix: string, d
   }
 }
 
-function renderStatisticsDashboard(container: HTMLElement, dashboard: StatsDashboard, deps: LocalStatisticsDeps): void {
-  renderLocalStatisticsDashboard({
-    container,
+/** Tags I know of with their likes and passes, most liked first (the OPEN-113 tag graph). */
+function localTagRows(): StatisticsTagRow[] {
+  try {
+    const graph = currentTagGraph();
+    if (!graph) return [];
+    return Array.from(tagPopularity(graph).entries())
+      .map(([node, stats]) => ({ label: node.label, likes: stats.likes, passes: stats.passes }))
+      .filter((row) => row.likes + row.passes > 0)
+      .sort((a, b) => b.likes - a.likes || b.passes - a.passes || a.label.localeCompare(b.label));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Draws the cross-Talk statistics into `container` (default `#statistics-content`), all from this
+ * device: the answers to my Talks, the Talks I answered and the tags I know of. No hub call.
+ */
+export function displayStatisticsDashboard(deps: LocalStatisticsDeps, container?: HTMLElement | null): void {
+  const target = container ?? document.getElementById('statistics-content');
+  if (!target) return;
+  const exchanges = readLocalTalkExchanges();
+  const responsesByTalk = buildAllLocalTalkResponses(exchanges);
+  const dashboard = buildStatsDashboard({
+    responsesByTalk,
+    ...(deps.currentUserId && { viewerId: deps.currentUserId }),
+  });
+  const myTalks = deps.myTalks?.() ?? {};
+  const titles = new Map<string, string>();
+  const names = new Map<string, string>();
+  const answered = new Set<string>();
+  for (const exchange of exchanges) {
+    const title = String(exchange.title || '').trim();
+    if (title && !titles.has(exchange.talkId)) titles.set(exchange.talkId, title);
+    const name = String(exchange.peerName || '').trim();
+    if (name) names.set(exchange.peerId, name);
+    if (exchange.direction === 'received') answered.add(exchange.talkId);
+  }
+  renderStatisticsDashboard({
+    container: target,
     dashboard,
-    text: (key) => deps.t(key),
-    onRefresh: () => displayStatisticsDashboard(deps),
+    text: deps.t,
+    formatText: deps.tf,
+    talkTitle: (talkId) => String(myTalks[talkId]?.title || '').trim() || titles.get(talkId) || talkId,
+    personName: (peerId) => names.get(peerId) || peerId.slice(0, 10),
+    myAnswerCount: answered.size,
+    tags: localTagRows(),
+    ...(deps.openTalkResults && { onOpenTalk: deps.openTalkResults }),
   });
 }
 
-export async function displayStatisticsDashboard(deps: LocalStatisticsDeps): Promise<void> {
-  const container = document.getElementById('statistics-content');
-  if (!container) return;
-  container.innerHTML = '<div style="padding:20px;color:var(--text-tertiary);">Building local statistics…</div>';
-
-  // Build local dashboard from LocalTalkExchanges (all talk types).
-  const exchanges = readLocalTalkExchanges();
-  const responsesByTalk = buildAllLocalTalkResponses(exchanges);
-
-  // Best-effort: fetch broadcast-tag popularity from server to augment the dashboard.
-  let broadcastTagPopularity: Array<{ id: string; count: number }> | undefined;
-  let broadcastTagTrends: { days: string[]; tags: Array<{ id: string; total: number; byDay: number[] }> } | undefined;
-  const base = (deps.apiBase || '').trim();
-  if (base) {
-    try {
-      const [tagRes, trendRes] = await Promise.all([
-        boundedFetch(`${base}/api/stats/broadcast-tags`, { cache: 'no-store' }),
-        boundedFetch(`${base}/api/stats/broadcast-tags/trends`, { cache: 'no-store' }),
-      ]);
-      if (tagRes.ok) {
-        const tagData = (await tagRes.json()) as { tags?: Array<{ id: string; count: number }> };
-        broadcastTagPopularity = tagData.tags ?? [];
-      }
-      if (trendRes.ok) {
-        broadcastTagTrends = await trendRes.json() as { days: string[]; tags: Array<{ id: string; total: number; byDay: number[] }> };
-      }
-    } catch {
-      // Ignore — broadcast tags are supplementary
-    }
-  }
-
-  const dashboard = buildStatsDashboard({
-    responsesByTalk,
-    ...(broadcastTagPopularity !== undefined && { broadcastTagPopularity }),
-    ...(broadcastTagTrends !== undefined && { broadcastTagTrends }),
-    ...(deps.currentUserId && { viewerId: deps.currentUserId }),
-  });
-  renderStatisticsDashboard(container, dashboard, deps);
+/** Talks AppBar ⋯ → 📊 Statistics: the dashboard in a full-screen dialog with one Close. */
+export function showStatisticsDialog(deps: LocalStatisticsDeps): void {
+  document.getElementById('statistics-dialog')?.remove();
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay';
+  modal.id = 'statistics-dialog';
+  modal.dataset.testid = 'statistics-dialog';
+  modal.innerHTML = `
+    <div class="modal-content size-l modal-fullscreen" style="max-width:960px;">
+      <div class="modal-header"><h2 class="modal-title">📊 ${escapeHtml(deps.t('statsLocalDashboard'))}</h2></div>
+      <div id="statistics-content" style="min-height:120px;"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="statistics-close-btn" data-testid="statistics-close-btn" style="background:var(--text-tertiary);">${escapeHtml(deps.t('surveyClose'))}</button>
+      </div>
+    </div>`;
+  document.body.appendChild(modal);
+  const close = (): void => modal.remove();
+  modal.querySelector('#statistics-close-btn')?.addEventListener('click', close);
+  modal.addEventListener('click', (event) => { if (event.target === modal) close(); });
+  displayStatisticsDashboard({
+    ...deps,
+    ...(deps.openTalkResults && {
+      openTalkResults: (talkId: string) => { close(); deps.openTalkResults!(talkId); },
+    }),
+  }, modal.querySelector<HTMLElement>('#statistics-content'));
 }

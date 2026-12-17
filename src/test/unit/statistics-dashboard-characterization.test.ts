@@ -12,6 +12,10 @@ function text(key: UiTranslationKey): string {
   return uiText('en', key);
 }
 
+function formatText(key: UiTranslationKey, values: Record<string, string | number>): string {
+  return Object.entries(values).reduce((out, [name, value]) => out.replace(`{${name}}`, String(value)), text(key));
+}
+
 function makeDashboard(): StatsDashboard {
   return {
     generatedAt: '2026-08-24T12:00:00.000Z',
@@ -97,34 +101,39 @@ describe('statistics dashboard characterization', () => {
     document.body.innerHTML = '';
   });
 
-  it('renders bounded local aggregates, escaped labels, charts, and masked regions', () => {
+  const render = (container: HTMLElement, onOpenTalk?: (talkId: string) => void): void => renderStatisticsDashboard({
+    container,
+    dashboard: makeDashboard(),
+    text,
+    formatText,
+    talkTitle: (talkId) => (talkId.startsWith('<script>') ? 'Tennis <partner>' : talkId),
+    personName: () => '<b>Ann</b>',
+    myAnswerCount: 4,
+    tags: [{ label: '<script>tag</script>', likes: 2, passes: 1 }, { label: 'largest', likes: 8, passes: 0 }],
+    ...(onOpenTalk && { onOpenTalk }),
+  });
+
+  it('renders bounded local aggregates with names, escaped labels, charts and masked places', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
-
-    renderStatisticsDashboard({
-      container,
-      dashboard: makeDashboard(),
-      text,
-      onRefresh: jest.fn(),
-    });
+    render(container);
 
     const bodyText = container.textContent?.replace(/\s+/g, ' ') || '';
-    expect(bodyText).toContain('My talk statistics');
-    expect(bodyText).toContain('Talks 2');
-    expect(bodyText).toContain('Responses 9');
+    expect(bodyText).toContain('My Talks answered 2');
+    expect(bodyText).toContain('Answers received 9');
     expect(bodyText).toContain('Match rate 56%');
-    expect(bodyText).toContain('Hidden region');
+    expect(bodyText).toContain('Talks I answered 4');
+    expect(bodyText).toContain('Tennis <partner>');
+    expect(bodyText).toContain('<b>Ann</b>');
+    expect(bodyText).toContain('Hidden (fewer than 3)');
     expect(bodyText).not.toContain('masked region');
     expect(bodyText).toContain('Bay <Area>');
-    expect(bodyText).toContain('Local: 6 · Traveller: 3');
     expect(bodyText).not.toMatch(/\bday-1\b/);
     expect(bodyText).toContain('day-2');
-    expect(bodyText).toContain('Latest day day-15');
-    expect(bodyText).not.toMatch(/\btrend-1\b/);
-    expect(bodyText).toContain('trend-2');
-    expect(bodyText).toContain('14 days · 119 responses');
     expect(container.querySelector('script')).toBeNull();
     expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('b:not(.stats-bar-row b)')).toBeNull();
+    expect(container.querySelectorAll('button')).toHaveLength(0);
 
     const bars = container.querySelectorAll<HTMLElement>('.stats-bar-track i');
     expect(bars[0]?.style.width).toBe('25%');
@@ -132,13 +141,14 @@ describe('statistics dashboard characterization', () => {
     expect(container.querySelector('.stats-sparkline polyline')?.getAttribute('points')).toBeTruthy();
   });
 
-  it('delegates refresh without owning dashboard data fetching', () => {
+  it('a Talk row opens that Talk (tap or Enter)', () => {
     const container = document.createElement('div');
-    const onRefresh = jest.fn(() => Promise.resolve());
-
-    renderStatisticsDashboard({ container, dashboard: makeDashboard(), text, onRefresh });
-    container.querySelector<HTMLButtonElement>('#statistics-refresh-btn')?.click();
-
-    expect(onRefresh).toHaveBeenCalledTimes(1);
+    const onOpenTalk = jest.fn();
+    render(container, onOpenTalk);
+    const row = container.querySelector<HTMLElement>('[data-testid="stats-talk-row"]')!;
+    row.click();
+    row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(onOpenTalk).toHaveBeenCalledTimes(2);
+    expect(onOpenTalk).toHaveBeenCalledWith('<script>unsafe talk</script>');
   });
 });

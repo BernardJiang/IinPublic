@@ -1,6 +1,6 @@
 # IinPublic TODO
 
-Last reviewed 2026-12-13. Historical status and evidence retain their original dates.
+Last reviewed 2026-12-16. Historical status and evidence retain their original dates.
 
 This is the maintenance, bug-fix and architecture list. The other two current lists are
 [owner actions](OWNER-TODO.md) and [new and deferred features](FEATURE-TODO.md). Completed
@@ -13,18 +13,22 @@ reliability, performance, privacy or release-readiness need. Run the Android ava
 before physical-device work. When work is completed, move its outcome and verification evidence to
 `docs/completed.md` and do not reuse its issue ID.
 
-## Current status (2026-12-12)
+## Current status (2026-12-16)
 
-**Recommendation — hold public release.** The local track erasure fix passed restart testing.
-Verify the packaged app, delivery, resource use and upgrades before the next closed build.
+**Play production access was granted on 2026-12-16.** The Production release (1.0.378) is saved as a
+draft for 12 countries and not sent; the location permissions declaration is saved but not sent.
+Two owner-requested improvements go in before the release candidate: starter Talks replace the demo
+bots (`a4ec5e6d`, done) and the statistics convenience pass (2026-12-16, done: 📊 count on a row
+opens its results; Talks ⋯ → 📊 Statistics). The next build is a clean web + Android candidate with a
+new version number. The checks below still apply to that candidate.
 
 - **Live and development versions.** The [live downloads API](https://iinpublic.com/api/downloads)
-  reports 1.0.286, also the last recorded Play Alpha build. `origin/dev` matches `release-v1`
+  reports 1.0.286; Play Alpha has 1.0.378 since Dec 14. `origin/dev` matches `release-v1`
   (`32974e1c`). `dev.codex` includes `origin/dev.claude` through `3f1622ed`.
   Development reports 1.0.374 (1000374).
-- **Play testing.** The [tester log](guides/PLAY_CLOSED_TEST_TESTERS.md) last recorded 12 testers
-  for 11 consecutive days on Dec 11. Dec 14 is an estimate for applying for production access.
-  Check the Console and [owner checklist](OWNER-TODO.md#current-actions) before scheduling launch.
+- **Play testing.** 12 testers for 14 days passed on Dec 14; production access was applied for on
+  Dec 15 and granted on Dec 16. 1.0.378 is live on Alpha (approved Dec 14). See the
+  [owner checklist](OWNER-TODO.md#current-actions) for the remaining Console steps.
 - **Android background services (D10).** The Android node runs the peer host, Nearby, automatic
   Broadcast On, unattended Talk answers, DM links, shared-file serving, Helia and mailbox
   posts. The GUI is its client. [Broadcast On checks](completed.md#android-node-broadcast-on). The phone

@@ -19,6 +19,7 @@ import { makeRestaurantSurvey } from '../../talks-matching/lib/survey-restaurant
 import { gunBaseURL } from '../../helpers/ports';
 import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
 import { openCurrentChatroom } from '../../helpers/chatroom-nav';
+import { clickAppBarAction } from '../../helpers/list-row-actions';
 
 test.describe('Survey analytics dashboard', () => {
   let browsers: ThreeBrowsers;
@@ -118,6 +119,25 @@ test.describe('Survey analytics dashboard', () => {
     await waitForTabActive(pageTom, 'talks');
     const talkRow = pageTom.locator('.talk-list-item[data-role="created"]').filter({ hasText: title }).first();
     await expect(talkRow).toBeVisible({ timeout: 20_000 });
+
+    // One tap on the row's 📊 stats line opens its results (not the editor).
+    await talkRow.locator('[data-testid="talk-results-link"]').click();
+    await expect(pageTom.locator('#survey-stats-body')).toContainText('Responses', { timeout: 20_000 });
+    await expect(pageTom.locator('#talk-editor-form')).toHaveCount(0);
+    await pageTom.click('#survey-stats-close-btn');
+
+    // Talks ⋯ → 📊 Statistics: the Talk by its title, the responders by name; its row opens it.
+    await clickAppBarAction(pageTom, 'talks-statistics-btn');
+    const stats = pageTom.locator('[data-testid="stats-dashboard"]');
+    await expect(stats).toContainText('Answers received', { timeout: 20_000 });
+    await expect(stats.locator('[data-testid="stats-talk-row"]').filter({ hasText: title })).toBeVisible();
+    await expect(stats).toContainText('Who answered my Talks');
+    await expect(stats).not.toContainText(talkId);
+    await stats.locator('[data-testid="stats-talk-row"]').filter({ hasText: title }).click();
+    await expect(pageTom.locator('[data-testid="statistics-dialog"]')).toHaveCount(0);
+    await expect(pageTom.locator('#survey-stats-body')).toContainText('Responses', { timeout: 20_000 });
+    await pageTom.click('#survey-stats-close-btn');
+
     await longPressTalkRow(pageTom, talkRow);
     const detailsPopup = pageTom.locator('#item-details-popup');
     await expect(detailsPopup).toBeVisible({ timeout: 10_000 });

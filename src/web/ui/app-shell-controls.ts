@@ -20,6 +20,8 @@ export interface AppShellControlsDeps {
   allowOutgoingMessage: (message: string) => boolean;
   showTalkEditorDialog: () => void;
   showPreferencesDialog: () => void;
+  /** Talks AppBar ⋯ → 📊 Statistics. */
+  showStatisticsDialog?: () => void;
   showChatroomList: () => void;
   handleCreateCustomChatroomClick: () => Promise<void>;
   showContactsList: () => void;
@@ -198,6 +200,7 @@ function bindPrimaryControls(deps: AppShellControlsDeps): void {
   }
   document.getElementById('create-talk-btn')?.addEventListener('click', deps.showTalkEditorDialog);
   document.getElementById('view-preferences-btn')?.addEventListener('click', deps.showPreferencesDialog);
+  document.getElementById('talks-statistics-btn')?.addEventListener('click', () => deps.showStatisticsDialog?.());
   document.getElementById('icon-legend-btn')?.addEventListener('click', () => showIconLegendDialog({ text: deps.t, escapeHtml }));
   document.getElementById('back-to-chatrooms')?.addEventListener('click', deps.showChatroomList);
   if (!chatroomActionDelegationDocuments.has(document)) {

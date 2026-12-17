@@ -266,7 +266,8 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
         // .talk-item-details out of #talks-list (showDetailsPopupFor) — its surviving
         // interactive content (survey-stats-btn) needs to still be reachable there.
         if (!target.closest('#talks-list') && !target.closest('#item-details-popup')) return;
-        // Only reachable now from inside the long-press details popup (survey OUT rows).
+        // 📊 Results inside the long-press details popup (every type but a Tag; the row's own
+        // 📊 count does the same through the click handler below).
         const surveyStatsBtn = target.closest('.survey-stats-btn');
         if (surveyStatsBtn) {
           e.preventDefault();
@@ -656,7 +657,10 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           ${passButtonHtml(true)}
         </div>
         <div class="talk-item-status-line" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;">
-          <span class="talk-item-status-summary" style="font-size:0.85em;color:#666;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(statsLine)} · ${escapeHtml(deps.formatTalkRelativeTime(new Date(talk.lastInteraction || 0)))}</span>
+          <span style="display:flex;align-items:center;gap:6px;min-width:0;">
+            <span class="talk-results-link" data-talk-id="${escapeHtml(talkId)}" data-testid="talk-results-link" role="button" tabindex="0" title="${escapeHtml(deps.t('talksResultsHint'))}" aria-label="${escapeHtml(`${deps.t('talksResults')}: ${metrics.responses}`)}" style="flex:none;font-size:0.85em;color:var(--accent-text);cursor:pointer;white-space:nowrap;">📊 ${metrics.responses}</span>
+            <span class="talk-item-status-summary" style="font-size:0.85em;color:#666;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(statsLine)} · ${escapeHtml(deps.formatTalkRelativeTime(new Date(talk.lastInteraction || 0)))}</span>
+          </span>
           ${talkGraphLinks(talkId, talk.title)}
         </div>
         <div class="talk-item-observed-activity" style="font-size:0.82em;color:var(--text-secondary);">${escapeHtml(observedActivity)}</div>
@@ -676,7 +680,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
             ${statsLine}
           </div>
           ${rankLine}
-          ${talkTypeLower === 'survey' ? `<button type="button" class="btn survey-stats-btn talk-icon-btn" data-talk-id="${escapeHtml(talkId)}" data-testid="survey-stats-button" style="margin-top:6px;color:var(--accent-text);">📊 ${deps.t('talksResults')}</button>` : ''}
+          ${talkTypeLower !== 'tag' ? `<button type="button" class="btn survey-stats-btn talk-icon-btn" data-talk-id="${escapeHtml(talkId)}" data-testid="survey-stats-button" style="margin-top:6px;color:var(--accent-text);">📊 ${deps.t('talksResults')}</button>` : ''}
           ${metrics.responses > 0 ? `<button type="button" class="btn talk-view-responses-btn talk-icon-btn" data-talk-id="${escapeHtml(talkId)}" data-talk-title="${escapeHtml(talk.title)}" data-testid="talk-view-responses-button" style="margin-top:6px;color:var(--accent-text);">👥 ${escapeHtml(deps.tf('talksViewResponses', { count: metrics.responses }))}</button>` : ''}
           ${coExchangedLine}
         </div>
@@ -967,6 +971,13 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
       // popup content never has once relocated, so it naturally no-ops there.
       // Keyboard: Enter/Space taps a tag; Delete/Backspace passes it.
       document.body.addEventListener('keydown', (e) => {
+        const results = (e.target as HTMLElement | null)?.closest?.('#talks-list .talk-results-link') as HTMLElement | null;
+        if (results && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          const talkId = results.dataset.talkId || '';
+          if (talkId) (documentState.latestDeps || deps).showSurveyStatsDialog(talkId);
+          return;
+        }
         const chip = (e.target as HTMLElement | null)?.closest?.('#talks-list .talk-tag-chip') as HTMLElement | null;
         if (!chip) return;
         const currentDeps = documentState.latestDeps || deps;
@@ -1008,6 +1019,15 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           e.preventDefault();
           e.stopPropagation();
           actOnTalkRow(passRow, 'pass', currentDeps);
+          return;
+        }
+        // The 📊 count on my own row's stats line: that Talk's results, not the editor.
+        const resultsLink = target.closest('#talks-list .talk-results-link') as HTMLElement | null;
+        if (resultsLink) {
+          e.preventDefault();
+          e.stopPropagation();
+          const talkId = resultsLink.dataset.talkId || '';
+          if (talkId) currentDeps.showSurveyStatsDialog(talkId);
           return;
         }
         // A plain tap on a tag likes it at once (see actOnTalkRow); graph links inside go on.

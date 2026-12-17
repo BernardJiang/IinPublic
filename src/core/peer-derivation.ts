@@ -389,7 +389,8 @@ function exchangeToTalkResponse(e: LocalTalkExchange): TalkResponse {
     talkId: e.talkId,
     talkType: (e.type || 'flow') as TalkType,
     responderId: e.peerId,
-    region: 'unknown',
+    // Where I was when the answer came (OPEN-89 room name): my own place, never the responder's.
+    region: String(e.roomName || '').trim() || 'unknown',
     answers: Array.isArray(e.answers) ? e.answers : [],
     createdAt: e.respondedAt
       ? new Date(e.respondedAt).getTime()

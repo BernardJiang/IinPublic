@@ -58,19 +58,24 @@ export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOption
   const title =
     String(entry?.title || text('surveyDefaultTitle')).trim() || text('surveyDefaultTitle');
   const questionLabel = createSurveyQuestionLabel(entry);
+  const allResponses = buildTalkResponsesFromExchanges(talkId, exchanges);
+  const talkType = (entry?.fullTalk?.type || entry?.type || allResponses[0]?.talkType || 'survey') as TalkType;
+  // Every Talk type has results (tap the stats line on my row); only a Survey offers a follow-up.
+  const isSurvey = talkType === 'survey';
   const modal = document.createElement('div');
   modal.className = 'modal-overlay';
+  modal.dataset.testid = 'talk-results-dialog';
   modal.innerHTML = `
     <div class="modal-content size-l modal-fullscreen" style="max-width:860px;">
       <div class="modal-header">
-        <h2 class="modal-title">${text('surveyAnalyticsTitle')}</h2>
+        <h2 class="modal-title">📊 ${isSurvey ? text('surveyAnalyticsTitle') : text('talksResults')}</h2>
         <p style="margin:0;color:var(--text-tertiary);font-size:0.92em;">${escapeHtml(title)}</p>
       </div>
       <div id="survey-stats-body" style="padding:8px 0 16px;min-height:120px;">
         <p style="text-align:center;color:var(--text-tertiary);">${text('surveyLoading')}</p>
       </div>
       <div class="modal-actions">
-        <button type="button" class="btn" id="survey-stats-followup-btn" style="background:var(--accent);">${text('surveyCreateFollowUp')}</button>
+        ${isSurvey ? `<button type="button" class="btn" id="survey-stats-followup-btn" style="background:var(--accent);">${text('surveyCreateFollowUp')}</button>` : ''}
         <button type="button" class="btn" id="survey-stats-close-btn" style="background:var(--text-tertiary);">${text('surveyClose')}</button>
       </div>
     </div>
@@ -85,8 +90,6 @@ export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOption
     if (event.target === modal) close();
   });
 
-  const allResponses = buildTalkResponsesFromExchanges(talkId, exchanges);
-  const talkType = (entry?.fullTalk?.type || allResponses[0]?.talkType || 'survey') as TalkType;
   const summary = summarize(talkId, talkType, allResponses);
   const byDay = aggregateByTime(talkId, allResponses, 'day');
   const byRegion = aggregateByRegion(talkId, allResponses);
@@ -323,11 +326,11 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
           </table>
         </div>
       </div>
-      <div style="margin-top:12px;padding:12px;border:1px dashed var(--border-strong);border-radius:8px;background:var(--bg-subtle);">
+      ${filteredSummary.talkType === 'survey' ? `<div style="margin-top:12px;padding:12px;border:1px dashed var(--border-strong);border-radius:8px;background:var(--bg-subtle);">
         <div style="font-weight:700;color:var(--text-primary);">${text('surveyFollowUpHandling')}</div>
         <p style="margin:8px 0 0;color:var(--text-tertiary);font-size:0.9em;">${escapeHtml(formatText('surveyFollowUpHelp', { title }))}</p>
         ${followUpHint}
-      </div>
+      </div>` : ''}
       <p style="margin:10px 0 0;font-size:0.8em;color:var(--text-muted);">${text('surveyLocalData')}</p>`;
 
     body.querySelector('#survey-anon-toggle')?.addEventListener('change', (event) => {

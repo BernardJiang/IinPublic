@@ -17,6 +17,7 @@ import { renderAppUpdateReminderBanner as renderAppUpdateReminderBannerImpl } fr
 import { openAnswerPreferencesDialog } from './answer-preference-mutations';
 import {
   displayContextualStatistics as displayContextualStatisticsImpl,
+  showStatisticsDialog as showStatisticsDialogImpl,
   type LocalStatisticsDeps,
 } from './local-statistics';
 import { openEraseDeviceDialog as openEraseDeviceDialogImpl } from './erase-device-flow';
@@ -628,6 +629,7 @@ export class UIManager extends EventEmitter {
       allowOutgoingMessage: (message) => this.allowOutgoingMessage(message),
       showTalkEditorDialog: () => this.showTalkEditorDialog(),
       showPreferencesDialog: () => this.showPreferencesDialog(),
+      showStatisticsDialog: () => showStatisticsDialogImpl(this.localStatisticsDeps()),
       showChatroomList: () => this.showChatroomList(),
       handleCreateCustomChatroomClick: () => this.handleCreateCustomChatroomClick(),
       showContactsList: () => this.showContactsList(),
@@ -1723,6 +1725,8 @@ export class UIManager extends EventEmitter {
       currentUserId: this.currentUserId,
       t: (key) => this.t(key),
       tf: (key, values) => this.tf(key, values),
+      myTalks: () => this.getMyTalks(),
+      openTalkResults: (talkId) => this.showSurveyStatsDialog(talkId),
     };
   }
 

@@ -2285,6 +2285,18 @@ Current implementation baseline:
 - `GET /api/stats/broadcast-tags` and `/trends?days=N` expose cumulative and UTC-day broadcast tag demand.
 - The web dashboards support survey summary, by-day, by-region, CSV exports, low-count anonymity masking, follow-up survey creation, and a dedicated cross-talk Statistics tab.
 
+**Where the statistics are (2026-12-16, owner: "make it more convenient").** Everything is counted on
+the device from its own exchanges; no statistics come from the hub.
+- **A Talk's results:** one tap on the 📊 count at the start of my own Talk row's stats line (every
+  type but a Tag, whose row shows its likes itself), or 📊 Results in its long-press details. The
+  dialog is the survey dashboard above; a Survey adds the follow-up. A tap elsewhere on the row
+  still edits the Talk.
+- **All my Talks:** Talks AppBar ⋯ → 📊 Statistics: totals (my Talks answered, answers received,
+  matches, match rate, Talks I answered), my Talks by answers (named by title; a row opens its
+  results), who answered (by name), answers per day, most-liked tags (the §6.1b tag graph), by type,
+  and the place I was in when each answer came (the exchange's room name; small counts hidden).
+  No buttons inside; the dialog's Close is the only one.
+
 Future statistics expansion should focus on visualization polish, skip/completion rates where source timestamps are available, richer chart controls, and production hardening for any analytics that must survive cache loss beyond the current Gun-mirrored response event log.
 
 ```javascript

@@ -13,7 +13,7 @@ implementation of the original first ten items on 2026-12-06; one is now complet
 not remove dependencies or acceptance gates. Related proposals may overlap;
 their identifiers preserve traceability to the detailed records below.
 
-1. **[Editable starter Talks (DEFERRED-13)](#feature-deferred-13) — In progress.** Make useful editable examples discoverable, with Broadcast Off and manual answers by default unless explicitly opted in.
+1. **[Editable starter Talks (DEFERRED-13)](#feature-deferred-13) — Done for release 1 (2026-12-15, `a4ec5e6d`).** Ten starter Talks from the e2e scenarios (en + zh) replace the demo bots: the user's own Talks, Broadcast Off, turned on, edited or deleted like any Talk. Left for later: the "Preview my first Talk" experiment below.
 2. **[Recent-activity figures (OPEN-123)](#feature-open-123) — Owner-prioritized, in progress.** Show a person’s last interaction with me, distinct known responders and latest reply on my Talk, and my recent current answers; persist private, rebuildable indexes in Gun.js.
 3. **[Post-coupon reviews and surveys (DRAFT-OPEN-84)](#feature-draft-open-84) — In progress.** Build the minimum coupon flow needed for short feedback Talks, with cadence and privacy controls.
 4. **[Precise-location sharing (DEFERRED-04)](#feature-deferred-04) — In progress.** Offer precise location only through an explicit opt-in.
@@ -25,7 +25,7 @@ their identifiers preserve traceability to the detailed records below.
 10. **[BLE discovery and route upgrade (OPEN-23)](#feature-open-23) — Deferred.** Measure BLE discovery, battery and background behavior and its upgrade to a higher-bandwidth connection.
 11. **[Adaptive daily whereabouts tracks (OPEN-127)](#feature-open-127) — In progress.** Record private daily tracks as signed device events, sampling sparsely while stationary and with useful resolution while moving; Node.js owns policy and storage, and the map is a read-only projection.
 12. **[Nearby business coupons (DRAFT-OPEN-83)](#feature-draft-open-83) — Draft.** Explore opt-in, targeted business offers with eligibility, frequency limits and anti-spam controls.
-13. **[Broader statistics and aggregation (DEFERRED-14)](#feature-deferred-14) — Deferred.** Extend person, Talk and answer statistics over time using Gun.js, with explicit scope, time and privacy rules.
+13. **[Broader statistics and aggregation (DEFERRED-14)](#feature-deferred-14) — Convenience pass done 2026-12-16; broader analytics deferred.** A Talk's results are one tap on the 📊 count of its row (every type but a Tag); Talks ⋯ → 📊 Statistics shows all my Talks by title, who answered by name, answers per day, most-liked tags and places, all counted on the device (spec §13.5). Still deferred: person and own-answer statistics over time with explicit scope, time and privacy rules.
 14. **[Encrypted migration and two-device sync (WP5)](#feature-wp5) — Partially implemented.** Finish authorized encrypted migration and synchronization, including remaining revocation and erase gates.
 15. **[Additional exchange transports and storage (OPEN-119)](#feature-open-119) — Deferred.** Explore BLE transport, Android content-only UDP multicast and storage costs, subject to platform and reliability limits.
 16. **[BLE Gun data transport (DEFERRED-08)](#feature-deferred-08) — Deferred.** Consider BLE as a Gun data route only after OPEN-23 demonstrates a measured need.
