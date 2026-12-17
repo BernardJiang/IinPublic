@@ -129,6 +129,8 @@ if (typeof window === 'undefined') {
 // (setup gives the Node ones a window shim, so jsdom is told by its user agent).
 if (!/jsdom/i.test(String(globalThis.navigator?.userAgent || ''))) {
   try {
+    // supertest's internal Test class is not exported by its typed entry point.
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
     const SupertestTest = require('supertest/lib/test.js');
     const originalServerAddress = SupertestTest.prototype.serverAddress;
     SupertestTest.prototype.serverAddress = function serverAddress(app, path) {
