@@ -42,26 +42,26 @@ test.describe('First-run introduction', () => {
     const introduction = p.locator('[data-testid="walkthrough-modal"]');
     await expect(introduction).toBeVisible();
     await expect(p.locator('[data-testid="walkthrough-step-0"]')).toContainText('Build your digital you');
-    await expect(p.locator('[data-testid="walkthrough-tagline"]')).toHaveText('Say it once. Let your digital you repeat it.');
-    await expect(p.locator('[data-testid="walkthrough-step-0"]')).toContainText('Ask or answer once');
-    await expect(p.locator('[data-testid="walkthrough-step-0"]')).toContainText('automatically reuse');
-    await expect(p.locator('[data-testid="walkthrough-step-0"]')).toContainText("handle what's new");
+    await expect(p.getByTestId('walkthrough-tagline')).toHaveText('Ask once. Answer once. Never repeat yourself.');
+    await expect(p.getByTestId('walkthrough-step-0')).toContainText('shares your questions with people nearby');
+    await expect(p.getByTestId('walkthrough-step-0')).toContainText('uses your approved replies to answer repeat questions');
     await expect(p.locator('[data-testid="walkthrough-skip-btn"]')).toHaveCount(0);
     await expect(p.locator('[data-testid="walkthrough-back-btn"]')).toHaveCount(0);
 
     await p.locator('[data-testid="walkthrough-next-btn"]').click();
-    await expect(p.locator('[data-testid="walkthrough-step-1"]')).toBeVisible();
-    await expect(p.locator('[data-testid="walkthrough-step-1"]')).toContainText('Public Talks are shared automatically');
-    await expect(p.locator('[data-testid="walkthrough-step-1"]')).toContainText("Receive others' public Talks");
-    await expect(p.locator('[data-testid="walkthrough-step-1"]')).not.toContainText('Broadcast');
+    const nearby = p.getByRole('dialog', { name: 'Nearby' });
+    await expect(nearby.getByTestId('walkthrough-tagline')).toHaveText('Ask the people around you.');
+    await expect(nearby).toContainText('Anyone up for tennis this weekend?');
+    await expect(nearby).toContainText('Find Nearby in Chatrooms.');
     await expect(p.locator('[data-testid="walkthrough-back-btn"]')).toBeVisible();
     await p.locator('[data-testid="walkthrough-next-btn"]').click();
-    await expect(p.locator('[data-testid="walkthrough-step-2"]')).toContainText('Contacts');
+    const contacts = p.getByRole('dialog', { name: 'Contacts' });
+    await expect(contacts.getByTestId('walkthrough-tagline')).toHaveText('Find someone who’s up for it.');
+    await expect(contacts).toContainText('find each other in Contacts and start a one-to-one chat');
     await p.locator('[data-testid="walkthrough-next-btn"]').click();
-    await expect(p.locator('[data-testid="walkthrough-step-3"]')).toContainText('Create questions for your digital you to ask on your behalf.');
-    await expect(p.locator('[data-testid="walkthrough-step-3"]')).toContainText('Create and answer questions in one place');
-    await expect(p.locator('[data-testid="walkthrough-step-3"]')).toContainText('Answer your own questions to share what you think.');
-    await expect(p.locator('[data-testid="walkthrough-step-3"]')).toContainText('Respond to questions you receive from others.');
+    const talks = p.getByRole('dialog', { name: 'Talks' });
+    await expect(talks.getByTestId('walkthrough-tagline')).toHaveText('Build a mini-app in your own words.');
+    await expect(talks).toContainText('If someone says yes, ask which day works.');
     await p.locator('[data-testid="walkthrough-back-btn"]').click();
     await expect(p.locator('[data-testid="walkthrough-step-2"]')).toBeVisible();
     await p.locator('[data-testid="walkthrough-close-btn"]').click();
@@ -120,7 +120,19 @@ test.describe('First-run introduction', () => {
     await gotoWebApp(p, url.toString());
 
     await expect(p.locator('[data-testid="walkthrough-next-btn"]')).toBeInViewport();
-    await expect(p.locator('[data-testid="walkthrough-tagline"]')).toHaveText('Say it once. Let your digital you repeat it.');
+    await expect(p.getByTestId('walkthrough-tagline')).toHaveText('Ask once. Answer once. Never repeat yourself.');
+
+    const tour = p.getByTestId('walkthrough-modal');
+    await tour.getByRole('button', { name: 'Talks', exact: true }).click();
+    await expect(p.getByRole('dialog', { name: 'Talks' }).getByRole('button', { name: 'Next' })).toBeInViewport();
+    await tour.getByRole('button', { name: 'Settings', exact: true }).click();
+    const settings = p.getByRole('dialog', { name: 'Settings' });
+    await expect(settings.getByTestId('walkthrough-tagline')).toHaveText('Your identity. Your data. Your connections.');
+    await expect(settings).toContainText('You choose what to share and who you connect with.');
+    await expect(settings.getByTestId('walkthrough-points')).toContainText('Open source.');
+    await expect(settings.getByTestId('walkthrough-points')).toContainText('Peer-to-peer by design.');
+    await expect(settings.getByRole('button', { name: 'Get started' })).toBeInViewport();
+
     const widths = await p.locator('[data-testid="walkthrough-modal"]').evaluate((element) => ({
       client: element.clientWidth,
       scroll: element.scrollWidth,

@@ -18,13 +18,11 @@ describe('onboarding walkthrough', () => {
     expect(document.querySelector('[data-testid="walkthrough-step-0"]')?.textContent)
       .toContain('Build your digital you');
     expect(document.querySelector('[data-testid="walkthrough-tagline"]')?.textContent)
-      .toBe('Say it once. Let your digital you repeat it.');
+      .toBe('Ask once. Answer once. Never repeat yourself.');
     expect(document.querySelector('[data-testid="walkthrough-step-0"]')?.textContent)
-      .toContain('Ask or answer once');
+      .toContain('shares your questions with people nearby');
     expect(document.querySelector('[data-testid="walkthrough-step-0"]')?.textContent)
-      .toContain('automatically reuse');
-    expect(document.querySelector('[data-testid="walkthrough-step-0"]')?.textContent)
-      .toContain("handle what's new");
+      .toContain('uses your approved replies to answer repeat questions');
     expect(document.querySelector('[data-testid="walkthrough-skip-btn"]')).toBeNull();
     expect(document.querySelector('[data-testid="walkthrough-back-btn"]')).toBeNull();
 
@@ -32,28 +30,24 @@ describe('onboarding walkthrough', () => {
 
     expect(document.querySelector('[data-testid="walkthrough-step-1"]')).not.toBeNull();
     expect(document.querySelector('[data-testid="walkthrough-step-1"]')?.textContent)
-      .toContain('Public Talks are shared automatically');
+      .toContain('Anyone up for tennis this weekend?');
     expect(document.querySelector('[data-testid="walkthrough-step-1"]')?.textContent)
-      .toContain("Receive others' public Talks");
-    expect(document.querySelector('[data-testid="walkthrough-step-1"]')?.textContent)
-      .not.toContain('Broadcast');
+      .toContain('Find Nearby in Chatrooms.');
     expect(document.querySelector('[data-testid="walkthrough-back-btn"]')).not.toBeNull();
   });
 
-  it('follows navigation order and explains asking and answering in Talks', () => {
+  it('follows navigation order and explains matching and follow-up questions', () => {
     showWalkthroughDialog({ text, onClose: jest.fn() });
 
     document.querySelector<HTMLButtonElement>('[data-testid="walkthrough-dot-2"]')?.click();
     expect(document.querySelector('[data-testid="walkthrough-step-2"]')?.textContent)
-      .toContain('Contacts');
+      .toContain('find each other in Contacts and start a one-to-one chat');
 
     document.querySelector<HTMLButtonElement>('[data-testid="walkthrough-next-btn"]')?.click();
     const talksSlide = document.querySelector('[data-testid="walkthrough-step-3"]');
     expect(talksSlide?.textContent).toContain('Talks');
-    expect(talksSlide?.textContent).toContain('Create questions for your digital you to ask on your behalf.');
-    expect(talksSlide?.textContent).toContain('Create and answer questions in one place');
-    expect(talksSlide?.textContent).toContain('Answer your own questions to share what you think.');
-    expect(talksSlide?.textContent).toContain('Respond to questions you receive from others.');
+    expect(talksSlide?.textContent).toContain('Build a mini-app in your own words.');
+    expect(talksSlide?.textContent).toContain('If someone says yes, ask which day works.');
   });
 
   it('uses the close icon as the only early exit and restores focus', () => {

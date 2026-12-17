@@ -3,9 +3,9 @@
 Status: implementation design, revised 2026-10-24 (starter interest tags)
 Tracking: `OPEN-32`, `OPEN-87`
 
-## Product promise
+## Welcome tour promise
 
-> Say it once. Let your digital you repeat it.
+> Ask once. Answer once. Never repeat yourself.
 
 A new user should not face an empty Talks list or be asked to understand the Talk editor before
 experiencing the product. IinPublic therefore enrolls a new local identity with four removable
@@ -21,10 +21,11 @@ choices explicit, while one-question-at-a-time flows reduce cognitive load.
 
 ## First run
 
-First run opens the product introduction directly. The first slide leads with **Build your digital
-you** and **Say it once. Let your digital you repeat it.** Later slides introduce Chatrooms, Talks,
-Contacts, Me, and Settings. Back and Next move through the deck; the window close icon is the only
-early-exit control. A new user is never asked to choose between unfamiliar product paths.
+First run opens the product introduction directly. The first slide introduces the digital you as
+a chatbot that shares your questions with people nearby and reuses your approved replies. Nearby,
+Contacts, and Talks use a tennis example to show sharing, matching, and follow-up questions. Me
+shows the profile, and Settings highlights user control, open source, and peer-to-peer exchange.
+Back and Next move through the deck, and the window close icon lets users exit early.
 
 Completion or closing sets `iinpublic_actionable_guide_seen_v1` and then opens the **Talks** tab on
 the incoming list, where the starter interest tags come first (below). Existing users are not enrolled
@@ -126,9 +127,8 @@ can be versioned later without changing the behavior of existing enrolled users.
 
 ## Product language
 
-User-facing positioning is **Build your digital you**, not **Build your own bot**. The exact repeat
-promise is **Say it once. Let your digital you repeat it.** “Bot” remains only as the concise badge
-that distinguishes removable demo contacts from real people.
+**Build your digital you** introduces the user's personal chatbot. The **Bot** badge identifies
+removable demo contacts.
 
 ## Acceptance
 
