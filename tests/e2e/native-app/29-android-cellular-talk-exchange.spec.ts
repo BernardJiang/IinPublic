@@ -186,7 +186,9 @@ test.describe('Native app: real cellular phone exchanges Talks and a DM through 
       peers.push({ name, serial, user, id });
     }
     const [cell, wifi] = peers;
-    expect(await hubReachableFromPhone(CELLULAR_SERIAL)).toBe(true);
+    // A carrier hiccup of a few seconds failed this once while the phone reached the hub minutes
+    // later (release attempt 12, 2026-12-17): the precondition waits it out, up to 30 s.
+    await expect.poll(() => hubReachableFromPhone(CELLULAR_SERIAL), { timeout: 30_000, intervals: [2_000], message: `${CELLULAR_SERIAL} should reach ${HUB} on mobile data` }).toBe(true);
     if (!BOTH_WIFI) expect(await onCellularOnly(CELLULAR_SERIAL)).toBe(true);
     if (PEER_CELLULAR) expect(await onCellularOnly(WIFI_SERIAL)).toBe(true);
 
