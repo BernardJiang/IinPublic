@@ -517,24 +517,42 @@ export async function forceJoinRoom(page: Page, roomId: string): Promise<void> {
 
 /** Renew a synthetic room's ordinary membership lease without restarting its exchange. */
 export async function refreshRoomMembership(page: Page, roomId: string): Promise<void> {
-  await page.evaluate(async (currentRoomId) => {
-    const app = (window as any).__iinpublic_app?.getApp?.();
-    const user = app?.currentUser;
-    const apiBase = app?.getBackendApiBase?.();
-    if (!apiBase || !user?.id) throw new Error('room membership renewal requires an active user and API');
-    const response = await Promise.race([
-      fetch(`${apiBase}/api/chatrooms/${encodeURIComponent(currentRoomId)}/members`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: user.id, stageName: user.stageName }),
-      }),
-      new Promise<Response>((_, reject) => window.setTimeout(
-        () => reject(new Error(`room membership POST timed out for ${currentRoomId}`)),
-        10_000,
-      )),
-    ]);
-    if (!response.ok) throw new Error(`room membership POST failed: ${response.status}`);
-  }, roomId);
+  // Three tries of 15 s: on mobile data a request can be lost on the way (release attempts 12 and
+  // 14, 2026-12-17: the hub answered the other POSTs in ~150 ms and never saw this one, while both
+  // phones' nodes logged hub calls aborting). The app renews its lease by itself; one lost request
+  // is not a failure of the product, three in a row are.
+  const failures: string[] = [];
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const error = await page.evaluate(async (currentRoomId) => {
+      const app = (window as any).__iinpublic_app?.getApp?.();
+      const user = app?.currentUser;
+      const apiBase = app?.getBackendApiBase?.();
+      if (!apiBase || !user?.id) return 'room membership renewal requires an active user and API';
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 15_000);
+      try {
+        const response = await fetch(`${apiBase}/api/chatrooms/${encodeURIComponent(currentRoomId)}/members`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: user.id, stageName: user.stageName }),
+          signal: controller.signal,
+        });
+        return response.ok ? '' : `room membership POST failed: ${response.status}`;
+      } catch (e) {
+        return controller.signal.aborted ? `room membership POST timed out for ${currentRoomId}` : String(e);
+      } finally {
+        window.clearTimeout(timer);
+      }
+    }, roomId);
+    if (!error) {
+      if (failures.length) console.log(`[room-membership] ${roomId} renewed on try ${attempt} after: ${failures.join('; ')}`);
+      return;
+    }
+    if (error.includes('requires an active user')) throw new Error(error);
+    failures.push(error);
+    console.log(`[room-membership] ${roomId} try ${attempt} failed: ${error}`);
+  }
+  throw new Error(`room membership POST failed 3 times: ${failures.join('; ')}`);
 }
 
 /**
