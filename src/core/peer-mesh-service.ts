@@ -1535,6 +1535,17 @@ export class PeerMeshService {
     }
     const result = await controller.acceptManifestSuffix(payload.manifests);
     if (!result.ok) {
+      const now = controller.summary();
+      if (now.sequence !== before.sequence || now.manifestHash !== before.manifestHash) {
+        // Another chain was accepted while this one waited its turn (acceptances are queued): often
+        // the same chain sent twice because the neighbor's summary reached us twice. It no longer
+        // fits, which is no fault of the sender; un-readying and rejecting it here left the pair
+        // holding all room traffic for good, since the sender already counted us ready and never
+        // spoke again (PH-1 and C10 core sweeps, 2026-12-17). Compare summaries instead.
+        const neighbor = this.neighbors.get(fromUserId);
+        if (neighbor) await this.sendProtocolManifestSummary(neighbor);
+        return;
+      }
       this.manifestRejectedPeerIds.add(fromUserId);
       this.manifestReadyPeerIds.delete(fromUserId);
       return;

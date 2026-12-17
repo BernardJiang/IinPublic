@@ -118,10 +118,10 @@ function meshManifestBody(params: {
 // 10 s: these waits only decide pass or fail. Every mesh frame is signed and verified, and a slow
 // phone's embedded Node (PH-1, release attempt 14, 2026-12-17: the signed ping after manifest sync)
 // overran 2 s beside the other phones' runs. No test here relies on a wait running out.
-async function waitUntil(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
+async function waitUntil(predicate: () => boolean, timeoutMs = 10_000, describe?: () => string): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!predicate()) {
-    if (Date.now() >= deadline) throw new Error('Timed out waiting for condition');
+    if (Date.now() >= deadline) throw new Error(`Timed out waiting for condition${describe ? `: ${describe()}` : ''}`);
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
@@ -503,9 +503,11 @@ describe('PeerMeshService', () => {
     await bob.joinRoom('global', members);
     // Signature checks on a slow phone's embedded Node, beside 3 other phones' runs, took over
     // 2 s once (C10, 1.0.378 sweep).
+    const syncState = () => `manifest sync: alice sequence ${aliceController.summary().sequence}, ready neighbors`
+      + ` alice ${alice.getDiagnostics().manifestReadyNeighborCount} bob ${bob.getDiagnostics().manifestReadyNeighborCount}`;
     await waitUntil(() => aliceController.summary().sequence === 3
       && alice.getDiagnostics().manifestReadyNeighborCount === 1
-      && bob.getDiagnostics().manifestReadyNeighborCount === 1, 10_000);
+      && bob.getDiagnostics().manifestReadyNeighborCount === 1, 10_000, syncState);
 
     expect(aliceController.publicArchive()).toEqual([m2, m3]);
     // Each learns the other's encryption key from the signed summary, with no hub to ask
@@ -513,9 +515,48 @@ describe('PeerMeshService', () => {
     expect(alice.neighborEpub('bob')).toBe(bobPair.epub);
     expect(bob.neighborEpub('alice')).toBe(alicePair.epub);
     await alice.sendPing('manifest-synchronized');
-    await waitUntil(() => bobPings.includes('alice'));
+    await waitUntil(() => bobPings.includes('alice'), 10_000, () => `ping: bob got [${bobPings.join(',')}]; ${syncState()}`);
     alice.leaveRoom();
     bob.leaveRoom();
+  });
+
+  it('the same chain arriving twice while the first is being verified keeps the sender ready', async () => {
+    // Bob's summary reached a behind Alice twice, so she asked twice and got the chain twice. The
+    // second copy was verified after the first moved her to sequence 3 and failed, and that failure
+    // un-readied and rejected Bob for good: Alice held all room traffic with him (PH-1 and C10 core
+    // sweeps, 2026-12-17: "alice sequence 3, ready neighbors alice 0 bob 1").
+    const [alicePair, k2, k3, k4, recovery] = await Promise.all([
+      SEA.pair(), SEA.pair(), SEA.pair(), SEA.pair(), SEA.pair(),
+    ]) as SeaSigningPair[];
+    const anchor = meshManifestAnchor(k2, recovery);
+    const m2 = await signProtocolManifest(meshManifestBody({
+      sequence: 2, previousManifestHash: anchor.manifestHash, nextSigner: k3, recovery,
+    }), k2);
+    const m3 = await signProtocolManifest(meshManifestBody({
+      sequence: 3, previousManifestHash: protocolManifestHash(m2), nextSigner: k4, recovery,
+    }), k3);
+    const controller = await ProtocolManifestController.create({ anchor, runtimePolicy: meshManifestRuntimePolicy });
+    const alice = new PeerMeshService(mockGunService(alicePair, { alice: { pub: alicePair.pub } }), {
+      apiBase: 'http://127.0.0.1:8080',
+      localUserId: 'alice',
+      localStageName: 'Alice',
+      createSession: createFakeNetwork().createSession,
+      protocolManifestController: controller,
+    });
+    const before = controller.summary();
+    const chain = {
+      networkId: before.networkId,
+      afterSequence: before.sequence,
+      afterManifestHash: before.manifestHash,
+      manifests: [m2, m3],
+    };
+    const handle = (alice as unknown as {
+      handleProtocolManifestChain(from: string, payload: typeof chain): Promise<void>;
+    }).handleProtocolManifestChain.bind(alice);
+    await Promise.all([handle('bob', chain), handle('bob', chain)]);
+
+    expect(controller.summary().sequence).toBe(3);
+    expect(alice.getDiagnostics().manifestReadyNeighborCount).toBe(1);
   });
 
   it('a peer that forgot its ready neighbors (room restart after a manifest) is counted again', async () => {
