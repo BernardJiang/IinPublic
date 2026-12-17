@@ -186,6 +186,9 @@ export function createGraphSync(options: {
   remoteReadMs?: number;
   /** The largest frame a link carries in one piece unless `open` says otherwise. */
   frameMaxChars?: number;
+  /** Tests only: the answer hold's idle gap and cap (default 1 s / 3 s). A loaded test host signs
+   * four answers slower than a phone does; the gathering, not the cap, is what such a test checks. */
+  answerHold?: { idleMs?: number; maxMs?: number };
 }) {
   const { gun, store, me, crypto, graph } = options;
   const prefix = options.prefix ?? 'local/';
@@ -327,8 +330,8 @@ export function createGraphSync(options: {
   const answerHolds = new Map<string, { expected: number; idle?: ReturnType<typeof setTimeout>; cap: ReturnType<typeof setTimeout> }>();
   /** Each answer is a few reads, a signature and (in the app) a chatbot walk: on a slow phone well
    * over 300 ms apart, which ended a shorter hold between them. */
-  const ANSWER_IDLE_MS = 1_000;
-  const ANSWER_HOLD_MAX_MS = 3_000;
+  const ANSWER_IDLE_MS = options.answerHold?.idleMs ?? 1_000;
+  const ANSWER_HOLD_MAX_MS = options.answerHold?.maxMs ?? 3_000;
   const isHeld = (peerUserId: string): boolean => outHolds > 0 || answerHolds.has(peerUserId);
   function releaseQueues(): void {
     for (const peerUserId of pendingOut.keys()) {

@@ -50,7 +50,7 @@ const HUB = 'https://hub.example/gun';
 const keys = new Map<string, { pub: string; epub: string }>();
 const devices: any[] = [];
 
-async function device(userId: string, deviceCrypto: GraphCrypto = crypto) {
+async function device(userId: string, deviceCrypto: GraphCrypto = crypto, syncOptions: { answerHold?: { idleMs?: number; maxMs?: number } } = {}) {
   const pair = (await (SEA as any).pair()) as SeaPair;
   keys.set(userId, { pub: pair.pub, epub: pair.epub });
   const gun = gunFixture(Gun, { peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
@@ -64,7 +64,7 @@ async function device(userId: string, deviceCrypto: GraphCrypto = crypto) {
   const events: Array<[string, string, string]> = [];
   const appliedVersions: Array<{ versionId: string; talk: any }> = [];
   const sync = createGraphSync({
-    gun, store, me: { userId, pair }, crypto: deviceCrypto, graph, remoteReadMs: 150,
+    gun, store, me: { userId, pair }, crypto: deviceCrypto, graph, remoteReadMs: 150, ...syncOptions,
     peerKeys: async (id) => keys.get(id),
     events: {
       onTalk: (talkId, from, _context, applied) => { events.push(['talk', talkId, from]); if (applied) appliedVersions.push(applied); },
@@ -462,7 +462,10 @@ describe('Talk exchange by Gun sync', () => {
   });
 
   it('answers to a batch of offers go back together though made a moment apart (stage5 late joiners)', async () => {
-    const [sam, tia] = [await device('sam-h'), await device('tia-h')];
+    // A loaded host (test:all runs Jest beside the e2e lanes) signs four answers slower than the
+    // 3 s cap; the cap is not what this checks, so it is generous here.
+    const roomy = { answerHold: { idleMs: 10_000, maxMs: 30_000 } };
+    const [sam, tia] = [await device('sam-h'), await device('tia-h', crypto, roomy)];
     void pump();
     await Promise.all([sam.sync.open('tia-h'), tia.sync.open('sam-h')]);
     const ids = await Promise.all([1, 2, 3, 4].map((i) => sam.graph.talks.create(tennis(`Batch answered tennis ${i}`))));

@@ -9,15 +9,16 @@ native-app download links from one HTTPS origin.
 ```bash
 npm run release                 # full release
 npm run release -- --no-deploy  # tests + bump + builds + phones only; nothing pushed or deployed
-npm run release -- --no-android # skip the real-phone step (warns; owner's call)
+npm run release -- --no-android # skip both real-phone steps (warns; owner's call)
 ```
 
 Name two phones first: `RELEASE_ANDROID_SERIALS=<s1>,<s2>` in the environment or `.env.local`
 (their IinPublic app data is cleared).
 
 `scripts/release.sh` stops at the first failure: preflight (clean tree, HEAD contains
-`origin/dev`, signing secrets, both phones on adb, VPS on `dev` with no tracked edits) → `npm run test:all` (must
-pass) → `npm version patch` + commit `release: <v>` → `build:production` → signed `.aab` and
+`origin/dev`, signing secrets, both phones on adb, the Android sweep plan, VPS on `dev` with no tracked edits) →
+`npm run test:all` (must pass) → `npm run test:android:full` on the connected phones of
+`tests/matrix/devices.json` (must pass) → `npm version patch` + commit `release: <v>` → `build:production` → signed `.aab` and
 `.apk` (verified `CN=IinPublic`, versionName = `<v>`) → real-phone release smoke on the two
 phones with the debug APK of `<v>` (`docs/testing/journey-coverage.md`, "Release smoke") → push `HEAD:dev`, branch and tag `v<v>` →
 VPS fast-forward, stop service, `npm ci`, `build:production`, start → `/api/downloads` reports
@@ -25,6 +26,10 @@ VPS fast-forward, stop service, `npm ci`, `build:production`, start → `/api/do
 Console by hand. The website APK is a separate publication using Play's signed universal APK
 under [OPEN-115](../OWNER-TODO.md#open-115--website-apk-at-the-next-release).
 `--no-deploy` still creates a local release commit and runs phone smoke by default.
+
+**Both gates, no failures (owner 2026-12-16).** Nothing is bumped or built until test:all and the
+full Android sweep both pass. A failure, flaky or not, is fixed first (and committed); then the
+whole procedure runs again from the start, both gates included.
 
 ## Local production check
 

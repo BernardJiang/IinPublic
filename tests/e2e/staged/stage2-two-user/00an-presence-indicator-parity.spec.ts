@@ -93,8 +93,13 @@ test.describe('Presence indicator parity: Contacts tab vs chatroom member list',
     await afterSync();
 
     // --- Simulate a presence refresh with Jerry online ---
+    // This spec checks that both lists draw the same dot for one online set, so the set is given
+    // by hand. The app's own refresh asks the hub, where Jerry really is online, and it used to put
+    // him back between the empty set below and the check (light, 2026-12-14 and 12-16): it is paused.
     await pageTom.evaluate((otherId) => {
-      (window as any).__iinpublic_app.getApp().uiManager.setConversationOnlineStatus(new Set([otherId]));
+      const app = (window as any).__iinpublic_app.getApp();
+      app.refreshConversationPresence = async () => {};
+      app.uiManager.setConversationOnlineStatus(new Set([otherId]));
     }, jerryId);
 
     // Chatroom member list: live DOM patch, no re-render/re-navigation needed.

@@ -97,8 +97,14 @@ export async function decideStarterTags(page: Page, likes: number[], pollTimeout
     const keyword = STARTER_TAGS[tagIndex]!.text;
     // The keyword as a whole word: a plain substring also matched another tag ("Pop" is in "K-pop").
     const whole = new RegExp(`(?<![\\w-])${keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`);
-    await unansweredStarterChips(page).filter({ hasText: whole }).first().click();
-    await expect.poll(async () => (await starterRoles(page))[tagIndex], { timeout: pollTimeoutMs }).toBe('copied');
+    // The list redraws each time another person's like arrives; a tap whose row was replaced
+    // between press and release fires no click (stage5 in test:all, 2026-12-16: one like never
+    // registered). Tap again while the tag is still unanswered, as a person would.
+    const chip = unansweredStarterChips(page).filter({ hasText: whole }).first();
+    await expect(async () => {
+      if (await chip.count()) await chip.click({ timeout: 5_000 });
+      await expect.poll(async () => (await starterRoles(page))[tagIndex], { timeout: 5_000 }).toBe('copied');
+    }).toPass({ timeout: pollTimeoutMs * 2 });
   }
   // Pass the rest with Delete, finding the row and pressing the key in one step: on phones the
   // list re-renders each time another person's like arrives, so a row found by one call is often
