@@ -119,3 +119,24 @@ if (typeof window === 'undefined') {
     return this;
   };
 }
+
+// supertest binds its app to any free port on the IPv6 wildcard (::) but connects to
+// 127.0.0.1:<port>. On macOS another process may hold 127.0.0.1 on that same port, and the more
+// specific listener wins: during test:all (browsers and e2e servers beside Jest) user-routes got
+// another process's 404 (release attempt 9, 2026-12-17; reproduced with two listeners). A server
+// on the IPv6 wildcard is reached over ::1 instead, which no 127.0.0.1 listener can take.
+// Node-environment suites only: the jsdom ones never start a server, and cannot load supertest
+// (setup gives the Node ones a window shim, so jsdom is told by its user agent).
+if (!/jsdom/i.test(String(globalThis.navigator?.userAgent || ''))) {
+  try {
+    const SupertestTest = require('supertest/lib/test.js');
+    const originalServerAddress = SupertestTest.prototype.serverAddress;
+    SupertestTest.prototype.serverAddress = function serverAddress(app, path) {
+      const url = originalServerAddress.call(this, app, path);
+      const bound = typeof app?.address === 'function' ? app.address() : null;
+      return bound && bound.address === '::' ? url.replace('://127.0.0.1:', '://[::1]:') : url;
+    };
+  } catch {
+    // No supertest here: nothing to route.
+  }
+}
