@@ -447,12 +447,15 @@ try {
       }) });
       nativeJob('blocking', 'two-person blocking', ['38-android-mismatch-block-leave'], pairs,
         { ...journey, NATIVE_APP_E2E_OWN_HUB: '1', E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 300) }, { flags: ['--grep', 'J-TALK-05'] });
-      nativeJob('match-chat', 'two-person Talk match and chat', ['37-android-talk-match-chat-journey'], journeyPairs, journey, { lan: true });
+      // Alone: beside any other pair, even one with LAN and BLE off, the answer never showed as a graph
+      // event within 30 s although the match itself arrived (4 of 4 runs on 2026-12-18; 1/1 alone).
+      nativeJob('match-chat', 'two-person Talk match and chat', ['37-android-talk-match-chat-journey'], journeyPairs, journey, { lan: true, exclusive: true });
       nativeJob('signed-chain', 'two-person signed exchange chain', ['39-android-signed-exchange-chain'], journeyPairs, journey, { lan: true });
-      // Both create Places in the same test cell on the same Wi-Fi: in parallel one saw the other's
-      // Places (2026-12-18, J-PLACE-09 never got "already exists"). They share a resource, so never overlap.
-      nativeJob('place', 'two-phone Place lifecycle', ['33-android-place-smoke'], journeyPairs, { E2E_REAL_ANDROID_PLACE_SMOKE: '1', NATIVE_APP_E2E_OWN_HUB: '1', E2E_PLACE_SMOKE_HUB_PORT: String(releaseBasePort) }, { resources: ['place-cell'] });
-      nativeJob('place-refusals', 'two-phone Place refusals', ['46-android-place-refusals'], journeyPairs, { E2E_REAL_ANDROID_PLACE_REFUSALS: '1', NATIVE_APP_E2E_OWN_HUB: '1', E2E_PLACE_REFUSALS_HUB_PORT: String(releaseBasePort + 1) }, { resources: ['place-cell'] });
+      // The Place gates use only their own hub: LAN discovery off. With it on, J-PLACE-09 never got
+      // "already exists" while another pair ran on the same Wi-Fi (2026-12-18; passes 4/4 with it off).
+      // Both create Places in the same test cell, so they also never overlap each other.
+      nativeJob('place', 'two-phone Place lifecycle', ['33-android-place-smoke'], journeyPairs, { E2E_REAL_ANDROID_PLACE_SMOKE: '1', NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY: '1', NATIVE_APP_E2E_OWN_HUB: '1', E2E_PLACE_SMOKE_HUB_PORT: String(releaseBasePort) }, { resources: ['place-cell'] });
+      nativeJob('place-refusals', 'two-phone Place refusals', ['46-android-place-refusals'], journeyPairs, { E2E_REAL_ANDROID_PLACE_REFUSALS: '1', NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY: '1', NATIVE_APP_E2E_OWN_HUB: '1', E2E_PLACE_REFUSALS_HUB_PORT: String(releaseBasePort + 1) }, { resources: ['place-cell'] });
       if (desktopBuildReady) {
         nativeJob('device-sync', 'Android and macOS device sync', ['10-android-macmini-device-sync-conversation-merge'], singles,
           { E2E_REAL_ANDROID_DESKTOP_DEVICE_SYNC: '1' }, { resources: ['desktop'], lan: true });
