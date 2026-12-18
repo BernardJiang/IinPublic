@@ -122,8 +122,12 @@ function runStep(label, command, args, env = process.env, timeoutMs = 2 * 60 * 6
 /** Selected phones with a ready SIM, in sweep order (NATIVE_APP_ANDROID_CELLULAR goes first). */
 function simPhones(devices) {
   const explicit = process.env.NATIVE_APP_ANDROID_CELLULAR?.trim();
+  // A phone whose SIM is in but whose mobile data is unusable (e.g. the P30 losing most packets,
+  // 2026-12-18): NATIVE_APP_ANDROID_NO_SIM=<serial>[,…] keeps it out of the cellular gates.
+  const noSim = new Set((process.env.NATIVE_APP_ANDROID_NO_SIM || '').split(',').map((serial) => serial.trim()).filter(Boolean));
   const found = [];
   for (const device of devices) {
+    if (noSim.has(device.serial)) continue;
     if (planOnly) {
       if (device.sim) found.push(device.serial);
       continue;
