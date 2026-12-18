@@ -22,6 +22,9 @@ export async function scheduleAndroidJobs(jobs, run, { slots = 5 } = {}) {
           // assignments. The busy-device check below still waits for its own active journeys.
           (job.afterScheduled || []).every((id) => !pending.some((other) => other.id === id)) &&
           !active.some(({ job: other }) => (job.nearbyGroup && other.lan) || (job.lan && other.nearbyGroup)) &&
+          // An exclusive job runs with no other phone job: a current-version phone on the same
+          // Wi-Fi hands the mixed-release fixture its newer manifests before the gate checks them.
+          !(active.length && (job.exclusive || active.some(({ job: other }) => other.exclusive))) &&
           job.choices.some((phones) => available(job, phones)));
         if (index < 0) break;
         const [job] = pending.splice(index, 1);

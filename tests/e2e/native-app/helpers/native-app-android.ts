@@ -437,6 +437,9 @@ export async function launchAndroidUserViaAdb(options: LaunchAndroidUserOptions 
           ['-s', serial, 'shell', 'am', 'force-stop', ANDROID_PACKAGE],
           { timeout: 5_000 },
         ).catch(() => undefined);
+        // The screen may have gone off since the first launch: a locked phone does not start the
+        // Activity, so every retry failed the same way (M10, Android 16, release check 2026-12-18).
+        await wakeAndroidScreen(serial);
         await execFileAsync('adb', [
           '-s', serial, 'shell', 'am', 'start', '-n', ANDROID_MAIN_ACTIVITY,
           '--es', 'hub_gun_url', options.hubGunUrl,

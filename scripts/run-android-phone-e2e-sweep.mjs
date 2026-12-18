@@ -325,7 +325,9 @@ try {
       // Prefer the qualified devices, but allow equivalent spare phones to absorb independent jobs.
       const jobs = [];
       if (fixturePrepared) {
-        jobs.push({ id: 'mixed-release', choices: [upgradePair], restore: true, step: (_phones, slot) => ({
+        // Exclusive: the release-1 phone must still be at sequence 1 when the gate starts; a
+        // current-version phone of a parallel job on the same Wi-Fi gave it sequence 4 (2026-12-18).
+        jobs.push({ id: 'mixed-release', choices: [upgradePair], restore: true, exclusive: true, step: (_phones, slot) => ({
           label: `mixed release: R1 trusts and upgrades through signed M2 from R2 on ${upgradePair.join(' and ')}`, command: process.execPath,
           args: ['scripts/run-android-protocol-manifest-e2e.mjs', '--use-prepared'],
           env: { ...fixtureEnv, NATIVE_APP_E2E_GUN_PORT: String(lanePorts[slot]), E2E_PROTOCOL_KEEP_MIXED_APKS: '1' },

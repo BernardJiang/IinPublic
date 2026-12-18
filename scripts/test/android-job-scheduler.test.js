@@ -129,3 +129,32 @@ test('the online group must include every phone held by the preceding offline gr
   ], async (job, phones) => { assignments.push([job.id, phones]); });
   assert.deepEqual(assignments, [['offline', ['a', 'b', 'c']], ['online', ['a', 'b', 'c', 'd']]]);
 });
+
+test('an exclusive job runs alone: nothing starts beside it, and it waits for running jobs', async () => {
+  const { scheduleAndroidJobs } = await import('../lib/android-job-scheduler.mjs');
+  const jobs = [
+    { id: 'mixed', choices: [['a', 'b']], exclusive: true },
+    { id: 'cellular', choices: [['c', 'd']] },
+    { id: 'single', choices: [['e']] },
+    { id: 'late-exclusive', choices: [['e']], exclusive: true },
+  ];
+  const started = [];
+  const finish = new Map();
+  const run = scheduleAndroidJobs(jobs, (job) => {
+    started.push(job.id);
+    return new Promise((resolve) => finish.set(job.id, resolve));
+  });
+  await nextTurn();
+  assert.deepEqual(started, ['mixed']);
+  finish.get('mixed')();
+  await nextTurn();
+  assert.deepEqual(started, ['mixed', 'cellular', 'single']);
+  finish.get('single')();
+  await nextTurn();
+  assert.deepEqual(started, ['mixed', 'cellular', 'single']);
+  finish.get('cellular')();
+  await nextTurn();
+  assert.deepEqual(started, ['mixed', 'cellular', 'single', 'late-exclusive']);
+  finish.get('late-exclusive')();
+  await run;
+});
