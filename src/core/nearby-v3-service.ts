@@ -243,6 +243,8 @@ export class NearbyV3Service {
   private attestationLoaded = false;
   /** People who did not answer, with the card they had: only a newer card brings them back. */
   private readonly silent = new Map<string, number>();
+  /** When I last asked a silent person directly because someone else still listed them. */
+  private readonly silentProbedAt = new Map<string, number>();
   private presenceState: NearbyPresenceState | null | undefined;
   /** The hub's audience for `audienceKey` (my scope, point and area size); null until it answers. */
   private audience: NearbyAudienceSummary | null = null;
@@ -758,10 +760,32 @@ export class NearbyV3Service {
       || previous.point.longitude !== card.point.longitude);
   }
 
+  /**
+   * Someone else (a swap partner, the hub) still has a person I dropped as silent. The tombstone
+   * keeps them out on hearsay, so people who left do not bounce back; but two failed swaps can be a
+   * link that was still opening, and then the person stayed off my list until their next reissue
+   * (3 min; release attempt 16, 2026-12-17: PH-1 without the C10). Ask them directly, once per
+   * gossip period: an answer proves they are alive and lifts the tombstone (ingest's alivePub).
+   */
+  private probeSilent(card: NearbyCard): void {
+    const nowMs = this.now();
+    if (Date.parse(card.expiresAt) <= nowMs) return;
+    const last = this.silentProbedAt.get(card.pub);
+    if (last !== undefined && nowMs - last < this.deps.config().gossipPeriodMs) return;
+    this.silentProbedAt.set(card.pub, nowMs);
+    if (this.silentProbedAt.size > MAX_VERIFIED_CACHE) this.silentProbedAt.delete(this.silentProbedAt.keys().next().value as string);
+    void (async () => {
+      if (!await this.isValid(card)) return;
+      if (!this.silent.has(card.pub) || this.list?.get(card.pub)) return;
+      await this.gossipOnce(card, true);
+    })().catch(() => undefined);
+  }
+
   private async gossipOnce(chosen?: NearbyCard, retry = false): Promise<void> {
     const list = this.list;
     const own = this.ownCard;
-    if (!list || !own || list.size === 0) return;
+    // A chosen partner may be off my list (a silent person asked directly): an empty list is fine.
+    if (!list || !own || (!chosen && list.size === 0)) return;
     if (this.deps.link.ready?.() === false) return;
     const config = this.deps.config();
     const random = this.deps.random ?? Math.random;
@@ -817,13 +841,17 @@ export class NearbyV3Service {
    */
   private async ingest(cards: NearbyCard[], alivePub?: string, spread?: { from: string; hop: number }): Promise<number> {
     const list = this.list;
-    if (alivePub) this.silent.delete(alivePub);
+    if (alivePub) { this.silent.delete(alivePub); this.silentProbedAt.delete(alivePub); }
     if (!list || !cards.length) return 0;
     const fresh = cards.filter((card) => {
       const silentSince = this.silent.get(card.pub);
       if (silentSince === undefined) return true;
-      if (nearbyCardIssuedAtMs(card) <= silentSince) return false;
+      if (nearbyCardIssuedAtMs(card) <= silentSince) {
+        this.probeSilent(card);
+        return false;
+      }
       this.silent.delete(card.pub);
+      this.silentProbedAt.delete(card.pub);
       return true;
     });
     const useful = list.useful(fresh, this.now());

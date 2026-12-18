@@ -396,6 +396,34 @@ describe('NearbyV3Service', () => {
     expect(net.posted.length).toBe(postsWhileOffline);
   });
 
+  it('asks a dropped person directly when others still list them, and takes them back if they answer', async () => {
+    // Release attempt 16 (2026-12-17): PH-1 dropped the C10 after two swaps failed while their link
+    // was still opening, and the others' gossip could not bring it back until its next reissue
+    // (3 min). A card for a tombstoned person now prompts one direct swap per gossip period: a live
+    // person answers and is back at once; one who left stays out (next test).
+    const net = network(config(), [SD, SD, SD]);
+    for (const phone of net.phones.values()) await phone.service.tick();
+    const p0 = net.phones.get('p0')!;
+    p0.service.reportUnreachable('p1');
+    expect(p0.service.entries().map((entry) => entry.card.pub)).toEqual(['p2']);
+    await p0.service.gossipNow(); // with p2, whose list still has p1
+    for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
+    expect(p0.service.entries().map((entry) => entry.card.pub).sort()).toEqual(['p1', 'p2']);
+  });
+
+  it('a person who left stays out although others still list them: the direct ask gets no answer', async () => {
+    const net = network(config(), [SD, SD, SD]);
+    for (const phone of net.phones.values()) await phone.service.tick();
+    const p0 = net.phones.get('p0')!;
+    p0.service.reportUnreachable('p1');
+    net.phones.get('p1')!.online = false;
+    for (let round = 0; round < 3; round += 1) {
+      await p0.service.gossipNow(); // with p2, whose list still has p1
+      for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
+      expect(p0.service.entries().map((entry) => entry.card.pub)).toEqual(['p2']);
+    }
+  });
+
   it('drops a person who stops answering', async () => {
     const net = network(config({ capacity: 1 }), [SD, SD]);
     for (const phone of net.phones.values()) await phone.service.tick();
