@@ -9,7 +9,12 @@ import { listReporterArgs } from './lib/android-sweep-report.mjs';
 import { useTestAbisFor } from './lib/android-test-abis.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-protocol-manifest-'));
+const preparedDirectory = process.env.E2E_PROTOCOL_FIXTURE_DIR;
+const prepareOnly = process.argv.includes('--prepare-only');
+const usePrepared = process.argv.includes('--use-prepared');
+if ((prepareOnly || usePrepared) && !preparedDirectory) throw new Error('Prepared fixture modes require E2E_PROTOCOL_FIXTURE_DIR');
+if (prepareOnly && usePrepared) throw new Error('Choose either --prepare-only or --use-prepared');
+const tempRoot = preparedDirectory || fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-protocol-manifest-'));
 const artifactDir = path.join(tempRoot, 'artifacts');
 const currentApk = path.join(root, 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
 const release1Artifact = path.join(artifactDir, 'iinpublic-release1.apk');
@@ -34,20 +39,21 @@ try {
   const serials = selectedSerials();
   if (serials.length !== 2) throw new Error('Exactly two Android phone serials are required.');
   useTestAbisFor(serials);
-  fs.mkdirSync(artifactDir);
-
-  run('npm', ['run', 'android:build']);
-  fs.copyFileSync(currentApk, release2Artifact);
-
-  run('npm', ['run', 'android:build'], root, {
-    ...process.env,
-    IINPUBLIC_E2E_PROTOCOL_RELEASE1: '1',
-  });
-  fs.copyFileSync(currentApk, release1Artifact);
-  // Do not leave the workspace's dist/, staged Android assets, or default app-debug.apk carrying
-  // the release-1 fixture after the runner exits. Re-stage the ordinary current build before the
-  // Playwright server starts; the two immutable test APK copies remain in artifactDir.
-  run('npm', ['run', 'android:build']);
+  if (!usePrepared) {
+    fs.mkdirSync(artifactDir, { recursive: true });
+    // Build the fixture first, then the ordinary current build once. The latter also restores
+    // dist/, staged Android assets and app-debug.apk before any other job can consume them.
+    run('npm', ['run', 'android:build'], root, { ...process.env, IINPUBLIC_E2E_PROTOCOL_RELEASE1: '1' });
+    fs.copyFileSync(currentApk, release1Artifact);
+    run('npm', ['run', 'android:build'], root, { ...process.env, IINPUBLIC_E2E_PROTOCOL_RELEASE1: '' });
+    fs.copyFileSync(currentApk, release2Artifact);
+  }
+  if (prepareOnly) {
+    process.exit(0);
+  }
+  for (const artifact of [release1Artifact, release2Artifact]) {
+    if (!fs.existsSync(artifact)) throw new Error(`Missing prepared APK: ${artifact}`);
+  }
 
   const result = spawnSync('npx', [
     'playwright', 'test',
@@ -70,20 +76,20 @@ try {
   exitCode = result.status ?? 1;
 
   if (process.env.E2E_PROTOCOL_KEEP_MIXED_APKS !== '1') {
-    // Restore with the workspace's current app-debug.apk (rebuilt above from the same tree as
-    // release 2) so the sweep's next install finds the same MD5 and skips these phones.
-    for (const serial of serials) {
-      console.log(`[protocol-manifest-e2e] restoring current APK on ${serial}`);
-      spawnSync('adb', ['-s', serial, 'install', '--no-streaming', '-r', currentApk], {
-        cwd: root, stdio: 'inherit', timeout: 300_000,
-      });
-    }
+    // The current-version peer already has the exact APK. Use the matrix installer's checksum
+    // check so both the mixed runner and the final sweep restore avoid redundant installs.
+    const restored = spawnSync(process.execPath, ['scripts/install-android-matrix.mjs'], {
+      cwd: root, stdio: 'inherit',
+      env: { ...process.env, NATIVE_APP_ANDROID_SERIALS: serials.join(','), NATIVE_APP_ANDROID_NAMES: '' },
+      timeout: 12 * 60_000,
+    });
+    if (restored.status !== 0) exitCode = 1;
   }
 } catch (error) {
   console.error(`[protocol-manifest-e2e] ${error instanceof Error ? error.stack : String(error)}`);
   exitCode = 1;
 } finally {
-  fs.rmSync(tempRoot, { recursive: true, force: true });
+  if (!preparedDirectory) fs.rmSync(tempRoot, { recursive: true, force: true });
 }
 
 process.exit(exitCode);

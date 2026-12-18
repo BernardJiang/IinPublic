@@ -228,6 +228,79 @@ multi-phone gates and the mixed-release gate. Changes:
   folder; Playwright empties its output folder at start, which could delete a neighbor lane's
   failure screenshots and traces.
 
+### Resource-scheduled full sweep (2026-12-17)
+
+`npm run test:android:full` now prepares the release-1 fixture and ordinary current APK once each.
+The mixed-release job reserves its two phones through the current APK restoration. The other
+phones can run current-version scenarios while that job proceeds. The matrix installer checks
+installed APK hashes concurrently and transfers only changed APKs, sequentially on the shared USB
+hub. The final restore still checks every selected phone. The destructive sweep permits installation
+of an older debug checkout when a newer debug version is already installed; the ordinary installer
+retains its version check unless `ANDROID_INSTALL_ALLOW_DOWNGRADE=1` is set.
+
+The phone scheduler (`scripts/lib/android-job-scheduler.mjs`) assigns eligible idle devices and an
+independent native hub port to each job. Multi-phone jobs reserve all their devices until teardown,
+macOS jobs share a desktop reservation, and the two Nearby group jobs exclude other LAN discovery
+jobs. Isolated, device-local checks can use spare phones during group runs. The Wi-Fi Direct gate
+uses the capability-selected trio, preferring the first three eligible phones and leaving a spare
+pair for the mixed-release upgrade. Before jobs begin, the sweep force-stops existing debug app
+processes on the reserved matrix. Independent jobs that can overlap Nearby use the debug BLE
+presence override to keep their advertisements out of the group's host election. Both Nearby gates
+retain their normal BLE discovery. The offline gate uses its deliberately unreachable hub without
+starting unused host servers. The scheduler keeps that trio reserved for the following online
+gate, which restores its ordinary LAN. Legacy phones remain eligible for ordinary two-person
+journeys so a four-phone matrix can run two independent pairs. Lifecycle reconnect and
+background/restart cases are independently scheduled. Mismatch, blocking and room leave likewise
+use separate jobs with distinct disposable hubs. Playwright's serial Place refusal cases remain together.
+The cellular and sleeping-receiver jobs with constrained phone roles receive priority after the group
+gates. The sleeping receiver stays on the designated phone, while an idle peer may act as its sender.
+Other multi-phone jobs receive priority over single-phone jobs, which can fill unused lanes.
+
+The host portable contract/unit tests and mobile embedded smoke run against the current APK's
+already staged build while physical jobs are running. A selected phone can complete its first-launch
+permission check and physical portable parity as soon as all potentially shared journeys have been
+assigned and the phone is idle. The runner
+verifies the current APK before parity and checks every phone again in the final restoration. On
+Android 10 and later, the isolated WebView and embedded-Node portable unit suites execute concurrently.
+The standalone core command still builds its own artifacts. In the default full sweep, all ready
+connected phones receive the current APK and core parity, including unconfigured core-only phones.
+`NATIVE_APP_ANDROID_SERIALS` restricts every phase, including stale ADB test-file cleanup, to the
+explicitly reserved phones.
+
+The Place, match/chat, signed-chain, resync, sleeping-receiver, cellular and online Nearby cases prepare
+independent phones concurrently. The cellular test waits for the actual broadcast audience in the
+private room before sending. Offline Wi-Fi Direct preserves the established sequential group-election startup.
+Directional browser engines launch concurrently with a 30-second launch deadline before clearing
+the phone. All named engine assertions remain in the test.
+
+Dry-run plans show eligible assignments with `npm run test:android:full:plan`. When another workspace
+uses other phones on the same host, set `NATIVE_APP_E2E_GUN_PORT`, `E2E_PORT_OFFSET`,
+`ANDROID_SWEEP_RELEASE_HUB_PORT_BASE` and `SMOKE_PORT` to separate the native, website,
+release-capacity and embedded-smoke servers. Archived step rows
+include individual start times and durations. The timing JSON includes `sweepWallMs` through report
+generation. Compare this wall time and the actual Playwright results on the same hardware before
+claiming the 10-minute target in OPEN-129. The Dec 15 four-phone baseline contained about 104
+aggregate phone-minutes of test work, including failed cases. Even with perfect scheduling, five
+phones would need about 21 minutes at those original case durations. The final 2026-12-17
+four-phone benchmark completed in **23m10s** including restoration and report generation
+(45.8% faster than 42m44s). It ran 41 Playwright cases with four failures. Three intermittent cases passed their isolated
+retries, leaving the host Firefox launch failure reproducible. The earlier completed
+optimized run took 28m08s with three failures. See OPEN-129 for the individual results and archived
+run IDs. Following the 1.0.379 merge, the owner reserved P30 and M10 for this workspace. The two-phone
+sweep completed in **28m09s** with 31 of 33 Playwright cases passing. Its cellular failure passed on
+focused retry. Both phones also passed a sequential core comparison against the same APK. The
+concurrent portable runtime suites reduced P30's elapsed time from 45.6 to 25.2 seconds and M10's
+from 74.6 to 50.1 seconds. These measurements exclude the app launch and remain separate from the
+full-sweep wall time. The three-/four-phone scenarios require a larger explicitly reserved matrix.
+
+The completed five-phone benchmarks on the merged 1.0.379 checkout took **25m04s**, **21m58s**,
+and **19m41s** respectively. The final run passed all 43 scheduled Playwright cases, including
+Firefox and both cellular modes, and all five physical portable-core reports matched the host.
+Every selected phone finished with the current APK. The final run's 87.7 phone-minutes of observed
+device work imply a 17.5-minute lower bound at perfect five-phone utilization before build and
+report overhead. OPEN-129 retains the 10-minute target and records the three full measurements,
+interrupted attempt, alternate offline trio retry, configuration omissions, and archived evidence.
+
 ## Completion criteria
 
 OPEN-59 is complete when the supported phone matrix records matching reports from Jest, host Node,

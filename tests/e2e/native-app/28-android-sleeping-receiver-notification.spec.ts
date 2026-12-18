@@ -103,7 +103,7 @@ test.describe('Native app: a sleeping Android phone is notified of a Talk (OPEN-
 
     // Both screens must be on and unlocked before the app is driven (a dark/locked screen leaves
     // the WebView unresponsive to UI automation).
-    for (const serial of [SENDER, SLEEPER]) {
+    const screens = await Promise.allSettled([SENDER, SLEEPER].map(async (serial) => {
       await adb(serial, 'input', 'keyevent', 'KEYCODE_WAKEUP');
       await adb(serial, 'wm', 'dismiss-keyguard').catch(() => '');
       // OEM system sheets (e.g. Huawei's "Use USB to" after a USB re-enumeration) sit over the app
@@ -111,12 +111,26 @@ test.describe('Native app: a sleeping Android phone is notified of a Talk (OPEN-
       await adb(serial, 'input', 'keyevent', 'KEYCODE_BACK').catch(() => '');
       await adb(serial, 'cmd', 'statusbar', 'collapse').catch(() => '');
       await adb(serial, 'cmd', 'notification', 'cancel_all').catch(() => '');
-    }
+    }));
+    const screenFailure = screens.find((result) => result.status === 'rejected');
+    if (screenFailure) throw screenFailure.reason;
     await Promise.all([resetAndroidAppData(SENDER), resetAndroidAppData(SLEEPER)]);
-    sender = await launchAndroidUserViaAdb({ hubGunUrl: lanHubUrl, deviceSerial: SENDER, disableLanDiscovery: true });
-    await bootstrapNativeWindow(sender.window, 'sleep-sender', { waitForSupportGreeting: false, readinessTimeoutMs: 110_000, pinStableLocation: false });
-    sleeper = await launchAndroidUserViaAdb({ hubGunUrl: lanHubUrl, deviceSerial: SLEEPER, disableLanDiscovery: true });
-    await bootstrapNativeWindow(sleeper.window, 'sleep-receiver', { waitForSupportGreeting: false, readinessTimeoutMs: 110_000, pinStableLocation: false });
+    const [senderLaunch, sleeperLaunch] = await Promise.allSettled([
+      launchAndroidUserViaAdb({ hubGunUrl: lanHubUrl, deviceSerial: SENDER, disableLanDiscovery: true }),
+      launchAndroidUserViaAdb({ hubGunUrl: lanHubUrl, deviceSerial: SLEEPER, disableLanDiscovery: true }),
+    ]);
+    if (senderLaunch.status === 'fulfilled') sender = senderLaunch.value;
+    if (sleeperLaunch.status === 'fulfilled') sleeper = sleeperLaunch.value;
+    if (senderLaunch.status === 'rejected') throw senderLaunch.reason;
+    if (sleeperLaunch.status === 'rejected') throw sleeperLaunch.reason;
+    const prepared = await Promise.allSettled([
+      bootstrapNativeWindow(senderLaunch.value.window, 'sleep-sender', { waitForSupportGreeting: false, readinessTimeoutMs: 110_000, pinStableLocation: false }),
+      bootstrapNativeWindow(sleeperLaunch.value.window, 'sleep-receiver', { waitForSupportGreeting: false, readinessTimeoutMs: 110_000, pinStableLocation: false }),
+    ]);
+    const prepareFailure = prepared.find((result) => result.status === 'rejected');
+    if (prepareFailure) throw prepareFailure.reason;
+    sender = senderLaunch.value;
+    sleeper = sleeperLaunch.value;
     await Promise.all([forceJoinGlobal(sender.window), forceJoinGlobal(sleeper.window)]);
 
     const title = `open38-sleep-${Date.now()}`;

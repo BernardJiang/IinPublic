@@ -43,6 +43,18 @@ export function registerNearbyV3Routes(
   // Created on first use: a phone's embedded node forwards these to the hub and never needs one.
   const attestor = deps.attestor;
 
+  if (process.env.NODE_ENV !== 'production' && process.env.E2E_GUN_MEMORY_ONLY === '1'
+    && process.env.E2E_NEARBY_LEASE_CONTROL === '1') {
+    app.post('/api/test/nearby/v3/shorten-lease', (req, res) => {
+      if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')) {
+        return void res.sendStatus(403);
+      }
+      const { userId } = req.body ?? {};
+      if (typeof userId !== 'string' || !userId || userId.length > 256) return void res.sendStatus(400);
+      res.sendStatus(hub.shortenLeaseForTest(userId) ? 204 : 404);
+    });
+  }
+
   // Today's beacon and the key that signs it; also in every heartbeat answer.
   app.get('/api/nearby/v3/beacon', async (_req, res) => {
     if (await relay(res, '/api/nearby/v3/beacon', 'GET')) return;

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
-import { execFileSync } from 'child_process';
+import { execFile, execFileSync } from 'child_process';
+import { promisify } from 'node:util';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -55,14 +56,19 @@ if (missing.length) {
 // (ANDROID_INSTALL_FORCE=1 reinstalls). The rest install one at a time: the test phones share one
 // USB hub, and four parallel installs of the 204 MB APK all but one timed out at 5 min.
 const force = process.env.ANDROID_INSTALL_FORCE === '1';
+// A destructive test sweep may test an older checkout after another debug build. Android
+// permits -d only for debuggable apps; ordinary matrix installs retain the version check.
+const allowDowngrade = process.env.ANDROID_INSTALL_ALLOW_DOWNGRADE === '1';
 const localMd5 = crypto.createHash('md5').update(fs.readFileSync(apkPath)).digest('hex');
 
-function installedMd5(serial) {
+const adb = promisify(execFile);
+
+async function installedMd5(serial) {
   try {
-    const apk = execFileSync('adb', ['-s', serial, 'shell', 'pm', 'path', 'com.iinpublic.app'], { encoding: 'utf8', timeout: 15_000 })
+    const apk = (await adb('adb', ['-s', serial, 'shell', 'pm', 'path', 'com.iinpublic.app'], { encoding: 'utf8', timeout: 15_000 })).stdout
       .split(/\r?\n/).find((line) => line.startsWith('package:'))?.slice('package:'.length).trim();
     if (!apk) return '';
-    const out = execFileSync('adb', ['-s', serial, 'shell', 'md5sum', apk], { encoding: 'utf8', timeout: 60_000 });
+    const { stdout: out } = await adb('adb', ['-s', serial, 'shell', 'md5sum', apk], { encoding: 'utf8', timeout: 60_000 });
     return out.trim().split(/\s+/)[0] || '';
   } catch {
     return '';
@@ -71,7 +77,7 @@ function installedMd5(serial) {
 
 function install(device) {
   try {
-    execFileSync('adb', ['-s', device.serial, 'install', '--no-streaming', '-r', apkPath], {
+    execFileSync('adb', ['-s', device.serial, 'install', '--no-streaming', '-r', ...(allowDowngrade ? ['-d'] : []), apkPath], {
       cwd: repoRoot,
       stdio: 'inherit',
       timeout: installTimeoutMs,
@@ -84,9 +90,11 @@ function install(device) {
   }
 }
 
+// Cheap read-only probes can overlap; APK transfers still run sequentially on the shared USB hub.
+const hashes = force ? [] : await Promise.all(devices.map((device) => installedMd5(device.serial)));
 const pending = [];
-for (const device of devices) {
-  if (!force && installedMd5(device.serial) === localMd5) {
+for (const [index, device] of devices.entries()) {
+  if (!force && hashes[index] === localMd5) {
     console.log(`[android-matrix] ${device.name} (${device.serial}) already has this APK (md5 ${localMd5.slice(0, 12)}); skipped`);
   } else {
     pending.push(device);

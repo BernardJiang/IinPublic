@@ -73,6 +73,18 @@ describe('Nearby v3 hub', () => {
     expect(hub.online(start + 2 * window + 1)).toBe(0);
   });
 
+  it('can shorten a single test lease and expire it through the normal online query', () => {
+    const hub = new NearbyV3Hub(config(), NOW);
+    hub.ingest(card('alice', SD), NOW);
+    hub.ingest(card('bob', SD), NOW);
+    expect(hub.shortenLeaseForTest('user-unknown', NOW)).toBe(false);
+    expect(hub.shortenLeaseForTest('user-alice', NOW)).toBe(true);
+    const users = ['user-alice', 'user-bob'];
+    expect(hub.onlineUserIds(users, NOW + 14_999)).toEqual(users);
+    expect(hub.onlineUserIds(users, NOW + 15_000)).toEqual(['user-bob']);
+    expect(hub.count(pyramidCellIds(SD, 15)[0]!, NOW + 15_000)).toBe(1);
+  });
+
   it('answers which users are online: a heartbeat within two reissue periods, by user id only', () => {
     const hub = new NearbyV3Hub(config(), NOW);
     hub.ingest(card('a', SD), NOW);

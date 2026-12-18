@@ -198,7 +198,11 @@ export async function blockJourney(alice: TestActor, bob: TestActor): Promise<vo
 }
 
 /** Alice moves away, comes back, then closes the app (closeAlice); Bob and the hub drop her. */
-export async function leaveJourney(alice: TestActor, bob: TestActor, options: { hubUrl: string; closeAlice: () => Promise<void> }): Promise<{ goneAfterMs: number }> {
+export async function leaveJourney(alice: TestActor, bob: TestActor, options: {
+  hubUrl: string;
+  closeAlice: () => Promise<void>;
+  shortenNearbyLease?: (userId: string) => Promise<void>;
+}): Promise<{ goneAfterMs: number }> {
   const { aliceId, roomId } = await sameRoomAndVisible(alice, bob);
   await expect.poll(() => hubRoomMembers(options.hubUrl, roomId), { timeout: 30_000 }).toContain(aliceId);
   await expect.poll(() => roomHeadcount(bob.page), { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
@@ -225,6 +229,7 @@ export async function leaveJourney(alice: TestActor, bob: TestActor, options: { 
   // within about four minutes Bob's list, his headcount and the hub drop her.
   await options.closeAlice();
   const closedAt = Date.now();
+  if (personal) await options.shortenNearbyLease?.(aliceId);
   if (!personal) await expect.poll(() => hubRoomMembers(options.hubUrl, roomId), { timeout: 240_000, intervals: [5_000] }).not.toContain(aliceId);
   await expect.poll(async () => {
     await openCurrentRoom(bob.page);

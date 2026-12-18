@@ -28,12 +28,10 @@ import {
   closeAndroidUser,
   collectAndroidDiagnostics,
   isAndroidDeviceReady,
-  launchAndroidUserViaAdb,
-  resetAndroidAppData,
   type AndroidUser,
 } from './helpers/native-app-android';
 import { resolveAndroidMatrixDevices } from './helpers/android-device-config';
-import { preparePlacePhone, RELEASE_HUB_LOCATION, setPlaceMinFriendMarks, startReleaseCapacityHub } from './helpers/release-hub';
+import { preparePlacePhones, RELEASE_HUB_LOCATION, setPlaceMinFriendMarks, startReleaseCapacityHub } from './helpers/release-hub';
 import {
   clickAppBarAction,
   closeUsers,
@@ -164,13 +162,8 @@ test.describe('Two real phones: Place refusals, expiry and the map', () => {
     if (ready.length < 2) return;
     hub = await startReleaseCapacityHub(HUB_PORT);
     const hubGunUrl = `http://${lanIp()}:${HUB_PORT}/gun`;
-    for (const device of ready.slice(0, 2)) {
-      await resetAndroidAppData(device.serial);
-      users.push(await launchAndroidUserViaAdb({ hubGunUrl, deviceSerial: device.serial, disableLanDiscovery: true }));
-    }
+    await preparePlacePhones(ready.slice(0, 2).map((device, index) => ({ serial: device.serial, label: `Place Rules ${index + 1}` })), hubGunUrl, users);
     [one, two] = users;
-    await preparePlacePhone(one, 'Place Rules 1');
-    await preparePlacePhone(two, 'Place Rules 2');
     onePub = await signingPub(one.window);
   });
 

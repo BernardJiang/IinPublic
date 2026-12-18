@@ -7,17 +7,23 @@ import { expect } from '@playwright/test';
 import { spawn, type ChildProcess } from 'child_process';
 import * as path from 'path';
 import { bootstrapNativeWindow } from './native-app';
-import type { AndroidUser } from './native-app-android';
+import { launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser } from './native-app-android';
 import { waitForAppReady } from '../../helpers/timing';
 import { currentRoomId } from '../../phone-path/phone-path-helpers';
 
 const repoRoot = path.resolve(__dirname, '..', '..', '..', '..');
 export const RELEASE_HUB_LOCATION = { latitude: 32.7157, longitude: -117.1611, accuracy: 10 };
 
-export async function startReleaseCapacityHub(port: number): Promise<ChildProcess> {
+export async function startReleaseCapacityHub(port: number, options: { nearbyLeaseControl?: boolean } = {}): Promise<ChildProcess> {
   // Fresh identities have no Friend marks. The hub enforces the Place rule (a phone's node publishes
   // there first), so lower it here; `preparePlacePhone` lowers the page's copy to match.
-  const env = { ...process.env, E2E_GUN_MEMORY_ONLY: '1', PORT: String(port), PLACE_CREATE_MIN_FRIEND_MARKS: '0' };
+  const env = {
+    ...process.env,
+    E2E_GUN_MEMORY_ONLY: '1',
+    E2E_NEARBY_LEASE_CONTROL: options.nearbyLeaseControl ? '1' : '0',
+    PORT: String(port),
+    PLACE_CREATE_MIN_FRIEND_MARKS: '0',
+  };
   delete env.CHATROOM_MAX_CAPACITY;
   delete env.CHATROOM_ENABLE_FIFO;
   const hub = spawn(process.execPath, [path.join(repoRoot, 'dist', 'server', 'server', 'index.js')], { cwd: repoRoot, env, stdio: 'ignore' });
@@ -62,4 +68,21 @@ export async function setPlaceMinFriendMarks(
 export async function preparePlacePhone(user: AndroidUser, label: string, location = RELEASE_HUB_LOCATION): Promise<void> {
   await bootstrapNativeWindow(user.window, label, { waitForSupportGreeting: false, readinessTimeoutMs: 150_000, pinStableLocation: false });
   await setPlaceMinFriendMarks(user, 0, location);
+}
+
+/** Prepare independent phones concurrently, preserving their order and retaining successful
+ * launches for the caller's diagnostics and teardown even if another phone fails. */
+export async function preparePlacePhones(
+  devices: readonly { serial: string; label: string }[], hubGunUrl: string, users: Array<AndroidUser | undefined>,
+): Promise<void> {
+  const launched: AndroidUser[] = [];
+  const results = await Promise.allSettled(devices.map(async ({ serial, label }, index) => {
+    await resetAndroidAppData(serial);
+    const user = await launchAndroidUserViaAdb({ hubGunUrl, deviceSerial: serial, disableLanDiscovery: true });
+    launched[index] = user;
+    await preparePlacePhone(user, label);
+  }));
+  users.push(...launched.filter(Boolean));
+  const failed = results.find((result) => result.status === 'rejected');
+  if (failed) throw failed.reason;
 }

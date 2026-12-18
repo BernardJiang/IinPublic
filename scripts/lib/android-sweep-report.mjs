@@ -34,10 +34,10 @@ export function listReporterArgs() {
   return process.env.E2E_BLOB === '1' ? [] : ['--reporter=list'];
 }
 
-export function recordStep(phase, label, ok, stepStartedAt, detail = '') {
+export function recordStep(phase, label, ok, durationMs, detail = '', startedAt = Date.now() - durationMs) {
   const file = process.env.ANDROID_SWEEP_STEPS_FILE;
   if (!file) return;
-  const line = { phase, label, ok, seconds: Math.round((Date.now() - stepStartedAt) / 1000), detail };
+  const line = { phase, label, ok, seconds: Math.round(durationMs / 1000), durationMs: Math.round(durationMs), startedAt: new Date(startedAt).toISOString(), detail };
   fs.appendFileSync(file, `${JSON.stringify(line)}\n`);
 }
 
@@ -172,9 +172,18 @@ export function finishSweepReport() {
   }
   console.log(`[android-report] ${steps.length - failed.length} of ${steps.length} step(s) passed; total ${formatSeconds(Math.round((Date.now() - startedAt) / 1000))}`);
   if (failed.length) console.log(`[android-report] failed: ${failed.map((step) => `[${step.phase}] ${step.label}`).join('; ')}`);
-  writeCoverage(steps);
+  // Playwright recreates the HTML report directory during merge. Write the coverage sidecars afterwards.
   mergeBlobs();
+  writeCoverage(steps);
   keepTimings();
+  const elapsedMs = Date.now() - startedAt;
+  const timingFile = path.join(root, 'test-logs', 'android-sweeps', `${process.env.E2E_RUN_ID}.timing.json`);
+  if (fs.existsSync(timingFile)) {
+    const timing = JSON.parse(fs.readFileSync(timingFile, 'utf8'));
+    timing.sweepWallMs = elapsedMs;
+    fs.writeFileSync(timingFile, `${JSON.stringify(timing, null, 1)}\n`);
+  }
+  console.log(`[android-report] total including report generation: ${formatSeconds(Math.round(elapsedMs / 1000))}`);
   return failed.length === 0;
 }
 

@@ -25,12 +25,10 @@ import {
   closeAndroidUser,
   collectAndroidDiagnostics,
   isAndroidDeviceReady,
-  launchAndroidUserViaAdb,
-  resetAndroidAppData,
   type AndroidUser,
 } from './helpers/native-app-android';
 import { resolveAndroidMatrixDevices } from './helpers/android-device-config';
-import { preparePlacePhone, startReleaseCapacityHub } from './helpers/release-hub';
+import { preparePlacePhones, startReleaseCapacityHub } from './helpers/release-hub';
 import {
   closeUsers,
   createPlace,
@@ -96,13 +94,8 @@ test.describe('Android release smoke: Places on two phones', () => {
     const [first, second] = ready;
     const hubGunUrl = `http://${lanIp()}:${HUB_PORT}/gun`;
 
-    for (const device of [first, second]) {
-      await resetAndroidAppData(device.serial);
-      users.push(await launchAndroidUserViaAdb({ hubGunUrl, deviceSerial: device.serial, disableLanDiscovery: true }));
-    }
+    await preparePlacePhones([{ serial: first.serial, label: 'Place Smoke 1' }, { serial: second.serial, label: 'Place Smoke 2' }], hubGunUrl, users);
     const [one, two] = users;
-    await preparePlacePhone(one, 'Place Smoke 1');
-    await preparePlacePhone(two, 'Place Smoke 2');
     const [oneId, twoId] = [await userId(one.window), await userId(two.window)];
 
     const name = `Smoke Place ${Date.now()}`;

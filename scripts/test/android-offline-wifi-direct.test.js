@@ -1,0 +1,43 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+test('Wi-Fi Direct selects eligible phones in sweep order without requiring the Honor FCP', async () => {
+  const { offlineWifiDirectPhones } = await import('../lib/android-offline-wifi-direct.mjs');
+  const capabilities = {
+    p30: { sdk: '29', features: 'feature:android.hardware.wifi.direct\r\n' },
+    c10: { sdk: '34', features: 'feature:android.hardware.wifi.direct\n' },
+    frd: { sdk: '24', features: 'feature:android.hardware.wifi.direct\n' },
+    noWifiDirect: { sdk: '35', features: 'feature:android.hardware.wifi\n' },
+    ph1: { sdk: '29', features: 'feature:android.hardware.wifi.direct\n' },
+    m10: { sdk: '36', features: 'feature:android.hardware.wifi.direct\n' },
+  };
+  const devices = Object.keys(capabilities).map((serial) => ({ serial }));
+  const eligible = await offlineWifiDirectPhones(devices, async (command, args) => {
+    assert.equal(command, 'adb');
+    const [, serial, , query] = args;
+    const capability = capabilities[serial];
+    return { stdout: query === 'getprop' ? capability.sdk : capability.features };
+  });
+
+  assert.deepEqual(eligible.map(({ serial }) => serial), ['p30', 'c10', 'ph1', 'm10']);
+});
+
+test('Wi-Fi Direct excludes devices whose capabilities cannot be read', async () => {
+  const { offlineWifiDirectPhones } = await import('../lib/android-offline-wifi-direct.mjs');
+  const devices = ['disconnected', 'unknownSdk', 'unreadableFeatures'].map((serial) => ({ serial }));
+  const eligible = await offlineWifiDirectPhones(devices, async (_command, args) => {
+    const [, serial, , query] = args;
+    if (serial === 'unknownSdk') return { stdout: 'unavailable\n' };
+    if (serial === 'unreadableFeatures' && query === 'getprop') return { stdout: '29\n' };
+    throw new Error('ADB query failed');
+  });
+
+  assert.deepEqual(eligible, []);
+});
+
+test('mixed-release pairing leaves a capable offline trio idle when possible', async () => {
+  const { mixedReleasePair } = await import('../lib/android-offline-wifi-direct.mjs');
+  assert.deepEqual(mixedReleasePair(['p30', 'c10', 'ph1', 'frd', 'm10'], ['p30', 'c10', 'ph1', 'm10']), ['frd', 'm10']);
+  assert.deepEqual(mixedReleasePair(['a', 'b', 'c', 'd', 'e'], ['a', 'b', 'c', 'd', 'e']), ['d', 'e']);
+  assert.deepEqual(mixedReleasePair(['p30', 'c10', 'ph1', 'frd'], ['p30', 'c10', 'ph1']), ['p30', 'c10']);
+});
