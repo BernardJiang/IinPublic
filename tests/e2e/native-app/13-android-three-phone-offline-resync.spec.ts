@@ -92,12 +92,15 @@ test.describe('Native app: three real Android phones — concurrent propagation,
   test.skip(!RUN, 'Set E2E_REAL_ANDROID_THREE_PHONE_RESYNC=1 to run the physical three-phone test.');
 
   const peers: Peer[] = [];
+  const launchedUsers: AndroidUser[] = [];
   let offlineSerial = '';
 
   test.afterAll(async () => {
     if (offlineSerial) await setAndroidWifiEnabled(offlineSerial, true).catch(() => {});
-    for (const peer of peers) await clearAndroidE2ETestProjections(peer.user).catch(() => {});
-    for (const peer of peers) await closeAndroidUser(peer.user);
+    await Promise.all(launchedUsers.map(async (user) => {
+      await clearAndroidE2ETestProjections(user).catch(() => {});
+      await closeAndroidUser(user);
+    }));
   });
 
   test.afterEach(async ({}, testInfo) => {
@@ -138,16 +141,20 @@ test.describe('Native app: three real Android phones — concurrent propagation,
 
     await Promise.all(available.map((device) => resetAndroidAppData(device.serial)));
 
-    for (const device of available) {
+    const results = await Promise.allSettled(available.map(async (device) => {
       console.log(`[three-phone] launching ${device.name}: ${device.serial}`);
       const user = await launchAndroidUserViaAdb({ hubGunUrl: lanHubUrl, deviceSerial: device.serial, disableLanDiscovery: true });
+      launchedUsers.push(user);
       const id = await bootstrapNativeWindow(user.window, device.name, {
         waitForSupportGreeting: false,
         readinessTimeoutMs: 110_000,
         pinStableLocation: false,
       });
-      peers.push({ device, user, id });
-    }
+      return { device, user, id };
+    }));
+    for (const result of results) if (result.status === 'fulfilled') peers.push(result.value);
+    const failed = results.find((result) => result.status === 'rejected');
+    if (failed) throw failed.reason;
 
     await Promise.all(peers.map((peer) => enterNearbyAt(peer.user.window, FIXED_LOCATION)));
     const track = (serial: string, offline: boolean) => { offlineSerial = offline ? serial : ''; };

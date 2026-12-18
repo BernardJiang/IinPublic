@@ -74,7 +74,7 @@ test.describe('Two real phones: signed exchange chain and tamper report (OPEN-10
 
   const users: AndroidUser[] = [];
   test.afterAll(async () => {
-    for (const user of users) await closeAndroidUser(user);
+    await Promise.all(users.map((user) => closeAndroidUser(user)));
   });
 
   test('each phone proves the other\'s signed entry and ack; a tampered event is reported after restart', async () => {
@@ -83,13 +83,16 @@ test.describe('Two real phones: signed exchange chain and tamper report (OPEN-10
     for (const serial of [serialA!, serialB!]) test.skip(!(await isAndroidDeviceReady(serial)), `${serial} unavailable`);
     await Promise.all([resetAndroidAppData(serialA!), resetAndroidAppData(serialB!)]);
     const hubGunUrl = `http://${lanIp()}:${HUB_GUN_PORT}/gun`;
-    const actors = [];
-    for (const [name, serial] of [['Alice', serialA!], ['Bob', serialB!]] as const) {
-      const user = await launchAndroidUserViaAdb({ hubGunUrl, deviceSerial: serial });
-      users.push(user);
+    const setup = await Promise.allSettled(([['Alice', serialA!], ['Bob', serialB!]] as const).map(async ([name, serial], index) => {
+      const user = await launchAndroidUserViaAdb({ hubGunUrl: hubGunUrl, deviceSerial: serial });
+      users[index] = user;
       await bootstrapNativeWindow(user.window, `chain-${name.toLowerCase()}`, { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
-      actors.push({ id: `${name} (${serial})`, runtime: 'android-webview' as const, page: user.window });
-    }
+      return { id: `${name} (${serial})`, runtime: 'android-webview' as const, page: user.window };
+    }));
+    const actors = setup.map((result) => {
+      if (result.status === 'rejected') throw result.reason;
+      return result.value;
+    });
     const [alice, bob] = actors as [typeof actors[0], typeof actors[0]];
     const [aliceId, bobId] = [await userId(alice.page), await userId(bob.page)];
 

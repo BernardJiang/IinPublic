@@ -156,10 +156,12 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   minutes. Three-phone offline Wi-Fi Direct timed out in **4m33s**. The five-phone attempt earlier
   that day did not reach the current-version phone journeys because the FCP rejected the APK
   install. Keep successful runs and runs with unscheduled cases distinguishable in timing reports.
+  The archived parallel step rows show elapsed time for their whole batch. Use the separate
+  Playwright results for historical per-job timings.
   Evidence is in `test-logs/android-full-1.0.378b.log`, `test-logs/android-full-1.0.378.log` and the
   `android-full-20261215-035041` step and spec timings in `test-logs/android-sweeps/`.
 
-  **Wi-Fi Direct diagnosis.** The sweep takes the first three ready phones in configured order
+  **Wi-Fi Direct diagnosis.** The old sweep took the first three ready phones in configured order
   for both offline tests. In the 1.0.378 failure those were P30, C10, and Honor FRD-L04 (Android 7,
   API 24). Spec 30 requires all three to join one app-created group. IinPublic's offline group
   planner requires app-selected credentials, which its Android bridge enables from Android 10
@@ -167,12 +169,124 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   The focused Dec 14 run passed in **3.2 minutes** with FCP, P30, and C10. The C10 owned the group
   and the FCP joined as a client. Older P30/C10/PH-1 runs and a four-phone run without FCP also
   passed. On Dec 15, read-only ADB checks found four connected Wi-Fi Direct-capable models on
-  API 29 or newer (M10, P30, C10, PH-1), plus the FRD on API 24. Their current three-phone
-  offline result is pending. [Sweep device selection](../scripts/run-android-phone-e2e-sweep.mjs#L422)
+  API 29 or newer (M10, P30, C10, PH-1), plus the FRD on API 24. The sweep now checks API level and
+  Wi-Fi Direct support before selecting this group. Without FCP, P30, C10 and PH-1 passed in
+  **2m50s**, timed out converging their rosters in the parallel benchmark, and passed the isolated
+  retry in **4m10s**. Keep the radio and group state diagnostics for supported trios.
+  [Sweep device selection](../scripts/lib/android-offline-wifi-direct.mjs)
   · [Credential requirement](../src/shared/nearby-offline.ts#L229)
   · [Earlier Wi-Fi Direct evidence](#open-121-offline-wifi-direct)
 
-  - [ ] **Schedule by resources and capabilities.** Reserve each phone for one state-changing test
+  **Parallel benchmark.** The latest four-phone run took **42m44s** end to end and passed **25 of
+  30 steps**, compared with **53m22s** and **30 of 31 steps** in the previous run, which also
+  attempted a portable-core check on the unconfigured M10. The two-phone journey batch started when
+  its phones became free, overlapped the remaining one-phone lifecycle tests, and passed in **8m52s**
+  (previously **14m29s**). The forced room-leave scenario took **2m18s** (previously **8m**). Its
+  disposable hub shortens only the departed user's lease and still checks the receiver's room and
+  Nearby count. Set `E2E_ANDROID_FULL_NEARBY_LEASE=1` to time the production lease. The five-phone
+  plan runs mismatch and blocking on a spare pair during the offline Wi-Fi Direct gate. That
+  schedule still needs a physical run. See the `android-full-20261216-070033` timing files under
+  `test-logs/android-sweeps/`. The first phone lanes and journeys still occupied about **13m54s**
+  together. The mixed-release fixture took another **3m51s**, and the sequential offline and
+  online Nearby group gates took **8m47s** combined. Wi-Fi reconnect and the FRD portable-core
+  contracts also passed on retry. Firefox launch and duplicate-Place confirmation failed again.
+
+  **2026-12-17 optimization.** The full runner now acquires phones per job, overlaps the mixed-release
+  fixture test and host portable parity with independent phone scenarios, avoids rebuilding the
+  same current APK, and limits concurrent LAN discovery around group gates. Independent phone
+  setup in the Place, Talk journey, resync and online Nearby gates runs concurrently. The detailed
+  schedule and timing format are in [the Android core test plan](testing/android-core-test-plan.md#resource-scheduled-full-sweep-2026-12-17).
+  The host checks passed with both the ordinary build path and the reused current-build artifacts.
+  The Firefox launch failure still reproduces on the host; the directional spec now fails at a
+  bounded 30-second launch check before clearing its phone.
+
+  **Four-phone measurements (2026-12-17).** The first completed optimized sweep took **28m08s**
+  with 38 of 41 Playwright results passing, and all four portable-core phones passed. The final
+  resource schedule and readiness fixes reduced the same four-phone command to **23m10s**
+  (19m34s and 45.8% less wall time than the 42m44s baseline). It produced 37 passing and 4 failing
+  Playwright cases. Both Nearby gates, all Place cases, and both cellular cases passed. Firefox
+  still could not launch on the host. The Wi-Fi-match and location-dialog cases failed after
+  passing in the previous run, and PH-1 had one embedded-Node unit timeout. The other three
+  core phones passed. The PH-1 core timeout, PH-1 Wi-Fi reconnect and C10 location case all passed
+  their focused retries. Those retries are archived under `optimized-full-20261218-011205/retries/`
+  and do not change the recorded full-run result or wall time. Every selected phone was restored
+  to the current debug APK and the merged report was generated. The 10-minute target on five phones remains open. The separate 1m35s
+  attempt stopped before any physical journeys because a newer debug APK was installed and is
+  excluded from the comparison. Evidence is in `test-logs/android-sweeps/optimized-full-20261218-004314/`
+  and `optimized-full-20261218-011205/`, with the `android-full-20261218-011205` timing and step files.
+
+  **Merged 1.0.379 follow-up.** `dev.codex` fast-forwarded to `origin/dev.claude` at `4d014088` and
+  retained the local scheduling changes, upstream stale ADB-file cleanup, current-APK parity gate,
+  and device recovery fixes. Mismatch, blocking and room leave now have independent reservations.
+  The scheduler can choose any eligible offline trio, holds its actual phones through online radio
+  restoration, and starts a phone's permissions and verified-current-APK core parity as soon as its
+  own journeys finish. Modern phones overlap their two isolated portable runtime suites.
+  The owner reassigned C10, PH-1 and FRD to another agent during the first merged attempt. That
+  incomplete four-phone log is excluded from timing comparisons. The subsequent explicit P30/M10
+  run uses separate host ports and completed in **28m09s**, with 31 of 33 Playwright cases passing.
+  Both phones passed all portable contract and unit IDs. Firefox still failed to launch and the
+  cellular-to-Wi-Fi Talk timed out after the reverse direction succeeded. The node logs include
+  hub 503 responses and WebRTC connection timeouts. The focused cellular retry passed both Talk
+  directions, the match, and both DMs. Firefox remained the reproducible host blocker. A same-build
+  sequential parity comparison passed on both phones. Concurrent isolated runtime suites took
+  25.2 s versus 45.6 s on P30 (44.8% less) and 50.1 s versus 74.6 s on M10 (32.9% less). The
+  retry and comparison are archived in the run's `retries/` directory. Three-/four-phone Nearby and resync gates and
+  the two-SIM case were unscheduled because the reserved two-phone hardware could not run them.
+  This is a different device and coverage scope from the earlier four-phone benchmark. Evidence is
+  archived in `test-logs/android-sweeps/merged-379-two-phone-20261218-052500/` and the
+  `android-full-20261218-052500` timing and step files.
+
+  **Five-phone follow-up.** Once all five phones were available, the 1.0.379 full command ran on
+  P30, C10, PH-1, FRD and M10 in **25m04s** (40 of 43 Playwright cases passing). All five physical
+  portable-core reports passed and the final installer verified the current APK on every phone.
+  The alternate offline trio (C10/PH-1/M10) saw BLE advertisements from the concurrent upgrade pair,
+  then timed out forming its group. The two-mobile-data exchange timed out receiving its first Talk,
+  and Firefox still failed to launch. The online four-phone group and all local/lifecycle, Place,
+  Talk/match/chat, sleeping receiver and cellular-to-Wi-Fi tests passed. The reserved device work
+  totaled 95.4 phone-minutes including the failures and portable-core jobs, a theoretical minimum
+  of 19.1 wall minutes on five phones at those observed durations, before build/report overhead.
+  On a focused retry, the alternate trio passed in 2m46s of case time (2.9 min Playwright wall time)
+  while P30/FRD ran the room-leave case
+  concurrently. The spare pair used the existing debug BLE-presence override; the trio retained
+  the real BLE and Wi-Fi Direct discovery paths, joined one group and received all four Talks
+  (p95 13.3 s). Both retry cases passed. The revised scheduler keeps the first eligible trio free
+  during the upgrade, suppresses independent-job BLE advertisements during the Nearby gates,
+  prioritizes constrained cellular/sleep roles, and begins each terminal permission/core job once
+  all potentially shared journeys are assigned and the phone is idle. The first five-phone result,
+  including its isolated retry, is archived in `test-logs/android-sweeps/merged-379-five-phone-20261218-062847/`
+  and `android-full-20261218-062847.*`.
+
+  The second five-phone sweep with discovery isolation finished in **21m58s** (12.4% below the
+  first five-phone run), with 41 of 43 Playwright cases passing and all five portable-core
+  phones passing. The first eligible trio P30/C10/PH-1 passed offline Wi-Fi Direct in 2.5 minutes
+  while FRD/M10 completed the mixed-release upgrade. The four-phone online gate and the
+  two-mobile-data Talk/match/DM case also passed. Firefox failed to launch and the P30/M10
+  cellular-to-Wi-Fi case timed out receiving a Talk, with hub 503s and WebRTC connection timeouts
+  in the node logs. The selected phone work was 89.5 phone-minutes, corresponding to an ideal
+  17.9-minute lower bound at those observed durations before setup and report generation. The
+  latest APK was verified on every phone at the end. See
+  `test-logs/android-sweeps/merged-379-five-phone-final-20261218-065813/` and
+  `android-full-20261218-065813.*`. The last scheduling refinement permits an alternate sender
+  for the designated sleeping receiver and gives multi-phone journeys priority before flexible
+  single-phone ones.
+
+  **Verified final five-phone sweep (2026-12-18).** The interrupted four-minute attempt is excluded
+  from the comparison. The subsequent complete run finished in **19m41s** with **43 of 43
+  Playwright cases passing**, 21.5% faster than the first complete five-phone sweep and 10.4%
+  faster than the second. The mixed-release and offline Nearby gates ran concurrently, and M10
+  sent the sleeping-receiver Talk to C10 while P30/PH-1 ran the two-mobile-data exchange.
+  Both cellular cases, the full Android-to-browser directional case including Firefox, and every
+  other scheduled journey passed. Host parity and all five physical WebView/embedded-Node suites
+  passed 1,951 unit IDs with one expected skip out of 1,952 per runtime. All five current APK
+  hashes matched at final restoration. The measured fixture/current-build preparation was 56.9 s
+  and selected phone work totaled 87.7 phone-minutes (17.5 minutes at ideal five-phone utilization).
+  The 10-minute target remains open. The previously intermittent cellular and Firefox failures did
+  not reproduce in this run. Desktop-dependent gates 06/10, the desktop leg of 11, delegate gate 09,
+  and recovery-anchor gate 27 were unscheduled for the stated configuration and credentials.
+  See `test-logs/android-sweeps/merged-379-five-phone-priority-20261218-134318/` and
+  `android-full-20261218-134318.*` for timings, device roles and results.
+
+  - [x] **Schedule by resources and capabilities.** Reserve each phone for one state-changing test
     at a time. Use two independent pairs and one single-phone lane, or a three-phone lane and an
     independent pair, whenever the radio and hub setups allow. Release devices as individual jobs
     finish. Allocate separate hub ports, state directories, identities and report paths. Preserve
@@ -183,8 +297,11 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     receiver assertions without waiting through the production lease each run. Keep production
     lease configuration and expiry semantics covered. Replace fixed waits with readiness checks
     where possible, build the current APK once per run, and avoid reinstalling an identical APK.
-    Measure actual per-job elapsed time and time waiting for phones, hubs and builds.
-  - [ ] **Make the Wi-Fi Direct test independent of FCP.** Give the offline group test a separate
+    Measure time waiting for phones, hubs and builds.
+  - [x] **Measure individual job duration.** Phone and portable-core sweeps record how long each
+    parallel job runs. The archived step records include milliseconds, and console summaries show
+    rounded seconds.
+  - [x] **Make the Wi-Fi Direct test independent of FCP.** Give the offline group test a separate
     capability-based phone selection and preflight. Check the credential capability, Wi-Fi Direct
     feature, permissions and radio state. Keep FRD in applicable LAN and legacy Android tests.
     Report a clear skip when fewer than three eligible, reserved phones are available. Run the

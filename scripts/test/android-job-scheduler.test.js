@@ -1,0 +1,131 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { setImmediate: nextTurn } = require('node:timers/promises');
+
+test('Android scheduler releases phones independently, isolates group radios and honors dependencies', async () => {
+  const { scheduleAndroidJobs } = await import('../lib/android-job-scheduler.mjs');
+  const jobs = [
+    { id: 'mixed', choices: [['a', 'b']] },
+    { id: 'offline', choices: [['a', 'b', 'c']], nearbyGroup: true, lan: true },
+    { id: 'online', choices: [['a', 'b', 'c', 'd']], after: ['offline'], nearbyGroup: true, lan: true },
+    { id: 'isolated', choices: [['a', 'b'], ['d', 'e']] },
+    { id: 'lan', choices: [['e']], lan: true },
+    { id: 'desktop-a', choices: [['c']], resources: ['desktop'] },
+    { id: 'desktop-b', choices: [['e']], resources: ['desktop'] },
+  ];
+  const started = [];
+  const finish = new Map();
+  const run = scheduleAndroidJobs(jobs, (job, phones, slot) => {
+    started.push({ id: job.id, phones, slot });
+    return new Promise((resolve) => finish.set(job.id, resolve));
+  });
+  await nextTurn();
+  assert.deepEqual(started.map(({ id }) => id), ['mixed', 'isolated', 'desktop-a']);
+  assert.deepEqual(started[1].phones, ['d', 'e']);
+  finish.get('desktop-a')();
+  finish.get('mixed')();
+  await nextTurn();
+  assert.equal(started.at(-1).id, 'offline');
+  finish.get('isolated')();
+  await nextTurn();
+  assert.equal(started.at(-1).id, 'desktop-b');
+  finish.get('desktop-b')();
+  await nextTurn();
+  assert.equal(finish.has('lan'), false);
+  finish.get('offline')();
+  await nextTurn();
+  assert.equal(started.at(-1).id, 'online');
+  finish.get('online')();
+  await nextTurn();
+  assert.equal(started.at(-1).id, 'lan');
+  finish.get('lan')();
+  await run;
+});
+
+test('Android scheduler awaits active jobs before propagating a restoration failure', async () => {
+  const { scheduleAndroidJobs } = await import('../lib/android-job-scheduler.mjs');
+  let release;
+  let drained = false;
+  const run = scheduleAndroidJobs([
+    { id: 'mixed', choices: [['a']] },
+    { id: 'other', choices: [['b']] },
+    { id: 'current', choices: [['a']] },
+  ], (job) => {
+    assert.notEqual(job.id, 'current');
+    if (job.id === 'mixed') throw new Error('restore failed');
+    return new Promise((resolve) => { release = resolve; });
+  });
+  const rejected = assert.rejects(run, /restore failed/).then(() => { drained = true; });
+  await nextTurn();
+  assert.equal(drained, false);
+  release();
+  await rejected;
+  assert.equal(drained, true);
+});
+
+test('offline group phones stay reserved for the online radio reset while spare phones can run', async () => {
+  const { scheduleAndroidJobs } = await import('../lib/android-job-scheduler.mjs');
+  const started = [];
+  const finish = new Map();
+  const run = scheduleAndroidJobs([
+    { id: 'offline', choices: [['a', 'b', 'c']], holdFor: 'online' },
+    { id: 'online', choices: [['a', 'b', 'c', 'd']], after: ['offline'] },
+    { id: 'spare-pair', choices: [['d', 'e']] },
+    { id: 'other', choices: [['a']] },
+  ], (job) => {
+    started.push(job.id);
+    return new Promise((resolve) => finish.set(job.id, resolve));
+  });
+  await nextTurn();
+  assert.deepEqual(started, ['offline', 'spare-pair']);
+  finish.get('offline')();
+  await nextTurn();
+  assert.deepEqual(started, ['offline', 'spare-pair']);
+  finish.get('spare-pair')();
+  await nextTurn();
+  assert.equal(started.at(-1), 'online');
+  finish.get('online')();
+  await nextTurn();
+  assert.equal(started.at(-1), 'other');
+  finish.get('other')();
+  await run;
+});
+
+test('a phone can finalize while other independent journeys continue', async () => {
+  const { scheduleAndroidJobs } = await import('../lib/android-job-scheduler.mjs');
+  const jobs = [
+    { id: 'shared', choices: [['a', 'b']] },
+    { id: 'long', choices: [['b', 'c'], ['a', 'c']] },
+    { id: 'finish-a', choices: [['a']], afterScheduled: ['shared', 'long'] },
+    { id: 'finish-b', choices: [['b']], afterScheduled: ['shared', 'long'] },
+  ];
+  const started = [];
+  const finish = new Map();
+  const run = scheduleAndroidJobs(jobs, (job) => {
+    started.push(job.id);
+    return new Promise((resolve) => finish.set(job.id, resolve));
+  });
+  await nextTurn();
+  assert.deepEqual(started, ['shared']);
+  finish.get('shared')();
+  await nextTurn();
+  assert.deepEqual(started, ['shared', 'long', 'finish-a']);
+  finish.get('finish-a')();
+  await nextTurn();
+  assert.equal(finish.has('finish-b'), false);
+  finish.get('long')();
+  await nextTurn();
+  assert.equal(started.at(-1), 'finish-b');
+  finish.get('finish-b')();
+  await run;
+});
+
+test('the online group must include every phone held by the preceding offline group', async () => {
+  const { scheduleAndroidJobs } = await import('../lib/android-job-scheduler.mjs');
+  const assignments = [];
+  await scheduleAndroidJobs([
+    { id: 'offline', choices: [['a', 'b', 'c']], holdFor: 'online' },
+    { id: 'online', choices: [['b', 'c', 'd', 'e'], ['a', 'b', 'c', 'd']], after: ['offline'] },
+  ], async (job, phones) => { assignments.push([job.id, phones]); });
+  assert.deepEqual(assignments, [['offline', ['a', 'b', 'c']], ['online', ['a', 'b', 'c', 'd']]]);
+});

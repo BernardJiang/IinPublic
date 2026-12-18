@@ -2,11 +2,14 @@
 
 import { execFileSync, spawnSync } from 'child_process';
 import fs from 'fs';
+import os from 'node:os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { beginSweepReport, finishSweepReport, listReporterArgs, recordStep } from './lib/android-sweep-report.mjs';
 import { runParallel } from './lib/parallel-steps.mjs';
 import { useTestAbisFor } from './lib/android-test-abis.mjs';
+import { mixedReleasePair, offlineWifiDirectPhones } from './lib/android-offline-wifi-direct.mjs';
+import { scheduleAndroidJobs } from './lib/android-job-scheduler.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const configPath = path.join(root, 'tests', 'matrix', 'devices.json');
@@ -14,11 +17,15 @@ const apkPath = path.join(root, 'android', 'app', 'build', 'outputs', 'apk', 'de
 const playwright = path.join(root, 'node_modules', '.bin', 'playwright');
 const nativeConfig = 'tests/e2e/native-app/playwright.config.ts';
 const planOnly = process.argv.includes('--plan');
+const withCore = process.argv.includes('--with-core');
 const includeDesktop = process.env.IINPUBLIC_ANDROID_SWEEP_DESKTOP === '1';
 const configured = JSON.parse(fs.readFileSync(configPath, 'utf8')).android || [];
 const failures = [];
 const omissions = [];
 let latestBuildReady = false;
+let coreHostResult;
+let latestRestored = false;
+const coreAttempted = new Set();
 
 // Same as test:all: .env.local supplies the TechSupport keys the 08/09/27 gates need. Values
 // already in the environment win.
@@ -51,9 +58,11 @@ function readyAdbSerials() {
   );
 }
 
+const explicit = [...new Set(String(process.env.NATIVE_APP_ANDROID_SERIALS || '')
+  .split(',').map((value) => value.trim()).filter(Boolean))];
+const ready = planOnly ? new Set() : readyAdbSerials();
+
 function selectedDevices() {
-  const explicit = String(process.env.NATIVE_APP_ANDROID_SERIALS || '')
-    .split(',').map((value) => value.trim()).filter(Boolean);
   const bySerial = new Map(configured.map((device) => [device.serial, device]));
   if (planOnly) {
     const planned = explicit.length
@@ -64,7 +73,6 @@ function selectedDevices() {
     }
     return planned;
   }
-  const ready = readyAdbSerials();
   const selected = explicit.length
     ? explicit.map((serial, index) => bySerial.get(serial) || { name: `android-${index + 1}`, serial })
     : configured.filter((device) => ready.has(device.serial));
@@ -87,26 +95,27 @@ function runStep(label, command, args, env = process.env, timeoutMs = 2 * 60 * 6
   console.log(`\n[android-sweep] === ${label} ===`);
   console.log(`[android-sweep] ${commandLine(command, args)}`);
   if (planOnly) return true;
-  const stepStartedAt = Date.now();
+  const stepStartedAt = performance.now();
   const result = spawnSync(command, args, {
     cwd: root,
     env,
     stdio: 'inherit',
     timeout: timeoutMs,
   });
+  const durationMs = performance.now() - stepStartedAt;
   if (result.error) {
     console.error(`[android-sweep] ${label} failed to start: ${result.error.message}`);
     failures.push(label);
-    recordStep('phones', label, false, stepStartedAt, 'did not start');
+    recordStep('phones', label, false, durationMs, 'did not start');
     return false;
   }
   if (result.status !== 0) {
     console.error(`[android-sweep] ${label} failed with exit code ${result.status ?? 'unknown'}`);
     failures.push(label);
-    recordStep('phones', label, false, stepStartedAt, `exit ${result.status ?? 'unknown'}`);
+    recordStep('phones', label, false, durationMs, `exit ${result.status ?? 'unknown'}`);
     return false;
   }
-  recordStep('phones', label, true, stepStartedAt);
+  recordStep('phones', label, true, durationMs);
   return true;
 }
 
@@ -129,116 +138,171 @@ function simPhones(devices) {
   return explicit ? [explicit, ...found.filter((serial) => serial !== explicit)] : found;
 }
 
-function nativeStep(label, specs, env) {
+function nativeStep(label, specs, env, flags = []) {
   // Own output folder: Playwright empties its output folder when it starts, which would delete a
   // lane running beside it's screenshots and traces.
   const output = path.join('test-results', 'android-sweep', label.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 80));
-  return { label, command: playwright, args: ['test', '--config', nativeConfig, ...specs, '--workers=1', '--output', output, ...listReporterArgs()], env };
+  return { label, command: playwright, args: ['test', '--config', nativeConfig, ...specs, '--workers=1', '--output', output, ...flags, ...listReporterArgs()], env };
 }
 
-/** Run steps at once (one step runs as before, unprefixed). Each is recorded like runStep. */
-async function runSteps(steps) {
-  if (steps.length === 1) {
-    const [step] = steps;
-    return [runStep(step.label, step.command, step.args, step.env)];
-  }
-  for (const step of steps) {
-    console.log(`\n[android-sweep] === ${step.label} (in parallel) ===`);
-    console.log(`[android-sweep] ${commandLine(step.command, step.args)}`);
-  }
-  if (planOnly) return steps.map(() => true);
-  const startedAt = Date.now();
-  const results = await runParallel(steps.map((step, index) => ({
-    tag: `lane ${String.fromCharCode(65 + index)}`,
+async function runConcurrentStep(step, tag) {
+  const { label } = step;
+  console.log(`\n[android-sweep] === ${label} (in parallel) ===`);
+  console.log(`[android-sweep] ${commandLine(step.command, step.args)}`);
+  if (planOnly) return true;
+  const [result] = await runParallel([{
+    tag,
     command: step.command,
     args: step.args,
     env: step.env,
     cwd: root,
-    timeoutMs: 2 * 60 * 60_000,
-  })));
-  return results.map((result, index) => {
-    const { label } = steps[index];
-    if (!result.ok) {
-      console.error(`[android-sweep] ${label} failed (${result.error || `exit ${result.status ?? 'unknown'}`})`);
-      failures.push(label);
-    }
-    recordStep('phones', label, result.ok, startedAt, result.ok ? 'parallel' : (result.error || `exit ${result.status ?? 'unknown'}`));
-    return result.ok;
-  });
+    timeoutMs: step.timeoutMs ?? 2 * 60 * 60_000,
+  }]);
+  const detail = result.ok ? 'parallel' : (result.error || `exit ${result.status ?? 'unknown'}`);
+  if (!result.ok) {
+    console.error(`[android-sweep] ${label} failed (${detail})`);
+    failures.push(label);
+  }
+  recordStep(step.phase || 'phones', label, result.ok, result.durationMs, detail, result.startedAt);
+  return result.ok;
 }
 
-function runNative(label, specs, env) {
-  return runStep(label, playwright, [
-    'test', '--config', nativeConfig, ...specs, '--workers=1', ...listReporterArgs(),
-  ], env);
+/** Run steps at once (one step runs as before, unprefixed). */
+async function runSteps(steps) {
+  if (steps.length === 1) {
+    const [step] = steps;
+    return [runStep(step.label, step.command, step.args, step.env, step.timeoutMs)];
+  }
+  return Promise.all(steps.map((step, index) => runConcurrentStep(step, `lane ${String.fromCharCode(65 + index)}`)));
 }
 
 function bestEffortLatestInstall(devices, label) {
   console.log(`\n[android-sweep] === ${label} ===`);
   if (planOnly) {
-    console.log(`[android-sweep] npm run android:build`);
+    if (!latestBuildReady) console.log(`[android-sweep] npm run android:build`);
     console.log(`[android-sweep] node scripts/install-android-matrix.mjs (${devices.map((d) => d.serial).join(',')})`);
-    return;
+    return true;
   }
   if (!latestBuildReady || !fs.existsSync(apkPath)) {
-    const built = runStep(`${label}: build latest APK`, 'npm', ['run', 'android:build']);
+    const built = runStep(`${label}: build latest APK`, 'npm', ['run', 'android:build'], { ...process.env, IINPUBLIC_E2E_PROTOCOL_RELEASE1: '' });
     latestBuildReady = built && fs.existsSync(apkPath);
   }
   if (!latestBuildReady) {
     failures.push(`${label}: latest APK unavailable`);
-    return;
+    return false;
   }
   const installEnv = {
     ...process.env,
     NATIVE_APP_ANDROID_SERIALS: devices.map((device) => device.serial).join(','),
     NATIVE_APP_ANDROID_NAMES: '',
     ANDROID_INSTALL_TIMEOUT_MS: process.env.ANDROID_INSTALL_TIMEOUT_MS || '300000',
+    ANDROID_INSTALL_ALLOW_DOWNGRADE: process.env.ANDROID_INSTALL_ALLOW_DOWNGRADE ?? '1',
   };
-  runStep(`${label}: install latest APK`, process.execPath, [
+  return runStep(`${label}: install latest APK`, process.execPath, [
     path.join(root, 'scripts', 'install-android-matrix.mjs'),
   ], installEnv, Math.max(10 * 60_000, devices.length * 6 * 60_000));
 }
 
 const devices = selectedDevices();
+// The default full gate also covers every ready unconfigured phone's portable core. An explicit
+// reservation limits both phases to the named phones. Build support for the entire core matrix
+// up front so the final restore can reuse R2 without a third APK build.
+const coreDevices = withCore && !explicit.length && !planOnly
+  ? [...devices, ...[...ready].filter((serial) => !devices.some((device) => device.serial === serial))
+      .map((serial) => ({ name: `core-only (${serial})`, serial }))]
+  : devices;
 if (!planOnly) {
   beginSweepReport('android-phones');
-  useTestAbisFor(devices.map((device) => device.serial));
+  useTestAbisFor(coreDevices.map((device) => device.serial));
 }
 const serials = devices.map((device) => device.serial);
 const first = serials[0];
 const firstTwo = serials.slice(0, 2);
-const firstThree = serials.slice(0, 3);
+const modern = planOnly ? devices.filter((device) => device.model !== 'FRD_L04') : await offlineWifiDirectPhones(devices);
+const modernSerials = modern.map((device) => device.serial);
+const upgradePair = mixedReleasePair(serials, modernSerials);
 const firstFour = serials.slice(0, 4);
+const requestedX3Offset = Number(process.env.E2E_PORT_OFFSET || '700');
+// Release-capacity hubs have their own fixed ports; choose an independent X3 hub.
+const x3Offset = Number.isInteger(requestedX3Offset) && requestedX3Offset >= 0 && requestedX3Offset <= 999 ? requestedX3Offset : 700;
+const nativeBasePort = Number(process.env.NATIVE_APP_E2E_GUN_PORT || '9078');
+if (!Number.isInteger(nativeBasePort) || nativeBasePort < 8080 || nativeBasePort > 9079) {
+  fail('NATIVE_APP_E2E_GUN_PORT must be an integer in 8080-9079.');
+}
+const lanePorts = Array.from({ length: 10 }, (_, index) => nativeBasePort - 100 * index)
+  .filter((port) => port >= 8080 && port !== 8080 + x3Offset);
+if (!lanePorts.length) fail('No available native lane ports after reserving the X3 hub.');
+const releaseBasePort = Number(process.env.ANDROID_SWEEP_RELEASE_HUB_PORT_BASE || '9178');
+if (!Number.isInteger(releaseBasePort) || releaseBasePort < 9080 || releaseBasePort + 300 > 65535) {
+  fail('ANDROID_SWEEP_RELEASE_HUB_PORT_BASE must allow four separate release-capacity hub ports above 9079.');
+}
 const commonEnv = {
   ...process.env,
   NATIVE_APP_ANDROID_SERIAL: first,
   NATIVE_APP_ANDROID_SERIALS: serials.join(','),
   NATIVE_APP_ANDROID_NAMES: '',
+  ANDROID_INSTALL_ALLOW_DOWNGRADE: process.env.ANDROID_INSTALL_ALLOW_DOWNGRADE ?? '1',
   PW_WORKERS: '1',
   DISABLE_HMR: 'true',
+  E2E_REUSE_SERVERS: '0',
+  NATIVE_APP_E2E_OWN_HUB: '0',
+  NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY: '0',
+  NATIVE_APP_E2E_DISABLE_BLE_PRESENCE: '0',
 };
 
 console.log(`[android-sweep] selected ${devices.length} phone(s): ${devices.map((d) => `${d.name} (${d.serial})`).join(', ')}`);
+if (withCore) {
+  console.log(`[android-sweep] portable core phones: ${coreDevices.map((device) => device.name).join(', ')}`);
+  if (planOnly && !explicit.length) console.log('[android-sweep] the default full run also checks ready unconfigured phones in the core phase');
+}
+console.log(`[android-sweep] hub ports: ${lanePorts.slice(0, Math.min(serials.length, 5)).join(', ')}; release hubs ${releaseBasePort}, ${releaseBasePort + 1}, ${releaseBasePort + 100}, ${releaseBasePort + 200}, ${releaseBasePort + 300}; X3 ${8080 + x3Offset}`);
 console.log('[android-sweep] WARNING: this sweep clears IinPublic app data and changes Wi-Fi/sleep state on test phones.');
 
-try {
-  // Deliberately first: it installs release-1 and release-2 fixtures on two phones. Its own
-  // runner restores release 2, and the unconditional latest build/install immediately below
-  // is the second safety boundary before any ordinary current-version gate runs.
-  runStep('mixed release: R1 trusts and upgrades through signed M2 from R2', 'npm', [
-    'run', 'test:e2e:android-protocol-manifest',
-  ], { ...process.env, NATIVE_APP_ANDROID_SERIALS: firstTwo.join(','), NATIVE_APP_ANDROID_NAMES: '' });
+// An earlier sweep may have left a debug app advertising even if its APK is already current.
+// Stop those processes before the independent discovery lanes start.
+await runSteps(coreDevices.map((device) => ({
+  label: `stop existing IinPublic process on ${device.name}`, command: 'adb',
+  args: ['-s', device.serial, 'shell', 'am', 'force-stop', 'com.iinpublic.app'], env: commonEnv, timeoutMs: 30_000,
+})));
 
-  latestBuildReady = runStep('build latest current-version APK', 'npm', ['run', 'android:build'])
-    && (planOnly || fs.existsSync(apkPath));
+// Preserve the upstream storage recovery for old ADB test artifacts, but restrict it to the
+// reserved matrix and run the independent cleanups in parallel before installing any APKs.
+if (withCore) {
+  await runSteps(coreDevices.map((device) => ({
+    label: `clear stale ADB test files on ${device.name}`, command: 'adb',
+    args: ['-s', device.serial, 'shell', 'rm -rf /data/local/tmp/iinpublic-*'], env: commonEnv, timeoutMs: 30_000,
+  })));
+}
+
+// The fixture runner builds R1 and then R2 (the current APK). Reuse that R2 build throughout
+// the sweep instead of building the same ordinary APK again. A failed preparation falls back
+// to a fresh ordinary build so the remaining gates can still run safely.
+const fixtureDir = planOnly ? '<temporary fixture directory>' : fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-android-sweep-fixtures-'));
+try {
+  const fixtureEnv = { ...commonEnv, E2E_PROTOCOL_FIXTURE_DIR: fixtureDir, NATIVE_APP_ANDROID_SERIALS: upgradePair.join(',') };
+  const fixturePrepared = runStep('build mixed-release fixtures and latest current-version APK', process.execPath,
+    ['scripts/run-android-protocol-manifest-e2e.mjs', '--prepare-only'], fixtureEnv);
+  latestBuildReady = fixturePrepared && (planOnly || fs.existsSync(apkPath));
+  if (!latestBuildReady) {
+    latestBuildReady = runStep('build latest current-version APK', 'npm', ['run', 'android:build'], { ...process.env, IINPUBLIC_E2E_PROTOCOL_RELEASE1: '' })
+      && fs.existsSync(apkPath);
+  }
+  if (latestBuildReady && withCore && !includeDesktop) {
+    coreHostResult = runConcurrentStep({ label: 'host portable core parity using current APK build artifacts', phase: 'core', command: process.execPath,
+      args: ['scripts/run-android-core-sweep.mjs', '--host-only', '--use-built-artifacts'], env: commonEnv }, 'core-host');
+  }
+  if (!fixturePrepared) omissions.push('mixed-release gate (fixture preparation failed)');
   if (!latestBuildReady && !planOnly) {
     omissions.push('all current-version gates (latest APK build failed)');
   } else {
-    const latestInstalled = runStep('install latest APK on every selected phone', process.execPath, [
+    // The mixed pair will install its own fixture APKs and restore R2 before releasing its
+    // reservation. Preinstall only the other phones; they can begin tests during the upgrade.
+    const preinstall = fixturePrepared ? serials.filter((serial) => !upgradePair.includes(serial)) : serials;
+    const latestInstalled = !preinstall.length || runStep('install latest APK on phones outside the mixed-release pair', process.execPath, [
       path.join(root, 'scripts', 'install-android-matrix.mjs'),
-    ], commonEnv, Math.max(10 * 60_000, devices.length * 6 * 60_000));
+    ], { ...commonEnv, NATIVE_APP_ANDROID_SERIALS: preinstall.join(',') }, Math.max(10 * 60_000, preinstall.length * 6 * 60_000));
     if (!latestInstalled) {
-      omissions.push('all current-version gates (latest APK was not installed on every selected phone)');
+      omissions.push('mixed-release and current-version gates (latest APK was not installed on every selected phone)');
     } else {
       // Native specs 06/10 and the optional desktop leg of 11 use the packaged macOS app. Build it from the same current web
       // tree as the just-installed APK; otherwise a months-old app bundle can make a phone gate
@@ -252,220 +316,248 @@ try {
           : 'desktop/phone gates 06/10, the desktop leg of 11 and TechSupport delegate gate 09 (desktop deferred)');
       }
 
-      // The one-phone gates and X3 each need a single phone, so they run at once on different
-      // phones with their own hub ports (about 7 min instead of 13 in a row). Lane ports count DOWN
-      // from 9078: a hub at H serves its page on H - 8080 + 3001, and the web app maps only pages on
-      // 3001-4000 to their hub — at 9178 (page 4099) browser peers looked for Gun on the static
-      // server and spec 12's match never formed (1.0.159 sweep). X3 uses offset 700 (8780/3701). Lane A keeps the
-      // gates that also launch the macOS app or host browsers; only one lane may do that.
-      // Lane B takes the third phone when there is one (the PH-1, Android 10 like the first): its
-      // Wi-Fi toggling and camera gates have only been qualified on Android 10 phones, while X3
-      // (website linking) runs on any phone.
-      const oneLaneB = serials[2] || serials[1];
-      const x3Serial = serials[2] ? serials[1] : '';
-      const oneEnv = (serial, gunPort) => ({
-        ...commonEnv,
-        NATIVE_APP_ANDROID_SERIAL: serial,
-        NATIVE_APP_ANDROID_SERIALS: serial,
-        NATIVE_APP_E2E_GUN_PORT: String(gunPort),
-        E2E_REAL_ANDROID_TALK_COMMIT: '1',
-        E2E_REAL_ANDROID_DESKTOP_DEVICE_SYNC: '1',
-        E2E_REAL_ANDROID_DIRECTIONAL_PAIRS: '1',
-        IINPUBLIC_ANDROID_SWEEP_DESKTOP: desktopBuildReady ? '1' : '0',
+      if (withCore && !coreHostResult) {
+        coreHostResult = runConcurrentStep({ label: 'host portable core parity using current APK build artifacts', phase: 'core', command: process.execPath,
+          args: ['scripts/run-android-core-sweep.mjs', '--host-only', '--use-built-artifacts'], env: commonEnv }, 'core-host');
+      }
+
+      // Jobs acquire phones and host resources until their process (including teardown) exits.
+      // Prefer the qualified devices, but allow equivalent spare phones to absorb independent jobs.
+      const jobs = [];
+      if (fixturePrepared) {
+        jobs.push({ id: 'mixed-release', choices: [upgradePair], restore: true, step: (_phones, slot) => ({
+          label: `mixed release: R1 trusts and upgrades through signed M2 from R2 on ${upgradePair.join(' and ')}`, command: process.execPath,
+          args: ['scripts/run-android-protocol-manifest-e2e.mjs', '--use-prepared'],
+          env: { ...fixtureEnv, NATIVE_APP_E2E_GUN_PORT: String(lanePorts[slot]), E2E_PROTOCOL_KEEP_MIXED_APKS: '1' },
+        }) });
+      }
+      const singles = serials.map((serial) => [serial]);
+      const trios = (candidates) => candidates.flatMap((first, index) =>
+        candidates.slice(index + 1).flatMap((second, offset) =>
+          candidates.slice(index + offset + 2).map((third) => [first, second, third])));
+      const wifiDirectChoices = trios(modernSerials);
+      const singleCompatible = modernSerials.length ? modernSerials.map((serial) => [serial]) : [[serials[2] || serials[1]]];
+      const pairs = serials.flatMap((serial, index) => serials.slice(index + 1).map((peer) => [serial, peer]));
+      const modernPairs = pairs.filter((pair) => pair.every((serial) => modernSerials.includes(serial)));
+      // Prefer modern WebViews, while leaving legacy phones eligible for the ordinary
+      // hub/LAN two-person journeys. Otherwise a four-phone matrix can never use two pairs.
+      const journeyPairs = [...modernPairs, ...pairs.filter((pair) => !modernPairs.includes(pair))];
+      const nativeJob = (id, label, specs, choices, extra = {}, options = {}) => {
+        jobs.push({ id, choices, ...options, step: (phones, slot) => nativeStep(
+          `${label} on ${phones.join(' and ')}`, specs.map((spec) => `tests/e2e/native-app/${spec}.spec.ts`), {
+            ...commonEnv,
+            NATIVE_APP_ANDROID_SERIAL: phones[0],
+            NATIVE_APP_ANDROID_SERIALS: phones.join(','),
+            NATIVE_APP_E2E_GUN_PORT: String(lanePorts[slot]),
+            ...(typeof extra === 'function' ? extra(phones) : extra),
+          }, options.flags || [],
+        ) });
+      };
+      const journey = { E2E_REAL_ANDROID_JOURNEYS: '1' };
+      const wifiDirectReady = wifiDirectChoices.length > 0;
+      if (wifiDirectReady) {
+        nativeJob('offline-nearby', 'three-phone offline Wi-Fi Direct nearby exchange', ['30-android-four-phone-nearby'], wifiDirectChoices, {
+          E2E_REAL_ANDROID_FOUR_PHONE_NEARBY: '1', E2E_NEARBY_OFFLINE_WIFI_DIRECT: '1', E2E_NEARBY_OFFLINE_PHONE_COUNT: '3',
+          NATIVE_APP_E2E_OWN_HUB: '1', // The offline gate dials an intentionally unreachable hub.
+          E2E_NEARBY_RESTORE_LAN_ON_EXIT: devices.length < 4 ? '1' : '0',
+        }, { nearbyGroup: true, lan: true, ...(devices.length >= 4 ? { holdFor: 'online-nearby' } : {}) });
+      } else {
+        omissions.push(`three-phone offline Wi-Fi Direct gate (needs 3 Android 10+ Wi-Fi Direct phones; found ${modernSerials.length})`);
+      }
+      if (devices.length >= 4) {
+        const onlinePeers = [...modernSerials, ...serials.filter((serial) => !modernSerials.includes(serial))];
+        const onlineChoices = wifiDirectReady
+          ? wifiDirectChoices.flatMap((trio) => onlinePeers.filter((serial) => !trio.includes(serial)).map((serial) => [...trio, serial]))
+          : [firstFour];
+        nativeJob('online-nearby', 'four-phone online nearby convergence', ['30-android-four-phone-nearby'], onlineChoices, {
+          E2E_REAL_ANDROID_FOUR_PHONE_NEARBY: '1', E2E_NEARBY_OFFLINE_WIFI_DIRECT: '0',
+        }, { after: wifiDirectReady ? ['offline-nearby'] : [], nearbyGroup: true, lan: true });
+      } else omissions.push('four-phone online nearby gate (needs 4 phones)');
+
+      // Start the constrained radio roles early, so flexible pairs and single-phone jobs
+      // can fill the other lanes instead of leaving a fixed cellular/sleep tail at the end.
+      const sims = simPhones(devices).filter((serial) => serials.includes(serial));
+      const cellular = sims[0];
+      const wifiPeers = serials.filter((serial) => serial !== cellular && !sims.includes(serial));
+      const cellularEnv = (phones) => ({ E2E_REAL_ANDROID_CELLULAR: '1', NATIVE_APP_E2E_OWN_HUB: '1', NATIVE_APP_ANDROID_CELLULAR: phones[0], NATIVE_APP_ANDROID_WIFI_PEER: phones[1] });
+      if (sims.length >= 2) {
+        nativeJob('cellular-both', 'two phones on mobile data exchange Talks and a DM', ['29-android-cellular-talk-exchange'],
+          [sims.slice(0, 2)], (phones) => ({ ...cellularEnv(phones), E2E_CELLULAR_PEER_TOO: '1' }));
+      } else if (cellular) omissions.push('cellular gate 29 with both phones on mobile data (needs two phones with a ready SIM)');
+      // The receiver stays on the designated sleeper, but any available compatible phone
+      // can send the Talk. Prefer the original sender when it is free.
+      const sleepPairs = [firstTwo, ...serials.filter((serial) => !firstTwo.includes(serial)).map((serial) => [serial, firstTwo[1]])];
+      nativeJob('sleep', 'sleeping receiver notification', ['28-android-sleeping-receiver-notification'], sleepPairs, (phones) => ({
+        NATIVE_APP_ANDROID_SENDER: phones[0], NATIVE_APP_ANDROID_SLEEPER: phones[1], E2E_REAL_ANDROID_SLEEP_NOTIFY: '1',
+      }));
+      if (cellular) {
+        const choices = sims.flatMap((sim) => (wifiPeers.length ? wifiPeers : serials.filter((serial) => serial !== sim)).map((peer) => [sim, peer]));
+        nativeJob('cellular-wifi', 'cellular phone and Wi-Fi phone exchange Talks and a DM', ['29-android-cellular-talk-exchange'],
+          choices, cellularEnv);
+      } else omissions.push('cellular gate 29 (no selected phone has a ready SIM)');
+
+      if (devices.length >= 3) {
+        nativeJob('resync', 'three-phone offline and resynchronization', ['13-android-three-phone-offline-resync'], trios(serials), {
+          E2E_REAL_ANDROID_THREE_PHONE_RESYNC: '1',
+        });
+      } else omissions.push('three-phone resync gate (needs 3 phones)');
+
+      // Spec 38 creates a fresh isolated hub for each case. Run the lease case independently
+      // from mismatch/block so spare pairs can make progress during group tests.
+      nativeJob('mismatch', 'two-person mismatch', ['38-android-mismatch-block-leave'], pairs,
+        { ...journey, NATIVE_APP_E2E_OWN_HUB: '1', E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 100) }, { flags: ['--grep', 'J-TALK-04'] });
+      nativeJob('room-leave', 'two-person room leave', ['38-android-mismatch-block-leave'], pairs,
+        { ...journey, NATIVE_APP_E2E_OWN_HUB: '1', E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 200) }, { flags: ['--grep', 'J-ROOM-03'] });
+      nativeJob('directional', 'Android browser-engine directional pairs', ['11-android-cross-engine-directional-pairs'], singleCompatible, {
+        E2E_REAL_ANDROID_DIRECTIONAL_PAIRS: '1', IINPUBLIC_ANDROID_SWEEP_DESKTOP: desktopBuildReady ? '1' : '0',
+      }, { resources: desktopBuildReady ? ['desktop'] : [] });
+      // These lifecycle scenarios each reset app data and have their own teardown. Give the
+      // Wi-Fi recovery case its own job so a slow reconnect cannot delay the other two cases.
+      nativeJob('wifi-reconnect', 'one-phone Wi-Fi disconnect and reconnect', ['12-android-lifecycle-and-network-resilience'], singleCompatible, {
         E2E_REAL_ANDROID_LIFECYCLE: '1',
-        E2E_REAL_ANDROID_CAMERA: '1',
-        E2E_REAL_ANDROID_LOCATION: '1',
+      }, { flags: ['--grep', 'Wi-Fi disconnect/reconnect'] });
+      nativeJob('lifecycle', 'one-phone background and restart gates', ['12-android-lifecycle-and-network-resilience'], singleCompatible, {
+        E2E_REAL_ANDROID_LIFECYCLE: '1',
+      }, { flags: ['--grep-invert', 'Wi-Fi disconnect/reconnect'] });
+      // These device-local assertions don't exchange data with LAN peers. Isolate discovery
+      // during the sweep so they can use otherwise idle phones during the Nearby group gates.
+      const isolated = { NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY: '1' };
+      nativeJob('custody', 'one-phone Keystore custody', ['18-android-keystore-custody'], singles, isolated);
+      nativeJob('camera', 'one-phone camera and file permissions', ['26-android-camera-and-file-permissions'], singleCompatible, {
+        ...isolated, E2E_REAL_ANDROID_CAMERA: '1',
       });
-      const x3Step = (serial) => ({
+      nativeJob('location', 'one-phone location re-ask', ['35-android-location-reask'], singleCompatible, {
+        ...isolated, E2E_REAL_ANDROID_LOCATION: '1',
+      });
+      nativeJob('boot-talk', 'one-phone app and Talk gates', ['05-android-device-boots', '07-android-authoritative-talk-commit'], singles, {
+        ...isolated, E2E_REAL_ANDROID_TALK_COMMIT: '1',
+      });
+      jobs.push({ id: 'x3', choices: singles, step: ([serial]) => ({
         label: `website-to-phone identity-link gates (X3) on ${serial}`,
         command: playwright,
         args: ['test', 'tests/e2e/cross-platform/x3-identity-linking.spec.ts', '--project=chromium', '--workers=1', ...listReporterArgs()],
-        env: {
-          ...commonEnv,
-          NATIVE_APP_ANDROID_SERIAL: serial,
-          NATIVE_APP_ANDROID_SERIALS: serial,
-          E2E_REAL_ANDROID_X3_LINKING: '1',
-          E2E_GUN_MEMORY_ONLY: '1',
-          E2E_STATIC_WEB: '1',
-          E2E_PORT_OFFSET: process.env.E2E_PORT_OFFSET || '700',
-        },
-      });
-      await runSteps([
-        nativeStep(`one-phone app and Talk gates on ${first}`, [
-          'tests/e2e/native-app/05-android-device-boots.spec.ts',
-          'tests/e2e/native-app/07-android-authoritative-talk-commit.spec.ts',
-          ...(desktopBuildReady ? [
-            'tests/e2e/native-app/10-android-macmini-device-sync-conversation-merge.spec.ts',
-          ] : []),
-          'tests/e2e/native-app/11-android-cross-engine-directional-pairs.spec.ts',
-        ], oneEnv(first, 9078)),
-        nativeStep(`one-phone lifecycle, custody, camera, and location gates on ${oneLaneB}`, [
-          'tests/e2e/native-app/12-android-lifecycle-and-network-resilience.spec.ts',
-          'tests/e2e/native-app/18-android-keystore-custody.spec.ts',
-          'tests/e2e/native-app/26-android-camera-and-file-permissions.spec.ts',
-          'tests/e2e/native-app/35-android-location-reask.spec.ts',
-        ], oneEnv(oneLaneB, 8978)),
-        ...(x3Serial ? [x3Step(x3Serial)] : []),
-      ]);
-      if (!x3Serial) await runSteps([x3Step(first)]);
-
+        env: { ...commonEnv, NATIVE_APP_ANDROID_SERIAL: serial, NATIVE_APP_ANDROID_SERIALS: serial,
+          E2E_REAL_ANDROID_X3_LINKING: '1', E2E_GUN_MEMORY_ONLY: '1', E2E_STATIC_WEB: '1', E2E_PORT_OFFSET: String(x3Offset) },
+      }) });
+      nativeJob('blocking', 'two-person blocking', ['38-android-mismatch-block-leave'], pairs,
+        { ...journey, NATIVE_APP_E2E_OWN_HUB: '1', E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 300) }, { flags: ['--grep', 'J-TALK-05'] });
+      nativeJob('match-chat', 'two-person Talk match and chat', ['37-android-talk-match-chat-journey'], journeyPairs, journey, { lan: true });
+      nativeJob('signed-chain', 'two-person signed exchange chain', ['39-android-signed-exchange-chain'], journeyPairs, journey, { lan: true });
+      nativeJob('place', 'two-phone Place lifecycle', ['33-android-place-smoke'], journeyPairs, { E2E_REAL_ANDROID_PLACE_SMOKE: '1', NATIVE_APP_E2E_OWN_HUB: '1', E2E_PLACE_SMOKE_HUB_PORT: String(releaseBasePort) });
+      nativeJob('place-refusals', 'two-phone Place refusals', ['46-android-place-refusals'], journeyPairs, { E2E_REAL_ANDROID_PLACE_REFUSALS: '1', NATIVE_APP_E2E_OWN_HUB: '1', E2E_PLACE_REFUSALS_HUB_PORT: String(releaseBasePort + 1) });
       if (desktopBuildReady) {
-        runNative('current-version browser, desktop, and phone matrix', [
-          'tests/e2e/native-app/06-seven-client-real-device-matrix.spec.ts',
-        ], { ...commonEnv, E2E_REAL_DEVICE_MATRIX: '1' });
+        nativeJob('device-sync', 'Android and macOS device sync', ['10-android-macmini-device-sync-conversation-merge'], singles,
+          { E2E_REAL_ANDROID_DESKTOP_DEVICE_SYNC: '1' }, { resources: ['desktop'], lan: true });
+        nativeJob('matrix', 'current-version browser, desktop, and phone matrix', ['06-seven-client-real-device-matrix'], [serials],
+          { E2E_REAL_DEVICE_MATRIX: '1' }, { resources: ['desktop'], lan: true });
+        if (process.env.TECHSUPPORT_SEA_PAIR_JSON?.trim()) {
+          omissions.push('TechSupport root-operator gate 08 (root browser mode is disabled in production bundles; 09 covers delegates)');
+          nativeJob('delegate', 'TechSupport delegate answers an asker', ['09-android-techsupport-delegate-answers'], pairs, (phones) => ({
+            E2E_REAL_ANDROID_TECHSUPPORT_DELEGATE: '1', NATIVE_APP_ANDROID_SERIAL_DELEGATE: phones[0], NATIVE_APP_ANDROID_SERIAL_ASKER: phones[1],
+          }), { resources: ['desktop'], lan: true });
+        } else omissions.push('TechSupport answer and delegate gates 08/09 (TECHSUPPORT_SEA_PAIR_JSON not set in .env.local)');
       }
-
-      // 28 and 33 run on the first two phones (28's sleeper must be the Android 12+ second one);
-      // with four phones, 09 runs at the same time on the other two with its own hub port (8878). 09 is
-      // the only one of the three that launches the macOS app.
-      const twoPhoneSteps = [nativeStep('sleeping notification, then two-phone Place lifecycle and refusals', [
-        'tests/e2e/native-app/28-android-sleeping-receiver-notification.spec.ts',
-        'tests/e2e/native-app/33-android-place-smoke.spec.ts',
-        'tests/e2e/native-app/46-android-place-refusals.spec.ts',
-      ], {
-        ...commonEnv,
-        NATIVE_APP_ANDROID_SERIALS: firstTwo.join(','),
-        NATIVE_APP_ANDROID_SENDER: firstTwo[0],
-        NATIVE_APP_ANDROID_SLEEPER: firstTwo[1],
-        E2E_REAL_ANDROID_SLEEP_NOTIFY: '1',
-        E2E_REAL_ANDROID_PLACE_SMOKE: '1',
-        E2E_REAL_ANDROID_PLACE_REFUSALS: '1',
-      })];
-
-      // TechSupport gates sign as the real TechSupport identity; without its keys in .env.local
-      // they would only skip, so say so in the summary instead of running them.
-      if (desktopBuildReady && process.env.TECHSUPPORT_SEA_PAIR_JSON?.trim()) {
-        // 08's desktop operator signs in with the root TechSupport key, which production web
-        // bundles have refused since 2026-09-21 (OPEN-27: use a delegated operator). 09 answers a
-        // phone asker through a delegate, the production route, so it stands in for 08.
-        omissions.push('TechSupport root-operator gate 08 (root browser mode is disabled in production bundles; 09 covers phone askers through a delegate)');
-        const pair = devices.length >= 4 ? serials.slice(2, 4) : firstTwo;
-        const delegateStep = nativeStep(`TechSupport delegate on ${pair[0]} answers an asker on ${pair[1]}`, [
-          'tests/e2e/native-app/09-android-techsupport-delegate-answers.spec.ts',
-        ], {
-          ...commonEnv,
-          NATIVE_APP_ANDROID_SERIALS: pair.join(','),
-          // Not 9178: 33, running beside it, starts its own release-capacity hub there (1.0.159
-          // sweep: 33's hub could not bind, and it ran against 09's). Below 9078, see the lanes.
-          NATIVE_APP_E2E_GUN_PORT: devices.length >= 4 ? '8878' : '9078',
-          E2E_REAL_ANDROID_TECHSUPPORT_DELEGATE: '1',
-          NATIVE_APP_ANDROID_SERIAL_DELEGATE: pair[0],
-          NATIVE_APP_ANDROID_SERIAL_ASKER: pair[1],
-        });
-        if (devices.length >= 4) twoPhoneSteps.push(delegateStep);
-        else {
-          await runSteps(twoPhoneSteps);
-          twoPhoneSteps.splice(0, 1, delegateStep);
-        }
-      } else if (desktopBuildReady) {
-        omissions.push('TechSupport answer and delegate gates 08/09 (TECHSUPPORT_SEA_PAIR_JSON not set in .env.local)');
-      }
-      await runSteps(twoPhoneSteps);
       if (process.env.TECHSUPPORT_RECOVERY_KEY_FILE?.trim() || process.env.TECHSUPPORT_RECOVERY_SEA_PAIR_JSON?.trim()) {
-        runNative('TechSupport recovery anchor catch-up', [
-          'tests/e2e/native-app/27-android-techsupport-recovery-anchor-catch-up.spec.ts',
-        ], commonEnv);
-      } else {
-        omissions.push('TechSupport recovery-anchor gate 27 (no TECHSUPPORT_RECOVERY_KEY_FILE / _SEA_PAIR_JSON)');
-      }
+        nativeJob('recovery', 'TechSupport recovery anchor catch-up', ['27-android-techsupport-recovery-anchor-catch-up'], singles, {}, { lan: true });
+      } else omissions.push('TechSupport recovery-anchor gate 27 (no TECHSUPPORT_RECOVERY_KEY_FILE / _SEA_PAIR_JSON)');
 
-      // Real cellular: needs a phone with a SIM; it runs against the public hub in a private room.
-      // With two SIM phones it runs again with both on mobile data (both behind carrier NAT).
-      const sims = simPhones(devices);
-      const cellular = sims[0];
-      const wifiPeer = serials.find((serial) => serial !== cellular && !sims.includes(serial))
-        || serials.find((serial) => serial !== cellular);
-      const cellularEnv = (peer, extra = {}) => ({
-        ...commonEnv,
-        E2E_REAL_ANDROID_CELLULAR: '1',
-        NATIVE_APP_ANDROID_CELLULAR: cellular,
-        NATIVE_APP_ANDROID_WIFI_PEER: peer,
-        ...extra,
-      });
-      // The shared two-person journeys (tests/e2e/journeys/, also run by phone-path/02 and /04).
-      // With five phones they run on the two the cellular gate leaves idle, at the same time.
-      const busyForCellular = new Set([cellular, wifiPeer, sims[1]].filter(Boolean));
-      const idle = serials.filter((serial) => !busyForCellular.has(serial));
-      const journeyPair = idle.length >= 2 ? idle.slice(0, 2) : firstTwo;
-      const journeyStep = nativeStep(`two-person journeys on ${journeyPair.join(' and ')}: match and chat, mismatch, block, leave, signed chain`, [
-        'tests/e2e/native-app/37-android-talk-match-chat-journey.spec.ts',
-        'tests/e2e/native-app/38-android-mismatch-block-leave.spec.ts',
-        // OPEN-108: the signed exchange chain and the tamper report (also phone-path/12).
-        'tests/e2e/native-app/39-android-signed-exchange-chain.spec.ts',
-      ], {
-        ...commonEnv,
-        NATIVE_APP_ANDROID_SERIALS: journeyPair.join(','),
-        E2E_REAL_ANDROID_JOURNEYS: '1',
-        // Not 9078: 29 starts the config hub there when it runs beside this lane.
-        NATIVE_APP_E2E_GUN_PORT: '8978',
-      });
-      const cellularStep = cellular && wifiPeer
-        ? nativeStep('cellular phone and Wi-Fi phone exchange Talks and a DM', [
-          'tests/e2e/native-app/29-android-cellular-talk-exchange.spec.ts',
-        ], cellularEnv(wifiPeer))
-        : null;
-      if (!cellularStep) omissions.push('cellular gate 29 (no selected phone has a ready SIM)');
-      if (cellularStep && idle.length >= 2) {
-        await runSteps([cellularStep, journeyStep]);
-      } else {
-        if (cellularStep) await runSteps([cellularStep]);
-        await runSteps([journeyStep]);
-      }
-      if (sims.length >= 2) {
-        runNative(`two phones on mobile data (${sims[0]}, ${sims[1]}) exchange Talks and a DM`, [
-          'tests/e2e/native-app/29-android-cellular-talk-exchange.spec.ts',
-        ], cellularEnv(sims[1], { E2E_CELLULAR_PEER_TOO: '1' }));
-      } else if (cellular) {
-        omissions.push('cellular gate 29 with both phones on mobile data (needs two phones with a ready SIM)');
-      }
+      // Keep group and radio-constrained jobs first, then prefer jobs which need more phones.
+      // A single-phone job can fill a free lane even while a pair or trio is running; assigning
+      // that single first can keep a larger job waiting and create an avoidable serial tail.
+      const constrainedJobs = new Set(['mixed-release', 'offline-nearby', 'online-nearby', 'cellular-both', 'sleep', 'cellular-wifi']);
+      const priority = (job) => constrainedJobs.has(job.id) ? devices.length + 1 : job.choices[0].length;
+      jobs.sort((a, b) => priority(b) - priority(a));
 
-      if (devices.length >= 3) {
-        const threePhoneEnv = { ...commonEnv, NATIVE_APP_ANDROID_SERIALS: firstThree.join(',') };
-        runNative('three-phone offline and resynchronization', [
-          'tests/e2e/native-app/13-android-three-phone-offline-resync.spec.ts',
-        ], { ...threePhoneEnv, E2E_REAL_ANDROID_THREE_PHONE_RESYNC: '1' });
-        runNative('three-phone offline Wi-Fi Direct nearby exchange', [
-          'tests/e2e/native-app/30-android-four-phone-nearby.spec.ts',
-        ], {
-          ...threePhoneEnv,
-          E2E_REAL_ANDROID_FOUR_PHONE_NEARBY: '1',
-          E2E_NEARBY_OFFLINE_WIFI_DIRECT: '1',
+      // Permission tests intentionally run last on each phone. Once no remaining journey
+      // can use that phone, finish its permission check and portable parity independently of
+      // other lanes. Each parity job verifies the current APK before it runs.
+      const journeyJobs = [...jobs];
+      for (const serial of serials) {
+        nativeJob(`finish-${serial}`, 'runtime permissions asked once at first launch', ['36-android-permission-batch'], [[serial]], {
+          E2E_REAL_ANDROID_PERMISSIONS: '1',
+        }, {
+          lan: true,
+          afterScheduled: journeyJobs.filter((job) => job.choices.some((choice) => choice.includes(serial))).map((job) => job.id),
+          finalCore: withCore,
         });
-      } else {
-        omissions.push('three-phone resync and Wi-Fi Direct gates (need 3 phones)');
       }
 
-      if (devices.length >= 4) {
-        runNative('four-phone online nearby convergence', [
-          'tests/e2e/native-app/30-android-four-phone-nearby.spec.ts',
-        ], {
-          ...commonEnv,
-          NATIVE_APP_ANDROID_SERIALS: firstFour.join(','),
-          E2E_REAL_ANDROID_FOUR_PHONE_NEARBY: '1',
-          E2E_NEARBY_OFFLINE_WIFI_DIRECT: '0',
-        });
+      if (planOnly) {
+        // Print all possible assignments: a real sweep chooses among free phones at runtime.
+        for (const job of jobs) {
+          console.log(`[android-sweep] ${job.id} eligible device sets: ${job.choices.map((choice) => choice.join(',')).join(' | ')}`);
+          const step = job.step(job.choices[0], 0);
+          console.log(`[android-sweep] ${step.label}: ${commandLine(step.command, step.args)}`);
+          if (job.restore) console.log('[android-sweep]   restore the mixed-release pair before releasing either phone');
+          if (job.holdFor) console.log(`[android-sweep]   hold these phones for ${job.holdFor} radio restoration`);
+          if (job.finalCore) console.log('[android-sweep]   verify the current APK and run portable core after this phone’s last journey');
+        }
       } else {
-        omissions.push('four-phone online nearby gate (need 4 phones)');
+        const nearbyGroupsRemaining = new Set(jobs.filter((job) => job.nearbyGroup).map((job) => job.id));
+        await scheduleAndroidJobs(jobs, async (job, phones, slot) => {
+          const step = job.step(phones, slot);
+          // Independent jobs may advertise through BLE even with separate hubs and LAN off.
+          // Keep their beacons out of the group election until both group gates finish.
+          if (nearbyGroupsRemaining.size && !job.lan && !job.nearbyGroup) {
+            step.env = { ...step.env, NATIVE_APP_E2E_DISABLE_BLE_PRESENCE: '1' };
+          }
+          await runConcurrentStep(step, job.id);
+          nearbyGroupsRemaining.delete(job.id);
+          if (job.restore) {
+            const restored = await runConcurrentStep({
+              label: `restore latest APK on mixed-release phones ${phones.join(' and ')}`,
+              command: process.execPath, args: ['scripts/install-android-matrix.mjs'],
+              env: { ...commonEnv, NATIVE_APP_ANDROID_SERIALS: phones.join(',') },
+            }, 'mixed-restore');
+            // Do not release phones carrying fixture APKs to current-version jobs.
+            if (!restored) throw new Error('Mixed-release phone restoration failed.');
+          }
+          if (job.finalCore && await coreHostResult) {
+            const [serial] = phones;
+            const phoneEnv = { ...commonEnv, NATIVE_APP_ANDROID_SERIAL: serial, NATIVE_APP_ANDROID_SERIALS: serial,
+              NATIVE_APP_E2E_GUN_PORT: String(lanePorts[slot]), NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY: '1' };
+            const restored = await runConcurrentStep({
+              label: `verify latest APK for portable core on ${serial}`,
+              command: process.execPath, args: ['scripts/install-android-matrix.mjs'],
+              env: { ...phoneEnv, ANDROID_INSTALL_FORCE: '0' },
+            }, `core-install-${slot}`);
+            if (restored) {
+              await runConcurrentStep({ label: `latest-version portable core parity on ${serial}`, phase: 'core',
+                command: process.execPath, args: ['scripts/run-android-core-sweep.mjs', '--devices-only'], env: phoneEnv }, `core-${slot}`);
+              coreAttempted.add(serial);
+            }
+          }
+        }, { slots: Math.min(serials.length, lanePorts.length, 5) });
       }
 
-      // Last, because it leaves each phone's permissions as a person would after first launch
-      // (everything but the camera allowed): every phone at once, each with its own hub port
-      // (9078 down, as in the one-phone lanes).
-      await runSteps(serials.map((serial, index) => nativeStep(`runtime permissions asked once at first launch on ${serial}`, [
-        'tests/e2e/native-app/36-android-permission-batch.spec.ts',
-      ], {
-        ...commonEnv,
-        NATIVE_APP_ANDROID_SERIAL: serial,
-        NATIVE_APP_ANDROID_SERIALS: serial,
-        NATIVE_APP_E2E_GUN_PORT: String(9078 - 100 * index),
-        E2E_REAL_ANDROID_PERMISSIONS: '1',
-      })));
+
     }
   }
+} catch (error) {
+  const message = error instanceof Error ? error.message : String(error);
+  failures.push(message);
+  omissions.push('remaining phone jobs (sweep interrupted by a setup or restoration failure)');
+  console.error(`[android-sweep] ${message}`);
 } finally {
   // Always finish on an ordinary current build. This runs even after test/build failures and
   // covers every selected phone, not just the two used by the mixed-release gate.
-  bestEffortLatestInstall(devices, 'final latest-version restore');
+  latestRestored = bestEffortLatestInstall(coreDevices, 'final latest-version restore');
+  if (!planOnly) fs.rmSync(fixtureDir, { recursive: true, force: true });
+}
+
+if (withCore) {
+  const remainingCore = coreDevices.filter((device) => !coreAttempted.has(device.serial));
+  const coreEnv = { ...commonEnv, NATIVE_APP_ANDROID_SERIALS: remainingCore.map((device) => device.serial).join(',') };
+  if (planOnly) console.log('[android-sweep] any core-only phones receive the current APK and run after the phone jobs');
+  if (coreHostResult) {
+    if (await coreHostResult && latestRestored) {
+      if (remainingCore.length && !planOnly) runStep('latest-version portable core parity on remaining phones', process.execPath,
+        ['scripts/run-android-core-sweep.mjs', '--devices-only'], coreEnv);
+    } else if (remainingCore.length) omissions.push('physical portable core parity (host parity or latest APK restoration failed)');
+  } else {
+    runStep('latest-version portable core parity', process.execPath, ['scripts/run-android-core-sweep.mjs', ...(!latestRestored ? ['--host-only'] : [])], coreEnv);
+    if (!latestRestored) omissions.push('physical portable core parity (latest APK restoration failed)');
+  }
 }
 
 console.log('\n[android-sweep] === summary ===');

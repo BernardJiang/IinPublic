@@ -22,6 +22,7 @@ import {
   launchAndroidUserViaAdb,
   androidFocusedWindow as focusedWindow,
   type AndroidUser,
+  waitForAndroidPageDrawing,
 } from './helpers/native-app-android';
 import { configuredAndroidDevices } from './helpers/android-device-config';
 import { afterNav } from '../helpers/timing';
@@ -133,6 +134,7 @@ for (const serial of SERIALS) {
       const button = user.window.locator('[data-testid="settings-use-my-location"]');
       await expect(button).toBeVisible({ timeout: 30_000 });
 
+      await waitForAndroidPageDrawing(serial, user.window);
       await button.click();
       await expect.poll(() => focusedWindow(serial), { timeout: 20_000, message: 'the location dialog should take focus' })
         .toMatch(PERMISSION_DIALOG);
@@ -163,6 +165,7 @@ for (const serial of SERIALS) {
       // person to the app's settings page instead.
       let reachedSettings = false;
       for (let attempt = 0; attempt < 4 && !reachedSettings; attempt += 1) {
+        await waitForAndroidPageDrawing(serial, user.window);
         await button.click();
         await expect.poll(async () => {
           const focus = await focusedWindow(serial);

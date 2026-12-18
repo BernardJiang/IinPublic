@@ -6,16 +6,17 @@
  *   E2E_REAL_ANDROID_JOURNEYS=1 NATIVE_APP_ANDROID_SERIALS=<a>,<b> \
  *     npx playwright test --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/38-android-mismatch-block-leave.spec.ts
  */
-import { test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import type { ChildProcess } from 'child_process';
 import * as os from 'os';
-import { closeAndroidUser, collectAndroidDiagnostics, isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser } from './helpers/native-app-android';
-import { preparePlacePhone, startReleaseCapacityHub } from './helpers/release-hub';
+import { closeAndroidUser, collectAndroidDiagnostics, isAndroidDeviceReady, type AndroidUser } from './helpers/native-app-android';
+import { preparePlacePhones, startReleaseCapacityHub } from './helpers/release-hub';
 import { blockJourney, leaveJourney, mismatchJourney } from '../journeys/mismatch-block-leave-journey';
 import type { TestActor } from '../helpers/test-actor';
 
 const RUN = process.env.E2E_REAL_ANDROID_JOURNEYS === '1';
 const SERIALS = String(process.env.NATIVE_APP_ANDROID_SERIALS || '').split(',').map((serial) => serial.trim()).filter(Boolean);
+const FAST_NEARBY_LEASE = process.env.E2E_ANDROID_FULL_NEARBY_LEASE !== '1';
 // J-ROOM-03 creates a Place, which needs a hub with the release capacity (helpers/release-hub.ts).
 // Not 9178: native-app/33 starts its own release hub there and may run at the same time.
 const HUB_PORT = Number(process.env.E2E_JOURNEY_HUB_PORT || '9278');
@@ -36,8 +37,8 @@ test.describe('Two real phones: mismatch, block and leave', () => {
   let users: Array<AndroidUser | undefined> = [];
   // A fresh hub for each test, as phone-path/04 resets its own: the identities an earlier test
   // left in the room would otherwise expire during J-ROOM-03 and skew its headcount.
-  test.beforeEach(async () => {
-    hub = await startReleaseCapacityHub(HUB_PORT);
+  test.beforeEach(async ({}, testInfo) => {
+    hub = await startReleaseCapacityHub(HUB_PORT, { nearbyLeaseControl: FAST_NEARBY_LEASE && testInfo.title.startsWith('J-ROOM-03:') });
   });
   test.afterEach(async ({}, testInfo) => {
     if (testInfo.status !== testInfo.expectedStatus) {
@@ -59,14 +60,11 @@ test.describe('Two real phones: mismatch, block and leave', () => {
   async function twoPhones(): Promise<[TestActor, TestActor]> {
     const [serialA, serialB] = SERIALS;
     for (const serial of [serialA!, serialB!]) test.skip(!(await isAndroidDeviceReady(serial)), `${serial} unavailable`);
-    await Promise.all([resetAndroidAppData(serialA!), resetAndroidAppData(serialB!)]);
-    const actors: TestActor[] = [];
-    for (const [name, serial] of [['Alice', serialA!], ['Bob', serialB!]] as const) {
-      const user = await launchAndroidUserViaAdb({ hubGunUrl: `http://${lanIp()}:${HUB_PORT}/gun`, deviceSerial: serial, disableLanDiscovery: true });
-      users.push(user);
-      await preparePlacePhone(user, `journey-${name.toLowerCase()}`);
-      actors.push({ id: `${name} (${serial})`, runtime: 'android-webview', page: user.window });
-    }
+    const devices = [{ serial: serialA!, label: 'journey-alice' }, { serial: serialB!, label: 'journey-bob' }];
+    await preparePlacePhones(devices, `http://${lanIp()}:${HUB_PORT}/gun`, users);
+    const actors: TestActor[] = users.map((user, index) => ({
+      id: `${index === 0 ? 'Alice' : 'Bob'} (${devices[index]!.serial})`, runtime: 'android-webview', page: user!.window,
+    }));
     return [actors[0]!, actors[1]!];
   }
 
@@ -85,10 +83,19 @@ test.describe('Two real phones: mismatch, block and leave', () => {
   test('J-ROOM-03: when Alice leaves, Bob\'s member list and headcount drop her', async () => {
     test.setTimeout(900_000);
     const [alice, bob] = await twoPhones();
+    const hubUrl = `http://127.0.0.1:${HUB_PORT}`;
     const { goneAfterMs } = await leaveJourney(alice, bob, {
-      hubUrl: `http://127.0.0.1:${HUB_PORT}`,
+      hubUrl,
       // A phone app being killed: force-stop, no leave request.
       closeAlice: async () => { await closeAndroidUser(users[0]); users[0] = undefined; },
+      ...(FAST_NEARBY_LEASE ? { shortenNearbyLease: async (userId: string) => {
+        const result = await fetch(`${hubUrl}/api/test/nearby/v3/shorten-lease`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId }),
+        });
+        expect(result.status, 'the force-stopped phone still has a lease to expire').toBe(204);
+      } } : {}),
     });
     test.info().annotations.push({ type: 'timing', description: `app closed → gone for Bob: ${goneAfterMs} ms` });
   });

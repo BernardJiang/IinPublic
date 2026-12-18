@@ -134,11 +134,12 @@ test.describe('Native app: real cellular phone exchanges Talks and a DM through 
   test.skip(!CELLULAR_SERIAL || !WIFI_SERIAL, 'Set NATIVE_APP_ANDROID_CELLULAR and NATIVE_APP_ANDROID_WIFI_PEER.');
 
   const peers: Peer[] = [];
+  const launchedUsers: AndroidUser[] = [];
 
   test.afterAll(async () => {
     await setWifi(CELLULAR_SERIAL, true).catch(() => {});
     if (PEER_CELLULAR) await setWifi(WIFI_SERIAL, true).catch(() => {});
-    for (const peer of peers) await closeAndroidUser(peer.user);
+    await Promise.all(launchedUsers.map((user) => closeAndroidUser(user)));
   });
 
   // eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured first argument
@@ -158,33 +159,33 @@ test.describe('Native app: real cellular phone exchanges Talks and a DM through 
   test('cellular ↔ Wi-Fi: both directions of Talk delivery, match, and a DM', async () => {
     test.setTimeout(600_000);
 
-    for (const serial of [CELLULAR_SERIAL, WIFI_SERIAL]) await wakeAndUnlock(serial);
-    if (!BOTH_WIFI) {
-      await setWifi(CELLULAR_SERIAL, false);
-      await expect.poll(() => onCellularOnly(CELLULAR_SERIAL), {
+    await Promise.all([CELLULAR_SERIAL, WIFI_SERIAL].map(wakeAndUnlock));
+    const mobileSerials = [...(!BOTH_WIFI ? [CELLULAR_SERIAL] : []), ...(PEER_CELLULAR ? [WIFI_SERIAL] : [])];
+    const networkSetup = await Promise.allSettled(mobileSerials.map(async (serial) => {
+      await setWifi(serial, false);
+      await expect.poll(() => onCellularOnly(serial), {
         timeout: 30_000,
-        message: 'cellular phone should be on mobile data only',
+        message: `${serial} should be on mobile data only`,
       }).toBe(true);
-    }
-    if (PEER_CELLULAR) {
-      await setWifi(WIFI_SERIAL, false);
-      await expect.poll(() => onCellularOnly(WIFI_SERIAL), {
-        timeout: 30_000,
-        message: 'peer phone should be on mobile data only',
-      }).toBe(true);
-    }
+    }));
+    const networkFailure = networkSetup.find((result) => result.status === 'rejected');
+    if (networkFailure) throw networkFailure.reason;
 
     await Promise.all([resetAndroidAppData(CELLULAR_SERIAL), resetAndroidAppData(WIFI_SERIAL)]);
-    for (const [name, serial] of [['cellular', CELLULAR_SERIAL], ['wifi', WIFI_SERIAL]] as const) {
+    const setup = await Promise.allSettled(([['cellular', CELLULAR_SERIAL], ['wifi', WIFI_SERIAL]] as const).map(async ([name, serial]) => {
       console.log(`[cellular] launching ${name}: ${serial}`);
       const user = await launchAndroidUserViaAdb({ hubGunUrl: HUB, deviceSerial: serial, disableLanDiscovery: true });
+      launchedUsers.push(user);
       const id = await bootstrapNativeWindow(user.window, `cell-${name}`, {
         waitForSupportGreeting: false,
         readinessTimeoutMs: 150_000,
         pinStableLocation: false,
       });
-      peers.push({ name, serial, user, id });
-    }
+      return { name, serial, user, id };
+    }));
+    for (const result of setup) if (result.status === 'fulfilled') peers.push(result.value);
+    const setupFailure = setup.find((result) => result.status === 'rejected');
+    if (setupFailure) throw setupFailure.reason;
     const [cell, wifi] = peers;
     // A carrier hiccup of a few seconds failed this once while the phone reached the hub minutes
     // later (release attempt 12, 2026-12-17): the precondition waits it out, up to 30 s.
@@ -194,6 +195,18 @@ test.describe('Native app: real cellular phone exchanges Talks and a DM through 
 
     const runId = `cellular-${Date.now()}`;
     await Promise.all(peers.map((peer) => forceJoinRoom(peer.user.window, runId)));
+    // Joining a room completes before the public hub's roster necessarily converges across
+    // carrier NAT. Wait for the actual broadcast audience on both phones instead of failing
+    // the first send with receiverIds=0 during that propagation window.
+    await Promise.all(peers.map((peer, index) => expect.poll(() => peer.user.window.evaluate(async ({ roomId, otherId }) => {
+      const app = (window as any).__iinpublic_app?.getApp?.();
+      const receivers = await app?.resolveBroadcastReceivers?.(roomId, app.uiManager.getCurrentChatroomMembers());
+      return Array.isArray(receivers) && receivers.some((receiver: { userId: string }) => receiver.userId === otherId);
+    }, { roomId: runId, otherId: peers[1 - index].id }), {
+      timeout: 60_000,
+      intervals: [1_000, 2_000, 3_000],
+      message: `${peer.name} should discover the other phone in the private broadcast room`,
+    }).toBe(true)));
 
     // Wi-Fi → cellular.
     const wifiTalk = await createTagTalkViaEditor(wifi.user.window, { title: `${runId}-from-wifi`, timeoutMs: 90_000 });

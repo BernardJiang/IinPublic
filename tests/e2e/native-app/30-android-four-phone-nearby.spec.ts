@@ -27,6 +27,7 @@ import {
   launchAndroidUserViaAdb,
   readAndroidDeviceMetadata,
   resetAndroidAppData,
+  sleepAndroidScreen,
   type AndroidUser,
 } from './helpers/native-app-android';
 import type { TestActor } from '../helpers/test-actor';
@@ -124,7 +125,7 @@ async function dropLeftoverWifiDirectGroup(serial: string, always = false): Prom
   } catch (error) {
     // Honor FRD (EMUI, Android 7) kills `svc wifi` (exit 137) and keeps Wi-Fi on; a plain restart
     // is a nicety there, while a leftover group still has to go.
-    if (!always) throw error;
+    if (!always || /groupFormed: true/.test(p2p)) throw error;
     console.log(`[four-phone-nearby] ${serial}: this phone refuses a Wi-Fi restart over adb; continuing`);
     return;
   }
@@ -230,14 +231,32 @@ test.describe('Native app: four Android phones in one current Nearby room (OPEN-
   test.skip(!RUN, 'Set E2E_REAL_ANDROID_FOUR_PHONE_NEARBY=1 to run this destructive physical-device test.');
 
   const peers: Peer[] = [];
+  const launchedUsers: AndroidUser[] = [];
+  const runDevices: ConfiguredAndroidDevice[] = [];
   const batteryBefore: Record<string, BatterySnapshot> = {};
   const deliveryMs: number[] = [];
   // WebView console per phone, attached to every run: logcat is chatty-collapsed on Huawei/Honor.
   const consoleLines: Record<string, string[]> = {};
 
   test.afterAll(async () => {
-    for (const peer of peers) await clearAndroidE2ETestProjections(peer.user).catch(() => {});
-    for (const peer of peers) await closeAndroidUser(peer.user);
+    await Promise.all(launchedUsers.map(async (user) => {
+      await clearAndroidE2ETestProjections(user).catch(() => {});
+      await closeAndroidUser(user);
+    }));
+    if (OFFLINE_WIFI_DIRECT && process.env.E2E_NEARBY_RESTORE_LAN_ON_EXIT === '1') {
+      // With only three selected phones there is no subsequent online gate to restore Wi-Fi.
+      // Wake the devices before changing radios, just as the online test does.
+      const restored = await Promise.allSettled(runDevices.map(async (device) => {
+        await wakeAndUnlock(device.serial);
+        try {
+          await dropLeftoverWifiDirectGroup(device.serial, true);
+        } finally {
+          await sleepAndroidScreen(device.serial);
+        }
+      }));
+      const failure = restored.find((result) => result.status === 'rejected');
+      if (failure) throw failure.reason;
+    }
   });
 
   test.afterEach(async ({ browserName: _browserName }, testInfo) => {
@@ -323,11 +342,12 @@ test.describe('Native app: four Android phones in one current Nearby room (OPEN-
       available.length !== expectedPhoneCount,
       `This scenario requires exactly ${expectedPhoneCount} connected phones; found ${available.length}.`,
     );
+    runDevices.push(...available);
     const hubUrl = OFFLINE_WIFI_DIRECT
       ? 'http://127.0.0.1:1/gun'
       : `http://${resolveLanIp()}:${HUB_GUN_PORT}/gun`;
 
-    for (const device of available) {
+    const radioPreparation = await Promise.allSettled(available.map(async (device) => {
       await wakeAndUnlock(device.serial);
       // The online run follows the offline Wi-Fi Direct run in the sweep. PH-1 (Android 10), a group
       // client there and with no group left, still had a stuck mDNS service: its NSD (even in a newly
@@ -335,7 +355,9 @@ test.describe('Native app: four Android phones in one current Nearby room (OPEN-
       // (1.0.300 sweep, 2026-12-03). Restart Wi-Fi on every phone so each starts with a clean LAN.
       await dropLeftoverWifiDirectGroup(device.serial, !OFFLINE_WIFI_DIRECT);
       batteryBefore[device.serial] = await readBattery(device.serial);
-    }
+    }));
+    const radioFailure = radioPreparation.find((result) => result.status === 'rejected');
+    if (radioFailure) throw radioFailure.reason;
     if (PRESERVE_APP_DATA) {
       console.log(`[four-phone-nearby] preserving ${available.length} installed identities and app sandboxes`);
     } else {
@@ -343,8 +365,7 @@ test.describe('Native app: four Android phones in one current Nearby room (OPEN-
       await Promise.all(available.map((device) => resetAndroidAppData(device.serial)));
     }
 
-    for (let index = 0; index < available.length; index += 1) {
-      const device = available[index];
+    const launchPeer = async (device: ConfiguredAndroidDevice, index: number): Promise<Peer> => {
       const metadata = await readAndroidDeviceMetadata(device.serial);
       if (OFFLINE_WIFI_DIRECT) await grantOfflineNearbyPermissions(device.serial, Number(metadata.sdk || 0));
       console.log(`[four-phone-nearby] launching ${device.name} (${metadata.model}, Android ${metadata.release})`);
@@ -353,6 +374,7 @@ test.describe('Native app: four Android phones in one current Nearby room (OPEN-
         deviceSerial: device.serial,
         disableLanDiscovery: OFFLINE_WIFI_DIRECT || LAN_OFF,
       });
+      launchedUsers.push(user);
       const lines: string[] = consoleLines[device.name] = [];
       user.window.on('console', (message) => {
         if (lines.length < 20_000) lines.push(`${new Date().toISOString()} ${message.type()} ${message.text()}`);
@@ -406,8 +428,17 @@ test.describe('Native app: four Android phones in one current Nearby room (OPEN-
       const partial = { device, user, id, sdk: Number(metadata.sdk || 0) };
       const roomId = await routeToFixedNearby(partial);
       if (AREA_SIZES[index]) await setAreaSize(partial, AREA_SIZES[index]!);
-      peers.push({ ...partial, roomId });
       console.log(`[four-phone-nearby] ready ${device.name}: ${id} -> ${roomId}`);
+      return { ...partial, roomId };
+    };
+    if (OFFLINE_WIFI_DIRECT) {
+      // Preserve the proven sequential group-election startup for the offline radio path.
+      for (const [index, device] of available.entries()) peers.push(await launchPeer(device, index));
+    } else {
+      const results = await Promise.allSettled(available.map(launchPeer));
+      for (const result of results) if (result.status === 'fulfilled') peers.push(result.value);
+      const failed = results.find((result) => result.status === 'rejected');
+      if (failed) throw failed.reason;
     }
 
     if (AREA_SIZES.length) {

@@ -240,6 +240,20 @@ export class NearbyV3Hub {
     return userIds.filter((userId) => live.has(userId));
   }
 
+  /** A disposable test hub can shorten a departed user's existing lease before normal expiry. */
+  shortenLeaseForTest(userId: string, nowMs = Date.now()): boolean {
+    this.purgeExpired(nowMs);
+    let found = false;
+    for (const lease of this.leases.values()) {
+      for (const writer of lease.writers.values()) {
+        if (writer.card.userId !== userId) continue;
+        writer.expiresAtMs = Math.min(writer.expiresAtMs, nowMs + 15_000);
+        found = true;
+      }
+    }
+    return found;
+  }
+
   /**
    * Which of these public keys have a live writer in `scope` (§3.7 "Staying listed"): phones keep a
    * vouched card on their list past its signed expiry, so an idle area needs no gossip to stay

@@ -50,7 +50,9 @@ export default defineConfig({
     video: 'retain-on-failure',
   },
 
-  webServer: [
+  // Specs with a disposable release hub (or a real public hub) start their own backend.
+  // The sweep can omit these unused generic servers to reduce host load during parallel jobs.
+  webServer: process.env.NATIVE_APP_E2E_OWN_HUB === '1' ? [] : [
     {
       command: process.platform === 'win32'
         ? `node scripts/e2e-gun-server.mjs ${gunPort} 0`

@@ -106,6 +106,23 @@ test.describe('Native app: Android <-> browser-engine directional pairs', () => 
     const loopbackHubUrl = `http://127.0.0.1:${HUB_GUN_PORT}/gun`;
     const peers: Peer[] = [];
 
+    // Launch host engines first, concurrently. A broken host browser should fail before the
+    // phone is reset or spends minutes bootstrapping the rest of the matrix.
+    const engines = [
+      { name: 'Pairs Chrome', runtime: 'Chromium', launch: () => chromium.launch({ headless: true, timeout: 30_000, args: WEBRTC_ARGS }) },
+      { name: 'Pairs Safari', runtime: 'WebKit', launch: () => webkit.launch({ headless: true, timeout: 30_000 }) },
+      { name: 'Pairs Firefox', runtime: 'Firefox', launch: () => firefox.launch({ headless: true, timeout: 30_000 }) },
+    ];
+    const launches = await Promise.allSettled(engines.map(async (engine) => {
+      const browser = await engine.launch();
+      browsers.push(browser);
+      return { engine, browser };
+    }));
+    const launched = launches.map((result) => {
+      if (result.status === 'rejected') throw result.reason;
+      return result.value;
+    });
+
     await resetAndroidAppData(ANDROID_SERIAL);
 
     let macPeer: Peer | undefined;
@@ -134,15 +151,8 @@ test.describe('Native app: Android <-> browser-engine directional pairs', () => 
     const androidPeer: Peer = { name: 'Pairs Android', runtime: 'Android', page: androidUser.window, id: androidId };
     peers.push(androidPeer);
 
-    const engines = [
-      { name: 'Pairs Chrome', runtime: 'Chromium', launch: () => chromium.launch({ headless: true, args: WEBRTC_ARGS }) },
-      { name: 'Pairs Safari', runtime: 'WebKit', launch: () => webkit.launch({ headless: true }) },
-      { name: 'Pairs Firefox', runtime: 'Firefox', launch: () => firefox.launch({ headless: true }) },
-    ];
     const browserPeers = new Map<string, Peer>();
-    for (const engine of engines) {
-      const browser = await engine.launch();
-      browsers.push(browser);
+    const browserSetup = await Promise.allSettled(launched.map(async ({ engine, browser }) => {
       const browserUser = await bootstrapBrowserUserOnOrigin(
         browser,
         `http://127.0.0.1:${WEB_PORT}`,
@@ -151,9 +161,12 @@ test.describe('Native app: Android <-> browser-engine directional pairs', () => 
         { waitForSupportGreeting: false },
       );
       browserClosers.push(browserUser.close);
-      const peer: Peer = { name: engine.name, runtime: engine.runtime, page: browserUser.page, id: browserUser.userId };
-      peers.push(peer);
-      browserPeers.set(engine.runtime, peer);
+      return { name: engine.name, runtime: engine.runtime, page: browserUser.page, id: browserUser.userId };
+    }));
+    for (const result of browserSetup) {
+      if (result.status === 'rejected') throw result.reason;
+      peers.push(result.value);
+      browserPeers.set(result.value.runtime, result.value);
     }
     const chromiumPeer = browserPeers.get('Chromium')!;
     const webkitPeer = browserPeers.get('WebKit')!;

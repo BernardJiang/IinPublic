@@ -53,26 +53,28 @@ test.describe('Android portable core contracts', () => {
       hubGunUrl: `http://${HOST}:${HUB_GUN_PORT}/gun`,
       enablePortableCoreTests: true,
     });
-    const webViewReport = await runPortableCoreOnActor({
-      id: ANDROID_SERIAL!,
-      runtime: 'android-webview',
-      page: user.window,
-    }, BUNDLE_PATH);
-    const embeddedNode = await user.window.evaluate(async () => {
+    const device = await readAndroidDeviceMetadata(ANDROID_SERIAL!);
+    const actor = { id: ANDROID_SERIAL!, runtime: 'android-webview' as const, page: user.window };
+    const webViewReport = await runPortableCoreOnActor(actor, BUNDLE_PATH);
+    const runEmbedded = () => actor.page.evaluate(async () => {
       const response = await fetch('/api/test/portable-core', { cache: 'no-store' });
       const body = await response.json();
       return { status: response.status, body };
     });
-    const webViewJest = await runPortableJestOnActor({
-      id: ANDROID_SERIAL!,
-      runtime: 'android-webview',
-      page: user.window,
-    }, JEST_BUNDLE_PATH);
+    // The embedded suite runs in a worker thread and the WebView suite in an isolated iframe.
+    // On modern phones overlap their independent execution. Keep older devices sequential to
+    // avoid introducing additional CPU and memory pressure on the legacy WebView.
+    const parallel = Number(device.sdk) >= 29 && process.env.E2E_ANDROID_PARALLEL_CORE_RUNTIMES !== '0';
+    const started = Date.now();
+    const [embeddedNode, webViewJest] = parallel
+      ? await Promise.all([runEmbedded(), runPortableJestOnActor(actor, JEST_BUNDLE_PATH)])
+      : [await runEmbedded(), await runPortableJestOnActor(actor, JEST_BUNDLE_PATH)];
+    console.log(`[portable-core] ${parallel ? 'parallel' : 'sequential'} runtime suites completed in ${Date.now() - started}ms`);
     const expectedJestIds = JSON.parse(await readFile(JEST_IDS_PATH, 'utf8')).ids as string[];
 
     await testInfo.attach('portable-core-report.json', {
       body: Buffer.from(JSON.stringify({
-        device: await readAndroidDeviceMetadata(ANDROID_SERIAL!),
+        device,
         webView: webViewReport,
         webViewJest,
         embeddedNode,
@@ -88,7 +90,7 @@ test.describe('Android portable core contracts', () => {
       const summary = (report: { passed: number; failed: number; skipped?: number; total: number } | null | undefined) =>
         (report ? { passed: report.passed, failed: report.failed, skipped: report.skipped ?? 0, total: report.total } : null);
       await writeFile(path.join(path.dirname(stepsFile), `coverage-${ANDROID_SERIAL!.replace(/[^A-Za-z0-9]/g, '')}.json`), JSON.stringify({
-        ...(await readAndroidDeviceMetadata(ANDROID_SERIAL!)),
+        ...device,
         contracts: { webView: summary(webViewReport), node: summary(embeddedNode.body?.report) },
         jest: { webView: summary(webViewJest), node: summary(nodeReport) },
         expectedUnitTests: expectedJestIds.length,

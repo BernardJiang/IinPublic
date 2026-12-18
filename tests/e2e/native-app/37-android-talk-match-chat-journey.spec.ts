@@ -33,7 +33,7 @@ test.describe('Two real phones: talk → answer → match → P2P chat', () => {
 
   const users: AndroidUser[] = [];
   test.afterAll(async () => {
-    for (const user of users) await closeAndroidUser(user);
+    await Promise.all(users.map((user) => closeAndroidUser(user)));
   });
 
   // eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured first argument
@@ -42,13 +42,16 @@ test.describe('Two real phones: talk → answer → match → P2P chat', () => {
     const [serialA, serialB] = SERIALS;
     for (const serial of [serialA!, serialB!]) test.skip(!(await isAndroidDeviceReady(serial)), `${serial} unavailable`);
     await Promise.all([resetAndroidAppData(serialA!), resetAndroidAppData(serialB!)]);
-    const actors = [];
-    for (const [name, serial] of [['Alice', serialA!], ['Bob', serialB!]] as const) {
+    const setup = await Promise.allSettled(([['Alice', serialA!], ['Bob', serialB!]] as const).map(async ([name, serial], index) => {
       const user = await launchAndroidUserViaAdb({ hubGunUrl: `http://${lanIp()}:${HUB_GUN_PORT}/gun`, deviceSerial: serial });
-      users.push(user);
+      users[index] = user;
       await bootstrapNativeWindow(user.window, `journey-${name.toLowerCase()}`, { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
-      actors.push({ id: `${name} (${serial})`, runtime: 'android-webview' as const, page: user.window });
-    }
+      return { id: `${name} (${serial})`, runtime: 'android-webview' as const, page: user.window };
+    }));
+    const actors = setup.map((result) => {
+      if (result.status === 'rejected') throw result.reason;
+      return result.value;
+    });
     // OPEN-106: both phones write their Talks and answers into the device graph.
     const { timings } = await talkMatchChatJourney(actors[0]!, actors[1]!);
     // The device graph holds every Talk of Alice's: the journey's one and the starter Talks a new
