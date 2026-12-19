@@ -18,6 +18,7 @@ const SCRIPT = `
 console.log = () => {};
 const Gun = require('gun');
 const { gunNodeReader } = require(${JSON.stringify(path.join(ROOT, 'src/core/graph-store.ts'))});
+const { runGunRpc, createGunRpcSession } = require(${JSON.stringify(path.join(ROOT, 'src/core/gun-rpc.ts'))});
 const gun = Gun({ radisk: false, file: false, localStorage: false, peers: [], multicast: false, axe: false, WebSocket: function () {} });
 const listeners = (soul) => Object.keys(gun.get(soul)._.any || {}).length;
 (async () => {
@@ -26,8 +27,20 @@ const listeners = (soul) => Object.keys(gun.get(soul)._.any || {}).length;
   const outcomes = [];
   for (let i = 0; i < 20; i++) outcomes.push(await read('absent').then(() => 'answered', () => 'no answer'));
   for (let i = 0; i < 20; i++) outcomes.push(await read('present').then((d) => (d ? 'found' : 'absent'), () => 'no answer'));
+  // The GUI's reads through the worker (gun-rpc): once, map().once, and a subscription ended unheard.
+  gun.get('dir').put({ a: { '#': 'dir/a' } }); gun.get('dir/a').put({ x: 1 });
+  const session = createGunRpcSession(() => {});
+  for (let i = 0; i < 10; i++) {
+    await runGunRpc(gun, { op: 'once', path: ['rpc-absent'], timeoutMs: 40 });
+    await runGunRpc(gun, { op: 'once', path: ['dir'], map: true, waitMs: 20 });
+    await runGunRpc(gun, { op: 'once', path: ['rpc-absent-dir'], map: true, waitMs: 20 });
+    await runGunRpc(gun, { op: 'on', path: ['quiet'], sub: 's' + i }, session);
+    await runGunRpc(gun, { op: 'off', sub: 's' + i }, session);
+  }
   await new Promise((ok) => setTimeout(ok, 50));
   process.stdout.write(JSON.stringify({
+    rpc: [listeners('rpc-absent'), Object.keys(gun.get('dir').map()._.any || {}).length,
+      Object.keys(gun.get('rpc-absent-dir').map()._.any || {}).length, listeners('quiet')],
     absentNoAnswer: outcomes.slice(0, 20).filter((o) => o === 'no answer').length,
     presentFound: outcomes.slice(20).filter((o) => o === 'found').length,
     absentListeners: listeners('absent'),
@@ -37,7 +50,7 @@ const listeners = (soul) => Object.keys(gun.get(soul)._.any || {}).length;
 })().catch((e) => { process.stdout.write(JSON.stringify({ error: String(e) })); process.exit(1); });
 `;
 
-describe('gunNodeReader leaves no Gun listeners behind', () => {
+describe('the worker\'s Gun reads leave no listeners behind', () => {
   it('takes off every ask, answered or never answered', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gun-read-listeners-'));
     try {
@@ -54,6 +67,9 @@ describe('gunNodeReader leaves no Gun listeners behind', () => {
       // 20 timed-out reads asked several times each: without the fix, dozens of listeners stay.
       expect(result.absentListeners).toBe(0);
       expect(result.presentListeners).toBe(0);
+      // gun-rpc: unanswered once, answered and unanswered map().once, an `on` ended before any event
+      // (each left 10 before 2026-12-19).
+      expect(result.rpc).toEqual([0, 0, 0, 0]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
