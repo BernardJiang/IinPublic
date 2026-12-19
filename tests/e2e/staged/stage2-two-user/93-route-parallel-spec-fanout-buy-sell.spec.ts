@@ -7,7 +7,7 @@
  * (buy/sell) -> iPhone (Simple tag, self-match) -> parallel Model (16pro) / Condition (used).
  *
  * Prior route specs cover a fan-out's building blocks separately — 90 covers a non-root
- * reciprocalTagContext question, 92 covers a shared root branching into per-item questions —
+ * pairTag question, 92 covers a shared root branching into per-item questions —
  * but none combine a Pair-tag root with a Simple-tag item question that itself parallel-fans
  * into 2+ independently-answered specs. `parallelMatchThreshold` defaults to "all" (both
  * specs), matching the editor's own "blank = all" placeholder.
@@ -90,11 +90,11 @@ test.describe('Route: Pair-tag root -> Simple-tag item -> parallel spec fan-out 
     // ── Alice builds "buy stuff" through the real route editor ─────────────────────────
     const title = `buy stuff ${Date.now()}`;
     const root: UiRouteNodeSpec = {
-      text: 'buy',
-      reciprocalTagContext: true,
+      text: 'sell',
+      pairTag: true,
       answers: [
         {
-          text: 'sell',
+          text: 'buy',
           child: {
             text: 'iphone',
             simpleTag: true,
@@ -119,7 +119,8 @@ test.describe('Route: Pair-tag root -> Simple-tag item -> parallel spec fan-out 
     await talkItem.waitFor({ state: 'visible', timeout: 15_000 });
     await talkItem.click();
     await pageAlice.waitForSelector('#talk-editor-modal');
-    await expect(pageAlice.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('buy');
+    await expect(pageAlice.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('sell');
+    await expect(pageAlice.locator('.route-answer-text[data-qid="q_0"][data-aid="a_0_match"]')).toHaveValue('buy');
     await expect(pageAlice.locator('.route-question-reciprocal-tag[data-qid="q_0"]')).toBeChecked();
     await expect(pageAlice.locator('.route-question-text[data-qid="q_1"]')).toHaveValue('iphone');
     await expect(pageAlice.locator('.route-question-simple-tag[data-qid="q_1"]')).toBeChecked();
@@ -141,7 +142,8 @@ test.describe('Route: Pair-tag root -> Simple-tag item -> parallel spec fan-out 
     };
 
     await openIncomingTalkModal(pageBob, title);
-    await chooseAndContinue('sell'); // "buy" root: accept the Pair-tag context.
+    await expect(pageBob.locator('.response-question-text')).toHaveText('Sell?Buy');
+    await chooseAndContinue('sell');
     await chooseAndContinue('iphone'); // Simple-tag item question: self-match.
     await chooseAndContinue('16pro'); // Parallel spec 1/2: model.
     await chooseAndContinue('used'); // Parallel spec 2/2: condition — both required (threshold "all").

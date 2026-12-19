@@ -4,6 +4,7 @@ import {
   formatLocationRadius,
   escapeHtml,
   tagAnswerSuffix,
+  talkPairTagLabel,
 } from '../../web/ui/ui-formatters';
 
 describe('formatTimeAgo', () => {
@@ -124,13 +125,13 @@ describe('tagAnswerSuffix', () => {
     expect(tagAnswerSuffix({ title: 'Buy a bike' })).toBe('');
   });
 
-  describe('Pair-tag root (reciprocalTagContext)', () => {
+  describe('Pair-tag root (pairTag)', () => {
     it('returns empty when the single declared answer equals the root question text', () => {
       const talk = {
         questions: [
           {
             text: 'sell',
-            reciprocalTagContext: true,
+            pairTag: true,
             answers: [{ text: 'sell', isMatch: true }],
           },
         ],
@@ -138,35 +139,23 @@ describe('tagAnswerSuffix', () => {
       expect(tagAnswerSuffix(talk)).toBe('');
     });
 
-    it('renders a "?answer" suffix when the declared answer differs from the keyword', () => {
+    it('renders the Pair tag question first independently of the Talk title', () => {
       const talk = {
         title: 'Buy a bike',
         questions: [
           {
-            text: 'Buy a bike',
-            reciprocalTagContext: true,
+            text: 'buy',
+            pairTag: true,
             answers: [{ text: 'sell', isMatch: true }],
           },
         ],
       };
-      expect(tagAnswerSuffix(talk)).toBe(
-        '<span class="talk-tag-answer-suffix" style="color:var(--text-tertiary);font-weight:400;margin-left:2px;">?sell</span>',
-      );
-    });
-
-    it('escapes hostile answer text', () => {
-      const talk = {
-        title: 'Buy a bike',
-        questions: [
-          {
-            text: 'Buy a bike',
-            reciprocalTagContext: true,
-            answers: [{ text: '<script>evil</script>', isMatch: true }],
-          },
-        ],
-      };
-      expect(tagAnswerSuffix(talk)).toContain('&lt;script&gt;evil&lt;/script&gt;');
-      expect(tagAnswerSuffix(talk)).not.toContain('<script>evil</script>');
+      expect(talkPairTagLabel(talk)).toBe('buy?sell');
+      expect(talkPairTagLabel({ questions: [{
+        text: 'buy', pairTag: true,
+        answers: [{ text: 'sell', isMatch: true }, { text: 'Ignore', isIgnore: true }],
+      }] })).toBe('buy?sell');
+      expect(tagAnswerSuffix(talk)).toBe('');
     });
 
     it('falls through to the ordinary isMatch-answer path when there is more than one non-ignore answer', () => {
@@ -175,7 +164,7 @@ describe('tagAnswerSuffix', () => {
         questions: [
           {
             text: 'keyword',
-            reciprocalTagContext: true,
+            pairTag: true,
             answers: [
               { text: 'sell', isMatch: true },
               { text: 'trade', isMatch: false },

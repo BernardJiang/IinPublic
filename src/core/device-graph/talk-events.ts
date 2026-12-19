@@ -230,9 +230,10 @@ export function createTalkGraph(store: NodeStore, ids: EventIds, options: { pref
       let soul = linkSoul(mine?.latest) || souls.event(talkId);
       const seen = new Set<string>();
       while (soul && !seen.has(soul)) {
+        const event = await store.get(soul);
+        if (!linkSoul(event?.rev)) break;
         seen.add(soul);
         out.push(soul.slice(souls.event('').length));
-        const event = await store.get(soul);
         soul = linkSoul(event?.re) || '';
       }
       return out;

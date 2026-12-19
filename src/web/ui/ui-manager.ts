@@ -117,6 +117,7 @@ import { filterIncomingTalkClustersByContactPolicy } from '../../shared/talk-con
 import { showActionableFirstRun, showFirstRunIfNeeded, showProductReferenceTour } from './first-run-controller';
 import { showMyTalksDialog as openMyTalksDialog } from './my-talks-dialog';
 import { showTalkResponseDialog as openTalkResponseDialog } from './talk-response-dialog';
+import { hasRetiredPairTags, pairTagRoles } from '../../shared/pair-tags';
 import {
   showChooseWhoToDmPicker as renderChooseWhoToDmPicker,
   showDmInboxPicker as renderDmInboxPicker,
@@ -360,13 +361,6 @@ export class UIManager extends EventEmitter {
     return radiusMiles == null ? this.t('talksAnywhere') : this.tf('talksMiles', { count: radiusMiles });
   }
 
-  // docs/TODO.md §LL: "buy?sell" notation — a small muted suffix showing the accepted answer
-  // word when it differs from the tag word itself (opposite-pair). Self-match talks (answer ===
-  // question, e.g. "Tennis") render no suffix — the plain word already says everything.
-  // Two sources, checked in order: a root Pair-tag question (Q1 with `reciprocalTagContext` and
-  // exactly one real answer — same shape the old root-level `selfTag`/`preferenceSet` fields
-  // used to carry, now expressed as an ordinary question instead of talk-level metadata), else a
-  // `type: 'tag'` talk's own (title, match-answer) pair (§LL: a tag is just 1 question/1 answer).
   private formatTalkDistanceFromAuthor(authorLocation: { latitude?: number; longitude?: number } | null | undefined): string {
     return formatTalkDistanceFromAuthorImpl(authorLocation, this.currentLocation);
   }
@@ -1758,6 +1752,10 @@ export class UIManager extends EventEmitter {
   }
 
   private quickCompleteTagTalk(talk: any, checked: boolean): void {
+    if (hasRetiredPairTags(talk)) {
+      this.showNotification(this.t('talksCouldNotOpen'), 'error');
+      return;
+    }
     if (String(talk?.type || '').toLowerCase() !== 'tag') {
       this.showTalkResponseDialog(talk, { skipAutoAnswer: true });
       return;
@@ -1771,17 +1769,19 @@ export class UIManager extends EventEmitter {
       this.showNotification(this.t('responseInvalidTag'), 'error');
       return;
     }
+    const answerText = (checked ? pairTagRoles(question)?.counterpartTag : undefined)
+      || answer.text || (checked ? 'Match.' : 'Ignore.');
     const completed = [{
       questionId: question.id,
       answerId: answer.id,
-      answerText: answer.text || (checked ? 'Match.' : 'Ignore.'),
+      answerText,
     }];
     this.saveAnswerPreference(
       talk,
       talk.id,
       question,
       answer.id,
-      answer.text || (checked ? 'Match.' : 'Ignore.'),
+      answerText,
       completed.map((item) => ({ questionId: item.questionId, answerText: item.answerText })),
       'auto',
     );
@@ -2768,6 +2768,10 @@ export class UIManager extends EventEmitter {
   }
 
   showTalkEditorDialog(existingTalk?: any): void {
+    if (hasRetiredPairTags(existingTalk)) {
+      this.showNotification(this.t('talksCouldNotOpen'), 'error');
+      return;
+    }
     this.talkEditor().showTalkEditorDialog(existingTalk);
   }
 

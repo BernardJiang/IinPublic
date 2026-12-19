@@ -48,7 +48,7 @@ export type ProcessTalkFormDeps = {
 };
 
 export function processTalkForm(form: HTMLFormElement, deps: ProcessTalkFormDeps): boolean {
-  const title = (document.getElementById('talk-title') as HTMLInputElement).value.trim();
+  let title = (document.getElementById('talk-title') as HTMLInputElement).value.trim();
   const type = (document.getElementById('talk-type') as HTMLSelectElement).value as
     | 'flow'
     | 'survey'
@@ -64,7 +64,7 @@ export function processTalkForm(form: HTMLFormElement, deps: ProcessTalkFormDeps
   // docs/TODO.md §LL follow-up: the root-level `#talk-tag`/`#talk-preference-set` fields (and
   // the talk-level `selfTag`/`preferenceSet` they wrote) were removed entirely — tag/preference
   // context is now declared exclusively per-question via a Pair-tag question's own
-  // `reciprocalTagContext` flag (`Question.reciprocalTagContext`), read at match/resolution
+  // `pairTag` flag (`Question.pairTag`), read at match/resolution
   // time by `findTagPairAncestor`/`myEffectiveTagContext`, not authored here.
   const tags: Tag[] = [];
   const expiresVal = expiresSelect?.value || '';
@@ -106,25 +106,19 @@ export function processTalkForm(form: HTMLFormElement, deps: ProcessTalkFormDeps
       deps.showTalkValidationError([deps.t('editorTagRequired')]);
       return false;
     }
-    // docs/TODO.md §LL follow-up: a tag IS a single-question talk — the question text is the
-    // keyword (unchanged). By default it's a "simple tag" (tagKind: 'simple') — the match
-    // answer's text IS the keyword, self-match only ("Tennis" matches "Tennis"), enforced by
-    // TalkValidator.validateTagTalk. Only when the author checks "Pair tag"
-    // (`#tag-pair-checkbox`, talk-editor-dialog.ts) does the accepted answer come from
-    // `#talk-answer` and get to diverge (e.g. "sell" accepting "buy") — that's
-    // reciprocalTagContext:true, the same asymmetric-pair primitive usable anywhere in
-    // flow/survey/route (see Question.tagKind/reciprocalTagContext, types.ts).
+    // The editor reads "Do you [keyword]? I [answerWord]." The standalone title describes the author.
     const isPairTag = (document.getElementById('tag-pair-checkbox') as HTMLInputElement | null)?.checked === true;
     const answerInputValue = isPairTag
       ? (document.getElementById('talk-answer') as HTMLInputElement | null)?.value.trim() || ''
       : '';
     const answerWord = answerInputValue || keyword;
+    if (isPairTag) title = answerWord;
     questions = [
       {
         id: 'q_0',
         text: keyword,
         ...(collectionImportance ? { collectionImportance } : {}),
-        ...(isPairTag ? { reciprocalTagContext: true } : { tagKind: 'simple' as const }),
+        ...(isPairTag ? { pairTag: true } : { tagKind: 'simple' as const }),
         answers: [
           { id: 'a_0_match', text: answerWord, isMatch: true, isTerminal: true },
           { id: 'a_0_ignore', text: 'Ignore.', isIgnore: true, isTerminal: true },

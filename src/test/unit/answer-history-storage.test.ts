@@ -76,7 +76,7 @@ describe('saveFlatAnswerHistoryRecord', () => {
     expect(record.items[0].choice).toBe('Checked');
   });
 
-  it('a Pair tag (reciprocalTagContext) renders its real accepted-answer text, not a boolean', () => {
+  it('a Pair tag (pairTag) renders its real accepted-answer text, not a boolean', () => {
     const talk = {
       id: 't',
       type: 'flow',
@@ -84,7 +84,7 @@ describe('saveFlatAnswerHistoryRecord', () => {
         {
           id: 'q1',
           text: 'What are you doing?',
-          reciprocalTagContext: 'buy-sell',
+          pairTag: 'buy-sell',
           answers: [{ id: 'a1', text: 'sell', isMatch: true }],
         },
       ],

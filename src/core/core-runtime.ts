@@ -120,6 +120,9 @@ export class CoreRuntime implements CoreChangeSource {
     try {
       const result = await pending;
       const targets = coreChangeTargets(request);
+      if (request.name === 'graph.identity' && (result as { retiredPairTagsErased?: boolean } | null)?.retiredPairTagsErased) {
+        targets.push('collection:myTalks', 'collection:chatbotTemplates', 'collection:unattendedAnswers', 'collection:dealTalkByConversation');
+      }
       if (targets.length) this.emit({ revision: ++this.revision, targets });
       return result;
     } finally {

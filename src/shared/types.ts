@@ -356,17 +356,13 @@ export interface Question {
    * exactly one NON-ignore answer — every question needs an Ignore option regardless,
    * `TalkValidator.validateQuestion`), this question's own (text, that one answer's text) pair
    * defines the buy/sell-style tag context ("Pair tag") for every question after it in this
-   * branch — the sole mechanism for declaring this now, usable anywhere in a flow/route (the
-   * old talk-level `selfTag`/`preferenceSet` root fields have been removed entirely). Read
-   * "reversed" (answer text acts as my own tag, question text as the counterpart) when a
-   * responder — not this talk's own author — is the one walking through it; see
-   * `myEffectiveTagContext` (ui-manager.ts).
+   * branch. The question is the role sought from the other person. The answer is the author's role.
    */
-  reciprocalTagContext?: boolean;
+  pairTag?: boolean;
   /**
    * Marks this question as a "simple tag": exactly one non-ignore answer, whose text MUST equal
    * the question's own text (self-match — "Tennis" matches "Tennis"). Mutually exclusive with
-   * `reciprocalTagContext` (that's the asymmetric "Pair tag" case, where the answer is free to
+   * `pairTag` (that's the asymmetric "Pair tag" case, where the answer is free to
    * differ — see that field's own doc comment). Usable on any question in any talk type
    * (tag/flow/survey/route) — the same atomic unit, not a talk-level-only concept.
    */

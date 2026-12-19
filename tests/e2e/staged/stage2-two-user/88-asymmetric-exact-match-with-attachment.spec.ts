@@ -20,7 +20,7 @@
  * alone isn't exclusive or final (spec §30.2 replaced the old automatic busy-guard) — both Adam
  * and Eve must independently click "Confirm Deal" before Eve's matched talk disables. Eve's
  * separate detailed route talk is untouched by this: it declares no Pair-tag question
- * (docs/TODO.md §LL follow-up, `Question.reciprocalTagContext`), so it isn't deal-eligible
+ * (docs/TODO.md §LL follow-up, `Question.pairTag`), so it isn't deal-eligible
  * (`isDealEligibleTalk`, app.ts) and stays enabled after the simple talk's deal is confirmed — a
  * real, documented gap in `maybeFinalizeConfirmedDeal` (app.ts) that happens to give the right
  * answer here (it disables every deal-eligible talk the confirming user owns, not just the one
@@ -190,7 +190,7 @@ test.describe('Asymmetric exact match (buyer wants "any iPhone") + IPFS photo au
     // --- Eve authors the simple talk with a real photo attached through the editor's own file
     // input — the same `publishMediaFileToIpfs` path a real user's file picker selection
     // triggers (app.ts); no separate content-node bypass needed. ---
-    // Q1 is a Pair-tag declaration (docs/TODO.md §LL follow-up, `Question.reciprocalTagContext`
+    // Q1 is a Pair-tag declaration (docs/TODO.md §LL follow-up, `Question.pairTag`
     // — replaces the removed root-level `#talk-tag` field) so this talk stays deal-eligible
     // (`isDealEligibleTalk`, app.ts) for the mutual "Confirm Deal" step exercised below; Adam
     // answers it ('buy', the one non-ignore choice) before reaching the real question.
@@ -199,10 +199,10 @@ test.describe('Asymmetric exact match (buyer wants "any iPhone") + IPFS photo au
       type: 'flow',
       questions: [
         {
-          text: 'sell',
-          reciprocalTagContext: true,
+          text: 'buy',
+          pairTag: true,
           answers: [
-            { text: 'buy', outcome: 'next', self: true },
+            { text: 'sell', outcome: 'next', self: true },
             { text: 'Not interested', outcome: 'ignore' },
           ],
         },

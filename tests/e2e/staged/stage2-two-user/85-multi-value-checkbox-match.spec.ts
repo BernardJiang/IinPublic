@@ -50,7 +50,7 @@ async function createChecklistTalk(
   let checklistQuestionIndex = 0;
   if (tag) {
     // A Pair-tag Q1 declaring `tag` ('buy' or 'sell', docs/TODO.md §LL follow-up,
-    // `Question.reciprocalTagContext`) also happens to be the fix for a real content-identity
+    // `Question.pairTag`) also happens to be the fix for a real content-identity
     // collision: buildIdentityPayloadFromTalk (cid.ts) hashes question/answer TEXT only, never
     // isMatch/isIgnore flags — so a buyer's and a seller's talk sharing byte-identical checklist
     // wording (required for the chatbot's exact-text memory to connect them) would otherwise

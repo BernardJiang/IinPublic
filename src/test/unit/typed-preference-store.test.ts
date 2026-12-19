@@ -24,7 +24,7 @@ describe('typed-preference-store', () => {
   it('isolates identical prompts on different route branches while omitting Pair-tag ancestry', () => {
     const talk = {
       questions: [
-        { id: 'pair', text: 'sell', reciprocalTagContext: true, answers: [{ id: 'buy', text: 'buy' }] },
+        { id: 'pair', text: 'buy', pairTag: true, answers: [{ id: 'buy', text: 'sell' }] },
         { id: 'item', text: 'Which item?', answers: [{ id: 'notebook', text: 'Notebook' }, { id: 'pen', text: 'Pen' }] },
       ],
     };

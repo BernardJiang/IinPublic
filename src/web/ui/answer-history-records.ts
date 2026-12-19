@@ -14,8 +14,8 @@ export type FlatAnswerHistoryItem = {
   choice: string;
   kind: 'tag' | 'question';
   /** docs/TODO.md §LL.2 follow-up: only meaningful when `kind === 'tag'`. True for a self-match
-   *  tag (Simple tag, or a literal `type:'tag'` talk with no `reciprocalTagContext`) — `choice`
-   *  is the boolean "Checked"/"Unchecked". False for a Pair tag (`reciprocalTagContext`) — `choice`
+   *  tag (Simple tag, or a literal `type:'tag'` talk with no `pairTag`) — `choice`
+   *  is the boolean "Checked"/"Unchecked". False for a Pair tag (`pairTag`) — `choice`
    *  is the real accepted-answer text (e.g. "sell"), same shape as an ordinary question's answer. */
   booleanTag?: boolean;
   contextPath: string[];
@@ -91,14 +91,14 @@ export function buildFlatAnswerHistoryRecord(
       ? question.answers.find((item: any) => String(item?.id || '') === entry.answerId)
       : null;
     // docs/TODO.md §LL.2 follow-up: an embedded tag/Pair-tag question (tagKind/
-    // reciprocalTagContext, not just a literal type:'tag' talk) dissolves into the Me tab as a
+    // pairTag, not just a literal type:'tag' talk) dissolves into the Me tab as a
     // tag too. `booleanTag` distinguishes the two sub-kinds within `kind:'tag'` — a self-match
     // tag has no meaningful answer text of its own (Checked/Unchecked), while a Pair tag's
     // accepted-answer text ("sell") is the whole point and must be shown, not hidden behind a
     // boolean. See `findTagPairAncestor`'s doc comment (talk-engine.ts) for what
-    // reciprocalTagContext actually encodes.
-    const isTag = talkType === 'tag' || question?.tagKind === 'simple' || !!question?.reciprocalTagContext;
-    const booleanTag = isTag && !question?.reciprocalTagContext;
+    // pairTag actually encodes.
+    const isTag = talkType === 'tag' || question?.tagKind === 'simple' || !!question?.pairTag;
+    const booleanTag = isTag && !question?.pairTag;
     const prompt = String(question?.text || talk?.title || `Question ${index + 1}`).trim();
     const rawChoice = String(entry.answerText || '').trim();
     const choice = isTag

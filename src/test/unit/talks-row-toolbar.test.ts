@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 /** Talks rows without per-row buttons: chip flow layout, toolbar rules, the "?answer" suffix. */
 import { flowTagChips, toolbarActionApplies } from '../../web/ui/tag-tap-mode';
-import { tagAnswerSuffix } from '../../web/ui/ui-formatters';
+import { tagAnswerSuffix, talkPairTagLabel } from '../../web/ui/ui-formatters';
 
 const row = (html: string): HTMLElement => {
   const holder = document.createElement('div');
@@ -46,9 +46,9 @@ describe('talks row toolbar and layout', () => {
       title: '☕ Coffee',
       questions: [{ text: 'Coffee', answers: [{ text: 'Coffee', isMatch: true }, { text: 'Ignore', isIgnore: true }] }],
     })).toBe('');
-    expect(tagAnswerSuffix({
+    expect(talkPairTagLabel({
       title: 'I am hiring',
-      questions: [{ text: 'I am hiring', reciprocalTagContext: true, answers: [{ text: 'I am looking for work', isMatch: true }] }],
-    })).toContain('?I am looking for work');
+      questions: [{ text: 'I am looking for work', pairTag: true, answers: [{ text: 'I am hiring', isMatch: true }] }],
+    })).toBe('I am looking for work?I am hiring');
   });
 });

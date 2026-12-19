@@ -11,7 +11,7 @@ import { createAnswerOutbox } from './answer-outbox';
 import { CORE_CAPABILITIES, CORE_PROTOCOL_VERSION, isSerialCoreRequest, type CoreRequest } from './protocol';
 import { DomainCommandKernel } from './domain-command-kernel';
 import type { NodeStore } from './device-graph/node-store';
-import { createDeviceGraph } from './device-graph/device-graph';
+import { createDeviceGraph, type DeviceGraph } from './device-graph/device-graph';
 import { createReportedLocation, type Locator } from './device-graph/location-graph';
 import { createStorageBudget } from './device-graph/storage-budget';
 import { appTalkOf, createGraphHost } from './device-graph/sync/graph-host';
@@ -26,6 +26,8 @@ import { redactEvent } from './device-graph/redact';
 import { linkSoul } from './device-graph/node-store';
 import { getKeyedMany, readKeyed } from './device-graph/keyed-buckets';
 import { graphSouls } from './device-graph/talk-structure';
+import { replaceRetiredPairTags } from './device-graph/retired-pair-tags';
+import type { EventChainSigner } from './device-graph/chain';
 import { isBroadcastableTalk, receiversExcludingAuthor } from './broadcast-selection';
 import type { CoreBroadcastGuard } from './core-runtime';
 import { talkExpiresAtMs } from './talk-intake';
@@ -54,7 +56,8 @@ export type DeviceGraphOptions = {
   locate?: Locator;
 };
 
-function deviceGraphGate(options: DeviceGraphOptions | undefined, localTalk?: (appTalkId: string) => Promise<Record<string, any> | undefined>, reportedLocate?: Locator) {
+function deviceGraphGate(options: DeviceGraphOptions | undefined, localTalk?: (appTalkId: string) => Promise<Record<string, any> | undefined>, reportedLocate?: Locator,
+  beforeSyncStart?: (graph: DeviceGraph, signer: EventChainSigner) => Promise<boolean>) {
   if (!options) return { graph: undefined, ownTalks: undefined, host: undefined, appAnswers: undefined };
   const budget = options.storageUsage ? createStorageBudget({ usage: options.storageUsage }) : undefined;
   const locate = options.locate ?? reportedLocate;
@@ -65,6 +68,7 @@ function deviceGraphGate(options: DeviceGraphOptions | undefined, localTalk?: (a
   const host = createGraphHost({
     gun: options.gun, store: options.nodeStore, graph, crypto: options.crypto, ...(options.log ? { log: options.log } : {}),
     appAnswers: () => appAnswers!, appTalkId: (talkId) => ownTalks.appTalkId(talkId),
+    ...(beforeSyncStart ? { beforeSyncStart: (signer: EventChainSigner) => beforeSyncStart(graph, signer) } : {}),
   });
   appAnswers = createAppAnswers({
     store: options.nodeStore, graph, sync: () => host.sync(), ownTalks,
@@ -121,13 +125,26 @@ export function createCoreHandler(store: GraphStore, options: {
   // entry keeps only what the graph does not give back, and the body comes from the graph.
   // Where the device is, as the page reports it (REQ-GRAPH-42), unless the host has its own locator.
   const reportedLocation = createReportedLocation();
+  let pairTagUpgrade: Promise<boolean> | undefined;
   type TrackPoint = NonNullable<Extract<CoreRequest, { name: 'deviceGraph.setLocation' }>['trackPoint']>;
   let pendingTrack: { point: TrackPoint; at: number } | undefined;
   const allowTrack = options.deviceGraph?.allowLocationTrack === true;
   const graph = deviceGraphGate(options.deviceGraph, async (appTalkId) => {
     const entry = await (myTalks ? myTalks.get(appTalkId) : collections.get('myTalks', appTalkId)) as { fullTalk?: Record<string, any> } | undefined;
     return entry?.fullTalk;
-  }, reportedLocation.locate);
+  }, reportedLocation.locate, (deviceGraph, signer) => {
+    const running = pairTagUpgrade ??= replaceRetiredPairTags(deviceGraph, collections, signer,
+      (keys) => myTalks ? myTalks.remove(keys) : collections.remove('myTalks', keys),
+      (talkId) => answerOutbox.forget(talkId),
+      async (entries) => {
+        if (myTalks) {
+          await myTalks.upsert(entries);
+          await myTalks.idle();
+        } else await collections.upsert('myTalks', entries);
+      })
+      .catch((error) => { pairTagUpgrade = undefined; throw error; });
+    return running;
+  });
   // Retention belongs to this handler, even though Gun outlives it on a device erase.
   const location = graph.graph?.location;
   const sweep = () => { void location?.sweep().catch((error) => options.deviceGraph?.log?.(`[device-graph] GPS sweep failed: ${(error as Error).message}`)); };

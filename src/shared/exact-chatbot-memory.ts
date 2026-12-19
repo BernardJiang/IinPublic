@@ -39,7 +39,7 @@ export interface ChatbotQuestionSummary {
   /**
    * The self-tag the user was holding when this answer was recorded — e.g. "buy" if it came
    * from their own buy-talk (or from answering someone else's sell-talk), derived from the
-   * nearest Pair-tag ancestor (`Question.reciprocalTagContext`, spec §30.2/§LL follow-up) in
+   * nearest Pair-tag ancestor (`Question.pairTag`, spec §30.2/§LL follow-up) in
    * play at the time. Undefined for answers with no tag context. `findAutoAnswer` refuses to
    * auto-answer when this ISN'T a member of the caller-supplied `incomingTalkPreferenceSet`
    * (e.g. two buyers), even if the question/answer text otherwise matches exactly.

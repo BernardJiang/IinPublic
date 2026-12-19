@@ -9,7 +9,7 @@
  * off it, not a linear chain — the "parallel, sharing the same [root] context" shape, scored
  * like `80-route-multi-spec-match-percent.spec.ts` (2 of 3 matched specs still counts, ranked
  * lower). No buy/sell tag declaration here (the root's own 3-way branch structurally can't also
- * be a Pair-tag question — `Question.reciprocalTagContext` needs exactly one non-ignore answer —
+ * be a Pair-tag question — `Question.pairTag` needs exactly one non-ignore answer —
  * and neither `getRouteRootChildQuestionIds` nor `tryBuildChatbotAnswersFromFlattened`, the
  * zero-click auto-resolution path this test depends on, recognize a Pair-tag-fed general
  * fan-out; composing the two would need an engine change, out of scope here, docs/TODO.md §LL
@@ -47,7 +47,7 @@
  * of starting fresh (`showTalkEditorDialog`, ui-manager.ts).
  *
  * Second test (§KK collision regression) is built on the Pair-tag mechanism (docs/TODO.md §LL
- * follow-up, `Question.reciprocalTagContext`) that replaced the removed root-level `#talk-tag`/
+ * follow-up, `Question.pairTag`) that replaced the removed root-level `#talk-tag`/
  * `#talk-preference-set` fields: "Buy Buddies iPhone" declares a Q1 Pair-tag of 'buy' whose one
  * accepted answer is ALSO 'buy' ("match fellow buy people," not the opposite tag) — no separate
  * counterpart-tag field needed, since Pair-tag never assumed opposites in the first place; it
@@ -82,17 +82,17 @@ const RUN_ID = 890100;
  * context" and "resolved from the wrong one," not just two differently-worded but equally-valid
  * answers.
  */
-/** A Pair-tag Q1 (docs/TODO.md §LL follow-up, `Question.reciprocalTagContext`) declaring
+/** A Pair-tag Q1 (docs/TODO.md §LL follow-up, `Question.pairTag`) declaring
  *  `ownWord`, chaining into whatever questions follow — replaces the removed root-level
  *  `#talk-tag`/`#talk-preference-set` fields. `counterpartWord` can equal `ownWord` itself
  *  ("match fellow buy people" buddy-style talks), same generality the old explicit
  *  `#talk-preference-set` field gave beyond the seeded single-opposite auto-fill. */
 function pairTagQuestion(ownWord: string, counterpartWord: string): UiTalkQuestionSpec {
   return {
-    text: ownWord,
-    reciprocalTagContext: true,
+    text: counterpartWord,
+    pairTag: true,
     answers: [
-      { text: counterpartWord, outcome: 'next', self: true },
+      { text: ownWord, outcome: 'next', self: true },
       { text: 'Not interested', outcome: 'ignore' },
     ],
   };

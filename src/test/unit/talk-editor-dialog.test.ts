@@ -87,4 +87,17 @@ describe('talk editor compact layout', () => {
     openEditor();
     expect((document.getElementById('talk-send-to-chatroom') as HTMLInputElement).checked).toBe(true);
   });
+
+  it('reopens a seller tag with buy as the question and sell as the author’s role', () => {
+    openEditor({
+      id: 'deal', authorId: 'self', title: 'sell', type: 'tag',
+      questions: [{ text: 'buy', pairTag: true, answers: [
+        { text: 'sell', isMatch: true }, { text: 'Ignore', isIgnore: true },
+      ] }],
+    });
+
+    expect((document.getElementById('talk-title') as HTMLInputElement).value).toBe('buy');
+    expect((document.getElementById('talk-answer') as HTMLInputElement).value).toBe('sell');
+    expect(document.getElementById('talk-answer-preview')?.textContent).toContain('buy?sell');
+  });
 });

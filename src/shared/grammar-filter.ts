@@ -109,14 +109,14 @@ type GrammarQuestion = {
   text?: string;
   answers?: Array<{ id?: string; text?: string }>;
   tagKind?: string;
-  reciprocalTagContext?: boolean;
+  pairTag?: boolean;
   builtIn?: unknown;
 };
 type GrammarTalk = { type?: string; language?: string; questions?: GrammarQuestion[] };
 
 /** Whether a question's text is a sentence that must end with a question mark. */
 export function questionNeedsQuestionMark(talk: { type?: string }, question: GrammarQuestion): boolean {
-  return talk.type !== 'tag' && question.tagKind !== 'simple' && !question.reciprocalTagContext && !question.builtIn;
+  return talk.type !== 'tag' && question.tagKind !== 'simple' && !question.pairTag && !question.builtIn;
 }
 
 /** A copy of the Talk with every question and choice filtered (what the editor saves). */

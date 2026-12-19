@@ -30,8 +30,8 @@ const tennis = (choices0 = ['Yes', 'No'], title = 'Tennis partner') => ({
 const phoneDeal = () => ({
   title: 'Phone deal', type: 'route', language: 'en', isAdult: false, matchThreshold: 2,
   questions: [
-    { id: 'q_0', text: 'Buy', reciprocalTagContext: true, contextPath: [], answers: [
-      { id: 'a_0_0', text: 'iPhone', nextQuestionIds: ['q_1', 'q_2'] },
+    { id: 'q_0', text: 'iPhone', pairTag: true, contextPath: [], answers: [
+      { id: 'a_0_0', text: 'Buy', nextQuestionIds: ['q_1', 'q_2'] },
       { id: 'a_0_1', text: 'Ignore', isIgnore: true, isTerminal: true },
     ] },
     { id: 'q_1', text: 'Which model?', answerSelectionMode: 'multiple', contextPath: [{ questionId: 'q_0', answerId: 'a_0_0' }], answers: [
@@ -308,8 +308,8 @@ describe('built-in questions and Pair tags in the chatbot (spec §30.2)', () => 
   const pairTalk = (myTag: string, theirTag: string, builtIn: any, title = 'Phone') => ({
     title, type: 'flow', language: 'en', isAdult: false,
     questions: [
-      { id: 'q_0', text: myTag, reciprocalTagContext: true, answers: [
-        { id: 'a_0_0', text: theirTag, nextQuestionId: 'q_1' },
+      { id: 'q_0', text: theirTag, pairTag: true, answers: [
+        { id: 'a_0_0', text: myTag, nextQuestionId: 'q_1' },
         { id: 'a_0_1', text: 'Ignore', isIgnore: true, isTerminal: true },
       ] },
       { id: 'q_1', text: 'Price range', builtIn, answers: [

@@ -49,7 +49,7 @@ export function talkRevisionPairKey(talkId: string, authorId: string, talkData: 
  */
 export function isDealEligibleTalk(talkData: any): boolean {
   const questions = Array.isArray(talkData?.questions) ? talkData.questions : [];
-  return questions.some((q: any) => q?.reciprocalTagContext === true);
+  return questions.some((q: any) => q?.pairTag === true);
 }
 
 /** A route's matchThreshold score, for the conversation record (spec §30.2). */

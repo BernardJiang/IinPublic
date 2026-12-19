@@ -22,6 +22,7 @@ import { canonicalJson } from '../keys';
 import { appTalkOf } from './graph-host';
 import type { OwnTalks } from './own-talks';
 import { isBroadcastableTalk, resolveExpiresAtMs } from '../../broadcast-selection';
+import { isRetiredPairTagCopy } from '../../../shared/pair-tags';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -102,6 +103,7 @@ export function createMyTalksBodies(options: { collections: CollectionStore; gra
   return {
     /** The app wrote `myTalks` entries: stored whole now, my created Talks' bodies taken out after. */
     async upsert(entries: Record<string, unknown>): Promise<number> {
+      entries = Object.fromEntries(Object.entries(entries).filter(([, entry]) => !isRetiredPairTagCopy(entry)));
       const at = new Map<string, number>();
       for (const key of Object.keys(entries)) {
         const next = (generation.get(key) ?? 0) + 1;

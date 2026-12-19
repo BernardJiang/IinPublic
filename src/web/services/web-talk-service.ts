@@ -3,6 +3,7 @@ import { Talk, type IpfsAttachment, type Question } from '../../shared/types';
 import { FlowCapture } from '../../shared/talk-engine';
 import { WebGunService } from './web-gun-service';
 import { computeTalkCIDv1, computeCIDv1, exactText } from '../../shared/cid';
+import { hasRetiredPairTags } from '../../shared/pair-tags';
 import { getMyTalks, upsertMyTalk } from '../ui/my-talks-storage';
 
 /** Every hub call here gives up after 10 s (docs/testing/gui-responsiveness-audit.md F16). */
@@ -82,6 +83,7 @@ export class WebTalkService {
         const stable = {
           text: exactText(q.text),
           answers: (q.answers || []).map((a) => exactText(a.text)).sort(),
+          ...(q.pairTag ? { pairTag: true } : {}),
         };
         const cidId = await computeCIDv1(stable);
         return { ...q, cidId };
@@ -134,8 +136,9 @@ export class WebTalkService {
     return normalized;
   }
 
-  private normalizeTalkFromStorage(talk: any): Talk {
+  private normalizeTalkFromStorage(talk: any): Talk | null {
     if (!talk || typeof talk !== 'object') return talk as Talk;
+    if (hasRetiredPairTags(talk)) return null;
     const q = talk.questions;
     const attachments = this.normalizeIpfsAttachments(talk.ipfsAttachments);
     if (Array.isArray(q)) {

@@ -16,6 +16,7 @@
  * filter (owner, 2026-11-22): it is received like any other and its text matches exactly.
  */
 import { putEvent } from './events';
+import { hasRetiredPairTags } from '../../shared/pair-tags';
 import type { EventChainSigner } from './chain';
 import type { StorageBudget } from './storage-budget';
 import { personIdOf, personSoul, personWrites } from './people-graph';
@@ -76,7 +77,8 @@ export function createArrivalGraph(store: NodeStore, ids: EventIds, options: { p
       /** The sender's log entry that carried this offer (`n`, hash, `when`), so an answer can name
        * it back (REQ-GRAPH-44). Stored flat (`entryN`/`entryHash`/`entryWhen`): a graph node's
        * values are scalars and links only. */
-      entry?: { n: number; hash: string; when: number } }): Promise<{ arrivalId?: string; ignored?: 'grammar' | 'deleted' | 'storage-full' }> {
+      entry?: { n: number; hash: string; when: number } }): Promise<{ arrivalId?: string; ignored?: 'grammar' | 'deleted' | 'storage-full' | 'unsupported-pair-tag' }> {
+      if (hasRetiredPairTags(incoming.talk)) return { ignored: 'unsupported-pair-tag' };
       // The store is full (1 GB): nothing someone sends is written, not even the arrival.
       if (options.budget && !(await options.budget.acceptsIncoming())) return { ignored: 'storage-full' };
       const when = now();

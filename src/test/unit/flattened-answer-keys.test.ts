@@ -92,7 +92,7 @@ describe('flattened-answer-keys', () => {
     // content hashes, but once each side's tagContext resolves symmetrically (Adam: mySelfTag
     // 'buy' answering his own talk; Eve: mySelfTag 'buy' derived as the opposite of her own
     // 'sell' when SHE looks up an incoming 'buy' talk) the bucket must line up. Each side's own
-    // buy/sell tag now lives in a Pair-tag question's text (`reciprocalTagContext`), not on the
+    // buy/sell tag now lives in a Pair-tag question's text (`pairTag`), not on the
     // talk object itself — irrelevant at this layer, since `tagContext` is passed in explicitly.
     const adamTalk = { ...multiTalkA };
     const eveTalk = { ...multiTalkB };

@@ -43,13 +43,11 @@ async function pickDatingTemplate(page: Page): Promise<void> {
   await page.waitForSelector('.route-question-text[data-qid="q_0"]');
 }
 
-/** Declare both sides of Eve's reciprocal tag context. Context-v2 commits to the complete
- *  Pair-tag scope, so changing only the question side would create `women -> women`, which is
- *  not the reciprocal of Adam's `men -> women` branch. */
+/** Declare both sides of Eve's reciprocal tag context, with the role she asks for first. */
 async function setGenderContract(page: Page, myGender: string, interestedInGender: string): Promise<void> {
   for (const [qid, aid] of [['q_1', 'a_1_match'], ['q_2', 'a_2_match'], ['q_3', 'a_3_match']]) {
-    await page.locator(`.route-question-text[data-qid="${qid}"]`).fill(myGender);
-    await page.locator(`.route-answer-text[data-qid="${qid}"][data-aid="${aid}"]`).fill(interestedInGender);
+    await page.locator(`.route-question-text[data-qid="${qid}"]`).fill(interestedInGender);
+    await page.locator(`.route-answer-text[data-qid="${qid}"][data-aid="${aid}"]`).fill(myGender);
   }
 }
 
@@ -59,9 +57,9 @@ async function fillOwnFacts(page: Page, myGender: string, age: number): Promise<
   await page.locator('.route-builtin-agerange-age[data-qid="q_0"]').fill(String(age));
   await page.locator('.route-builtin-agerange-min[data-qid="q_0"]').fill('21');
   await page.locator('.route-builtin-agerange-max[data-qid="q_0"]').fill('45');
-  for (const qid of ['q_1', 'q_2', 'q_3']) {
-    const question = page.locator(`.route-question-text[data-qid="${qid}"]`);
-    if (await question.count()) await question.fill(myGender);
+  for (const [qid, aid] of [['q_1', 'a_1_match'], ['q_2', 'a_2_match'], ['q_3', 'a_3_match']]) {
+    const answer = page.locator(`.route-answer-text[data-qid="${qid}"][data-aid="${aid}"]`);
+    if (await answer.count()) await answer.fill(myGender);
   }
 }
 

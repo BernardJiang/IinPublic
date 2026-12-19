@@ -1,4 +1,5 @@
-import { escapeHtml } from './ui-formatters';
+import { escapeHtml, pairTagLabel } from './ui-formatters';
+import { pairTagRoles } from '../../shared/pair-tags';
 import { TalkAutofix, checkIfMatch } from '../../shared/talk-engine';
 import type { UiTranslationKey } from './ui-translations';
 
@@ -48,6 +49,7 @@ function collectCurrentTalk(collectors: TalkPreviewCollectors): any {
         ? [{
             id: 'q_0',
             text: keyword,
+            ...(isPairTag ? { pairTag: true } : {}),
             answers: [
               { id: 'a_0_match', text: answerWord, isMatch: true, isTerminal: true },
               { id: 'a_0_ignore', text: 'Ignore.', isIgnore: true, isTerminal: true },
@@ -156,6 +158,7 @@ function renderStep(state: PreviewState, text: (key: UiTranslationKey, fallback:
   const current = questions.find((q) => q.id === state.currentId);
   if (!current) return '';
   const isMultiSelect = current.answerSelectionMode === 'multiple';
+  const pairRoles = pairTagRoles(current);
   const answers: any[] = (current.answers || []).filter((a: any) => !!a.text);
   const rows = isMultiSelect
     ? `
@@ -165,7 +168,7 @@ function renderStep(state: PreviewState, text: (key: UiTranslationKey, fallback:
             (a) => `
           <label style="display:flex; align-items:center; gap:8px; font-size:0.9em;">
             <input type="checkbox" class="talk-preview-multi-choice" value="${escapeHtml(a.id)}">
-            ${escapeHtml(a.text)}
+            ${escapeHtml((!a.isIgnore && pairRoles?.counterpartTag) || a.text)}
           </label>`,
           )
           .join('')}
@@ -176,13 +179,13 @@ function renderStep(state: PreviewState, text: (key: UiTranslationKey, fallback:
       <div style="display:flex; flex-direction:column; gap:6px;">
         ${answers
           .map(
-            (a) => `<button type="button" class="btn btn-secondary talk-preview-answer-btn" data-answer-id="${escapeHtml(a.id)}" style="text-align:left;">${escapeHtml(a.text)}</button>`,
+            (a) => `<button type="button" class="btn btn-secondary talk-preview-answer-btn" data-answer-id="${escapeHtml(a.id)}" style="text-align:left;">${escapeHtml((!a.isIgnore && pairRoles?.counterpartTag) || a.text)}</button>`,
           )
           .join('')}
       </div>
     `;
   return `
-    <p style="font-weight:600; margin:0 0 10px;">${escapeHtml(current.text || '')}</p>
+    <p style="font-weight:600; margin:0 0 10px;">${escapeHtml(pairTagLabel(current) ?? current.text ?? '')}</p>
     ${rows}
   `;
 }

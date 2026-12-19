@@ -21,7 +21,7 @@
  *
  * This spec proves the picker renders the original 4 templates + scratch and that each
  * template's prefill is structurally correct at more than one DAG depth — title/type/Pair-tag
- * root/first branch — and for Buy/Sell, that "sell" fans out (parallel, not chained) across
+ * root/first branch — and for Buy/Sell, that the buyer’s answer fans out (parallel, not chained) across
  * every item for sale, each item its own Simple tag whose one answer itself fans out into
  * independent Model/Condition/Price-range specs (the whole point of moving off flow's
  * 2-question shape — adding a 2nd/3rd item, or another spec per item, is just more fan-out).
@@ -59,6 +59,22 @@ test.describe('Talk template picker', () => {
   test.afterEach(async () => {
     await browser?.close().catch(() => {});
     await clearGunForStage1Spec();
+  });
+
+  test('a seller writes buy?sell and sees it on the outgoing Talks list', async () => {
+    const { page } = await bootstrapUser(browser, 'Seller', 'PairTagSeller');
+    await page.click('.nav-btn[data-view="talks"]');
+    await waitForTabActive(page, 'talks');
+    await openTalkEditor(page);
+    await page.locator('#tag-pair-checkbox').check();
+    await page.getByLabel('Their role (the question)').fill('buy');
+    await expect(page.getByLabel('Your role', { exact: true })).toHaveValue('sell');
+    await expect(page.locator('#talk-answer-preview')).toContainText('buy?sell');
+    await page.locator('#talk-submit-btn').click();
+    await expect(page.locator('#talk-editor-modal')).toHaveCount(0);
+
+    const row = page.locator('.talk-tag-out[data-role="created"]').filter({ hasText: /buy\?sell/i });
+    await expect(row).toBeVisible();
   });
 
   test('lists all 4 templates + start-from-scratch, and each pre-fills the editor correctly', async () => {
@@ -118,10 +134,10 @@ test.describe('Talk template picker', () => {
     await expect(page.locator('#talk-send-to-chatroom')).not.toBeChecked();
     await expect(page.locator('#talk-title')).toHaveValue('Buy / Sell');
     await expect(page.locator('#talk-type')).toHaveValue('route');
-    await expect(page.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('buy');
+    await expect(page.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('sell');
     await expect(page.locator('.route-question-reciprocal-tag[data-qid="q_0"]')).toBeChecked();
-    await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]')).toHaveValue('sell');
-    // "sell" fans out across every item for sale (parallel, not chained) — iPhone (q_1) and
+    await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]')).toHaveValue('buy');
+    // The buyer’s answer fans out across every item for sale (parallel, not chained) — iPhone (q_1) and
     // iPad (q_5) are independent siblings, each its own Simple tag (self-match); adding a 3rd
     // item is just another "+Parallel Q" on this same answer.
     await expect(page.locator('.route-question-text[data-qid="q_1"]')).toHaveValue('iPhone');
@@ -149,9 +165,9 @@ test.describe('Talk template picker', () => {
     await page.click('[data-testid="talk-template-taxi"]');
     await page.waitForSelector('#talk-editor-modal');
     await expect(page.locator('#talk-title')).toHaveValue('Taxi Ride');
-    await expect(page.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('passenger');
+    await expect(page.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('driver');
     await expect(page.locator('.route-question-reciprocal-tag[data-qid="q_0"]')).toBeChecked();
-    await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]')).toHaveValue('driver');
+    await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]')).toHaveValue('passenger');
     await expect(page.locator('.route-question-text[data-qid="q_1"]')).toHaveValue('What type of ride?');
     await expect(page.locator('.route-answer-text[data-qid="q_1"][data-aid="q_1_a0"]')).toHaveValue('Standard');
     await expect(page.locator('.route-question-text[data-qid="q_2"]')).toHaveValue('Are you available right now?');
@@ -163,9 +179,9 @@ test.describe('Talk template picker', () => {
     await page.click('[data-testid="talk-template-job"]');
     await page.waitForSelector('#talk-editor-modal');
     await expect(page.locator('#talk-title')).toHaveValue('Job Seeker / Hiring');
-    await expect(page.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('job seeker');
+    await expect(page.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('hiring');
     await expect(page.locator('.route-question-reciprocal-tag[data-qid="q_0"]')).toBeChecked();
-    await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]')).toHaveValue('hiring');
+    await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]')).toHaveValue('job seeker');
     await expect(page.locator('.route-question-text[data-qid="q_1"]')).toHaveValue('What role are you interested in?');
     await page.locator('#cancel-talk-btn').click();
     await page.waitForSelector('#talk-editor-modal', { state: 'detached' });
@@ -190,18 +206,18 @@ test.describe('Talk template picker', () => {
     // followed by a trivial confirmation leaf (needed for the responder-tag veto to have
     // something to run against — a bare Pair-tag leaf has nothing after it for the existing
     // mid-tree veto mechanism to gate, see talk-templates.ts's own doc comment).
-    await expect(page.locator('.route-question-text[data-qid="q_1"]')).toHaveValue('');
+    await expect(page.locator('.route-question-text[data-qid="q_1"]')).toHaveValue('men');
     await expect(page.locator('.route-question-reciprocal-tag[data-qid="q_1"]')).toBeChecked();
-    await expect(page.locator('.route-answer-text[data-qid="q_1"][data-aid="a_1_match"]')).toHaveValue('men');
+    await expect(page.locator('.route-answer-text[data-qid="q_1"][data-aid="a_1_match"]')).toHaveValue('');
     await expect(page.locator('.route-question-text[data-qid="q_1c"]')).toHaveValue('Confirm: interested in men');
     await expect(page.locator('.route-answer-text[data-qid="q_1c"][data-aid="a_1c_match"]')).toHaveValue('Yes');
-    await expect(page.locator('.route-question-text[data-qid="q_2"]')).toHaveValue('');
+    await expect(page.locator('.route-question-text[data-qid="q_2"]')).toHaveValue('women');
     await expect(page.locator('.route-question-reciprocal-tag[data-qid="q_2"]')).toBeChecked();
-    await expect(page.locator('.route-answer-text[data-qid="q_2"][data-aid="a_2_match"]')).toHaveValue('women');
+    await expect(page.locator('.route-answer-text[data-qid="q_2"][data-aid="a_2_match"]')).toHaveValue('');
     await expect(page.locator('.route-question-text[data-qid="q_2c"]')).toHaveValue('Confirm: interested in women');
-    await expect(page.locator('.route-question-text[data-qid="q_3"]')).toHaveValue('');
+    await expect(page.locator('.route-question-text[data-qid="q_3"]')).toHaveValue('non-binary people');
     await expect(page.locator('.route-question-reciprocal-tag[data-qid="q_3"]')).toBeChecked();
-    await expect(page.locator('.route-answer-text[data-qid="q_3"][data-aid="a_3_match"]')).toHaveValue('non-binary people');
+    await expect(page.locator('.route-answer-text[data-qid="q_3"][data-aid="a_3_match"]')).toHaveValue('');
     await expect(page.locator('.route-question-text[data-qid="q_3c"]')).toHaveValue('Confirm: interested in non-binary people');
     await page.locator('#cancel-talk-btn').click();
     await page.waitForSelector('#talk-editor-modal', { state: 'detached' });

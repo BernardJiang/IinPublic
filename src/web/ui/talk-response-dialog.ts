@@ -1,6 +1,8 @@
 import { remainingPathLength } from '../../shared/talk-path-length';
 import { immediateParentQAPairs, type QAPair } from '../../shared/flattened-answer-keys';
 import { checkIfMatch, getRouteRootChildQuestionIds } from '../../shared/talk-engine';
+import { hasRetiredPairTags, pairTagRoles } from '../../shared/pair-tags';
+import { pairTagLabel } from './ui-formatters';
 import type { UiTranslationKey } from './ui-translations';
 import { settingsStorage } from '../services/core-storage';
 
@@ -285,6 +287,10 @@ function scrollToTargetQuestion(modal: HTMLElement, options: TalkResponseDialogO
 export function showTalkResponseDialog(options: TalkResponseDialogOptions): void {
   const { talk } = options;
   const text = (key: UiTranslationKey, fallback: string): string => options.text?.(key) || fallback;
+  if (hasRetiredPairTags(talk)) {
+    options.showNotification(text('talksCouldNotOpen', 'Could not open talk'), 'error');
+    return;
+  }
   const skipAutoAnswer = options.skipAutoAnswer === true;
   const isTalkSuperseded = options.isTalkSuperseded ?? false;
   const senderName = options.senderName ?? '';
@@ -314,12 +320,13 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
     }
     const matchAnswer = q.answers.find((a: any) => a.isMatch);
     const ignoreAnswer = q.answers.find((a: any) => a.isIgnore);
+    const matchText = pairTagRoles(q)?.counterpartTag ?? matchAnswer?.text;
     const savedTagPreference = options.resolveAnswerPreferenceForTalkQuestion(talk, 0, [], q, talk.id);
     const isSavedMatch =
       !!savedTagPreference &&
       !!matchAnswer &&
       (savedTagPreference.answerId === matchAnswer.id ||
-        savedTagPreference.answerText?.toLowerCase() === (matchAnswer.text || '').toLowerCase());
+        savedTagPreference.answerText?.toLowerCase() === (matchText || '').toLowerCase());
 
     modal.innerHTML = `
       <div class="modal-content" style="max-width: 600px;">
@@ -329,7 +336,7 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
         </div>
         <div style="padding: 20px;">
           <div class="response-question-row" style="margin-bottom: 20px;">
-            <div class="response-question-text">${options.escapeHtml(q.text)}</div>
+            <div class="response-question-text">${options.escapeHtml(pairTagLabel(q) ?? q.text)}</div>
             ${canIgnore ? `<button type="button" class="response-ignore-action" data-testid="receiver-ignore-btn">${text('responseIgnore', 'Ignore')}</button>` : ''}
           </div>
           <label class="tag-checkbox-label" style="display: flex; align-items: center; gap: 12px; cursor: pointer; font-size: 1.1em;">
@@ -370,10 +377,11 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
         options.completeTalk(talk, [], 'mismatch');
       } else {
         const answerMode = 'auto';
+        const answerText = checked ? matchText || 'Match.' : answer.text || 'Ignore.';
         const selected: ResponseDraft['answers'][number] = {
           questionId: q.id,
           answerId: answer.id,
-          answerText: answer.text || (checked ? 'Match.' : 'Ignore.'),
+          answerText,
           // The existing tag checkbox records an Auto preference; carry that explicit mode
           // into completion so the background template follows the same choice.
           mode: answerMode,
@@ -384,7 +392,7 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
           talk.id,
           q,
           answer.id,
-          answer.text || (checked ? 'Match.' : 'Ignore.'),
+          answerText,
           answers,
           answerMode,
         );
@@ -833,6 +841,9 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
     // restricts its options to Ignore/Noticed only, no "go to next question"), so submitting
     // it always ends in a match or a mismatch/ignore, never advances to another question.
     const isMultiSelect = currentQuestion.answerSelectionMode === 'multiple';
+    const pairRoles = pairTagRoles(currentQuestion);
+    const choiceText = (answer: { text: string; isIgnore?: boolean }): string =>
+      (!answer.isIgnore && pairRoles?.counterpartTag) || answer.text;
     const previouslyCheckedIds = new Set(previousChoiceFromSession?.answerIds || []);
 
     modal.innerHTML = `
@@ -850,7 +861,7 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
         <div style="padding: 20px;">
           ${stepIndicator}
           <div class="response-question-row" style="margin-bottom: 16px;">
-            <div class="response-question-text">${options.escapeHtml(currentQuestion.text)}</div>
+            <div class="response-question-text">${options.escapeHtml(pairTagLabel(currentQuestion) ?? currentQuestion.text)}</div>
             ${canIgnore ? `<button type="button" class="response-ignore-action" data-testid="receiver-ignore-btn"
               data-answer-id="ignore" data-answer-text="ignore" data-mode="manual"
               data-is-terminal="false" data-is-ignore="true" data-is-match="false"
@@ -864,11 +875,11 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
               <label class="answer-checkbox-row" style="display:flex;align-items:center;gap:10px;padding:8px 0;">
                 <input type="checkbox" class="answer-checkbox" data-testid="answer-checkbox"
                   data-answer-id="${answer.id}"
-                  data-answer-text="${options.escapeHtml(answer.text)}"
+                  data-answer-text="${options.escapeHtml(choiceText(answer))}"
                   data-is-ignore="${answer.isIgnore || false}"
                   data-is-match="${answer.isMatch || false}"
                   ${previouslyCheckedIds.has(answer.id) ? 'checked' : ''}>
-                <span>${options.escapeHtml(answer.text)}</span>
+                <span>${options.escapeHtml(choiceText(answer))}</span>
               </label>
             `,
               )
@@ -885,10 +896,10 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
                 const prevMode = previousChoice?.answerId === answer.id ? (previousChoice?.mode ?? 'manual') : '';
                 return `
               <div class="answer-grid-row">
-                <span class="answer-grid-label">${options.escapeHtml(answer.text)}</span>
+                <span class="answer-grid-label">${options.escapeHtml(choiceText(answer))}</span>
                 <label class="answer-grid-cell"><input type="radio" name="${choiceRadioName}" value="${answer.id}_auto" class="choice-radio"
                   data-answer-id="${answer.id}"
-                  data-answer-text="${options.escapeHtml(answer.text)}"
+                  data-answer-text="${options.escapeHtml(choiceText(answer))}"
                   data-mode="${autoAnswerMode}"
                   data-is-terminal="${answer.isTerminal || false}"
                   data-is-ignore="${answer.isIgnore || false}"
@@ -897,7 +908,7 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
                   ${prevMode !== '' && prevMode !== 'manual' ? 'checked' : ''}></label>
                 <label class="answer-grid-cell"><input type="radio" name="${choiceRadioName}" value="${answer.id}_manual" class="choice-radio"
                   data-answer-id="${answer.id}"
-                  data-answer-text="${options.escapeHtml(answer.text)}"
+                  data-answer-text="${options.escapeHtml(choiceText(answer))}"
                   data-mode="manual"
                   data-is-terminal="${answer.isTerminal || false}"
                   data-is-ignore="${answer.isIgnore || false}"

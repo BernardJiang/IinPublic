@@ -56,7 +56,7 @@ describe('starter Talks', () => {
     // Dating stays an adult Talk; the deals pair "buy" with "sell".
     expect(starterTalkDrafts('en').find((talk) => talk.title === 'Dating').isAdult).toBe(true);
     const roots = starterTalkDrafts('en').filter((talk) => /dining table|bike/.test(talk.title)).map((talk) => talk.questions[0]);
-    expect(roots.map((root: any) => [root.text, root.answers[0].text])).toEqual([['buy', 'sell'], ['sell', 'buy']]);
+    expect(roots.map((root: any) => [root.text, root.answers[0].text])).toEqual([['sell', 'buy'], ['buy', 'sell']]);
   });
 
   it('are made once per new identity, never for an established one, never in the E2E harness', () => {

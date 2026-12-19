@@ -301,10 +301,10 @@ describe('TalkValidator', () => {
         questions: [
           {
             id: 'q_0',
-            text: 'sell',
-            reciprocalTagContext: true,
+            text: 'buy',
+            pairTag: true,
             answers: [
-              { id: 'a_0_match', text: 'buy', isMatch: true, isTerminal: true },
+              { id: 'a_0_match', text: 'sell', isMatch: true, isTerminal: true },
               { id: 'a_0_ignore', text: 'Ignore.', isIgnore: true, isTerminal: true },
             ],
           },
@@ -799,7 +799,7 @@ describe('checkIfMatch — Answer.nextQuestionIds fan-out (any-node generalizati
 
 describe('checkIfMatch — Pair-tag branch as a fan-out leaf (docs/TODO.md §DD follow-up, dating multi-value preference)', () => {
   // Mirrors the reshaped Dating template's shape: a root fans out (threshold 1 — OR semantics,
-  // any ONE accepted gender is enough) into 3 independent single-answer reciprocalTagContext
+  // any ONE accepted gender is enough) into 3 independent single-answer pairTag
   // ("Pair tag") leaves, one per accepted gender. Each leaf's own answer-selection auto-proceeds
   // unconditionally in the real app (answer-preference-resolution.ts's `reciprocalOnlyAnswer`
   // shortcut) regardless of the responder's actual tag — so all 3 always arrive here already
@@ -826,22 +826,22 @@ describe('checkIfMatch — Pair-tag branch as a fan-out leaf (docs/TODO.md §DD 
         id: 'q_male',
         text: 'male',
         contextPath: [{ questionId: 'q_root', answerId: 'a_root' }],
-        reciprocalTagContext: true,
+        pairTag: true,
         answers: [{ id: 'a_male', text: 'male', isMatch: true, isTerminal: true }],
       },
       {
         id: 'q_female',
-        text: 'male',
+        text: 'female',
         contextPath: [{ questionId: 'q_root', answerId: 'a_root' }],
-        reciprocalTagContext: true,
-        answers: [{ id: 'a_female', text: 'female', isMatch: true, isTerminal: true }],
+        pairTag: true,
+        answers: [{ id: 'a_female', text: 'male', isMatch: true, isTerminal: true }],
       },
       {
         id: 'q_nonbinary',
-        text: 'male',
+        text: 'non-binary',
         contextPath: [{ questionId: 'q_root', answerId: 'a_root' }],
-        reciprocalTagContext: true,
-        answers: [{ id: 'a_nonbinary', text: 'non-binary', isMatch: true, isTerminal: true }],
+        pairTag: true,
+        answers: [{ id: 'a_nonbinary', text: 'male', isMatch: true, isTerminal: true }],
       },
     ],
     createdAt: new Date(),
@@ -1026,7 +1026,7 @@ describe('checkIfMatch / checkIfIgnore — multi-value ("pick any that apply") q
 });
 
 
-describe('TalkValidator — Question.tagKind / reciprocalTagContext shape rules (docs/TODO.md §LL follow-up)', () => {
+describe('TalkValidator — Question.tagKind / pairTag shape rules (docs/TODO.md §LL follow-up)', () => {
   const flowTalkWithQ0 = (q0: any): Talk =>
     ({
       id: 't1',
@@ -1085,11 +1085,11 @@ describe('TalkValidator — Question.tagKind / reciprocalTagContext shape rules 
     expect(() => TalkValidator.validateTalk(talk)).toThrow();
   });
 
-  it('rejects a reciprocalTagContext question with more than one non-ignore answer (previously unenforced)', () => {
+  it('rejects a pairTag question with more than one non-ignore answer (previously unenforced)', () => {
     const talk = flowTalkWithQ0({
       id: 'q_0',
       text: 'sell',
-      reciprocalTagContext: true,
+      pairTag: true,
       answers: [
         { id: 'a_0_a', text: 'buy', nextQuestionId: 'q_1' },
         { id: 'a_0_b', text: 'trade', isTerminal: true },
@@ -1099,12 +1099,12 @@ describe('TalkValidator — Question.tagKind / reciprocalTagContext shape rules 
     expect(() => TalkValidator.validateTalk(talk)).toThrow();
   });
 
-  it('rejects a question that is both tagKind: "simple" and reciprocalTagContext at once', () => {
+  it('rejects a question that is both tagKind: "simple" and pairTag at once', () => {
     const talk = flowTalkWithQ0({
       id: 'q_0',
       text: 'iPhone',
       tagKind: 'simple',
-      reciprocalTagContext: true,
+      pairTag: true,
       answers: [
         { id: 'a_0_match', text: 'iPhone', nextQuestionId: 'q_1' },
         { id: 'a_0_ignore', text: 'Ignore.', isIgnore: true, isTerminal: true },
@@ -1113,20 +1113,20 @@ describe('TalkValidator — Question.tagKind / reciprocalTagContext shape rules 
     expect(() => TalkValidator.validateTalk(talk)).toThrow();
   });
 
-  it('accepts a reciprocalTagContext question whose one answer diverges (the whole point of a Pair tag)', () => {
+  it('accepts a pairTag question whose one answer diverges (the whole point of a Pair tag)', () => {
     const talk = flowTalkWithQ0({
       id: 'q_0',
-      text: 'sell',
-      reciprocalTagContext: true,
+      text: 'buy',
+      pairTag: true,
       answers: [
-        { id: 'a_0_match', text: 'buy', nextQuestionId: 'q_1' },
+        { id: 'a_0_match', text: 'sell', nextQuestionId: 'q_1' },
         { id: 'a_0_ignore', text: 'Ignore.', isIgnore: true, isTerminal: true },
       ],
     });
     expect(() => TalkValidator.validateTalk(talk)).not.toThrow();
   });
 
-  it('applies the same simple-tag/reciprocalTagContext shape rules to route questions (own inline checks, not validateQuestion)', () => {
+  it('applies the same simple-tag/pairTag shape rules to route questions (own inline checks, not validateQuestion)', () => {
     const routeTalk: Talk = {
       id: 'r1',
       title: 'Route',
@@ -1148,8 +1148,8 @@ describe('TalkValidator — Question.tagKind / reciprocalTagContext shape rules 
   });
 });
 
-describe('checkIfMatch — ancestor-aware reciprocalTagContext (Pair-tag) veto (docs/TODO.md §LL follow-up — the sole tag/preference veto mechanism, usable at any node)', () => {
-  it('a mid-tree reciprocalTagContext ancestor gates a match on a flow talk\'s later question', () => {
+describe('checkIfMatch — ancestor-aware pairTag (Pair-tag) veto (docs/TODO.md §LL follow-up — the sole tag/preference veto mechanism, usable at any node)', () => {
+  it('a mid-tree pairTag ancestor gates a match on a flow talk\'s later question', () => {
     const talk: Talk = {
       id: 't1',
       title: 'Sell iPhone',
@@ -1157,10 +1157,10 @@ describe('checkIfMatch — ancestor-aware reciprocalTagContext (Pair-tag) veto (
       questions: [
         {
           id: 'q_0',
-          text: 'sell',
-          reciprocalTagContext: true,
+          text: 'buy',
+          pairTag: true,
           answers: [
-            { id: 'a_0_buy', text: 'buy', nextQuestionId: 'q_1' },
+            { id: 'a_0_buy', text: 'sell', nextQuestionId: 'q_1' },
             { id: 'a_0_ignore', text: 'Ignore.', isIgnore: true },
           ],
         },
@@ -1192,10 +1192,10 @@ describe('checkIfMatch — ancestor-aware reciprocalTagContext (Pair-tag) veto (
       questions: [
         {
           id: 'q_root',
-          text: 'sell',
+          text: 'buy',
           contextPath: [],
-          reciprocalTagContext: true,
-          answers: [{ id: 'a_root_buy', text: 'buy', nextQuestionId: 'q_model' }],
+          pairTag: true,
+          answers: [{ id: 'a_root_buy', text: 'sell', nextQuestionId: 'q_model' }],
         },
         {
           id: 'q_model',

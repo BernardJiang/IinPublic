@@ -119,7 +119,7 @@ export function typedPreferenceQuestionContext(
   return (question.contextPath || [])
     .map((step) => {
       const parent = questions.find((candidate: any) => String(candidate?.id || '') === String(step.questionId || ''));
-      if (parent?.reciprocalTagContext) return '';
+      if (parent?.pairTag) return '';
       const answer = Array.isArray(parent?.answers)
         ? parent.answers.find((candidate: any) => String(candidate?.id || '') === String(step.answerId || ''))
         : undefined;

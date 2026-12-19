@@ -213,9 +213,10 @@ export function hashIdentityPayload(payload: string): string {
 export type TalkIdentityPayload = {
   type: string;
   language?: string;
-  questions: Array<{ text: string; answers: string[] }>;
+  questions: Array<{ text: string; answers: string[]; pairTag?: true }>;
   /** Tag talks use their normalized atom(s), never their display title or generated controls. */
   tags?: string[];
+  pairTag?: true;
   authorId?: string;
   createdAt?: string;
   location?: { latitude: number; longitude: number };
@@ -238,6 +239,7 @@ export function buildIdentityPayloadFromTalk(
   const questions = rawQuestions
     .map((q: any) => ({
       text: exactText(q?.text),
+      ...(q?.pairTag === true ? { pairTag: true as const } : {}),
       answers: (Array.isArray(q?.answers) ? q.answers : [])
         .map((a: any) => exactText(a?.text))
         .sort(),
@@ -253,14 +255,14 @@ export function buildIdentityPayloadFromTalk(
       .filter((answer: any) => !answer?.isIgnore)
       .map((answer: any) => exactText(answer?.text))
       .filter(Boolean);
-    const isPairTag = question?.reciprocalTagContext === true;
+    const isPairTag = question?.pairTag === true;
     const isSimpleTag = question?.tagKind === 'simple' || answers.some((answer: any) => answer?.isIgnore);
     const tags = isPairTag
       ? [questionTag, ...realAnswerTags]
       : isSimpleTag || realAnswerTags.length === 0
         ? [questionTag]
         : [...realAnswerTags].sort();
-    payload = { type, questions: [], tags: tags.filter(Boolean) };
+    payload = { type, questions: [], tags: tags.filter(Boolean), ...(isPairTag ? { pairTag: true } : {}) };
   } else {
     payload = { type, language, questions };
   }

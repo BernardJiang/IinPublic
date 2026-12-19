@@ -1,7 +1,7 @@
 /** OPEN-91 P4: what a mutually confirmed deal closes. */
 import { planDealFinalization, type DealFinalizationInput } from '../../core/deal-finalization';
 
-const deal = { questions: [{ reciprocalTagContext: true }] };
+const deal = { questions: [{ pairTag: true }] };
 const plain = { questions: [{}] };
 function input(overrides: Partial<DealFinalizationInput> = {}): DealFinalizationInput {
   return {
@@ -14,7 +14,7 @@ function input(overrides: Partial<DealFinalizationInput> = {}): DealFinalization
       theirs: { role: 'answered', fullTalk: deal },
     },
     needKeys: { c1: 'need-ride', c2: 'need-ride', c3: 'need-bike' },
-    isDealEligible: (talk) => ((talk as typeof deal)?.questions ?? []).some((q) => q?.reciprocalTagContext === true),
+    isDealEligible: (talk) => ((talk as typeof deal)?.questions ?? []).some((q) => q?.pairTag === true),
     ...overrides,
   };
 }

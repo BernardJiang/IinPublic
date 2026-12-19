@@ -1,5 +1,5 @@
 /**
- * `reciprocalTagContext` per-question checkbox — docs/TODO.md §LL follow-up (owner,
+ * `pairTag` per-question checkbox — docs/TODO.md §LL follow-up (owner,
  * 2026-08-20).
  *
  * §LL (committed `55389658`) removed `selfTag`/`preferenceSet` from `type: 'tag'` talks
@@ -11,7 +11,7 @@
  * "buy" declaration and Eve's "sell" declaration are each just an ordinary FIRST question in a
  * 2-question flow talk, not talk-level metadata.
  *
- * `createFlowOrSurveyTalkViaEditor`'s `UiTalkQuestionSpec.reciprocalTagContext` (talk-demo-ui.ts)
+ * `createFlowOrSurveyTalkViaEditor`'s `UiTalkQuestionSpec.pairTag` (talk-demo-ui.ts)
  * checks the new `.question-reciprocal-tag` checkbox and — new in this same change — removes the
  * question's default 2nd answer so it ends up with exactly 1, the condition the matching engine
  * requires (`findReciprocalTagAncestor`, ui-manager.ts).
@@ -44,10 +44,10 @@ const RUN_ID = 900100;
 function buySellQuestions(opts: { selfWord: 'buy' | 'sell'; counterpartWord: 'buy' | 'sell' }): UiTalkQuestionSpec[] {
   return [
     {
-      text: opts.selfWord,
-      reciprocalTagContext: true,
+      text: opts.counterpartWord,
+      pairTag: true,
       answers: [
-        { text: opts.counterpartWord, outcome: 'next', self: true },
+        { text: opts.selfWord, outcome: 'next', self: true },
         { text: 'Not interested', outcome: 'ignore' },
       ],
     },
@@ -83,7 +83,7 @@ async function hasConversationWith(page: Page, otherUserId: string): Promise<boo
   }, otherUserId);
 }
 
-test.describe('Non-root reciprocalTagContext question auto-matches buy/sell strangers (§LL follow-up)', () => {
+test.describe('Non-root pairTag question auto-matches buy/sell strangers (§LL follow-up)', () => {
   let browserAdam: Browser;
   let browserEve: Browser;
   let contextAdam: BrowserContext;
@@ -110,7 +110,7 @@ test.describe('Non-root reciprocalTagContext question auto-matches buy/sell stra
     await clearGunForStage2Spec();
   });
 
-  test("Adam's \"buy\" talk and Eve's \"sell\" talk match with zero manual clicking, via a non-root reciprocalTagContext question", async () => {
+  test("Adam's \"buy\" talk and Eve's \"sell\" talk match with zero manual clicking, via a non-root pairTag question", async () => {
     test.setTimeout(180_000);
 
     const adam = await bootstrapUser(browserAdam, 'Adam', 'Adam Reciprocal');

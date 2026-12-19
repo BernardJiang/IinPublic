@@ -114,8 +114,8 @@ describe('the graph chatbot does what the answer engine did', () => {
     const deal = (title: string, myTag: string, theirTag: string, priceRange: { min: number; max: number }) => ({
       title, type: 'flow', language: 'en', isAdult: false,
       questions: [
-        { id: 'q_0', text: myTag, reciprocalTagContext: true, answers: [
-          { id: 'a_0_0', text: theirTag, nextQuestionId: 'q_1' },
+        { id: 'q_0', text: theirTag, pairTag: true, answers: [
+          { id: 'a_0_0', text: myTag, nextQuestionId: 'q_1' },
           { id: 'a_0_1', text: 'Ignore', isIgnore: true, isTerminal: true },
         ] },
         { id: 'q_1', text: 'Price range', builtIn: { kind: 'priceRange', priceRange }, answers: [
@@ -172,8 +172,8 @@ describe('the graph chatbot does what the answer engine did', () => {
     const deal = (myTag: string, theirTag: string) => ({
       title: 'Phone', type: 'flow', language: 'en', isAdult: false,
       questions: [
-        { id: 'q_0', text: myTag, reciprocalTagContext: true, answers: [
-          { id: 'a_0_0', text: theirTag, nextQuestionId: 'q_1' },
+        { id: 'q_0', text: theirTag, pairTag: true, answers: [
+          { id: 'a_0_0', text: myTag, nextQuestionId: 'q_1' },
           { id: 'a_0_1', text: 'Ignore', isIgnore: true, isTerminal: true },
         ] },
         { id: 'q_1', text: 'Storage?', answers: [
@@ -202,8 +202,8 @@ describe('the graph chatbot does what the answer engine did', () => {
     const g = graph();
     // The template's confirm text names the branch's gender; editing a branch changes its tags only.
     const branch = (id: string, myGender: string, accepted: string, confirm: string) => [
-      { id, text: myGender, reciprocalTagContext: true, contextPath: [{ questionId: 'q_0', answerId: 'q_0_compatible' }],
-        answers: [{ id: `${id}_a`, text: accepted, nextQuestionId: `${id}c` }] },
+      { id, text: accepted, pairTag: true, contextPath: [{ questionId: 'q_0', answerId: 'q_0_compatible' }],
+        answers: [{ id: `${id}_a`, text: myGender, nextQuestionId: `${id}c` }] },
       { id: `${id}c`, text: `Confirm: interested in ${confirm}?`, contextPath: [{ questionId: 'q_0', answerId: 'q_0_compatible' }, { questionId: id, answerId: `${id}_a` }],
         answers: [{ id: `${id}c_yes`, text: 'Yes', isMatch: true, isTerminal: true }] },
     ];

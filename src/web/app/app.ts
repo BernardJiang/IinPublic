@@ -6933,10 +6933,10 @@ export class IinPublicApp {
    * qualifying Pair-tag ancestor.
    */
   private async resolveResponderSelfTagForAnswers(talkData: any, answers: any[]): Promise<string | undefined> {
-    // My side only matters against a Pair-tag question (`reciprocalTagContext`, checkIfMatch): a
+    // My side only matters against a Pair-tag question (`pairTag`, checkIfMatch): a
     // Talk without one skips the lookup, which walks every Talk of mine (every starter-tag answer
     // asked it, ~1500 storage reads a minute on a phone, 2026-11-21).
-    if (!Array.isArray(talkData?.questions) || !talkData.questions.some((q: any) => q?.reciprocalTagContext)) return undefined;
+    if (!Array.isArray(talkData?.questions) || !talkData.questions.some((q: any) => q?.pairTag)) return undefined;
     const lastAnswer = answers?.[answers.length - 1];
     const question = talkData?.questions?.find((q: any) => q.id === lastAnswer?.questionId);
     if (!question?.text) return undefined;

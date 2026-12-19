@@ -205,7 +205,7 @@ export class UnattendedTalks {
   }
 
   private async selfTag(talkData: any, answers: any[]): Promise<string | undefined> {
-    if (!Array.isArray(talkData?.questions) || !talkData.questions.some((q: any) => q?.reciprocalTagContext)) return undefined;
+    if (!Array.isArray(talkData?.questions) || !talkData.questions.some((q: any) => q?.pairTag)) return undefined;
     const last = answers?.[answers.length - 1];
     const question = talkData.questions.find((q: any) => q.id === last?.questionId);
     if (!question?.text) return undefined;

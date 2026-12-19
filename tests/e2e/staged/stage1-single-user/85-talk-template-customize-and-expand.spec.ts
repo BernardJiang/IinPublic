@@ -70,9 +70,9 @@ test.describe('Talk template picker — more use cases + customize/expand', () =
     await page.waitForSelector('#talk-editor-modal');
     await expect(page.locator('#talk-title')).toHaveValue('Roommate Search');
     await expect(page.locator('#talk-type')).toHaveValue('route');
-    await expect(page.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('need a roommate');
+    await expect(page.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('have a room');
     await expect(page.locator('.route-question-reciprocal-tag[data-qid="q_0"]')).toBeChecked();
-    await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]')).toHaveValue('have a room');
+    await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]')).toHaveValue('need a roommate');
     await expect(page.locator('.route-question-text[data-qid="q_1"]')).toHaveValue("What's your monthly budget?");
     await expect(page.locator('.route-answer-text[data-qid="q_1"][data-aid="q_1_a0"]')).toHaveValue('Under $800');
     await page.locator('#cancel-talk-btn').click();
@@ -83,8 +83,8 @@ test.describe('Talk template picker — more use cases + customize/expand', () =
     await page.click('[data-testid="talk-template-lostFound"]');
     await page.waitForSelector('#talk-editor-modal');
     await expect(page.locator('#talk-title')).toHaveValue('Lost & Found');
-    await expect(page.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('lost something');
-    await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]')).toHaveValue('found something');
+    await expect(page.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('found something');
+    await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]')).toHaveValue('lost something');
     await expect(page.locator('.route-question-text[data-qid="q_1"]')).toHaveValue('What did you lose?');
     await page.locator('#cancel-talk-btn').click();
     await page.waitForSelector('#talk-editor-modal', { state: 'detached' });
@@ -94,8 +94,8 @@ test.describe('Talk template picker — more use cases + customize/expand', () =
     await page.click('[data-testid="talk-template-petSitting"]');
     await page.waitForSelector('#talk-editor-modal');
     await expect(page.locator('#talk-title')).toHaveValue('Pet Sitting');
-    await expect(page.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('need a pet sitter');
-    await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]')).toHaveValue('offering pet sitting');
+    await expect(page.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('offering pet sitting');
+    await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]')).toHaveValue('need a pet sitter');
     await expect(page.locator('.route-question-text[data-qid="q_1"]')).toHaveValue('What kind of pet?');
     await page.locator('#cancel-talk-btn').click();
     await page.waitForSelector('#talk-editor-modal', { state: 'detached' });
@@ -105,8 +105,8 @@ test.describe('Talk template picker — more use cases + customize/expand', () =
     await page.click('[data-testid="talk-template-tutor"]');
     await page.waitForSelector('#talk-editor-modal');
     await expect(page.locator('#talk-title')).toHaveValue('Study Buddy / Tutoring');
-    await expect(page.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('need a tutor');
-    await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]')).toHaveValue('offering tutoring');
+    await expect(page.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('offering tutoring');
+    await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]')).toHaveValue('need a tutor');
     await expect(page.locator('.route-question-text[data-qid="q_1"]')).toHaveValue('What subject?');
     await page.locator('#cancel-talk-btn').click();
     await page.waitForSelector('#talk-editor-modal', { state: 'detached' });
@@ -124,10 +124,10 @@ test.describe('Talk template picker — more use cases + customize/expand', () =
     await page.waitForSelector('#talk-editor-modal');
 
     // Customize both sides of the template's pre-filled wording — a template is a starting
-    // point, not a locked form. The root's own tag word (narrows the audience) and its
-    // counterpart word (the wording the other side must have offered).
-    await page.locator('.route-question-text[data-qid="q_0"]').fill('need a roommate near campus');
-    await page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]').fill('have a furnished room near campus');
+    // point, not a locked form. The question for the other person and the author's
+    // own role.
+    await page.locator('.route-question-text[data-qid="q_0"]').fill('have a furnished room near campus');
+    await page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]').fill('need a roommate near campus');
 
     // Customize the budget branch's own wording (q_1's first branch answer).
     await page.locator('.route-answer-text[data-qid="q_1"][data-aid="q_1_a0"]').fill('Under $800, negotiable');
@@ -161,10 +161,10 @@ test.describe('Talk template picker — more use cases + customize/expand', () =
     expect(talkData.questions).toHaveLength(6);
 
     const savedQ0 = talkData.questions.find((q: any) => q.id === 'q_0');
-    expect(savedQ0.text).toBe('need a roommate near campus');
-    expect(savedQ0.reciprocalTagContext).toBe(true);
+    expect(savedQ0.text).toBe('have a furnished room near campus');
+    expect(savedQ0.pairTag).toBe(true);
     const savedQ0Answer = savedQ0.answers.find((a: any) => a.id === 'q_0_a0');
-    expect(savedQ0Answer.text).toBe('have a furnished room near campus');
+    expect(savedQ0Answer.text).toBe('need a roommate near campus');
     expect(savedQ0Answer.nextQuestionId).toBe('q_1');
 
     const savedQ1 = talkData.questions.find((q: any) => q.id === 'q_1');

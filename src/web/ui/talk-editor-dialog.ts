@@ -12,9 +12,10 @@ import {
 } from './answer-preferences-storage';
 import { mountTalkPreviewPanel, type TalkPreviewCollectors } from './talk-editor-preview';
 import { renderMediaTile } from './attachment-metadata';
+import { pairTagRoles } from '../../shared/pair-tags';
 
 // docs/TODO.md §LL: shared auto-fill/lock/preview behavior for a `type: 'tag'` talk's tag-word
-// input (`#talk-title`) and its accepted-answer counterpart (`#talk-answer`). Typing into the
+// question (`#talk-title`) and the author's role (`#talk-answer`). Typing into the
 // source keeps auto-driving the answer field with the seeded opposite tag (buy → sell, live)
 // until the author gives the answer field a value of their own — either by typing into it
 // directly, or by opening the editor on an existing Pair-tag talk. With no known opposite, the
@@ -27,7 +28,7 @@ function wireTagAnswerAutoFill(config: {
   registry: TagOppositePairRegistryState;
   initiallyLocked: boolean;
   selfMatchPreviewText: (tag: string) => string;
-  oppositePreviewText: (answer: string) => string;
+  oppositePreviewText: (question: string, answer: string) => string;
   /** docs/TODO.md §BB — fired when the author finishes typing (blurs) a genuinely divergent
    *  answer they typed themselves (an opposite pair, not a self-match), so the caller can
    *  persist it for future autofill. Never fired for a self-match — that's already the
@@ -46,7 +47,7 @@ function wireTagAnswerAutoFill(config: {
     const answerValue = config.answerInput?.value.trim() || sourceValue;
     config.previewEl.textContent = answerValue === sourceValue
       ? config.selfMatchPreviewText(sourceValue)
-      : config.oppositePreviewText(answerValue);
+      : config.oppositePreviewText(sourceValue, answerValue);
   };
 
   const onSourceInput = (): void => {
@@ -114,10 +115,11 @@ type TalkEditorDialogOptions = {
 
 export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
   const { existingTalk } = options;
+  const existingPair = existingTalk?.type === 'tag' ? pairTagRoles(existingTalk.questions?.[0]) : undefined;
   const text = (key: UiTranslationKey, fallback: string): string => options.text?.(key) || fallback;
   const format = (key: UiTranslationKey, fallback: string, values: Record<string, string | number>): string =>
     Object.entries(values).reduce(
-      (label, [placeholder, value]) => label.replace(`{${placeholder}}`, String(value)),
+      (label, [placeholder, value]) => label.replaceAll(`{${placeholder}}`, () => String(value)),
       text(key, fallback),
     );
   const modal = document.createElement('div');
@@ -196,8 +198,8 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
           </fieldset>
 
           <div class="form-group">
-            <label class="form-label">${text('editorTalkTitle', 'Talk Title')}</label>
-            <input type="text" class="form-input" id="talk-title" placeholder="${text('editorTitlePlaceholder', 'e.g., Coffee Meetup, Quick Survey')}" required value="${existingTalk ? options.escapeHtml(existingTalk.title) : ''}">
+            <label class="form-label" for="talk-title">${text('editorTalkTitle', 'Talk Title')}</label>
+            <input type="text" class="form-input" id="talk-title" placeholder="${text('editorTitlePlaceholder', 'e.g., Coffee Meetup, Quick Survey')}" required value="${options.escapeHtml(existingPair?.counterpartTag ?? existingTalk?.title ?? '')}">
           </div>
 
           <div class="form-group" id="tag-like-group" style="display: none;">
@@ -209,19 +211,19 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
 
           <div class="form-group" id="tag-pair-group" style="display: none;">
             <label class="talk-send-chatroom-label" style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
-              <input type="checkbox" id="tag-pair-checkbox" ${existingTalk?.type === 'tag' && existingTalk?.questions?.[0]?.reciprocalTagContext ? 'checked' : ''} aria-label="${text('editorTagPairCheckboxLabel' as UiTranslationKey, 'Pair tag (accepted answer differs, e.g. buy/sell)')}">
-              <span>${text('editorTagPairCheckboxLabel' as UiTranslationKey, 'Pair tag (accepted answer differs, e.g. buy/sell)')}</span>
+              <input type="checkbox" id="tag-pair-checkbox" ${existingPair ? 'checked' : ''}>
+              <span>${text('editorTagPairCheckboxLabel', 'Pair tag')}</span>
             </label>
           </div>
 
           <div class="form-group" id="tag-answer-group" style="display: none;">
-            <label class="form-label" for="talk-answer">${text('editorTagAnswerLabel' as UiTranslationKey, "Accepted answer (optional — defaults to the tag word itself)")}</label>
+            <label class="form-label" for="talk-answer">${text('editorTagAnswerLabel', 'Your role')}</label>
             <input
               type="text"
               class="form-input"
               id="talk-answer"
-              value="${options.escapeHtml(existingTalk?.questions?.[0]?.answers?.find((a: any) => a.isMatch)?.text || '')}"
-              placeholder="${text('editorTagAnswerPlaceholder' as UiTranslationKey, "e.g. sell — or leave as the same word to match fellow buy people")}"
+              value="${options.escapeHtml(existingPair?.authorTag ?? '')}"
+              placeholder="${text('editorTagAnswerPlaceholder', 'e.g., sell')}"
             >
             <p id="talk-answer-preview" style="margin: 6px 0 0 0; font-size: 0.85em; color: var(--text-secondary);"></p>
           </div>
@@ -334,7 +336,7 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
             if (importanceSelect && (q.collectionImportance === 'important' || q.collectionImportance === 'must-have')) {
               importanceSelect.value = q.collectionImportance;
             }
-            if (q.reciprocalTagContext) {
+            if (q.pairTag) {
               const reciprocalCheckbox = questionItem.querySelector('.question-reciprocal-tag') as HTMLInputElement | null;
               if (reciprocalCheckbox) reciprocalCheckbox.checked = true;
             }
@@ -342,7 +344,7 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
               const simpleCheckbox = questionItem.querySelector('.question-simple-tag') as HTMLInputElement | null;
               if (simpleCheckbox) simpleCheckbox.checked = true;
             }
-            if (q.reciprocalTagContext || q.tagKind === 'simple') {
+            if (q.pairTag || q.tagKind === 'simple') {
               options.applyTagKindVisibilityToQuestion(questionItem as HTMLElement);
             }
             // §BB / spec §30.2: rehydrate the builtIn kind selector + its typed value so
@@ -379,7 +381,7 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
             // Pair tag, builtIn) live inside a collapsed <details> by default — open it whenever
             // any of them already has a non-default value, so reopening a saved talk (or a
             // picked template) never hides a value the author would have to hunt for.
-            if (q.reciprocalTagContext || q.tagKind === 'simple' || q.builtIn?.kind || q.answerSelectionMode === 'multiple' || q.collectionImportance) {
+            if (q.pairTag || q.tagKind === 'simple' || q.builtIn?.kind || q.answerSelectionMode === 'multiple' || q.collectionImportance) {
               const advancedDetails = questionItem.querySelector('.question-advanced') as HTMLDetailsElement | null;
               if (advancedDetails) advancedDetails.open = true;
             }
@@ -497,14 +499,17 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
         if (tagLikeGroup) tagLikeGroup.style.display = 'block';
         if (tagLikeCheckbox && !isEdit && tagLikeCheckbox.checked === false) tagLikeCheckbox.checked = true;
         if (tagPairGroup) tagPairGroup.style.display = 'block';
-        // docs/TODO.md §LL follow-up: the accepted-answer field only matters once the author
-        // opts into a Pair tag (divergent accepted answer, e.g. buy/sell) — a plain tag defaults
-        // to self-match and hides this entirely, so `#talk-answer`'s value is never read at
-        // submit time (ui-manager.ts) unless the checkbox is checked.
         if (tagAnswerGroup) tagAnswerGroup.style.display = tagPairCheckbox?.checked ? 'block' : 'none';
         if (titleInput) {
-          titleInput.placeholder = text('editorTagPlaceholder', 'e.g., Coffee, Tennis, Jobs');
-          titleInput.setAttribute('aria-label', text('editorTagKeyword', 'Tag keyword'));
+          const label = tagPairCheckbox?.checked
+            ? text('editorTagQuestionRole', 'Their role (the question)')
+            : text('editorTagKeyword', 'Tag keyword');
+          titleInput.placeholder = tagPairCheckbox?.checked
+            ? text('editorTagQuestionPlaceholder', 'e.g., buy')
+            : text('editorTagPlaceholder', 'e.g., Coffee, Tennis, Jobs');
+          titleInput.setAttribute('aria-label', label);
+          const titleLabel = modal.querySelector('label[for="talk-title"]');
+          if (titleLabel) titleLabel.textContent = label;
         }
         if (desc) (desc as HTMLElement).textContent = text('editorTagDescription', 'Tag: one keyword. Others answer directly with Like or Pass.');
         return;
@@ -519,6 +524,8 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
       if (titleInput) {
         titleInput.placeholder = text('editorTitlePlaceholder', 'e.g., Coffee Meetup, Quick Survey');
         titleInput.removeAttribute('aria-label');
+        const titleLabel = modal.querySelector('label[for="talk-title"]');
+        if (titleLabel) titleLabel.textContent = text('editorTalkTitle', 'Talk Title');
       }
 
       if (type === 'route') {
@@ -585,16 +592,14 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
     };
     // Mirrors the `#tag-pair-checkbox` initial-checked condition above: an existing tag-type
     // talk whose Pair tag was already set shouldn't have this auto-fill clobber the answer.
-    const tagAnswerAlreadyLocked = existingTalk?.type === 'tag' && !!existingTalk?.questions?.[0]?.reciprocalTagContext;
-
     wireTagAnswerAutoFill({
       sourceInput: document.getElementById('talk-title') as HTMLInputElement | null,
       answerInput: document.getElementById('talk-answer') as HTMLInputElement | null,
       previewEl: document.getElementById('talk-answer-preview'),
       registry: tagRegistry,
-      initiallyLocked: tagAnswerAlreadyLocked,
+      initiallyLocked: !!existingPair,
       selfMatchPreviewText: (tag) => format('editorTagPairNoOpposite', "Matches anyone also tagged '{tag}'.", { tag }),
-      oppositePreviewText: (answer) => `${text('editorTagPairOppositeLabel', 'Shown to people tagged:')} ${answer}`,
+      oppositePreviewText: (question, answer) => format('editorTagPairPreview', '{question}?{answer} · Ask for {question}. Your role is {answer}.', { question, answer }),
       onCustomPairConfirmed: persistCustomTagPair,
     });
 

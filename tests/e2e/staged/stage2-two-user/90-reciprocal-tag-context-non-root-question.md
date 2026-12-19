@@ -2,7 +2,7 @@
 
 covers: SPEC-30.2
 
-Verifies the per-question reciprocalTagContext checkbox: an ordinary first question in a
+Verifies the per-question Pair tag checkbox: an ordinary first question in a
 2-question flow talk (exactly one non-ignore answer) declares the buy/sell-style context for
 every question after it, replacing the removed root-level selfTag/preferenceSet fields.
 
