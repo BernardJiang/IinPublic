@@ -158,3 +158,26 @@ test('an exclusive job runs alone: nothing starts beside it, and it waits for ru
   finish.get('late-exclusive')();
   await run;
 });
+
+test('pairsOneAtATime: a multi-phone job waits for the running one; single-phone jobs fill the lanes', async () => {
+  const { scheduleAndroidJobs } = await import('../lib/android-job-scheduler.mjs');
+  const jobs = [
+    { id: 'pair-a', choices: [['a', 'b']] },
+    { id: 'pair-b', choices: [['c', 'd']] },
+    { id: 'single', choices: [['e']] },
+  ];
+  const started = [];
+  const finish = new Map();
+  const run = scheduleAndroidJobs(jobs, (job) => {
+    started.push(job.id);
+    return new Promise((resolve) => finish.set(job.id, resolve));
+  }, { pairsOneAtATime: true });
+  await nextTurn();
+  assert.deepEqual(started, ['pair-a', 'single']);
+  finish.get('pair-a')();
+  await nextTurn();
+  assert.deepEqual(started, ['pair-a', 'single', 'pair-b']);
+  finish.get('single')();
+  finish.get('pair-b')();
+  await run;
+});

@@ -538,7 +538,7 @@ try {
               coreAttempted.add(serial);
             }
           }
-        }, { slots: Math.min(serials.length, lanePorts.length, 5) });
+        }, { slots: Math.min(serials.length, lanePorts.length, 5), pairsOneAtATime: process.env.ANDROID_SWEEP_PARALLEL_PAIRS !== '1' });
       }
 
 
