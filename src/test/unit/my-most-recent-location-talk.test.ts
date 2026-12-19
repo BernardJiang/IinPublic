@@ -10,9 +10,9 @@ function locationQuestion(text = 'Where?') {
 function pairTagQuestion(myTag: string, acceptsTag: string) {
   return {
     id: 'q_0',
-    text: myTag,
-    reciprocalTagContext: true,
-    answers: [{ id: 'a_0', text: acceptsTag }],
+    text: acceptsTag,
+    pairTag: true,
+    answers: [{ id: 'a_0', text: myTag }],
   };
 }
 

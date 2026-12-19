@@ -12,6 +12,7 @@
  */
 import { forgetLocalReads, readLocal } from './local-read-scope';
 import type { CoreCollection } from '../../core/collections';
+import { isRetiredPairTagCopy, replaceRetiredAuthoredDraft } from '../../shared/pair-tags';
 
 export type CollectionCoreLink = {
   snapshot(collection: CoreCollection): Promise<Record<string, unknown>>;
@@ -70,7 +71,7 @@ export class CoreCollectionView<T> {
     // scroll or redraw does not queue core writes (stage5 load run: 383 timed-out writes on one
     // device starved its Talk intake).
     changes = Object.fromEntries(Object.entries(changes).filter(([key, value]) =>
-      !this.entries.has(key) || !sameValue(this.entries.get(key), value)));
+      !this.isRetiredTalkCopy(value) && (!this.entries.has(key) || !sameValue(this.entries.get(key), value))));
     if (Object.keys(changes).length === 0) return;
     this.localEpoch++;
     for (const [key, value] of Object.entries(changes)) this.entries.set(key, value);
@@ -105,7 +106,7 @@ export class CoreCollectionView<T> {
     const unsaved = this.readUnsaved();
     const snapshot = await link.snapshot(this.collection);
     for (const [key, value] of Object.entries(snapshot)) {
-      if (!(key in unsaved) && !this.entries.has(key)) this.entries.set(key, value as T);
+      if (!(key in unsaved) && !this.entries.has(key) && !this.isRetiredTalkCopy(value)) this.entries.set(key, value as T);
     }
     for (const [key, value] of Object.entries(unsaved)) {
       if (value === null) this.entries.delete(key);
@@ -136,7 +137,7 @@ export class CoreCollectionView<T> {
       const snapshot = await link.snapshot(this.collection);
       if (this.core !== link || this.localEpoch !== epoch || this.pending.size) continue;
       this.entries.clear();
-      for (const [key, value] of Object.entries(snapshot)) this.entries.set(key, value as T);
+      for (const [key, value] of Object.entries(snapshot)) if (!this.isRetiredTalkCopy(value)) this.entries.set(key, value as T);
       for (const [key, value] of this.localUnconfirmed) {
         if (value === null) this.entries.delete(key);
         else this.entries.set(key, value);
@@ -150,7 +151,7 @@ export class CoreCollectionView<T> {
    * whole-document edit. The caller has flushed pending imports before issuing the command. */
   acceptSnapshot(snapshot: Record<string, T>): void {
     this.entries.clear();
-    for (const [key, value] of Object.entries(snapshot)) this.entries.set(key, value);
+    for (const [key, value] of Object.entries(snapshot)) if (!this.isRetiredTalkCopy(value)) this.entries.set(key, value);
     this.notify();
   }
 
@@ -195,10 +196,30 @@ export class CoreCollectionView<T> {
   private readUnsaved(): Record<string, T | null> {
     try {
       const parsed = JSON.parse(readLocal(this.unsavedKey) || '{}');
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+      if (this.upgradeStoredPairTags(parsed)) this.writeUnsaved(parsed);
+      return parsed;
     } catch {
       return {};
     }
+  }
+
+  private isRetiredTalkCopy(value: unknown): boolean {
+    return (this.collection === 'myTalks' || this.collection === 'chatbotTemplates' || this.collection === 'unattendedAnswers') &&
+      isRetiredPairTagCopy(value);
+  }
+
+  /** Upgrade drafts in the recovery journal and discard copies of retired peer revisions. */
+  private upgradeStoredPairTags(entries: Record<string, unknown>): boolean {
+    let changed = false;
+    for (const [key, value] of Object.entries(entries)) {
+      if (!this.isRetiredTalkCopy(value)) continue;
+      const draft = this.collection === 'myTalks' ? replaceRetiredAuthoredDraft(value, key) : undefined;
+      if (draft) entries[key] = draft;
+      else delete entries[key];
+      changed = true;
+    }
+    return changed;
   }
 
   private writeUnsaved(unsaved: Record<string, T | null>): void {
@@ -256,6 +277,7 @@ export class CoreCollectionView<T> {
       return;
     }
     const imported = this.fromLegacy(parsed);
+    this.upgradeStoredPairTags(imported);
     if (Object.keys(imported).length === 0) return;
     for (const [key, value] of Object.entries(imported)) this.entries.set(key, value);
     this.save(imported);

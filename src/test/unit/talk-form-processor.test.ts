@@ -81,7 +81,7 @@ describe('processTalkForm', () => {
     );
   });
 
-  it('creates a pair tag talk with a divergent accepted answer', () => {
+  it('reads a Pair tag as their role first and the author’s role second', () => {
     const form = makeFormDOM('tag');
     (document.getElementById('talk-title') as HTMLInputElement).value = 'buy';
     (document.getElementById('tag-pair-checkbox') as HTMLInputElement).checked = true;
@@ -94,10 +94,11 @@ describe('processTalkForm', () => {
     expect(deps.emit).toHaveBeenCalledWith(
       'createTalk',
       expect.objectContaining({
+        title: 'sell',
         questions: [
           expect.objectContaining({
             text: 'buy',
-            reciprocalTagContext: true,
+            pairTag: true,
             answers: expect.arrayContaining([expect.objectContaining({ text: 'sell', isMatch: true })]),
           }),
         ],

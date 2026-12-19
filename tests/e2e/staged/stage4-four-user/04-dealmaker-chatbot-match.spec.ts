@@ -4,7 +4,7 @@
  * chatbot's exact-question-text auto-reply, with no manual answer clicks anywhere.
  *
  * Each talk's own Q1 is a Pair-tag declaration (docs/TODO.md §LL follow-up,
- * `Question.reciprocalTagContext` — 'buy' = buyer, 'sell' = seller), chaining into the criteria
+ * `Question.pairTag` — 'buy' = buyer, 'sell' = seller), chaining into the criteria
  * chain below it — see talk-engine.ts's checkIfMatch/findTagPairAncestor and
  * exact-chatbot-memory.ts's findAutoAnswer. Without this, matching is pure text-equality: two
  * BUYERS with identical wording would "match" each other just as readily as a buyer and a

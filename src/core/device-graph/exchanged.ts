@@ -23,6 +23,7 @@
  */
 import { portableSha256Hex } from '../../shared/portable-sha256';
 import { buildTagIdentityKeys } from '../../shared/tag-identity';
+import { pairTagRoles } from '../../shared/pair-tags';
 import { allSituations } from './answers';
 import { getKeyedMany, putKeyed, readKeyed } from './keyed-buckets';
 import { link, linkSoul, type GraphNode, type NodeStore } from './node-store';
@@ -64,7 +65,10 @@ export function exchangeAtoms(talk: any): ExchangeAtom[] {
   if (talk?.type === 'tag') {
     const question = talk.questions?.[0];
     const answers: any[] = Array.isArray(question?.answers) ? question.answers : [];
-    if (answers.some((a) => a?.isIgnore)) return word(question?.text) ? [{ atom: tagAtom(question.text) }] : [];
+    if (answers.some((a) => a?.isIgnore)) {
+      const tag = pairTagRoles(question)?.authorTag ?? question?.text;
+      return word(tag) ? [{ atom: tagAtom(tag) }] : [];
+    }
     if (answers.length > 1) {
       const keys = buildTagIdentityKeys(talk, '');
       return answers.map((a, i) => ({ atom: tagAtom(a?.text), omitKey: keys[i]! }));

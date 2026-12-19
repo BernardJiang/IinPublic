@@ -14,6 +14,7 @@
  * rewriting an unchanged entry writes nothing.
  */
 import { applyGrammarToTalk } from '../../../shared/grammar-filter';
+import { hasRetiredPairTags } from '../../../shared/pair-tags';
 import { portableSha256Hex } from '../../../shared/portable-sha256';
 import type { DeviceGraph } from '../device-graph';
 import { parseEventId } from '../event-id';
@@ -78,7 +79,7 @@ export function createOwnTalks(options: { store: NodeStore; graph: DeviceGraph; 
 
   async function ensureNow(entry: any): Promise<string | undefined> {
     const appId = String(entry?.talkId ?? '');
-    if (!appId || !entry?.fullTalk || !Array.isArray(entry.fullTalk.questions)) return undefined;
+    if (!appId || !entry?.fullTalk || !Array.isArray(entry.fullTalk.questions) || hasRetiredPairTags(entry.fullTalk)) return undefined;
     const started = Date.now();
     // The grammar filter corrects on write (spec §31.3a): receivers ignore a Talk with errors.
     const full = applyGrammarToTalk(entry.fullTalk);

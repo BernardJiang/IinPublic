@@ -38,8 +38,8 @@ const flowTalk = (overrides: any = {}) => ({
 const routeTalk = () => ({
   title: 'Phone deal', type: 'route', language: 'en', isAdult: false, matchThreshold: 2, collectionImportance: 'important',
   questions: [
-    { id: 'q_0', text: 'Buy', reciprocalTagContext: true, contextPath: [], answers: [
-      { id: 'a_0_0', text: 'iPhone', nextQuestionIds: ['q_1', 'q_2'], parallelMatchThreshold: 1 },
+    { id: 'q_0', text: 'iPhone', pairTag: true, contextPath: [], answers: [
+      { id: 'a_0_0', text: 'Buy', nextQuestionIds: ['q_1', 'q_2'], parallelMatchThreshold: 1 },
       { id: 'a_0_1', text: 'Ignore', isIgnore: true, isTerminal: true },
     ] },
     { id: 'q_1', text: 'Which model?', answerSelectionMode: 'multiple', collectionImportance: 'must-have',
@@ -233,6 +233,17 @@ describe('a Talk structure as content nodes (spec §31.4)', () => {
     const { revKey } = await writeTalkStructure(store, talk, { perspective: 'author', now: 1 });
     expect(revKey).toBe(talkStructureKey(talkStructureOf(talk)));
     expect(await readTalkStructure(store, revKey)).toEqual(talkStructureOf(talk));
+  });
+
+  it('leaves a pre-release Pair-tag revision on disk without reading it as a different deal', async () => {
+    const store = memoryNodeStore();
+    const { revKey } = await writeTalkStructure(store, routeTalk(), { perspective: 'author', now: 1 });
+    const soul = graphSouls().revQuestion(revKey, 'q_0');
+    const { pairTag: _pairTag, ...fields } = (await store.get(soul))!;
+    await store.put(soul, { ...fields, pairTag: null, reciprocalTagContext: true });
+
+    await expect(readTalkStructure(store, revKey)).resolves.toBeUndefined();
+    expect((await store.get(soul))?.reciprocalTagContext).toBe(true);
   });
 
   it('drops what is not structure: counters, retired ids, title and author', () => {

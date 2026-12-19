@@ -41,11 +41,12 @@ const erase = (node: GraphNode | null): GraphNode | undefined => {
  * `rev/<key>`, and the order/choices expansions build only `rev/<key>/q/…` souls, so a shared
  * text can never land in the result.
  */
-export async function structureSouls(store: NodeStore, revSoul: string): Promise<string[]> {
+export async function structureSouls(store: NodeStore, revSoul: string, resume = false): Promise<string[]> {
   const seen = new Set<string>([revSoul]);
   const out: string[] = [];
   const queue = [revSoul];
   const visit = (soul: string) => { if (!seen.has(soul)) { seen.add(soul); queue.push(soul); } };
+  if (resume) visit(`${revSoul}/order`);
   while (queue.length) {
     const soul = queue.shift()!;
     out.push(soul);

@@ -139,7 +139,7 @@ The system supports:
 | **Chatroom** | A public, location-based or user-defined "place" where users can find each other; all conversations remain one-on-one. |
 | **Business Chatroom** | A user-defined chatroom bound to a specific brand and address (e.g., a bar). |
 | **Traveler** | A user deliberately present in a chatroom other than their selected home room. |
-| **Tag** | The simplest talk unit: a single keyword or short phrase with direct **Pass** and **Like** actions. Pass privately suppresses the content; Like records interest/match and retains it as an outgoing tag. No question-mark or manual-answer mode is required. Pair-tags use the same controls. |
+| **Tag** | A single-node Talk with direct **Pass** and **Like** actions. Pass privately suppresses the content. Like records interest and retains it as an outgoing tag. Simple tags show one word or phrase. Pair tags show the role sought, `?`, and the author's role. |
 | **Flow** | The Linear Thread. A path-graph talk whose question context rolls forward from the immediately preceding context hash and selected answer. |
 | **Survey** | One or more independent Q/A pairs. Every question starts from the root context but still commits to its own question and complete choice set. |
 | **Route** | The Logical Map. A DAG/general-tree talk. Each active branch rolls context forward from its immediate parent context and the answer leading into the branch. |
@@ -542,7 +542,12 @@ The system defines exactly four talk types, arranged from simplest to most compl
 | **survey** | Star graph (height 1) | Root + each independent current question/choices | Exact known-context match |
 | **route** | DAG / general tree | Rolling active-parent context/answer + current question/choices | Exact known-context match |
 
-**Tag** — *The Atom of Interest.* Isolated node with a single keyword or short phrase; no question mark. The receiver chooses Pass or Like directly: a left swipe or the row's ✕ is Pass; a tap, a right swipe or a down swipe is Like (the same gestures on every Talks row; on a Flow, Survey or Route, Like opens it to answer, and on my own row ✕ is undo). Like records match/interested and retains the tag for later broadcast; Pass moves it to the recoverable Ignored list. Pair-tags use the same interaction. Its root context still commits to the tag/question and complete choices.
+**Tag** — *The Atom of Interest.* An isolated node whose receiver chooses Pass or Like directly. A left swipe or the row's ✕ is Pass. A tap, a right swipe or a down swipe is Like. On a Flow, Survey or Route, Like opens the Talk for an answer. On my own row, ✕ is undo. Like records interest and retains the tag for later broadcast. Pass moves it to the recoverable Ignored list. Pair tags use the same interaction. The root context includes the question and all choices.
+
+A simple tag abbreviates a question and answer with the same word. A Pair tag reads
+`their role?my role`. A seller's `buy?sell` asks whether the other person buys and declares
+that the author sells. A buyer's reciprocal Pair tag is `sell?buy`. This order applies in the
+editor and wherever a Pair-tag node is displayed, including when it is embedded in another Talk.
 
 **Flow** — *The Linear Thread.* Questions are presented in strict sequence. `C1 = H(ROOT, Frame(Q1))`; each later context is `Cn = H(Cn-1, Answer(n-1), Frame(Qn))`. Only the immediately preceding hash and answer are processed, while the hash transitively commits to the complete earlier path.
 
@@ -7174,12 +7179,10 @@ one member (the predefined opposite). The general form, for any tag-based attrib
   own preference-set to multiple values (e.g., seeking more than one gender) without the app needing
   a new mechanism — broadening the set is the only new capability required beyond what tags already
   support.
-- Auto-generated question text, not author-typed: the first question a respondent sees is rendered
-  from a per-tag-pair template addressed outward (a `buy`-tagged talk shows "Do you sell {item}?"),
-  so two independently-authored talks referencing the same tag produce byte-identical wording. This
-  is required for the chatbot's exact-question-text memory (§ FR-QA-7) to resolve bidirectionally —
-  if the buyer and seller each typed their own phrasing, the exact-text lookup would never connect
-  the two sides.
+- The Pair-tag question names the role sought. Its non-ignore answer names the author’s role.
+  The recipient of `sell?buy` is being asked to sell and can confirm that with `sell`. The
+  author of that Talk is a buyer. Reciprocal role scopes let the chatbot reuse answers to the
+  questions that follow when their text and context match (§ FR-QA-7).
 
 ### 30.3 Built-in typed question kinds
 
@@ -7529,7 +7532,7 @@ a/<hash>    { v, text, firstSeen }
 
 rev/<hash>  { v, type, language, grammar, start: <qid>, matchThreshold?, collectionImportance? }
 rev/<hash>/q/<qid>        { v, q: →q/<key>, next?: <qid>, isAgeGate?, isAggregatable?,
-                            collectionImportance?, reciprocalTagContext?, tagKind?,
+                            collectionImportance?, pairTag?, tagKind?,
                             builtIn?: →rev/<hash>/q/<qid>/builtIn }
 rev/<hash>/q/<qid>/builtIn  { kind, quantity?, min?, max?, start?, end?, age?, rangeMin?, rangeMax? }
 rev/<hash>/q/<qid>/a/<aid>  { v, a: →a/<hash>, next?: <qid>, nextMany?: →…/nextMany,
@@ -7548,9 +7551,14 @@ s/<hash>/<contextHash>  { a: →a/<hash> }                    single choice
   `branch` (`branchingLogic` as `aid, qid` pairs). Every list node carries `n`, its length, so a
   partly read list is detected and the structure reads as not stored. A structure's root node is
   written last.
-- Pair-tag scope in `q/<key>` is the reader's side: the author's self tag is the Pair-tag question's
-  text, a responder's is its answer (as `effectiveTagContext` does today), so one question has two
-  keys on the two phones.
+- Pair-tag scope in `q/<key>` is the reader's side, so an ensuing question has a key for each
+  side. A node marked `pairTag: true` stores the role sought as the question and the author's
+  role as its single non-ignore answer. The editor, graph and peer exchange use this same shape.
+  On first start, the upgrade replaces owned pre-release Pair tags with question-first
+  revisions and erases the old records. It removes received pre-release copies so their
+  authors can send the new revisions. The graph checkpoints signed history before removing
+  the affected events. Authors confirm withdrawals for old queued offers over the direct link
+  so an offline peer can advance through the signed log and receive current revisions.
 - `Talk.tags` and `ipfsAttachments` are not mapped yet (§31.12 #17).
 - `<qid>` and `<aid>` are the authored ids inside the structure (`q_0`, `a_0_1`). They are keys, not
   identities: the same question twice in one route Talk is two `<qid>` pointing to one `q/<key>`.

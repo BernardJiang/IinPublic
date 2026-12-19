@@ -4,6 +4,9 @@ import SEA from 'gun/sea';
 import { createHostedCore } from '../../core/host/device-core';
 import { CoreRuntime, type CoreChange } from '../../core/core-runtime';
 import type { GraphNode } from '../../core/device-graph/node-store';
+import { gunNodeStore, linkSoul } from '../../core/device-graph/node-store';
+import { createDeviceGraph } from '../../core/device-graph/device-graph';
+import { graphSouls } from '../../core/device-graph/talk-structure';
 import type { SeaPair } from '../../core/device-graph/sync/graph-sync';
 
 // Synchronous exact-soul storage lets both host configurations run the real graph,
@@ -39,6 +42,36 @@ function hosted(host: 'web-worker' | 'app-node', gun: unknown) {
 }
 
 describe.each(['web-worker', 'app-node'] as const)('%s device core', (host) => {
+  it('replaces a pre-release Pair tag when an existing device starts', async () => {
+    const { gun, nodes } = storage();
+    const graph = createDeviceGraph(gunNodeStore(gun), { randomBytes });
+    const old = await graph.talks.create({
+      type: 'tag', title: 'Old buyer',
+      questions: [{ id: 'q_0', text: 'buy', pairTag: true, answers: [{ id: 'match', text: 'sell', isMatch: true }] }],
+    });
+    const souls = graphSouls();
+    const eventSoul = souls.event(old);
+    const rev = linkSoul(nodes.get(eventSoul)?.rev)!;
+    const node = nodes.get(`${rev}/q/q_0`)!;
+    node.pairTag = null;
+    node.reciprocalTagContext = true;
+    const runtime = new CoreRuntime(hosted(host, gun));
+    const changes: CoreChange[] = [];
+    runtime.onCoreChange((change) => changes.push(change));
+    const identity = { name: 'graph.identity', userId: 'me', pair: await SEA.pair() as SeaPair } as const;
+    try {
+      const [first, second] = await Promise.all([runtime.request(identity), runtime.request(identity)]);
+      expect(first).toMatchObject({ ok: true, retiredPairTagsErased: true });
+      expect(second).toEqual({ ok: true });
+      expect(nodes.get(eventSoul)?.title).toBeNull();
+      expect(nodes.get(`${rev}/q/q_0`)?.reciprocalTagContext).toBeNull();
+      expect(await runtime.request({ name: 'graph.talkBody', talkId: old })).toMatchObject({
+        id: old, questions: [{ text: 'sell', pairTag: true, answers: [{ text: 'buy' }] }],
+      });
+      expect(changes[0]?.targets).toContain('collection:myTalks');
+    } finally { runtime.retire(); }
+  });
+
   it('keeps one signed message after replay and a cold restart, with the same invalidations', async () => {
     const { gun, listeners } = storage();
     const runtime = new CoreRuntime(hosted(host, gun));

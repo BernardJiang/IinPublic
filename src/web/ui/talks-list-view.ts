@@ -11,7 +11,8 @@ import { renderRowsKeyed, type FlowRuns } from './render-rows-keyed';
 import { getPinnedIds, pinnedFirst, toggleListItemPin } from './list-pins';
 import { filterIncomingTalkClusters, getTalkIntakeFilters } from './talk-intake-filters';
 import { formatTalkExpiryTone, getIncomingQuestionCount } from './talk-list-metadata';
-import { escapeHtml, tagAnswerSuffix } from './ui-formatters';
+import { escapeHtml, tagAnswerSuffix, talkPairTagLabel } from './ui-formatters';
+import { hasRetiredPairTags } from '../../shared/pair-tags';
 import { flyTagChips, starterChipsScrolledPast, starterGroupHeadings } from './tag-chip-fly';
 import {
   clearTalkRowSelection,
@@ -321,7 +322,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
 
   // Sort all talks by last interaction
   const allEntries = Object.entries(myTalks)
-    .filter(([, talk]: [string, any]) => talk?.fullTalk?.practiceOnly !== true)
+    .filter(([, talk]: [string, any]) => talk?.fullTalk?.practiceOnly !== true && !hasRetiredPairTags(talk?.fullTalk))
     .sort(
       ([, a]: [string, any], [, b]: [string, any]) =>
         new Date(b.lastInteraction || 0).getTime() - new Date(a.lastInteraction || 0).getTime(),
@@ -366,7 +367,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
       return new Date(b.lastInteraction || 0).getTime() - new Date(a.lastInteraction || 0).getTime();
     });
   // IN: backend-consolidated incoming talks (content-hash merged)
-  const rawIncomingEntries = (deps.incomingTalkClusters || []).filter((c: any) => c && c.identityKey);
+  const rawIncomingEntries = (deps.incomingTalkClusters || []).filter((c: any) => c && c.identityKey && !hasRetiredPairTags(c.latestTalk));
   // Starter tags are chosen by the UI language already (OPEN-87); intake filters apply to people.
   const isStarter = (c: any) => c?.starterContactId === STARTER_TAGS_CONTACT_ID;
   const filteredIncoming = filterIncomingTalkClusters(
@@ -652,7 +653,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
             <span aria-hidden="true">${typeIcon}</span>
           </label>
           ${outChatbotBadge}
-          <div class="talk-item-title">${escapeHtml(talk.title)}${tagAnswerSuffix(talk)}</div>
+          <div class="talk-item-title">${escapeHtml(talk.title)}${pairLabelHtml(talk) || tagAnswerSuffix(talk)}</div>
           ${pinButtonHtml(`out:${talkId}`)}
           ${passButtonHtml(true)}
         </div>
@@ -833,7 +834,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
         <div class="talk-item-header">
           <span class="talk-icon-badge" title="${escapeHtml(deps.formatTalkType(String(cluster?.type || 'flow')))}" aria-hidden="true">📥 ${typeIcon}</span>
           ${chatbotBadge}
-          <button type="button" class="talk-item-title view-talk-btn" data-talk-id="${talkId}" data-identity-key="${escapeHtml(identityKey)}" style="${titleStyle}background:none;border:none;padding:0;text-align:left;cursor:pointer;font:inherit;">${escapeHtml(cluster?.title || deps.t('talksIncomingFallback'))}</button>
+          <button type="button" class="talk-item-title view-talk-btn" data-talk-id="${talkId}" data-identity-key="${escapeHtml(identityKey)}" style="${titleStyle}background:none;border:none;padding:0;text-align:left;cursor:pointer;font:inherit;">${escapeHtml(cluster?.title || deps.t('talksIncomingFallback'))}${pairLabelHtml(cluster?.latestTalk)}</button>
           ${copyButtonHtml(talkId, identityKey)}
           ${pinButtonHtml(pinKey)}
           ${passButtonHtml(false)}
@@ -874,16 +875,22 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
       const linkDeps = { escapeHtml, text: deps.t, answeredTalkIds };
       return `<span class="talk-graph-links">${peopleLinkHtml(title, peopleWhoExchanged(ids, false).length, linkDeps, ids)}${answersLinkHtml(title, ids, linkDeps)}${placeLinkHtml(placesOf({ talkIds: ids }), linkDeps)}</span>`;
     };
+    const pairLabelHtml = (talk: any): string => {
+      const pair = talkPairTagLabel(talk);
+      return pair && pair !== talk?.title
+        ? `<span class="talk-tag-answer-suffix" style="color:var(--text-tertiary);font-weight:400;"> · ${escapeHtml(pair)}</span>`
+        : '';
+    };
     const tagFace = (face: { state: 'liked' | 'passed' | 'open'; talk: any; talkId: string; suffixHtml?: string }): string => {
       const questions = face.talk?.fullTalk?.questions || face.talk?.questions || [];
       const keyword = String(questions[0]?.text || '');
       const title = String(face.talk?.title || face.talk?.fullTalk?.title || deps.t('talksIncomingFallback'));
-      // A Pair tag or a many-keyword tag reads by its title; a one-keyword tag like its Me row.
-      const simple = questions.length === 1 && !questions[0]?.reciprocalTagContext;
+      const pair = talkPairTagLabel(face.talk);
+      const simple = questions.length === 1 && !questions[0]?.pairTag;
       const people = face.state === 'open' ? 0 : peopleWhoLike([face.talkId]).length;
       return tagFaceHtml({
         state: face.state,
-        text: simple ? tagText(title, keyword) : title,
+        text: pair || (simple ? tagText(title, keyword) : title),
         topic: keyword || title,
         people,
         talkIds: [face.talkId],

@@ -17,7 +17,7 @@ export interface RouteEditorQuestion {
   parentAnswer: ContextStep | null;
   answers: RouteEditorAnswer[];
   builtIn?: BuiltInQuestionSpec;
-  reciprocalTagContext?: boolean;
+  pairTag?: boolean;
   tagKind?: 'simple';
   collectionImportance?: 'important' | 'must-have';
   /** False until the author edits the accepted answer independently of the question text. */
@@ -59,7 +59,7 @@ export function initializeRouteEditorQuestions(
           : {}),
       })),
       ...(question.builtIn ? { builtIn: question.builtIn } : {}),
-      ...(question.reciprocalTagContext ? { reciprocalTagContext: true } : {}),
+      ...(question.pairTag ? { pairTag: true } : {}),
       ...(question.tagKind === 'simple' ? { tagKind: 'simple' as const } : {}),
       ...(question.collectionImportance ? { collectionImportance: question.collectionImportance } : {}),
       // Rehydrated text is already authored and must not be overwritten by question mirroring.
@@ -238,14 +238,16 @@ export function collectRouteEditorQuestions(
           },
         ],
         builtIn: question.builtIn,
-        ...(question.reciprocalTagContext ? { reciprocalTagContext: true } : {}),
+        ...(question.pairTag ? { pairTag: true } : {}),
         ...(question.tagKind === 'simple' ? { tagKind: 'simple' as const } : {}),
         ...(question.collectionImportance ? { collectionImportance: question.collectionImportance } : {}),
       };
     }
 
-    // A question the author left blank (a template's "I am" word) cannot be saved.
     if (!question.text.trim()) errors.push(text('editorRouteQuestionTextRequired'));
+    if (question.pairTag && question.answers.some((answer) => !answer.isIgnore && !answer.text.trim())) {
+      errors.push(text('editorTagAuthorRoleRequired'));
+    }
     return {
       id: question.id,
       text: question.text.trim(),
@@ -267,7 +269,7 @@ export function collectRouteEditorQuestions(
         }
         return collected;
       }),
-      ...(question.reciprocalTagContext ? { reciprocalTagContext: true } : {}),
+      ...(question.pairTag ? { pairTag: true } : {}),
       ...(question.tagKind === 'simple' ? { tagKind: 'simple' as const } : {}),
       ...(question.collectionImportance ? { collectionImportance: question.collectionImportance } : {}),
     };

@@ -78,15 +78,15 @@ describe('starter Talk catalog', () => {
       for (let i = 0; i < english.questions.length; i++) {
         const enQuestion = english.questions[i];
         const zhQuestion = chinese.questions[i];
-        // A blank question is the author's own word (dating's "I am"): nothing to translate.
-        if (enQuestion.text) expect(zhQuestion.text).not.toBe(enQuestion.text);
-        else expect(zhQuestion.text).toBe('');
+        expect(zhQuestion.text).not.toBe(enQuestion.text);
         expect(zhQuestion.contextPath).toEqual(enQuestion.contextPath);
         expect(zhQuestion.answers).toHaveLength(enQuestion.answers.length);
         for (let j = 0; j < enQuestion.answers.length; j++) {
           const { text: enText, ...enRoute } = enQuestion.answers[j];
           const { text: zhText, ...zhRoute } = zhQuestion.answers[j];
-          expect(zhText).not.toBe(enText);
+          // Dating leaves the author's own role blank in both languages.
+          if (enText) expect(zhText).not.toBe(enText);
+          else expect(zhText).toBe('');
           expect(zhRoute).toEqual(enRoute);
         }
       }
@@ -100,8 +100,8 @@ describe('starter Talk catalog', () => {
     expect(draft.questions[0].answers[0]).toMatchObject({
       nextQuestionIds: ['q_1', 'q_2', 'q_3'], parallelMatchThreshold: 1,
     });
-    const genderBranches = draft.questions.filter((question: any) => question.reciprocalTagContext);
-    expect(genderBranches.map((question: any) => question.answers[0].text)).toEqual(['男性', '女性', '非二元性别者']);
+    const genderBranches = draft.questions.filter((question: any) => question.pairTag);
+    expect(genderBranches.map((question: any) => question.text)).toEqual(['男性', '女性', '非二元性别者']);
   });
 
   // Like a C++ template (owner 2026-12-14): the author's own facts have no default, so a saved
@@ -109,7 +109,7 @@ describe('starter Talk catalog', () => {
   it.each(['en', 'zh'] as const)('leaves the author\'s own facts blank in the %s dating draft', (locale) => {
     const draft = TALK_TEMPLATES.find((entry) => entry.id === 'dating')!.build(locale);
     expect(draft.questions[0].builtIn).toEqual({ kind: 'ageRange' });
-    const genderBranches = draft.questions.filter((question: any) => question.reciprocalTagContext);
-    expect(genderBranches.map((question: any) => question.text)).toEqual(['', '', '']);
+    const genderBranches = draft.questions.filter((question: any) => question.pairTag);
+    expect(genderBranches.map((question: any) => question.answers[0].text)).toEqual(['', '', '']);
   });
 });

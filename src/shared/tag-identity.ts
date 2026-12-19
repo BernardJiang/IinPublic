@@ -1,3 +1,5 @@
+import { pairTagRoles, type PairTagQuestion } from './pair-tags';
+
 /**
  * A tag Talk's tags as separate things to exchange (REQ-LEDGER-16, step 11): each tag has a key, so
  * an offer can leave out the tags a person already has (`omit`) and the receiver trims them.
@@ -21,7 +23,7 @@ const tagKey = (text: unknown) => `qa_tag_${fnv1a32(String(text ?? '').trim())}`
  * other Talk is one whole: `[wholeTalkIdentityKey]`.
  */
 export function buildTagIdentityKeys(
-  talkData: { type?: string; questions?: Array<{ text?: string; answers?: Array<{ text?: string; isIgnore?: boolean }> }> },
+  talkData: { type?: string; questions?: PairTagQuestion[] },
   wholeTalkIdentityKey: string,
 ): string[] {
   if (!talkData || talkData.type !== 'tag') return [wholeTalkIdentityKey];
@@ -29,7 +31,7 @@ export function buildTagIdentityKeys(
   const answers = question?.answers;
   if (!Array.isArray(answers) || answers.length === 0) return [wholeTalkIdentityKey];
   if (answers.some((a) => a?.isIgnore)) {
-    const keyword = String(question?.text ?? '').trim();
+    const keyword = String(pairTagRoles(question)?.authorTag ?? question?.text ?? '').trim();
     return keyword ? [tagKey(keyword)] : [wholeTalkIdentityKey];
   }
   return answers.map((a) => tagKey(a?.text));

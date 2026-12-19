@@ -14,7 +14,7 @@
  * matching wearing a numeric disguise (identical ranges wouldn't tell the two apart).
  *
  * Each of Adam's talks declares its own buy/sell context via a Pair-tag first question
- * (docs/TODO.md §LL follow-up, `Question.reciprocalTagContext` — the root-level `#talk-tag`/
+ * (docs/TODO.md §LL follow-up, `Question.pairTag` — the root-level `#talk-tag`/
  * `#talk-preference-set` fields this used to rely on were removed entirely); Eve's complementary
  * talks declare the opposite word as their own Q1, chaining to the same builtIn priceRange
  * question as Q2. Only Adam broadcasts — Eve's two talks exist purely to seed her own

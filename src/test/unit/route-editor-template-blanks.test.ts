@@ -10,19 +10,21 @@ const text = (key: string) => key as string;
 const datingDraft = () => TALK_TEMPLATES.find((entry) => entry.id === 'dating')!.build('en');
 
 describe('route editor: template blanks must be filled before saving', () => {
-  it('refuses the dating draft as picked: blank "I am" questions and no age range', () => {
+  it('refuses the dating draft with blank author roles and no age range', () => {
     const { errors } = collectRouteEditorQuestions(initializeRouteEditorQuestions(datingDraft()), text as any);
     expect(errors).toContain('editorBuiltInAgeRangeRequired');
-    expect(errors.filter((e) => e === 'editorRouteQuestionTextRequired')).toHaveLength(3);
+    expect(errors.filter((e) => e === 'editorTagAuthorRoleRequired')).toHaveLength(3);
   });
 
   it('saves it once the author has entered their age, the range and their own word', () => {
     const model = initializeRouteEditorQuestions(datingDraft());
     model.find((q) => q.id === 'q_0')!.builtIn = { kind: 'ageRange', ageRange: { age: 30, acceptableRange: { min: 25, max: 40 } } };
-    for (const id of ['q_1', 'q_2', 'q_3']) model.find((q) => q.id === id)!.text = 'women';
+    for (const id of ['q_1', 'q_2', 'q_3']) model.find((q) => q.id === id)!.answers[0]!.text = 'women';
     const { errors, questions } = collectRouteEditorQuestions(model, text as any);
     expect(errors).toEqual([]);
-    expect(questions.find((q) => q.id === 'q_2')).toMatchObject({ text: 'women', reciprocalTagContext: true });
+    expect(questions.find((q) => q.id === 'q_1')).toMatchObject({
+      text: 'men', pairTag: true, answers: [expect.objectContaining({ text: 'women' })],
+    });
   });
 
   it('refuses a cleared age (an emptied field is not 0) and a range the wrong way round', () => {
@@ -32,7 +34,7 @@ describe('route editor: template blanks must be filled before saving', () => {
     ]) {
       const model = initializeRouteEditorQuestions(datingDraft());
       model.find((q) => q.id === 'q_0')!.builtIn = { kind: 'ageRange', ageRange };
-      for (const id of ['q_1', 'q_2', 'q_3']) model.find((q) => q.id === id)!.text = 'women';
+      for (const id of ['q_1', 'q_2', 'q_3']) model.find((q) => q.id === id)!.answers[0]!.text = 'women';
       expect(collectRouteEditorQuestions(model, text as any).errors).toEqual(['editorBuiltInAgeRangeRequired']);
     }
   });

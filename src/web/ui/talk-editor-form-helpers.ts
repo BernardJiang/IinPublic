@@ -194,7 +194,7 @@ export function addQuestionToForm(index: number, container: HTMLElement, options
         </label>
         <label style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 0.88em; color: var(--text-secondary);">
           <input type="checkbox" class="question-reciprocal-tag">
-          ${text(options, 'editorReciprocalTagLabel', 'Pair tag — define buy/sell context here for later questions (needs exactly 1 real answer, besides Ignore)')}
+          ${text(options, 'editorReciprocalTagLabel', 'Pair tag (question asks their role, one answer gives your role)')}
         </label>
         <label style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 0.88em; color: var(--text-secondary);">
           ${text(options, 'editorBuiltInKindLabel', 'Compare using:')}
@@ -287,7 +287,7 @@ export function addQuestionToForm(index: number, container: HTMLElement, options
   });
 
   // docs/TODO.md §LL follow-up: "Simple tag" (tagKind: 'simple') and "Pair tag"
-  // (reciprocalTagContext) are mutually exclusive ways to mark this question as a tag — checking
+  // (pairTag) are mutually exclusive ways to mark this question as a tag — checking
   // one clears the other.
   const simpleTagCheckbox = questionDiv.querySelector('.question-simple-tag') as HTMLInputElement | null;
   const reciprocalTagCheckbox = questionDiv.querySelector('.question-reciprocal-tag') as HTMLInputElement | null;
@@ -593,7 +593,7 @@ export function collectFlowSurveyEditorQuestions(
     // off (e.g. mid-edit).
     const reciprocalTagCheckbox = item.querySelector('.question-reciprocal-tag') as HTMLInputElement | null;
     if (reciprocalTagCheckbox?.checked) {
-      questionObj.reciprocalTagContext = true;
+      questionObj.pairTag = true;
     }
     // docs/TODO.md §LL follow-up: "Simple tag" (tagKind: 'simple') — the mutually exclusive
     // sibling of the Pair tag checkbox above (talk-editor-form-helpers.ts wires the

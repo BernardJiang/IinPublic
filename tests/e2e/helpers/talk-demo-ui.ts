@@ -406,10 +406,10 @@ export async function readCreatedTalkFromMyTalks(
 
 /**
  * Fills question index `qIndex` (already present in the DOM, e.g. via `#add-question-btn`) as a
- * Pair-tag declaration — docs/TODO.md §LL follow-up, `Question.reciprocalTagContext` — the
+ * Pair-tag declaration — docs/TODO.md §LL follow-up, `Question.pairTag` — the
  * per-question mechanism that replaced the removed root-level `#talk-tag`/`#talk-preference-set`
- * fields. Checks `.question-reciprocal-tag` and sets the one meaningful answer to
- * `counterpartWord` (the word this talk's own Pair-tag question accepts), chaining to
+ * fields. Checks `.question-reciprocal-tag`, asks for `counterpartWord`, and sets the author's
+ * answer to `ownWord`, chaining to
  * `matchNext` (`'noticed'` if terminal, else `q_${n}`). The 2nd ("Not interested"/ignore) answer
  * row is hidden once the checkbox is checked (`applyTagKindVisibilityToQuestion`,
  * talk-editor-form-helpers.ts) — neither `.fill()` nor `.selectOption()` can reach a hidden row,
@@ -423,7 +423,7 @@ export async function fillPairTagQuestion(
   matchNext: string,
 ): Promise<void> {
   const q = page.locator(`.question-item[data-question-index="${qIndex}"]`);
-  await q.locator('.question-text').fill(ownWord);
+  await q.locator('.question-text').fill(counterpartWord);
   // Advanced fields (including the Pair-tag checkbox) live inside a collapsed <details> by
   // default (progressive disclosure, talk-editor-form-helpers.ts) — a closed <details>'s
   // children have no rendered box at all, so even a forced click can't land on them; open it
@@ -432,7 +432,7 @@ export async function fillPairTagQuestion(
     (el as HTMLDetailsElement).open = true;
   });
   await q.locator('.question-reciprocal-tag').setChecked(true, { force: true });
-  await q.locator('.answer-item[data-answer-index="0"] .answer-text').fill(counterpartWord);
+  await q.locator('.answer-item[data-answer-index="0"] .answer-text').fill(ownWord);
   await q.locator('.answer-item[data-answer-index="0"] .answer-next').selectOption(matchNext);
   await q.locator('.answer-item[data-answer-index="1"]').evaluate((item) => {
     const textInput = item.querySelector('.answer-text') as HTMLInputElement | null;
@@ -467,7 +467,7 @@ export type UiTalkQuestionSpec = {
    *  checkbox — only meaningful (matching engine side) with exactly one non-`ignore` answer,
    *  which an ordinary single-`match`/`next` + one `ignore` question (the usual 2-answer shape)
    *  already satisfies; no special answer count needed. */
-  reciprocalTagContext?: boolean;
+  pairTag?: boolean;
 };
 
 export type CreateFlowOrSurveyTalkViaEditorOpts = {
@@ -519,7 +519,7 @@ export async function createFlowOrSurveyTalkViaEditor(
     const qSpec = opts.questions[qIndex];
     const qItem = page.locator(`.question-item[data-question-index="${qIndex}"]`);
     await qItem.locator('.question-text').fill(qSpec.text);
-    if (qSpec.answerSelectionMode === 'multiple' || qSpec.reciprocalTagContext) {
+    if (qSpec.answerSelectionMode === 'multiple' || qSpec.pairTag) {
       // Advanced fields live inside a collapsed <details> by default (progressive disclosure,
       // talk-editor-form-helpers.ts) — open it before touching anything inside, same as a real
       // user clicking the "Advanced options" summary first.
@@ -530,7 +530,7 @@ export async function createFlowOrSurveyTalkViaEditor(
     if (qSpec.answerSelectionMode === 'multiple') {
       await qItem.locator('.answer-selection-mode').selectOption('multiple');
     }
-    if (qSpec.reciprocalTagContext) {
+    if (qSpec.pairTag) {
       await qItem.locator('.question-reciprocal-tag').setChecked(true, { force: true });
     }
     for (let aIndex = 2; aIndex < qSpec.answers.length; aIndex++) {
@@ -681,9 +681,9 @@ export type UiRouteNodeSpec = {
    *  i.e. a single `{child}` or `{outcome:'match'}` answer alongside an `{outcome:'ignore'}`
    *  one added explicitly (no special answer count needed; a fresh node only auto-seeds the one
    *  match answer). */
-  reciprocalTagContext?: boolean;
+  pairTag?: boolean;
   /** Checks the editor's per-question `.route-question-simple-tag` checkbox — mutually
-   *  exclusive with `reciprocalTagContext`. Freezes the node's one real answer to mirror the
+   *  exclusive with `pairTag`. Freezes the node's one real answer to mirror the
    *  question text itself (self-match), same "iPhone" question -> "iPhone" answer convenience
    *  a `type:'tag'` talk's root gets. Applied last, after this node's own answers/children are
    *  filled, since the answer text input becomes read-only once checked. */
@@ -751,7 +751,7 @@ export async function createRouteTalkViaEditor(
 
   const fillNode = async (qid: string, node: UiRouteNodeSpec): Promise<void> => {
     await page.locator(`.route-question-text[data-qid="${qid}"]`).fill(node.text);
-    if (node.reciprocalTagContext) {
+    if (node.pairTag) {
       // Advanced fields (including the Pair-tag checkbox) live inside a collapsed <details> by
       // default (progressive disclosure, ui-manager.ts's renderRouteEditor) — open it first,
       // same as a real user clicking the node's "Advanced options" summary.

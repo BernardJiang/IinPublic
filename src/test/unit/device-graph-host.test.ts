@@ -5,6 +5,7 @@
 
 import { situate } from '../../core/device-graph/answers';
 import { appAnswersOf, appTalkOf } from '../../core/device-graph/sync/graph-host';
+import { buildTalkIdentityKey } from '../../shared/cid';
 import { talkStructureOf } from '../../core/device-graph/talk-structure';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -20,7 +21,7 @@ const tennis = {
 const deal = {
   title: 'Phone', type: 'flow', language: 'en', isAdult: false,
   questions: [
-    { id: 'q_0', text: 'Sell', reciprocalTagContext: true, answers: [{ id: 'a_0_0', text: 'Buy', nextQuestionId: 'q_1' }, { id: 'a_0_1', text: 'Ignore', isIgnore: true, isTerminal: true }] },
+    { id: 'q_0', text: 'Buy', pairTag: true, answers: [{ id: 'a_0_0', text: 'Sell', nextQuestionId: 'q_1' }, { id: 'a_0_1', text: 'Ignore', isIgnore: true, isTerminal: true }] },
     { id: 'q_1', text: 'Which colour?', answers: [{ id: 'a_1_0', text: 'Black', isMatch: true, isTerminal: true }] },
   ],
 };
@@ -39,7 +40,18 @@ describe('graph host', () => {
 
   it('reads a Pair tag answer from the responder’s side', () => {
     const set = setOf(deal, [{ questionId: 'q_0', answerIds: ['a_0_0'] }, { questionId: 'q_1', answerIds: ['a_1_0'] }]);
-    expect(appAnswersOf(talkStructureOf(deal), set, 'manual').map((a) => a.answerId)).toEqual(['a_0_0', 'a_1_0']);
+    expect(appAnswersOf(talkStructureOf(deal), set, 'manual')[0]).toMatchObject({ answerId: 'a_0_0', answerText: 'Buy' });
+  });
+
+  it('uses the same question-first Pair tag in the app and in the graph', () => {
+    const stored = talkStructureOf(deal);
+    const appTalk = appTalkOf({ ...stored, id: 'deal' });
+    expect(appTalk.questions).toMatchObject([{
+      id: 'q_0', text: 'Buy', pairTag: true,
+      answers: [{ id: 'a_0_0', text: 'Sell', nextQuestionId: 'q_1' }, { id: 'a_0_1', text: 'Ignore' }],
+    }, { id: 'q_1', text: 'Which colour?' }]);
+    expect(talkStructureOf(appTalk)).toEqual(stored);
+    expect(buildTalkIdentityKey(appTalk)).toBe(buildTalkIdentityKey(stored));
   });
 
   it('returns the answers in the Talk’s question order whatever order the set holds them in', () => {

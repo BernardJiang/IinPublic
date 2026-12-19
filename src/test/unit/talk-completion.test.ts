@@ -125,7 +125,7 @@ describe('completeTalk', () => {
     const d = deps();
     const sellTalk = talk({
       questions: [
-        { id: 'q_0', text: 'sell', reciprocalTagContext: true, answers: [{ id: 'a0', text: 'buy', nextQuestionId: 'q_1' }] },
+        { id: 'q_0', text: 'buy', pairTag: true, answers: [{ id: 'a0', text: 'sell', nextQuestionId: 'q_1' }] },
         { id: 'q_1', text: 'Is it used?', answers: [{ id: 'yes', text: 'Yes', isMatch: true }] },
       ],
     });

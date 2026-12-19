@@ -434,8 +434,8 @@ describe('displayTalksList', () => {
         latestTalk: {
           id: 'incoming-pair-tag', title: 'Sell', type: 'tag',
           questions: [{
-            id: 'q1', text: 'sell', reciprocalTagContext: true,
-            answers: [{ id: 'buy', text: 'buy', isMatch: true }],
+            id: 'q1', text: 'buy', pairTag: true,
+            answers: [{ id: 'buy', text: 'sell', isMatch: true }],
           }],
         },
         senders: {},
@@ -446,7 +446,7 @@ describe('displayTalksList', () => {
     const row = document.querySelector('.talk-tag-in');
     expect(row?.getAttribute('role')).toBe('button');
     expect([...(row?.querySelectorAll('button') ?? [])].map((button) => (button as HTMLElement).dataset.testid)).toEqual(['talk-row-pass']);
-    expect(row?.textContent).toContain('Sell');
+    expect(row?.textContent).toContain('buy?sell');
   });
 
   it('keeps ignored content out of normal views and restores it from the Ignored list', () => {

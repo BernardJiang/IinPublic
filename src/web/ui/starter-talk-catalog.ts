@@ -64,10 +64,10 @@ function deal(title: string, opts: { mine: string; theirs: string; item: string;
     }],
   };
   return buildRouteTalk(title, {
-    text: opts.mine,
-    reciprocalTagContext: true,
+    text: opts.theirs,
+    pairTag: true,
     answers: [
-      { text: opts.theirs, next: item },
+      { text: opts.mine, next: item },
       { text: zh ? '不感兴趣' : 'Not interested', isIgnore: true },
     ],
   }, false, zh ? 'zh' : 'en');
@@ -109,7 +109,7 @@ function dating(zh: boolean): any {
   const iAm = zh ? '男性' : 'men';
   for (const question of talk.questions) {
     if (question.builtIn?.kind === 'ageRange') question.builtIn = { kind: 'ageRange', ageRange: { age: 28, acceptableRange: { min: 21, max: 45 } } };
-    else if (question.reciprocalTagContext && !question.text) question.text = iAm;
+    else if (question.pairTag && !question.answers[0]?.text) question.answers[0].text = iAm;
   }
   return talk;
 }

@@ -241,8 +241,8 @@ export function buildAnswerItemModels(
     // docs/TODO.md §LL.2 follow-up: see the identical computation's doc comment in
     // ui-manager.ts's saveFlatAnswerHistoryRecord (the primary write path this legacy fallback
     // mirrors for talks answered before flat history existed).
-    const isTag = talkType === 'tag' || question?.tagKind === 'simple' || !!question?.reciprocalTagContext;
-    const booleanTag = isTag && !question?.reciprocalTagContext;
+    const isTag = talkType === 'tag' || question?.tagKind === 'simple' || !!question?.pairTag;
+    const booleanTag = isTag && !question?.pairTag;
     const choice = isTag
       ? booleanTag
         ? answer?.isMatch

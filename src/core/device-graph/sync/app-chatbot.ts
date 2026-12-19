@@ -9,6 +9,7 @@
  */
 import { locationsMutuallyContained, type LocationForContainment } from '../../../shared/built-in-comparisons';
 import { findTagPairAncestor } from '../../../shared/talk-engine';
+import { pairTagRoles } from '../../../shared/pair-tags';
 import type { DeviceGraph } from '../device-graph';
 import { walkChatbot, type ChatbotAnswer, type ChatbotView, type ChatbotViewOptions } from '../answers';
 import { tagScopeFor, talkStructureOf, type Perspective, type StructureQuestion } from '../talk-structure';
@@ -34,8 +35,8 @@ function effectiveTagContext(
   const ancestor = currentQuestion ? findTagPairAncestor(talk, currentQuestion) : undefined;
   if (ancestor) {
     return isMine
-      ? { mySelfTag: ancestor.questionText, counterpartCandidates: [ancestor.answerText], isMine }
-      : { mySelfTag: ancestor.answerText, counterpartCandidates: [ancestor.questionText], isMine };
+      ? { mySelfTag: ancestor.authorTag, counterpartCandidates: [ancestor.counterpartTag], isMine }
+      : { mySelfTag: ancestor.counterpartTag, counterpartCandidates: [ancestor.authorTag], isMine };
   }
   return { mySelfTag: undefined, counterpartCandidates: [undefined], isMine };
 }
@@ -103,11 +104,12 @@ export function createAppChatbot(options: {
     return out;
   }
 
-  function appAnswerOf(talk: Record<string, any>, answer: ChatbotAnswer): AppChatbotAnswer | undefined {
+  function appAnswerOf(talk: Record<string, any>, answer: ChatbotAnswer, perspective: Perspective): AppChatbotAnswer | undefined {
     const question = (talk.questions || []).find((q: any) => q?.id === answer.questionId);
     const chosen = (answer.answerIds || []).map((id) => (question?.answers || []).find((a: any) => a?.id === id)).filter(Boolean);
     if (!chosen.length) return undefined;
-    const texts = chosen.map((a: any) => String(a.text ?? ''));
+    const offeredRole = perspective === 'responder' ? pairTagRoles(question)?.counterpartTag : undefined;
+    const texts = chosen.map((a: any) => String((a.isIgnore ? undefined : offeredRole) ?? a.text ?? ''));
     return {
       questionId: answer.questionId,
       answerId: String(chosen[0].id),
@@ -136,7 +138,7 @@ export function createAppChatbot(options: {
       const view = await graph.answers.chatbotView(structure, perspective, await viewOptionsFor(talk, perspective, opts.locationConsent === true));
       const walk = walkChatbot(structure, perspective, view);
       const answers = walk.complete && walk.answers.length
-        ? walk.answers.map((a) => appAnswerOf(talk, a))
+        ? walk.answers.map((a) => appAnswerOf(talk, a, perspective))
         : null;
       // Answered already: my latest answer is to this version (an edit is a newer version, to
       // answer again). The version my answer names decides; ids compared as times only for an

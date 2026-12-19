@@ -10,10 +10,9 @@ import type { UiLanguage, UiTranslationKey } from './ui-translations';
  *
  * The advanced real-life templates are `type: 'route'` — a real branching DAG (contextPath-tracked, one node per
  * root-to-leaf position — `docs/`, `src/shared/talk-engine.ts`), not the simpler linear `flow`
- * shape. In those route templates, a Pair-tag root (`Question.reciprocalTagContext`) opens the
- * exchange (offerer tag vs. counterpart tag, e.g. buy/sell), while the body genuinely branches —
- * e.g. Buy/Sell's "sell" answer fans out (parallel, not chained) across
- * every item for sale, each item its own Simple tag whose one answer itself fans out into
+ * shape. In those route templates, a Pair-tag root (`Question.pairTag`) opens the
+ * exchange with the role sought first, as in the buyer's `sell?buy` template. Its "buy"
+ * answer fans out across every item sought. Each item's Simple tag answer fans out into
  * independent Model/Condition/Price-range specs that must all check out — matching how a real
  * screening conversation would fork, and how a second/third item gets added to the same talk.
  *
@@ -188,8 +187,8 @@ export type RouteAnswerSpec = {
 
 export type RouteQuestionSpec = {
   text: string;
-  /** Pair-tag root marker — mirrors `Question.reciprocalTagContext`. */
-  reciprocalTagContext?: boolean;
+  /** Pair-tag root marker — mirrors `Question.pairTag`. */
+  pairTag?: boolean;
   /** Simple tag (self-match) — mirrors `Question.tagKind`. Needs exactly one non-ignore
    * answer whose text equals this question's own text (`normalizeTagKey` comparison,
    * `TalkValidator.validateTagKindFields`). */
@@ -215,7 +214,9 @@ function flattenRouteTree(root: RouteQuestionSpec): any[] {
   function walk(spec: RouteQuestionSpec, contextPath: { questionId: string; answerId: string }[]): string {
     const id = `q_${n++}`;
     const question: any = { id, text: spec.text, contextPath, answers: [] };
-    if (spec.reciprocalTagContext) question.reciprocalTagContext = true;
+    if (spec.pairTag) {
+      question.pairTag = true;
+    }
     if (spec.tagKind) question.tagKind = spec.tagKind;
     if (spec.builtIn) question.builtIn = spec.builtIn;
     out.push(question);
@@ -269,11 +270,11 @@ function buildPairTagBranchRoute(opts: {
   locale?: UiLanguage;
 }): any {
   return buildRouteTalk(opts.title, {
-    text: opts.tag,
-    reciprocalTagContext: true,
+    text: opts.counterpartTag,
+    pairTag: true,
     answers: [
       {
-        text: opts.counterpartTag,
+        text: opts.tag,
         next: {
           text: opts.branchQuestionText,
           answers: opts.branchAnswers.map((answerText) => ({
@@ -294,13 +295,13 @@ function buildPairTagBranchRoute(opts: {
 }
 
 /**
- * The deepest template, matching the requested buy/sell walkthrough: 1) buy/sell (Pair-tag
- * root), 2) each item for sale is its own Simple tag (self-match — the item name IS the
+ * The Buy / Sell template starts with the buyer's `sell?buy` Pair tag. Each item for sale
+ * is its own Simple tag (self-match — the item name IS the
  * question, `93-route-parallel-spec-fanout-buy-sell.spec.ts`'s proven shape), which itself
- * fans its one answer out into 3) model, condition, and price range as independent parallel
+ * fans its one answer out into model, condition, and price range as independent parallel
  * specs (`Answer.nextQuestionIds`/`parallelMatchThreshold`) that must ALL match for that item —
  * not a linear chain, since a real screening conversation asks these in any order and every
- * one has to check out. "sell" fans out across every item (`parallelThreshold: 1` — ANY one
+ * one has to check out. The author's "buy" side links to every item (`parallelThreshold: 1` — ANY one
  * item's full spec-set matching is enough), so adding a 3rd, 4th, ... item for sale to the
  * same talk is just another "+Parallel Q" on that same answer in the route editor, not a new
  * talk.
@@ -332,11 +333,11 @@ function buildBuySellTemplate(locale: UiLanguage = 'en'): any {
   });
 
   return buildRouteTalk(zh ? '买 / 卖' : 'Buy / Sell', {
-    text: zh ? '买' : 'buy',
-    reciprocalTagContext: true,
+    text: zh ? '卖' : 'sell',
+    pairTag: true,
     answers: [
       {
-        text: zh ? '卖' : 'sell',
+        text: zh ? '买' : 'buy',
         parallelThreshold: 1,
         parallel: [
           item({ name: 'iPhone', modelText: zh ? 'iPhone 15 或更新型号' : 'iPhone 15 or newer', priceMin: 300, priceMax: 400 }),
@@ -453,7 +454,7 @@ function buildTutorTemplate(locale: UiLanguage = 'en'): any {
 /**
  * §DD: age asked first (`ageRange` built-in comparator, `built-in-question-resolution.ts`), then
  * its "Compatible" outcome fans out (parallel, `parallelMatchThreshold: 1` — OR semantics, any
- * ONE accepted gender is enough) into 3 independent Pair-tag (`reciprocalTagContext`) branches,
+ * ONE accepted gender is enough) into 3 independent Pair-tag (`pairTag`) branches,
  * one per gender the author accepts — docs/TODO.md §DD's multi-value gender/race preference
  * matching, modeled as several independent Pair-tag declarations rather than one Pair-tag with
  * several answers (which would break the exact-text hash a Pair-tag match relies on — a single
@@ -499,7 +500,7 @@ function buildTutorTemplate(locale: UiLanguage = 'en'): any {
  * otherwise enforce).
  *
  * The author's own facts are template parameters with no default (owner 2026-12-14): "I am"
- * (`myGender`, each branch's question text) and the age range (my age, the partner range) start
+ * (`myGender`, each branch's answer text) and the age range (my age, the partner range) start
  * blank, and the editor will not save until they are filled in. Like a C++ template, nothing
  * exists until the author instantiates it, and the saved Talk is an ordinary Talk: every value in
  * it is the author's own choice, so the chatbot may reuse the author's answers on it. The words
@@ -518,11 +519,11 @@ export function buildDatingTemplate(locale: UiLanguage = 'en'): any {
   ): any[] => [
     {
       id,
-      // "I am": the author's own word, never a default.
-      text: '',
+      text: acceptedGender,
       contextPath: [{ questionId: 'q_0', answerId: 'q_0_compatible' }],
-      reciprocalTagContext: true,
-      answers: [{ id: answerId, text: acceptedGender, nextQuestionId: confirmId }],
+      pairTag: true,
+      // "I am": the author's own word, never a default.
+      answers: [{ id: answerId, text: '', nextQuestionId: confirmId }],
     },
     {
       id: confirmId,

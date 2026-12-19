@@ -243,7 +243,7 @@ describe('ResponseSubmitEffects', () => {
       ...talk,
       questions: [{
         ...talk.questions[0],
-        reciprocalTagContext: true,
+        pairTag: true,
       }],
     };
     const host = ports({ resolveResponderSourceTalkId: jest.fn(async () => 'my-deal-talk') });

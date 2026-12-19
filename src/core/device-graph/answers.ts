@@ -80,7 +80,7 @@ export function situate(structure: TalkStructure, steps: AnswerStep[], perspecti
     let parent: SituatedAnswer | undefined;
     if (structure.type === 'route' && question.contextPath) {
       for (const step of [...question.contextPath].reverse()) {
-        if (byId.get(step.questionId)?.reciprocalTagContext) continue;
+        if (byId.get(step.questionId)?.pairTag) continue;
         parent = done.get(step.questionId);
         break;
       }
@@ -102,7 +102,7 @@ export function situate(structure: TalkStructure, steps: AnswerStep[], perspecti
     };
     done.set(question.id, situated);
     out.push(situated);
-    if (!question.reciprocalTagContext) previous = situated;
+    if (!question.pairTag) previous = situated;
   }
   return out;
 }
@@ -194,7 +194,7 @@ function choiceIdsOf(entry: { choices?: string[] } | undefined, question: Struct
 export function resolveChatbotQuestion(structure: TalkStructure, perspective: Perspective, view: ChatbotView, steps: AnswerStep[], questionId: string): ChatbotSuggestion | undefined {
   const question = structure.questions.find((q) => q.id === questionId);
   if (!question) return undefined;
-  const pairOnly = question.reciprocalTagContext ? singleNonIgnoreAnswer(question) : undefined;
+  const pairOnly = question.pairTag ? singleNonIgnoreAnswer(question) : undefined;
   // A Pair-tag question with one real choice declares the pair; it has nothing to decide.
   if (pairOnly) return { questionId, answerIds: [pairOnly.id], reason: 'pair-tag', auto: true };
   if (question.builtIn) {

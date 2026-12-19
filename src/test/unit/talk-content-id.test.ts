@@ -3,6 +3,7 @@ import {
   buildTalkIdentityKey,
   DEFAULT_TALK_CONTENT_ID_OPTIONS,
 } from '../../shared/cid';
+import { buildTagIdentityKeys } from '../../shared/tag-identity';
 
 describe('talk-content-id', () => {
   it('produces stable qa_ id for same Q/A content', () => {
@@ -95,9 +96,9 @@ describe('talk-content-id', () => {
     const pair = (accepted: string) => ({
       type: 'tag', title: 'buy',
       questions: [{
-        id: 'q1', text: 'buy', reciprocalTagContext: true,
+        id: 'q1', text: accepted, pairTag: true,
         answers: [
-          { id: 'match', text: accepted, isMatch: true },
+          { id: 'match', text: 'buy', isMatch: true },
           { id: 'ignore', text: 'Ignore.', isIgnore: true },
         ],
       }],
@@ -105,6 +106,15 @@ describe('talk-content-id', () => {
     expect(computeTalkIdFromTalkData(pair('sell'))).toBe(computeTalkIdFromTalkData(pair(' sell ')));
     expect(computeTalkIdFromTalkData(pair('sell'))).not.toBe(computeTalkIdFromTalkData(pair('SELL')));
     expect(computeTalkIdFromTalkData(pair('sell'))).not.toBe(computeTalkIdFromTalkData(pair('rent')));
+
+    const buyer = pair('sell');
+    const question = buyer.questions[0]!;
+    const seller = { ...buyer, questions: [{
+      ...question, text: 'buy',
+      answers: [{ ...question.answers[0]!, text: 'sell' }, question.answers[1]!],
+    }] };
+    expect(computeTalkIdFromTalkData(seller)).not.toBe(computeTalkIdFromTalkData(buyer));
+    expect(buildTagIdentityKeys(seller, '')).not.toEqual(buildTagIdentityKeys(buyer, ''));
   });
 
   it('differs when the language changes for otherwise identical content', () => {

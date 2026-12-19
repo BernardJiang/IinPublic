@@ -135,7 +135,7 @@ export function renderRouteEditor(host: HTMLElement, deps: RouteEditorRenderDeps
     // that instead of showing free-form multi-answer chrome the data model can never actually
     // use. Non-destructive: only the RENDER is filtered, `q.answers` itself is untouched, so
     // unchecking either box later restores every previously-hidden answer exactly as it was.
-    const isTagKind = !q.builtIn && (q.tagKind === 'simple' || !!q.reciprocalTagContext);
+    const isTagKind = !q.builtIn && (q.tagKind === 'simple' || !!q.pairTag);
     const visibleAnswers = isTagKind ? q.answers.filter((a) => !a.isIgnore).slice(0, 1) : q.answers;
     const answersHtml = q.builtIn
       ? ''
@@ -215,7 +215,7 @@ export function renderRouteEditor(host: HTMLElement, deps: RouteEditorRenderDeps
             ${q.builtIn || isTagKind ? '' : `<button type="button" class="btn route-add-answer-btn" data-qid="${q.id}" style="font-size:0.8em; background:var(--success); color:white; padding:2px 6px;">${text('editorAddAnswer')}</button>`}
             ${q.parentAnswer ? `<button type="button" class="btn route-remove-question-btn" data-qid="${q.id}" style="font-size:0.8em; background:var(--danger); color:white; padding:2px 6px;">${text('editorRouteRemoveQuestion')}</button>` : ''}
           </div>
-          <details class="route-node-advanced" data-qid="${q.id}" style="margin-top:6px;" ${(q.tagKind === 'simple' || q.reciprocalTagContext || q.builtIn?.kind) ? 'open' : ''}>
+          <details class="route-node-advanced" data-qid="${q.id}" style="margin-top:6px;" ${(q.tagKind === 'simple' || q.pairTag || q.builtIn?.kind) ? 'open' : ''}>
             <summary style="cursor:pointer; font-size:0.82em; color:var(--text-secondary); user-select:none;">${text('editorAdvancedToggle')}</summary>
             <div style="margin-top:4px;">
               <label style="display:flex; align-items:center; gap:6px; margin:6px 0 0 0; font-size:0.82em; color:var(--text-secondary);">
@@ -235,7 +235,7 @@ export function renderRouteEditor(host: HTMLElement, deps: RouteEditorRenderDeps
                 ${text('editorSimpleTagLabel')}
               </label>
               <label style="display:flex; align-items:center; gap:6px; margin:6px 0 0 0; font-size:0.82em; color:var(--text-secondary);">
-                <input type="checkbox" class="route-question-reciprocal-tag" data-qid="${q.id}" ${q.reciprocalTagContext ? 'checked' : ''}>
+                <input type="checkbox" class="route-question-reciprocal-tag" data-qid="${q.id}" ${q.pairTag ? 'checked' : ''}>
                 ${text('editorReciprocalTagLabel')}
               </label>`
               }
@@ -283,7 +283,7 @@ export function renderRouteEditor(host: HTMLElement, deps: RouteEditorRenderDeps
     cb.addEventListener('change', () => {
       const q = byId.get(cb.dataset.qid!);
       if (!q) return;
-      q.reciprocalTagContext = cb.checked;
+      q.pairTag = cb.checked;
       // docs/TODO.md §LL follow-up: mutually exclusive with "Simple tag" — see the flow/survey
       // editor's identical exclusion (talk-editor-form-helpers.ts). A full re-render (not just
       // a DOM patch) picks up the answer-row freeze/hide rules that now depend on this state.
@@ -297,7 +297,7 @@ export function renderRouteEditor(host: HTMLElement, deps: RouteEditorRenderDeps
       if (!q) return;
       if (cb.checked) {
         q.tagKind = 'simple';
-        q.reciprocalTagContext = false;
+        q.pairTag = false;
       } else {
         delete q.tagKind;
       }

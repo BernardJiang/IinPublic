@@ -17,7 +17,7 @@ describe('talk rules', () => {
   });
 
   it('deal eligibility needs a Pair-tag question; a plain Talk has no route score', () => {
-    expect(isDealEligibleTalk({ questions: [{ reciprocalTagContext: true }] })).toBe(true);
+    expect(isDealEligibleTalk({ questions: [{ pairTag: true }] })).toBe(true);
     expect(isDealEligibleTalk(tags)).toBe(false);
     expect(matchScoreParamsFor(tags, [])).toEqual({});
   });

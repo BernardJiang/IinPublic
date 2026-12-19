@@ -19,6 +19,7 @@ import type { ImportedMessage } from '../message-events';
 import { builtInFromValues, graphSouls, type Perspective, type TalkStructure } from '../talk-structure';
 import { formatTypedAnswerValue, typedAnswerValueFromBuiltIn, type TypedAnswerValue } from '../../../shared/typed-preference-store';
 import { receivedPublicPoint } from '../../../shared/public-location';
+import { pairTagRoles } from '../../../shared/pair-tags';
 import { createGraphSync, type GraphCrypto, type GraphLinkStatus, type PeerKeys, type SeaPair } from './graph-sync';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -231,7 +232,10 @@ export function appAnswersOf(talk: TalkStructure, set: Record<string, AnswerSetE
     }
     for (const answer of question.answers) {
       if (!entry.choices.includes(answerKey(answer.text))) continue;
-      out.push({ questionId: question.id, answerId: answer.id, answerText: answer.text, ...(answer.isMatch ? { isMatch: true } : {}), ...(answer.isIgnore ? { isIgnore: true } : {}), mode });
+      const answerText = perspective === 'responder' && !answer.isIgnore
+        ? pairTagRoles(question)?.counterpartTag ?? answer.text
+        : answer.text;
+      out.push({ questionId: question.id, answerId: answer.id, answerText, ...(answer.isMatch ? { isMatch: true } : {}), ...(answer.isIgnore ? { isIgnore: true } : {}), mode });
     }
   }
   // The set is keyed by context hash, so its order is not the answering order; a flow's outcome
@@ -289,6 +293,7 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
   appAnswers?: () => import('./app-answers').AppAnswers;
   /** The app's id for my graph Talk (`own-talks.ts`). */
   appTalkId?: (talkId: string) => Promise<string>;
+  beforeSyncStart?: (signer: import('../chain').EventChainSigner) => Promise<boolean>;
 }) {
   const { store, graph } = options;
   let sync: ReturnType<typeof createGraphSync> | undefined;
@@ -496,9 +501,12 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
           if (sync && userId === request.userId) return { ok: true };
           clearTimeout(replayTimer);
           sync?.dispose();
+          sync = undefined;
           userId = request.userId;
           // My event chain (REQ-GRAPH-40) is signed with the same identity as the sync log.
           const signer = { sign: (message: string) => options.crypto.sign(message, request.pair.priv), pub: request.pair.pub };
+          graph.setChain(signer);
+          const retiredPairTagsErased = await options.beforeSyncStart?.(signer);
           sync = createGraphSync({
             gun: options.gun, store, me: { userId: request.userId, pair: request.pair }, crypto: options.crypto,
             peerKeys, graph, ids: graph.ids, chain: signer, ...(options.log ? { log: options.log } : {}),
@@ -536,15 +544,13 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
               onOwedChange: (peers) => push({ type: 'owed', peers }),
             },
           });
-          // The same signer chains my graph events (installed on the graph; the sync holds it too).
-          graph.setChain(signer);
           chainMe = { pub: request.pair.pub, deviceId: await graph.ids.deviceId() };
           await sync.start();
           push({ type: 'owed', peers: sync.owed() });
           // Answers a restart left undecided, once whoever decides them has had time to start listening.
           replayTimer = setTimeout(() => { void replayPendingAnswers().catch(() => undefined); }, ANSWER_REPLAY_DELAY_MS);
           (replayTimer as { unref?: () => void }).unref?.();
-          return { ok: true };
+          return retiredPairTagsErased ? { ok: true, retiredPairTagsErased: true } : { ok: true };
         }
         case 'graph.open': {
           if (!request.pub || !request.epub) throw new Error(`no keys for ${request.peerUserId}`);

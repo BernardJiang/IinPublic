@@ -40,7 +40,7 @@ export type ContextQuestion = {
   }>;
   nextQuestionId?: string;
   contextPath?: Array<{ questionId: string; answerId: string }>;
-  reciprocalTagContext?: boolean;
+  pairTag?: boolean;
   answerSelectionMode?: string;
 };
 
@@ -136,7 +136,7 @@ export function buildAnswerPreferenceLookupKey(
 }
 
 export function sessionAnswersToQAPairs(
-  talk: { questions?: Array<{ id: string; text?: string; reciprocalTagContext?: boolean }> },
+  talk: { questions?: Array<{ id: string; text?: string; pairTag?: boolean }> },
   sessionAnswers: Array<{ questionId: string; answerText?: string; contextHash?: string }>,
 ): QAPair[] {
   const out: QAPair[] = [];
@@ -144,7 +144,7 @@ export function sessionAnswersToQAPairs(
     const question = talk.questions?.find((candidate) => candidate.id === answer.questionId);
     // Pair tags are represented by the normalized TagContext supplied to the context builder;
     // their inverse surface wording must not become a different rolling parent on each peer.
-    if (question?.reciprocalTagContext) continue;
+    if (question?.pairTag) continue;
     out.push({
       ...(question?.id ? { questionId: question.id } : {}),
       questionText: (question?.text || '').trim(),
@@ -192,7 +192,7 @@ export function immediateParentQAPairs(
     for (let i = currentQuestion.contextPath.length - 1; i >= 0; i -= 1) {
       const candidateId = currentQuestion.contextPath[i]?.questionId;
       const candidateQuestion = questions.find((candidate) => candidate.id === candidateId);
-      if (candidateQuestion?.reciprocalTagContext) continue;
+      if (candidateQuestion?.pairTag) continue;
       parentQuestionId = candidateId;
       break;
     }
@@ -202,7 +202,7 @@ export function immediateParentQAPairs(
     for (let i = sessionAnswers.length - 1; i >= 0 && !parentQuestionId; i -= 1) {
       const sessionAnswer = sessionAnswers[i];
       const sourceQuestion = questions.find((candidate) => candidate.id === sessionAnswer.questionId);
-      if (!sourceQuestion || sourceQuestion.reciprocalTagContext) continue;
+      if (!sourceQuestion || sourceQuestion.pairTag) continue;
       const selected = sourceQuestion.answers?.find((candidate) =>
         sessionAnswer.answerId
           ? candidate.id === sessionAnswer.answerId
@@ -230,7 +230,7 @@ export function immediateParentQAPairs(
 
   if (!parentQuestionId) return [];
   const parentQuestion = questions.find((candidate) => candidate.id === parentQuestionId);
-  if (parentQuestion?.reciprocalTagContext) return [];
+  if (parentQuestion?.pairTag) return [];
   const parentAnswer = [...sessionAnswers].reverse().find((answer) => answer.questionId === parentQuestionId);
   if (!parentAnswer) return [];
   if (parentAnswer.contextHash) {
@@ -255,7 +255,7 @@ export function immediateParentQAPairs(
   const pairs: QAPair[] = [];
   for (const questionId of ancestorIds) {
     const question = questions.find((candidate) => candidate.id === questionId);
-    if (!question || question.reciprocalTagContext) continue;
+    if (!question || question.pairTag) continue;
     const answer = [...sessionAnswers].reverse().find((candidate) => candidate.questionId === questionId);
     if (!answer) continue;
     pairs.push({

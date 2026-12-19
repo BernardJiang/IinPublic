@@ -273,6 +273,28 @@ describe('the GUI’s view of a collection', () => {
     expect(after.get('t1')).toEqual({ answers: ['mine'] });
   });
 
+  it('rewrites old authored Pair tags in browser recovery storage and removes old received copies', async () => {
+    const journal = 'iinpublic_core_unsaved_myTalks_v1';
+    const fullTalk = { questions: [{ id: 'pair', text: 'sell', reciprocalTagContext: true, answers: [{ id: 'match', text: 'buy' }] }] };
+    localStorage.setItem(journal, JSON.stringify({ pending: { role: 'created', fullTalk }, peer: { role: 'answered', fullTalk } }));
+    localStorage.setItem('myTalks', JSON.stringify({ imported: { role: 'created', fullTalk } }));
+
+    const view = new CoreCollectionView('myTalks', 'myTalks');
+    const question = { id: 'pair', text: 'buy', pairTag: true, answers: [{ id: 'match', text: 'sell' }] };
+    expect(view.all()).toEqual({
+      pending: { talkId: 'pending', role: 'created', fullTalk: { questions: [question] } },
+      imported: { talkId: 'imported', role: 'created', fullTalk: { questions: [question] } },
+    });
+    expect(localStorage.getItem(journal)).not.toContain('reciprocalTagContext');
+    expect(localStorage.getItem('myTalks')).toBeNull();
+
+    const link = linkTo(createCoreHandler(memoryGraphStore()));
+    await view.connect(link);
+    await view.flush();
+    expect(await link.snapshot('myTalks')).toEqual(view.all());
+    expect(localStorage.getItem(journal)).toBeNull();
+  });
+
   it('chatbot templates are kept by Talk id and content id', async () => {
     await chatbotTemplatesView.connect(linkTo(createCoreHandler(memoryGraphStore())));
     const talkData = { title: 'Pizza', type: 'tag', questions: [{ id: 'q1', text: 'Pizza?', answers: [{ id: 'a', text: 'Yes' }] }] };

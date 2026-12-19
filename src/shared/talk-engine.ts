@@ -1,5 +1,7 @@
 import { Talk, Question, Answer, ContextStep, AnswerWithContext } from './types';
 import { TalkStructureError, ValidationError } from './errors';
+import { hasRetiredPairTags, pairTagRoles, singleNonIgnoreAnswer } from './pair-tags';
+export { singleNonIgnoreAnswer } from './pair-tags';
 
 /** Answer record as submitted by the user (e.g. from talk response flow) */
 export interface SubmittedAnswer {
@@ -243,7 +245,7 @@ export function evaluateRouteFanOutMatch(
     }
     // §DD follow-up (dating multi-value preference via several parallel Pair-tag branches,
     // docs/TODO.md): a TERMINAL question that is itself a Pair-tag declaration (a single-answer
-    // `reciprocalTagContext` leaf, e.g. "male" accepting "female") can't trust `chosen.isMatch`
+    // `pairTag` leaf, e.g. asking for "female" with author role "male") can't trust `chosen.isMatch`
     // the way an ordinary terminal answer's flag can — its own auto-proceed shortcut
     // (`reciprocalOnlyAnswer`, answer-preference-resolution.ts) always picks that one answer
     // regardless of the responder's ACTUAL tag, precisely so multiple such branches can each be
@@ -253,9 +255,9 @@ export function evaluateRouteFanOutMatch(
     // itself the terminal Pair-tag leaf. Same permissive default as that top-level veto: no
     // `responderSelfTag` at all means nothing to veto against, so ordinary non-Pair-tag leaves
     // and callers that never pass a tag are entirely unaffected.
-    if (question.reciprocalTagContext && responderSelfTag) {
-      const only = singleNonIgnoreAnswer(question);
-      if (only) return responderSelfTag === only.text;
+    if (question.pairTag && responderSelfTag) {
+      const roles = pairTagRoles(question);
+      if (roles) return responderSelfTag === roles.counterpartTag;
     }
     return !!chosen.isMatch;
   };
@@ -264,37 +266,24 @@ export function evaluateRouteFanOutMatch(
 }
 
 /**
- * See `Question.reciprocalTagContext`/`tagKind` (types.ts). A question with either flag needs
- * exactly one non-ignore answer — that answer, together with the question's own text, IS the
- * declared tag. Returns that one real answer, or undefined if there isn't exactly one.
- */
-export function singleNonIgnoreAnswer(question: { answers?: any[] } | undefined): any | undefined {
-  const real = (question?.answers || []).filter((a: any) => !a?.isIgnore);
-  return real.length === 1 ? real[0] : undefined;
-}
-
-/**
  * Walks backward from `currentQuestion` (via `contextPath` for route, array position for flow)
- * to find the nearest ancestor question with `reciprocalTagContext: true` — the "Pair tag" that
- * declares (myTag, acceptsTag) context for every question after it on this branch (docs/TODO.md
+ * to find the nearest ancestor question with `pairTag: true` — the "Pair tag" that
+ * declares the counterpart and author roles for the questions after it on this branch (docs/TODO.md
  * §LL follow-up). Shared so `checkIfMatch` below can gate on it directly, not just the chatbot's
  * context-derivation-only use in `ui-manager.ts` (which now delegates to this function too).
  */
 export function findTagPairAncestor(
   talkData: Talk | any,
   currentQuestion: { id: string; contextPath?: Array<{ questionId: string; answerId: string }> },
-): { questionText: string; answerText: string } | undefined {
+): ReturnType<typeof pairTagRoles> {
   const questions: any[] = Array.isArray(talkData?.questions) ? talkData.questions : [];
   const ancestorIds: string[] =
     talkData?.type === 'route' && Array.isArray(currentQuestion?.contextPath)
       ? currentQuestion.contextPath.map((step) => step.questionId)
       : questions.slice(0, questions.findIndex((q) => q.id === currentQuestion?.id)).map((q) => q.id);
   for (let i = ancestorIds.length - 1; i >= 0; i--) {
-    const q = questions.find((qq) => qq.id === ancestorIds[i]);
-    if (q?.reciprocalTagContext) {
-      const only = singleNonIgnoreAnswer(q);
-      if (only) return { questionText: q.text, answerText: only.text };
-    }
+    const roles = pairTagRoles(questions.find((q) => q.id === ancestorIds[i]));
+    if (roles) return roles;
   }
   return undefined;
 }
@@ -303,18 +292,19 @@ export function checkIfMatch(talkData: Talk | any, answers: SubmittedAnswer[], r
   if (talkData.type !== 'flow' && talkData.type !== 'tag' && talkData.type !== 'route') {
     return false;
   }
+  if (hasRetiredPairTags(talkData)) return false;
   const lastAnswer = answers[answers.length - 1];
   const lastQuestion = lastAnswer ? talkData.questions?.find((q: any) => q.id === lastAnswer.questionId) : undefined;
 
   // Pair-tag veto (spec §30.2, docs/TODO.md §LL follow-up): a talk that declares a
-  // compatibility requirement via a `reciprocalTagContext` question (e.g. "buy" accepted by
-  // "sell") must never match a responder whose own tag isn't the accepted one — only a
+  // compatibility requirement via a `pairTag` question (e.g. a seller asking "buy") must
+  // never match a responder whose own tag isn't the role sought — only a
   // responder with no tag at all, or one that matches, is legitimate. This runs before the
   // isMatch check so it overrides whatever answer was picked, whether by a human or the
   // chatbot's exact-text auto-reply (src/shared/exact-chatbot-memory.ts). No ancestor found
   // means the talk declares no tag/preference context at all — nothing to veto.
   const tagPairAncestor = lastQuestion ? findTagPairAncestor(talkData, lastQuestion) : undefined;
-  if (tagPairAncestor && responderSelfTag && responderSelfTag !== tagPairAncestor.answerText) {
+  if (tagPairAncestor && responderSelfTag && responderSelfTag !== tagPairAncestor.counterpartTag) {
     return false;
   }
 
@@ -427,6 +417,9 @@ export class TalkValidator {
    *   route    → validateRouteTalk  (hierarchical DAG with context paths)
    */
   static validateTalk(talk: Talk): void {
+    if (hasRetiredPairTags(talk)) {
+      throw new ValidationError('This pre-release Pair tag needs to be recreated.');
+    }
     if (!talk.title?.trim()) {
       throw new ValidationError('Talk title is required');
     }
@@ -581,15 +574,15 @@ export class TalkValidator {
     }
     // docs/TODO.md §LL follow-up: a LITERAL `type: 'tag'` talk's one question defaults to
     // "simple tag" semantics (self-match — question identical to answer) unless it explicitly
-    // declares itself a Pair tag via `reciprocalTagContext`. Scoped to `talk.type === 'tag'`
+    // declares itself a Pair tag via `pairTag`. Scoped to `talk.type === 'tag'`
     // only — this function is also reached via "tag by structure" (`validateTalk`'s dispatch:
     // ANY 1-question/2-answer talk, e.g. a flow talk with a single builtIn comparison question),
     // which must stay permissive; those aren't tags the author declared, just structurally
     // identical. See `Question.tagKind`'s doc comment for the general, embeddable form of this
     // same rule (`validateTagKindFields`, used by flow/survey/route).
-    if (talk.type === 'tag' && !q.reciprocalTagContext && normalizeTagKey(matchAnswer.text) !== normalizeTagKey(q.text)) {
+    if (talk.type === 'tag' && !q.pairTag && normalizeTagKey(matchAnswer.text) !== normalizeTagKey(q.text)) {
       throw new ValidationError(
-        `Tag "${q.text}": the accepted answer "${matchAnswer.text}" must match the tag word, or check "Pair tag" to declare a different accepted counterpart.`,
+        `Tag "${q.text}": the answer "${matchAnswer.text}" must match the tag word, or use a Pair tag to specify different roles.`,
       );
     }
   }
@@ -597,14 +590,14 @@ export class TalkValidator {
   /**
    * Shared by `validateQuestion` (flow/survey) and `validateRouteTalk`'s own per-question loop
    * (route doesn't route through `validateQuestion` — it has its own inline checks): enforces
-   * the single-real-answer shape both `tagKind: 'simple'` and `reciprocalTagContext` require,
+   * the single-real-answer shape both `tagKind: 'simple'` and `pairTag` require,
    * and that a `tagKind: 'simple'` question's one answer is textually identical to the question
    * (self-match). The two flags are mutually exclusive.
    */
   private static validateTagKindFields(question: Question): void {
-    if (question.tagKind === 'simple' && question.reciprocalTagContext) {
+    if (question.tagKind === 'simple' && question.pairTag) {
       throw new ValidationError(
-        `Question "${question.id}" cannot be both a simple tag (tagKind) and a Pair tag (reciprocalTagContext).`,
+        `Question "${question.id}" cannot be both a simple tag (tagKind) and a Pair tag (pairTag).`,
       );
     }
     if (question.tagKind === 'simple') {
@@ -618,8 +611,14 @@ export class TalkValidator {
         );
       }
     }
-    if (question.reciprocalTagContext && !singleNonIgnoreAnswer(question)) {
-      throw new ValidationError(`Pair tag question "${question.id}" must have exactly one non-ignore answer.`);
+    if (question.pairTag) {
+      const answer = singleNonIgnoreAnswer(question);
+      if (!answer) {
+        throw new ValidationError(`Pair tag question "${question.id}" must have exactly one non-ignore answer.`);
+      }
+      if (!answer.text?.trim()) {
+        throw new ValidationError(`Your role is required for Pair tag question "${question.id}".`);
+      }
     }
   }
 
@@ -749,7 +748,7 @@ export class TalkValidator {
       }
 
       // Route doesn't route through `validateQuestion` (its own inline checks above/below
-      // instead) — so the tagKind/reciprocalTagContext shape rules need their own call here.
+      // instead) — so the tagKind/pairTag shape rules need their own call here.
       this.validateTagKindFields(question);
 
       // Fan-out answers (Answer.nextQuestionIds/parallelMatchThreshold, types.ts) — the
@@ -907,7 +906,7 @@ export class TalkAutofix {
 
     // §DD: a talk with an `ageRange` built-in question is dating-category by inference — the
     // same "infer from question shape, no separate schema field" approach `isDealEligibleTalk`
-    // (app.ts) already uses for `reciprocalTagContext`. Force+lock `isAdult` here (shared,
+    // (app.ts) already uses for `pairTag`. Force+lock `isAdult` here (shared,
     // authoritative) so an ageRange question can never end up on an undeliverable-to-minors talk
     // regardless of what the editor UI did or didn't enforce.
     if (!talk.isAdult && (talk.questions ?? []).some((q) => q.builtIn?.kind === 'ageRange')) {

@@ -223,7 +223,7 @@ export type CoreResponse<R extends CoreRequest> =
  * commit waited past the 45 s bridge timeout was committed but never sent to its author).
  */
 export function isSerialCoreRequest(request: CoreRequest): boolean {
-  return request.name === 'response.commit' || request.name === 'graph.recordOutcome'
+  return request.name === 'graph.identity' || request.name === 'response.commit' || request.name === 'graph.recordOutcome'
     || (request.name === 'delivery.record' && request.input.objectKind === 'talk-response');
 }
 

@@ -3,7 +3,7 @@
  * No DOM or state dependencies — safe to unit-test in Node.
  */
 
-import { singleNonIgnoreAnswer } from '../../shared/talk-engine';
+import { pairTagRoles } from '../../shared/pair-tags';
 
 export function formatTimeAgo(date: Date): string {
   const now = new Date();
@@ -90,30 +90,35 @@ function renderTagAnswerSuffixHtml(answer: string): string {
   return `<span class="talk-tag-answer-suffix" style="color:var(--text-tertiary);font-weight:400;margin-left:2px;">?${escapeHtml(answer)}</span>`;
 }
 
-/**
- * A tag/Pair-tag row's title shows a "?answer" suffix when the declared/matched answer text
- * differs from the row's own title/keyword — e.g. a Pair-tag root declaring "sell" renders
- * "Buy a bike?sell" so the counterpart is visible without opening the row. Empty when the
- * answer IS the keyword (nothing extra to show).
- */
-export function tagAnswerSuffix(talk: {
+type TalkWithTag = {
   title?: string;
-  questions?: Array<{ text?: string; reciprocalTagContext?: boolean; answers?: Array<{ text?: string; isMatch?: boolean; isIgnore?: boolean }> }>;
+  questions?: TagQuestion[];
   fullTalk?: {
     title?: string;
-    questions?: Array<{ text?: string; reciprocalTagContext?: boolean; answers?: Array<{ text?: string; isMatch?: boolean; isIgnore?: boolean }> }>;
+    questions?: TagQuestion[];
   };
-}): string {
+};
+type TagQuestion = Omit<NonNullable<Parameters<typeof pairTagRoles>[0]>, 'answers'> & {
+  answers?: Array<{ text?: string; isMatch?: boolean; isIgnore?: boolean }>;
+};
+
+export function pairTagLabel(question: Parameters<typeof pairTagRoles>[0]): string | undefined {
+  const roles = pairTagRoles(question);
+  if (!roles?.counterpartTag || !roles.authorTag) return undefined;
+  return roles.counterpartTag === roles.authorTag
+    ? roles.counterpartTag
+    : `${roles.counterpartTag}?${roles.authorTag}`;
+}
+
+export function talkPairTagLabel(talk: TalkWithTag): string | undefined {
+  return pairTagLabel(talk?.questions?.[0] ?? talk?.fullTalk?.questions?.[0]);
+}
+
+/** Legacy non-Pair tags may carry a distinct match answer. */
+export function tagAnswerSuffix(talk: TalkWithTag): string {
   const questions = talk?.questions ?? talk?.fullTalk?.questions;
   const rootQuestion = Array.isArray(questions) ? questions[0] : undefined;
-  if (rootQuestion?.reciprocalTagContext) {
-    const only = singleNonIgnoreAnswer(rootQuestion);
-    const declaredAnswer = only?.text;
-    const keyword = rootQuestion.text;
-    if (keyword && declaredAnswer) {
-      return declaredAnswer === keyword ? '' : renderTagAnswerSuffixHtml(declaredAnswer);
-    }
-  }
+  if (talkPairTagLabel(talk)) return '';
   // The tag's own keyword is its question text; the title may add an emoji ("☕ Coffee").
   const keyword = rootQuestion?.text || (talk?.title ?? talk?.fullTalk?.title);
   const matchAnswerText = rootQuestion?.answers?.find((a) => a?.isMatch)?.text;
