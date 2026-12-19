@@ -493,6 +493,21 @@ try {
         });
       }
 
+      // ANDROID_SWEEP_ONLY=id[,id…]: run only these jobs (ids as the plan prints them; a prefix such as
+      // `finish-` matches every phone's). Dependencies on jobs left out are dropped. For reproducing a
+      // sweep-only failure in minutes; never set by the release.
+      const only = (process.env.ANDROID_SWEEP_ONLY || '').split(',').map((id) => id.trim()).filter(Boolean);
+      if (only.length) {
+        const keep = jobs.filter((job) => only.some((id) => job.id === id || (id.endsWith('-') && job.id.startsWith(id))));
+        const kept = new Set(keep.map((job) => job.id));
+        for (const job of keep) {
+          if (job.after) job.after = job.after.filter((id) => kept.has(id));
+          if (job.afterScheduled) job.afterScheduled = job.afterScheduled.filter((id) => kept.has(id));
+        }
+        jobs.splice(0, jobs.length, ...keep);
+        console.log(`[android-sweep] ANDROID_SWEEP_ONLY: ${keep.map((job) => job.id).join(', ') || '(none matched)'}`);
+      }
+
       if (planOnly) {
         // Print all possible assignments: a real sweep chooses among free phones at runtime.
         for (const job of jobs) {
