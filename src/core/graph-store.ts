@@ -25,6 +25,20 @@ export type GunReadOptions = { getTimeoutMs?: number; readWaitMs?: number; missW
  */
 export const GUN_READ_REASK_MS = 500;
 
+/**
+ * `once` on a chain, returning how to take its listener off again. Gun removes a `once` listener
+ * only when an answer comes: one that never comes stays on the chain forever, and every later
+ * read of that soul walks all of them. A web worker idle for a day kept ~10,000 on one soul and
+ * grew to 1.9 GB (2026-12-18, `cat.any` ids are Gun's 7-character listener ids).
+ */
+function onceRemovable(node: any, cb: (data: any) => void, opt: { wait: number }): () => void {
+  const cat = node?._;
+  const before = new Set(Object.keys(cat?.any ?? {}));
+  node.once(cb, opt);
+  const added = Object.keys(cat?.any ?? {}).filter((id) => !before.has(id));
+  return () => { for (const id of added) cat?.any?.[id]?.off?.(); };
+}
+
 /** One node by soul, as Gun's storage answers it: the raw node with `_`, or null when absent. */
 export function gunNodeReader(gun: any, options: GunReadOptions = {}): (soul: string) => Promise<any> {
   // Reads ask for the node's soul directly: a chained node's soul is its path (`local/exchanges`).
@@ -39,10 +53,15 @@ export function gunNodeReader(gun: any, options: GunReadOptions = {}): (soul: st
   const onceWithin = (path: string, wait: number): Promise<any> => new Promise((resolve, reject) => {
     let done = false;
     let reask: ReturnType<typeof setTimeout> | undefined;
+    // Every ask's listener comes off when the read ends, answered or not (see onceRemovable).
+    // After this turn, not inside Gun's own callback loop.
+    const listeners: Array<() => void> = [];
+    const release = (): void => { setTimeout(() => { for (const off of listeners.splice(0)) off(); }, 0); };
     const timer = setTimeout(() => {
       if (done) return;
       done = true;
       if (reask) clearTimeout(reask);
+      release();
       reject(new Error(`storage did not answer for ${path}`));
     }, options.getTimeoutMs ?? 6000);
     // Each re-ask waits twice as long as the one before: a read lost by radisk is still asked again
@@ -50,13 +69,16 @@ export function gunNodeReader(gun: any, options: GunReadOptions = {}): (soul: st
     // phone slower (five-phone starter tags, 2026-11-21: up to ~11 asks per read under load).
     let every = options.reaskMs ?? GUN_READ_REASK_MS;
     const ask = (): void => {
-      gun.get(soul(path)).once((data: any) => {
+      listeners.push(onceRemovable(gun.get(soul(path)), (data: any) => {
         if (done) return;
         done = true;
         clearTimeout(timer);
         if (reask) clearTimeout(reask);
+        release();
         resolve(data ?? null);
-      }, { wait });
+      }, { wait }));
+      // Answered at once (cached): nothing will call release() again.
+      if (done) release();
       if (!done && every > 0) {
         const delay = wait + every;
         every *= 2;
