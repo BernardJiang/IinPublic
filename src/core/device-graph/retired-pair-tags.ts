@@ -178,8 +178,11 @@ export async function replaceRetiredPairTags(
     for (const id of appIds) plan[`app/${id}`] = true;
     await putKeyed(store, planSoul, plan);
     await store.put(migration, { planned: true });
-    await store.durable?.();
-    plan = await readKeyed(store, planSoul);
+    // Nothing to erase (a fresh device): no flush; the plan node stays empty.
+    if (Object.keys(plan).length) {
+      await store.durable?.();
+      plan = await readKeyed(store, planSoul);
+    }
   }
 
   const keys = (kind: string) => Object.keys(plan).filter((key) => key.startsWith(`${kind}/`)).map((key) => key.slice(kind.length + 1));
@@ -239,7 +242,7 @@ export async function replaceRetiredPairTags(
     const linked = linkSoul((await store.get(soul))?.talk);
     if (linked && retiredLinks.has(linked)) await clearNode(soul);
   }
-  await store.durable?.();
+  if (Object.keys(plan).length) await store.durable?.();
   await putKeyed(store, planSoul, Object.fromEntries(Object.keys(plan).map((key) => [key, null])));
   await store.put(migration, { planned: null, done: true });
   return replacedDraft || Object.keys(plan).length > 0;
