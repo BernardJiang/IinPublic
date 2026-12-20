@@ -215,7 +215,16 @@ test.describe('Two real phones: Place refusals, expiry and the map', () => {
     test.setTimeout(900_000);
     // Phone 2 types phone 1's name in other case and spacing: told it exists, moved into it.
     await submitNewPlace(two.window, `  ${firstName.toUpperCase().replace(' ', '   ')} `);
-    await expect(notification(two.window, /already exists here/i)).toBeVisible({ timeout: 60_000 });
+    // Every notification phone 2 shows while waiting: a sweep-only failure saw none of this one.
+    const seen = new Set<string>();
+    await expect.poll(async () => {
+      for (const text of await two.window.locator('.notification').allTextContents().catch(() => [])) seen.add(text.trim());
+      return [...seen].some((text) => /already exists here/i.test(text));
+    }, { timeout: 60_000, intervals: [250] }).toBe(true).catch(async (err: Error) => {
+      throw new Error(`${err.message}\nphone 2 notifications: ${JSON.stringify([...seen])}`
+        + `\nphone 2 room: ${await currentRoomId(two.window).catch(() => '?')}`
+        + `\nhub Places: ${JSON.stringify(await hubPlaceIds().catch((e: Error) => e.message))}`);
+    });
     await expect.poll(() => currentRoomId(two.window), { timeout: 90_000, message: 'phone 2 was not moved into the existing Place' })
       .toBe(firstId);
     expect(await hubPlaceIds()).toEqual([firstId]);

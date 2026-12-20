@@ -123,8 +123,12 @@ function runStep(label, command, args, env = process.env, timeoutMs = 2 * 60 * 6
 /** Selected phones with a ready SIM, in sweep order (NATIVE_APP_ANDROID_CELLULAR goes first). */
 function simPhones(devices) {
   const explicit = process.env.NATIVE_APP_ANDROID_CELLULAR?.trim();
+  // A phone whose SIM is in but whose mobile data is unusable (e.g. the P30 losing most packets,
+  // 2026-12-18): NATIVE_APP_ANDROID_NO_SIM=<serial>[,…] keeps it out of the cellular gates.
+  const noSim = new Set((process.env.NATIVE_APP_ANDROID_NO_SIM || '').split(',').map((serial) => serial.trim()).filter(Boolean));
   const found = [];
   for (const device of devices) {
+    if (noSim.has(device.serial)) continue;
     if (planOnly) {
       if (device.sim) found.push(device.serial);
       continue;
@@ -336,7 +340,9 @@ try {
       // Prefer the qualified devices, but allow equivalent spare phones to absorb independent jobs.
       const jobs = [];
       if (fixturePrepared) {
-        jobs.push({ id: 'mixed-release', choices: [upgradePair], restore: true, step: (_phones, slot) => ({
+        // Exclusive: the release-1 phone must still be at sequence 1 when the gate starts; a
+        // current-version phone of a parallel job on the same Wi-Fi gave it sequence 4 (2026-12-18).
+        jobs.push({ id: 'mixed-release', choices: [upgradePair], restore: true, exclusive: true, step: (_phones, slot) => ({
           label: `mixed release: R1 trusts and upgrades through signed M2 from R2 on ${upgradePair.join(' and ')}`, command: process.execPath,
           args: ['scripts/run-android-protocol-manifest-e2e.mjs', '--use-prepared'],
           env: { ...fixtureEnv, NATIVE_APP_E2E_GUN_PORT: String(lanePorts[slot]), E2E_PROTOCOL_KEEP_MIXED_APKS: '1' },
@@ -453,7 +459,8 @@ try {
       }) });
       nativeJob('blocking', 'two-person blocking', ['38-android-mismatch-block-leave'], pairs,
         { ...journey, NATIVE_APP_E2E_OWN_HUB: '1', E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 300) }, { flags: ['--grep', 'J-TALK-05'] });
-      nativeJob('match-chat', 'two-person Talk match, chat and stopped receiver recovery', ['37-android-talk-match-chat-journey'], journeyPairs, journey, { lan: true });
+      // Run alone: parallel pairs prevented the answer graph event from converging in release checks.
+      nativeJob('match-chat', 'two-person Talk match, chat and stopped receiver recovery', ['37-android-talk-match-chat-journey'], journeyPairs, journey, { lan: true, exclusive: true });
       nativeJob('signed-chain', 'two-person signed exchange chain', ['39-android-signed-exchange-chain'], journeyPairs, journey, { lan: true });
       const closedActivityPairs = closedActivitySerials.flatMap((author) =>
         serials.filter((peer) => peer !== author).map((peer) => [author, peer]));
@@ -467,8 +474,11 @@ try {
         omissions.push('closed-Activity sender and unattended-node gates 42/48/49/50 (needs an Android 11 or older author)');
       }
       omissions.push('extended Android starter-tag, profile/answer/gesture and DM burst/reconnect gates 43/44/45 (standalone physical specs)');
-      nativeJob('place', 'two-phone Place lifecycle', ['33-android-place-smoke'], journeyPairs, { E2E_REAL_ANDROID_PLACE_SMOKE: '1', NATIVE_APP_E2E_OWN_HUB: '1', E2E_PLACE_SMOKE_HUB_PORT: String(releaseBasePort) });
-      nativeJob('place-refusals', 'two-phone Place refusals', ['46-android-place-refusals'], journeyPairs, { E2E_REAL_ANDROID_PLACE_REFUSALS: '1', NATIVE_APP_E2E_OWN_HUB: '1', E2E_PLACE_REFUSALS_HUB_PORT: String(releaseBasePort + 1) });
+      // The Place gates use only their own hub: LAN discovery off. With it on, J-PLACE-09 never got
+      // "already exists" while another pair ran on the same Wi-Fi (2026-12-18; passes 4/4 with it off).
+      // Both create Places in the same test cell, so they also never overlap each other.
+      nativeJob('place', 'two-phone Place lifecycle', ['33-android-place-smoke'], journeyPairs, { E2E_REAL_ANDROID_PLACE_SMOKE: '1', NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY: '1', NATIVE_APP_E2E_OWN_HUB: '1', E2E_PLACE_SMOKE_HUB_PORT: String(releaseBasePort) }, { resources: ['place-cell'] });
+      nativeJob('place-refusals', 'two-phone Place refusals', ['46-android-place-refusals'], journeyPairs, { E2E_REAL_ANDROID_PLACE_REFUSALS: '1', NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY: '1', NATIVE_APP_E2E_OWN_HUB: '1', E2E_PLACE_REFUSALS_HUB_PORT: String(releaseBasePort + 1) }, { resources: ['place-cell'] });
       if (desktopBuildReady) {
         nativeJob('device-sync', 'Android and macOS device sync', ['10-android-macmini-device-sync-conversation-merge'], singles,
           { E2E_REAL_ANDROID_DESKTOP_DEVICE_SYNC: '1' }, { resources: ['desktop'], lan: true });
@@ -504,6 +514,21 @@ try {
           afterScheduled: journeyJobs.filter((job) => job.choices.some((choice) => choice.includes(serial))).map((job) => job.id),
           finalCore: withCore,
         });
+      }
+
+      // ANDROID_SWEEP_ONLY=id[,id…]: run only these jobs (ids as the plan prints them; a prefix such as
+      // `finish-` matches every phone's). Dependencies on jobs left out are dropped. For reproducing a
+      // sweep-only failure in minutes; never set by the release.
+      const only = (process.env.ANDROID_SWEEP_ONLY || '').split(',').map((id) => id.trim()).filter(Boolean);
+      if (only.length) {
+        const keep = jobs.filter((job) => only.some((id) => job.id === id || (id.endsWith('-') && job.id.startsWith(id))));
+        const kept = new Set(keep.map((job) => job.id));
+        for (const job of keep) {
+          if (job.after) job.after = job.after.filter((id) => kept.has(id));
+          if (job.afterScheduled) job.afterScheduled = job.afterScheduled.filter((id) => kept.has(id));
+        }
+        jobs.splice(0, jobs.length, ...keep);
+        console.log(`[android-sweep] ANDROID_SWEEP_ONLY: ${keep.map((job) => job.id).join(', ') || '(none matched)'}`);
       }
 
       if (planOnly) {
@@ -551,7 +576,7 @@ try {
               coreAttempted.add(serial);
             }
           }
-        }, { slots: Math.min(serials.length, lanePorts.length, 5) });
+        }, { slots: Math.min(serials.length, lanePorts.length, 5), pairsOneAtATime: process.env.ANDROID_SWEEP_PARALLEL_PAIRS !== '1' });
       }
 
 

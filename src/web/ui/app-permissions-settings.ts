@@ -51,6 +51,9 @@ export function renderAppPermissionsBody(t: T): string {
   </div>`;
 }
 
+/** The refresh bound by the last Settings render: a redraw replaces it instead of adding one more. */
+let boundRefresh: (() => void) | null = null;
+
 /** Opens the system page; refreshes the rows when the user comes back from it. */
 export function bindAppPermissionsSettings(t: T): void {
   document.getElementById('settings-app-permissions-open')?.addEventListener('click', () => {
@@ -64,5 +67,9 @@ export function bindAppPermissionsSettings(t: T): void {
     }
     if (document.visibilityState === 'visible') list.innerHTML = renderAppPermissionRows(t);
   };
+  // Every Settings render called this, and the old listeners went only at the next visibility
+  // change: a page that stays visible piled one up per render (2026-12-17).
+  if (boundRefresh) document.removeEventListener('visibilitychange', boundRefresh);
+  boundRefresh = refresh;
   document.addEventListener('visibilitychange', refresh);
 }

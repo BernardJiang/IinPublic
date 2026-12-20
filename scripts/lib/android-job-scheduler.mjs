@@ -1,6 +1,9 @@
 // A job owns every named phone and any extra resources (e.g. the desktop app)
 // until its subprocess, including Playwright teardown, has finished.
-export async function scheduleAndroidJobs(jobs, run, { slots = 5 } = {}) {
+// pairsOneAtATime: a job on two or more phones never runs beside another such job. Pairs on one
+// Wi-Fi collided in ever new ways when parallel (release checks of 2026-12-18); single-phone jobs
+// still fill the free lanes.
+export async function scheduleAndroidJobs(jobs, run, { slots = 5, pairsOneAtATime = false } = {}) {
   const pending = [...jobs];
   const running = new Map();
   const completed = new Set();
@@ -22,6 +25,11 @@ export async function scheduleAndroidJobs(jobs, run, { slots = 5 } = {}) {
           // assignments. The busy-device check below still waits for its own active journeys.
           (job.afterScheduled || []).every((id) => !pending.some((other) => other.id === id)) &&
           !active.some(({ job: other }) => (job.nearbyGroup && other.lan) || (job.lan && other.nearbyGroup)) &&
+          // An exclusive job runs with no other phone job: a current-version phone on the same
+          // Wi-Fi hands the mixed-release fixture its newer manifests before the gate checks them.
+          !(active.length && (job.exclusive || active.some(({ job: other }) => other.exclusive))) &&
+          !(pairsOneAtATime && job.choices.every((phones) => phones.length > 1)
+            && active.some(({ phones }) => phones.length > 1)) &&
           job.choices.some((phones) => available(job, phones)));
         if (index < 0) break;
         const [job] = pending.splice(index, 1);

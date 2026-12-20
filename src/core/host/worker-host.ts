@@ -12,6 +12,7 @@
 import { createHostedCore } from './device-core';
 import type { CoreRequest } from '../protocol';
 import { closeGunRpcSession, createGunRpcSession, runGunRpc } from '../gun-rpc';
+import { listenersAddedBy } from '../gun-listeners';
 import { cancelSharingRead } from '../sharing-interests';
 import { installSharingPolicy } from '../sharing-policy';
 import { coordinateWorker } from './worker-coordinator';
@@ -261,13 +262,17 @@ function gunPut(path: string, data: unknown): Promise<unknown> {
 function gunGet(path: string): Promise<unknown> {
   return new Promise((resolve) => {
     let done = false;
-    const timeout = setTimeout(() => { if (!done) { done = true; resolve(null); } }, 6000);
-    pathRef(path).once((data: unknown) => {
+    // The read's listener comes off when it ends, answered or not (src/core/gun-listeners.ts).
+    let off: () => void = () => {};
+    const timeout = setTimeout(() => { if (!done) { done = true; setTimeout(off, 0); resolve(null); } }, 6000);
+    const ref = pathRef(path);
+    off = listenersAddedBy(ref, () => ref.once((data: unknown) => {
       if (done) return;
       done = true;
       clearTimeout(timeout);
+      setTimeout(() => off(), 0);
       resolve(data !== undefined ? data : null);
-    });
+    }));
   });
 }
 

@@ -15,6 +15,8 @@ export interface GraphStore {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { listenersAddedBy } from './gun-listeners';
+
 export type GunReadOptions = { getTimeoutMs?: number; readWaitMs?: number; missWaitMs?: number; reaskMs?: number };
 
 /**
@@ -39,10 +41,15 @@ export function gunNodeReader(gun: any, options: GunReadOptions = {}): (soul: st
   const onceWithin = (path: string, wait: number): Promise<any> => new Promise((resolve, reject) => {
     let done = false;
     let reask: ReturnType<typeof setTimeout> | undefined;
+    // Every ask's listener comes off when the read ends, answered or not (src/core/gun-listeners.ts).
+    // After this turn, not inside Gun's own callback loop.
+    const listeners: Array<() => void> = [];
+    const release = (): void => { setTimeout(() => { for (const off of listeners.splice(0)) off(); }, 0); };
     const timer = setTimeout(() => {
       if (done) return;
       done = true;
       if (reask) clearTimeout(reask);
+      release();
       reject(new Error(`storage did not answer for ${path}`));
     }, options.getTimeoutMs ?? 6000);
     // Each re-ask waits twice as long as the one before: a read lost by radisk is still asked again
@@ -50,13 +57,17 @@ export function gunNodeReader(gun: any, options: GunReadOptions = {}): (soul: st
     // phone slower (five-phone starter tags, 2026-11-21: up to ~11 asks per read under load).
     let every = options.reaskMs ?? GUN_READ_REASK_MS;
     const ask = (): void => {
-      gun.get(soul(path)).once((data: any) => {
+      const node = gun.get(soul(path));
+      listeners.push(listenersAddedBy(node, () => node.once((data: any) => {
         if (done) return;
         done = true;
         clearTimeout(timer);
         if (reask) clearTimeout(reask);
+        release();
         resolve(data ?? null);
-      }, { wait });
+      }, { wait })));
+      // Answered at once (cached): nothing will call release() again.
+      if (done) release();
       if (!done && every > 0) {
         const delay = wait + every;
         every *= 2;

@@ -141,7 +141,7 @@ export function createCoreHandler(store: GraphStore, options: {
           await myTalks.upsert(entries);
           await myTalks.idle();
         } else await collections.upsert('myTalks', entries);
-      })
+      }, { freshDevice: options.freshDevice === true })
       .catch((error) => { pairTagUpgrade = undefined; throw error; });
     return running;
   });

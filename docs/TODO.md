@@ -288,7 +288,8 @@ preserved. Broader redesign remains paused unless explicitly promoted.
 
   **Expanded Android coverage (2026-12-18, pre-1.0.381).** This work was developed and exercised
   on the 1.0.379 checkout before release 1.0.381 and was excluded from that release. The expanded
-  full sweep schedules 50 Playwright cases:
+  full sweep schedules 50 Playwright cases. The subsequent development merge of the 1.0.381 branch
+  incorporates these test changes after the release commit; the release artifact remains as shipped.
   shell responsiveness (41), stopped-receiver DM recovery (47, sharing the real match/chat setup
   in 37), automatic exchange and closed-Activity sender (42), and unattended answers, attachments,
   and match sharing (48/49/50). For the closed-Activity cases, live SDK checks reserve an Android

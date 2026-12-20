@@ -197,7 +197,8 @@ describe('P2P session: a fresh offer from a rebuilt connection (OPEN-74)', () =>
   it('applies only one answer when a second arrives while SDP is being set', async () => {
     const alice = harness(alicePair, bobPair.pub, true);
     void alice.session.ensureConnected(1_000).catch(() => undefined);
-    await settle();
+    // The offer is signed with real SEA: under test:all load 30 turns were not enough (2026-12-18).
+    await settleUntil(() => alice.posted.length > 0);
     const pc = FakePeerConnection.instances.at(-1)!;
     let release: () => void = () => undefined;
     const apply = jest.spyOn(pc, 'setRemoteDescription').mockImplementation(
@@ -214,7 +215,7 @@ describe('P2P session: a fresh offer from a rebuilt connection (OPEN-74)', () =>
   it('does not apply a retired answer to a replacement connection', async () => {
     const alice = harness(alicePair, bobPair.pub, true);
     void alice.session.ensureConnected(1_000).catch(() => undefined);
-    await settle();
+    await settleUntil(() => alice.posted.length > 0);
     const first = FakePeerConnection.instances.at(-1)!;
     let release: () => void = () => undefined;
     first.setRemoteDescription = async () => new Promise<void>((resolve) => { release = resolve; });

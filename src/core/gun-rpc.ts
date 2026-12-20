@@ -13,6 +13,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { addGunPeers } from './gun-peers';
+import { listenersAddedBy } from './gun-listeners';
 import { cancelSharingRead } from './sharing-interests';
 
 export type GunRpcRequest = Record<string, any> & { op: string };
@@ -55,10 +56,14 @@ export function runGunRpc(gun: any, body: GunRpcRequest, session?: GunRpcSession
   return new Promise((answer, fail) => {
     let answered = false;
     let fallback: ReturnType<typeof setTimeout> | undefined;
+    // A read's Gun listeners come off once it is answered or timed out (src/core/gun-listeners.ts);
+    // on a later turn, not inside Gun's own callback loop.
+    let takeOff: (() => void) | null = null;
     const reply = (value: any): void => {
       if (answered) return;
       answered = true;
       clearTimeout(fallback);
+      if (takeOff) { const off = takeOff; takeOff = null; setTimeout(off, 0); }
       answer(value);
     };
     const waitForReply = (value: unknown, ms: number): void => {
@@ -87,13 +92,15 @@ export function runGunRpc(gun: any, body: GunRpcRequest, session?: GunRpcSession
           if (body.map) {
             // `.map().once()`: every child seen within the wait, as [key, data] pairs.
             const items: Array<[string, unknown]> = [];
-            ref.map().once((data: unknown, key: string) => { items.push([key, plain(data)]); });
+            const each = ref.map();
+            takeOff = listenersAddedBy(each, () => each.once((data: unknown, key: string) => { items.push([key, plain(data)]); }));
             waitForReply({ ok: true, items }, Math.min(Number(body.waitMs) || 300, 5_000));
             return;
           }
-          ref.once((data: unknown, key: string) => {
+          const off = listenersAddedBy(ref, () => ref.once((data: unknown, key: string) => {
             reply({ ok: true, data: plain(data), key, missing: data === undefined });
-          }, body.waitMs ? { wait: Number(body.waitMs) } : undefined);
+          }, body.waitMs ? { wait: Number(body.waitMs) } : undefined));
+          if (answered) setTimeout(off, 0); else takeOff = off;
           waitForReply({ ok: true, data: null, missing: true }, Math.min(Number(body.timeoutMs) || 8_000, 30_000));
           return;
         }
@@ -109,8 +116,10 @@ export function runGunRpc(gun: any, body: GunRpcRequest, session?: GunRpcSession
             session.emit({ sub: subId, data: plain(data), key });
           };
           const ref = resolve(gun, body.path);
-          (body.map ? ref.map() : ref).on(listener);
-          session.subs.set(subId, { off: () => { stopped = true; cancelSharingRead(gun, listener); event?.off?.(); } });
+          const chain = body.map ? ref.map() : ref;
+          // A subscription that never got an event has no `event` to call off on: take it off its chain.
+          const offChain = listenersAddedBy(chain, () => chain.on(listener));
+          session.subs.set(subId, { off: () => { stopped = true; cancelSharingRead(gun, listener); event?.off?.(); offChain(); } });
           reply({ ok: true });
           return;
         }

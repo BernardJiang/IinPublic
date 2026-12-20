@@ -1,4 +1,5 @@
 import {
+  bindAppPermissionsSettings,
   hasAppPermissionsBridge,
   readAppPermissionStatus,
   renderAppPermissionRows,
@@ -29,6 +30,25 @@ describe('Settings → App permissions', () => {
     expect(html).toContain('data-testid="app-permission-nearby" data-allowed="true"');
     expect(html).toContain('data-testid="app-permission-camera" data-allowed="false"');
     expect(html).toContain('Not allowed');
+  });
+
+  it('a Settings redraw replaces its visibility listener instead of adding one more', () => {
+    // A page that stayed visible gained one listener per Settings render (2026-12-17).
+    const listeners = new Set<unknown>();
+    const fakeDocument = {
+      getElementById: () => ({ addEventListener: () => undefined, innerHTML: '' }),
+      addEventListener: (_type: string, fn: unknown) => { listeners.add(fn); },
+      removeEventListener: (_type: string, fn: unknown) => { listeners.delete(fn); },
+      visibilityState: 'visible',
+    };
+    (globalThis as { window?: unknown }).window = {};
+    (globalThis as { document?: unknown }).document = fakeDocument;
+    try {
+      for (let render = 0; render < 5; render += 1) bindAppPermissionsSettings(t);
+      expect(listeners.size).toBe(1);
+    } finally {
+      delete (globalThis as { document?: unknown }).document;
+    }
   });
 
   it('treats an unreadable status as not allowed rather than failing', () => {
