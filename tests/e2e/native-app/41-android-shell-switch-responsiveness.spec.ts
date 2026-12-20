@@ -2,7 +2,7 @@
  * Native app: the shell must stay responsive right after boot. Regression guard for the
  * foreground-recovery storm that could queue work and make the touch UI feel frozen.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import * as os from 'os';
 import {
   closeAndroidUser,
@@ -25,6 +25,23 @@ function resolveLanIp(): string {
   throw new Error(
     'Could not auto-detect a LAN IPv4 address for this Mac. Set NATIVE_APP_ANDROID_HOST explicitly.',
   );
+}
+
+/** Time the actual input and UI reaction, excluding adb/CDP and Playwright's pre-click wait. */
+async function expectResponsiveAction(button: Locator, expectState: () => Promise<void>): Promise<void> {
+  await button.evaluate((element) => {
+    const timing = window as Window & { shellActionAt?: number };
+    delete timing.shellActionAt;
+    element.addEventListener('click', () => { timing.shellActionAt = performance.now(); }, { capture: true, once: true });
+  });
+  await button.click();
+  await expectState();
+  const elapsed = await button.page().evaluate(() => {
+    const started = (window as Window & { shellActionAt?: number }).shellActionAt;
+    return typeof started === 'number' ? performance.now() - started : null;
+  });
+  expect(elapsed, 'the actual input event must have been observed').not.toBeNull();
+  expect(elapsed!).toBeLessThan(1_500);
 }
 
 test.describe('Native app: shell responsiveness after launch', () => {
@@ -52,11 +69,7 @@ test.describe('Native app: shell responsiveness after launch', () => {
     for (const view of bottomViews) {
       const button = user.window.locator(`.nav-btn[data-view="${view}"]`);
       await expect(button).toBeVisible();
-      const startedAt = await user.window.evaluate(() => performance.now());
-      await button.click();
-      await expect(button).toHaveClass(/\bactive\b/, { timeout: 1_500 });
-      const elapsed = await user.window.evaluate(() => performance.now()) - startedAt;
-      expect(elapsed).toBeLessThan(1_500);
+      await expectResponsiveAction(button, async () => expect(button).toHaveClass(/\bactive\b/, { timeout: 1_500 }));
     }
 
     // Top app-bar controls must remain responsive immediately after launch. Keep the same
@@ -79,30 +92,20 @@ test.describe('Native app: shell responsiveness after launch', () => {
     // flag on the button's aria-pressed state.
     for (const selector of ['#chatroom-map-view-btn', '#chatroom-list-view-btn']) {
       const button = await showAction(selector);
-      const startedAt = await user.window.evaluate(() => performance.now());
-      await button.click();
-      await expect(button).toHaveAttribute('aria-pressed', 'true', { timeout: 1_500 });
-      const elapsed = await user.window.evaluate(() => performance.now()) - startedAt;
-      expect(elapsed).toBeLessThan(1_500);
+      await expectResponsiveAction(button, async () => expect(button).toHaveAttribute('aria-pressed', 'true', { timeout: 1_500 }));
     }
 
     const talksTab = user.window.locator('.nav-btn[data-view="talks"]');
     await talksTab.click();
     await expect(talksTab).toHaveClass(/\bactive\b/);
     const createTalk = await showAction('#create-talk-btn');
-    const startedAt = await user.window.evaluate(() => performance.now());
-    await createTalk.click();
-    await expect(user.window.locator('#talk-editor-form')).toBeVisible({ timeout: 1_500 });
-    expect(await user.window.evaluate(() => performance.now()) - startedAt).toBeLessThan(1_500);
+    await expectResponsiveAction(createTalk, async () => expect(user!.window.locator('#talk-editor-form')).toBeVisible({ timeout: 1_500 }));
     await user.window.locator('#close-talk-editor-btn').click();
     // The test can reuse a profile. The inbox is actionable when it has unread messages.
     const inbox = user.window.locator('#dm-inbox-btn');
     await expect(inbox).toBeVisible();
     if (await inbox.isEnabled()) {
-      const inboxStartedAt = await user.window.evaluate(() => performance.now());
-      await inbox.click();
-      await expect(user.window.locator('#dm-inbox-modal')).toBeVisible({ timeout: 1_500 });
-      expect(await user.window.evaluate(() => performance.now()) - inboxStartedAt).toBeLessThan(1_500);
+      await expectResponsiveAction(inbox, async () => expect(user!.window.locator('#dm-inbox-modal')).toBeVisible({ timeout: 1_500 }));
     }
   });
 });

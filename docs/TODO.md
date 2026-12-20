@@ -286,6 +286,50 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   See `test-logs/android-sweeps/merged-379-five-phone-priority-20261218-134318/` and
   `android-full-20261218-134318.*` for timings, device roles and results.
 
+  **Expanded Android coverage (2026-12-18, pre-1.0.381).** This work was developed and exercised
+  on the 1.0.379 checkout before release 1.0.381 and was excluded from that release. The expanded
+  full sweep schedules 50 Playwright cases:
+  shell responsiveness (41), stopped-receiver DM recovery (47, sharing the real match/chat setup
+  in 37), automatic exchange and closed-Activity sender (42), and unattended answers, attachments,
+  and match sharing (48/49/50). For the closed-Activity cases, live SDK checks reserve an Android
+  11-or-older author; the recipient may be any selected phone. The dry plan is provisional for
+  those roles. Starter-tag scale, profile/answer/gesture and DM burst/reconnect specs 43/44/45
+  remain standalone and are explicitly listed as unscheduled. Portable unit coverage is guarded
+  at the 1,952 IDs already verified on the five phones. To reduce setup costs, independent
+  unattended peer launches are concurrent, bootstrap waits only once for a late location picker,
+  and the permission spec reads each permission dialog once and inspects Settings in its already
+  verified second launch rather than restarting a third time.
+
+  The first expanded run was interrupted at **21m24s** because a second workspace started its
+  own physical sweep on the shared phones. Before that overlap, 24 cases passed, three failed
+  (two-mobile-data delivery, Place creation and the first Place refusal case), and three dependent
+  Place cases were skipped. The combined match/DM recovery job passed both checks in 128 s
+  (the earlier match-only job was about 96 s of case time). Both automatic-exchange cases passed
+  in 169 s of job time. Host parity passed the increased floor. Later D10 and permission failures
+  occurred while the other workspace was force-stopping or installing the app and are inconclusive;
+  the shell responsiveness measurement also needs a focused repeat using time from actual input
+  dispatch. The interrupted run did not perform the final APK restore or merge its report, to avoid
+  changing another workspace's reserved phones. Evidence: `test-logs/android-sweeps/expanded-379-five-phone-20261218-150514/`
+  and `blob-report/android-full-20261218-150515/steps.jsonl`. Repeat the expanded sweep with
+  exclusive phone access and record comparable per-case durations before reporting any wall-time gain.
+  The full and core runners now use shared host-level per-serial locks (macOS `lockf` or Linux
+  `flock`) to prevent overlapping updated runners from acquiring the same phones. Disjoint and
+  inherited reservations passed the host regression test. The combined SDK/feature probe also
+  avoids a second SDK query when selecting closed-Activity authors.
+
+  An exclusive focused retry passed unattended attachment serving (49), unattended match/share
+  (50), Place lifecycle (33), shell responsiveness (41, 23.3 s), and first-launch permissions on
+  FRD (47.5 s) and M10 (56.6 s). The unattended-answer case (48) lost Bob's WebView while creating
+  his Talk; the two-mobile-data exchange again timed out, and Place refusals failed its first
+  creation case with three dependent cases skipped. C10 counted four permission dialogs against
+  the expected three. The test now compares the dialog's stable message text, and successful Place
+  submission checks that the original form closes, with a bounded Android DOM-click fallback.
+  These last fixes and the remaining P30/PH-1 permission and portable-core checks await physical
+  verification. The owner reserved all phones for release work before the retry completed.
+  Evidence: `test-logs/android-sweeps/expanded-379-five-phone-20261218-150514/retries/exclusive-20261218-155359/`.
+  The last complete verified full-sweep baseline stays 19m41s for 43 cases; no completed 50-case
+  benchmark exists yet.
+
   - [x] **Schedule by resources and capabilities.** Reserve each phone for one state-changing test
     at a time. Use two independent pairs and one single-phone lane, or a three-phone lane and an
     independent pair, whenever the radio and hub setups allow. Release devices as individual jobs

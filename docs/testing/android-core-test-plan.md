@@ -301,6 +301,26 @@ device work imply a 17.5-minute lower bound at perfect five-phone utilization be
 report overhead. OPEN-129 retains the 10-minute target and records the three full measurements,
 interrupted attempt, alternate offline trio retry, configuration omissions, and archived evidence.
 
+The next coverage increment was developed on 1.0.379 before release 1.0.381 and was excluded from
+that release. It adds shell responsiveness, stopped-receiver DM recovery using the
+same real matched conversation, automatic exchange, and three unattended-node journeys to the
+default full sweep. The closed-Activity cases reserve an Android 11-or-older author. The portable
+unit floor is now 1,952 IDs, matching the previous five-phone evidence. Peer setup runs concurrently,
+the first-launch permissions test attaches to its existing second launch instead of starting a
+third, and bootstrap uses a single bounded wait for a late location picker. The first expanded
+run was interrupted by an overlapping physical sweep in another workspace, so its full duration,
+D10 and permission results are pending complete exclusive-hardware verification. A focused retry
+passed attachment serving, match/share, shell responsiveness, Place lifecycle, and permissions on
+FRD and M10. The owner reserved the phones for release work before all retries completed. See
+OPEN-129 for the verified partial results, unresolved failures, prior baseline, and remaining target.
+
+The full and standalone portable-core runners now reserve each selected adb serial using a host
+file lock on macOS and Linux before doing physical work. Each reservation is held by the sweep
+process until exit, so independent worktrees with the updated runner can use disjoint phone sets,
+while a conflicting sweep fails before it clears app data. Per-phone core subprocesses inherit the
+parent's reservation. Dry plans and host-only checks acquire no phone locks. Standalone direct
+Playwright invocations and older worktrees still require explicit coordination with the owner.
+
 ## Completion criteria
 
 OPEN-59 is complete when the supported phone matrix records matching reports from Jest, host Node,

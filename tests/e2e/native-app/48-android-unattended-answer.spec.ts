@@ -20,6 +20,7 @@ import {
   ANDROID_PACKAGE,
   androidFocusedWindow,
   closeAndroidUser,
+  attachAndroidFailureDiagnostics,
   isAndroidDeviceReady,
   launchAndroidUserViaAdb,
   resetAndroidAppData,
@@ -59,6 +60,9 @@ test.describe('Two real phones: the node answers with the app closed', () => {
   test.afterAll(async () => {
     for (const user of users) await closeAndroidUser(user);
   });
+  test.afterEach(async ({}, testInfo) => {
+    await attachAndroidFailureDiagnostics(users, testInfo);
+  });
 
   // eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured first argument
   test('J-AUTO-04: Alice\'s app is closed; her node\'s chatbot answers Bob\'s Talk', async ({}, testInfo) => {
@@ -68,13 +72,16 @@ test.describe('Two real phones: the node answers with the app closed', () => {
     test.skip((await sdk(serialA!)) > 30, `${serialA}: BACK does not destroy the Activity after Android 11; name an older phone first`);
     await Promise.all([resetAndroidAppData(serialA!), resetAndroidAppData(serialB!)]);
     const hubGunUrl = `http://${lanIp()}:${HUB_GUN_PORT}/gun`;
-    const actors = [];
-    for (const [name, serial] of [['Alice', serialA!], ['Bob', serialB!]] as const) {
+    const setup = await Promise.allSettled(([['Alice', serialA!], ['Bob', serialB!]] as const).map(async ([name, serial]) => {
       const user = await launchAndroidUserViaAdb({ hubGunUrl, deviceSerial: serial });
       users.push(user);
       await bootstrapNativeWindow(user.window, `unattended-${name.toLowerCase()}`, { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
-      actors.push({ id: `${name} (${serial})`, runtime: 'android-webview' as const, page: user.window });
-    }
+      return { id: `${name} (${serial})`, runtime: 'android-webview' as const, page: user.window };
+    }));
+    const actors = setup.map((result) => {
+      if (result.status === 'rejected') throw result.reason;
+      return result.value;
+    });
     let pidBefore = '';
     const { timings } = await unattendedAnswerJourney(actors[0]!, actors[1]!, {
       close: async () => {

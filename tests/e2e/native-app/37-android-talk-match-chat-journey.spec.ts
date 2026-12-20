@@ -14,6 +14,7 @@ import { bootstrapNativeWindow } from './helpers/native-app';
 import { closeAndroidUser, isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser } from './helpers/native-app-android';
 import { talkMatchChatJourney } from '../journeys/talk-match-chat-journey';
 import { deviceGraphStatus, expectDeviceGraph, expectGraphEvent } from '../helpers/device-graph';
+import { recoverStoppedReceiverDm } from './helpers/stopped-receiver-dm';
 
 const RUN = process.env.E2E_REAL_ANDROID_JOURNEYS === '1';
 const SERIALS = String(process.env.NATIVE_APP_ANDROID_SERIALS || '').split(',').map((serial) => serial.trim()).filter(Boolean);
@@ -27,7 +28,7 @@ function lanIp(): string {
   throw new Error('Set NATIVE_APP_ANDROID_HOST');
 }
 
-test.describe('Two real phones: talk → answer → match → P2P chat', () => {
+test.describe.serial('Two real phones: talk → answer → match → P2P chat and recovery', () => {
   test.skip(!RUN, 'Set E2E_REAL_ANDROID_JOURNEYS=1 to run the physical-device journeys.');
   test.skip(SERIALS.length < 2, 'NATIVE_APP_ANDROID_SERIALS needs two phones.');
 
@@ -78,5 +79,10 @@ test.describe('Two real phones: talk → answer → match → P2P chat', () => {
     console.log(`[device-graph] ${JSON.stringify(mirrorMs)}`);
     console.log(`[journey] ${JSON.stringify(timings)}`);
     await testInfo.attach('journey-timings.json', { body: Buffer.from(JSON.stringify(timings, null, 2)), contentType: 'application/json' });
+  });
+
+  test('a DM reaches the force-stopped receiver once after its node restarts', async ({ request }) => {
+    test.setTimeout(300_000);
+    users[0] = await recoverStoppedReceiverDm(users[0]!, users[1]!, `http://${lanIp()}:${HUB_GUN_PORT}/gun`, request);
   });
 });

@@ -42,15 +42,16 @@ test.describe('Two real phones: automatic Talk exchange, chatbot answers', () =>
   test.skip(SERIALS.length < 2, 'NATIVE_APP_ANDROID_SERIALS needs two phones.');
 
   const users: AndroidUser[] = [];
-  test.afterAll(async () => {
-    for (const user of users) await closeAndroidUser(user);
-  });
-
   test.afterEach(async ({}, testInfo) => {
-    if (testInfo.status === testInfo.expectedStatus) return;
-    for (const { deviceSerial } of users) {
-      const { nodeStdio } = await collectAndroidDiagnostics(deviceSerial);
-      await testInfo.attach(`${deviceSerial}-node-stdio.txt`, { body: Buffer.from(nodeStdio), contentType: 'text/plain' });
+    try {
+      if (testInfo.status !== testInfo.expectedStatus) {
+        for (const { deviceSerial } of users) {
+          const { nodeStdio } = await collectAndroidDiagnostics(deviceSerial);
+          await testInfo.attach(`${deviceSerial}-node-stdio.txt`, { body: Buffer.from(nodeStdio), contentType: 'text/plain' });
+        }
+      }
+    } finally {
+      await Promise.all(users.splice(0).map(closeAndroidUser));
     }
   });
 
@@ -60,14 +61,17 @@ test.describe('Two real phones: automatic Talk exchange, chatbot answers', () =>
     const [serialA, serialB] = SERIALS;
     for (const serial of [serialA!, serialB!]) test.skip(!(await isAndroidDeviceReady(serial)), `${serial} unavailable`);
     await Promise.all([resetAndroidAppData(serialA!), resetAndroidAppData(serialB!)]);
-    const actors = [];
-    for (const [name, serial] of [['Alice', serialA!], ['Bob', serialB!]] as const) {
+    const setup = await Promise.allSettled(([['Alice', serialA!], ['Bob', serialB!]] as const).map(async ([name, serial]) => {
       const user = await launchAndroidUserViaAdb({ hubGunUrl: `http://${lanIp()}:${HUB_GUN_PORT}/gun`, deviceSerial: serial });
       users.push(user);
       await bootstrapNativeWindow(user.window, `auto-${name.toLowerCase()}`, { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
       await expectNodeBroadcast(user);
-      actors.push({ id: `${name} (${serial})`, runtime: 'android-webview' as const, page: user.window });
-    }
+      return { id: `${name} (${serial})`, runtime: 'android-webview' as const, page: user.window };
+    }));
+    const actors = setup.map((result) => {
+      if (result.status === 'rejected') throw result.reason;
+      return result.value;
+    });
     const { timings } = await autoExchangeJourney(actors[0]!, actors[1]!);
     console.log(`[auto-exchange] ${JSON.stringify(timings)}`);
     await testInfo.attach('auto-exchange-timings.json', { body: Buffer.from(JSON.stringify(timings, null, 2)), contentType: 'application/json' });

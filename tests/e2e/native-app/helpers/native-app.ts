@@ -227,20 +227,23 @@ async function dismissAutomaticWalkthroughForBootstrap(page: Page): Promise<void
  * Production bundles (build:embedded) have no simulated GPS, so web and desktop users get a random
  * city plus a one-time "choose your location" picker that covers the nav. Cancel keeps the random point.
  */
-async function dismissLocationPickerForBootstrap(page: Page): Promise<void> {
+async function dismissLocationPickerForBootstrap(page: Page, waitForAppear = true): Promise<void> {
   const picker = page.locator('[data-testid="encounter-location-modal"]');
-  if (!(await picker.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false))) return;
+  const visible = waitForAppear
+    ? await picker.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false)
+    : await picker.isVisible().catch(() => false);
+  if (!visible) return;
   await page.locator('#encounter-location-cancel').evaluate((element) => {
     (element as HTMLButtonElement).click();
   });
   await expect(picker).toHaveCount(0);
 }
 
-async function dismissBootstrapOverlays(page: Page): Promise<void> {
+export async function dismissBootstrapOverlays(page: Page): Promise<void> {
   // The location picker is appended above the walkthrough, and on slower phones it can appear a
   // moment after app-ready. Recheck it after closing the walkthrough so no late first-run overlay
   // intercepts the first navigation click.
-  await dismissLocationPickerForBootstrap(page);
+  await dismissLocationPickerForBootstrap(page, false);
   await dismissAutomaticWalkthroughForBootstrap(page);
   await dismissLocationPickerForBootstrap(page);
 }

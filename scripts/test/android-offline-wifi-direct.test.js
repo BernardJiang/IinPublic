@@ -35,6 +35,26 @@ test('Wi-Fi Direct excludes devices whose capabilities cannot be read', async ()
   assert.deepEqual(eligible, []);
 });
 
+test('SDK and Wi-Fi Direct capabilities share one probe per phone without losing legacy authors', async () => {
+  const { androidPhoneCapabilities } = await import('../lib/android-offline-wifi-direct.mjs');
+  const devices = ['legacy', 'modern', 'unreadableWifi', 'unknown'].map((serial) => ({ serial }));
+  const sdkBySerial = { legacy: '24', modern: '34', unreadableWifi: '29', unknown: '' };
+  const queries = [];
+  const capabilities = await androidPhoneCapabilities(devices, async (_command, args) => {
+    const [, serial, , query] = args;
+    queries.push([serial, query]);
+    if (query === 'getprop') return { stdout: sdkBySerial[serial] };
+    if (serial === 'unreadableWifi') throw new Error('feature query failed');
+    return { stdout: 'feature:android.hardware.wifi.direct\n' };
+  });
+  assert.deepEqual(capabilities.map(({ sdk, wifiDirect }) => ({ sdk, wifiDirect })), [
+    { sdk: 24, wifiDirect: false }, { sdk: 34, wifiDirect: true },
+    { sdk: 29, wifiDirect: false }, { sdk: null, wifiDirect: false },
+  ]);
+  assert.equal(queries.filter(([, query]) => query === 'getprop').length, devices.length);
+  assert.deepEqual(capabilities.filter(({ sdk }) => sdk !== null && sdk <= 30).map(({ device }) => device.serial), ['legacy', 'unreadableWifi']);
+});
+
 test('mixed-release pairing leaves a capable offline trio idle when possible', async () => {
   const { mixedReleasePair } = await import('../lib/android-offline-wifi-direct.mjs');
   assert.deepEqual(mixedReleasePair(['p30', 'c10', 'ph1', 'frd', 'm10'], ['p30', 'c10', 'ph1', 'm10']), ['frd', 'm10']);

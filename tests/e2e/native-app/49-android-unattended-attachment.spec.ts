@@ -19,6 +19,7 @@ import {
   ANDROID_PACKAGE,
   androidFocusedWindow,
   closeAndroidUser,
+  attachAndroidFailureDiagnostics,
   isAndroidDeviceReady,
   launchAndroidUserViaAdb,
   resetAndroidAppData,
@@ -61,6 +62,9 @@ test.describe('Two real phones: an attachment stays available with the app close
   test.afterAll(async () => {
     for (const user of users) await closeAndroidUser(user);
   });
+  test.afterEach(async ({}, testInfo) => {
+    await attachAndroidFailureDiagnostics(users, testInfo);
+  });
 
   // eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured first argument
   test('Bob fetches Alice\'s published file from her node after she closed the app', async ({}, testInfo) => {
@@ -70,13 +74,16 @@ test.describe('Two real phones: an attachment stays available with the app close
     test.skip((await sdk(serialA!)) > 30, `${serialA}: BACK does not destroy the Activity after Android 11; name an older phone first`);
     await Promise.all([resetAndroidAppData(serialA!), resetAndroidAppData(serialB!)]);
     const hubGunUrl = `http://${lanIp()}:${HUB_GUN_PORT}/gun`;
-    const pages: Page[] = [];
-    for (const [name, serial] of [['Alice', serialA!], ['Bob', serialB!]] as const) {
+    const setup = await Promise.allSettled(([['Alice', serialA!], ['Bob', serialB!]] as const).map(async ([name, serial]) => {
       const user = await launchAndroidUserViaAdb({ hubGunUrl, deviceSerial: serial });
       users.push(user);
       await bootstrapNativeWindow(user.window, `attachment-${name.toLowerCase()}`, { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
-      pages.push(user.window);
-    }
+      return user.window;
+    }));
+    const pages = setup.map((result) => {
+      if (result.status === 'rejected') throw result.reason;
+      return result.value;
+    });
     const [alice, bob] = pages as [Page, Page];
     expect(await contentInNode(alice), 'Alice\'s app must use its node\'s content service').toBe(true);
     expect(await contentInNode(bob), 'Bob\'s app must use its node\'s content service').toBe(true);

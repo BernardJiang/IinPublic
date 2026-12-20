@@ -5,6 +5,7 @@ import {
   type AndroidWebView,
   type Browser,
   type Page,
+  type TestInfo,
 } from '@playwright/test';
 import { execFile } from 'child_process';
 import * as http from 'http';
@@ -71,6 +72,15 @@ export async function collectAndroidDiagnostics(serial: string): Promise<{
     readText(['shell', 'run-as', ANDROID_PACKAGE, 'cat', 'files/node-data/node-stdio.log']),
   ]);
   return { logcat, nodeStdio };
+}
+
+export async function attachAndroidFailureDiagnostics(users: readonly AndroidUser[], testInfo: TestInfo): Promise<void> {
+  if (testInfo.status === testInfo.expectedStatus) return;
+  for (const serial of new Set(users.map((user) => user.deviceSerial))) {
+    const diagnostics = await collectAndroidDiagnostics(serial);
+    await testInfo.attach(`${serial}-logcat.txt`, { body: Buffer.from(diagnostics.logcat), contentType: 'text/plain' });
+    await testInfo.attach(`${serial}-node-stdio.txt`, { body: Buffer.from(diagnostics.nodeStdio), contentType: 'text/plain' });
+  }
 }
 
 /**
@@ -282,7 +292,7 @@ async function waitForAndroidApp(
   );
 }
 
-async function attachAndroidProcess(serial: string): Promise<AndroidUser> {
+export async function attachAndroidProcess(serial: string): Promise<AndroidUser> {
   const pid = await waitForAppProcessViaAdb(serial);
   const candidatePort = cdpForwardPortForSerial(serial);
   await execFileAsync('adb', ['-s', serial, 'forward', '--remove', `tcp:${candidatePort}`], { timeout: 5_000 })

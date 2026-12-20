@@ -227,7 +227,21 @@ export async function createPlace(page: Page, name: string): Promise<string> {
   // the old id half the time and expected Bob to join it).
   const before = await currentRoomId(page);
   const startedAt = Date.now();
-  await page.locator('[data-testid="custom-room-submit-btn"]').click();
+  const submit = page.locator('[data-testid="custom-room-submit-btn"]');
+  await submit.click();
+  // The valid submit handler removes the dialog synchronously. A physical WebView can
+  // acknowledge a pointer click without delivering it; retry the same DOM action only
+  // while the original form is still visibly open, so a completed submit is never repeated.
+  if (new URL(page.url()).searchParams.get('native_platform') === 'android') {
+    const retried = await page.evaluate(() => {
+      const button = document.querySelector<HTMLButtonElement>('[data-testid="custom-room-submit-btn"]');
+      if (!button?.isConnected || button.disabled || !button.getClientRects().length) return false;
+      button.click();
+      return true;
+    });
+    if (retried) console.log('[place] physical submit did not close the dialog; invoked its DOM click');
+  }
+  await expect(submit, 'a valid Place submission should close its dialog').toHaveCount(0, { timeout: 5_000 });
   await expect.poll(async () => {
     const room = await currentRoomId(page);
     return /^place_b[a-z2-7]+$/.test(room) && room !== before;

@@ -8,8 +8,9 @@ import { fileURLToPath } from 'url';
 import { beginSweepReport, finishSweepReport, listReporterArgs, recordStep } from './lib/android-sweep-report.mjs';
 import { runParallel } from './lib/parallel-steps.mjs';
 import { useTestAbisFor } from './lib/android-test-abis.mjs';
-import { mixedReleasePair, offlineWifiDirectPhones } from './lib/android-offline-wifi-direct.mjs';
+import { mixedReleasePair, androidPhoneCapabilities } from './lib/android-offline-wifi-direct.mjs';
 import { scheduleAndroidJobs } from './lib/android-job-scheduler.mjs';
+import { reserveAndroidPhones } from './lib/android-phone-reservation.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const configPath = path.join(root, 'tests', 'matrix', 'devices.json');
@@ -212,14 +213,24 @@ const coreDevices = withCore && !explicit.length && !planOnly
       .map((serial) => ({ name: `core-only (${serial})`, serial }))]
   : devices;
 if (!planOnly) {
+  try {
+    reserveAndroidPhones(coreDevices.map((device) => device.serial));
+  } catch (error) {
+    fail(error.message);
+  }
   beginSweepReport('android-phones');
   useTestAbisFor(coreDevices.map((device) => device.serial));
 }
 const serials = devices.map((device) => device.serial);
 const first = serials[0];
 const firstTwo = serials.slice(0, 2);
-const modern = planOnly ? devices.filter((device) => device.model !== 'FRD_L04') : await offlineWifiDirectPhones(devices);
+const capabilities = planOnly ? [] : await androidPhoneCapabilities(devices);
+const modern = planOnly ? devices.filter((device) => device.model !== 'FRD_L04') : capabilities.filter((entry) => entry.wifiDirect).map((entry) => entry.device);
 const modernSerials = modern.map((device) => device.serial);
+// Android 12+ BACK can merely background the root Activity. The unattended-node tests
+// require an actual closed Activity, so reserve an Android 11-or-older author at runtime.
+const closedActivitySerials = planOnly ? serials : capabilities.filter(({ sdk }) => sdk !== null && sdk <= 30).map(({ device }) => device.serial);
+if (planOnly) console.log('[android-sweep] closed-Activity author choices are provisional; live SDK preflight requires Android 11 or older.');
 const upgradePair = mixedReleasePair(serials, modernSerials);
 const firstFour = serials.slice(0, 4);
 const requestedX3Offset = Number(process.env.E2E_PORT_OFFSET || '700');
@@ -432,6 +443,7 @@ try {
       nativeJob('boot-talk', 'one-phone app and Talk gates', ['05-android-device-boots', '07-android-authoritative-talk-commit'], singles, {
         ...isolated, E2E_REAL_ANDROID_TALK_COMMIT: '1',
       });
+      nativeJob('shell', 'one-phone shell responsiveness', ['41-android-shell-switch-responsiveness'], singleCompatible, isolated);
       jobs.push({ id: 'x3', choices: singles, step: ([serial]) => ({
         label: `website-to-phone identity-link gates (X3) on ${serial}`,
         command: playwright,
@@ -441,8 +453,20 @@ try {
       }) });
       nativeJob('blocking', 'two-person blocking', ['38-android-mismatch-block-leave'], pairs,
         { ...journey, NATIVE_APP_E2E_OWN_HUB: '1', E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 300) }, { flags: ['--grep', 'J-TALK-05'] });
-      nativeJob('match-chat', 'two-person Talk match and chat', ['37-android-talk-match-chat-journey'], journeyPairs, journey, { lan: true });
+      nativeJob('match-chat', 'two-person Talk match, chat and stopped receiver recovery', ['37-android-talk-match-chat-journey'], journeyPairs, journey, { lan: true });
       nativeJob('signed-chain', 'two-person signed exchange chain', ['39-android-signed-exchange-chain'], journeyPairs, journey, { lan: true });
+      const closedActivityPairs = closedActivitySerials.flatMap((author) =>
+        serials.filter((peer) => peer !== author).map((peer) => [author, peer]));
+      if (closedActivityPairs.length) {
+        nativeJob('auto-exchange', 'two-person automatic exchange and closed sender', ['42-android-auto-exchange-journey'], closedActivityPairs, journey, { lan: true });
+        nativeJob('unattended-answer', 'two-person unattended chatbot answer', ['48-android-unattended-answer'], closedActivityPairs, journey, { lan: true });
+        nativeJob('unattended-attachment', 'two-person unattended attachment serving', ['49-android-unattended-attachment'], closedActivityPairs, journey, { lan: true });
+        nativeJob('unattended-match-share', 'two-person unattended match and share', ['50-android-unattended-match-share'], closedActivityPairs, journey, { lan: true });
+      } else {
+        nativeJob('auto-exchange', 'two-person automatic exchange and chatbot', ['42-android-auto-exchange-journey'], journeyPairs, journey, { lan: true, flags: ['--grep', 'publish → received'] });
+        omissions.push('closed-Activity sender and unattended-node gates 42/48/49/50 (needs an Android 11 or older author)');
+      }
+      omissions.push('extended Android starter-tag, profile/answer/gesture and DM burst/reconnect gates 43/44/45 (standalone physical specs)');
       nativeJob('place', 'two-phone Place lifecycle', ['33-android-place-smoke'], journeyPairs, { E2E_REAL_ANDROID_PLACE_SMOKE: '1', NATIVE_APP_E2E_OWN_HUB: '1', E2E_PLACE_SMOKE_HUB_PORT: String(releaseBasePort) });
       nativeJob('place-refusals', 'two-phone Place refusals', ['46-android-place-refusals'], journeyPairs, { E2E_REAL_ANDROID_PLACE_REFUSALS: '1', NATIVE_APP_E2E_OWN_HUB: '1', E2E_PLACE_REFUSALS_HUB_PORT: String(releaseBasePort + 1) });
       if (desktopBuildReady) {
