@@ -10,6 +10,7 @@ import { headless } from '../../helpers/timing';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { bootstrapUser } from '../../helpers/talks-matching-flow';
 import { starterTalkDrafts } from '../../../../src/web/ui/starter-talk-seeds';
+import { publishHeldTalks } from '../../helpers/broadcast-preamble';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -58,12 +59,14 @@ test.describe('Starter Talks: Broadcast Off until the user turns one on', () => 
       }), [{ userId: benId, stageName: 'Ben Starter' }]);
 
     // All off: nothing to send.
+    expect(await publishHeldTalks(ann.page), 'legacy held-Talk publication must preserve private starters').toEqual([]);
     expect((await deliver()).talksSent).toBe(0);
 
     // Ann turns on the first with the normal Broadcast switch: it, and only it, is sent.
     const row = ann.page.locator('.talk-list-item.talk-direction-out').filter({ hasText: TITLES[0]! });
     await row.locator('.talk-broadcast-toggle-checkbox').check();
     await expect(row).toHaveClass(/talk-broadcast-enabled/);
+    expect(await publishHeldTalks(ann.page)).toEqual([]);
     expect((await deliver()).talksSent).toBe(1);
 
     await expect.poll(async () => (await incomingTitles(ben.page)).includes(TITLES[0]!), { timeout: 90_000 }).toBe(true);

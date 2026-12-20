@@ -132,13 +132,7 @@ async function waitForIncoming(peer: Peer, title: string): Promise<string> {
 async function broadcastCellularTalk(peer: Peer, talkId: string): Promise<{ talksSent: number; receivers: number }> {
   return peer.user.window.evaluate(async (wanted) => {
     const app = (window as any).__iinpublic_app.getApp();
-    // This scenario sends one authored Talk in each direction. Fresh profiles can still be
-    // seeding unrelated starter Talks when the editor opens; keep that traffic out of the
-    // carrier exchange while exercising the same broadcast and graph-delivery path.
-    for (const id of app.uiManager.getBroadcastableTalkIds()) {
-      if (id !== wanted) app.uiManager.setTalkDisabled(id, true);
-    }
-    return app.deliverPendingBroadcastTalksForE2e(1);
+    return app.deliverPendingBroadcastTalksForE2e(1, { talkIds: [wanted] });
   }, talkId);
 }
 

@@ -193,9 +193,9 @@ test.describe('Native app: Android <-> browser-engine directional pairs', () => 
     const androidTalk = await createTagTalkViaEditor(androidPeer.page, { title: oneTagTalk('android'), timeoutMs: 90_000 });
 
     console.log('[directional-pairs] broadcasting: Chromium');
-    await clickBroadcastUntilBulkAck(chromiumPeer.page, { minGunPeers: 1, minSent: 1 });
+    await clickBroadcastUntilBulkAck(chromiumPeer.page, { minGunPeers: 1, minSent: 1, talkIds: [chromiumTalk.talkId] });
     console.log('[directional-pairs] broadcasting: Android');
-    await clickBroadcastUntilBulkAck(androidPeer.page, { minGunPeers: 1, minSent: 1 });
+    await clickBroadcastUntilBulkAck(androidPeer.page, { minGunPeers: 1, minSent: 1, talkIds: [androidTalk.talkId] });
 
     const complete = async (label: string, receiver: Peer, talk: Awaited<typeof chromiumTalk>) => {
       console.log(`[directional-pairs] completing: ${label}`);

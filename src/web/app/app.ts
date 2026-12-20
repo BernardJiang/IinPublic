@@ -7154,26 +7154,25 @@ export class IinPublicApp {
       skipAudiencePreview?: boolean;
       skipDeliveryAcks?: boolean;
       receiverUsers?: Array<{ userId: string; stageName?: string }>;
+      talkIds?: readonly string[];
     } = {},
   ): Promise<{ talksSent: number; receivers: number }> {
     if (!this.currentUser) throw new Error('App not ready for E2E broadcast delivery');
     const chatroomId = this.chatroomService.getCurrentChatroomId();
     if (!chatroomId) throw new Error('No current chatroom for E2E broadcast delivery');
-    // Talks an e2e editor helper created private only to time their sending (`__e2eHeldTalkIds`)
-    // become public here, quietly: this delivery is their send (OPEN-112). Talks a spec switched
-    // off itself are not listed and stay private.
+    // Publish only registered held Talks within the requested scope (OPEN-112).
     const held = (window as unknown as { __e2eHeldTalkIds?: string[] }).__e2eHeldTalkIds;
+    const requested = opts.talkIds ? new Set(opts.talkIds) : null;
     if (Array.isArray(held) && held.length > 0) {
       const mine = getMyTalks();
-      for (const talkId of held) if (mine[talkId]?.disabled) mine[talkId].disabled = false;
+      for (const talkId of held) if ((!requested || requested.has(talkId)) && mine[talkId]?.disabled) mine[talkId].disabled = false;
       setMyTalks(mine);
-      (window as unknown as { __e2eHeldTalkIds?: string[] }).__e2eHeldTalkIds = [];
+      (window as unknown as { __e2eHeldTalkIds?: string[] }).__e2eHeldTalkIds = requested ? held.filter((id) => !requested.has(id)) : [];
     }
     const members = this.uiManager.getCurrentChatroomMembers();
     let broadcastableIds = this.uiManager.getBroadcastableTalkIds();
-    if (broadcastableIds.length === 0) {
-      broadcastableIds = this.uiManager.getPendingBroadcastTalkIds();
-    }
+    if (broadcastableIds.length === 0) broadcastableIds = this.uiManager.getPendingBroadcastTalkIds();
+    if (requested) broadcastableIds = broadcastableIds.filter((id) => requested.has(id));
     const receivers = Array.isArray(opts.receiverUsers) && opts.receiverUsers.length > 0
       ? opts.receiverUsers
           .filter((user) => user.userId && user.userId !== this.currentUser!.id && user.userId !== TECHSUPPORT_ROOT_USER_ID)

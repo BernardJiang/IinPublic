@@ -12,7 +12,7 @@
  */
 import { expect } from '@playwright/test';
 import { createSimpleFlowTalk, goToChatrooms } from '../helpers/broadcast-cancellation-helpers';
-import { clickBroadcastUntilBulkAck } from '../helpers/talk-demo-ui';
+import { clickBroadcastUntilBulkAck, readCreatedTalkFromMyTalks } from '../helpers/talk-demo-ui';
 import { openIncomingTalkModal, waitForResponseModalClosed } from '../helpers/talks-matching-flow';
 import { prepareDirectP2PConversation } from '../helpers/p2p-transport-e2e';
 import { fetchUserConversations } from '../helpers/conversation-e2e';
@@ -76,7 +76,8 @@ export async function matchIntoConversation(
   lap('writeTalk');
   await goToChatrooms(alice.page);
   await openCurrentRoom(alice.page);
-  await clickBroadcastUntilBulkAck(alice.page);
+  const { talkId } = await readCreatedTalkFromMyTalks(alice.page, title);
+  await clickBroadcastUntilBulkAck(alice.page, { talkIds: [talkId] });
   await options.afterBroadcast?.(title);
   lap('broadcast');
 

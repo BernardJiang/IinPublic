@@ -51,10 +51,14 @@ async function adb(serial: string, ...args: string[]): Promise<string> {
   return stdout;
 }
 
+async function permissionDialogXml(serial: string): Promise<string> {
+  const result = await adb(serial, 'shell', 'uiautomator', 'dump', '/sdcard/iinpublic-ui.xml').catch(() => '');
+  if (!result.includes('dumped to:')) return '';
+  return adb(serial, 'shell', 'cat', '/sdcard/iinpublic-ui.xml');
+}
+
 /** Tap the first on-screen element whose resource-id ends in one of `ids`; false if none shown. */
-async function tapById(serial: string, ids: string[]): Promise<boolean> {
-  await adb(serial, 'shell', 'uiautomator', 'dump', '/sdcard/iinpublic-ui.xml');
-  const xml = await adb(serial, 'shell', 'cat', '/sdcard/iinpublic-ui.xml');
+async function tapById(serial: string, xml: string, ids: string[]): Promise<boolean> {
   for (const id of ids) {
     const match = xml.match(new RegExp(`resource-id="[^"]*:id/${id}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`));
     if (!match) continue;
@@ -147,12 +151,11 @@ for (const serial of SERIALS) {
       await button.click();
       await expect.poll(() => focusedWindow(serial), { timeout: 20_000, message: 'the location dialog should take focus' })
         .toMatch(PERMISSION_DIALOG);
-      const allowed = await tapById(serial, [
+      await expect.poll(async () => tapById(serial, await permissionDialogXml(serial), [
         'permission_allow_foreground_only_button',
         'permission_allow_button',
         'permission_allow_one_time_button',
-      ]);
-      expect(allowed, 'no Allow button on the location dialog').toBe(true);
+      ]), { timeout: 15_000, message: 'no Allow button on the location dialog' }).toBe(true);
 
       await expect.poll(() => locationGranted(serial), { timeout: 15_000 }).toBe(true);
       await expect.poll(() => user!.window.evaluate(() => (window as any).__locationGrantedEvents), { timeout: 15_000 })
@@ -175,6 +178,7 @@ for (const serial of SERIALS) {
       for (let attempt = 0; attempt < 4 && !reachedSettings; attempt += 1) {
         await waitForAndroidPageDrawing(serial, user.window);
         await button.click();
+        let selectedDontAsk = false;
         await expect.poll(async () => {
           const focus = await focusedWindow(serial);
           return PERMISSION_DIALOG.test(focus) || APP_SETTINGS.test(focus);
@@ -183,9 +187,22 @@ for (const serial of SERIALS) {
           reachedSettings = true;
           break;
         }
-        await tapById(serial, ['do_not_ask_checkbox']);
-        const refused = await tapById(serial, ['permission_deny_and_dont_ask_again_button', 'permission_deny_button']);
-        expect(refused, 'no Deny button on the location dialog').toBe(true);
+        // Focus can move before Android has finished drawing the permission controls.
+        // Read the sheet once per observation, and refresh after changing its checkbox.
+        await expect.poll(async () => {
+          const focus = await focusedWindow(serial);
+          if (APP_SETTINGS.test(focus)) {
+            reachedSettings = true;
+            return true;
+          }
+          if (!PERMISSION_DIALOG.test(focus)) return false;
+          let xml = await permissionDialogXml(serial);
+          if (!selectedDontAsk && await tapById(serial, xml, ['do_not_ask_checkbox'])) {
+            selectedDontAsk = true;
+            xml = await permissionDialogXml(serial);
+          }
+          return tapById(serial, xml, ['permission_deny_and_dont_ask_again_button', 'permission_deny_button']);
+        }, { timeout: 15_000, message: 'no Deny button on the location dialog' }).toBe(true);
         await expect.poll(() => focusedWindow(serial), { timeout: 10_000 }).not.toMatch(PERMISSION_DIALOG);
         // After a refusal that ends the dialogs, the app opens its settings page by itself.
         await user.window.waitForTimeout(1_500);

@@ -143,7 +143,7 @@ test.describe('Native app: a sleeping Android phone is notified of a Talk (OPEN-
 
     // Use normal room delivery. The sender can fall back to the mailbox.
     const sent = await sender.window.evaluate(
-      () => (window as any).__iinpublic_app?.getApp?.()?.deliverPendingBroadcastTalksForE2e?.(1),
+      (talkId) => (window as any).__iinpublic_app?.getApp?.()?.deliverPendingBroadcastTalksForE2e?.(1, { talkIds: [talkId] }), talk.talkId,
     );
     console.log('[open38] broadcast result', JSON.stringify(sent));
 

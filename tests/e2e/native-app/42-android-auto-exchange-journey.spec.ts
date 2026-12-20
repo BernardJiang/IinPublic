@@ -15,8 +15,7 @@ import * as os from 'os';
 import { bootstrapNativeWindow } from './helpers/native-app';
 import { closeAndroidUser, collectAndroidDiagnostics, isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser } from './helpers/native-app-android';
 import { autoExchangeJourney } from '../journeys/auto-exchange-journey';
-import { createSimpleFlowTalk } from '../helpers/broadcast-cancellation-helpers';
-import { localIncomingClustersIncludeTitle } from '../helpers/talks-matching-flow';
+import { publishStarterTalk, receivedStarterTalk, selectStarterTalk } from '../helpers/starter-talk-fixture';
 
 const RUN = process.env.E2E_REAL_ANDROID_JOURNEYS === '1';
 const SERIALS = String(process.env.NATIVE_APP_ANDROID_SERIALS || '').split(',').map((serial) => serial.trim()).filter(Boolean);
@@ -87,13 +86,8 @@ test.describe('Two real phones: automatic Talk exchange, chatbot answers', () =>
     users.push(author);
     await bootstrapNativeWindow(author.window, 'closed-sender', { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
     await expectNodeBroadcast(author);
-    const title = `Unattended broadcast ${Date.now()}`;
-    await createSimpleFlowTalk(author.window, title, 'Yes', 'No', { isPublic: true });
-    await expect.poll(() => author.window.evaluate(async (title) => {
-      const app = (window as any).__iinpublic_app?.getApp?.();
-      const rows = await app?.coreRequest({ name: 'collection.snapshot', collection: 'myTalks' });
-      return Object.values(rows ?? {}).some((row: any) => row.title === title && row.disabled === false);
-    }, title), { timeout: 30_000 }).toBe(true);
+    const talk = await selectStarterTalk(author.window, 'coffee');
+    await publishStarterTalk(author.window, talk);
     await adb('adb', ['-s', sender, 'shell', 'input', 'keyevent', 'KEYCODE_BACK'], { timeout: 15_000 });
     await expect.poll(async () => (await adb('adb', ['-s', sender, 'shell', 'dumpsys', 'activity', 'activities'])).stdout
       .split('\n').some((line) => /(?:mResumedActivity|topResumedActivity).*com\.iinpublic\.app\/.*MainActivity/.test(line)),
@@ -101,6 +95,7 @@ test.describe('Two real phones: automatic Talk exchange, chatbot answers', () =>
     const newcomer = await launchAndroidUserViaAdb({ deviceSerial: receiver, hubGunUrl, disableLanDiscovery: true });
     users.push(newcomer);
     await bootstrapNativeWindow(newcomer.window, 'new-nearby-peer', { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
-    await expect.poll(() => localIncomingClustersIncludeTitle(newcomer.window, title), { timeout: 120_000 }).toBe(true);
+    await expect.poll(() => receivedStarterTalk(newcomer.window, talk), { timeout: 120_000,
+      message: 'the newcomer should receive the actual starter Talk from the closed sender' }).toBe(true);
   });
 });

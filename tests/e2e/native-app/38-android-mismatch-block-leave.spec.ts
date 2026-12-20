@@ -71,13 +71,13 @@ test.describe('Two real phones: mismatch, block and leave', () => {
   test('J-TALK-04: a non-matching answer gives neither person a conversation', async () => {
     test.setTimeout(600_000);
     const [alice, bob] = await twoPhones();
-    await mismatchJourney(alice, bob);
+    await mismatchJourney(alice, bob, { useStarterTalks: true });
   });
 
   test('J-TALK-05: after Bob blocks Alice, her Talks stop arriving on his phone', async () => {
     test.setTimeout(600_000);
     const [alice, bob] = await twoPhones();
-    await blockJourney(alice, bob);
+    await blockJourney(alice, bob, { useStarterTalks: true });
   });
 
   test('J-ROOM-03: when Alice leaves, Bob\'s member list and headcount drop her', async () => {

@@ -396,6 +396,41 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     lease configuration and expiry semantics covered. Replace fixed waits with readiness checks
     where possible, build the current APK once per run, and avoid reinstalling an identical APK.
     Measure time waiting for phones, hubs and builds.
+    See [the starter Talk E2E optimization plan](testing/starter-talk-e2e-optimization-plan.md)
+    for the next fixture-reuse pilot, coverage safeguards and measurement criteria.
+  - [ ] **Use starter Talks for realistic, faster E2E journeys.** The measured 34m19s run
+    spent 58.3s in Talk editors, 200.5s in eight bulk-delivery calls and approximately 6m40s
+    in initial setup of 15 multi-phone cases. Implement in this order:
+    - [x] Scope publication to the intended Talk IDs. Keep all unselected starters private,
+      including when the asynchronous catalog is still being seeded. Record selected IDs,
+      actual send counts and elapsed time, and preserve intentional multi-Talk batches.
+    - [x] Use the production-seeded coffee/dogs Flows for the closed-sender (42), blocking
+      and mismatch (38) pilots. Verify exact receipt from the author, real automatic delivery
+      and the original response/negative assertions.
+      The initial pilot confirmed that starter creation can precede the graph's ID source.
+      A read of the newcomer's actual incoming graph showed the closed sender's coffee Talk
+      under its distinct authored graph ID, despite sharing the catalog's local content CID.
+      The fixture records both IDs and checks the sending identity. The exclusive focused
+      retry passed all four cases in 7m01s, including the custom auto-exchange control.
+      The final five-phone run measured mismatch at 61.6s (previously 72.1s), block at
+      79.4s (125.6s), automatic exchange/closed sender at 155.2s (170.7s), and match/chat
+      broadcast at 13.3s (29.9s), with one selected Talk and receiver. Waiting for Android's
+      permission controls also resolved the M10 location re-ask failure. See the linked
+      optimization plan for detailed timing, interruption recovery and evidence.
+    - [ ] Convert appropriate common match/chat, signed exchange and unattended setup once
+      the pilot is qualified. Retain dedicated creation, attachment, Tag and custom-question
+      coverage. Evaluate reuse of compatible existing phone sessions and then safe overlap.
+    - [ ] Recover interrupted radio setup before starting a full sweep. Integrate a
+      bounded LAN readiness check for reserved journey phones, including saved-network
+      reconnection after an interrupted cellular or offline Wi-Fi Direct case.
+    - [x] Qualify the first pilot with both full commands. `test:all` passed in 17m14s
+      (4,534 Jest passes, 15 expected skips). `test:android:full` passed 50/50 cases,
+      69/69 steps, and all five portable-core gates in **31m34s** (2m45s, 8.0% faster
+      than 34m19s) with the same scheduling and standard exclusions.
+      Evidence: `test-logs/android-sweeps/android-full-20261220-213013.steps.jsonl`,
+      `android-full-20261220-213013.timing.json` and
+      `starter-talk-host-retry-20261220-213837/test-all.log` in the same directory.
+    - [ ] Repeat both full commands after the remaining fixture-reuse and scheduling changes.
   - [x] **Measure individual job duration.** Phone and portable-core sweeps record how long each
     parallel job runs. The archived step records include milliseconds, and console summaries show
     rounded seconds.

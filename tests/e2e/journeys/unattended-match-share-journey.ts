@@ -7,7 +7,7 @@
  */
 import { expect } from '@playwright/test';
 import { createSimpleFlowTalk, goToChatrooms } from '../helpers/broadcast-cancellation-helpers';
-import { clickBroadcastUntilBulkAck } from '../helpers/talk-demo-ui';
+import { clickBroadcastUntilBulkAck, readCreatedTalkFromMyTalks } from '../helpers/talk-demo-ui';
 import { openIncomingTalkModal, waitForResponseModalClosed } from '../helpers/talks-matching-flow';
 import type { TestActor } from '../helpers/test-actor';
 import { currentRoomId, memberItem, openCurrentRoom, userId } from '../phone-path/phone-path-helpers';
@@ -67,7 +67,8 @@ export async function unattendedMatchShareJourney(
 
   await goToChatrooms(alice.page);
   await openCurrentRoom(alice.page);
-  await clickBroadcastUntilBulkAck(alice.page);
+  const { talkId } = await readCreatedTalkFromMyTalks(alice.page, title);
+  await clickBroadcastUntilBulkAck(alice.page, { talkIds: [talkId] });
   await openIncomingTalkModal(bob.page, title);
 
   // Alice closes her app; Bob answers with the match.

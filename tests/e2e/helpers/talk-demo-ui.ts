@@ -57,17 +57,17 @@ async function clickWithPhysicalWebViewFallback(
 export { publishHeldTalks };
 
 /** Publish held Talks, then deliver them to the current list (what used to be a Broadcast tap). */
-async function publishAndDeliver(page: Page, opts?: { minGunPeers?: number }): Promise<void> {
-  await publishHeldTalks(page);
+async function publishAndDeliver(page: Page, opts?: { minGunPeers?: number; talkIds?: readonly string[] }): Promise<void> {
+  await publishHeldTalks(page, opts?.talkIds);
   await afterSync();
   await confirmBroadcastTagPreambleIfVisible(page, E2E_ASSERT_TIMEOUT_MS, opts);
 }
 
 /** Gun `getActiveMembers` can lag behind UI; without this, broadcast may run with 0 receivers. */
 /** OUT row + local broadcastable state can lag createTalk; clicking Broadcast too early opens the editor. */
-export async function waitForBroadcastableTalkIds(page: Page, timeoutMs: number): Promise<void> {
+export async function waitForBroadcastableTalkIds(page: Page, timeoutMs: number, talkIds?: readonly string[]): Promise<void> {
   const { waitForPendingBroadcastTalkIds } = await import('./broadcast-preamble');
-  await waitForPendingBroadcastTalkIds(page, timeoutMs);
+  await waitForPendingBroadcastTalkIds(page, timeoutMs, talkIds);
 }
 
 export async function waitForDistinctGunPeersExcludingSelf(
@@ -102,16 +102,16 @@ export async function waitForDistinctGunPeersExcludingSelf(
 export { deliverBroadcastViaAppPath, deliverBroadcastViaRegisterApi, waitForChatroomMemberCountViaApi } from './broadcast-register-fallback';
 
 /** Full production broadcastTalk path (P0 fallback when register-only deliver sends 0). */
-async function deliverViaUiBroadcastTalk(page: Page, minSent: number): Promise<void> {
+async function deliverViaUiBroadcastTalk(page: Page, minSent: number, requestedTalkIds?: readonly string[]): Promise<void> {
   await page.evaluate(
-    async ({ min }) => {
+    async ({ min, requested }) => {
       const app = (window as unknown as { __iinpublic_app?: { getApp: () => any } }).__iinpublic_app?.getApp?.();
       const ui = app?.uiManager;
       if (!app?.chatroomService || !ui?.emit) throw new Error('broadcastTalk emit unavailable');
       const ack = document.querySelector('[data-testid="broadcast-bulk-ack"]');
       const genBefore = Number(ack?.getAttribute('data-broadcast-bulk-gen')) || 0;
       const chatroomId = app.chatroomService.getCurrentChatroomId() || ui.currentChatroom || 'global';
-      const talkIds = (ui.getBroadcastableTalkIds?.() || []) as string[];
+      const talkIds = ((ui.getBroadcastableTalkIds?.() || []) as string[]).filter((id) => !requested || requested.includes(id));
       if (!Array.isArray(talkIds) || talkIds.length === 0) {
         throw new Error('no broadcastable talk ids for UI broadcast fallback');
       }
@@ -130,7 +130,7 @@ async function deliverViaUiBroadcastTalk(page: Page, minSent: number): Promise<v
       }
       throw new Error(`broadcastTalk fallback ack timeout (minSent=${min})`);
     },
-    { min: minSent },
+    { min: minSent, requested: requestedTalkIds ? [...requestedTalkIds] : undefined },
   );
 }
 
@@ -162,7 +162,7 @@ export async function broadcastFromGlobalChatroom(
 
 export async function clickBroadcastUntilBulkAck(
   page: Page,
-  opts?: { minGunPeers?: number; minSent?: number },
+  opts?: { minGunPeers?: number; minSent?: number; talkIds?: readonly string[] },
 ): Promise<void> {
   // E2E_PERF_LOG=1 prints per-step durations — used to hunt silently-exhausted
   // budgets in the broadcast path (speed plan §4.4).
@@ -212,11 +212,11 @@ export async function clickBroadcastUntilBulkAck(
     await waitForChatroomMemberCountViaApi(page, minPeers, E2E_ASSERT_TIMEOUT_MS);
   }
   perfMark('member-count');
-  await publishHeldTalks(page);
-  await waitForBroadcastableTalkIds(page, E2E_ASSERT_TIMEOUT_MS);
+  await publishHeldTalks(page, opts?.talkIds);
+  await waitForBroadcastableTalkIds(page, E2E_ASSERT_TIMEOUT_MS, opts?.talkIds);
   perfMark('broadcastable-ids');
   if (isDirectTalkDeliveryE2e() && minPeers > 0) {
-    const result = await deliverBroadcastViaAppPath(page, { minReceivers: minPeers }).catch(() => ({
+    const result = await deliverBroadcastViaAppPath(page, { minReceivers: minPeers, talkIds: opts?.talkIds }).catch(() => ({
       talksSent: 0,
       receivers: 0,
     }));
@@ -231,7 +231,7 @@ export async function clickBroadcastUntilBulkAck(
       return Array.isArray(ids) && ids.length > 0;
     });
     if (hasBroadcastable && minSent > 0) {
-      await deliverViaUiBroadcastTalk(page, minSent);
+      await deliverViaUiBroadcastTalk(page, minSent, opts?.talkIds);
       await dismissBroadcastPreambleIfOpen(page);
       return;
     }
@@ -240,7 +240,7 @@ export async function clickBroadcastUntilBulkAck(
       await publishAndDeliver(page, opts);
     } catch {
       if (isDirectTalkDeliveryE2e() && minPeers > 0) {
-        await deliverBroadcastViaAppPath(page, { minReceivers: minPeers });
+        await deliverBroadcastViaAppPath(page, { minReceivers: minPeers, talkIds: opts?.talkIds });
       }
     }
   }
