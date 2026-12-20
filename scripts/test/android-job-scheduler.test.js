@@ -181,3 +181,57 @@ test('pairsOneAtATime: a multi-phone job waits for the running one; single-phone
   finish.get('pair-b')();
   await run;
 });
+
+test('serial pairs finalize spare phones early without taking a required role or reusing a finalized phone', async () => {
+  const { scheduleAndroidJobs } = await import('../lib/android-job-scheduler.mjs');
+  const jobs = [
+    { id: 'pair-a', choices: [['a', 'b']] },
+    { id: 'pair-b', choices: [['c', 'd'], ['a', 'c']], after: ['pair-a'] },
+    { id: 'finish-d', choices: [['d']], terminal: true, afterScheduled: ['pair-b'] },
+    { id: 'finish-c', choices: [['c']], terminal: true, afterScheduled: ['pair-b'] },
+  ];
+  const started = [];
+  const finish = new Map();
+  const run = scheduleAndroidJobs(jobs, (job, phones) => {
+    started.push([job.id, phones]);
+    return new Promise((resolve) => finish.set(job.id, resolve));
+  }, { pairsOneAtATime: true });
+  await nextTurn();
+  assert.deepEqual(started, [['pair-a', ['a', 'b']], ['finish-d', ['d']]]);
+  finish.get('finish-d')();
+  finish.get('pair-a')();
+  await nextTurn();
+  assert.deepEqual(started.at(-1), ['pair-b', ['a', 'c']]);
+  assert.equal(finish.has('finish-c'), false);
+  finish.get('pair-b')();
+  await nextTurn();
+  assert.deepEqual(started.at(-1), ['finish-c', ['c']]);
+  finish.get('finish-c')();
+  await run;
+});
+
+test('early finalization retains the fourth phone required by an active offline group', async () => {
+  const { scheduleAndroidJobs } = await import('../lib/android-job-scheduler.mjs');
+  const started = [];
+  const finish = new Map();
+  const run = scheduleAndroidJobs([
+    { id: 'offline', choices: [['a', 'b', 'c']], holdFor: 'online' },
+    { id: 'online', choices: [['a', 'b', 'c', 'd'], ['b', 'c', 'e', 'f']], after: ['offline'] },
+    { id: 'finish-d', choices: [['d']], terminal: true, afterScheduled: ['online'] },
+    { id: 'finish-e', choices: [['e']], terminal: true, afterScheduled: ['online'] },
+  ], (job, phones) => {
+    started.push([job.id, phones]);
+    return new Promise((resolve) => finish.set(job.id, resolve));
+  }, { pairsOneAtATime: true });
+  await nextTurn();
+  assert.deepEqual(started, [['offline', ['a', 'b', 'c']], ['finish-e', ['e']]]);
+  finish.get('finish-e')();
+  finish.get('offline')();
+  await nextTurn();
+  assert.deepEqual(started.at(-1), ['online', ['a', 'b', 'c', 'd']]);
+  finish.get('online')();
+  await nextTurn();
+  assert.deepEqual(started.at(-1), ['finish-d', ['d']]);
+  finish.get('finish-d')();
+  await run;
+});

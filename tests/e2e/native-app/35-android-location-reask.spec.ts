@@ -109,6 +109,21 @@ async function launchWithoutLocation(serial: string): Promise<AndroidUser> {
   return user;
 }
 
+async function openLocationReaskSettings(user: AndroidUser): Promise<void> {
+  // A denied fix can settle immediately or use the 15 s GPS fallback. Wait for the actual
+  // Traveler state, then the visible re-ask control, rather than sleeping after either path.
+  await expect.poll(() => user.window.evaluate(() => {
+    const app = (window as any).__iinpublic_app?.getApp?.();
+    return Boolean(app?.currentUser && app?.currentChatroomId && app?.appearsAsTraveler?.());
+  }), { timeout: 60_000, message: 'location-denied phone becomes a Traveler' }).toBe(true);
+  const button = user.window.locator('[data-testid="settings-use-my-location"]');
+  await expect.poll(async () => {
+    if (await button.isVisible()) return true;
+    await openLocationSettings(user);
+    return button.isVisible();
+  }, { timeout: 30_000, intervals: [1_000, 2_000], message: 'Use my location appears after the denied fix settles' }).toBe(true);
+}
+
 for (const serial of SERIALS) {
   test.describe(`Android location re-ask on ${serial} (J-START-04, OPEN-54)`, () => {
     test.skip(!RUN, 'Set E2E_REAL_ANDROID_LOCATION=1 (debug build installed) to run the physical-device location test.');
@@ -124,13 +139,7 @@ for (const serial of SERIALS) {
       test.setTimeout(240_000);
       test.skip(!(await isAndroidDeviceReady(serial)), `${serial} unavailable`);
       user = await launchWithoutLocation(serial);
-      // The 15 s GPS fallback makes the phone a Traveler; Settings then offers to ask again.
-      await expect.poll(() => user!.window.evaluate(() => {
-        const app = (window as any).__iinpublic_app?.getApp?.();
-        return !!app?.currentUser && !!app?.currentChatroomId;
-      }), { timeout: 60_000 }).toBe(true);
-      await user.window.waitForTimeout(16_000);
-      await openLocationSettings(user);
+      await openLocationReaskSettings(user);
       const button = user.window.locator('[data-testid="settings-use-my-location"]');
       await expect(button).toBeVisible({ timeout: 30_000 });
 
@@ -156,8 +165,7 @@ for (const serial of SERIALS) {
       test.setTimeout(300_000);
       test.skip(!(await isAndroidDeviceReady(serial)), `${serial} unavailable`);
       user = await launchWithoutLocation(serial);
-      await user.window.waitForTimeout(16_000);
-      await openLocationSettings(user);
+      await openLocationReaskSettings(user);
       const button = user.window.locator('[data-testid="settings-use-my-location"]');
       await expect(button).toBeVisible({ timeout: 30_000 });
 

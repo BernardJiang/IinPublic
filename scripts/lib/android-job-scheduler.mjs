@@ -8,6 +8,7 @@ export async function scheduleAndroidJobs(jobs, run, { slots = 5, pairsOneAtATim
   const running = new Map();
   const completed = new Set();
   const reserved = new Map();
+  const retired = new Set();
   try {
     while (pending.length || running.size) {
       for (let slot = 0; slot < slots; slot++) {
@@ -16,24 +17,40 @@ export async function scheduleAndroidJobs(jobs, run, { slots = 5, pairsOneAtATim
         const busy = new Set(active.flatMap(({ resources }) => resources));
         const available = (job, phones) => {
           const resources = [...phones, ...(job.resources || [])];
-          return resources.every((resource) => !busy.has(resource) && (!reserved.has(resource) || reserved.get(resource) === job.id))
+          return (job.terminal || phones.every((phone) => !retired.has(phone)))
+            && resources.every((resource) => !busy.has(resource) && (!reserved.has(resource) || reserved.get(resource) === job.id))
             && [...reserved].every(([phone, next]) => next !== job.id || phones.includes(phone));
         };
+        const assignedDependencies = (job) => (job.afterScheduled || []).every((id) => !pending.some((other) => other.id === id));
+        const mayFinalizeEarly = (job, phones) => {
+          if (!pairsOneAtATime || !job.terminal || phones.length !== 1) return false;
+          const unavailable = new Set([...retired, ...phones]);
+          const futureReservations = new Map(reserved);
+          for (const entry of active) {
+            if (entry.job.holdFor) for (const phone of entry.phones) futureReservations.set(phone, entry.job.holdFor);
+          }
+          // A serial multi-phone lane needs only one feasible assignment for each remaining
+          // journey. Retire a spare phone when the remaining pool can still satisfy every job,
+          // including the exact radio-restoration group that a running job will reserve.
+          return pending.every((other) => other === job || other.terminal || other.choices.some((choice) =>
+            choice.every((phone) => !unavailable.has(phone))
+            && [...futureReservations].every(([phone, next]) => next !== other.id || choice.includes(phone))));
+        };
+        const eligibleChoice = (job) => job.choices.find((phones) => available(job, phones)
+          && (assignedDependencies(job) || mayFinalizeEarly(job, phones)));
         const index = pending.findIndex((job) =>
           (job.after || []).every((id) => completed.has(id)) &&
-          // A terminal phone job only has to wait for flexible journeys to receive their
-          // assignments. The busy-device check below still waits for its own active journeys.
-          (job.afterScheduled || []).every((id) => !pending.some((other) => other.id === id)) &&
           !active.some(({ job: other }) => (job.nearbyGroup && other.lan) || (job.lan && other.nearbyGroup)) &&
           // An exclusive job runs with no other phone job: a current-version phone on the same
           // Wi-Fi hands the mixed-release fixture its newer manifests before the gate checks them.
           !(active.length && (job.exclusive || active.some(({ job: other }) => other.exclusive))) &&
           !(pairsOneAtATime && job.choices.every((phones) => phones.length > 1)
             && active.some(({ phones }) => phones.length > 1)) &&
-          job.choices.some((phones) => available(job, phones)));
+          eligibleChoice(job));
         if (index < 0) break;
         const [job] = pending.splice(index, 1);
-        const phones = job.choices.find((choice) => available(job, choice));
+        const phones = eligibleChoice(job);
+        if (job.terminal) for (const phone of phones) retired.add(phone);
         const resources = [...phones, ...(job.resources || [])];
         const promise = Promise.resolve().then(() => run(job, phones, slot)).then(() => ({ slot, id: job.id }));
         running.set(slot, { job, phones, resources, promise });

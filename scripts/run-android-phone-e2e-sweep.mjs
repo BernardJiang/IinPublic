@@ -8,9 +8,10 @@ import { fileURLToPath } from 'url';
 import { beginSweepReport, finishSweepReport, listReporterArgs, recordStep } from './lib/android-sweep-report.mjs';
 import { runParallel } from './lib/parallel-steps.mjs';
 import { useTestAbisFor } from './lib/android-test-abis.mjs';
-import { mixedReleasePair, androidPhoneCapabilities } from './lib/android-offline-wifi-direct.mjs';
+import { mixedReleasePair, androidPhoneCapabilities, clearStaleWifiDirectGroup } from './lib/android-offline-wifi-direct.mjs';
 import { scheduleAndroidJobs } from './lib/android-job-scheduler.mjs';
 import { reserveAndroidPhones } from './lib/android-phone-reservation.mjs';
+import { androidSweepPortAvailable, freeAndroidLanePorts } from './lib/android-sweep-ports.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const configPath = path.join(root, 'tests', 'matrix', 'devices.json');
@@ -181,6 +182,20 @@ async function runSteps(steps) {
   return Promise.all(steps.map((step, index) => runConcurrentStep(step, `lane ${String.fromCharCode(65 + index)}`)));
 }
 
+async function clearStaleGroups(phones) {
+  if (planOnly) return true;
+  const started = performance.now();
+  const outcomes = await Promise.allSettled(phones.map(async (serial) => {
+    if (await clearStaleWifiDirectGroup(serial)) console.log(`[android-sweep] cleared stale Wi-Fi Direct group on ${serial}`);
+  }));
+  const errors = outcomes.filter((result) => result.status === 'rejected');
+  const label = 'clear stale Wi-Fi Direct groups on reserved phones';
+  for (const error of errors) console.error(`[android-sweep] ${error.reason}`);
+  if (errors.length) failures.push(label);
+  recordStep('phones', label, !errors.length, performance.now() - started);
+  return !errors.length;
+}
+
 function bestEffortLatestInstall(devices, label) {
   console.log(`\n[android-sweep] === ${label} ===`);
   if (planOnly) {
@@ -244,12 +259,23 @@ const nativeBasePort = Number(process.env.NATIVE_APP_E2E_GUN_PORT || '9078');
 if (!Number.isInteger(nativeBasePort) || nativeBasePort < 8080 || nativeBasePort > 9079) {
   fail('NATIVE_APP_E2E_GUN_PORT must be an integer in 8080-9079.');
 }
-const lanePorts = Array.from({ length: 10 }, (_, index) => nativeBasePort - 100 * index)
+const candidateLanePorts = Array.from({ length: 10 }, (_, index) => nativeBasePort - 100 * index)
   .filter((port) => port >= 8080 && port !== 8080 + x3Offset);
+const lanePorts = planOnly ? candidateLanePorts : await freeAndroidLanePorts(candidateLanePorts);
 if (!lanePorts.length) fail('No available native lane ports after reserving the X3 hub.');
 const releaseBasePort = Number(process.env.ANDROID_SWEEP_RELEASE_HUB_PORT_BASE || '9178');
 if (!Number.isInteger(releaseBasePort) || releaseBasePort < 9080 || releaseBasePort + 300 > 65535) {
   fail('ANDROID_SWEEP_RELEASE_HUB_PORT_BASE must allow four separate release-capacity hub ports above 9079.');
+}
+if (!planOnly) {
+  const fixedPorts = [8080 + x3Offset, 3001 + x3Offset, releaseBasePort, releaseBasePort + 1,
+    releaseBasePort + 100, releaseBasePort + 200, releaseBasePort + 300,
+    ...(withCore ? [Number(process.env.SMOKE_PORT || '18099')] : [])];
+  const checks = await Promise.all(fixedPorts.map(androidSweepPortAvailable));
+  const occupied = fixedPorts.filter((_port, index) => !checks[index]);
+  if (occupied.length) fail(`Required Android test server ports are occupied: ${occupied.join(', ')}. Select unused E2E_PORT_OFFSET, ANDROID_SWEEP_RELEASE_HUB_PORT_BASE or SMOKE_PORT values before starting the sweep.`);
+  const occupiedLanes = candidateLanePorts.filter((port) => !lanePorts.includes(port));
+  if (occupiedLanes.length) console.log(`[android-sweep] skipping native lanes with an occupied hub or web port: ${occupiedLanes.join(', ')}`);
 }
 const commonEnv = {
   ...process.env,
@@ -294,6 +320,7 @@ if (withCore) {
 // to a fresh ordinary build so the remaining gates can still run safely.
 const fixtureDir = planOnly ? '<temporary fixture directory>' : fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-android-sweep-fixtures-'));
 try {
+  if (!await clearStaleGroups(coreDevices.map((device) => device.serial))) throw new Error('Stale Wi-Fi Direct group cleanup failed');
   const fixtureEnv = { ...commonEnv, E2E_PROTOCOL_FIXTURE_DIR: fixtureDir, NATIVE_APP_ANDROID_SERIALS: upgradePair.join(',') };
   const fixturePrepared = runStep('build mixed-release fixtures and latest current-version APK', process.execPath,
     ['scripts/run-android-protocol-manifest-e2e.mjs', '--prepare-only'], fixtureEnv);
@@ -499,7 +526,9 @@ try {
       // A single-phone job can fill a free lane even while a pair or trio is running; assigning
       // that single first can keep a larger job waiting and create an avoidable serial tail.
       const constrainedJobs = new Set(['mixed-release', 'offline-nearby', 'online-nearby', 'cellular-both', 'sleep', 'cellular-wifi']);
-      const priority = (job) => constrainedJobs.has(job.id) ? devices.length + 1 : job.choices[0].length;
+      // Complete exclusive gates while there is no active work. Otherwise a flexible lane can
+      // continually refill before the exclusive gate can acquire the whole test environment.
+      const priority = (job) => job.exclusive ? devices.length + 2 : constrainedJobs.has(job.id) ? devices.length + 1 : job.choices[0].length;
       jobs.sort((a, b) => priority(b) - priority(a));
 
       // Permission tests intentionally run last on each phone. Once no remaining journey
@@ -511,6 +540,7 @@ try {
           E2E_REAL_ANDROID_PERMISSIONS: '1',
         }, {
           lan: true,
+          terminal: true,
           afterScheduled: journeyJobs.filter((job) => job.choices.some((choice) => choice.includes(serial))).map((job) => job.id),
           finalCore: withCore,
         });
@@ -526,6 +556,15 @@ try {
         for (const job of keep) {
           if (job.after) job.after = job.after.filter((id) => kept.has(id));
           if (job.afterScheduled) job.afterScheduled = job.afterScheduled.filter((id) => kept.has(id));
+          if (job.holdFor && !kept.has(job.holdFor)) {
+            delete job.holdFor;
+            // When reproducing the offline group alone, it owns its own LAN restoration.
+            const step = job.step;
+            job.step = (phones, slot) => {
+              const offlineStep = step(phones, slot);
+              return { ...offlineStep, env: { ...offlineStep.env, E2E_NEARBY_RESTORE_LAN_ON_EXIT: '1' } };
+            };
+          }
         }
         jobs.splice(0, jobs.length, ...keep);
         console.log(`[android-sweep] ANDROID_SWEEP_ONLY: ${keep.map((job) => job.id).join(', ') || '(none matched)'}`);
@@ -560,6 +599,7 @@ try {
             }, 'mixed-restore');
             // Do not release phones carrying fixture APKs to current-version jobs.
             if (!restored) throw new Error('Mixed-release phone restoration failed.');
+            if (!await clearStaleGroups(phones)) throw new Error('Mixed-release Wi-Fi Direct cleanup failed.');
           }
           if (job.finalCore && await coreHostResult) {
             const [serial] = phones;

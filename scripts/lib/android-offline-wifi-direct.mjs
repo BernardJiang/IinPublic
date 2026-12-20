@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const adb = promisify(execFile);
 const adbOptions = { encoding: 'utf8', timeout: 10_000 };
@@ -37,4 +38,27 @@ export function mixedReleasePair(serials, eligibleSerials) {
   const spare = serials.filter((serial) => !trio.includes(serial));
   if (trio.length === 3 && spare.length >= 2) return spare.slice(0, 2);
   return serials.slice(0, 2);
+}
+
+/** A group can outlive its app process, including on a phone outside the next Nearby trio. */
+export async function clearStaleWifiDirectGroup(serial, runAdb = adb) {
+  const shell = async (...args) => (await runAdb('adb', ['-s', serial, 'shell', ...args], adbOptions)).stdout;
+  const hasGroup = async () => /groupFormed: true/.test(await shell('dumpsys', 'wifip2p'));
+  if (!await hasGroup()) return false;
+  try {
+    await shell('svc', 'wifi', 'disable');
+    const deadline = Date.now() + 15_000;
+    while (await hasGroup()) {
+      if (Date.now() >= deadline) throw new Error(`${serial}: stale Wi-Fi Direct group did not close`);
+      await delay(500);
+    }
+  } finally {
+    await shell('svc', 'wifi', 'enable');
+  }
+  const deadline = Date.now() + 45_000;
+  while (!/inet \d/.test(await shell('ip', '-4', 'addr', 'show', 'wlan0'))) {
+    if (Date.now() >= deadline) throw new Error(`${serial}: Wi-Fi did not reconnect after clearing the group`);
+    await delay(1_000);
+  }
+  return true;
 }

@@ -61,3 +61,28 @@ test('mixed-release pairing leaves a capable offline trio idle when possible', a
   assert.deepEqual(mixedReleasePair(['a', 'b', 'c', 'd', 'e'], ['a', 'b', 'c', 'd', 'e']), ['d', 'e']);
   assert.deepEqual(mixedReleasePair(['p30', 'c10', 'ph1', 'frd'], ['p30', 'c10', 'ph1']), ['p30', 'c10']);
 });
+
+test('stale Wi-Fi Direct cleanup leaves an idle radio alone', async () => {
+  const { clearStaleWifiDirectGroup } = await import('../lib/android-offline-wifi-direct.mjs');
+  const calls = [];
+  const changed = await clearStaleWifiDirectGroup('phone', async (_command, args) => {
+    calls.push(args.slice(3));
+    return { stdout: 'groupFormed: false' };
+  });
+  assert.equal(changed, false);
+  assert.deepEqual(calls, [['dumpsys', 'wifip2p']]);
+});
+
+test('stale Wi-Fi Direct cleanup waits for the group to close and restores the LAN', async () => {
+  const { clearStaleWifiDirectGroup } = await import('../lib/android-offline-wifi-direct.mjs');
+  const calls = [];
+  let enabled = true;
+  assert.equal(await clearStaleWifiDirectGroup('phone', async (_command, args) => {
+    const command = args.slice(3).join(' ');
+    calls.push(command);
+    if (command === 'svc wifi disable') enabled = false;
+    if (command === 'svc wifi enable') enabled = true;
+    return { stdout: command === 'dumpsys wifip2p' ? `groupFormed: ${enabled}` : 'inet 192.0.2.1/24' };
+  }), true);
+  assert.deepEqual(calls, ['dumpsys wifip2p', 'svc wifi disable', 'dumpsys wifip2p', 'svc wifi enable', 'ip -4 addr show wlan0']);
+});

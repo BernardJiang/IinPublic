@@ -239,17 +239,20 @@ async function dismissLocationPickerForBootstrap(page: Page, waitForAppear = tru
   await expect(picker).toHaveCount(0);
 }
 
-export async function dismissBootstrapOverlays(page: Page): Promise<void> {
+export async function dismissBootstrapOverlays(page: Page, waitForLatePicker = true): Promise<void> {
   // The location picker is appended above the walkthrough, and on slower phones it can appear a
   // moment after app-ready. Recheck it after closing the walkthrough so no late first-run overlay
   // intercepts the first navigation click.
   await dismissLocationPickerForBootstrap(page, false);
   await dismissAutomaticWalkthroughForBootstrap(page);
-  await dismissLocationPickerForBootstrap(page);
+  await dismissLocationPickerForBootstrap(page, waitForLatePicker);
 }
 
 /** Settings → Languages: tick these languages for Talk exchange (the user's own choice). */
 export async function pickTalkExchangeLanguages(page: Page, codes: readonly string[]): Promise<void> {
+  const selectedLanguages = () => page.evaluate(() => [...((window as any).__iinpublic_app?.getApp?.()?.currentUser?.talkFilters?.allowedLanguages ?? [])].sort() as string[]);
+  const selected = await selectedLanguages();
+  if (codes.every((code) => selected.includes(code))) return;
   await page.evaluate(() => {
     document.querySelector<HTMLElement>('.nav-btn[data-view="settings"]')?.click();
   });
@@ -272,7 +275,7 @@ export async function pickTalkExchangeLanguages(page: Page, codes: readonly stri
   }, [...codes]);
   await expect
     .poll(
-      () => page.evaluate(() => [...((window as any).__iinpublic_app?.getApp?.()?.currentUser?.talkFilters?.allowedLanguages ?? [])].sort()),
+      selectedLanguages,
       { timeout: E2E_ASSERT_TIMEOUT_MS },
     )
     .toEqual(expect.arrayContaining([...codes]));
@@ -294,33 +297,10 @@ export async function bootstrapNativeWindow(
   // The first-run location picker is appended after the walkthrough and therefore sits above it.
   // Dismiss the topmost modal first; otherwise its map canvas intercepts the walkthrough's close
   // button and every fresh-install native test stalls before it reaches its actual scenario.
-  await dismissBootstrapOverlays(page);
+  // The setup actions below use the app's authoritative callbacks. Check present overlays now
+  // and keep the bounded late-picker wait after Chatrooms opens, where it can actually appear.
+  await dismissBootstrapOverlays(page, false);
   if (options.updateStageName !== false) {
-    await page.evaluate(() => {
-      document.querySelector<HTMLElement>('.nav-btn[data-view="settings"]')?.click();
-    });
-    await afterNav();
-    await page.evaluate(() => {
-      document
-        .querySelector<HTMLElement>('.settings-jump-menu-item[data-target="settings-section-profile"]')
-        ?.click();
-    });
-    await afterNav();
-    if (!(await page.locator('#settings-stage-name-input').isVisible().catch(() => false))) {
-      await page.evaluate(() => {
-        const app = (window as any).__iinpublic_app?.getApp?.();
-        document.querySelectorAll('.nav-btn').forEach((button) => button.classList.remove('active'));
-        document.querySelector<HTMLElement>('.nav-btn[data-view="settings"]')?.classList.add('active');
-        document.querySelectorAll('.view-panel').forEach((panel) => panel.classList.remove('active'));
-        document.getElementById('settings-view')?.classList.add('active');
-        app?.uiManager?.renderSettingsView?.(app.currentUser);
-        document
-          .querySelector<HTMLElement>('.settings-jump-menu-item[data-target="settings-section-profile"]')
-          ?.click();
-      }).catch(() => {});
-    }
-    await page.waitForSelector('#settings-stage-name-input', { timeout: E2E_ASSERT_TIMEOUT_MS });
-    await page.fill('#settings-stage-name-input', stageName);
     // This helper prepares a peer; the Settings form itself has broad browser coverage.
     // Invoke the same authoritative callback directly so Playwright can await and retry the
     // asynchronous Gun write. `locator.blur()` only waits for DOM dispatch, not the async
@@ -334,6 +314,7 @@ export async function bootstrapNativeWindow(
         if (!app?.currentUser?.id || !app?.uiManager?.onStageNameChange) {
           return { ok: false, error: 'stage-name callback unavailable' };
         }
+        if (app.currentUser.stageName === nextStageName) return { ok: true, error: '' };
         try {
           await app.uiManager.onStageNameChange(app.currentUser.id, nextStageName);
           return { ok: app.currentUser.stageName === nextStageName, error: '' };
@@ -353,7 +334,6 @@ export async function bootstrapNativeWindow(
     if (!updated) {
       throw new Error(`Native stage-name update failed for "${stageName}": ${lastUpdateError || 'unknown error'}`);
     }
-    await afterNav();
     await expect
       .poll(
         () => page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.stageName ?? ''),

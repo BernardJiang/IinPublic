@@ -331,6 +331,59 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   The last complete verified full-sweep baseline stays 19m41s for 43 cases; no completed 50-case
   benchmark exists yet.
 
+  **Duration and reliability work after 1.0.381 (2026-12-19/20).** The five-phone run on the
+  development merge of 1.0.381 reached all 50 scheduled cases in 35m59s with 49 passing. Host and
+  every phone passed portable core parity (1,951 passes and one expected skip). Both cellular
+  modes, first-launch permissions on all five phones, the unattended-answer case, and all Place
+  refusals passed. Offline Nearby failed. The subsequent investigation found stale Bluetooth
+  scanners and a surviving Wi-Fi Direct group on M10 that attracted the reserved offline trio.
+  The runner now clears remaining Wi-Fi Direct groups across its reserved matrix before work
+  and after the mixed-release restore. The offline spec restarts Bluetooth with verified adapter
+  state, using Quick Settings on older devices and temporarily disabling always-on BLE scanning
+  when necessary. A focused retry passed after the stale M10 group was removed, and the next
+  full attempt passed offline Nearby in 2.5 minutes with no manual intervention before being
+  interrupted by the next release merge. The new scheduler starts exclusive gates early and
+  finishes spare phones as soon as the remaining jobs have feasible assignments; pair jobs
+  remain serial by default because of the 1.0.381 release failures under concurrent pairs.
+  Peer bootstrap, location re-ask, permission completion and cellular Talk preparation use
+  bounded readiness checks or avoid redundant work. Busy server ports are detected before
+  physical setup. Evidence: `test-logs/android-sweeps/381-duration-final-20261220-032900/`,
+  `381-offline-retry-20261220-041006/` and `381-duration-final-20261220-041631/` in the same directory.
+  These changes were developed after 1.0.381 and before the 1.0.382 merge. The 35m59s result
+  includes the failed offline case, increased coverage and conservative pair scheduling, so it
+  is not a comparable speed measurement against the 43-case 1.0.379 result.
+
+  **1.0.382 merge verification.** The first 50-case run against the release merge took 38m36s
+  with 43 passing. Offline Nearby passed in 2.2 minutes. All five portable-core cases failed
+  because the new stage-name validation used a Unicode property escape that could not be
+  parsed by Android's ICU-less embedded Node v24.23.0. The explicit Unicode 17.0 category
+  ranges match the original regex on all 1,114,112 code points and retain the 2–200 character
+  limit. The worker now reports synchronous module-load errors instead of just an exit code.
+  M10 passed a focused diagnostic using the compatible expression. The two X3 cases failed
+  on FRD's Chinese UI, then passed in 2.2 minutes with language-appropriate warning, link
+  state and replay assertions. The host suite's architecture and grammar checks are preserved,
+  and the old Chinese stage-name error expectation now matches the release's new bounds.
+  Evidence: `test-logs/android-sweeps/382-duration-final-20261220-080242/`.
+
+  **Verified corrected 1.0.382 merge (2026-12-20).** The unfiltered `test:android:full` sweep
+  finished in **34m19s**, with **50 of 50 Playwright cases and 69 of 69 recorded steps passing**.
+  Offline Nearby passed in 2.2 minutes, both cellular modes passed, and P30/C10 first-launch
+  permission tests took 16.3/44.2 seconds. All five phones reported the same 1,958 portable unit
+  IDs per runtime as the host (1,957 passing, one expected skip), all five deterministic core
+  contracts passed in both runtimes, and every phone's current APK matched at final restore.
+  The portable coverage floor was raised to 1,958 IDs and the host parity check passed again.
+  `test:all` also passed in **16m56s** on an isolated checkout with identical source changes,
+  including type checking, lint, 4,534 passing Jest tests (15 expected skips), all Playwright
+  phases, cross-browser smoke and all phone-path shards. It ran alongside the physical sweep
+  on independent ports, so this wall time is a qualification measurement rather than an
+  uncontended performance benchmark. The 34m19s physical sweep is 4m17s shorter than the
+  initial 1.0.382 attempt, but that attempt had seven failures and both cellular delivery time
+  and device assignments varied. The 19m41s 43-case baseline and 10-minute target remain in
+  the record. Desktop, credential-dependent TechSupport, and standalone 43/44/45 gates retain
+  their documented omissions. See `test-logs/android-sweeps/382-duration-corrected-20261220-084125/`,
+  `android-full-20261220-084126.*`, and the archived `test-all-passed/` report in
+  `382-duration-final-20261220-080242/`.
+
   - [x] **Schedule by resources and capabilities.** Reserve each phone for one state-changing test
     at a time. Use two independent pairs and one single-phone lane, or a three-phone lane and an
     independent pair, whenever the radio and hub setups allow. Release devices as individual jobs

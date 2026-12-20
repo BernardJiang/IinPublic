@@ -97,30 +97,39 @@ function expectedDialogs(sdk: number): number {
 async function firstLaunchAllowingAll(serial: string): Promise<number> {
   await adb(serial, 'shell', 'am', 'start', '-n', ANDROID_MAIN_ACTIVITY, '--es', 'hub_gun_url', `http://${lanIp()}:${HUB_GUN_PORT}/gun`);
   let dialogs = 0;
-  const quietUntil = (): number => Date.now() + 8_000;
-  let deadline = quietUntil();
+  let lastMessage = '';
+  const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
     // Not a permission dialog: the debug build's 16 KB warning, which would time the sheet out.
     if (await dismissAndroidCompatWarning(serial).catch(() => false)) {
-      deadline = quietUntil();
       continue;
     }
     if (PERMISSION_DIALOG.test(await focusedWindow(serial).catch(() => ''))) {
       const xml = await permissionDialogXml(serial);
       const message = dialogMessage(xml);
+      // An animated permission sheet can briefly lose and regain window focus. Count its
+      // semantic message once; a genuinely repeated prompt that remains open fails the deadline.
+      if (message && message === lastMessage) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        continue;
+      }
       console.log('[permissions]', serial, 'dialog', dialogs + 1, message || '(message unavailable)');
       expect(await tapById(serial, xml, ALLOW_IDS), 'no Allow button on a permission dialog').toBe(true);
       dialogs += 1;
+      lastMessage = message;
       // A slow phone (Android 7) keeps the answered dialog on screen for a moment: count the next
       // one only once this one has gone or another question replaced it.
       await expect.poll(async () => !PERMISSION_DIALOG.test(await focusedWindow(serial).catch(() => ''))
         || dialogMessage(await permissionDialogXml(serial)) !== message, { timeout: 10_000 }).toBe(true);
-      deadline = quietUntil();
     } else {
+      // MainActivity starts NodeForegroundService only after the startup permission launcher
+      // completes. A running service is a stronger end-of-batch signal than eight quiet seconds.
+      const services = await adb(serial, 'shell', 'dumpsys', 'activity', 'services', ANDROID_PACKAGE);
+      if (/ServiceRecord\{[^\n]*com\.iinpublic\.app\/[^\s}]*NodeForegroundService\b/.test(services)) return dialogs;
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
   }
-  return dialogs;
+  throw new Error(`${serial}: embedded node service did not start after ${dialogs} permission dialogs`);
 }
 
 for (const serial of SERIALS) {
@@ -154,6 +163,7 @@ for (const serial of SERIALS) {
       // the automation launcher's permission grants and first-run overrides.
       user = await attachAndroidProcess(serial);
       await waitForAndroidPageDrawing(serial, user.window);
+      expect(await focusedWindow(serial), 'no delayed permission dialog after the second launch').not.toMatch(PERMISSION_DIALOG);
       await expect(user.window.locator('#app')).toBeVisible({ timeout: 45_000 });
       await dismissBootstrapOverlays(user.window);
       await user.window.locator('.nav-btn[data-view="settings"]').click();

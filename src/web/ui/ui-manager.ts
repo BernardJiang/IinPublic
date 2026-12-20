@@ -2160,8 +2160,7 @@ export class UIManager extends EventEmitter {
   }
 
   async showUserCreationDialog(): Promise<any> {
-    // No modal needed - user creation is automatic
-    // Welcome banner will be shown on chatrooms tab after joining
+    // User creation is automatic. The welcome banner appears in Chatrooms after joining.
     // A new user has one language, the system's; more can be picked in Settings (owner 2026-12-19).
     return Promise.resolve({
       languages: [deviceUiLanguage()],

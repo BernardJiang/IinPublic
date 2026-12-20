@@ -321,6 +321,16 @@ while a conflicting sweep fails before it clears app data. Per-phone core subpro
 parent's reservation. Dry plans and host-only checks acquire no phone locks. Standalone direct
 Playwright invocations and older worktrees still require explicit coordination with the owner.
 
+The corrected 1.0.382 development merge passed all 50 scheduled Android cases on five phones
+in 34m19s and all 69 runner steps. Host and device parity covered 1,958 unit IDs per runtime
+(1,957 passes, one expected skip). Permission tests now wait for the foreground Node service
+after the dialog batch, setup avoids redundant navigation and broadcasts, and spare devices
+can finish their parity checks while serial multi-phone journeys continue. The runner also
+checks server ports and closes stale Wi-Fi Direct groups before starting the selected matrix.
+The paired host `test:all` run passed all phases in 16m56s on the same source in an isolated
+checkout. OPEN-129 records the failed initial 1.0.382 attempt, the ICU compatibility and
+localized X3 fixes, the final reports, and the remaining timing target.
+
 ## Completion criteria
 
 OPEN-59 is complete when the supported phone matrix records matching reports from Jest, host Node,

@@ -1,5 +1,6 @@
 import type { Tag, TagCategory } from './types';
 import { categoryForInterestToken } from './interest-catalog';
+import { STAGE_NAME_PATTERN } from './stage-name-characters';
 
 /**
  * Parses a comma / semicolon / newline separated list into {@link Tag} records.
@@ -85,6 +86,5 @@ export function isValidStageName(stageName: string): boolean {
   // Allow letters, numbers, single spaces, and basic punctuation.
   // NOTE: Use a literal space rather than \s so that newlines, tabs, and other
   // whitespace control characters are rejected.
-  const validPattern = /^[\p{L}\p{M}\p{N} \-_.,!?'·]+$/u;
-  return validPattern.test(stageName);
+  return STAGE_NAME_PATTERN.test(stageName);
 }
