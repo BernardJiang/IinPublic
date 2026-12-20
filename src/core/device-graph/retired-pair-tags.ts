@@ -28,11 +28,20 @@ export async function replaceRetiredPairTags(
   removeMyTalks: (keys: string[]) => Promise<number>,
   forgetPendingAnswer: (talkId: string) => Promise<void>,
   saveMyTalks: (entries: Record<string, unknown>) => Promise<unknown> = (entries) => collections.upsert('myTalks', entries),
+  options: { freshDevice?: boolean } = {},
 ): Promise<boolean> {
   const { store, prefix } = graph;
   const souls = graphSouls(prefix);
   const migration = `${prefix}migrations/pair-tags`;
   const planSoul = `${migration}/purge`;
+  // A device whose storage was empty at start holds nothing from before. Reading it would only
+  // wait out storage's not-found grace on each missing node, and graph.identity waits for this:
+  // in a browser that held the graph's start (and the app's graph Talk ids) for seconds, so the
+  // Talks made meanwhile kept content ids their answers could not reach (e2e stage3/00).
+  if (options.freshDevice) {
+    await store.put(migration, { done: true });
+    return false;
+  }
   const state = await store.get(migration);
   if (state?.done === true) return false;
 
@@ -178,11 +187,16 @@ export async function replaceRetiredPairTags(
     for (const id of appIds) plan[`app/${id}`] = true;
     await putKeyed(store, planSoul, plan);
     await store.put(migration, { planned: true });
-    // Nothing to erase (a fresh device): no flush; the plan node stays empty.
     if (Object.keys(plan).length) {
       await store.durable?.();
       plan = await readKeyed(store, planSoul);
     }
+  }
+
+  // Nothing retired on this device (every fresh one): done, without trimming or erasing anything.
+  if (!Object.keys(plan).length) {
+    await store.put(migration, { planned: null, done: true });
+    return replacedDraft;
   }
 
   const keys = (kind: string) => Object.keys(plan).filter((key) => key.startsWith(`${kind}/`)).map((key) => key.slice(kind.length + 1));
@@ -242,7 +256,7 @@ export async function replaceRetiredPairTags(
     const linked = linkSoul((await store.get(soul))?.talk);
     if (linked && retiredLinks.has(linked)) await clearNode(soul);
   }
-  if (Object.keys(plan).length) await store.durable?.();
+  await store.durable?.();
   await putKeyed(store, planSoul, Object.fromEntries(Object.keys(plan).map((key) => [key, null])));
   await store.put(migration, { planned: null, done: true });
   return replacedDraft || Object.keys(plan).length > 0;
