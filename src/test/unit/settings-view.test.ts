@@ -561,7 +561,7 @@ describe('settings view extraction', () => {
 
   it('preserves stage-name validation without calling the persistence hook', () => {
     document.body.innerHTML = `
-      <input id="settings-stage-name-input" value="ab">
+      <input id="settings-stage-name-input" value="a">
       <div id="settings-stage-name-error"></div>`;
     const onStageNameChange = jest.fn(async () => undefined);
     const deps = controlsDeps({ onStageNameChange });
@@ -576,5 +576,21 @@ describe('settings view extraction', () => {
     expect(document.querySelector<HTMLInputElement>('#settings-stage-name-input')?.value).toBe(
       'Settings User',
     );
+  });
+
+  it('saves a two-character Chinese stage name and refuses one over 200 characters', () => {
+    document.body.innerHTML = `
+      <input id="settings-stage-name-input" value="王伟">
+      <div id="settings-stage-name-error"></div>`;
+    const onStageNameChange = jest.fn(async () => undefined);
+    const deps = controlsDeps({ onStageNameChange });
+    bindSettingsControls(deps);
+    const input = document.querySelector<HTMLInputElement>('#settings-stage-name-input')!;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(onStageNameChange).toHaveBeenCalledWith(expect.any(String), '王伟');
+
+    input.value = '林'.repeat(201);
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(onStageNameChange).toHaveBeenCalledTimes(1);
   });
 });

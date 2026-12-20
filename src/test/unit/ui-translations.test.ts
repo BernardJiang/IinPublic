@@ -1,4 +1,4 @@
-import { languageOptionLabel, uiLanguageFromProfile, uiText } from '../../web/ui/ui-translations';
+import { deviceUiLanguage, languageOptionLabel, uiLanguageFromProfile, uiText } from '../../web/ui/ui-translations';
 
 describe('UI translations', () => {
   it('uses Chinese for a Chinese primary profile language', () => {
@@ -55,5 +55,30 @@ describe('UI translations', () => {
   it('falls back to English for languages without a completed catalog', () => {
     expect(uiLanguageFromProfile(['es'])).toBe('en');
     expect(uiText(uiLanguageFromProfile(['es']), 'navTalks')).toBe('Talks');
+  });
+});
+
+describe('deviceUiLanguage (a new user starts in the device language)', () => {
+  it('is Chinese for any Chinese variant first in the preferred list', () => {
+    for (const tag of ['zh', 'zh-CN', 'zh-TW', 'zh-Hant-HK', 'ZH-sg']) {
+      expect(deviceUiLanguage('', [tag, 'en-US'])).toBe('zh');
+    }
+  });
+
+  it('is English for other languages, an empty list, or Chinese only second', () => {
+    expect(deviceUiLanguage('', ['en-US'])).toBe('en');
+    expect(deviceUiLanguage('', ['ja-JP'])).toBe('en');
+    expect(deviceUiLanguage('', [])).toBe('en');
+    expect(deviceUiLanguage('', ['en-GB', 'zh-CN'])).toBe('en');
+  });
+
+  it('lets ?ui_lang= override the device language', () => {
+    expect(deviceUiLanguage('?ui_lang=en', ['zh-TW'])).toBe('en');
+    expect(deviceUiLanguage('?x=1&ui_lang=zh', ['en-US'])).toBe('zh');
+    expect(deviceUiLanguage('?ui_lang=fr', ['zh-TW'])).toBe('zh');
+  });
+
+  it('decides the UI language only while the profile has none', () => {
+    expect(uiLanguageFromProfile(['en'])).toBe('en');
   });
 });

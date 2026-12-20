@@ -5832,7 +5832,7 @@ Parts 3–4 say *which screens* get specs; this part pins **every user-facing co
 - **R1 — Enumerations:** every `<select>` option / radio value / mode button is selected at least once, with an assertion on the rendered effect (list re-orders, rows filtered, form section swaps), not just on the control's value.
 - **R2 — Toggles:** every checkbox/toggle is exercised in **both** directions; where the value persists (intake filters, feature toggles, auto-mode, broadcast enable), assert persistence across reload.
 - **R3 — Text/date filters:** each gets a hit case, a miss case (empty-result state renders, no error), and a clear/reset case.
-- **R4 — Validation guards:** every guard is driven with invalid input and asserted to block with its message (room name < 2, stage name < 3, min > max distance, empty-OUT broadcast, editor validation errors, zero-language / zero-type fallback to defaults).
+- **R4 — Validation guards:** every guard is driven with invalid input and asserted to block with its message (room name < 2, stage name < 2, min > max distance, empty-OUT broadcast, editor validation errors, zero-language / zero-type fallback to defaults).
 - **R5 — Narrow reachability:** each control is reachable and operable at 320px (inline, in the "Filters ▾" panel, or under `⋯` — redesign §8/T2).
 - **R6 — Locale:** rows marked 🌐 run a Chinese-locale variant (mirrors `00y`/`00z`).
 
@@ -5921,7 +5921,7 @@ Parts 3–4 say *which screens* get specs; this part pins **every user-facing co
 
 | Control (selector) | Values / states | Assert | Spec | Stage |
 |---|---|---|---|---|
-| `settings-stage-name-input` | valid; < 3 chars (R4 inline error `settings-stage-name-error`); 50 chars | propagates to chatroom/⟨User⟩/⟨Conv⟩ headers (rename propagation) | existing F3/G1 (23 specs) + `stage2` rename spec | 1, 2 |
+| `settings-stage-name-input` | valid; < 2 chars (R4 inline error `settings-stage-name-error`); 2-character Chinese name; up to 200 chars | propagates to chatroom/⟨User⟩/⟨Conv⟩ headers (rename propagation) | existing F3/G1 (23 specs) + `stage2` rename spec | 1, 2 |
 | `settings-headshot-select` | initial + each of 8 emoji | avatar updates everywhere | **New** `stage1/66-settings-option-matrix` | 1 |
 | Choose Photo / Take Photo / Remove | file → preview confirm; file → preview cancel; camera capture → confirm/cancel; camera denied (R4 status); remove | avatar set/kept/cleared per path (chain rule N4) | existing G2/G3 + `stage1/66` | 1 |
 | `settings-edit-profile-btn` → dialog | add/edit/remove Q&A rows; visibility select **public / contacts_only / private** per row; language checkboxes | visibility respected cross-user | existing F4 + stage3 privacy specs | 1, 3 |

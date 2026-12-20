@@ -562,6 +562,8 @@ const CATALOG = {
     talksLoadFailed: 'Failed to load talk: {reason}',
     talksMatchNoticePrefix: 'Match!',
     talksMatchNotice: 'Match! {name} noticed you on "{title}"',
+    talksFilterIn: 'In',
+    talksFilterOut: 'Out',
     talkTypeTag: 'Tag',
     talkTypeFlow: 'Flow',
     talkTypeSurvey: 'Survey',
@@ -982,11 +984,11 @@ const CATALOG = {
     stageDialogCurrent: 'Current: {name}',
     stageDialogNewName: 'New Stage Name',
     stageDialogPlaceholder: 'Enter your new stage name',
-    stageDialogLength: '3-50 characters',
+    stageDialogLength: '2-200 characters',
     stageDialogCancel: 'Cancel',
     stageDialogSave: 'Save',
     stageDialogUpdateFailed: 'Failed to update stage name. Please try again.',
-    stageDialogTooShort: 'Stage name must be at least 3 characters long.',
+    stageDialogTooShort: 'Stage name must be 2 to 200 characters long.',
     stageNameUpdated: 'Stage name updated successfully!',
     profileDialogDescription: 'Update profile basics. Q&A visibility controls what others see when they load your profile (contacts are people you add in Relationships).',
     profileDialogHeadshot: 'Headshot',
@@ -1317,7 +1319,7 @@ const CATALOG = {
     settingsCameraUnavailable: 'Camera capture is unavailable on this device. Choose a photo instead.',
     settingsCameraDenied: 'Camera access was denied. Choose a photo instead or allow camera access.',
     settingsDistanceInvalid: 'Minimum distance cannot be greater than maximum distance.',
-    settingsStageNameTooShort: 'Stage name must be at least 3 characters.',
+    settingsStageNameTooShort: 'Stage name must be 2 to 200 characters.',
     settingsStageNameReserved: 'That stage name is reserved. Please choose another name.',
     settingsStageNameUpdateFailed: 'Stage name could not be updated.',
     settingsPhotoInvalidType: 'That file is not an image this device can read.',
@@ -1572,7 +1574,7 @@ const CATALOG = {
     walkthroughContactsTagline: 'Find someone who’s up for it.',
     walkthroughContactsBody: 'When a Talk finds a match, find each other in Contacts and start a one-to-one chat.',
     walkthroughMeTitle: 'Me',
-    walkthroughMeTagline: 'Build your digital you, one answer at a time.',
+    walkthroughMeTagline: 'Build your digital you.',
     walkthroughMeBody: 'Your public image grows from what you ask, answer, create, and contribute—not just from a self-written bio.',
     walkthroughMeIdentity: 'Who am I? A public record of the questions and answers you choose to share.',
     walkthroughMeStory: 'Your answers tell your story. Review or change them any time.',
@@ -2289,6 +2291,8 @@ const CATALOG = {
     talksLoadFailed: '加载话题失败：{reason}',
     talksMatchNoticePrefix: '匹配！',
     talksMatchNotice: '匹配！{name} 在“{title}”中注意到了你',
+    talksFilterIn: '收到',
+    talksFilterOut: '发出',
     talkTypeTag: '标签',
     talkTypeFlow: '流程',
     talkTypeSurvey: '问卷',
@@ -2709,11 +2713,11 @@ const CATALOG = {
     stageDialogCurrent: '当前：{name}',
     stageDialogNewName: '新昵称',
     stageDialogPlaceholder: '输入新昵称',
-    stageDialogLength: '3 至 50 个字符',
+    stageDialogLength: '2 至 200 个字符',
     stageDialogCancel: '取消',
     stageDialogSave: '保存',
     stageDialogUpdateFailed: '更新昵称失败，请重试。',
-    stageDialogTooShort: '昵称至少需要 3 个字符。',
+    stageDialogTooShort: '昵称需要 2 至 200 个字符。',
     stageNameUpdated: '昵称更新成功！',
     profileDialogDescription: '更新基础资料。问答可见范围决定其他人加载你的资料时能看到什么（联系人是你在关系中添加的人）。',
     profileDialogHeadshot: '头像',
@@ -3043,7 +3047,7 @@ const CATALOG = {
     settingsCameraUnavailable: '此设备无法使用相机拍摄。请改为选择照片。',
     settingsCameraDenied: '相机访问被拒绝。请选择照片，或允许相机访问。',
     settingsDistanceInvalid: '最小距离不能大于最大距离。',
-    settingsStageNameTooShort: '昵称至少需要 3 个字符。',
+    settingsStageNameTooShort: '昵称需要 2 至 200 个字符。',
     settingsStageNameReserved: '该昵称为保留名称，请选择其他昵称。',
     settingsStageNameUpdateFailed: '无法更新昵称。',
     settingsPhotoInvalidType: '该文件不是本设备可读取的图片。',
@@ -3298,7 +3302,7 @@ const CATALOG = {
     walkthroughContactsTagline: '找到想和你一起打球的人。',
     walkthroughContactsBody: '话题匹配成功后，你们就能在“联系人”中找到对方，开始一对一聊天。',
     walkthroughMeTitle: '我',
-    walkthroughMeTagline: '用每一个答案，塑造数字化的你。',
+    walkthroughMeTagline: '塑造数字化的你。',
     walkthroughMeBody: '你的公众形象来自你的提问、回答、创作和贡献，而不只是一段自我介绍。',
     walkthroughMeIdentity: '我是谁？是你选择公开的那些问题与答案。',
     walkthroughMeStory: '你的答案讲述你的故事，并且随时可以查看或修改。',
@@ -3458,8 +3462,27 @@ const CATALOG = {
 
 export type UiTranslationKey = keyof typeof CATALOG.en;
 
+/**
+ * The device's language as a UI language: `?ui_lang=en|zh` first (tests, screenshots), else the
+ * browser's or phone's first preferred language; any Chinese variant (zh, zh-CN, zh-TW, zh-Hant-HK)
+ * is Chinese, anything else English. Used only before the user has a language of their own.
+ */
+export function deviceUiLanguage(
+  search: string = typeof location !== 'undefined' ? location.search : '',
+  preferred: readonly string[] = typeof navigator !== 'undefined'
+    ? (navigator.languages?.length ? navigator.languages : [navigator.language])
+    : [],
+): UiLanguage {
+  try {
+    const forced = new URLSearchParams(search).get('ui_lang');
+    if (forced === 'en' || forced === 'zh') return forced;
+  } catch { /* no URL */ }
+  return String(preferred[0] || '').toLowerCase().startsWith('zh') ? 'zh' : 'en';
+}
+
 export function uiLanguageFromProfile(languages: string[] | undefined): UiLanguage {
-  return String(languages?.[0] || 'en').toLowerCase() === 'zh' ? 'zh' : 'en';
+  if (!languages?.length) return deviceUiLanguage();
+  return String(languages[0] || 'en').toLowerCase() === 'zh' ? 'zh' : 'en';
 }
 
 export function uiText(language: UiLanguage, key: UiTranslationKey): string {

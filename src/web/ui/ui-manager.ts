@@ -182,7 +182,7 @@ import { createChatroomShellController, type ChatroomShellController } from './c
 import { createTalkEditorController, type TalkEditorController } from './talk-editor-controller';
 import { refreshPeerThreadList, closePeerDetailView } from './user-detail-view';
 import type { MapUserDotSource } from './chatroom-map-view';
-import { languageOptionLabel, uiLanguageFromProfile, uiText, type UiTranslationKey } from './ui-translations';
+import { deviceUiLanguage, languageOptionLabel, uiLanguageFromProfile, uiText, type UiTranslationKey } from './ui-translations';
 import {
   deriveLocalCreatorReplies,
   readLocalTalkExchanges,
@@ -2162,8 +2162,9 @@ export class UIManager extends EventEmitter {
   async showUserCreationDialog(): Promise<any> {
     // No modal needed - user creation is automatic
     // Welcome banner will be shown on chatrooms tab after joining
+    // A new user has one language, the system's; more can be picked in Settings (owner 2026-12-19).
     return Promise.resolve({
-      languages: ['en'],
+      languages: [deviceUiLanguage()],
       interests: [],
     });
   }

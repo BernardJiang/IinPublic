@@ -84,7 +84,7 @@ const STEPS: WalkthroughStep[] = [
     titleKey: 'walkthroughMeTitle',
     titleFallback: 'Me',
     taglineKey: 'walkthroughMeTagline',
-    taglineFallback: 'Build your digital you, one answer at a time.',
+    taglineFallback: 'Build your digital you.',
     bodyKey: 'walkthroughMeBody',
     bodyFallback: 'Your public image grows from what you ask, answer, create, and contribute—not just from a self-written bio.',
     points: [

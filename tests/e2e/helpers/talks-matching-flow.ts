@@ -11,7 +11,7 @@ import {
   TECHSUPPORT_ROOT_USER_ID,
   TECHSUPPORT_STAGE_NAME,
 } from '../../../src/shared/techsupport';
-import { TECHSUPPORT_ONBOARDING_TIPS_TEMPLATES } from '../../../src/shared/techsupport-greeting';
+import { TECHSUPPORT_GREETING_TEMPLATES, TECHSUPPORT_ONBOARDING_TIPS_TEMPLATES } from '../../../src/shared/techsupport-greeting';
 import { expectCurrentUserIsOrdinaryUser } from './techsupport-contract';
 import { openSettingsSection } from './settings-nav';
 
@@ -102,14 +102,16 @@ export async function expectTechSupportGreetingReceived(page: Page, stageName?: 
     .poll(
       () =>
         page.evaluate(
-          ({ techSupportId, name, tips }) => {
+          ({ techSupportId, name, tips, welcomes }) => {
             const conversations = ((window as any).__iinpublic_collection?.('myConversations') ?? {});
             return Object.values(conversations).some((conversation: any) => {
               const message = String(conversation?.lastMessage || '');
               // OPEN-32 stopped creating new tab-tip messages, but a restored legacy profile can
               // still have one as its cached preview. Accept that signed-template text as backward
               // compatibility while new profiles are expected to match the greeting branch.
-              const isGreeting = message.includes('Welcome to IinPublic') && (!name || message.includes(name));
+              // The welcome comes in the user's app language (a Chinese phone gets the Chinese one).
+              const isGreeting = welcomes.some((welcome: string) => message.includes(welcome))
+                && (!name || message.includes(name));
               const isVerifiedTipTemplate = tips.includes(message);
               return (
                 conversation?.supportChannel === true &&
@@ -118,7 +120,12 @@ export async function expectTechSupportGreetingReceived(page: Page, stageName?: 
               );
             });
           },
-          { techSupportId: TECHSUPPORT_ROOT_USER_ID, name: stageName || '', tips: onboardingTips },
+          {
+            techSupportId: TECHSUPPORT_ROOT_USER_ID,
+            name: stageName || '',
+            tips: onboardingTips,
+            welcomes: Object.values(TECHSUPPORT_GREETING_TEMPLATES).map((template) => template.split('{name}')[0]!.trim()),
+          },
         ),
       { timeout: E2E_ASSERT_TIMEOUT_MS, intervals: BOOTSTRAP_POLL_INTERVALS },
     )

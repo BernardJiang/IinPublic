@@ -172,23 +172,23 @@ export function renderAppShell(
               <div class="filter-bar talks-action-bar">
                 <div class="talks-primary-filters" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; flex:1 1 auto; font-size:0.88em;">
                   <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;">
-                    <input type="checkbox" id="talks-filter-incoming" checked> In <span class="talks-direction-count" id="talks-count-in" data-testid="talks-count-in"></span>
+                    <input type="checkbox" id="talks-filter-incoming" checked> <span class="talks-filter-label" data-talks-filter-label="in">In</span> <span class="talks-direction-count" id="talks-count-in" data-testid="talks-count-in"></span>
                   </label>
                   <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;">
-                    <input type="checkbox" id="talks-filter-outgoing" checked> Out <span class="talks-direction-count" id="talks-count-out" data-testid="talks-count-out"></span>
+                    <input type="checkbox" id="talks-filter-outgoing" checked> <span class="talks-filter-label" data-talks-filter-label="out">Out</span> <span class="talks-direction-count" id="talks-count-out" data-testid="talks-count-out"></span>
                   </label>
                   <span style="width:1px;align-self:stretch;background:var(--border);"></span>
                   <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;">
-                    <input type="checkbox" class="talks-type-checkbox" value="tag" checked> Tag
+                    <input type="checkbox" class="talks-type-checkbox" value="tag" checked> <span class="talks-filter-label" data-talks-filter-label="tag">Tag</span>
                   </label>
                   <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;">
-                    <input type="checkbox" class="talks-type-checkbox" value="flow" checked> Flow
+                    <input type="checkbox" class="talks-type-checkbox" value="flow" checked> <span class="talks-filter-label" data-talks-filter-label="flow">Flow</span>
                   </label>
                   <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;">
-                    <input type="checkbox" class="talks-type-checkbox" value="survey" checked> Survey
+                    <input type="checkbox" class="talks-type-checkbox" value="survey" checked> <span class="talks-filter-label" data-talks-filter-label="survey">Survey</span>
                   </label>
                   <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;">
-                    <input type="checkbox" class="talks-type-checkbox" value="route" checked> Route
+                    <input type="checkbox" class="talks-type-checkbox" value="route" checked> <span class="talks-filter-label" data-talks-filter-label="route">Route</span>
                   </label>
                 </div>
                 <button type="button" class="filter-bar-toggle" data-testid="talks-filter-toggle" aria-expanded="false">Filters ▾</button>
@@ -543,6 +543,12 @@ export function applyAppShellTranslations(
     ['#creator-replies-panel strong', 'repliesTitle'],
     ['#reply-clear-filters', 'clear'],
     ['#settings-refresh-location-btn .app-bar-btn-label', 'refreshLocation'],
+    ['.talks-filter-label[data-talks-filter-label="in"]', 'talksFilterIn'],
+    ['.talks-filter-label[data-talks-filter-label="out"]', 'talksFilterOut'],
+    ['.talks-filter-label[data-talks-filter-label="tag"]', 'talkTypeTag'],
+    ['.talks-filter-label[data-talks-filter-label="flow"]', 'talkTypeFlow'],
+    ['.talks-filter-label[data-talks-filter-label="survey"]', 'talkTypeSurvey'],
+    ['.talks-filter-label[data-talks-filter-label="route"]', 'talkTypeRoute'],
     ['#me-talk-type-filter-label', 'meTalkTypeFilters'],
     ['.me-talk-type-filter[data-me-talk-type="tag"] .me-talk-type-label', 'talkTypeTag'],
     ['.me-talk-type-filter[data-me-talk-type="flow"] .me-talk-type-label', 'talkTypeFlow'],

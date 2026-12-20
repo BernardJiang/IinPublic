@@ -22,6 +22,10 @@ covers: SPEC-12.4, SPEC-13.2
 8. Repeats the introduction at a 320px phone viewport and checks navigation on Welcome, Talks, and
    Settings and horizontal overflow on Settings.
 
+9. Starts a new user in a browser whose language is Chinese (zh-TW): the introduction, the tab
+   names, the Talks filter row (收到 · 发出 · 标签 · 流程 · 问卷 · 路线) and the starter tags are all
+   Chinese, and Settings shows Chinese as the interface language (owner 2026-12-19).
+
 ## Verifications
 
 - The automatic experience is the straightforward introduction slide deck.

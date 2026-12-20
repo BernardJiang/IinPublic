@@ -248,6 +248,36 @@ export async function dismissBootstrapOverlays(page: Page): Promise<void> {
   await dismissLocationPickerForBootstrap(page);
 }
 
+/** Settings → Languages: tick these languages for Talk exchange (the user's own choice). */
+export async function pickTalkExchangeLanguages(page: Page, codes: readonly string[]): Promise<void> {
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>('.nav-btn[data-view="settings"]')?.click();
+  });
+  await afterNav();
+  await page.evaluate(() => {
+    document
+      .querySelector<HTMLElement>('.settings-jump-menu-item[data-target="settings-section-languages"]')
+      ?.click();
+  });
+  await afterNav();
+  await page.waitForSelector('.settings-filter-language-option', { state: 'attached', timeout: E2E_ASSERT_TIMEOUT_MS });
+  await page.evaluate((wanted) => {
+    for (const code of wanted) {
+      const box = document.querySelector<HTMLInputElement>(`.settings-filter-language-option[value="${code}"]`);
+      if (box && !box.checked) {
+        box.checked = true;
+        box.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+  }, [...codes]);
+  await expect
+    .poll(
+      () => page.evaluate(() => [...((window as any).__iinpublic_app?.getApp?.()?.currentUser?.talkFilters?.allowedLanguages ?? [])].sort()),
+      { timeout: E2E_ASSERT_TIMEOUT_MS },
+    )
+    .toEqual(expect.arrayContaining([...codes]));
+}
+
 export async function bootstrapNativeWindow(
   page: Page,
   stageName: string,
@@ -331,6 +361,10 @@ export async function bootstrapNativeWindow(
       )
       .toBe(stageName);
   }
+  // Phones run in their own system language (the Honor FRD is Chinese). Like a user who reads
+  // both, tick English and Chinese for Talk exchange in Settings, so every phone exchanges the
+  // English test Talks whatever its app language (owner 2026-12-19: no forced English).
+  await pickTalkExchangeLanguages(page, ['en', 'zh']);
   await publishCurrentPublicUserForRelay(page);
   // Settings can re-render while the asynchronous public-user publish settles. On physical
   // WebViews that can keep the bottom bar's bounding box moving long enough for Playwright's
