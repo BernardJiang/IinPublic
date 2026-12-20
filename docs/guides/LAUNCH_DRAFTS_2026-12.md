@@ -53,10 +53,11 @@ morning, US Eastern time (about 6–9 am Pacific). Don't ask friends to upvote; 
 
 **Title** (≤ 80 characters):
 
-> Show HN: IinPublic – meet people by how they answer questions; no account, P2P
+> Show HN: IinPublic – local-first, P2P people matching; you own your data
 
-Alternatives: "Show HN: IinPublic – ask once, answer once, never repeat yourself" ·
-"Show HN: A people-matching app with no accounts and no server-side profiles"
+Alternatives: "Show HN: IinPublic – decentralized, local-first app to meet people; no account" ·
+"Show HN: IinPublic – ask once, answer once; a P2P, local-first social app" ·
+"Show HN: IinPublic – meet people by how they answer questions; no account, P2P"
 
 **URL:** https://iinpublic.com
 
@@ -64,22 +65,29 @@ Alternatives: "Show HN: IinPublic – ask once, answer once, never repeat yourse
 
 > Hi HN. I built IinPublic: ask once, answer once, never repeat yourself. Build your digital you.
 > It's an app for creating your public image and connecting nearby people by your own rules.
+> It is local-first and peer-to-peer: you own your data and your connections, not a platform.
 >
 > You answer short questions ("Talks"), or write your own in plain language. When two people
-> answer a Talk compatibly, they match and can chat one to one. If the same Talk reaches you
-> again, the app repeats your earlier answer, so you answer each question once.
+> answer a Talk compatibly, they match and can chat one to one. A personal chatbot answers for
+> you: if the same Talk reaches you again, it repeats the answer you gave before (never one you
+> didn't give), so you answer each question once and your answers keep working while you're away.
 >
 > Some design choices that may interest HN:
 >
-> - No account, email or password. Your identity is a key pair on your device.
-> - Your answers, contacts and chats live on your device (Gun.js graph) and travel between phones.
->   Chats go phone to phone over WebRTC; the server is a relay and introducer, not a database of
->   profiles. Talk plaintext never goes to the hub, and an end-to-end test checks the wire for it.
-> - Location is blurred to the centre of a grid square (≥ 400 m) before anyone else sees it.
+> - Local-first: your answers, contacts and chats live on your device, in a Gun.js graph. The app
+>   works from local data, and the network only syncs it.
+> - Own your data and connections: no account, email or password; your identity is a key pair on
+>   your device. Your contacts are a list on your phone, not rows in our database, so there is
+>   nothing to lock you in or sell.
+> - P2P and decentralized: chats go phone to phone over WebRTC. The server is a relay and
+>   introducer, not a database of profiles. Talk plaintext never goes to it, and an end-to-end
+>   test checks the wire for that.
 > - On Android, each phone runs a small Node.js node, so phones can also find each other over
 >   Wi-Fi Direct and Bluetooth without the internet.
+> - Location is blurred to the centre of a grid square (≥ 400 m) before anyone else sees it.
 > - A Talk is a small program written in natural language: a question graph whose answers mark
->   "match" or "ignore". No loops, exact matching.
+>   "match" or "ignore". No loops, exact matching. The chatbot is just this program replaying your
+>   own choices; there is no LLM in the loop.
 >
 > It's early: while there are fewer than ~500 users, everyone sees everyone worldwide, so the
 > first people to join meet the whole community.
@@ -87,7 +95,12 @@ Alternatives: "Show HN: IinPublic – ask once, answer once, never repeat yourse
 > Web: https://iinpublic.com · Android: Google Play (12 countries) or the APK on the site ·
 > Code (MIT): https://github.com/BernardJiang/IinPublic
 >
-> I'd love feedback on the matching model and on the privacy design. Happy to answer anything.
+> I'd love feedback on the matching model, the local-first/P2P design and the privacy trade-offs.
+> Happy to answer anything.
+
+Keyword note: HN readers dislike buzzword stacking, so each keyword sits next to the concrete
+mechanism behind it (local-first → data on device; P2P → WebRTC phone to phone; decentralized →
+no profile database; chatbot → replays your own answers, no LLM).
 
 Check before posting: every claim above against the release (worldwide visibility, MIT licence,
 Play countries, Wi-Fi Direct/Bluetooth on current builds), and that the repo README explains how
