@@ -82,12 +82,19 @@ describe('isValidStageName', () => {
       expect(isValidStageName("Tom's")).toBe(true);
     });
 
-    it('accepts exactly 3 characters (minimum length)', () => {
-      expect(isValidStageName('abc')).toBe(true);
+    it('accepts exactly 2 characters (minimum length), including a two-character Chinese name', () => {
+      expect(isValidStageName('ab')).toBe(true);
+      expect(isValidStageName('王伟')).toBe(true);
     });
 
-    it('accepts exactly 50 characters (maximum length)', () => {
-      expect(isValidStageName('a'.repeat(50))).toBe(true);
+    it('accepts exactly 200 characters (maximum length), counted as characters', () => {
+      expect(isValidStageName('a'.repeat(200))).toBe(true);
+      expect(isValidStageName('林'.repeat(200))).toBe(true);
+    });
+
+    it('accepts letters of other scripts and accents', () => {
+      expect(isValidStageName('林小美')).toBe(true);
+      expect(isValidStageName('José María')).toBe(true);
     });
 
     it('accepts mixed-case names', () => {
@@ -100,16 +107,17 @@ describe('isValidStageName', () => {
       expect(isValidStageName('')).toBe(false);
     });
 
-    it('rejects a name with fewer than 3 non-whitespace chars (whitespace-only)', () => {
+    it('rejects a whitespace-only name', () => {
       expect(isValidStageName('  ')).toBe(false);
     });
 
-    it('rejects a 2-character name', () => {
-      expect(isValidStageName('ab')).toBe(false);
+    it('rejects a 1-character name', () => {
+      expect(isValidStageName('a')).toBe(false);
+      expect(isValidStageName('王')).toBe(false);
     });
 
-    it('rejects a name longer than 50 characters', () => {
-      expect(isValidStageName('a'.repeat(51))).toBe(false);
+    it('rejects a name longer than 200 characters', () => {
+      expect(isValidStageName('a'.repeat(201))).toBe(false);
     });
 
     it('rejects names with special characters outside the allowed set', () => {

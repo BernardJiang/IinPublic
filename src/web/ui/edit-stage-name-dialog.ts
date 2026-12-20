@@ -1,3 +1,4 @@
+import { STAGE_NAME_MAX_LENGTH, STAGE_NAME_MIN_LENGTH, stageNameLength } from '../../shared/user-utils';
 import type { User } from '../../shared/types';
 import { escapeHtml } from './ui-formatters';
 import type { UiTranslationKey } from './ui-translations';
@@ -24,7 +25,7 @@ export function showEditStageNameDialog(options: EditStageNameDialogOptions): Pr
             <label class="form-label">${options.text('stageDialogNewName')}</label>
             <input type="text" class="form-input" id="new-stage-name" name="new-stage-name"
                    data-testid="stage-name-input"
-                   required minlength="3" maxlength="50"
+                   required minlength="${STAGE_NAME_MIN_LENGTH}" maxlength="${STAGE_NAME_MAX_LENGTH}"
                    placeholder="${escapeHtml(options.text('stageDialogPlaceholder'))}"
                    value="${escapeHtml(String(options.user.stageName || ''))}">
             <small style="color: #666; font-size: 0.85em;">${options.text('stageDialogLength')}</small>
@@ -49,7 +50,7 @@ export function showEditStageNameDialog(options: EditStageNameDialogOptions): Pr
       event.preventDefault();
       const newStageName = new FormData(form).get('new-stage-name');
       const normalized = typeof newStageName === 'string' ? newStageName.trim() : '';
-      if (normalized.length < 3) {
+      if (stageNameLength(normalized) < STAGE_NAME_MIN_LENGTH || stageNameLength(normalized) > STAGE_NAME_MAX_LENGTH) {
         alert(options.text('stageDialogTooShort'));
         return;
       }

@@ -53,11 +53,20 @@ export function generateRandomStageName(): string {
   return prefix + randomString;
 }
 
+/** Stage name length in characters (owner 2026-12-19: two-character Chinese names, long names allowed). */
+export const STAGE_NAME_MIN_LENGTH = 2;
+export const STAGE_NAME_MAX_LENGTH = 200;
+
+/** A stage name's length in characters (code points), trimmed. */
+export function stageNameLength(stageName: string): number {
+  return [...String(stageName ?? '').trim()].length;
+}
+
 /**
  * Validates if a stage name meets the requirements
- * - Must be at least 3 characters
- * - Must be at most 50 characters
- * - Can contain letters, numbers, spaces, and basic punctuation
+ * - Must be at least STAGE_NAME_MIN_LENGTH characters
+ * - Must be at most STAGE_NAME_MAX_LENGTH characters
+ * - Can contain letters and numbers of any script, spaces, and basic punctuation
  */
 /** Normalize question text for preference / answer keying (matches UIManager). */
 export function normalizeQuestionKey(questionText: string): string {
@@ -65,17 +74,17 @@ export function normalizeQuestionKey(questionText: string): string {
 }
 
 export function isValidStageName(stageName: string): boolean {
-  if (!stageName || stageName.trim().length < 3) {
+  if (!stageName || stageNameLength(stageName) < STAGE_NAME_MIN_LENGTH) {
     return false;
   }
 
-  if (stageName.length > 50) {
+  if (stageNameLength(stageName) > STAGE_NAME_MAX_LENGTH) {
     return false;
   }
 
   // Allow letters, numbers, single spaces, and basic punctuation.
   // NOTE: Use a literal space rather than \s so that newlines, tabs, and other
   // whitespace control characters are rejected.
-  const validPattern = /^[a-zA-Z0-9 \-_.,!?']+$/;
+  const validPattern = /^[\p{L}\p{M}\p{N} \-_.,!?'·]+$/u;
   return validPattern.test(stageName);
 }

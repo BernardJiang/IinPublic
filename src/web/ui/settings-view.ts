@@ -1,3 +1,4 @@
+import { STAGE_NAME_MAX_LENGTH, STAGE_NAME_MIN_LENGTH } from '../../shared/user-utils';
 import {
   type GPSCoordinate,
   type TalkIntakeFilters,
@@ -357,7 +358,7 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
             <div style="display:grid;gap:8px;min-width:0;">
               <label style="display:flex;flex-direction:column;gap:6px;font-size:0.9em;">
                 <span>${deps.t('settingsStageName')}</span>
-                <input type="text" class="form-input" id="settings-stage-name-input" data-testid="settings-stage-name-input" value="${escapeHtml(stageNameSafe)}" minlength="3">
+                <input type="text" class="form-input" id="settings-stage-name-input" data-testid="settings-stage-name-input" value="${escapeHtml(stageNameSafe)}" minlength="${STAGE_NAME_MIN_LENGTH}" maxlength="${STAGE_NAME_MAX_LENGTH}">
               </label>
               <div id="settings-stage-name-error" role="alert" style="display:none;font-size:0.82em;color:var(--danger-hover);margin-top:5px;"></div>
               ${interestNames.length > 0 ? `<div style="font-size:0.86em;color:var(--text-tertiary);">${deps.t('interestsLabel')}: ${escapeHtml(interestNames.join(', '))}</div>` : ''}

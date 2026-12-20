@@ -287,12 +287,19 @@ test.describe('Option matrices — talks/me filters, announcement, talk editor, 
       (window as any).__iinpublic_app?.getApp?.()?.currentUser?.stageName,
     )).toBe('ValidName');
 
-    // Guard: stage name < 3 chars → inline error, value reverts to the valid one.
-    await p.fill('#settings-stage-name-input', 'ab');
+    // Guard: stage name < 2 chars → inline error, value reverts to the valid one.
+    await p.fill('#settings-stage-name-input', 'a');
     await p.locator('#settings-stage-name-input').blur();
     await afterSync();
     await expect(p.locator('#settings-stage-name-error')).toBeVisible();
     await expect(p.locator('#settings-stage-name-input')).toHaveValue('ValidName');
+
+    // A two-character Chinese name is accepted (owner 2026-12-19: 2 to 200 characters).
+    await p.fill('#settings-stage-name-input', '王伟');
+    await p.locator('#settings-stage-name-input').blur();
+    await expect.poll(() => p.evaluate(() =>
+      (window as any).__iinpublic_app?.getApp?.()?.currentUser?.stageName,
+    )).toBe('王伟');
     await backToSettingsMenu(p);
 
     // Fallback: uncheck every allowed language → persisted as ['en'].

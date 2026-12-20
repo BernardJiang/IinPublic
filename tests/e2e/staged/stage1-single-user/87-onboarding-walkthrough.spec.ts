@@ -145,6 +145,36 @@ test.describe('First-run introduction', () => {
     await expect(p.locator('[data-testid="settings-start-guide-btn"]')).toHaveText('Build my digital you');
   });
 
+  test('a new user on a Chinese device starts in Chinese, with Chinese starter tags and filter labels', async ({ browser }) => {
+    // The device language decides only a new user's first language (owner 2026-12-19).
+    const zhContext = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'zh-TW' });
+    const p = await zhContext.newPage();
+    try {
+      await injectIdbClear(p);
+      const url = new URL(webAppURLStableChatroom());
+      url.searchParams.set('e2e_walkthrough', '1');
+      await gotoWebApp(p, url.toString());
+      await expect(p.getByTestId('walkthrough-tagline')).toHaveText('问一次，答一次，再也不用重复。');
+      await p.locator('[data-testid="walkthrough-close-btn"]').click();
+      await expect(p.locator('.nav-btn[data-view="talks"] .nav-label')).toHaveText('话题');
+      await expect(p.locator('.talks-filter-label[data-talks-filter-label="in"]')).toHaveText('收到');
+      await expect(p.locator('.talks-filter-label[data-talks-filter-label="survey"]')).toHaveText('问卷');
+      await expect(p.locator('.talk-list-item[data-role="incoming"]')).toHaveCount(starterTagsFor('zh').length);
+      await expect(p.locator('#talks-list')).toContainText(starterTagsFor('zh')[0]!.text);
+      expect(await p.evaluate(() => localStorage.getItem('iinpublic_ui_language'))).toBe('zh');
+      // Chinese first, and English Talks still reach a Chinese device.
+      await expect.poll(() => p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.languages)).toEqual(['zh', 'en']);
+      await expect.poll(() => p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.talkFilters?.allowedLanguages)).toEqual(['zh', 'en']);
+      await p.locator('.nav-btn[data-view="settings"]').click();
+      await afterNav();
+      await openSettingsSection(p, SETTINGS_SECTION.languages);
+      await expect(p.locator('#settings-ui-language')).toHaveValue('zh');
+    } finally {
+      await p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false })).catch(() => {});
+      await zhContext.close().catch(() => {});
+    }
+  });
+
   test('keeps the introduction usable at a 320px phone width', async () => {
     const p = page!;
     await p.setViewportSize({ width: 320, height: 700 });

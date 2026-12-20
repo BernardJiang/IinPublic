@@ -1,3 +1,4 @@
+import { STAGE_NAME_MAX_LENGTH, STAGE_NAME_MIN_LENGTH, stageNameLength } from '../../shared/user-utils';
 import { clearEncounterLocation, getEncounterLocation, setEncounterLocation } from '../services/encounter-location';
 import { bindAppPermissionsSettings } from './app-permissions-settings';
 import { bindQuietPlaces } from './location-settings';
@@ -359,7 +360,7 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
       const next = input.value.trim();
       if (!deps.currentUser || next === deps.currentUser.stageName) return;
       showStageNameError('');
-      if (next.length < 3) {
+      if (stageNameLength(next) < STAGE_NAME_MIN_LENGTH || stageNameLength(next) > STAGE_NAME_MAX_LENGTH) {
         const message = deps.t('settingsStageNameTooShort');
         showStageNameError(message);
         deps.showNotification(message, 'error');
