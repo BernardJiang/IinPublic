@@ -53,10 +53,10 @@ morning, US Eastern time (about 6–9 am Pacific). Don't ask friends to upvote; 
 
 **Title** (≤ 80 characters):
 
-> Show HN: IinPublic – build your public image once, let a chatbot repeat it
+> Show HN: IinPublic – build your digital you. Say it once, never repeat yourself
 
-Alternatives: "Show HN: IinPublic – say it once; a chatbot repeats you to 1000 people at once" ·
-"Show HN: IinPublic – talk with 1000 people on 1000 topics at once, say it once"
+(Owner's wording: "IinPublic: build your digital you. say once, never repeat yourself." HN wants the
+"Show HN: " prefix; with it the title is 79 characters, under the 80 limit.)
 
 **URL:** https://iinpublic.com
 
@@ -66,9 +66,8 @@ Alternatives: "Show HN: IinPublic – say it once; a chatbot repeats you to 1000
 >
 > Most of what we say to new people is the same thing again and again: where we stand on a topic,
 > what we like, what we're looking for. IinPublic lets you say each of those things once. Your
-> answers become your public image, and a personal chatbot repeats them for you, so you can be in
-> a thousand conversations on a thousand topics at the same time without typing the same answer
-> twice.
+> answers become your public image, and a personal chatbot repeats them for you, so you can talk
+> with hundreds of people on hundreds of topics at once, without typing the same answer twice.
 >
 > How it works: anyone can write a "Talk", a question or a short question flow in plain language.
 > You answer the Talks you care about, once. When the same Talk reaches you again, from anyone,
@@ -102,7 +101,7 @@ Alternatives: "Show HN: IinPublic – say it once; a chatbot repeats you to 1000
 Framing (owner 2026-12-20): the focus is building your own public image, not meeting people (same
 thing seen from the other side). Lead with: say it once and never repeat; the chatbot repeats for
 you, a more efficient way to communicate; all data stays on your phone; only you hold all your
-connections; talk with 1000 people on 1000 topics at once. Each keyword sits next to its mechanism,
+connections; talk with hundreds of people on hundreds of topics at once (owner: never "1000"). Each keyword sits next to its mechanism,
 because HN readers dislike buzzword stacking.
 
 Check before posting: every claim above against the release (worldwide visibility, MIT licence,
