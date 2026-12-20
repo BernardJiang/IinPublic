@@ -62,8 +62,8 @@ Alternatives: "Show HN: IinPublic – ask once, answer once, never repeat yourse
 
 **Text** (first comment, from the owner):
 
-> Hi HN. I built IinPublic: ask once, answer once, never repeat yourself. Build your digital you,
-> one answer at a time. It's an app for meeting people by what they think instead of by photos.
+> Hi HN. I built IinPublic: ask once, answer once, never repeat yourself. Build your digital you.
+> It's an app for meeting people by what they think instead of by photos.
 >
 > You answer short questions ("Talks"), or write your own in plain language. When two people
 > answer a Talk compatibly, they match and can chat one to one. If the same Talk reaches you
@@ -98,7 +98,7 @@ to run it, since HN readers will open the code.
 When the listing now in review is approved, edit the full description so it opens:
 
 > Ask once, Answer once, Never repeat yourself.
-> Build your digital you, one answer at a time.
+> Build your digital you.
 
 then save and send for review again (owner clicks Publish). The "FOR ADULTS" section stays unless
 the owner changes the 18+ target audience (Teen content rating is the owner's choice and stays).
