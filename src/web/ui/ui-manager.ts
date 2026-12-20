@@ -2162,10 +2162,9 @@ export class UIManager extends EventEmitter {
   async showUserCreationDialog(): Promise<any> {
     // No modal needed - user creation is automatic
     // Welcome banner will be shown on chatrooms tab after joining
-    // A new user starts in the phone's or browser's language. A Chinese device also reads English
-    // Talks, so the early, mostly English community still reaches it (owner 2026-12-19).
+    // A new user has one language, the system's; more can be picked in Settings (owner 2026-12-19).
     return Promise.resolve({
-      languages: deviceUiLanguage() === 'zh' ? ['zh', 'en'] : ['en'],
+      languages: [deviceUiLanguage()],
       interests: [],
     });
   }

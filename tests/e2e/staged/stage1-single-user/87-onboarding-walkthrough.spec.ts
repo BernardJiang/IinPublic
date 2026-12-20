@@ -162,9 +162,9 @@ test.describe('First-run introduction', () => {
       await expect(p.locator('.talk-list-item[data-role="incoming"]')).toHaveCount(starterTagsFor('zh').length);
       await expect(p.locator('#talks-list')).toContainText(starterTagsFor('zh')[0]!.text);
       expect(await p.evaluate(() => localStorage.getItem('iinpublic_ui_language'))).toBe('zh');
-      // Chinese first, and English Talks still reach a Chinese device.
-      await expect.poll(() => p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.languages)).toEqual(['zh', 'en']);
-      await expect.poll(() => p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.talkFilters?.allowedLanguages)).toEqual(['zh', 'en']);
+      // One language by default, the system's; the user adds more in Settings.
+      await expect.poll(() => p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.languages)).toEqual(['zh']);
+      await expect.poll(() => p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.talkFilters?.allowedLanguages)).toEqual(['zh']);
       await p.locator('.nav-btn[data-view="settings"]').click();
       await afterNav();
       await openSettingsSection(p, SETTINGS_SECTION.languages);

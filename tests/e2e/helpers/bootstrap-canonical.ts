@@ -10,7 +10,7 @@ import { isStagePipeline, stageStoragePath, type E2eStageName } from './e2e-stag
 import { TECHSUPPORT, TOM, ADAM, EVE } from './canonical-users';
 import { assertStatusChecks } from './e2e-status-checks';
 import { TECHSUPPORT_ROOT_USER_ID, TECHSUPPORT_STAGE_NAME } from '../../../src/shared/techsupport';
-import { TECHSUPPORT_ONBOARDING_TIPS_TEMPLATES } from '../../../src/shared/techsupport-greeting';
+import { TECHSUPPORT_GREETING_TEMPLATES, TECHSUPPORT_ONBOARDING_TIPS_TEMPLATES } from '../../../src/shared/techsupport-greeting';
 import { attachFilteredConsoleLog } from './e2e-console';
 import {
   expectCurrentUserIsOrdinaryUser,
@@ -32,11 +32,13 @@ export async function expectTechSupportGreetingReceived(page: Page, stageName?: 
     .poll(
       () =>
         page.evaluate(
-          ({ techSupportId, name, tips }) => {
+          ({ techSupportId, name, tips, welcomes }) => {
             const conversations = ((window as any).__iinpublic_collection?.('myConversations') ?? {});
             return Object.values(conversations).some((conversation: any) => {
               const message = String(conversation?.lastMessage || '');
-              const hasWelcome = message.includes('Welcome to IinPublic') && (!name || message.includes(name));
+              // The welcome comes in the user's app language (a Chinese phone gets the Chinese one).
+              const hasWelcome = welcomes.some((welcome: string) => message.includes(welcome))
+                && (!name || message.includes(name));
               return (
                 conversation?.supportChannel === true &&
                 conversation?.otherUserId === techSupportId &&
@@ -44,7 +46,12 @@ export async function expectTechSupportGreetingReceived(page: Page, stageName?: 
               );
             });
           },
-          { techSupportId: TECHSUPPORT_ROOT_USER_ID, name: stageName || '', tips: onboardingTips },
+          {
+            techSupportId: TECHSUPPORT_ROOT_USER_ID,
+            name: stageName || '',
+            tips: onboardingTips,
+            welcomes: Object.values(TECHSUPPORT_GREETING_TEMPLATES).map((template) => template.split('{name}')[0]!.trim()),
+          },
         ),
       { timeout: 15_000 },
     )
