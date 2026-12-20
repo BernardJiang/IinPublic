@@ -449,7 +449,8 @@ test.describe('UI navigation and settings shell', () => {
     await expect(p.locator('#talks-count-out')).toHaveText('1');
     await p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.uiManager?.showTalkEditorDialog());
     await expect(p.locator('#talk-editor-modal')).toContainText('创建话题');
-    await expect(p.locator('#talk-editor-modal')).toContainText('话题标题');
+    // A Tag's title field is its keyword (d5aa9c97 relabels it); Flow and Route call it the title.
+    await expect(p.locator('label[for="talk-title"]')).toHaveText('标签关键词');
     await expect(p.locator('#talk-editor-modal')).toContainText('我喜欢这个标签');
     await expect(p.locator('#talk-title')).toHaveAttribute('placeholder', '例如：咖啡、网球、工作');
     // No manual per-talk language picker — language is auto-detected from the title (see
@@ -465,6 +466,7 @@ test.describe('UI navigation and settings shell', () => {
     await expect(p.locator('#talk-validation-errors')).toContainText('必须输入标签关键词');
     await p.locator('input[name="talk-type-radio"][value="flow"]').check();
     await expect(p.locator('#talk-editor-modal')).toContainText('问题（流程）');
+    await expect(p.locator('label[for="talk-title"]')).toHaveText('话题标题');
     await expect(p.locator('.question-text').first()).toHaveAttribute('placeholder', '输入问题（例如：你喜欢咖啡吗？）');
     await expect(p.locator('.answer-next').first().locator('option[value="noticed"]')).toHaveText('注意到（匹配）');
     await p.locator('input[name="talk-type-radio"][value="route"]').check();
