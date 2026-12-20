@@ -63,7 +63,7 @@ Alternatives: "Show HN: IinPublic – ask once, answer once, never repeat yourse
 **Text** (first comment, from the owner):
 
 > Hi HN. I built IinPublic: ask once, answer once, never repeat yourself. Build your digital you.
-> It's an app for meeting people by what they think instead of by photos.
+> It's an app for creating your public image and connecting nearby people by your own rules.
 >
 > You answer short questions ("Talks"), or write your own in plain language. When two people
 > answer a Talk compatibly, they match and can chat one to one. If the same Talk reaches you
