@@ -366,6 +366,11 @@ try {
       // Jobs acquire phones and host resources until their process (including teardown) exits.
       // Prefer the qualified devices, but allow equivalent spare phones to absorb independent jobs.
       const jobs = [];
+      // ANDROID_SWEEP_ONLY=id[,id…] can reproduce either of the original independent gates.
+      // A full sweep reuses the initial phone session in each compatible pair of journeys.
+      const only = (process.env.ANDROID_SWEEP_ONLY || '').split(',').map((id) => id.trim()).filter(Boolean);
+      const reuseSignedChain = only.length === 0 || (only.includes('match-chat') && only.includes('signed-chain'));
+      const reuseMismatchBlock = only.length === 0 || (only.includes('mismatch') && only.includes('blocking'));
       if (fixturePrepared) {
         // Exclusive: the release-1 phone must still be at sequence 1 when the gate starts; a
         // current-version phone of a parallel job on the same Wi-Fi gave it sequence 4 (2026-12-18).
@@ -397,7 +402,7 @@ try {
           }, options.flags || [],
         ) });
       };
-      const journey = { E2E_REAL_ANDROID_JOURNEYS: '1' };
+      const journey = { E2E_REAL_ANDROID_JOURNEYS: '1', E2E_ANDROID_REUSE_SIGNED_CHAIN: '0', E2E_ANDROID_REUSE_MISMATCH_BLOCK: '0' };
       const wifiDirectReady = wifiDirectChoices.length > 0;
       if (wifiDirectReady) {
         nativeJob('offline-nearby', 'three-phone offline Wi-Fi Direct nearby exchange', ['30-android-four-phone-nearby'], wifiDirectChoices, {
@@ -446,10 +451,12 @@ try {
         });
       } else omissions.push('three-phone resync gate (needs 3 phones)');
 
-      // Spec 38 creates a fresh isolated hub for each case. Run the lease case independently
-      // from mismatch/block so spare pairs can make progress during group tests.
-      nativeJob('mismatch', 'two-person mismatch', ['38-android-mismatch-block-leave'], pairs,
-        { ...journey, NATIVE_APP_E2E_OWN_HUB: '1', E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 100) }, { flags: ['--grep', 'J-TALK-04'] });
+      // Mismatch and block can share the two identities. Keep the lease case's hub fresh so
+      // its headcount assertions start without leftover presences.
+      nativeJob('mismatch', reuseMismatchBlock ? 'two-person mismatch and blocking' : 'two-person mismatch', ['38-android-mismatch-block-leave'], pairs,
+        { ...journey, NATIVE_APP_E2E_OWN_HUB: '1', E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 100),
+          ...(reuseMismatchBlock ? { E2E_ANDROID_REUSE_MISMATCH_BLOCK: '1' } : {}) },
+        { flags: ['--grep', reuseMismatchBlock ? 'J-TALK-04|J-TALK-05' : 'J-TALK-04'] });
       nativeJob('room-leave', 'two-person room leave', ['38-android-mismatch-block-leave'], pairs,
         { ...journey, NATIVE_APP_E2E_OWN_HUB: '1', E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 200) }, { flags: ['--grep', 'J-ROOM-03'] });
       nativeJob('directional', 'Android browser-engine directional pairs', ['11-android-cross-engine-directional-pairs'], singleCompatible, {
@@ -484,11 +491,18 @@ try {
         env: { ...commonEnv, NATIVE_APP_ANDROID_SERIAL: serial, NATIVE_APP_ANDROID_SERIALS: serial,
           E2E_REAL_ANDROID_X3_LINKING: '1', E2E_GUN_MEMORY_ONLY: '1', E2E_STATIC_WEB: '1', E2E_PORT_OFFSET: String(x3Offset) },
       }) });
-      nativeJob('blocking', 'two-person blocking', ['38-android-mismatch-block-leave'], pairs,
-        { ...journey, NATIVE_APP_E2E_OWN_HUB: '1', E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 300) }, { flags: ['--grep', 'J-TALK-05'] });
+      if (!reuseMismatchBlock) {
+        nativeJob('blocking', 'two-person blocking', ['38-android-mismatch-block-leave'], pairs,
+          { ...journey, NATIVE_APP_E2E_OWN_HUB: '1', E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 300) }, { flags: ['--grep', 'J-TALK-05'] });
+      }
       // Run alone: parallel pairs prevented the answer graph event from converging in release checks.
-      nativeJob('match-chat', 'two-person Talk match, chat and stopped receiver recovery', ['37-android-talk-match-chat-journey'], journeyPairs, journey, { lan: true, exclusive: true });
-      nativeJob('signed-chain', 'two-person signed exchange chain', ['39-android-signed-exchange-chain'], journeyPairs, journey, { lan: true });
+      nativeJob('match-chat', reuseSignedChain
+        ? 'two-person Talk match, chat, stopped receiver recovery and signed exchange chain'
+        : 'two-person Talk match, chat and stopped receiver recovery', ['37-android-talk-match-chat-journey'], journeyPairs,
+      reuseSignedChain ? { ...journey, E2E_ANDROID_REUSE_SIGNED_CHAIN: '1' } : journey, { lan: true, exclusive: true });
+      if (!reuseSignedChain) {
+        nativeJob('signed-chain', 'two-person signed exchange chain', ['39-android-signed-exchange-chain'], journeyPairs, journey, { lan: true });
+      }
       const closedActivityPairs = closedActivitySerials.flatMap((author) =>
         serials.filter((peer) => peer !== author).map((peer) => [author, peer]));
       if (closedActivityPairs.length) {
@@ -549,7 +563,6 @@ try {
       // ANDROID_SWEEP_ONLY=id[,id…]: run only these jobs (ids as the plan prints them; a prefix such as
       // `finish-` matches every phone's). Dependencies on jobs left out are dropped. For reproducing a
       // sweep-only failure in minutes; never set by the release.
-      const only = (process.env.ANDROID_SWEEP_ONLY || '').split(',').map((id) => id.trim()).filter(Boolean);
       if (only.length) {
         const keep = jobs.filter((job) => only.some((id) => job.id === id || (id.endsWith('-') && job.id.startsWith(id))));
         const kept = new Set(keep.map((job) => job.id));

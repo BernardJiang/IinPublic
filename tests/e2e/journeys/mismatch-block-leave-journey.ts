@@ -16,10 +16,9 @@ import { clickBroadcastUntilBulkAck, readCreatedTalkFromMyTalks } from '../helpe
 import {
   localIncomingClustersIncludeTitle,
   openIncomingTalkModal,
-  openIncomingTalkModalByTalkId,
   waitForResponseModalClosed,
 } from '../helpers/talks-matching-flow';
-import { publishStarterTalk, receivedStarterTalk, receivedStarterTalkId, selectStarterTalk } from '../helpers/starter-talk-fixture';
+import { openReceivedStarterTalk, publishStarterTalk, receivedStarterTalk, selectStarterTalk, unpublishStarterTalk, type StarterTalkName } from '../helpers/starter-talk-fixture';
 import { waitForStatusBarMatchCountAtMost } from '../helpers/durable-ui';
 import type { TestActor } from '../helpers/test-actor';
 import { createPlace, currentRoomId, memberItem, openCurrentRoom, openRoomList, returnHome, userId } from '../phone-path/phone-path-helpers';
@@ -118,16 +117,15 @@ async function hubRoomMembers(hubUrl: string, roomId: string): Promise<string[]>
   return list.map((m: any) => String(m?.id || m?.userId || m?.pub || m)).filter(Boolean);
 }
 
-export async function mismatchJourney(alice: TestActor, bob: TestActor, options: { useStarterTalks?: boolean } = {}): Promise<void> {
+export async function mismatchJourney(alice: TestActor, bob: TestActor, options: { useStarterTalks?: boolean; starterTalk?: StarterTalkName; withdrawAfterAnswer?: boolean } = {}): Promise<void> {
   const { aliceId, bobId } = await sameRoomAndVisible(alice, bob);
 
   let questionText: string;
-  if (options.useStarterTalks) {
-    const talk = await selectStarterTalk(alice.page, 'coffee');
+  const talk = options.useStarterTalks ? await selectStarterTalk(alice.page, options.starterTalk ?? 'coffee') : undefined;
+  if (talk) {
     expect(await receivedStarterTalk(bob.page, talk)).toBe(false);
     await publishStarterTalk(alice.page, talk);
-    await expect.poll(() => receivedStarterTalk(bob.page, talk), { timeout: 60_000 }).toBe(true);
-    await openIncomingTalkModalByTalkId(bob.page, await receivedStarterTalkId(bob.page, talk), talk.title);
+    await openReceivedStarterTalk(bob.page, talk);
     const question = talk.talkData.questions![0]!;
     questionText = question.text;
     const ignore = question.answers.find((answer) => answer.isIgnore);
@@ -155,6 +153,7 @@ export async function mismatchJourney(alice: TestActor, bob: TestActor, options:
   await waitForStatusBarMatchCountAtMost(bob.page, 0);
   expect(await conversationsWith(alice.page, bobId)).toEqual([]);
   expect(await conversationsWith(bob.page, aliceId)).toEqual([]);
+  if (talk && options.withdrawAfterAnswer) await unpublishStarterTalk(alice.page, talk);
 }
 
 export async function blockJourney(alice: TestActor, bob: TestActor, options: { useStarterTalks?: boolean } = {}): Promise<void> {

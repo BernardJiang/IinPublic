@@ -15,8 +15,12 @@ import { closeAndroidUser, isAndroidDeviceReady, launchAndroidUserViaAdb, resetA
 import { talkMatchChatJourney } from '../journeys/talk-match-chat-journey';
 import { deviceGraphStatus, expectDeviceGraph, expectGraphEvent } from '../helpers/device-graph';
 import { recoverStoppedReceiverDm } from './helpers/stopped-receiver-dm';
+import { expectSignedExchange } from '../journeys/signed-exchange-chain-journey';
+import { expectAndroidTamperReported } from './helpers/signed-exchange-tamper';
+import { userId } from '../phone-path/phone-path-helpers';
 
 const RUN = process.env.E2E_REAL_ANDROID_JOURNEYS === '1';
+const REUSE_SIGNED_CHAIN = process.env.E2E_ANDROID_REUSE_SIGNED_CHAIN === '1';
 const SERIALS = String(process.env.NATIVE_APP_ANDROID_SERIALS || '').split(',').map((serial) => serial.trim()).filter(Boolean);
 const HUB_GUN_PORT = Number(process.env.NATIVE_APP_E2E_GUN_PORT || '9078');
 
@@ -54,9 +58,9 @@ test.describe.serial('Two real phones: talk → answer → match → P2P chat an
       return result.value;
     });
     // OPEN-106: both phones write their Talks and answers into the device graph.
-    const { timings } = await talkMatchChatJourney(actors[0]!, actors[1]!);
-    // The device graph holds every Talk of Alice's: the journey's one and the starter Talks a new
-    // identity gets (Broadcast Off, a4ec5e6d), whose seeding can finish after boot.
+    const { timings } = await talkMatchChatJourney(actors[0]!, actors[1]!, REUSE_SIGNED_CHAIN ? { starterTalk: 'coffee' } : {});
+    // The device graph holds every Talk of Alice's, including the starter Talks a new identity
+    // gets (Broadcast Off, a4ec5e6d), whose seeding can finish after boot.
     const ownTalks = (): Promise<number> => actors[0]!.page.evaluate(() => {
       const myTalks = ((window as any).__iinpublic_collection?.('myTalks') ?? {}) as Record<string, { role?: string }>;
       return Object.values(myTalks).filter((talk) => talk?.role === 'created').length;
@@ -75,6 +79,15 @@ test.describe.serial('Two real phones: talk → answer → match → P2P chat an
       return Object.values(doc?.outcomes ?? {}).flatMap((byResponder: any) => Object.values(byResponder ?? {}))
         .some((record: any) => record?.outcome === 'matched');
     }), { timeout: 60_000, message: `${actors[0]!.id}: no matched outcome in the graph` }).toBe(true);
+    if (REUSE_SIGNED_CHAIN) {
+      // The acknowledgement is held in memory on the live graph link. Check it before
+      // the stopped-receiver gate restarts that node, then tamper with its store last.
+      await test.step('J-GRAPH-01: both chains verify and hold the other signed acknowledgement', async () => {
+        const [alice, bob] = actors;
+        const [aliceId, bobId] = await Promise.all([userId(alice!.page), userId(bob!.page)]);
+        await expectSignedExchange(alice!, aliceId, bob!, bobId, 180_000);
+      });
+    }
     const mirrorMs = await Promise.all(actors.map((actor) => deviceGraphStatus(actor.page).then((s: any) => ({ phone: actor.id, lastMs: s?.lastMs, maxMs: s?.maxMs }))));
     console.log(`[device-graph] ${JSON.stringify(mirrorMs)}`);
     console.log(`[journey] ${JSON.stringify(timings)}`);
@@ -85,4 +98,11 @@ test.describe.serial('Two real phones: talk → answer → match → P2P chat an
     test.setTimeout(300_000);
     users[0] = await recoverStoppedReceiverDm(users[0]!, users[1]!, `http://${lanIp()}:${HUB_GUN_PORT}/gun`, request);
   });
+
+  if (REUSE_SIGNED_CHAIN) {
+    test('J-GRAPH-02: the tampered event is reported after restart', async () => {
+      test.setTimeout(300_000);
+      await expectAndroidTamperReported(users[0]!, `http://${lanIp()}:${HUB_GUN_PORT}/gun`, (relaunched) => { users[0] = relaunched; });
+    });
+  }
 });

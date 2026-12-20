@@ -1,7 +1,7 @@
 /**
  * Mismatch, block and leave on two real phones: the same journey bodies phone-path/04 runs with
- * host phone nodes (tests/e2e/journeys/mismatch-block-leave-journey.ts). Each test starts from
- * cleared app data on both phones.
+ * host phone nodes (tests/e2e/journeys/mismatch-block-leave-journey.ts). The full sweep shares
+ * the initial clean pair between mismatch and block, using distinct starter Talks.
  *
  *   E2E_REAL_ANDROID_JOURNEYS=1 NATIVE_APP_ANDROID_SERIALS=<a>,<b> \
  *     npx playwright test --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/38-android-mismatch-block-leave.spec.ts
@@ -15,6 +15,7 @@ import { blockJourney, leaveJourney, mismatchJourney } from '../journeys/mismatc
 import type { TestActor } from '../helpers/test-actor';
 
 const RUN = process.env.E2E_REAL_ANDROID_JOURNEYS === '1';
+const REUSE_MISMATCH_BLOCK = process.env.E2E_ANDROID_REUSE_MISMATCH_BLOCK === '1';
 const SERIALS = String(process.env.NATIVE_APP_ANDROID_SERIALS || '').split(',').map((serial) => serial.trim()).filter(Boolean);
 const FAST_NEARBY_LEASE = process.env.E2E_ANDROID_FULL_NEARBY_LEASE !== '1';
 // J-ROOM-03 creates a Place, which needs a hub with the release capacity (helpers/release-hub.ts).
@@ -32,14 +33,25 @@ function lanIp(): string {
 test.describe('Two real phones: mismatch, block and leave', () => {
   test.skip(!RUN, 'Set E2E_REAL_ANDROID_JOURNEYS=1 to run the physical-device journeys.');
   test.skip(SERIALS.length < 2, 'NATIVE_APP_ANDROID_SERIALS needs two phones.');
+  if (REUSE_MISMATCH_BLOCK) test.describe.configure({ mode: 'serial' });
 
   let hub: ChildProcess | undefined;
   let users: Array<AndroidUser | undefined> = [];
-  // A fresh hub for each test, as phone-path/04 resets its own: the identities an earlier test
-  // left in the room would otherwise expire during J-ROOM-03 and skew its headcount.
+  // Room leave always gets a fresh hub: earlier identities would skew its headcount.
+  // The full sweep runs mismatch and block together with the same two identities.
   test.beforeEach(async ({}, testInfo) => {
-    hub = await startReleaseCapacityHub(HUB_PORT, { nearbyLeaseControl: FAST_NEARBY_LEASE && testInfo.title.startsWith('J-ROOM-03:') });
+    if (!hub) hub = await startReleaseCapacityHub(HUB_PORT, { nearbyLeaseControl: FAST_NEARBY_LEASE && testInfo.title.startsWith('J-ROOM-03:') });
   });
+  async function closeSession(): Promise<void> {
+    await Promise.all(users.map((user) => closeAndroidUser(user)));
+    users = [];
+    if (hub && hub.exitCode === null && hub.signalCode === null) {
+      const exited = new Promise((resolve) => hub!.once('exit', resolve));
+      hub.kill('SIGTERM');
+      await exited;
+    }
+    hub = undefined;
+  }
   test.afterEach(async ({}, testInfo) => {
     if (testInfo.status !== testInfo.expectedStatus) {
       await Promise.all(users.map(async (user) => {
@@ -50,18 +62,16 @@ test.describe('Two real phones: mismatch, block and leave', () => {
         });
       }));
     }
-    for (const user of users) await closeAndroidUser(user);
-    users = [];
-    hub?.kill('SIGTERM');
-    await new Promise((resolve) => hub?.once('exit', resolve) ?? resolve(undefined));
-    hub = undefined;
+    if (REUSE_MISMATCH_BLOCK && testInfo.title.startsWith('J-TALK-04:') && testInfo.status === 'passed') return;
+    await closeSession();
   });
+  test.afterAll(closeSession);
 
   async function twoPhones(): Promise<[TestActor, TestActor]> {
     const [serialA, serialB] = SERIALS;
     for (const serial of [serialA!, serialB!]) test.skip(!(await isAndroidDeviceReady(serial)), `${serial} unavailable`);
     const devices = [{ serial: serialA!, label: 'journey-alice' }, { serial: serialB!, label: 'journey-bob' }];
-    await preparePlacePhones(devices, `http://${lanIp()}:${HUB_PORT}/gun`, users);
+    if (users.length === 0) await preparePlacePhones(devices, `http://${lanIp()}:${HUB_PORT}/gun`, users);
     const actors: TestActor[] = users.map((user, index) => ({
       id: `${index === 0 ? 'Alice' : 'Bob'} (${devices[index]!.serial})`, runtime: 'android-webview', page: user!.window,
     }));
@@ -71,7 +81,10 @@ test.describe('Two real phones: mismatch, block and leave', () => {
   test('J-TALK-04: a non-matching answer gives neither person a conversation', async () => {
     test.setTimeout(600_000);
     const [alice, bob] = await twoPhones();
-    await mismatchJourney(alice, bob, { useStarterTalks: true });
+    await mismatchJourney(alice, bob, {
+      useStarterTalks: true,
+      ...(REUSE_MISMATCH_BLOCK ? { starterTalk: 'tennis', withdrawAfterAnswer: true } as const : {}),
+    });
   });
 
   test('J-TALK-05: after Bob blocks Alice, her Talks stop arriving on his phone', async () => {

@@ -417,9 +417,27 @@ preserved. Broader redesign remains paused unless explicitly promoted.
       broadcast at 13.3s (29.9s), with one selected Talk and receiver. Waiting for Android's
       permission controls also resolved the M10 location re-ask failure. See the linked
       optimization plan for detailed timing, interruption recovery and evidence.
-    - [ ] Convert appropriate common match/chat, signed exchange and unattended setup once
-      the pilot is qualified. Retain dedicated creation, attachment, Tag and custom-question
-      coverage. Evaluate reuse of compatible existing phone sessions and then safe overlap.
+    - [x] Reuse the match/chat session for signed exchange and stopped-receiver recovery.
+      The full sweep publishes the seeded coffee Flow and answers both real questions.
+      Verify the signed acknowledgements before restarting the receiver and perform the
+      signature tamper last. The three cases passed in 83.6s (previously 151.4s in two jobs).
+      Focused qualification passed on P30/C10 and M10/FRD.
+    - [x] Reuse the mismatch session for blocking. Refuse and withdraw the tennis starter,
+      then use coffee and dogs as the positive and blocked Talk controls. Keep room leave
+      isolated with its own hub and identities. The two cases passed in 112.3s (previously
+      141.0s in two jobs). The full five-phone sweep passed all 50 cases and 67/67 runner
+      steps in **30m15s**, 1m19s faster than Phase 1 and 4m04s faster than the original baseline.
+      Evidence: `test-logs/android-sweeps/android-full-20261220-223236.steps.jsonl` and
+      `android-full-20261220-223236.timing.json` in the same directory.
+    - [x] Qualify the shared-session step with both full commands. Host `test:all`
+      passed in 19m34s with static checks completed before E2E and six light workers
+      (4,534 Jest passes, 15 expected skips). The preceding host attempt had an
+      existing handshake timing failure and stalled-hub timeout, both of which
+      passed on retry. Android passed in 30m15s as recorded above. Evidence:
+      `test-logs/android-sweeps/starter-session-reuse-host-retry-20261220-224835/test-all.log`.
+    - [ ] Convert the unattended matching and preference setup where the catalog supports
+      the original semantics. Retain dedicated creation, attachment, Tag and custom-question
+      coverage. Evaluate reuse of compatible sessions and safe pair overlap.
     - [ ] Recover interrupted radio setup before starting a full sweep. Integrate a
       bounded LAN readiness check for reserved journey phones, including saved-network
       reconnection after an interrupted cellular or offline Wi-Fi Direct case.

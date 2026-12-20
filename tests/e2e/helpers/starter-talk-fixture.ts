@@ -7,6 +7,7 @@ import type { UiLanguage } from '../../../src/web/ui/ui-translations';
 const STARTER_TITLES = {
   coffee: { en: 'Meet for coffee?', zh: '一起喝咖啡吗？' },
   dogs: { en: 'Dog lovers', zh: '爱狗人士' },
+  tennis: { en: 'Tennis partner', zh: '找网球搭档' },
 } satisfies Record<string, Record<UiLanguage, string>>;
 
 export type StarterTalkName = keyof typeof STARTER_TITLES;
@@ -55,29 +56,61 @@ export async function publishStarterTalk(page: Page, talk: StarterTalkFixture, a
   await expect(toggle).not.toBeChecked();
   await toggle.check();
   await expect(row).toHaveClass(/talk-broadcast-enabled/);
+  await expectStarterPublication(page, talk, [...alreadyPublished, talk.talkId]);
+  console.log('[starter-talk]', JSON.stringify({ published: talk.talkId, publishMs: Date.now() - started }));
+}
+
+/** Withdraw the prior mismatch fixture before using a distinct Talk for the block scenario. */
+export async function unpublishStarterTalk(page: Page, talk: StarterTalkFixture): Promise<void> {
+  await page.locator('.nav-btn[data-view="talks"]').evaluate((button) => (button as HTMLElement).click());
+  const row = page.locator(`.talk-list-item[data-role="created"][data-talk-id="${talk.talkId}"]`);
+  const toggle = row.locator('.talk-broadcast-toggle-checkbox');
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await expectStarterPublication(page, talk, []);
+}
+
+async function expectStarterPublication(page: Page, talk: StarterTalkFixture, publicIds: readonly string[]): Promise<void> {
   await expect.poll(() => page.evaluate(async ({ ids, publicIds }) => {
     const app = (window as any).__iinpublic_app.getApp();
     const mine = await app.coreRequest({ name: 'collection.snapshot', collection: 'myTalks' });
     return ids.every((id) => mine[id]?.disabled === !publicIds.includes(id));
-  }, { ids: talk.starterIds, publicIds: [...alreadyPublished, talk.talkId] }), {
+  }, { ids: talk.starterIds, publicIds: [...publicIds] }), {
     timeout: 30_000, message: 'only the chosen starter Talks should be public in the durable store',
   }).toBe(true);
-  console.log('[starter-talk]', JSON.stringify({ published: talk.talkId, publishMs: Date.now() - started }));
 }
 
 /** Real incoming graph rows must identify this author and this exact Talk, even with duplicate titles. */
-export function receivedStarterTalkId(page: Page, talk: StarterTalkFixture): Promise<string> {
+function receivedStarterRow(page: Page, talk: StarterTalkFixture): Promise<{ talkId: string; identityKey: string } | null> {
   return page.evaluate(async ({ authorId, talkId, graphTalkId }) => {
     const app = (window as any).__iinpublic_app.getApp();
     const rows = await app.getLocalIncomingClustersForE2e();
     for (const row of rows) {
       const receivedId = row.senders?.[authorId]?.lastTalkId;
-      if (receivedId === graphTalkId || receivedId === talkId) return receivedId;
+      if (receivedId === graphTalkId || receivedId === talkId) return { talkId: receivedId, identityKey: row.identityKey };
     }
-    return '';
+    return null;
   }, { authorId: talk.authorId, talkId: talk.talkId, graphTalkId: talk.graphTalkId });
+}
+
+export async function receivedStarterTalkId(page: Page, talk: StarterTalkFixture): Promise<string> {
+  return (await receivedStarterRow(page, talk))?.talkId ?? '';
 }
 
 export async function receivedStarterTalk(page: Page, talk: StarterTalkFixture): Promise<boolean> {
   return Boolean(await receivedStarterTalkId(page, talk));
+}
+
+/** Open the actual incoming cluster selected by sender and graph id, rather than a title match. */
+export async function openReceivedStarterTalk(page: Page, talk: StarterTalkFixture): Promise<void> {
+  let received: Awaited<ReturnType<typeof receivedStarterRow>> = null;
+  await expect.poll(async () => {
+    received = await receivedStarterRow(page, talk);
+    return Boolean(received?.identityKey);
+  }, { timeout: 60_000, message: `receive ${talk.title} from its author` }).toBe(true);
+  await page.locator('.nav-btn[data-view="talks"]').click();
+  const row = page.locator(`.talk-list-item[data-role="incoming"][data-identity-key="${received!.identityKey}"]`);
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await row.locator('button.view-talk-btn').click();
+  await expect(page.locator('#talk-response-modal .modal-content')).toBeVisible({ timeout: 30_000 });
 }
