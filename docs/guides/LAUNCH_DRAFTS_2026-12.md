@@ -53,54 +53,57 @@ morning, US Eastern time (about 6–9 am Pacific). Don't ask friends to upvote; 
 
 **Title** (≤ 80 characters):
 
-> Show HN: IinPublic – local-first, P2P people matching; you own your data
+> Show HN: IinPublic – build your public image once, let a chatbot repeat it
 
-Alternatives: "Show HN: IinPublic – decentralized, local-first app to meet people; no account" ·
-"Show HN: IinPublic – ask once, answer once; a P2P, local-first social app" ·
-"Show HN: IinPublic – meet people by how they answer questions; no account, P2P"
+Alternatives: "Show HN: IinPublic – say it once; a chatbot repeats you to 1000 people at once" ·
+"Show HN: IinPublic – talk with 1000 people on 1000 topics at once, say it once"
 
 **URL:** https://iinpublic.com
 
 **Text** (first comment, from the owner):
 
 > Hi HN. I built IinPublic: ask once, answer once, never repeat yourself. Build your digital you.
-> It's an app for creating your public image and connecting nearby people by your own rules.
-> It is local-first and peer-to-peer: you own your data and your connections, not a platform.
 >
-> You answer short questions ("Talks"), or write your own in plain language. When two people
-> answer a Talk compatibly, they match and can chat one to one. A personal chatbot answers for
-> you: if the same Talk reaches you again, it repeats the answer you gave before (never one you
-> didn't give), so you answer each question once and your answers keep working while you're away.
+> Most of what we say to new people is the same thing again and again: where we stand on a topic,
+> what we like, what we're looking for. IinPublic lets you say each of those things once. Your
+> answers become your public image, and a personal chatbot repeats them for you, so you can be in
+> a thousand conversations on a thousand topics at the same time without typing the same answer
+> twice.
 >
-> Some design choices that may interest HN:
+> How it works: anyone can write a "Talk", a question or a short question flow in plain language.
+> You answer the Talks you care about, once. When the same Talk reaches you again, from anyone,
+> your chatbot replies with the answer you already gave (never one you didn't give). When your
+> answers fit someone else's, you both see it and can talk one to one. Meeting people is the
+> result; building your own public image is the point.
 >
-> - Local-first: your answers, contacts and chats live on your device, in a Gun.js graph. The app
->   works from local data, and the network only syncs it.
-> - Own your data and connections: no account, email or password; your identity is a key pair on
->   your device. Your contacts are a list on your phone, not rows in our database, so there is
->   nothing to lock you in or sell.
-> - P2P and decentralized: chats go phone to phone over WebRTC. The server is a relay and
->   introducer, not a database of profiles. Talk plaintext never goes to it, and an end-to-end
->   test checks the wire for that.
-> - On Android, each phone runs a small Node.js node, so phones can also find each other over
->   Wi-Fi Direct and Bluetooth without the internet.
+> All of it stays with you:
+>
+> - Your data stays on your phone. Answers, contacts and chats live in a local Gun.js graph; the
+>   app is local-first and the network only syncs it.
+> - Only you hold all of your connections. Your contacts are a list on your device, not rows in
+>   our database. There is no account, email or password: your identity is a key pair on the phone.
+> - P2P and decentralized: chats go phone to phone over WebRTC. The server only introduces and
+>   relays; it never sees Talk plaintext, and an end-to-end test checks the wire for that. On
+>   Android each phone runs a small Node.js node, so phones can also reach each other over Wi-Fi
+>   Direct and Bluetooth without the internet.
+> - The chatbot is not an LLM. A Talk is a small program written in natural language (a question
+>   graph whose answers mark "match" or "ignore", no loops, exact matching), and the chatbot replays
+>   your own choices through it.
 > - Location is blurred to the centre of a grid square (≥ 400 m) before anyone else sees it.
-> - A Talk is a small program written in natural language: a question graph whose answers mark
->   "match" or "ignore". No loops, exact matching. The chatbot is just this program replaying your
->   own choices; there is no LLM in the loop.
 >
-> It's early: while there are fewer than ~500 users, everyone sees everyone worldwide, so the
-> first people to join meet the whole community.
+> It's early: while there are fewer than ~500 users, everyone sees everyone worldwide.
 >
 > Web: https://iinpublic.com · Android: Google Play (12 countries) or the APK on the site ·
 > Code (MIT): https://github.com/BernardJiang/IinPublic
 >
-> I'd love feedback on the matching model, the local-first/P2P design and the privacy trade-offs.
+> I'd love feedback on the idea of a "say it once" public image, and on the local-first/P2P design.
 > Happy to answer anything.
 
-Keyword note: HN readers dislike buzzword stacking, so each keyword sits next to the concrete
-mechanism behind it (local-first → data on device; P2P → WebRTC phone to phone; decentralized →
-no profile database; chatbot → replays your own answers, no LLM).
+Framing (owner 2026-12-20): the focus is building your own public image, not meeting people (same
+thing seen from the other side). Lead with: say it once and never repeat; the chatbot repeats for
+you, a more efficient way to communicate; all data stays on your phone; only you hold all your
+connections; talk with 1000 people on 1000 topics at once. Each keyword sits next to its mechanism,
+because HN readers dislike buzzword stacking.
 
 Check before posting: every claim above against the release (worldwide visibility, MIT licence,
 Play countries, Wi-Fi Direct/Bluetooth on current builds), and that the repo README explains how
