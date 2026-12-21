@@ -8,7 +8,7 @@ import { fileURLToPath } from 'url';
 import { beginSweepReport, finishSweepReport, listReporterArgs, recordStep } from './lib/android-sweep-report.mjs';
 import { runParallel } from './lib/parallel-steps.mjs';
 import { useTestAbisFor } from './lib/android-test-abis.mjs';
-import { mixedReleasePair, androidPhoneCapabilities, clearStaleWifiDirectGroup } from './lib/android-offline-wifi-direct.mjs';
+import { mixedReleasePair, androidPhoneCapabilities, clearStaleWifiDirectGroup, ensureAndroidWifiLan } from './lib/android-offline-wifi-direct.mjs';
 import { scheduleAndroidJobs } from './lib/android-job-scheduler.mjs';
 import { reserveAndroidPhones } from './lib/android-phone-reservation.mjs';
 import { androidSweepPortAvailable, freeAndroidLanePorts } from './lib/android-sweep-ports.mjs';
@@ -196,6 +196,20 @@ async function clearStaleGroups(phones) {
   return !errors.length;
 }
 
+async function restoreLanReadiness(phones) {
+  if (planOnly) return true;
+  const started = performance.now();
+  const outcomes = await Promise.allSettled(phones.map(async (serial) => {
+    if (await ensureAndroidWifiLan(serial)) console.log(`[android-sweep] restored Wi-Fi LAN on ${serial}`);
+  }));
+  const errors = outcomes.filter((result) => result.status === 'rejected');
+  const label = 'verify Wi-Fi LAN readiness on reserved journey phones';
+  for (const error of errors) console.error(`[android-sweep] ${error.reason}`);
+  if (errors.length) failures.push(label);
+  recordStep('phones', label, !errors.length, performance.now() - started);
+  return !errors.length;
+}
+
 function bestEffortLatestInstall(devices, label) {
   console.log(`\n[android-sweep] === ${label} ===`);
   if (planOnly) {
@@ -321,6 +335,7 @@ if (withCore) {
 const fixtureDir = planOnly ? '<temporary fixture directory>' : fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-android-sweep-fixtures-'));
 try {
   if (!await clearStaleGroups(coreDevices.map((device) => device.serial))) throw new Error('Stale Wi-Fi Direct group cleanup failed');
+  if (!process.env.ANDROID_SWEEP_ONLY?.trim() && !await restoreLanReadiness(serials)) throw new Error('Wi-Fi LAN readiness failed');
   const fixtureEnv = { ...commonEnv, E2E_PROTOCOL_FIXTURE_DIR: fixtureDir, NATIVE_APP_ANDROID_SERIALS: upgradePair.join(',') };
   const fixturePrepared = runStep('build mixed-release fixtures and latest current-version APK', process.execPath,
     ['scripts/run-android-protocol-manifest-e2e.mjs', '--prepare-only'], fixtureEnv);
@@ -371,6 +386,7 @@ try {
       const only = (process.env.ANDROID_SWEEP_ONLY || '').split(',').map((id) => id.trim()).filter(Boolean);
       const reuseSignedChain = only.length === 0 || (only.includes('match-chat') && only.includes('signed-chain'));
       const reuseMismatchBlock = only.length === 0 || (only.includes('mismatch') && only.includes('blocking'));
+      const reuseUnattendedAttachment = only.length === 0 || (only.includes('unattended-answer') && only.includes('unattended-attachment'));
       if (fixturePrepared) {
         // Exclusive: the release-1 phone must still be at sequence 1 when the gate starts; a
         // current-version phone of a parallel job on the same Wi-Fi gave it sequence 4 (2026-12-18).
@@ -402,7 +418,7 @@ try {
           }, options.flags || [],
         ) });
       };
-      const journey = { E2E_REAL_ANDROID_JOURNEYS: '1', E2E_ANDROID_REUSE_SIGNED_CHAIN: '0', E2E_ANDROID_REUSE_MISMATCH_BLOCK: '0' };
+      const journey = { E2E_REAL_ANDROID_JOURNEYS: '1', E2E_ANDROID_REUSE_SIGNED_CHAIN: '0', E2E_ANDROID_REUSE_MISMATCH_BLOCK: '0', E2E_ANDROID_REUSE_UNATTENDED_ATTACHMENT: '0' };
       const wifiDirectReady = wifiDirectChoices.length > 0;
       if (wifiDirectReady) {
         nativeJob('offline-nearby', 'three-phone offline Wi-Fi Direct nearby exchange', ['30-android-four-phone-nearby'], wifiDirectChoices, {
@@ -507,8 +523,12 @@ try {
         serials.filter((peer) => peer !== author).map((peer) => [author, peer]));
       if (closedActivityPairs.length) {
         nativeJob('auto-exchange', 'two-person automatic exchange and closed sender', ['42-android-auto-exchange-journey'], closedActivityPairs, journey, { lan: true });
-        nativeJob('unattended-answer', 'two-person unattended chatbot answer', ['48-android-unattended-answer'], closedActivityPairs, journey, { lan: true });
-        nativeJob('unattended-attachment', 'two-person unattended attachment serving', ['49-android-unattended-attachment'], closedActivityPairs, journey, { lan: true });
+        nativeJob('unattended-answer', reuseUnattendedAttachment ? 'two-person unattended attachment serving and chatbot answer' : 'two-person unattended chatbot answer',
+          ['48-android-unattended-answer'], closedActivityPairs,
+          reuseUnattendedAttachment ? { ...journey, E2E_ANDROID_REUSE_UNATTENDED_ATTACHMENT: '1' } : journey, { lan: true });
+        if (!reuseUnattendedAttachment) {
+          nativeJob('unattended-attachment', 'two-person unattended attachment serving', ['49-android-unattended-attachment'], closedActivityPairs, journey, { lan: true });
+        }
         nativeJob('unattended-match-share', 'two-person unattended match and share', ['50-android-unattended-match-share'], closedActivityPairs, journey, { lan: true });
       } else {
         nativeJob('auto-exchange', 'two-person automatic exchange and chatbot', ['42-android-auto-exchange-journey'], journeyPairs, journey, { lan: true, flags: ['--grep', 'publish → received'] });

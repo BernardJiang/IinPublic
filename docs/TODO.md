@@ -435,12 +435,31 @@ preserved. Broader redesign remains paused unless explicitly promoted.
       existing handshake timing failure and stalled-hub timeout, both of which
       passed on retry. Android passed in 30m15s as recorded above. Evidence:
       `test-logs/android-sweeps/starter-session-reuse-host-retry-20261220-224835/test-all.log`.
-    - [ ] Convert the unattended matching and preference setup where the catalog supports
-      the original semantics. Retain dedicated creation, attachment, Tag and custom-question
-      coverage. Evaluate reuse of compatible sessions and safe pair overlap.
-    - [ ] Recover interrupted radio setup before starting a full sweep. Integrate a
-      bounded LAN readiness check for reserved journey phones, including saved-network
-      reconnection after an interrupted cellular or offline Wi-Fi Direct case.
+    - [x] Reuse the unattended chatbot and raw attachment-serving session. Teach both
+      real coffee starter answers, verify exact graph preferences, then serve a fresh
+      file and answer Bob's Talk while the same Activity is closed and node is running.
+      The two cases passed in 66.3s (previously 96.7s in two jobs). The separate
+      editor-authored match/share gate uses normal automatic publication and passed in
+      76.9s (89.5s previously), retaining the attachment and exactly-once share assertions.
+    - [x] Recover interrupted radio setup before starting a full sweep. The bounded WLAN
+      readiness check leaves connected phones alone, restores disabled Wi-Fi or restarts a
+      disconnected enabled radio once, and reports a saved-network reconnection failure
+      before APK work. P30's disabled-Wi-Fi recovery took 7.9s; the healthy full check 93ms.
+    - [x] Qualify unattended reuse and radio recovery with both full commands. The initial
+      full run failed a Place refusal due to a late GPS fix and signed anchor boundary
+      precision. Respect the pinned test point and validate signed coordinates within the
+      cell's bounds. The focused Place gate passed all four cases, and the final
+      `test:android:full` passed all 50 cases, 67/67 steps and five core gates in
+      **29m36s** (39s faster than Phase 2, 4m43s faster than 34m19s). Host `test:all`
+      passed in 19m34s (4,535 Jest passes, 15 expected skips).
+      Evidence: `test-logs/android-sweeps/android-full-20261221-025748.steps.jsonl`,
+      `android-full-20261221-025748.timing.json` and
+      `starter-unattended-host-final-20261221-025358/test-all.log` in the same directory.
+    - [ ] Qualify isolated pair overlap. Pilot Place gates beside an unrelated pair
+      on four eligible phones, isolate their LAN/BLE discovery and hub state, preserve
+      exclusive and radio-group jobs, and prevent premature retirement of spare phones.
+      The measured 80.4 phone-minutes imply a 16.1-minute ideal five-phone lower bound.
+      Continue reducing repeated setup and retain all 50 scheduled cases.
     - [x] Qualify the first pilot with both full commands. `test:all` passed in 17m14s
       (4,534 Jest passes, 15 expected skips). `test:android:full` passed 50/50 cases,
       69/69 steps, and all five portable-core gates in **31m34s** (2m45s, 8.0% faster

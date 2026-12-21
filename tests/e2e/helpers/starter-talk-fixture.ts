@@ -3,6 +3,7 @@ import { expect, type Page } from '@playwright/test';
 import type { Talk } from '../../../src/shared/types';
 import { STARTER_TALKS_VERSION, starterTalkDrafts } from '../../../src/web/ui/starter-talk-seeds';
 import type { UiLanguage } from '../../../src/web/ui/ui-translations';
+import { enableAuthoredTalkBroadcast, submitTalkEditorAndWaitForOut } from './talk-demo-ui';
 
 const STARTER_TITLES = {
   coffee: { en: 'Meet for coffee?', zh: '一起喝咖啡吗？' },
@@ -46,16 +47,34 @@ export async function selectStarterTalk(page: Page, name: StarterTalkName): Prom
   return selected!;
 }
 
+/** Teach the chatbot the author's own positive answers through the existing Talk editor. */
+export async function teachStarterFlow(page: Page, talk: StarterTalkFixture): Promise<void> {
+  const started = Date.now();
+  const row = page.locator(`.talk-list-item[data-role="created"][data-talk-id="${talk.talkId}"]`);
+  await row.click();
+  const form = page.locator('#talk-editor-form');
+  await expect(form).toHaveAttribute('data-editing-talk-id', talk.talkId);
+  const questions = talk.talkData.questions!;
+  await expect(form.locator('.question-item')).toHaveCount(questions.length);
+  for (const [index, question] of questions.entries()) {
+    const next = questions[index + 1];
+    const answerIndex = question.answers.findIndex((choice) => next ? choice.nextQuestionId === next.id : choice.isMatch === true);
+    expect(answerIndex).toBeGreaterThanOrEqual(0);
+    const item = form.locator('.question-item').nth(index);
+    await expect(item.locator('.question-text')).toHaveValue(question.text);
+    const answer = item.locator('.answer-item').nth(answerIndex);
+    await expect(answer.locator('.answer-text')).toHaveValue(question.answers[answerIndex]!.text);
+    await answer.locator('.self-answer-radio').check();
+  }
+  await submitTalkEditorAndWaitForOut(page, talk.title);
+  await expectStarterPublication(page, talk, []);
+  console.log('[starter-talk]', JSON.stringify({ taught: talk.talkId, questions: questions.length, teachMs: Date.now() - started }));
+}
+
 /** Keep every other catalog item private, except one already published in the same journey. */
 export async function publishStarterTalk(page: Page, talk: StarterTalkFixture, alreadyPublished: readonly string[] = []): Promise<void> {
   const started = Date.now();
-  const row = page.locator(`.talk-list-item[data-role="created"][data-talk-id="${talk.talkId}"]`);
-  const toggle = row.locator('.talk-broadcast-toggle-checkbox');
-  await page.locator('.nav-btn[data-view="talks"]').evaluate((button) => (button as HTMLElement).click());
-  await expect(row).toBeVisible();
-  await expect(toggle).not.toBeChecked();
-  await toggle.check();
-  await expect(row).toHaveClass(/talk-broadcast-enabled/);
+  await enableAuthoredTalkBroadcast(page, talk.talkId);
   await expectStarterPublication(page, talk, [...alreadyPublished, talk.talkId]);
   console.log('[starter-talk]', JSON.stringify({ published: talk.talkId, publishMs: Date.now() - started }));
 }

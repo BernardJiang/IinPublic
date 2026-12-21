@@ -86,3 +86,39 @@ test('stale Wi-Fi Direct cleanup waits for the group to close and restores the L
   }), true);
   assert.deepEqual(calls, ['dumpsys wifip2p', 'svc wifi disable', 'dumpsys wifip2p', 'svc wifi enable', 'ip -4 addr show wlan0']);
 });
+
+test('LAN preflight leaves a connected phone alone', async () => {
+  const { ensureAndroidWifiLan } = await import('../lib/android-offline-wifi-direct.mjs');
+  const calls = [];
+  assert.equal(await ensureAndroidWifiLan('phone', async (_command, args) => {
+    calls.push(args.slice(3).join(' '));
+    return { stdout: 'inet 192.0.2.1/24' };
+  }), false);
+  assert.deepEqual(calls, ['ip -4 addr show wlan0']);
+});
+
+test('LAN preflight recovers Wi-Fi disabled by an interrupted cellular test', async () => {
+  const { ensureAndroidWifiLan } = await import('../lib/android-offline-wifi-direct.mjs');
+  const calls = [];
+  let enabled = false;
+  assert.equal(await ensureAndroidWifiLan('phone', async (_command, args) => {
+    const command = args.slice(3).join(' ');
+    calls.push(command);
+    if (command === 'svc wifi enable') enabled = true;
+    return { stdout: command === 'settings get global wifi_on' ? '0' : enabled ? 'inet 192.0.2.1/24' : '' };
+  }), true);
+  assert.deepEqual(calls, ['ip -4 addr show wlan0', 'settings get global wifi_on', 'svc wifi enable', 'ip -4 addr show wlan0']);
+});
+
+test('LAN preflight restarts an enabled but disconnected radio once', async () => {
+  const { ensureAndroidWifiLan } = await import('../lib/android-offline-wifi-direct.mjs');
+  const calls = [];
+  let recovered = false;
+  assert.equal(await ensureAndroidWifiLan('phone', async (_command, args) => {
+    const command = args.slice(3).join(' ');
+    calls.push(command);
+    if (command === 'svc wifi enable') recovered = true;
+    return { stdout: command === 'settings get global wifi_on' ? '1' : recovered ? 'inet 192.0.2.1/24' : '' };
+  }), true);
+  assert.deepEqual(calls, ['ip -4 addr show wlan0', 'settings get global wifi_on', 'svc wifi disable', 'svc wifi enable', 'ip -4 addr show wlan0']);
+});

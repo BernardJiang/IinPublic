@@ -62,3 +62,28 @@ export async function clearStaleWifiDirectGroup(serial, runAdb = adb) {
   }
   return true;
 }
+
+/** The LAN journeys reach an IPv4 test host. Restore Wi-Fi left off by an interrupted run. */
+export async function ensureAndroidWifiLan(serial, runAdb = adb) {
+  const shell = async (...args) => (await runAdb('adb', ['-s', serial, 'shell', ...args], adbOptions)).stdout;
+  const hasAddress = async () => /inet \d/.test(await shell('ip', '-4', 'addr', 'show', 'wlan0').catch(() => ''));
+  if (await hasAddress()) return false;
+  const enabled = (await shell('settings', 'get', 'global', 'wifi_on').catch(() => '')).trim() === '1';
+  if (enabled) {
+    // A stopped offline group may have left Wi-Fi enabled but without an associated LAN.
+    // Restart it once so Android can reconnect to its existing saved network.
+    try {
+      await shell('svc', 'wifi', 'disable');
+    } finally {
+      await shell('svc', 'wifi', 'enable');
+    }
+  } else {
+    await shell('svc', 'wifi', 'enable');
+  }
+  const deadline = Date.now() + 45_000;
+  while (!await hasAddress()) {
+    if (Date.now() >= deadline) throw new Error(`${serial}: Wi-Fi has no IPv4 address after recovery; reconnect its saved test LAN network`);
+    await delay(1_000);
+  }
+  return true;
+}

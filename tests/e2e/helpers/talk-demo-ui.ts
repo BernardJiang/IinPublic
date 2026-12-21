@@ -370,6 +370,17 @@ export async function waitForOutgoingTalkRow(page: Page, titleSubstring: string,
   return tid;
 }
 
+/** Publish a private authored Talk through the normal OUT-row switch. */
+export async function enableAuthoredTalkBroadcast(page: Page, talkId: string): Promise<void> {
+  const row = page.locator(`.talk-list-item[data-role="created"][data-talk-id="${talkId}"]`);
+  const toggle = row.locator('.talk-broadcast-toggle-checkbox');
+  await page.locator('.nav-btn[data-view="talks"]').evaluate((button) => (button as HTMLElement).click());
+  await expect(row).toBeVisible();
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await expect(row).toHaveClass(/talk-broadcast-enabled/);
+}
+
 /** Same shape `createTalksFromCompanyPage` already returns — lets UI-driven creation slot into
  *  existing call sites that read `{ title, talkId, talkData }` afterward. */
 /**

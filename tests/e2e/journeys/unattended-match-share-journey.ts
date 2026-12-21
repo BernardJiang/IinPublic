@@ -7,8 +7,8 @@
  */
 import { expect } from '@playwright/test';
 import { createSimpleFlowTalk, goToChatrooms } from '../helpers/broadcast-cancellation-helpers';
-import { clickBroadcastUntilBulkAck, readCreatedTalkFromMyTalks } from '../helpers/talk-demo-ui';
-import { openIncomingTalkModal, waitForResponseModalClosed } from '../helpers/talks-matching-flow';
+import { clickBroadcastUntilBulkAck, enableAuthoredTalkBroadcast, readCreatedTalkFromMyTalks } from '../helpers/talk-demo-ui';
+import { openIncomingTalkModal, openIncomingTalkModalByTalkId, waitForResponseModalClosed } from '../helpers/talks-matching-flow';
 import type { TestActor } from '../helpers/test-actor';
 import { currentRoomId, memberItem, openCurrentRoom, userId } from '../phone-path/phone-path-helpers';
 
@@ -34,6 +34,7 @@ export async function unattendedMatchShareJourney(
   alice: TestActor,
   bob: TestActor,
   app: { close(): Promise<void>; reopen(): Promise<Page> },
+  options: { automaticPublication?: boolean } = {},
 ): Promise<{ timings: Record<string, number> }> {
   const timings: Record<string, number> = {};
   const [aliceId, bobId] = [await userId(alice.page), await userId(bob.page)];
@@ -65,11 +66,22 @@ export async function unattendedMatchShareJourney(
   }, { timeout: 60_000, message: `${alice.id}'s Talk has no attached file` }).not.toBe('');
   expect(attachment.cid).toBeTruthy();
 
-  await goToChatrooms(alice.page);
-  await openCurrentRoom(alice.page);
   const { talkId } = await readCreatedTalkFromMyTalks(alice.page, title);
-  await clickBroadcastUntilBulkAck(alice.page, { talkIds: [talkId] });
-  await openIncomingTalkModal(bob.page, title);
+  const publishStarted = Date.now();
+  if (options.automaticPublication) {
+    await enableAuthoredTalkBroadcast(alice.page, talkId);
+    await expect.poll(() => alice.page.evaluate(async (id) => {
+      const mine = await (window as any).__iinpublic_app.getApp().coreRequest({ name: 'collection.snapshot', collection: 'myTalks' });
+      return mine[id]?.disabled === false;
+    }, talkId), { timeout: 30_000 }).toBe(true);
+    await openIncomingTalkModalByTalkId(bob.page, talkId, title);
+  } else {
+    await goToChatrooms(alice.page);
+    await openCurrentRoom(alice.page);
+    await clickBroadcastUntilBulkAck(alice.page, { talkIds: [talkId] });
+    await openIncomingTalkModal(bob.page, title);
+  }
+  timings.publishToReceivedMs = Date.now() - publishStarted;
 
   // Alice closes her app; Bob answers with the match.
   const closedAt = Date.now();

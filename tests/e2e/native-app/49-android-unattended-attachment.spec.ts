@@ -25,6 +25,7 @@ import {
   resetAndroidAppData,
   type AndroidUser,
 } from './helpers/native-app-android';
+import { prepareUnattendedAttachment, fetchUnattendedAttachment } from './helpers/unattended-attachment';
 
 const execFileAsync = promisify(execFile);
 const RUN = process.env.E2E_REAL_ANDROID_JOURNEYS === '1';
@@ -49,10 +50,6 @@ async function appPid(serial: string): Promise<string> {
   return String(stdout).trim();
 }
 
-/** The app's content service runs in its node (the page is the node's client). */
-function contentInNode(page: Page): Promise<boolean> {
-  return page.evaluate(() => Boolean((window as any).__iinpublic_peer_host?.()?.inNode));
-}
 
 test.describe('Two real phones: an attachment stays available with the app closed', () => {
   test.skip(!RUN, 'Set E2E_REAL_ANDROID_JOURNEYS=1 to run the physical-device journeys.');
@@ -85,42 +82,14 @@ test.describe('Two real phones: an attachment stays available with the app close
       return result.value;
     });
     const [alice, bob] = pages as [Page, Page];
-    expect(await contentInNode(alice), 'Alice\'s app must use its node\'s content service').toBe(true);
-    expect(await contentInNode(bob), 'Bob\'s app must use its node\'s content service').toBe(true);
-
-    const text = `a public file from Alice ${Date.now()}`;
-    const cid = await alice.evaluate(async (body) => {
-      const app = (window as any).__iinpublic_app?.getApp?.();
-      const attachment = await app.contentNodeService.publishAttachmentBytes({
-        talkId: 'unattended-attachment',
-        attachment: { cid: 'pending', name: 'note.txt', mimeType: 'text/plain', sizeBytes: body.length, enc: 'none' },
-        bytes: body,
-        publicOptIn: true,
-      });
-      return String(attachment.cid);
-    }, text);
-    expect(cid).toMatch(/^bafk/);
-    const status = await alice.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.contentNodeService?.host?.({ name: 'content.status' }));
-    console.log(`[attachment] Alice's node: ${JSON.stringify(status)}`);
+    const attachment = await prepareUnattendedAttachment(alice, bob);
 
     const pid = await appPid(serialA!);
     await execFileAsync('adb', ['-s', serialA!, 'shell', 'input', 'keyevent', 'KEYCODE_BACK'], { timeout: 15_000 });
     await expect.poll(async () => (await androidFocusedWindow(serialA!)).includes(ANDROID_PACKAGE), { timeout: 15_000, message: 'the app is still on screen' }).toBe(false);
     expect(await appPid(serialA!), 'closing the app must leave its node running').toBe(pid);
 
-    const closedAt = Date.now();
-    let fetched = '';
-    await expect.poll(async () => {
-      fetched = await bob.evaluate(async (wanted) => {
-        const app = (window as any).__iinpublic_app?.getApp?.();
-        const bytes = await app.contentNodeService.fetchAttachmentBytes({ cid: wanted, enc: 'none' }).catch(() => null);
-        return bytes ? new TextDecoder().decode(bytes) : '';
-      }, cid);
-      return fetched;
-    }, { timeout: 240_000, intervals: [2_000], message: `Bob's node never fetched ${cid} from Alice's node` }).toBe(text);
-    const timings = { closedToFetchedMs: Date.now() - closedAt };
-    const bobStatus = await bob.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.contentNodeService?.host?.({ name: 'content.status' }));
-    console.log(`[attachment] ${JSON.stringify(timings)} Bob's node: ${JSON.stringify(bobStatus)}`);
+    const timings = await fetchUnattendedAttachment(bob, attachment);
     expect(await appPid(serialA!), 'Alice\'s node stopped while her app was closed').toBe(pid);
     await testInfo.attach('attachment-timings.json', { body: Buffer.from(JSON.stringify(timings, null, 2)), contentType: 'application/json' });
   });

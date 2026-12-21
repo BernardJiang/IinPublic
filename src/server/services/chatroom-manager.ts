@@ -1,4 +1,4 @@
-import { isPlaceRoomId, parseAnchorCell, placeRoomId } from '../../shared/place-rooms';
+import { isLocationInPlaceAnchor, isPlaceRoomId, parseAnchorCell, placeRoomId } from '../../shared/place-rooms';
 import {
   findPlaceCreationConflict,
   PLACE_ACTIVITY_WRITE_INTERVAL_MS,
@@ -479,8 +479,7 @@ export class ChatroomManager {
       ? descriptorVerification.descriptor
       : null;
     if (signedDescriptor && anchor) {
-      const descriptorCell = `region_${Math.floor(signedDescriptor.location.latitude * 100) / 100}_${Math.floor(signedDescriptor.location.longitude * 100) / 100}`;
-      if (descriptorCell !== anchor.cellId) {
+      if (anchor.cellId !== `region_${anchor.latitude}_${anchor.longitude}` || !isLocationInPlaceAnchor(signedDescriptor.location, anchor)) {
         throw new Error('signed place location must lie inside the room\'s anchor cell');
       }
     }

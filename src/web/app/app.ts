@@ -2067,7 +2067,7 @@ export class IinPublicApp {
    * hand, the device becomes a Traveler at its encounter point instead of staying in Contacts only.
    */
   public handleGpsFixUnavailable(options: { askToPick?: boolean; force?: boolean } = {}): void {
-    if (this.locationConfirmed && !isGpsFixUnavailable() && !options.force) return;
+    if (this.locationPinned || (this.locationConfirmed && !isGpsFixUnavailable() && !options.force)) return;
     setGpsFixUnavailable(true);
     // Before initialize() finishes, its own placeLocationlessDeviceOnMap() call picks this up; a
     // forced fallback (location denied while a saved fix is in use) is replayed there in full.
@@ -2095,7 +2095,7 @@ export class IinPublicApp {
   public applyRealGpsFix(location: GPSCoordinate): void {
     setCachedLocation(location);
     setGpsFixUnavailable(false);
-    if (usesSelfDefinedEncounterLocation()) return;
+    if (this.locationPinned || usesSelfDefinedEncounterLocation()) return;
     document.getElementById('encounter-location-modal')?.remove();
     this.updateCurrentLocation(location);
   }

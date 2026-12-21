@@ -97,7 +97,7 @@ test.describe('Two real phones: the node keeps a match on my Talk with the app c
         await bootstrapNativeWindow(user.window, 'match-share-alice', { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
         return user.window;
       },
-    });
+    }, { automaticPublication: true });
     console.log(`[match-share] ${JSON.stringify(timings)}`);
     await testInfo.attach('match-share-timings.json', { body: Buffer.from(JSON.stringify(timings, null, 2)), contentType: 'application/json' });
   });

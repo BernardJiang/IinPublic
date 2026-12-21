@@ -202,14 +202,18 @@ describe('ChatroomManager visit accounting', () => {
     expect(room).toMatchObject({ anchorCell: 'region_32.71_-117.17', location: { latitude: 32.71, longitude: -117.17 } });
   });
 
-  it('indexes a signed content-addressed Place only in its matching public map cell', async () => {
+  it.each([
+    { latitude: 32.71, adjacent: 32.72 },
+    { latitude: 37.41, adjacent: 37.4 },
+  ])('indexes a signed content-addressed Place at $latitude only in its matching public map cell', async ({ latitude, adjacent }) => {
     const manager = buildManager();
     const gunService = (manager as any).gunService as MemoryGunService;
     const pair = await SEA.pair();
+    const anchorCell = `region_${latitude}_-117.17`;
     const descriptor = await createSignedPlaceDescriptor({
       name: 'Bean There Café',
       placeType: 'business',
-      location: { latitude: 32.71, longitude: -117.17 },
+      location: { latitude, longitude: -117.17 },
       pair,
       createdAt: '2026-10-08T12:00:00.000Z',
     });
@@ -218,21 +222,21 @@ describe('ChatroomManager visit accounting', () => {
       name: descriptor.name,
       type: descriptor.placeType,
       createdBy: 'creator',
-      anchorCell: 'region_32.71_-117.17',
+      anchorCell,
       descriptor,
     });
     expect(room.id).toBe(descriptor.id);
     await expect(gunService.getPath(['places', 'by-id', descriptor.id, 'descriptor']))
       .resolves.toEqual(descriptor);
     await expect(gunService.getPath([
-      'places', 'by-map-cell', 'region_32.71_-117.17', descriptor.id, 'reference',
+      'places', 'by-map-cell', anchorCell, descriptor.id, 'reference',
     ])).resolves.toMatchObject({ id: descriptor.id });
 
     await expect(manager.createChatroom({
       name: descriptor.name,
       type: descriptor.placeType,
       createdBy: 'creator',
-      anchorCell: 'region_32.72_-117.17',
+      anchorCell: `region_${adjacent}_-117.17`,
       descriptor,
     })).rejects.toThrow('anchor cell');
   });

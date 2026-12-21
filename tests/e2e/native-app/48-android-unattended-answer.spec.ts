@@ -26,10 +26,13 @@ import {
   resetAndroidAppData,
   type AndroidUser,
 } from './helpers/native-app-android';
-import { unattendedAnswerJourney } from '../journeys/unattended-answer-journey';
+import { answerWithClosedApp, prepareUnattendedAnswer } from '../journeys/unattended-answer-journey';
+import { fetchUnattendedAttachment, prepareUnattendedAttachment } from './helpers/unattended-attachment';
+import type { TestActor } from '../helpers/test-actor';
 
 const execFileAsync = promisify(execFile);
 const RUN = process.env.E2E_REAL_ANDROID_JOURNEYS === '1';
+const REUSE_ATTACHMENT = process.env.E2E_ANDROID_REUSE_UNATTENDED_ATTACHMENT === '1';
 const SERIALS = String(process.env.NATIVE_APP_ANDROID_SERIALS || '').split(',').map((serial) => serial.trim()).filter(Boolean);
 const HUB_GUN_PORT = Number(process.env.NATIVE_APP_E2E_GUN_PORT || '9078');
 
@@ -52,7 +55,7 @@ async function appPid(serial: string): Promise<string> {
   return String(stdout).trim();
 }
 
-test.describe('Two real phones: the node answers with the app closed', () => {
+test.describe.serial('Two real phones: the node answers with the app closed', () => {
   test.skip(!RUN, 'Set E2E_REAL_ANDROID_JOURNEYS=1 to run the physical-device journeys.');
   test.skip(SERIALS.length < 2, 'NATIVE_APP_ANDROID_SERIALS needs two phones.');
 
@@ -64,40 +67,75 @@ test.describe('Two real phones: the node answers with the app closed', () => {
     await attachAndroidFailureDiagnostics(users, testInfo);
   });
 
-  // eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured first argument
-  test('J-AUTO-04: Alice\'s app is closed; her node\'s chatbot answers Bob\'s Talk', async ({}, testInfo) => {
-    test.setTimeout(900_000);
-    const [serialA, serialB] = SERIALS;
+  const [serialA, serialB] = SERIALS;
+  const hubGunUrl = () => `http://${lanIp()}:${HUB_GUN_PORT}/gun`;
+  let actors: [TestActor, TestActor];
+  let prepared: Awaited<ReturnType<typeof prepareUnattendedAnswer>>;
+  let pidBefore = '';
+  let closedAt = 0;
+
+  async function preparePair(): Promise<void> {
     for (const serial of [serialA!, serialB!]) test.skip(!(await isAndroidDeviceReady(serial)), `${serial} unavailable`);
     test.skip((await sdk(serialA!)) > 30, `${serialA}: BACK does not destroy the Activity after Android 11; name an older phone first`);
     await Promise.all([resetAndroidAppData(serialA!), resetAndroidAppData(serialB!)]);
-    const hubGunUrl = `http://${lanIp()}:${HUB_GUN_PORT}/gun`;
-    const setup = await Promise.allSettled(([['Alice', serialA!], ['Bob', serialB!]] as const).map(async ([name, serial]) => {
-      const user = await launchAndroidUserViaAdb({ hubGunUrl, deviceSerial: serial });
-      users.push(user);
+    const setup = await Promise.allSettled(([['Alice', serialA!], ['Bob', serialB!]] as const).map(async ([name, serial], index) => {
+      const user = await launchAndroidUserViaAdb({ hubGunUrl: hubGunUrl(), deviceSerial: serial });
+      users[index] = user;
       await bootstrapNativeWindow(user.window, `unattended-${name.toLowerCase()}`, { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
       return { id: `${name} (${serial})`, runtime: 'android-webview' as const, page: user.window };
     }));
-    const actors = setup.map((result) => {
+    const pages = setup.map((result) => {
       if (result.status === 'rejected') throw result.reason;
       return result.value;
     });
-    let pidBefore = '';
-    const { timings } = await unattendedAnswerJourney(actors[0]!, actors[1]!, {
-      close: async () => {
-        pidBefore = await appPid(serialA!);
-        await execFileAsync('adb', ['-s', serialA!, 'shell', 'input', 'keyevent', 'KEYCODE_BACK'], { timeout: 15_000 });
-        await expect.poll(async () => (await androidFocusedWindow(serialA!)).includes(ANDROID_PACKAGE), { timeout: 15_000, message: 'the app is still on screen' }).toBe(false);
-        expect(await appPid(serialA!), 'closing the app must leave its node running').toBe(pidBefore);
-      },
+    actors = [pages[0]!, pages[1]!];
+    prepared = await prepareUnattendedAnswer(actors[0], actors[1], { useStarterTalk: true });
+  }
+
+  async function expectClosedNode(): Promise<void> {
+    expect((await androidFocusedWindow(serialA!)).includes(ANDROID_PACKAGE), 'the app must stay closed').toBe(false);
+    expect(await appPid(serialA!), 'the node stopped while the app was closed').toBe(pidBefore);
+  }
+
+  async function closeActivity(): Promise<void> {
+    pidBefore = await appPid(serialA!);
+    expect(pidBefore).not.toBe('');
+    closedAt = Date.now();
+    await execFileAsync('adb', ['-s', serialA!, 'shell', 'input', 'keyevent', 'KEYCODE_BACK'], { timeout: 15_000 });
+    await expect.poll(async () => (await androidFocusedWindow(serialA!)).includes(ANDROID_PACKAGE), { timeout: 15_000, message: 'the app is still on screen' }).toBe(false);
+    await expectClosedNode();
+  }
+
+  if (REUSE_ATTACHMENT) {
+    // eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured first argument
+    test('Bob fetches Alice\'s published file from her node after she closed the app', async ({}, testInfo) => {
+      test.setTimeout(600_000);
+      await preparePair();
+      const attachment = await prepareUnattendedAttachment(actors[0].page, actors[1].page);
+      await closeActivity();
+      const timings = await fetchUnattendedAttachment(actors[1].page, attachment);
+      await expectClosedNode();
+      await testInfo.attach('attachment-timings.json', { body: Buffer.from(JSON.stringify(timings, null, 2)), contentType: 'application/json' });
+    });
+  }
+
+  // eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured first argument
+  test('J-AUTO-04: Alice\'s app is closed; her node\'s chatbot answers Bob\'s Talk', async ({}, testInfo) => {
+    test.setTimeout(900_000);
+    if (!REUSE_ATTACHMENT) {
+      await preparePair();
+      await closeActivity();
+    }
+    await expectClosedNode();
+    const { timings } = await answerWithClosedApp(actors[0], actors[1], prepared, {
       reopen: async () => {
-        expect(await appPid(serialA!), 'the node stopped while the app was closed').toBe(pidBefore);
-        const user = await launchAndroidUserViaAdb({ hubGunUrl, deviceSerial: serialA!, keepNode: true });
+        await expectClosedNode();
+        const user = await launchAndroidUserViaAdb({ hubGunUrl: hubGunUrl(), deviceSerial: serialA!, keepNode: true });
         users.push(user);
         await bootstrapNativeWindow(user.window, 'unattended-alice', { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
         return user.window;
       },
-    });
+    }, closedAt);
     console.log(`[unattended] ${JSON.stringify(timings)}`);
     await testInfo.attach('unattended-timings.json', { body: Buffer.from(JSON.stringify(timings, null, 2)), contentType: 'application/json' });
   });

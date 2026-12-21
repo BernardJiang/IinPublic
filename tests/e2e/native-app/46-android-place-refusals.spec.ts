@@ -113,6 +113,12 @@ async function hubPlaceMembers(placeId: string): Promise<string[]> {
 
 /** Fill the New Room dialog and submit, without waiting for a result. */
 async function submitNewPlace(page: Page, name: string): Promise<void> {
+  // The two phones and four browser creators must exercise the same public cell. Catch a
+  // late native GPS fix here, before submitting a request and timing out on a different refusal.
+  await expect.poll(() => page.evaluate(() => {
+    const location = (window as any).__iinpublic_app?.getApp?.()?.currentLocation;
+    return { latitude: location?.latitude, longitude: location?.longitude };
+  }), { timeout: 10_000, message: 'the phone must still be at its pinned Place test location' }).toEqual(COORDS);
   await openRoomList(page);
   await clickAppBarAction(page, '#create-custom-chatroom-btn');
   await page.locator('[data-testid="custom-room-name-input"]').fill(name);
