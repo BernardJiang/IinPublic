@@ -455,11 +455,21 @@ preserved. Broader redesign remains paused unless explicitly promoted.
       Evidence: `test-logs/android-sweeps/android-full-20261221-025748.steps.jsonl`,
       `android-full-20261221-025748.timing.json` and
       `starter-unattended-host-final-20261221-025358/test-all.log` in the same directory.
-    - [ ] Qualify isolated pair overlap. Pilot Place gates beside an unrelated pair
-      on four eligible phones, isolate their LAN/BLE discovery and hub state, preserve
-      exclusive and radio-group jobs, and prevent premature retirement of spare phones.
-      The measured 80.4 phone-minutes imply a 16.1-minute ideal five-phone lower bound.
-      Continue reducing repeated setup and retain all 50 scheduled cases.
+    - [x] Qualify isolated pair overlap. Run Place gates beside automatic/unattended
+      exchange on four eligible phones with distinct hubs, LAN/BLE presence isolation
+      for Place, and a shared cell exclusion. Preserve exclusive and radio-group jobs
+      and reserve a disjoint eligible pair before retiring spare phones. Fix refusal
+      and blocked-profile assertions for Chinese-language FRD. The final full run passed
+      all 50 cases, 67/67 steps and five core gates in **26m24s** (3m12s faster than
+      Phase 3, 7m55s faster than 34m19s). Host `test:all` passed in 19m40s.
+      Evidence: `test-logs/android-sweeps/android-full-20261221-085131.steps.jsonl`,
+      `android-full-20261221-085131.timing.json` and
+      `isolated-pair-localized-host-20261221-083703/test-all.log` in the same directory.
+    - [ ] Extend qualified overlap to the dedicated-hub mismatch/block and room-leave
+      jobs beside independent cellular or unattended journeys, retaining Place-cell and
+      radio-group exclusions. Measure bypassing the Place-credit WebView reload during
+      mismatch/block setup and applying debug-only initial launch settings for Place.
+      Keep all 50 scheduled cases and qualify both full commands.
     - [x] Qualify the first pilot with both full commands. `test:all` passed in 17m14s
       (4,534 Jest passes, 15 expected skips). `test:android:full` passed 50/50 cases,
       69/69 steps, and all five portable-core gates in **31m34s** (2m45s, 8.0% faster

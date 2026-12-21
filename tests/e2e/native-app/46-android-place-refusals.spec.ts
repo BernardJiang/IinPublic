@@ -46,6 +46,7 @@ import {
   type JourneyUser,
 } from '../phone-path/phone-path-helpers';
 import { parseAnchorCell } from '../../../src/shared/place-rooms';
+import { translated } from '../helpers/translated-ui';
 
 const RUN = process.env.E2E_REAL_ANDROID_PLACE_REFUSALS === '1';
 const HUB_PORT = Number(process.env.E2E_PLACE_REFUSALS_HUB_PORT || '9179');
@@ -200,7 +201,10 @@ test.describe('Two real phones: Place refusals, expiry and the map', () => {
     await setPlaceMinFriendMarks(two, 3);
     await openRoomList(two.window);
     await clickAppBarAction(two.window, '#create-custom-chatroom-btn');
-    await expect(notification(two.window, /at least 3 people.*Friend.*0 Friend marks/i)).toBeVisible({ timeout: 30_000 });
+    const creditRefusal = await translated(two.window, 'chatroomCreateNeedsCredit', {
+      requiredFriends: 3, maximumBlocks: 2, friends: 0, blocks: 0,
+    });
+    await expect(notification(two.window, creditRefusal)).toBeVisible({ timeout: 30_000 });
     await expect(two.window.locator('[data-testid="custom-room-name-input"]')).toHaveCount(0);
     // Back to no minimum, with the running app's Place catalogue refetched every 30 s, not 10 min.
     await setPlaceMinFriendMarks(two, 0, undefined, { e2e_place_catalogue_ms: String(CATALOGUE_MS) });
@@ -210,8 +214,7 @@ test.describe('Two real phones: Place refusals, expiry and the map', () => {
     firstId = await createPlace(one.window, firstName);
     await returnHome(one.window);
     await submitNewPlace(one.window, `Second Shop ${Date.now()}`);
-    await expect(notification(one.window, /already have a room/i)).toBeVisible({ timeout: 60_000 });
-    await expect(notification(one.window, new RegExp(firstName))).toBeVisible();
+    await expect(notification(one.window, await translated(one.window, 'chatroomCreateCreatorLimit', { name: firstName }))).toBeVisible({ timeout: 60_000 });
     expect(await currentRoomId(one.window)).not.toMatch(/^place_/);
     expect(await hubPlaceIds(onePub)).toEqual([firstId]);
     expect(await phonePlaceIds(one.window, onePub)).toEqual([firstId]);
@@ -221,11 +224,12 @@ test.describe('Two real phones: Place refusals, expiry and the map', () => {
     test.setTimeout(900_000);
     // Phone 2 types phone 1's name in other case and spacing: told it exists, moved into it.
     await submitNewPlace(two.window, `  ${firstName.toUpperCase().replace(' ', '   ')} `);
+    const nameTaken = await translated(two.window, 'chatroomCreateNameTaken', { name: firstName });
     // Every notification phone 2 shows while waiting: a sweep-only failure saw none of this one.
     const seen = new Set<string>();
     await expect.poll(async () => {
       for (const text of await two.window.locator('.notification').allTextContents().catch(() => [])) seen.add(text.trim());
-      return [...seen].some((text) => /already exists here/i.test(text));
+      return [...seen].some((text) => text.includes(nameTaken));
     }, { timeout: 60_000, intervals: [250] }).toBe(true).catch(async (err: Error) => {
       throw new Error(`${err.message}\nphone 2 notifications: ${JSON.stringify([...seen])}`
         + `\nphone 2 room: ${await currentRoomId(two.window).catch(() => '?')}`
@@ -261,7 +265,7 @@ test.describe('Two real phones: Place refusals, expiry and the map', () => {
     // …and phone 2's sixth is refused with the reason, and is kept nowhere.
     await returnHome(two.window);
     await submitNewPlace(two.window, `Sixth Place ${Date.now()}`);
-    await expect(notification(two.window, /already has 5 rooms/i)).toBeVisible({ timeout: 60_000 });
+    await expect(notification(two.window, await translated(two.window, 'chatroomCreateCellFull', { count: 5 }))).toBeVisible({ timeout: 60_000 });
     expect(await currentRoomId(two.window)).not.toMatch(/^place_/);
     const hubFive = await hubPlaceIds();
     expect(hubFive).toHaveLength(5);
@@ -316,7 +320,8 @@ test.describe('Two real phones: Place refusals, expiry and the map', () => {
     await expect.poll(async () => (await fetch(`${HUB}/health`).then(() => true, () => false)), { timeout: 15_000 }).toBe(false);
     hub = undefined;
     await submitNewPlace(two.window, `Offline Place ${Date.now()}`);
-    await expect(notification(two.window, /could not create room.*(reach|network)/i)).toBeVisible({ timeout: 90_000 });
+    const failure = await translated(two.window, 'chatroomCreateFailedWithReason');
+    await expect(notification(two.window, failure.split('{reason}')[0]!).filter({ hasText: /reach|network/i })).toBeVisible({ timeout: 90_000 });
     expect(await currentRoomId(two.window)).not.toMatch(/^place_/);
     // Nothing new is kept: without the hub the node lists only its own Places (none, here).
     const after = await phonePlaceIds(two.window, await signingPub(two.window));

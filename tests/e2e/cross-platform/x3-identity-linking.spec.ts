@@ -26,7 +26,8 @@ import {
   type AndroidUser,
 } from '../native-app/helpers/native-app-android';
 import { configuredAndroidDevices } from '../native-app/helpers/android-device-config';
-import { uiText, type UiTranslationKey } from '../../../src/web/ui/ui-translations';
+import type { UiTranslationKey } from '../../../src/web/ui/ui-translations';
+import { translated } from '../helpers/translated-ui';
 
 const RUN = process.env.E2E_REAL_ANDROID_X3_LINKING === '1';
 const ANDROID_SERIAL = process.env.NATIVE_APP_ANDROID_SERIAL?.trim()
@@ -62,12 +63,6 @@ async function isDirectlyLinked(page: Page, peerPub: string): Promise<boolean> {
     (pub) => (window as any).__iinpublic_app.getApp().identityLinkService.isLinked(pub),
     peerPub,
   );
-}
-
-async function translated(page: Page, key: UiTranslationKey): Promise<string> {
-  const language = await page.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.getUiLanguage());
-  expect(['en', 'zh']).toContain(language);
-  return uiText(language, key);
 }
 
 async function enterLinkCode(page: Page, code: string): Promise<void> {

@@ -342,7 +342,7 @@ export async function openCurrentRoom(page: Page): Promise<void> {
 }
 
 /** A notification banner whose text matches. */
-export function notification(page: Page, text: RegExp) {
+export function notification(page: Page, text: string | RegExp) {
   return page.locator('.notification', { hasText: text });
 }
 

@@ -20,6 +20,7 @@ import {
 } from '../helpers/talks-matching-flow';
 import { openReceivedStarterTalk, publishStarterTalk, receivedStarterTalk, selectStarterTalk, unpublishStarterTalk, type StarterTalkName } from '../helpers/starter-talk-fixture';
 import { waitForStatusBarMatchCountAtMost } from '../helpers/durable-ui';
+import { translated } from '../helpers/translated-ui';
 import type { TestActor } from '../helpers/test-actor';
 import { createPlace, currentRoomId, memberItem, openCurrentRoom, openRoomList, returnHome, userId } from '../phone-path/phone-path-helpers';
 
@@ -222,7 +223,7 @@ export async function blockJourney(alice: TestActor, bob: TestActor, options: { 
   await openCurrentRoom(alice.page);
   await memberItem(alice.page, bobId).click();
   await expect(alice.page.locator('#peer-detail-overlay')).toBeVisible({ timeout: 15_000 });
-  await expect(alice.page.locator('#peer-stats-section')).toContainText('Profile unavailable', { timeout: 15_000 });
+  await expect(alice.page.locator('#peer-stats-section')).toContainText(await translated(alice.page, 'contactProfileUnavailable'), { timeout: 15_000 });
 }
 
 /** Alice moves away, comes back, then closes the app (closeAlice); Bob and the hub drop her. */
