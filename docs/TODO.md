@@ -1,6 +1,6 @@
 # IinPublic TODO
 
-Last reviewed 2026-12-16. Historical status and evidence retain their original dates.
+Last reviewed 2026-12-21. Historical status and evidence retain their original dates.
 
 This is the maintenance, bug-fix and architecture list. The other two current lists are
 [owner actions](OWNER-TODO.md) and [new and deferred features](FEATURE-TODO.md). Completed
@@ -12,6 +12,29 @@ explicitly promotes it. Work on the website and Android app should address an ex
 reliability, performance, privacy or release-readiness need. Run the Android availability preflight
 before physical-device work. When work is completed, move its outcome and verification evidence to
 `docs/completed.md` and do not reuse its issue ID.
+
+## Current maintenance overview (2026-12-21)
+
+- **OPEN-129 — Android test duration.** The latest qualified development commit `b956d037`
+  passes all 50 scheduled cases and 67 runner steps in 25m01s on five phones, down from
+  34m19s (27.1%). The capability-based offline Wi-Fi Direct selection is complete.
+  Next, reduce the serial tail, qualify sleeping-receiver overlap and remove repeated
+  Place setup. The target is three comparable passing runs of 10 minutes or less.
+- **OPEN-121 — Test speed and coverage.** The same source passed `test:all` in 19m32s
+  (4,535 Jest passes, 15 expected skips). Work remains toward 15–17 minutes, with
+  real-device stopped-receiver and burst recovery, mixed-version compatibility,
+  additional browser/failure scenarios, and verifiable build-to-report identity.
+- **D10 — Unattended Android services.** Finish and qualify delivery, durable retries,
+  actionable notifications and attachment availability across process recreation,
+  offline recovery and signed release builds.
+- **OPEN-124 / OPEN-126 — Runtime efficiency and connectivity.** Re-measure idle CPU,
+  network traffic and battery use, and verify reliable mobile-data Talk and DM delivery
+  in repeated trials and network handoff scenarios.
+- **Architecture reliability and release readiness.** Complete the durable effect recovery
+  audit, profile upgrade and erasure checks, location privacy validation and signed-build
+  qualification. The [owner checklist](OWNER-TODO.md) tracks release authorizations and
+  physical walking, transit and unplugged battery measurements. OPEN-103 and deferred
+  platform/infrastructure work remain separately tracked.
 
 ## Current status (2026-12-16)
 
