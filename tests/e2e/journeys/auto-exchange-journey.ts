@@ -72,7 +72,7 @@ export async function autoExchangeJourney(alice: TestActor, bob: TestActor): Pro
 
   // J-AUTO-01: a private Talk stays home; switching it on is the only step.
   const run = Date.now();
-  const first = `Auto exchange A ${run}`;
+  const first = `Walk and talk ${run}`;
   await createSimpleFlowTalk(alice.page, first, MATCH_ANSWER, IGNORE_ANSWER, { isPublic: false, timeoutMs: 30_000, questionText: QUESTION });
   await alice.page.click('.nav-btn[data-view="talks"]');
   const row = alice.page.locator('.talk-list-item[data-role="created"]').filter({ hasText: first }).first();
@@ -99,9 +99,9 @@ export async function autoExchangeJourney(alice: TestActor, bob: TestActor): Pro
   // J-AUTO-02: Alice answers her own new Talk (the editor's self-answer) with question Q2, then Bob
   // publishes a Talk asking Q2. Nobody touches an answer: Alice's chatbot answers Bob's Talk from
   // her own answer, and Bob's device records the match.
-  const aliceOwn = `Auto exchange B ${run}`;
+  const aliceOwn = `Coffee and conversation A ${run}`;
   await createSimpleFlowTalk(alice.page, aliceOwn, MATCH_ANSWER, IGNORE_ANSWER, { isPublic: false, timeoutMs: 30_000, questionText: QUESTION_2 });
-  const bobsTalk = `Auto exchange C ${run}`;
+  const bobsTalk = `Coffee and conversation B ${run}`;
   await createSimpleFlowTalk(bob.page, bobsTalk, MATCH_ANSWER, IGNORE_ANSWER, { timeoutMs: 30_000, questionText: QUESTION_2 });
   const bobsTalkId = await myTalkId(bob.page, bobsTalk);
   try {

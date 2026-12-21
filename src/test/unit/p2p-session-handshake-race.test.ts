@@ -138,13 +138,18 @@ describe('P2P session encrypted handshake across a reconnect', () => {
 
   it('agrees on one session on a fresh channel', async () => {
     const [alice, bob] = sessions();
-    const [ca, cb] = openChannel(alice, bob);
-    await pump(ca, cb);
-    expect(internals(alice).secureSessionId).toBeTruthy();
-    expect(internals(alice).secureSessionId).toBe(internals(bob).secureSessionId);
-    expect(internals(alice).secureSessionConfirmed).toBe(true);
-    expect(internals(bob).secureSessionConfirmed).toBe(true);
-  });
+    try {
+      const [ca, cb] = openChannel(alice, bob);
+      await pumpUntil(ca, cb, () => internals(alice).secureSessionConfirmed && internals(bob).secureSessionConfirmed);
+      expect(internals(alice).secureSessionId).toBeTruthy();
+      expect(internals(alice).secureSessionId).toBe(internals(bob).secureSessionId);
+      expect(internals(alice).secureSessionConfirmed).toBe(true);
+      expect(internals(bob).secureSessionConfirmed).toBe(true);
+    } finally {
+      alice.dispose();
+      bob.dispose();
+    }
+  }, 15_000);
 
   it('drops a handshake from the previous channel that finishes after the reconnect', async () => {
     const [alice, bob] = sessions();

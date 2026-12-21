@@ -465,11 +465,20 @@ preserved. Broader redesign remains paused unless explicitly promoted.
       Evidence: `test-logs/android-sweeps/android-full-20261221-085131.steps.jsonl`,
       `android-full-20261221-085131.timing.json` and
       `isolated-pair-localized-host-20261221-083703/test-all.log` in the same directory.
-    - [ ] Extend qualified overlap to the dedicated-hub mismatch/block and room-leave
-      jobs beside independent cellular or unattended journeys, retaining Place-cell and
-      radio-group exclusions. Measure bypassing the Place-credit WebView reload during
-      mismatch/block setup and applying debug-only initial launch settings for Place.
-      Keep all 50 scheduled cases and qualify both full commands.
+    - [x] Extend qualified overlap to dedicated-hub mismatch/block and room-leave
+      beside two-cellular or automatic/unattended journeys. Retain the mixed cellular/Wi-Fi
+      serial schedule, Place-cell and radio-group exclusions. Bypass the Place-credit
+      WebView reload in mismatch/block. Select a shared language catalog for automatic
+      starter-tag exchange and wait for actual handshake completion in the unit gate.
+      The full sweep passed 50/50 cases, 67/67 steps and all five core gates in
+      **25m01s** (1m23s faster than Phase 4, 9m18s faster than 34m19s). Host `test:all`
+      passed in 19m32s. Evidence: `test-logs/android-sweeps/android-full-20261221-093614.steps.jsonl`,
+      `android-full-20261221-093614.timing.json` and
+      `isolated-pair-extended-qualified-host-20261221-093613/test-all.log` in the same directory.
+    - [ ] Reduce the serial tail after overlapping pairs. Balance single-phone and
+      radio-constrained work, qualify sleeping-receiver overlap, and investigate initial
+      debug-only Place-credit launch settings to eliminate the first reload. Retain
+      the continued refusal threshold changes and all 50 scheduled cases.
     - [x] Qualify the first pilot with both full commands. `test:all` passed in 17m14s
       (4,534 Jest passes, 15 expected skips). `test:android:full` passed 50/50 cases,
       69/69 steps, and all five portable-core gates in **31m34s** (2m45s, 8.0% faster

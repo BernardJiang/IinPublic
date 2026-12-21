@@ -67,11 +67,11 @@ test.describe('Two real phones: mismatch, block and leave', () => {
   });
   test.afterAll(closeSession);
 
-  async function twoPhones(): Promise<[TestActor, TestActor]> {
+  async function twoPhones(needsPlaceCredit = false): Promise<[TestActor, TestActor]> {
     const [serialA, serialB] = SERIALS;
     for (const serial of [serialA!, serialB!]) test.skip(!(await isAndroidDeviceReady(serial)), `${serial} unavailable`);
     const devices = [{ serial: serialA!, label: 'journey-alice' }, { serial: serialB!, label: 'journey-bob' }];
-    if (users.length === 0) await preparePlacePhones(devices, `http://${lanIp()}:${HUB_PORT}/gun`, users);
+    if (users.length === 0) await preparePlacePhones(devices, `http://${lanIp()}:${HUB_PORT}/gun`, users, { needsPlaceCredit });
     const actors: TestActor[] = users.map((user, index) => ({
       id: `${index === 0 ? 'Alice' : 'Bob'} (${devices[index]!.serial})`, runtime: 'android-webview', page: user!.window,
     }));
@@ -95,7 +95,7 @@ test.describe('Two real phones: mismatch, block and leave', () => {
 
   test('J-ROOM-03: when Alice leaves, Bob\'s member list and headcount drop her', async () => {
     test.setTimeout(900_000);
-    const [alice, bob] = await twoPhones();
+    const [alice, bob] = await twoPhones(true);
     const hubUrl = `http://127.0.0.1:${HUB_PORT}`;
     const { goneAfterMs } = await leaveJourney(alice, bob, {
       hubUrl,

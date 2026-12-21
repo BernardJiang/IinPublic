@@ -144,6 +144,19 @@ function simPhones(devices) {
   return explicit ? [explicit, ...found.filter((serial) => serial !== explicit)] : found;
 }
 
+/** A fresh identity uses its Android system language for its starter interest catalog. */
+function androidUiLanguage(serial) {
+  for (const property of ['persist.sys.locale', 'persist.sys.language', 'ro.product.locale']) {
+    try {
+      const locale = execFileSync('adb', ['-s', serial, 'shell', 'getprop', property], { encoding: 'utf8', timeout: 5_000 }).trim();
+      if (locale) return locale.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 function nativeStep(label, specs, env, flags = []) {
   // Own output folder: Playwright empties its output folder when it starts, which would delete a
   // lane running beside it's screenshots and traces.
@@ -263,6 +276,7 @@ const modernSerials = modern.map((device) => device.serial);
 // Android 12+ BACK can merely background the root Activity. The unattended-node tests
 // require an actual closed Activity, so reserve an Android 11-or-older author at runtime.
 const closedActivitySerials = planOnly ? serials : capabilities.filter(({ sdk }) => sdk !== null && sdk <= 30).map(({ device }) => device.serial);
+const uiLanguages = new Map(planOnly ? [] : serials.map((serial) => [serial, androidUiLanguage(serial)]));
 if (planOnly) console.log('[android-sweep] closed-Activity author choices are provisional; live SDK preflight requires Android 11 or older.');
 const upgradePair = mixedReleasePair(serials, modernSerials);
 const firstFour = serials.slice(0, 4);
@@ -421,6 +435,9 @@ try {
         ) });
       };
       const journey = { E2E_REAL_ANDROID_JOURNEYS: '1', E2E_ANDROID_REUSE_SIGNED_CHAIN: '0', E2E_ANDROID_REUSE_MISMATCH_BLOCK: '0', E2E_ANDROID_REUSE_UNATTENDED_ATTACHMENT: '0' };
+      const isolatedPairEnv = { NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY: '1', NATIVE_APP_E2E_OWN_HUB: '1',
+        NATIVE_APP_E2E_DISABLE_BLE_PRESENCE: isolatedPairOverlap ? '1' : '0' };
+      const placeOptions = { resources: ['place-cell'], isolatedPair: isolatedPairOverlap };
       const wifiDirectReady = wifiDirectChoices.length > 0;
       if (wifiDirectReady) {
         nativeJob('offline-nearby', 'three-phone offline Wi-Fi Direct nearby exchange', ['30-android-four-phone-nearby'], wifiDirectChoices, {
@@ -449,7 +466,7 @@ try {
       const cellularEnv = (phones) => ({ E2E_REAL_ANDROID_CELLULAR: '1', NATIVE_APP_E2E_OWN_HUB: '1', NATIVE_APP_ANDROID_CELLULAR: phones[0], NATIVE_APP_ANDROID_WIFI_PEER: phones[1] });
       if (sims.length >= 2) {
         nativeJob('cellular-both', 'two phones on mobile data exchange Talks and a DM', ['29-android-cellular-talk-exchange'],
-          [sims.slice(0, 2)], (phones) => ({ ...cellularEnv(phones), E2E_CELLULAR_PEER_TOO: '1' }));
+          [sims.slice(0, 2)], (phones) => ({ ...cellularEnv(phones), E2E_CELLULAR_PEER_TOO: '1' }), { overlapIsolatedPair: isolatedPairOverlap });
       } else if (cellular) omissions.push('cellular gate 29 with both phones on mobile data (needs two phones with a ready SIM)');
       // The receiver stays on the designated sleeper, but any available compatible phone
       // can send the Talk. Prefer the original sender when it is free.
@@ -459,6 +476,8 @@ try {
       }));
       if (cellular) {
         const choices = sims.flatMap((sim) => (wifiPeers.length ? wifiPeers : serials.filter((serial) => serial !== sim)).map((peer) => [sim, peer]));
+        // Keep the mixed carrier/Wi-Fi gate serial: the overlapping pilot selected M10
+        // and timed out on cellular-to-Wi-Fi delivery. The two-cellular gate passed overlap.
         nativeJob('cellular-wifi', 'cellular phone and Wi-Fi phone exchange Talks and a DM', ['29-android-cellular-talk-exchange'],
           choices, cellularEnv);
       } else omissions.push('cellular gate 29 (no selected phone has a ready SIM)');
@@ -472,11 +491,11 @@ try {
       // Mismatch and block can share the two identities. Keep the lease case's hub fresh so
       // its headcount assertions start without leftover presences.
       nativeJob('mismatch', reuseMismatchBlock ? 'two-person mismatch and blocking' : 'two-person mismatch', ['38-android-mismatch-block-leave'], pairs,
-        { ...journey, NATIVE_APP_E2E_OWN_HUB: '1', E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 100),
+        { ...journey, ...isolatedPairEnv, E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 100),
           ...(reuseMismatchBlock ? { E2E_ANDROID_REUSE_MISMATCH_BLOCK: '1' } : {}) },
-        { flags: ['--grep', reuseMismatchBlock ? 'J-TALK-04|J-TALK-05' : 'J-TALK-04'] });
+        { isolatedPair: isolatedPairOverlap, flags: ['--grep', reuseMismatchBlock ? 'J-TALK-04|J-TALK-05' : 'J-TALK-04'] });
       nativeJob('room-leave', 'two-person room leave', ['38-android-mismatch-block-leave'], pairs,
-        { ...journey, NATIVE_APP_E2E_OWN_HUB: '1', E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 200) }, { flags: ['--grep', 'J-ROOM-03'] });
+        { ...journey, ...isolatedPairEnv, E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 200) }, { ...placeOptions, flags: ['--grep', 'J-ROOM-03'] });
       nativeJob('directional', 'Android browser-engine directional pairs', ['11-android-cross-engine-directional-pairs'], singleCompatible, {
         E2E_REAL_ANDROID_DIRECTIONAL_PAIRS: '1', IINPUBLIC_ANDROID_SWEEP_DESKTOP: desktopBuildReady ? '1' : '0',
       }, { resources: desktopBuildReady ? ['desktop'] : [] });
@@ -511,7 +530,7 @@ try {
       }) });
       if (!reuseMismatchBlock) {
         nativeJob('blocking', 'two-person blocking', ['38-android-mismatch-block-leave'], pairs,
-          { ...journey, NATIVE_APP_E2E_OWN_HUB: '1', E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 300) }, { flags: ['--grep', 'J-TALK-05'] });
+          { ...journey, ...isolatedPairEnv, E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 300) }, { isolatedPair: isolatedPairOverlap, flags: ['--grep', 'J-TALK-05'] });
       }
       // Run alone: parallel pairs prevented the answer graph event from converging in release checks.
       nativeJob('match-chat', reuseSignedChain
@@ -523,8 +542,14 @@ try {
       }
       const closedActivityPairs = closedActivitySerials.flatMap((author) =>
         serials.filter((peer) => peer !== author).map((peer) => [author, peer]));
+      // J-AUTO-03 likes the exact same seeded interest tag on each device. English and Chinese
+      // catalogs have distinct Talk IDs; prefer a pair with a shared catalog without changing
+      // either phone's UI language. Keep the available pairs for an explicitly limited matrix.
+      const autoPairs = closedActivityPairs.length ? closedActivityPairs : journeyPairs;
+      const sharedCatalogPairs = autoPairs.filter(([first, second]) => uiLanguages.get(first) && uiLanguages.get(first) === uiLanguages.get(second));
+      const autoChoices = sharedCatalogPairs.length ? sharedCatalogPairs : autoPairs;
       if (closedActivityPairs.length) {
-        nativeJob('auto-exchange', 'two-person automatic exchange and closed sender', ['42-android-auto-exchange-journey'], closedActivityPairs, journey, { lan: true, overlapIsolatedPair: isolatedPairOverlap });
+        nativeJob('auto-exchange', 'two-person automatic exchange and closed sender', ['42-android-auto-exchange-journey'], autoChoices, journey, { lan: true, overlapIsolatedPair: isolatedPairOverlap });
         nativeJob('unattended-answer', reuseUnattendedAttachment ? 'two-person unattended attachment serving and chatbot answer' : 'two-person unattended chatbot answer',
           ['48-android-unattended-answer'], closedActivityPairs,
           reuseUnattendedAttachment ? { ...journey, E2E_ANDROID_REUSE_UNATTENDED_ATTACHMENT: '1' } : journey, { lan: true, overlapIsolatedPair: isolatedPairOverlap });
@@ -533,19 +558,16 @@ try {
         }
         nativeJob('unattended-match-share', 'two-person unattended match and share', ['50-android-unattended-match-share'], closedActivityPairs, journey, { lan: true, overlapIsolatedPair: isolatedPairOverlap });
       } else {
-        nativeJob('auto-exchange', 'two-person automatic exchange and chatbot', ['42-android-auto-exchange-journey'], journeyPairs, journey, { lan: true, flags: ['--grep', 'publish → received'] });
+        nativeJob('auto-exchange', 'two-person automatic exchange and chatbot', ['42-android-auto-exchange-journey'], autoChoices, journey, { lan: true, flags: ['--grep', 'publish → received'] });
         omissions.push('closed-Activity sender and unattended-node gates 42/48/49/50 (needs an Android 11 or older author)');
       }
       omissions.push('extended Android starter-tag, profile/answer/gesture and DM burst/reconnect gates 43/44/45 (standalone physical specs)');
       // The Place gates use only their own hub: LAN discovery off. With it on, J-PLACE-09 never got
       // "already exists" while another pair ran on the same Wi-Fi (2026-12-18; passes 4/4 with it off).
-      // Disable BLE presence as well when permitting overlap with automatic/unattended exchange.
-      // Both create Places in the same test cell, so they still cannot overlap each other.
-      const isolatedPlaceEnv = { NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY: '1', NATIVE_APP_E2E_OWN_HUB: '1',
-        NATIVE_APP_E2E_DISABLE_BLE_PRESENCE: isolatedPairOverlap ? '1' : '0' };
-      const placeOptions = { resources: ['place-cell'], isolatedPair: isolatedPairOverlap };
-      nativeJob('place', 'two-phone Place lifecycle', ['33-android-place-smoke'], journeyPairs, { ...isolatedPlaceEnv, E2E_REAL_ANDROID_PLACE_SMOKE: '1', E2E_PLACE_SMOKE_HUB_PORT: String(releaseBasePort) }, placeOptions);
-      nativeJob('place-refusals', 'two-phone Place refusals', ['46-android-place-refusals'], journeyPairs, { ...isolatedPlaceEnv, E2E_REAL_ANDROID_PLACE_REFUSALS: '1', E2E_PLACE_REFUSALS_HUB_PORT: String(releaseBasePort + 1) }, placeOptions);
+      // Disable BLE presence as well when permitting overlap with cellular and automatic/unattended
+      // exchange. Both create Places in the same test cell, as does room-leave.
+      nativeJob('place', 'two-phone Place lifecycle', ['33-android-place-smoke'], journeyPairs, { ...isolatedPairEnv, E2E_REAL_ANDROID_PLACE_SMOKE: '1', E2E_PLACE_SMOKE_HUB_PORT: String(releaseBasePort) }, placeOptions);
+      nativeJob('place-refusals', 'two-phone Place refusals', ['46-android-place-refusals'], journeyPairs, { ...isolatedPairEnv, E2E_REAL_ANDROID_PLACE_REFUSALS: '1', E2E_PLACE_REFUSALS_HUB_PORT: String(releaseBasePort + 1) }, placeOptions);
       if (desktopBuildReady) {
         nativeJob('device-sync', 'Android and macOS device sync', ['10-android-macmini-device-sync-conversation-merge'], singles,
           { E2E_REAL_ANDROID_DESKTOP_DEVICE_SYNC: '1' }, { resources: ['desktop'], lan: true });
@@ -618,7 +640,7 @@ try {
           if (job.restore) console.log('[android-sweep]   restore the mixed-release pair before releasing either phone');
           if (job.holdFor) console.log(`[android-sweep]   hold these phones for ${job.holdFor} radio restoration`);
           if (job.isolatedPair) console.log('[android-sweep]   isolated pair: own hub, LAN and BLE discovery disabled');
-          if (job.overlapIsolatedPair) console.log('[android-sweep]   may run beside an isolated Place pair');
+          if (job.overlapIsolatedPair) console.log('[android-sweep]   may run beside an isolated pair');
           if (job.finalCore) console.log('[android-sweep]   verify the current APK and run portable core after this phone’s last journey');
         }
       } else {
