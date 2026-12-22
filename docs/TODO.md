@@ -662,8 +662,9 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     passed on Honor FRD and PH-1 during forced idle. **2026-12-22 (1.0.389):** the waiting
     questions survive a node restart with their time, so the phone does not alert twice; opening the
     app or having nothing left to answer removes the alert ([checks](completed.md#unattended-recovery)).
-    Left: check the alert's removal on a phone, and a question kept while notifications were denied
-    is not announced once they are allowed (it is in the app).
+    **1.0.390, on a real P30:** a question kept while notifications were off is announced once they
+    are on; after the app's process died, Android started the node again with the same question and no
+    second alert; opening the app removed the alert ([checks](completed.md#unattended-alerts-on-phone)).
   - [ ] Implement and qualify the service-owned IPFS/Helia lifecycle and attachment availability
     in the background, retaining lazy initialization when no content work or availability needs it.
     Respect encryption, pinning, retraction and best-effort peer availability rules in §25.4.

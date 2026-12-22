@@ -52,5 +52,8 @@ class MailboxWatcherTest {
         assertEquals(false, MailboxWatcher.shouldNotifyWaiting(1, 1_000L, 1_000L))
         // Another one later: notify again.
         assertEquals(true, MailboxWatcher.shouldNotifyWaiting(2, 2_000L, 1_000L))
+        // Android would not show it: left unannounced, so it is said once notifications are allowed.
+        assertEquals(false, MailboxWatcher.shouldNotifyWaiting(1, 1_000L, 0L, allowed = false))
+        assertEquals(true, MailboxWatcher.shouldNotifyWaiting(1, 1_000L, 0L, allowed = true))
     }
 }

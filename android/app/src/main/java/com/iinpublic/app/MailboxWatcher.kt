@@ -73,9 +73,20 @@ internal class MailboxWatcher(
             null
         }
 
-        /** A question the node kept for the user arrived since the last notification (pure, unit-tested). */
-        internal fun shouldNotifyWaiting(count: Int, latestAt: Long, notifiedAt: Long): Boolean =
-            count > 0 && latestAt > notifiedAt
+        /**
+         * A question the node kept for the user arrived since the last notification (pure, unit-tested).
+         * While Android would not show it (`allowed`), it stays unannounced: said once it is allowed.
+         */
+        internal fun shouldNotifyWaiting(count: Int, latestAt: Long, notifiedAt: Long, allowed: Boolean = true): Boolean =
+            allowed && count > 0 && latestAt > notifiedAt
+
+        /** Notifications are on for the app, and for this channel once it exists. */
+        internal fun canNotify(context: Context): Boolean {
+            val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (!mgr.areNotificationsEnabled()) return false
+            return Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+                mgr.getNotificationChannel(CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
+        }
 
         /** `{ changed, ids, latest }` from the long-poll; null for a malformed body. */
         internal fun parseWaitResponse(body: String): Triple<Boolean, List<String>, String>? = try {
@@ -339,15 +350,19 @@ internal class MailboxWatcher(
             } catch (_: Exception) { null }
             if (!running) break
             if (answer != null) notifyWaitingQuestion(answer.first, answer.second)
-            if (answer == null || (answer.second > since && MainActivity.isInForeground)) {
-                try { Thread.sleep(WAIT_RETRY_MIN_MS) } catch (_: InterruptedException) { break }
+            // Still unannounced (the app is open, or notifications are off): the node would answer
+            // the next wait at once, so pause; with notifications off, for as long as the poll does.
+            val unannounced = answer != null && answer.second > prefs.getLong(WAITING_NOTIFIED_PREF, 0L)
+            if (answer == null || unannounced) {
+                val pauseMs = if (unannounced && !MainActivity.isInForeground) POLL_INTERVAL_MS else WAIT_RETRY_MIN_MS
+                try { Thread.sleep(pauseMs) } catch (_: InterruptedException) { break }
             }
         }
     }
 
     @Synchronized private fun notifyWaitingQuestion(count: Int, latestAt: Long) {
         if (count == 0) clearWaitingNotification(context)
-        if (MainActivity.isInForeground || !shouldNotifyWaiting(count, latestAt, prefs.getLong(WAITING_NOTIFIED_PREF, 0L))) return
+        if (MainActivity.isInForeground || !shouldNotifyWaiting(count, latestAt, prefs.getLong(WAITING_NOTIFIED_PREF, 0L), canNotify(context))) return
         prefs.edit().putLong(WAITING_NOTIFIED_PREF, latestAt).apply()
         Log.i(TAG, "waiting: $count question(s) need the user")
         val zh = Locale.getDefault().language == "zh"

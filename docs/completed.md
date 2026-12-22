@@ -2,6 +2,25 @@
 
 Last updated 2026-12-22
 
+<a id="unattended-alerts-on-phone"></a>
+## 2026-12-22 — Question alerts checked on a real phone (1.0.390, D10)
+
+A question kept while notifications were off was marked as announced although Android showed nothing.
+It now stays unannounced, and the phone alerts within a minute of notifications being turned on.
+
+Native-app 48 on a P30 (Android 10) and an M10 (Android 16), all with the P30's app closed:
+
+- notifications off in Android's settings: no alert; turned on: alert after 41-45 s (3 runs);
+- the app's process killed: Android started the node again after 16 s and 93 s (2 runs), with the same
+  question and time and no second alert in the next 75 s;
+- opening the app removed the alert, without the app having been restarted.
+
+The first pass of this test was false: `am crash <package>` crashed the WebView's helper process, not
+the node, and the reopen force-stopped the app, which removes alerts anyway. The test now crashes by
+pid, checks that the node went away, and fails if the app restarts while opening.
+
+Not covered: Android 11 and newer with the app closed, a signed release build, a long idle.
+
 <a id="unattended-recovery"></a>
 ## 2026-12-22 — The Android node recovers unattended work after failures and restarts (1.0.389, D10)
 
@@ -22,7 +41,7 @@ Found by reading the code that runs with no window open; none was reported by a 
 Tests: the new unit cases failed before the change (`unattended-talks`, `node-peer-host`,
 `device-graph-incoming-list`). Phone-path 27 restarts the real node with a question waiting; it, 05, 14,
 28, 29 and 30 pass (8 of 8). Jest 4,543 pass, 15 skipped; type check, lint and the Android unit tests
-pass. Not run on a real phone; `test:all` and the Android sweep were not run on this version.
+pass. The alerts were then checked on a real phone (1.0.390, above); `test:all` and the Android sweep were not run on this version.
 
 <a id="new-talk-id-source"></a>
 ## 2026-12-22 — A Talk made right after start-up has one id (1.0.387)
