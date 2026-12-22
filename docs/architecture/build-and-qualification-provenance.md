@@ -1,9 +1,27 @@
 # Build and qualification provenance: proposed design
 
-Status: design, 2026-11-29. Runner registration and external release actions remain under OPEN-12
-and owner control. This is not a claim that a particular artifact has passed a release gate.
+Status: local build qualification safeguards implemented, 2026-12-21. Runner registration and
+external release actions remain under OPEN-12 and owner control.
 
-## Current evidence and limitations
+## Local build and test safeguards (2026-12-21)
+
+`npm run build:embedded` captures the web/server source fingerprint before starting either build.
+The qualification-output builder performs the same capture. The stamp rejects a changed source
+fingerprint before publication and records deterministic SHA-256 measurements of the two output
+trees, excluding their generated identity stamp and web checksum manifest. It retains the common
+build identity and records the mixed-release fixture selection. The phone-path setup rejects
+uncaptured, changed-source, mismatched-fixture and modified-output builds before running specs.
+The full host runner retains the initial source fingerprint and production phone-path build stamp
+beside the phase logs, then checks both again before returning success. These checks apply to
+tracked and untracked build inputs on disk, and detect both changed files and substituted output
+content. The ordinary embedded and mobile build commands passed the strengthened artifact check.
+
+The normal development checkout can still be modified and the source guard measures a declared
+set of inputs rather than a frozen filesystem. The existing opt-in snapshot/manifest/test-record
+tools supply additional local evidence. Full immutable toolchain and signed APK/AAB binding,
+external attestation and CI runner provisioning remain the separately gated release work.
+
+## Historical evidence and limitations (2026-11-29)
 
 `scripts/stamp-build-id.js` places the same short Git commit and timestamp in web and server
 outputs. Embedded startup warns if those IDs differ. It does not hash the working tree, build

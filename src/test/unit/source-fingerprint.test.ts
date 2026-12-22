@@ -9,8 +9,9 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { computeSourceFingerprint, checkBuiltArtifacts } = require('../../../scripts/source-fingerprint.cjs') as {
+const { computeSourceFingerprint, measureBuiltArtifacts, checkBuiltArtifacts } = require('../../../scripts/source-fingerprint.cjs') as {
   computeSourceFingerprint: (root: string) => { sourceHash: string; files: number; dirty: boolean | null; commit: string };
+  measureBuiltArtifacts: (root: string) => { web: string; server: string };
   checkBuiltArtifacts: (root: string) => string | null;
 };
 
@@ -31,10 +32,14 @@ function repo(): string {
   return root;
 }
 
-function stamp(root: string, sourceHash: string | undefined): void {
+function stamp(root: string, sourceHash: string | undefined, captured = true): void {
+  for (const dir of ['dist/web', 'dist/server/server']) fs.mkdirSync(path.join(root, dir), { recursive: true });
+  const artifactHashes = measureBuiltArtifacts(path.join(root, 'dist'));
   for (const dir of ['dist/web', 'dist/server/server']) {
-    fs.mkdirSync(path.join(root, dir), { recursive: true });
-    fs.writeFileSync(path.join(root, dir, 'build-id.json'), JSON.stringify({ buildId: 'x', sourceHash }));
+    fs.writeFileSync(path.join(root, dir, 'build-id.json'), JSON.stringify({
+      buildId: 'x', sourceHash, sourceCapturedBeforeBuild: captured, artifactHashes,
+      protocolRelease1: process.env.IINPUBLIC_E2E_PROTOCOL_RELEASE1 === '1',
+    }));
   }
 }
 
@@ -73,5 +78,20 @@ describe('source fingerprint', () => {
     expect(checkBuiltArtifacts(root)).toBeNull();
     fs.writeFileSync(path.join(root, 'src', 'web', 'a.ts'), 'export const a = 3;\n');
     expect(checkBuiltArtifacts(root)).toMatch(/built from other sources.*worktree dirty/);
+  });
+
+  it('requires a pre-build capture and rejects changed or added build output at the same source hash', () => {
+    const source = computeSourceFingerprint(root);
+    stamp(root, source.sourceHash, false);
+    expect(checkBuiltArtifacts(root)).toMatch(/no pre-build source capture/);
+    const web = path.join(root, 'dist/web/bundle.js');
+    fs.writeFileSync(web, 'original');
+    stamp(root, source.sourceHash);
+    expect(checkBuiltArtifacts(root)).toBeNull();
+    fs.writeFileSync(web, 'overwritten');
+    expect(checkBuiltArtifacts(root)).toMatch(/dist\/web contents changed/);
+    fs.writeFileSync(web, 'original');
+    fs.writeFileSync(path.join(root, 'dist/server/server/unexpected.js'), 'added');
+    expect(checkBuiltArtifacts(root)).toMatch(/dist\/server contents changed/);
   });
 });

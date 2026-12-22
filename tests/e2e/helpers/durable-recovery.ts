@@ -79,7 +79,7 @@ export async function expectTalkAndNearbyRecoveryAfterLostReceipt(core: CoreRequ
   });
   const input: TalkDeliveryInput = {
     talkId: 'receipt-test-talk',
-    talk: { id: 'receipt-test-talk', title: 'Synthetic', type: 'survey', questions: [] } as unknown as Talk,
+    talk: { id: 'receipt-test-talk', title: 'Synthetic', type: 'survey', questions: [], createdAt: new Date('2026-12-01T12:00:00Z') } as unknown as Talk,
     receivers: [{ userId: 'synthetic-peer', stageName: 'Synthetic' }],
   };
   await expect(talk.deliver(input)).rejects.toThrow('injected lost receipt');
