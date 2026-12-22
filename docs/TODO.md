@@ -1,6 +1,6 @@
 # IinPublic TODO
 
-Last reviewed 2026-12-21. Historical status and evidence retain their original dates.
+Last reviewed 2026-12-22. Historical status and evidence retain their original dates.
 
 This is the maintenance, bug-fix and architecture list. The other two current lists are
 [owner actions](OWNER-TODO.md) and [new and deferred features](FEATURE-TODO.md). Completed
@@ -39,43 +39,34 @@ before physical-device work. When work is completed, move its outcome and verifi
   physical walking, transit and unplugged battery measurements. OPEN-103 and deferred
   platform/infrastructure work remain separately tracked.
 
-## Current status (2026-12-16)
+## Current status (2026-12-22)
 
-**Play production access was granted on 2026-12-16.** The Production release (1.0.378) is saved as a
-draft for 12 countries and not sent; the location permissions declaration is saved but not sent.
-Two owner-requested improvements go in before the release candidate: starter Talks replace the demo
-bots (`a4ec5e6d`, done) and the statistics convenience pass (2026-12-16, done: 📊 count on a row
-opens its results; Talks ⋯ → 📊 Statistics). The next build is a clean web + Android candidate with a
-new version number. The checks below still apply to that candidate.
+| Where | Status |
+|---|---|
+| Google Play, Production | 1.0.381 live since 2026-12-19 in 12 countries, about 10 installs; **1.0.388 sent for review 2026-12-22**. Managed publishing is off, so it goes live once approved |
+| Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
+| Closed testing (Alpha) / Internal testing | 1.0.378 / 1.0.380. The Alpha update to 1.0.388 is saved, not sent: sending it restarts the Production review |
+| iinpublic.com | Runs 1.0.388 (`dacc67c2`, tag `v1.0.388`); offers no Android download yet |
+| Release gate for 1.0.388 | `test:all` 17m10s and the five-phone sweep, zero failures |
 
-- **Live and development versions.** The [live downloads API](https://iinpublic.com/api/downloads)
-  reports 1.0.286; Play Alpha has 1.0.378 since Dec 14. `origin/dev` matches `release-v1`
-  (`32974e1c`). `dev.codex` includes `origin/dev.claude` through `3f1622ed`.
-  Development reports 1.0.374 (1000374).
-- **Play testing.** 12 testers for 14 days passed on Dec 14; production access was applied for on
-  Dec 15 and granted on Dec 16. 1.0.378 is live on Alpha (approved Dec 14). See the
-  [owner checklist](OWNER-TODO.md#current-actions) for the remaining Console steps.
-- **Android background services (D10).** The Android node runs the peer host, Nearby, automatic
-  Broadcast On, unattended Talk answers, DM links, shared-file serving, Helia and mailbox
-  posts. The GUI is its client. [Broadcast On checks](completed.md#android-node-broadcast-on). The phone
-  node is Node 24.23.0 since 1.0.317 (16 KB pages). Answer → open chat on two phones is 5.8 s
-  (1.0.333, was 16.5 s).
-- **[Android and browser architecture](architecture/android-vs-web.md).** Both hosts now share
-  device core setup. [Local recovery checks](completed.md#device-core-hosts) cover browser
-  tabs and Node restarts. Verify the packaged app with its OS keystore and service lifecycle.
-- **Architecture follow-on complete:** device core (OPEN-91), device graph (OPEN-106), signed event
-  chain, trimming and the four tabs from the log (OPEN-108..110) remain closed. OPEN-104 is complete.
-- **User features.** Starter tags passed 6/6 on four phones (1.0.338). Recent activity
-  (OPEN-123), confirmed one-time location messages and optional local daily tracks have working
-  slices. The map depends on fixes supplied by the GUI. Screen-off recording remains unverified.
-- **Earlier Dec 12 checks before the merge.** TypeScript, lint, web and server builds and
-  production protocol verification passed. Jest passed 4,258 unit tests with 12 skipped and
-  exited cleanly. Webpack flagged bundle sizes. [Map checks](completed.md#track-privacy),
-  [messaging and browser checks](completed.md#browser-shutdown) and both Firefox pairings passed.
-  The Dec 4 full run used a dirty tree. The Dec 6 phone-path run passed 35 cases.
-- **Maintenance priorities.** Measure idle cost under OPEN-124 after closing the unbounded
-  heap growth in OPEN-125. Continue D10 phone delivery, storage and reopen checks and
-  OPEN-121 performance work.
+## Priorities (2026-12-22)
+
+Owner-only steps are detailed in the [owner checklist](OWNER-TODO.md#current-actions).
+
+1. **Security.** Revoke the old Telegram bot token (owner). Finish the TechSupport key replacement:
+   1.0.386 and later trust the new key; the next release activates it and retires both old keys,
+   after 1.0.388 has been live for a few days and Alpha is updated
+   ([runbook](security/techsupport-key-custody-and-rotation.md)).
+2. **After 1.0.388 is approved.** Send the Alpha update, offer the Android download on the website
+   (OPEN-115), and pause or keep Internal testing.
+3. **Unattended Android services (D10).** Active engineering work: durable retries, alerts and
+   recovery after a restart.
+4. **Browser memory.** Confirm with a long idle run that the listener fix (`075ae8d7`) holds. Slow
+   storage replies and repeated mesh reconnects, about every 10 s, were still open on 2026-12-19.
+5. **Runtime cost and mobile data.** OPEN-124, OPEN-126 and the owner's battery run (OPEN-76).
+6. **Later.** Field qualification (OPEN-81), location tracks and recent activity (OPEN-127,
+   OPEN-123), sweep time (OPEN-129), zh-TW listing and more countries. iPhone, Windows, macOS and
+   account migration stay deferred.
 
 ## Release plan
 
@@ -94,7 +85,7 @@ and precise locations out of shared logs.
   verify deletion, expiry, replay prevention and map behavior. Check the updated privacy page,
   [Play submission draft](guides/PLAY_STORE_SUBMISSION.md), permissions and Data safety against
   the signed candidate. Complete the [remaining device checks](FEATURE-TODO.md#feature-open-127).
-- [ ] **Recovery and compatibility (D10, OPEN-121).** Exercise a populated 1.0.286 profile and
+- [ ] **Recovery and compatibility (D10, OPEN-121).** Exercise a populated 1.0.381 profile and
   a fresh profile against the candidate. Cover interrupted writes, low storage, restart,
   index rebuild and reconnect. Verify identity, contacts, Talks, answers, blocks and DMs survive,
   with no duplicate sends. Measure cold reopen and storage stalls after 1,300 Talks.
@@ -146,7 +137,7 @@ and precise locations out of shared logs.
    **debug** phone smoke, pushes the branch and tag and deploys the **live website**. Record
    the resulting commit and artifact hashes. Verify web health, downloads and an old-client chat.
 2. **Closed testing.** Upload the matching AAB to Play Alpha with approval. Test clean install
-   and in-place Play 1.0.286 upgrade on the Play-signed build. Verify retained identity and
+   and in-place Play 1.0.381 upgrade on the Play-signed build. Verify retained identity and
    data. Rehearse migration separately for the differently signed legacy website APK. Keep
    the original installation intact until recovery is verified. Follow OPEN-115 for the
    separate website APK publication after qualification and approval.

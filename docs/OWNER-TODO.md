@@ -9,17 +9,29 @@ records; never share private keys, passwords or passphrases in chat.
 
 ## Current actions
 
-### Next website and Android release
+### Now, by priority (updated 2026-12-22)
 
-**Updated 2026-12-16 — production access granted; release candidate being built.** Use the [release plan](TODO.md#release-plan)
-for technical results. The following decisions and checks need the owner or release operator.
+1.0.381 is live on Google Play Production. 1.0.388 is in Google's review and goes live by itself once
+approved, because managed publishing is off. See the [current status](TODO.md#current-status-2026-12-22).
 
-- [x] **Production access.** 12 testers for 14 days passed Dec 14; applied Dec 15; **granted Dec 16.**
-- [ ] **Finish the Play Console steps.** Send the saved location permissions declaration for review.
-  Check the store listing draft (new text and screenshots) and the AI asset declaration. The
-  Production release draft (1.0.378, 12 countries) is saved, not sent: decide whether to promote
-  1.0.378 or the new candidate with starter Talks and statistics
-  ([listing notes](guides/PLAY_PRODUCTION_LISTING.md)).
+- [ ] **Revoke the old Telegram bot token** in @BotFather, if not done already. It is in the public
+  Git history; the bots now read their token from the environment.
+- [ ] **After 1.0.388 is approved, decide three things.**
+  - [ ] Send the saved Closed testing (Alpha) update to 1.0.388. Do this before the key switch:
+    1.0.378 and 1.0.380 do not trust the new TechSupport key.
+  - [ ] Offer the 1.0.388 Android download on the website (OPEN-115 below).
+  - [ ] Pause Internal testing (1.0.380, 0% of installs) or leave it.
+- [ ] **Authorize the TechSupport key switch.** The next release activates the new key and retires both
+  old ones. Wait until 1.0.388 has been live for a few days. Keep the vault passphrase separate from
+  the vault backup.
+- [ ] **Finish the app swaps:** Wickwatch and Tempo Sudoku through 2026-12-23, Nebevî through
+  2026-12-24 ([log](guides/PLAY_CLOSED_TEST_TESTERS.md)).
+- [ ] **Install from Play on the five phones** with the tester account. Uninstall the test build first;
+  do the C10 after the last swap on 2026-12-24.
+- [ ] **Post the launch announcement.** The Show HN draft is ready.
+
+### Before later releases
+
 - [ ] **Review location disclosures before shipping.** Check the privacy page, app settings,
   Play listing, Data safety and permission explanations together. Separate coarse matching,
   a one-time exact message and optional local history. Review the [disk test](completed.md#track-privacy)
@@ -32,8 +44,7 @@ for technical results. The following decisions and checks need the owner or rele
 - [ ] **Authorize each publication step.** Confirm key custody (OPEN-77), rollback readiness
   and the test report first. Name two test phones whose app data may be cleared for release
   smoke. Keep a separate populated device for upgrade checks. The release command deploys the
-  website. Review the Play Alpha upgrade and tester feedback before approving public Android
-  distribution, including the separate website APK step (OPEN-115).
+  website.
 
 ### OPEN-81 G7 — Walk and transit field qualification
 
@@ -97,18 +108,15 @@ for technical results. The following decisions and checks need the owner or rele
   backups are verified, remove those copies through the approved custody process. Report only that
   the ceremony and restoration checks succeeded or which step is blocked.
 
-### OPEN-115 — Website APK at the next release
+### OPEN-115 — Website APK
 
-- [ ] Once the next release's Android App Bundle has been uploaded to Play, open Play Console →
-  **App bundle explorer** → the matching version → **Downloads** → **Signed, universal APK**.
-  Download it to `~/Downloads/<versionCode>.apk` or record its actual path. Verify the version
-  matches the intended release; never uninstall an existing app merely to switch signing keys,
-  because local identity and data can be lost.
-- [ ] Ask the agent to run `npm run release:website-apk -- --dry-run` (or supply the APK path) and
-  check the reported package, version, signing certificate and alignment. After the separately
-  authorized release/upload step, have the release operator publish the verified Play-signed APK
-  with `npm run release:website-apk`. Record the result under OPEN-115. Follow the exact options and
-  signing limitations in the [deployment guide](guides/DEPLOY_PRODUCTION.md).
+**Changed 2026-12-18.** Do not use Play's "Signed, universal APK": Play's Automatic protection makes it
+show "Get this app from Play" when it is installed from a website. The owner chose to offer our own
+signed APK instead, so ignore the release script's closing hint about `release:website-apk`.
+
+- [ ] After the Play release is approved, ask the agent to put `dist/release/<version>/IinPublic-<version>-android.apk`
+  in the server's `public/downloads`, add it to `SHA256SUMS`, and check the public download.
+  A website install and a Play install have different signers and cannot update each other.
 
 ## Decisions — deferred until you choose to revisit them
 
