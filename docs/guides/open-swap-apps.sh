@@ -59,7 +59,7 @@ in.opsetu.preview|Preview App|1214|tt
 app.dancefeed.mobile|Dance Feed|1215|tt
 com.parishportal.app|Parish Portal|1218|tt
 de.equbs.microbe|Microbe Arena|1215|ttfull
-com.assildev.littlecolorworld|Little Color World|1221|tt
+com.assildev.littlecolorworld|Little Color World|1222|tt
 "
 
 if ! adb -s "$SERIAL" get-state >/dev/null 2>&1; then
