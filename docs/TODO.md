@@ -642,6 +642,10 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     Broadcast Off Talks stay on the sender. [Test results](completed.md#android-node-broadcast-on)
     Measure remaining storage stalls and cold reopen on slower phones, and qualify the
     behavior on a signed release build.
+    **2026-12-22 (1.0.389):** an unattended answer that could not be encrypted, or whose node
+    stopped before sending it, is no longer taken as sent; failed Talks are retried (5 s … 2 min);
+    an edited Talk is taken again; catch-up goes past the newest 50 arrivals
+    ([checks](completed.md#unattended-recovery)).
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
     auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must
     not generate that alert. Recognized auto-answered legacy Talks, responses and discarded/blocked
@@ -655,7 +659,11 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     Talks do not count. **2026-12-12:** the Honor retained a question in Node during forced
     Doze but did not post the alarm-driven alert. Android now also opens an authenticated
     loopback wait so Node can wake the watcher when it keeps a question. The new path
-    passed on Honor FRD and PH-1 during forced idle. Verify recovery after a process restart.
+    passed on Honor FRD and PH-1 during forced idle. **2026-12-22 (1.0.389):** the waiting
+    questions survive a node restart with their time, so the phone does not alert twice; opening the
+    app or having nothing left to answer removes the alert ([checks](completed.md#unattended-recovery)).
+    Left: check the alert's removal on a phone, and a question kept while notifications were denied
+    is not announced once they are allowed (it is in the app).
   - [ ] Implement and qualify the service-owned IPFS/Helia lifecycle and attachment availability
     in the background, retaining lazy initialization when no content work or availability needs it.
     Respect encryption, pinning, retraction and best-effort peer availability rules in §25.4.

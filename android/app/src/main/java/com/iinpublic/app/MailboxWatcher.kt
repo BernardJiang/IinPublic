@@ -139,6 +139,11 @@ internal class MailboxWatcher(
             }
         }
 
+        /** The question alert goes: the app is open, or nothing waits for the user any more. */
+        internal fun clearWaitingNotification(context: Context) {
+            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(WAITING_NOTIF_ID)
+        }
+
         /** Envelope ids from a `GET /api/mailbox/<id>` body; malformed input yields none. */
         internal fun parseEnvelopeIds(body: String): List<String> = try {
             val envelopes = JSONObject(body).optJSONArray("envelopes")
@@ -341,6 +346,7 @@ internal class MailboxWatcher(
     }
 
     @Synchronized private fun notifyWaitingQuestion(count: Int, latestAt: Long) {
+        if (count == 0) clearWaitingNotification(context)
         if (MainActivity.isInForeground || !shouldNotifyWaiting(count, latestAt, prefs.getLong(WAITING_NOTIFIED_PREF, 0L))) return
         prefs.edit().putLong(WAITING_NOTIFIED_PREF, latestAt).apply()
         Log.i(TAG, "waiting: $count question(s) need the user")

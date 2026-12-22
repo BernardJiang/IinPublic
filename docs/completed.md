@@ -2,6 +2,28 @@
 
 Last updated 2026-12-22
 
+<a id="unattended-recovery"></a>
+## 2026-12-22 — The Android node recovers unattended work after failures and restarts (1.0.389, D10)
+
+Found by reading the code that runs with no window open; none was reported by a user.
+
+- **Answers lost.** With the author's key unknown (hub not answering), nothing was sent but the Talk was
+  recorded as answered. A node that stopped between its note and the send lost the answer too: the
+  reopened app finished the note without sending. The first is now a failure and retried; the second is
+  sent by the app (sending the same answers twice writes nothing new).
+- **Retries.** A failed Talk waits 5 s, 15 s, 30 s, 1 min, then 2 min. Before, a queued one was tried
+  every 2 s, and one caught up after a restart only every 5 min.
+- **Edited Talks.** An edit keeps the Talk's id, so its new version was skipped as already handled.
+- **Catch-up.** It looked at the newest 50 undecided arrivals every time; it now moves on to older ones.
+- **Alerts.** Waiting questions are kept in the node's storage with their time, so a restart does not
+  alert again. One whose Talk was taken back is dropped. Android removes the alert when the app opens
+  or nothing waits.
+
+Tests: the new unit cases failed before the change (`unattended-talks`, `node-peer-host`,
+`device-graph-incoming-list`). Phone-path 27 restarts the real node with a question waiting; it, 05, 14,
+28, 29 and 30 pass (8 of 8). Jest 4,543 pass, 15 skipped; type check, lint and the Android unit tests
+pass. Not run on a real phone; `test:all` and the Android sweep were not run on this version.
+
 <a id="new-talk-id-source"></a>
 ## 2026-12-22 — A Talk made right after start-up has one id (1.0.387)
 

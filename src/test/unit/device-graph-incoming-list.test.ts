@@ -102,6 +102,8 @@ describe('the incoming list from graph arrivals', () => {
     await d.list.decline(open2, 'carl', 0);
     expect((await d.list.undecided()).map((row) => row.from)).toEqual(['carl']);
     expect(await d.list.undecided(0)).toEqual([]);
+    const [seen] = await d.list.undecided();
+    expect(await d.list.undecided(50, [`${seen!.talkId}|${seen!.from}|${seen!.when}`])).toEqual([]);
   });
 
   it('replays each sender with the version that arrived with their offer', async () => {

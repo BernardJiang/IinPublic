@@ -64,6 +64,9 @@ type ResumeState = {
   nearby?: boolean | undefined;
 };
 
+/** Which questions wait for the user, kept over a node restart: the phone alerts once for each. */
+const WAITING_STORAGE_KEY = 'unattended_waiting';
+
 /** Events kept for a GUI that is not polling (no window, or a frozen WebView). */
 const MAX_QUEUED_EVENTS = 5_000;
 /** How long the node waits for an open window to answer a question about a DM. */
@@ -182,8 +185,10 @@ export class PeerHostService {
   private unattendedRunning = false;
   private unattendedSince = 0;
   private undecidedCheckedAt = 0;
-  /** Talks kept for the user while no window was open (talkId|from → when): the phone says so. */
+  /** Talks kept for the user while no window was open (`UnattendedTalks.keyOf` → when): the phone says so. */
   private readonly waitingForUser = new Map<string, number>();
+  /** Caught-up arrivals (talkId|from|when) already handled: the next look skips them. */
+  private readonly caughtUp = new Set<string>();
   /** Talks set aside because they came for another room (logged once each). */
   private readonly otherRoomTalks = new Set<string>();
   private readonly waitingListeners = new Set<() => void>();
@@ -204,6 +209,7 @@ export class PeerHostService {
     this.nativeForeground = options.nativeForeground;
     this.storage = fileStorage(path.join(options.dataDir, 'peer-host-storage.json'));
     this.resumeFile = path.join(options.dataDir, 'peer-host-resume.json');
+    this.loadWaiting();
     this.catchUp = new BroadcastCatchUp({
       host: () => this.host,
       identity: () => this.identity,
@@ -480,6 +486,47 @@ export class PeerHostService {
     return { count: this.waitingForUser.size, latestAt: Math.max(0, ...this.waitingForUser.values()) };
   }
 
+  /** The questions a node before this one kept (a new identity's start drops another person's). */
+  private loadWaiting(): void {
+    try {
+      const saved = JSON.parse(this.storage.getItem(WAITING_STORAGE_KEY) ?? '[]') as Array<[string, number]>;
+      for (const [key, at] of saved) if (typeof key === 'string' && Number.isFinite(at)) this.waitingForUser.set(key, at);
+    } catch { /* damaged: the next look finds them again */ }
+  }
+
+  private saveWaiting(): void {
+    if (this.waitingForUser.size) this.storage.setItem(WAITING_STORAGE_KEY, JSON.stringify([...this.waitingForUser]));
+    else if (this.storage.getItem(WAITING_STORAGE_KEY) !== null) this.storage.removeItem(WAITING_STORAGE_KEY);
+  }
+
+  private clearWaiting(): void {
+    if (!this.waitingForUser.size) return;
+    this.waitingForUser.clear();
+    this.saveWaiting();
+  }
+
+  /** A question for the user: said once per version of a Talk; an edit replaces the one before it. */
+  private keepWaiting(key: string): void {
+    if (this.waitingForUser.has(key)) return;
+    const at = Math.max(Date.now(), this.waiting().latestAt + 1);
+    const talk = key.slice(0, key.lastIndexOf('|') + 1);
+    for (const old of [...this.waitingForUser.keys()]) if (old.startsWith(talk)) this.waitingForUser.delete(old);
+    this.waitingForUser.set(key, at);
+    this.saveWaiting();
+    for (const listener of this.waitingListeners) listener();
+  }
+
+  /** Questions whose Talk its author took back wait for nobody. */
+  private async dropRetractedWaiting(): Promise<void> {
+    let dropped = false;
+    for (const key of [...this.waitingForUser.keys()]) {
+      const talkId = key.slice(0, key.indexOf('|'));
+      const deletedAt = await this.options.core({ name: 'graph.deletedAt', talkId } as CoreRequest).catch(() => null);
+      if (typeof deletedAt === 'number') dropped = this.waitingForUser.delete(key) || dropped;
+    }
+    if (dropped) this.saveWaiting();
+  }
+
   onWaitingQuestion(listener: () => void): () => void {
     this.waitingListeners.add(listener);
     return () => { this.waitingListeners.delete(listener); };
@@ -491,7 +538,7 @@ export class PeerHostService {
   /** With no window, the Talks still queued for it are taken in here. */
   async takeUnattended(): Promise<void> {
     await this.applyNetworkRule();
-    if (this.attended()) { this.unattendedSince = 0; this.undecidedCheckedAt = 0; this.waitingForUser.clear(); this.otherRoomTalks.clear(); return; }
+    if (this.attended()) { this.unattendedSince = 0; this.undecidedCheckedAt = 0; this.clearWaiting(); this.otherRoomTalks.clear(); this.unattended.dropRetries(); return; }
     if (this.unattendedRunning || !this.host) return;
     this.unattendedRunning = true;
     try {
@@ -499,6 +546,7 @@ export class PeerHostService {
         .filter((item) => item.event.type === 'graph')
         .map((item) => (item.event as Extract<PeerHostEvent, { type: 'graph' }>).event);
       const events: GraphEvent[] = graphEvents.filter((event) => event.type === 'talk');
+      const arrivalKeys = new Map<GraphEvent, string>();
       // Answers to my Talks no window got are taken as they arrive (`takeAnswer`); here one whose
       // take failed, or that a window got and then died with. They stay queued for the window.
       for (const event of graphEvents) {
@@ -515,8 +563,13 @@ export class PeerHostService {
       // that lost its queue), looked up when the node goes unattended and every few minutes after.
       if (nowMs - this.undecidedCheckedAt >= UNDECIDED_RECHECK_MS) {
         this.undecidedCheckedAt = nowMs;
-        events.push(...await this.undecidedArrivals());
+        await this.dropRetractedWaiting();
+        for (const { key, event } of await this.undecidedArrivals([...this.caughtUp])) {
+          events.push(event);
+          arrivalKeys.set(event, key);
+        }
       }
+      events.push(...this.unattended.dueRetries());
       for (const event of events) {
         if (this.attended()) break;
         // A queued offer can outlive its room. Leave it undecided so the visible app
@@ -535,13 +588,9 @@ export class PeerHostService {
         const outcome = await this.unattended.handle(event);
         if (outcome !== 'skipped') this.log(`[unattended] ${outcome}: ${(event as { talkId?: string }).talkId ?? ''}`);
         // Kept = the chatbot could not answer (or is off): a question that needs the user.
-        if (outcome === 'kept' && event.type === 'talk') {
-          const key = `${event.talkId}|${event.from}`;
-          if (!this.waitingForUser.has(key)) {
-            this.waitingForUser.set(key, Math.max(Date.now(), this.waiting().latestAt + 1));
-            for (const listener of this.waitingListeners) listener();
-          }
-        }
+        if (outcome === 'kept' && event.type === 'talk') this.keepWaiting(this.unattended.keyOf(event));
+        const arrivalKey = arrivalKeys.get(event);
+        if (arrivalKey && this.unattended.handled(event)) this.caughtUp.add(arrivalKey);
       }
     } finally {
       this.unattendedRunning = false;
@@ -549,12 +598,15 @@ export class PeerHostService {
   }
 
   /** Arrivals neither accepted nor declined, as the graph events they came as (newest first). */
-  private async undecidedArrivals(): Promise<GraphEvent[]> {
-    const rows = await (this.options.core({ name: 'graph.undecided' }) as Promise<CoreResponse<{ name: 'graph.undecided' }>>)
+  private async undecidedArrivals(exclude: string[] = []): Promise<Array<{ key: string; event: GraphEvent }>> {
+    const rows = await (this.options.core({ name: 'graph.undecided', ...(exclude.length ? { exclude } : {}) }) as Promise<CoreResponse<{ name: 'graph.undecided' }>>)
       .catch(() => []);
     return (rows ?? []).map((row) => ({
-      type: 'talk', talkId: row.talkId, from: row.from, talk: row.talk,
-      context: { authorName: String(row.talk.authorName || row.from), ...row.context },
+      key: `${row.talkId}|${row.from}|${row.when}`,
+      event: {
+        type: 'talk', talkId: row.talkId, from: row.from, talk: row.talk,
+        context: { authorName: String(row.talk.authorName || row.from), ...row.context },
+      },
     }));
   }
 
@@ -627,6 +679,8 @@ export class PeerHostService {
       this.host = this.createHost();
       this.host.setProtocolManifestController(this.controller);
       this.unattended.reset();
+      this.caughtUp.clear();
+      if (this.readResume()?.pub !== identity.pair.pub) this.clearWaiting(); // another person's questions
       this.matches.reset();
       this.shares = null;
       // A contact's pinned key, as the window keeps it, checked on every link's handshake.
@@ -638,7 +692,7 @@ export class PeerHostService {
     if (!same) {
       // A window joining a new host gets the arrivals nobody decided on (the queue they were in
       // went with a node restart); it treats them as it does any arriving Talk.
-      for (const event of await this.undecidedArrivals()) this.push({ type: 'graph', event });
+      for (const { event } of await this.undecidedArrivals()) this.push({ type: 'graph', event });
     }
     return this.state();
   }

@@ -24,7 +24,7 @@ const talk = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-async function setup(options: { policy?: Partial<UnattendedPolicy>; chatbot?: unknown; blocked?: boolean; commitFails?: boolean } = {}) {
+async function setup(options: { epubs?: string[]; now?: () => number; policy?: Partial<UnattendedPolicy>; chatbot?: unknown; blocked?: boolean; commitFails?: boolean } = {}) {
   const me = await (SEA as any).pair();
   const author = await (SEA as any).pair();
   const requests: Array<Record<string, any>> = [];
@@ -47,10 +47,12 @@ async function setup(options: { policy?: Partial<UnattendedPolicy>; chatbot?: un
       encrypt: (data, secret) => (SEA as any).encrypt(data, secret),
       decrypt: (data, secret) => (SEA as any).decrypt(data, secret),
     },
-    peerEpub: async (_userId, hint) => hint || author.epub,
+    // `epubs`: what each lookup finds in turn ('' = the hub did not answer).
+    peerEpub: async (_userId, hint) => hint || (options.epubs?.length ? options.epubs.shift()! : author.epub),
     blocked: async () => options.blocked === true,
     emit: (event) => answered.push(event),
     log: () => undefined,
+    ...(options.now ? { now: options.now } : {}),
   });
   return { unattended, requests, answered };
 }
@@ -88,6 +90,39 @@ describe('UnattendedTalks: the node answers with no window open', () => {
     expect(requests.some((r) => r.name === 'graph.answer')).toBe(false);
     expect(requests.filter((r) => r.name === 'collection.remove').map((r) => r.keys)).toEqual([['t1|alice']]);
     expect(answered).toEqual([]);
+  });
+
+  it('does not count an answer it could not encrypt as sent: it tries again later (D10)', async () => {
+    let clock = 1_000_000;
+    const { unattended, requests, answered } = await setup({ epubs: ['', ''], now: () => clock });
+    const event = arrival(talk());
+    expect(await unattended.handle(event)).toBe('skipped');
+    expect(answered).toEqual([]);
+    expect(requests.some((r) => r.name === 'graph.answer')).toBe(false);
+    expect(requests.filter((r) => r.name === 'collection.remove').map((r) => r.keys)).toEqual([['t1|alice']]);
+    // The check that runs every 2 s does not hammer the hub; the retry is due after a delay.
+    const before = requests.length;
+    expect(await unattended.handle(event)).toBe('skipped');
+    expect(requests).toHaveLength(before);
+    expect(unattended.dueRetries()).toEqual([]);
+    clock += 5_000;
+    expect(unattended.dueRetries()).toEqual([event]);
+    expect(await unattended.handle(event)).toBe('skipped'); // the second lookup fails too: a longer delay
+    clock += 5_000;
+    expect(unattended.dueRetries()).toEqual([]);
+    clock += 10_000;
+    expect(await unattended.handle(unattended.dueRetries()[0]!)).toBe('answered');
+    expect(requests.filter((r) => r.name === 'graph.answer')).toHaveLength(1);
+    expect(unattended.dueRetries()).toEqual([]);
+  });
+
+  it('takes an edited Talk again, though its id and sender are the same (D10)', async () => {
+    const { unattended, requests } = await setup();
+    expect(await unattended.handle(arrival(talk()))).toBe('answered');
+    const edited = talk({ title: 'Coffee tomorrow?' });
+    expect(await unattended.handle(arrival(edited))).toBe('answered');
+    expect(await unattended.handle(arrival(edited))).toBe('skipped');
+    expect(requests.filter((r) => r.name === 'graph.answer')).toHaveLength(2);
   });
 
   it('declines a Talk the intake policy refuses, as the window does', async () => {
@@ -153,6 +188,14 @@ describe('the window finishes what the node answered', () => {
     await settle();
     expect(w.submitted.sort()).toEqual(['t1:true', 't2:true']);
     expect(w.recorded.sort()).toEqual(['t1', 't2']);
+    expect(w.stored).toEqual({});
+  });
+
+  it('sends the answer of a note with no outcome: the node stopped before it was sure (D10)', async () => {
+    const { outcome: _outcome, ...unsure } = note('t1');
+    const w = window({ 't1|alice': unsure });
+    await settle();
+    expect(w.submitted).toEqual(['t1:false']);
     expect(w.stored).toEqual({});
   });
 

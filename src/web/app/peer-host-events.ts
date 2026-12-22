@@ -183,7 +183,10 @@ export function unattendedAnswerFinisher(deps: UnattendedFinisherDeps): (event: 
       deps.chatbot.markHandled(event.talkId, event.authorId, event.talkData);
       const result = await deps.submitter.submit({
         talkId: event.talkId, talkData: event.talkData, answers: event.answers, isChatbotResponse: true,
-        authorId: event.authorId, authorName: event.authorName, isAutoResponse: true, skipSend: true,
+        authorId: event.authorId, authorName: event.authorName, isAutoResponse: true,
+        // No outcome: the node stopped before it knew, maybe before sending. Sending again is safe
+        // (the graph does not write the same answers twice); not sending could lose the answer.
+        skipSend: event.outcome !== undefined,
       });
       // A note kept before the send has no outcome yet (the node stopped right after): the commit says.
       const outcome = event.outcome ?? (result === 'match' || result === 'mismatch' ? result : undefined);

@@ -538,6 +538,8 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         isInForeground = true
         NodeForegroundService.updatePeerForeground(true)
+        // Opened from the launcher too, not only by tapping the alert (which removes itself).
+        MailboxWatcher.clearWaitingNotification(this)
         if (awaitingLocationFromSettings && hasLocationPermission()) {
             awaitingLocationFromSettings = false
             notifyPageLocationGranted()

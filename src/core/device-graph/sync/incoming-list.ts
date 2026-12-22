@@ -73,9 +73,11 @@ export function createIncomingList(options: { store: NodeStore; graph: DeviceGra
      * Arrivals the app has not decided on (neither accepted onto the list nor declined), newest
      * first: what arrived while no one handled it, e.g. the node restarted before it did. The node
      * takes these in when no window is open (owner direction 2026-12-06, step 3 catch-up).
+     * `exclude`: arrivals (`talkId|from|when`) the caller has handled, so older ones get a turn.
      */
-    async undecided(limit = 50): Promise<UndecidedTalkArrival[]> {
+    async undecided(limit = 50, exclude: string[] = []): Promise<UndecidedTalkArrival[]> {
       if (limit <= 0) return [];
+      const skip = new Set(exclude);
       const perTalk = await Promise.all((await graph.arrivals.incoming()).map(async (talkId) => {
         const [shown, declined, deleted, latest] = await Promise.all([
           store.get(shownSoul(talkId)), store.get(declinedSoul(talkId)),
@@ -86,6 +88,7 @@ export function createIncomingList(options: { store: NodeStore; graph: DeviceGra
           const when = Number(arrival.when) || 0;
           const version = linkSoul(arrival.re);
           if (!version?.startsWith(souls.event('')) || parseShown(shown?.[from]) || Number(declined?.[from]) >= when) return [];
+          if (skip.has(`${talkId}|${from}|${when}`)) return [];
           return [{ talkId, from, when, versionId: version.slice(souls.event('').length), rawContext: arrival.offerContext }];
         });
       }));

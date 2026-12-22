@@ -261,6 +261,61 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     }
   });
 
+  it('keeps which questions wait for the user across a restart, so the phone alerts once (D10)', async () => {
+    const dataDir = path.join(DATA, 'waiting-restart');
+    const row = (talkId: string, title: string, when: number) => ({ talkId, from: 'bob', when, talk: { title, questions: [{ id: 'q', text: title }] } });
+    let rows = [row('t1', 'One', 1)];
+    const deleted = new Set<string>();
+    const asked: Array<string[] | undefined> = [];
+    const open = () => {
+      const service = new PeerHostService({
+        core: async (request) => {
+          if (request.name === 'graph.undecided') {
+            asked.push(request.exclude);
+            return rows.filter((r) => !request.exclude?.includes(`${r.talkId}|${r.from}|${r.when}`));
+          }
+          if (request.name === 'graph.deletedAt') return deleted.has(request.talkId) ? 5 : null;
+          return undefined;
+        },
+        gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1', dataDir, nativeForeground: false, log: () => undefined,
+      });
+      const inner = service as any;
+      inner.host = { mesh: { getDiagnostics: () => ({ roomId: 'nearby-v3' }), setGraphOwed: jest.fn() }, stop: jest.fn() };
+      inner.identity = { userId: 'alice', stageName: 'Alice', pair: {} };
+      inner.settings = { unattended: { chatbotEnabled: false, intakeFilters: { allowedLanguages: ['en'], allowedTalkTypes: ['flow'] }, knownContactIds: [], travelerIds: [], ageVerified: false, locationConsent: false } };
+      jest.spyOn(inner.unattended.ports, 'blocked').mockResolvedValue(false);
+      jest.spyOn(inner.unattended, 'take').mockResolvedValue('kept');
+      const check = async () => { inner.undecidedCheckedAt = 0; await service.takeUnattended(); };
+      return { service, inner, check };
+    };
+    const first = open();
+    await first.check();
+    const before = first.service.waiting();
+    expect(before.count).toBe(1);
+    // What was looked at is not read again, so older arrivals get their turn.
+    await first.check();
+    expect(asked.at(-1)).toEqual(['t1|bob|1']);
+    await new Promise((resolve) => setTimeout(resolve, 350)); // the storage file is written behind
+    clearInterval(first.inner.unattendedTimer);
+
+    const second = open();
+    expect(second.service.waiting()).toEqual(before); // at once, before anything is looked up
+    await second.check();
+    expect(second.service.waiting()).toEqual(before); // the same question: no newer time, no second alert
+
+    rows = [row('t1', 'One, edited', 2)];
+    await second.check();
+    const edited = second.service.waiting();
+    expect(edited.count).toBe(1);
+    expect(edited.latestAt).toBeGreaterThan(before.latestAt); // a new version is a new question
+
+    deleted.add('t1');
+    rows = [];
+    await second.check();
+    expect(second.service.waiting()).toEqual({ count: 0, latestAt: 0 }); // its author took it back
+    second.service.retire();
+  });
+
   it('carries a graph message between two node-owned devices, and tells each GUI', async () => {
     const signal = memoryPubSub();
     const pairs = new Map<string, SeaPair>();

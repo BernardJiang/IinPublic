@@ -15,8 +15,10 @@
 import type { GraphEvent } from '../core/device-graph/sync/graph-host';
 import { encryptPairResponse, type SeaPort } from '../core/pair-response-crypto';
 import type { CoreRequest } from '../core/protocol';
+import { ANSWER_RETRY_DELAYS_MS } from '../core/answer-outbox';
 import { ResponseSubmitEffects } from '../core/response-submit-effects';
 import { backgroundTalkPassesPolicy, type BackgroundTalkAgentConfig } from '../shared/background-talk-agent';
+import { portableSha256Hex } from '../shared/portable-sha256';
 import { filterTalkForRecipient } from '../shared/tag-identity';
 import type { P2PMeshTalkBodyPayload } from '../shared/p2p-mesh-protocol';
 import type { TalkIntakeFilters } from '../shared/types';
@@ -59,14 +61,21 @@ export type UnattendedTalksPorts = {
   blocked: (authorId: string) => Promise<boolean>;
   emit: (event: UnattendedAnswered) => void;
   log?: (message: string) => void;
+  now?: () => number;
 };
 
 type TalkEvent = Extract<GraphEvent, { type: 'talk' }>;
 
 export class UnattendedTalks {
   private readonly submitter: ResponseSubmitEffects;
-  /** talkId|author handled here once (a queued event is looked at again on every check). */
+  /** Talk versions handled here once (a queued event is looked at again on every check). */
   private readonly seen = new Set<string>();
+  /** Talks whose handling failed (no key for their author yet, storage not answering), by version. */
+  private readonly retries = new Map<string, { event: GraphEvent; attempts: number; dueAt: number }>();
+  /** `keyOf` per event object: the same queued event is asked about every 2 s. */
+  private readonly keys = new WeakMap<GraphEvent, string>();
+  /** Why the answer being submitted did not go out, when it can still go out later. */
+  private unsent: unknown;
   readonly stats = { answered: 0, declined: 0, kept: 0, answeredBefore: 0 };
 
   constructor(private readonly ports: UnattendedTalksPorts) {
@@ -110,6 +119,8 @@ export class UnattendedTalks {
       setMemberMatched: noop,
       recordMatchLedger: noop,
       onEvent: (event) => {
+        // Nothing was committed or queued for sending: this answer must not count as given.
+        if (event.type === 'encryption-failed') this.unsent = event.error ?? new Error('could not encrypt');
         if (event.type === 'not-sent' || event.type === 'delivery-failed' || event.type === 'encryption-failed') {
           this.log(`[unattended] answer ${event.type} to ${String((event as { authorId?: string }).authorId || '').slice(0, 8)}`);
         }
@@ -118,22 +129,52 @@ export class UnattendedTalks {
   }
 
   /** Forget what was handled (a new identity). */
-  reset(): void { this.seen.clear(); }
+  reset(): void { this.seen.clear(); this.retries.clear(); }
+
+  /** A window is back: what failed here is its to decide. */
+  dropRetries(): void { this.retries.clear(); }
+
+  /** Failed Talks whose next try is due (one caught up from the graph is in no queue). */
+  dueRetries(): GraphEvent[] {
+    return [...this.retries.values()].filter((retry) => retry.dueAt <= this.now()).map((retry) => retry.event);
+  }
+
+  /** This version of the Talk was handled (an edit keeps its Talk's id, and is new work). */
+  handled(event: GraphEvent): boolean { return event.type === 'talk' && this.seen.has(this.keyOf(event)); }
+
+  /** talkId|author|what it asks: an edited Talk keeps the first two. */
+  keyOf(event: TalkEvent): string {
+    let key = this.keys.get(event);
+    if (key === undefined) {
+      const { title, questions } = (event.talk ?? {}) as Record<string, unknown>;
+      key = `${event.talkId}|${event.from}|${portableSha256Hex(JSON.stringify([title, questions]) ?? '').slice(0, 16)}`;
+      this.keys.set(event, key);
+    }
+    return key;
+  }
+
+  private now(): number { return (this.ports.now ?? Date.now)(); }
 
   async handle(event: GraphEvent): Promise<UnattendedOutcome> {
     if (event.type !== 'talk' || !event.talk) return 'skipped';
     const me = this.ports.identity();
     const policy = this.ports.policy();
     if (!me || !policy || event.from === me.userId) return 'skipped';
-    const key = `${event.talkId}|${event.from}`;
-    if (this.seen.has(key)) return 'skipped';
+    const key = this.keyOf(event);
+    const failed = this.retries.get(key);
+    if (this.seen.has(key) || (failed && failed.dueAt > this.now())) return 'skipped';
     this.seen.add(key);
     try {
-      return await this.take(event as TalkEvent, me, policy);
+      const outcome = await this.take(event as TalkEvent, me, policy);
+      this.retries.delete(key);
+      return outcome;
     } catch (error) {
-      // Left for the window (or the next start), not lost: the Talk is in the incoming list.
+      // Tried again later (5 s … 2 min), here or by a window that opens first.
       this.seen.delete(key);
-      this.log(`[unattended] ${event.talkId} from ${event.from.slice(0, 8)} failed: ${String(error)}`);
+      const attempts = (failed?.attempts ?? 0) + 1;
+      const delayMs = ANSWER_RETRY_DELAYS_MS[Math.min(attempts, ANSWER_RETRY_DELAYS_MS.length) - 1]!;
+      this.retries.set(key, { event, attempts, dueAt: this.now() + delayMs });
+      this.log(`[unattended] ${event.talkId} from ${event.from.slice(0, 8)} failed, again in ${delayMs / 1000} s: ${String(error)}`);
       return 'skipped';
     }
   }
@@ -184,10 +225,12 @@ export class UnattendedTalks {
     const note = { type: 'unattended-answered' as const, talkId: event.talkId, authorId: event.from, authorName, talkData, answers };
     await keep(note);
     let result: Awaited<ReturnType<ResponseSubmitEffects['submit']>>;
+    this.unsent = undefined;
     try {
       result = await this.submitter.submit({
         talkId: event.talkId, talkData, answers, isChatbotResponse: true, authorId: event.from, authorName, isAutoResponse: true,
       });
+      if (this.unsent !== undefined) throw this.unsent;
     } catch (error) {
       await this.forget(key);
       throw error;

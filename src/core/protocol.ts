@@ -117,7 +117,7 @@ export type CoreRequest =
   /** The incoming list, built from graph arrivals. */
   | { name: 'graph.incoming' }
   /** Arrivals neither accepted onto the incoming list nor declined, newest first. */
-  | { name: 'graph.undecided'; limit?: number }
+  | { name: 'graph.undecided'; limit?: number; exclude?: string[] }
   /** A Talk's body from the graph: mine (by the app's id) or one I received. */
   | { name: 'graph.talkBody'; talkId: string }
   /** A new Talk id from the graph (an event id of this device), for a Talk about to be saved. */

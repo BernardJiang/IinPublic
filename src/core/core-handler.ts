@@ -546,7 +546,7 @@ export function createCoreHandler(store: GraphStore, options: {
       case 'graph.incoming':
         return incoming ? incoming.rows() : [];
       case 'graph.undecided':
-        return incoming ? incoming.undecided(request.limit) : [];
+        return incoming ? incoming.undecided(request.limit, request.exclude) : [];
       case 'graph.talkBody': {
         if (!graph.graph) return null;
         let own = graph.ownTalks ? await graph.ownTalks.graphTalkId(request.talkId) : undefined;

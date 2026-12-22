@@ -5,7 +5,7 @@
  * closing the page leaves the node running.
  */
 import * as fs from 'node:fs';
-import { test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { unattendedAnswerJourney } from '../journeys/unattended-answer-journey';
 import type { TestActor } from '../helpers/test-actor';
 import { closeUsers, openUser, resetPhonePath, specDataDir, startPhoneNode, type JourneyUser, type SpecPhoneNode } from './phone-path-helpers';
@@ -60,11 +60,21 @@ test.describe('The node answers with no window open', () => {
     phone = await startPhoneNode(PHONE_PATH_SPEC_PORTS.unattendedRestartPhone, PHONE_PATH_PORTS.hub, dataDir);
     alice = await openUser(browser, 'Alice', 'phoneA', { baseUrl: phone.url });
     bob = await openUser(browser, 'Bob', 'phoneB');
+    const questions = async (): Promise<{ count: number; latestAt: number }> => {
+      const response = await fetch(`${phone!.url}/api/peer/waiting`).catch(() => null);
+      return response?.ok ? await response.json() as { count: number; latestAt: number } : { count: 0, latestAt: 0 };
+    };
     const { timings } = await unattendedAnswerJourney(actor(alice), actor(bob), {
       close: async () => { await alice!.page.close(); },
+      waiting: async () => (await questions()).count,
       reopen: async () => {
+        // The phone alerts when `latestAt` is newer than its last alert: a restarted node must say
+        // the same question waits, at the same time, or the phone alerts for it again (D10).
+        const before = await questions();
+        expect(before.count).toBe(1);
         await phone!.stop();
         phone = await startPhoneNode(PHONE_PATH_SPEC_PORTS.unattendedRestartPhone, PHONE_PATH_PORTS.hub, dataDir);
+        expect(await questions()).toEqual(before);
         const reopened = await openUser(browser, 'Alice', 'phoneA', { context: alice!.context, baseUrl: phone.url });
         alice = { ...alice!, page: reopened.page };
         return reopened.page;
