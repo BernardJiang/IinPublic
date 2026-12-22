@@ -88,6 +88,16 @@ async function locationGranted(serial: string): Promise<boolean> {
   return /android\.permission\.ACCESS_(FINE|COARSE)_LOCATION: granted=true/.test(dump);
 }
 
+/**
+ * The app's settings page is open. Asked of the activity manager too: the C10 made it the current
+ * activity 0.25 s after the refusal but took over 1.5 s to draw it, and only then has it focus.
+ */
+async function appSettingsOpen(serial: string): Promise<boolean> {
+  if (APP_SETTINGS.test(await focusedWindow(serial))) return true;
+  const activities = await adb(serial, 'shell', 'dumpsys', 'activity', 'activities').catch(() => '');
+  return activities.split('\n').some((line) => /^\s*m?(Top)?ResumedActivity\s*[:=]/i.test(line) && APP_SETTINGS.test(line));
+}
+
 async function openLocationSettings(user: AndroidUser): Promise<void> {
   if (await user.window.locator('[data-testid="walkthrough-modal"]').isVisible().catch(() => false)) {
     await user.window.locator('[data-testid="walkthrough-close-btn"]').click();
@@ -95,7 +105,7 @@ async function openLocationSettings(user: AndroidUser): Promise<void> {
   const picker = user.window.locator('#encounter-location-modal');
   if (await picker.isVisible().catch(() => false)) {
     await user.window.keyboard.press('Escape').catch(() => undefined);
-    await picker.locator('button').filter({ hasText: /cancel|close|later/i }).first().click().catch(() => undefined);
+    await picker.locator('#encounter-location-cancel').click().catch(() => undefined);
   }
   await user.window.locator('.nav-btn[data-view="settings"]').click();
   await afterNav();
@@ -206,7 +216,7 @@ for (const serial of SERIALS) {
         await expect.poll(() => focusedWindow(serial), { timeout: 10_000 }).not.toMatch(PERMISSION_DIALOG);
         // After a refusal that ends the dialogs, the app opens its settings page by itself.
         await user.window.waitForTimeout(1_500);
-        if (APP_SETTINGS.test(await focusedWindow(serial))) reachedSettings = true;
+        if (await appSettingsOpen(serial)) reachedSettings = true;
       }
       expect(reachedSettings, 'never reached the app settings page').toBe(true);
       expect(await locationGranted(serial)).toBe(false);
