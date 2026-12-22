@@ -84,7 +84,7 @@ test('stale Wi-Fi Direct cleanup waits for the group to close and restores the L
     if (command === 'svc wifi enable') enabled = true;
     return { stdout: command === 'dumpsys wifip2p' ? `groupFormed: ${enabled}` : 'inet 192.0.2.1/24' };
   }), true);
-  assert.deepEqual(calls, ['dumpsys wifip2p', 'svc wifi disable', 'dumpsys wifip2p', 'svc wifi enable', 'ip -4 addr show wlan0']);
+  assert.deepEqual(calls, ['dumpsys wifip2p', 'input keyevent KEYCODE_WAKEUP', 'svc wifi disable', 'dumpsys wifip2p', 'svc wifi enable', 'ip -4 addr show wlan0']);
 });
 
 test('LAN preflight leaves a connected phone alone', async () => {
@@ -107,7 +107,7 @@ test('LAN preflight recovers Wi-Fi disabled by an interrupted cellular test', as
     if (command === 'svc wifi enable') enabled = true;
     return { stdout: command === 'settings get global wifi_on' ? '0' : enabled ? 'inet 192.0.2.1/24' : '' };
   }), true);
-  assert.deepEqual(calls, ['ip -4 addr show wlan0', 'settings get global wifi_on', 'svc wifi enable', 'ip -4 addr show wlan0']);
+  assert.deepEqual(calls, ['ip -4 addr show wlan0', 'input keyevent KEYCODE_WAKEUP', 'settings get global wifi_on', 'svc wifi enable', 'ip -4 addr show wlan0']);
 });
 
 test('LAN preflight restarts an enabled but disconnected radio once', async () => {
@@ -120,5 +120,5 @@ test('LAN preflight restarts an enabled but disconnected radio once', async () =
     if (command === 'svc wifi enable') recovered = true;
     return { stdout: command === 'settings get global wifi_on' ? '1' : recovered ? 'inet 192.0.2.1/24' : '' };
   }), true);
-  assert.deepEqual(calls, ['ip -4 addr show wlan0', 'settings get global wifi_on', 'svc wifi disable', 'svc wifi enable', 'ip -4 addr show wlan0']);
+  assert.deepEqual(calls, ['ip -4 addr show wlan0', 'input keyevent KEYCODE_WAKEUP', 'settings get global wifi_on', 'svc wifi disable', 'svc wifi enable', 'ip -4 addr show wlan0']);
 });

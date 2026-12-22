@@ -184,6 +184,8 @@ export class PeerHostService {
   private undecidedCheckedAt = 0;
   /** Talks kept for the user while no window was open (talkId|from → when): the phone says so. */
   private readonly waitingForUser = new Map<string, number>();
+  /** Talks set aside because they came for another room (logged once each). */
+  private readonly otherRoomTalks = new Set<string>();
   private readonly waitingListeners = new Set<() => void>();
   private readonly epoch = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -489,7 +491,7 @@ export class PeerHostService {
   /** With no window, the Talks still queued for it are taken in here. */
   async takeUnattended(): Promise<void> {
     await this.applyNetworkRule();
-    if (this.attended()) { this.unattendedSince = 0; this.undecidedCheckedAt = 0; this.waitingForUser.clear(); return; }
+    if (this.attended()) { this.unattendedSince = 0; this.undecidedCheckedAt = 0; this.waitingForUser.clear(); this.otherRoomTalks.clear(); return; }
     if (this.unattendedRunning || !this.host) return;
     this.unattendedRunning = true;
     try {
@@ -520,7 +522,16 @@ export class PeerHostService {
         // A queued offer can outlive its room. Leave it undecided so the visible app
         // can apply the room policy when it returns.
         const roomId = event.type === 'talk' ? event.context?.roomId : undefined;
-        if (typeof roomId === 'string' && roomId && roomId !== this.host?.mesh.getDiagnostics().roomId) continue;
+        const currentRoomId = this.host?.mesh.getDiagnostics().roomId;
+        if (typeof roomId === 'string' && roomId && roomId !== currentRoomId) {
+          // Said once per Talk: this check runs every 2 s, and no notification follows.
+          const key = `${(event as { talkId?: string }).talkId}|${(event as { from?: string }).from}`;
+          if (!this.otherRoomTalks.has(key)) {
+            this.otherRoomTalks.add(key);
+            this.log(`[unattended] left for the window: ${(event as { talkId?: string }).talkId ?? ''} is for room ${roomId}, this phone is in ${currentRoomId ?? 'none'}`);
+          }
+          continue;
+        }
         const outcome = await this.unattended.handle(event);
         if (outcome !== 'skipped') this.log(`[unattended] ${outcome}: ${(event as { talkId?: string }).talkId ?? ''}`);
         // Kept = the chatbot could not answer (or is off): a question that needs the user.

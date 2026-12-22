@@ -62,6 +62,7 @@ function jestBuild(files, kind, write = true) {
     stdin: { contents: entrySource(files, kind), resolveDir: repoRoot, sourcefile: 'portable-jest-entry.ts', loader: 'ts' },
     outfile: path.join(outputDirectory, webview ? 'portable-jest-webview.js' : 'portable-jest-node.cjs'),
     bundle: true,
+  loader: { '.webp': 'empty' }, // pictures are for the page only
     format: webview ? 'iife' : 'cjs',
     platform: webview ? 'browser' : 'node',
     target: webview ? [WEBVIEW_TARGET] : ['node18'],
@@ -83,6 +84,7 @@ async function contractBundles() {
       entryPoints: [path.join(repoRoot, 'src/test/support/portable-core-webview-entry.ts')],
       outfile: path.join(outputDirectory, 'portable-core-webview.js'),
       bundle: true,
+  loader: { '.webp': 'empty' }, // pictures are for the page only
       format: 'iife',
       platform: 'browser',
       target: ['chrome101'],
@@ -93,6 +95,7 @@ async function contractBundles() {
       entryPoints: [path.join(repoRoot, 'src/test/support/portable-core-node-entry.ts')],
       outfile: path.join(outputDirectory, 'portable-core-node.cjs'),
       bundle: true,
+  loader: { '.webp': 'empty' }, // pictures are for the page only
       format: 'cjs',
       platform: 'node',
       target: ['node18'],

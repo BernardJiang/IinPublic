@@ -126,6 +126,88 @@ test.describe('Nearby and Places list/map views', () => {
     await expect(page!.locator('.nav-btn[data-view="settings"]')).toHaveClass(/active/);
   });
 
+  test('a picture of the world, then of my last view, stands in while the map starts', async () => {
+    const map = page!.locator('[data-testid="chatroom-map"]');
+    const cover = page!.locator('[data-testid="chatroom-map-cover"]');
+    const saved = () => page!.evaluate(() => JSON.parse((window as any).__iinpublic_collection('appData')?.mapView || 'null'));
+    const camera = () => map.evaluate((element) => {
+      const live = (element as any).__iinpublicMap;
+      return live ? { lng: live.getCenter().lng, zoom: live.getZoom() } : null;
+    });
+    await page!.evaluate(() => (window as any).__iinpublic_collection_edit('appData', { remove: ['mapView'] }));
+    await page!.reload();
+    await openList();
+    await page!.locator('[data-testid="chatroom-map-view-btn"]').click();
+    await expect(cover).toHaveAttribute('data-view', 'world');
+    await expect(map).toHaveClass(/maplibregl-map/, { timeout: 20_000 });
+    await expect(cover).toHaveCount(0, { timeout: 20_000 });
+
+    // Every place the map comes to rest is kept (at most one picture in 10 s).
+    await page!.waitForTimeout(10_000);
+    await map.evaluate((element) => (element as any).__iinpublicMap.jumpTo({ center: [-117.16, 32.7], zoom: 6 }));
+    await expect.poll(async () => (await saved())?.zoom, { timeout: 20_000 }).toBeCloseTo(6, 1);
+    expect((await saved()).picture).toMatch(/^data:image\/jpeg;base64,.{200,}/);
+
+    await page!.reload();
+    await openList();
+    await page!.locator('[data-testid="chatroom-map-view-btn"]').click();
+    await expect(cover).toHaveAttribute('data-view', 'saved');
+    await expect.poll(camera, { timeout: 20_000 }).not.toBeNull();
+    await expect(cover).toHaveCount(0, { timeout: 20_000 });
+  });
+
+  test('leaving before the map has started drops it, and coming back starts it again', async () => {
+    const map = page!.locator('[data-testid="chatroom-map"]');
+    const live = () => map.evaluate((element) => Boolean((element as any).__iinpublicMap));
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    // Runs before the file's own style route: the style stays on its way until released.
+    const hold = async (route: any) => { await held; await route.fallback(); };
+    await page!.reload();
+    await openList();
+    await page!.route('https://tiles.openfreemap.org/styles/liberty*', hold);
+    await page!.locator('[data-testid="chatroom-map-view-btn"]').click();
+    await expect.poll(live, { timeout: 20_000 }).toBe(true);
+    await page!.locator('.nav-btn[data-view="settings"]').click();
+    await expect.poll(live).toBe(false);
+    await expect(map.locator('canvas')).toHaveCount(0);
+
+    release();
+    await page!.unroute('https://tiles.openfreemap.org/styles/liberty*', hold);
+    await page!.locator('.nav-btn[data-view="chatrooms"]').click();
+    await expect(map).toHaveClass(/maplibregl-map/, { timeout: 20_000 });
+    await expect(map).not.toHaveClass(/load-failed/);
+    await expect(page!.locator('[data-testid="chatroom-map-cover"]')).toHaveCount(0, { timeout: 20_000 });
+    await expect(map.locator('canvas').first()).toBeVisible();
+  });
+
+  test('a map nobody can see draws nothing, and draws again once it is shown', async () => {
+    await openList();
+    await page!.locator('[data-testid="chatroom-map-view-btn"]').click();
+    const map = page!.locator('[data-testid="chatroom-map"]');
+    await expect(map).toHaveClass(/maplibregl-map/, { timeout: 20_000 });
+    const frames = () => page!.evaluate(() => (window as any).__mapFrames as number);
+    const askForFrame = () => map.evaluate((element) => (element as any).__iinpublicMap.triggerRepaint());
+    await map.evaluate((element) => {
+      (window as any).__mapFrames = 0;
+      (element as any).__iinpublicMap.on('render', () => { (window as any).__mapFrames += 1; });
+    });
+    await expect.poll(async () => { await askForFrame(); return frames(); }, { timeout: 20_000 }).toBeGreaterThan(0);
+
+    await page!.locator('.nav-btn[data-view="settings"]').click();
+    await expect(map).toBeHidden();
+    const hiddenAt = await frames();
+    for (let i = 0; i < 5; i += 1) {
+      await askForFrame();
+      await page!.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    }
+    expect(await frames()).toBe(hiddenAt);
+
+    await page!.locator('.nav-btn[data-view="chatrooms"]').click();
+    await expect(map).toBeVisible();
+    await expect.poll(frames).toBeGreaterThan(hiddenAt);
+  });
+
   test('broadcast event handlers animate the map and core exchange updates change match badges', async () => {
     await openList();
     await page!.locator('[data-testid="chatroom-map-view-btn"]').click();

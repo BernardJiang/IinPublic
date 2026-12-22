@@ -2,6 +2,34 @@
 
 Last updated 2026-12-21
 
+<a id="map-start"></a>
+## 2026-12-21 — The map no longer holds up the rest of the app (1.0.385)
+
+The 1.0.384 Android sweep failed one check: on the PRITOM M10 a button answered after 1,970 ms
+(limit 1,500). The map went on starting and drawing after the user had left it; 1.0.382 did the same.
+
+- **A picture first** (owner, 2026-12-21): the world for a new user (`src/web/assets/world-map.webp`,
+  redrawn by `scripts/build-world-map-picture.mjs`), else the last view of this device, saved with its
+  position in `appData` whenever the map comes to rest (at most every 10 s). It never leaves the device,
+  and none is taken while the private daily track is drawn. The real map starts behind it once taps pause
+  for half a second (3 s at most). MapLibre prepares tiles in a worker but can only draw on the page.
+- **Hidden map:** draws nothing; left before it had started, it is dropped and started again next time.
+- **M10, sweep build** (opens on the list, so the check opens the map and leaves at once): Create Talk
+  1.6 s average / 1.99 s worst before, 0.6 / 0.96 s after. The shipped build opens on the map; there the
+  picture-first version, measured before the early drop was added, was about as fast as before (first tap
+  0.85 → 0.79 s, Create Talk 0.49 → 0.67 s, both varying a lot between runs).
+- **Sleeping-phone test** (`native-app/28`, failed once in this version's sweep): a GPS reading in the
+  next map cell moved the C10 from the test-only "global" room back to Nearby, so the node left the
+  Talk for the window and posted no notification. A real Place is kept in that case. The shared
+  `forceJoinRoom` helper now pins the phone's position (same GPS move forced: 2 of 2 failed before,
+  2 of 2 pass after), the test saves the node's log, and the node says when it leaves a Talk for
+  another room.
+- **Sweep set-up:** the Wi-Fi recovery steps wake the screen first. With its screen off the M10 does not
+  look for its network (0 of 3 reconnected within a minute asleep, 3 of 3 in 6 s once woken).
+- **Known limit, FancyDay C10:** its system force-stops the app about 60 s after the screen goes off and
+  that removes the app's alarms, so it gets no notifications until the app is opened. Android's battery
+  exemption does not prevent it (measured 2026-12-21); P30, FRD and M10 left the app running for 130 s.
+
 <a id="handshake-stall"></a>
 ## 2026-12-21 — Encrypted reconnect stall fixed; pre-1.0.381 code removed (1.0.384)
 

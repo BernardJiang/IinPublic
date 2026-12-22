@@ -155,6 +155,11 @@ module.exports = {
         exclude: [/node_modules/, /src\/examples/, /archived-tests/],
       },
       {
+        test: /\.webp$/,
+        type: 'asset/resource',
+        generator: { filename: 'assets/[name].[contenthash:8][ext]' },
+      },
+      {
         test: /\.css$/i,
         use: ['style-loader', 'css-loader'],
       },

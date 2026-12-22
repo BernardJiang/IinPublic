@@ -1,3 +1,4 @@
+import { showMapCover } from './map-view-cover';
 import { personRowName, type PersonRowSummary } from './person-row-data';
 import { syncListBroadcastEffects } from './list-broadcast-effects';
 import type { MapBroadcastEvent } from './map-broadcast-effects';
@@ -477,9 +478,7 @@ export function renderChatroomList(deps: ChatroomsViewDeps): void {
     const summary = deps.text('chatroomMapSummary').replace('{count}', String(mappedCount));
     mapStatus.textContent = `${summary}${customNote}`;
     if (startedMapVisit) showTransientMapHint(mapStatus);
-    if (!mapContainer.classList.contains('maplibregl-map')) {
-      mapContainer.textContent = deps.text('chatroomMapLoading');
-    }
+    if (!mapContainer.classList.contains('maplibregl-map')) showMapCover(mapContainer);
     void renderChatroomMap({
       container: mapContainer,
       rooms: mapRooms,

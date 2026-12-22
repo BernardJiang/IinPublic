@@ -93,6 +93,8 @@ test.describe('Native app: a sleeping Android phone is notified of a Talk (OPEN-
     for (const serial of [SENDER, SLEEPER]) {
       const diagnostics = await collectAndroidDiagnostics(serial);
       await testInfo.attach(`${serial}-logcat.txt`, { body: Buffer.from(diagnostics.logcat), contentType: 'text/plain' });
+      // The node's own log says whether the Talk arrived and what it did with it ("[unattended] kept").
+      await testInfo.attach(`${serial}-node-stdio.txt`, { body: Buffer.from(diagnostics.nodeStdio), contentType: 'text/plain' });
     }
   });
 

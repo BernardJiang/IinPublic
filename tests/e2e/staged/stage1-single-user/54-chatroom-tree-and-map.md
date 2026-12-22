@@ -43,3 +43,7 @@ Then the user drags the map: it stays where they put it even when the list chang
 "center on me" button brings the default view back (me at the centre, my whole cell).
 Finally, on the move: I cross into the next cell only ~400 m on, and the view refits so I am at
 the centre again.
+
+While the map starts, a picture stands in: the world for a new user, my last view after a reload; it
+goes once the real map is drawn. If I leave before the map has started it is dropped, and coming back
+starts it again. A map I cannot see draws no frames, and draws again when I return to it.

@@ -18,6 +18,8 @@ import { layoutMapUsers, selfMapPosition, type UserDotGroup } from './map-user-l
 import { memberCardElement, type RoomMemberCardSource } from './map-member-card';
 import { hideTransientMapHint, showTransientMapHint } from './transient-map-hint';
 import { loadMapLibre } from './maplibre-loader';
+import { hasLayoutBox, pauseMapWhileHidden } from './map-frame-control';
+import { keepMapView, readSavedMapView, removeMapCover, untilQuiet, WORLD_CENTER, WORLD_ZOOM } from './map-view-cover';
 import { DailyTrackMapLayer, type MapDailyTrackSource } from './daily-track-map-layer';
 export { loadMapLibre };
 export { groupUserDots } from './map-user-layout';
@@ -156,6 +158,8 @@ type MapState = {
   framedList?: string | undefined;
   /** The user panned or zoomed by hand since the last fit: the view no longer refits on its own. */
   movedByHand?: boolean;
+  /** Dropped because the user left before it had loaded. */
+  abandoned?: boolean;
   /** My public cell when the view was last fitted: entering another cell refits it. */
   framedCell?: string | undefined;
   /** Zoom that fits my current room; "center on me" returns to it. */
@@ -172,7 +176,6 @@ type MapState = {
 
 /** A room with no area of its own (Contacts only, custom rooms) shows my neighbourhood. */
 const SELF_ZOOM = 12;
-const WORLD_ZOOM = 1; // Nearby with no one else on the list
 
 const SOURCE_ID = 'iinpublic-chatrooms';
 const CLUSTER_LAYER_ID = 'iinpublic-chatroom-clusters';
@@ -657,14 +660,27 @@ function locateSelfControl(state: MapState): import('maplibre-gl').IControl {
 }
 
 function createMap(maplibre: MapLibre, options: ChatroomMapOptions): MapState {
+  const saved = readSavedMapView();
   const map = new maplibre.Map({
     container: options.container,
     style: CONFIG.CHATROOM_MAP_STYLE_URL,
-    center: [0, 20],
-    zoom: 2,
+    // Where the picture over it stands (map-view-cover.ts).
+    center: saved?.center ?? WORLD_CENTER,
+    zoom: saved?.zoom ?? WORLD_ZOOM,
     attributionControl: false,
   });
   (options.container as HTMLElement & { __iinpublicMap?: MapLibreMap }).__iinpublicMap = map;
+  map.on('remove', pauseMapWhileHidden(map, options.container, () => {
+    // Left before it had started: drop it rather than finish behind the next screen (about a
+    // second on a slow phone). Its picture stays, and showing the map again starts a new one.
+    if (state.loaded || state.abandoned) return;
+    state.abandoned = true;
+    stateByContainer.delete(options.container);
+    delete (options.container as HTMLElement & { __iinpublicMap?: MapLibreMap }).__iinpublicMap;
+    map.remove();
+    resolveReady();
+  }));
+  keepMapView(map, options.container);
   map.addControl(new maplibre.NavigationControl({ showCompass: false }), 'top-right');
   map.addControl(
     new maplibre.AttributionControl({
@@ -807,6 +823,12 @@ function createMap(maplibre: MapLibre, options: ChatroomMapOptions): MapState {
     });
     refreshMarkers();
     focusCurrentRoom(state);
+    // The picture goes once the real map is drawn where it now stands, or as soon as it is touched.
+    const uncover = (): void => removeMapCover(options.container);
+    map.once('idle', uncover);
+    map.once('mousedown', uncover);
+    map.once('touchstart', uncover);
+    setTimeout(uncover, 5_000);
     resolveReady();
   });
 
@@ -1095,7 +1117,7 @@ async function refreshUserDots(maplibre: MapLibre, state: MapState): Promise<voi
 
 function isMapOnScreen(container: HTMLElement): boolean {
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
-  return container.isConnected && container.getClientRects().length > 0;
+  return hasLayoutBox(container);
 }
 
 export async function renderChatroomMap(options: ChatroomMapOptions): Promise<void> {
@@ -1106,11 +1128,18 @@ export async function renderChatroomMap(options: ChatroomMapOptions): Promise<vo
     options.container.setAttribute('aria-busy', 'true');
   }
   try {
+    // Starting the map blocks a slow phone for about a second: a picture stands in until the taps pause.
+    if (isInitialRender) await untilQuiet(options.container);
+    if (!options.container.isConnected) return;
+    // Left meanwhile: nothing to start. Showing the map again renders it again.
+    if (!stateByContainer.has(options.container) && !hasLayoutBox(options.container)) return;
     const maplibre = await loadMapLibre();
     if (!options.container.isConnected) return;
     let state = stateByContainer.get(options.container);
     if (!state) {
-      options.container.textContent = '';
+      for (const child of [...options.container.childNodes]) {
+        if (!(child instanceof HTMLElement && child.classList.contains('chatroom-map-cover'))) child.remove();
+      }
       state = createMap(maplibre, options);
     } else {
       if (state.options.currentChatroom !== options.currentChatroom) {
@@ -1125,6 +1154,7 @@ export async function renderChatroomMap(options: ChatroomMapOptions): Promise<vo
       if (!isMapOnScreen(options.container)) { state.broadcastEffects?.clear(); return; }
     }
     await state.ready;
+    if (state.abandoned) return;
     updateSource(state);
     focusCurrentRoom(state);
     syncBroadcastEffects(state); void state.dailyTrackLayer.sync(state.options.dailyTrack, state.loaded);

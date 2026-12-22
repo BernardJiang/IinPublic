@@ -491,6 +491,9 @@ export async function forceJoinRoom(page: Page, roomId: string): Promise<void> {
     const app = (window as any).__iinpublic_app?.getApp?.();
     const user = app?.currentUser;
     if (!app || !user?.id || !nextRoomId) return;
+    // The phone follows its real GPS: a later reading in the next map cell moves it from a room
+    // that is not a Place back to Nearby, and Talks sent to this room no longer notify it.
+    app.locationPinned = true;
     await app.chatroomService?.switchChatroom?.(user.id, nextRoomId, user.stageName);
     app.currentChatroomId = nextRoomId;
     localStorage.setItem('iinpublic_last_chatroom', nextRoomId);

@@ -1117,8 +1117,26 @@ button:focus:not(:focus-visible) {
   flex: 1 1 auto;
   min-height: 320px;
   width: 100%;
+  position: relative;
+  overflow: hidden;
   background: var(--bg-subtle);
   color: var(--text-muted);
+}
+
+/* The picture shown until the real map has drawn (map-view-cover.ts): over its canvas, under its buttons. */
+.chatroom-map-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--bg-subtle);
+  pointer-events: none;
+}
+
+.chatroom-map-cover > span {
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  font-size: 0.65rem;
 }
 
 .chatroom-map.loading,

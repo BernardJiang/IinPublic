@@ -237,10 +237,12 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
 
   it('leaves a recovered offer from another room for the visible window to decide', async () => {
     const offer = { talkId: 'talk', from: 'bob', talk: { title: 'Question' }, context: { roomId: 'place_previous' } };
+    const logged: string[] = [];
     const service = new PeerHostService({
       core: async (request) => request.name === 'graph.undecided' ? [offer] : undefined,
       gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1',
       dataDir: path.join(DATA, 'hidden-previous-room'), nativeForeground: false,
+      log: (line) => { logged.push(line); },
     });
     (service as any).host = { mesh: { getDiagnostics: () => ({ roomId: 'nearby-v3' }) }, stop: jest.fn() };
     const handle = jest.spyOn((service as any).unattended, 'handle');
@@ -248,6 +250,12 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
       await service.takeUnattended();
       expect(handle).not.toHaveBeenCalled();
       expect(service.waiting()).toEqual({ count: 0, latestAt: 0 });
+      // The log says why no notification follows, once however often it is checked.
+      (service as any).undecidedCheckedAt = 0;
+      await service.takeUnattended();
+      expect(logged.filter((line) => line.includes('left for the window'))).toEqual([
+        '[unattended] left for the window: talk is for room place_previous, this phone is in nearby-v3',
+      ]);
     } finally {
       service.retire();
     }

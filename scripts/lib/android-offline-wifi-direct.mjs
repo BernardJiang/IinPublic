@@ -46,6 +46,9 @@ export async function clearStaleWifiDirectGroup(serial, runAdb = adb) {
   const hasGroup = async () => /groupFormed: true/.test(await shell('dumpsys', 'wifip2p'));
   if (!await hasGroup()) return false;
   try {
+    // With its screen off the PRITOM M10 has no background scan ("PNO is not available") and
+    // looked for its saved network only after 3 min 20 s (2026-12-21).
+    await shell('input', 'keyevent', 'KEYCODE_WAKEUP').catch(() => '');
     await shell('svc', 'wifi', 'disable');
     const deadline = Date.now() + 15_000;
     while (await hasGroup()) {
@@ -68,6 +71,7 @@ export async function ensureAndroidWifiLan(serial, runAdb = adb) {
   const shell = async (...args) => (await runAdb('adb', ['-s', serial, 'shell', ...args], adbOptions)).stdout;
   const hasAddress = async () => /inet \d/.test(await shell('ip', '-4', 'addr', 'show', 'wlan0').catch(() => ''));
   if (await hasAddress()) return false;
+  await shell('input', 'keyevent', 'KEYCODE_WAKEUP').catch(() => ''); // a sleeping phone may not scan
   const enabled = (await shell('settings', 'get', 'global', 'wifi_on').catch(() => '')).trim() === '1';
   if (enabled) {
     // A stopped offline group may have left Wi-Fi enabled but without an associated LAN.

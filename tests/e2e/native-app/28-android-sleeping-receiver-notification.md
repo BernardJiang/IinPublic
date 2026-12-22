@@ -19,3 +19,8 @@ Gated by `E2E_REAL_ANDROID_SLEEP_NOTIFY=1`; resets app data on both phones.
 
 Prerequisite: the receiver must unlock without a PIN/pattern (screen lock "None" or "Swipe"),
 otherwise the app launches behind the keyguard and its page never renders.
+
+The phones' positions are pinned when they join the room: a later GPS reading would move them back to
+Nearby, and the Talk would then wait for the window without a notification. On failure the test keeps
+each phone's logcat and node log. The C10's system stops the app about 60 s after its screen goes off,
+so on that tablet the notification has to arrive before then.
