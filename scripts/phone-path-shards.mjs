@@ -37,7 +37,6 @@ const SECONDS = {
   '22-deal-match': 28,
   '23-linked-devices-handoff-erase': 53,
   '24-phone-browser-match-chat': 64,
-  '25-legacy-peer-dm': 60,
   '26-sender-killed-after-burst': 43,
   '27-unattended-answer': 162,
   '28-unattended-match-share': 51,

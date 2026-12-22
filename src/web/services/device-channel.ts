@@ -193,7 +193,6 @@ export const BULK_CORE_REQUESTS: ReadonlySet<string> = new Set([
   'graph.offerMany',
   'graph.importRemembered',
   'graph.trimLog',
-  'collection.eraseRetired',
 ]);
 
 export function coreLane(request: { name?: unknown }): DeviceChannelLane {

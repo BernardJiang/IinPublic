@@ -8,7 +8,7 @@ import { tagOppositePairRegistryView } from '../services/core-views';
 /**
  * What answering keeps outside the device graph: the opposite-tag pairs I typed myself ("already
  * answered" is derived from My Talks, `answered-talks.ts`). The chatbot's answers are the graph's (OPEN-106 step 2e v,
- * `graph-chatbot.ts`); its old collections are erased at start (`collection.eraseRetired`).
+ * `graph-chatbot.ts`).
  */
 const stores = {
   tagOppositePairRegistry: sectionedDocStore(tagOppositePairRegistryView, ['pairs'], createEmptyTagOppositePairRegistryState),

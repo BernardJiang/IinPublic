@@ -283,7 +283,6 @@ import { TechSupportRuntime } from './tech-support-runtime';
 
 /** Private records that held Talk bodies before the device graph (erased, never read): the SEA
  *  Talk copies (authored, received, their index) and the incoming rows envelope. */
-const OLD_TALK_COPY_KEY = /^(talks\/|receivedTalks\/|receivedTalkIndex$|incomingTalkClusters$)/;
 /** OPEN-38: how long after its last heartbeat a still-joined member keeps receiving queued Talks. */
 const LAPSED_MEMBER_DELIVERY_MS = 12 * 60 * 60_000;
 
@@ -1278,14 +1277,6 @@ export class IinPublicApp {
         this.maybeFinalizeConfirmedDeal(confirmations as any, otherUserId, conversationId),
       verifySupportMessages: (messages, stageName) =>
         filterVerifiedSupportMessages(messages, stageName),
-      readLegacyMessages: (conversationId, currentUserId, otherUserId) =>
-        this.conversationService.readLegacyOrdinaryMessages(
-          conversationId,
-          currentUserId,
-          otherUserId,
-        ),
-      clearLegacyMessages: (conversationId) =>
-        this.conversationService.clearLegacyOrdinaryMessages(conversationId),
       waitForGraphWrite: () => this.whereaboutsTracking.waitForWrite(),
       recordMessages: async ({ conversationId, otherUserId, messages }) => {
         if (!this.coreRequest) throw new Error('Device graph is unavailable');
@@ -1308,9 +1299,7 @@ export class IinPublicApp {
         console.warn(
           context === 'conversation'
             ? '[graph] conversation projection was not recorded:'
-            : context === 'legacy-migration'
-              ? '[graph] legacy DM cutover deferred:'
-              : '[graph] conversation message import failed:',
+            : '[graph] conversation message import failed:',
           error,
         );
       },
@@ -5979,7 +5968,6 @@ export class IinPublicApp {
     const chatbotCore = this.coreRequest;
     setGraphChatbotSource(chatbotCore ? (request) => chatbotCore(request) : null);
     setRememberedAnswersSource(chatbotCore ? (request) => chatbotCore(request) : null);
-    if (chatbotCore) void this.eraseOldChatbotCopies(chatbotCore).catch(() => undefined);
     // e2e: what the chatbot remembers, read from the graph (the Preferences dialog's list).
     if (typeof window !== 'undefined') {
       (window as any).__iinpublic_graph_remembered = () => chatbotCore?.({ name: 'graph.remembered' }) ?? [];
@@ -6314,7 +6302,6 @@ export class IinPublicApp {
       // are read from the graph.
       this.talkService.setNewTalkIdSource(() => core({ name: 'graph.newTalkId' }));
       this.talkService.setGraphTalkSource((talkId) => core({ name: 'graph.talkBody', talkId }));
-      void this.eraseOldTalkCopies(core).catch(() => undefined);
       this.watchGraphStorage();
     } catch (error) {
       console.warn('[graph-link] could not start:', error);
@@ -7023,35 +7010,6 @@ export class IinPublicApp {
     void this.refreshIncomingTalkClustersFromLocalGun();
   }
 
-  /**
-   * OPEN-106 step 2e: Talk bodies and the incoming list live in the device graph. What held them
-   * again before — the SEA Talk copies, the incoming rows envelope, the authored and received body
-   * caches — is erased once, not migrated (owner decision 2026-11-03).
-   */
-  /**
-   * OPEN-106 step 2e v: the old chatbot's copies of my answers (core collections, the private Gun
-   * backup and their old localStorage keys) are erased, not migrated; the graph has the answers.
-   */
-  private async eraseOldChatbotCopies(core: CoreRequester): Promise<void> {
-    const { erased } = await core({ name: 'collection.eraseRetired' });
-    const keys = await core({ name: 'private.keys' }).catch(() => [] as string[]);
-    const backup = keys.filter((key: string) => key.startsWith('chatbotMemory/'));
-    for (const key of backup) await core({ name: 'private.put', key, value: null }).catch(() => undefined);
-    // The old chatbot's copies (OPEN-106 step 2e v), the talk ledger and the revisions sent (step 3).
-    for (const key of ['answerPreferences', 'flattenedAnswerPreferences', 'questionDefaultContracts', 'myQuestionAnswers', 'exactChatbotMemory', 'typedPreferenceState', 'talkLedger', 'iinpublic_talk_revision_sent_v1', 'answeredTalkByContent', 'myAnswerHistory']) {
-      try { localStorage.removeItem(key); } catch { /* storage unavailable */ }
-    }
-    if (erased || backup.length) console.log(`[core] erased ${erased} old record(s) (chatbot copies, talk ledger) and ${backup.length} backup record(s)`);
-  }
-
-  private async eraseOldTalkCopies(core: CoreRequester): Promise<void> {
-    const keys = await core({ name: 'private.keys' }).catch(() => [] as string[]);
-    const old = keys.filter((key: string) => OLD_TALK_COPY_KEY.test(key));
-    for (const key of old) await core({ name: 'private.put', key, value: null }).catch(() => undefined);
-    for (const key of ['myAuthoredTalks', 'myReceivedTalks']) appStorage.removeItem(key);
-    if (old.length) console.log(`[graph-link] erased ${old.length} old Talk copies`);
-  }
-
   /** Rows of Talks that did not come over a graph link, kept in memory. */
   private mergeLocalIncoming(items: Array<{ talkId: string; talkData: Record<string, unknown>; senderId: string; senderName: string }>): IncomingTalkClusterWire[] {
     return items.map((item) => {
@@ -7630,13 +7588,7 @@ export class IinPublicApp {
         conversation.otherUserId,
       );
     };
-    if (conversationId.startsWith('conv_support_')) {
-      subscribe();
-      return;
-    }
-    void this.migrateLegacyOrdinaryMessageHistory(conversationId, String(conversation.otherUserId))
-      .catch((error) => console.warn('[graph] legacy DM cutover deferred:', error))
-      .finally(subscribe);
+    subscribe();
   }
 
   /** Compatibility importer for support/device-sync batches; ordinary DMs write the graph directly. */
@@ -7648,12 +7600,7 @@ export class IinPublicApp {
     );
   }
 
-  /** Import every pre-cutover plaintext row before deleting that conversation's old cache. */
-  private migrateLegacyOrdinaryMessageHistory(conversationId: string, otherUserId: string): Promise<void> {
-    return this.conversationProjectionEffects.migrateLegacyHistory(conversationId, otherUserId);
-  }
-
-  /** Serialized graph write shared by live delivery, mailbox ingestion, and legacy import. */
+  /** Serialized graph write shared by live delivery, mailbox ingestion and device sync. */
   private writeConversationMessagesToGraph(
     conversationId: string,
     otherUserId: string,

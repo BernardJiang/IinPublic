@@ -163,14 +163,6 @@ export async function readLocalConversationHistory(
       `conversations/${encodeURIComponent(cid)}/history`,
     );
     if (!manifest) return { manifest: null, messages: [] };
-    if (manifest.version === 1 && typeof manifest.messagesJson === 'string') {
-      try {
-        const parsed = JSON.parse(manifest.messagesJson);
-        return { manifest, messages: Array.isArray(parsed) ? parsed : [] };
-      } catch {
-        return { manifest, messages: [] };
-      }
-    }
     if (manifest.version !== 2 || !Number.isInteger(manifest.segmentCount)) {
       return { manifest, messages: [] };
     }

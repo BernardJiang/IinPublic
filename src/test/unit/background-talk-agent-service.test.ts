@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
@@ -209,7 +210,8 @@ describe('BackgroundTalkAgent encrypted mailbox cycle', () => {
       envelopeId: `old-${i}`, payload,
     }));
     const journal = path.join(directory, 'journal.sea');
-    await fs.writeFile(journal, String(await SEA.encrypt(JSON.stringify(saved), receiver as any)));
+    const owner = createHash('sha256').update(JSON.stringify([receiver.pub, 'receiver'])).digest('hex');
+    await fs.writeFile(`${journal}.${owner}`, String(await SEA.encrypt(JSON.stringify(saved), receiver as any)));
     const methods: string[] = [];
     global.fetch = jest.fn(async (input: string | URL | Request, init?: RequestInit) => {
       methods.push(init?.method || 'GET');
@@ -300,7 +302,7 @@ describe('BackgroundTalkAgent encrypted mailbox cycle', () => {
     await expect(agent.drain()).resolves.toMatchObject([{ id: 'background:body-1' }]);
   });
 
-  test('keeps each identity\'s journal separate and does not resurrect acknowledged legacy events', async () => {
+  test('keeps each identity\'s journal separate and ignores one without an owner', async () => {
     const author = await SEA.pair();
     const first = await SEA.pair();
     const second = await SEA.pair();
@@ -310,8 +312,8 @@ describe('BackgroundTalkAgent encrypted mailbox cycle', () => {
       talkData: { id: 'talk-1', type: 'flow', language: 'en', questions: [{ id: 'q1', text: 'Coffee?', answers: [{ id: 'yes', text: 'Yes' }] }] },
     };
     const journal = path.join(directory, 'journal.sea');
-    const legacy = [{ version: 1, id: 'background:old', kind: 'incoming-talk', createdAt: new Date(0).toISOString(), envelopeId: 'old', payload }];
-    await fs.writeFile(journal, String(await SEA.encrypt(JSON.stringify(legacy), first as any)));
+    const unscoped = [{ version: 1, id: 'background:old', kind: 'incoming-talk', createdAt: new Date(0).toISOString(), envelopeId: 'old', payload }];
+    await fs.writeFile(journal, String(await SEA.encrypt(JSON.stringify(unscoped), first as any)));
     const secret = await SEA.secret(second.epub, author);
     const ciphertext = JSON.stringify({ senderEpub: author.epub, ct: await SEA.encrypt(JSON.stringify(payload), secret!) });
     global.fetch = jest.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -325,8 +327,7 @@ describe('BackgroundTalkAgent encrypted mailbox cycle', () => {
       autoAnswerEnabled: false, answerRules: [], chatbotTemplates: {}, authoredTalks: {}, intakeFilters, ageVerified: true,
     };
     await agent.provision(config, first as any);
-    expect(agent.listEvents()).toMatchObject([{ id: 'background:old' }]);
-    await agent.acknowledge(['background:old']);
+    expect(agent.listEvents()).toEqual([]);
     await agent.provision({ ...config, userId: 'different-user-same-key' }, first as any);
     expect(agent.listEvents()).toEqual([]);
     await agent.provision({ ...config, userId: 'second' }, second as any);

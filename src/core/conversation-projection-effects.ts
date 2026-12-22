@@ -3,7 +3,7 @@
  *
  * Hosts own transport, persistence, identity lookup, support-message verification and UI. This
  * coordinator owns record normalization, participant/name gates, graph projection, serialized
- * message imports, legacy cutover and bounded device-sync snapshots.
+ * message imports and bounded device-sync snapshots.
  */
 import type { ImportedMessage } from './device-graph/message-events';
 
@@ -57,12 +57,6 @@ export interface ConversationProjectionEffectsPorts {
   applyDealConfirmations(conversationId: string, confirmations: string[]): unknown;
   maybeFinalizeDeal(confirmations: unknown, otherUserId: string, conversationId: string): void;
   verifySupportMessages(messages: ConversationMessage[], stageName: string): Promise<ConversationMessage[]>;
-  readLegacyMessages(
-    conversationId: string,
-    currentUserId: string,
-    otherUserId: string,
-  ): Promise<ConversationMessage[]>;
-  clearLegacyMessages(conversationId: string): Promise<void>;
   waitForGraphWrite(): Promise<unknown>;
   recordMessages(params: {
     conversationId: string;
@@ -76,7 +70,7 @@ export interface ConversationProjectionEffectsPorts {
     otherUserId: string,
   ): () => void;
   refreshGraph(): Promise<unknown> | void;
-  onFailure?(context: 'conversation' | 'message-import' | 'legacy-migration', error: unknown): void;
+  onFailure?(context: 'conversation' | 'message-import', error: unknown): void;
 }
 
 export type ConversationProjectionEffectsOptions = {
@@ -118,7 +112,6 @@ export class ConversationProjectionEffects {
     imports: Array<Omit<ImportedMessage, 'conversationId' | 'otherUserId'>>;
     write: Promise<void>;
   }>();
-  private readonly legacyMigrations = new Map<string, Promise<void>>();
   private readonly nameLookupTimeoutMs: number;
   private readonly snapshotTimeoutMs: number;
   private readonly messageBatchSize: number;
@@ -267,32 +260,6 @@ export class ConversationProjectionEffects {
       const imports = this.messageImports(otherUserId, verified);
       if (imports.length) await this.writeMessages(conversationId, otherUserId, imports);
     })().catch((error) => this.ports.onFailure?.('message-import', error));
-  }
-
-  migrateLegacyHistory(conversationId: string, otherUserId: string): Promise<void> {
-    const existing = this.legacyMigrations.get(conversationId);
-    if (existing) return existing;
-    const currentUserId = this.ports.currentUser()?.id;
-    if (!currentUserId) return Promise.reject(new Error('Current user is unavailable'));
-    const migration = (async () => {
-      const messages = await this.ports.readLegacyMessages(
-        conversationId,
-        currentUserId,
-        otherUserId,
-      );
-      const imports = this.messageImports(otherUserId, messages);
-      if (messages.length !== imports.length) {
-        throw new Error('Legacy conversation still contains undecryptable messages');
-      }
-      if (imports.length) await this.writeMessages(conversationId, otherUserId, imports);
-      await this.ports.clearLegacyMessages(conversationId);
-    })();
-    this.legacyMigrations.set(conversationId, migration);
-    void migration.catch((error) => {
-      this.legacyMigrations.delete(conversationId);
-      this.ports.onFailure?.('legacy-migration', error);
-    });
-    return migration;
   }
 
   writeMessages(

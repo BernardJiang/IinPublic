@@ -24,17 +24,6 @@ export type LocalConversationCheckpoint = {
   createdAt: string;
 };
 
-type LegacyConversationEnvelope = {
-  version: 1;
-  conversationId: string;
-  messagesJson: string;
-  checkpointsJson: string;
-  totalCount: number;
-  lastCheckpointedCount: number;
-  prunedThroughCount: number;
-  updatedAt: string;
-};
-
 export type SegmentedConversationManifest = {
   version: 2;
   conversationId: string;
@@ -59,7 +48,6 @@ type ConversationSegment = {
 type LoadedConversation = {
   manifest: SegmentedConversationManifest;
   segments: LocalConversationWire[][];
-  legacy: boolean;
 };
 
 /** Re-encrypt at most this many message wires for an ordinary append. */
@@ -137,49 +125,26 @@ export class LocalPrivateConversationRepository {
 
   private async load(
     conversationId: string,
-    suppliedManifest?: LegacyConversationEnvelope | SegmentedConversationManifest | null,
+    suppliedManifest?: SegmentedConversationManifest | null,
   ): Promise<LoadedConversation> {
     const raw = suppliedManifest === undefined
       ? await this.gun.getPrivate(this.key(conversationId)).catch(() => null)
       : suppliedManifest;
 
     if (!raw || raw.conversationId !== conversationId) {
-      const empty = { manifest: this.emptyManifest(conversationId), segments: [], legacy: false };
+      const empty = { manifest: this.emptyManifest(conversationId), segments: [] };
       this.loaded.set(conversationId, empty);
       return empty;
-    }
-
-    if (raw.version === 1) {
-      const legacy = raw as LegacyConversationEnvelope;
-      const messages = sorted(parseArray<LocalConversationWire>(legacy.messagesJson));
-      const state: LoadedConversation = {
-        manifest: {
-          version: 2,
-          conversationId,
-          segmentSize: this.segmentSize,
-          segmentCount: Math.ceil(messages.length / this.segmentSize),
-          revision: 0,
-          checkpointsJson: legacy.checkpointsJson || '[]',
-          totalCount: legacy.totalCount || messages.length,
-          lastCheckpointedCount: legacy.lastCheckpointedCount || 0,
-          prunedThroughCount: legacy.prunedThroughCount || 0,
-          updatedAt: legacy.updatedAt || new Date(0).toISOString(),
-        },
-        segments: partition(messages, this.segmentSize),
-        legacy: true,
-      };
-      this.loaded.set(conversationId, state);
-      return state;
     }
 
     const manifest = raw as SegmentedConversationManifest;
     if (manifest.version !== 2 || manifest.segmentCount < 0) {
-      const empty = { manifest: this.emptyManifest(conversationId), segments: [], legacy: false };
+      const empty = { manifest: this.emptyManifest(conversationId), segments: [] };
       this.loaded.set(conversationId, empty);
       return empty;
     }
     const cached = this.loaded.get(conversationId);
-    if (!cached?.legacy && cached?.manifest.revision === manifest.revision) return cached;
+    if (cached?.manifest.revision === manifest.revision) return cached;
 
     const segments = await Promise.all(
       Array.from({ length: manifest.segmentCount }, async (_, index) => {
@@ -188,7 +153,7 @@ export class LocalPrivateConversationRepository {
         return parseArray<LocalConversationWire>(segment.messagesJson);
       }),
     );
-    const state = { manifest, segments, legacy: false };
+    const state = { manifest, segments };
     this.loaded.set(conversationId, state);
     return state;
   }
@@ -204,19 +169,6 @@ export class LocalPrivateConversationRepository {
       byId.set(wire.id, wire);
       return sorted([...byId.values()]);
     });
-  }
-
-  /** OPEN-110 cutover: remove an ordinary conversation only after its graph import succeeds. */
-  async clear(conversationId: string): Promise<void> {
-    const current = await this.load(conversationId);
-    await Promise.all([
-      ...Array.from(
-        { length: current.manifest.segmentCount },
-        (_, index) => this.gun.putPrivate(this.segmentKey(conversationId, index), null),
-      ),
-      this.gun.putPrivate(this.key(conversationId), null),
-    ]);
-    this.loaded.delete(conversationId);
   }
 
   subscribe(
@@ -291,9 +243,7 @@ export class LocalPrivateConversationRepository {
       const now = new Date().toISOString();
       const segmentWrites: Promise<void>[] = [];
       for (let index = 0; index < changed; index += 1) {
-        // A v1 envelope has no segment records yet, even when its in-memory partition is byte-for-
-        // byte identical. The first v2 commit must materialize every retained segment.
-        if (!current.legacy && sameSegment(current.segments[index], segments[index])) continue;
+        if (sameSegment(current.segments[index], segments[index])) continue;
         const segment: ConversationSegment | null = segments[index]
           ? {
             version: 2,
@@ -319,7 +269,7 @@ export class LocalPrivateConversationRepository {
         prunedThroughCount: deletableThrough,
         updatedAt: now,
       };
-      const nextState = { manifest, segments, legacy: false };
+      const nextState = { manifest, segments };
       this.loaded.set(conversationId, nextState);
       try {
         await this.gun.putPrivate(this.key(conversationId), manifest);

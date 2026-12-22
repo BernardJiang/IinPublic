@@ -20,8 +20,8 @@ before physical-device work. When work is completed, move its outcome and verifi
   34m19s (27.1%). The capability-based offline Wi-Fi Direct selection is complete.
   Next, reduce the serial tail, qualify sleeping-receiver overlap and remove repeated
   Place setup. The target is three comparable passing runs of 10 minutes or less.
-- **OPEN-121 — Test speed and coverage.** 1.0.383 passed `test:all` in 17m55s
-  (4,660 Jest passes, 4 skips; phone path 41 passed, 2 opt-in skips). Work remains toward 15–17 minutes, with
+- **OPEN-121 — Test speed and coverage.** 1.0.384 passed `test:all` in 17m37s
+  (4,656 Jest passes, 4 skips). Work remains toward 15–17 minutes, with
   real-device stopped-receiver and burst recovery,
   additional browser/failure scenarios, and verifiable build-to-report identity.
 - **D10 — Unattended Android services.** Finish and qualify delivery, durable retries,

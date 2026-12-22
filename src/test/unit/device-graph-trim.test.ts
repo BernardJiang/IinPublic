@@ -124,12 +124,9 @@ describe('trim old history (REQ-GRAPH-47)', () => {
     }));
     const day = dayAgo(39);
     const shard = `${souls.index(RECENT_ANSWER_INDEX)}/${day}/${keyBucket(old)}`;
-    const legacy = `${souls.index('recent-answers')}/${day}`;
-    await store.put(legacy, { [old]: link(souls.event(old)) });
     expect(linkSoul((await store.get(shard))?.[old])).toBe(souls.event(old));
     await trimHistory(store, souls, signer, { usage: async () => 920, limitBytes: 1_000, now: () => BASE });
     expect(linkSoul((await store.get(shard))?.[old])).toBeUndefined();
-    expect(linkSoul((await store.get(legacy))?.[old])).toBeUndefined();
   });
 
   it('trims old unreferenced days after a checkpoint, keeping what the spec keeps', async () => {

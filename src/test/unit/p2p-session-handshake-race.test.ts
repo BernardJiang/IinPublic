@@ -222,6 +222,38 @@ describe('P2P session encrypted handshake across a reconnect', () => {
     bob.dispose();
   });
 
+  it('keeps their confirm that arrives while my key is still from an earlier channel', async () => {
+    // 2026-12-21 (test:all, then 18 of 180 repeats under load): Bob's confirm of the new session came
+    // while Alice still held a key from his earlier offer. She dropped it and asked once more; when
+    // that answer was early too, she stayed unconfirmed until the 15 s watchdog.
+    const [alice, bob] = sessions();
+    const until = async (done: () => boolean) => {
+      const deadline = Date.now() + 4_000;
+      while (!done() && Date.now() < deadline) await settle(1);
+      expect(done()).toBe(true);
+    };
+    const [oldA, oldB] = openChannel(alice, bob);
+    await until(() => oldB.outbox.length > 0);
+    const bobsOldHandshake = [...oldB.outbox];
+    oldA.close();
+    oldB.close();
+    internals(alice).resetSecureSession();
+    internals(bob).resetSecureSession();
+
+    const [newA, newB] = openChannel(alice, bob);
+    await until(() => newA.outbox.length > 0 && newB.outbox.length > 0);
+    newA.flush();
+    for (const data of bobsOldHandshake) newA.onmessage?.({ data });
+    await until(() => internals(alice).secureSessionId !== null && newB.outbox.length > 1);
+    expect(internals(alice).secureSessionId).not.toBe(internals(bob).secureSessionId);
+    // Bob's new handshake and his confirm arrive together; nothing Alice sends reaches him again.
+    newB.flush();
+    await until(() => internals(alice).secureSessionConfirmed);
+    expect(internals(alice).secureSessionId).toBe(internals(bob).secureSessionId);
+    alice.dispose();
+    bob.dispose();
+  });
+
   it.each(['changed pin', 'unavailable private store'])('rejects a handshake with %s', async (reason) => {
     setP2PContactIdentityResolver((localUserId) => {
       if (localUserId !== 'alice') return undefined;

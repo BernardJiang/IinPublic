@@ -7808,6 +7808,9 @@ them without changing what a pair sends.
 
 ### 31.10 No migration: old data is erased
 
+Since 1.0.384 the start-up erase described below is gone: 1.0.381, the first official release, never
+wrote those records, and earlier data is not supported (owner, 2026-12-21).
+
 Owner decision 2026-11-03 (§31.12 #15, #17): the graph has not shipped, so there is no migration, no
 mixed-version period and no reading of both formats. When the graph takes over, today's collections
 (`myTalks`, `talkLedger`, `myAnswerHistory`, `answerPreferences`, `myQuestionAnswers`,

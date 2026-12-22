@@ -65,7 +65,6 @@ export type CoreRequest =
   | { name: 'collection.upsert'; collection: string; entries: Record<string, unknown> }
   | { name: 'collection.remove'; collection: string; keys: string[] }
   /** Erase the retired collections (the old chatbot's copies, OPEN-106 step 2e v). */
-  | { name: 'collection.eraseRetired' }
   | { name: 'private.get'; key: string }
   | { name: 'private.put'; key: string; value: string | null }
   | { name: 'private.keys' }
@@ -205,7 +204,6 @@ export type CoreResponse<R extends CoreRequest> =
                           : R extends { name: 'graph.chatbotView' } ? ChatbotView | null
                           : R extends { name: 'graph.chatbot' } ? { answers: AppChatbotAnswer[] | null; passed: boolean; answered: boolean }
                           : R extends { name: 'graph.pass' } ? { ok: boolean }
-                          : R extends { name: 'collection.eraseRetired' } ? { erased: number }
                           : R extends { name: 'graph.questionMemory' } ? { selfTag?: string; sourceTalkId?: string }
                           : R extends { name: 'graph.remembered' } ? RememberedAnswer[]
                           : R extends { name: 'graph.importRemembered' } ? { imported: number }

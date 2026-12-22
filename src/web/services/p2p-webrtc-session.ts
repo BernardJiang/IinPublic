@@ -96,19 +96,9 @@ type DmWirePayload = {
 };
 
 /**
- * Test-only stand-in for an app released before OPEN-122 (v1.0.286, the Play/website build of
- * 2026-11-23): it sends no 'dm-ack', ignores one it receives and counts a DM as delivered once the
- * channel takes it. Set `window.__test_legacy_dm_v1 = true` before the app loads
- * (phone-path/25, mixed-version DMs, OPEN-121 follow-on).
- */
-function legacyDmPeerForTest(): boolean {
-  return (globalThis as { __test_legacy_dm_v1?: unknown }).__test_legacy_dm_v1 === true;
-}
-
-/**
  * The receiver's app has this DM (OPEN-122). Without it the sender counted a DM as delivered once
  * the data channel took the frame, so one sent into a link whose far end had just closed never went
- * to the mailbox. An older peer ignores the frame type.
+ * to the mailbox.
  */
 type DmAckWirePayload = {
   type: 'dm-ack';
@@ -598,6 +588,8 @@ export class P2PConversationSession {
    * derive a key for the new channel from the previous channel's remote offer.
    */
   private secureGeneration = 0;
+  /** Their handshakes are taken in arrival order: two checked at once could leave me on the older one. */
+  private handshakeQueue: Promise<void> = Promise.resolve();
   private secureHandshakeWatchdog: ReturnType<typeof setTimeout> | null = null;
   private readonly pendingEncryptedFrames: EncryptedChannelWirePayload[] = [];
   /** Epoch ms of the most recent transition into 'failed'; null when never failed. */
@@ -1138,6 +1130,7 @@ export class P2PConversationSession {
 
   private resetSecureSession(): void {
     this.secureGeneration += 1;
+    this.handshakeQueue = Promise.resolve();
     this.clearSecureHandshakeWatchdog();
     this.localHandshakePayload = null;
     this.pendingRemoteHandshake = null;
@@ -1519,7 +1512,11 @@ export class P2PConversationSession {
       try {
         const parsed = JSON.parse(String(event.data)) as ChannelWirePayload;
         if (parsed.type === 'encrypted-frame') void this.handleEncryptedChannelFrame(parsed);
-        else void this.handleSignedChannelFrame(parsed);
+        else {
+          this.handshakeQueue = this.handshakeQueue
+            .then(() => (this.dc === channel ? this.handleSignedChannelFrame(parsed) : undefined))
+            .catch(() => undefined);
+        }
       } catch {
         // ignore malformed frames
       }
@@ -1593,7 +1590,8 @@ export class P2PConversationSession {
 
   private async sendSignedHandshake(frame: HandshakeWirePayload): Promise<void> {
     if (!this.config.localPair) throw new Error('P2P DataChannel frames require a SEA signing pair');
-    if (!this.dc || this.dc.readyState !== 'open') throw new Error('DataChannel not open');
+    const channel = this.dc;
+    if (!channel || channel.readyState !== 'open') throw new Error('DataChannel not open');
     const proof = await createSignedP2PEnvelopeProof({
       pair: this.config.localPair,
       payload: p2pDataChannelSigningPayload({
@@ -1611,7 +1609,9 @@ export class P2PConversationSession {
       signature: proof.signature,
       frame,
     };
-    this.dc.send(JSON.stringify(signed));
+    // Signing took a moment: a handshake for a replaced channel must not go out on the new one.
+    if (this.dc !== channel) throw new Error('DataChannel replaced');
+    channel.send(JSON.stringify(signed));
   }
 
   private async sendEncryptedFrame(
@@ -1621,11 +1621,15 @@ export class P2PConversationSession {
     if (!this.config.localPair) throw new Error('P2P DataChannel frames require a SEA signing pair');
     if (!this.dc || this.dc.readyState !== 'open') throw new Error('DataChannel not open');
     if (!allowBeforeConfirmation) await this.waitForSecureSession();
-    if (!this.secureSessionKey || !this.secureSessionId) throw new Error('Encrypted P2P session not derived');
-    const encrypted = await encryptSecureSessionJson(this.secureSessionKey, this.secureSessionId, frame);
+    // Read once: a new session derived while this one encrypts must not relabel the frame.
+    const channel = this.dc;
+    const key = this.secureSessionKey;
+    const sessionId = this.secureSessionId;
+    if (!key || !sessionId) throw new Error('Encrypted P2P session not derived');
+    const encrypted = await encryptSecureSessionJson(key, sessionId, frame);
     const signedBody = {
       type: 'encrypted-payload',
-      sessionId: this.secureSessionId,
+      sessionId,
       iv: encrypted.iv,
       ciphertext: encrypted.ciphertext,
     };
@@ -1644,11 +1648,12 @@ export class P2PConversationSession {
       nonce: proof.nonce,
       payloadHash: proof.payloadHash,
       signature: proof.signature,
-      sessionId: this.secureSessionId,
+      sessionId,
       iv: encrypted.iv,
       ciphertext: encrypted.ciphertext,
     };
-    this.dc.send(JSON.stringify(wire));
+    if (this.dc !== channel) throw new Error('DataChannel replaced');
+    channel.send(JSON.stringify(wire));
   }
 
   private async sendChannelFrame(frame: ChannelFramePayload): Promise<void> {
@@ -1693,14 +1698,22 @@ export class P2PConversationSession {
     }
     if (parsed?.type !== 'encrypted-frame') return this.drop('encrypted-malformed');
     if (parsed.pub !== this.config.otherPub) return this.drop('encrypted-foreign-pub');
-    if (!this.secureSessionKey || !this.secureSessionId) return this.drop('encrypted-before-key');
-    if (parsed.sessionId !== this.secureSessionId) {
+    const key = this.secureSessionKey;
+    const sessionId = this.secureSessionId;
+    if (!key || !sessionId) return this.drop('encrypted-before-key');
+    if (parsed.sessionId !== sessionId) {
       this.drop('encrypted-other-session');
       // They derived their key from an offer of mine that is not my current one: send my current
       // handshake again so they derive the same session I did (once per session id of theirs).
       if (!this.secureSessionConfirmed && this.localHandshakePayload && !this.answeredOtherSessions.has(parsed.sessionId)) {
         this.answeredOtherSessions.add(parsed.sessionId);
         void this.sendSignedHandshake({ type: 'handshake', payload: this.localHandshakePayload }).catch(() => undefined);
+      }
+      // Or mine is the stale key and their current handshake is still being checked: keep the frame
+      // (their confirm comes only once or twice) for after the next key, which verifies it then.
+      if (!this.secureSessionConfirmed) {
+        if (this.pendingEncryptedFrames.length >= 8) this.pendingEncryptedFrames.shift();
+        this.pendingEncryptedFrames.push(parsed);
       }
       return;
     }
@@ -1729,8 +1742,8 @@ export class P2PConversationSession {
     let frame: ChannelFramePayload | SecureConfirmPayload;
     try {
       frame = await decryptSecureSessionJson<ChannelFramePayload | SecureConfirmPayload>(
-        this.secureSessionKey,
-        this.secureSessionId,
+        key,
+        sessionId,
         { iv: parsed.iv, ciphertext: parsed.ciphertext },
       );
     } catch {
@@ -1807,7 +1820,7 @@ export class P2PConversationSession {
 
   /** Whether the peer acknowledged this DM (stored it) within `timeoutMs`. */
   waitForDmAck(id: string, timeoutMs: number): Promise<boolean> {
-    if (legacyDmPeerForTest() || this.dmAcked.has(id)) return Promise.resolve(true);
+    if (this.dmAcked.has(id)) return Promise.resolve(true);
     return new Promise((resolve) => {
       const waiters = this.dmAckWaiters.get(id) ?? [];
       const done = (acked: boolean) => {
@@ -1832,7 +1845,7 @@ export class P2PConversationSession {
     // It reached this app: tell the sender at once, which otherwise also queues it to the mailbox
     // (OPEN-122). Acked on arrival, not after the save: a phone's save waits for its disk and its
     // queue, which held acks past 10 s while the app was running and had the message.
-    if (message.id && !legacyDmPeerForTest()) void this.sendChannelFrame({ type: 'dm-ack', id: message.id }).catch(() => undefined);
+    if (message.id) void this.sendChannelFrame({ type: 'dm-ack', id: message.id }).catch(() => undefined);
     if (!this.ledgerReady && this.config.getLedgerState) await this.waitForLedgerReady();
     await this.ingestWireMessage(message);
   }

@@ -91,46 +91,4 @@ describe('LocalPrivateConversationRepository', () => {
     const segment = h.values.get('conversationHistorySegments/conv-3/2');
     expect(JSON.parse(segment.messagesJson).map((row: LocalConversationWire) => row.id)).toEqual(['m5', 'm6']);
   });
-
-  test('migrates a legacy whole-history envelope lazily on the next append', async () => {
-    const h = harness();
-    h.values.set('conversations/conv-legacy/history', {
-      version: 1,
-      conversationId: 'conv-legacy',
-      messagesJson: JSON.stringify([wire('m1', 1), wire('m2', 2)]),
-      checkpointsJson: '[]',
-      totalCount: 2,
-      lastCheckpointedCount: 0,
-      prunedThroughCount: 0,
-      updatedAt: new Date(2).toISOString(),
-    });
-    const repo = new LocalPrivateConversationRepository(h.gun, 50, 200, 2);
-
-    await repo.append('conv-legacy', wire('m3', 3));
-
-    const reloaded = new LocalPrivateConversationRepository(h.gun, 50, 200, 2);
-    expect((await reloaded.list('conv-legacy')).map((row) => row.id)).toEqual(['m1', 'm2', 'm3']);
-    expect(h.values.get('conversations/conv-legacy/history')).toMatchObject({
-      version: 2,
-      segmentCount: 2,
-      totalCount: 3,
-    });
-  });
-
-  test('clears every obsolete segment and manifest after graph migration', async () => {
-    const h = harness();
-    const repo = new LocalPrivateConversationRepository(h.gun, 50, 200, 2);
-    for (let i = 1; i <= 5; i += 1) await repo.append('conv-cutover', wire(`m${i}`, i));
-    h.put.mockClear();
-
-    await repo.clear('conv-cutover');
-
-    expect(h.put.mock.calls).toEqual([
-      ['conversationHistorySegments/conv-cutover/0', null],
-      ['conversationHistorySegments/conv-cutover/1', null],
-      ['conversationHistorySegments/conv-cutover/2', null],
-      ['conversations/conv-cutover/history', null],
-    ]);
-    await expect(repo.list('conv-cutover')).resolves.toEqual([]);
-  });
 });

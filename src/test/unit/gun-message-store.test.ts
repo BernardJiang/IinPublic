@@ -35,7 +35,20 @@ it('retries unchanged ciphertext when the sender epub arrives after the message'
   let privateListener: ((value: any) => void) | undefined;
   const gun = {
     getStoredPair: () => ({ pub: 'my-pub', priv: 'my-priv', epub: 'my-epub', epriv: 'my-epriv' }),
-    getPrivate: jest.fn().mockResolvedValue(null),
+    getPrivate: jest.fn(async (key: string) => (key.startsWith('conversationHistorySegments/') ? {
+      version: 2,
+      conversationId: 'conv_pair_me_peer',
+      index: 0,
+      messagesJson: JSON.stringify([{
+        id: 'm1',
+        senderId: 'peer',
+        text: 'SEA{"ct":"ciphertext"}',
+        timestamp: '2026-11-05T00:00:00.000Z',
+        channel: 'pair',
+        encryption: 'sea-ecdh-v1',
+      }]),
+      updatedAt: '2026-11-05T00:00:00.000Z',
+    } : null)),
     subscribePrivate: jest.fn((_key: string, callback: (value: any) => void) => {
       privateListener = callback;
       return () => undefined;
@@ -59,16 +72,11 @@ it('retries unchanged ciphertext when the sender epub arrives after the message'
       'peer',
     );
     privateListener?.({
-      version: 1,
+      version: 2,
       conversationId: 'conv_pair_me_peer',
-      messagesJson: JSON.stringify([{
-        id: 'm1',
-        senderId: 'peer',
-        text: 'SEA{"ct":"ciphertext"}',
-        timestamp: '2026-11-05T00:00:00.000Z',
-        channel: 'pair',
-        encryption: 'sea-ecdh-v1',
-      }]),
+      segmentSize: 32,
+      segmentCount: 1,
+      revision: 1,
       checkpointsJson: '[]',
       totalCount: 1,
       lastCheckpointedCount: 0,

@@ -296,7 +296,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
         return other;
       }
     }
-    // Mixed-release fallback only. New clients never write this public record.
+    // Other conversation ids: the public record names the participants.
     const gun = this.gunService.getGun();
     const otherId = await new Promise<string | undefined>((resolve) => {
       gun.get(`conversations/${conversationId}`).once((d: { data?: string }) => {

@@ -3,7 +3,7 @@
  * content, so the same Talk from several senders is one row answered once. Derived, not stored a
  * second time: an entry of My Talks with `completedAnswers`, then each Talk the device graph says I
  * answered (`graph-answer-history.ts`), which keeps a Talk answered after its copy is removed from
- * my list. The old `answeredTalkByContent` collection is erased at start (`collection.eraseRetired`).
+ * my list.
  */
 import { computeTalkIdFromTalkData } from '../../shared/cid';
 import { myTalksView } from '../services/core-views';

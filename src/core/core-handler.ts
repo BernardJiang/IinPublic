@@ -193,8 +193,6 @@ export function createCoreHandler(store: GraphStore, options: {
       if (request.name === 'graph.broadcastIds') return [];
       if (request.name === 'private.get' || request.name === 'device.get') return null;
       if (request.name === 'private.keys') return [];
-      // Nothing retired to erase in an empty store; the app sends this at start-up (OPEN-121).
-      if (request.name === 'collection.eraseRetired') return { erased: 0 };
       const watched = Boolean(options.storeTouched);
       // No durable work is pending in an empty store.
       if (watched && request.name === 'domain.pending') return [];
@@ -526,8 +524,6 @@ export function createCoreHandler(store: GraphStore, options: {
         // An answer still waiting to be sent is not sent any more.
         await answerOutbox.forget(request.talkId);
         return graph.appAnswers ? graph.appAnswers.forget(request.talkId, request.senders ?? []) : { deleted: 0, sent: 0 };
-      case 'collection.eraseRetired':
-        return { erased: await collections.eraseRetired() };
       case 'graph.acceptArrival':
         if (!incoming) return { ok: false };
         await incoming.accept(request.talkId, request.from, request.senderName, request.omit);

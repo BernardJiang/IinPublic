@@ -2,6 +2,22 @@
 
 Last updated 2026-12-21
 
+<a id="handshake-stall"></a>
+## 2026-12-21 — Encrypted reconnect stall fixed; pre-1.0.381 code removed (1.0.384)
+
+- **Reconnect stall.** After a reconnect, one side could stay unconfirmed until the 15 s watchdog
+  although both held the same key. A handshake signed for a replaced channel went out on the new
+  one, two handshakes were checked at once, a frame could be labelled with a newer session than the
+  key that encrypted it, and an early confirm was dropped. Each is fixed; the wire format is the
+  same. Under CPU load 15–18 of 180 repeats stalled before and none of 240 after. The 1.0.383 entry
+  below blamed only a fixed wait in the test; that was incomplete.
+- **Removed:** the v1.0.286 DM stand-in and `phone-path/25`, the import of ordinary DMs from the old
+  private store, its version 1 envelope, the start-up erase of retired collections and Talk copies,
+  the old sent-response key, the unscoped background journal and the old recent-answers index.
+- **Kept on purpose:** the public `conversations/<id>` read (1.0.381 still writes it for TechSupport),
+  password and device key custody, privacy blocks and cleanup of old exact locations, and the retired
+  "Location off" setting, which would otherwise turn sharing back on.
+
 <a id="compatibility-baseline"></a>
 ## 2026-12-21 — 1.0.381 is the compatibility baseline; one Pair-tag format (1.0.383)
 

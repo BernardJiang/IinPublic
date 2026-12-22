@@ -47,10 +47,7 @@ export class DeliveryStore {
 
   async getSentResponse(talkId: string, responseId: string, recipientId: string): Promise<P2PMeshTalkResponsePayload | null> {
     const current = decode<{ payload: P2PMeshTalkResponsePayload }>(await this.store.get(`${SENT_RESPONSES_PATH}/${key(recipientId, talkId, responseId)}`))?.payload;
-    if (current) return current.authorId === recipientId ? current : null;
-    // Earlier devices keyed only by content: a response to another author could overwrite it.
-    const legacy = decode<{ payload: P2PMeshTalkResponsePayload }>(await this.store.get(`${SENT_RESPONSES_PATH}/${key(talkId, responseId)}`))?.payload;
-    return legacy?.authorId === recipientId ? legacy : null;
+    return current?.authorId === recipientId ? current : null;
   }
 
   async record(input: DeliveryInput): Promise<void> {

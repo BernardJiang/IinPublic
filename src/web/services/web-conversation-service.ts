@@ -390,19 +390,6 @@ export class WebConversationService {
     await ingest.call(this.transport, conversationId, this.localUserId, otherUserId, wire);
   }
 
-  /** Read and then erase pre-OPEN-110 ordinary history; the caller must persist it first. */
-  readLegacyOrdinaryMessages(
-    conversationId: string,
-    myUserId: string,
-    otherUserId: string,
-  ): Promise<Message[]> {
-    return this.gunMessageStore.readLegacyMessages(conversationId, myUserId, otherUserId);
-  }
-
-  clearLegacyOrdinaryMessages(conversationId: string): Promise<void> {
-    return this.gunMessageStore.clearLegacyMessages(conversationId);
-  }
-
   private isSupportConversation(conversationId: string, otherUserId?: string): boolean {
     if (conversationId.startsWith('conv_support_')) return true;
     return otherUserId === TECHSUPPORT_ROOT_USER_ID;
@@ -452,7 +439,7 @@ export class WebConversationService {
     return typeof candidate === 'object' ? candidate : null;
   }
 
-  private readLegacyConversationData(conversationId: string): Promise<any | null> {
+  private readPublicConversationData(conversationId: string): Promise<any | null> {
     const gun = this.gunService.getGun();
     return new Promise((resolve) => {
       let settled = false;
@@ -479,8 +466,8 @@ export class WebConversationService {
   private async readConversationData(ownerUserId: string, conversationId: string): Promise<any | null> {
     const local = await this.metadataRepository.get(ownerUserId, conversationId);
     if (local) return local;
-    // Mixed-release import only. New writes never return to these public paths.
-    return this.readLegacyConversationData(conversationId);
+    // Support conversations are announced in this public record (`app.ts`).
+    return this.readPublicConversationData(conversationId);
   }
 
   private metadataForOwner(params: {
@@ -804,11 +791,7 @@ export class WebConversationService {
     );
   }
 
-  /**
-   * Idempotent low-level upsert for a conversation message record.
-   * Used by mailbox-drained auto-share payloads to materialize deterministic
-   * link messages even when the recipient was offline.
-   */
+  /** Idempotent write of one support message (TechSupport's greeting) to the private store. */
   upsertMessageRecord(
     conversationId: string,
     wire: ConversationMessageWire,

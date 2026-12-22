@@ -332,8 +332,6 @@ export async function trimHistory(
       await applyClears(await answerIndexClears(store, souls, id));
       const recentShard = `${souls.index(RECENT_ANSWER_INDEX)}/${bucketOf(when, 'day')}/${keyBucket(id)}`;
       if (linkSoul((await store.get(recentShard))?.[id]) === eventSoul) await store.put(recentShard, { [id]: null });
-      const legacyRecentDay = `${souls.index('recent-answers')}/${bucketOf(when, 'day')}`;
-      if (linkSoul((await store.get(legacyRecentDay))?.[id]) === eventSoul) await store.put(legacyRecentDay, { [id]: null });
       await removeFromIndex(store, souls.index(`talk/${talkId}/ev`), { key: id, when });
       if (withUser) await removeFromIndex(store, souls.index(`person/${encodeURIComponent(withUser)}/ev`), { key: id, when });
     } else if (talkId && linkSoul(event.re) && withUser) {

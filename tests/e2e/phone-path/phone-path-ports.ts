@@ -31,8 +31,6 @@ export const PHONE_PATH_SPEC_PORTS = {
   domainRecoveryPhone: 18197 + OFFSET,
   /** phone-path/23: the second phone of one person (link, handoff, unlink while it is off). */
   linkPhone: 18197 + OFFSET,
-  /** phone-path/25 with PHONE_PATH_LEGACY_ROOT: a phone node running a released build. */
-  legacyPhone: 18187 + OFFSET,
   /** phone-path/26: a sender whose node is killed right after a burst, and its stopped receiver. */
   crashSenderPhone: 18186 + OFFSET,
   crashReceiverPhone: 18185 + OFFSET,

@@ -90,16 +90,6 @@ describe('collections in the device core', () => {
     await undo;
     expect(await collections.all('myTalks')).toEqual({ other: { v: 0 }, t2: { role: 'copied', again: true } });
   });
-
-  it('erases entries left in the layout before buckets, and keeps the bucketed ones', async () => {
-    const store = memoryGraphStore();
-    const collections = new CollectionStore(store);
-    await collections.upsert('settings', { theme: 'dark' });
-    await store.put('local/collections/settings/old-flat-key', { key: 'old-flat-key', json: '"x"' });
-    expect(await collections.eraseRetired()).toBe(1);
-    expect(await collections.all('settings')).toEqual({ theme: 'dark' });
-    expect(await store.childKeys('local/collections/settings')).not.toContain('old-flat-key');
-  });
 });
 
 describe('a fresh device', () => {
@@ -114,12 +104,11 @@ describe('a fresh device', () => {
     expect(await handle({ name: 'collection.snapshot', collection: 'myTalks' })).toEqual({ t1: { role: 'created' } });
   });
 
-  it('stays fresh through the start-up location and erase of retired collections, which the app sends first', async () => {
+  it('stays fresh through the start-up location, which the app sends first', async () => {
     const store = memoryGraphStore();
     const childKeys = jest.spyOn(store, 'childKeys');
     const handle = createCoreHandler(store, { freshDevice: true, storeTouched: () => false });
     expect(await handle({ name: 'deviceGraph.setLocation', point: { lat: 32.7, lng: -117.1 } } as any)).toEqual({ ok: true });
-    expect(await handle({ name: 'collection.eraseRetired' })).toEqual({ erased: 0 });
     expect(await handle({ name: 'exchanges.snapshot' })).toEqual([]);
     expect(await handle({ name: 'collection.snapshot', collection: 'myTalks' })).toEqual({});
     expect(childKeys).not.toHaveBeenCalled();

@@ -342,29 +342,9 @@ export class BackgroundTalkAgent {
     if (!pair || !userId) return;
     try {
       const scoped = this.journalFor(pair, userId);
-      let ciphertext: string;
-      let legacy = false;
-      try {
-        ciphertext = await fs.readFile(scoped, 'utf8');
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-        // A pre-migration journal belongs only to the identity that can decrypt it. A scoped
-        // journal, even an empty one, always wins so old acknowledged events cannot reappear.
-        ciphertext = await fs.readFile(this.journalPath, 'utf8');
-        legacy = true;
-      }
+      const ciphertext = await fs.readFile(scoped, 'utf8');
       const decrypted = await SEA.decrypt(ciphertext, pair as any);
       const parsed = typeof decrypted === 'string' ? JSON.parse(decrypted) : decrypted;
-      if (legacy && Array.isArray(parsed)) {
-        // Bind an old unscoped journal to the first successfully decrypted user/key pair.
-        // The same SEA key later paired with a different app user must not inherit its events.
-        const marker = `${this.journalPath}.legacy-owner`;
-        const owner = path.basename(scoped);
-        try { await fs.writeFile(marker, owner, { flag: 'wx', mode: 0o600 }); }
-        catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || await fs.readFile(marker, 'utf8') !== owner) return;
-        }
-      }
       if (this.identityGeneration === generation) this.events = Array.isArray(parsed) ? parsed.slice(-500) : [];
     } catch {
       if (this.identityGeneration === generation) this.events = [];
