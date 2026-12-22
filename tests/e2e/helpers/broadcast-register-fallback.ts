@@ -78,12 +78,12 @@ export async function waitForChatroomMemberCountViaApi(
 /** Invoke the app broadcast path directly when the audience-preview UI does not open in time. */
 export async function deliverBroadcastViaAppPath(
   page: Page,
-  opts?: { minReceivers?: number; receiverUsers?: Array<{ userId: string; stageName?: string }> },
+  opts?: { minReceivers?: number; receiverUsers?: Array<{ userId: string; stageName?: string }>; talkIds?: readonly string[] },
 ): Promise<{ talksSent: number; receivers: number }> {
   const minReceivers = opts?.minReceivers ?? 1;
   const receiverUsers = opts?.receiverUsers;
-  return page.evaluate(
-    async ({ minRecv, receivers }) => {
+  const result = await page.evaluate(
+    async ({ minRecv, receivers, requestedTalkIds }) => {
       const app = (window as unknown as { __iinpublic_app?: { getApp: () => any } }).__iinpublic_app?.getApp?.();
       if (!app?.deliverPendingBroadcastTalksForE2e) {
         throw new Error('deliverPendingBroadcastTalksForE2e unavailable');
@@ -95,12 +95,15 @@ export async function deliverBroadcastViaAppPath(
         app.deliverPendingBroadcastTalksForE2e(minRecv, {
           skipDeliveryAcks: true,
           ...(Array.isArray(receivers) ? { receiverUsers: receivers } : {}),
+          ...(Array.isArray(requestedTalkIds) ? { talkIds: requestedTalkIds } : {}),
         }),
         timeout,
       ]);
     },
-    { minRecv: minReceivers, receivers: receiverUsers },
+    { minRecv: minReceivers, receivers: receiverUsers, requestedTalkIds: opts?.talkIds ? [...opts.talkIds] : undefined },
   );
+  if (opts?.talkIds) console.log('[broadcast-scope]', JSON.stringify({ selected: opts.talkIds, ...result }));
+  return result;
 }
 
 /** @deprecated use deliverBroadcastViaAppPath. */

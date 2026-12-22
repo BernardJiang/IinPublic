@@ -26,6 +26,8 @@ import {
   type AndroidUser,
 } from '../native-app/helpers/native-app-android';
 import { configuredAndroidDevices } from '../native-app/helpers/android-device-config';
+import type { UiTranslationKey } from '../../../src/web/ui/ui-translations';
+import { translated } from '../helpers/translated-ui';
 
 const RUN = process.env.E2E_REAL_ANDROID_X3_LINKING === '1';
 const ANDROID_SERIAL = process.env.NATIVE_APP_ANDROID_SERIAL?.trim()
@@ -66,17 +68,17 @@ async function isDirectlyLinked(page: Page, peerPub: string): Promise<boolean> {
 async function enterLinkCode(page: Page, code: string): Promise<void> {
   await page.locator('[data-testid="enter-link-code-btn"]').click();
   await page.locator('[data-testid="enter-link-code-input"]').fill(code);
-  await expect(page.locator('[data-testid="enter-link-peer-preview"]')).toContainText('publicly reveal');
+  await expect(page.locator('[data-testid="enter-link-peer-preview"]')).toContainText(await translated(page, 'linkPublicCorrelationWarning'));
   await page.locator('[data-testid="enter-link-code-submit"]').click();
   await expect(page.locator('[data-testid="linked-device-row"]')).toContainText(
-    'Waiting for approval',
+    await translated(page, 'linkedDeviceStateWaiting'),
     { timeout: 30_000 },
   );
 }
 
 async function generateLinkCode(page: Page): Promise<string> {
   await page.locator('[data-testid="link-a-device-btn"]').click();
-  await expect(page.locator('[data-testid="link-device-start-confirm"]')).toContainText('publicly reveal');
+  await expect(page.locator('[data-testid="link-device-start-confirm"]')).toContainText(await translated(page, 'linkPublicCorrelationWarning'));
   await page.locator('[data-testid="confirm-generate-link-code"]').click();
   const code = (await page.locator('[data-testid="link-device-code"]').textContent()) || '';
   expect(code).not.toBe('');
@@ -98,14 +100,15 @@ async function approveLinkRequest(page: Page): Promise<void> {
   await expect(page.locator('[data-testid="approve-link-request"]')).toBeVisible({ timeout: 20_000 });
   await page.locator('[data-testid="approve-link-request"]').click();
   await expect(page.locator('[data-testid="link-device-code-modal"]')).toHaveCount(0);
-  await expect(page.locator('[data-testid="linked-device-row"]')).toContainText('Linked', { timeout: 30_000 });
+  await expect(page.locator('[data-testid="linked-device-row"]')).toContainText(await translated(page, 'linkedDeviceStateLinked'), { timeout: 30_000 });
 }
 
-async function refreshUntilState(page: Page, state: string): Promise<void> {
+async function refreshUntilState(page: Page, state: UiTranslationKey): Promise<void> {
+  const expected = await translated(page, state);
   await expect.poll(async () => {
     await page.locator('[data-testid="refresh-linked-devices"]').click();
     return (await page.locator('[data-testid="linked-device-row"]').textContent()) || '';
-  }, { timeout: 60_000, intervals: [1_000, 2_000] }).toContain(state);
+  }, { timeout: 60_000, intervals: [1_000, 2_000] }).toContain(expected);
 }
 
 test.describe('X3: website ↔ physical Android identity linking', () => {
@@ -221,14 +224,14 @@ test.describe('X3: website ↔ physical Android identity linking', () => {
     const code = await generateLinkCode(website.page);
     await enterLinkCode(android.window, code);
     await approveLinkRequest(website.page);
-    await refreshUntilState(android.window, 'Linked');
+    await refreshUntilState(android.window, 'linkedDeviceStateLinked');
     await expect.poll(() => isDirectlyLinked(website!.page, androidPub), { timeout: 30_000 }).toBe(true);
     await expect.poll(() => isDirectlyLinked(android!.window, websitePub), { timeout: 30_000 }).toBe(true);
 
     await android.window.locator('[data-testid="enter-link-code-btn"]').click();
     await android.window.locator('[data-testid="enter-link-code-input"]').fill(code);
     await android.window.locator('[data-testid="enter-link-code-submit"]').click();
-    await expect(android.window.locator('[data-testid="enter-link-code-error"]')).toContainText('already linked');
+    await expect(android.window.locator('[data-testid="enter-link-code-error"]')).toContainText(await translated(android.window, 'linkErrorReused'));
     await android.window.locator('#enter-link-code-cancel').click();
 
     await closeAndroidUser(android);
@@ -248,13 +251,13 @@ test.describe('X3: website ↔ physical Android identity linking', () => {
     expect(await readSeaPub(android.window)).toBe(androidPub);
     expect(await readSeaPub(website.page)).toBe(websitePub);
     await openIdentityDevices(android.window);
-    await refreshUntilState(android.window, 'Linked');
+    await refreshUntilState(android.window, 'linkedDeviceStateLinked');
     await expect.poll(() => isDirectlyLinked(android!.window, websitePub), { timeout: 30_000 }).toBe(true);
 
     await website.page.locator('[data-testid="linked-device-unlink-btn"]').click();
     await website.page.locator('[data-testid="unlink-confirm-btn"]').click();
-    await expect(website.page.locator('[data-testid="linked-device-row"]')).toContainText('Removed', { timeout: 30_000 });
-    await refreshUntilState(android.window, 'Removed');
+    await expect(website.page.locator('[data-testid="linked-device-row"]')).toContainText(await translated(website.page, 'linkedDeviceStateRemoved'), { timeout: 30_000 });
+    await refreshUntilState(android.window, 'linkedDeviceStateRemoved');
     await expect.poll(() => isDirectlyLinked(website!.page, androidPub), { timeout: 30_000 }).toBe(false);
     await expect.poll(() => isDirectlyLinked(android!.window, websitePub), { timeout: 30_000 }).toBe(false);
     expect(await readSeaPub(website.page)).toBe(websitePub);

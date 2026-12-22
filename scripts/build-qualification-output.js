@@ -5,6 +5,7 @@
 // outside the source tree; this command does not install or attest them.
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { computeSourceFingerprint } = require('./source-fingerprint.cjs');
 
 const output = process.env.IINPUBLIC_BUILD_OUTPUT;
 if (!output || !path.isAbsolute(output)) {
@@ -15,7 +16,8 @@ const root = path.resolve(__dirname, '..');
 // The compiled verification modules live outside the source hierarchy and need the same
 // dependency installation as the compiler. This is a convenience, not dependency attestation.
 const dependencyRoot = path.dirname(path.dirname(require.resolve('gun/package.json')));
-const env = { ...process.env, NODE_PATH: [dependencyRoot, process.env.NODE_PATH].filter(Boolean).join(path.delimiter) };
+const env = { ...process.env, NODE_PATH: [dependencyRoot, process.env.NODE_PATH].filter(Boolean).join(path.delimiter),
+  IINPUBLIC_BUILD_SOURCE_HASH: computeSourceFingerprint(root).sourceHash };
 const steps = [
   [require.resolve('webpack/bin/webpack.js'), '--mode', 'production', '--config', path.join(root, 'webpack.config.js')],
   [path.join(root, 'scripts/add-sri.js')],

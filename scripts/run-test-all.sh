@@ -384,6 +384,11 @@ maybe_wait() {
 PREFIX_OVERLAP="${TEST_ALL_PREFIX_OVERLAP:-1}"
 echo "[test:all] phase 0: builds gate e2e; type/lint/jest overlap=$PREFIX_OVERLAP"
 p0_start=$(date +%s)
+# The phone-path production bundle is compiled later using this server build. Bind both
+# to the same source snapshot and reject a changed checkout before writing their stamp.
+IINPUBLIC_BUILD_SOURCE_HASH=$(node scripts/source-fingerprint.cjs --hash) || exit 1
+export IINPUBLIC_BUILD_SOURCE_HASH
+printf '%s\n' "$IINPUBLIC_BUILD_SOURCE_HASH" >"$LOG_DIR/build-source-hash"
 JEST_WORKERS_ARG=""
 [ "$PREFIX_OVERLAP" = "1" ] && JEST_WORKERS_ARG="--maxWorkers=50%"
 npm run test:type    >"$LOG_DIR/type.log" 2>&1 & P_TYPE=$!
@@ -401,6 +406,11 @@ if [ "$RC_BSRV" -ne 0 ] || [ "$RC_BWEB" -ne 0 ]; then
   cleanup
   echo "--- build-server.log ---"; cat "$LOG_DIR/build-server.log"
   echo "--- build-web.log ---";    cat "$LOG_DIR/build-web.log"; exit 1
+fi
+if [ "$(node scripts/source-fingerprint.cjs --hash)" != "$IINPUBLIC_BUILD_SOURCE_HASH" ]; then
+  echo "[test:all] build inputs changed during phase 0; rebuild before running E2E"
+  cleanup
+  exit 1
 fi
 if [ "$PREFIX_OVERLAP" != "1" ]; then
   wait "$P_TYPE"; RC_TYPE=$?; P_TYPE=""
@@ -438,6 +448,7 @@ run_phone_path() {
     node scripts/add-sri.js
     node scripts/stamp-build-id.js
     node scripts/generate-web-checksums.js
+    cp dist/web/build-id.json "$LOG_DIR/phone-path-build-id.json"
     # PHONE_PATH_SHARDS shards (default 3; 5 were tried 2026-11-30 to finish beside mass's 354 s:
     # the phone path got slower, 525 → 613 s, and mass's hub stopped answering — too much load), each with its own hub and two phone nodes 20 ports
     # apart from TEST_ALL_PHONE_PATH_PORT_OFFSET (default 0; another checkout running its phone path
@@ -811,6 +822,17 @@ done
 
 E2E_RC=$(( RC_LIGHT || RC_MATRIX || RC_MASS || RC_ISO || RC_S5 || RC_MESH || RC_MESHISO || RC_FS || RC_HA || RC_XB || RC_PP ))
 PREFIX_RC=$(( RC_TYPE || RC_LINT || RC_JEST ))
+SOURCE_RC=0
+if [ "$(node scripts/source-fingerprint.cjs --hash)" != "$IINPUBLIC_BUILD_SOURCE_HASH" ]; then
+  echo "[test:all] build inputs changed during qualification; results cannot qualify the current source"
+  SOURCE_RC=1
+fi
+if [ "${TEST_ALL_PHONE_PATH:-1}" != "0" ] && [ "$RC_PP" = "0" ]; then
+  if ! cmp -s dist/web/build-id.json "$LOG_DIR/phone-path-build-id.json" || ! node scripts/source-fingerprint.cjs --check; then
+    echo "[test:all] phone-path build evidence changed during qualification"
+    SOURCE_RC=1
+  fi
+fi
 
 # OPEN-121: where the time went, per phase and per spec file, against the previous run.
 if [ -d "$RUN_BLOB_DIR" ]; then
@@ -857,4 +879,4 @@ printf "  blobs: %s  |  TOTAL %dm%ds  |  report: npx playwright show-report\n" \
 [ "$E2E_RC" -ne 0 ] && echo "  (an e2e phase failed — see $LOG_DIR/<phase>.log and the report)"
 [ "$MERGE_RC" -ne 0 ] && echo "  (REPORT MERGE FAILED — npx playwright show-report will not work; see errors above)"
 
-exit $(( PREFIX_RC || E2E_RC || MERGE_RC ))
+exit $(( PREFIX_RC || E2E_RC || MERGE_RC || SOURCE_RC ))

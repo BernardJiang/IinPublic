@@ -25,8 +25,8 @@
  * Run via `npm run build:embedded` (after build:web + build:server).
  *
  * The stamp also carries `sourceHash` (scripts/source-fingerprint.cjs): the hash of the build inputs
- * when the stamp is written. Run it right after the builds; sources edited between a build and its
- * stamp are not detected.
+ * before and after the build, plus measurements of the actual output trees. A direct invocation
+ * without the pre-build capture can still write an identity stamp for diagnosis.
  */
 const fs = require('fs');
 const path = require('path');
@@ -78,8 +78,13 @@ function writeStamp(targetDir, label) {
 
 // The content of every build input as built (OPEN-121 follow-on): a test run compares it with the
 // sources it is about to test, since a commit hash says nothing about a dirty worktree.
-const { computeSourceFingerprint } = require('./source-fingerprint.cjs');
+const { computeSourceFingerprint, measureBuiltArtifacts } = require('./source-fingerprint.cjs');
 const source = computeSourceFingerprint(repoRoot);
+const expectedSourceHash = process.env.IINPUBLIC_BUILD_SOURCE_HASH;
+if (expectedSourceHash && expectedSourceHash !== source.sourceHash) {
+  console.error('[stamp-build-id] build inputs changed while the build was running; rebuild before stamping.');
+  process.exit(1);
+}
 
 const stamp = {
   buildId: resolveBuildId(),
@@ -88,6 +93,9 @@ const stamp = {
   sourceFiles: source.files,
   sourceDirty: source.dirty,
   commit: source.commit,
+  sourceCapturedBeforeBuild: Boolean(expectedSourceHash),
+  protocolRelease1: process.env.IINPUBLIC_E2E_PROTOCOL_RELEASE1 === '1',
+  artifactHashes: measureBuiltArtifacts(buildOutputRoot),
 };
 
 const webOk = writeStamp(path.join(buildOutputRoot, 'web'), 'dist/web');

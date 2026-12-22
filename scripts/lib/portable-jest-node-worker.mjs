@@ -34,7 +34,7 @@ export function runPortableJestNodeBundle(bundlePath) {
      process.on('unhandledRejection', record);
      process.on('uncaughtException', record);
      delete require.cache[workerData.bundle];
-     require(workerData.bundle).runPortableJest().then(
+     Promise.resolve().then(() => require(workerData.bundle).runPortableJest()).then(
        (report) => parentPort.postMessage({ report: { ...report, unhandledErrors } }),
        (error) => parentPort.postMessage({ error: String(error && error.stack || error) }),
      );`,

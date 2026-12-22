@@ -129,6 +129,13 @@ async function waitForIncoming(peer: Peer, title: string): Promise<string> {
   return talkId;
 }
 
+async function broadcastCellularTalk(peer: Peer, talkId: string): Promise<{ talksSent: number; receivers: number }> {
+  return peer.user.window.evaluate(async (wanted) => {
+    const app = (window as any).__iinpublic_app.getApp();
+    return app.deliverPendingBroadcastTalksForE2e(1, { talkIds: [wanted] });
+  }, talkId);
+}
+
 test.describe('Native app: real cellular phone exchanges Talks and a DM through the public hub', () => {
   test.skip(!RUN, 'Set E2E_REAL_ANDROID_CELLULAR=1 to run the physical cellular test.');
   test.skip(!CELLULAR_SERIAL || !WIFI_SERIAL, 'Set NATIVE_APP_ANDROID_CELLULAR and NATIVE_APP_ANDROID_WIFI_PEER.');
@@ -189,7 +196,9 @@ test.describe('Native app: real cellular phone exchanges Talks and a DM through 
     const [cell, wifi] = peers;
     // A carrier hiccup of a few seconds failed this once while the phone reached the hub minutes
     // later (release attempt 12, 2026-12-17): the precondition waits it out, up to 30 s.
-    await expect.poll(() => hubReachableFromPhone(CELLULAR_SERIAL), { timeout: 30_000, intervals: [2_000], message: `${CELLULAR_SERIAL} should reach ${HUB} on mobile data` }).toBe(true);
+    await Promise.all(mobileSerials.map((serial) => expect.poll(() => hubReachableFromPhone(serial), {
+      timeout: 30_000, intervals: [2_000], message: `${serial} should reach ${HUB} on mobile data`,
+    }).toBe(true)));
     if (!BOTH_WIFI) expect(await onCellularOnly(CELLULAR_SERIAL)).toBe(true);
     if (PEER_CELLULAR) expect(await onCellularOnly(WIFI_SERIAL)).toBe(true);
 
@@ -210,9 +219,7 @@ test.describe('Native app: real cellular phone exchanges Talks and a DM through 
 
     // Wi-Fi → cellular.
     const wifiTalk = await createTagTalkViaEditor(wifi.user.window, { title: `${runId}-from-wifi`, timeoutMs: 90_000 });
-    const sentToCell = await wifi.user.window.evaluate(
-      () => (window as any).__iinpublic_app?.getApp?.()?.deliverPendingBroadcastTalksForE2e?.(1),
-    );
+    const sentToCell = await broadcastCellularTalk(wifi, wifiTalk.talkId);
     console.log(`[cellular] wifi broadcast ${JSON.stringify(sentToCell)}`);
     const t0 = Date.now();
     expect(await waitForIncoming(cell, wifiTalk.talkData.title)).toBe(wifiTalk.talkId);
@@ -220,9 +227,7 @@ test.describe('Native app: real cellular phone exchanges Talks and a DM through 
 
     // Cellular → Wi-Fi.
     const cellTalk = await createTagTalkViaEditor(cell.user.window, { title: `${runId}-from-cell`, timeoutMs: 90_000 });
-    const sentToWifi = await cell.user.window.evaluate(
-      () => (window as any).__iinpublic_app?.getApp?.()?.deliverPendingBroadcastTalksForE2e?.(1),
-    );
+    const sentToWifi = await broadcastCellularTalk(cell, cellTalk.talkId);
     console.log(`[cellular] cellular broadcast ${JSON.stringify(sentToWifi)}`);
     const t1 = Date.now();
     expect(await waitForIncoming(wifi, cellTalk.talkData.title)).toBe(cellTalk.talkId);

@@ -203,7 +203,7 @@ async function runPortableJestBundle(): Promise<unknown> {
      const record = (error) => { if (unhandledErrors.length < 20) unhandledErrors.push(String(error && error.stack || error).slice(0, 400)); };
      process.on('unhandledRejection', record);
      process.on('uncaughtException', record);
-     require(workerData.bundle).runPortableJest().then(
+     Promise.resolve().then(() => require(workerData.bundle).runPortableJest()).then(
        (report) => parentPort.postMessage({ report: { ...report, unhandledErrors } }),
        (error) => parentPort.postMessage({ error: String(error && error.stack || error) }),
      );`,

@@ -237,9 +237,9 @@ test.describe('UI navigation and settings shell', () => {
     await openSettingsSection(p, SETTINGS_SECTION.profile);
     await p.locator('#settings-stage-name-input').fill('a');
     await p.locator('#settings-stage-name-input').press('Tab');
-    await expect(p.locator('#settings-stage-name-error')).toHaveText('昵称至少需要 3 个字符。');
-    await expect(p.locator('.notification').filter({ hasText: '昵称至少需要 3 个字符。' })).toBeVisible();
-    await p.locator('.notification').filter({ hasText: '昵称至少需要 3 个字符。' }).click();
+    await expect(p.locator('#settings-stage-name-error')).toHaveText('昵称需要 2 至 200 个字符。');
+    await expect(p.locator('.notification').filter({ hasText: '昵称需要 2 至 200 个字符。' })).toBeVisible();
+    await p.locator('.notification').filter({ hasText: '昵称需要 2 至 200 个字符。' }).click();
     await p.locator('#settings-photo-input').setInputFiles({
       name: 'not-an-image.txt',
       mimeType: 'text/plain',

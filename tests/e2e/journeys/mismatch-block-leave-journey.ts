@@ -12,13 +12,15 @@
  */
 import { expect, type Page } from '@playwright/test';
 import { createSimpleFlowTalk, goToChatrooms } from '../helpers/broadcast-cancellation-helpers';
-import { clickBroadcastUntilBulkAck } from '../helpers/talk-demo-ui';
+import { clickBroadcastUntilBulkAck, readCreatedTalkFromMyTalks } from '../helpers/talk-demo-ui';
 import {
   localIncomingClustersIncludeTitle,
   openIncomingTalkModal,
   waitForResponseModalClosed,
 } from '../helpers/talks-matching-flow';
+import { openReceivedStarterTalk, publishStarterTalk, receivedStarterTalk, selectStarterTalk, unpublishStarterTalk, type StarterTalkName } from '../helpers/starter-talk-fixture';
 import { waitForStatusBarMatchCountAtMost } from '../helpers/durable-ui';
+import { translated } from '../helpers/translated-ui';
 import type { TestActor } from '../helpers/test-actor';
 import { createPlace, currentRoomId, memberItem, openCurrentRoom, openRoomList, returnHome, userId } from '../phone-path/phone-path-helpers';
 
@@ -40,10 +42,11 @@ async function sameRoomAndVisible(alice: TestActor, bob: TestActor): Promise<{ a
 
 async function broadcastTalk(page: Page, title: string, minSent = 1): Promise<void> {
   await createSimpleFlowTalk(page, title, MATCH, MISMATCH, { isPublic: false });
+  const { talkId } = await readCreatedTalkFromMyTalks(page, title);
   await goToChatrooms(page);
   await openCurrentRoom(page);
   try {
-    await clickBroadcastUntilBulkAck(page, { minSent });
+    await clickBroadcastUntilBulkAck(page, { minSent, talkIds: [talkId] });
   } catch (error) {
     const state = await page.evaluate(() => {
       const visible = (selector: string) => {
@@ -115,18 +118,33 @@ async function hubRoomMembers(hubUrl: string, roomId: string): Promise<string[]>
   return list.map((m: any) => String(m?.id || m?.userId || m?.pub || m)).filter(Boolean);
 }
 
-export async function mismatchJourney(alice: TestActor, bob: TestActor): Promise<void> {
+export async function mismatchJourney(alice: TestActor, bob: TestActor, options: { useStarterTalks?: boolean; starterTalk?: StarterTalkName; withdrawAfterAnswer?: boolean } = {}): Promise<void> {
   const { aliceId, bobId } = await sameRoomAndVisible(alice, bob);
 
-  const title = `Mismatch talk ${Date.now()}`;
-  await broadcastTalk(alice.page, title);
-  await openIncomingTalkModal(bob.page, title);
-  await bob.page.locator(`input.choice-radio[data-answer-text="${MISMATCH}"][data-mode="manual"]`).first().click();
+  let questionText: string;
+  const talk = options.useStarterTalks ? await selectStarterTalk(alice.page, options.starterTalk ?? 'coffee') : undefined;
+  if (talk) {
+    expect(await receivedStarterTalk(bob.page, talk)).toBe(false);
+    await publishStarterTalk(alice.page, talk);
+    await openReceivedStarterTalk(bob.page, talk);
+    const question = talk.talkData.questions![0]!;
+    questionText = question.text;
+    const ignore = question.answers.find((answer) => answer.isIgnore);
+    expect(ignore).toBeDefined();
+    await expect(bob.page.locator('#talk-response-modal')).toContainText(questionText);
+    await bob.page.locator(`input.choice-radio[data-answer-id="${ignore!.id}"][data-mode="manual"]`).first().click();
+  } else {
+    const title = `Mismatch talk ${Date.now()}`;
+    questionText = `Want a partner? ${title}`;
+    await broadcastTalk(alice.page, title);
+    await openIncomingTalkModal(bob.page, title);
+    await bob.page.locator(`input.choice-radio[data-answer-text="${MISMATCH}"][data-mode="manual"]`).first().click();
+  }
   await waitForResponseModalClosed(bob.page);
 
   // Bob's answer is recorded as a mismatch on his side…
   await bob.page.click('.nav-btn[data-view="me"]');
-  const answerRow = bob.page.locator('#answers-content .answer-talk-item').filter({ hasText: `Want a partner? ${title}` }).first();
+  const answerRow = bob.page.locator('#answers-content .answer-talk-item').filter({ hasText: questionText }).first();
   await expect(answerRow).toBeVisible({ timeout: 20_000 });
   await expect(answerRow).toHaveAttribute('data-outcome', 'mismatch');
 
@@ -136,15 +154,20 @@ export async function mismatchJourney(alice: TestActor, bob: TestActor): Promise
   await waitForStatusBarMatchCountAtMost(bob.page, 0);
   expect(await conversationsWith(alice.page, bobId)).toEqual([]);
   expect(await conversationsWith(bob.page, aliceId)).toEqual([]);
+  if (talk && options.withdrawAfterAnswer) await unpublishStarterTalk(alice.page, talk);
 }
 
-export async function blockJourney(alice: TestActor, bob: TestActor): Promise<void> {
+export async function blockJourney(alice: TestActor, bob: TestActor, options: { useStarterTalks?: boolean } = {}): Promise<void> {
   const { aliceId, bobId } = await sameRoomAndVisible(alice, bob);
 
   // Delivery works before the block (so the later silence means something).
-  const before = `Before block ${Date.now()}`;
-  await broadcastTalk(alice.page, before);
-  await expect.poll(() => localIncomingClustersIncludeTitle(bob.page, before), { timeout: 45_000, message: 'Bob never got the first Talk' })
+  const beforeStarter = options.useStarterTalks ? await selectStarterTalk(alice.page, 'coffee') : undefined;
+  const before = beforeStarter?.title ?? `Before block ${Date.now()}`;
+  if (beforeStarter) {
+    expect(await receivedStarterTalk(bob.page, beforeStarter)).toBe(false);
+    await publishStarterTalk(alice.page, beforeStarter);
+  } else await broadcastTalk(alice.page, before);
+  await expect.poll(() => beforeStarter ? receivedStarterTalk(bob.page, beforeStarter) : localIncomingClustersIncludeTitle(bob.page, before), { timeout: 45_000, message: 'Bob never got the first Talk' })
     .toBe(true);
 
   // Receiving a Talk is not a match: nobody has answered (seen on the first run: both status
@@ -181,10 +204,16 @@ export async function blockJourney(alice: TestActor, bob: TestActor): Promise<vo
   }).toBe(true);
 
   // Alice broadcasts again; nothing reaches Bob.
-  const after = `After block ${Date.now()}`;
-  await broadcastTalk(alice.page, after, 0);
+  const afterStarter = options.useStarterTalks ? await selectStarterTalk(alice.page, 'dogs') : undefined;
+  const after = afterStarter?.title ?? `After block ${Date.now()}`;
+  if (afterStarter) {
+    expect(await receivedStarterTalk(bob.page, afterStarter)).toBe(false);
+    await publishStarterTalk(alice.page, afterStarter, beforeStarter ? [beforeStarter.talkId] : []);
+    // Preserve the delivery-attempt acknowledgement even if the block leaves no eligible peer.
+    await clickBroadcastUntilBulkAck(alice.page, { minSent: 0, talkIds: [afterStarter.talkId] });
+  } else await broadcastTalk(alice.page, after, 0);
   await bob.page.waitForTimeout(15_000);
-  expect(await localIncomingClustersIncludeTitle(bob.page, after)).toBe(false);
+  expect(await (afterStarter ? receivedStarterTalk(bob.page, afterStarter) : localIncomingClustersIncludeTitle(bob.page, after))).toBe(false);
 
   // Alice's side, as on the web (stage2/15b): her phone learns she is blocked, so Bob's profile
   // shows as unavailable to her. A block made on a phone has to leave that phone for this.
@@ -194,7 +223,7 @@ export async function blockJourney(alice: TestActor, bob: TestActor): Promise<vo
   await openCurrentRoom(alice.page);
   await memberItem(alice.page, bobId).click();
   await expect(alice.page.locator('#peer-detail-overlay')).toBeVisible({ timeout: 15_000 });
-  await expect(alice.page.locator('#peer-stats-section')).toContainText('Profile unavailable', { timeout: 15_000 });
+  await expect(alice.page.locator('#peer-stats-section')).toContainText(await translated(alice.page, 'contactProfileUnavailable'), { timeout: 15_000 });
 }
 
 /** Alice moves away, comes back, then closes the app (closeAlice); Bob and the hub drop her. */

@@ -204,3 +204,51 @@ The goal: Be helpful without being annoying. Check in a few times a day, do usef
 This is a starting point. Add your own conventions, style, and rules as you figure out what works.
 
 
+
+
+<claude-mem-context>
+# Memory Context
+
+# [IinPublic.codex] recent context, 2026-12-17 11:25pm PST
+
+Legend: 🎯session 🔴bugfix 🟣feature 🔄refactor ✅change 🔵discovery ⚖️decision 🚨security_alert 🔐security_note
+Format: ID TIME TYPE TITLE
+Fetch details: get_observations([IDs]) | Search: mem-search skill
+
+Stats: 31 obs (13,530t read) | 242,909t work | 94% savings
+
+### Aug 21, 2026
+1316 11:42p 🟣 WP1 Identity &amp; Devices Settings Shell Implemented
+1317 " ⚖️ WP0: Identity v1 Semantics Frozen in Canonical Document
+1318 " 🔵 SEA Key Custody Uses PBKDF2-AES-GCM with Per-Device Secret
+1319 " 🟣 Shared Modal Focus-Trap and Keyboard Accessibility Utility Added
+1320 11:43p 🟣 Full Accessibility Wiring Applied to All Identity Dialog Layers
+1321 11:44p 🟣 Responsive CSS and Missing i18n Keys Added for Identity &amp; Devices Page
+1322 " 🟣 E2E Tests Extended with Focus, Escape, and 320px Responsive Assertions
+1323 " 🔴 modal-accessibility.test.ts Missing `@jest-environment jsdom` Docblock Fixed
+1324 " 🔵 WP1 Accessibility Slice Passes Typecheck, Unit Tests, and Lint
+1325 11:45p 🔵 E2E Run Uses E2E_PORT_OFFSET=502 to Avoid Port 3001 Collision
+1326 " 🔵 All 3 E2E Tests Pass Including New Accessibility and 320px Responsive Assertions
+1327 " 🔵 WP2 Crypto Research Phase Started: Argon2id and OWASP Password Storage References Queried
+1328 11:46p 🔵 WP2 Crypto Research: Argon2id and PBKDF2 Standards Gathered from OWASP and RFC 9106
+1329 " 🔵 Full `ensureKeypairAndAuth()` Key Custody State Machine Traced for WP2 Design Gate
+1330 " 🔵 NIST SP 800-63B Password Requirements Gathered for WP2 Crypto Design Gate
+1331 11:49p 🔵 apply_patch Requires Every Content Line to Have `+` Prefix — Bare Continuation Lines Fail
+1332 11:50p 🟣 WP2 Cryptographic Design Gate Document Created
+1333 " 🔵 WP1 Accessibility Checklist Item Still Unchecked in Architecture TODO Despite Completion
+1334 11:51p 🔵 WebIdentityLinkService Exists but Is Not Wired into app.ts — UI Uses Optional Hook Pattern
+1335 " 🔵 WP3 Wiring Point in app.ts Identified: Service Instantiation and Hook Registration Site
+1336 " 🔵 X3 Cross-Platform Identity Linking E2E Test Exists but Is Fully Skipped Pending WP3
+1337 11:52p 🟣 WP3 First Slice: WebIdentityLinkService Wired into app.ts with Real SEA Attestation Publishing
+1338 11:53p 🔴 Missing `PairingPayload` Type Import in ui-manager.ts Fixed
+1339 " 🔵 Stage1/71 E2E Spec Updated with "Waiting for Approval" Assertion; .md Patch Failed on Text Mismatch
+1340 " 🔵 71-linked-devices-page.md Description Uses Prose Not List Items — Patch Mismatch Explained
+1341 " ✅ Stage1/71 Spec Comment and .md Description Updated to Reflect "Waiting for Approval" Semantics
+1342 " 🔵 Full Validation Pass After WP3 Wiring: Typecheck, Lint, and 17 Unit Tests All Green
+1343 11:54p 🔵 E2E Stage1/71 Regression: Valid-Code Path Returns No Row After Real Service Wiring
+1344 " 🔵 E2E Regression Root Cause: `putPublic` Routes Through GunBridge Worker Which Fails in E2E Memory-Only Mode
+1345 11:57p 🔵 `putPublic` in Worker Requires `currentUser` — Worker Login State Is Separate From Main Thread
+1346 " 🔵 WP3 E2E Regression Fixed: `publishAttestation` / `publishRevocation` Now Use `gunService.put()` (Shared Graph Root) Not `putPublic()` (Worker User-Namespace)
+
+Access 243k tokens of past work via get_observations([IDs]) or mem-search skill.
+</claude-mem-context>

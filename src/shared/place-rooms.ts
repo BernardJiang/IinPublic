@@ -15,6 +15,16 @@ const CELL_ID = new RegExp(`^region_(${NUM})_(${NUM})(?:_room_\\d+)?$`);
 
 export type PlaceAnchor = { latitude: number; longitude: number; cellId: string };
 
+/** A Place pin must be inside the half-open privacy cell, including its lower boundary. */
+export function isLocationInPlaceAnchor(location: { latitude: number; longitude: number }, anchor: PlaceAnchor): boolean {
+  // The anchor is already on the centidegree grid. Re-flooring a decimal such as 37.41
+  // can produce 37.40 because 37.41 * 100 is slightly below 3741 in binary floating point.
+  const upperLatitude = (Math.round(anchor.latitude * 100) + 1) / 100;
+  const upperLongitude = (Math.round(anchor.longitude * 100) + 1) / 100;
+  return location.latitude >= anchor.latitude && location.latitude < upperLatitude
+    && location.longitude >= anchor.longitude && location.longitude < upperLongitude;
+}
+
 function anchorFrom(lat: string, lng: string): PlaceAnchor | null {
   const latitude = Number(lat);
   const longitude = Number(lng);

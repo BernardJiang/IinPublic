@@ -58,6 +58,20 @@ describe('DomainCommandKernel', () => {
       .rejects.toThrow('command id reused with different input');
   });
 
+  it('recovers the JSON-persisted intent when a structured-clone caller supplies Dates', async () => {
+    const store = memoryGraphStore();
+    const createdAt = new Date('2026-12-01T12:00:00Z');
+    const request = command({ intents: [{ kind: 'mesh.deliver', recipientIds: ['peer'], frame: { createdAt } }] });
+    const first = new DomainCommandKernel(store, () => 1_000);
+    await first.execute(request);
+    const restarted = new DomainCommandKernel(store, () => 2_000);
+    await expect(restarted.execute(request)).resolves.toEqual(expect.objectContaining({ replayed: true }));
+    const claimed = await restarted.pending({ consumerId: 'replacement' });
+    expect(claimed).toEqual([expect.objectContaining({ frame: { createdAt: createdAt.toISOString() } })]);
+    await expect(restarted.ack({ intentId: claimed[0]!.intentId, consumerId: 'replacement', outcome: 'succeeded' }))
+      .resolves.toEqual({ ok: true, commandCompleted: true });
+  });
+
   it('overlaps distinct ID reads without letting a failed lookup release the aggregate early', async () => {
     const base = memoryGraphStore();
     let release!: () => void;
@@ -252,6 +266,64 @@ describe('DomainCommandKernel', () => {
     expect(retried).toEqual(expect.objectContaining({ attempts: 2, lastError: 'offline' }));
     await expect(kernel.ack({ intentId: retried!.intentId, consumerId: 'runner', outcome: 'succeeded' }))
       .resolves.toEqual({ ok: true, commandCompleted: true });
+  });
+
+  it.each(['receipt', 'command'])('repairs an interrupted command completion on a repeated %s after restart', async (retry) => {
+    const base = memoryGraphStore();
+    const store: GraphStore = {
+      ...base,
+      put: async (path, value) => {
+        if (path.startsWith(`${DOMAIN_COMMANDS_PATH}/`) && value && JSON.parse(String(value.json)).state === 'completed') {
+          throw new Error('completion write interrupted');
+        }
+        await base.put(path, value);
+      },
+    };
+    const kernel = new DomainCommandKernel(store, () => 1_000);
+    const request = command({ intents: [command().intents[0]!] });
+    await kernel.execute(request);
+    const [intent] = await kernel.pending({ consumerId: 'runner' });
+    const receipt = { intentId: intent!.intentId, consumerId: 'runner', outcome: 'succeeded' as const };
+    await expect(kernel.ack(receipt)).rejects.toThrow('completion write interrupted');
+
+    const restarted = new DomainCommandKernel(base, () => 2_000);
+    expect(await restarted.pending({ consumerId: 'replacement' })).toEqual([]);
+    if (retry === 'receipt') await expect(restarted.ack(receipt)).resolves.toEqual({ ok: true, commandCompleted: true });
+    else await expect(restarted.execute(request)).resolves.toEqual(expect.objectContaining({ replayed: true }));
+    const record = await base.get(`${DOMAIN_COMMANDS_PATH}/cmd-1`);
+    expect(JSON.parse(String(record?.json)).state).toBe('completed');
+  });
+
+  it('rejects a receipt for an intent whose command never committed', async () => {
+    const base = memoryGraphStore();
+    const kernel = new DomainCommandKernel({
+      ...base,
+      put: async (path, value) => {
+        if (path.startsWith(`${DOMAIN_COMMANDS_PATH}/`)) throw new Error('command write interrupted');
+        await base.put(path, value);
+      },
+    }, () => 1_000);
+    await expect(kernel.execute(command(), { consumerId: 'runner', leaseMs: 60_000 })).rejects.toThrow('command write interrupted');
+    await expect(new DomainCommandKernel(base).ack({
+      intentId: 'cmd-1:0', consumerId: 'runner', outcome: 'succeeded',
+    })).rejects.toThrow('does not match its committed command');
+  });
+
+  it('does not use an overwritten terminal intent to complete a command', async () => {
+    const store = memoryGraphStore();
+    const kernel = new DomainCommandKernel(store, () => 1_000);
+    await kernel.execute(command());
+    await kernel.pending({ consumerId: 'runner' });
+    await kernel.ack({ intentId: 'cmd-1:1', consumerId: 'runner', outcome: 'succeeded' });
+    const path = `${DOMAIN_INTENTS_PATH}/${encodeURIComponent('cmd-1:1')}`;
+    const intent = JSON.parse(String((await store.get(path))?.json));
+    await store.put(path, { json: JSON.stringify({ ...intent, action: 'stop' }) });
+    await expect(kernel.ack({ intentId: 'cmd-1:0', consumerId: 'runner', outcome: 'succeeded' }))
+      .resolves.toEqual({ ok: true, commandCompleted: false });
+    await expect(kernel.ack({ intentId: 'cmd-1:1', consumerId: 'runner', outcome: 'succeeded' }))
+      .rejects.toThrow('does not match its committed command');
+    const record = await store.get(`${DOMAIN_COMMANDS_PATH}/cmd-1`);
+    expect(JSON.parse(String(record?.json)).state).toBe('ready');
   });
 
   it('gives later ready intents a turn when early work is repeatedly retried', async () => {

@@ -8,7 +8,7 @@
 import { chromium, BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures';
 import { clearGunForStage3Spec } from '../helpers/e2e-stage-pipeline';
-import { afterLoad, afterSync, afterAction } from '../helpers/timing';
+import { afterLoad, afterSync } from '../helpers/timing';
 import {
   shutdownThreeBrowsers,
   type ThreeBrowsers,
@@ -119,90 +119,34 @@ test.describe('Mesh-ping with hub API down mid-session', () => {
 
     await Promise.all([blockHubApi(pageTom), blockHubApi(pageJerry), blockHubApi(pageBob)]);
 
-    // Tear down and re-form overlay after hub API loss.
-    await pageTom.evaluate(async ([jId, bId]: [string, string]) => {
-      const app = (window as any).__iinpublic_app?.getApp?.() as any;
-      const mesh = app?.peerMeshService;
-      if (!mesh) return;
-      const roomId = mesh.getDiagnostics?.()?.roomId ?? 'global';
-      mesh.leaveRoom?.();
-      const members = [{ userId: app.currentUser?.id }, { userId: jId }, { userId: bId }];
-      // Explicit links to the named peers: Nearby's own mode links only on demand (§3.7).
-      await mesh.joinRoom(roomId, members, { personal: false, replace: true });
-    }, [jerryId, bobId]);
+    // Finish the teardown on every peer before any one of them opens replacement links.
+    // A sequential leave/rejoin could destroy a connection another peer had just established.
+    const peers = [
+      { page: pageTom, id: tomId, otherIds: [jerryId, bobId] },
+      { page: pageJerry, id: jerryId, otherIds: [tomId, bobId] },
+      { page: pageBob, id: bobId, otherIds: [tomId, jerryId] },
+    ];
+    const rooms = await Promise.all(peers.map(({ page }) => page.evaluate(() => {
+      const mesh = (window as any).__iinpublic_app.getApp().peerMeshService;
+      const roomId = mesh.getDiagnostics().roomId ?? 'global';
+      mesh.leaveRoom();
+      return roomId as string;
+    })));
+    await Promise.all(peers.map(({ page, id, otherIds }, index) => page.evaluate(async ({ roomId, memberIds }) => {
+      const mesh = (window as any).__iinpublic_app.getApp().peerMeshService;
+      // Nearby links on demand; the explicit-member mode must re-form without the hub roster.
+      await mesh.joinRoom(roomId, memberIds.map((userId) => ({ userId })), { personal: false, replace: true });
+    }, { roomId: rooms[index]!, memberIds: [id, ...otherIds] })));
 
-    await pageJerry.evaluate(async ([tId, bId]: [string, string]) => {
-      const app = (window as any).__iinpublic_app?.getApp?.() as any;
-      const mesh = app?.peerMeshService;
-      if (!mesh) return;
-      const roomId = mesh.getDiagnostics?.()?.roomId ?? 'global';
-      mesh.leaveRoom?.();
-      const members = [{ userId: app.currentUser?.id }, { userId: tId }, { userId: bId }];
-      // Explicit links to the named peers: Nearby's own mode links only on demand (§3.7).
-      await mesh.joinRoom(roomId, members, { personal: false, replace: true });
-    }, [tomId, bobId]);
-
-    await pageBob.evaluate(async ([tId, jId]: [string, string]) => {
-      const app = (window as any).__iinpublic_app?.getApp?.() as any;
-      const mesh = app?.peerMeshService;
-      if (!mesh) return;
-      const roomId = mesh.getDiagnostics?.()?.roomId ?? 'global';
-      mesh.leaveRoom?.();
-      const members = [{ userId: app.currentUser?.id }, { userId: tId }, { userId: jId }];
-      // Explicit links to the named peers: Nearby's own mode links only on demand (§3.7).
-      await mesh.joinRoom(roomId, members, { personal: false, replace: true });
-    }, [tomId, jerryId]);
-
-    await expect
-      .poll(
-        () =>
-          pageTom.evaluate(() => {
-            const app = (window as any).__iinpublic_app?.getApp?.() as any;
-            return app?.peerMeshService?.getDiagnostics?.()?.connectedNeighborCount ?? 0;
-          }),
-        { timeout: MESH_E2E_TIMEOUT_MS, intervals: [200, 400, 800], message: 'Tom did not re-form neighbors' },
-      )
-      .toBeGreaterThan(0);
-
-    await expect
-      .poll(
-        () =>
-          pageJerry.evaluate(() => {
-            const app = (window as any).__iinpublic_app?.getApp?.() as any;
-            return app?.peerMeshService?.getDiagnostics?.()?.connectedNeighborCount ?? 0;
-          }),
-        { timeout: MESH_E2E_TIMEOUT_MS, intervals: [200, 400, 800], message: 'Jerry did not re-form neighbors' },
-      )
-      .toBeGreaterThan(0);
-
-    await expect
-      .poll(
-        () =>
-          pageBob.evaluate(() => {
-            const app = (window as any).__iinpublic_app?.getApp?.() as any;
-            return app?.peerMeshService?.getDiagnostics?.()?.connectedNeighborCount ?? 0;
-          }),
-        { timeout: MESH_E2E_TIMEOUT_MS, intervals: [200, 400, 800], message: 'Bob did not re-form neighbors' },
-      )
-      .toBeGreaterThan(0);
-
-    // Mesh frames go only to manifest-ready neighbors, and leaveRoom() cleared readiness; a ping
-    // sent before the re-formed links finish the manifest exchange would reach no one.
-    for (const [label, page] of [['Tom', pageTom], ['Jerry', pageJerry], ['Bob', pageBob]] as const) {
-      await expect
-        .poll(
-          () =>
-            page.evaluate(() => {
-              const app = (window as any).__iinpublic_app?.getApp?.() as any;
-              return app?.peerMeshService?.getDiagnostics?.()?.manifestReadyNeighborCount ?? 0;
-            }),
-          { timeout: MESH_E2E_TIMEOUT_MS, intervals: [200, 400, 800], message: `${label}: no manifest-ready neighbor` },
-        )
-        .toBeGreaterThan(0);
-    }
-
-    await afterAction();
-    await afterSync();
+    // Three peers with at least one mutual, live, manifest-ready edge each form a connected
+    // overlay. Separate neighbor and manifest counts can refer to different or replaced links.
+    await expect.poll(async () => {
+      const neighbors = new Map(await Promise.all(peers.map(async ({ page, id }) => [id,
+        await page.evaluate(() => (window as any).__iinpublic_app.getApp().peerMeshService.liveNeighborIds() as string[]),
+      ] as const)));
+      return peers.every(({ id, otherIds }) => otherIds.some((otherId) =>
+        neighbors.get(id)?.includes(otherId) && neighbors.get(otherId)?.includes(id)));
+    }, { timeout: MESH_E2E_TIMEOUT_MS, intervals: [200, 400, 800], message: 'the three peers did not re-form a mutual live overlay' }).toBe(true);
 
     // Reset diagnostics so this assertion only captures post-hub-loss pings.
     await Promise.all([pageTom, pageJerry, pageBob].map((page) =>
@@ -217,10 +161,13 @@ test.describe('Mesh-ping with hub API down mid-session', () => {
       }),
     ));
 
-    await pageTom.evaluate(() => {
-      const app = (window as any).__iinpublic_app?.getApp?.() as any;
-      return app?.peerMeshService?.sendPing?.('l3-hub-api-down');
+    const directlyLinked = await pageTom.evaluate(async () => {
+      const mesh = (window as any).__iinpublic_app.getApp().peerMeshService;
+      const livePeers = mesh.liveNeighborIds() as string[];
+      await mesh.sendPing('l3-hub-api-down');
+      return livePeers;
     });
+    expect(directlyLinked.length).toBeGreaterThan(0);
 
     for (const [label, page] of [['Jerry', pageJerry], ['Bob', pageBob]] as const) {
       await expect
@@ -240,21 +187,16 @@ test.describe('Mesh-ping with hub API down mid-session', () => {
         .toBe(true);
     }
 
-    // Pongs are addressed to Tom, and authoritative direct delivery never relays a
-    // recipient-addressed frame through a third peer (forwardFrame). So Tom hears a pong from each
-    // peer it is directly linked to; the relayed ping above already proves multi-hop reach.
+    // Pongs are addressed directly to Tom. Require a pong from each peer whose link was live when
+    // he sent the ping, and receipt of that ping by both peers through the re-formed overlay.
     await expect
       .poll(
         () =>
-          pageTom.evaluate(() => {
-            const app = (window as any).__iinpublic_app?.getApp?.() as any;
-            const mesh = app?.peerMeshService as any;
-            const diag = app?.meshPingDiagnostics as MeshPingDiagnostics | undefined;
-            const linked = [...(mesh?.neighbors?.values?.() ?? [])]
-              .filter((neighbor: any) => neighbor.connected)
-              .map((neighbor: any) => String(neighbor.userId));
-            return linked.length > 0 && linked.every((userId) => diag?.pongedOrigins?.includes(userId));
-          }),
+          pageTom.evaluate((linked) => {
+            const app = (window as any).__iinpublic_app.getApp();
+            const diag = app.meshPingDiagnostics as MeshPingDiagnostics | undefined;
+            return linked.every((userId) => diag?.pongedOrigins?.includes(userId));
+          }, directlyLinked),
         {
           timeout: MESH_E2E_TIMEOUT_MS,
           intervals: [200, 400, 800],

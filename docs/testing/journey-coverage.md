@@ -102,8 +102,8 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-COMPAT-01 | DMs between a current app and one from before DM acks (v1.0.286): mailbox fallback, shown once | — | ✅ `phone-path/25` (protocol stand-in `window.__test_legacy_dm_v1`, 2026-11-29; the real v1.0.286 build with `PHONE_PATH_LEGACY_ROOT`, passed 2026-11-30) | — |
 | J-ANS-01 | Delete my answer from Me: it leaves my Me tab at once; the author's device forgets it and withdraws our conversation ("They deleted their answer") | ✅ `stage2/99-delete-answer-journey` | ✅ `phone-path/11` | ✅ `native-app/44` |
 | **Signed log (OPEN-108)** | | | | |
-| J-GRAPH-01 | After an exchange each device's own event chain verifies and each holds the other's signed acknowledgement | ✅ `stage2/97` | ✅ `phone-path/12` | ✅ `native-app/39` |
-| J-GRAPH-02 | One of my own events rewritten in the stopped device's store is reported after restart (first bad seq), never repaired | ✅ `stage2/97` | ✅ `phone-path/12` | ✅ `native-app/39` |
+| J-GRAPH-01 | After an exchange each device's own event chain verifies and each holds the other's signed acknowledgement | ✅ `stage2/97` | ✅ `phone-path/12` | ✅ `native-app/37` (full sweep), `native-app/39` (standalone) |
+| J-GRAPH-02 | One of my own events rewritten in the stopped device's store is reported after restart (first bad seq), never repaired | ✅ `stage2/97` | ✅ `phone-path/12` | ✅ `native-app/37` (full sweep), `native-app/39` (standalone) |
 | J-GRAPH-03 | A leased domain intent survives host restart, is reclaimed once and exposes only aggregate diagnostics | ✅ `stage1/96` (shared and elected dedicated workers) | ✅ `phone-path/21` (embedded-node restart, 2026-11-29) | — |
 | **Chat** | | | | |
 | J-CHAT-01 | A message sent appears on the other person's screen | ✅ `stage2/09` | ✅ `phone-path/02` | ✅ `native-app/37` |

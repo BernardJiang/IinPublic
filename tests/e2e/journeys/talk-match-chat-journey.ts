@@ -12,8 +12,9 @@
  */
 import { expect } from '@playwright/test';
 import { createSimpleFlowTalk, goToChatrooms } from '../helpers/broadcast-cancellation-helpers';
-import { clickBroadcastUntilBulkAck } from '../helpers/talk-demo-ui';
+import { clickBroadcastUntilBulkAck, readCreatedTalkFromMyTalks } from '../helpers/talk-demo-ui';
 import { openIncomingTalkModal, waitForResponseModalClosed } from '../helpers/talks-matching-flow';
+import { openReceivedStarterTalk, publishStarterTalk, receivedStarterTalk, selectStarterTalk, type StarterTalkName } from '../helpers/starter-talk-fixture';
 import { prepareDirectP2PConversation } from '../helpers/p2p-transport-e2e';
 import { fetchUserConversations } from '../helpers/conversation-e2e';
 import { waitForMessageVisible } from '../helpers/fast-dm-setup';
@@ -22,6 +23,7 @@ import { dmSpeedJourney } from './dm-speed-journey';
 import { currentRoomId, memberItem, openCurrentRoom, stageName, userId } from '../phone-path/phone-path-helpers';
 
 const MATCH_ANSWER = 'Yes match';
+type MatchJourneyOptions = { afterBroadcast?: (title: string) => Promise<void>; starterTalk?: StarterTalkName };
 
 export async function reopenConversationFromContacts(page: TestActor['page'], peerId: string): Promise<void> {
   const overlay = page.locator('#conversation-detail-overlay');
@@ -59,7 +61,7 @@ export async function matchIntoConversation(
   alice: TestActor,
   bob: TestActor,
   lap: (name: string) => void = () => undefined,
-  options: { afterBroadcast?: (title: string) => Promise<void> } = {},
+  options: MatchJourneyOptions = {},
 ): Promise<{ conversationId: string; aliceId: string; bobId: string }> {
   const [aliceId, bobId] = [await userId(alice.page), await userId(bob.page)];
 
@@ -71,18 +73,39 @@ export async function matchIntoConversation(
   await expect(memberItem(bob.page, aliceId)).toBeAttached({ timeout: 60_000 });
   lap('sameRoom');
 
-  const title = `Journey talk ${Date.now()}`;
-  await createSimpleFlowTalk(alice.page, title, MATCH_ANSWER, 'No mismatch', { isPublic: false });
-  lap('writeTalk');
-  await goToChatrooms(alice.page);
-  await openCurrentRoom(alice.page);
-  await clickBroadcastUntilBulkAck(alice.page);
+  const starter = options.starterTalk ? await selectStarterTalk(alice.page, options.starterTalk) : undefined;
+  const title = starter?.title ?? `Journey talk ${Date.now()}`;
+  if (starter) {
+    expect(await receivedStarterTalk(bob.page, starter)).toBe(false);
+    lap('prepareStarter');
+    await publishStarterTalk(alice.page, starter);
+  } else {
+    await createSimpleFlowTalk(alice.page, title, MATCH_ANSWER, 'No mismatch', { isPublic: false });
+    lap('writeTalk');
+    await goToChatrooms(alice.page);
+    await openCurrentRoom(alice.page);
+    const { talkId } = await readCreatedTalkFromMyTalks(alice.page, title);
+    await clickBroadcastUntilBulkAck(alice.page, { talkIds: [talkId] });
+  }
   await options.afterBroadcast?.(title);
   lap('broadcast');
 
-  await openIncomingTalkModal(bob.page, title);
+  if (starter) await openReceivedStarterTalk(bob.page, starter);
+  else await openIncomingTalkModal(bob.page, title);
   lap('received');
-  await bob.page.locator(`input.choice-radio[data-answer-text="${MATCH_ANSWER}"][data-mode="manual"]`).first().click();
+  if (starter) {
+    const questions = starter.talkData.questions!;
+    expect(questions.length).toBeGreaterThan(1);
+    for (const [index, question] of questions.entries()) {
+      const next = questions[index + 1];
+      const answer = question.answers.find((choice) => next ? choice.nextQuestionId === next.id : choice.isMatch === true);
+      expect(answer, `matching answer for ${question.text}`).toBeDefined();
+      await expect(bob.page.locator('#talk-response-modal')).toContainText(question.text);
+      await bob.page.locator(`#talk-response-modal input.choice-radio[data-answer-id="${answer!.id}"][data-mode="manual"]`).click();
+    }
+  } else {
+    await bob.page.locator(`input.choice-radio[data-answer-text="${MATCH_ANSWER}"][data-mode="manual"]`).first().click();
+  }
   // What each person sees after B's tap, timed from the tap (each polled at its own pace, ~100 ms
   // plus one page read over adb on phones): printed as [match-timeline].
   const tappedAt = Date.now();
@@ -127,7 +150,7 @@ export async function matchIntoConversation(
   return { conversationId, aliceId, bobId };
 }
 
-export async function talkMatchChatJourney(alice: TestActor, bob: TestActor, options: { afterBroadcast?: (title: string) => Promise<void> } = {}): Promise<{ timings: Record<string, number> }> {
+export async function talkMatchChatJourney(alice: TestActor, bob: TestActor, options: MatchJourneyOptions = {}): Promise<{ timings: Record<string, number> }> {
   const timings: Record<string, number> = {};
   const lap = (() => { let last = Date.now(); return (name: string) => { timings[name] = Date.now() - last; last = Date.now(); }; })();
   await matchIntoConversation(alice, bob, lap, options);

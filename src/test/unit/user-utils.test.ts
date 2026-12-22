@@ -97,6 +97,15 @@ describe('isValidStageName', () => {
       expect(isValidStageName('José María')).toBe(true);
     });
 
+    it('accepts supplementary letters and combining marks and rejects non-name symbols', () => {
+      expect(isValidStageName('𠀀𠀁')).toBe(true);
+      expect(isValidStageName('किरण')).toBe(true);
+      expect(isValidStageName('Jose\u0301')).toBe(true);
+      expect(isValidStageName('名😀')).toBe(false);
+      expect(isValidStageName('名\u200B字')).toBe(false);
+      expect(isValidStageName('名\uE000字')).toBe(false);
+    });
+
     it('accepts mixed-case names', () => {
       expect(isValidStageName('TomJerry')).toBe(true);
     });

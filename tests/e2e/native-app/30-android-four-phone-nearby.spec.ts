@@ -152,16 +152,51 @@ async function grantOfflineNearbyPermissions(serial: string, sdk: number): Promi
       timeout: 5_000,
     });
   }
-  // The BLE beacon is how phones hear who hosts. A phone with Bluetooth off (the new M10 arrived
-  // that way) sees only bare Wi-Fi Direct owners, elected itself and formed a second group
-  // (2026-12-04). Best effort: `cmd bluetooth_manager` is Android 13+, `svc bluetooth` older.
-  // E2E_NEARBY_BLUETOOTH_OFF_SERIALS=<s1>[,<s2>] keeps those phones' Bluetooth OFF instead: users can
-  // turn it off, and such a phone must join the visible owner's group, not form its own.
-  if (BLUETOOTH_OFF_SERIALS.has(serial)) {
-    await adb(serial, 'cmd', 'bluetooth_manager', 'disable').catch(() => adb(serial, 'svc', 'bluetooth', 'disable')).catch(() => '');
-    return;
+}
+
+async function prepareOfflineBluetooth(serial: string, sdk: number): Promise<void> {
+  const state = async (): Promise<string> => (await adb(serial, 'dumpsys', 'bluetooth_manager').catch(() => ''))
+    .match(/^\s*state:\s*(\w+)\s*$/m)?.[1] ?? '';
+  const toggleQuickSettings = async (): Promise<void> => {
+    await adb(serial, 'cmd', 'statusbar', 'expand-settings');
+    await adb(serial, 'uiautomator', 'dump', '/sdcard/iinpublic-bt-ui.xml');
+    const xml = await adb(serial, 'cat', '/sdcard/iinpublic-bt-ui.xml');
+    const tile = xml.match(/<node\b[^>]*content-desc="Bluetooth[.,][^"]*"[^>]*clickable="true"[^>]*>/)?.[0];
+    const bounds = tile?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+    if (!bounds) throw new Error(`${serial}: Bluetooth quick-settings tile unavailable`);
+    const [left, top, right, bottom] = bounds.slice(1).map(Number);
+    // EMUI splits the tile into a toggle on the left and a settings link on the right.
+    await adb(serial, 'input', 'tap', String(Math.round(left + (right - left) / 4)), String(Math.round((top + bottom) / 2)));
+  };
+  const setState = async (enabled: boolean): Promise<void> => {
+    const expected = enabled ? 'ON' : 'OFF';
+    const current = await state();
+    if (current === expected) return;
+    const action = enabled ? 'enable' : 'disable';
+    if (enabled || !['BLE_ON', 'TURNING_OFF', 'BLE_TURNING_OFF'].includes(current)) {
+      if (sdk >= 33) await adb(serial, 'cmd', 'bluetooth_manager', action).catch(toggleQuickSettings);
+      // Android 10's svc bluetooth can return successfully without changing the adapter.
+      else await toggleQuickSettings().catch(() => adb(serial, 'svc', 'bluetooth', action));
+    }
+    await expect.poll(state, { timeout: 20_000, message: `${serial} Bluetooth should be ${expected}` }).toBe(expected);
+  };
+  // An enabled adapter can still have a stale scanner: P30 and PH-1 advertised but saw no peers
+  // after many days of continuous Bluetooth uptime, leaving C10 waiting for them to host.
+  // Restart the reserved trio's radios before any peer starts advertising. Keep explicit
+  // Bluetooth-off diagnostics off, exercising their normal Wi-Fi Direct fallback.
+  const scanAlways = (await adb(serial, 'settings', 'get', 'global', 'ble_scan_always_enabled')).trim();
+  try {
+    // Location scanning can keep the radio in BLE_ON even when the Bluetooth switch is off.
+    // Temporarily disable it so the scanner really stops, then restore the device's preference.
+    await adb(serial, 'settings', 'put', 'global', 'ble_scan_always_enabled', '0');
+    await setState(false);
+    if (!BLUETOOTH_OFF_SERIALS.has(serial)) await setState(true);
+  } finally {
+    if (scanAlways === 'null') await adb(serial, 'settings', 'delete', 'global', 'ble_scan_always_enabled');
+    else await adb(serial, 'settings', 'put', 'global', 'ble_scan_always_enabled', scanAlways);
+    await adb(serial, 'cmd', 'statusbar', 'collapse').catch(() => '');
+    await adb(serial, 'rm', '-f', '/sdcard/iinpublic-bt-ui.xml').catch(() => '');
   }
-  await adb(serial, 'cmd', 'bluetooth_manager', 'enable').catch(() => adb(serial, 'svc', 'bluetooth', 'enable')).catch(() => '');
 }
 
 async function readBattery(serial: string): Promise<BatterySnapshot> {
@@ -365,9 +400,19 @@ test.describe('Native app: four Android phones in one current Nearby room (OPEN-
       await Promise.all(available.map((device) => resetAndroidAppData(device.serial)));
     }
 
+    const deviceMetadata = await Promise.all(available.map((device) => readAndroidDeviceMetadata(device.serial)));
+    if (OFFLINE_WIFI_DIRECT) {
+      const prepared = await Promise.allSettled(available.map(async (device, index) => {
+        const sdk = Number(deviceMetadata[index]!.sdk || 0);
+        await grantOfflineNearbyPermissions(device.serial, sdk);
+        await prepareOfflineBluetooth(device.serial, sdk);
+      }));
+      const failed = prepared.find((result) => result.status === 'rejected');
+      if (failed) throw failed.reason;
+    }
+
     const launchPeer = async (device: ConfiguredAndroidDevice, index: number): Promise<Peer> => {
-      const metadata = await readAndroidDeviceMetadata(device.serial);
-      if (OFFLINE_WIFI_DIRECT) await grantOfflineNearbyPermissions(device.serial, Number(metadata.sdk || 0));
+      const metadata = deviceMetadata[index]!;
       console.log(`[four-phone-nearby] launching ${device.name} (${metadata.model}, Android ${metadata.release})`);
       const user = await launchAndroidUserViaAdb({
         hubGunUrl: hubUrl,

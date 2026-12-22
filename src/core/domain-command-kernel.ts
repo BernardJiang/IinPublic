@@ -94,7 +94,11 @@ function stable(value: unknown): unknown {
 }
 
 export function canonicalDomainJson(value: unknown): string {
-  return JSON.stringify(stable(value));
+  // Canonicalize the form that will actually survive a graph write. Structured-clone callers
+  // can supply Dates; sorting object properties first would turn those values into empty objects.
+  const serialized = JSON.stringify(value);
+  if (serialized === undefined) throw new Error('domain value is not JSON serializable');
+  return JSON.stringify(stable(JSON.parse(serialized)));
 }
 
 /** A compact corruption/deduplication fingerprint; equality also checks the canonical input JSON. */
@@ -120,7 +124,8 @@ const intentMetadata = new Set([
 
 /** Only a committed command can authorize this exact persisted effect. */
 function matchesCommittedIntent(command: CommandRecord, intent: DomainIntent): boolean {
-  if (!Array.isArray(command.intentIds) || !Number.isInteger(intent.index) || intent.index < 0
+  if (command.version !== 1 || command.commandId !== intent.commandId
+    || !Array.isArray(command.intentIds) || !Number.isInteger(intent.index) || intent.index < 0
     || command.intentIds[intent.index] !== intent.intentId) return false;
   try {
     const input = JSON.parse(command.inputJson) as DomainCommand;
@@ -205,6 +210,9 @@ export class DomainCommandKernel {
       assertId('consumerId', initialLease.consumerId);
       if (!Number.isFinite(initialLease.leaseMs)) throw new Error('leaseMs is invalid');
     }
+    const inputJson = canonicalDomainJson(command);
+    // The ready record and every intent must describe the same snapshot, including JSON types.
+    const persistedCommand = JSON.parse(inputJson) as DomainCommand;
     // A new ID can cost 1.5 s to confirm absent on IndexedDB. Overlap those lookups, but
     // only after earlier users of the same ID (even on other aggregates) have finished.
     // Reserve both lanes now. Even a failed lookup must wait its turn before releasing them.
@@ -214,20 +222,20 @@ export class DomainCommandKernel {
     const work = Promise.allSettled([lookup, this.afterLane(aggregate)]).then(([existing]) => {
       if (existing.status === 'rejected') throw existing.reason;
       this.assertOpen();
-      return this.executeInLane(command, existing.value, initialLease);
+      return this.executeInLane(persistedCommand, inputJson, existing.value, initialLease);
     });
     this.trackLane(aggregate, work);
     this.trackLane(id, work);
     return work;
   }
 
-  private async executeInLane(command: DomainCommand, existing: CommandRecord | null, initialLease?: { consumerId: string; leaseMs: number }): Promise<DomainExecuteResult> {
-    const inputJson = canonicalDomainJson(command);
+  private async executeInLane(command: DomainCommand, inputJson: string, existing: CommandRecord | null, initialLease?: { consumerId: string; leaseMs: number }): Promise<DomainExecuteResult> {
     const inputHash = fingerprint(inputJson);
     if (existing) {
       if (existing.inputHash !== inputHash || existing.inputJson !== inputJson) {
         throw new Error(`domain command id reused with different input: ${command.commandId}`);
       }
+      if (existing.state === 'ready') await this.completeCommandIfReady(existing, this.now());
       return {
         commandId: existing.commandId,
         replayed: true,
@@ -364,8 +372,14 @@ export class DomainCommandKernel {
   private async ackInLane(receipt: DomainIntentReceipt): Promise<{ ok: true; commandCompleted: boolean }> {
     const intent = await this.readIntent(receipt.intentId);
     if (!intent) throw new Error(`unknown domain intent: ${receipt.intentId}`);
+    const command = await this.readCommand(intent.commandId);
+    if (!command || intent.intentId !== receipt.intentId || !matchesCommittedIntent(command, intent)) {
+      throw new Error(`domain intent does not match its committed command: ${receipt.intentId}`);
+    }
     if (intent.state === 'succeeded' || intent.state === 'abandoned') {
-      return { ok: true, commandCompleted: await this.commandCompleted(intent.commandId) };
+      // The intent write may have succeeded just before the final command write failed.
+      // A repeated terminal receipt repairs that interrupted completion without replaying the effect.
+      return { ok: true, commandCompleted: await this.completeCommandIfReady(command, this.now()) };
     }
     if (intent.state !== 'in-flight' || intent.leaseOwner !== receipt.consumerId) {
       throw new Error(`domain intent is not leased by ${receipt.consumerId}`);
@@ -382,21 +396,17 @@ export class DomainCommandKernel {
     delete next.leaseOwner;
     delete next.leaseUntil;
     await this.writeIntent(next);
-    const completed = await this.commandCompleted(intent.commandId);
-    if (completed) {
-      const command = await this.readCommand(intent.commandId);
-      if (command && command.state !== 'completed') {
-        await this.writeCommand({ ...command, state: 'completed', updatedAt: new Date(at).toISOString() });
-      }
-    }
-    return { ok: true, commandCompleted: completed };
+    return { ok: true, commandCompleted: await this.completeCommandIfReady(command, at) };
   }
 
-  private async commandCompleted(commandId: string): Promise<boolean> {
-    const command = await this.readCommand(commandId);
-    if (!command) return false;
+  private async completeCommandIfReady(command: CommandRecord, at: number): Promise<boolean> {
     const intents = await Promise.all(command.intentIds.map((intentId) => this.readIntent(intentId)));
-    return intents.every((intent) => intent?.state === 'succeeded' || intent?.state === 'abandoned');
+    const completed = intents.every((intent) => intent && matchesCommittedIntent(command, intent)
+      && (intent.state === 'succeeded' || intent.state === 'abandoned'));
+    if (completed && command.state !== 'completed') {
+      await this.writeCommand({ ...command, state: 'completed', updatedAt: new Date(at).toISOString() });
+    }
+    return completed;
   }
 
   /**

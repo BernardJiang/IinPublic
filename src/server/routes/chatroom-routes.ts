@@ -1,5 +1,5 @@
 import { isPlaceDiscoverable, PlaceCreationConflictError, type PlaceLifecycleRow } from '../../shared/place-lifecycle';
-import { isPlaceRoomId, parseAnchorCell } from '../../shared/place-rooms';
+import { isLocationInPlaceAnchor, isPlaceRoomId, parseAnchorCell } from '../../shared/place-rooms';
 import type express from 'express';
 import { ChatroomManager } from '../services/chatroom-manager';
 import { RelayMemberTouchThrottle } from '../services/relay-member-touch-throttle';
@@ -364,9 +364,7 @@ export function registerChatroomRoutes(
       // A business pin must lie inside the room's own ~1 km cell (it cannot claim a wider area).
       if (location != null && isValidChatroomMapLocation(location)) {
         const pin = location as ChatroomMapLocation;
-        const inCell = Math.floor(pin.latitude * 100) / 100 === anchor.latitude
-          && Math.floor(pin.longitude * 100) / 100 === anchor.longitude;
-        if (!inCell) {
+        if (!isLocationInPlaceAnchor(pin, anchor)) {
           res.status(400).json({ error: 'location must lie inside the room\'s anchor cell' });
           return;
         }

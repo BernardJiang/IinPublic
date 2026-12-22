@@ -158,6 +158,21 @@ describe('tagAnswerSuffix', () => {
       expect(tagAnswerSuffix(talk)).toBe('');
     });
 
+    it('escapes hostile author-role text when a Pair label is rendered as HTML', () => {
+      const question = {
+        text: 'buy',
+        pairTag: true,
+        answers: [{ text: '<script>evil</script>', isMatch: true }],
+      };
+      const label = talkPairTagLabel({ questions: [question] });
+      expect(label).toBe('buy?<script>evil</script>');
+      // Talks renders the plain Pair label through escapeHtml. The legacy suffix still emits
+      // HTML directly, so keep its hostile-answer coverage too.
+      expect(escapeHtml(label!)).toBe('buy?&lt;script&gt;evil&lt;/script&gt;');
+      expect(tagAnswerSuffix({ questions: [{ ...question, pairTag: false }] }))
+        .toContain('?&lt;script&gt;evil&lt;/script&gt;');
+    });
+
     it('falls through to the ordinary isMatch-answer path when there is more than one non-ignore answer', () => {
       const talk = {
         title: 'keyword',

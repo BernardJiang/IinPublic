@@ -17,17 +17,19 @@ import { promisify } from 'util';
 import {
   ANDROID_MAIN_ACTIVITY,
   ANDROID_PACKAGE,
+  attachAndroidProcess,
   closeAndroidUser,
   isAndroidDeviceReady,
-  launchAndroidUserViaAdb,
   resetAndroidAppData,
   androidFocusedWindow as focusedWindow,
   dismissAndroidCompatWarning,
+  waitForAndroidPageDrawing,
   type AndroidUser,
 } from './helpers/native-app-android';
 import { resolveAndroidMatrixDevices } from './helpers/android-device-config';
 import { afterNav } from '../helpers/timing';
 import { openSettingsSection } from '../helpers/settings-nav';
+import { dismissBootstrapOverlays } from './helpers/native-app';
 
 const execFileAsync = promisify(execFile);
 const RUN = process.env.E2E_REAL_ANDROID_PERMISSIONS === '1';
@@ -62,15 +64,18 @@ async function adb(serial: string, ...args: string[]): Promise<string> {
   return stdout;
 }
 
-async function dialogMessage(serial: string): Promise<string> {
+async function permissionDialogXml(serial: string): Promise<string> {
   await adb(serial, 'shell', 'uiautomator', 'dump', '/sdcard/iinpublic-ui.xml');
-  const xml = await adb(serial, 'shell', 'cat', '/sdcard/iinpublic-ui.xml');
-  return xml.match(/resource-id="[^"]*:id\/permission_message"[^>]*/)?.[0] ?? xml.match(/text="Allow [^"]*"/)?.[0] ?? '';
+  return adb(serial, 'shell', 'cat', '/sdcard/iinpublic-ui.xml');
 }
 
-async function tapById(serial: string, ids: string[]): Promise<boolean> {
-  await adb(serial, 'shell', 'uiautomator', 'dump', '/sdcard/iinpublic-ui.xml');
-  const xml = await adb(serial, 'shell', 'cat', '/sdcard/iinpublic-ui.xml');
+function dialogMessage(xml: string): string {
+  // Compare the wording, not the node's changing focus/bounds attributes during animation.
+  const node = xml.match(/<node\b[^>]*resource-id="[^"]*:id\/permission_message"[^>]*>/)?.[0];
+  return node?.match(/\btext="([^"]*)"/)?.[1] ?? xml.match(/\btext="(Allow [^"]*)"/)?.[1] ?? '';
+}
+
+async function tapById(serial: string, xml: string, ids: string[]): Promise<boolean> {
   for (const id of ids) {
     const match = xml.match(new RegExp(`resource-id="[^"]*:id/${id}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`));
     if (!match) continue;
@@ -92,28 +97,39 @@ function expectedDialogs(sdk: number): number {
 async function firstLaunchAllowingAll(serial: string): Promise<number> {
   await adb(serial, 'shell', 'am', 'start', '-n', ANDROID_MAIN_ACTIVITY, '--es', 'hub_gun_url', `http://${lanIp()}:${HUB_GUN_PORT}/gun`);
   let dialogs = 0;
-  const quietUntil = (): number => Date.now() + 8_000;
-  let deadline = quietUntil();
+  let lastMessage = '';
+  const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
     // Not a permission dialog: the debug build's 16 KB warning, which would time the sheet out.
     if (await dismissAndroidCompatWarning(serial).catch(() => false)) {
-      deadline = quietUntil();
       continue;
     }
     if (PERMISSION_DIALOG.test(await focusedWindow(serial).catch(() => ''))) {
-      const message = await dialogMessage(serial);
-      expect(await tapById(serial, ALLOW_IDS), 'no Allow button on a permission dialog').toBe(true);
+      const xml = await permissionDialogXml(serial);
+      const message = dialogMessage(xml);
+      // An animated permission sheet can briefly lose and regain window focus. Count its
+      // semantic message once; a genuinely repeated prompt that remains open fails the deadline.
+      if (message && message === lastMessage) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        continue;
+      }
+      console.log('[permissions]', serial, 'dialog', dialogs + 1, message || '(message unavailable)');
+      expect(await tapById(serial, xml, ALLOW_IDS), 'no Allow button on a permission dialog').toBe(true);
       dialogs += 1;
+      lastMessage = message;
       // A slow phone (Android 7) keeps the answered dialog on screen for a moment: count the next
       // one only once this one has gone or another question replaced it.
       await expect.poll(async () => !PERMISSION_DIALOG.test(await focusedWindow(serial).catch(() => ''))
-        || (await dialogMessage(serial)) !== message, { timeout: 10_000 }).toBe(true);
-      deadline = quietUntil();
+        || dialogMessage(await permissionDialogXml(serial)) !== message, { timeout: 10_000 }).toBe(true);
     } else {
+      // MainActivity starts NodeForegroundService only after the startup permission launcher
+      // completes. A running service is a stronger end-of-batch signal than eight quiet seconds.
+      const services = await adb(serial, 'shell', 'dumpsys', 'activity', 'services', ANDROID_PACKAGE);
+      if (/ServiceRecord\{[^\n]*com\.iinpublic\.app\/[^\s}]*NodeForegroundService\b/.test(services)) return dialogs;
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
   }
-  return dialogs;
+  throw new Error(`${serial}: embedded node service did not start after ${dialogs} permission dialogs`);
 }
 
 for (const serial of SERIALS) {
@@ -143,11 +159,13 @@ for (const serial of SERIALS) {
       await adb(serial, 'shell', 'am', 'force-stop', ANDROID_PACKAGE);
       expect(await firstLaunchAllowingAll(serial), 'permission dialogs on the second launch').toBe(0);
 
-      user = await launchAndroidUserViaAdb({ hubGunUrl: `http://${lanIp()}:${HUB_GUN_PORT}/gun`, deviceSerial: serial });
+      // Inspect Settings in the already verified second launch, without a third restart or
+      // the automation launcher's permission grants and first-run overrides.
+      user = await attachAndroidProcess(serial);
+      await waitForAndroidPageDrawing(serial, user.window);
+      expect(await focusedWindow(serial), 'no delayed permission dialog after the second launch').not.toMatch(PERMISSION_DIALOG);
       await expect(user.window.locator('#app')).toBeVisible({ timeout: 45_000 });
-      if (await user.window.locator('[data-testid="walkthrough-modal"]').isVisible().catch(() => false)) {
-        await user.window.locator('[data-testid="walkthrough-close-btn"]').click();
-      }
+      await dismissBootstrapOverlays(user.window);
       await user.window.locator('.nav-btn[data-view="settings"]').click();
       await afterNav();
       await openSettingsSection(user.window, 'settings-section-app-permissions');

@@ -1,6 +1,6 @@
 # Durable effects: current behavior and failure boundaries
 
-## Current hybrid (2026-12-02)
+## Current hybrid and recovery boundaries (2026-12-21)
 
 The sections marked historical below describe earlier implementations and measurements. The
 current Talk and Nearby adapters start the external action alongside the journal write. They use
@@ -38,6 +38,21 @@ hosts omit these counts and lack the claim checks, so a downgrade does not provi
 the same guarantee. An uncertain storage timeout can still complete later at the storage layer;
 the payload check prevents a mismatched effect from being claimed by an updated host, not loss of
 availability if a valid intent is overwritten.
+
+The current kernel canonicalizes the JSON-persisted command before entering its write lanes and
+uses that same detached snapshot for every intent. In particular a Date supplied through a
+browser worker's structured clone becomes an ISO timestamp in both the committed command and
+intent. Previously the command's property sorter converted Dates into empty objects, even though
+the intent was serialized with the original timestamp; a subsequent recovery claim could reject
+the valid Talk as mismatched. Command IDs derived from the persisted JSON retain their format.
+Earlier mismatched records remain inert and are visible through the existing aggregate counts.
+
+Receipts now verify the stored intent against its committed command before accepting a state
+transition, including an idempotent terminal acknowledgment. Command completion requires every
+authorized intent to have a matching terminal record. If the last intent was written successfully
+but the final command update failed, replaying the same command or receipt completes the journal
+without executing the external effect again. The regression cases model process replacement,
+uncommitted and overwritten intents, and the structured-clone Date serialization boundary.
 
 
 Historical baseline: 2026-11-29, source commit `fe650875`, before the architecture follow-on changes.

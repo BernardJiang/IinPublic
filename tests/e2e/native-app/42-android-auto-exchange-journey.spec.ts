@@ -15,8 +15,7 @@ import * as os from 'os';
 import { bootstrapNativeWindow } from './helpers/native-app';
 import { closeAndroidUser, collectAndroidDiagnostics, isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser } from './helpers/native-app-android';
 import { autoExchangeJourney } from '../journeys/auto-exchange-journey';
-import { createSimpleFlowTalk } from '../helpers/broadcast-cancellation-helpers';
-import { localIncomingClustersIncludeTitle } from '../helpers/talks-matching-flow';
+import { publishStarterTalk, receivedStarterTalk, selectStarterTalk } from '../helpers/starter-talk-fixture';
 
 const RUN = process.env.E2E_REAL_ANDROID_JOURNEYS === '1';
 const SERIALS = String(process.env.NATIVE_APP_ANDROID_SERIALS || '').split(',').map((serial) => serial.trim()).filter(Boolean);
@@ -42,15 +41,16 @@ test.describe('Two real phones: automatic Talk exchange, chatbot answers', () =>
   test.skip(SERIALS.length < 2, 'NATIVE_APP_ANDROID_SERIALS needs two phones.');
 
   const users: AndroidUser[] = [];
-  test.afterAll(async () => {
-    for (const user of users) await closeAndroidUser(user);
-  });
-
   test.afterEach(async ({}, testInfo) => {
-    if (testInfo.status === testInfo.expectedStatus) return;
-    for (const { deviceSerial } of users) {
-      const { nodeStdio } = await collectAndroidDiagnostics(deviceSerial);
-      await testInfo.attach(`${deviceSerial}-node-stdio.txt`, { body: Buffer.from(nodeStdio), contentType: 'text/plain' });
+    try {
+      if (testInfo.status !== testInfo.expectedStatus) {
+        for (const { deviceSerial } of users) {
+          const { nodeStdio } = await collectAndroidDiagnostics(deviceSerial);
+          await testInfo.attach(`${deviceSerial}-node-stdio.txt`, { body: Buffer.from(nodeStdio), contentType: 'text/plain' });
+        }
+      }
+    } finally {
+      await Promise.all(users.splice(0).map(closeAndroidUser));
     }
   });
 
@@ -60,14 +60,17 @@ test.describe('Two real phones: automatic Talk exchange, chatbot answers', () =>
     const [serialA, serialB] = SERIALS;
     for (const serial of [serialA!, serialB!]) test.skip(!(await isAndroidDeviceReady(serial)), `${serial} unavailable`);
     await Promise.all([resetAndroidAppData(serialA!), resetAndroidAppData(serialB!)]);
-    const actors = [];
-    for (const [name, serial] of [['Alice', serialA!], ['Bob', serialB!]] as const) {
+    const setup = await Promise.allSettled(([['Alice', serialA!], ['Bob', serialB!]] as const).map(async ([name, serial]) => {
       const user = await launchAndroidUserViaAdb({ hubGunUrl: `http://${lanIp()}:${HUB_GUN_PORT}/gun`, deviceSerial: serial });
       users.push(user);
       await bootstrapNativeWindow(user.window, `auto-${name.toLowerCase()}`, { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
       await expectNodeBroadcast(user);
-      actors.push({ id: `${name} (${serial})`, runtime: 'android-webview' as const, page: user.window });
-    }
+      return { id: `${name} (${serial})`, runtime: 'android-webview' as const, page: user.window };
+    }));
+    const actors = setup.map((result) => {
+      if (result.status === 'rejected') throw result.reason;
+      return result.value;
+    });
     const { timings } = await autoExchangeJourney(actors[0]!, actors[1]!);
     console.log(`[auto-exchange] ${JSON.stringify(timings)}`);
     await testInfo.attach('auto-exchange-timings.json', { body: Buffer.from(JSON.stringify(timings, null, 2)), contentType: 'application/json' });
@@ -83,13 +86,8 @@ test.describe('Two real phones: automatic Talk exchange, chatbot answers', () =>
     users.push(author);
     await bootstrapNativeWindow(author.window, 'closed-sender', { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
     await expectNodeBroadcast(author);
-    const title = `Unattended broadcast ${Date.now()}`;
-    await createSimpleFlowTalk(author.window, title, 'Yes', 'No', { isPublic: true });
-    await expect.poll(() => author.window.evaluate(async (title) => {
-      const app = (window as any).__iinpublic_app?.getApp?.();
-      const rows = await app?.coreRequest({ name: 'collection.snapshot', collection: 'myTalks' });
-      return Object.values(rows ?? {}).some((row: any) => row.title === title && row.disabled === false);
-    }, title), { timeout: 30_000 }).toBe(true);
+    const talk = await selectStarterTalk(author.window, 'coffee');
+    await publishStarterTalk(author.window, talk);
     await adb('adb', ['-s', sender, 'shell', 'input', 'keyevent', 'KEYCODE_BACK'], { timeout: 15_000 });
     await expect.poll(async () => (await adb('adb', ['-s', sender, 'shell', 'dumpsys', 'activity', 'activities'])).stdout
       .split('\n').some((line) => /(?:mResumedActivity|topResumedActivity).*com\.iinpublic\.app\/.*MainActivity/.test(line)),
@@ -97,6 +95,7 @@ test.describe('Two real phones: automatic Talk exchange, chatbot answers', () =>
     const newcomer = await launchAndroidUserViaAdb({ deviceSerial: receiver, hubGunUrl, disableLanDiscovery: true });
     users.push(newcomer);
     await bootstrapNativeWindow(newcomer.window, 'new-nearby-peer', { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
-    await expect.poll(() => localIncomingClustersIncludeTitle(newcomer.window, title), { timeout: 120_000 }).toBe(true);
+    await expect.poll(() => receivedStarterTalk(newcomer.window, talk), { timeout: 120_000,
+      message: 'the newcomer should receive the actual starter Talk from the closed sender' }).toBe(true);
   });
 });

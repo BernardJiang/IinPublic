@@ -6,7 +6,7 @@
 import { expect } from '@playwright/test';
 import { spawn, type ChildProcess } from 'child_process';
 import * as path from 'path';
-import { bootstrapNativeWindow } from './native-app';
+import { bootstrapNativeWindow, enterNearbyAt } from './native-app';
 import { launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser } from './native-app-android';
 import { waitForAppReady } from '../../helpers/timing';
 import { currentRoomId } from '../../phone-path/phone-path-helpers';
@@ -65,22 +65,24 @@ export async function setPlaceMinFriendMarks(
 
 /** Confirm the phone's location the way a GPS fix does, then let the WebView reload with the
  *  Friend-mark minimum lifted (a fresh install has no reputation; the gate has its own spec). */
-export async function preparePlacePhone(user: AndroidUser, label: string, location = RELEASE_HUB_LOCATION): Promise<void> {
+export async function preparePlacePhone(user: AndroidUser, label: string, location = RELEASE_HUB_LOCATION, needsPlaceCredit = true): Promise<void> {
   await bootstrapNativeWindow(user.window, label, { waitForSupportGreeting: false, readinessTimeoutMs: 150_000, pinStableLocation: false });
-  await setPlaceMinFriendMarks(user, 0, location);
+  if (needsPlaceCredit) await setPlaceMinFriendMarks(user, 0, location);
+  else await enterNearbyAt(user.window, { ...location, timestamp: new Date() });
 }
 
 /** Prepare independent phones concurrently, preserving their order and retaining successful
  * launches for the caller's diagnostics and teardown even if another phone fails. */
 export async function preparePlacePhones(
   devices: readonly { serial: string; label: string }[], hubGunUrl: string, users: Array<AndroidUser | undefined>,
+  { needsPlaceCredit = true } = {},
 ): Promise<void> {
   const launched: AndroidUser[] = [];
   const results = await Promise.allSettled(devices.map(async ({ serial, label }, index) => {
     await resetAndroidAppData(serial);
     const user = await launchAndroidUserViaAdb({ hubGunUrl, deviceSerial: serial, disableLanDiscovery: true });
     launched[index] = user;
-    await preparePlacePhone(user, label);
+    await preparePlacePhone(user, label, RELEASE_HUB_LOCATION, needsPlaceCredit);
   }));
   users.push(...launched.filter(Boolean));
   const failed = results.find((result) => result.status === 'rejected');

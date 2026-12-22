@@ -10,6 +10,7 @@
  */
 import { expect } from '@playwright/test';
 import { createSimpleFlowTalk } from '../helpers/broadcast-cancellation-helpers';
+import { publishStarterTalk, receivedStarterTalk, selectStarterTalk, teachStarterFlow, type StarterTalkFixture } from '../helpers/starter-talk-fixture';
 import type { TestActor } from '../helpers/test-actor';
 import { currentRoomId, memberItem, openCurrentRoom, userId } from '../phone-path/phone-path-helpers';
 
@@ -58,17 +59,26 @@ function hasConversationWith(page: Page, peerId: string): Promise<boolean> {
   }, peerId);
 }
 
-export async function unattendedAnswerJourney(
+type UnattendedAnswerApp = {
+  close(): Promise<void>;
+  reopen(): Promise<Page>;
+  /** Questions Alice's node kept for her while closed (`GET /api/peer/waiting`), where reachable. */
+  waiting?(): Promise<number>;
+};
+
+type PreparedUnattendedAnswer = {
+  aliceId: string;
+  bobId: string;
+  run: number;
+  bobsStarter?: StarterTalkFixture;
+};
+
+/** Prepare the preference before the Activity closes. The phone can also publish an attachment at this point. */
+export async function prepareUnattendedAnswer(
   alice: TestActor,
   bob: TestActor,
-  app: {
-    close(): Promise<void>;
-    reopen(): Promise<Page>;
-    /** Questions Alice's node kept for her while closed (`GET /api/peer/waiting`), where reachable. */
-    waiting?(): Promise<number>;
-  },
-): Promise<{ timings: Record<string, number> }> {
-  const timings: Record<string, number> = {};
+  options: { useStarterTalk?: boolean } = {},
+): Promise<PreparedUnattendedAnswer> {
   const [aliceId, bobId] = [await userId(alice.page), await userId(bob.page)];
   expect(await alice.page.evaluate(() => (window as any).__iinpublic_peer_host?.()?.inNode), `${alice.id}'s app must drive its node's peer host`).toBe(true);
 
@@ -79,24 +89,78 @@ export async function unattendedAnswerJourney(
   await expect(memberItem(alice.page, bobId)).toBeAttached({ timeout: 120_000 });
   await expect(memberItem(bob.page, aliceId)).toBeAttached({ timeout: 120_000 });
 
-  // Alice answers her own private Talk; her device's chatbot learns the answer to QUESTION.
   const run = Date.now();
-  await createSimpleFlowTalk(alice.page, `Unattended A ${run}`, MATCH_ANSWER, IGNORE_ANSWER, { isPublic: false, timeoutMs: 60_000, questionText: QUESTION });
-  await myTalkId(alice.page, `Unattended A ${run}`);
-  // Closing the app right after creating a Talk can beat its self-answer to the graph; then the
-  // node keeps the Talk for the window rather than answering. Wait until the chatbot knows.
-  await expect.poll(() => chatbotKnows(alice.page), { timeout: 90_000, message: `${alice.id}'s chatbot never learnt her answer` }).toBe(true);
+  const languages = options.useStarterTalk ? await Promise.all([alice, bob].map(({ page }) =>
+    page.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.getUiLanguage()))) : [];
+  let bobsStarter: StarterTalkFixture | undefined;
+  if (options.useStarterTalk && languages[0] === languages[1]) {
+    const [alicesStarter, starter] = await Promise.all([selectStarterTalk(alice.page, 'coffee'), selectStarterTalk(bob.page, 'coffee')]);
+    bobsStarter = starter;
+    const expected = starter.talkData.questions!.map((question, index, all) => {
+      const next = all[index + 1];
+      const choice = question.answers.find((answer) => next ? answer.nextQuestionId === next.id : answer.isMatch === true);
+      expect(choice).toBeDefined();
+      return { questionId: question.id, answerId: choice!.id };
+    });
+    expect(expected).toHaveLength(2);
+    const knownAnswers = () => alice.page.evaluate(async (talk) => {
+      const app = (window as any).__iinpublic_app.getApp();
+      const result = await app.coreRequest({ name: 'graph.chatbot', talk });
+      return (result?.answers ?? []).map(({ questionId, answerId }: { questionId: string; answerId: string }) => ({ questionId, answerId }));
+    }, starter.talkData);
+    expect(await knownAnswers()).toEqual([]);
+    expect(await receivedStarterTalk(alice.page, starter)).toBe(false);
+    await teachStarterFlow(alice.page, alicesStarter);
+    // The actual recipient's chatbot must know both answers to Bob's exact private starter
+    // before the Activity closes. A catalog copy or a partial preference cannot satisfy this.
+    await expect.poll(knownAnswers, { timeout: 90_000, message: `${alice.id}'s chatbot never learnt both starter answers` }).toEqual(expected);
+    expect(await matchedTalkIds(bob.page, aliceId)).toEqual([]);
+    expect(await hasConversationWith(alice.page, bobId)).toBe(false);
+    expect(await hasConversationWith(bob.page, aliceId)).toBe(false);
+  } else {
+    if (options.useStarterTalk) console.log('[unattended] distinct UI languages; use the common authored question');
+    await createSimpleFlowTalk(alice.page, `Unattended A ${run}`, MATCH_ANSWER, IGNORE_ANSWER, { isPublic: false, timeoutMs: 60_000, questionText: QUESTION });
+    await myTalkId(alice.page, `Unattended A ${run}`);
+    // Closing the app right after creating a Talk can beat its self-answer to the graph.
+    await expect.poll(() => chatbotKnows(alice.page), { timeout: 90_000, message: `${alice.id}'s chatbot never learnt her answer` }).toBe(true);
+  }
+  return { aliceId, bobId, run, bobsStarter };
+}
 
-  // Alice closes her app. Her node keeps running (and stays on Bob's list).
+export async function unattendedAnswerJourney(
+  alice: TestActor,
+  bob: TestActor,
+  app: UnattendedAnswerApp,
+  options: { useStarterTalk?: boolean } = {},
+): Promise<{ timings: Record<string, number> }> {
+  const prepared = await prepareUnattendedAnswer(alice, bob, options);
   const closedAt = Date.now();
   await app.close();
+  return answerWithClosedApp(alice, bob, prepared, app, closedAt);
+}
 
-  const bobsTalk = `Unattended B ${run}`;
-  await createSimpleFlowTalk(bob.page, bobsTalk, MATCH_ANSWER, IGNORE_ANSWER, { timeoutMs: 60_000, questionText: QUESTION });
-  const bobsTalkId = await myTalkId(bob.page, bobsTalk);
+/** Continue against the same running node once the Activity has closed. */
+export async function answerWithClosedApp(
+  alice: TestActor,
+  bob: TestActor,
+  prepared: PreparedUnattendedAnswer,
+  app: Pick<UnattendedAnswerApp, 'reopen' | 'waiting'>,
+  closedAt: number,
+): Promise<{ timings: Record<string, number> }> {
+  const timings: Record<string, number> = {};
+  const { aliceId, bobId, run, bobsStarter } = prepared;
+  let bobsTalkIds: string[];
+  if (bobsStarter) {
+    await publishStarterTalk(bob.page, bobsStarter);
+    bobsTalkIds = [bobsStarter.talkId, bobsStarter.graphTalkId];
+  } else {
+    const bobsTalk = `Unattended B ${run}`;
+    await createSimpleFlowTalk(bob.page, bobsTalk, MATCH_ANSWER, IGNORE_ANSWER, { timeoutMs: 60_000, questionText: QUESTION });
+    bobsTalkIds = [await myTalkId(bob.page, bobsTalk)];
+  }
   const publishedAt = Date.now();
-  await expect.poll(() => matchedTalkIds(bob.page, aliceId), { timeout: 240_000, message: `${alice.id}'s node did not answer ${bob.id}'s Talk with her app closed` })
-    .toContain(bobsTalkId);
+  await expect.poll(async () => (await matchedTalkIds(bob.page, aliceId)).some((id) => bobsTalkIds.includes(id)),
+    { timeout: 240_000, message: `${alice.id}'s node did not answer ${bob.id}'s Talk with her app closed` }).toBe(true);
   timings.closedToMatchMs = Date.now() - closedAt;
   timings.publishedToMatchMs = Date.now() - publishedAt;
 

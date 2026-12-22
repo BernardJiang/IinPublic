@@ -1,6 +1,6 @@
 # IinPublic TODO
 
-Last reviewed 2026-12-16. Historical status and evidence retain their original dates.
+Last reviewed 2026-12-21. Historical status and evidence retain their original dates.
 
 This is the maintenance, bug-fix and architecture list. The other two current lists are
 [owner actions](OWNER-TODO.md) and [new and deferred features](FEATURE-TODO.md). Completed
@@ -12,6 +12,29 @@ explicitly promotes it. Work on the website and Android app should address an ex
 reliability, performance, privacy or release-readiness need. Run the Android availability preflight
 before physical-device work. When work is completed, move its outcome and verification evidence to
 `docs/completed.md` and do not reuse its issue ID.
+
+## Current maintenance overview (2026-12-21)
+
+- **OPEN-129 — Android test duration.** The latest qualified development commit `b956d037`
+  passes all 50 scheduled cases and 67 runner steps in 25m01s on five phones, down from
+  34m19s (27.1%). The capability-based offline Wi-Fi Direct selection is complete.
+  Next, reduce the serial tail, qualify sleeping-receiver overlap and remove repeated
+  Place setup. The target is three comparable passing runs of 10 minutes or less.
+- **OPEN-121 — Test speed and coverage.** The same source passed `test:all` in 19m32s
+  (4,535 Jest passes, 15 expected skips). Work remains toward 15–17 minutes, with
+  real-device stopped-receiver and burst recovery, mixed-version compatibility,
+  additional browser/failure scenarios, and verifiable build-to-report identity.
+- **D10 — Unattended Android services.** Finish and qualify delivery, durable retries,
+  actionable notifications and attachment availability across process recreation,
+  offline recovery and signed release builds.
+- **OPEN-124 / OPEN-126 — Runtime efficiency and connectivity.** Re-measure idle CPU,
+  network traffic and battery use, and verify reliable mobile-data Talk and DM delivery
+  in repeated trials and network handoff scenarios.
+- **Architecture reliability and release readiness.** Complete the durable effect recovery
+  audit, profile upgrade and erasure checks, location privacy validation and signed-build
+  qualification. The [owner checklist](OWNER-TODO.md) tracks release authorizations and
+  physical walking, transit and unplugged battery measurements. OPEN-103 and deferred
+  platform/infrastructure work remain separately tracked.
 
 ## Current status (2026-12-16)
 
@@ -286,6 +309,104 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   See `test-logs/android-sweeps/merged-379-five-phone-priority-20261218-134318/` and
   `android-full-20261218-134318.*` for timings, device roles and results.
 
+  **Expanded Android coverage (2026-12-18, pre-1.0.381).** This work was developed and exercised
+  on the 1.0.379 checkout before release 1.0.381 and was excluded from that release. The expanded
+  full sweep schedules 50 Playwright cases. The subsequent development merge of the 1.0.381 branch
+  incorporates these test changes after the release commit; the release artifact remains as shipped.
+  shell responsiveness (41), stopped-receiver DM recovery (47, sharing the real match/chat setup
+  in 37), automatic exchange and closed-Activity sender (42), and unattended answers, attachments,
+  and match sharing (48/49/50). For the closed-Activity cases, live SDK checks reserve an Android
+  11-or-older author; the recipient may be any selected phone. The dry plan is provisional for
+  those roles. Starter-tag scale, profile/answer/gesture and DM burst/reconnect specs 43/44/45
+  remain standalone and are explicitly listed as unscheduled. Portable unit coverage is guarded
+  at the 1,952 IDs already verified on the five phones. To reduce setup costs, independent
+  unattended peer launches are concurrent, bootstrap waits only once for a late location picker,
+  and the permission spec reads each permission dialog once and inspects Settings in its already
+  verified second launch rather than restarting a third time.
+
+  The first expanded run was interrupted at **21m24s** because a second workspace started its
+  own physical sweep on the shared phones. Before that overlap, 24 cases passed, three failed
+  (two-mobile-data delivery, Place creation and the first Place refusal case), and three dependent
+  Place cases were skipped. The combined match/DM recovery job passed both checks in 128 s
+  (the earlier match-only job was about 96 s of case time). Both automatic-exchange cases passed
+  in 169 s of job time. Host parity passed the increased floor. Later D10 and permission failures
+  occurred while the other workspace was force-stopping or installing the app and are inconclusive;
+  the shell responsiveness measurement also needs a focused repeat using time from actual input
+  dispatch. The interrupted run did not perform the final APK restore or merge its report, to avoid
+  changing another workspace's reserved phones. Evidence: `test-logs/android-sweeps/expanded-379-five-phone-20261218-150514/`
+  and `blob-report/android-full-20261218-150515/steps.jsonl`. Repeat the expanded sweep with
+  exclusive phone access and record comparable per-case durations before reporting any wall-time gain.
+  The full and core runners now use shared host-level per-serial locks (macOS `lockf` or Linux
+  `flock`) to prevent overlapping updated runners from acquiring the same phones. Disjoint and
+  inherited reservations passed the host regression test. The combined SDK/feature probe also
+  avoids a second SDK query when selecting closed-Activity authors.
+
+  An exclusive focused retry passed unattended attachment serving (49), unattended match/share
+  (50), Place lifecycle (33), shell responsiveness (41, 23.3 s), and first-launch permissions on
+  FRD (47.5 s) and M10 (56.6 s). The unattended-answer case (48) lost Bob's WebView while creating
+  his Talk; the two-mobile-data exchange again timed out, and Place refusals failed its first
+  creation case with three dependent cases skipped. C10 counted four permission dialogs against
+  the expected three. The test now compares the dialog's stable message text, and successful Place
+  submission checks that the original form closes, with a bounded Android DOM-click fallback.
+  These last fixes and the remaining P30/PH-1 permission and portable-core checks await physical
+  verification. The owner reserved all phones for release work before the retry completed.
+  Evidence: `test-logs/android-sweeps/expanded-379-five-phone-20261218-150514/retries/exclusive-20261218-155359/`.
+  The last complete verified full-sweep baseline stays 19m41s for 43 cases; no completed 50-case
+  benchmark exists yet.
+
+  **Duration and reliability work after 1.0.381 (2026-12-19/20).** The five-phone run on the
+  development merge of 1.0.381 reached all 50 scheduled cases in 35m59s with 49 passing. Host and
+  every phone passed portable core parity (1,951 passes and one expected skip). Both cellular
+  modes, first-launch permissions on all five phones, the unattended-answer case, and all Place
+  refusals passed. Offline Nearby failed. The subsequent investigation found stale Bluetooth
+  scanners and a surviving Wi-Fi Direct group on M10 that attracted the reserved offline trio.
+  The runner now clears remaining Wi-Fi Direct groups across its reserved matrix before work
+  and after the mixed-release restore. The offline spec restarts Bluetooth with verified adapter
+  state, using Quick Settings on older devices and temporarily disabling always-on BLE scanning
+  when necessary. A focused retry passed after the stale M10 group was removed, and the next
+  full attempt passed offline Nearby in 2.5 minutes with no manual intervention before being
+  interrupted by the next release merge. The new scheduler starts exclusive gates early and
+  finishes spare phones as soon as the remaining jobs have feasible assignments; pair jobs
+  remain serial by default because of the 1.0.381 release failures under concurrent pairs.
+  Peer bootstrap, location re-ask, permission completion and cellular Talk preparation use
+  bounded readiness checks or avoid redundant work. Busy server ports are detected before
+  physical setup. Evidence: `test-logs/android-sweeps/381-duration-final-20261220-032900/`,
+  `381-offline-retry-20261220-041006/` and `381-duration-final-20261220-041631/` in the same directory.
+  These changes were developed after 1.0.381 and before the 1.0.382 merge. The 35m59s result
+  includes the failed offline case, increased coverage and conservative pair scheduling, so it
+  is not a comparable speed measurement against the 43-case 1.0.379 result.
+
+  **1.0.382 merge verification.** The first 50-case run against the release merge took 38m36s
+  with 43 passing. Offline Nearby passed in 2.2 minutes. All five portable-core cases failed
+  because the new stage-name validation used a Unicode property escape that could not be
+  parsed by Android's ICU-less embedded Node v24.23.0. The explicit Unicode 17.0 category
+  ranges match the original regex on all 1,114,112 code points and retain the 2–200 character
+  limit. The worker now reports synchronous module-load errors instead of just an exit code.
+  M10 passed a focused diagnostic using the compatible expression. The two X3 cases failed
+  on FRD's Chinese UI, then passed in 2.2 minutes with language-appropriate warning, link
+  state and replay assertions. The host suite's architecture and grammar checks are preserved,
+  and the old Chinese stage-name error expectation now matches the release's new bounds.
+  Evidence: `test-logs/android-sweeps/382-duration-final-20261220-080242/`.
+
+  **Verified corrected 1.0.382 merge (2026-12-20).** The unfiltered `test:android:full` sweep
+  finished in **34m19s**, with **50 of 50 Playwright cases and 69 of 69 recorded steps passing**.
+  Offline Nearby passed in 2.2 minutes, both cellular modes passed, and P30/C10 first-launch
+  permission tests took 16.3/44.2 seconds. All five phones reported the same 1,958 portable unit
+  IDs per runtime as the host (1,957 passing, one expected skip), all five deterministic core
+  contracts passed in both runtimes, and every phone's current APK matched at final restore.
+  The portable coverage floor was raised to 1,958 IDs and the host parity check passed again.
+  `test:all` also passed in **16m56s** on an isolated checkout with identical source changes,
+  including type checking, lint, 4,534 passing Jest tests (15 expected skips), all Playwright
+  phases, cross-browser smoke and all phone-path shards. It ran alongside the physical sweep
+  on independent ports, so this wall time is a qualification measurement rather than an
+  uncontended performance benchmark. The 34m19s physical sweep is 4m17s shorter than the
+  initial 1.0.382 attempt, but that attempt had seven failures and both cellular delivery time
+  and device assignments varied. The 19m41s 43-case baseline and 10-minute target remain in
+  the record. Desktop, credential-dependent TechSupport, and standalone 43/44/45 gates retain
+  their documented omissions. See `test-logs/android-sweeps/382-duration-corrected-20261220-084125/`,
+  `android-full-20261220-084126.*`, and the archived `test-all-passed/` report in
+  `382-duration-final-20261220-080242/`.
+
   - [x] **Schedule by resources and capabilities.** Reserve each phone for one state-changing test
     at a time. Use two independent pairs and one single-phone lane, or a three-phone lane and an
     independent pair, whenever the radio and hub setups allow. Release devices as individual jobs
@@ -298,6 +419,97 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     lease configuration and expiry semantics covered. Replace fixed waits with readiness checks
     where possible, build the current APK once per run, and avoid reinstalling an identical APK.
     Measure time waiting for phones, hubs and builds.
+    See [the starter Talk E2E optimization plan](testing/starter-talk-e2e-optimization-plan.md)
+    for the next fixture-reuse pilot, coverage safeguards and measurement criteria.
+  - [ ] **Use starter Talks for realistic, faster E2E journeys.** The measured 34m19s run
+    spent 58.3s in Talk editors, 200.5s in eight bulk-delivery calls and approximately 6m40s
+    in initial setup of 15 multi-phone cases. Implement in this order:
+    - [x] Scope publication to the intended Talk IDs. Keep all unselected starters private,
+      including when the asynchronous catalog is still being seeded. Record selected IDs,
+      actual send counts and elapsed time, and preserve intentional multi-Talk batches.
+    - [x] Use the production-seeded coffee/dogs Flows for the closed-sender (42), blocking
+      and mismatch (38) pilots. Verify exact receipt from the author, real automatic delivery
+      and the original response/negative assertions.
+      The initial pilot confirmed that starter creation can precede the graph's ID source.
+      A read of the newcomer's actual incoming graph showed the closed sender's coffee Talk
+      under its distinct authored graph ID, despite sharing the catalog's local content CID.
+      The fixture records both IDs and checks the sending identity. The exclusive focused
+      retry passed all four cases in 7m01s, including the custom auto-exchange control.
+      The final five-phone run measured mismatch at 61.6s (previously 72.1s), block at
+      79.4s (125.6s), automatic exchange/closed sender at 155.2s (170.7s), and match/chat
+      broadcast at 13.3s (29.9s), with one selected Talk and receiver. Waiting for Android's
+      permission controls also resolved the M10 location re-ask failure. See the linked
+      optimization plan for detailed timing, interruption recovery and evidence.
+    - [x] Reuse the match/chat session for signed exchange and stopped-receiver recovery.
+      The full sweep publishes the seeded coffee Flow and answers both real questions.
+      Verify the signed acknowledgements before restarting the receiver and perform the
+      signature tamper last. The three cases passed in 83.6s (previously 151.4s in two jobs).
+      Focused qualification passed on P30/C10 and M10/FRD.
+    - [x] Reuse the mismatch session for blocking. Refuse and withdraw the tennis starter,
+      then use coffee and dogs as the positive and blocked Talk controls. Keep room leave
+      isolated with its own hub and identities. The two cases passed in 112.3s (previously
+      141.0s in two jobs). The full five-phone sweep passed all 50 cases and 67/67 runner
+      steps in **30m15s**, 1m19s faster than Phase 1 and 4m04s faster than the original baseline.
+      Evidence: `test-logs/android-sweeps/android-full-20261220-223236.steps.jsonl` and
+      `android-full-20261220-223236.timing.json` in the same directory.
+    - [x] Qualify the shared-session step with both full commands. Host `test:all`
+      passed in 19m34s with static checks completed before E2E and six light workers
+      (4,534 Jest passes, 15 expected skips). The preceding host attempt had an
+      existing handshake timing failure and stalled-hub timeout, both of which
+      passed on retry. Android passed in 30m15s as recorded above. Evidence:
+      `test-logs/android-sweeps/starter-session-reuse-host-retry-20261220-224835/test-all.log`.
+    - [x] Reuse the unattended chatbot and raw attachment-serving session. Teach both
+      real coffee starter answers, verify exact graph preferences, then serve a fresh
+      file and answer Bob's Talk while the same Activity is closed and node is running.
+      The two cases passed in 66.3s (previously 96.7s in two jobs). The separate
+      editor-authored match/share gate uses normal automatic publication and passed in
+      76.9s (89.5s previously), retaining the attachment and exactly-once share assertions.
+    - [x] Recover interrupted radio setup before starting a full sweep. The bounded WLAN
+      readiness check leaves connected phones alone, restores disabled Wi-Fi or restarts a
+      disconnected enabled radio once, and reports a saved-network reconnection failure
+      before APK work. P30's disabled-Wi-Fi recovery took 7.9s; the healthy full check 93ms.
+    - [x] Qualify unattended reuse and radio recovery with both full commands. The initial
+      full run failed a Place refusal due to a late GPS fix and signed anchor boundary
+      precision. Respect the pinned test point and validate signed coordinates within the
+      cell's bounds. The focused Place gate passed all four cases, and the final
+      `test:android:full` passed all 50 cases, 67/67 steps and five core gates in
+      **29m36s** (39s faster than Phase 2, 4m43s faster than 34m19s). Host `test:all`
+      passed in 19m34s (4,535 Jest passes, 15 expected skips).
+      Evidence: `test-logs/android-sweeps/android-full-20261221-025748.steps.jsonl`,
+      `android-full-20261221-025748.timing.json` and
+      `starter-unattended-host-final-20261221-025358/test-all.log` in the same directory.
+    - [x] Qualify isolated pair overlap. Run Place gates beside automatic/unattended
+      exchange on four eligible phones with distinct hubs, LAN/BLE presence isolation
+      for Place, and a shared cell exclusion. Preserve exclusive and radio-group jobs
+      and reserve a disjoint eligible pair before retiring spare phones. Fix refusal
+      and blocked-profile assertions for Chinese-language FRD. The final full run passed
+      all 50 cases, 67/67 steps and five core gates in **26m24s** (3m12s faster than
+      Phase 3, 7m55s faster than 34m19s). Host `test:all` passed in 19m40s.
+      Evidence: `test-logs/android-sweeps/android-full-20261221-085131.steps.jsonl`,
+      `android-full-20261221-085131.timing.json` and
+      `isolated-pair-localized-host-20261221-083703/test-all.log` in the same directory.
+    - [x] Extend qualified overlap to dedicated-hub mismatch/block and room-leave
+      beside two-cellular or automatic/unattended journeys. Retain the mixed cellular/Wi-Fi
+      serial schedule, Place-cell and radio-group exclusions. Bypass the Place-credit
+      WebView reload in mismatch/block. Select a shared language catalog for automatic
+      starter-tag exchange and wait for actual handshake completion in the unit gate.
+      The full sweep passed 50/50 cases, 67/67 steps and all five core gates in
+      **25m01s** (1m23s faster than Phase 4, 9m18s faster than 34m19s). Host `test:all`
+      passed in 19m32s. Evidence: `test-logs/android-sweeps/android-full-20261221-093614.steps.jsonl`,
+      `android-full-20261221-093614.timing.json` and
+      `isolated-pair-extended-qualified-host-20261221-093613/test-all.log` in the same directory.
+    - [ ] Reduce the serial tail after overlapping pairs. Balance single-phone and
+      radio-constrained work, qualify sleeping-receiver overlap, and investigate initial
+      debug-only Place-credit launch settings to eliminate the first reload. Retain
+      the continued refusal threshold changes and all 50 scheduled cases.
+    - [x] Qualify the first pilot with both full commands. `test:all` passed in 17m14s
+      (4,534 Jest passes, 15 expected skips). `test:android:full` passed 50/50 cases,
+      69/69 steps, and all five portable-core gates in **31m34s** (2m45s, 8.0% faster
+      than 34m19s) with the same scheduling and standard exclusions.
+      Evidence: `test-logs/android-sweeps/android-full-20261220-213013.steps.jsonl`,
+      `android-full-20261220-213013.timing.json` and
+      `starter-talk-host-retry-20261220-213837/test-all.log` in the same directory.
+    - [ ] Repeat both full commands after the remaining fixture-reuse and scheduling changes.
   - [x] **Measure individual job duration.** Phone and portable-core sweeps record how long each
     parallel job runs. The archived step records include milliseconds, and console summaries show
     rounded seconds.

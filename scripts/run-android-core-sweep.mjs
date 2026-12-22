@@ -3,6 +3,7 @@ import os from 'node:os';
 import { beginSweepReport, finishSweepReport, recordStep } from './lib/android-sweep-report.mjs';
 import { runParallel } from './lib/parallel-steps.mjs';
 import { useTestAbisFor } from './lib/android-test-abis.mjs';
+import { reserveAndroidPhones } from './lib/android-phone-reservation.mjs';
 
 const args = process.argv.slice(2);
 const planOnly = args.includes('--plan');
@@ -81,6 +82,19 @@ if (planOnly) {
   process.exit(0);
 }
 
+const serials = hostOnly ? [] : connectedSerials();
+if (!hostOnly && !serials.length) {
+  process.stderr.write('[android-core] No authorized Android device is connected. Use --host-only for device-free validation.\n');
+  process.exit(1);
+}
+if (!hostOnly) {
+  try {
+    reserveAndroidPhones(serials);
+  } catch (error) {
+    process.stderr.write(`[android-core] ${error.message}\n`);
+    process.exit(1);
+  }
+}
 beginSweepReport('android-core');
 if (!devicesOnly) {
   run('node', ['scripts/android-test-coverage.mjs']);
@@ -100,13 +114,6 @@ if (!devicesOnly) {
 if (hostOnly) {
   finishSweepReport();
   process.exit(0);
-}
-
-const serials = connectedSerials();
-if (serials.length === 0) {
-  process.stderr.write('[android-core] No authorized Android device is connected. Use --host-only for device-free validation.\n');
-  finishSweepReport();
-  process.exit(1);
 }
 
 if (install) {

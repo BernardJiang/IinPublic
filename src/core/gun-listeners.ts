@@ -25,4 +25,3 @@ export function listenersAddedBy(ref: any, register: () => void): () => void {
     }
   };
 }
-
