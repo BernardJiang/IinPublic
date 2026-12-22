@@ -3,16 +3,19 @@ export type WebContentNode = {
   blockstore?: {
     put: (cid: unknown, bytes: Uint8Array) => Promise<void>;
     get?: (cid: unknown) => Promise<unknown>;
+    has?: (cid: unknown) => Promise<boolean>;
+    delete?: (cid: unknown) => Promise<void>;
   };
   pins?: {
     add: (cid: unknown) => Promise<void>;
+    rm?: (cid: unknown) => unknown;
   };
 };
 
 import { getSEA, type GunPair } from '../sea-gun';
 import type { IpfsAttachment } from '../../shared/types';
 import { parseBootstrapPeerMultiaddrs } from './p2p-room-discovery';
-import { settingsStorage } from './core-storage';
+import { appStorage, settingsStorage } from './core-storage';
 
 type NodeFactory = (discoveryConfig: WebContentNodeDiscoveryConfig) => Promise<WebContentNode>;
 type CidFactory = (bytes: Uint8Array) => Promise<unknown>;
@@ -56,6 +59,8 @@ type PinnedAttachmentRecord = {
   talkId: string;
   pinnedAt: string;
   attachments: IpfsAttachment[];
+  /** The Talk is off: its files are kept for me and offered to nobody. */
+  withheld?: boolean;
 };
 
 type PublishedAttachmentBytes = {
@@ -65,6 +70,10 @@ type PublishedAttachmentBytes = {
 };
 
 const PINNED_ATTACHMENTS_STORAGE = 'iinpublic_pinned_ipfs_attachments';
+/** The record of a file attached in the editor, until its Talk has an id (`<prefix><user>:<time>`). */
+export const TALK_DRAFT_FILES_PREFIX = 'talk-media:';
+/** Files whose state (offered, withheld, gone) the content store has not confirmed yet. */
+const UNSETTLED_CIDS_STORAGE = 'iinpublic_unsettled_ipfs_cids';
 
 /** The app's node's core channel, which answers `content.*` (src/node-app/content-node-service.ts). */
 export type ContentHostCore = (request: any) => Promise<any>;
@@ -222,6 +231,13 @@ export class WebContentNodeService {
   private nodePromise: Promise<WebContentNode> | null = null;
   private pinnedAttachments = new Map<string, PinnedAttachmentRecord>();
   private host: ContentHostCore | null = null;
+  /** One change of the store at a time, each deciding from the registry as it is then. */
+  private changes: Promise<unknown> = Promise.resolve();
+  private unsettled = new Set<string>();
+  /** Browser only (its store is in memory): files kept for me while their Talk is off. */
+  private readonly withheldBytes = new Map<string, Uint8Array>();
+  /** Browser only: files nobody is to get from this window, whatever its store still holds. */
+  private readonly refused = new Set<string>();
 
   constructor(
     factory: NodeFactory = defaultNodeFactory,
@@ -258,6 +274,7 @@ export class WebContentNodeService {
    */
   useHost(core: ContentHostCore | null): void {
     this.host = core;
+    if (core) void this.settle([]); // what an earlier window could not get done
   }
 
   async ensureNode(): Promise<WebContentNode> {
@@ -292,6 +309,7 @@ export class WebContentNodeService {
     const node = await this.ensureNode();
     const cid = await this.cidFactory(bytes);
     await node.blockstore?.put(cid, bytes);
+    this.refused.delete(String(cid));
     try {
       await node.pins?.add(cid);
     } catch {
@@ -352,9 +370,16 @@ export class WebContentNodeService {
       throw new Error('plaintext attachment publication requires publicOptIn');
     }
 
-    const cid = await this.storeRawBytes(storedBytes);
-    this.pinTalkAttachments(params.talkId, [{ ...attachment, cid }]);
-    return { ...attachment, cid };
+    return this.change(async () => {
+      const cid = await this.storeRawBytes(storedBytes);
+      const published = { ...attachment, cid };
+      // A chat's files share one record: the next one must not take the place of the one before.
+      if (params.talkId) {
+        const others = this.getPinnedTalkAttachments(params.talkId).filter((other) => other.cid !== cid);
+        this.writeRecord(params.talkId, { talkId: params.talkId, pinnedAt: new Date().toISOString(), attachments: [...others, published] });
+      }
+      return published;
+    });
   }
 
   normalizeIpfsAttachments(attachments: unknown): IpfsAttachment[] {
@@ -425,6 +450,8 @@ export class WebContentNodeService {
     const cidString = String(cid || '').trim();
     if (!cidString) return null;
     if (this.host) return this.hostBlock(cidString, true).catch(() => null);
+    const withheld = this.withheldBytes.get(cidString);
+    if (withheld) return withheld;
     const node = await this.ensureNode();
     if (!node.blockstore?.get) return null;
     try {
@@ -433,6 +460,11 @@ export class WebContentNodeService {
     } catch {
       return null;
     }
+  }
+
+  /** As `readLocalBlock`, for a peer who asks: never a file whose Talk is off. */
+  async readOfferedBlock(cid: string): Promise<Uint8Array | null> {
+    return this.refused.has(String(cid || '').trim()) ? null : this.readLocalBlock(cid);
   }
 
   private async hostBlock(cid: string, localOnly: boolean): Promise<Uint8Array | null> {
@@ -469,57 +501,125 @@ export class WebContentNodeService {
     };
   }
 
+  /** These are the Talk's files, and they are offered (again, when the Talk was off). */
   pinTalkAttachments(talkId: string, attachments: unknown): IpfsAttachment[] {
     const normalized = this.normalizeIpfsAttachments(attachments);
     if (!talkId || normalized.length === 0) return normalized;
-    const record: PinnedAttachmentRecord = {
-      talkId,
-      pinnedAt: new Date().toISOString(),
-      attachments: normalized,
-    };
-    this.pinnedAttachments.set(talkId, record);
-    try {
-      if (typeof localStorage !== 'undefined') {
-        const raw = settingsStorage.getItem(PINNED_ATTACHMENTS_STORAGE);
-        const store = raw ? JSON.parse(raw) as Record<string, PinnedAttachmentRecord> : {};
-        store[talkId] = record;
-        settingsStorage.setItem(PINNED_ATTACHMENTS_STORAGE, JSON.stringify(store));
-      }
-    } catch {
-      /* best-effort local pin registry */
-    }
+    const before = this.getPinnedTalkAttachments(talkId);
+    this.dropDrafts(normalized);
+    this.writeRecord(talkId, { talkId, pinnedAt: new Date().toISOString(), attachments: normalized });
+    void this.settle([...before, ...normalized].map((attachment) => attachment.cid));
     return normalized;
   }
 
   getPinnedTalkAttachments(talkId: string): IpfsAttachment[] {
-    const inMemory = this.pinnedAttachments.get(talkId);
-    if (inMemory) return [...inMemory.attachments];
+    return this.normalizeIpfsAttachments(this.records()[talkId]?.attachments);
+  }
+
+  /**
+   * The Talk's files are no longer offered (REQ-IPFS-06): deleted here too, or with `keep` (the
+   * Talk is only off) kept for me. A file another Talk or chat of mine still uses stays offered.
+   * `attachments`: the Talk's own list, for a Talk with no record here.
+   */
+  unpinTalkAttachments(talkId: string, options: { keep?: boolean; attachments?: unknown } = {}): Promise<void> {
+    const recorded = this.getPinnedTalkAttachments(talkId);
+    const attachments = recorded.length ? recorded : this.normalizeIpfsAttachments(options.attachments);
+    if (!talkId || attachments.length === 0) return Promise.resolve();
+    this.dropDrafts(attachments);
+    this.writeRecord(talkId, options.keep ? { talkId, pinnedAt: new Date().toISOString(), attachments, withheld: true } : null);
+    return this.settle(attachments.map((attachment) => attachment.cid));
+  }
+
+  /** Every change of the content store asked for so far is done (or waits for the node). */
+  async settled(): Promise<void> { await this.changes; }
+
+  /** Which Talks and chats of mine use which files (in the device core; in memory without it). */
+  private records(): Record<string, PinnedAttachmentRecord> {
+    let stored: Record<string, PinnedAttachmentRecord> = {};
     try {
-      if (typeof localStorage === 'undefined') return [];
-      const raw = settingsStorage.getItem(PINNED_ATTACHMENTS_STORAGE);
-      if (!raw) return [];
-      const store = JSON.parse(raw) as Record<string, PinnedAttachmentRecord>;
-      return this.normalizeIpfsAttachments(store[talkId]?.attachments);
-    } catch {
-      return [];
+      const raw = typeof localStorage === 'undefined' ? null : settingsStorage.getItem(PINNED_ATTACHMENTS_STORAGE);
+      if (raw) stored = JSON.parse(raw) as Record<string, PinnedAttachmentRecord>;
+    } catch { /* damaged: what this window knows */ }
+    return { ...stored, ...Object.fromEntries(this.pinnedAttachments) };
+  }
+
+  /** These files belong to a Talk now: what they were stored under before it had an id is over. */
+  private dropDrafts(attachments: IpfsAttachment[]): void {
+    for (const [key, record] of Object.entries(this.records())) {
+      if (key.startsWith(TALK_DRAFT_FILES_PREFIX)
+        && record?.attachments?.some((file) => attachments.some((attachment) => attachment.cid === file.cid))) this.writeRecord(key, null);
     }
   }
 
-  unpinTalkAttachments(talkId: string): void {
-    if (!talkId) return;
-    const cids = this.getPinnedTalkAttachments(talkId).map((attachment) => attachment.cid);
-    if (this.host && cids.length > 0) void this.host({ name: 'content.unpin', cids }).catch(() => undefined);
-    this.pinnedAttachments.delete(talkId);
+  private writeRecord(talkId: string, record: PinnedAttachmentRecord | null): void {
+    const records = this.records();
+    if (record) { records[talkId] = record; this.pinnedAttachments.set(talkId, record); }
+    else { delete records[talkId]; this.pinnedAttachments.delete(talkId); }
+    try {
+      if (typeof localStorage !== 'undefined') settingsStorage.setItem(PINNED_ATTACHMENTS_STORAGE, JSON.stringify(records));
+    } catch { /* best-effort local pin registry */ }
+  }
+
+  private change<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.changes.catch(() => undefined).then(work);
+    this.changes = run.catch(() => undefined);
+    return run;
+  }
+
+  /** Bring these files, and any left over, to the state the registry gives them. */
+  private settle(cids: string[]): Promise<void> {
+    for (const cid of cids) this.unsettled.add(cid);
+    return this.change(async () => {
+      try {
+        const left = typeof localStorage === 'undefined' ? null : appStorage.getItem(UNSETTLED_CIDS_STORAGE);
+        for (const cid of left ? JSON.parse(left) as string[] : []) this.unsettled.add(String(cid));
+      } catch { /* none */ }
+      if (this.unsettled.size === 0) return;
+      this.saveUnsettled();
+      const records = Object.values(this.records());
+      for (const cid of [...this.unsettled]) {
+        const users = records.filter((record) => record?.attachments?.some((attachment) => attachment.cid === cid));
+        const state = users.some((record) => !record.withheld) ? 'offered' : users.length ? 'withheld' : 'gone';
+        try {
+          if (this.host) await this.host({ name: 'content.set', cids: [cid], state });
+          else await this.setInMemory(cid, state);
+          this.unsettled.delete(cid);
+        } catch { /* the node is away: done when it is back (`useHost`), or with the next change */ }
+      }
+      this.saveUnsettled();
+    });
+  }
+
+  private saveUnsettled(): void {
     try {
       if (typeof localStorage === 'undefined') return;
-      const raw = settingsStorage.getItem(PINNED_ATTACHMENTS_STORAGE);
-      if (!raw) return;
-      const store = JSON.parse(raw) as Record<string, PinnedAttachmentRecord>;
-      if (store[talkId] === undefined) return;
-      delete store[talkId];
-      settingsStorage.setItem(PINNED_ATTACHMENTS_STORAGE, JSON.stringify(store));
-    } catch {
-      /* best-effort local unpin registry */
+      if (this.unsettled.size) appStorage.setItem(UNSETTLED_CIDS_STORAGE, JSON.stringify([...this.unsettled]));
+      else if (appStorage.getItem(UNSETTLED_CIDS_STORAGE) !== null) appStorage.removeItem(UNSETTLED_CIDS_STORAGE);
+    } catch { /* kept in memory */ }
+  }
+
+  /** The browser's own Helia: a store in memory, so nothing to do before it has started. */
+  private async setInMemory(cid: string, state: 'offered' | 'withheld' | 'gone'): Promise<void> {
+    const kept = this.withheldBytes.get(cid);
+    if (state === 'offered') {
+      this.refused.delete(cid);
+      if (!kept) return;
+      await this.storeRawBytes(kept);
+      this.withheldBytes.delete(cid);
+      return;
     }
+    this.refused.add(cid);
+    if (state === 'gone') this.withheldBytes.delete(cid);
+    const store = this.node?.blockstore;
+    if (!store?.delete) return;
+    const parsed = await this.cidParser(cid);
+    if (store.has && !(await store.has(parsed))) return;
+    if (state === 'withheld') {
+      const bytes = await this.localBlock(cid);
+      if (bytes) this.withheldBytes.set(cid, bytes);
+    }
+    // Helia's pin calls do their work as they are read.
+    try { for await (const _ of (this.node?.pins?.rm?.(parsed) ?? []) as AsyncIterable<unknown>) { /* unpinned */ } } catch { /* not pinned */ }
+    await store.delete(parsed);
   }
 }

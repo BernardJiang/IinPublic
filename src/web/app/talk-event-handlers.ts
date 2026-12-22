@@ -1,3 +1,4 @@
+import { TALK_DRAFT_FILES_PREFIX } from '../services/web-content-node-service';
 import type { IpfsAttachment, Talk, User } from '../../shared/types';
 import { InteractionKind } from '../../shared/types';
 import { FlowCapture, TalkAutofix, buildRevisedTalkDraft } from '../../shared/talk-engine';
@@ -29,7 +30,10 @@ export interface TalkEventHandlerDeps {
   emitLedger(kind: InteractionKind, content: Record<string, unknown>): void;
   exchangeCurrentList(): void;
   schedulePublishedExchange(): void;
-  retractTalk(talkId: string, retractedAt: number): Promise<void>;
+  /** `deleted`: the Talk is gone; otherwise it is only off, and may be turned on again. */
+  retractTalk(talkId: string, retractedAt: number, deleted: boolean): Promise<void>;
+  /** A Talk is on (again): its files are offered with it. */
+  offerAttachments(talkId: string): Promise<void>;
   resolveFullTalk(talkId: string): Promise<Talk | null>;
   loadFullTalkByIdentity(identityKey: string): Promise<Talk | null>;
   refreshIncoming(): Promise<unknown>;
@@ -59,7 +63,7 @@ export function registerTalkEventHandlers(deps: TalkEventHandlerDeps): void {
       let ipfsAttachments = talkFields.ipfsAttachments;
       if (mediaFile) {
         ui.showNotification(ui.formatMediaShareUploading(mediaFile.name), 'info');
-        const attachment = await deps.publishMediaFile(mediaFile, `talk-media:${user.id}:${Date.now()}`);
+        const attachment = await deps.publishMediaFile(mediaFile, `${TALK_DRAFT_FILES_PREFIX}${user.id}:${Date.now()}`);
         ipfsAttachments = [...(ipfsAttachments ?? []), attachment];
       }
       const authorLocation = deps.authorLocation();
@@ -85,8 +89,9 @@ export function registerTalkEventHandlers(deps: TalkEventHandlerDeps): void {
           authorId: user.id,
           ...(authorLocation ? { authorLocation } : {}),
         });
-      if (reviseSourceTalk) ui.applyTalkRevisionPolicy(reviseSourceTalk.id);
+      // Before the old version goes: a file both versions carry must not leave with it.
       if (created.ipfsAttachments?.length) await deps.pinAttachments(created.id, created.ipfsAttachments);
+      if (reviseSourceTalk) ui.applyTalkRevisionPolicy(reviseSourceTalk.id);
       deps.emitLedger(InteractionKind.TALK_CREATED, {
         talkId: created.id,
         title: created.title,
@@ -198,9 +203,12 @@ export function registerTalkEventHandlers(deps: TalkEventHandlerDeps): void {
       gracePeriodMs: configured > 0 ? configured : 24 * 60 * 60 * 1000,
     });
   });
-  ui.on('publishTalk', () => deps.schedulePublishedExchange());
-  ui.on('retractTalk', ({ talkId, retractedAt }: { talkId: string; retractedAt: number }) => {
-    void deps.retractTalk(talkId, retractedAt);
+  ui.on('publishTalk', (data?: { talkId?: string }) => {
+    if (data?.talkId) void deps.offerAttachments(data.talkId);
+    deps.schedulePublishedExchange();
+  });
+  ui.on('retractTalk', ({ talkId, retractedAt, deleted }: { talkId: string; retractedAt: number; deleted?: boolean }) => {
+    void deps.retractTalk(talkId, retractedAt, deleted === true);
   });
 
   ui.on('demandFullTalk', async (data: { talkId: string; identityKeyFallback?: string; callback(fullTalk: any): void }) => {

@@ -32,6 +32,7 @@ export type AttachmentShareRetractionPayload = {
 };
 
 const MESSAGE_PREFIX = 'IPFS_SHARE:';
+const RETRACTION_PREFIX = 'IPFS_SHARE_RETRACTED:';
 
 /** The same share always gets the same id, so a resend is not a second message. */
 export function attachmentShareMessageId(conversationId: string, talkId: string, authorId: string, cid: string): Promise<string> {
@@ -93,7 +94,18 @@ export function attachmentShareRetractionPayload(
 }
 
 export function formatAttachmentShareRetractionText(payload: AttachmentShareRetractionPayload): string {
-  return `IPFS_SHARE_RETRACTED:${JSON.stringify(payload)}`;
+  return `${RETRACTION_PREFIX}${JSON.stringify(payload)}`;
+}
+
+/** The CID a retraction carried as message text withdraws; null for anything else. */
+export function retractedAttachmentCid(text: string): string | null {
+  const raw = String(text || '');
+  if (!raw.startsWith(RETRACTION_PREFIX)) return null;
+  try {
+    return String(JSON.parse(raw.slice(RETRACTION_PREFIX.length))?.cid || '').trim() || null;
+  } catch {
+    return null;
+  }
 }
 
 /** A share carried as message text (`IPFS_SHARE:{…}`); null for anything else or a malformed one. */

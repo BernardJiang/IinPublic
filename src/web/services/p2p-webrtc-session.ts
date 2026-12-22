@@ -131,10 +131,19 @@ type SyncDigestWirePayload = {
   messageIds: string[];
 };
 
+/** Parts of files still arriving; kept by the transport, so a new session goes on where one ended. */
+export type PartialAttachments = Map<string, { total: number; chunks: Map<number, Uint8Array> }>;
+/** With no part for this long, a stream has stopped and may be asked for again. */
+const ATTACHMENT_STALL_MS = 8_000;
+const ATTACHMENT_BACKLOG_BYTES = 1024 * 1024;
+const MAX_PARTIAL_ATTACHMENTS = 32;
+
 /** Recipient asks the sender to stream a shared attachment's bytes over the DataChannel. */
 type AttachRequestWirePayload = {
   type: 'attach-request';
   cid: string;
+  /** The first part wanted (they have the ones before it); absent: all of them. */
+  from?: number;
 };
 
 /** One chunk of an attachment's bytes (base64), reassembled by seq up to `total`. */
@@ -559,10 +568,12 @@ export class P2PConversationSession {
   private reDigestTimer: ReturnType<typeof setTimeout> | null = null;
   // P2P-V: bounded nonce cache replaces unbounded Set to cap memory use
   private readonly dataChannelNonces = new BoundedNonceCache(10_000, SIGNED_FRAME_NONCE_LIFETIME_MS);
-  /** Reassembly buffers for inbound attachment chunk streams, keyed by cid. */
-  private readonly inboundAttachments = new Map<string, { total: number; chunks: Map<number, Uint8Array> }>();
-  /** cids we've already requested this session, so a re-render doesn't re-request. */
-  private readonly requestedAttachments = new Set<string>();
+  /** Reassembly buffers for inbound attachment chunk streams (`partialKey`). */
+  private inboundAttachments: PartialAttachments = new Map();
+  /** Files asked for, and when their stream last moved: a re-render does not ask for one again. */
+  private readonly attachmentRequests = new Map<string, { channel: RTCDataChannel | null; at: number }>();
+  /** Files being streamed to the peer now. */
+  private readonly servingAttachments = new Map<string, object>();
   // P2P-Q: handshake state
   private localHandshakePayload: P2PHandshakePayload | null = null;
   private handshakeDiagnostics: HandshakeDiagnostics | null = null;
@@ -783,8 +794,9 @@ export class P2PConversationSession {
   setAttachmentHooks(hooks: {
     getAttachmentBytesForCid?: (cid: string, requesterId?: string) => Promise<Uint8Array | null>;
     onAttachmentBytes?: (cid: string, bytes: Uint8Array, senderId?: string) => void;
-  }): void {
+  }, partials?: PartialAttachments): void {
     this.config = { ...this.config, ...hooks };
+    if (partials) this.inboundAttachments = partials;
   }
 
   setConversationControlHooks(hooks: {
@@ -807,75 +819,92 @@ export class P2PConversationSession {
     this.config = { ...this.config, ...hooks };
   }
 
-  /** Ask the peer to stream a shared attachment's bytes over the DataChannel (once per cid). */
+  /**
+   * Ask the peer to stream a shared attachment's bytes over the DataChannel, from the first part I
+   * do not have. A stream still running is left alone; one that stalled or lost its channel is
+   * asked for again.
+   */
   async requestAttachment(cid: string): Promise<void> {
     const key = String(cid || '').trim();
-    if (!key || this.requestedAttachments.has(key)) return;
-    this.requestedAttachments.add(key);
+    if (!key) return;
+    const running = this.attachmentRequests.get(key);
+    if (running && running.channel === this.dc && Date.now() - running.at < ATTACHMENT_STALL_MS) return;
+    const channel = this.dc;
+    this.attachmentRequests.set(key, { channel, at: Date.now() });
+    const partial = this.inboundAttachments.get(this.partialKey(key));
+    let from = 0;
+    while (partial?.chunks.has(from)) from += 1;
     try {
-      await this.sendChannelFrame({ type: 'attach-request', cid: key });
+      await this.sendChannelFrame({ type: 'attach-request', cid: key, ...(from > 0 ? { from } : {}) });
     } catch (e) {
       // Channel not open yet; allow a later retry.
-      this.requestedAttachments.delete(key);
+      this.attachmentRequests.delete(key);
     }
   }
 
   /** Serve a requested attachment: read local bytes and stream them back in signed chunks. */
-  private async handleAttachRequest(cid: string): Promise<void> {
+  private async handleAttachRequest(cid: string, from?: number): Promise<void> {
     const key = String(cid || '').trim();
     if (!key || !this.config.getAttachmentBytesForCid) return;
-    let bytes: Uint8Array | null = null;
+    const channel = this.dc;
+    // Asked again (their stream stalled): the new stream replaces the one still running.
+    const stream = {};
+    this.servingAttachments.set(key, stream);
     try {
-      bytes = await this.config.getAttachmentBytesForCid(key, this.config.otherUserId);
-    } catch {
-      bytes = null;
-    }
-    if (!bytes || bytes.length === 0) return;
-    const CHUNK = 12 * 1024; // keep each signed DataChannel frame comfortably small
-    const total = Math.ceil(bytes.length / CHUNK);
-    for (let seq = 0; seq < total; seq += 1) {
-      const slice = bytes.subarray(seq * CHUNK, (seq + 1) * CHUNK);
-      const dataB64 = uint8ToBase64(slice);
-      try {
+      const bytes = await this.config.getAttachmentBytesForCid(key, this.config.otherUserId).catch(() => null);
+      if (!bytes || bytes.length === 0) return;
+      const CHUNK = 12 * 1024; // keep each signed DataChannel frame comfortably small
+      const total = Math.ceil(bytes.length / CHUNK);
+      const start = Number.isInteger(from) && from! > 0 && from! < total ? from! : 0;
+      for (let seq = start; seq < total; seq += 1) {
+        // A channel closes when too much waits in it: let a slow link take what it has first.
+        while (channel && this.dc === channel && channel.bufferedAmount > ATTACHMENT_BACKLOG_BYTES) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        if (this.dc !== channel || this.servingAttachments.get(key) !== stream) return;
+        const dataB64 = uint8ToBase64(bytes.subarray(seq * CHUNK, (seq + 1) * CHUNK));
         await this.sendChannelFrame({ type: 'attach-chunk', cid: key, seq, total, dataB64 });
-      } catch {
-        return; // channel closed mid-stream; recipient can re-request later
       }
+    } catch {
+      /* channel closed mid-stream; the recipient asks again from what it has */
+    } finally {
+      if (this.servingAttachments.get(key) === stream) this.servingAttachments.delete(key);
     }
   }
+
+  /** What arrived of a file from this peer; it outlives this session when the transport keeps it. */
+  private partialKey(cid: string): string { return `${this.config.otherUserId}|${cid}`; }
 
   /** Accumulate an inbound attachment chunk; deliver the whole file once complete. */
   private handleAttachChunk(frame: AttachChunkWirePayload): void {
     const key = String(frame.cid || '').trim();
-    if (!key || !this.config.onAttachmentBytes) return;
-    const total = Number(frame.total) || 0;
-    if (total <= 0 || !Number.isFinite(frame.seq)) return;
-    let entry = this.inboundAttachments.get(key);
-    if (!entry) {
+    const request = this.attachmentRequests.get(key);
+    if (!request || !this.config.onAttachmentBytes) return; // not asked for
+    const total = Number(frame.total);
+    const seq = Number(frame.seq);
+    if (!Number.isInteger(total) || !Number.isInteger(seq) || seq < 0 || seq >= total) return;
+    request.at = Date.now();
+    const partialKey = this.partialKey(key);
+    let entry = this.inboundAttachments.get(partialKey);
+    if (!entry || entry.total !== total) {
       entry = { total, chunks: new Map() };
-      this.inboundAttachments.set(key, entry);
+      this.inboundAttachments.set(partialKey, entry);
+      if (this.inboundAttachments.size > MAX_PARTIAL_ATTACHMENTS) {
+        this.inboundAttachments.delete(this.inboundAttachments.keys().next().value as string);
+      }
     }
-    let bytes: Uint8Array;
     try {
-      bytes = base64ToUint8(frame.dataB64);
+      entry.chunks.set(seq, base64ToUint8(frame.dataB64));
     } catch {
       return;
     }
-    entry.chunks.set(Number(frame.seq), bytes);
     if (entry.chunks.size < entry.total) return;
     // All chunks present — concatenate in order.
-    const ordered: Uint8Array[] = [];
-    let size = 0;
-    for (let i = 0; i < entry.total; i += 1) {
-      const c = entry.chunks.get(i);
-      if (!c) return; // missing a chunk; wait for it
-      ordered.push(c);
-      size += c.length;
-    }
-    const full = new Uint8Array(size);
+    const ordered = Array.from({ length: entry.total }, (_, index) => entry!.chunks.get(index)!);
+    const full = new Uint8Array(ordered.reduce((size, chunk) => size + chunk.length, 0));
     let offset = 0;
     for (const c of ordered) { full.set(c, offset); offset += c.length; }
-    this.inboundAttachments.delete(key);
+    this.inboundAttachments.delete(partialKey);
     this.config.onAttachmentBytes(key, full, this.config.otherUserId);
   }
 
@@ -1788,7 +1817,7 @@ export class P2PConversationSession {
       return;
     }
     if (frame.type === 'attach-request') {
-      await this.handleAttachRequest(frame.cid);
+      await this.handleAttachRequest(frame.cid, frame.from);
       return;
     }
     if (frame.type === 'attach-chunk') {

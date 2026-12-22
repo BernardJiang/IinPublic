@@ -4957,9 +4957,12 @@ Offline:      author local Talk outbox; mailbox for pair-private links/messages
   from any provider (author or prior fetchers). The author SHALL pin own attachments locally;
   availability is best-effort P2P (author or any holder online). The hub mailbox SHALL NOT store
   attachment bytes; size caps (§23 step-6 64 KiB envelope) make this structural.
-- **REQ-IPFS-06 — Retraction interaction.** `TALK_RETRACTED` (§20.7, REQ-LEDGER-15) SHALL unpin
-  the author's local copies and mark prior share links dead in the UI (best-effort): receivers
-  suppress fetch affordances for retracted talks. Content-addressed bytes already fetched by
+- **REQ-IPFS-06 — Retraction interaction.** When a Talk is deleted, its files SHALL be
+  removed from the author's device; while its broadcast is off they SHALL stay readable to the author
+  but be offered to nobody, and be offered again when it is turned on (2026-12-22). A file another
+  Talk or chat of the author still uses stays offered. `TALK_RETRACTED` (§20.7, REQ-LEDGER-15) SHALL mark
+  prior share links dead in the UI (best-effort): receivers suppress fetch affordances for retracted
+  talks. Content-addressed bytes already fetched by
   peers cannot be recalled — this limitation SHALL be surfaced in the attachment-publish UI copy.
 
 ### 25.5 Migration phases (mirrored in `docs/TODO.md`)

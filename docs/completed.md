@@ -2,6 +2,38 @@
 
 Last updated 2026-12-22
 
+<a id="background-file-sharing"></a>
+## 2026-12-22 — Shared files survive interruptions, and withdrawn ones stop being shared (1.0.391, D10)
+
+Found by reading the code and by the new two-node journeys; none was reported by a user.
+
+- **Withdrawn files were still given out.** Turning a Talk off or deleting it only unpinned its file;
+  the node kept the bytes and served them to anyone who asked (checked with two real IPFS nodes). Now a
+  deleted Talk's file is removed from the phone. While a Talk is off, its file stays readable to its
+  author, nobody else gets it, and it is offered again when the Talk is turned on. A file that another
+  Talk, a chat or an agreed deal still uses stays. A change the node did not confirm is repeated later.
+- **Files attached in the editor were never withdrawn.** They are stored under a draft record before
+  the Talk has an id, and that record stayed for good. Only the real-node journey showed this.
+- **Without DHT nothing could be deleted.** Helia first cancels the block's announcements, and libp2p
+  answers that with an error when there is no content router.
+- **Interrupted transfers.** One that broke off waited for good. It is now asked for again after 8 s,
+  or at once on a new link, and continues from the first missing part.
+- **Restarts.** Files shared with me that have not arrived are kept in the device core
+  (`pendingFiles`) and fetched after a node restart with no window open. They are dropped after 30 days,
+  on a block, or when the sender withdraws the file. After a restart a file starts from its first part.
+- **Large files** wait for the link to drain instead of filling its buffer.
+
+A file someone already received cannot be recalled.
+
+Deleting my copy of someone's Talk keeps the file they sent me in our chat; it is only no longer
+offered.
+
+Tests: new unit cases failed before each fix (`node-content-service`, `node-dm-host`). New journeys on
+real nodes: phone-path 31 (off, on, deleted) and 32 (node killed during a 12 MB file, restarted with no
+window). Phone-path 05, 14, 16, 27-30 pass (9 of 9; 28, 31 and 32 again on the final build), and seven
+related web specs. Jest 4,550 pass, 15 skipped; type check and lint pass. Not run on this version: real
+phones, `test:all`, the Android sweep.
+
 <a id="unattended-alerts-on-phone"></a>
 ## 2026-12-22 — Question alerts checked on a real phone (1.0.390, D10)
 

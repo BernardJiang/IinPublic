@@ -72,7 +72,7 @@ export function deleteMyTalk(talkId: string, deps: TalkDeletionDeps): void {
   // uncheck and must not tell every peer that the original author's match disappeared.
   if (plan.retract) {
     deps.emit('withdrawTalk', { talkId });
-    deps.emit('retractTalk', { talkId, retractedAt: Date.now() });
+    deps.emit('retractTalk', { talkId, retractedAt: Date.now(), deleted: true });
   }
 }
 

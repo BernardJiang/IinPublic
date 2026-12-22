@@ -12,7 +12,7 @@
  * in the device core first (`DurableMailboxTransport`), so it survives a node restart.
  */
 import type { CoreRequest } from '../core/protocol';
-import { parseAttachmentShareMessageText } from '../core/attachment-share';
+import { parseAttachmentShareMessageText, retractedAttachmentCid } from '../core/attachment-share';
 import type { OfficialBuildCredential } from '../shared/official-build-credential';
 import type { InteractionEvent, LedgerState, Message } from '../shared/types';
 import { DirectP2PConversationTransport, type ConversationLogMessage, type DmOutboxRecord } from '../web/services/direct-p2p-conversation-transport';
@@ -110,6 +110,11 @@ export type DmHostPorts = {
 };
 
 const FETCH_DELAYS_MS = [0, 1_500, 3_000, 4_500, 6_000, 7_500, 60_000, 300_000];
+const PENDING_FILES = 'pendingFiles';
+type PendingFile = { conversationId: string; senderId: string; at: number };
+/** After a round of tries, the next one (any IPFS peer may have it); the sender's link starts one at once. */
+const PENDING_FILE_RETRY_MS = 30 * 60_000;
+const PENDING_FILE_LIFETIME_MS = 30 * 24 * 60 * 60_000;
 /** As the window posts a DM to the mailbox (app.ts DM_MAILBOX_POST_ATTEMPTS / _RETRY_MS). */
 const DM_MAILBOX_POST_ATTEMPTS = 5;
 const DM_MAILBOX_POST_RETRY_MS = 3_000;
@@ -140,7 +145,11 @@ export class DmHost {
   private readonly writes = new Map<string, Promise<unknown>>();
   /** The next write per conversation, still taking messages until it starts. */
   private readonly batches = new Map<string, { otherUserId: string; entries: MessageImport[]; write: Promise<void> }>();
-  private readonly fetching = new Set<string>();
+  /** Files being fetched now; `wake` ends the wait before the next try. */
+  private readonly fetching = new Map<string, { wake?: () => void }>();
+  /** Files shared with me that are not here yet, by CID (kept in the core's `pendingFiles`). */
+  private readonly pendingFiles = new Map<string, PendingFile>();
+  private readonly nextFileTry = new Map<string, number>();
   private verifierKeys = new Map<string, string>();
   private stopped = false;
   private stopSessionLog: (() => void) | null = null;
@@ -167,6 +176,7 @@ export class DmHost {
         if (state === 'connected' || state === 'failed') {
           this.log(`[dm] link ${session.conversationId.slice(-8)} ${state} (${Date.now() - started} ms after the session began)`);
         }
+        if (state === 'connected') this.resumeFiles(session.conversationId);
       });
     });
     this.transport.setLiveChangeListener((conversationId, messages) => this.forward(conversationId, messages));
@@ -276,7 +286,8 @@ export class DmHost {
     void this.transport.resendOutbox().catch((error) => this.log(`[dm] outbox resend failed: ${String(error)}`));
     void this.watchConversations();
     void this.drainMailbox();
-    this.watchTimer = setInterval(() => { void this.watchConversations(); void this.drainMailbox(); }, CONVERSATION_WATCH_MS);
+    void this.loadPendingFiles();
+    this.watchTimer = setInterval(() => { void this.watchConversations(); void this.drainMailbox(); this.resumeFiles(); }, CONVERSATION_WATCH_MS);
     (this.watchTimer as { unref?: () => void }).unref?.();
   }
 
@@ -314,6 +325,7 @@ export class DmHost {
     this.stopSessionLog = null;
     if (this.watchTimer) clearInterval(this.watchTimer);
     this.watchTimer = null;
+    for (const run of this.fetching.values()) run.wake?.();
     this.transport.stopOutboxResend();
     this.transport.setLiveChangeListener(undefined);
     for (const unsubscribe of this.subscriptions.values()) unsubscribe();
@@ -512,6 +524,7 @@ export class DmHost {
         this.log(`[dm] dropped ${bytes.length} bytes from ${String(senderId || '').slice(0, 8)}: not the content of ${cid.slice(0, 16)}`);
         return false;
       }
+      this.dropPending(cid); // a long file can arrive after its round of tries ended
       this.ports.emit({ type: 'dm-attachment', cid, ...(senderId ? { senderId } : {}) });
       return true;
     } catch (error) {
@@ -523,38 +536,92 @@ export class DmHost {
   /**
    * A file shared with me (`IPFS_SHARE`): fetched into this node at once, over our DM link or from
    * any IPFS peer, so it is here when the window opens, and this node can pass it on. The bytes
-   * stay as the sender stored them (encrypted for a private share); the window decrypts.
+   * stay as the sender stored them (encrypted for a private share); the window decrypts. Until it
+   * is here it stays in the core's `pendingFiles`: this node goes on after a restart, and when the
+   * sender's link is back. A file its sender withdrew meanwhile is not asked for any more.
    */
   private fetchShared(conversationId: string, message: ConversationLogMessage): void {
-    const share = parseAttachmentShareMessageText(message.text);
+    if (!this.ports.content) return;
+    const withdrawn = retractedAttachmentCid(message.text);
+    if (withdrawn && this.pendingFiles.get(withdrawn)?.senderId === message.senderId) this.dropPending(withdrawn);
+    const cid = String(parseAttachmentShareMessageText(message.text)?.cid || '').trim();
+    if (!cid || this.pendingFiles.has(cid)) return;
+    const file: PendingFile = { conversationId, senderId: message.senderId, at: Date.now() };
+    void (async () => {
+      if (await this.ports.content!.read(cid).catch(() => null)) return;
+      if (this.pendingFiles.has(cid)) return;
+      this.pendingFiles.set(cid, file);
+      void this.ports.core({ name: 'collection.upsert', collection: PENDING_FILES, entries: { [cid]: file } } as CoreRequest)
+        .catch((error) => this.log(`[dm] could not note ${cid.slice(0, 16)} as pending: ${String(error)}`));
+      await this.fetchFile(cid, file);
+    })();
+  }
+
+  /** What a node before this one did not get. */
+  private async loadPendingFiles(): Promise<void> {
+    if (!this.ports.content) return;
+    const rows = await this.ports.core({ name: 'collection.snapshot', collection: PENDING_FILES } as CoreRequest)
+      .catch(() => ({})) as Record<string, PendingFile | null>;
+    for (const [cid, file] of Object.entries(rows ?? {})) {
+      if (!file?.conversationId || !file.senderId || this.pendingFiles.has(cid)) continue;
+      this.pendingFiles.set(cid, file);
+    }
+    this.resumeFiles();
+  }
+
+  /** Go on with the files not here yet; `conversationId`: its link just opened, so ask now. */
+  private resumeFiles(conversationId?: string): void {
+    for (const [cid, file] of this.pendingFiles) {
+      if (conversationId && file.conversationId !== conversationId) continue;
+      if (Date.now() - file.at > PENDING_FILE_LIFETIME_MS) { this.dropPending(cid); continue; }
+      const running = this.fetching.get(cid);
+      if (running) { if (conversationId) running.wake?.(); continue; }
+      if (conversationId || (this.nextFileTry.get(cid) ?? 0) <= Date.now()) void this.fetchFile(cid, file);
+    }
+  }
+
+  private dropPending(cid: string): void {
+    this.nextFileTry.delete(cid);
+    if (!this.pendingFiles.delete(cid)) return;
+    this.fetching.get(cid)?.wake?.();
+    void this.ports.core({ name: 'collection.remove', collection: PENDING_FILES, keys: [cid] } as CoreRequest).catch(() => undefined);
+  }
+
+  private async fetchFile(cid: string, { conversationId, senderId }: PendingFile): Promise<void> {
     const content = this.ports.content;
     const me = this.ports.identity()?.userId;
-    if (!share || !content || !me) return;
-    const cid = String(share.cid || '').trim();
-    if (!cid || this.fetching.has(cid)) return;
-    this.fetching.add(cid);
-    const sender = message.senderId;
-    void (async () => {
-      try {
-        if (await content.read(cid)) return;
-        if (await this.ports.blocked(sender)) return;
-        for (const delayMs of this.ports.fetchDelaysMs ?? FETCH_DELAYS_MS) {
-          if (this.stopped) return;
-          if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
-          await this.transport.requestAttachment(conversationId, me, sender, cid).catch(() => undefined);
-          // The link streams it back on its own; give it a moment before trying IPFS.
-          for (let waited = 0; waited < 3_000; waited += 250) {
-            if (await content.read(cid)) return;
-            await new Promise((resolve) => setTimeout(resolve, 250));
-          }
-          const bytes = await content.fetch?.(cid).catch(() => null);
-          if (bytes && await this.keep(cid, bytes, sender)) return;
+    if (!content || !me || this.fetching.has(cid)) return;
+    const run: { wake?: () => void } = {};
+    this.fetching.set(cid, run);
+    try {
+      for (const delayMs of this.ports.fetchDelaysMs ?? FETCH_DELAYS_MS) {
+        if (delayMs) {
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, delayMs);
+            (timer as { unref?: () => void }).unref?.();
+            run.wake = () => { clearTimeout(timer); resolve(); };
+          });
+          delete run.wake;
         }
-        this.log(`[dm] gave up fetching ${cid.slice(0, 16)} shared by ${sender.slice(0, 8)}; the window tries again when opened`);
-      } finally {
-        this.fetching.delete(cid);
+        if (this.stopped || !this.pendingFiles.has(cid)) return;
+        if (await content.read(cid) || await this.ports.blocked(senderId)) { this.dropPending(cid); return; }
+        await this.transport.requestAttachment(conversationId, me, senderId, cid).catch(() => undefined);
+        // The link streams it back on its own; give it a moment before trying IPFS.
+        for (let waited = 0; waited < 3_000; waited += 250) {
+          if (await content.read(cid)) { this.dropPending(cid); return; }
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+        const bytes = await content.fetch?.(cid).catch(() => null);
+        if (bytes && await this.keep(cid, bytes, senderId)) { this.dropPending(cid); return; }
       }
-    })();
+      this.nextFileTry.set(cid, Date.now() + PENDING_FILE_RETRY_MS);
+      this.log(`[dm] ${cid.slice(0, 16)} shared by ${senderId.slice(0, 8)} is not here yet; asked again when their link opens`);
+    } catch (error) {
+      this.nextFileTry.set(cid, Date.now() + PENDING_FILE_RETRY_MS);
+      this.log(`[dm] fetching ${cid.slice(0, 16)} failed: ${String(error)}`);
+    } finally {
+      this.fetching.delete(cid);
+    }
   }
 
   /** The attestation verifier's keys, so a peer's build credential can be checked with no window. */

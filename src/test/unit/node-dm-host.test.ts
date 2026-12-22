@@ -23,7 +23,7 @@ import { createDeviceGraph } from '../../core/device-graph/device-graph';
 import { gunNodeStore } from '../../core/device-graph/node-store';
 import { createGraphHost } from '../../core/device-graph/sync/graph-host';
 import type { GraphCrypto, SeaPair } from '../../core/device-graph/sync/graph-sync';
-import { attachmentSharePayload, formatAttachmentShareMessageText } from '../../core/attachment-share';
+import { attachmentSharePayload, attachmentShareRetractionPayload, formatAttachmentShareMessageText, formatAttachmentShareRetractionText } from '../../core/attachment-share';
 import { portableEcdsaSign, portableEcdsaVerify } from '../../shared/portable-ecdsa';
 import type { Message } from '../../shared/types';
 import fs from 'fs';
@@ -34,7 +34,7 @@ import { RemotePeerHost } from '../../peer-host/client';
 import { RemoteDmTransport } from '../../peer-host/remote-dm-transport';
 import type { DmHostEvent } from '../../peer-host/dm-host';
 import { NEARBY_V3_DEFAULTS } from '../../shared/nearby-v3-config';
-import { setP2PContactIdentityResolver } from '../../web/services/p2p-webrtc-session';
+import { getP2PSession, setP2PContactIdentityResolver } from '../../web/services/p2p-webrtc-session';
 
 jest.setTimeout(60_000);
 
@@ -211,6 +211,7 @@ describe('DmHost: the node owns the DM links, the window is its client', () => {
     const core = {
       handle: async (request: any): Promise<unknown> => {
         if (request?.name === 'collection.upsert') { collections.set(request.collection, { ...collections.get(request.collection), ...request.entries }); return { ok: true }; }
+        if (request?.name === 'collection.remove') { const left = { ...collections.get(request.collection) }; for (const key of request.keys) delete left[key]; collections.set(request.collection, left); return { ok: true }; }
         if (request?.name === 'collection.snapshot') return { ...collections.get(request.collection) };
         if (request?.name === 'core.capabilities') return { features: [] }; // no domain journal: posts go straight out
         return graphHost.handle(request);
@@ -331,6 +332,65 @@ describe('DmHost: the node owns the DM links, the window is its client', () => {
     expect(bobContent.blocks.has(fakeCid)).toBe(false);
     expect(bob.dmEvents.some((event) => event.type === 'dm-attachment' && event.cid === fakeCid)).toBe(false);
   });
+
+  const shareText = (conversationId: string, authorId: string, cid: string, sizeBytes: number) => formatAttachmentShareMessageText(attachmentSharePayload(
+    { conversationId, talkId: 't-1', authorId, attachment: { cid, name: 'photo.jpg', mimeType: 'image/jpeg', sizeBytes, enc: 'none' } },
+    'key-envelope', new Date().toISOString(),
+  ));
+
+  it('a file whose stream broke off is asked for again on the same link, from the first missing part', async () => {
+    const signal = memoryPubSub();
+    const aliceContent = memoryContent();
+    const bobContent = memoryContent();
+    const alice = await device('alice-resume', signal, aliceContent);
+    const bob = await device('bob-resume', signal, bobContent);
+    const conversationId = `conv_pair_${alice.userId}_${bob.userId}`;
+    await knowEachOther(alice, bob, conversationId);
+    const cid = aliceContent.put(new Uint8Array(randomBytes(100_000))); // 9 parts of 12 KiB
+    await until(() => (alice.service as any).dm.connections()[conversationId]?.state === 'connected');
+    const session = getP2PSession(conversationId, alice.userId) as any;
+    const send = session.sendChannelFrame.bind(session);
+    const sent: number[] = [];
+    session.sendChannelFrame = async (frame: any) => {
+      if (frame.type === 'attach-chunk') {
+        if (sent.length === 4) { sent.push(-1); throw new Error('the link dropped'); }
+        sent.push(frame.seq);
+      }
+      return send(frame);
+    };
+    await alice.transport.sendMessage(conversationId, alice.userId, shareText(conversationId, alice.userId, cid, 100_000), { otherUserId: bob.userId, messageId: 'share-r', channel: 'known' });
+    await until(() => bobContent.blocks.has(cid), 40_000);
+    expect(sent).toEqual([0, 1, 2, 3, -1, 4, 5, 6, 7, 8]);
+  }, 60_000);
+
+  it('a node that restarts before a shared file arrived fetches it afterwards, with no window; a withdrawn file is not asked for', async () => {
+    const signal = memoryPubSub();
+    const aliceContent = memoryContent();
+    const bobContent = memoryContent();
+    const alice = await device('alice-later', signal, aliceContent);
+    const bob = await device('bob-later', signal, bobContent);
+    const conversationId = `conv_pair_${alice.userId}_${bob.userId}`;
+    await knowEachOther(alice, bob, conversationId);
+    const file = new Uint8Array(randomBytes(20_000));
+    const cid = createHash('sha256').update(file).digest('hex');
+    const gone = createHash('sha256').update('withdrawn').digest('hex');
+    const pending = async () => Object.keys(await bob.core.handle({ name: 'collection.snapshot', collection: 'pendingFiles' }) as object).sort();
+    // Alice's phone cannot serve either file yet.
+    for (const [index, target] of [cid, gone].entries()) {
+      await alice.transport.sendMessage(conversationId, alice.userId, shareText(conversationId, alice.userId, target, 20_000), { otherUserId: bob.userId, messageId: `share-l${index}`, channel: 'known' });
+    }
+    await until(async () => (await pending()).length === 2);
+    await alice.transport.sendMessage(conversationId, alice.userId, formatAttachmentShareRetractionText(attachmentShareRetractionPayload('t-1', alice.userId, gone, Date.now())),
+      { otherUserId: bob.userId, messageId: 'share-gone', channel: 'known' });
+    await until(async () => (await pending()).join() === cid);
+
+    // Bob's node restarts: its next DM host knows only what the device core kept.
+    (bob.service as any).dm.stop();
+    aliceContent.put(file);
+    (bob.service as any).dm = (bob.service as any).createDm();
+    await until(() => bobContent.blocks.has(cid), 40_000);
+    await until(async () => (await pending()).length === 0);
+  }, 90_000);
 
   it('a node does not serve a file to a person either of them blocked', async () => {
     const signal = memoryPubSub();

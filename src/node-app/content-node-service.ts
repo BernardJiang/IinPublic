@@ -14,8 +14,14 @@ import path from 'path';
 export type ContentRequest =
   | { name: 'content.put'; bytes: string }
   | { name: 'content.get'; cid: string; localOnly?: boolean; timeoutMs?: number }
-  | { name: 'content.unpin'; cids: string[] }
+  /**
+   * What becomes of files of mine: offered to peers, withheld (kept for me, offered to nobody: the
+   * Talk they belong to is off), or gone (deleted).
+   */
+  | { name: 'content.set'; cids: string[]; state: ContentState }
   | { name: 'content.status' };
+
+export type ContentState = 'offered' | 'withheld' | 'gone';
 
 export function isContentRequest(request: unknown): request is ContentRequest {
   const name = (request as { name?: unknown } | null)?.name;
@@ -28,11 +34,13 @@ export type ContentNode = {
     put(cid: any, bytes: Uint8Array): Promise<unknown>;
     get(cid: any, options?: { signal?: AbortSignal; offline?: boolean }): unknown;
     has(cid: any): Promise<boolean>;
+    delete(cid: any): Promise<unknown>;
   };
   pins: {
     add(cid: any, options?: unknown): unknown;
     rm(cid: any, options?: unknown): unknown;
     isPinned(cid: any): Promise<boolean>;
+    ls(): AsyncIterable<unknown>;
   };
   libp2p?: { getMultiaddrs?(): unknown[]; getPeers?(): unknown[] };
   stop(): Promise<void>;
@@ -143,12 +151,16 @@ export async function createNodeHelia(dir: string, discovery: ContentDiscovery):
   (libp2p as any).addEventListener('peer:discovery', (event: any) => {
     void (libp2p as any).dial(event.detail.id).catch(() => undefined);
   });
+  const routing = libp2pRouting(libp2p as any) as any;
+  // Helia ends a block's announcements before it deletes the block; with no DHT there are none, and
+  // libp2p's "no content routers" error would stop the deletion itself.
+  if (!discovery.dhtEnabled) routing.cancelReprovide = async () => undefined;
   const helia = new Helia({
     libp2p: libp2p as any,
     blockstore: blockstore as any,
     datastore: datastore as any,
     blockBrokers: [bitswap()],
-    routers: [libp2pRouting(libp2p as any)],
+    routers: [routing],
   } as any);
   await helia.start();
   return helia as unknown as ContentNode;
@@ -203,8 +215,9 @@ export class ContentNodeService {
   handle(request: ContentRequest): Promise<unknown> {
     switch (request.name) {
       case 'content.put': return this.put(Buffer.from(String(request.bytes || ''), 'base64'));
-      case 'content.get': return this.get(request.cid, { localOnly: !!request.localOnly, timeoutMs: request.timeoutMs });
-      case 'content.unpin': return this.unpin(Array.isArray(request.cids) ? request.cids : []);
+      // The window is mine: it also sees what I withhold from others.
+      case 'content.get': return this.withheld(request.cid) ?? this.get(request.cid, { localOnly: !!request.localOnly, timeoutMs: request.timeoutMs });
+      case 'content.set': return this.set(Array.isArray(request.cids) ? request.cids : [], request.state);
       case 'content.status': return this.status();
       default: return Promise.reject(new Error(`unknown content request ${(request as { name?: string }).name}`));
     }
@@ -218,6 +231,16 @@ export class ContentNodeService {
     if (!(await node.pins.isPinned(cid))) await drain(node.pins.add(cid));
     fs.writeFileSync(path.join(this.dir, PINNED_MARK), '');
     return { cid: cid.toString() };
+  }
+
+  /** A file someone shared with me; false when the bytes are not that CID's content. */
+  async keepReceived(cid: string, bytes: Uint8Array): Promise<boolean> {
+    if ((await this.cidOf(bytes)) !== cid) return false;
+    const mark = this.receivedMark(cid);
+    fs.mkdirSync(path.dirname(mark), { recursive: true });
+    fs.writeFileSync(mark, '');
+    await this.put(bytes);
+    return true;
   }
 
   /** The CID these bytes are stored under (no Helia needed). */
@@ -241,21 +264,76 @@ export class ContentNodeService {
     }
   }
 
-  /** Retraction (REQ-IPFS-06): my copies are no longer offered. */
-  async unpin(cids: string[]): Promise<{ unpinned: number }> {
-    if (cids.length === 0 || (!this.node && !fs.existsSync(path.join(this.dir, PINNED_MARK)))) return { unpinned: 0 };
-    const node = await this.ensure();
+  /**
+   * Retraction (REQ-IPFS-06) and its undoing. Bitswap answers from the block store, pinned or not,
+   * so what I no longer offer must leave the store: withheld files wait beside it.
+   */
+  async set(cids: string[], state: ContentState): Promise<{ changed: number }> {
+    if (state !== 'offered' && state !== 'withheld' && state !== 'gone') throw new Error(`unknown content state ${String(state)}`);
     const parse = (await this.cids()).parse;
-    let unpinned = 0;
+    let changed = 0;
     for (const text of cids) {
-      try {
-        const cid = parse(String(text).trim());
-        if (!(await node.pins.isPinned(cid))) continue;
-        await drain(node.pins.rm(cid));
-        unpinned += 1;
-      } catch { /* not a CID, or already gone */ }
+      let cid: any;
+      try { cid = parse(String(text).trim()); } catch { continue; }
+      if (await this.setOne(cid, state)) changed += 1;
     }
-    return { unpinned };
+    if (changed && state !== 'offered' && this.node && fs.existsSync(path.join(this.dir, PINNED_MARK))) {
+      // Nothing left to offer: the next start need not start Helia.
+      let pinned = false;
+      for await (const _ of (await this.node).pins.ls()) { pinned = true; break; }
+      if (!pinned) fs.rmSync(path.join(this.dir, PINNED_MARK), { force: true });
+    }
+    return { changed };
+  }
+
+  private async setOne(cid: any, wanted: ContentState): Promise<boolean> {
+    // My copy of a Talk carries its author's file: deleting the copy must not take the file they
+    // sent me out of our chat.
+    const state = wanted === 'gone' && fs.existsSync(this.receivedMark(cid)) ? 'withheld' : wanted;
+    const file = this.withheldFile(cid);
+    if (state === 'offered') {
+      if (!fs.existsSync(file)) return false; // offered already, or not mine to offer
+      await this.put(fs.readFileSync(file));
+      fs.rmSync(file, { force: true });
+      return true;
+    }
+    let changed = false;
+    // Without the mark nothing was ever pinned here: no need to start Helia to look.
+    if (this.node || fs.existsSync(path.join(this.dir, PINNED_MARK))) {
+      const node = await this.ensure();
+      if (await node.blockstore.has(cid)) {
+        if (state === 'withheld') {
+          const bytes = await toBytes(node.blockstore.get(cid, { offline: true }));
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.writeFileSync(`${file}.part`, bytes);
+          fs.renameSync(`${file}.part`, file);
+        }
+        if (await node.pins.isPinned(cid)) await drain(node.pins.rm(cid));
+        await node.blockstore.delete(cid);
+        changed = true;
+      }
+    }
+    if (state === 'gone' && fs.existsSync(file)) {
+      fs.rmSync(file, { force: true });
+      changed = true;
+    }
+    return changed;
+  }
+
+  private receivedMark(cid: unknown): string {
+    return path.join(this.dir, 'received', encodeURIComponent(String(cid)));
+  }
+
+  private withheldFile(cid: unknown): string {
+    return path.join(this.dir, 'withheld', encodeURIComponent(String(cid)));
+  }
+
+  /** A file I keep but do not offer; null when it is not one (callers then look in the store). */
+  private withheld(cid: string): Promise<{ bytes: string }> | null {
+    const name = String(cid || '').trim();
+    const file = this.withheldFile(name);
+    if (!/^[a-z0-9]+$/i.test(name) || !fs.existsSync(file)) return null; // a peer's share names the CID
+    return Promise.resolve({ bytes: fs.readFileSync(file).toString('base64') });
   }
 
   async status(): Promise<{ started: boolean; addresses: string[]; peers: number }> {

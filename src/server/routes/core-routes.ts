@@ -148,11 +148,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
           const found = await content.get(cid, { localOnly: true });
           return found ? new Uint8Array(Buffer.from(found.bytes, 'base64')) : null;
         },
-        store: async (cid, bytes) => {
-          if ((await content.cidOf(bytes)) !== cid) return false;
-          await content.put(bytes);
-          return true;
-        },
+        store: (cid, bytes) => content.keepReceived(cid, bytes),
         fetch: async (cid) => {
           const found = await content.get(cid, { timeoutMs: 15_000 });
           return found ? new Uint8Array(Buffer.from(found.bytes, 'base64')) : null;

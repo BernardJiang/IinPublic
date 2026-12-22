@@ -17,6 +17,8 @@ export const CORE_COLLECTIONS = [
   // Answers the node sent while no window was open, until the window does its part (records, a
   // conversation on a match): kept here so a node restart before the window returns loses nothing.
   'unattendedAnswers',
+  // Files shared with me that the node has not got yet (by CID): it goes on after a restart.
+  'pendingFiles',
 ] as const;
 export type CoreCollection = typeof CORE_COLLECTIONS[number];
 

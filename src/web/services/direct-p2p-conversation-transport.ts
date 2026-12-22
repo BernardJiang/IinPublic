@@ -3,7 +3,7 @@ import type { ConversationTransport, SendMessageOptions } from './web-conversati
 import type { ConversationTransportMode } from '../../shared/p2p-runtime';
 import type { WebGunService } from './web-gun-service';
 import { getOrCreateP2PSession, getP2PSession } from './p2p-webrtc-session';
-import type { P2PConnectionState } from './p2p-webrtc-session';
+import type { P2PConnectionState, PartialAttachments } from './p2p-webrtc-session';
 import { GunMessageStore, type ConversationMessageWire } from './gun-message-store';
 import { boundRecentWires, buildConversationDigest, computeMissingForPeer } from '../../shared/conversation-reconcile';
 import { getSEA, type GunPair } from '../sea-gun';
@@ -117,6 +117,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
     ) => void | Promise<void>;
   } = {};
 
+  private readonly partialAttachments: PartialAttachments = new Map();
   /** P2P media providers: serve local attachment bytes, and receive streamed bytes. */
   private attachmentHooks: {
     getAttachmentBytesForCid?: (cid: string, requesterId?: string) => Promise<Uint8Array | null>;
@@ -686,7 +687,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
         ),
     });
     session.setLedgerHooks(this.ledgerHooks);
-    session.setAttachmentHooks(this.attachmentHooks);
+    session.setAttachmentHooks(this.attachmentHooks, this.partialAttachments);
     session.setConversationControlHooks({
       getConversationControlSnapshot: () =>
         this.conversationControlHooks.getConversationControlSnapshot?.(

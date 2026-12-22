@@ -16,7 +16,7 @@ describe('registerTalkEventHandlers', () => {
       emitLedger: jest.fn(),
       exchangeCurrentList: jest.fn(),
       schedulePublishedExchange: jest.fn(),
-      retractTalk: jest.fn(),
+      retractTalk: jest.fn(), offerAttachments: jest.fn(),
       resolveFullTalk: jest.fn(),
       loadFullTalkByIdentity: jest.fn(),
       refreshIncoming: jest.fn(),
@@ -56,7 +56,7 @@ describe('createTalk during start-up (responsiveness/04)', () => {
       emitLedger: jest.fn(),
       exchangeCurrentList: jest.fn(),
       schedulePublishedExchange: jest.fn(),
-      retractTalk: jest.fn(),
+      retractTalk: jest.fn(), offerAttachments: jest.fn(),
       resolveFullTalk: jest.fn(),
       loadFullTalkByIdentity: jest.fn(),
       refreshIncoming: jest.fn(),
@@ -102,7 +102,7 @@ describe('seedStarterTalks (spec §12.4)', () => {
       ui: ui as any, talks: talks as any, currentUser: () => ({ id: 'u1', stageName: 'U' }) as any,
       // The device's position at first launch (likely home) must not go into a starter Talk.
       authorLocation: () => ({ latitude: 32.7157, longitude: -117.1611 }), publishMediaFile: jest.fn(), pinAttachments: jest.fn(), broadcastCreated,
-      emitLedger: jest.fn(), exchangeCurrentList: jest.fn(), schedulePublishedExchange: jest.fn(), retractTalk: jest.fn(),
+      emitLedger: jest.fn(), exchangeCurrentList: jest.fn(), schedulePublishedExchange: jest.fn(), retractTalk: jest.fn(), offerAttachments: jest.fn(),
       resolveFullTalk: jest.fn(), loadFullTalkByIdentity: jest.fn(), refreshIncoming: jest.fn(), applyStats: jest.fn(),
       completeTalk: jest.fn(), syncBackgroundAgent: jest.fn(),
     });
@@ -129,7 +129,7 @@ describe('seedStarterTalks (spec §12.4)', () => {
       ui: { on: (name: string, fn: any) => { handlers[name] = fn; }, saveCreatedTalk: jest.fn() } as any,
       talks: talks as any, currentUser: () => ({ id: 'u2' }) as any,
       authorLocation: () => undefined, publishMediaFile: jest.fn(), pinAttachments: jest.fn(), broadcastCreated: jest.fn(),
-      emitLedger: jest.fn(), exchangeCurrentList: jest.fn(), schedulePublishedExchange: jest.fn(), retractTalk: jest.fn(),
+      emitLedger: jest.fn(), exchangeCurrentList: jest.fn(), schedulePublishedExchange: jest.fn(), retractTalk: jest.fn(), offerAttachments: jest.fn(),
       resolveFullTalk: jest.fn(), loadFullTalkByIdentity: jest.fn(), refreshIncoming: jest.fn(), applyStats: jest.fn(),
       completeTalk: jest.fn(), syncBackgroundAgent: jest.fn(),
     });

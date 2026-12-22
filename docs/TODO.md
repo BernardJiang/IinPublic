@@ -646,6 +646,10 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     stopped before sending it, is no longer taken as sent; failed Talks are retried (5 s … 2 min);
     an edited Talk is taken again; catch-up goes past the newest 50 arrivals
     ([checks](completed.md#unattended-recovery)).
+    **2026-12-22 (1.0.391):** a shared file cut off by a node restart or a broken link is fetched
+    again with no window; a deleted Talk's file is removed, and one whose Talk is off is offered to
+    nobody ([checks](completed.md#background-file-sharing)). Left in D10: storage stalls and cold
+    reopen on slow phones, files on real phones, a signed release build, a long idle.
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
     auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must
     not generate that alert. Recognized auto-answered legacy Talks, responses and discarded/blocked

@@ -736,9 +736,9 @@ export class IinPublicApp {
     // P2P media (no server/gateway): serve our own shared-file bytes to a peer on request,
     // and store bytes a peer streams to us so the conversation card can render them.
     this.conversationService.setAttachmentHooks({
-      getAttachmentBytesForCid: async (cid: string) => {
+      getAttachmentBytesForCid: async (cid: string, requesterId?: string) => {
         try {
-          return await this.contentNodeService.readLocalBlock(cid);
+          return await (requesterId ? this.contentNodeService.readOfferedBlock(cid) : this.contentNodeService.readLocalBlock(cid));
         } catch {
           return null;
         }
@@ -4818,12 +4818,17 @@ export class IinPublicApp {
    *    (OPEN-106); answers given before it are discarded.
    * 3. Tear down the author's own conversation view (if matched).
    */
-  private async handleRetractTalk(talkId: string, retractedAt: number): Promise<void> {
+  private async handleRetractTalk(talkId: string, retractedAt: number, deleted: boolean): Promise<void> {
     if (!this.currentUser?.id) return;
     const authorId = this.currentUser.id;
     const talkData = await this.resolveMeshTalkData(talkId);
     const attachments = this.getTalkAttachmentsForShare(talkData);
-    this.contentNodeService.unpinTalkAttachments(talkId);
+    // The Talk's files go with it, unless it is on again by now, or a confirmed deal's chat (which
+    // survives the retraction, below) shows them.
+    if ((deleted || getMyTalks()[talkId]?.disabled) && !Object.entries(this.uiManager.getMyConversations() as Record<string, any>).some(([id, conv]) =>
+      conversationReferencesTalk(conv, talkId) && (this.mutuallyConfirmedConversationIds.has(id) || isDealMutuallyConfirmed(conv, authorId, String(conv?.otherUserId || ''))))) {
+      void this.contentNodeService.unpinTalkAttachments(talkId, { keep: !deleted, attachments });
+    }
 
     // 1. Emit audit ledger event.
     this.ledgerEmit(InteractionKind.TALK_RETRACTED, { talkId, retractedAt });
@@ -4899,7 +4904,7 @@ export class IinPublicApp {
       `${payload.authorId} removed a talk — the match is gone · ${new Date(payload.retractedAt).toLocaleTimeString()}`,
       'info',
     );
-    this.contentNodeService.unpinTalkAttachments(payload.talkId);
+    void this.contentNodeService.unpinTalkAttachments(payload.talkId);
 
     // 2. Mark any conversation involving this talkId as withdrawn — unless our own deal on it
     // is already mutually confirmed (see handleRetractTalk's matching guard/comment: a
@@ -7900,7 +7905,11 @@ export class IinPublicApp {
           this.exchangeWithCurrentList();
         }, delay);
       },
-      retractTalk: (talkId, retractedAt) => this.handleRetractTalk(talkId, retractedAt),
+      retractTalk: (talkId, retractedAt, deleted) => this.handleRetractTalk(talkId, retractedAt, deleted),
+      offerAttachments: async (talkId) => {
+        const attachments = this.getTalkAttachmentsForShare(await this.resolveMeshTalkData(talkId));
+        if (!getMyTalks()[talkId]?.disabled) this.contentNodeService.pinTalkAttachments(talkId, attachments);
+      },
       resolveFullTalk: (talkId) => this.resolveMeshTalkData(talkId),
       loadFullTalkByIdentity: (identityKey) => this.loadFullTalkViaIncomingIdentity(identityKey),
       refreshIncoming: () => this.refreshIncomingTalkClustersFromLocalGun(),
