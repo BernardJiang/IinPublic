@@ -130,8 +130,8 @@ npm run health
 ```
 
 Activation refuses a key that was not prepared, moves it to the front of both trust lists, builds
-the shared server modules, and re-signs the identity, greeting, support acknowledgement, and
-onboarding-tip artifacts. If a build or signer fails, it restores all five tracked files. Review
+the shared server modules, and re-signs the identity, greeting, support acknowledgement,
+onboarding-tip and FAQ artifacts. If a build or signer fails, it restores all six tracked files. Review
 and deploy the activation release. Retain both vaults and both anchors during the rollback window.
 
 ### 3. Retire the old key

@@ -29,12 +29,14 @@ const SIGNED_ARTIFACTS = [
   'techsupport-greeting.signed.json',
   'techsupport-support-ack.signed.json',
   'techsupport-onboarding-tips.signed.json',
+  'techsupport-faq-seed.signed.json',
 ].map((name) => path.join(ROOT, 'src', 'shared', name));
 const SIGNING_SCRIPTS = [
   'sign-techsupport-identity.js',
   'sign-techsupport-greeting.js',
   'sign-techsupport-support-ack.js',
   'sign-techsupport-onboarding-tips.js',
+  'sign-techsupport-faq-seed.js',
 ];
 
 function usage() {

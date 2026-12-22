@@ -7,11 +7,14 @@ import {
   type ProtocolManifestTrustState,
   type SignedProtocolManifest,
 } from './protocol-manifest';
-import {
-  currentTechSupportAnnouncementPub,
-  currentTechSupportRecoveryPub,
-} from './techsupport';
 import bundledProtocolManifestHistory from './protocol-manifest-history.signed.json';
+
+/**
+ * The public keys the chain started from, written out: they are history and must not follow a
+ * TechSupport key rotation, which would make every client reject the bundled manifests.
+ */
+const RELEASE_1_ANNOUNCEMENT_PUB = 'g35P25RL1NgXjTZz2KlV3OYUfUepP5C7y9N0_O1evdU.cw9XuawRa_d8eFiocWX8XR7FzuQoLMY0N7V3zOXCb2s';
+const RELEASE_1_RECOVERY_PUB = 'IgR2RyMBPxKONffDvQT_EMPi2k77UEF8Nr-yzQPdvMQ.EtjJL3g78nzDa9TMQP4l2EREqRDLzEUcUzmn4V7YJ9Y';
 
 /**
  * Historical release-1 trust root. Manifest-aware builds already shipped with the TechSupport
@@ -24,10 +27,10 @@ export const PRODUCTION_PROTOCOL_MANIFEST_ANCHOR: ProtocolManifestTrustState = O
   networkId: BASELINE_ROOM_PROTOCOL_CHECKPOINT.networkId,
   sequence: BASELINE_ROOM_PROTOCOL_CHECKPOINT.manifestSequence,
   manifestHash: BASELINE_ROOM_PROTOCOL_CHECKPOINT.manifestHash,
-  nextReleaseKeys: [createProtocolReleaseKey(currentTechSupportAnnouncementPub())],
+  nextReleaseKeys: [createProtocolReleaseKey(RELEASE_1_ANNOUNCEMENT_PUB)],
   recoveryPolicy: {
     threshold: 1,
-    keys: [createProtocolReleaseKey(currentTechSupportRecoveryPub())],
+    keys: [createProtocolReleaseKey(RELEASE_1_RECOVERY_PUB)],
   },
 });
 

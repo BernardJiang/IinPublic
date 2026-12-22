@@ -2,6 +2,21 @@
 
 Last updated 2026-12-21
 
+<a id="techsupport-key-prepare"></a>
+## 2026-12-22 — A replacement TechSupport key is trusted (1.0.386)
+
+The current TechSupport private key was printed into a local Claude session on 2026-12-21, so it is
+being replaced. This is the overlap release: apps accept the new key, the old one still signs.
+
+- **Manifest chain:** its starting keys followed the current TechSupport key, so the switch would have
+  made the app reject its own manifests (the server build refused it). They are now written out, with
+  `production-protocol-manifest-anchor.test.ts`.
+- **Key tool:** `rotation activate` also re-signs the FAQ file, which it left out before.
+- **Rehearsed in a separate copy:** activate, then retire both older keys; all five signed files carry
+  the new key and the related tests pass.
+- **Still to do:** release this version, activate in a later one, then retire the leaked key and the one
+  replaced in September, and replace the plaintext pair in the `.env.local` files.
+
 <a id="map-start"></a>
 ## 2026-12-21 — The map no longer holds up the rest of the app (1.0.385)
 
