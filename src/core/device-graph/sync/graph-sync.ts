@@ -11,8 +11,7 @@
  *   (`{ batch }`): a first meeting's catch-up is a few entries, not one per Talk (OPEN-114).
  * - Frames: `hi` (where each side stands), `log` (entries, pushed), `ack` (signed, REQ-GRAPH-43),
  *   `cp` (a signed checkpoint after a trim, REQ-GRAPH-48), `want`/`blob` (a Talk version's content,
- *   asked for in `w`, never stored: made again from the Talk's nodes), `retired` (signed withdrawal
- *   of erased pre-release content), and `part` (a frame larger than
+ *   asked for in `w`, never stored: made again from the Talk's nodes) and `part` (a frame larger than
  *   the link carries, in pieces). What they have not acknowledged is sent again while the link is up.
  *
  * Nothing is sent while two people are apart (D2): the log waits on my device until their link opens.
@@ -20,7 +19,6 @@
 import { getKeyedMany, putKeyed, readKeyed } from '../keyed-buckets';
 import { portableSha256Hex } from '../../../shared/portable-sha256';
 import { talkGrammarErrors } from '../../../shared/grammar-filter';
-import { hasRetiredPairTags } from '../../../shared/pair-tags';
 import type { AnswerSetEntry } from '../keys';
 import { canonicalJson, answerKey, questionKey } from '../keys';
 import type { createAnswerGraph } from '../answers';
@@ -30,7 +28,7 @@ import type { EventChainSigner } from '../chain';
 import { putEvent } from '../events';
 import { addToIndex } from '../index-buckets';
 import { link, linkSoul, type GraphNode, type NodeStore } from '../node-store';
-import { GRAPH_SCHEMA_VERSION, RetiredPairTagError, graphSouls, readTalkStructure, talkStructureKey, talkStructureOf, talkStructureStored, type StructureQuestion, type TalkStructure } from '../talk-structure';
+import { GRAPH_SCHEMA_VERSION, graphSouls, readTalkStructure, talkStructureKey, talkStructureOf, talkStructureStored, type StructureQuestion, type TalkStructure } from '../talk-structure';
 import { personIdOf, personSoul, personWrites } from '../people-graph';
 import { parseEventId } from '../event-id';
 import { MESSAGE_CONV_MAX, MESSAGE_TEXT_MAX } from '../message-events';
@@ -58,7 +56,6 @@ const CONTENT_ASK_AGAIN_MS = 5_000;
  * graph nodes when someone asks (the version's key is stored, `sync/version/<id>`). */
 const WANT_MAX = 512;
 const BLOBS_IN_MEMORY = 4_000;
-const RETIRED_CONTENT = Symbol('retired content');
 type ContentRef = { h: string; talk: string; v: string };
 const isContentRef = (value: unknown): value is ContentRef => !!value && typeof value === 'object' &&
   'h' in value && typeof value.h === 'string' && 'talk' in value && typeof value.talk === 'string' &&
@@ -237,8 +234,6 @@ export function createGraphSync(options: {
     decoded: Map<number, LogEntry>;
     /** Content I asked them for, and when. */
     wanted: Map<string, number>;
-    /** Withdrawals signed by this peer for requested versions. */
-    retired: Map<string, ContentRef>;
     /** Frames that arrive in parts, by id. */
     parts: Map<string, { count: number; got: Map<number, string>; at: number }>;
     /** While they owe me an acknowledgement: my entries are sent again after this many ms. */
@@ -570,11 +565,10 @@ export function createGraphSync(options: {
   const fetching = new Map<string, { from: string; at: number; waiting: Set<string> }>();
 
   /** The blob of my version someone asked for, made again from its nodes; only under the name I gave it. */
-  async function servedContent(want: ContentRef): Promise<string | typeof RETIRED_CONTENT | undefined> {
+  async function servedContent(want: ContentRef): Promise<string | undefined> {
     // A version offered since start-up has its name and key at hand; else they are read.
     const offered = await versionContents.get(want.v)?.catch(() => undefined);
     const record = offered?.content ?? await store.get(versionKeySoul(want.v)).catch(() => null);
-    if (record && 'retired' in record && record.retired === want.h) return RETIRED_CONTENT;
     if (record?.h !== want.h || typeof record.k !== 'string') return undefined;
     const { steps } = await versionBody(want.talk, want.v).catch(() => ({ steps: undefined }));
     if (!steps) return undefined;
@@ -617,14 +611,9 @@ export function createGraphSync(options: {
    * What an offer needs and I have neither as a stored structure nor as a received blob: one read
    * of the structure's root (written last, so it stands for the whole structure).
    */
-  function isWithdrawn(link: Link, offer: Extract<LogBody, { offer: unknown }>['offer']): boolean {
-    const retired = offer.content && link.retired.get(offer.content.h);
-    return retired?.talk === offer.talkId && retired.v === offer.versionId;
-  }
-
-  async function missingContent(link: Link, body: LogBody): Promise<(ContentRef & { rev: string }) | undefined> {
+  async function missingContent(body: LogBody): Promise<(ContentRef & { rev: string }) | undefined> {
     if (!('offer' in body) || !body.offer.content || !body.offer.head) return undefined;
-    if (blobs.has(body.offer.content.h) || isWithdrawn(link, body.offer)) return undefined;
+    if (blobs.has(body.offer.content.h)) return undefined;
     const rev = typeof body.offer.head.revKey === 'string' ? body.offer.head.revKey : undefined;
     if (rev && await talkStructureStored(store, rev, prefix).catch(() => false)) return undefined;
     return { h: body.offer.content.h, rev: rev ?? body.offer.content.h, talk: body.offer.talkId, v: body.offer.versionId };
@@ -652,13 +641,12 @@ export function createGraphSync(options: {
       const version = inlineVersion({ talkId: offer.talkId, versionId: offer.versionId, talk: { head, steps } });
       return version && { ...version, held: false };
     }
-    const structure = typeof head.revKey === 'string' ? await readTalkStructure(store, head.revKey, prefix, true) : undefined;
+    const structure = typeof head.revKey === 'string' ? await readTalkStructure(store, head.revKey, prefix).catch(() => undefined) : undefined;
     if (!structure || talkStructureKey(structure) !== head.revKey) throw new Error(`content ${content.h.slice(0, 8)} of Talk ${offer.talkId} has not arrived yet`);
     return { ...versionFrom(head, structure.questions, offer.talkId), held: true };
   }
 
   function versionFrom(head: any, questions: StructureQuestion[], talkId: string) {
-    if (hasRetiredPairTags({ questions })) throw new RetiredPairTagError();
     const structure: TalkStructure = { type: head.type, language: head.language, grammar: head.grammar, questions };
     if (head.matchThreshold !== undefined) structure.matchThreshold = head.matchThreshold;
     if (head.collectionImportance) structure.collectionImportance = head.collectionImportance;
@@ -686,20 +674,11 @@ export function createGraphSync(options: {
       return;
     }
     if ('offer' in body) {
-      if (isWithdrawn(peer, body.offer)) { finishFetching(body.offer.head?.revKey, fromUserId); return; }
       // The version travels inside the offer; an older device's offer (wire nodes to read) is not
       // supported any more (no backward compatibility, OPEN-114).
-      let fetched;
-      try {
-        fetched = body.offer.content && body.offer.head
-          ? await contentVersion(body.offer as { talkId: string; versionId: string; head: any; content: { h: string; k: string } })
-          : body.offer.talk ? inlineVersion(body.offer as { talkId: string; versionId: string; talk: VersionBody }) : undefined;
-      } catch (error) {
-        if (!(error instanceof RetiredPairTagError)) throw error;
-        finishFetching(body.offer.head?.revKey, fromUserId);
-        options.log?.(`[graph-sync] skipped pre-release Pair tag ${body.offer.talkId}`);
-        return;
-      }
+      const fetched = body.offer.content && body.offer.head
+        ? await contentVersion(body.offer as { talkId: string; versionId: string; head: any; content: { h: string; k: string } })
+        : body.offer.talk ? inlineVersion(body.offer as { talkId: string; versionId: string; talk: VersionBody }) : undefined;
       if (!fetched && !body.offer.talk && !body.offer.content) { options.log?.(`[graph-sync] offer of ${body.offer.talkId} from an older device skipped`); return; }
       if (!fetched) throw new Error(`Talk ${body.offer.talkId} has not arrived yet`);
       const { head, talk } = fetched;
@@ -919,35 +898,17 @@ export function createGraphSync(options: {
       const wants: ContentRef[] = (Array.isArray(frame.w) ? frame.w : []).filter(isContentRef).slice(0, WANT_MAX);
       let batch: Record<string, string> = {};
       let chars = 0;
-      const retired: ContentRef[] = [];
       // Made side by side (each a read at most and an encryption), sent in the order asked.
       const made = await Promise.all(wants.map((want) => servedContent(want).catch(() => undefined)));
       for (const [i, want] of wants.entries()) {
         const h = want.h;
         const c = made[i];
-        if (c === RETIRED_CONTENT) { retired.push({ h, talk: want.talk, v: want.v }); continue; }
         if (!c) continue;
         if (chars && chars + c.length > link.frameMax - 200) { sendFrame(peerUserId, link, { t: 'blob', b: batch }); batch = {}; chars = 0; }
         batch[h] = c;
         chars += c.length;
       }
       if (chars) sendFrame(peerUserId, link, { t: 'blob', b: batch });
-      if (retired.length) {
-        const sig = await crypto.sign(canonicalJson({ pair: link.pairTag, retired }), me.pair.priv);
-        sendFrame(peerUserId, link, { t: 'retired', w: retired, sig });
-      }
-      return;
-    }
-    if (frame.t === 'retired') {
-      const retired: unknown = frame.w;
-      if (!Array.isArray(retired) || !retired.length || retired.length > WANT_MAX || !retired.every(isContentRef) ||
-          typeof frame.sig !== 'string' || !await crypto.verify(frame.sig, canonicalJson({ pair: link.pairTag, retired }), link.keys.pub)) return;
-      for (const ref of retired) {
-        if (!link.wanted.delete(ref.h)) continue;
-        link.retired.set(ref.h, ref);
-        if (link.retired.size > BLOBS_IN_MEMORY) link.retired.delete(link.retired.keys().next().value!);
-      }
-      void catchUp(peerUserId);
       return;
     }
     if (frame.t === 'blob') {
@@ -1037,7 +998,7 @@ export function createGraphSync(options: {
       const entry = await decode(n);
       if (!entry) break;
       const items = 'batch' in entry.body && Array.isArray(entry.body.batch) ? entry.body.batch : [entry.body];
-      for (const item of items) { const need = await missingContent(link, item); if (need) missing.set(need.h, need); }
+      for (const item of items) { const need = await missingContent(item); if (need) missing.set(need.h, need); }
     }
     const ask = [...missing].filter(([h, { rev }]) => {
       // Being fetched from someone else: wait for it rather than ask again.
@@ -1068,9 +1029,8 @@ export function createGraphSync(options: {
         // Its content has not arrived: wait for it (the blob frame starts the next pass).
         const items0 = 'batch' in entry.body && Array.isArray(entry.body.batch) ? entry.body.batch : [entry.body];
         const lacking = next < scanned
-          ? items0.some((item) => 'offer' in item && !!item.offer.content && missing.has(item.offer.content.h) &&
-            !blobs.has(item.offer.content.h) && !isWithdrawn(link, item.offer))
-          : (await Promise.all(items0.map((item) => missingContent(link, item)))).some(Boolean);
+          ? items0.some((item) => 'offer' in item && !!item.offer.content && missing.has(item.offer.content.h) && !blobs.has(item.offer.content.h))
+          : (await Promise.all(items0.map((item) => missingContent(item)))).some(Boolean);
         if (lacking) return true;
         const broken = entry.n !== next ? `entry ${next} is numbered ${entry.n}`
           : entry.prev !== prev ? `entry ${next} does not follow entry ${next - 1}`
@@ -1183,7 +1143,7 @@ export function createGraphSync(options: {
     async open(peerUserId: string, linkOptions: { frameMaxChars?: number } = {}): Promise<void> {
       if (links.has(peerUserId)) return;
       const pair = await pairWith(peerUserId);
-      const link: Link = { ...pair, frameMax: Math.max(256, linkOptions.frameMaxChars ?? frameMaxDefault), pending: new Map(), decoded: new Map(), wanted: new Map(), retired: new Map(), parts: new Map(), myHead: (await myOutState(peerUserId)).n };
+      const link: Link = { ...pair, frameMax: Math.max(256, linkOptions.frameMaxChars ?? frameMaxDefault), pending: new Map(), decoded: new Map(), wanted: new Map(), parts: new Map(), myHead: (await myOutState(peerUserId)).n };
       links.set(peerUserId, link);
       // Say where we stand: they send what I miss, and I send what they miss when they say theirs.
       await sendHello(peerUserId, link);

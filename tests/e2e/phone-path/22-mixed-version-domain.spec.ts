@@ -28,9 +28,7 @@ test('v1 intents survive a host upgrade and downgrade', async ({ browser, reques
     phone = await startPhoneNode(PHONE_PATH_SPEC_PORTS.domainRecoveryPhone, PHONE_PATH_PORTS.hub, dataDir, oldRepo!);
     user = await openUser(browser, 'Mixed', 'phoneA', { baseUrl: phone.url });
     const identity = await userId(user.page);
-    const legacyFeatures = (await core(user.page, { name: 'core.capabilities' })).features;
-    expect(legacyFeatures).toContain('domain-command-v1');
-    expect(legacyFeatures).not.toContain('domain-diagnostics-v1');
+    expect((await core(user.page, { name: 'core.capabilities' })).features).toContain('domain-command-v1');
     await core(user.page, { name: 'domain.execute', command: {
       version: 1, commandId: 'old-intent', aggregateId: 'old-aggregate', kind: 'stage-effects',
       intents: [{ kind: 'content.fetch', cid: 'synthetic-old', sourceUserId: 'synthetic-peer' }],
@@ -86,8 +84,6 @@ test('old and new phone hosts exchange Talks in both directions', async ({ brows
     oldPhone = await startPhoneNode(PHONE_PATH_SPEC_PORTS.domainRecoveryPhone, PHONE_PATH_PORTS.hub, dataDir, oldRepo!);
     oldUser = await openUser(browser, 'OldPeer', 'phoneA', { baseUrl: oldPhone.url });
     newUser = await openUser(browser, 'NewPeer', 'phoneB');
-    expect((await core(oldUser.page, { name: 'core.capabilities' })).features).not.toContain('domain-diagnostics-v1');
-    expect((await core(newUser.page, { name: 'core.capabilities' })).features).toContain('domain-diagnostics-v1');
     const oldId = await userId(oldUser.page);
     const newId = await userId(newUser.page);
     await expect.poll(async () => (await currentRoomId(oldUser!.page)) !== ''

@@ -7,7 +7,6 @@
  * Writing a structure that already exists writes nothing (REQ-GRAPH-22).
  */
 import { findTagPairAncestor } from '../../shared/talk-engine';
-import { hasRetiredPairTags, isRetiredPairTag, singleNonIgnoreAnswer } from '../../shared/pair-tags';
 import { grammarVersionFor } from '../../shared/grammar-filter';
 import { portableSha256Hex } from '../../shared/portable-sha256';
 import { typedPreferenceQuestionContext } from '../../shared/typed-preference-store';
@@ -219,9 +218,6 @@ const readList = (node: GraphNode | null): string[] | undefined => {
 };
 
 class Incomplete extends Error {}
-export class RetiredPairTagError extends Error {
-  constructor() { super('Unsupported pre-release Pair tag'); }
-}
 const need = <T>(value: T | undefined | null): T => {
   if (value === undefined || value === null) throw new Incomplete();
   return value;
@@ -240,7 +236,6 @@ export type StructureRecords = { revKey: string; soulKey: string; text: Map<stri
 
 /** Every node of a structure, without writing anything. */
 export function structureRecords(talk: any, options: { perspective: Perspective; prefix?: string | undefined; now: number }): StructureRecords {
-  if (hasRetiredPairTags(talk)) throw new RetiredPairTagError();
   const structure = talkStructureOf(talk);
   const revKey = talkStructureKey(structure);
   const soulKey = storedStructureKey(revKey, structure, options.perspective);
@@ -344,26 +339,16 @@ export async function talkStructureStored(store: NodeStore, revKey: string, pref
 }
 
 /** A structure read back from the graph by its soul key, or undefined when it is not (completely) stored. */
-export async function readTalkStructure(store: NodeStore, revKey: string, prefix?: string, throwOnRetiredPairTag = false): Promise<TalkStructure | undefined> {
+export async function readTalkStructure(store: NodeStore, revKey: string, prefix?: string): Promise<TalkStructure | undefined> {
   try {
     return await readStructureOrThrow(store, revKey, graphSouls(prefix));
-  } catch (error) {
-    if (error instanceof Incomplete || (error instanceof RetiredPairTagError && !throwOnRetiredPairTag)) return undefined;
-    throw error;
-  }
-}
-
-/** Used only by the pre-release upgrade. Even here, the result is a question-first structure. */
-export async function readPairTagReplacement(store: NodeStore, revKey: string, prefix?: string): Promise<TalkStructure | undefined> {
-  try {
-    return await readStructureOrThrow(store, revKey, graphSouls(prefix), true);
   } catch (error) {
     if (error instanceof Incomplete) return undefined;
     throw error;
   }
 }
 
-async function readStructureOrThrow(store: NodeStore, revKey: string, souls: ReturnType<typeof graphSouls>, replacingPairTags = false): Promise<TalkStructure | undefined> {
+async function readStructureOrThrow(store: NodeStore, revKey: string, souls: ReturnType<typeof graphSouls>): Promise<TalkStructure | undefined> {
   const root = await store.get(souls.rev(revKey));
   if (!root) return undefined;
   const getLinked = async (value: unknown) => need(await store.get(need(linkSoul(value))));
@@ -375,8 +360,6 @@ async function readStructureOrThrow(store: NodeStore, revKey: string, souls: Ret
   const order = need(readList(await getLinked(root.order)));
   const questions = await Promise.all(order.map(async (qid): Promise<StructureQuestion> => {
     const qNode = need(await store.get(souls.revQuestion(revKey, qid)));
-    const retired = isRetiredPairTag(qNode);
-    if (retired && !replacingPairTags) throw new RetiredPairTagError();
     const qText = await getLinked(qNode.q);
     const choiceIds = need(readList(await getLinked(qNode.choices)));
     const answers = await Promise.all(choiceIds.map(async (aid): Promise<StructureAnswer> => {
@@ -408,12 +391,6 @@ async function readStructureOrThrow(store: NodeStore, revKey: string, souls: Ret
     if (qNode.tagKind === 'simple') question.tagKind = 'simple';
     if (typeof qNode.collectionImportance === 'string' && IMPORTANCE.has(qNode.collectionImportance)) question.collectionImportance = qNode.collectionImportance as 'important' | 'must-have';
     if (qNode.builtIn) question.builtIn = builtInFromValues(await getLinked(qNode.builtIn));
-    if (retired) {
-      const role = singleNonIgnoreAnswer(question);
-      if (!role?.text.trim() || !question.text.trim()) throw new Incomplete();
-      [question.text, role.text] = [role.text, question.text];
-      question.pairTag = true;
-    }
     return question;
   }));
   const structure: TalkStructure = {

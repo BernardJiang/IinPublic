@@ -12,7 +12,6 @@ import { getPinnedIds, pinnedFirst, toggleListItemPin } from './list-pins';
 import { filterIncomingTalkClusters, getTalkIntakeFilters } from './talk-intake-filters';
 import { formatTalkExpiryTone, getIncomingQuestionCount } from './talk-list-metadata';
 import { escapeHtml, tagAnswerSuffix, talkPairTagLabel } from './ui-formatters';
-import { hasRetiredPairTags } from '../../shared/pair-tags';
 import { flyTagChips, starterChipsScrolledPast, starterGroupHeadings } from './tag-chip-fly';
 import {
   clearTalkRowSelection,
@@ -322,7 +321,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
 
   // Sort all talks by last interaction
   const allEntries = Object.entries(myTalks)
-    .filter(([, talk]: [string, any]) => talk?.fullTalk?.practiceOnly !== true && !hasRetiredPairTags(talk?.fullTalk))
+    .filter(([, talk]: [string, any]) => talk?.fullTalk?.practiceOnly !== true)
     .sort(
       ([, a]: [string, any], [, b]: [string, any]) =>
         new Date(b.lastInteraction || 0).getTime() - new Date(a.lastInteraction || 0).getTime(),
@@ -367,7 +366,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
       return new Date(b.lastInteraction || 0).getTime() - new Date(a.lastInteraction || 0).getTime();
     });
   // IN: backend-consolidated incoming talks (content-hash merged)
-  const rawIncomingEntries = (deps.incomingTalkClusters || []).filter((c: any) => c && c.identityKey && !hasRetiredPairTags(c.latestTalk));
+  const rawIncomingEntries = (deps.incomingTalkClusters || []).filter((c: any) => c && c.identityKey);
   // Starter tags are chosen by the UI language already (OPEN-87); intake filters apply to people.
   const isStarter = (c: any) => c?.starterContactId === STARTER_TAGS_CONTACT_ID;
   const filteredIncoming = filterIncomingTalkClusters(

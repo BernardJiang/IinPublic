@@ -152,32 +152,6 @@ afterAll(() => { pumping = false; for (const d of devices) d.gun.off?.(); });
 
 describe('Talk exchange by Gun sync', () => {
 
-  it('advances past a retired offer on reconnect and applies the replacement', async () => {
-    const sender = await device('pair-tag-upgrade-author');
-    const receiver = await device('pair-tag-upgrade-peer');
-    const pairTalk = (text: string, role: string) => ({
-      type: 'tag', title: 'Pair tag', language: 'en',
-      questions: [{ id: 'root', text, pairTag: true, answers: [{ id: 'accept', text: role, isMatch: true }] }],
-    });
-    const talkId = await sender.graph.talks.create(pairTalk('sell', 'buy'));
-    await sender.sync.offerTalk(talkId, [receiver.userId]);
-    const version = await sender.graph.talks.edit(talkId, pairTalk('buy', 'sell'));
-    // After startup cleanup, only the withdrawal remains for the old version's queued offer.
-    const oldContent = await sender.store.get(`local/sync/version/${talkId}`);
-    await sender.store.put(`local/sync/version/${talkId}`, { h: null, k: null, retired: oldContent?.h ?? null });
-    await sender.store.put(`local/ev/${talkId}`, { rev: null });
-    await sender.restartSync();
-    await sender.sync.offerTalk(talkId, [receiver.userId]);
-    void pump();
-    await Promise.all([sender.sync.open(receiver.userId), receiver.sync.open(sender.userId)]);
-
-    await until(() => receiver.appliedVersions.some((applied) => applied.versionId === version));
-    expect(receiver.appliedVersions).toEqual([expect.objectContaining({
-      versionId: version, talk: expect.objectContaining({ questions: [expect.objectContaining({ text: 'buy', pairTag: true })] }),
-    })]);
-    await until(() => !sender.sync.owed().includes(receiver.userId));
-  });
-
   it('drops an automatic offer if its audience changes while the log batch is held', async () => {
     const [sender, receiver] = [await device('auto-guard-sender'), await device('auto-guard-receiver')];
     const talkId = await sender.graph.talks.create(tennis());

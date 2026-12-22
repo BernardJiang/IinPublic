@@ -7554,11 +7554,8 @@ s/<hash>/<contextHash>  { a: →a/<hash> }                    single choice
 - Pair-tag scope in `q/<key>` is the reader's side, so an ensuing question has a key for each
   side. A node marked `pairTag: true` stores the role sought as the question and the author's
   role as its single non-ignore answer. The editor, graph and peer exchange use this same shape.
-  On first start, the upgrade replaces owned pre-release Pair tags with question-first
-  revisions and erases the old records. It removes received pre-release copies so their
-  authors can send the new revisions. The graph checkpoints signed history before removing
-  the affected events. Authors confirm withdrawals for old queued offers over the direct link
-  so an offline peer can advance through the signed log and receive current revisions.
+  This is the only Pair-tag format: 1.0.381 is the first official release, and data or peers from
+  before it are not supported (owner, 2026-12-21).
 - `Talk.tags` and `ipfsAttachments` are not mapped yet (§31.12 #17).
 - `<qid>` and `<aid>` are the authored ids inside the structure (`q_0`, `a_0_1`). They are keys, not
   identities: the same question twice in one route Talk is two `<qid>` pointing to one `q/<key>`.

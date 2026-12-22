@@ -60,8 +60,6 @@ export type TrimOptions = {
   keepDays?: number;
   /** Every soul in the store, when the host can list them (see the header note). */
   allSouls?: () => Promise<string[]>;
-  /** Explicit pre-release records to erase. Retention and storage-size rules apply only to automatic trimming. */
-  purgeEvents?: ReadonlySet<string>;
 };
 
 export type TrimResult = {
@@ -113,26 +111,16 @@ export async function trimHistory(
   const prefix = souls.event('').slice(0, -'ev/'.length);
   const usage = () => options.usage().catch(() => undefined);
   const eventIdOf = (soul: string) => soul.slice(souls.event('').length);
-  const purge = options.purgeEvents;
 
-  if (purge) {
-    if (!purge.size) return noop;
-  } else {
-    const first = await usage();
-    if (typeof first !== 'number' || !Number.isFinite(first) || first < DEVICE_GRAPH_NEAR_FRACTION * limit) return noop;
-  }
+  const first = await usage();
+  if (typeof first !== 'number' || !Number.isFinite(first) || first < DEVICE_GRAPH_NEAR_FRACTION * limit) return noop;
 
   // Every event, through the day index (hour buckets), grouped by its day.
-  async function loadEvents() {
-    const rows: Array<{ id: string; day: string; bucket: string; event: GraphNode }> = [];
-    for (const entry of await readIndex(store, souls.index('day'))) {
-      const event = await store.get(entry.target);
-      if (event) rows.push({ id: entry.key, day: entry.bucket.slice(0, 10), bucket: entry.bucket, event });
-    }
-    return rows;
+  const loaded: Array<{ id: string; day: string; bucket: string; event: GraphNode }> = [];
+  for (const entry of await readIndex(store, souls.index('day'))) {
+    const event = await store.get(entry.target);
+    if (event) loaded.push({ id: entry.key, day: entry.bucket.slice(0, 10), bucket: entry.bucket, event });
   }
-  const beforeCheckpoint = await loadEvents();
-  if (purge && !beforeCheckpoint.some(({ id }) => purge.has(id))) return noop;
 
   // REQ-GRAPH-46: a signed checkpoint at the current head BEFORE anything is removed. A
   // checkpoint landing between the pre-check and the write just means we are covered already.
@@ -142,7 +130,7 @@ export async function trimHistory(
     try {
       checkpoint = await writeCheckpoint(store, souls, signer, {
         now,
-        counts: { events: beforeCheckpoint.length, days: new Set(beforeCheckpoint.map((entry) => entry.day)).size },
+        counts: { events: loaded.length, days: new Set(loaded.map((entry) => entry.day)).size },
       });
     } catch (error) {
       if (!(error instanceof Error && error.message === 'checkpoint already at head')) throw error;
@@ -152,99 +140,95 @@ export async function trimHistory(
   // Everything below holds the store lock: a chain write queues behind the trim instead of
   // landing between the keep-set snapshot and the removals (see the header note).
   return serialized(store, async () => {
-  const loaded = purge ? await loadEvents() : beforeCheckpoint;
   let blockedByOwedLogs = false;
 
   // ---- KEEP sets, built before anything is removed ------------------------------------------
   const keepEvents = new Set<string>();
   const allSouls = options.allSouls ? await options.allSouls() : undefined;
 
-  if (!purge) {
-    // Preferences events are the replay record of the Whenever/ctx state: they stay.
-    for (const { id, event } of loaded) if (typeof event.pref === 'string') keepEvents.add(id);
+  // Preferences events are the replay record of the Whenever/ctx state: they stay.
+  for (const { id, event } of loaded) if (typeof event.pref === 'string') keepEvents.add(id);
 
-    // (a) An active Talk's first event and its latest version.
-    for (const entry of await readIndex(store, souls.index('mine-talks'))) {
-      const mine = await store.get(souls.mine(`talk/${entry.key}`));
-      if (!mine || mine.active === false || mine.deleted === true) continue;
-      keepEvents.add(entry.key);
-      const latest = linkSoul(mine.latest);
-      if (latest) keepEvents.add(eventIdOf(latest));
+  // (a) An active Talk's first event and its latest version.
+  for (const entry of await readIndex(store, souls.index('mine-talks'))) {
+    const mine = await store.get(souls.mine(`talk/${entry.key}`));
+    if (!mine || mine.active === false || mine.deleted === true) continue;
+    keepEvents.add(entry.key);
+    const latest = linkSoul(mine.latest);
+    if (latest) keepEvents.add(eventIdOf(latest));
+  }
+
+  // (c) The chatbot's remembered answers: every `ev` link of ix/ctx/*, ix/whenever/*, ix/typed/*.
+  if (allSouls) {
+    const heads = [souls.index('ctx/'), souls.index('whenever/'), souls.index('typed/')];
+    const nodes = await Promise.all(allSouls.filter((soul) => heads.some((head) => soul.startsWith(head))).map((soul) => store.get(soul)));
+    for (const node of nodes) {
+      const ev = linkSoul(node?.ev);
+      if (ev?.startsWith(souls.event(''))) keepEvents.add(eventIdOf(ev));
     }
-
-    // (c) The chatbot's remembered answers: every `ev` link of ix/ctx/*, ix/whenever/*, ix/typed/*.
-    if (allSouls) {
-      const heads = [souls.index('ctx/'), souls.index('whenever/'), souls.index('typed/')];
-      const nodes = await Promise.all(allSouls.filter((soul) => heads.some((head) => soul.startsWith(head))).map((soul) => store.get(soul)));
-      for (const node of nodes) {
-        const ev = linkSoul(node?.ev);
+  } else {
+    // Fallback without a soul listing: ix/me walks the same answer events (question → context → ev).
+    for (const entry of await readIndex(store, souls.index('me'))) {
+      const mine = await store.get(entry.target);
+      for (const value of Object.values(mine || {})) {
+        const ev = linkSoul(value);
         if (ev?.startsWith(souls.event(''))) keepEvents.add(eventIdOf(ev));
       }
+    }
+  }
+
+  // (b) Events an unacknowledged pair-log entry names: a peer is owed entries its ack has not
+  // covered (`ix/ack/<peer>`'s highest n below `sync/out/<peer>`'s n).
+  const owed = await store.get(`${prefix}sync/owed`);
+  let needBodies = false;
+  for (const [peer, value] of Object.entries(owed || {})) {
+    if (typeof value !== 'number') continue;
+    const [ack, out] = await Promise.all([
+      store.get(souls.index(`ack/${encodeURIComponent(peer)}`)),
+      store.get(`${prefix}sync/out/${encodeURIComponent(peer)}`),
+    ]);
+    const acked = Object.keys(ack || {}).reduce((max, key) => (/^\d+$/.test(key) ? Math.max(max, Number(key)) : max), -1);
+    if (Number(out?.n ?? -1) > acked) needBodies = true;
+  }
+  if (needBodies) {
+    if (!allSouls) {
+      // The log's souls cannot be named without the pair tags: keep everything, trim nothing.
+      blockedByOwedLogs = true;
+      for (const { id } of loaded) keepEvents.add(id);
     } else {
-      // Fallback without a soul listing: ix/me walks the same answer events (question → context → ev).
-      for (const entry of await readIndex(store, souls.index('me'))) {
-        const mine = await store.get(entry.target);
-        for (const value of Object.values(mine || {})) {
-          const ev = linkSoul(value);
-          if (ev?.startsWith(souls.event(''))) keepEvents.add(eventIdOf(ev));
-        }
-      }
-    }
-
-    // (b) Events an unacknowledged pair-log entry names: a peer is owed entries its ack has not
-    // covered (`ix/ack/<peer>`'s highest n below `sync/out/<peer>`'s n).
-    const owed = await store.get(`${prefix}sync/owed`);
-    let needBodies = false;
-    for (const [peer, value] of Object.entries(owed || {})) {
-      if (typeof value !== 'number') continue;
-      const [ack, out] = await Promise.all([
-        store.get(souls.index(`ack/${encodeURIComponent(peer)}`)),
-        store.get(`${prefix}sync/out/${encodeURIComponent(peer)}`),
-      ]);
-      const acked = Object.keys(ack || {}).reduce((max, key) => (/^\d+$/.test(key) ? Math.max(max, Number(key)) : max), -1);
-      if (Number(out?.n ?? -1) > acked) needBodies = true;
-    }
-    if (needBodies) {
-      if (!allSouls) {
-        // The log's souls cannot be named without the pair tags: keep everything, trim nothing.
-        blockedByOwedLogs = true;
-        for (const { id } of loaded) keepEvents.add(id);
-      } else {
-        // My log blocks, whoever the pair is with; entries from a modern peer are SEA ciphertext,
-        // and one unreadable entry in an owed range means its references are unknown: keep all.
-        const blocks = allSouls.filter((soul) => /^g\/[0-9a-f]{32}\/p\/[0-9a-f]{32}\/log\/\d+$/.test(soul));
-        for (const blockSoul of blocks) {
-          const block = await store.get(blockSoul);
-          for (const value of Object.values(block || {})) {
-            if (typeof value !== 'string') continue;
-            let entry: { body?: unknown } | undefined;
-            try { entry = JSON.parse(value) as { body?: unknown }; } catch { entry = undefined; }
-            if (!entry || typeof entry.body !== 'object' || !entry.body) {
-              // Production entries are SEA ciphertext: an owed peer we cannot read keeps
-              // everything — safe, but it disables trimming until the peer acks (reported).
-              blockedByOwedLogs = true;
-              for (const { id } of loaded) keepEvents.add(id);
-              break;
-            }
-            collectLogRefs(entry.body, keepEvents);
+      // My log blocks, whoever the pair is with; entries from a modern peer are SEA ciphertext,
+      // and one unreadable entry in an owed range means its references are unknown: keep all.
+      const blocks = allSouls.filter((soul) => /^g\/[0-9a-f]{32}\/p\/[0-9a-f]{32}\/log\/\d+$/.test(soul));
+      for (const blockSoul of blocks) {
+        const block = await store.get(blockSoul);
+        for (const value of Object.values(block || {})) {
+          if (typeof value !== 'string') continue;
+          let entry: { body?: unknown } | undefined;
+          try { entry = JSON.parse(value) as { body?: unknown }; } catch { entry = undefined; }
+          if (!entry || typeof entry.body !== 'object' || !entry.body) {
+            // Production entries are SEA ciphertext: an owed peer we cannot read keeps
+            // everything — safe, but it disables trimming until the peer acks (reported).
+            blockedByOwedLogs = true;
+            for (const { id } of loaded) keepEvents.add(id);
+            break;
           }
+          collectLogRefs(entry.body, keepEvents);
         }
       }
     }
+  }
 
-    // One hop of `talk` from kept events: a kept answer's Talk event stays readable.
-    for (const { id, event } of loaded) {
-      if (!keepEvents.has(id)) continue;
-      const talk = linkSoul(event.talk);
-      if (talk?.startsWith(souls.event(''))) keepEvents.add(eventIdOf(talk));
-    }
-
+  // One hop of `talk` from kept events: a kept answer's Talk event stays readable.
+  for (const { id, event } of loaded) {
+    if (!keepEvents.has(id)) continue;
+    const talk = linkSoul(event.talk);
+    if (talk?.startsWith(souls.event(''))) keepEvents.add(eventIdOf(talk));
   }
 
   // Content kept: every rev/gave an event NOT removed points to. The removal set can only shrink
   // (the budget may be reached mid-run), so counting every candidate as removed is the safe side.
   const cutoff = bucketOf(now() - keepDays * DAY_MS, 'day');
-  const removable = (entry: { id: string; day: string }) => purge ? purge.has(entry.id) : entry.day < cutoff && !keepEvents.has(entry.id);
+  const removable = (entry: { id: string; day: string }) => entry.day < cutoff && !keepEvents.has(entry.id);
   const keepContent = new Set<string>();
   for (const entry of loaded) {
     if (removable(entry)) continue;
@@ -293,17 +277,9 @@ export async function trimHistory(
     if (rev?.startsWith(souls.rev('')) && !keepContent.has(rev)) {
       // Found from the root, which then goes first: a root that exists means the whole structure
       // does (`writeTalkStructure` writes it last), so a trim cut short must not leave it alone.
-      const structure = await structureSouls(store, rev, !!purge);
+      const structure = await structureSouls(store, rev);
       await clearSouls([rev]);
-      const descendants = structure.filter((soul) => soul !== rev);
-      if (purge) {
-        // Keep each directory until its descendants are gone so a restart can resume.
-        const depth = (soul: string) => soul.split('/').length;
-        const depths = [...new Set(descendants.map(depth))].sort((a, b) => b - a);
-        for (const level of depths) await clearSouls(descendants.filter((soul) => depth(soul) === level));
-      } else {
-        content.push(...descendants);
-      }
+      content.push(...structure.filter((soul) => soul !== rev));
     }
     await clearSouls(content);
 
@@ -390,10 +366,8 @@ export async function trimHistory(
   const candidateDays = [...new Set(loaded.filter(removable).map((entry) => entry.day))].sort();
   let done = false;
   for (const day of candidateDays) {
-    if (!purge) {
-      const used = await usage();
-      if (typeof used === 'number' && Number.isFinite(used) && used < TRIM_TARGET_FRACTION * limit) { done = true; break; }
-    }
+    const used = await usage();
+    if (typeof used === 'number' && Number.isFinite(used) && used < TRIM_TARGET_FRACTION * limit) { done = true; break; }
     const todays = loaded.filter((entry) => entry.day === day && removable(entry));
     if (!todays.length) continue;
     for (const { id, bucket, event } of todays) {
@@ -410,8 +384,7 @@ export async function trimHistory(
       }
     }
   }
-  if (purge) done = true;
-  else if (!done) {
+  if (!done) {
     const used = await usage();
     done = typeof used === 'number' && Number.isFinite(used) && used < TRIM_TARGET_FRACTION * limit;
   }

@@ -1,6 +1,21 @@
 # IinPublic Completed Work
 
-Last updated 2026-12-13
+Last updated 2026-12-21
+
+<a id="compatibility-baseline"></a>
+## 2026-12-21 — 1.0.381 is the compatibility baseline; one Pair-tag format (1.0.383)
+
+- The owner set 1.0.381 as the first official release. Data and peers from before it are not
+  supported. The migration, peer withdrawal frames and checks for the older Pair-tag format are
+  removed; `pairTag` (question first) is the only format.
+- `phone-path/22` against a build of `v1.0.381` passed: Talks arrive in both directions between
+  the old and new hosts (two runs), and v1 intents survive an upgrade and a downgrade.
+- The earlier old-to-new failure was against 1.0.293: on accepting the newer protocol manifest it
+  leaves its Nearby room and does not rejoin. It is before the baseline and is not fixed.
+- The domain command changes merged from `dev.codex` verify stored receipts and repair interrupted
+  completion. `test:all` passed on 1.0.383 in 17m55s. The first run, on the same source as 1.0.382,
+  failed one handshake unit test that used a fixed wait; it now waits for the handshake.
+- The physical Android sweep has not been repeated since this removal.
 
 <a id="android-node-broadcast-on"></a>
 ## 2026-12-13 — Android Node owns Broadcast On catch-up

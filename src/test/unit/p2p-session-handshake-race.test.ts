@@ -196,7 +196,10 @@ describe('P2P session encrypted handshake across a reconnect', () => {
     // ignored the other's current handshake (`if (this.secureSessionKey) return`).
     const [alice, bob] = sessions();
     const [oldA, oldB] = openChannel(alice, bob);
-    await settle();
+    // Signed on another thread, so wait for the handshake itself: a fixed settle was too short once
+    // under test:all load (2026-12-21).
+    const deadline = Date.now() + 10_000;
+    while (!oldB.outbox.length && Date.now() < deadline) await settle(1);
     const bobsOldHandshake = [...oldB.outbox];
     expect(bobsOldHandshake.length).toBeGreaterThan(0);
     oldA.close();

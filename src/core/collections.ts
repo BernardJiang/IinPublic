@@ -7,7 +7,6 @@
  */
 import type { GraphStore } from './graph-store';
 import { keyBucket } from './device-graph/keyed-buckets';
-import { isRetiredPairTagCopy } from '../shared/pair-tags';
 
 /** Every collection the core keeps. A name not listed is refused, so a typo cannot start a new log. */
 export const CORE_COLLECTIONS = [
@@ -172,10 +171,7 @@ export class CollectionStore {
   /** Writes each entry whole; the caller has already merged it with what it replaces. */
   async upsert(name: string, entries: Record<string, unknown>): Promise<number> {
     assertCollection(name);
-    const containsTalks = name === 'myTalks' || name === 'chatbotTemplates' || name === 'unattendedAnswers';
-    const changes = Object.entries(entries)
-      .filter(([, value]) => !containsTalks || !isRetiredPairTagCopy(value))
-      .map(([key, value]) => [key, JSON.stringify(value)] as [string, string]);
+    const changes = Object.entries(entries).map(([key, value]) => [key, JSON.stringify(value)] as [string, string]);
     const seqs = this.issue(name, changes.map(([key]) => key));
     await this.written(name, seqs, Promise.all(changes.map(([key, json]) => this.store.put(entryPath(name, key), { key, json }))));
     await this.noted(name, changes, seqs);

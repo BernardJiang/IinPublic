@@ -235,17 +235,6 @@ describe('a Talk structure as content nodes (spec §31.4)', () => {
     expect(await readTalkStructure(store, revKey)).toEqual(talkStructureOf(talk));
   });
 
-  it('leaves a pre-release Pair-tag revision on disk without reading it as a different deal', async () => {
-    const store = memoryNodeStore();
-    const { revKey } = await writeTalkStructure(store, routeTalk(), { perspective: 'author', now: 1 });
-    const soul = graphSouls().revQuestion(revKey, 'q_0');
-    const { pairTag: _pairTag, ...fields } = (await store.get(soul))!;
-    await store.put(soul, { ...fields, pairTag: null, reciprocalTagContext: true });
-
-    await expect(readTalkStructure(store, revKey)).resolves.toBeUndefined();
-    expect((await store.get(soul))?.reciprocalTagContext).toBe(true);
-  });
-
   it('drops what is not structure: counters, retired ids, title and author', () => {
     const structure = talkStructureOf(flowTalk());
     expect(JSON.stringify(structure)).not.toMatch(/counter|cidId|contextHashId|Tennis partner|alice|usageCount/);

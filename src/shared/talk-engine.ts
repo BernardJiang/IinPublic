@@ -1,6 +1,6 @@
 import { Talk, Question, Answer, ContextStep, AnswerWithContext } from './types';
 import { TalkStructureError, ValidationError } from './errors';
-import { hasRetiredPairTags, pairTagRoles, singleNonIgnoreAnswer } from './pair-tags';
+import { pairTagRoles, singleNonIgnoreAnswer } from './pair-tags';
 export { singleNonIgnoreAnswer } from './pair-tags';
 
 /** Answer record as submitted by the user (e.g. from talk response flow) */
@@ -292,7 +292,6 @@ export function checkIfMatch(talkData: Talk | any, answers: SubmittedAnswer[], r
   if (talkData.type !== 'flow' && talkData.type !== 'tag' && talkData.type !== 'route') {
     return false;
   }
-  if (hasRetiredPairTags(talkData)) return false;
   const lastAnswer = answers[answers.length - 1];
   const lastQuestion = lastAnswer ? talkData.questions?.find((q: any) => q.id === lastAnswer.questionId) : undefined;
 
@@ -417,9 +416,6 @@ export class TalkValidator {
    *   route    → validateRouteTalk  (hierarchical DAG with context paths)
    */
   static validateTalk(talk: Talk): void {
-    if (hasRetiredPairTags(talk)) {
-      throw new ValidationError('This pre-release Pair tag needs to be recreated.');
-    }
     if (!talk.title?.trim()) {
       throw new ValidationError('Talk title is required');
     }

@@ -1,7 +1,7 @@
 import { remainingPathLength } from '../../shared/talk-path-length';
 import { immediateParentQAPairs, type QAPair } from '../../shared/flattened-answer-keys';
 import { checkIfMatch, getRouteRootChildQuestionIds } from '../../shared/talk-engine';
-import { hasRetiredPairTags, pairTagRoles } from '../../shared/pair-tags';
+import { pairTagRoles } from '../../shared/pair-tags';
 import { pairTagLabel } from './ui-formatters';
 import type { UiTranslationKey } from './ui-translations';
 import { settingsStorage } from '../services/core-storage';
@@ -287,10 +287,6 @@ function scrollToTargetQuestion(modal: HTMLElement, options: TalkResponseDialogO
 export function showTalkResponseDialog(options: TalkResponseDialogOptions): void {
   const { talk } = options;
   const text = (key: UiTranslationKey, fallback: string): string => options.text?.(key) || fallback;
-  if (hasRetiredPairTags(talk)) {
-    options.showNotification(text('talksCouldNotOpen', 'Could not open talk'), 'error');
-    return;
-  }
   const skipAutoAnswer = options.skipAutoAnswer === true;
   const isTalkSuperseded = options.isTalkSuperseded ?? false;
   const senderName = options.senderName ?? '';

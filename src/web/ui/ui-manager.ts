@@ -117,7 +117,7 @@ import { filterIncomingTalkClustersByContactPolicy } from '../../shared/talk-con
 import { showActionableFirstRun, showFirstRunIfNeeded, showProductReferenceTour } from './first-run-controller';
 import { showMyTalksDialog as openMyTalksDialog } from './my-talks-dialog';
 import { showTalkResponseDialog as openTalkResponseDialog } from './talk-response-dialog';
-import { hasRetiredPairTags, pairTagRoles } from '../../shared/pair-tags';
+import { pairTagRoles } from '../../shared/pair-tags';
 import {
   showChooseWhoToDmPicker as renderChooseWhoToDmPicker,
   showDmInboxPicker as renderDmInboxPicker,
@@ -1752,10 +1752,6 @@ export class UIManager extends EventEmitter {
   }
 
   private quickCompleteTagTalk(talk: any, checked: boolean): void {
-    if (hasRetiredPairTags(talk)) {
-      this.showNotification(this.t('talksCouldNotOpen'), 'error');
-      return;
-    }
     if (String(talk?.type || '').toLowerCase() !== 'tag') {
       this.showTalkResponseDialog(talk, { skipAutoAnswer: true });
       return;
@@ -2768,10 +2764,6 @@ export class UIManager extends EventEmitter {
   }
 
   showTalkEditorDialog(existingTalk?: any): void {
-    if (hasRetiredPairTags(existingTalk)) {
-      this.showNotification(this.t('talksCouldNotOpen'), 'error');
-      return;
-    }
     this.talkEditor().showTalkEditorDialog(existingTalk);
   }
 

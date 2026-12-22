@@ -293,7 +293,6 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
   appAnswers?: () => import('./app-answers').AppAnswers;
   /** The app's id for my graph Talk (`own-talks.ts`). */
   appTalkId?: (talkId: string) => Promise<string>;
-  beforeSyncStart?: (signer: import('../chain').EventChainSigner) => Promise<boolean>;
 }) {
   const { store, graph } = options;
   let sync: ReturnType<typeof createGraphSync> | undefined;
@@ -506,7 +505,6 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
           // My event chain (REQ-GRAPH-40) is signed with the same identity as the sync log.
           const signer = { sign: (message: string) => options.crypto.sign(message, request.pair.priv), pub: request.pair.pub };
           graph.setChain(signer);
-          const retiredPairTagsErased = await options.beforeSyncStart?.(signer);
           sync = createGraphSync({
             gun: options.gun, store, me: { userId: request.userId, pair: request.pair }, crypto: options.crypto,
             peerKeys, graph, ids: graph.ids, chain: signer, ...(options.log ? { log: options.log } : {}),
@@ -550,7 +548,7 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
           // Answers a restart left undecided, once whoever decides them has had time to start listening.
           replayTimer = setTimeout(() => { void replayPendingAnswers().catch(() => undefined); }, ANSWER_REPLAY_DELAY_MS);
           (replayTimer as { unref?: () => void }).unref?.();
-          return retiredPairTagsErased ? { ok: true, retiredPairTagsErased: true } : { ok: true };
+          return { ok: true };
         }
         case 'graph.open': {
           if (!request.pub || !request.epub) throw new Error(`no keys for ${request.peerUserId}`);

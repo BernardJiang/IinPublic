@@ -20,9 +20,9 @@ before physical-device work. When work is completed, move its outcome and verifi
   34m19s (27.1%). The capability-based offline Wi-Fi Direct selection is complete.
   Next, reduce the serial tail, qualify sleeping-receiver overlap and remove repeated
   Place setup. The target is three comparable passing runs of 10 minutes or less.
-- **OPEN-121 — Test speed and coverage.** The same source passed `test:all` in 19m32s
-  (4,535 Jest passes, 15 expected skips). Work remains toward 15–17 minutes, with
-  real-device stopped-receiver and burst recovery, mixed-version compatibility,
+- **OPEN-121 — Test speed and coverage.** 1.0.383 passed `test:all` in 17m55s
+  (4,660 Jest passes, 4 skips; phone path 41 passed, 2 opt-in skips). Work remains toward 15–17 minutes, with
+  real-device stopped-receiver and burst recovery,
   additional browser/failure scenarios, and verifiable build-to-report identity.
 - **D10 — Unattended Android services.** Finish and qualify delivery, durable retries,
   actionable notifications and attachment availability across process recreation,
@@ -30,6 +30,9 @@ before physical-device work. When work is completed, move its outcome and verifi
 - **OPEN-124 / OPEN-126 — Runtime efficiency and connectivity.** Re-measure idle CPU,
   network traffic and battery use, and verify reliable mobile-data Talk and DM delivery
   in repeated trials and network handoff scenarios.
+- **Compatibility baseline (owner, 2026-12-21).** 1.0.381 is the first official release. Nothing
+  before it is supported; changes must keep working with 1.0.381.
+  [Checks](completed.md#compatibility-baseline).
 - **Architecture reliability and release readiness.** Complete the durable effect recovery
   audit, profile upgrade and erasure checks, location privacy validation and signed-build
   qualification. The [owner checklist](OWNER-TODO.md) tracks release authorizations and
