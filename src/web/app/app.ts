@@ -5966,6 +5966,8 @@ export class IinPublicApp {
     this.whereaboutsTracking.useNodeHost(connection.host === 'app-node');
     // The chatbot and the Preferences dialog read the device graph (OPEN-106 step 2e v).
     const chatbotCore = this.coreRequest;
+    // Set here, not once the links are up: a Talk made meanwhile would have two ids (its own and the graph's).
+    this.talkService.setNewTalkIdSource(chatbotCore ? () => chatbotCore({ name: 'graph.newTalkId' }) : null);
     setGraphChatbotSource(chatbotCore ? (request) => chatbotCore(request) : null);
     setRememberedAnswersSource(chatbotCore ? (request) => chatbotCore(request) : null);
     // e2e: what the chatbot remembers, read from the graph (the Preferences dialog's list).
@@ -6298,9 +6300,7 @@ export class IinPublicApp {
       // The Me tab reads my answers from the graph (OPEN-106 step 1 of the switch-over).
       setGraphAnswerHistorySource(() => core({ name: 'graph.answerHistory' }));
       setGraphRecentAnswerSource(core);
-      // New Talks are known by their graph id from the start (OPEN-106 step 2e), and their bodies
-      // are read from the graph.
-      this.talkService.setNewTalkIdSource(() => core({ name: 'graph.newTalkId' }));
+      // Talk bodies are read from the graph (OPEN-106 step 2e).
       this.talkService.setGraphTalkSource((talkId) => core({ name: 'graph.talkBody', talkId }));
       this.watchGraphStorage();
     } catch (error) {

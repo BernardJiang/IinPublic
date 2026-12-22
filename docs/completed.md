@@ -1,6 +1,18 @@
 # IinPublic Completed Work
 
-Last updated 2026-12-21
+Last updated 2026-12-22
+
+<a id="new-talk-id-source"></a>
+## 2026-12-22 — A Talk made right after start-up has one id (1.0.387)
+
+The first release run stopped at the four-phone Nearby test: the M10's Talk arrived under another id
+than the one its author had. The page took ids from the graph only once the graph links were up and the
+tabs had been read again. A Talk made before that kept a content-hash id, and the graph sent it as a
+copy with an id of its own (answers are mapped back, but the two people know the Talk by different ids).
+The page now takes ids from the graph as soon as the core is connected; it still uses the content hash
+where the core hands out none. Test: `new-talk-id-source-at-boot.test.ts`.
+On four phones with a fresh hub each time: 3 of 3 passed with the fix, 1 of 3 without it; the first Talk
+arrived in 13–15 s either way.
 
 <a id="techsupport-key-prepare"></a>
 ## 2026-12-22 — A replacement TechSupport key is trusted (1.0.386)
