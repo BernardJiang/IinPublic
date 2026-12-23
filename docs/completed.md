@@ -2,6 +2,21 @@
 
 Last updated 2026-12-22
 
+<a id="late-write-hidden"></a>
+## 2026-12-22 — A list could read as empty until the app restarted (1.0.394)
+
+The release sweep failed once on the C10: its signed chain read as broken (`head`, 0 events checked) and
+the other phone's acknowledgement stayed missing for 3 minutes. The RAM copy of the device graph kept a
+read that Gun had answered before applying the phone's own write to a list not yet in RAM. That write's
+report counts as "mine", so nothing dropped the empty copy, and entries added later were hidden too. The
+disk was right; a restart cured it. Reproduced with a write applied 60 ms late, in 1.0.388 as well (since
+2026-11-23). It explains both symptoms; that it is what happened on the C10 is not proven, as that run's
+data was already cleared. Now a read lacking a write of mine is not kept
+(`src/core/device-graph/node-store.ts`, `device-graph-ram-cache.test.ts` case 7).
+
+The sweep's four-phone Nearby check also counted another device running IinPublic on the same Wi-Fi; it
+now counts only identified people.
+
 <a id="update-checks-2026-12-22"></a>
 ## 2026-12-22 — Checks before the 2026-12-23 release: updates, mixed versions, killed senders
 

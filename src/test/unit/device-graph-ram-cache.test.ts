@@ -81,6 +81,17 @@ const direct = (soul, v) => new Promise((ok) => gun.get(soul).put(v, () => ok())
   const beforeNew = reads;
   out.created1 = await store.get('local/ev/new');
   out.readsForCreated = reads - beforeNew;
+  // 7. A read that ends before Gun has applied my first write to a node is not kept (2026-12-22: a
+  // C10's list of events stayed empty until a restart, and every entry added later was hidden too).
+  putDelays.push(150);
+  await store.put('local/ix/day', { h1: { '#': 'local/ix/day/h1' } });
+  await store.get('local/ix/day');
+  await store.put('local/ix/day', { h2: { '#': 'local/ix/day/h2' } });
+  await settle();
+  out.lateFirstWrite = await store.get('local/ix/day');
+  const beforeLate = reads;
+  await store.get('local/ix/day');
+  out.readsAfterLate = reads - beforeLate;
   process.stdout.write(JSON.stringify(out));
   setTimeout(() => process.exit(0), 300);
 })();
@@ -109,6 +120,8 @@ describe('device graph RAM cache', () => {
       expect(out.afterGun).toEqual({ '#': 'local/ev/v2' });
       expect(out.created1).toEqual({ when: 7 });
       expect(out.readsForCreated).toBe(0);
+      expect(out.lateFirstWrite).toEqual({ h1: { '#': 'local/ix/day/h1' }, h2: { '#': 'local/ix/day/h2' } });
+      expect(out.readsAfterLate).toBe(0);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

@@ -73,7 +73,7 @@ function createRamCache(gun: any, max: number) {
     if (nodes.size > max) nodes.delete(nodes.keys().next().value as string);
   };
   /** Reads in flight: a write meanwhile (anyone's) means what they return may be old, so it is not kept. */
-  const reading = new Map<string, { count: number; written: boolean }>();
+  const reading = new Map<string, { count: number; written: boolean; /** my writes Gun applied meanwhile */ mine: Map<string, unknown> }>();
   const written = (soul: string) => { const r = reading.get(soul); if (r) r.written = true; };
   /**
    * Values this store wrote that Gun has not reported yet, oldest first per field: their `put`
@@ -97,13 +97,32 @@ function createRamCache(gun: any, max: number) {
     if (!fields.size) own.delete(soul);
     return true;
   };
+  /**
+   * What Gun answered lacks a write of mine that it has not applied yet (a busy phone, a clock set
+   * back). Kept, it stayed for good: that write's own report is mine, so it drops nothing. A C10's
+   * list of events read as empty until a restart, and its chain as broken (sweep 2026-12-22).
+   */
+  const lacksMine = (soul: string, node: GraphNode | null): boolean => {
+    const mine = new Map(reading.get(soul)?.mine);
+    for (const [field, values] of own.get(soul) ?? []) mine.set(field, values[values.length - 1]);
+    for (const [field, newest] of mine) {
+      // A nested record is stored as a link, so it cannot be compared.
+      if (newest && typeof newest === 'object' && !isLink(newest)) continue;
+      if (!sameValue(node?.[field], newest)) return true;
+    }
+    return false;
+  };
   const listener = gun._?.on?.('put', function (this: any, msg: any) {
     // An answer to a read (`@` names the request: a load from disk or a peer's reply) changes
     // nothing; only writes, local or a peer's, are checked against the copy.
     if (msg?.['@']) { this.to.next(msg); return; }
     const put = msg?.put;
     const soul = put?.['#'];
-    if (typeof soul === 'string' && isOwn(soul, put['.'], put[':'])) { this.to.next(msg); return; }
+    if (typeof soul === 'string' && isOwn(soul, put['.'], put[':'])) {
+      reading.get(soul)?.mine.set(put['.'], put[':']);
+      this.to.next(msg);
+      return;
+    }
     if (typeof soul === 'string') written(soul);
     if (typeof soul === 'string' && nodes.has(soul)) {
       const node = nodes.get(soul);
@@ -125,15 +144,15 @@ function createRamCache(gun: any, max: number) {
       if (nodes.has(soul)) touch(soul, node);
       return node ? { ...node } : null;
     },
-    /** Around a disk read: what it returns is kept only if nothing wrote the node meanwhile. */
+    /** Around a disk read: what it returns is kept only if nothing wrote the node meanwhile and it holds my own writes. */
     async read(soul: string, load: () => Promise<GraphNode | null>): Promise<GraphNode | null> {
-      const r = reading.get(soul) ?? { count: 0, written: false };
+      const r = reading.get(soul) ?? { count: 0, written: false, mine: new Map<string, unknown>() };
       if (!r.count) r.written = false;
       r.count += 1;
       reading.set(soul, r);
       try {
         const node = await load();
-        if (!r.written) touch(soul, node ? { ...node } : null);
+        if (!r.written && !lacksMine(soul, node)) touch(soul, node ? { ...node } : null);
         return node;
       } finally {
         r.count -= 1;
