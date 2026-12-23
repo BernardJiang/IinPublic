@@ -64,14 +64,25 @@ internal class MailboxWatcher(
         private const val WAIT_RETRY_MAX_MS = 5 * 60_000L
         private const val WAITING_NOTIFIED_PREF = "waiting_notified_at"
         private const val WAITING_NOTIF_ID = 5
+        private const val MATCHED_NOTIFIED_PREF = "matched_notified_at"
+        private const val MATCH_NOTIF_ID = 6
 
-        /** `{ count, latestAt }` from the node's `GET /api/peer/waiting`; null for a malformed body. */
-        internal fun parseWaiting(body: String): Pair<Int, Long>? = try {
+        /** What the node kept for the user while no window was open: questions, and matches made. */
+        internal data class Waiting(val count: Int, val latestAt: Long, val matches: Int, val matchedAt: Long)
+
+        /** The node's `GET /api/peer/waiting`; null for a malformed body. */
+        private fun parseWaiting(body: String): Waiting? = try {
             val json = JSONObject(body)
-            Pair(json.optInt("count", 0), json.optLong("latestAt", 0L))
+            Waiting(json.optInt("count", 0), json.optLong("latestAt", 0L), json.optInt("matches", 0), json.optLong("matchedAt", 0L))
         } catch (_: Exception) {
             null
         }
+
+        /** The match alert's words: one alert however many people matched (pure, unit-tested). */
+        internal fun matchText(matches: Int, zh: Boolean): String =
+            if (zh) "有 $matches 个新匹配 — 打开 IinPublic 查看"
+            else if (matches == 1) "You have a new match — open IinPublic"
+            else "You have $matches new matches — open IinPublic"
 
         /**
          * A question the node kept for the user arrived since the last notification (pure, unit-tested).
@@ -142,6 +153,8 @@ internal class MailboxWatcher(
                 .setSmallIcon(android.R.drawable.stat_notify_chat)
                 .setContentIntent(open)
                 .setAutoCancel(true)
+                // Many matches in a row: the first makes a sound, the rest only raise the number shown.
+                .setOnlyAlertOnce(id == MATCH_NOTIF_ID)
                 .build()
             try {
                 mgr.notify(id, notification)
@@ -150,9 +163,11 @@ internal class MailboxWatcher(
             }
         }
 
-        /** The question alert goes: the app is open, or nothing waits for the user any more. */
-        internal fun clearWaitingNotification(context: Context) {
-            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(WAITING_NOTIF_ID)
+        /** An alert goes: the app is open, or nothing waits for the user any more. */
+        internal fun clearWaitingNotification(context: Context, questions: Boolean = true, matches: Boolean = true) {
+            val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (questions) mgr.cancel(WAITING_NOTIF_ID)
+            if (matches) mgr.cancel(MATCH_NOTIF_ID)
         }
 
         /** Envelope ids from a `GET /api/mailbox/<id>` body; malformed input yields none. */
@@ -314,7 +329,7 @@ internal class MailboxWatcher(
 
     /** Talks the node kept for the user (its chatbot could not answer) while no window was open. */
     private fun checkWaitingQuestions() {
-        val (count, latestAt) = try {
+        val waiting = try {
             val conn = URL("http://127.0.0.1:$port/api/peer/waiting").openConnection() as HttpURLConnection
             conn.connectTimeout = 5_000
             conn.readTimeout = 10_000
@@ -327,14 +342,15 @@ internal class MailboxWatcher(
         } catch (_: Exception) {
             return
         }
-        notifyWaitingQuestion(count, latestAt)
+        notifyWaiting(waiting)
     }
 
     private fun waitForQuestions() {
         while (running) {
             val since = prefs.getLong(WAITING_NOTIFIED_PREF, 0L)
+            val matchedSince = prefs.getLong(MATCHED_NOTIFIED_PREF, 0L)
             val answer = try {
-                val conn = URL("http://127.0.0.1:$port/api/peer/waiting?since=$since&waitMs=$WAIT_TIMEOUT_MS")
+                val conn = URL("http://127.0.0.1:$port/api/peer/waiting?since=$since&matchedSince=$matchedSince&waitMs=$WAIT_TIMEOUT_MS")
                     .openConnection() as HttpURLConnection
                 questionConnection = conn
                 conn.connectTimeout = 5_000
@@ -349,10 +365,11 @@ internal class MailboxWatcher(
                 }
             } catch (_: Exception) { null }
             if (!running) break
-            if (answer != null) notifyWaitingQuestion(answer.first, answer.second)
+            if (answer != null) notifyWaiting(answer)
             // Still unannounced (the app is open, or notifications are off): the node would answer
             // the next wait at once, so pause; with notifications off, for as long as the poll does.
-            val unannounced = answer != null && answer.second > prefs.getLong(WAITING_NOTIFIED_PREF, 0L)
+            val unannounced = answer != null && (answer.latestAt > prefs.getLong(WAITING_NOTIFIED_PREF, 0L)
+                || answer.matchedAt > prefs.getLong(MATCHED_NOTIFIED_PREF, 0L))
             if (answer == null || unannounced) {
                 val pauseMs = if (unannounced && !MainActivity.isInForeground) POLL_INTERVAL_MS else WAIT_RETRY_MIN_MS
                 try { Thread.sleep(pauseMs) } catch (_: InterruptedException) { break }
@@ -360,8 +377,17 @@ internal class MailboxWatcher(
         }
     }
 
-    @Synchronized private fun notifyWaitingQuestion(count: Int, latestAt: Long) {
-        if (count == 0) clearWaitingNotification(context)
+    @Synchronized private fun notifyWaiting(waiting: Waiting) {
+        clearWaitingNotification(context, questions = waiting.count == 0, matches = waiting.matches == 0)
+        notifyWaitingQuestion(waiting.count, waiting.latestAt)
+        if (MainActivity.isInForeground
+            || !shouldNotifyWaiting(waiting.matches, waiting.matchedAt, prefs.getLong(MATCHED_NOTIFIED_PREF, 0L), canNotify(context))) return
+        prefs.edit().putLong(MATCHED_NOTIFIED_PREF, waiting.matchedAt).apply()
+        Log.i(TAG, "matched: ${waiting.matches} match(es) while closed")
+        postActivityNotification(context, matchText(waiting.matches, Locale.getDefault().language == "zh"), MATCH_NOTIF_ID)
+    }
+
+    private fun notifyWaitingQuestion(count: Int, latestAt: Long) {
         if (MainActivity.isInForeground || !shouldNotifyWaiting(count, latestAt, prefs.getLong(WAITING_NOTIFIED_PREF, 0L), canNotify(context))) return
         prefs.edit().putLong(WAITING_NOTIFIED_PREF, latestAt).apply()
         Log.i(TAG, "waiting: $count question(s) need the user")

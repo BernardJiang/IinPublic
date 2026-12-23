@@ -10,6 +10,9 @@ import type { NearbyCardScope, NearbyCountIdentity } from '../shared/nearby-v3-c
 import type { NearbyV3Config } from '../shared/nearby-v3-config';
 import type { NearbyAttestorKey } from '../shared/nearby-v3-attestation';
 import type { PublicLocation } from '../shared/public-location';
+import type { ActiveExchangeRoom } from '../shared/active-exchange-room';
+import type { LocalSearchSettings } from '../shared/nearby-local-search';
+import type { QuietSettings } from '../shared/quiet-places';
 import type { UnattendedPolicy } from './unattended-talks';
 import type { DmCall, DmConnection } from './dm-host';
 
@@ -17,6 +20,22 @@ export const PEER_HOST_CAPABILITY = 'peerHost';
 export const NODE_BROADCAST_CAPABILITY = 'nodeBroadcastOn';
 
 export type NearbyStatsBounds = { west: number; south: number; east: number; north: number };
+
+export type NearbyPosition = { point: PublicLocation; traveler: boolean; scope?: NearbyCardScope };
+
+/**
+ * Quiet places and hours (§3.5), for the node to follow while no window shows the app: it hides or
+ * blurs me when they begin and goes on looking for people when they end.
+ */
+export type QuietPlan = {
+  settings: QuietSettings;
+  /** The device's own last GPS fix (a Resident's); the node cannot read GPS with no window. */
+  residentFix: { latitude: number; longitude: number } | null;
+  /** My card's point when nothing is quiet, and at the wide "blur" area. */
+  normal: NearbyPosition | null;
+  blurred: NearbyPosition | null;
+  room: ActiveExchangeRoom | null;
+};
 
 /** What the GUI knows and the node cannot find out itself (yet): where I am, settings. */
 export type PeerHostSettings = {
@@ -27,7 +46,11 @@ export type PeerHostSettings = {
   nearbyConfig: NearbyV3Config;
   countIdentity?: NearbyCountIdentity | null;
   /** My public point and scope for my Nearby card; null: not in Nearby or a Place. */
-  position?: { point: PublicLocation; traveler: boolean; scope?: NearbyCardScope } | null;
+  position?: NearbyPosition | null;
+  /** Looking for people over Wi-Fi and Bluetooth (Android). */
+  localSearch?: LocalSearchSettings;
+  /** Absent: no quiet place or hours are set. */
+  quiet?: QuietPlan | undefined;
   /** The page is hidden: Nearby's own pause rule (§3.7). */
   paused?: boolean;
   /** What the node may do with arriving Talks while no window is open (step 3). */
@@ -93,6 +116,8 @@ export type PeerHostCall =
   | { method: 'nearbyRefreshCounts'; args: [] }
   | { method: 'nearbyGossipNow'; args: [] }
   | { method: 'nearbyDiagnostics'; args: [] }
+  /** The Wi-Fi and Bluetooth search as Settings shows it (`LocalSearchState`); null: not running. */
+  | { method: 'localSearchState'; args: [] }
   /** e2e only: a neighbor's secure session, and rebuilding its link. */
   | { method: 'testSession'; args: [userId: string] }
   | { method: 'testReconnect'; args: [userId: string, timeoutMs: number] }

@@ -86,8 +86,8 @@ and precise locations out of shared logs.
   verify deletion, expiry, replay prevention and map behavior. Check the updated privacy page,
   [Play submission draft](guides/PLAY_STORE_SUBMISSION.md), permissions and Data safety against
   the signed candidate. Complete the [remaining device checks](FEATURE-TODO.md#feature-open-127).
-- [ ] **Recovery and compatibility (D10, OPEN-121).** Exercise a populated 1.0.381 profile and
-  a fresh profile against the candidate. Cover interrupted writes, low storage, restart,
+- [ ] **Recovery and compatibility (D10, OPEN-121).** Exercise a large profile and a
+  fresh profile on the candidate (1.0.381 is not tested: owner, 2026-12-23). Cover interrupted writes, low storage, restart,
   index rebuild and reconnect. Verify identity, contacts, Talks, answers, blocks and DMs survive,
   with no duplicate sends. Measure cold reopen and storage stalls after 1,300 Talks.
   On a disposable test profile, erase while the hub is paused. Verify the old identity
@@ -659,9 +659,9 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     start (39 s once), and why the PH-1 took 619 s instead of 350 s to receive them.
     **2026-12-23 (1.0.396):** messages and Talks survive a kill right after they are made
     ([checks](completed.md#kept-after-a-kill)). Not covered: a power cut (the journal is not forced to
-    disk). **Next (owner, 2026-12-23):** the app is an active seeker. Move LAN, Bluetooth and Wi-Fi Direct search
-    from the app's window into the node, so it goes on with the window closed; then local first when
-    many people are nearby ([rule](design/nearby-and-place-chatrooms.md)). Known leftover: an answer sent, saved again unsent, then sent anew and deleted leaves the
+    disk). **2026-12-23 (1.0.399):** LAN, Bluetooth and Wi-Fi Direct search runs in the node, also with the
+    window closed ([rule](design/nearby-and-place-chatrooms.md)). Next: local first when many people
+    are nearby. Known leftover: an answer sent, saved again unsent, then sent anew and deleted leaves the
     first one in the author's question index.
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
     auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must

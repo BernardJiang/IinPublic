@@ -1,5 +1,4 @@
 import { isLocalOnlyRoomScope } from '../../shared/nearby-rooms';
-import { loadConnectivitySettings } from '../ui/connectivity-settings';
 import { HostLifecycleHandlers } from './host-lifecycle-handlers';
 
 type Session = { userId: string; roomId?: string };
@@ -7,9 +6,6 @@ type Session = { userId: string; roomId?: string };
 export interface AppLifecycleRuntimePorts {
   session(): Session | null;
   setStatus(userId: string, status: 'online' | 'away' | 'offline'): void;
-  nearbyActive(): boolean;
-  startNearby(): void;
-  stopNearby(): void;
   resumeRoomConnections(): Promise<unknown> | void;
   announceMembership(): void;
   pullMembers(roomId: string): void;
@@ -40,9 +36,6 @@ export class AppLifecycleRuntime {
     const session = this.ports.session();
     if (!session) return;
     this.ports.setStatus(session.userId, 'online');
-    if (loadConnectivitySettings().nearbyMode === 'while-open' && !this.ports.nearbyActive()) {
-      this.ports.startNearby();
-    }
     if (session.roomId && !isLocalOnlyRoomScope(session.roomId)) {
       void Promise.resolve(this.ports.resumeRoomConnections()).catch((error) => {
         this.ports.log?.('Could not refresh room connections after foregrounding', error);
@@ -60,7 +53,6 @@ export class AppLifecycleRuntime {
     if (!session) return;
     this.ports.syncBackgroundAgent();
     this.ports.setStatus(session.userId, 'away');
-    if (loadConnectivitySettings().nearbyMode === 'while-open') this.ports.stopNearby();
   }
 
   beforeUnload(): void {

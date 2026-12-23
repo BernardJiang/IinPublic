@@ -235,6 +235,106 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     }
   });
 
+  // Owner, 2026-12-23: always looking for people, except at the times and places set in Settings.
+  describe('with no window', () => {
+    const point = { latitude: 32.7, longitude: -117.1, precisionMeters: 1_000 };
+    const quiet = (action: 'blur' | 'hide', start: string, end: string) => ({
+      settings: { version: 1, places: [], quietNow: false, quietNowAction: 'blur', schedule: { enabled: true, start, end, action } },
+      residentFix: null, normal: { point, traveler: false }, blurred: { point: { ...point, precisionMeters: 50_000 }, traveler: false }, room: null,
+    });
+    const setup = (name: string) => {
+      const service = new PeerHostService({
+        core: async () => undefined, gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1',
+        dataDir: path.join(DATA, name), nativeForeground: false,
+      }) as any;
+      const mesh = { joinRoom: jest.fn(async () => undefined), leaveRoom: jest.fn(), setGraphOwed: jest.fn(), getDiagnostics: () => ({}) };
+      const made: Array<{ position: () => unknown; stopped: boolean }> = [];
+      service.identity = { userId: 'me', stageName: 'Me', pair: { pub: 'p', priv: 'p', epub: 'e', epriv: 'e' } };
+      service.host = {
+        mesh, stop: jest.fn(), releaseNearby: jest.fn(),
+        createNearby: (options: { position: () => unknown }) => {
+          const runtime = { position: options.position, stopped: false, start: () => undefined, stop: () => { runtime.stopped = true; }, service: { refresh: jest.fn(async () => undefined), entries: () => [] } };
+          made.push(runtime);
+          return runtime;
+        },
+      };
+      return { service, mesh, made };
+    };
+    const at = (clock: string) => jest.useFakeTimers({ now: new Date(`2026-12-23T${clock}:00`), doNotFake: ['setImmediate', 'nextTick'] });
+    afterEach(() => jest.useRealTimers());
+
+    it('hides and stops looking when the quiet hours begin, and looks for people again when they end', () => {
+      at('21:59');
+      const { service, mesh, made } = setup('quiet-hours');
+      try {
+        service.settings = { position: { point, traveler: false }, quiet: quiet('hide', '22:00', '07:00') };
+        service.applySearch();
+        expect(made).toHaveLength(1);
+        jest.setSystemTime(new Date('2026-12-23T22:00:00'));
+        service.applySearch();
+        expect(made[0]!.stopped).toBe(true);
+        expect(mesh.leaveRoom).toHaveBeenCalledTimes(1);
+        jest.setSystemTime(new Date('2026-12-24T07:00:00'));
+        service.applySearch();
+        expect(made).toHaveLength(2);
+        expect(made[1]!.position()).toEqual({ point, traveler: false });
+      } finally { service.retire(); }
+    });
+
+    it('looks again in the morning although the window was closed while hidden', () => {
+      at('23:00');
+      const { service, made } = setup('quiet-closed');
+      try {
+        service.settings = { position: null, quiet: quiet('hide', '22:00', '07:00') };
+        service.applySearch();
+        expect(made).toHaveLength(0);
+        jest.setSystemTime(new Date('2026-12-24T07:00:00'));
+        service.applySearch();
+        expect(made).toHaveLength(1);
+      } finally { service.retire(); }
+    });
+
+    it('goes on looking, at the wide area only, when quiet means blur', () => {
+      at('23:00');
+      const { service, made } = setup('quiet-blur');
+      try {
+        service.settings = { position: { point, traveler: false }, quiet: quiet('blur', '22:00', '07:00') };
+        service.applySearch();
+        expect(made[0]!.position()).toMatchObject({ point: { precisionMeters: 50_000 } });
+      } finally { service.retire(); }
+    });
+
+    it('keeps the matches made meanwhile for one alert, over a restart, until the app is opened', async () => {
+      const { service } = setup('kept-matches');
+      const heard = jest.fn();
+      try {
+        service.onWaitingQuestion(heard);
+        service.keepMatch('t1', 'bob');
+        service.keepMatch('t1', 'bob');
+        service.keepMatch('t1', 'carol');
+        expect(heard).toHaveBeenCalledTimes(2);
+        expect(service.waiting()).toMatchObject({ count: 0, matches: 2 });
+        await new Promise((resolve) => setTimeout(resolve, 350)); // the storage file is written behind
+      } finally { service.stop(); clearInterval(service.unattendedTimer); }
+      const { service: restarted } = setup('kept-matches');
+      try {
+        expect(restarted.waiting()).toMatchObject({ matches: 2 });
+        restarted.clearWaiting();
+        expect(restarted.waiting()).toMatchObject({ matches: 0, matchedAt: 0 });
+      } finally { restarted.retire(); }
+    });
+
+    it('connects the people it lists by itself', () => {
+      const { service, mesh } = setup('connect-listed');
+      try {
+        service.settings = { position: { point, traveler: false } };
+        const bob = { userId: 'bob', stageName: 'Bob', pub: 'b', isTraveler: false };
+        service.push({ type: 'nearby-roster', members: [bob], entries: [] });
+        expect(mesh.joinRoom).toHaveBeenCalledWith('nearby-v3', [bob, { userId: 'me', stageName: 'Me' }], { personal: true, replace: true });
+      } finally { service.retire(); }
+    });
+  });
+
   // 2026-12-22 (1,300 Talks on a C10 and an M10): 40 and 15 received Talks never reached the list.
   // One failed read made the look-up count as "none", and a window joining a running node got none.
   it('gives every window the arrivals nobody decided on, looking again when storage was busy', async () => {
@@ -293,7 +393,7 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     try {
       await service.takeUnattended();
       expect(handle).not.toHaveBeenCalled();
-      expect(service.waiting()).toEqual({ count: 0, latestAt: 0 });
+      expect(service.waiting()).toMatchObject({ count: 0, latestAt: 0 });
       // The log says why no notification follows, once however often it is checked.
       (service as any).undecidedCheckedAt = 0;
       await service.takeUnattended();
@@ -356,7 +456,7 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     deleted.add('t1');
     rows = [];
     await second.check();
-    expect(second.service.waiting()).toEqual({ count: 0, latestAt: 0 }); // its author took it back
+    expect(second.service.waiting()).toMatchObject({ count: 0, latestAt: 0 }); // its author took it back
     second.service.retire();
   });
 

@@ -3,6 +3,7 @@
  * to the app. The same events come from a peer host in the page (browser) or in the embedded node
  * (phone and desktop app), so the app reacts to both the same way.
  */
+import type { NearbyReadinessGap } from '../../shared/nearby-local-search';
 import type { GraphEvent } from '../../core/device-graph/sync/graph-host';
 import type { CoreRequest } from '../../core/protocol';
 import { PeerHost, type PeerHostEvent, type PeerHostIdentity, type PeerHostPorts } from '../../peer-host/peer-host';
@@ -59,6 +60,10 @@ export type PeerHostGui = {
   linkOpened(userId: string): void;
   broadcastOffered?(event: Extract<PeerHostEvent, { type: 'broadcast-offered' }>): void;
   manifestCompatibility(): void;
+  /** The node linked to another phone nearby (LAN or Wi-Fi Direct). */
+  localPeer(): void;
+  /** The node's search needs a phone switch the user turned off. */
+  localSearchGap(gap: NearbyReadinessGap): void;
   pings: () => MeshPingDiagnostics;
   nearbyCounts(nearby: number, online: number, roomId: string): void;
   nearbyRoster(members: NearbyV3RosterMember[], entryUserIds: string[]): void;
@@ -73,6 +78,8 @@ export function peerHostEventHandler(gui: PeerHostGui): (event: PeerHostEvent) =
       case 'link-opened': gui.linkOpened(event.userId); return;
       case 'broadcast-offered': gui.broadcastOffered?.(event); return;
       case 'manifest-compatibility': gui.manifestCompatibility(); return;
+      case 'local-peer': gui.localPeer(); return;
+      case 'local-search-gap': gui.localSearchGap(event.gap); return;
       case 'ping': case 'pong': {
         const diag = gui.pings();
         const origins = event.type === 'ping' ? diag.pingedOrigins : diag.pongedOrigins;

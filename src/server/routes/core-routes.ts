@@ -6,6 +6,7 @@
  * the shell already passes in); without it the route does not exist (404).
  */
 import { pauseGunPeers, resumeGunPeers } from '../../node-app/gun-peer-pause';
+import { NativeRadioLink, type RadioReport } from '../../node-app/native-radio-link';
 import { PeerHostService } from '../../node-app/peer-host-service';
 import { isPeerHostRequest, PEER_HOST_CAPABILITY, NODE_BROADCAST_CAPABILITY, type PeerHostRequest } from '../../peer-host/protocol';
 import { ContentNodeService, isContentRequest, type ContentRequest } from '../../node-app/content-node-service';
@@ -137,6 +138,8 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   const content = options.peerHostApiBase ? new ContentNodeService({ dataDir }) : null;
   let pausedGunPeers: string[] | null = null;
   let nativeForeground: boolean | undefined;
+  // Outlives an erase: the Android service goes on reporting to the same process.
+  const radio = process.env.IINPUBLIC_PLATFORM === 'android' ? new NativeRadioLink() : null;
   let wiping: Promise<void> | undefined;
   const makePeerHost = () => options.peerHostApiBase
     ? new PeerHostService({
@@ -146,6 +149,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
       coreChanges: runtime,
       broadcastOn: process.env.IINPUBLIC_PLATFORM === 'android',
       gun, apiBase: options.peerHostApiBase, dataDir,
+      ...(radio ? { radio } : {}),
       content: content ? {
         read: async (cid) => {
           const found = await content.get(cid, { localOnly: true });
@@ -228,6 +232,17 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     }
   });
 
+  // The phone's radios: the Android service reports what they hear and takes the node's commands.
+  if (radio) {
+    app.post('/api/native/radio', async (req, res) => {
+      if (!authorized(req)) { res.status(404).end(); return; }
+      let open = true;
+      res.on('close', () => { open = false; });
+      const answer = await radio.report((req.body ?? {}) as RadioReport, { open: () => open && !res.writableEnded });
+      if (!res.destroyed) res.json(answer);
+    });
+  }
+
   // Talks the node kept for the user while no window was open: Android's watcher posts "a question
   // needs your answer" from this (loopback only; counts, no content).
   if (peerHost) {
@@ -235,10 +250,11 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     app.get('/api/peer/waiting', (req, res) => {
       if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(String(req.socket.remoteAddress || ''))) { res.status(403).end(); return; }
       const host = peerHost;
-      const snapshot = () => host?.waiting() ?? { count: 0, latestAt: 0 };
+      const snapshot = () => host?.waiting() ?? { count: 0, latestAt: 0, matches: 0, matchedAt: 0 };
       const since = Number(req.query.since);
+      const matchedSince = Number(req.query.matchedSince ?? Infinity);
       const waitMs = Math.min(240_000, Math.max(0, Number(req.query.waitMs) || 0));
-      if (!host || !waitMs || !authorized(req) || !Number.isSafeInteger(since) || snapshot().latestAt > since) {
+      if (!host || !waitMs || !authorized(req) || !Number.isSafeInteger(since) || snapshot().latestAt > since || snapshot().matchedAt > matchedSince) {
         res.json(snapshot());
         return;
       }

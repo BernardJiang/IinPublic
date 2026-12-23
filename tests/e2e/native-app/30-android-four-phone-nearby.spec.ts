@@ -298,7 +298,7 @@ test.describe('Native app: four Android phones in one current Nearby room (OPEN-
     const diagnostics: Record<string, unknown> = {};
     for (const peer of peers) {
       const batteryAfter = await readBattery(peer.device.serial);
-      const nearby = await peer.user.window.evaluate(() => {
+      const nearby = await peer.user.window.evaluate(async () => {
         const service = (window as any).__iinpublicNearbyOffline;
         const scope = (window as any).__iinpublic_app?.getApp?.()?.activeExchangeRoomController?.getScope?.();
         const app = (window as any).__iinpublic_app?.getApp?.();
@@ -311,10 +311,9 @@ test.describe('Native app: four Android phones in one current Nearby room (OPEN-
             state: neighbor.session.getState?.(),
             handshake: neighbor.session.getHandshakeDiagnostics?.(),
           })),
-          status: service.getStatus?.(),
-          diagnostics: service.getDiagnostics?.(),
-          // Which group this phone considers its own right now (the name is broadcast over the air anyway).
-          expectedGroupName: service.currentCredentials?.()?.networkName ?? null,
+          status: await service.getStatus(),
+          diagnostics: await service.getDiagnostics(),
+          expectedGroupName: (await service.getDiagnostics())?.expectedGroupName ?? null,
           scopeRoomId: scope?.roomId ?? null,
           roomTokenPrefix: typeof scope?.roomToken === 'string' ? scope.roomToken.slice(0, 8) : null,
         } : null;
@@ -502,9 +501,9 @@ test.describe('Native app: four Android phones in one current Nearby room (OPEN-
     expect(roomId).toBe('nearby-v3');
 
     if (OFFLINE_WIFI_DIRECT) {
-      await expect.poll(async () => Promise.all(peers.map((peer) => peer.user.window.evaluate(() => {
+      await expect.poll(async () => Promise.all(peers.map((peer) => peer.user.window.evaluate(async () => {
         const service = (window as any).__iinpublicNearbyOffline;
-        const diagnostics = service?.getDiagnostics?.();
+        const diagnostics = await service?.getDiagnostics?.();
         return diagnostics?.wifiDirectActive === true
           && (diagnostics?.group?.state === 'owner' || diagnostics?.group?.state === 'client');
       }))), {
@@ -536,8 +535,8 @@ test.describe('Native app: four Android phones in one current Nearby room (OPEN-
       // Talks can travel over the hub alone; this proves every phone also found every other over LAN NSD.
       // Only peers bound to a person on this hub count: a phone outside the test that runs IinPublic on
       // the same Wi-Fi is found too, but never bound (release attempt 2026-12-22: four, not three).
-      if (!LAN_OFF) await expect.poll(async () => Promise.all(peers.map((peer) => peer.user.window.evaluate(() => {
-        const diagnostics = (window as any).__iinpublicNearbyOffline?.getDiagnostics?.();
+      if (!LAN_OFF) await expect.poll(async () => Promise.all(peers.map((peer) => peer.user.window.evaluate(async () => {
+        const diagnostics = await (window as any).__iinpublicNearbyOffline?.getDiagnostics?.();
         const onLan = (diagnostics?.peers || []).filter((entry: { onLan?: boolean; identityBound?: boolean }) => entry.onLan && entry.identityBound).length;
         return diagnostics?.lanNsd === true ? onLan : -1;
       }))), {

@@ -12,6 +12,12 @@ import type { CoreRequest, CoreResponse } from '../core/protocol';
 import type { CoreBroadcastGuard, CoreChangeSource } from '../core/core-runtime';
 import { fetchWithTimeout } from '../web/services/fetch-with-timeout';
 import { BroadcastCatchUp } from './broadcast-catch-up';
+import { addGunPeers } from '../core/gun-peers';
+import { NEARBY_V3_ROOM_ID } from '../shared/nearby-rooms';
+import { quietStateFor } from '../shared/quiet-places';
+import type { LocalSearchSettings } from '../shared/nearby-local-search';
+import type { NativeRadioLink } from './native-radio-link';
+import { NearbyLocalSearch } from './nearby-local-search';
 import type { GraphEvent } from '../core/device-graph/sync/graph-host';
 import { localPeerHostTestHooks, PeerHost, type PeerHostEvent, type PeerHostIdentity } from '../peer-host/peer-host';
 import {
@@ -72,6 +78,8 @@ type ResumeState = {
 
 /** Which questions wait for the user, kept over a node restart: the phone alerts once for each. */
 const WAITING_STORAGE_KEY = 'unattended_waiting';
+/** Matches made while no window was open, for the phone's "you have a match" alert. */
+const MATCHES_STORAGE_KEY = 'unattended_matches';
 
 /** Events kept for a GUI that is not polling (no window, or a frozen WebView). */
 const MAX_QUEUED_EVENTS = 5_000;
@@ -131,6 +139,8 @@ export type PeerHostServiceOptions = {
   coreChanges?: CoreChangeSource;
   broadcastOn?: boolean;
   gun: unknown;
+  /** The phone's radios (Android): the node looks for people over Wi-Fi and Bluetooth itself. */
+  radio?: NativeRadioLink;
   /** This node's own loopback API (it relays to the hub). */
   apiBase: string;
   dataDir: string;
@@ -187,6 +197,12 @@ export class PeerHostService {
   private activePolls = 0;
   private lastPollAt = 0;
   private nativeForeground: boolean | undefined;
+  private readonly localSearch: NearbyLocalSearch | null;
+  /** The window asked for Nearby (it stops it while the user is hidden). */
+  private nearbyAsked = false;
+  private hadListed = false;
+  /** The position my Nearby card was last made for, as JSON. */
+  private appliedPosition = '';
   private readonly unattendedTimer: ReturnType<typeof setInterval>;
   private unattendedRunning = false;
   private unattendedSince = 0;
@@ -198,6 +214,7 @@ export class PeerHostService {
   private readonly offeredTalks = new Set<string>();
   /** Talks kept for the user while no window was open (`UnattendedTalks.keyOf` → when): the phone says so. */
   private readonly waitingForUser = new Map<string, number>();
+  private readonly matchesForUser = new Map<string, number>();
   /** Caught-up arrivals (talkId|from|when) already handled: the next look skips them. */
   private readonly caughtUp = new Set<string>();
   /** Talks set aside because they came for another room (logged once each). */
@@ -246,7 +263,7 @@ export class PeerHostService {
       },
       peerEpub: async (userId, hint) => hint || this.epubs.get(userId) || String((await this.publicUser(userId))?.epub || ''),
       blocked: (authorId) => this.blocked(authorId),
-      emit: (event) => this.push(event),
+      emit: (event) => { this.push(event); if (event.outcome === 'match') this.keepMatch(event.talkId, event.authorId); },
       log: this.options.log ?? ((message) => console.warn(message)),
     });
     this.matches = new UnattendedMatches({
@@ -258,6 +275,20 @@ export class PeerHostService {
       conversationAdded: () => { void this.dm?.watchConversations(); },
       log: this.options.log ?? ((message) => console.warn(message)),
     });
+    this.localSearch = options.radio ? new NearbyLocalSearch({
+      radio: options.radio,
+      apiBase: options.apiBase,
+      localPub: () => (this.host && !this.networkPaused ? this.identity?.pair.pub ?? null : null),
+      settings: () => this.localSearchSettings(),
+      listedPubs: () => this.nearby?.service.entries().map((entry) => entry.card.pub) ?? null,
+      addGunPeer: (url) => { addGunPeers(options.gun, [url]); },
+      networkChanged: () => this.host?.mesh.networkChanged(),
+      onEvent: (event) => {
+        if (event.type === 'lan-peer' || (event.type === 'group' && event.state === 'client')) this.push({ type: 'local-peer' });
+      },
+      onReadinessGap: (gap) => { if (this.attended()) this.push({ type: 'local-search-gap', gap }); },
+      log: (message) => this.log(message),
+    }) : null;
     // Checked all along (it does nothing while no host runs); unref'd, so it never keeps a process up.
     this.unattendedTimer = setInterval(() => this.checkUnattended(), UNATTENDED_CHECK_MS);
     this.unattendedTimer.unref?.();
@@ -387,7 +418,7 @@ export class PeerHostService {
       const [roomId, members] = saved.room as Extract<PeerHostCall, { method: 'joinRoom' }>['args'];
       this.catchUp.roomJoined(roomId, members);
     }
-    if (saved.nearby) this.startNearby();
+    if (saved.nearby) { this.nearbyAsked = true; if (this.position()) this.startNearby(); }
     return { room: !!saved.room?.length, nearby: !!saved.nearby };
   }
 
@@ -485,7 +516,56 @@ export class PeerHostService {
     this.checkUnattended();
   }
 
+  /**
+   * Quiet places and hours while no window shows the app (it follows them itself while one does):
+   * what applies now, or null when the window decides or none are set.
+   */
+  private quietNow(): 'none' | 'blur' | 'hide' | null {
+    const quiet = this.settings?.quiet;
+    if (!quiet || this.attended()) return null;
+    const state = quietStateFor(quiet.settings, quiet.residentFix);
+    return state.active ? state.action : 'none';
+  }
+
+  private position(): PeerHostSettings['position'] {
+    const quiet = this.quietNow();
+    if (quiet === null) return this.settings?.position ?? null;
+    if (quiet === 'hide') return null;
+    return (quiet === 'blur' ? this.settings!.quiet!.blurred : this.settings!.quiet!.normal) ?? null;
+  }
+
+  private localSearchSettings(): LocalSearchSettings | null {
+    const settings = this.settings?.localSearch;
+    if (!settings) return null;
+    const quiet = this.quietNow();
+    if (quiet === null) return settings;
+    return { ...settings, room: quiet === 'hide' ? null : this.settings!.quiet!.room };
+  }
+
+  /** Start or stop looking for people as the settings, the clock and the window say now. */
+  private applySearch(): void {
+    if (!this.host || this.networkPaused || this.retired) return;
+    const quiet = this.quietNow();
+    const position = this.position();
+    if (quiet === 'hide' && this.nearby) {
+      this.log('[peer-host] quiet: hidden, not looking for people');
+      this.nearby.stop();
+      this.host.releaseNearby(this.nearby);
+      this.nearby = null;
+      this.catchUp.leaveRoom();
+      this.host.mesh.leaveRoom();
+    } else if (!this.nearby && position && (quiet === null ? this.nearbyAsked && this.attended() : quiet !== 'hide')) {
+      this.log('[peer-host] looking for people again');
+      this.startNearby(this.nearbyGeneration);
+    } else if (quiet !== null && this.nearby && this.appliedPosition && JSON.stringify(position) !== this.appliedPosition) {
+      void this.nearby.service.refresh().catch(() => undefined);
+    }
+    this.appliedPosition = JSON.stringify(position);
+    this.localSearch?.sync();
+  }
+
   private checkUnattended(): void {
+    this.applySearch();
     void this.takeUnattended().catch((error) => this.log(`[unattended] check failed: ${String(error)}`));
   }
 
@@ -493,26 +573,47 @@ export class PeerHostService {
    * How many Talks wait for the user's own answer since the window was last open, and when the
    * latest came (Android's watcher posts one notification per new one). Counts only, no content.
    */
-  waiting(): { count: number; latestAt: number } {
-    return { count: this.waitingForUser.size, latestAt: Math.max(0, ...this.waitingForUser.values()) };
+  waiting(): { count: number; latestAt: number; matches: number; matchedAt: number } {
+    return {
+      count: this.waitingForUser.size, latestAt: Math.max(0, ...this.waitingForUser.values()),
+      matches: this.matchesForUser.size, matchedAt: Math.max(0, ...this.matchesForUser.values()),
+    };
   }
 
-  /** The questions a node before this one kept (a new identity's start drops another person's). */
+  /** A match with no window to show it, on my Talk or by my chatbot's answer: once per Talk and person. */
+  private keepMatch(talkId: string, userId: string): void {
+    const key = `${talkId}|${userId}`;
+    if (this.attended() || this.matchesForUser.has(key)) return;
+    this.matchesForUser.set(key, Math.max(Date.now(), this.waiting().matchedAt + 1));
+    this.saveWaiting();
+    for (const listener of this.waitingListeners) listener();
+  }
+
+  /** What a node before this one kept (a new identity's start drops another person's). */
   private loadWaiting(): void {
-    try {
-      const saved = JSON.parse(this.storage.getItem(WAITING_STORAGE_KEY) ?? '[]') as Array<[string, number]>;
-      for (const [key, at] of saved) if (typeof key === 'string' && Number.isFinite(at)) this.waitingForUser.set(key, at);
-    } catch { /* damaged: the next look finds them again */ }
+    for (const [storageKey, kept] of this.keptForUser()) {
+      try {
+        const saved = JSON.parse(this.storage.getItem(storageKey) ?? '[]') as Array<[string, number]>;
+        for (const [key, at] of saved) if (typeof key === 'string' && Number.isFinite(at)) kept.set(key, at);
+      } catch { /* damaged: the next look finds the questions again */ }
+    }
+  }
+
+  private keptForUser(): Array<[string, Map<string, number>]> {
+    return [[WAITING_STORAGE_KEY, this.waitingForUser], [MATCHES_STORAGE_KEY, this.matchesForUser]];
   }
 
   private saveWaiting(): void {
-    if (this.waitingForUser.size) this.storage.setItem(WAITING_STORAGE_KEY, JSON.stringify([...this.waitingForUser]));
-    else if (this.storage.getItem(WAITING_STORAGE_KEY) !== null) this.storage.removeItem(WAITING_STORAGE_KEY);
+    for (const [storageKey, kept] of this.keptForUser()) {
+      if (kept.size) this.storage.setItem(storageKey, JSON.stringify([...kept]));
+      else if (this.storage.getItem(storageKey) !== null) this.storage.removeItem(storageKey);
+    }
   }
 
   private clearWaiting(): void {
-    if (!this.waitingForUser.size) return;
+    if (!this.waitingForUser.size && !this.matchesForUser.size) return;
     this.waitingForUser.clear();
+    this.matchesForUser.clear();
     this.saveWaiting();
   }
 
@@ -563,6 +664,7 @@ export class PeerHostService {
       for (const event of graphEvents) {
         if (event.type !== 'answer' || this.attended()) continue;
         const outcome = await this.matches.handle(event);
+        if (outcome === 'matched') this.keepMatch(event.appTalkId ?? event.talkId, event.from);
         if (outcome !== 'skipped') this.log(`[unattended] answer: ${outcome}`);
       }
       const nowMs = Date.now();
@@ -686,6 +788,7 @@ export class PeerHostService {
         if (this.settings) this.saveResume({ settings: this.settings });
         if (request.settings.forwarding) this.host?.mesh.updateForwardingSettings(request.settings.forwarding);
         await this.applyNetworkRule();
+        this.applySearch();
         const renamed = this.rename(request.settings.stageName);
         // A new name goes on my Nearby card now, not at the next heartbeat.
         if (renamed) await this.nearby?.service.refresh().catch(() => undefined);
@@ -857,6 +960,7 @@ export class PeerHostService {
   }
 
   stop(): void {
+    this.localSearch?.stop();
     this.catchUp.leaveRoom();
     if (this.nearby) { this.nearby.stop(); this.host?.releaseNearby(this.nearby); this.nearby = null; }
     this.host?.stop();
@@ -871,6 +975,7 @@ export class PeerHostService {
   retire(): void {
     this.retired = true;
     this.stopCoreChanges?.();
+    this.localSearch?.dispose();
     clearInterval(this.unattendedTimer);
     clearTimeout(this.undecidedTimer);
     this.manifestTestGate?.release();
@@ -898,9 +1003,23 @@ export class PeerHostService {
     if (event.type === 'graph' && event.event.type === 'talk' && event.event.talk) this.offeredTalks.add(`${event.event.talkId}|${event.event.from}`);
   }
 
+  /** The people on my list, connected by the node itself while no window shows the app. */
+  private connectListed(members: Extract<PeerHostEvent, { type: 'nearby-roster' }>['members']): void {
+    if (members.length > 0 && !this.hadListed) this.localSearch?.checkNow();
+    this.hadListed = members.length > 0;
+    const identity = this.identity;
+    const position = this.position();
+    if (!identity || !position || this.attended()) return;
+    const roomId = position.scope?.startsWith('place:') ? position.scope.slice('place:'.length) : NEARBY_V3_ROOM_ID;
+    const everyone = [...members, { userId: identity.userId, stageName: identity.stageName }];
+    void this.call({ method: 'joinRoom', args: [roomId, everyone, { personal: true, replace: true }] })
+      .catch((error) => this.log(`[peer-host] could not connect the people on my list: ${String(error)}`));
+  }
+
   private push(event: PeerHostEvent): void {
     if (this.retired) return;
     this.noteOffered(event);
+    if (event.type === 'nearby-roster') this.connectListed(event.members);
     if (this.ownsBroadcastOn) {
       if (event.type === 'nearby-roster' || event.type === 'neighbor-connected' || event.type === 'link-opened'
         || event.type === 'manifest-compatibility') this.catchUp.schedule();
@@ -940,6 +1059,7 @@ export class PeerHostService {
     // A match shares my files under their key: look it up beside the match checks, not after them.
     if (event.type === 'answer') void this.publicUser(event.from);
     const outcome = await this.matches.handle(event);
+    if (outcome === 'matched' && event.type === 'answer') this.keepMatch(event.appTalkId ?? event.talkId, event.from);
     if (outcome !== 'skipped') this.log(`[unattended] answer: ${outcome}`);
   }
 
@@ -1040,8 +1160,10 @@ export class PeerHostService {
       case 'graphOpen': return host.graph.open(call.args[0]);
       case 'graphReopen': return host.graph.reopen(call.args[0]);
       case 'graphClose': host.graph.close(call.args[0]); return null;
-      case 'nearbyStart': this.saveResume({ nearby: true }); return this.startNearby(call.args[0]);
+      case 'localSearchState': return this.localSearch?.state() ?? null;
+      case 'nearbyStart': this.nearbyAsked = true; this.saveResume({ nearby: true }); return this.startNearby(call.args[0]);
       case 'nearbyStop':
+        this.nearbyAsked = false;
         if (this.nearby) { this.nearby.stop(); host.releaseNearby(this.nearby); this.nearby = null; }
         this.saveResume({ nearby: false });
         return null;
@@ -1113,7 +1235,7 @@ export class PeerHostService {
     const runtime = host.createNearby({
       storage: this.storage,
       countIdentity: () => this.settings?.countIdentity ?? null,
-      position: () => this.settings?.position ?? null,
+      position: () => this.position() ?? null,
       pinnedAttestorKeys: () => this.settings?.pinnedAttestorKeys ?? [],
       // The node runs with no window; only an explicit pause from the GUI holds Nearby back.
       isPaused: () => this.settings?.paused === true,

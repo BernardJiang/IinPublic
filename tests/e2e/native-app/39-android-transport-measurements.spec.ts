@@ -242,8 +242,8 @@ async function sendTo(author: Phone, talk: { talkId: string; talkData: any }, re
 }
 
 async function discoveryState(phone: Phone): Promise<string> {
-  return phone.user.window.evaluate(() => {
-    const d = (window as any).__iinpublicNearbyOffline?.getDiagnostics?.();
+  return phone.user.window.evaluate(async () => {
+    const d = await (window as any).__iinpublicNearbyOffline?.getDiagnostics?.();
     if (!d) return 'none';
     return [d.stage, d.wifiDirectActive ? 'wd' : '-', d.group?.state ?? '-', d.lanNsd ? 'nsd' : '-', (d.peers || []).length].join('|');
   }).catch(() => 'unavailable');
@@ -545,8 +545,8 @@ test.describe('Native app: transport measurements on real phones', () => {
     const sinceStart = (ms: number | null) => (ms == null ? null : Date.now() - discoveryStartedAt);
 
     if (MODE === 'wifi-direct' || MODE === 'mixed-nearby') {
-      const groupMs = sinceStart(await timeUntil(async () => (await Promise.all(phones.map((p) => p.user.window.evaluate(() => {
-        const d = (window as any).__iinpublicNearbyOffline?.getDiagnostics?.();
+      const groupMs = sinceStart(await timeUntil(async () => (await Promise.all(phones.map((p) => p.user.window.evaluate(async () => {
+        const d = await (window as any).__iinpublicNearbyOffline?.getDiagnostics?.();
         return d?.wifiDirectActive === true && (d?.group?.state === 'owner' || d?.group?.state === 'client');
       })))).every(Boolean), 240_000, 1_000));
       evidence.discovery.all = { ...(evidence.discovery.all ?? {}), wifiDirectGroupMs: groupMs };
@@ -563,7 +563,7 @@ test.describe('Native app: transport measurements on real phones', () => {
             } catch {
               // Assertion below reports the absent path rather than hiding it.
             }
-            const nearby = (window as any).__iinpublicNearbyOffline?.getDiagnostics?.();
+            const nearby = await (window as any).__iinpublicNearbyOffline?.getDiagnostics?.();
             return { hubReachable: hub.reachable === true, path, groupState: nearby?.group?.state };
           })),
         })));
@@ -591,8 +591,8 @@ test.describe('Native app: transport measurements on real phones', () => {
     // run's synthetic room.
     const rosterMs = sinceStart(await timeUntil(async () => (await Promise.all(phones.map(async (p) => {
       if (MODE === 'ble-only') {
-        return p.user.window.evaluate((expected) => {
-          const diagnostics = (window as any).__iinpublicNearbyOffline?.getDiagnostics?.();
+        return p.user.window.evaluate(async (expected) => {
+          const diagnostics = await (window as any).__iinpublicNearbyOffline?.getDiagnostics?.();
           return (diagnostics?.peers || []).filter((peer: { sources?: string[] }) => peer.sources?.includes('ble')).length >= expected;
         }, phones.length - 1);
       }
@@ -603,8 +603,8 @@ test.describe('Native app: transport measurements on real phones', () => {
     }))).every(Boolean), 240_000, 500));
     evidence.discovery.all = { ...(evidence.discovery.all ?? {}), everyRosterMs: rosterMs };
     if (MODE === 'hub-lan') {
-      evidence.discovery.all.lanNsdAllMs = sinceStart(await timeUntil(async () => (await Promise.all(phones.map((p) => p.user.window.evaluate(() => {
-        const d = (window as any).__iinpublicNearbyOffline?.getDiagnostics?.();
+      evidence.discovery.all.lanNsdAllMs = sinceStart(await timeUntil(async () => (await Promise.all(phones.map((p) => p.user.window.evaluate(async () => {
+        const d = await (window as any).__iinpublicNearbyOffline?.getDiagnostics?.();
         return (d?.peers || []).filter((peer: { onLan?: boolean }) => peer.onLan).length;
       })))).every((n) => n >= phones.length - 1), 120_000, 500));
     }
@@ -799,7 +799,7 @@ test.describe('Native app: transport measurements on real phones', () => {
     }
     for (const phone of phones) {
       const diagnostics = await phone.user.window.evaluate(async () => {
-        const nearby = (window as any).__iinpublicNearbyOffline?.getDiagnostics?.() || null;
+        const nearby = await (window as any).__iinpublicNearbyOffline?.getDiagnostics?.() || null;
         const mesh = await (window as any).__iinpublic_peer_test?.()?.meshDiagnostics?.().catch?.(() => null) || null;
         return {
           radio: nearby ? {

@@ -19,7 +19,7 @@ import {
   verifyNearbyTxtProof,
   type NearbyRecord,
   type OfflineGroupPlan,
-} from '../../shared/nearby-offline';
+} from '../shared/nearby-offline';
 import {
   DiscoveryDutyMetrics,
   decideDiscovery,
@@ -27,29 +27,25 @@ import {
   NearbyCandidateRegistry,
   type DiscoveryPolicyDecision,
   type DiscoveryReadiness,
-  type DiscoveryStage,
-} from '../../shared/nearby-discovery-policy';
-import type { ActiveRoomScope } from '../../shared/active-exchange-room';
-import { joinableCredentials } from '../../shared/wifi-direct-link';
-import type { LocalLinkRelay, WifiDirectNative, WifiDirectNativeState } from './wifi-direct-link-service';
+} from '../shared/nearby-discovery-policy';
+import type { ActiveRoomScope } from '../shared/active-exchange-room';
+import type { NearbyOfflineEvent, NearbyReadinessGap, NearbyStatus } from '../shared/nearby-local-search';
+import { joinableCredentials } from '../shared/wifi-direct-link';
+import type { LocalLinkRelay } from '../web/services/wifi-direct-link-service';
+import type { WifiDirectNative, WifiDirectNativeState } from '../shared/wifi-direct-link';
 
-/** Offline-discovery methods on `window.IinPublicNearby` (NearbyJavascriptBridge.kt). */
+/** What the node asks of the phone's radios (`NativeRadioLink`; carried out by `NodeRadioLink.kt`). */
 export type NearbyOfflineBridge = {
-  setNearbyExchangeMode?(mode: 'off' | 'while-open' | 'always', roomId: string): void;
   startLanDiscovery(port: number, nearbyId: string, roomTokenPrefix: string): void;
   stopLanDiscovery(): void;
   advertiseWifiDirectService(txtJson: string): void;
   startWifiDirectServiceDiscovery(): void;
   stopWifiDirectServiceDiscovery(): void;
   nearbyReadiness(): string;
-  /** Android active-network health and NET_CAPABILITY_NOT_METERED; never contains SSID. */
-  networkPathState?(): string;
-  openNearbySettings(kind: string): void;
   startBlePresence(payloadHex: string, scan: boolean): void;
   stopBlePresence(): void;
   /** Content-free native radio counters, when supported by the Android shell. */
   measurementDiagnostics?(): string;
-  requestOfflineNearbyPermission(): void;
   /** Re-read a group Android kept from an earlier process; the answer arrives as a state event. */
   refreshWifiDirectState?(): void;
 };
@@ -62,27 +58,8 @@ export type NearbyReadiness = {
   bluetoothEnabled: boolean;
 };
 
-export type NearbyStatus =
-  /** Online: the hub is reachable, Wi-Fi Direct is not needed. */
-  | { kind: 'standby'; lanPhones: number }
-  | { kind: 'off'; lanPhones: number }
-  | { kind: 'blocked'; gap: 'permission' | 'wifi' | 'location'; lanPhones: number }
-  | { kind: 'searching'; lanPhones: number }
-  /** `online`: this phone reaches the hub and links with offline nearby phones to exchange Talks. */
-  | { kind: 'wifi-direct'; online: boolean; hosting: boolean; phones: number | null; lanPhones: number };
 
-export type NearbyReadinessGap = 'permission' | 'wifi' | 'location' | 'bluetooth';
 
-export type NearbyOfflineEvent =
-  | { type: 'lan-peer'; url: string }
-  | { type: 'wd-record'; id: string; hosting: boolean; via: 'ble' | 'dns-sd' }
-  | { type: 'plan'; plan: OfflineGroupPlan }
-  | { type: 'fallback'; plan: WifiOnlyPlan }
-  | { type: 'group'; state: WifiDirectNativeState['state']; localIp?: string; ownerIp?: string }
-  | { type: 'wifi-direct'; active: boolean; reason?: string }
-  | { type: 'stale-group-left'; networkName: string }
-  | { type: 'owner-yield'; to: string; unresolved?: true }
-  | { type: 'stage'; stage: DiscoveryStage; lanNsd: boolean; bleScan: boolean; wifiDirectDiscovery: boolean };
 
 export type NearbyOfflineServiceOptions = {
   localPub: string;
@@ -113,7 +90,10 @@ export type NearbyOfflineServiceOptions = {
   blePresence?: boolean;
   onReadinessGap?: (gap: NearbyReadinessGap) => void;
   onEvent?: (event: NearbyOfflineEvent) => void;
-  events?: EventTarget;
+  /** Sightings from the radios, as `iinpublic-nearby-*` events. */
+  events: EventTarget;
+  /** Bring what the radios report (switches, permission, group) up to date before a check. */
+  refresh?: () => Promise<void>;
   now?: () => number;
   random?: () => number;
   tickMs?: number;
@@ -130,6 +110,7 @@ const CREATE_WAIT_MS = 20_000;
  * window it briefly hosts the credential-protected room group, allowing a one-way observer to
  * join. The first window remains scan-only, so a genuinely lone phone does not form immediately. */
 const SINGLETON_HOST_PROBE_MS = 45_000;
+const SINGLETON_HOST_PROBE_MAX_MS = 10 * 60_000;
 const SINGLETON_HOST_PROBE_TEARDOWN_MS = 60_000;
 /** An owner with no clients this long removes its group. */
 const EMPTY_GROUP_TEARDOWN_MS = 3 * 60_000;
@@ -184,6 +165,8 @@ export class NearbyOfflineService {
   private lastPlan: OfflineGroupPlan | null = null;
   private singletonSince: number | null = null;
   private singletonProbeGroup = false;
+  /** Host probes nobody joined since somebody was last heard. */
+  private emptyProbes = 0;
   private lastFallback: WifiOnlyPlan['action'] = 'none';
   private readonly wdPeers = new Map<string, WifiDirectPeerSighting>();
   private readonly ownerCooldown = new Map<string, number>();
@@ -298,7 +281,7 @@ export class NearbyOfflineService {
     this.blePresence = opts.blePresence !== false;
     this.lanAllowed = opts.lanDiscovery !== false;
     this.now = opts.now ?? Date.now;
-    this.events = opts.events ?? window;
+    this.events = opts.events;
     this.dutyMetrics = new DiscoveryDutyMetrics(this.now());
   }
 
@@ -426,6 +409,8 @@ export class NearbyOfflineService {
         owners: [...this.wdPeers.values()].filter((peer) => now - peer.seenAt <= 30_000 && peer.groupOwner).length,
       },
       group: safeGroupState,
+      // Which group this phone considers its own (the name is broadcast over the air anyway).
+      expectedGroupName: this.currentCredentials()?.networkName ?? null,
       relayAddress: this.relayAddress,
       lastPlan: safeLastPlan,
     };
@@ -459,6 +444,8 @@ export class NearbyOfflineService {
     this.ticking = true;
     this.lastTickAt = this.now();
     try {
+      await this.opts.refresh?.();
+      if (this.disposed) return;
       await this.refreshId();
       const scope = this.opts.getRoomScope();
       const roster = this.opts.getRoomPeers?.() ?? null;
@@ -615,7 +602,7 @@ export class NearbyOfflineService {
       lanIds: this.registry.lanIds(now),
       now,
     });
-    if (plan.action !== 'none' || plan.reason !== 'no-offline-peers') this.singletonSince = null;
+    if (plan.action !== 'none' || plan.reason !== 'no-offline-peers') { this.singletonSince = null; this.emptyProbes = 0; }
     if (plan.action !== this.lastPlan?.action || (plan.action === 'join' && this.lastPlan?.action === 'join' && plan.record.id !== this.lastPlan.record.id)) {
       this.opts.onEvent?.({ type: 'plan', plan });
     }
@@ -640,7 +627,10 @@ export class NearbyOfflineService {
       }
       if (caps.wifiDirect && caps.joinByCredential) {
         this.singletonSince ??= now;
-        if (now - this.singletonSince >= SINGLETON_HOST_PROBE_MS) {
+        // A host cannot look around: after each probe nobody joined, search twice as long.
+        const wait = Math.min(SINGLETON_HOST_PROBE_MAX_MS, SINGLETON_HOST_PROBE_MS * 2 ** this.emptyProbes);
+        if (now - this.singletonSince >= wait) {
+          this.emptyProbes += 1;
           const credentials = this.currentCredentials();
           if (!credentials) return;
           this.singletonSince = null;
@@ -764,6 +754,7 @@ export class NearbyOfflineService {
     if (!this.ownsGroup || state.state !== 'owner') { this.emptySince = null; return; }
     if ((state.clientCount ?? 0) > 0) {
       this.emptySince = null;
+      this.emptyProbes = 0;
       this.singletonProbeGroup = false;
       return;
     }
@@ -984,11 +975,4 @@ export class NearbyOfflineService {
   private isRoomGroup(networkName: string | null | undefined): boolean {
     return this.groupAge(networkName) !== null;
   }
-}
-
-/** Returns the bridge when the Android shell exposes offline discovery, else null. */
-export function readNearbyOfflineBridge(win: unknown = typeof window !== 'undefined' ? window : undefined): NearbyOfflineBridge | null {
-  const bridge = (win as { IinPublicNearby?: Partial<NearbyOfflineBridge> } | undefined)?.IinPublicNearby;
-  if (!bridge || typeof bridge.startLanDiscovery !== 'function' || typeof bridge.nearbyReadiness !== 'function') return null;
-  return bridge as NearbyOfflineBridge;
 }

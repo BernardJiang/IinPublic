@@ -52,9 +52,9 @@ const adb = async (serial: string, ...args: string[]): Promise<string> =>
   String((await execFileAsync('adb', ['-s', serial, ...args], { timeout: 20_000, maxBuffer: 32 * 1024 * 1024 })).stdout);
 
 /** WAITING_NOTIF_ID (MailboxWatcher.kt): "A question needs your answer" is in the shade. */
-async function questionAlertShown(serial: string): Promise<boolean> {
+async function questionAlertShown(serial: string, id = 5): Promise<boolean> {
   const dump = await adb(serial, 'shell', 'dumpsys', 'notification', '--noredact');
-  return new RegExp(`NotificationRecord\\([^\\n]*pkg=${ANDROID_PACKAGE.replace(/\./g, '\\.')}[^\\n]* id=5 `).test(dump);
+  return new RegExp(`NotificationRecord\\([^\\n]*pkg=${ANDROID_PACKAGE.replace(/\./g, '\\.')}[^\\n]* id=${id} `).test(dump);
 }
 
 /**
@@ -188,9 +188,9 @@ test.describe.serial('Two real phones: the node answers with the app closed', ()
     await expectClosedNode();
     // The node's own loopback port, for its count of questions waiting (no content).
     const port = (await adb(serialA!, 'forward', 'tcp:0', 'tcp:8088')).trim();
-    const questions = async (): Promise<{ count: number; latestAt: number } | null> => {
+    const questions = async (): Promise<{ count: number; latestAt: number; matches: number; matchedAt: number } | null> => {
       const response = await fetch(`http://127.0.0.1:${port}/api/peer/waiting`).catch(() => null);
-      return response?.ok ? await response.json() as { count: number; latestAt: number } : null;
+      return response?.ok ? await response.json() as { count: number; latestAt: number; matches: number; matchedAt: number } : null;
     };
     const alerts = watchQuestionAlerts(serialA!);
     cleanups.push(() => alerts.stop(), () => adb(serialA!, 'forward', '--remove', `tcp:${port}`));
@@ -201,12 +201,15 @@ test.describe.serial('Two real phones: the node answers with the app closed', ()
         await expectClosedNode();
         const before = await questions();
         expect(before?.count).toBe(1);
+        expect(before?.matches).toBe(1);
         // Notifications are off: nothing is announced, and nothing is marked as announced.
         await new Promise((resolve) => setTimeout(resolve, 10_000));
         expect(alerts.count()).toBe(0);
         await allowNotifications(serialA!, true);
         const allowedAt = Date.now();
         await expect.poll(() => questionAlertShown(serialA!), { timeout: 180_000, message: 'the question was not announced once notifications were on' }).toBe(true);
+        // The match her chatbot made with Bob while the app was closed is announced too.
+        await expect.poll(() => questionAlertShown(serialA!, 6), { timeout: 90_000, message: 'the match was not announced' }).toBe(true);
         console.log(`[unattended] alert ${Date.now() - allowedAt} ms after notifications were allowed`);
         // The app's process dies and Android starts the service again, with no window. By
         // pid: by package name `am crash` hit the WebView's sandbox process and left the node running.
@@ -229,7 +232,7 @@ test.describe.serial('Two real phones: the node answers with the app closed', ()
         // A force-stop (the launcher's retry) removes alerts by itself and would prove nothing.
         expect(await appPid(serialA!), 'the app was restarted while opening').toBe(pidBefore);
         await bootstrapNativeWindow(user.window, 'unattended-alice', { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
-        expect(await questionAlertShown(serialA!), 'the alert stays though the app is open').toBe(false);
+        for (const id of [5, 6]) expect(await questionAlertShown(serialA!, id), 'the alert stays though the app is open').toBe(false);
         return user.window;
       },
     }, closedAt);

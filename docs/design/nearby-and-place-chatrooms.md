@@ -132,8 +132,14 @@ Scanning and advertising never pause (product owner, 2026-12-23).
   - Wi-Fi and Bluetooth search is always on. The saving comes from not contacting the same person
     again, never from looking less: a gossip swap goes to whoever was asked longest ago, those never
     asked first.
-  - Not built yet: LAN, BLE and Wi-Fi Direct search runs in the app's window and stops when it
-    closes; it belongs in the node, which already keeps the internet search.
+  - All search runs in the phone's node (`src/node-app/nearby-local-search.ts`), so it goes on with
+    the window closed. The Android service carries out the node's radio commands and reports what the
+    radios hear (`NodeRadioLink.kt`, `POST /api/native/radio`, loopback with the app's token). The
+    window only shows the state and passes the settings on.
+  - Matches made while the window is closed are kept by the node and announced as one Android
+    notification, however many there are; the first one makes a sound, more only raise the number.
+  - Search is on by default. It stops only at the times and places the person set (Quiet places with
+    Hide me, §3.5), or when Nearby is turned off.
 - **LAN NSD** runs whenever the LAN switch and Wi-Fi are on.
 - **BLE** keeps a beacon advertising and scans all the time, alone, in a group, online and offline.
   The Android side starts the scan over every 8 minutes, because Android silently turns a longer one
@@ -516,8 +522,10 @@ such as home or work.
 - **Hide wins** when several triggers apply at once.
 - **GPS refresh:** while the app is open, a Resident with at least one quiet place re-reads GPS every
   5 minutes, and once more when the app returns to the foreground. That is how arriving at a quiet
-  place is noticed. Nobody else pays the battery cost. There is no background geofence, so a closed
-  app is checked again at its next launch.
+  place is noticed. Nobody else pays the battery cost.
+- **With the window closed** the node follows the schedule itself: it hides and stops looking when the
+  hours begin, and looks again when they end. Places are judged by the last GPS fix the window took:
+  a fix with no window needs Android's background-location permission, which the app does not ask for.
 
 Blur is the default because hiding every evening from the same 1 km square outlines the home.
 Settings say plainly that neither action is a guarantee.

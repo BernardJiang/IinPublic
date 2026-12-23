@@ -551,10 +551,18 @@ try {
       if (closedActivityPairs.length) {
         nativeJob('auto-exchange', 'two-person automatic exchange and closed sender', ['42-android-auto-exchange-journey'], autoChoices, journey, { lan: true, overlapIsolatedPair: isolatedPairOverlap });
         nativeJob('unattended-answer', reuseUnattendedAttachment ? 'two-person unattended attachment serving and chatbot answer' : 'two-person unattended chatbot answer',
-          ['48-android-unattended-answer'], closedActivityPairs,
+          // Same language only: her chatbot rightly keeps a question asked in another one.
+          ['48-android-unattended-answer'], autoChoices,
           reuseUnattendedAttachment ? { ...journey, E2E_ANDROID_REUSE_UNATTENDED_ATTACHMENT: '1' } : journey, { lan: true, overlapIsolatedPair: isolatedPairOverlap });
         if (!reuseUnattendedAttachment) {
           nativeJob('unattended-attachment', 'two-person unattended attachment serving', ['49-android-unattended-attachment'], closedActivityPairs, journey, { lan: true, overlapIsolatedPair: isolatedPairOverlap });
+        }
+        // Both windows are closed with BACK, so both phones need Android 11 or older.
+        const bothClosedPairs = closedActivityPairs.filter(([, peer]) => closedActivitySerials.includes(peer));
+        if (bothClosedPairs.length) {
+          nativeJob('closed-phones', 'two closed phones find each other after quiet hours', ['53-android-closed-phones-find-each-other'], bothClosedPairs, journey, { lan: true, exclusive: true });
+        } else {
+          omissions.push('closed phones find each other, 53 (needs two Android 11 or older phones)');
         }
         nativeJob('unattended-match-share', 'two-person unattended match and share', ['50-android-unattended-match-share'], closedActivityPairs, journey, { lan: true, overlapIsolatedPair: isolatedPairOverlap });
       } else {

@@ -26,6 +26,7 @@ import { getOrCreateP2PSession } from '../web/services/p2p-webrtc-session';
 import type { NearbyRuntimePort, PeerHostClient } from './client';
 import type { UnattendedAnswered } from './unattended-talks';
 import type { DmHostEvent, GuiCallEvent } from './dm-host';
+import type { NearbyReadinessGap } from '../shared/nearby-local-search';
 
 type CoreRequester = (request: CoreRequest) => Promise<any>;
 type KeyPair = { pub: string; priv: string; epub: string; epriv: string };
@@ -46,6 +47,9 @@ export type PeerHostEvent =
   | { type: 'nearby-counts'; nearby: number; online: number; scope: NearbyCardScope }
   /** A neighbor's protocol manifest changed what this device may do in the room. */
   | { type: 'manifest-compatibility' }
+  /** The Wi-Fi and Bluetooth search linked to another phone, or needs a switch turned on. */
+  | { type: 'local-peer' }
+  | { type: 'local-search-gap'; gap: NearbyReadinessGap }
   | { type: 'ping' | 'pong'; fromUserId: string }
   /** The node answered a Talk while no window was open; the window does its own part now. */
   | UnattendedAnswered

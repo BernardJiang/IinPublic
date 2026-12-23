@@ -236,6 +236,7 @@ describe('production/development topology contract', () => {
       // OPEN-38: the foreground service polls its own on-device node's mailbox.
       'android/app/src/main/java/com/iinpublic/app/BackgroundAgentCoordinator.kt',
       'android/app/src/main/java/com/iinpublic/app/MailboxWatcher.kt',
+      'android/app/src/main/java/com/iinpublic/app/NodeRadioLink.kt',
       'android/app/src/main/java/com/iinpublic/app/MainActivity.kt',
       'android/app/src/main/java/com/iinpublic/app/NearbyConnectivityManager.kt',
       'android/app/src/main/java/com/iinpublic/app/NodeBridge.kt',

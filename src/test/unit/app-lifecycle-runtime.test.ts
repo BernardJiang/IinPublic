@@ -1,13 +1,9 @@
 import { AppLifecycleRuntime, type AppLifecycleRuntimePorts } from '../../web/app/app-lifecycle-runtime';
-import { loadConnectivitySettings } from '../../web/ui/connectivity-settings';
 
 const ports = (overrides: Partial<AppLifecycleRuntimePorts> = {}) => {
   const value: AppLifecycleRuntimePorts = {
     session: () => ({ userId: 'user-1', roomId: 'room-1' }),
     setStatus: jest.fn(),
-    nearbyActive: () => false,
-    startNearby: jest.fn(),
-    stopNearby: jest.fn(),
     resumeRoomConnections: jest.fn(),
     announceMembership: jest.fn(),
     pullMembers: jest.fn(),
@@ -32,7 +28,6 @@ describe('AppLifecycleRuntime', () => {
     expect(host.setStatus).toHaveBeenCalledWith('user-1', 'online');
     // Nearby restarts on foreground only in 'while-open' mode: the default here, but 'always' in
     // a phone's WebView, where the Android service keeps Nearby running (90d84e37).
-    expect(host.startNearby).toHaveBeenCalledTimes(loadConnectivitySettings().nearbyMode === 'while-open' ? 1 : 0);
     expect(host.resumeRoomConnections).toHaveBeenCalledTimes(1);
     expect(host.pullMembers).toHaveBeenCalledWith('room-1');
     expect(host.recoverDurableWork).toHaveBeenCalledTimes(1);

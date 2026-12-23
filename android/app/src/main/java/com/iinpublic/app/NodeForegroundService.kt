@@ -221,13 +221,16 @@ class NodeForegroundService : Service() {
     private val nearbyExpiryRunnable = Runnable {
         if (nearbyCheckpointAt > 0L
             && System.currentTimeMillis() - nearbyCheckpointAt >= NEARBY_CHECKPOINT_MAX_AGE_MS) {
-            nearbyManager.stop()
+            stopRadios()
             clearNearbyCheckpoint()
             persistNearbyState()
         }
     }
     private lateinit var nearbyManager: NearbyConnectivityManager
     private var mailboxWatcher: MailboxWatcher? = null
+    private var radioLink: NodeRadioLink? = null
+    /** Counts the times this service stopped every radio by itself: the node then starts them again. */
+    @Volatile private var radioGeneration = 0
     private lateinit var backgroundAgent: BackgroundAgentCoordinator
     // One secret per process, like the node it is given to (nodeStarted latches per process): a
     // recreated service must not mint a new one the running node never saw.
@@ -251,21 +254,30 @@ class NodeForegroundService : Service() {
             nearbyCheckpointAt = prefs.getLong(CHECKPOINT_AT_PREF, 0L)
         }
         nearbyManager = NearbyConnectivityManager(applicationContext, object : NearbyConnectivityManager.Listener {
-            override fun onCandidate(source: String, transportId: String, endpoint: String?, capabilities: List<String>) =
-                nearbyListener?.onCandidate(source, transportId, endpoint, capabilities) ?: Unit
+            override fun onCandidate(source: String, transportId: String, endpoint: String?, capabilities: List<String>) {
+                nearbyListener?.onCandidate(source, transportId, endpoint, capabilities)
+                if (source == "mdns") heard("iinpublic-nearby-candidate", JSONObject().put("source", source)
+                    .put("transportId", transportId).put("endpoint", endpoint ?: JSONObject.NULL).put("capabilities", JSONArray(capabilities)))
+            }
             override fun onStatus(provider: String, state: String, reason: String?) =
                 nearbyListener?.onStatus(provider, state, reason) ?: Unit
-            override fun onWifiDirectState(state: JSONObject) = nearbyListener?.onWifiDirectState(state) ?: Unit
-            override fun onWifiDirectPeers(peers: JSONArray) = nearbyListener?.onWifiDirectPeers(peers) ?: Unit
-            override fun onBlePresence(payload: ByteArray, rssi: Int) = nearbyListener?.onBlePresence(payload, rssi) ?: Unit
+            override fun onWifiDirectState(state: JSONObject) {
+                nearbyListener?.onWifiDirectState(state)
+                radioLink?.changed()
+            }
+            override fun onWifiDirectPeers(peers: JSONArray) =
+                heard("iinpublic-nearby-wd-peers", JSONObject().put("peers", peers))
+            override fun onBlePresence(payload: ByteArray, rssi: Int) =
+                heard("iinpublic-nearby-ble", JSONObject().put("payload", payload.joinToString("") { "%02x".format(it) }).put("rssi", rssi))
             override fun onWifiDirectService(deviceAddress: String, txt: Map<String, String>) =
-                nearbyListener?.onWifiDirectService(deviceAddress, txt) ?: Unit
+                heard("iinpublic-nearby-wd-service", JSONObject().put("deviceAddress", deviceAddress).put("txt", JSONObject(txt)))
         })
         backgroundAgent = BackgroundAgentCoordinator(applicationContext, LOCAL_PORT, backgroundAgentToken)
         backgroundAgent.updatePeerForeground(MainActivity.isInForeground)
         mailboxWatcher = MailboxWatcher(applicationContext, LOCAL_PORT, backgroundAgentToken) {
             backgroundAgent.drainBlocking()
         }.also { it.start() }
+        radioLink = NodeRadioLink(LOCAL_PORT, backgroundAgentToken, ::radioSnapshot, ::runRadioCommand).also { it.start() }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -278,22 +290,23 @@ class NodeForegroundService : Service() {
                 activeRoom = intent.getStringExtra(ACTIVE_ROOM_EXTRA)?.take(128).orEmpty()
                 nearbyPaused = false
                 if (nearbyMode == "off" || (previousRoom.isNotEmpty() && previousRoom != activeRoom)) {
-                    nearbyManager.stop()
+                    stopRadios()
                     clearNearbyCheckpoint()
                 }
             }
             ACTION_PAUSE_NEARBY -> {
                 nearbyPaused = true
-                nearbyManager.stop()
+                stopRadios()
             }
             ACTION_STOP_NEARBY -> {
                 nearbyMode = "off"
                 nearbyPaused = false
-                nearbyManager.stop()
+                stopRadios()
                 clearNearbyCheckpoint()
             }
         }
         persistNearbyState()
+        radioLink?.changed()
         promoteToForeground()
         if (nearbyMode == "always" && !nearbyPaused) restoreNearbyCheckpoint()
         if (!nodeStarted) {
@@ -343,7 +356,8 @@ class NodeForegroundService : Service() {
     override fun onDestroy() {
         backgroundAgent.stopLifecycleUpdates()
         mailboxWatcher?.stop()
-        nearbyManager.stop()
+        radioLink?.stop()
+        stopRadios()
         if (serviceInstance === this) serviceInstance = null
         super.onDestroy()
     }
@@ -389,6 +403,51 @@ class NodeForegroundService : Service() {
             .apply()
     }
 
+    private fun stopRadios() {
+        nearbyManager.stop()
+        radioGeneration += 1
+        radioLink?.changed()
+    }
+
+    private fun heard(name: String, detail: JSONObject) { radioLink?.event(name, detail) }
+
+    private fun radioSnapshot(): JSONObject = JSONObject()
+        .put("enabled", nearbyEnabled())
+        .put("generation", radioGeneration)
+        .put("capabilities", nearbyManager.capabilities())
+        .put("readiness", nearbyManager.nearbyReadiness())
+        .put("wifiDirect", nearbyManager.wifiDirectState())
+        .put("networkPath", networkPathState())
+        .put("measurements", nearbyManager.measurementDiagnostics())
+
+    /** One command of the node's search (`NativeRadioLink.bridge`). */
+    private fun runRadioCommand(name: String, args: JSONArray) {
+        when (name) {
+            "startLanDiscovery" -> startLanDiscovery(args.getInt(0), args.getString(1), args.getString(2))
+            "stopLanDiscovery" -> stopLanDiscovery()
+            "advertiseWifiDirectService" -> {
+                val txt = JSONObject(args.getString(0))
+                advertiseWifiDirectService(txt.keys().asSequence().filter { it.matches(Regex("^[a-z]{1,2}$")) }
+                    .associateWith { txt.optString(it).take(64) })
+            }
+            "startWifiDirectServiceDiscovery" -> setWifiDirectServiceDiscovery(true)
+            "stopWifiDirectServiceDiscovery" -> setWifiDirectServiceDiscovery(false)
+            "startBlePresence" -> {
+                val payload = args.getString(0)
+                if (payload.matches(Regex("^([0-9a-f]{2}){1,12}$"))) {
+                    startBlePresence(payload.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), args.getBoolean(1))
+                }
+            }
+            "stopBlePresence" -> stopBlePresence()
+            "refreshWifiDirectState" -> withNearbyManager { it.refreshWifiDirectState() }
+            "createWifiDirectGroup" -> withNearbyManager { it.createWifiDirectGroup(args.getString(0), args.getString(1)) }
+            "joinWifiDirectGroup" -> withNearbyManager {
+                it.joinWifiDirectGroup(args.getString(0), args.getString(1), args.getString(2), args.getInt(3).coerceIn(0, 7125))
+            }
+            "leaveWifiDirectGroup" -> withNearbyManager { it.leaveWifiDirectGroup() }
+        }
+    }
+
     private fun nearbyEnabled(): Boolean = nearbyMode != "off" && !nearbyPaused
 
     private fun clearNearbyCheckpoint() {
@@ -402,7 +461,7 @@ class NodeForegroundService : Service() {
         if (!nearbyEnabled()) return
         val age = System.currentTimeMillis() - nearbyCheckpointAt
         if (nearbyCheckpointAt <= 0L || age !in 0..NEARBY_CHECKPOINT_MAX_AGE_MS) {
-            nearbyManager.stop()
+            stopRadios()
             clearNearbyCheckpoint()
             persistNearbyState()
             return

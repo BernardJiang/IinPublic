@@ -6,7 +6,9 @@ import android.webkit.WebView
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Minimal WebView boundary; emits data-only CustomEvents and exposes no identity authority. */
+/**
+ * Minimal WebView boundary. Looking for people runs in the node (`NodeRadioLink`), not here; it emits data-only CustomEvents and exposes no identity authority.
+ */
 class NearbyJavascriptBridge(
     private val activity: MainActivity,
     private val webView: WebView,
@@ -30,19 +32,6 @@ class NearbyJavascriptBridge(
         return NativeLocation.lastFix(activity.applicationContext)?.toString() ?: ""
     }
     @JavascriptInterface fun startNsd(port: Int) = withManager { it.startNsd(port.coerceIn(1, 65535)) }
-    /** OPEN-36 offline mode: LAN discovery advertising this phone's rotating nearby id. */
-    @JavascriptInterface fun startLanDiscovery(port: Int, nearbyId: String, roomTokenPrefix: String) =
-        NodeForegroundService.startLanDiscovery(port, nearbyId, roomTokenPrefix)
-    @JavascriptInterface fun stopLanDiscovery() = NodeForegroundService.stopLanDiscovery()
-    @JavascriptInterface fun advertiseWifiDirectService(txtJson: String) {
-        val txt = runCatching { JSONObject(txtJson) }.getOrNull() ?: return
-        val map = txt.keys().asSequence().filter { it.matches(Regex("^[a-z]{1,2}$")) }
-            .associateWith { txt.optString(it).take(64) }
-        NodeForegroundService.advertiseWifiDirectService(map)
-    }
-    @JavascriptInterface fun startWifiDirectServiceDiscovery() = NodeForegroundService.setWifiDirectServiceDiscovery(true)
-    @JavascriptInterface fun refreshWifiDirectState() = withManager { it.refreshWifiDirectState() }
-    @JavascriptInterface fun stopWifiDirectServiceDiscovery() = NodeForegroundService.setWifiDirectServiceDiscovery(false)
     @JavascriptInterface fun nearbyReadiness(): String = NodeForegroundService.nearbyReadiness().toString()
     /** Content-free provider command timing/counters for physical qualification. */
     @JavascriptInterface fun measurementDiagnostics(): String = NodeForegroundService.nearbyMeasurementDiagnostics().toString()
@@ -52,15 +41,6 @@ class NearbyJavascriptBridge(
     @JavascriptInterface fun setMailboxWatch(userId: String) = NodeForegroundService.setMailboxRecipient(userId)
     /** OPEN-38: a Talk arrived while the app isn't visible — show the activity notification. */
     @JavascriptInterface fun notifyNewActivity(text: String) = NodeForegroundService.notifyFromPage(text)
-    /** Offline presence: `payloadHex` is the room-scoped BLE service-data payload built by JS. */
-    @JavascriptInterface fun startBlePresence(payloadHex: String, scan: Boolean) {
-        if (!payloadHex.matches(Regex("^[0-9a-f]{2,24}$")) || payloadHex.length % 2 != 0) return
-        NodeForegroundService.startBlePresence(
-            payloadHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray(),
-            scan,
-        )
-    }
-    @JavascriptInterface fun stopBlePresence() = NodeForegroundService.stopBlePresence()
     /** Wi-Fi Direct + BLE permissions for offline nearby, in one system prompt. */
     @JavascriptInterface fun requestOfflineNearbyPermission() = activity.requestOfflineNearbyPermission()
     /** Opens the system screen that fixes a readiness gap: "wifi" or "location". */
@@ -95,18 +75,6 @@ class NearbyJavascriptBridge(
     })
 
     override fun onWifiDirectState(state: JSONObject) = emit("iinpublic-nearby-wifi-direct", state)
-
-    override fun onWifiDirectPeers(peers: JSONArray) = emit("iinpublic-nearby-wd-peers", JSONObject().apply {
-        put("version", 1); put("peers", peers)
-    })
-
-    override fun onBlePresence(payload: ByteArray, rssi: Int) = emit("iinpublic-nearby-ble", JSONObject().apply {
-        put("version", 1); put("payload", payload.joinToString("") { "%02x".format(it) }); put("rssi", rssi)
-    })
-
-    override fun onWifiDirectService(deviceAddress: String, txt: Map<String, String>) = emit("iinpublic-nearby-wd-service", JSONObject().apply {
-        put("version", 1); put("deviceAddress", deviceAddress); put("txt", JSONObject(txt))
-    })
 
     fun permissionResult(grants: Map<String, Boolean>) = emit("iinpublic-nearby-permission", JSONObject().apply {
         put("version", 1); put("granted", grants.values.all { it }); put("results", JSONObject(grants))

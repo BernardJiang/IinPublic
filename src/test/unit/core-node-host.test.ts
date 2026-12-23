@@ -41,9 +41,9 @@ describe('the node core route', () => {
     const host = registerCoreRoutes(server, {}, TOKEN, dataDir, { peerHostApiBase: 'http://127.0.0.1:1' });
     try {
       await request(server).get('/api/peer/waiting').query({ since: 0, waitMs: 240_000 })
-        .timeout(1_000).expect(200, { count: 0, latestAt: 0 });
+        .timeout(1_000).expect(200, { count: 0, latestAt: 0, matches: 0, matchedAt: 0 });
       await request(server).get('/api/peer/waiting').set('Authorization', `Bearer ${TOKEN}`)
-        .query({ since: 0, waitMs: 5 }).expect(200, { count: 0, latestAt: 0 });
+        .query({ since: 0, waitMs: 5 }).expect(200, { count: 0, latestAt: 0, matches: 0, matchedAt: 0 });
     } finally {
       await host.wipe();
       fs.rmSync(dataDir, { recursive: true, force: true });

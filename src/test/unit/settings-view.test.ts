@@ -326,7 +326,7 @@ describe('settings view extraction', () => {
   });
 
   it('the app\'s Network section has the node switch, on by default, and saves it with the radios\' mode', () => {
-    (window as unknown as { IinPublicNearby?: unknown }).IinPublicNearby = { startLanDiscovery: () => undefined };
+    (window as unknown as { IinPublicNearby?: unknown }).IinPublicNearby = { nearbyReadiness: () => '' };
     try {
       document.body.innerHTML = '<div id="settings-content"></div>';
       renderSettingsView(makeUser(), viewDeps());
@@ -363,7 +363,7 @@ describe('settings view extraction', () => {
     renderSettingsView(makeUser(), viewDeps());
     expect(document.querySelector('#settings-section-nearby')).toBeNull();
 
-    (window as unknown as { IinPublicNearby?: unknown }).IinPublicNearby = { startLanDiscovery: () => undefined };
+    (window as unknown as { IinPublicNearby?: unknown }).IinPublicNearby = { nearbyReadiness: () => '' };
     try {
       document.body.innerHTML = '<div id="settings-content"></div>';
       renderSettingsView(makeUser(), viewDeps());
@@ -380,7 +380,6 @@ describe('settings view extraction', () => {
 
   it('shows unavailable and permission states per provider without disabling the others', () => {
     (window as unknown as { IinPublicNearby?: unknown }).IinPublicNearby = {
-      startLanDiscovery: () => undefined,
       nearbyReadiness: () => JSON.stringify({ permission: true, bluetoothPermission: false, wifiEnabled: true, bluetoothEnabled: true, wifiDirect: true, joinByCredential: true, ble: true }),
     };
     try {

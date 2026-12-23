@@ -57,7 +57,6 @@ import { DeclinedRetry } from '../../core/declined-retry';
 import { BlockSignalEffects } from '../../core/block-signal-effects';
 import { BATCH_MAX_ITEMS } from '../../core/device-graph/sync/batch-limits';
 import { loadConnectivitySettings, routePreferencesFromSettings, saveConnectivitySettings, takeLegacyPrivacyMigration, type ConnectivitySettings, backgroundTalkAgentEnabled } from '../ui/connectivity-settings';
-import { ConnectionManager, type NetworkInterface } from '../../shared/connection-manager';
 import { WebConversationService } from '../services/web-conversation-service';
 import { WebContentNodeService, type WebContentNode } from '../services/web-content-node-service';
 import { WebLedgerService } from '../services/web-ledger-service';
@@ -207,15 +206,18 @@ import { createPeerHostClient, libp2pMeshSessions, nodePeerCapabilities, peerHos
 import { WebMailboxClient } from '../services/web-mailbox-client';
 import { eraseDevice } from '../services/device-wipe';
 import { parseLinkFragmentPayload, clearLinkFragmentFromUrl } from '../services/identity-link-fragment';
-import { listP2PSessions, onP2PSessionCreated, onP2PVersionMismatch, setLocalLinkIceServer, setP2PContactIdentityResolver, type P2PVersionMismatchEvent } from '../services/p2p-webrtc-session';
+import { listP2PSessions, onP2PSessionCreated, onP2PVersionMismatch, setP2PContactIdentityResolver, type P2PVersionMismatchEvent } from '../services/p2p-webrtc-session';
 import { WifiDirectLinkService } from '../services/wifi-direct-link-service';
 import { AndroidWifiDirectNative, EmbeddedNodeLocalRelay, readAndroidWifiDirectBridge, resolveWifiDirectLinkFlag } from '../services/android-wifi-direct-native';
-import { NearbyOfflineService, readNearbyOfflineBridge, type NearbyReadinessGap, type NearbyStatus } from '../services/nearby-offline-service';
+import { readNearbyBridge } from '../services/nearby-bridge';
+import type { LocalSearchSettings, LocalSearchState, LocalSearchView, NearbyReadinessGap, NearbyStatus } from '../../shared/nearby-local-search';
+import type { QuietPlan } from '../../peer-host/protocol';
 import {
   ActiveExchangeRoomController,
   roomDeliveryMatchesActiveRoom,
   type ActiveExchangeRoom,
   type RoomProtocolCheckpoint,
+  DEFAULT_ROOM_NEIGHBOR_LIMIT,
 } from '../../shared/active-exchange-room';
 import { ProtocolManifestController } from '../../shared/protocol-manifest-controller';
 import {
@@ -481,10 +483,9 @@ export class IinPublicApp {
   private get graphLinks(): GraphLinksPort | null { return this.peerHost?.graph ?? null; }
   private readonly graphEventListeners = new Set<(event: GraphEvent) => void>();
   private wifiDirectLinkService: WifiDirectLinkService | null = null;
-  private nearbyOfflineService: NearbyOfflineService | null = null;
+  private localSearchView: LocalSearchView | null = null;
   /** The hub count revision the last stats poll saw (OPEN-86 E4). */
   private nearbyCountRevisionSeen: number | null = null;
-  private activeRoomRoster: { roomId: string; count: number; pubs: string[] } | null = null;
   private activeExchangeRoomController: ActiveExchangeRoomController | null = null;
   private protocolManifestController: ProtocolManifestController | null = null;
   private protocolActivationTimer: ReturnType<typeof setTimeout> | null = null;
@@ -768,21 +769,9 @@ export class IinPublicApp {
     return new Set(members.map((member) => member.userId)).size;
   }
 
-  /**
-   * The active room's other members drive the staged discovery policy: LAN NSD stays silent for a
-   * lone user, and roster pubs bind rotating radio ids to SEA identities.
-   */
   private observeNearbyRoomRoster(roomId: string, members: Array<{ userId: string; pub?: string; isTraveler?: boolean }>): void {
     if (roomId !== this.currentChatroomId) return;
     this.roomTravelerIds = new Set(members.filter((member) => member.isTraveler === true).map((member) => member.userId));
-    const others = members.filter((member) => !!member.userId && member.userId !== this.currentUser?.id);
-    const wasAlone = this.activeRoomRoster?.roomId !== roomId || this.activeRoomRoster.count === 0;
-    this.activeRoomRoster = {
-      roomId,
-      count: others.length,
-      pubs: others.map((member) => String(member.pub || '').trim()).filter(Boolean),
-    };
-    if (wasAlone && others.length > 0) this.nearbyOfflineService?.checkNow();
   }
 
   /**
@@ -790,7 +779,7 @@ export class IinPublicApp {
    * and Ethernet uplinks are unaffected; browsers (no native path data) always may.
    */
   private hubDiscoveryAllowedNow(): boolean {
-    const bridge = readNearbyOfflineBridge();
+    const bridge = readNearbyBridge();
     if (!bridge?.networkPathState) return true;
     let path: DiscoveryNetworkPath | null = null;
     try {
@@ -2308,8 +2297,7 @@ export class IinPublicApp {
   }
 
   /** My point and scope on my Nearby card, or null when I am in neither Nearby nor a Place. */
-  private nearbyPosition(): { point: PublicLocation; traveler: boolean; scope?: `place:${string}` } | null {
-    const roomId = this.currentChatroomId;
+  private nearbyPosition(roomId = this.currentChatroomId): { point: PublicLocation; traveler: boolean; scope?: `place:${string}` } | null {
     // In a Place my card is scoped to it and sits at its public pin, so every member is "at"
     // the Place and the order is the hash order alone (§3.7 "Places in v3").
     if (roomId && isPlaceRoomId(roomId)) {
@@ -3265,15 +3253,14 @@ export class IinPublicApp {
       void this.localNodeBridge.probe(base);
     }
     this.initWifiDirectLink(String(pair.pub));
-    this.initNearbyOffline(String(pair.pub));
+    this.showLocalSearch();
   }
 
   private async stopRoomExchangeRuntime(_room?: ActiveExchangeRoom): Promise<void> {
     this.presenceClient?.stopHeartbeat();
     this.presenceClient = null;
     this.peerMeshService?.leaveRoom();
-    this.nearbyOfflineService?.dispose();
-    this.nearbyOfflineService = null;
+    void this.peerHost?.syncSettings?.();
   }
 
   private async ensureProtocolManifestController(): Promise<ProtocolManifestController> {
@@ -3441,141 +3428,90 @@ export class IinPublicApp {
   }
 
   /**
-   * OPEN-36 offline mode: find other phones without the hub — NSD on a shared LAN (always), and
-   * Wi-Fi Direct service discovery while the hub is unreachable. Android shell only.
+   * Looking for people over Wi-Fi and Bluetooth runs in the node (`nearby-local-search.ts`), with or
+   * without this window. The window tells it the room and switches (`peerHostSettings`), shows its
+   * state, and passes on what it needs from the user.
    */
-  private initNearbyOffline(localPub: string): void {
-    if (this.nearbyOfflineService) return;
-    const connectivity = loadConnectivitySettings();
-    const bridge = readNearbyOfflineBridge();
-    const wifiDirectBridge = readAndroidWifiDirectBridge();
-    const port = Number(window.location.port);
-    if (!bridge || !wifiDirectBridge || !Number.isInteger(port) || port <= 0) return;
-    const activeScope = this.activeExchangeRoomController?.getScope();
-    if (!activeScope) return;
-    bridge.setNearbyExchangeMode?.(connectivity.nearbyMode, activeScope.roomId);
-    if (connectivity.nearbyMode === 'off') return;
-    const apiBase = this.getBackendApiBase();
-    const gapMessages: Record<NearbyReadinessGap, UiTranslationKey> = {
-      permission: 'nearbyOfflinePermissionDenied',
-      wifi: 'nearbyOfflineWifiOff',
-      location: 'nearbyOfflineLocationOff',
-      bluetooth: 'nearbyOfflineBluetoothOff',
+  private showLocalSearch(): void {
+    const bridge = readNearbyBridge();
+    const room = this.activeExchangeRoomController?.getActiveRoom();
+    if (!bridge || !room) return;
+    bridge.setNearbyExchangeMode?.(loadConnectivitySettings().nearbyMode, room.roomId);
+    void this.peerHost?.syncSettings?.();
+    if (this.localSearchView) return;
+    const read = async (): Promise<LocalSearchState | null> => {
+      if (!this.coreRequest) return null;
+      const state = await this.coreRequest({ name: 'peer.call', call: { method: 'localSearchState', args: [] } } as never) as LocalSearchState | null;
+      view.permissionDenied = state?.diagnostics.permissionDenied === true;
+      return state;
     };
-    const service = new NearbyOfflineService({
-      localPub,
-      getRoomScope: () => this.activeExchangeRoomController?.getScope() ?? null,
-      port,
-      bridge,
-      native: new AndroidWifiDirectNative(wifiDirectBridge),
-      localRelay: new EmbeddedNodeLocalRelay(apiBase),
-      addGunPeer: (url) => this.gunService.addPeer(url),
-      setLocalLinkIceServer,
-      hubReachable: async () => {
-        const res = await fetchWithTimeout(`${apiBase}/api/local-link/hub-status`, { cache: 'no-store' });
-        if (!res.ok || ((await res.json()) as { reachable?: unknown }).reachable !== true) return false;
-        let nativePath: { connected?: unknown; metered?: unknown; transports?: unknown } = {};
-        try {
-          nativePath = bridge.networkPathState ? JSON.parse(bridge.networkPathState()) as typeof nativePath : {};
-        } catch {
-          // Old native shells have no path metadata; preserve their reachable-hub behavior.
-          return true;
-        }
-        if (nativePath.connected === false) return false;
-        const transports = Array.isArray(nativePath.transports) ? nativePath.transports.map(String) : [];
-        // Cellular switch off: a cellular-only path never serves discovery; the radios take over.
-        if (!hubDiscoveryPathAllowed({ transports }, getNearbyProviderEnabled('cellular'))) return false;
-        const networkInterface: NetworkInterface = transports.includes('wifi')
-          ? 'wifi'
-          : transports.includes('ethernet')
-            ? 'ethernet'
-            : transports.includes('cellular')
-              ? 'cellular'
-              : 'unknown';
-        const settings = loadConnectivitySettings();
-        const routes = new ConnectionManager(
-          settings.meteredPermission,
-          undefined,
-          routePreferencesFromSettings(settings),
-        );
-        routes.register({
-          path: {
-            pathId: 'internet-hub',
-            transport: 'gun-websocket',
-            interface: networkInterface,
-            directness: 'relay',
-            metered: nativePath.metered === true,
-            latencyMs: 100,
-            bandwidthKbps: 1_000,
-            batteryClass: 'low',
-            stability: 80,
-            health: 'healthy',
-          },
-          send: async () => undefined,
-        });
-        // This is a policy read, not a mid-exchange prompt. If the saved policy disallows the
-        // active metered route, nearby Wi-Fi Direct remains eligible automatically.
-        return routes.select('background-sync').selected !== null;
-      },
-      requestPermission: () => new Promise<boolean>((resolve) => {
-        window.addEventListener('iinpublic-nearby-permission', (event) => {
-          resolve(!!(event as CustomEvent<{ granted?: boolean }>).detail?.granted);
-        }, { once: true });
-        bridge.requestOfflineNearbyPermission();
-      }),
-      wifiDirectAllowed: getNearbyWifiDirectEnabled(),
-      lanDiscovery: getNearbyProviderEnabled('lan') && new URLSearchParams(window.location.search).get('nearby_lan') !== '0',
-      getRoomPeers: () => {
-        const roster = this.activeRoomRoster;
-        const roomId = this.activeExchangeRoomController?.getScope()?.roomId;
-        return roster && roster.roomId === roomId ? { count: roster.count, pubs: roster.pubs } : null;
-      },
-      blePresence: getNearbyBluetoothEnabled() && new URLSearchParams(window.location.search).get('nearby_ble') !== '0',
-      // A missing permission was the user's answer to the one first-launch batch; Settings → App
-      // permissions shows it. Only radio/service switches that are off get a hint.
-      onReadinessGap: (gap) => gap === 'permission' ? undefined : this.uiManager.showNotification(uiText(getUiLanguagePreference(uiLanguageFromProfile(this.currentUser?.languages)), gapMessages[gap]), 'warning', {
-        retry: () => bridge.openNearbySettings(gap),
-      }),
-      onEvent: (event) => {
-        console.info('[nearby-offline]', JSON.stringify(event));
-        // In a group, or out of one: every path to the people nearby changed.
-        if (event.type === 'group' && (event.state === 'owner' || event.state === 'client' || event.state === 'idle')) this.peerMeshService?.networkChanged();
-      },
-    });
-    this.nearbyOfflineService = service;
-    (window as unknown as { __iinpublicNearbyOffline?: NearbyOfflineService }).__iinpublicNearbyOffline = service;
-    // A new nearby Gun peer: pull the room roster right away instead of waiting for the next 60 s
-    // membership heartbeat (and once more after Gun's handshake settles).
-    this.gunService.on('peer-added', () => {
-      const room = this.chatroomService.getCurrentChatroomId?.() || this.currentChatroomId;
-      if (!room) return;
-      this.chatroomService.pullMembersFromPeers(room);
-      this.chatroomService.announceMembershipNow();
-      setTimeout(() => {
-        this.chatroomService.pullMembersFromPeers(room);
-        this.chatroomService.announceMembershipNow();
-      }, 2_000);
-    });
-    // Settings switches (both on by default) apply immediately.
+    const view: LocalSearchView = {
+      permissionDenied: false,
+      getStatus: async () => (await read())?.status ?? null,
+      getDiagnostics: async () => (await read())?.diagnostics ?? null,
+    };
+    this.localSearchView = view;
+    (window as unknown as { __iinpublicNearbyOffline?: LocalSearchView }).__iinpublicNearbyOffline = view;
     window.addEventListener(NEARBY_SETTINGS_EVENT, () => {
-      service.updateSettings({
-        wifiDirect: getNearbyWifiDirectEnabled(),
-        bluetooth: getNearbyBluetoothEnabled() && new URLSearchParams(window.location.search).get('nearby_ble') !== '0',
-        lan: getNearbyProviderEnabled('lan') && new URLSearchParams(window.location.search).get('nearby_lan') !== '0',
-      });
+      void this.peerHost?.syncSettings?.();
       this.syncNativeBackgroundAgent();
     });
-    // Awareness: the Settings screen shows what nearby mode is doing right now.
     const statusTimer = setInterval(() => {
       const el = document.getElementById('settings-nearby-status');
-      // Only while the line is on screen: each status read calls into Android twice, and this ran
-      // every 2 s on every idle phone, Settings open or not (OPEN-124).
-      if (el && !isPageHidden() && el.isConnected && el.getClientRects().length > 0) {
-        el.textContent = this.nearbyStatusText(service.getStatus());
-      }
+      // Only while the line is on screen (OPEN-124).
+      if (!el || isPageHidden() || !el.isConnected || !el.getClientRects().length) return;
+      void view.getStatus().then((status) => { if (status) el.textContent = this.nearbyStatusText(status); }).catch(() => undefined);
     }, 2_000);
     (statusTimer as ReturnType<typeof setInterval> & { unref?: () => void }).unref?.();
-    void service.start().catch((error) => console.warn('[nearby-offline] start failed', error));
+  }
+
+  private searchSettings(): { localSearch?: LocalSearchSettings; quiet?: QuietPlan | undefined } {
+    const localSearch = this.localSearchSettings();
+    return { ...(localSearch ? { localSearch } : {}), quiet: this.quietPlan() };
+  }
+
+  /** What the node's Wi-Fi and Bluetooth search needs from Settings (Android only). */
+  private localSearchSettings(): LocalSearchSettings | null {
+    if (!readNearbyBridge()) return null;
+    const settings = loadConnectivitySettings();
+    const query = new URLSearchParams(window.location.search);
+    return {
+      room: isLocalOnlyRoomScope(this.currentChatroomId ?? '') ? null : this.activeExchangeRoomController?.getActiveRoom() ?? null,
+      lan: getNearbyProviderEnabled('lan') && query.get('nearby_lan') !== '0',
+      bluetooth: getNearbyBluetoothEnabled() && query.get('nearby_ble') !== '0',
+      wifiDirect: getNearbyWifiDirectEnabled(),
+      cellular: getNearbyProviderEnabled('cellular'),
+      meteredPermission: settings.meteredPermission,
+      routePreferences: routePreferencesFromSettings(settings),
+    };
+  }
+
+  /** Quiet places and hours for the node to follow while this window is closed (§3.5). */
+  private quietPlan(): QuietPlan | undefined {
+    const settings = loadQuietSettings();
+    if (!settings.quietNow && !settings.schedule.enabled && !settings.places.length) return undefined;
+    const hidden = this.quietState?.active === true && this.quietState.action === 'hide';
+    const roomId = hidden ? NEARBY_V3_ROOM_ID : this.currentChatroomId;
+    const room = this.activeExchangeRoomController?.getActiveRoom() ?? null;
+    const positionWhen = (state: QuietState) => {
+      const kept = { quiet: this.quietState, home: this.lastPublicHomeLocation };
+      this.quietState = state;
+      try { return this.nearbyPosition(roomId); } finally {
+        this.quietState = kept.quiet;
+        this.lastPublicHomeLocation = kept.home;
+      }
+    };
+    return {
+      settings,
+      residentFix: !usesSelfDefinedEncounterLocation() && this.locationConfirmed && this.currentLocation
+        ? { latitude: this.currentLocation.latitude, longitude: this.currentLocation.longitude } : null,
+      normal: positionWhen({ active: false }),
+      blurred: positionWhen({ active: true, action: 'blur', reason: 'schedule' }),
+      room: hidden || !room ? {
+        version: 1, roomId: NEARBY_V3_ROOM_ID, ...this.currentRoomProtocolCheckpoint(), enteredAt: '', transitionId: '',
+        neighborLimit: DEFAULT_ROOM_NEIGHBOR_LIMIT, exchangeState: 'active',
+      } : room,
+    };
   }
 
   /**
@@ -3648,6 +3584,24 @@ export class IinPublicApp {
         linkOpened: (userId) => this.graphWaiting.opened(userId),
         broadcastOffered: (event) => presentNodeBroadcast(event, this.currentChatroomId, (id, peer) => this.noteNearbyDelivery(id, peer), (peers) => this.uiManager.showExchangeActivity('outgoing', peers)),
         manifestCompatibility: () => { void this.syncActiveRoomProtocolCheckpoint(); },
+        // Another phone's node linked with ours: ask it for the room's members now, and once more
+        // after the handshake settles, instead of at the next 60 s membership heartbeat.
+        localPeer: () => {
+          const room = this.chatroomService.getCurrentChatroomId?.() || this.currentChatroomId;
+          if (!room) return;
+          const pull = () => { this.chatroomService.pullMembersFromPeers(room); this.chatroomService.announceMembershipNow(); };
+          pull();
+          setTimeout(pull, 2_000);
+        },
+        // A missing permission was the user's answer to the one first-launch batch; Settings → App
+        // permissions shows it. Only radio/service switches that are off get a hint.
+        localSearchGap: (gap) => {
+          if (gap === 'permission') return;
+          const texts: Record<Exclude<NearbyReadinessGap, 'permission'>, UiTranslationKey> = {
+            wifi: 'nearbyOfflineWifiOff', location: 'nearbyOfflineLocationOff', bluetooth: 'nearbyOfflineBluetoothOff',
+          };
+          this.uiManager.showNotification(this.uiText(texts[gap]), 'warning', { retry: () => readNearbyBridge()?.openNearbySettings(gap) });
+        },
         pings: () => this.meshPingDiagnostics,
         nearbyCounts: (nearby, online, roomId) => { this.uiManager.setNearbyCount(nearby, roomId); this.uiManager.setNearbyOnline(online); },
         nearbyRoster: (members, entryUserIds) => this.applyNearbyRoster(members, entryUserIds),
@@ -3661,6 +3615,7 @@ export class IinPublicApp {
         apiBase: () => this.getBackendApiBase(), gunService: this.gunService, ensureLibp2pNode: () => this.ensureContentLibp2pInitialized(),
       }) } : {}),
     }, () => ({ countIdentity: this.nearbyCountIdentity, position: this.nearbyPosition(), unattended: unattendedPolicy(this.uiManager.getChatbotEnabled(), this.currentUser, this.roomTravelerIds), pinnedIdentities: pinnedIdentitiesOf(this.currentUser), background: loadConnectivitySettings().backgroundNode, windowHidden: windowHidden(), networks: { cellular: getNearbyProviderEnabled('cellular'), wifi: getNearbyProviderEnabled('lan') },
+      ...this.searchSettings(),
       ...(this.nodeOwnsBroadcastOn ? { broadcastBlockedUserIds: this.currentUser?.blockedUserIds ?? [] } : {}),
       pinnedAttestorKeys: nearbyV3AttestorKeysFromManifest(BUNDLED_PROTOCOL_MANIFEST_HISTORY.at(-1)?.body.extensions ? { extensions: BUNDLED_PROTOCOL_MANIFEST_HISTORY.at(-1)!.body.extensions! } : null) }));
     if (this.protocolManifestController) this.peerHost.setProtocolManifestController(this.protocolManifestController);
@@ -7786,16 +7741,10 @@ export class IinPublicApp {
         const mesh = this.ensurePeerMeshService();
         mesh?.updateForwardingSettings(settings.forwarding);
         if (mesh) this.uiManager.updateConnectivityDiagnostics(mesh.getForwardingDiagnostics());
-        const bridge = readNearbyOfflineBridge();
+        const bridge = readNearbyBridge();
         const scope = this.activeExchangeRoomController?.getScope();
         if (bridge && scope) bridge.setNearbyExchangeMode?.(settings.nearbyMode, scope.roomId);
-        if (settings.nearbyMode === 'off') {
-          this.nearbyOfflineService?.dispose();
-          this.nearbyOfflineService = null;
-        } else if (!this.nearbyOfflineService) {
-          const pub = this.gunService.getStoredPair()?.pub;
-          if (pub) this.initNearbyOffline(String(pub));
-        }
+        await this.peerHost?.syncSettings?.();
         await this.applyNearbyPrivacyMode(settings);
         this.whereaboutsTracking.sync();
         this.syncNativeBackgroundAgent();
@@ -8033,9 +7982,6 @@ export class IinPublicApp {
     new AppLifecycleRuntime({
       session: () => this.currentUser ? { userId: this.currentUser.id, ...(this.currentChatroomId ? { roomId: this.currentChatroomId } : {}) } : null,
       setStatus: (id, status) => this.userService.setUserStatus(id, status),
-      nearbyActive: () => Boolean(this.nearbyOfflineService),
-      startNearby: () => { const pub = this.gunService.getStoredPair()?.pub; if (pub) this.initNearbyOffline(String(pub)); },
-      stopNearby: () => { this.nearbyOfflineService?.dispose(); this.nearbyOfflineService = null; },
       resumeRoomConnections: () => this.peerMeshService?.resumeRoomConnections(),
       announceMembership: () => this.chatroomService.announceMembershipNow(),
       pullMembers: (roomId) => this.chatroomService.pullMembersFromPeers(roomId),

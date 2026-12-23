@@ -15,40 +15,13 @@ import {
   type WifiDirectGroupCredentials,
   type WifiDirectLinkMessage,
   type WifiDirectPeerInfo,
+  type WifiDirectNative,
+  type WifiDirectNativeCapabilities,
+  type WifiDirectNativeState,
   type WifiDirectPlan,
 } from '../../shared/wifi-direct-link';
 
-/** Native group state as reported by `WifiDirectGroupController.kt`. */
-export type WifiDirectNativeState = {
-  state: 'idle' | 'forming' | 'joining' | 'owner' | 'client' | 'failed';
-  networkName?: string;
-  /** Present only on the owner — the client never re-reads it. */
-  passphrase?: string;
-  ownerDeviceAddress?: string;
-  frequencyMhz?: number;
-  ownerIp?: string;
-  localIp?: string;
-  clientCount?: number;
-  reason?: string;
-};
-
-export type WifiDirectNativeCapabilities = {
-  wifiDirect: boolean;
-  /** Android 10+: `WifiP2pConfig.Builder` join without the pairing prompt. */
-  joinByCredential: boolean;
-  hostScore: number;
-};
-
-/** Native boundary (Android bridge in production, fakes in unit tests). */
-export interface WifiDirectNative {
-  capabilities(): WifiDirectNativeCapabilities;
-  requestPermission(): Promise<boolean>;
-  createGroup(credentials: WifiDirectGroupCredentials): void;
-  joinGroup(credentials: WifiDirectGroupCredentials): void;
-  leaveGroup(): void;
-  getState(): WifiDirectNativeState;
-  onState(listener: (state: WifiDirectNativeState) => void): () => void;
-}
+export type { WifiDirectNative, WifiDirectNativeCapabilities, WifiDirectNativeState };
 
 /** The subset of `P2PConversationSession` the link service drives. */
 export interface LinkableSession {

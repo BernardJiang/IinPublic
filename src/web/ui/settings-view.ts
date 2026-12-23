@@ -837,21 +837,20 @@ function renderNearbyProviderRow(
 
 function nearbyProviderEnvironment(): DiscoveryProviderEnvironment {
   const win = window as unknown as {
-    IinPublicNearby?: { startLanDiscovery?: unknown; nearbyReadiness?: () => string };
-    __iinpublicNearbyOffline?: { getDiagnostics?: () => Record<string, unknown> };
+    IinPublicNearby?: { nearbyReadiness?: () => string };
+    __iinpublicNearbyOffline?: { permissionDenied?: boolean };
   };
   let readiness: DiscoveryReadiness | null = null;
   try {
     readiness = win.IinPublicNearby?.nearbyReadiness ? JSON.parse(win.IinPublicNearby.nearbyReadiness()) as DiscoveryReadiness : null;
   } catch { readiness = null; }
-  let permissionDenied = false;
-  try { permissionDenied = win.__iinpublicNearbyOffline?.getDiagnostics?.().permissionDenied === true; } catch { /* service not started */ }
+  const permissionDenied = win.__iinpublicNearbyOffline?.permissionDenied === true;
   return { nativeBridge: hasNearbyBridge(), readiness, permissionDenied };
 }
 
 /** The nearby switches only mean something inside the Android app (offline discovery bridge). */
 function hasNearbyBridge(): boolean {
   if (typeof window === 'undefined') return false;
-  const bridge = (window as unknown as { IinPublicNearby?: { startLanDiscovery?: unknown } }).IinPublicNearby;
-  return typeof bridge?.startLanDiscovery === 'function';
+  const bridge = (window as unknown as { IinPublicNearby?: { nearbyReadiness?: unknown } }).IinPublicNearby;
+  return typeof bridge?.nearbyReadiness === 'function';
 }

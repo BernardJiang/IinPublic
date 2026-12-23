@@ -1,7 +1,8 @@
 import { deriveOfflineGroupCredentials, encodeBlePresence, encodeNearbyTxt, rotatingNearbyId } from '../../shared/nearby-offline';
 import { activeRoomScope, BASELINE_ROOM_PROTOCOL_CHECKPOINT } from '../../shared/active-exchange-room';
-import { NearbyOfflineService, type NearbyOfflineBridge, type NearbyReadinessGap } from '../../web/services/nearby-offline-service';
-import type { WifiDirectNative, WifiDirectNativeState } from '../../web/services/wifi-direct-link-service';
+import { NearbyOfflineService, type NearbyOfflineBridge } from '../../node-app/nearby-offline-service';
+import type { NearbyReadinessGap } from '../../shared/nearby-local-search';
+import type { WifiDirectNative, WifiDirectNativeState } from '../../shared/wifi-direct-link';
 import type { WifiDirectGroupCredentials } from '../../shared/wifi-direct-link';
 
 class FakeNative implements WifiDirectNative {
@@ -35,10 +36,8 @@ function fakeBridge(readiness: Readiness = { permission: true, wifiEnabled: true
     startWifiDirectServiceDiscovery: () => { calls.push('wd-start'); },
     stopWifiDirectServiceDiscovery: () => { calls.push('wd-stop'); },
     nearbyReadiness: () => JSON.stringify(readiness),
-    openNearbySettings: (kind) => { calls.push(`open:${kind}`); },
     startBlePresence: (payload, scan) => { calls.push(`ble:${payload}${scan ? '' : ':no-scan'}`); },
     stopBlePresence: () => { calls.push('ble-stop'); },
-    requestOfflineNearbyPermission: () => { calls.push('permission'); },
   };
   return { bridge, calls, advertised };
 }
