@@ -639,7 +639,7 @@ export class TalkValidator {
     // Ensure "Ignore" option is always available
     const hasIgnore = question.answers.some(a => a.isIgnore);
     if (!hasIgnore) {
-      throw new ValidationError(`Question must have an "Ignore" option: ${question.id}`);
+      throw new ValidationError(`Set one answer to "Ignore" for this question: "${question.text}"`);
     }
 
     this.validateTagKindFields(question);

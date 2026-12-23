@@ -90,6 +90,13 @@ test.describe('Peer actions in AppBar', () => {
     // No GET /blocks enumeration endpoint (block-pairs storage is deliberately non-enumerable,
     // see src/shared/block-pair.ts) — poll the specific-pair block-status check instead.
     await blockBtn.click();
+    // Cancel blocks no one and keeps the person page open.
+    await tom.click('[data-testid="block-cancel"]');
+    await expect(tom.locator('#peer-detail-overlay')).toBeVisible();
+    await tom.click('#peer-overflow-btn');
+    await expect(blockBtn).toContainText('Block User');
+    await blockBtn.click();
+    await tom.click('[data-testid="block-notify-skip"]');
     await expect(tom.locator('#peer-detail-overlay')).toBeHidden({ timeout: 10_000 });
     await expect
       .poll(

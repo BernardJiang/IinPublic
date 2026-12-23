@@ -125,8 +125,7 @@ test.describe('GUI responsiveness: two users, hub stalled for one', () => {
     await openPersonPage();
     await tom.locator('#peer-overflow-btn').click();
     await expectClickResponds(tom, tom.locator('#peer-block-user-btn'), 'Block');
-    const skip = tom.locator('[data-testid="block-notify-skip"]');
-    if (await skip.isVisible().catch(() => false)) await skip.click();
+    await tom.locator('[data-testid="block-notify-skip"]').click();
     await expect(tom.locator('#peer-detail-overlay')).toBeHidden({ timeout: 1_000 });
     const blockedNow = () => tom.evaluate((peer) =>
       ((window as any).__iinpublic_app.getApp().currentUser?.blockedUserIds || []).includes(peer), pair.userIdB);

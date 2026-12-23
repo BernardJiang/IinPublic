@@ -104,7 +104,7 @@ export function showPreferencesDialog(options: PreferencesDialogOptions): { refr
                           ? `<select
                         class="answer-select"
                         data-pref-key="${key}"
-                        style="width: 100%; padding: 10px; border: 2px solid var(--border); border-radius: 8px; font-size: 1em; background: white; cursor: pointer;"
+                        style="width: 100%; padding: 10px; border: 2px solid var(--border); border-radius: 8px; font-size: 1em; background: var(--surface); cursor: pointer;"
                       >
                         ${pref.allAnswers
                           .map(
@@ -133,7 +133,7 @@ export function showPreferencesDialog(options: PreferencesDialogOptions): { refr
                           ${text('preferencesModeHelp', 'Auto uses the single scope selected in Settings. Manual asks you each time.')}
                         </div>
                       </div>
-                      <select class="mode-select" data-pref-key="${key}" style="max-width: 220px; padding: 9px; border: 2px solid var(--border); border-radius: 8px; background: white;">
+                      <select class="mode-select" data-pref-key="${key}" style="max-width: 220px; padding: 9px; border: 2px solid var(--border); border-radius: 8px; background: var(--surface);">
                         ${availableModes
                           .map((choice) => `<option value="${choice}" ${choice === mode ? 'selected' : ''}>${modeLabel(choice)}</option>`)
                           .join('')}

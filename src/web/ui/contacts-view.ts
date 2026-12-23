@@ -11,7 +11,7 @@ import {
 } from '../services/local-peer-derivation';
 import { renderListProgressively } from './render-list-progressively';
 import { getPinnedIds, pinnedFirst } from './list-pins';
-import { showBlockNotifyModal, type BlockNotifyResult } from './block-notify-modal';
+import { showBlockConfirmModal, type BlockNotifyResult } from './block-notify-modal';
 import { contactsRowSelection } from './contacts-row-selection';
 import { clearContactsFocus, getContactsFocus, syncFocusChip, syncTopicOptions } from './graph-focus';
 import { sharedTagCounter, sharedTagsChipHtml, similarityCounter } from './tag-graph-view';
@@ -164,7 +164,7 @@ async function openSupportControlsDialog(deps: ContactsViewDeps): Promise<void> 
   modal.id = 'contact-relationship-modal';
   modal.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.45);display:flex;align-items:center;justify-content:center;z-index:6000;padding:20px;';
   modal.innerHTML = `
-    <div style="width:min(520px, 96vw); background:white; border-radius:16px; box-shadow:0 20px 60px rgba(15,23,42,0.2);">
+    <div style="width:min(520px, 96vw); background:var(--surface); border-radius:16px; box-shadow:0 20px 60px rgba(15,23,42,0.2);">
       <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 18px; border-bottom:1px solid var(--border);">
         <div>
           <div style="font-weight:700; font-size:1.05em;">${deps.text('contactSupportControls')}</div>
@@ -248,7 +248,7 @@ function renderPublicProfileSummary(deps: ContactsViewDeps, publicUser: any): st
                   .slice(0, 3)
                   .map(
                     (qa: any) => `
-                      <div style="padding:8px 10px; border-radius:10px; background:white; border:1px solid var(--border);">
+                      <div style="padding:8px 10px; border-radius:10px; background:var(--surface); border:1px solid var(--border);">
                         <div style="font-size:0.75em; color:var(--text-tertiary);">${deps.escapeHtml(String(qa.question))}</div>
                         <div style="font-size:0.9em; font-weight:600; color:var(--text-primary); margin-top:2px;">${deps.escapeHtml(String(qa.answer))}</div>
                       </div>
@@ -302,7 +302,7 @@ function renderContactContextSummary(
         ${deps.text('relationship')}: ${deps.escapeHtml(formatRelationshipLabel(known, deps))}
       </div>
       ${known?.notes ? `<div class="contact-context-notes" style="font-size:0.88em;color:var(--text-primary);">${deps.text('contactNotes')}: ${deps.escapeHtml(known.notes)}</div>` : ''}
-      <div class="contact-context-credit" style="padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:white;">
+      <div class="contact-context-credit" style="padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);">
         <div style="font-size:0.8em;color:var(--text-tertiary);">${deps.text('contactPublicCredit')}</div>
         ${relationshipModalCreditInnerHtml(deps, publicUser, blockedBy)}
       </div>
@@ -428,7 +428,7 @@ export async function openRelationshipDialog(
   modal.id = 'contact-relationship-modal';
   modal.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.45);display:flex;align-items:center;justify-content:center;z-index:6000;padding:20px;';
   modal.innerHTML = `
-    <div style="width:min(640px, 96vw); max-height:90vh; overflow:auto; background:white; border-radius:16px; box-shadow:0 20px 60px rgba(15,23,42,0.2);">
+    <div style="width:min(640px, 96vw); max-height:90vh; overflow:auto; background:var(--surface); border-radius:16px; box-shadow:0 20px 60px rgba(15,23,42,0.2);">
       <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 18px; border-bottom:1px solid var(--border);">
         <div>
           <div style="font-weight:700; font-size:1.05em;">${deps.text('contactRelationshipCredit')}</div>
@@ -483,13 +483,11 @@ export async function openRelationshipDialog(
           </div>
         </div>
       </div>
-      <div style="display:flex; justify-content:space-between; gap:10px; padding:16px 18px; border-top:1px solid var(--border);">
+      <div class="relationship-actions">
         <button type="button" class="btn" id="contact-age-vouch-btn" title="${deps.text('contactVouchAdult')}" style="${blockedByMe ? 'display:none;' : ''}">${deps.text('contactVouchAdult')}</button>
         <button type="button" class="btn" id="contact-block-toggle-btn">${deps.text(blockedByMe ? 'contactUnblockUser' : 'contactBlockUser')}</button>
-        <div style="display:flex; gap:10px;">
-          <button type="button" class="btn" id="contact-relationship-close-btn">${deps.text('contactClose')}</button>
-          <button type="button" class="btn primary-btn" id="contact-relationship-save-btn">${deps.text('contactSave')}</button>
-        </div>
+        <button type="button" class="btn" id="contact-relationship-close-btn">${deps.text('contactClose')}</button>
+        <button type="button" class="btn primary-btn" id="contact-relationship-save-btn">${deps.text('contactSave')}</button>
       </div>
     </div>
   `;
@@ -504,7 +502,9 @@ export async function openRelationshipDialog(
   (document.getElementById('contact-block-toggle-btn') as HTMLButtonElement | null)?.addEventListener('click', async () => {
     const nextBlocked = !deps.isBlockedByMe(userId); // opt-in notify only on block, see block-notify-modal.ts
     close();
-    await deps.setBlocked(userId, nextBlocked, (nextBlocked ? await showBlockNotifyModal(deps) : null) ?? undefined);
+    const decision = nextBlocked ? await showBlockConfirmModal(deps) : {};
+    if (!decision) return;
+    await deps.setBlocked(userId, nextBlocked, decision.notify);
     document.getElementById('broadcast-preamble-modal')?.remove();
   });
   (document.getElementById('contact-relationship-save-btn') as HTMLButtonElement | null)?.addEventListener('click', async () => {

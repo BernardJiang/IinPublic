@@ -20,4 +20,20 @@ describe('app shell translations', () => {
     expect(document.getElementById('talks-count-in')).not.toBeNull();
     container.remove();
   });
+
+  it('re-labels the menu and the Talks filters when the language changes after start', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    renderAppShell(container, { text: (key: UiTranslationKey) => uiText('en', key), languageOptions: [] });
+    const text = (key: UiTranslationKey) => uiText('zh', key);
+    applyAppShellTranslations(document, { text, languageOptions: [], languageLabel: (_code, fallback) => fallback });
+
+    const english = Array.from(document.querySelectorAll<HTMLElement>('#app-bar-actions .app-bar-action-btn'))
+      .filter((button) => /[A-Za-z]{3,}/.test(button.querySelector('.app-bar-btn-label')?.textContent || ''));
+    expect(english.map((button) => button.id)).toEqual([]);
+    const options = Array.from(document.querySelectorAll('.talks-action-bar option')).map((option) => option.textContent || '');
+    expect(options.filter((option) => /[A-Za-z]{3,}/.test(option))).toEqual([]);
+    expect((document.getElementById('talks-filter-query') as HTMLInputElement).placeholder).toBe('搜索话题');
+    container.remove();
+  });
 });

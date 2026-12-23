@@ -11,7 +11,7 @@ import { matchScore } from '../../shared/talk-engine';
 import { talkOwedToPeer } from '../services/exchange-state';
 import { onExchangesChanged } from '../services/exchange-view';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
-import { showBlockNotifyModal, type BlockNotifyResult } from './block-notify-modal';
+import { showBlockConfirmModal, type BlockNotifyResult } from './block-notify-modal';
 import { meetsBlockSignalThreshold, type ReceivedBlockSignals } from '../../shared/block-signal';
 import { publicProfileFromFoundation } from './public-profile-foundation';
 
@@ -34,7 +34,7 @@ export type UserDetailViewDeps = {
   registerTalkForPeer: (talkId: string, talkData: any, peerId: string, peerName: string) => Promise<void>;
   isBlockedByMe: (userId: string) => boolean;
   setBlocked: (userId: string, blocked: boolean, notify?: BlockNotifyResult) => Promise<void>;
-  /** For the opt-in friend-circle block-notify modal (showBlockNotifyModal, contacts-view.ts). */
+  /** For the opt-in friend-circle block-notify modal (showBlockConfirmModal, contacts-view.ts). */
   getKnownPeople: () => KnownPerson[];
   /** This viewer's own received friend-circle block signals (src/shared/block-signal.ts) —
    *  purely local, never a network call. Used to show the contact-scoped threshold warning,
@@ -346,17 +346,16 @@ export function openPeerDetailView(
         await deps.setSupportNotificationsMuted(!supportMuted);
       } else {
         const nextBlocked = !deps.isBlockedByMe(peerId);
-        // Same opt-in friend-circle notification as the Contacts relationship modal
-        // (showBlockNotifyModal, contacts-view.ts) — only offered on the block direction.
-        const notify = nextBlocked
-          ? await showBlockNotifyModal({
+        const decision = nextBlocked
+          ? await showBlockConfirmModal({
               getKnownPeople: deps.getKnownPeople,
               isBlockedByMe: deps.isBlockedByMe,
               escapeHtml,
               text: deps.text,
             })
-          : null;
-        await deps.setBlocked(peerId, nextBlocked, notify ?? undefined);
+          : {};
+        if (!decision) return;
+        await deps.setBlocked(peerId, nextBlocked, decision.notify);
       }
       closePeerDetailView();
     });
@@ -601,8 +600,8 @@ function renderProfileHtml(publicUser: any, deps: UserDetailViewDeps, peerId: st
         <div class="user-avatar" style="width:56px; height:56px; font-size:1.5em; flex-shrink:0;">${avatarInnerHtml(headshot, '?', escapeHtml)}</div>
         <div style="min-width:0; flex:1;">
           <div style="font-weight:700; color:var(--text-primary);">${deps.text('publicProfile')}</div>
-          <div class="peer-compatibility" aria-label="Compatibility ${compatibility}%">
-            <div class="peer-compatibility-label"><span>Compatibility</span><strong>${compatibility}%</strong></div>
+          <div class="peer-compatibility" aria-label="${escapeHtml(deps.text('peerCompatibility'))} ${compatibility}%">
+            <div class="peer-compatibility-label"><span>${escapeHtml(deps.text('peerCompatibility'))}</span><strong>${compatibility}%</strong></div>
             <div class="peer-compatibility-track"><span style="width:${compatibility}%"></span></div>
           </div>
           <div class="contact-profile-languages" style="font-size:0.85em; color:var(--text-secondary); margin-top:4px;">${deps.text('languagesLabel')}: ${escapeHtml(languageLabels.length > 0 ? languageLabels.join(', ') : deps.text('notListed'))}</div>

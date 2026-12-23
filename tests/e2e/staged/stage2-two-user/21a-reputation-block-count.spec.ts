@@ -99,6 +99,7 @@ test.describe('Reputation system — block count propagation', () => {
     await expect(pageTom.locator('#contact-relationship-modal')).toBeVisible({ timeout: 10000 });
 
     await pageTom.click('#contact-block-toggle-btn');
+    await pageTom.click('[data-testid="block-notify-skip"]'); // confirm Block
     await expect(pageTom.locator('#contact-relationship-modal')).toHaveCount(0, { timeout: 10000 });
     await afterSync();
 

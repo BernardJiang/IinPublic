@@ -125,7 +125,7 @@ export function showEditProfileDialog(options: EditProfileDialogOptions): Promis
       ? currentProfile
           .map(
             (qa) => `
-              <div class="profile-qa-row" data-qa-id="${escapeHtml(qa.id)}" style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(154px,auto) auto; gap:8px; margin-bottom:8px; align-items:start;">
+              <div class="profile-qa-row" data-qa-id="${escapeHtml(qa.id)}">
                 <input type="text" class="form-input profile-question-input" value="${escapeHtml(qa.question)}" placeholder="${escapeHtml(text('profileDialogQuestion'))}">
                 <input type="text" class="form-input profile-answer-input" value="${escapeHtml(qa.answer)}" placeholder="${escapeHtml(text('profileDialogAnswer'))}">
                 <select class="form-input profile-visibility-select" title="${escapeHtml(text('profileDialogVisibilityTitle'))}">${visibilityOptionsHtml(normalizeProfileAttributeVisibility(qa.visibility))}</select>
@@ -135,7 +135,7 @@ export function showEditProfileDialog(options: EditProfileDialogOptions): Promis
           )
           .join('')
       : `
-        <div class="profile-qa-row" data-qa-id="" style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(154px,auto) auto; gap:8px; margin-bottom:8px; align-items:start;">
+        <div class="profile-qa-row" data-qa-id="">
           <input type="text" class="form-input profile-question-input" placeholder="${escapeHtml(text('profileDialogQuestion'))}">
           <input type="text" class="form-input profile-answer-input" placeholder="${escapeHtml(text('profileDialogAnswer'))}">
           <select class="form-input profile-visibility-select" title="${escapeHtml(text('profileDialogVisibilityTitle'))}">${visibilityOptionsHtml('public')}</select>
@@ -213,8 +213,6 @@ export function showEditProfileDialog(options: EditProfileDialogOptions): Promis
       const row = document.createElement('div');
       row.className = 'profile-qa-row';
       row.setAttribute('data-qa-id', '');
-      row.style.cssText =
-        'display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(154px,auto) auto; gap:8px; margin-bottom:8px; align-items:start;';
       row.innerHTML = `
         <input type="text" class="form-input profile-question-input" placeholder="${escapeHtml(text('profileDialogQuestion'))}">
         <input type="text" class="form-input profile-answer-input" placeholder="${escapeHtml(text('profileDialogAnswer'))}">

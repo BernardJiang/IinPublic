@@ -128,6 +128,7 @@ test.describe('Blocking system — unblock resumes talk delivery', () => {
     await pageTom.click('#contact-edit-relationship-btn');
     await expect(pageTom.locator('#contact-relationship-modal')).toBeVisible({ timeout: 10000 });
     await pageTom.click('#contact-block-toggle-btn'); // Block
+    await pageTom.click('[data-testid="block-notify-skip"]'); // confirm Block
     await expect(pageTom.locator('#contact-relationship-modal')).toHaveCount(0, { timeout: 10000 });
 
     // No GET /blocks enumeration endpoint (block-pairs storage is deliberately non-enumerable,

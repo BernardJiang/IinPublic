@@ -109,7 +109,7 @@ function renderQuietPlaces(t: T, quiet: QuietSettings): string {
       <div style="font-size:0.88em;font-weight:600;margin:12px 0 2px;">${t('quietPlacesTitle')}</div>
       ${rows || `<div style="${help}">${t('quietPlacesEmpty')}</div>`}
       ${quiet.places.length < MAX_QUIET_PLACES ? `<button type="button" class="btn" id="settings-quiet-add" data-testid="settings-quiet-add" style="margin-top:6px;">${t('quietPlaceAdd')}</button>` : ''}
-      <label style="display:flex;gap:10px;align-items:center;cursor:pointer;margin-top:12px;">
+      <label style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;cursor:pointer;margin-top:12px;">
         <input type="checkbox" id="settings-quiet-schedule" data-testid="settings-quiet-schedule" ${quiet.schedule.enabled ? 'checked' : ''}>
         <span>${t('quietSchedule')}</span>
         <input type="time" class="form-input" id="settings-quiet-start" value="${quiet.schedule.start}" style="width:auto;" aria-label="${escape(t('quietScheduleStart'))}">

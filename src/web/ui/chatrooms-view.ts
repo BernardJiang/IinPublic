@@ -289,7 +289,7 @@ export function renderChatroomList(deps: ChatroomsViewDeps): void {
       hasChildren: false as const,
     }));
   const currentCustom = deps.customChatrooms.find((room) => room.id === deps.currentChatroom);
-  const currentTitle = splitTitleIcon(resolveChatroomTitle(deps.currentChatroom, deps.customChatrooms));
+  const currentTitle = splitTitleIcon(resolveChatroomTitle(deps.currentChatroom, deps.customChatrooms, deps.text('chatroomNearbyName')));
   const currentNode: FlatChatroomNode | null = isPlaceRoomId(deps.currentChatroom)
     ? {
         id: deps.currentChatroom,
@@ -535,7 +535,7 @@ export function showChatroomDetail(deps: ChatroomsViewDeps, chatroomId: string):
   const custom = deps.customChatrooms.find((c) => c.id === chatroomId);
   const roomName = custom
     ? `${customRoomIcon(custom.type)} ${custom.name}`
-    : resolveChatroomTitle(chatroomId, deps.customChatrooms);
+    : resolveChatroomTitle(chatroomId, deps.customChatrooms, deps.text('chatroomNearbyName'));
 
   // Room name already appears in #status-bar-text (persistent) and #current-chatroom-title
   // (this view's own heading) — leave #header-title blank here too, same as showChatroomList().
@@ -851,9 +851,9 @@ function coarseCellTitle(chatroomId: string): string | null {
   return lane > 0 ? `${label} · Group ${lane + 1}` : label;
 }
 
-export function resolveChatroomTitle(chatroomId: string, customChatrooms: readonly CustomChatroomRow[]): string {
+export function resolveChatroomTitle(chatroomId: string, customChatrooms: readonly CustomChatroomRow[], nearbyName = 'Nearby'): string {
   if (chatroomId === CONTACTS_ONLY_SCOPE_ID) return '👥 Contacts only';
-  if (isNearbyRoomId(chatroomId)) return '📍 Nearby';
+  if (isNearbyRoomId(chatroomId)) return `📍 ${nearbyName}`;
   const tile = getL1TileInfo(chatroomId);
   if (tile) return `${tile.icon} ${tile.name}`;
   const deepTile = deepTileTitle(chatroomId);

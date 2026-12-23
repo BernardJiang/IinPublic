@@ -540,7 +540,7 @@ export class UIManager extends EventEmitter {
    * Title for status bar and headers: custom/business rooms, hierarchy, then formatted id.
    */
   resolveChatroomTitle(chatroomId: string): string {
-    return resolveChatroomTitle(chatroomId, this.customChatrooms);
+    return resolveChatroomTitle(chatroomId, this.customChatrooms, this.t('chatroomNearbyName'));
   }
 
   private getMyTalks(): Record<string, any> {

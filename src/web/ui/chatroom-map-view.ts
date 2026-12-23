@@ -995,10 +995,13 @@ function userDotElement(source: MapUserDots, group: UserDotGroup, onTap?: () => 
 
 function ensureUserDotLegend(state: MapState, source: MapUserDots): void {
   let legend = state.options.container.querySelector<HTMLElement>('.chatroom-map-user-legend');
+  const wording = Object.values(source.legendText).join('|');
+  if (legend && legend.dataset.wording !== wording) { legend.remove(); legend = null; }
   if (!legend) {
     legend = document.createElement('div');
     legend.className = 'chatroom-map-user-legend';
     legend.setAttribute('data-testid', 'map-user-legend');
+    legend.dataset.wording = wording;
     for (const [kind, text] of [['self', source.legendText.self], ['room', source.legendText.room], ['other', source.legendText.other]] as const) {
       const row = document.createElement('span');
       const swatch = document.createElement('span');

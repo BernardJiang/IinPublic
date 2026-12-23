@@ -1,0 +1,8 @@
+# 100-phone-width-layout
+
+covers: SPEC-13.2, SPEC-26.2
+
+Windows on a 360 px wide phone (GUI review 2026-12-23). A survey that cannot be saved shows the
+reason on screen and saves once it is followed; "Your location" in Settings does not run past the
+right edge; the question and answer boxes in Edit Profile are wide enough to type in; the Filters
+button can be read in dark mode.

@@ -473,6 +473,7 @@ button:focus:not(:focus-visible) {
   border-radius: var(--radius-sm);
   padding: 6px 12px;
   cursor: pointer;
+  color: var(--text-primary);
   font-size: 0.9em;
   align-items: center;
   gap: 4px;
@@ -2258,6 +2259,18 @@ button:focus:not(:focus-visible) {
 }
 
 /* Settings tab — drill-down menu */
+/* A fieldset or a select is as wide as its longest line unless told otherwise. */
+#settings-section-distance-home fieldset,
+#settings-section-distance-home .form-input { min-width: 0; max-width: 100%; }
+
+/* Edit Profile: question and answer side by side, who may see it and Remove below them. */
+.profile-qa-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-bottom: 14px; align-items: center; }
+.profile-qa-row > .profile-question-input,
+.profile-qa-row > .profile-answer-input { grid-column: 1 / -1; min-width: 0; }
+
+.relationship-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 16px 18px; border-top: 1px solid var(--border); }
+.relationship-actions > .btn { justify-content: center; }
+
 .settings-jump-menu {
   display: grid;
   gap: 14px;
@@ -5351,6 +5364,9 @@ body.iinpublic-debug .conversation-health-status {
   font-family: inherit;
   font-size: 0.95em;
   outline: none;
+  min-width: 0;
+  background: var(--surface);
+  color: var(--text-primary);
 }
 
 #conversation-message-input:focus {

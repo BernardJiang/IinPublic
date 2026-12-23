@@ -60,6 +60,13 @@ describe('talk editor compact layout', () => {
     expect(more.open).toBe(false);
   });
 
+  it('keeps the error box where every Talk type can show it, not in the Route-only part', () => {
+    openEditor();
+    const errors = document.getElementById('talk-validation-errors')!;
+    expect(errors.closest('#route-form-group')).toBeNull();
+    expect(errors.parentElement?.id).toBe('talk-validation-group');
+  });
+
   it('provides a top close control and keeps advanced values exposed while editing', () => {
     openEditor({
       id: 'talk-1',

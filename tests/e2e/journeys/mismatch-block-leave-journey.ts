@@ -195,8 +195,7 @@ export async function blockJourney(alice: TestActor, bob: TestActor, options: { 
   await expect(peerDetail).toBeVisible({ timeout: 10_000 });
   await bob.page.click('#peer-overflow-btn');
   await bob.page.locator('[data-testid="peer-block-user-btn"]').click();
-  const skip = bob.page.locator('[data-testid="block-notify-skip"]');
-  if (await skip.isVisible().catch(() => false)) await skip.click();
+  await bob.page.locator('[data-testid="block-notify-skip"]').click();
 
   // Bob's phone records the block.
   await expect.poll(async () => Boolean((await blockStatus(bob.page, bobId, aliceId)).blocked), {

@@ -563,6 +563,36 @@ export function applyAppShellTranslations(
     const element = root.querySelector<HTMLElement>(selector);
     if (element) element.textContent = text(key);
   }
+  // [button, label, longer description used as tooltip and for screen readers]
+  const appBarButtons: Array<[string, UiTranslationKey, UiTranslationKey]> = [
+    ['create-talk-btn', 'createTalkAction', 'createTalkAction'],
+    ['talks-tap-pass-btn', 'talksTagPass', 'talksTapModePass'],
+    ['talks-tap-like-btn', 'talksTagLike', 'talksTapModeLike'],
+    ['talks-tap-pin-btn', 'pinItem', 'talksTapModePin'],
+    ['contacts-pin-btn', 'pinItem', 'listActionPin'],
+    ['contacts-broadcast-group-btn', 'contactsBroadcastGroupBtn', 'contactsBroadcastGroupBtn'],
+    ['contacts-tag-directory-btn', 'tagDirectoryTitle', 'tagDirectoryTitle'],
+    ['view-preferences-btn', 'preferences', 'preferences'],
+    ['me-pin-btn', 'pinItem', 'listActionPin'],
+    ['me-pass-btn', 'talksTagPass', 'meActionPass'],
+    ['me-like-btn', 'talksTagLike', 'meActionLike'],
+    ['me-delete-answer-btn', 'meDeleteAnswer', 'meActionDeleteAnswer'],
+    ['me-talk-btn', 'meOpenTalk', 'meActionTalk'],
+    ['talks-statistics-btn', 'statsAction', 'statsAction'],
+    ['icon-legend-btn', 'iconLegendAction', 'iconLegendAction'],
+  ];
+  for (const [id, label, description] of appBarButtons) {
+    const btn = root.getElementById(id);
+    if (!btn) continue;
+    const element = btn.querySelector<HTMLElement>('.app-bar-btn-label');
+    if (element) element.textContent = text(label);
+    btn.title = text(description);
+    btn.setAttribute('aria-label', text(description));
+  }
+  const talksQuery = root.getElementById('talks-filter-query') as HTMLInputElement | null;
+  if (talksQuery) { talksQuery.placeholder = text('talksSearch'); talksQuery.setAttribute('aria-label', text('talksSearch')); }
+  const contactsTopic = root.getElementById('contacts-filter-topic') as HTMLInputElement | null;
+  if (contactsTopic) contactsTopic.placeholder = text('contactsFilterTopic');
   const chatroomMap = root.getElementById('chatroom-map');
   if (chatroomMap) chatroomMap.setAttribute('aria-label', text('chatroomMapAriaLabel'));
   // AppBar icon buttons: translated label doubles as the tooltip.
@@ -613,6 +643,13 @@ export function applyAppShellTranslations(
     ['#talks-out-sort-order option[value="match-rate"]', 'talksBestMatchRate'],
     ['#talks-out-sort-order option[value="weighted"]', 'talksWeightedPerformance'],
     ['#talks-out-sort-order option[value="title"]', 'talksTitle'],
+    ['#talks-filter-completion option[value="unanswered"]', 'talksCompletionUnanswered'],
+    ['#talks-filter-completion option[value="answered"]', 'talksCompletionAnswered'],
+    ['#talks-filter-completion option[value="ignored"]', 'talksCompletionIgnored'],
+    ['#talks-filter-completion option[value="all"]', 'talksCompletionAll'],
+    ['#talks-filter-outcome option[value="all"]', 'contactsOutcomeAll'],
+    ['#talks-filter-outcome option[value="match"]', 'contactsOutcomeMatched'],
+    ['#talks-filter-outcome option[value="mismatch"]', 'contactsOutcomeUnmatched'],
     ['#reply-filter-outcome option[value="all"]', 'repliesAllOutcomes'],
     ['#reply-filter-outcome option[value="match"]', 'repliesMatches'],
     ['#reply-filter-outcome option[value="mismatch"]', 'repliesMismatches'],
