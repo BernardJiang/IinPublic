@@ -232,7 +232,7 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
             <label class="form-label" id="questions-form-label">${text('editorQuestions', 'Questions & Branching')}</label>
             <p class="talk-editor-type-hint" id="talk-editor-type-hint" style="margin: 0 0 10px 0; font-size: 0.9em; color: var(--text-secondary);"></p>
             <div id="questions-container"></div>
-            <button type="button" id="add-question-btn" class="btn" style="margin-top: 10px; background: var(--accent); color: white;">${text('editorAddQuestion', '+ Add Question')}</button>
+            <button type="button" id="add-question-btn" class="btn" style="margin-top: 10px;">${text('editorAddQuestion', '+ Add Question')}</button>
           </div>
 
           <div class="form-group" id="route-form-group" style="display: none;">

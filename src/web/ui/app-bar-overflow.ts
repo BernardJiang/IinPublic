@@ -94,6 +94,12 @@ export function syncAppBarOverflow(): void {
   for (const btn of folded) panel.appendChild(btn);
   menu.style.display = folded.length > 0 ? 'flex' : 'none';
   if (folded.length === 0) panel.classList.remove('open');
+  // Second line: icon and number only when the words do not fit.
+  const links = document.getElementById('status-bar-links');
+  if (links) {
+    links.classList.remove('compact');
+    if (links.scrollWidth > links.clientWidth + 1) links.classList.add('compact');
+  }
 }
 
 export type AppBarChromeDeps = {

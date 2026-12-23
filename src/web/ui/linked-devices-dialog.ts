@@ -714,7 +714,7 @@ export function showLinkedDevicesDialog(
           <button type="button" class="btn" data-testid="link-device-copy" id="link-device-copy">${deps.text('copy', 'Copy')}</button>
           <button type="button" class="btn" data-testid="link-device-copy-link" id="link-device-copy-link">${deps.text('copyLink', 'Copy link')}</button>
           <button type="button" class="btn" data-testid="link-device-share" id="link-device-share">${deps.text('shareLinkCode', 'Share…')}</button>
-          <button type="button" class="btn primary-btn" data-testid="link-device-check-request" id="link-device-check-request">${deps.text('checkForLinkRequest', 'Check for request')}</button>
+          <button type="button" class="btn" data-testid="link-device-check-request" id="link-device-check-request">${deps.text('checkForLinkRequest', 'Check for request')}</button>
           <button type="button" class="btn primary-btn" id="link-device-done">${deps.text('done', 'Done')}</button>
         </div>
       </div>`;

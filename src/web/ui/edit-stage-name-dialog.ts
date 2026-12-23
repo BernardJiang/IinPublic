@@ -31,7 +31,7 @@ export function showEditStageNameDialog(options: EditStageNameDialogOptions): Pr
             <small style="color: #666; font-size: 0.85em;">${options.text('stageDialogLength')}</small>
           </div>
           <div class="modal-actions">
-            <button type="button" class="btn" id="cancel-edit-btn" style="background: var(--text-tertiary);">${options.text('stageDialogCancel')}</button>
+            <button type="button" class="btn" id="cancel-edit-btn">${options.text('stageDialogCancel')}</button>
             <button type="submit" class="btn" data-testid="save-stage-name-button">${options.text('stageDialogSave')}</button>
           </div>
         </form>

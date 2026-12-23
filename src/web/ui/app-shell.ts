@@ -296,13 +296,13 @@ export function renderAppShell(
           <div class="conversation-detail-overlay" id="conversation-detail-overlay" style="display: none;">
             <div class="conversation-detail-container">
               <div class="conversation-detail-header">
-                <button class="back-btn" id="back-from-conversation">‹ Back</button>
+                <button class="app-bar-back-btn" id="back-from-conversation" title="Back">‹</button>
                 <div class="conversation-detail-info" id="conversation-detail-info">
                   <div class="conversation-detail-name" id="conversation-user-name">User</div>
                   <div class="conversation-thread-scope" id="conversation-thread-scope" style="display:none;font-size:0.82em;color:var(--accent);font-weight:600;"></div>
                   <div class="conversation-deal-bar" id="conversation-deal-bar" style="display:none;align-items:center;gap:8px;font-size:0.85em;">
                     <span id="conversation-deal-status"></span>
-                    <button class="btn" id="conversation-confirm-deal-btn" type="button" style="display:none;padding:4px 10px;font-size:0.85em;">Confirm Deal</button>
+                    <button class="btn primary-btn" id="conversation-confirm-deal-btn" type="button" style="display:none;padding:4px 10px;font-size:0.85em;">Confirm Deal</button>
                   </div>
                   <div class="conversation-detail-status" id="conversation-status">Online</div>
                   <div class="conversation-transport-status" id="conversation-transport-status"></div>
@@ -316,7 +316,7 @@ export function renderAppShell(
               </div>
               <div class="conversation-media-gallery" id="conversation-media-gallery" style="display:none;">
                 <div class="conversation-media-gallery-header">
-                  <button class="back-btn" id="back-from-media">‹ Back</button>
+                  <button class="app-bar-back-btn" id="back-from-media" title="Back">‹</button>
                   <div class="conversation-media-title" id="conversation-media-title">Shared media</div>
                 </div>
                 <div class="conversation-media-tabs" role="tablist">
@@ -602,7 +602,7 @@ export function applyAppShellTranslations(
     if (btn && label && id !== 'return-home-btn') btn.title = label.textContent || '';
     if (btn && label && id.startsWith('chatroom-')) btn.setAttribute('aria-label', label.textContent || '');
   }
-  for (const id of ['back-to-chatrooms', 'back-to-contacts-list', 'back-to-settings-menu']) {
+  for (const id of ['back-to-chatrooms', 'back-to-contacts-list', 'back-to-settings-menu', 'back-from-conversation', 'back-from-media']) {
     const btn = root.getElementById(id);
     if (btn) btn.title = text('back');
   }

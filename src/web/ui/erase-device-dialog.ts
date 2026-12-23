@@ -54,7 +54,7 @@ export function showEraseDeviceDialog(deps: EraseDeviceDeps): void {
       <div class="modal-actions" style="flex-direction:column;gap:8px;margin-top:14px;">
         ${syncOffer}
         <button type="button" class="btn" id="erase-cancel-btn">${deps.text('cancel', 'Cancel')}</button>
-        <button type="button" class="btn" id="erase-device-btn" data-testid="erase-device-btn" disabled style="width:100%;background:var(--danger);color:#fff;opacity:0.5;">${deps.text('eraseConfirmBtn', 'Erase this device')}</button>
+        <button type="button" class="btn btn-danger" id="erase-device-btn" data-testid="erase-device-btn" disabled style="width:100%;">${deps.text('eraseConfirmBtn', 'Erase this device')}</button>
       </div>
     </div>`;
   document.body.appendChild(modal);
@@ -70,7 +70,6 @@ export function showEraseDeviceDialog(deps: EraseDeviceDeps): void {
   const refreshEraseEnabled = (): void => {
     const ok = input.value === CONFIRM_WORD && !syncing && !erasing;
     eraseBtn.disabled = !ok;
-    eraseBtn.style.opacity = ok ? '1' : '0.5';
   };
   input.addEventListener('input', refreshEraseEnabled);
 
@@ -135,7 +134,7 @@ export function showSyncProgressDialog(deps: EraseDeviceDeps): Promise<void> {
         <div id="erase-sync-error" data-testid="erase-sync-error" role="alert" style="color:var(--danger);font-size:0.82em;min-height:1em;margin-top:8px;"></div>
         <div class="modal-actions" style="flex-direction:column;gap:8px;">
           <button type="button" class="btn" id="erase-sync-cancel">${deps.text('cancel', 'Cancel')}</button>
-          <button type="button" class="btn primary-btn" id="erase-sync-done" data-testid="erase-sync-done" disabled style="opacity:0.5;">${deps.text('eraseSyncDone', 'Done')}</button>
+          <button type="button" class="btn primary-btn" id="erase-sync-done" data-testid="erase-sync-done" disabled>${deps.text('eraseSyncDone', 'Done')}</button>
         </div>
       </div>`;
     document.body.appendChild(modal);
@@ -151,7 +150,6 @@ export function showSyncProgressDialog(deps: EraseDeviceDeps): Promise<void> {
     const errorEl = modal.querySelector('#erase-sync-error') as HTMLElement;
     const finish = (): void => {
       doneBtn.disabled = false;
-      doneBtn.style.opacity = '1';
     };
 
     let cancelled = false;

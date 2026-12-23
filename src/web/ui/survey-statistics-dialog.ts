@@ -75,8 +75,8 @@ export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOption
         <p style="text-align:center;color:var(--text-tertiary);">${text('surveyLoading')}</p>
       </div>
       <div class="modal-actions">
-        ${isSurvey ? `<button type="button" class="btn" id="survey-stats-followup-btn" style="background:var(--accent);">${text('surveyCreateFollowUp')}</button>` : ''}
-        <button type="button" class="btn" id="survey-stats-close-btn" style="background:var(--text-tertiary);">${text('surveyClose')}</button>
+        ${isSurvey ? `<button type="button" class="btn" id="survey-stats-followup-btn">${text('surveyCreateFollowUp')}</button>` : ''}
+        <button type="button" class="btn" id="survey-stats-close-btn">${text('surveyClose')}</button>
       </div>
     </div>
   `;
@@ -176,9 +176,9 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
         </label>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" class="btn" id="survey-export-summary-btn" style="padding:6px 10px;background:var(--accent);">${text('surveyExportSummary')}</button>
-        <button type="button" class="btn" id="survey-export-day-btn" style="padding:6px 10px;background:var(--accent);">${text('surveyExportDay')}</button>
-        <button type="button" class="btn" id="survey-export-region-btn" style="padding:6px 10px;background:var(--accent);">${text('surveyExportRegion')}</button>
+        <button type="button" class="btn" id="survey-export-summary-btn" style="padding:6px 10px;">${text('surveyExportSummary')}</button>
+        <button type="button" class="btn" id="survey-export-day-btn" style="padding:6px 10px;">${text('surveyExportDay')}</button>
+        <button type="button" class="btn" id="survey-export-region-btn" style="padding:6px 10px;">${text('surveyExportRegion')}</button>
       </div>
     </div>`;
 

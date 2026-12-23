@@ -490,7 +490,7 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
               <button type="button" class="btn btn-secondary" id="review-edit-btn">
                 ${text('responseEditAnswers' as UiTranslationKey, 'Edit answers manually')}
               </button>
-              <button type="button" class="btn btn-primary" id="review-submit-btn">
+              <button type="button" class="btn primary-btn" id="review-submit-btn">
                 ${text('responseConfirmSubmit' as UiTranslationKey, 'Confirm & Submit')}
               </button>
             </div>
@@ -1103,7 +1103,7 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
           <div class="route-branch-preview-copy">${options.escapeHtml(previewText)}</div>
           <div class="route-branch-preview-actions">
             <button type="button" class="btn btn-secondary" data-testid="route-branch-change">${text('responseRouteChange', 'Change')}</button>
-            <button type="button" class="btn btn-primary" data-testid="route-branch-continue">${text('responseRouteContinue', 'Continue')}</button>
+            <button type="button" class="btn primary-btn" data-testid="route-branch-continue">${text('responseRouteContinue', 'Continue')}</button>
           </div>`;
         preview.querySelector('[data-testid="route-branch-change"]')?.addEventListener('click', () => {
           radio.checked = false;

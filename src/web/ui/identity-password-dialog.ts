@@ -308,7 +308,7 @@ export function showRemoveIdentityPasswordDialog(deps: RemoveIdentityPasswordDia
         <label style="display:flex;align-items:flex-start;gap:7px;font-size:0.84em;"><input type="checkbox" id="remove-identity-password-ack" data-testid="remove-identity-password-ack"> <span>${deps.text('removeIdentityPasswordAck', 'I understand that removing the password reduces protection on this device.')}</span></label>
         <label style="display:flex;align-items:center;gap:7px;font-size:0.84em;"><input type="checkbox" id="remove-identity-show-password"> ${deps.text('showPassword', 'Show password')}</label>
         <div id="remove-identity-password-error" data-testid="remove-identity-password-error" role="alert" aria-live="assertive" style="color:var(--danger);font-size:0.84em;min-height:1.2em;"></div>
-        <div class="modal-actions"><button type="button" class="btn" id="remove-identity-password-cancel">${deps.text('cancel', 'Cancel')}</button><button type="submit" class="btn" id="remove-identity-password-submit" data-testid="remove-identity-password-submit" style="color:var(--danger);" disabled>${deps.text('removePassword', 'Remove password')}</button></div>
+        <div class="modal-actions"><button type="button" class="btn" id="remove-identity-password-cancel">${deps.text('cancel', 'Cancel')}</button><button type="submit" class="btn btn-danger" id="remove-identity-password-submit" data-testid="remove-identity-password-submit" disabled>${deps.text('removePassword', 'Remove password')}</button></div>
       </form>
     </div>`;
   document.body.appendChild(overlay);

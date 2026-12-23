@@ -106,7 +106,7 @@ export function showStatisticsDialog(deps: LocalStatisticsDeps): void {
       <div class="modal-header"><h2 class="modal-title">📊 ${escapeHtml(deps.t('statsLocalDashboard'))}</h2></div>
       <div id="statistics-content" style="min-height:120px;"></div>
       <div class="modal-actions">
-        <button type="button" class="btn" id="statistics-close-btn" data-testid="statistics-close-btn" style="background:var(--text-tertiary);">${escapeHtml(deps.t('surveyClose'))}</button>
+        <button type="button" class="btn" id="statistics-close-btn" data-testid="statistics-close-btn">${escapeHtml(deps.t('surveyClose'))}</button>
       </div>
     </div>`;
   document.body.appendChild(modal);

@@ -17,6 +17,9 @@
   --accent-text: #8a4812;
   --bubble-sent: #fbeee0;
 
+  /* Text on a solid accent, success or danger color: white, dark on dark mode's light tones. */
+  --on-accent: #ffffff;
+
   /* Success (sage-forest) — matches, online, live status */
   --success: #4d7a52;
   --success-hover: #3f6543;
@@ -381,6 +384,13 @@ button:focus:not(:focus-visible) {
   flex-shrink: 0;
 }
 
+.app-bar-right {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  position: relative;
+}
+
 .app-bar-actions {
   display: flex;
   align-items: center;
@@ -403,6 +413,10 @@ button:focus:not(:focus-visible) {
 
 /* Icon-only inline; the label shows when the button lives in the ⋯ panel */
 .app-bar-actions .app-bar-btn-label {
+  display: none;
+}
+
+.header-status-links.compact .status-link-word {
   display: none;
 }
 
@@ -442,6 +456,11 @@ button:focus:not(:focus-visible) {
 .app-bar-overflow-panel .app-bar-action-btn {
   width: 100%;
   justify-content: flex-start;
+  text-align: left;
+  background: none;
+  border: none;
+  color: var(--text-primary);
+  cursor: pointer;
   padding: 10px 14px;
   font-size: 1em;
   border-radius: 0;
@@ -449,6 +468,7 @@ button:focus:not(:focus-visible) {
 
 .app-bar-overflow-panel .app-bar-btn-label {
   display: inline;
+  white-space: nowrap;
   font-size: 0.9em;
 }
 
@@ -675,6 +695,16 @@ button:focus:not(:focus-visible) {
   color: var(--text-secondary, #4b5563);
 }
 
+/* A phone's bar: smaller text and margins, so "20 nearby · 35 online · 12 matches" is not cut. */
+@media (max-width: 480px) {
+  .top-header { padding: 0 8px; gap: 4px; }
+  .header-status { font-size: 0.8em; }
+  .header-status-links .graph-link { font-size: 0.75rem; }
+  .header-user-info .user-avatar { width: 30px; height: 30px; }
+  /* Settings has no links line: its title goes above the headcount, not beside it. */
+  .header-status-line:has(#settings-status-text:not([hidden])) { flex-direction: column-reverse; gap: 1px; }
+}
+
 /* View Container */
 .view-container {
   flex: 1;
@@ -814,7 +844,7 @@ button:focus:not(:focus-visible) {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: white;
+  color: var(--on-accent);
   font-weight: bold;
 }
 
@@ -910,7 +940,7 @@ button:focus:not(:focus-visible) {
 
 .unread-badge {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   border-radius: 50%;
   width: 20px;
   height: 20px;
@@ -1907,7 +1937,7 @@ button:focus:not(:focus-visible) {
   margin-left: 8px;
   padding: 2px 8px;
   background: var(--success);
-  color: white;
+  color: var(--on-accent);
   border-radius: var(--radius-lg);
   font-size: 0.75em;
   font-weight: 600;
@@ -2360,7 +2390,7 @@ button:focus:not(:focus-visible) {
 .talks-nav-btn.active {
   background: var(--accent);
   border-color: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 .talks-nav-back {
@@ -3196,18 +3226,18 @@ button.talk-icon-btn:hover {
 
 .answer-chip.selected {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   border-color: var(--accent-hover);
 }
 
 .answer-chip.ignore {
   background: var(--danger);
-  color: white;
+  color: var(--on-accent);
 }
 
 .answer-chip.match {
   background: var(--success);
-  color: white;
+  color: var(--on-accent);
 }
 
 /* Message Input */
@@ -3240,7 +3270,7 @@ button.talk-icon-btn:hover {
 
 .send-button {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   border: none;
   border-radius: 50%;
   width: 40px;
@@ -3287,12 +3317,14 @@ button.talk-icon-btn:hover {
   font-weight: bold;
 }
 
-/* Buttons */
+/* Buttons. A window has one main button (.primary-btn, or the form's submit button), solid.
+   A button that destroys something is solid red (.btn-danger); one that only removes a line is
+   red text (.btn-danger-quiet). Every other button is outlined. */
 .btn {
-  background: var(--accent);
-  color: white;
-  border: none;
-  padding: 10px 20px;
+  background: var(--surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  padding: 9px 19px;
   border-radius: var(--radius-sm);
   cursor: pointer;
   font-family: var(--font-display);
@@ -3301,18 +3333,25 @@ button.talk-icon-btn:hover {
   transition: all 0.2s ease;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
 }
 
 .btn:hover {
-  background: var(--accent-hover);
+  background: var(--bg-subtle);
   transform: translateY(-1px);
 }
 
-.btn:disabled {
-  background: var(--border-strong);
-  cursor: not-allowed;
-  transform: none;
+.primary-btn,
+.btn[type="submit"] {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--on-accent);
+}
+
+.primary-btn:hover,
+.btn[type="submit"]:hover:not(:disabled) {
+  background: var(--accent-hover);
 }
 
 .btn-secondary {
@@ -3326,20 +3365,27 @@ button.talk-icon-btn:hover {
   color: var(--text-primary);
 }
 
-.btn-success {
-  background: var(--success);
-}
-
-.btn-success:hover {
-  background: var(--success-hover);
-}
-
-.btn-danger {
+.btn.btn-danger {
   background: var(--danger);
+  border-color: transparent;
+  color: var(--on-accent);
 }
 
-.btn-danger:hover {
+.btn.btn-danger:hover {
   background: var(--danger-hover);
+}
+
+.btn.btn-danger-quiet {
+  color: var(--danger);
+}
+
+.btn:disabled,
+.btn.btn-danger:disabled {
+  background: var(--bg-muted);
+  border-color: transparent;
+  color: var(--text-tertiary);
+  cursor: not-allowed;
+  transform: none;
 }
 
 /* Form Elements */
@@ -4066,6 +4112,10 @@ button.talk-icon-btn:hover {
 }
 
 .response-close-button {
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
   width: 32px;
   height: 32px;
   font-size: 22px;
@@ -4379,7 +4429,7 @@ button.talk-icon-btn:hover {
 
 .btn-send-talk {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   border: none;
   padding: 6px 12px;
   border-radius: var(--radius-sm);
@@ -4441,19 +4491,14 @@ button.talk-icon-btn:hover {
 
 /* Primary Button */
 .primary-btn {
-  background: var(--success);
-  color: white;
-  border: none;
-  padding: 12px 24px;
-  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  padding: 9px 19px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-display);
   font-size: 1em;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
   transition: all 0.2s;
-}
-
-.primary-btn:hover {
-  background: var(--success-hover);
 }
 
 .primary-btn:active {
@@ -4963,11 +5008,12 @@ body.iinpublic-debug .conversation-health-status {
 
 .message-own .message-content {
   background: var(--success);
-  color: white;
+  color: var(--on-accent);
   border-bottom-right-radius: 4px;
 }
 
 .message-other .message-content {
+  border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-primary);
   border-bottom-left-radius: 4px;
@@ -5312,13 +5358,15 @@ body.iinpublic-debug .conversation-health-status {
 
 .message-time {
   font-size: 0.75em;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--on-accent);
+  opacity: 0.8;
   margin-top: 4px;
   text-align: right;
 }
 
 .message-other .message-time {
-  color: var(--text-muted);
+  opacity: 1;
+  color: var(--text-tertiary);
 }
 
 .conversation-input-container {
@@ -5374,8 +5422,8 @@ body.iinpublic-debug .conversation-health-status {
 }
 
 .send-btn {
-  background: var(--success);
-  color: white;
+  background: var(--accent);
+  color: var(--on-accent);
   border: none;
   padding: 10px 20px;
   border-radius: var(--radius-xl);
@@ -5385,7 +5433,7 @@ body.iinpublic-debug .conversation-health-status {
 }
 
 .send-btn:hover {
-  background: var(--success-hover);
+  background: var(--accent-hover);
 }
 
 .send-btn:active {
@@ -5397,12 +5445,15 @@ body.iinpublic-debug .conversation-health-status {
   position: relative;
 }
 
+#dm-inbox-btn { position: relative; }
+#dm-inbox-btn .notification-badge { top: -3px; right: -4px; }
+
 .notification-badge {
   position: absolute;
   top: -8px;
   right: -8px;
   background: var(--danger);
-  color: white;
+  color: var(--on-accent);
   font-size: 0.7em;
   font-weight: bold;
   padding: 2px 6px;
@@ -5462,6 +5513,8 @@ body.iinpublic-debug .conversation-health-status {
 .peer-detail-info {
   flex: 1;
   min-width: 0;
+  flex-direction: column;
+  gap: 0;
 }
 
 .peer-detail-name {
@@ -5665,7 +5718,7 @@ body.iinpublic-debug .conversation-health-status {
 .peer-sort-btn.active,
 .peer-filter-tab.active {
   background: var(--accent-hover);
-  color: white;
+  color: var(--on-accent);
 }
 
 /* Talk editor — compact, scroll-safe composer.
@@ -5954,11 +6007,13 @@ body.iinpublic-debug .conversation-health-status {
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
+    --on-accent: #1e1a14;
     --chatbot-accent: #a58cf0;
     --chatbot-soft: #241d36;
   }
 }
 :root[data-theme="dark"] {
+  --on-accent: #1e1a14;
   --chatbot-accent: #a58cf0;
   --chatbot-soft: #241d36;
 }

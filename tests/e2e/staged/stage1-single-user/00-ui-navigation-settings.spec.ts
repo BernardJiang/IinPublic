@@ -127,7 +127,7 @@ test.describe('UI navigation and settings shell', () => {
     await afterNav();
     await expect(p.locator('#header-title')).toBeEmpty();
     await expect(p.locator('#settings-status-text')).toBeVisible();
-    await expect(p.locator('#settings-status-text')).toContainText('Feature and filter controls');
+    await expect(p.locator('#settings-status-text')).toHaveText('Settings');
     await expect(p.locator('#settings-view .status-bar')).toHaveCount(0);
     // Settings actions live in the AppBar now (redesign §1): 📍 refresh-location icon.
     await expect(p.locator('#top-header #settings-refresh-location-btn')).toBeVisible();
@@ -371,7 +371,7 @@ test.describe('UI navigation and settings shell', () => {
     });
     await expect(p.locator('.notification').filter({ hasText: 'TechSupport 支持频道已就绪。' })).toBeVisible();
     await expect(p.locator('#conversation-detail-overlay')).toBeVisible();
-    await expect(p.locator('#back-from-conversation')).toContainText('返回');
+    await expect(p.locator('#back-from-conversation')).toHaveAttribute('title', '返回');
     await expect(p.locator('#conversation-status')).toHaveText('在线');
     await expect(p.locator('#conversation-transport-status')).toContainText('传输方式: 兼容星型同步');
     await expect(p.locator('#conversation-fallback-status')).toContainText('当前未启用传输回退');

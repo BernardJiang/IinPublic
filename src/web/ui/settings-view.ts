@@ -726,7 +726,7 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
             id: 'settings-section-erase-device',
             title: deps.t('settingsEraseDevice'),
             subtitle: deps.t('settingsEraseDeviceHelp'),
-            action: `<button type="button" class="btn" id="settings-erase-device-btn" data-testid="settings-erase-device-btn" style="background:var(--danger);color:#fff;">${deps.t('settingsEraseDevice')}</button>`,
+            action: `<button type="button" class="btn btn-danger" id="settings-erase-device-btn" data-testid="settings-erase-device-btn">${deps.t('settingsEraseDevice')}</button>`,
             danger: true,
           },
           '',

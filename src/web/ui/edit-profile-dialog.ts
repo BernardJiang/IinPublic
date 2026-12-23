@@ -129,7 +129,7 @@ export function showEditProfileDialog(options: EditProfileDialogOptions): Promis
                 <input type="text" class="form-input profile-question-input" value="${escapeHtml(qa.question)}" placeholder="${escapeHtml(text('profileDialogQuestion'))}">
                 <input type="text" class="form-input profile-answer-input" value="${escapeHtml(qa.answer)}" placeholder="${escapeHtml(text('profileDialogAnswer'))}">
                 <select class="form-input profile-visibility-select" title="${escapeHtml(text('profileDialogVisibilityTitle'))}">${visibilityOptionsHtml(normalizeProfileAttributeVisibility(qa.visibility))}</select>
-                <button type="button" class="btn remove-profile-qa-btn" style="background:var(--danger);">${text('profileDialogRemove')}</button>
+                <button type="button" class="btn btn-danger-quiet remove-profile-qa-btn">${text('profileDialogRemove')}</button>
               </div>
             `,
           )
@@ -139,7 +139,7 @@ export function showEditProfileDialog(options: EditProfileDialogOptions): Promis
           <input type="text" class="form-input profile-question-input" placeholder="${escapeHtml(text('profileDialogQuestion'))}">
           <input type="text" class="form-input profile-answer-input" placeholder="${escapeHtml(text('profileDialogAnswer'))}">
           <select class="form-input profile-visibility-select" title="${escapeHtml(text('profileDialogVisibilityTitle'))}">${visibilityOptionsHtml('public')}</select>
-          <button type="button" class="btn remove-profile-qa-btn" style="background:var(--danger);">${text('profileDialogRemove')}</button>
+          <button type="button" class="btn btn-danger-quiet remove-profile-qa-btn">${text('profileDialogRemove')}</button>
         </div>
       `;
     const headshotChoices = ['🙂', '😎', '🤠', '🎾', '☕', '🌟', '🐱', '🦊'];
@@ -184,7 +184,7 @@ export function showEditProfileDialog(options: EditProfileDialogOptions): Promis
             <button type="button" class="btn" id="add-profile-qa-btn">${text('profileDialogAddAttribute')}</button>
           </div>
           <div class="modal-actions">
-            <button type="button" class="btn" id="cancel-profile-btn" style="background: var(--text-tertiary);">${text('stageDialogCancel')}</button>
+            <button type="button" class="btn" id="cancel-profile-btn">${text('stageDialogCancel')}</button>
             <button type="submit" class="btn" id="save-profile-btn">${text('profileDialogSave')}</button>
           </div>
         </form>
@@ -217,7 +217,7 @@ export function showEditProfileDialog(options: EditProfileDialogOptions): Promis
         <input type="text" class="form-input profile-question-input" placeholder="${escapeHtml(text('profileDialogQuestion'))}">
         <input type="text" class="form-input profile-answer-input" placeholder="${escapeHtml(text('profileDialogAnswer'))}">
         <select class="form-input profile-visibility-select" title="${escapeHtml(text('profileDialogVisibilityTitle'))}">${visibilityOptionsHtml('public')}</select>
-        <button type="button" class="btn remove-profile-qa-btn" style="background:var(--danger);">${text('profileDialogRemove')}</button>
+        <button type="button" class="btn btn-danger-quiet remove-profile-qa-btn">${text('profileDialogRemove')}</button>
       `;
       list.appendChild(row);
       bindRemoveButtons();

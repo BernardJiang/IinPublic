@@ -172,6 +172,7 @@ export function createPeerController(deps: PeerControllerDeps): PeerController {
       getProfileLanguages: () => deps.getCurrentUser()?.languages || ['en'],
       showConversationDetail: deps.showConversationDetail,
       registerTalkForPeer,
+      showNotification: deps.showNotification,
       isBlockedByMe: controller.isBlockedByMe,
       setBlocked: controller.setBlocked,
       getKnownPeople: controller.getKnownPeople,

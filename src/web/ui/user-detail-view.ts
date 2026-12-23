@@ -31,6 +31,7 @@ export type UserDetailViewDeps = {
   getCurrentInterests?: () => Array<{ name?: string; weight?: number; popularity?: number } | string>;
   getProfileLanguages?: () => string[];
   showConversationDetail: (conversationId: string, threadTalkId?: string) => void;
+  showNotification?: (message: string, type: 'info') => void;
   registerTalkForPeer: (talkId: string, talkData: any, peerId: string, peerName: string) => Promise<void>;
   isBlockedByMe: (userId: string) => boolean;
   setBlocked: (userId: string, blocked: boolean, notify?: BlockNotifyResult) => Promise<void>;
@@ -182,8 +183,7 @@ function renderPeerShellCopy(deps: UserDetailViewDeps): void {
   }
   const sendTalks = document.getElementById('peer-send-talks-btn');
   if (sendTalks) {
-    sendTalks.innerHTML = `<span class="app-bar-btn-icon">📤</span><span class="app-bar-btn-label">${escapeHtml(deps.text('peerSendMyTalks'))}</span>`;
-    sendTalks.setAttribute('title', deps.text('peerSendMyTalks'));
+    showSendTalksState(sendTalks, '📤', deps.text('peerSendMyTalks'));
   }
   const sendMessage = document.getElementById('peer-dm-send-btn');
   if (sendMessage) sendMessage.textContent = `💬 ${deps.text('peerSendMessage')}`;
@@ -1013,6 +1013,12 @@ function renderHistory(): void {
   });
 }
 
+function showSendTalksState(button: HTMLElement, icon: string, label: string): void {
+  button.innerHTML = `<span class="app-bar-btn-icon">${icon}</span><span class="app-bar-btn-label">${escapeHtml(label)}</span>`;
+  button.title = label;
+  button.setAttribute('aria-label', label);
+}
+
 async function handleSendMyTalks(): Promise<void> {
   if (!currentState) return;
   const { peerId, peerName, deps } = currentState;
@@ -1021,9 +1027,15 @@ async function handleSendMyTalks(): Promise<void> {
   const autoCheckbox = document.getElementById('peer-auto-mode-checkbox') as HTMLInputElement | null;
   const isAuto = autoCheckbox?.checked ?? true;
 
+  // The AppBar has room for an icon only: ✓ there, the words in a notification.
+  const done = (message: string): void => {
+    if (sendBtn) showSendTalksState(sendBtn, '✓', message);
+    if (isAuto) deps.showNotification?.(message, 'info');
+  };
+
   if (sendBtn) {
     sendBtn.disabled = true;
-    sendBtn.textContent = `⏳ ${deps.text('peerSending')}`;
+    showSendTalksState(sendBtn, '⏳', deps.text('peerSending'));
   }
 
   try {
@@ -1036,12 +1048,12 @@ async function handleSendMyTalks(): Promise<void> {
       if (sendBtn) {
         sendBtn.disabled = false;
         if (omitted.length > 0) {
-          sendBtn.textContent = `✓ ${deps.text('peerNoEligibleTalks')}`;
+          done(deps.text('peerNoEligibleTalks'));
           if (!isAuto) {
             showSendTalksPicker(eligible, omitted, peerId, peerName, deps, sendBtn);
           }
         } else {
-          sendBtn.textContent = `✓ ${deps.text('peerAllTalksSent')}`;
+          done(deps.text('peerAllTalksSent'));
         }
       }
       return;
@@ -1066,23 +1078,23 @@ async function handleSendMyTalks(): Promise<void> {
     if (sendBtn) {
       sendBtn.disabled = false;
       if (sent > 0 && omitted.length > 0) {
-        sendBtn.textContent = `✓ ${format(deps, 'peerSentWithOmitted', { sent, omitted: omitted.length })}`;
+        done(format(deps, 'peerSentWithOmitted', { sent, omitted: omitted.length }));
       } else {
-        sendBtn.textContent = sent > 0
-          ? `✓ ${format(deps, sent === 1 ? 'peerSentTalkOne' : 'peerSentTalks', { count: sent })}`
-          : `✓ ${deps.text('peerNothingNewToSend')}`;
+        done(sent > 0
+          ? format(deps, sent === 1 ? 'peerSentTalkOne' : 'peerSentTalks', { count: sent })
+          : deps.text('peerNothingNewToSend'));
       }
     }
 
     // Refresh history
     fetchAndRenderHistory(peerId, deps);
     setTimeout(() => {
-      if (sendBtn && !sendBtn.disabled) sendBtn.textContent = `📤 ${deps.text('peerSendMyTalks')}`;
+      if (sendBtn && !sendBtn.disabled) showSendTalksState(sendBtn, '📤', deps.text('peerSendMyTalks'));
     }, 3000);
   } catch (err) {
     if (sendBtn) {
       sendBtn.disabled = false;
-      sendBtn.textContent = `📤 ${deps.text('peerSendMyTalks')}`;
+      showSendTalksState(sendBtn, '📤', deps.text('peerSendMyTalks'));
     }
   }
 }

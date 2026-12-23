@@ -92,6 +92,27 @@ export function statusLinksHtml(view: string, deps: StatusLinksDeps): string {
   return html ? `<div class="status-scope-links" data-view="${deps.escapeHtml(view)}">${html}</div>` : '';
 }
 
+const drawn = new WeakMap<HTMLElement, string>();
+
+/**
+ * "👥 2 met here" → the words in their own spans, which a narrow bar hides (`compact`, set by
+ * syncAppBarOverflow) so every link still shows its icon and number instead of being cut off.
+ */
+function foldWords(link: HTMLElement): void {
+  const full = link.textContent || '';
+  const parts = /^(\S+ )(\D*)(\d+)(.*)$/su.exec(full);
+  if (!parts) return;
+  const word = (text: string): HTMLElement => {
+    const span = document.createElement('span');
+    span.className = 'status-link-word';
+    span.textContent = text;
+    return span;
+  };
+  link.title = full;
+  link.setAttribute('aria-label', full);
+  link.replaceChildren(parts[1], word(parts[2]), parts[3], word(parts[4]));
+}
+
 /** Draws #status-bar-links for the tab now shown; hides the line when it is empty. */
 export function renderStatusLinks(view: string, deps: StatusLinksDeps): void {
   const element = document.getElementById('status-bar-links');
@@ -103,7 +124,11 @@ export function renderStatusLinks(view: string, deps: StatusLinksDeps): void {
   } catch {
     html = '';
   }
-  if (element.innerHTML !== html) element.innerHTML = html;
+  if (drawn.get(element) !== html || !element.firstChild) {
+    element.innerHTML = html;
+    drawn.set(element, html);
+    element.querySelectorAll<HTMLElement>('.graph-link').forEach(foldWords);
+  }
   element.hidden = !html;
   element.dataset.view = view;
 }

@@ -228,7 +228,7 @@ export function showConversationDetail(
   // Setup back button
   const backBtn = document.getElementById('back-from-conversation');
   if (backBtn) {
-    backBtn.textContent = `‹ ${deps.t('back')}`;
+    backBtn.title = deps.t('back');
     backBtn.replaceWith(backBtn.cloneNode(true)); // Remove old listeners
     const newBackBtn = document.getElementById('back-from-conversation');
     newBackBtn?.addEventListener('click', () => {

@@ -55,6 +55,14 @@ describe('status links', () => {
     expect(getTalksFocus()?.talkIds.sort()).toEqual(['tag-jazz', 'tag-pizza']);
   });
 
+  it('keeps the words apart from icon and number, so a narrow bar can hide only the words', () => {
+    renderStatusLinks('talks', deps);
+    const people = document.querySelector<HTMLElement>('[data-testid="status-link-people"]')!;
+    expect(people.getAttribute('aria-label')).toBe('👥 2 people');
+    people.querySelectorAll('.status-link-word').forEach((word) => word.remove());
+    expect(people.textContent).toBe('👥 2');
+  });
+
   it('nothing to link: the line is hidden', () => {
     localStorage.setItem('localTalkExchanges', '{}');
     renderStatusLinks('me', deps);
