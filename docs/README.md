@@ -19,8 +19,9 @@ leftover open items); sources live in
 - [Technical Specification](specs/iinpublic-technical-specifications.md) — **all feature/design detail**: requirements, architecture, data model, UI contracts, P2P deep dives (§19–25), testing strategy, future enhancements, plus consolidated design documents (§26–28: GUI navigation shell + layout catalog, cross-platform native clients, Gun database architecture/scalability/retention).
 - [Test Plan](testing/testplan.md) — **all test detail**: E2E catalog, strategy, plus flake investigations & benchmarks (Appendix C).
 - [Owner actions](OWNER-TODO.md) — decisions, physical work, credentials and outside help.
-- [Maintenance and architecture](TODO.md) — bug fixes, reliability, existing requirements and architecture.
-- [New and deferred features](FEATURE-TODO.md) — prioritized, paused, deferred and draft features, with integrated design plans.
+- [Open work](TODO.md) — everything still open, in five categories: bug fixes, tests, GUI, features, other platforms.
+- [TODO history](TODO-HISTORY.md) — measurements and attempts behind the open issues.
+- [Feature details](FEATURE-TODO.md) — features by status, with their design plans.
 - [Completed Work](completed.md) — **all completed tasks**: durable ledger for finished features.
 - [How To Run](guides/HOW_TO_RUN.md) — local setup, validation commands, and dev workflows.
 - [Port Usage Scenarios](design/port-usage-scenarios.md) — shared-dev, E2E, native app, LAN, mobile, and production port model.
@@ -34,7 +35,7 @@ leftover open items); sources live in
 |---|---|---|
 | Product requirements, architecture, data, APIs, UI, feature design | [Technical Specification](specs/iinpublic-technical-specifications.md) | Single source of truth. Update this when the product contract changes. |
 | Implementation evidence by requirement area | [Completed Work](completed.md) | Shipped-feature ledger; the former spec-gap matrix's "Implemented" rows were folded in (2026-06-08 entry). |
-| Current work queues | [Owner actions](OWNER-TODO.md), [maintenance](TODO.md), [features](FEATURE-TODO.md) | Move completed work into [Completed Work](completed.md). |
+| Current work queues | [Owner actions](OWNER-TODO.md), [open work](TODO.md), [features](FEATURE-TODO.md) | Move completed work into [Completed Work](completed.md). |
 | Completed feature ledger | [Completed Work](completed.md) | Shipped feature history + retired status/audit facts. |
 | Build, test, and operation | [How To Run](guides/HOW_TO_RUN.md), [Debug Guide](guides/DEBUG_GUIDE.md) | Keep commands aligned with `package.json`. |
 | Port and native topology | [Port Usage Scenarios](design/port-usage-scenarios.md), [Native App E2E Strategy](testing/native-app-e2e-strategy.md) | Shared-dev versus isolated E2E ports, native embedded-node app testing. |

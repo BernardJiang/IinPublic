@@ -1,11 +1,22 @@
 # Owner action items
 
-This is one of the three current lists: [maintenance and architecture](TODO.md), [new and deferred
-features](FEATURE-TODO.md), and this owner checklist. Items below need your physical action,
+This is the owner's part of [the open work](TODO.md); feature details are in
+[FEATURE-TODO.md](FEATURE-TODO.md). Items below need your physical action,
 decision, credentials, access or an independent reviewer. A deferred item is not a request to start
 its engineering work. Record results in the relevant issue and mark an item complete only after the
 required evidence is recorded. You can ask the agent to prepare builds, gather logs and update the
 records; never share private keys, passwords or passphrases in chat.
+
+## By category
+
+| Category in [TODO.md](TODO.md) | Yours |
+|---|---|
+| 1. Bug fixes | Decide on background location (BUG-6) and old shared data (BUG-9); security reviewer (OPEN-25) |
+| 2. Tests | Walk and transit (OPEN-81), unplugged battery run (OPEN-76), free phones for the sweep |
+| 3. GUI and layout | Nothing now |
+| 4. Features | Say how many people nearby count as "many" (FEAT-1); choose which deferred features to promote |
+| 5. iOS and other platforms | iPhones, Windows signing identity, access to the test machines |
+| Release | Google's review, Play installs, last app swap, key custody (OPEN-77), Hacker News post |
 
 ## Current actions
 
@@ -111,6 +122,11 @@ signed APK instead, so ignore the release script's closing hint about `release:w
 
 ## Decisions — deferred until you choose to revisit them
 
+- [ ] **Local first (FEAT-1, wanted now):** How many people nearby count as "many"? Suggested start: 20 reachable without
+  internet.
+- [ ] **Background location (BUG-6):** Should the app ask for "location all the time", so arriving at a quiet place is
+  noticed with the app closed? It means another permission question and a stricter Google Play review.
+- [ ] **Old shared data (OPEN-103, BUG-9):** Nothing before 1.0.381 is supported any more. Can this migration be dropped?
 - [ ] **Advanced Place defenses:** Decide whether public Places also need reputable backers/visitors,
   official-build credentials or reputation-weighted ranking. The current starter rule is already
   settled: one room per creator, 12 incoming Friend marks and fewer than three received blocks.

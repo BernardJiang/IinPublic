@@ -24,7 +24,7 @@ phones with the debug APK of `<v>` (`docs/testing/journey-coverage.md`, "Release
 VPS fast-forward, stop service, `npm ci`, `build:production`, start → `/api/downloads` reports
 `<v>` and the service is active. Artifacts are in `dist/release/<v>/`. Upload the `.aab` to Play
 Console by hand. The website APK is a separate publication using Play's signed universal APK
-under [OPEN-115](../OWNER-TODO.md#open-115--website-apk-at-the-next-release).
+under [OPEN-115](../OWNER-TODO.md#open-115--website-apk).
 `--no-deploy` still creates a local release commit and runs phone smoke by default.
 
 **Both gates, no failures (owner 2026-12-16).** Nothing is bumped or built until test:all and the
