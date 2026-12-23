@@ -73,7 +73,8 @@ describe('ChatbotReplyEffects', () => {
       const effects = new ChatbotReplyEffects(ports({
         decide: jest.fn(async (): Promise<ChatbotDecisionWithAnswers> => {
           asked += 1; running += 1; most = Math.max(most, running);
-          await new Promise((resolve) => setTimeout(resolve, 10));
+          // Slow on purpose: a browser pauses 4 ms for every fake timer, so few of them must fire.
+          await new Promise((resolve) => setTimeout(resolve, 100));
           running -= 1;
           return { act: 'wait', contentId: 'content-1' };
         }),
@@ -81,11 +82,11 @@ describe('ChatbotReplyEffects', () => {
         onEvent: (event) => { if (event.type === 'skipped') skipped += 1; },
       }));
       for (let i = 0; i < 100; i += 1) void effects.reply({ ...params, talkId: `talk-${i}` });
-      await jest.advanceTimersByTimeAsync(20);
+      await jest.advanceTimersByTimeAsync(200);
       most = 0; asked = 0;
-      await jest.advanceTimersByTimeAsync(5_000);
+      await jest.advanceTimersByTimeAsync(50_000);
       expect(most).toBe(1);
-      expect(asked).toBeGreaterThan(80); // each of them about every 4-5 s instead of every 0.5 s
+      expect(asked).toBeGreaterThan(80); // each of them about every 40 s instead of every 0.5 s
       expect(asked).toBeLessThan(150);
       await jest.advanceTimersByTimeAsync(200_000);
       expect(skipped).toBe(100);
