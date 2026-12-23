@@ -1416,9 +1416,9 @@ export function createGraphSync(options: {
     },
 
     /** Tell the author I deleted my answer to their Talk. */
-    async sendAnswerDeletion(talkId: string, deletionEventId: string): Promise<void> {
+    async sendAnswerDeletion(talkId: string, deletionEventId: string, heldAnswerEventId?: string): Promise<void> {
       const event = await store.get(souls.event(deletionEventId));
-      const answerEventId = (linkSoul(event?.re) || '').slice(souls.event('').length);
+      const answerEventId = heldAnswerEventId ?? (linkSoul(event?.re) || '').slice(souls.event('').length);
       if (!event?.deleted || !answerEventId) throw new Error(`no answer deletion ${deletionEventId}`);
       const first = await store.get(souls.event(talkId));
       const author = personIdOf(prefix, linkSoul(first?.by));

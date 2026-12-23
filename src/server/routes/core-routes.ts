@@ -18,6 +18,7 @@ import crypto from 'crypto';
 import { createHostedCore } from '../../core/host/device-core';
 import SEA from 'gun/sea';
 import Radisk from 'gun/lib/radisk';
+import { radiskJournal } from '../../node-app/radisk-write-journal';
 import type { CoreRequest } from '../../core/protocol';
 import { soulLeavesDevice } from '../../core/sharing-policy';
 import { CORE_SETTLE_WAIT_MS, CoreRuntime, type CoreChange } from '../../core/core-runtime';
@@ -73,6 +74,8 @@ export async function waitForRadiskTestBatches(rad: any, timeoutMs = 15_000): Pr
 
 /** A node whose Gun has never stored anything (no radata yet): snapshots are empty until a write. */
 function freshDataDir(dataDir: string): boolean {
+  // Killed before its first flush: the records are on their way back from the journal.
+  if (radiskJournal('radata')?.replayed()) return false;
   try {
     return fs.readdirSync(path.join(dataDir, 'radata')).length === 0;
   } catch {
@@ -322,6 +325,11 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     await new Promise((resolve) => setTimeout(resolve, RADISK_FLUSH_WAIT_MS));
     const rad = (Radisk as any).has?.[String((gun as any)?._?.opt?.file ?? 'radata')];
     await waitForRadiskTestBatches(rad);
+    // Records Radisk is still looking up the file for are in no batch yet, and a journal left behind
+    // would bring the erased ones back at the next start.
+    const journal = radiskJournal(String((gun as any)?._?.opt?.file ?? 'radata'));
+    if (journal && !await journal.settled(15_000)) throw new Error('device erase timed out waiting for storage');
+    await journal?.wipe();
     if (fs.existsSync(dataDir)) {
       fs.rmSync(radata, { recursive: true, force: true });
       fs.mkdirSync(radata, { recursive: true });

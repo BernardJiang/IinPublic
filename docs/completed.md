@@ -1,6 +1,30 @@
 # IinPublic Completed Work
 
-Last updated 2026-12-22
+Last updated 2026-12-23
+
+<a id="kept-after-a-kill"></a>
+## 2026-12-23 — Messages and Talks survive a kill right after they are made (D10, 1.0.396)
+
+On PH-1, 1.0.392 kept 2 of 5 quick messages and 0 of 10 Talks when the app was killed at once. Four causes:
+
+- **An empty write blocked every save.** Nearby writes an empty record when its list has not changed; Gun
+  never confirms one, so each message save waited the full 1.5 s and the next ones queued behind it
+  (also the "Nearby scope projection was not recorded" warnings of November). `node-store.ts` skips it and
+  now logs the names of writes that stay unconfirmed. A save takes 31-65 ms, was 1,565-2,934 ms.
+- **Storage kept writes in memory for 1 s.** The phone node now appends each write to a journal file and
+  replays it at start (`src/node-app/radisk-write-journal.ts`; `IINPUBLIC_RADISK_JOURNAL=0` turns it off).
+  Erase removes the journal too. It is not forced to disk, so a power cut can still lose the last writes.
+- **The receiver confirmed a message before saving it,** so the sender dropped its copy. It now confirms
+  after saving; if the save fails, the sender leaves the message in the mailbox.
+- **Found on the way: deleting my answer could fail to reach the Talk's author.** When the Me tab's save
+  landed after the send, the phone forgot that the answer had been sent. This was a race before; fast
+  storage made it happen every time (phone-path/11). The phone now remembers which answer the author
+  holds.
+
+Real phones (P30 + PH-1 as sender, native-app/45): 4 of 4 tests, 5 of 5 messages and 10 of 10 Talks kept.
+Simulated phones: 5 of 5 messages when killed after 0.3 s (phone-path/26) and 10 of 10 Talks, each arriving
+once (phone-path/33, new; this one also passes without the journal). Unit 4,440, integration 154 and the
+full phone-path suite (43, 2 skipped) pass. No full `test:all` yet.
 
 <a id="late-write-hidden"></a>
 ## 2026-12-22 — A list could read as empty until the app restarted (1.0.394)

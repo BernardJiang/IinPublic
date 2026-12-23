@@ -26,9 +26,8 @@ before physical-device work. When work is completed, move its outcome and verifi
   additional browser/failure scenarios, and verifiable build-to-report identity.
 - **D10 — Unattended Android services.** Finish and qualify delivery, durable retries,
   actionable notifications and attachment availability across process recreation,
-  offline recovery and signed release builds. Open: a message or Talk shows at once and is saved about
-  1-3 s later; an app killed before that loses it on both sides (PH-1, 2026-12-22: 2 of 5 quick
-  messages kept, 0 of 10 Talks when killed at once, 10 of 10 after 2.4 s).
+  offline recovery and signed release builds. A message or Talk made just before the app is killed is
+  now kept (1.0.396, 2026-12-23, [details](completed.md#kept-after-a-kill)).
 - **OPEN-124 / OPEN-126 — Runtime efficiency and connectivity.** Re-measure idle CPU,
   network traffic and battery use, and verify reliable mobile-data Talk and DM delivery
   in repeated trials and network handoff scenarios.
@@ -61,8 +60,10 @@ Owner-only steps are detailed in the [owner checklist](OWNER-TODO.md#current-act
    It fixes the storage bugs in 1.0.388 ([list](completed.md#large-profile-storage)).
 3. **Unattended Android services (D10).** Active engineering work: durable retries, alerts and
    recovery after a restart.
-4. **Browser memory.** Confirm with a long idle run that the listener fix (`075ae8d7`) holds. Slow
-   storage replies and repeated mesh reconnects, about every 10 s, were still open on 2026-12-19.
+4. **Browser memory.** The listener fix (`075ae8d7`) held in a 60-minute local run on 2026-12-23: three idle
+   tabs, worker heap 4.1-4.3 to 4.4-4.9 MB (was about 115 MB an hour), pages 20.7 to 21.8 MB, no slow storage
+   replies, 26 failed or replaced mesh connects in the hour across the tabs (not every 10 s). Left: the same on a tab
+   of the live site overnight.
 5. **Runtime cost and mobile data.** OPEN-124, OPEN-126 and the owner's battery run (OPEN-76).
 6. **Later.** Field qualification (OPEN-81), location tracks and recent activity (OPEN-127,
    OPEN-123), sweep time (OPEN-129), zh-TW listing and more countries. iPhone, Windows, macOS and
@@ -126,8 +127,7 @@ and precise locations out of shared logs.
   separately under OPEN-76 (three or more phones, six hours screen off and one hour active).
   Compare tracking off and on under the same conditions.
 - [ ] **Delivery and alerts (OPEN-126, D10).** Before the TURN change 3/12 cellular trials
-  missed the first Talk. Repeat spec 29 with both sender directions, targeting 12/12 deliveries
-  per direction. Record first Talk and DM median, slowest time and failures. Repeat with
+  missed the first Talk. **12/12 deliveries in each direction on 2026-12-23** (1.0.396, below). Repeat with
   Wi-Fi handoff, locked screen and process restart. Verify one alert per question needing
   action and none for automatic answers. Record field results separately for OPEN-81 and OPEN-127.
 
@@ -657,6 +657,10 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     store, and list every Talk ([checks](completed.md#large-profile-storage)). Left in D10: files cut
     off on real phones, a signed release build, a long idle, the M10's slow reopen right after a cold
     start (39 s once), and why the PH-1 took 619 s instead of 350 s to receive them.
+    **2026-12-23 (1.0.396):** messages and Talks survive a kill right after they are made
+    ([checks](completed.md#kept-after-a-kill)). Not covered: a power cut (the journal is not forced to
+    disk). Known leftover: an answer sent, saved again unsent, then sent anew and deleted leaves the
+    first one in the author's question index.
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
     auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must
     not generate that alert. Recognized auto-answered legacy Talks, responses and discarded/blocked
@@ -732,6 +736,11 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   6.0/5.0/3.8 % of a core (1.0.367: 9.4/6.2/5.8), no signalling at all in the profiled minute,
   Wi-Fi ~5 MB an hour. What is left is polling: mailbox 5/min, knocks 3/min, delegate-grants and
   recovery 3–4/min, active-rooms and stats 3/min (screen on).
+  **1.0.396, 15-min idle (2026-12-23):** P30 5.4 % of a core (4.7 % in the 1.0.395 night), Honor FRD 135 CPU s
+  (302 s on 1.0.339). No M10 reading: its lock-screen clean-up stopped the app before the idle window.
+  **Found:** the Honor counted itself offline for the whole run although it reached the hub. Android 7
+  never marked its Wi-Fi as validated, and `hubReachable` (`app.ts`) takes that over the hub's own answer,
+  so it keeps searching as an offline phone does. To decide: should a hub that answers win?
   Left: phones linked over the LAN still pass each other's signalling reads (42 a minute, each a
   disk read); each connect still opens a second, replaced attempt (one restart + extra offer);
   an overnight idle run to confirm.
@@ -743,6 +752,10 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   gets 15 s more. Open: relay ↔ relay pairs from werift stay `checking`; phones keep dialling
   unreachable Nearby people (each a 10 s attempt); DMs take 6–8 s on mobile data (October 0.16 s).
   Server option for the owner: widen coturn's relay range (49160–49223) and the firewall with it.
+  **1.0.396 (2026-12-23), P30 and PH-1 both on AT&T data, live hub: 12 of 12 runs passed** (9 of 12 on
+  2026-12-09). First Talk median 9.1 s (3.5-20.0), the Talk back 1.3 s (1.0-1.7), DMs 0.9 s each way
+  (at most 2.0). Left: what the first Talk waits for (one run with the P30 on Wi-Fi took 18 s, so it is not only
+  mobile data), and repeats with a Wi-Fi handoff, a locked screen and a restart.
   Details: `tests/e2e/native-app/29-android-cellular-talk-exchange.md`.
 
 - [x] **OPEN-125 — The phone node's heap grows without end (2026-12-09).** The C10's node died of

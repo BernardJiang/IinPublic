@@ -18,6 +18,7 @@ import { CONFIG } from '../../shared/config';
 import { installTransientSignalStoreFilter } from '../services/transient-signal-store-filter';
 import { installGunWireCounter, installLogTail, requestCounter } from '../services/runtime-profiler';
 import { stopRelayingSignalReads } from '../services/hub-signal-routing';
+import { installRadiskWriteJournal } from '../../node-app/radisk-write-journal';
 import { startSignalSweep } from '../../shared/gun-signal-sweep';
 import { startColdRecordSweep } from '../services/gun-cold-record-sweep';
 import { installGunConsoleGuard } from './gun-console-guard';
@@ -348,6 +349,11 @@ export function attachGun(server: HttpServer): any {
     installLogTail();
   }
   installGunListenerRelease(Gun);
+  // A write counts as saved once it is in a small append-only file, before Radisk's own flush: a
+  // phone killed in between loses nothing (D10). IINPUBLIC_RADISK_JOURNAL=0 turns it off.
+  if (embedded.enabled && process.env.IINPUBLIC_RADISK_JOURNAL !== '0') {
+    installRadiskWriteJournal(Gun, (message) => logger.info(message));
+  }
   const gun = Gun({
     web: server,
     localStorage: false,

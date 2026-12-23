@@ -115,6 +115,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | **Added 2026-11-26 (OPEN-121): features newer than this matrix** | | | | |
 | J-AUTO-01..03 | Auto exchange: a Talk switched to Broadcast reaches people with no send step; *Auto* answers it; replies come back (OPEN-112) | ✅ `stage2/98` | ✅ `phone-path/14` | ✅ `native-app/42` |
 | J-AUTO-04 | The app is closed; the phone's node takes a Talk in and its chatbot answers; the reopened app has the conversation (step 3, 2026-12-06) | — (browsers have no node) | ✅ `phone-path/27` | ✅ `native-app/48` |
+| J-KILL-01 | Ten Talks made just before the app is killed are kept, and each arrives once (2026-12-23) | — (browsers have no node) | ✅ `phone-path/33` | ✅ `native-app/45` |
 | J-FILE-01 | A Talk turned off gives its file to nobody, turned on gives it again, deleted removes it (2026-12-22) | ◐ `talks-matching/09-ipfs-auto-share` (sharing only) | ✅ `phone-path/31` | — |
 | J-FILE-02 | The receiver's node is killed while a file arrives; restarted with the app closed, it gets the whole file (2026-12-22) | — (browsers have no node) | ✅ `phone-path/32` | — |
 | J-TAGS-01 | Starter tags: each person likes some tags; everyone's Contacts list orders the others by tags in common, with the right counts | ✅ `stage5/starter-tags-similar-people`, `stage2/88` | ✅ `phone-path/15` (2 phones) | ✅ `native-app/43` (4 phones) |

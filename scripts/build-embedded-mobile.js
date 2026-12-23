@@ -115,7 +115,9 @@ async function main() {
   // `gun/lib/radisk` (core-routes' test wipe, 73532ce0) rides on the `gun` external: it must be the
   // same module instance Gun's store uses (its `Radisk.has` cache is what gets cleared), and it is
   // staged on the phone as nodejs-project/node_modules/gun/lib/radisk.js.
-  const expectedExternal = new Set(['aws-sdk', 'bufferutil', 'utf-8-validate', 'gun', 'gun/sea', 'gun/lib/radisk']);
+  // `gun/lib/rfs` (the write journal's file layer, src/node-app/radisk-write-journal.ts) likewise:
+  // the module Gun's own store writes files with, staged beside it.
+  const expectedExternal = new Set(['aws-sdk', 'bufferutil', 'utf-8-validate', 'gun', 'gun/sea', 'gun/lib/radisk', 'gun/lib/rfs']);
   const builtins = new Set(require('module').builtinModules);
   const isNodeBuiltin = (name) => builtins.has(name) || builtins.has(name.replace(/^node:/, ''));
   const seen = new Set();

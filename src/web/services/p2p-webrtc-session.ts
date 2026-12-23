@@ -1871,12 +1871,13 @@ export class P2PConversationSession {
    * Waits as long as the sender does (`waitForLedgerReady`), then takes the DM.
    */
   private async receiveDm(message: DmWirePayload['message']): Promise<void> {
-    // It reached this app: tell the sender at once, which otherwise also queues it to the mailbox
-    // (OPEN-122). Acked on arrival, not after the save: a phone's save waits for its disk and its
-    // queue, which held acks past 10 s while the app was running and had the message.
-    if (message.id) void this.sendChannelFrame({ type: 'dm-ack', id: message.id }).catch(() => undefined);
     if (!this.ledgerReady && this.config.getLedgerState) await this.waitForLedgerReady();
     await this.ingestWireMessage(message);
+    // Only once it is stored here: the sender drops its own "still to deliver" copy at the ack, so an
+    // app killed between an ack on arrival and the save lost the message on both sides (D10,
+    // 2026-12-23). Without an ack in time, or if the save fails, the sender also queues it to the
+    // mailbox (OPEN-122); a message that arrives twice shows once.
+    if (message.id) void this.sendChannelFrame({ type: 'dm-ack', id: message.id }).catch(() => undefined);
   }
 
   private async ingestWireMessage(

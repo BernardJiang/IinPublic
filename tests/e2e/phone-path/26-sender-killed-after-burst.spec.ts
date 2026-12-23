@@ -1,7 +1,7 @@
 /**
  * Recovery (OPEN-121 follow-on): the sender's phone dies right after a burst of messages to a phone
  * that is off. Alice and Bob match; Bob's app closes and his node stops. Alice writes five messages
- * back to back and, 3.5 s after the last one shows, her node is killed (SIGKILL: no shutdown work,
+ * back to back and, 0.3 s after the last one shows, her node is killed (SIGKILL: no shutdown work,
  * like a crash or the OS killing the app) before any mailbox copy is queued.
  *
  * Alice's app and node start again on the same data, then Bob's do. Every message Alice still has
@@ -22,14 +22,12 @@ const shownTexts = (page: Page) => page.locator('#conversation-messages .message
 const drainNow = (page: Page) => page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.drainMailbox?.());
 const BURST = 5;
 /**
- * After the last message shows: after the saves land (~2.9 s for a burst of five on the phone path:
- * a save waits for storage to confirm, about 1.5 s with the node's disk gathering writes for 1 s,
- * and the next save follows it), before the 5 s ack timeout queues any mailbox copy, so everything
- * Bob gets is sent by the DM outbox after Alice's restart. Killed sooner, Alice keeps only what was
- * stored (PHONE_PATH_KILL_AFTER_MS=1200: 1 of 5); those not stored never showed as delivered.
+ * After the last message shows: time for the saves (~30-65 ms each on the phone path since the write
+ * journal, 2026-12-23; 1.6-2.9 s before it), long before the 5 s ack timeout queues any mailbox copy,
+ * so everything Bob gets is sent by the DM outbox after Alice's restart.
  * PHONE_PATH_DEBUG_LOG=<file> notes the save times.
  */
-const KILL_AFTER_MS = Number(process.env.PHONE_PATH_KILL_AFTER_MS) || 3_500;
+const KILL_AFTER_MS = Number(process.env.PHONE_PATH_KILL_AFTER_MS) || 300;
 
 test.describe('The sender is killed right after a burst', () => {
   let alice: JourneyUser | undefined;

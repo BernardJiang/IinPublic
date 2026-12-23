@@ -241,6 +241,21 @@ describe('app answers in the device graph', () => {
     expect(await d.app.history()).toEqual([]);
   });
 
+  it('deleted after the history save landed behind the send: the author is told about the answer they hold', async () => {
+    // The dialog's send and the Me tab's save race; fast storage put the save second (phone-path/11,
+    // 2026-12-23), and its event, never sent, hid that the author had an answer at all.
+    const d = setup();
+    const talkId = await received(d);
+    const { eventId: held } = await d.app.answerAndSend(talkId, 'adam', weekly, 'manual');
+    await d.app.recordHistory(record(talkId, weekly.map((item) => ({ ...item, mode: 'manual' })), { senderIds: ['adam'] }));
+    expect(await d.graph.answers.answered(talkId)).not.toBe(held);
+    expect(await d.app.forget(talkId)).toEqual({ deleted: 1, sent: 1 });
+    expect(d.sync.sendAnswerDeletion).toHaveBeenCalledWith(talkId, expect.any(String), held);
+    // Answered again but not sent: the author holds nothing of it.
+    await d.app.recordHistory(record(talkId, weekly, { senderIds: ['adam'] }));
+    expect(await d.app.forget(talkId)).toEqual({ deleted: 1, sent: 0 });
+  });
+
   it('my own Talk answered by me is listed from my side; typed answers and unknown Talks are left to the app', async () => {
     const d = setup();
     const talkId = await d.graph.talks.create(tennis('My tag'));

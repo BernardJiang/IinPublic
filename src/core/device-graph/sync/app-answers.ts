@@ -309,7 +309,7 @@ export function createAppAnswers(options: {
         const written = await write(target, answers, mode);
         if (!written.eventId) return { sent: false, reason: 'no answer steps' };
         await sync.sendAnswer(written.eventId, context ?? {});
-        await store.put(appAnswerSoul(prefix, target.talkId), { sent: true });
+        await store.put(appAnswerSoul(prefix, target.talkId), { sent: true, sentEv: written.eventId });
         return { sent: true, eventId: written.eventId, talk: target.talk };
       });
     },
@@ -326,13 +326,16 @@ export function createAppAnswers(options: {
           if (!(await graph.answers.answered(target.talkId))) continue;
           const known = await store.get(appAnswerSoul(prefix, target.talkId));
           const deletionId = await graph.answers.remove(target.talkId);
-          await store.put(appAnswerSoul(prefix, target.talkId), { sig: null, ev: null, sent: null });
+          await store.put(appAnswerSoul(prefix, target.talkId), { sig: null, ev: null, sent: null, sentEv: null });
           if (!deletionId) continue;
           deleted += 1;
           if (target.author) await graph.exchange.forgetAnswer(target.author, target.talkId).catch(() => undefined);
           const sync = options.sync();
-          if (!target.author || !sync || known?.sent !== true) continue;
-          await sync.sendAnswerDeletion(target.talkId, deletionId);
+          // The answer the author holds: my latest one may be a later save that was never sent
+          // (the Me tab's, behind the dialog's send), and they refuse a deletion of one they lack.
+          const held = typeof known?.sentEv === 'string' ? known.sentEv : known?.sent === true ? String(known.ev) : undefined;
+          if (!target.author || !sync || !held) continue;
+          await sync.sendAnswerDeletion(target.talkId, deletionId, held);
           sent += 1;
         }
         return { deleted, sent };

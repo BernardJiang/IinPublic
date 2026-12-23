@@ -192,7 +192,7 @@ export function gunNodeStore(gun: any, options: { putTimeoutMs?: number; cacheIn
     return rest as GraphNode;
   };
   /** Write-behind writes Gun has not confirmed yet (`durable`). */
-  const unconfirmed = new Set<Promise<void>>();
+  const unconfirmed = new Map<Promise<void>, string>();
   let disposed = false;
   return {
     dispose(): void {
@@ -202,11 +202,13 @@ export function gunNodeStore(gun: any, options: { putTimeoutMs?: number; cacheIn
     },
     created: (soul) => { ram?.created(soul); },
     async durable(): Promise<void> {
-      const waiting = [...unconfirmed];
+      const waiting = [...unconfirmed.keys()];
       if (!waiting.length) return;
       let timer: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([Promise.all(waiting), new Promise<void>((resolve) => { timer = setTimeout(resolve, DURABLE_WAIT_MS); })]);
       if (timer) clearTimeout(timer);
+      const late = waiting.filter((write) => unconfirmed.has(write)).map((write) => unconfirmed.get(write));
+      if (late.length) console.warn(`[node-store] ${late.length} write(s) not confirmed after ${DURABLE_WAIT_MS} ms: ${late.slice(0, 3).join(', ')}`);
     },
     get: async (soul) => {
       if (disposed) throw new Error('device graph store retired');
@@ -216,6 +218,10 @@ export function gunNodeStore(gun: any, options: { putTimeoutMs?: number; cacheIn
     },
     put: (soul, value) => {
       if (disposed) return Promise.reject(new Error('device graph store retired'));
+      // Gun stores nothing for an empty record and never confirms it. Nearby writes one whenever its
+      // member list has not changed, and every saved message then waited `durable()`'s full 1.5 s,
+      // the next ones behind it (D10, 2026-12-23).
+      if (!Object.keys(value).length) return Promise.resolve();
       if (ram) {
         // Write-behind: the write is done once it is in RAM (this copy and Gun's graph); Radisk puts
         // it on disk with the others in its next flush. A write the disk refuses is logged and its
@@ -229,7 +235,7 @@ export function gunNodeStore(gun: any, options: { putTimeoutMs?: number; cacheIn
             console.warn(`[node-store] disk refused ${soul}: ${String(ack.err)}`);
           });
         });
-        unconfirmed.add(confirmed);
+        unconfirmed.set(confirmed, soul);
         void confirmed.then(() => unconfirmed.delete(confirmed));
         return Promise.resolve();
       }

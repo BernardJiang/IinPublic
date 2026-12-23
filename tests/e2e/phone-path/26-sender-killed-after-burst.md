@@ -2,7 +2,7 @@
 covers: SPEC-19.4
 
 Alice and Bob match on two phone nodes this spec starts. Bob's app closes and his node stops. Alice
-writes five messages back to back; 3.5 s after the last one shows, her node is killed outright
+writes five messages back to back; 0.3 s after the last one shows, her node is killed outright
 (SIGKILL, no shutdown work), like a crash or Android killing the app. That is after her saves land
 and before the 5 s ack timeout queues any mailbox copy, so nothing has gone to Bob yet.
 
@@ -26,3 +26,10 @@ refresh. Now the "still to deliver" record is stored with the message and re-sen
 saves no longer wait for the refresh; five messages are stored by ~2.9 s. A kill at 1.2 s still keeps
 only what was stored (1 of 5); those never showed as delivered. Runs by default (was opt-in with
 `E2E_PHONE_PATH_CRASH=1`). `PHONE_PATH_DEBUG_LOG=<file>` notes each save time.
+
+**2026-12-23 (D10): killed 0.3 s after the burst, all five are kept** (was 3.5 s; a kill at once kept 0
+of 5). Two causes. Every save waited its full 1.5 s limit, because Nearby writes an empty record when its
+member list has not changed and Gun never confirms one (`node-store.ts`). And a write counted as saved
+only after Radisk's 1 s flush; now it is saved once it is in a small journal file
+(`src/node-app/radisk-write-journal.ts`). A save takes 31-65 ms instead of 1.6-2.9 s. Killed 1 ms after
+the last message shows, 4 of 5 were kept: that one still said "sending".

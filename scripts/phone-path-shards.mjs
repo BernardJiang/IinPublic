@@ -44,6 +44,7 @@ const SECONDS = {
   '30-unattended-chatbot-off': 66,
   '31-withdrawn-file': 60,
   '32-interrupted-file': 60,
+  '33-talks-survive-a-kill': 38,
 };
 
 export function phonePathShards(files, n) {
