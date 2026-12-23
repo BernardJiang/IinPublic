@@ -156,10 +156,12 @@ test.describe('Contacts relationship dialog', () => {
     await expect(pageTom.locator('#peer-detail-name')).toContainText('Jerry');
     await expect(pageTom.locator('.contact-context-relationship')).toContainText('Coffee Circle');
     await expect(pageTom.locator('.contact-context-notes')).toContainText('coffee buddy');
-    await expect(pageTom.locator('.contact-context-credit')).toContainText('Public credit');
-    await expect(pageTom.locator('.contact-context-block-status')).toContainText('No block is active');
+    // Nothing to say about a block or credit here; the window opened below shows both.
+    await expect(pageTom.locator('.contact-context-block-status')).toHaveCount(0);
     await expect(pageTom.locator('#contact-edit-relationship-btn')).toBeVisible({ timeout: 15000 });
     await pageTom.click('#contact-edit-relationship-btn');
+    await expect(pageTom.locator('#contact-relationship-credit-panel')).toContainText('Public credit');
+    await expect(pageTom.locator('#contact-block-status-text')).toContainText('No block is active');
     await expect(pageTom.locator('.contact-relationship-label-checkbox[value="custom"]')).toBeChecked();
     await expect(pageTom.locator('#contact-relationship-custom-label')).toHaveValue('Coffee Circle');
     await expect(pageTom.locator('#contact-relationship-nickname')).toHaveValue('J');

@@ -110,19 +110,22 @@ export function createPeerController(deps: PeerControllerDeps): PeerController {
         ? 'contactSupportControls'
         : 'contactRelationshipCredit',
     );
-    button.style.cssText = 'margin:12px 16px 0;padding:6px 12px;font-size:0.85em;';
     button.addEventListener('click', () => {
       void openRelationshipDialog(contactDeps, peerId, peerName);
     });
-    container.appendChild(button);
+    // One line: what our relationship is, and the button that changes it.
+    const relationship = document.createElement('div');
+    relationship.className = 'peer-relationship';
+    container.appendChild(relationship);
     renderContactContextSummaryInto(
-      container,
+      relationship,
       contactDeps,
       peerId,
       null,
       controller.isBlockedByMe(peerId),
       false,
     );
+    relationship.appendChild(button);
     renderPeerPlacesInto(container, peerId);
     renderPeerTagsInto(container, peerId, peerName);
   };
@@ -168,6 +171,7 @@ export function createPeerController(deps: PeerControllerDeps): PeerController {
       apiBase: deps.getApiBase(),
       getMyConversations: deps.getMyConversations,
       getMyTalks: deps.getMyTalks,
+      getIncomingTalkClusters: deps.getIncomingTalkClusters,
       getCurrentInterests: () => deps.getCurrentUser()?.interests || [],
       getProfileLanguages: () => deps.getCurrentUser()?.languages || ['en'],
       showConversationDetail: deps.showConversationDetail,

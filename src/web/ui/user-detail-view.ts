@@ -11,6 +11,9 @@ import { matchScore } from '../../shared/talk-engine';
 import { talkOwedToPeer } from '../services/exchange-state';
 import { onExchangesChanged } from '../services/exchange-view';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
+import { renderTransportHtml } from './peer-transport-view';
+import { sameTalkIndex, threadTalkIds } from '../services/same-talk';
+import { similarityCounter } from './tag-graph-view';
 import { showBlockConfirmModal, type BlockNotifyResult } from './block-notify-modal';
 import { meetsBlockSignalThreshold, type ReceivedBlockSignals } from '../../shared/block-signal';
 import { publicProfileFromFoundation } from './public-profile-foundation';
@@ -28,6 +31,7 @@ export type UserDetailViewDeps = {
   apiBase: string;
   getMyConversations: () => Record<string, any>;
   getMyTalks: () => Record<string, any>;
+  getIncomingTalkClusters?: () => any[];
   getCurrentInterests?: () => Array<{ name?: string; weight?: number; popularity?: number } | string>;
   getProfileLanguages?: () => string[];
   showConversationDetail: (conversationId: string, threadTalkId?: string) => void;
@@ -554,9 +558,14 @@ function renderProfileHtml(publicUser: any, deps: UserDetailViewDeps, peerId: st
   const ownKeys = new Set(ownInterests.map((interest) => interest.trim().toLowerCase()));
   const sharedInterests = interests.filter((interest: string) => ownKeys.has(interest.trim().toLowerCase()));
   const score = matchScore(ownInterests, interests);
-  const compatibility = ownInterests.length || interests.length
-    ? Math.min(100, Math.round((score / Math.max(ownInterests.length, interests.length, 1)) * 100))
-    : 0;
+  // The same "% alike" as Contacts and Nearby (tags we both like); typed interests only when no
+  // tag is shared; no number at all when there is nothing to compare.
+  const alike = similarityCounter()(peerId);
+  const compatibility = alike.shared > 0
+    ? Math.round(alike.score * 100)
+    : ownInterests.length && interests.length
+      ? Math.min(100, Math.round((score / Math.max(ownInterests.length, interests.length)) * 100))
+      : null;
   const reputation = publicUser?.reputation;
   const reputationHtml = reputation && reputation.isHidden !== true
     ? `<div class="peer-reputation-row" aria-label="Reputation summary">
@@ -600,10 +609,10 @@ function renderProfileHtml(publicUser: any, deps: UserDetailViewDeps, peerId: st
         <div class="user-avatar" style="width:56px; height:56px; font-size:1.5em; flex-shrink:0;">${avatarInnerHtml(headshot, '?', escapeHtml)}</div>
         <div style="min-width:0; flex:1;">
           <div style="font-weight:700; color:var(--text-primary);">${deps.text('publicProfile')}</div>
-          <div class="peer-compatibility" aria-label="${escapeHtml(deps.text('peerCompatibility'))} ${compatibility}%">
+          ${compatibility === null ? '' : `<div class="peer-compatibility" aria-label="${escapeHtml(deps.text('peerCompatibility'))} ${compatibility}%">
             <div class="peer-compatibility-label"><span>${escapeHtml(deps.text('peerCompatibility'))}</span><strong>${compatibility}%</strong></div>
             <div class="peer-compatibility-track"><span style="width:${compatibility}%"></span></div>
-          </div>
+          </div>`}
           <div class="contact-profile-languages" style="font-size:0.85em; color:var(--text-secondary); margin-top:4px;">${deps.text('languagesLabel')}: ${escapeHtml(languageLabels.length > 0 ? languageLabels.join(', ') : deps.text('notListed'))}</div>
           ${interests.length > 0 ? `<div style="font-size:0.85em; color:var(--text-secondary); margin-top:4px;">${deps.text('interestsLabel')}: ${escapeHtml(interests.join(', '))}</div>` : ''}
           ${sharedInterests.length > 0 ? `<div class="peer-shared-tags"><strong>Shared tags</strong><span>${escapeHtml(sharedInterests.join(', '))}</span></div>` : ''}
@@ -629,32 +638,6 @@ function renderProfileHtml(publicUser: any, deps: UserDetailViewDeps, peerId: st
           </div>
         </div>
       </div>
-    </div>
-  `;
-}
-
-function transportLabel(mode: string, deps: UserDetailViewDeps): string {
-  if (mode === 'direct-p2p') return deps.text('transportDirectP2P');
-  if (mode === 'server-relay') return deps.text('transportServerRelay');
-  return deps.text('transportStarGun');
-}
-
-function renderTransportHtml(deps: UserDetailViewDeps): string {
-  const status = deps.getTransportStatus();
-  const fallbackText = status.fallbackReason
-    ? format(deps, 'transportFallbackReason', { reason: status.fallbackReason })
-    : status.mode === 'star-gun'
-      ? deps.text('transportNoFallbackActive')
-      : deps.text('transportNoFallbackReported');
-  const lastHealthyText = status.lastHealthyAt
-    ? format(deps, 'transportLastHealthyContact', { time: deps.formatRelativeTime(new Date(status.lastHealthyAt)) })
-    : deps.text('transportNoHealthyContact');
-  return `
-    <div class="peer-transport-status" data-transport-mode="${escapeHtml(status.mode)}" style="margin-bottom:12px;padding:10px 12px;border:1px solid var(--accent-soft);border-radius:10px;background:var(--accent-soft);color:var(--accent-text);font-size:0.86em;">
-      <span style="font-weight:700;">${deps.text('peerChannelStatus')}:</span>
-      ${transportLabel(status.mode, deps)}
-      <div class="peer-transport-fallback" style="margin-top:4px;color:var(--text-secondary);">${escapeHtml(fallbackText)}</div>
-      <div class="peer-transport-health" style="margin-top:2px;color:var(--text-secondary);">${escapeHtml(lastHealthyText)}</div>
     </div>
   `;
 }
@@ -803,12 +786,16 @@ function renderMatchedConversations(peerId: string, deps: UserDetailViewDeps): v
   const summaries: Record<string, { lastMessage?: string; lastMessageTime?: string; unreadCount?: number }> =
     conv?.threadSummaries && typeof conv.threadSummaries === 'object' ? conv.threadSummaries : {};
 
-  const relatedTalkIds: string[] = Array.isArray(conv?.relatedTalkIds)
+  const listedTalkIds: string[] = Array.isArray(conv?.relatedTalkIds)
     ? conv.relatedTalkIds.filter((id: unknown) => id && id !== 'direct')
     : (conv?.talkId && conv.talkId !== 'direct' ? [String(conv.talkId)] : []);
 
   const myTalks = deps.getMyTalks();
   const peerName = currentState?.peerName || '';
+  const same = sameTalkIndex(myTalks, deps.getIncomingTalkClusters?.());
+  const relatedTalkIds = threadTalkIds(listedTalkIds, same, (id) => !!summaries[id]?.lastMessage);
+  const exchangedTitles = new Map(localTalkHistoryForPeer(peerId, conversations, myTalks, '')
+    .map((item) => [item.talkId, item.title] as const));
 
   const threadRow = (
     talkKey: string,
@@ -864,18 +851,20 @@ function renderMatchedConversations(peerId: string, deps: UserDetailViewDeps): v
   });
   const threadRows = sortedTalkIds
     .map((talkId) => {
-      const talk = myTalks[talkId] as any;
-      const talkTitle = talk?.title || talk?.fullTalk?.title
-        || `${deps.text('peerTalkFallback')} ${String(talkId).slice(0, 8)}`;
+      const talkTitle = same.titleOf(talkId) || exchangedTitles.get(talkId) || deps.text('peerTalkFallback');
       return threadRow(talkId, String(talkTitle), 'matched-talk-thread', summaries[talkId] || {});
-    })
-    .join('');
+    });
+  // The latest few; the rest open on a tap, so the page below stays within reach.
+  const shownThreads = threadRows.slice(0, 3).join('');
+  const moreThreads = threadRows.length > 3
+    ? `<details class="peer-more-threads"><summary>${escapeHtml(format(deps, 'peerMoreThreads', { count: threadRows.length - 3 }))}</summary>${threadRows.slice(3).join('')}</details>`
+    : '';
 
   section.innerHTML = `
     <div class="peer-thread-list" id="peer-conv-list">
       ${dmRow}
       ${sortedTalkIds.length > 0 ? `<div class="peer-thread-group-label">${format(deps, 'peerConversations', { count: sortedTalkIds.length })}</div>` : ''}
-      ${threadRows}
+      ${shownThreads}${moreThreads}
     </div>
   `;
 
@@ -901,15 +890,16 @@ async function fetchAndRenderHistory(peerId: string, deps: UserDetailViewDeps): 
     deps.getMyConversations(),
     deps.getMyTalks(),
     fallbackTitle,
+    deps.getIncomingTalkClusters?.(),
   );
   // Convert LocalTalkHistoryItem → TalkHistoryItem (add missing fields with safe defaults)
   const history: TalkHistoryItem[] = localItems.map((item) => ({
     talkId: item.talkId,
     identityKey: item.identityKey || item.talkId,
     title: item.title,
-    type: item.type || 'flow',
+    type: item.type || '',
     direction: item.direction,
-    outcome: item.outcome === 'pending' ? 'mismatch' : item.outcome,
+    outcome: item.outcome,
     date: item.date,
   }));
 

@@ -170,24 +170,24 @@ export function renderAppShell(
           <div class="view-panel" id="talks-view">
             <div class="view-content" id="talks-view-content">
               <div class="filter-bar talks-action-bar">
-                <div class="talks-primary-filters" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; flex:1 1 auto; font-size:0.88em;">
-                  <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;">
+                <div class="talks-primary-filters">
+                  <label>
                     <input type="checkbox" id="talks-filter-incoming" checked> <span class="talks-filter-label" data-talks-filter-label="in">In</span> <span class="talks-direction-count" id="talks-count-in" data-testid="talks-count-in"></span>
                   </label>
-                  <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;">
+                  <label>
                     <input type="checkbox" id="talks-filter-outgoing" checked> <span class="talks-filter-label" data-talks-filter-label="out">Out</span> <span class="talks-direction-count" id="talks-count-out" data-testid="talks-count-out"></span>
                   </label>
-                  <span style="width:1px;align-self:stretch;background:var(--border);"></span>
-                  <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;">
+                  <span class="talks-primary-divider"></span>
+                  <label class="talks-type-label">
                     <input type="checkbox" class="talks-type-checkbox" value="tag" checked> <span class="talks-filter-label" data-talks-filter-label="tag">Tag</span>
                   </label>
-                  <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;">
+                  <label class="talks-type-label">
                     <input type="checkbox" class="talks-type-checkbox" value="flow" checked> <span class="talks-filter-label" data-talks-filter-label="flow">Flow</span>
                   </label>
-                  <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;">
+                  <label class="talks-type-label">
                     <input type="checkbox" class="talks-type-checkbox" value="survey" checked> <span class="talks-filter-label" data-talks-filter-label="survey">Survey</span>
                   </label>
-                  <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;">
+                  <label class="talks-type-label">
                     <input type="checkbox" class="talks-type-checkbox" value="route" checked> <span class="talks-filter-label" data-talks-filter-label="route">Route</span>
                   </label>
                 </div>
@@ -195,7 +195,7 @@ export function renderAppShell(
                 <!-- The Talks that asked a question (graph-focus.ts): "💬 Pizza ✕", shown only while the list is narrowed to them. -->
                 <span class="focus-chip" id="talks-focus-chip" data-testid="talks-focus-chip" hidden><span class="focus-chip-label"></span><button type="button" class="focus-chip-clear" data-testid="talks-focus-clear">✕</button></span>
                 <div class="filter-bar-content">
-                <select class="form-input" id="talks-out-sort-order" aria-label="Sort outgoing talks" style="flex:0 0 180px;">
+                <select class="form-input" id="talks-out-sort-order" aria-label="Sort outgoing talks">
                   <option value="recent">Latest activity</option>
                   <option value="oldest">Oldest creation</option>
                   <option value="latest-reply">Latest reply</option>
@@ -205,20 +205,20 @@ export function renderAppShell(
                   <option value="weighted">Weighted performance</option>
                   <option value="title">Title</option>
                 </select>
-                <input class="form-input" id="talks-filter-query" aria-label="Search talks" type="search" placeholder="Search talks" style="flex:1 1 150px; min-width:0;">
-                <select class="form-input" id="talks-filter-completion" aria-label="Filter talks by completion" style="flex:0 0 135px;">
+                <input class="form-input" id="talks-filter-query" aria-label="Search talks" type="search" placeholder="Search talks">
+                <select class="form-input" id="talks-filter-completion" aria-label="Filter talks by completion">
                   <option value="unanswered" selected>Unanswered</option>
                   <option value="answered">Answered</option>
                   <option value="ignored">Passed / Ignored</option>
                   <option value="all">All</option>
                 </select>
-                <select class="form-input" id="talks-filter-outcome" aria-label="Filter talks by outcome" style="flex:0 0 130px;">
+                <select class="form-input" id="talks-filter-outcome" aria-label="Filter talks by outcome">
                   <option value="all">Any outcome</option>
                   <option value="match">Matched</option>
                   <option value="mismatch">Unmatched</option>
                 </select>
-                <input class="form-input" id="talks-filter-date-from" aria-label="Talks from date" type="date" style="flex:0 0 140px;">
-                <input class="form-input" id="talks-filter-date-to" aria-label="Talks through date" type="date" style="flex:0 0 140px;">
+                <label class="filter-date"><span id="talks-filter-date-from-label">${text('filterDateFrom')}</span><input class="form-input" id="talks-filter-date-from" aria-label="Talks from date" type="date"></label>
+                <label class="filter-date"><span id="talks-filter-date-to-label">${text('filterDateTo')}</span><input class="form-input" id="talks-filter-date-to" aria-label="Talks through date" type="date"></label>
                 </div>
               </div>
               <section id="creator-replies-panel" style="display:none;padding:12px;border-bottom:1px solid var(--border);background:var(--surface);">
@@ -372,9 +372,7 @@ export function renderAppShell(
                 </div>
               </div>
               <div class="peer-detail-body">
-                <div id="peer-context-section"></div>
                 <div id="peer-linked-identity-section"></div>
-                <div id="peer-stats-section"></div>
                 <div class="peer-messaging-section" id="peer-messaging-section">
                   <div class="peer-section-title" id="peer-messaging-title" style="font-weight:700;padding:12px 16px 4px;">Messages</div>
                   <div id="peer-conversations-section"></div>
@@ -384,6 +382,8 @@ export function renderAppShell(
                     <button class="btn primary-btn" id="peer-dm-send-btn" data-testid="peer-dm-send-btn" style="width:100%;margin-top:6px;">💬 Send Message</button>
                   </div>
                 </div>
+                <div id="peer-context-section"></div>
+                <div id="peer-stats-section"></div>
                 <div class="peer-section-header">
                   <div class="peer-section-title" id="peer-talk-history-title" style="font-weight:700;padding:12px 16px 4px;">Talk History</div>
                   <div id="peer-history-controls" style="display:none;padding:8px 16px;gap:8px;flex-wrap:wrap;">
@@ -534,6 +534,8 @@ export function applyAppShellTranslations(
     ['.nav-btn[data-view="settings"] .nav-label', 'navSettings'],
     ['#me-status-text', 'statusMe'],
     ['#settings-status-text', 'statusSettings'],
+    ['#talks-filter-date-from-label', 'filterDateFrom'],
+    ['#talks-filter-date-to-label', 'filterDateTo'],
     ['#create-custom-chatroom-btn .app-bar-btn-label', 'newRoom'],
     ['#return-home-btn .app-bar-btn-label', 'returnHome'],
     ['#chatroom-list-view-btn .app-bar-btn-label', 'chatroomListView'],

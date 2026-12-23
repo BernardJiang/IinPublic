@@ -174,7 +174,8 @@ describe('displayTalksList', () => {
       tag: { talkId: 'tag', title: 'Tennis', type: 'tag', role: 'created', timestamp: '2026-12-06T00:00:00Z' },
     }));
     renderFresh(makeDeps({ talkStatsMap: { tag: { responses: 1, matches: 1, ignores: 0, knownResponders: 1, unknownReceiptCount: 1 } } }));
-    const activity = document.querySelector('.talk-tag-out .talk-item-observed-activity')?.textContent;
+    // The pill stays one line: the activity is its tooltip, not text inside it.
+    const activity = document.querySelector<HTMLElement>('.talk-tag-out')?.title;
     expect(activity).toContain('talksKnownResponders:1');
     expect(activity).toContain('talksLatestReceivedUnknown');
   });

@@ -8,6 +8,7 @@ import type { PeerRelationshipStats, PeerSummary } from '../../shared/peer-summa
 import * as core from '../../core/peer-derivation';
 import type { LocalCreatorReplyRow, LocalTalkExchange, LocalTalkHistoryItem } from '../../core/peer-derivation';
 import { readExchanges } from './exchange-view';
+import { sameTalkIndex } from './same-talk';
 import { graphContactPeers, graphPersonHistory } from './graph-tab-projection';
 
 export {
@@ -48,15 +49,20 @@ export function localTalkHistoryForPeer(
   conversations: Record<string, any>,
   myTalks: Record<string, any>,
   fallbackTalkTitle: string,
+  incomingRows: any[] = [],
 ): LocalTalkHistoryItem[] {
   const transitional = core.localTalkHistoryForPeer(peerId, conversations, myTalks, fallbackTalkTitle, readExchanges());
   const byTalk = new Map(transitional.map((row) => [row.talkId, row]));
+  // The graph knows a Talk by the id it travelled under, the app's records by its content id.
+  const same = sameTalkIndex(myTalks, incomingRows);
+  const listed = new Set(transitional.map((row) => same.keyOf(row.talkId)));
   for (const event of graphPersonHistory(peerId)) {
-    if (!event.talkId || byTalk.has(event.talkId)) continue;
-    const local = myTalks[event.talkId];
+    if (!event.talkId || listed.has(same.keyOf(event.talkId))) continue;
+    listed.add(same.keyOf(event.talkId));
     byTalk.set(event.talkId, {
       talkId: event.talkId,
-      title: String(local?.title || local?.fullTalk?.title || fallbackTalkTitle),
+      title: same.titleOf(event.talkId) || fallbackTalkTitle,
+      ...(same.typeOf(event.talkId) ? { type: same.typeOf(event.talkId) } : {}),
       direction: event.kind === 'arrival' || event.withUserId === peerId ? 'received' : 'sent',
       outcome: event.kind === 'answer' ? 'match' : 'pending',
       date: new Date(event.when || 0).toISOString(),

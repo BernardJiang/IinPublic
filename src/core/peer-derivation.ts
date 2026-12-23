@@ -300,6 +300,7 @@ export function localTalkHistoryForPeer(
       title: String(
         exchange?.title || existing?.title || fallbackTalkTitle,
       ),
+      ...(exchange?.type ? { type: String(exchange.type) } : {}),
       direction: (exchange?.direction as 'sent' | 'received') || existing?.direction || 'sent',
       outcome: normalizedOutcome,
       date: String(exchange?.date || existing?.date || new Date(0).toISOString()),

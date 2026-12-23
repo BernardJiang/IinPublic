@@ -290,26 +290,27 @@ function renderContactContextSummary(
   blockedByMe: boolean,
   blockedBy: boolean,
 ): string {
+  // Only what there is to say: credit once it is loaded, a block when there is one. The
+  // Relationship & Credit window always shows both.
   const blockStatus = blockedBy
     ? deps.text('contactBlockedBy')
     : blockedByMe
       ? deps.text('contactBlockedByMe')
-      : deps.text('contactNoBlock');
+      : '';
   return `
     <div class="contact-context-summary" style="display:grid; gap:10px; margin-top:10px; padding:12px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
-      <div style="font-size:0.82em; color:var(--text-tertiary);">${deps.text('contactRelationshipCredit')}</div>
       <div class="contact-context-relationship" style="font-size:0.88em;color:var(--text-primary);">
         ${deps.text('relationship')}: ${deps.escapeHtml(formatRelationshipLabel(known, deps))}
       </div>
       ${known?.notes ? `<div class="contact-context-notes" style="font-size:0.88em;color:var(--text-primary);">${deps.text('contactNotes')}: ${deps.escapeHtml(known.notes)}</div>` : ''}
-      <div class="contact-context-credit" style="padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);">
+      ${publicUser || blockedBy ? `<div class="contact-context-credit" style="padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);">
         <div style="font-size:0.8em;color:var(--text-tertiary);">${deps.text('contactPublicCredit')}</div>
         ${relationshipModalCreditInnerHtml(deps, publicUser, blockedBy)}
-      </div>
-      <div class="contact-context-block-status" style="padding:10px 12px;border:1px solid ${blockedBy || blockedByMe ? 'var(--warning-border)' : 'var(--border)'};border-radius:10px;background:${blockedBy || blockedByMe ? 'var(--warning-soft)' : 'white'};">
+      </div>` : ''}
+      ${blockStatus ? `<div class="contact-context-block-status" style="padding:10px 12px;border:1px solid var(--warning-border);border-radius:10px;background:var(--warning-soft);">
         <div style="font-size:0.8em;color:var(--text-tertiary);">${deps.text('contactBlockStatus')}</div>
         <div style="font-size:0.88em;color:var(--text-secondary);margin-top:4px;">${blockStatus}</div>
-      </div>
+      </div>` : ''}
     </div>
   `;
 }

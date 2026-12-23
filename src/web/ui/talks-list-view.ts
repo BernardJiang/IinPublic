@@ -568,6 +568,10 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                       rate: Math.round(metrics.matchRate * 100),
                     })
                   : deps.t('talksNoStats');
+                // The row says how many answered (📊) and matched; the rest is in the long-press details.
+                const rowMatches = metrics.matches > 0
+                  ? deps.tf(metrics.matches === 1 ? 'statusBarMatch' : 'statusBarMatches', { count: metrics.matches })
+                  : '';
                 const rankLine = deps.talksOutSortMode === 'weighted'
                   ? `<div class="talk-weighted-score" style="font-size:0.82em;color:var(--text-tertiary);margin-top:4px;">${deps.tf('talksWeightedScore', { score: metrics.weighted })}</div>`
                   : deps.talksOutSortMode === 'latest-reply' && metrics.latestResponseAt > 0
@@ -621,7 +625,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                   : '➡️';
                 if (talkTypeLower === 'tag') {
                   return `
-      <div class="talk-list-item talk-tag-chip talk-tag-out is-liked ${disabled ? 'talk-broadcast-disabled' : 'talk-broadcast-enabled'}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(`out:${talkId}`)}" data-role="${talk.role || 'created'}" data-talk-type="tag" data-pass-label="${escapeHtml(deps.t('talksRowUndo'))}" role="button" tabindex="0" aria-label="${escapeHtml(`${deps.t('talksTagLiked')}: ${talk.title || ''}`)}">
+      <div class="talk-list-item talk-tag-chip talk-tag-out is-liked ${disabled ? 'talk-broadcast-disabled' : 'talk-broadcast-enabled'}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(`out:${talkId}`)}" data-role="${talk.role || 'created'}" data-talk-type="tag" title="${escapeHtml(observedActivity)}" data-pass-label="${escapeHtml(deps.t('talksRowUndo'))}" role="button" tabindex="0" aria-label="${escapeHtml(`${deps.t('talksTagLiked')}: ${talk.title || ''}`)}">
         ${tagFace({ state: 'liked', talk, talkId, suffixHtml: tagAnswerSuffix(talk) })}
         <label class="talk-icon-badge talk-tag-broadcast-toggle" title="${escapeHtml(deps.t(disabled ? 'talksBroadcastOff' : 'talksBroadcastOn'))}">
           <input type="checkbox" class="talk-broadcast-toggle-checkbox" data-talk-id="${talkId}" ${disabled ? '' : 'checked'} aria-label="${escapeHtml(deps.t(disabled ? 'talksBroadcastOff' : 'talksBroadcastOn'))}">
@@ -629,7 +633,6 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
         </label>
         ${pinButtonHtml(`out:${talkId}`)}
         ${passButtonHtml(true)}
-        <span class="talk-item-observed-activity talk-tag-observed-activity">${escapeHtml(observedActivity)}</span>
       </div>
     `;
                 }
@@ -652,18 +655,17 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
             <span aria-hidden="true">${typeIcon}</span>
           </label>
           ${outChatbotBadge}
-          <div class="talk-item-title">${escapeHtml(talk.title)}${pairLabelHtml(talk) || tagAnswerSuffix(talk)}</div>
+          <div class="talk-item-title">${escapeHtml(talk.title)}${pairLabelHtml(talk) || tagAnswerSuffix(talk).replace('>?', '> · ')}</div>
           ${pinButtonHtml(`out:${talkId}`)}
           ${passButtonHtml(true)}
         </div>
-        <div class="talk-item-status-line" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;">
+        <div class="talk-item-status-line">
           <span style="display:flex;align-items:center;gap:6px;min-width:0;">
             <span class="talk-results-link" data-talk-id="${escapeHtml(talkId)}" data-testid="talk-results-link" role="button" tabindex="0" title="${escapeHtml(deps.t('talksResultsHint'))}" aria-label="${escapeHtml(`${deps.t('talksResults')}: ${metrics.responses}`)}" style="flex:none;font-size:0.85em;color:var(--accent-text);cursor:pointer;white-space:nowrap;">📊 ${metrics.responses}</span>
-            <span class="talk-item-status-summary" style="font-size:0.85em;color:#666;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(statsLine)} · ${escapeHtml(deps.formatTalkRelativeTime(new Date(talk.lastInteraction || 0)))}</span>
+            <span class="talk-item-status-summary" style="font-size:0.85em;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml([rowMatches, deps.formatTalkRelativeTime(new Date(talk.lastInteraction || 0))].filter(Boolean).join(' · '))}</span>
           </span>
           ${talkGraphLinks(talkId, talk.title)}
         </div>
-        <div class="talk-item-observed-activity" style="font-size:0.82em;color:var(--text-secondary);">${escapeHtml(observedActivity)}</div>
         ${matchedLine}
         <div class="talk-item-details" data-talk-id="${talkId}" style="display:none;">
           ${roleBadge}
@@ -676,9 +678,10 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
             <span class="talk-info-chip talk-expiry-${expiryTone}">${escapeHtml(deps.tf('talksExpiration', { value: expText }))}</span>
             <span class="talk-info-chip">${escapeHtml(deps.tf('talksLocation', { value: locText }))}</span>
           </div>
-          <div class="talk-item-stats" style="font-size: 0.85em; color: #666; margin-top: 6px;">
+          <div class="talk-item-stats" style="font-size: 0.85em; color: var(--text-secondary); margin-top: 6px;">
             ${statsLine}
           </div>
+          <div class="talk-item-observed-activity" style="font-size:0.82em;color:var(--text-secondary);">${escapeHtml(observedActivity)}</div>
           ${rankLine}
           ${talkTypeLower !== 'tag' ? `<button type="button" class="btn survey-stats-btn talk-icon-btn" data-talk-id="${escapeHtml(talkId)}" data-testid="survey-stats-button" style="margin-top:6px;color:var(--accent-text);">📊 ${deps.t('talksResults')}</button>` : ''}
           ${metrics.responses > 0 ? `<button type="button" class="btn talk-view-responses-btn talk-icon-btn" data-talk-id="${escapeHtml(talkId)}" data-talk-title="${escapeHtml(talk.title)}" data-testid="talk-view-responses-button" style="margin-top:6px;color:var(--accent-text);">👥 ${escapeHtml(deps.tf('talksViewResponses', { count: metrics.responses }))}</button>` : ''}
@@ -812,13 +815,14 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
               const questionProgressText = (incomingType === 'flow' || incomingType === 'route') && questionCount > 0
                 ? `Q1/${questionCount}`
                 : questionCount > 0 ? `${questionCount} Q` : '';
+              // Only what is not the usual case: several senders, a distance limit.
               const senderCountText = senderNames.length > 1
                 ? `👥 ${deps.tf('talksSenders', { count: senderNames.length })}`
-                : `👤 ${deps.tf('talksSenderOne', { count: 1 })}`;
+                : '';
               const row2Parts = [
                 deps.formatTalkRelativeTime(new Date(cluster?.updatedAt || Date.now())),
                 senderCountText,
-                `📍 ${locText}`,
+                locRadius ? `📍 ${locText}` : '',
                 questionProgressText,
               ].filter(Boolean);
               // Answered automatically by the receiver's chatbot: a distinct 🤖 marker and tint so
@@ -838,7 +842,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           ${pinButtonHtml(pinKey)}
           ${passButtonHtml(false)}
         </div>
-        <div class="talk-item-status-line" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;">
+        <div class="talk-item-status-line">
           <span class="talk-item-status-summary" style="${metaStyle}font-size:0.85em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(row2Parts.join(' · '))}</span>
           ${talkGraphLinks(String(talkId), cluster?.title, identityKey)}
         </div>
