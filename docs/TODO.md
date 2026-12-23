@@ -22,7 +22,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 | Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
 | iinpublic.com and the five phones | **1.0.395 since 2026-12-23** (tag `v1.0.395`), with our own-key Android file in the downloads folder |
-| Development (`dev.claude`, not pushed) | 1.0.401: Node searches and follows location with the window closed, match alerts. P30, PH-1, FRD and M10 have it as a debug build; the full release gate has not run on it |
+| Development (`dev.claude`, not pushed) | 1.0.403: Node searches and follows location with the window closed, match alerts. P30, PH-1, FRD and M10 have it as a debug build; the full release gate has not run on it |
 | Release gate for 1.0.395 | `test:all` 17m48s and the five-phone sweep (65 of 65), zero failures; [idle night](completed.md#idle-night-2026-12-23) clean |
 
 ## 1. Bug fixes on existing features
@@ -76,7 +76,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 
 ### Coverage
 
-- [ ] **TEST-1 — Release gate for 1.0.401.** `test:all` and the five-phone sweep have not run since 1.0.395.
+- [ ] **TEST-1 — Release gate for 1.0.403.** `test:all` and the five-phone sweep have not run since 1.0.395.
 - [ ] **TEST-2 — Real-phone gaps** ([journey table](testing/journey-coverage.md)):
   - [ ] J-FILE-01/02 files withdrawn or cut off, J-TALK-07 phone ↔ browser Talk and DM, J-DEAL-01 deals, J-MAP-01 map taps,
     J-DM-02 opening a DM from its toast.
@@ -99,7 +99,6 @@ deferred items wait until the owner promotes them. Inside a category the most im
 
 ## 3. GUI and layout
 
-- [ ] **UI-1 — A match alert should open the match.** Tapping the new Android notification only opens the app.
 - [ ] **UI-2 — Android notifications look generic.** They use Android's stock chat and Bluetooth icons, not ours, and follow the phone's
   language even if another language is chosen in the app.
 - [ ] **UI-3 — A toast covers the top Talks row on a phone.** A swipe there does nothing until the toast fades.

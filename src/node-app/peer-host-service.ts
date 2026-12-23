@@ -642,6 +642,17 @@ export class PeerHostService {
     };
   }
 
+  /** Who matched last meanwhile, on which Talk, and how many people did: what a tap on the alert opens. */
+  lastMatch(): { userId: string; talkId: string; people: number } | null {
+    const last = [...this.matchesForUser].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (!last) return null;
+    const personOf = (key: string): string => key.slice(key.lastIndexOf('|') + 1);
+    return {
+      userId: personOf(last), talkId: last.slice(0, last.lastIndexOf('|')),
+      people: new Set([...this.matchesForUser.keys()].map(personOf)).size,
+    };
+  }
+
   /** A match with no window to show it, on my Talk or by my chatbot's answer: once per Talk and person. */
   private keepMatch(talkId: string, userId: string): void {
     const key = `${talkId}|${userId}`;

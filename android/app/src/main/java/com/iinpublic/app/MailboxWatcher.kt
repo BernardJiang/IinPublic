@@ -68,12 +68,19 @@ internal class MailboxWatcher(
         private const val MATCH_NOTIF_ID = 6
 
         /** What the node kept for the user while no window was open: questions, and matches made. */
-        internal data class Waiting(val count: Int, val latestAt: Long, val matches: Int, val matchedAt: Long)
+        internal data class Waiting(
+            val count: Int, val latestAt: Long, val matches: Int, val matchedAt: Long,
+            /** JSON for the page: who matched last, on which Talk, how many people. */
+            val lastMatch: String? = null,
+        )
 
         /** The node's `GET /api/peer/waiting`; null for a malformed body. */
         private fun parseWaiting(body: String): Waiting? = try {
             val json = JSONObject(body)
-            Waiting(json.optInt("count", 0), json.optLong("latestAt", 0L), json.optInt("matches", 0), json.optLong("matchedAt", 0L))
+            Waiting(
+                json.optInt("count", 0), json.optLong("latestAt", 0L), json.optInt("matches", 0), json.optLong("matchedAt", 0L),
+                json.optJSONObject("lastMatch")?.toString(),
+            )
         } catch (_: Exception) {
             null
         }
@@ -131,7 +138,7 @@ internal class MailboxWatcher(
          * Posts (or replaces) the single "new activity" notification. Shared by the mailbox poll
          * (page frozen) and the page itself (alive but hidden) so the user sees one entry.
          */
-        internal fun postActivityNotification(context: Context, text: String, id: Int = NOTIF_ID) {
+        internal fun postActivityNotification(context: Context, text: String, id: Int = NOTIF_ID, openMatch: String? = null) {
             val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val zh = Locale.getDefault().language == "zh"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -141,8 +148,9 @@ internal class MailboxWatcher(
             }
             val open = PendingIntent.getActivity(
                 context,
-                3,
-                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK),
+                id, // one per alert: a shared one would give them all the last match
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(MainActivity.OPEN_MATCH_EXTRA, openMatch),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
@@ -331,6 +339,7 @@ internal class MailboxWatcher(
     private fun checkWaitingQuestions() {
         val waiting = try {
             val conn = URL("http://127.0.0.1:$port/api/peer/waiting").openConnection() as HttpURLConnection
+            conn.setRequestProperty("Authorization", "Bearer $nodeToken")
             conn.connectTimeout = 5_000
             conn.readTimeout = 10_000
             try {
@@ -384,7 +393,7 @@ internal class MailboxWatcher(
             || !shouldNotifyWaiting(waiting.matches, waiting.matchedAt, prefs.getLong(MATCHED_NOTIFIED_PREF, 0L), canNotify(context))) return
         prefs.edit().putLong(MATCHED_NOTIFIED_PREF, waiting.matchedAt).apply()
         Log.i(TAG, "matched: ${waiting.matches} match(es) while closed")
-        postActivityNotification(context, matchText(waiting.matches, Locale.getDefault().language == "zh"), MATCH_NOTIF_ID)
+        postActivityNotification(context, matchText(waiting.matches, Locale.getDefault().language == "zh"), MATCH_NOTIF_ID, waiting.lastMatch)
     }
 
     private fun notifyWaitingQuestion(count: Int, latestAt: Long) {

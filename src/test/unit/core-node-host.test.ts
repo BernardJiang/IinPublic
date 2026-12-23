@@ -5,6 +5,7 @@ import path from 'path';
 import express from 'express';
 import request from 'supertest';
 import { forgetDeviceSouls, localNodeToken, registerCoreRoutes, waitForRadiskTestBatches } from '../../server/routes/core-routes';
+import { PeerHostService } from '../../node-app/peer-host-service';
 import { CoreRuntime } from '../../core/core-runtime';
 import { NEARBY_V3_STORAGE_KEY } from '../../core/nearby-v3-service';
 import { PROTOCOL_MANIFEST_CHECKPOINT_STORAGE_KEY } from '../../shared/protocol-manifest-controller';
@@ -44,7 +45,13 @@ describe('the node core route', () => {
         .timeout(1_000).expect(200, { count: 0, latestAt: 0, matches: 0, matchedAt: 0 });
       await request(server).get('/api/peer/waiting').set('Authorization', `Bearer ${TOKEN}`)
         .query({ since: 0, waitMs: 5 }).expect(200, { count: 0, latestAt: 0, matches: 0, matchedAt: 0 });
+      // Who matched is only for the app itself: any app on the phone can reach this address.
+      const lastMatch = { userId: 'bob', talkId: 't1', people: 1 };
+      jest.spyOn(PeerHostService.prototype, 'lastMatch').mockReturnValue(lastMatch);
+      expect((await request(server).get('/api/peer/waiting').expect(200)).body).not.toHaveProperty('lastMatch');
+      expect((await request(server).get('/api/peer/waiting').set('Authorization', `Bearer ${TOKEN}`).expect(200)).body).toMatchObject({ lastMatch });
     } finally {
+      jest.restoreAllMocks();
       await host.wipe();
       fs.rmSync(dataDir, { recursive: true, force: true });
     }

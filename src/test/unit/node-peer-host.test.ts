@@ -425,16 +425,20 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
       const heard = jest.fn();
       try {
         service.onWaitingQuestion(heard);
+        expect(service.lastMatch()).toBeNull();
         service.keepMatch('t1', 'bob');
         service.keepMatch('t1', 'bob');
+        service.keepMatch('t2', 'bob');
+        expect(service.lastMatch()).toEqual({ userId: 'bob', talkId: 't2', people: 1 });
         service.keepMatch('t1', 'carol');
-        expect(heard).toHaveBeenCalledTimes(2);
-        expect(service.waiting()).toMatchObject({ count: 0, matches: 2 });
+        expect(heard).toHaveBeenCalledTimes(3);
+        expect(service.waiting()).toMatchObject({ count: 0, matches: 3 });
         await new Promise((resolve) => setTimeout(resolve, 350)); // the storage file is written behind
       } finally { service.stop(); clearInterval(service.unattendedTimer); }
       const { service: restarted } = setup('kept-matches');
       try {
-        expect(restarted.waiting()).toMatchObject({ matches: 2 });
+        expect(restarted.waiting()).toMatchObject({ matches: 3 });
+        expect(restarted.lastMatch()).toEqual({ userId: 'carol', talkId: 't1', people: 2 });
         restarted.clearWaiting();
         expect(restarted.waiting()).toMatchObject({ matches: 0, matchedAt: 0 });
       } finally { restarted.retire(); }

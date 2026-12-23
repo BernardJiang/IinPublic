@@ -76,6 +76,7 @@ import { DeviceGraphHostFacade } from './device-graph-host-facade';
 import { registerConnectivityEventHandlers } from './connectivity-event-handlers';
 import { registerConversationSessionHandlers } from './conversation-session-handlers';
 import { registerGunUiForwarding } from './host-lifecycle-handlers';
+import { registerOpenedMatch } from './opened-match';
 import { createLocationReport, WhereaboutsTrackingController } from './whereabouts-tracking-controller';
 import type { BroadcastAudiencePreview } from '../ui/broadcast-audience-preview';
 import { LocationPrivacy } from '../../shared/location';
@@ -1872,6 +1873,13 @@ export class IinPublicApp {
     });
     // Bind Settings callbacks before initializeUser can render the identity.
     this.setupEventHandlers();
+    // Before the rest of start-up, whose network part can take half a minute on an old phone.
+    if (nativeNode) registerOpenedMatch({
+      ready: () => Boolean(this.currentUser),
+      conversations: () => getMyConversations(),
+      openConversation: (conversationId, talkId) => this.uiManager.showConversationDetail(conversationId, talkId),
+      openContacts: () => document.querySelector<HTMLElement>('.nav-btn[data-view="contacts"]')?.click(),
+    });
     await this.startupSession.initializeOnce(Boolean(nativeNode), () => this.initializeUser());
     // Scenario 2 (§16): kick off this device's build-attestation credential + the verifier's
     // published keys, both fire-and-forget — WebAttestationService's own doc comment explains

@@ -33,6 +33,8 @@ class NearbyJavascriptBridge(
         NativeLocation.requestFresh(activity.applicationContext)
         return NativeLocation.lastFix(activity.applicationContext)?.toString() ?: ""
     }
+    /** The match whose alert opened the app (`opened-match.ts`), once; "" when it was opened otherwise. */
+    @JavascriptInterface fun takeOpenedMatch(): String = activity.takeOpenedMatch()
     @JavascriptInterface fun startNsd(port: Int) = withManager { it.startNsd(port.coerceIn(1, 65535)) }
     @JavascriptInterface fun nearbyReadiness(): String = NodeForegroundService.nearbyReadiness().toString()
     /** Content-free provider command timing/counters for physical qualification. */

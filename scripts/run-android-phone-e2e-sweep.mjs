@@ -573,9 +573,10 @@ try {
           omissions.push('closed phones find each other, 53 (needs two Android 11 or older phones)');
         }
         nativeJob('unattended-match-share', 'two-person unattended match and share', ['50-android-unattended-match-share'], closedActivityPairs, journey, { lan: true, overlapIsolatedPair: isolatedPairOverlap });
+        nativeJob('match-alert', 'a tap on the match alert opens the match', ['55-android-match-alert-opens-the-match'], closedActivityPairs, journey, { lan: true });
       } else {
         nativeJob('auto-exchange', 'two-person automatic exchange and chatbot', ['42-android-auto-exchange-journey'], autoChoices, journey, { lan: true, flags: ['--grep', 'publish → received'] });
-        omissions.push('closed-Activity sender and unattended-node gates 42/48/49/50 (needs an Android 11 or older author)');
+        omissions.push('closed-Activity sender and unattended-node gates 42/48/49/50/55 (needs an Android 11 or older author)');
       }
       omissions.push('extended Android starter-tag, profile/answer/gesture and DM burst/reconnect gates 43/44/45 (standalone physical specs)');
       // The Place gates use only their own hub: LAN discovery off. With it on, J-PLACE-09 never got

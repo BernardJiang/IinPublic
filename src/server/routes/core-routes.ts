@@ -244,13 +244,17 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   }
 
   // Talks the node kept for the user while no window was open: Android's watcher posts "a question
-  // needs your answer" from this (loopback only; counts, no content).
+  // needs your answer" from this (loopback only; counts, no content). Who matched goes only to the
+  // app itself, which holds the node's secret: any app on the phone can reach this address.
   if (peerHost) {
     let questionPollOpen = false;
     app.get('/api/peer/waiting', (req, res) => {
       if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(String(req.socket.remoteAddress || ''))) { res.status(403).end(); return; }
       const host = peerHost;
-      const snapshot = () => host?.waiting() ?? { count: 0, latestAt: 0, matches: 0, matchedAt: 0 };
+      const snapshot = () => {
+        const lastMatch = authorized(req) ? host?.lastMatch() : null;
+        return { ...(host?.waiting() ?? { count: 0, latestAt: 0, matches: 0, matchedAt: 0 }), ...(lastMatch ? { lastMatch } : {}) };
+      };
       const since = Number(req.query.since);
       const matchedSince = Number(req.query.matchedSince ?? Infinity);
       const waitMs = Math.min(240_000, Math.max(0, Number(req.query.waitMs) || 0));

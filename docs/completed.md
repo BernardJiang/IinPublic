@@ -2,6 +2,16 @@
 
 Last updated 2026-12-23
 
+<a id="match-alert-opens"></a>
+## 2026-12-23 — A tap on the match alert opens the match (UI-1, 1.0.403)
+
+- One person matched: their conversation opens, in the Talk that matched last. Several people: Contacts.
+- Node says who matched (`PeerHostService.lastMatch`) only to a caller with the app's secret; other apps on the
+  phone still get counts only. The alert carries it to the window (`src/web/app/opened-match.ts`), used once.
+- The window looks for it before the network part of start-up: 1.1 s (P30) and 1.5 s (PH-1) after a closed app's
+  window begins to load, against 32 s in the first version. App still open in the background: 0.6–0.7 s from the tap.
+- native-app/55 taps the real alert after HOME and after BACK; passed on P30 + M10 and PH-1 + Honor FRD.
+
 <a id="daily-track-default"></a>
 ## 2026-12-23 — The daily track is on by default (1.0.401)
 

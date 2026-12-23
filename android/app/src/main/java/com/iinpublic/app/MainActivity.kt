@@ -189,8 +189,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** From the match alert the user tapped, until the page asks for it. */
+    private val openedMatch = java.util.concurrent.atomic.AtomicReference("")
+    fun takeOpenedMatch(): String = openedMatch.getAndSet("")
+    private fun keepOpenedMatch(opened: Intent?) {
+        // Reopened from the recent apps, Android hands over the old intent again: not a new tap.
+        if (opened == null || opened.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        opened.getStringExtra(OPEN_MATCH_EXTRA)?.let { openedMatch.set(it.take(2_000)) }
+    }
+
+    /** The alert was tapped while this window still existed; onResume tells the page. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        keepOpenedMatch(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) keepOpenedMatch(intent)
 
         // Debug builds only: lets Playwright's _android module (or chrome://inspect)
         // attach to this WebView over adb via Chrome DevTools Protocol. Without this
@@ -475,6 +491,7 @@ class MainActivity : AppCompatActivity() {
         /** Test harness: no human can answer the first-launch location sheet. */
         const val SKIP_FIRST_LAUNCH_LOCATION_EXTRA = "skip_first_launch_location"
         const val SKIP_FIRST_RUN_TOUR_EXTRA = "skip_first_run_tour"
+        const val OPEN_MATCH_EXTRA = "open_match"
         // Precise and approximate together on every version: the dialog still lets the user pick
         // "Approximate". COARSE only (Android 13+, until 2026-12-14) put my own map 1-3 km off;
         // others only ever get the public grid square (owner 2026-12-14).
