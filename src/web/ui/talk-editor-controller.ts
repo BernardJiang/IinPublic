@@ -1,3 +1,4 @@
+import { errorWithQuestionNumbers } from './editor-error-text';
 import { escapeHtml } from './ui-formatters';
 import { getFlatAnswerHistory } from './answer-history-storage';
 import { getDefaultTalkLanguagePreference } from './ui-settings-storage';
@@ -71,7 +72,7 @@ export function createTalkEditorController(deps: TalkEditorControllerDeps) {
     if (!errorBox) return;
     errorBox.style.display = 'block';
     errorBox.innerHTML = `<strong>${escapeHtml(deps.t('editorCannotSave'))}</strong><ul style="margin:6px 0 0 16px; padding:0;">`
-      + errors.map((error) => `<li>${escapeHtml(error)}</li>`).join('')
+      + errors.map((error) => `<li>${escapeHtml(errorWithQuestionNumbers(error, deps.t('editorRouteQuestionPrefix')))}</li>`).join('')
       + '</ul>';
     errorBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };

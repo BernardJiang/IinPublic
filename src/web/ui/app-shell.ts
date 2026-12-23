@@ -179,16 +179,16 @@ export function renderAppShell(
                   </label>
                   <span class="talks-primary-divider"></span>
                   <label class="talks-type-label">
-                    <input type="checkbox" class="talks-type-checkbox" value="tag" checked> <span class="talks-filter-label" data-talks-filter-label="tag">Tag</span>
+                    <input type="checkbox" class="talks-type-checkbox" value="tag" checked> <span class="talks-filter-label talk-type-word is-tag" data-talks-filter-label="tag">Tag</span>
                   </label>
                   <label class="talks-type-label">
-                    <input type="checkbox" class="talks-type-checkbox" value="flow" checked> <span class="talks-filter-label" data-talks-filter-label="flow">Flow</span>
+                    <input type="checkbox" class="talks-type-checkbox" value="flow" checked> <span class="talks-filter-label talk-type-word is-flow" data-talks-filter-label="flow">Flow</span>
                   </label>
                   <label class="talks-type-label">
-                    <input type="checkbox" class="talks-type-checkbox" value="survey" checked> <span class="talks-filter-label" data-talks-filter-label="survey">Survey</span>
+                    <input type="checkbox" class="talks-type-checkbox" value="survey" checked> <span class="talks-filter-label talk-type-word is-survey" data-talks-filter-label="survey">Survey</span>
                   </label>
                   <label class="talks-type-label">
-                    <input type="checkbox" class="talks-type-checkbox" value="route" checked> <span class="talks-filter-label" data-talks-filter-label="route">Route</span>
+                    <input type="checkbox" class="talks-type-checkbox" value="route" checked> <span class="talks-filter-label talk-type-word is-route" data-talks-filter-label="route">Route</span>
                   </label>
                 </div>
                 <button type="button" class="filter-bar-toggle" data-testid="talks-filter-toggle" aria-expanded="false">Filters ▾</button>
@@ -425,19 +425,19 @@ export function renderAppShell(
                 <span id="me-talk-type-filter-label" style="font-size:0.82em;color:var(--text-tertiary);font-weight:700;">Talk types</span>
                 <label class="me-talk-type-filter" data-me-talk-type="tag" style="display:flex;align-items:center;gap:5px;font-size:0.86em;">
                   <input type="checkbox" class="me-talk-type-checkbox" value="tag" checked>
-                  <span class="me-talk-type-label">Tag</span>
+                  <span class="me-talk-type-label talk-type-word is-tag">Tag</span>
                 </label>
                 <label class="me-talk-type-filter" data-me-talk-type="flow" style="display:flex;align-items:center;gap:5px;font-size:0.86em;">
                   <input type="checkbox" class="me-talk-type-checkbox" value="flow" checked>
-                  <span class="me-talk-type-label">Flow</span>
+                  <span class="me-talk-type-label talk-type-word is-flow">Flow</span>
                 </label>
                 <label class="me-talk-type-filter" data-me-talk-type="survey" style="display:flex;align-items:center;gap:5px;font-size:0.86em;">
                   <input type="checkbox" class="me-talk-type-checkbox" value="survey" checked>
-                  <span class="me-talk-type-label">Survey</span>
+                  <span class="me-talk-type-label talk-type-word is-survey">Survey</span>
                 </label>
                 <label class="me-talk-type-filter" data-me-talk-type="route" style="display:flex;align-items:center;gap:5px;font-size:0.86em;">
                   <input type="checkbox" class="me-talk-type-checkbox" value="route" checked>
-                  <span class="me-talk-type-label">Route</span>
+                  <span class="me-talk-type-label talk-type-word is-route">Route</span>
                 </label>
                 <span id="me-tag-state-filter-label" style="font-size:0.82em;color:var(--text-tertiary);font-weight:700;margin-left:6px;">Tag states</span>
                 <label class="me-tag-state-filter" data-me-tag-state="checked" style="display:flex;align-items:center;gap:5px;font-size:0.86em;">

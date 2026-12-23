@@ -6,7 +6,7 @@ describe('UI translations', () => {
     expect(uiText('zh', 'navSettings')).toBe('设置');
     expect(uiText('zh', 'repliesGroupTalk')).toBe('按话题分组');
     expect(uiText('zh', 'meNoAnswers')).toContain('回答');
-    expect(uiText('zh', 'editorRouteAddChild')).toBe('+ 子问题');
+    expect(uiText('zh', 'editorRouteAddChild')).toBe('+ 后续问题');
     expect(uiText('zh', 'editorRouteKindMatch')).toBe('匹配');
     expect(uiText('zh', 'storageLocalNodeSupervisor')).toBe('本地节点管理器');
     expect(uiText('zh', 'storageTransportFallback')).toBe('传输回退');

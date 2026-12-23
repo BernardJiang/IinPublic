@@ -108,8 +108,11 @@ deferred items wait until the owner promotes them. Inside a category the most im
 - [ ] **UI-6 — Scrolling during a burst.** Contacts and Me redraw as exchanges arrive. Check on a phone that this does not disturb
   someone scrolling.
 - [ ] **UI-7 — Talk templates are hard to find again** once the Talks list is no longer empty (part of DEFERRED-13).
-- [ ] **UI-8 — A fresh layout review.** The last full one is from 2026-08-05. Cover small and large phones and the browser, in English and
-  Chinese. No buttons may be added inside views.
+- [ ] **UI-8 — Layout review, what is left.** The review and most of its fixes are done
+  ([completed](completed.md#gui-review-2026-12-23)). Left: Talk results and statistics (labels run over, table columns off
+  screen); the Place page ("1 visit" next to "Lifetime visits 0", "Showing 1 Places."); the quiet-place map opens on
+  Africa; the storage inspector and linked devices are too technical; Me rows repeat the title and a long time. Then
+  large phones and the browser. No buttons may be added inside views.
 
 ## 4. New and deferred features
 

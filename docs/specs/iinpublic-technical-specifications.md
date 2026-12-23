@@ -5043,6 +5043,11 @@ A single horizontal bar directly under the OS chrome, replacing the current `top
 
 Every screen uses the same component so spacing, height, icon size, and the overflow behavior are identical everywhere.
 
+**Talk types look different (owner, 2026-12-23).** Shape first, color second, and the type in words, the same on
+Talks, Me, the editor and the templates: a tag is a small pill; a pair tag a pill of two halves in a double border; a
+Flow a card with a strip of steps; a Survey ruled paper with a strip of bars; a Route the largest card, with a strip
+that branches. An icon alone never carries the type. Code: `src/web/ui/talk-type-look.ts`, "Talk types" in `main.css`.
+
 **Hard rule — no extra buttons inside views (owner, 2026-11-09).** A screen's actions live in the
 AppBar's right zone (or its `⋯` menu); a view's body holds content only — rows, the filter
 disclosure, and form fields on Settings pages. Never add a card or section with its own action

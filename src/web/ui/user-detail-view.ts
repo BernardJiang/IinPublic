@@ -13,6 +13,7 @@ import { onExchangesChanged } from '../services/exchange-view';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
 import { renderTransportHtml } from './peer-transport-view';
 import { sameTalkIndex, threadTalkIds } from '../services/same-talk';
+import { talkTypeWordHtml } from './talk-type-look';
 import { similarityCounter } from './tag-graph-view';
 import { showBlockConfirmModal, type BlockNotifyResult } from './block-notify-modal';
 import { meetsBlockSignalThreshold, type ReceivedBlockSignals } from '../../shared/block-signal';
@@ -950,7 +951,7 @@ function renderHistory(): void {
         : item.outcome === 'mismatch'
           ? `✗ ${deps.text('peerMismatch')}`
           : `⏳ ${deps.text('peerPending')}`;
-      const typeLabel = item.type ? `<span class="peer-talk-type">${escapeHtml(deps.formatType(item.type))}</span>` : '';
+      const typeLabel = item.type ? talkTypeWordHtml(item.type, deps.formatType(item.type)) : '';
       const dateLabel = deps.formatRelativeTime(new Date(item.date));
       // Only a talk *I* authored (direction 'sent') has a full responses list to show —
       // deriveLocalCreatorReplies only has complete responder data for talks I sent, not

@@ -95,12 +95,6 @@ export function addAnswerToQuestion(container: HTMLElement, index: number, optio
   const answerDiv = document.createElement('div');
   answerDiv.className = 'answer-item';
   answerDiv.dataset.answerIndex = index.toString();
-  answerDiv.style.cssText = `
-    display: flex;
-    gap: 10px;
-    align-items: center;
-    margin-bottom: 8px;
-  `;
   const radioName = `self-answer-q_${qIdx}`;
   const radioValue = `a_${qIdx}_${index}`;
   const selfAnswerInputType = mode === 'multiple' ? 'checkbox' : 'radio';
@@ -111,14 +105,13 @@ export function addAnswerToQuestion(container: HTMLElement, index: number, optio
       class="form-input answer-text"
       placeholder="${format(options, 'editorAnswerPlaceholder', 'Answer {count}', { count: index + 1 })}"
       required
-      style="flex: 1;"
     >
-    <span style="font-size: 0.9em; color: var(--text-secondary);">→</span>
-    <select class="form-input answer-next" style="flex: 0 0 180px; font-size: 0.9em;">
-      <option value="ignore">${text(options, 'editorIgnoreFilter', 'Ignore (filter out)')}</option>
-      <option value="noticed">${text(options, 'editorNoticed', 'Noticed (match)')}</option>
+    <span class="answer-next-arrow" aria-hidden="true">→</span>
+    <select class="form-input answer-next">
+      <option value="ignore">${text(options, 'editorIgnoreFilter', 'No match')}</option>
+      <option value="noticed">${text(options, 'editorNoticed', 'Match')}</option>
     </select>
-    ${index > 1 ? '<button type="button" class="btn-remove-answer" style="background: var(--danger); color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 0.8em;">×</button>' : ''}
+    ${index > 1 ? `<button type="button" class="btn btn-small btn-danger-quiet btn-remove-answer" aria-label="${text(options, 'editorRemove', 'Remove')}">×</button>` : ''}
   `;
 
   const ignoreRow = container.querySelector('.self-answer-ignore-row');
@@ -150,18 +143,11 @@ export function addQuestionToForm(index: number, container: HTMLElement, options
   const questionDiv = document.createElement('div');
   questionDiv.className = 'question-item';
   questionDiv.dataset.questionIndex = index.toString();
-  questionDiv.style.cssText = `
-    background: var(--bg-subtle);
-    border: 2px solid var(--border);
-    border-radius: 8px;
-    padding: 15px;
-    margin-bottom: 15px;
-  `;
 
   questionDiv.innerHTML = `
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
       <strong style="color: var(--accent);">${format(options, 'editorQuestionNumber', 'Question {count}', { count: index + 1 })}</strong>
-      ${index > 0 ? `<button type="button" class="btn-remove-question" style="background: var(--danger); color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 0.8em;">${text(options, 'editorRemove', 'Remove')}</button>` : ''}
+      ${index > 0 ? `<button type="button" class="btn btn-small btn-danger-quiet btn-remove-question">${text(options, 'editorRemove', 'Remove')}</button>` : ''}
     </div>
     <input
       type="text"
@@ -190,7 +176,7 @@ export function addQuestionToForm(index: number, container: HTMLElement, options
         </label>
         <label style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 0.88em; color: var(--text-secondary);">
           <input type="checkbox" class="question-simple-tag">
-          ${text(options, 'editorSimpleTagLabel', 'Simple tag (answer must match the question itself — needs exactly 1 real answer, besides Ignore)')}
+          ${text(options, 'editorSimpleTagLabel', 'Simple tag (its one answer repeats the question)')}
         </label>
         <label style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 0.88em; color: var(--text-secondary);">
           <input type="checkbox" class="question-reciprocal-tag">
@@ -246,8 +232,8 @@ export function addQuestionToForm(index: number, container: HTMLElement, options
         </div>
       </div>
     </details>
-    <div class="answers-container" style="margin-left: 15px;"></div>
-    <button type="button" class="btn-add-answer" style="margin-top: 8px; font-size: 0.9em; background: var(--success); color: white; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer;">${text(options, 'editorAddAnswer', '+ Add Answer')}</button>
+    <div class="answers-container" data-legend="${text(options, 'editorAnswersLegend', 'Mark the answer you would give yourself')}"></div>
+    <button type="button" class="btn btn-small btn-add-answer">${text(options, 'editorAddAnswer', '+ Add Answer')}</button>
   `;
 
   container.appendChild(questionDiv);
@@ -650,9 +636,9 @@ export function updateAllAnswerDropdowns(options: TalkEditorFormHelperOptions): 
       // Last question: Ignore + Noticed only (no "go to next" — there is none).
       // Non-last questions: Ignore + go-to links only (no Noticed — only the last
       // question can produce a match; earlier questions must chain forward).
-      const dropdownOptions = [`<option value="ignore">${text(options, 'editorIgnoreFilter', 'Ignore (filter out)')}</option>`];
+      const dropdownOptions = [`<option value="ignore">${text(options, 'editorIgnoreFilter', 'No match')}</option>`];
       if (isLastQuestion) {
-        dropdownOptions.push(`<option value="noticed">${text(options, 'editorNoticed', 'Noticed (match)')}</option>`);
+        dropdownOptions.push(`<option value="noticed">${text(options, 'editorNoticed', 'Match')}</option>`);
       } else {
         for (let i = qIdx + 1; i < totalQuestions; i++) {
           dropdownOptions.push(`<option value="q_${i}">${format(options, 'editorGoToQuestion', 'Go to Question {count}', { count: i + 1 })}</option>`);

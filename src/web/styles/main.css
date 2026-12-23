@@ -3050,43 +3050,80 @@ button.contacts-broadcast-icon-btn {
   text-decoration: underline;
 }
 
-.talk-list-item.talk-type-flow {
-  border-radius: var(--radius-md);
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
+/* Talk types: shape first, color second, the type in words (`talk-type-look.ts`). */
+:root {
+  --type-pair: #a3376b; --type-pair-soft: #fbeaf2;
+  --type-flow: #2d6da3; --type-flow-soft: #e8f1f9;
+  --type-survey: #3f7d46; --type-survey-soft: #eaf4ea;
+  --type-route: #6a4bab; --type-route-soft: #f0ebfa;
 }
+.talk-type-flow { --type: var(--type-flow); --type-soft: var(--type-flow-soft); --type-strip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='26' viewBox='0 0 22 26'%3E%3Cpath d='M11 0v26' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='11' cy='13' r='4.5' fill='%23fff'/%3E%3C/svg%3E"); }
+.talk-type-survey { --type: var(--type-survey); --type-soft: var(--type-survey-soft); --type-strip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='26' viewBox='0 0 22 26'%3E%3Cpath d='M5 4h13M5 10.5h7M5 17h10M5 23.5h5' stroke='%23fff' stroke-width='3'/%3E%3C/svg%3E"); }
+.talk-type-route { --type: var(--type-route); --type-soft: var(--type-route-soft); --type-strip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='26' viewBox='0 0 22 26'%3E%3Cpath d='M6 0v26M6 5c0 7 10 4 10 11v3' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='16' cy='20' r='3.5' fill='%23fff'/%3E%3Ccircle cx='6' cy='5' r='3.5' fill='%23fff'/%3E%3C/svg%3E"); }
 
-.talk-list-item.talk-type-survey {
-  border-radius: 8px 18px 8px 18px;
-  border-color: var(--success-border);
-  background: var(--success-soft);
+:is(.talk-list-item, .talk-type-option, .talk-template-row, .answer-talk-item):is(.talk-type-flow, .talk-type-survey, .talk-type-route) {
+  position: relative;
+  border: 1.5px solid var(--type);
+  padding-left: 34px;
 }
+:is(.talk-list-item, .talk-type-option, .talk-template-row, .answer-talk-item):is(.talk-type-flow, .talk-type-survey, .talk-type-route)::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 22px;
+  border-radius: inherit;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  background: var(--type) var(--type-strip) center top / 22px 26px repeat-y;
+}
+.talk-list-item:is(.talk-type-flow, .talk-type-survey, .talk-type-route) { background-color: var(--surface); box-shadow: none; }
+.talk-list-item.talk-incoming-new:is(.talk-type-flow, .talk-type-survey, .talk-type-route) { background-color: var(--type-soft); }
+.talk-list-item.talk-incoming-answered:is(.talk-type-flow, .talk-type-survey, .talk-type-route) { background-color: var(--bg-muted); }
+/* Not sent out, or already answered: the same shape, washed out. */
+.talk-list-item:is(.talk-incoming-answered, .talk-broadcast-disabled, .talk-ignored-row)::before { opacity: 0.45; }
+.talk-list-item.talk-answered-by-chatbot { background-color: var(--chatbot-soft, #f1ecfb) !important; }
 
-.talk-list-item.talk-type-route {
-  border-radius: var(--radius-md);
-  border-color: var(--warning);
-  background: var(--warning-soft);
-  box-shadow: inset 0 0 0 1px var(--warning-border);
-}
+.answer-talk-item:is(.talk-type-flow, .talk-type-survey, .talk-type-route) { padding-left: 34px !important; }
 
-.talk-list-item.talk-type-route .talk-item-title {
-  font-size: 1.18em;
+.talk-type-flow:is(.talk-list-item, .talk-type-option, .talk-template-row) { border-radius: var(--radius-md); }
+/* A sheet of ruled paper. */
+.talk-type-survey:is(.talk-list-item, .talk-type-option, .talk-template-row) {
+  border-radius: 3px;
+  border-style: dashed;
+  background-image: repeating-linear-gradient(transparent 0 15px, color-mix(in srgb, var(--type) 16%, transparent) 15px 16px);
 }
+/* The largest: a Talk with many ways through it. */
+.talk-type-route:is(.talk-list-item, .talk-type-option, .talk-template-row) { border-width: 3px; border-radius: 4px 22px 4px 22px; }
+.talk-list-item.talk-type-route { padding-top: 16px; padding-bottom: 16px; }
+.talk-list-item.talk-type-route .talk-item-title { font-size: 1.14em; }
 
-.talk-list-item.talk-type-flow .talk-badge-type {
-  background: var(--accent-soft);
-  color: var(--accent-text);
+/* Two roles that belong together: a pill of two halves. */
+.talk-list-item.talk-tag-chip.talk-type-pair.talk-type-pair, .answer-talk-item.talk-type-pair, #tag-pair-group {
+  border: 4px double var(--type-pair);
+  background: linear-gradient(90deg, var(--type-pair-soft) 50%, var(--surface) 50%);
 }
+.talk-list-item.talk-tag-chip.talk-type-pair.talk-type-pair { min-height: 44px; padding: 8px 14px; color: var(--type-pair); }
+.talk-list-item.talk-type-pair .talk-tag-text { font-size: 1.05em; }
 
-.talk-list-item.talk-type-survey .talk-badge-type {
-  background: var(--success-soft);
-  color: var(--success-hover);
-}
+.answer-talk-item.talk-type-pair { border: 4px double var(--type-pair) !important; border-radius: 24px !important; background: linear-gradient(90deg, var(--type-pair-soft) 50%, var(--surface) 50%) !important; }
 
-.talk-list-item.talk-type-route .talk-badge-type {
-  background: var(--warning-soft);
-  color: var(--warning-text);
+.talk-type-word {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: #fff;
+  background: var(--accent-hover);
+  font-size: 0.75em;
+  font-weight: 700;
+  white-space: nowrap;
 }
+.talk-item-status-line > .talk-type-word:first-child { flex: none; }
+.talk-item-status-line > .talk-type-word + .talk-item-status-summary { flex: 1 1 0; min-width: 0; }
+.talk-type-word.is-tag { border-radius: var(--radius-full); color: var(--on-accent); }
+.talk-type-word.is-flow { background: #2d6da3; }
+.talk-type-word.is-survey { background: #3f7d46; border-radius: 1px; }
+.talk-type-word.is-route { background: #6a4bab; border-radius: 1px 9px 1px 9px; }
+.talk-badge-type { background: transparent; color: var(--text-secondary); }
 
 .talk-item-header {
   display: flex;
@@ -5895,24 +5932,6 @@ body.iinpublic-debug .conversation-health-status {
   margin: 0;
 }
 
-.talk-type-icon {
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  background: var(--bg-muted);
-  color: var(--text-secondary);
-  font-size: 0.9rem;
-  font-weight: 800;
-}
-
-.talk-type-option:has(input:checked) .talk-type-icon {
-  background: var(--accent);
-  color: #fff;
-}
-
 #tag-like-group,
 #tag-pair-group {
   margin-bottom: 10px;
@@ -5920,6 +5939,38 @@ body.iinpublic-debug .conversation-health-status {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg-subtle);
+}
+#tag-pair-group { border: 4px double var(--type-pair); border-radius: 24px; background: linear-gradient(90deg, var(--type-pair-soft) 50%, var(--surface) 50%); }
+.talk-type-option.talk-type-tag { border-radius: var(--radius-full); padding-left: 16px; }
+
+/* Questions and answers in the editor: what is typed gets the full width of the phone. */
+.question-item, .route-node { padding: 12px; margin-bottom: 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-subtle); }
+.question-item strong, .route-node-head strong { color: var(--accent-text); }
+.answers-container::before { content: attr(data-legend); display: block; margin: 4px 0 8px; font-size: 0.85em; color: var(--text-secondary); }
+.answer-item { display: grid; grid-template-columns: 22px minmax(0, 1fr) 40px; gap: 6px 8px; align-items: center; margin-bottom: 12px; }
+.answer-item > .self-answer-radio { width: 20px; height: 20px; min-height: 0; margin: 0; }
+.answer-item > .answer-text { grid-column: 2; }
+.answer-item > .btn-remove-answer { grid-column: 3; grid-row: 1; }
+.answer-item > .answer-next-arrow { grid-column: 1; grid-row: 2; text-align: center; color: var(--text-secondary); }
+.answer-item > .answer-next { grid-column: 2; grid-row: 2; }
+.answer-item > .answer-text:nth-last-child(3) { grid-column: 2 / -1; }
+.answer-item > .answer-next:last-child { grid-column: 2 / -1; }
+.route-node { margin: 8px 0 0 calc(var(--route-depth, 0) * 20px); }
+.route-node-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.route-node-head > .route-question-text { order: 1; flex: 1 0 100%; }
+.route-node-head > .route-add-answer-btn { order: 2; }
+.route-answer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 10px 0 4px; }
+.route-answer-label { flex: 0 0 14px; color: var(--text-secondary); }
+.route-answer > .route-answer-text { order: 1; flex: 1 1 calc(100% - 80px); min-width: 0; }
+.route-answer > .route-remove-answer-btn { order: 2; }
+.route-answer > .route-answer-kind-select { order: 3; flex: 0 1 auto; width: auto; margin-left: 22px; }
+.route-answer > .route-answer-kind { order: 3; margin-left: 22px; padding: 2px 8px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-text); font-size: 0.85em; }
+.route-answer > .route-add-child-btn { order: 4; }
+.btn.btn-small { min-height: 34px; padding: 6px 10px; font-size: 0.88em; }
+.talk-template-row .chatroom-info { padding: 0; border: 0; background: none; }
+.talk-template-row .chatroom-description { white-space: normal; margin-bottom: 4px; }
+@media (max-width: 640px) {
+  .route-node { margin-left: calc(min(var(--route-depth, 0), 5) * 8px); padding: 10px 8px; }
 }
 
 .talk-editor-more {
@@ -6065,12 +6116,16 @@ body.iinpublic-debug .conversation-health-status {
     --on-accent: #1e1a14;
     --chatbot-accent: #a58cf0;
     --chatbot-soft: #241d36;
+    --type-pair: #e88bb5; --type-pair-soft: #3a1b2a; --type-flow: #4d8dc4; --type-flow-soft: #17293a;
+    --type-survey: #5a9a61; --type-survey-soft: #1a2b1c; --type-route: #8d6fce; --type-route-soft: #271f3d;
   }
 }
 :root[data-theme="dark"] {
   --on-accent: #1e1a14;
   --chatbot-accent: #a58cf0;
   --chatbot-soft: #241d36;
+  --type-pair: #e88bb5; --type-pair-soft: #3a1b2a; --type-flow: #4d8dc4; --type-flow-soft: #17293a;
+  --type-survey: #5a9a61; --type-survey-soft: #1a2b1c; --type-route: #8d6fce; --type-route-soft: #271f3d;
 }
 .talk-badge-chatbot,
 .answer-chatbot-mark {

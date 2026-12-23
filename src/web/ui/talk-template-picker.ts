@@ -1,4 +1,5 @@
 import { escapeHtml } from './ui-formatters';
+import { talkTypeWordHtml } from './talk-type-look';
 import { TALK_TEMPLATES } from './talk-templates';
 import type { UiLanguage, UiTranslationKey } from './ui-translations';
 import { activateModalAccessibility } from './modal-accessibility';
@@ -20,12 +21,12 @@ export function showTalkTemplatePicker(deps: TalkTemplatePickerDeps): void {
   modal.className = 'modal-overlay';
   const templateRows = TALK_TEMPLATES.map(
     (template) => `
-    <button type="button" class="chatroom-item talk-template-row" data-testid="talk-template-${template.id}" data-template-id="${template.id}" data-search="${escapeHtml(`${t(template.labelKey)} ${t(template.descKey)} ${t(typeLabel[template.type])} ${template.type} ${template.category}`.toLocaleLowerCase())}" style="width:100%;text-align:left;">
+    <button type="button" class="chatroom-item talk-template-row talk-type-${template.type}" data-testid="talk-template-${template.id}" data-template-id="${template.id}" data-search="${escapeHtml(`${t(template.labelKey)} ${t(template.descKey)} ${t(typeLabel[template.type])} ${template.type} ${template.category}`.toLocaleLowerCase())}" style="width:100%;text-align:left;">
       <div class="chatroom-icon">${template.icon}</div>
       <div class="chatroom-info">
         <div class="chatroom-name">${escapeHtml(t(template.labelKey))}</div>
         <div class="chatroom-description">${escapeHtml(t(template.descKey))}</div>
-        <div class="chatroom-description">${escapeHtml(t(typeLabel[template.type]))}</div>
+        <div>${talkTypeWordHtml(template.type, t(typeLabel[template.type]))}</div>
       </div>
       <div class="chatroom-arrow">›</div>
     </button>

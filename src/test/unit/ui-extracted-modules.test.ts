@@ -235,7 +235,7 @@ describe('extracted UI helpers', () => {
         apiBase: '',
         getMyConversations: () => ({ conv1: { otherUserId: 'peer1', talkId: 'talk1', respondedByBot: true } }),
         getMyTalks: () => ({
-          talk1: { role: 'created', title: 'Coffee' },
+          talk1: { role: 'created', title: 'Coffee', type: 'flow' },
           talk2: { role: 'created', title: 'Tea' },
           expired: { role: 'created', title: 'Past Tea', expiresAt: Date.now() - 1000 },
         }),

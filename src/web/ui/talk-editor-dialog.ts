@@ -168,24 +168,20 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
           <fieldset class="form-group talk-type-picker">
             <legend class="form-label">${text('editorType', 'Type')}</legend>
             <div class="talk-type-grid">
-              <label class="talk-type-option">
+              <label class="talk-type-option talk-type-tag">
                 <input type="radio" name="talk-type-radio" value="tag" ${existingTalk?.type === 'tag' || !existingTalk ? 'checked' : ''}>
-                <span class="talk-type-icon" aria-hidden="true">#</span>
                 <span>${text('editorTagTypeName' as UiTranslationKey, 'Tag')}</span>
               </label>
-              <label class="talk-type-option">
+              <label class="talk-type-option talk-type-flow">
                 <input type="radio" name="talk-type-radio" value="flow" ${existingTalk?.type === 'flow' ? 'checked' : ''}>
-                <span class="talk-type-icon" aria-hidden="true">→</span>
                 <span>${text('editorFlowTypeName' as UiTranslationKey, 'Flow')}</span>
               </label>
-              <label class="talk-type-option">
+              <label class="talk-type-option talk-type-survey">
                 <input type="radio" name="talk-type-radio" value="survey" ${existingTalk?.type === 'survey' ? 'checked' : ''}>
-                <span class="talk-type-icon" aria-hidden="true">☷</span>
                 <span>${text('editorSurveyTypeName' as UiTranslationKey, 'Survey')}</span>
               </label>
-              <label class="talk-type-option">
+              <label class="talk-type-option talk-type-route">
                 <input type="radio" name="talk-type-radio" value="route" ${existingTalk?.type === 'route' ? 'checked' : ''}>
-                <span class="talk-type-icon" aria-hidden="true">⑂</span>
                 <span>${text('editorRouteTypeName' as UiTranslationKey, 'Route')}</span>
               </label>
             </div>
@@ -209,7 +205,7 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
             </label>
           </div>
 
-          <div class="form-group" id="tag-pair-group" style="display: none;">
+          <div class="form-group" id="tag-pair-group" data-look="pair" style="display: none;">
             <label class="talk-send-chatroom-label" style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
               <input type="checkbox" id="tag-pair-checkbox" ${existingPair ? 'checked' : ''}>
               <span>${text('editorTagPairCheckboxLabel', 'Pair tag')}</span>
@@ -236,14 +232,14 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
           </div>
 
           <div class="form-group" id="route-form-group" style="display: none;">
-            <label class="form-label">${text('editorRouteTitle', 'Route (DAG editor)')}</label>
+            <label class="form-label">${text('editorRouteTitle', 'Questions and branches')}</label>
             <p style="margin: 0 0 10px 0; font-size: 0.9em; color: var(--text-secondary);">
-              ${text('editorRouteHelp', 'Build a branching tree. Each answer can lead to a follow-up question. On any path from root to leaf, the same question cannot appear twice; it may appear in separate branches with separate context ids.')}
+              ${text('editorRouteHelp', 'The same question can come up again in another branch, but only once on the way through.')}
             </p>
             <div id="route-editor"></div>
-            <label class="form-label" for="talk-match-threshold" style="margin-top: 14px; display: block;">${text('editorMatchThresholdLabel' as UiTranslationKey, 'Match threshold (optional)')}</label>
+            <label class="form-label" for="talk-match-threshold" style="margin-top: 14px; display: block;">${text('editorMatchThresholdLabel' as UiTranslationKey, 'Matches needed (optional)')}</label>
             <p style="margin: 0 0 8px 0; font-size: 0.85em; color: var(--text-secondary);">
-              ${text('editorMatchThresholdHelp' as UiTranslationKey, 'Treats every direct branch off the root as an independent spec, answerable in any order. A responder matches once at least this many specs match — a partial match still counts. Leave blank for the default: only the terminal answer on the path taken decides.')}
+              ${text('editorMatchThresholdHelp' as UiTranslationKey, 'Empty: the last answer decides. A number: every branch of the first question is asked, and that many must match.')}
             </p>
             <input
               type="number"
@@ -530,7 +526,7 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
 
       if (type === 'route') {
         if (routeFormGroup) routeFormGroup.style.display = 'block';
-        if (desc) (desc as HTMLElement).textContent = text('editorRouteDescription', 'Route: a branching DAG. Each answer can lead to a follow-up question; the same question can appear in different branches with different context ids.');
+        if (desc) (desc as HTMLElement).textContent = text('editorRouteDescription', 'Route: each answer can open its own follow-up question.');
         options.ensureRouteEditorRendered(existingTalk);
         return;
       }
@@ -542,17 +538,17 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
         });
       }
       if (type === 'survey') {
-        if (questionsFormLabel) questionsFormLabel.textContent = text('editorSurveyQuestions', 'Questions (independent)');
+        if (questionsFormLabel) questionsFormLabel.textContent = text('editorSurveyQuestions', 'Questions');
         if (questionsTypeHint) {
-          questionsTypeHint.textContent = text('editorSurveyHint', 'Survey: questions are independent - no branching. Every answer has a counter used for aggregate statistics.');
+          questionsTypeHint.textContent = text('editorSurveyHint', 'Each question stands on its own, so the order does not matter.');
         }
-        if (desc) (desc as HTMLElement).textContent = text('editorSurveyDescription', 'Survey: independent question and answer pairs. Counts per answer are tallied for statistics.');
+        if (desc) (desc as HTMLElement).textContent = text('editorSurveyDescription', 'Survey: ask anything and see how many people gave each answer.');
       } else {
-        if (questionsFormLabel) questionsFormLabel.textContent = text('editorFlowQuestions', 'Questions (flow)');
+        if (questionsFormLabel) questionsFormLabel.textContent = text('editorFlowQuestions', 'Questions');
         if (questionsTypeHint) {
-          questionsTypeHint.textContent = text('editorFlowHint', 'Flow: each question must be unique. The first answer is your match or next-question decision; extra answers are treated as ignore.');
+          questionsTypeHint.textContent = text('editorFlowHint', 'The first answer leads on: to the next question, or to a match. Any other answer ends the Talk without a match.');
         }
-        if (desc) (desc as HTMLElement).textContent = text('editorFlowDescription', 'Flow: a linear chain of unique questions - the first answer decides and the rest are ignored.');
+        if (desc) (desc as HTMLElement).textContent = text('editorFlowDescription', 'Flow: questions one after another. Someone who gets through to the end is a match.');
       }
       options.refreshFlowAnswerConstraints(type);
     };

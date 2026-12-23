@@ -278,6 +278,7 @@ export function localTalkHistoryForPeer(
       title: String(
         localTalk?.title || localTalk?.fullTalk?.title || fallbackTalkTitle,
       ),
+      ...(localTalk?.type ? { type: String(localTalk.type) } : {}),
       direction: 'sent',
       outcome: 'match',
       date: String(
@@ -300,7 +301,7 @@ export function localTalkHistoryForPeer(
       title: String(
         exchange?.title || existing?.title || fallbackTalkTitle,
       ),
-      ...(exchange?.type ? { type: String(exchange.type) } : {}),
+      ...(exchange?.type || existing?.type ? { type: String(exchange?.type || existing?.type) } : {}),
       direction: (exchange?.direction as 'sent' | 'received') || existing?.direction || 'sent',
       outcome: normalizedOutcome,
       date: String(exchange?.date || existing?.date || new Date(0).toISOString()),

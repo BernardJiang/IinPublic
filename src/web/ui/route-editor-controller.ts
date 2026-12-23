@@ -40,7 +40,6 @@ export function renderRouteEditor(host: HTMLElement, deps: RouteEditorRenderDeps
   const renderNode = (qid: string, depth: number, label: string): string => {
     const q = byId.get(qid);
     if (!q) return '';
-    const indent = `margin-left:${depth * 20}px;`;
     let childCounter = 0;
     const nextChildLabel = (): string => `${label}.${++childCounter}`;
     // §BB / spec §30.5: a builtIn node has no AUTHORED answers (TalkAutofix.fix / this
@@ -125,7 +124,7 @@ export function renderRouteEditor(host: HTMLElement, deps: RouteEditorRenderDeps
     const builtInChildHtml = builtInKind
       ? `
         <div style="display:flex; align-items:center; gap:8px; margin:4px 0 4px 18px;">
-          <button type="button" class="btn route-add-child-btn" data-qid="${q.id}" data-aid="${builtInCompatibleAid}" style="font-size:0.8em; background:var(--accent); color:white; padding:2px 6px;">${builtInAddChildLabel}</button>
+          <button type="button" class="btn btn-small route-add-child-btn" data-qid="${q.id}" data-aid="${builtInCompatibleAid}">${builtInAddChildLabel}</button>
         </div>
         ${builtInChildIds.map((c) => renderNode(c, depth + 1, nextChildLabel())).join('')}
       `
@@ -185,21 +184,21 @@ export function renderRouteEditor(host: HTMLElement, deps: RouteEditorRenderDeps
               ? ''
               : childIds.length === 0
                 ? `
-              <select class="form-input route-answer-kind-select" data-qid="${q.id}" data-aid="${a.id}" style="font-size:0.8em; padding:2px 4px; width:auto; flex:0 0 auto;">
+              <select class="form-input route-answer-kind-select" data-qid="${q.id}" data-aid="${a.id}">
                 <option value="match" ${!a.isIgnore ? 'selected' : ''}>${text('editorRouteKindMatch')}</option>
                 <option value="ignore" ${a.isIgnore ? 'selected' : ''}>${text('editorRouteKindIgnore')}</option>
               </select>`
-                : `<span class="route-answer-kind" style="font-size:0.8em; padding:2px 6px; border-radius:10px; background:var(--accent-soft); color:var(--accent-text);">${kind}</span>`;
+                : `<span class="route-answer-kind">${kind}</span>`;
             const textHtml = frozen
               ? ''
-              : `<input type="text" class="form-input route-answer-text" value="${escapeHtml(a.text)}" placeholder="${text('editorRouteAnswerPlaceholder')}" data-qid="${q.id}" data-aid="${a.id}" style="flex:1;">`;
+              : `<input type="text" class="form-input route-answer-text" value="${escapeHtml(a.text)}" placeholder="${text('editorRouteAnswerPlaceholder')}" data-qid="${q.id}" data-aid="${a.id}">`;
             return `
-            <div class="route-answer" data-qid="${q.id}" data-aid="${a.id}" style="display:flex; align-items:center; gap:8px; margin:4px 0 4px 18px;">
-              <span class="route-answer-label" style="font-size:0.72em; opacity:0.55; min-width:32px;" title="${a.id}">a${answerLabel}</span>
+            <div class="route-answer" data-qid="${q.id}" data-aid="${a.id}" data-label="${answerLabel}">
+              <span class="route-answer-label" aria-hidden="true">→</span>
               ${kindHtml}
               ${textHtml}
-              <button type="button" class="btn route-add-child-btn" data-qid="${q.id}" data-aid="${a.id}" style="font-size:0.8em; background:var(--accent); color:white; padding:2px 6px;">${addChildLabel}</button>
-              ${frozen ? '' : `<button type="button" class="btn route-remove-answer-btn" data-qid="${q.id}" data-aid="${a.id}" style="font-size:0.8em; background:var(--danger); color:white; padding:2px 6px;">×</button>`}
+              <button type="button" class="btn btn-small route-add-child-btn" data-qid="${q.id}" data-aid="${a.id}">${addChildLabel}</button>
+              ${frozen ? '' : `<button type="button" class="btn btn-small btn-danger-quiet route-remove-answer-btn" data-qid="${q.id}" data-aid="${a.id}" aria-label="${text('editorRouteRemoveQuestion')}">×</button>`}
             </div>
             ${thresholdHtml}
             ${childIds.map((c) => renderNode(c, depth + 1, nextChildLabel())).join('')}
@@ -207,13 +206,12 @@ export function renderRouteEditor(host: HTMLElement, deps: RouteEditorRenderDeps
           })
           .join('');
     return `
-        <div class="route-node" data-qid="${q.id}" style="border:1px solid var(--border); border-radius:6px; padding:8px; margin:6px 0; ${indent} background:var(--bg-subtle);">
-          <div style="display:flex; align-items:center; gap:8px;">
-            <strong style="color:var(--accent);">${text('editorRouteQuestionPrefix')} ${label}</strong>
-            <span style="font-size:0.72em; opacity:0.55;" title="internal id">(${q.id})</span>
-            <input type="text" class="form-input route-question-text" value="${escapeHtml(q.text)}" placeholder="${text('editorRouteQuestionPlaceholder')}" data-qid="${q.id}" style="flex:1;">
-            ${q.builtIn || isTagKind ? '' : `<button type="button" class="btn route-add-answer-btn" data-qid="${q.id}" style="font-size:0.8em; background:var(--success); color:white; padding:2px 6px;">${text('editorAddAnswer')}</button>`}
-            ${q.parentAnswer ? `<button type="button" class="btn route-remove-question-btn" data-qid="${q.id}" style="font-size:0.8em; background:var(--danger); color:white; padding:2px 6px;">${text('editorRouteRemoveQuestion')}</button>` : ''}
+        <div class="route-node" data-qid="${q.id}" data-label="${label}" style="--route-depth:${depth}">
+          <div class="route-node-head">
+            <strong>${text('editorRouteQuestionPrefix')} ${label}</strong>
+            <input type="text" class="form-input route-question-text" value="${escapeHtml(q.text)}" placeholder="${text('editorRouteQuestionPlaceholder')}" data-qid="${q.id}">
+            ${q.builtIn || isTagKind ? '' : `<button type="button" class="btn btn-small route-add-answer-btn" data-qid="${q.id}">${text('editorAddAnswer')}</button>`}
+            ${q.parentAnswer ? `<button type="button" class="btn btn-small btn-danger-quiet route-remove-question-btn" data-qid="${q.id}">${text('editorRouteRemoveQuestion')}</button>` : ''}
           </div>
           <details class="route-node-advanced" data-qid="${q.id}" style="margin-top:6px;" ${(q.tagKind === 'simple' || q.pairTag || q.builtIn?.kind) ? 'open' : ''}>
             <summary style="cursor:pointer; font-size:0.82em; color:var(--text-secondary); user-select:none;">${text('editorAdvancedToggle')}</summary>

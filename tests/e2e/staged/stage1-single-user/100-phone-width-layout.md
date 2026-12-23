@@ -6,3 +6,5 @@ Windows on a 360 px wide phone (GUI review 2026-12-23). A survey that cannot be 
 reason on screen and saves once it is followed; "Your location" in Settings does not run past the
 right edge; the question and answer boxes in Edit Profile are wide enough to type in; the Filters
 button can be read in dark mode.
+A Flow, a Survey and a Route each have their own look and say their type in words, a pair tag looks
+different from a tag, and the Talk editor's answer boxes are wide enough and show no internal ids.

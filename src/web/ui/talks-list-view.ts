@@ -4,6 +4,7 @@ import { answeredTalkIdsByContent } from './answered-talks';
 import { getFlatAnswerHistory, getTalkContentKey } from './answer-history-storage';
 import { resolveExpiresAtMs } from './broadcast-audience-preview';
 import type { CreatorReplyRow } from './creator-replies-view';
+import { talkTypeWordHtml } from './talk-type-look';
 import { getMyTalks, readMyTalks } from './my-talks-storage';
 import { uncopyIncomingTalk } from './quick-incoming-talk-actions';
 import { avatarInnerHtml } from './profile-avatar';
@@ -613,19 +614,9 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                   : '';
                 const talkTypeLower = String(talk.type || talk.fullTalk?.type || '').toLowerCase();
                 const talkLanguage = String(talk.language || talk.fullTalk?.language || 'en').toLowerCase();
-                const typeAccent =
-                  talkTypeLower === 'tag' ? '#7c3aed'
-                  : talkTypeLower === 'survey' ? 'var(--success)'
-                  : talkTypeLower === 'route' ? '#d97706'
-                  : 'var(--accent)';
-                const typeIcon =
-                  talkTypeLower === 'tag' ? '🏷️'
-                  : talkTypeLower === 'survey' ? '📊'
-                  : talkTypeLower === 'route' ? '🔀'
-                  : '➡️';
                 if (talkTypeLower === 'tag') {
                   return `
-      <div class="talk-list-item talk-tag-chip talk-tag-out is-liked ${disabled ? 'talk-broadcast-disabled' : 'talk-broadcast-enabled'}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(`out:${talkId}`)}" data-role="${talk.role || 'created'}" data-talk-type="tag" title="${escapeHtml(observedActivity)}" data-pass-label="${escapeHtml(deps.t('talksRowUndo'))}" role="button" tabindex="0" aria-label="${escapeHtml(`${deps.t('talksTagLiked')}: ${talk.title || ''}`)}">
+      <div class="talk-list-item talk-tag-chip talk-tag-out is-liked${talkPairTagLabel(talk) ? ' talk-type-pair' : ''} ${disabled ? 'talk-broadcast-disabled' : 'talk-broadcast-enabled'}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(`out:${talkId}`)}" data-role="${talk.role || 'created'}" data-talk-type="tag" title="${escapeHtml(observedActivity)}" data-pass-label="${escapeHtml(deps.t('talksRowUndo'))}" role="button" tabindex="0" aria-label="${escapeHtml(`${deps.t('talksTagLiked')}: ${talk.title || ''}`)}">
         ${tagFace({ state: 'liked', talk, talkId, suffixHtml: tagAnswerSuffix(talk) })}
         <label class="talk-icon-badge talk-tag-broadcast-toggle" title="${escapeHtml(deps.t(disabled ? 'talksBroadcastOff' : 'talksBroadcastOn'))}">
           <input type="checkbox" class="talk-broadcast-toggle-checkbox" data-talk-id="${talkId}" ${disabled ? '' : 'checked'} aria-label="${escapeHtml(deps.t(disabled ? 'talksBroadcastOff' : 'talksBroadcastOn'))}">
@@ -648,11 +639,11 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                 // its own row button. matchedLine stays visible on the row: it's the interactive
                 // N3 click-to-DM affordance, not decorative detail.
                 return `
-      <div class="talk-list-item talk-direction-out talk-type-${escapeHtml(talkTypeLower || 'flow')} ${disabled ? 'talk-broadcast-disabled' : 'talk-broadcast-enabled'}${outByChatbot ? ' talk-answered-by-chatbot' : ''}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(`out:${talkId}`)}" data-role="${talk.role || 'created'}" data-talk-type="${escapeHtml(talkTypeLower || 'flow')}" data-pass-label="${escapeHtml(deps.t('talksRowUndo'))}"${outByChatbot ? ' data-answered-by="chatbot"' : ''} style="border-right:5px solid ${outByChatbot ? 'var(--chatbot-accent, #7c5cd6)' : typeAccent};background:${outByChatbot ? 'var(--chatbot-soft, #f1ecfb)' : 'var(--surface)'};">
+      <div class="talk-list-item talk-direction-out talk-type-${escapeHtml(talkTypeLower || 'flow')} ${disabled ? 'talk-broadcast-disabled' : 'talk-broadcast-enabled'}${outByChatbot ? ' talk-answered-by-chatbot' : ''}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(`out:${talkId}`)}" data-role="${talk.role || 'created'}" data-talk-type="${escapeHtml(talkTypeLower || 'flow')}" data-pass-label="${escapeHtml(deps.t('talksRowUndo'))}"${outByChatbot ? ' data-answered-by="chatbot"' : ''}>
         <div class="talk-item-header">
           <label class="talk-icon-badge" title="${disabled ? deps.t('talksBroadcastOff') : deps.t('talksBroadcastOn')}">
             <input type="checkbox" class="talk-broadcast-toggle-checkbox" data-talk-id="${talkId}" ${disabled ? '' : 'checked'}>
-            <span aria-hidden="true">${typeIcon}</span>
+            <span aria-hidden="true">📣</span>
           </label>
           ${outChatbotBadge}
           <div class="talk-item-title">${escapeHtml(talk.title)}${pairLabelHtml(talk) || tagAnswerSuffix(talk).replace('>?', '> · ')}</div>
@@ -661,6 +652,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
         </div>
         <div class="talk-item-status-line">
           <span style="display:flex;align-items:center;gap:6px;min-width:0;">
+            ${talkTypeWordHtml(talkTypeLower || 'flow', deps.formatTalkType(talkTypeLower || 'flow'))}
             <span class="talk-results-link" data-talk-id="${escapeHtml(talkId)}" data-testid="talk-results-link" role="button" tabindex="0" title="${escapeHtml(deps.t('talksResultsHint'))}" aria-label="${escapeHtml(`${deps.t('talksResults')}: ${metrics.responses}`)}" style="flex:none;font-size:0.85em;color:var(--accent-text);cursor:pointer;white-space:nowrap;">📊 ${metrics.responses}</span>
             <span class="talk-item-status-summary" style="font-size:0.85em;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml([rowMatches, deps.formatTalkRelativeTime(new Date(talk.lastInteraction || 0))].filter(Boolean).join(' · '))}</span>
           </span>
@@ -669,7 +661,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
         ${matchedLine}
         <div class="talk-item-details" data-talk-id="${talkId}" style="display:none;">
           ${roleBadge}
-          <span class="talk-badge talk-badge-type" title="${escapeHtml(deps.formatTalkType(String(talk.type || 'flow')))}">${typeIcon}<span class="visually-hidden"> ${deps.formatTalkType(String(talk.type || 'flow'))}</span></span>
+          <span class="talk-badge talk-badge-type" title="${escapeHtml(deps.formatTalkType(String(talk.type || 'flow')))}">${deps.formatTalkType(String(talk.type || 'flow'))}</span>
           <span class="talk-badge talk-badge-language" data-language="${escapeHtml(talkLanguage)}">${escapeHtml(deps.formatTalkLanguage(talkLanguage))}</span>
           <div class="talk-item-meta">
             <span class="talk-item-time">${deps.formatTalkRelativeTime(new Date(talk.lastInteraction || 0))}</span>
@@ -764,28 +756,18 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
               const distanceChip = distanceText
                 ? `<span class="talk-info-chip">${escapeHtml(distanceText)}</span>`
                 : '';
-              const typeAccent =
-                incomingType === 'tag' ? '#7c3aed'
-                : incomingType === 'survey' ? 'var(--success)'
-                : incomingType === 'route' ? '#d97706'
-                : 'var(--accent)';
-              const typeIcon =
-                incomingType === 'tag' ? '🏷️'
-                : incomingType === 'survey' ? '📊'
-                : incomingType === 'route' ? '🔀'
-                : '➡️';
               if (isIgnored) {
                 if (incomingType === 'tag') {
                   return `
-      <div class="talk-list-item talk-tag-chip talk-tag-passed talk-ignored-row" data-talk-id="${escapeHtml(talkId)}" data-role="ignored" data-incoming-type="tag" role="button" tabindex="0" aria-label="${escapeHtml(`${deps.t('talksTagPassed')}: ${cluster?.title || ''}`)}">
+      <div class="talk-list-item talk-tag-chip talk-tag-passed${talkPairTagLabel(cluster?.latestTalk || cluster) ? ' talk-type-pair' : ''} talk-ignored-row" data-talk-id="${escapeHtml(talkId)}" data-role="ignored" data-incoming-type="tag" role="button" tabindex="0" aria-label="${escapeHtml(`${deps.t('talksTagPassed')}: ${cluster?.title || ''}`)}">
         ${tagFace({ state: 'passed', talk: cluster?.latestTalk || cluster, talkId: String(talkId) })}
       </div>
     `;
                 }
                 return `
-      <div class="talk-list-item talk-direction-in talk-type-${escapeHtml(incomingType)} talk-ignored-row" data-talk-id="${escapeHtml(talkId)}" data-role="ignored" data-incoming-type="${escapeHtml(incomingType)}" style="border-left:5px solid ${typeAccent};background:var(--surface);">
+      <div class="talk-list-item talk-direction-in talk-type-${escapeHtml(incomingType)} talk-ignored-row" data-talk-id="${escapeHtml(talkId)}" data-role="ignored" data-incoming-type="${escapeHtml(incomingType)}">
         <div class="talk-item-header">
-          <span class="talk-icon-badge" aria-hidden="true">${typeIcon}</span>
+          <span class="talk-icon-badge" aria-hidden="true">📥</span>
           <span class="talk-item-title">${escapeHtml(cluster?.title || deps.t('talksIncomingFallback'))}</span>
           <button type="button" class="btn talk-restore-ignored-btn" data-talk-id="${escapeHtml(talkId)}">${escapeHtml(deps.t('talksRestore'))}</button>
         </div>
@@ -796,7 +778,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                 const heading = starterHeadings.get(identityKey);
                 return `${heading ? `
       <div class="starter-tag-group-heading" data-testid="starter-tag-group-heading" data-starter-group="${escapeHtml(heading.id)}"><span aria-hidden="true">${escapeHtml(heading.icon)}</span> ${escapeHtml(heading.label)}</div>` : ''}
-      <div class="talk-list-item talk-tag-chip talk-tag-in ${isAnswered ? 'talk-incoming-answered' : 'talk-incoming-new'}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(pinKey)}" data-identity-key="${escapeHtml(identityKey)}" data-role="incoming" data-incoming-type="tag"${isStarterTagRow(cluster) ? ' data-starter-tag="true"' : ''}${cluster?.starterGroup?.id ? ` data-starter-group="${escapeHtml(cluster.starterGroup.id)}"` : ''} data-pass-label="${escapeHtml(deps.t('talksTagPass'))}" data-like-label="${escapeHtml(deps.t('talksTagLike'))}" role="button" tabindex="0" aria-label="${escapeHtml(cluster?.title || deps.t('talksIncomingFallback'))}">
+      <div class="talk-list-item talk-tag-chip talk-tag-in${talkPairTagLabel(cluster?.latestTalk || cluster) ? ' talk-type-pair' : ''} ${isAnswered ? 'talk-incoming-answered' : 'talk-incoming-new'}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(pinKey)}" data-identity-key="${escapeHtml(identityKey)}" data-role="incoming" data-incoming-type="tag"${isStarterTagRow(cluster) ? ' data-starter-tag="true"' : ''}${cluster?.starterGroup?.id ? ` data-starter-group="${escapeHtml(cluster.starterGroup.id)}"` : ''} data-pass-label="${escapeHtml(deps.t('talksTagPass'))}" data-like-label="${escapeHtml(deps.t('talksTagLike'))}" role="button" tabindex="0" aria-label="${escapeHtml(cluster?.title || deps.t('talksIncomingFallback'))}">
         ${tagFace({ state: 'open', talk: cluster?.latestTalk || cluster, talkId: String(talkId) })}
         ${pinButtonHtml(pinKey)}
         ${passButtonHtml(false)}
@@ -833,9 +815,9 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                 ? `<span class="talk-badge talk-badge-chatbot" data-testid="talk-answered-by-chatbot" title="${escapeHtml(deps.t('talksAnsweredByChatbot'))}">🤖<span class="visually-hidden"> ${escapeHtml(deps.t('talksAnsweredByChatbot'))}</span></span>`
                 : '';
               return `
-      <div class="talk-list-item talk-direction-in talk-type-${escapeHtml(incomingType)} ${isAnswered ? 'talk-incoming-answered' : 'talk-incoming-new'}${byChatbot ? ' talk-answered-by-chatbot' : ''}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(pinKey)}" data-identity-key="${escapeHtml(identityKey)}" data-role="incoming" data-incoming-type="${escapeHtml(incomingType)}"${byChatbot ? ' data-answered-by="chatbot"' : ''} data-ignore-label="${escapeHtml(deps.t('talksIgnore'))}" data-like-label="${escapeHtml(deps.t('talksAnswerAction'))}" style="border-left:5px solid ${byChatbot ? 'var(--chatbot-accent, #7c5cd6)' : typeAccent};background:${byChatbot ? 'var(--chatbot-soft, #f1ecfb)' : isAnswered ? 'var(--bg-muted)' : 'var(--accent-soft)'};">
+      <div class="talk-list-item talk-direction-in talk-type-${escapeHtml(incomingType)} ${isAnswered ? 'talk-incoming-answered' : 'talk-incoming-new'}${byChatbot ? ' talk-answered-by-chatbot' : ''}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(pinKey)}" data-identity-key="${escapeHtml(identityKey)}" data-role="incoming" data-incoming-type="${escapeHtml(incomingType)}"${byChatbot ? ' data-answered-by="chatbot"' : ''} data-ignore-label="${escapeHtml(deps.t('talksIgnore'))}" data-like-label="${escapeHtml(deps.t('talksAnswerAction'))}">
         <div class="talk-item-header">
-          <span class="talk-icon-badge" title="${escapeHtml(deps.formatTalkType(String(cluster?.type || 'flow')))}" aria-hidden="true">📥 ${typeIcon}</span>
+          <span class="talk-icon-badge" title="${escapeHtml(deps.formatTalkType(String(cluster?.type || 'flow')))}" aria-hidden="true">📥</span>
           ${chatbotBadge}
           <button type="button" class="talk-item-title view-talk-btn" data-talk-id="${talkId}" data-identity-key="${escapeHtml(identityKey)}" style="${titleStyle}background:none;border:none;padding:0;text-align:left;cursor:pointer;font:inherit;">${escapeHtml(cluster?.title || deps.t('talksIncomingFallback'))}${pairLabelHtml(cluster?.latestTalk)}</button>
           ${copyButtonHtml(talkId, identityKey)}
@@ -843,12 +825,13 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           ${passButtonHtml(false)}
         </div>
         <div class="talk-item-status-line">
+          ${talkTypeWordHtml(incomingType, deps.formatTalkType(incomingType))}
           <span class="talk-item-status-summary" style="${metaStyle}font-size:0.85em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(row2Parts.join(' · '))}</span>
           ${talkGraphLinks(String(talkId), cluster?.title, identityKey)}
         </div>
         <div class="talk-item-details" data-talk-id="${talkId}" style="display:none;">
           ${statusBadge}
-          <span class="talk-badge talk-badge-type" title="${escapeHtml(deps.formatTalkType(String(cluster?.type || 'flow')))}">${typeIcon}<span class="visually-hidden"> ${deps.formatTalkType(String(cluster?.type || 'flow'))}</span></span>
+          <span class="talk-badge talk-badge-type" title="${escapeHtml(deps.formatTalkType(String(cluster?.type || 'flow')))}">${deps.formatTalkType(String(cluster?.type || 'flow'))}</span>
           <div class="talk-incoming-sender talk-sender-people" data-sender-people="${senderPeopleJson}" style="cursor:pointer;display:flex;align-items:center;gap:6px;margin-bottom:8px;margin-top:8px;">
             <span class="talk-incoming-avatar">${avatarInnerHtml(primarySender.headshot, senderInitial, escapeHtml)}</span>
             <span class="talk-incoming-sender-name">${escapeHtml(primarySenderName)}</span>

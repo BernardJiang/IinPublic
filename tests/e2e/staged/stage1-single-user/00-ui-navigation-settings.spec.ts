@@ -465,12 +465,12 @@ test.describe('UI navigation and settings shell', () => {
     await expect(p.locator('#talk-validation-errors')).toContainText('无法保存，请修正：');
     await expect(p.locator('#talk-validation-errors')).toContainText('必须输入标签关键词');
     await p.locator('input[name="talk-type-radio"][value="flow"]').check();
-    await expect(p.locator('#talk-editor-modal')).toContainText('问题（流程）');
+    await expect(p.locator('#talk-editor-modal')).toContainText('流程：问题一个接一个');
     await expect(p.locator('label[for="talk-title"]')).toHaveText('话题标题');
     await expect(p.locator('.question-text').first()).toHaveAttribute('placeholder', '输入问题（例如：你喜欢咖啡吗？）');
-    await expect(p.locator('.answer-next').first().locator('option[value="noticed"]')).toHaveText('注意到（匹配）');
+    await expect(p.locator('.answer-next').first().locator('option[value="noticed"]')).toHaveText('匹配');
     await p.locator('input[name="talk-type-radio"][value="route"]').check();
-    await expect(p.locator('#talk-editor-modal')).toContainText('路线（分支图编辑器）');
+    await expect(p.locator('#talk-editor-modal')).toContainText('问题与分支');
     // A fresh route question seeds exactly 1 default answer (Match — no auto "Ignore", a
     // responder always has their own universal decline regardless of the talk's own answers)
     // rendered as an editable kind `<select>`, not a fixed badge; both localized option labels
@@ -483,9 +483,9 @@ test.describe('UI navigation and settings shell', () => {
     // The match answer starts blank and mirrors the question text as the author types it
     // (matchAnswerDirty convenience) — no typed question here yet, so it stays empty.
     await expect(p.locator('.route-answer-text').first()).toHaveValue('');
-    await expect(p.locator('.route-add-child-btn').first()).toHaveText('+ 子问题');
+    await expect(p.locator('.route-add-child-btn').first()).toHaveText('+ 后续问题');
     await p.locator('.route-add-child-btn').first().click();
-    await expect(p.locator('.route-remove-question-btn')).toHaveText('移除问题');
+    await expect(p.locator('.route-remove-question-btn')).toHaveText('移除');
     await expect(p.locator('.route-node[data-qid="q_1"] .route-answer-text').first()).toHaveValue('');
     await p.locator('#cancel-talk-btn').click();
     await p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.uiManager?.showTalkCompletion('localized', 'match'));

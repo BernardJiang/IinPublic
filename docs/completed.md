@@ -2,6 +2,22 @@
 
 Last updated 2026-12-23
 
+<a id="gui-review-2026-12-23"></a>
+## 2026-12-23 — GUI review: faults, layout, and Talk types that look different (UI-8, 1.0.404–1.0.407)
+
+- 1.0.404: seven faults seen at phone width (a survey that could not be saved said nothing, Settings ran off the screen, …).
+- 1.0.405: one main button per window; the top bar fits a phone.
+- 1.0.406: a Talks row is a title and one line of facts. A person's page starts with the conversation; no empty boxes,
+  transport details only in debug view. Fixed there: a Talk was listed once per id it travels under (the extra ones as
+  "Talk <id>", `src/web/services/same-talk.ts`); a Talk not answered yet was shown as "Mismatch"; tags were labelled "Flow".
+- 1.0.407, Talk types (owner: icons alone had to be learned): shape first, color second, the type in words — tag: small
+  pill; pair tag: pill of two halves in a double border; Flow: card with a strip of steps; Survey: ruled paper with a
+  strip of bars; Route: the largest card, with a strip that branches. Same on Talks, Me, the editor and the templates
+  (`src/web/ui/talk-type-look.ts`, "Talk types" in `main.css`).
+- 1.0.407, Talk editor: answers use the full width, plain words instead of "DAG" and "context ids", errors name the
+  question as the screen does ("Question 1.2", not "q_5"); "Matches needed" is now also in Chinese.
+- Checked: tsc, eslint, 4,468 unit tests, the related browser tests of each step. Not run: test:all, phones.
+
 <a id="match-alert-opens"></a>
 ## 2026-12-23 — A tap on the match alert opens the match (UI-1, 1.0.403)
 

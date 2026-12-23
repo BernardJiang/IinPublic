@@ -48,6 +48,9 @@ test.describe('Windows on a 360 px wide phone', () => {
     await page.locator('.answer-item').nth(1).locator('.answer-next').selectOption('ignore');
     await page.locator('#talk-submit-btn').tap();
     await expect(page.locator('#talk-editor-modal')).toBeHidden();
+    // Its row says what it is.
+    await page.locator('.nav-btn[data-view="talks"]').tap();
+    await expect(page.locator('#talks-list .talk-type-survey', { hasText: 'Farmers market' }).getByTestId('talk-type-word')).toHaveClass(/is-survey/);
   });
 
   test('Settings: "Your location" stays inside the screen', async () => {
@@ -66,6 +69,49 @@ test.describe('Windows on a 360 px wide phone', () => {
       const box = await page.locator(field).first().boundingBox();
       expect(box!.width).toBeGreaterThan(200);
     }
+  });
+
+  test('Talk types look different: a Flow, a Survey and a Route each have their own look', async () => {
+    await page.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.showTalkEditorDialog());
+    const look = (type: string) => page.locator(`.talk-type-option.talk-type-${type}`).evaluate((option) => {
+      const style = getComputedStyle(option);
+      return [style.borderTopStyle, style.borderTopWidth, style.borderTopRightRadius, getComputedStyle(option, '::before').backgroundImage];
+    });
+    const [tag, flow, survey, route] = await Promise.all(['tag', 'flow', 'survey', 'route'].map(look));
+    expect(new Set([tag, flow, survey, route].map(([, , , strip]) => strip)).size).toBe(4);
+    expect(survey[0]).toBe('dashed');
+    expect(parseFloat(route[1])).toBeGreaterThan(parseFloat(flow[1]));
+    await page.locator('#cancel-talk-btn').tap();
+  });
+
+  test('Talk editor: an answer can be typed, and no internal id is shown', async () => {
+    await page.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.showTalkEditorDialog());
+    await page.locator('input[name="talk-type-radio"][value="flow"]').check({ force: true });
+    expect((await page.locator('.answer-text').first().boundingBox())!.width).toBeGreaterThan(200);
+    await page.locator('input[name="talk-type-radio"][value="route"]').check({ force: true });
+    expect((await page.locator('.route-answer-text').first().boundingBox())!.width).toBeGreaterThan(150);
+    await expect(page.locator('#route-editor')).not.toContainText('q_0');
+    await page.locator('#cancel-talk-btn').tap();
+  });
+
+  test('a pair tag looks different from a tag', async () => {
+    const createTag = async (title: string, role?: string) => {
+      await page.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.showTalkEditorDialog());
+      await page.locator('#talk-title').fill(title);
+      if (role) {
+        await page.locator('#tag-pair-checkbox').check();
+        await page.locator('#talk-answer').fill(role);
+      }
+      await page.locator('#talk-submit-btn').tap();
+      await expect(page.locator('#talk-editor-modal')).toBeHidden();
+    };
+    await createTag('buy bikes', 'sell bikes');
+    await createTag('Astronomy');
+    await page.locator('.nav-btn[data-view="talks"]').tap();
+    const pair = page.locator('#talks-list .talk-tag-out', { hasText: 'sell bikes' });
+    const tag = page.locator('#talks-list .talk-tag-out', { hasText: 'Astronomy' });
+    await expect(pair).toHaveCSS('border-top-style', 'double');
+    await expect(tag).toHaveCSS('border-top-style', 'solid');
   });
 
   test('dark mode: the Filters button can be read', async () => {
