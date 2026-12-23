@@ -83,10 +83,12 @@ const command = {
 })().catch((error) => { process.stderr.write(String(error.stack || error)); process.exit(1); });
 `;
 
+const LOOPBACK = path.resolve(__dirname, '../support/test-servers-on-loopback.js');
+
 describe('domain journal with Radisk', () => {
   it('hides a partially written command after restart and repairs it on retry', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'domain-radisk-recovery-'));
-    const run = (phase: string) => JSON.parse(execFileSync(process.execPath, ['--require', 'tsx/cjs', '-e', SCRIPT, directory, phase], {
+    const run = (phase: string) => JSON.parse(execFileSync(process.execPath, ['--require', 'tsx/cjs', '--require', LOOPBACK, '-e', SCRIPT, directory, phase], {
       cwd: path.resolve(__dirname, '../../..'), encoding: 'utf8', timeout: 30_000,
     }));
     try {
@@ -99,7 +101,7 @@ describe('domain journal with Radisk', () => {
 
   it('does not recover an old extra intent after a shorter command commits', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'domain-radisk-orphan-'));
-    const run = (phase: string) => JSON.parse(execFileSync(process.execPath, ['--require', 'tsx/cjs', '-e', SCRIPT, directory, phase], {
+    const run = (phase: string) => JSON.parse(execFileSync(process.execPath, ['--require', 'tsx/cjs', '--require', LOOPBACK, '-e', SCRIPT, directory, phase], {
       cwd: path.resolve(__dirname, '../../..'), encoding: 'utf8', timeout: 30_000,
     }));
     try {

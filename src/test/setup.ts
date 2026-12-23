@@ -9,6 +9,8 @@
 process.env.NODE_ENV = 'test';
 process.env.GUN_PEERS = 'http://localhost:8765/gun';
 
+require('./support/test-servers-on-loopback');
+
 // docs/TODO.md §S2 — LEDGER_RETENTION_WINDOW/MESSAGE_RETENTION_WINDOW (web-ledger-service.ts,
 // gun-message-store.ts) now fall back to a storage-budget-derived cap (thousands of slots)
 // instead of a small flat constant when unset. web-ledger-service.test.ts/
