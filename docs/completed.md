@@ -2,6 +2,25 @@
 
 Last updated 2026-12-22
 
+<a id="update-checks-2026-12-22"></a>
+## 2026-12-22 — Checks before the 2026-12-23 release: updates, mixed versions, killed senders
+
+- **Signed build, live site (P30).** 1.0.388 updated in place to 1.0.393: same identity, 57 incoming and
+  13 own Talks, answers and TechSupport chat; drawn in 4-5 s after the update and after Force stop.
+- **Old and new versions** (new native-app 52, three phones, own hub): a phone
+  updated in place from 1.0.388, and again from 1.0.381, kept its identity, name, Talks, answers, people,
+  messages and block. It then exchanged Talks and messages both ways with a phone still on the old
+  release, the blocked person still could not reach it, and the second phone updated the same way.
+  App ready 13-15 s after the update.
+- **TechSupport key.** 1.0.388 verifies everything signed with the new key; 1.0.381 rejects it until
+  updated, as planned.
+- **Interrupted sending** (native-app 45 on C10 and PH-1): messages to a stopped phone, from a killed
+  sender and across lost Wi-Fi arrive once. New: a sender killed 2.4 s after making ten Talks kept all
+  ten, and each arrived once.
+- **Two test faults fixed.** Test servers now listen on 127.0.0.1 only: another program could hold the
+  same port there and answer instead (1,782 of 9,000 requests with 3,000 ports held, now none). One new
+  chatbot test fired too many fake timers for a browser.
+
 <a id="techsupport-key-switch"></a>
 ## 2026-12-22 — TechSupport signs with its new key; both old keys are retired (1.0.393)
 

@@ -209,3 +209,28 @@ What's new (1.0.381):
 > • 配對後，一對一、手機對手機地聊天。
 > • 不需要帳號、電子郵件或密碼。你的資料留在你的手機上。
 > • 趁早加入：最早的幾百位成員，無論身在何處，都能互相看到。
+
+## Play release notes for the 2026-12-23 release (draft; Play allows 500 characters each)
+
+```
+<en-US>
+Ask once. Answer once. Never repeat yourself — even while your phone is in your pocket.
+
+• Your chatbot keeps answering after interruptions and restarts
+• Questions that need you are announced as soon as notifications are on
+• Many Talks? All of them stay, and all of them show up
+• Shared files carry on after a lost connection
+
+Please update to keep receiving messages from TechSupport.
+</en-US>
+<zh-CN>
+问一次，答一次，再也不用重复。手机放在口袋里也一样。
+
+• 中断或重启后，你的聊天机器人会继续回答
+• 打开通知后，需要你回答的问题会马上提醒你
+• 话题再多，也都会保留，都能看到
+• 连接中断后，分享的文件会继续传送
+
+请更新，以便继续收到 TechSupport 的消息。
+</zh-CN>
+```

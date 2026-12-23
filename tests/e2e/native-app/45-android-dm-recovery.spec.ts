@@ -8,7 +8,8 @@
  *   2. Sender killed during a burst: B sends five messages and is force-stopped at once; B starts
  *      again with whatever was not yet delivered still owed (a durable intent); A ends with all
  *      five, each once, and B still shows all five.
- *   3. Receiver's network gone during delivery: A's Wi-Fi is off (adb over USB stays up) while B
+ *   3. Sender killed while sending ten Talks: every Talk it kept reaches A, each listed once.
+ *   4. Receiver's network gone during delivery: A's Wi-Fi is off (adb over USB stays up) while B
  *      writes; Wi-Fi back on; A has the message once. Skipped where the phone denies `svc wifi`.
  *
  * Both phones first match and chat through the shared talk-match-chat journey. Clears both
@@ -25,6 +26,7 @@ import { bootstrapNativeWindow } from './helpers/native-app';
 import { closeAndroidUser, isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser } from './helpers/native-app-android';
 import { reopenConversationFromContacts, talkMatchChatJourney } from '../journeys/talk-match-chat-journey';
 import type { TestActor } from '../helpers/test-actor';
+import { deviceGraphStatus } from '../helpers/device-graph';
 import { waitForAppReady } from '../helpers/timing';
 
 const execFileAsync = promisify(execFile);
@@ -172,6 +174,53 @@ test.describe.serial('Two real phones: DMs survive a stopped app, a killed sende
     console.log(`[45] the sender kept ${kept.length} of ${burst.length} after the force-stop`);
     await expectEachOnce(actors[0]!.page, bobId, kept, 240_000, actors[0]!.id);
     await expectEachOnce(bob, aliceId, kept, 60_000, actors[1]!.id);
+  });
+
+  test('a sender killed while sending ten Talks delivers every Talk it kept, each once', async () => {
+    test.setTimeout(600_000);
+    const run = Date.now();
+    const titles = Array.from({ length: 10 }, (_, i) => `Talk burst ${i + 1}/10 ${run}`);
+    const savedBefore = Number((await deviceGraphStatus(actors[1]!.page))?.talks ?? 0);
+    // The editor's own event, ten times at once; each is saved and sent to Nearby.
+    await actors[1]!.page.evaluate((all) => {
+      const app = (window as any).__iinpublic_app?.getApp?.();
+      for (const title of all) {
+        app.uiManager.emit('createTalk', {
+          title, type: 'flow', language: 'en', isAdult: false, tags: [], selfAnswers: [], isPublic: true, sendToChatroom: true,
+          questions: [{ id: 'q_1', text: title, answers: [
+            { id: 'a_yes', text: 'Yes', isMatch: true, isTerminal: true }, { id: 'a_no', text: 'No', isIgnore: true, isTerminal: true },
+          ] }],
+        });
+      }
+    }, titles);
+    const mine = (page: Page): Promise<string[]> => page.evaluate((all) => {
+      const talks = Object.values(((window as any).__iinpublic_collection?.('myTalks') ?? {}) as Record<string, any>);
+      return all.filter((title) => talks.some((talk) => talk?.role === 'created' && talk?.title === title));
+    }, titles);
+    // A Talk shows at once and is saved behind it: killed before that, it is gone (PH-1, 2026-12-22:
+    // none of ten kept). Killed here once the node holds some of them, while the rest is under way.
+    const saved = async (): Promise<number> => Number((await deviceGraphStatus(actors[1]!.page))?.talks ?? 0) - savedBefore;
+    const sentAt = Date.now();
+    await expect.poll(saved, { timeout: 60_000, intervals: [100] }).toBeGreaterThan(2);
+    console.log(`[45] Talks: ${await saved()} of 10 saved ${Date.now() - sentAt} ms after they were made`);
+    await closeAndroidUser(users[1]);
+    users[1] = undefined;
+    const received = (): Promise<string[]> => actors[0]!.page.evaluate(async (stamp) => {
+      const rows = (await (window as any).__iinpublic_app?.getApp?.()?.getLocalIncomingClustersForE2e?.()) ?? [];
+      return rows.map((row: any) => String(row?.title ?? '')).filter((title: string) => title.includes(stamp));
+    }, String(run));
+    await actors[0]!.page.waitForTimeout(3_000);
+    const early = await received();
+    const bob = await relaunch(1);
+    expect(await userId(bob)).toBe(bobId);
+    let kept: string[] = [];
+    await expect.poll(async () => (kept = await mine(bob)).length, { timeout: 30_000, message: 'the sender kept no Talk' }).toBeGreaterThan(0);
+    console.log(`[45] Talks: ${early.length} arrived before the restart, the sender kept ${kept.length} of 10`);
+    await expect.poll(async () => {
+      const there = await received();
+      return kept.filter((title) => !there.includes(title));
+    }, { timeout: 240_000, message: `${actors[0]!.id}: Talks that never arrived` }).toEqual([]);
+    expect([...await received()].sort(), 'a Talk is listed twice, or one arrived that its author lost').toEqual([...kept].sort());
   });
 
   test('a message sent while the receiver\'s Wi-Fi is off arrives once it is back', async () => {

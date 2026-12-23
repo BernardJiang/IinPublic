@@ -26,7 +26,9 @@ before physical-device work. When work is completed, move its outcome and verifi
   additional browser/failure scenarios, and verifiable build-to-report identity.
 - **D10 — Unattended Android services.** Finish and qualify delivery, durable retries,
   actionable notifications and attachment availability across process recreation,
-  offline recovery and signed release builds.
+  offline recovery and signed release builds. Open: a message or Talk shows at once and is saved about
+  1-3 s later; an app killed before that loses it on both sides (PH-1, 2026-12-22: 2 of 5 quick
+  messages kept, 0 of 10 Talks when killed at once, 10 of 10 after 2.4 s).
 - **OPEN-124 / OPEN-126 — Runtime efficiency and connectivity.** Re-measure idle CPU,
   network traffic and battery use, and verify reliable mobile-data Talk and DM delivery
   in repeated trials and network handoff scenarios.
