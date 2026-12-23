@@ -14,9 +14,10 @@ import { fetchWithTimeout } from '../web/services/fetch-with-timeout';
 import { BroadcastCatchUp } from './broadcast-catch-up';
 import { addGunPeers } from '../core/gun-peers';
 import { NEARBY_V3_ROOM_ID } from '../shared/nearby-rooms';
+import { publicLocationPrecisionMeters, publicLocationWithHysteresis, type PublicLocation } from '../shared/public-location';
 import { quietStateFor } from '../shared/quiet-places';
 import type { LocalSearchSettings } from '../shared/nearby-local-search';
-import type { NativeRadioLink } from './native-radio-link';
+import type { LocationFollowMode, NativeRadioLink, RadioSnapshot } from './native-radio-link';
 import { NearbyLocalSearch } from './nearby-local-search';
 import type { GraphEvent } from '../core/device-graph/sync/graph-host';
 import { localPeerHostTestHooks, PeerHost, type PeerHostEvent, type PeerHostIdentity } from '../peer-host/peer-host';
@@ -201,6 +202,11 @@ export class PeerHostService {
   /** The window asked for Nearby (it stops it while the user is hidden). */
   private nearbyAsked = false;
   private hadListed = false;
+  /** Where the phone's service last saw it, followed while no window shows the app. */
+  private fix: NonNullable<RadioSnapshot['location']> | null = null;
+  /** The public square my card shows since the node moves it. */
+  private square: PublicLocation | null = null;
+  private stopFixes: (() => void) | undefined;
   /** The position my Nearby card was last made for, as JSON. */
   private appliedPosition = '';
   private readonly unattendedTimer: ReturnType<typeof setInterval>;
@@ -289,6 +295,7 @@ export class PeerHostService {
       onReadinessGap: (gap) => { if (this.attended()) this.push({ type: 'local-search-gap', gap }); },
       log: (message) => this.log(message),
     }) : null;
+    this.stopFixes = options.radio?.onSnapshot((snapshot) => this.takeFix(snapshot.location));
     // Checked all along (it does nothing while no host runs); unref'd, so it never keeps a process up.
     this.unattendedTimer = setInterval(() => this.checkUnattended(), UNATTENDED_CHECK_MS);
     this.unattendedTimer.unref?.();
@@ -523,15 +530,60 @@ export class PeerHostService {
   private quietNow(): 'none' | 'blur' | 'hide' | null {
     const quiet = this.settings?.quiet;
     if (!quiet || this.attended()) return null;
-    const state = quietStateFor(quiet.settings, quiet.residentFix);
+    const state = quietStateFor(quiet.settings, this.movedTo() ?? quiet.residentFix);
     return state.active ? state.action : 'none';
+  }
+
+  /** Where I am, when the node knows better than the window that closed. */
+  private movedTo(): NonNullable<RadioSnapshot['location']> | null {
+    const plan = this.settings?.location;
+    return plan && this.fix && !this.attended() && this.fix.timeMs > plan.fixAt ? this.fix : null;
   }
 
   private position(): PeerHostSettings['position'] {
     const quiet = this.quietNow();
-    if (quiet === null) return this.settings?.position ?? null;
     if (quiet === 'hide') return null;
+    const plan = this.settings?.location;
+    const here = this.movedTo();
+    if (plan?.moves && here) {
+      if (publicLocationPrecisionMeters(plan.areaMode) === null) return null; // Contacts only stays that, quiet or not
+      this.square = publicLocationWithHysteresis(here, quiet === 'blur' ? 'regional' : plan.areaMode, this.square ?? plan.square);
+      return this.square ? { point: this.square, traveler: false } : null;
+    }
+    this.square = null;
+    if (quiet === null) return this.settings?.position ?? null;
     return (quiet === 'blur' ? this.settings!.quiet!.blurred : this.settings!.quiet!.normal) ?? null;
+  }
+
+  /** How closely the phone's service should follow where I am: only while no window does. */
+  private followMode(): LocationFollowMode {
+    const plan = this.settings?.location;
+    if (!plan || !this.host || this.networkPaused || this.retired || this.attended()
+      || this.options.radio?.current()?.enabled !== true) return '';
+    if (plan.record && !plan.travelling) return 'track';
+    return plan.moves || this.settings?.quiet?.settings.places.length ? 'places' : '';
+  }
+
+  /** The phone is somewhere else: quiet places, my Nearby card and the daily track follow. */
+  private takeFix(fix: RadioSnapshot['location']): void {
+    if (this.retired || !fix || !Number.isFinite(fix.timeMs) || fix.timeMs <= (this.fix?.timeMs ?? 0)
+      || !Number.isFinite(fix.latitude) || !Number.isFinite(fix.longitude)) return;
+    const first = !this.fix;
+    this.fix = fix;
+    const plan = this.settings?.location;
+    if (first && plan && !this.attended()) this.log('[peer-host] following where the phone is, with no window');
+    if (!plan || !this.movedTo()) return;
+    this.applySearch();
+    if (plan.travelling || !this.identity) return;
+    const point = {
+      latitude: fix.latitude, longitude: fix.longitude, source: 'gps' as const,
+      ...(typeof fix.accuracy === 'number' ? { accuracy: fix.accuracy } : {}),
+    };
+    const shown = this.quietNow() !== 'hide' && publicLocationPrecisionMeters(plan.areaMode) !== null;
+    void this.options.core({
+      name: 'deviceGraph.setLocation', point: shown ? point : null, trackEnabled: plan.record,
+      ...(plan.record ? { trackPoint: point } : {}),
+    }).catch((error) => this.log(`[peer-host] could not record where I am: ${String(error)}`));
   }
 
   private localSearchSettings(): LocalSearchSettings | null {
@@ -544,6 +596,7 @@ export class PeerHostService {
 
   /** Start or stop looking for people as the settings, the clock and the window say now. */
   private applySearch(): void {
+    this.options.radio?.follow(this.followMode());
     if (!this.host || this.networkPaused || this.retired) return;
     const quiet = this.quietNow();
     const position = this.position();
@@ -557,7 +610,7 @@ export class PeerHostService {
     } else if (!this.nearby && position && (quiet === null ? this.nearbyAsked && this.attended() : quiet !== 'hide')) {
       this.log('[peer-host] looking for people again');
       this.startNearby(this.nearbyGeneration);
-    } else if (quiet !== null && this.nearby && this.appliedPosition && JSON.stringify(position) !== this.appliedPosition) {
+    } else if ((quiet !== null || !this.attended()) && this.nearby && this.appliedPosition && JSON.stringify(position) !== this.appliedPosition) {
       void this.nearby.service.refresh().catch(() => undefined);
     }
     this.appliedPosition = JSON.stringify(position);
@@ -976,6 +1029,8 @@ export class PeerHostService {
     this.retired = true;
     this.stopCoreChanges?.();
     this.localSearch?.dispose();
+    this.stopFixes?.();
+    this.options.radio?.follow('');
     clearInterval(this.unattendedTimer);
     clearTimeout(this.undecidedTimer);
     this.manifestTestGate?.release();

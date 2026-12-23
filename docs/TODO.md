@@ -22,7 +22,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 | Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
 | iinpublic.com and the five phones | **1.0.395 since 2026-12-23** (tag `v1.0.395`), with our own-key Android file in the downloads folder |
-| Development (`dev.claude`, not pushed) | 1.0.399: Node searches with the window closed, match alerts. P30, PH-1, FRD and M10 have it as a debug build; the full release gate has not run on it |
+| Development (`dev.claude`, not pushed) | 1.0.400: Node searches and follows location with the window closed, match alerts. P30, PH-1, FRD and M10 have it as a debug build; the full release gate has not run on it |
 | Release gate for 1.0.395 | `test:all` 17m48s and the five-phone sweep (65 of 65), zero failures; [idle night](completed.md#idle-night-2026-12-23) clean |
 
 ## 1. Bug fixes on existing features
@@ -48,12 +48,12 @@ deferred items wait until the owner promotes them. Inside a category the most im
   is then replaced. The battery run is TEST-3.
 - [ ] **BUG-5 — Browser tabs.** Confirm overnight on the live site that an idle tab no longer grows (it held for 60
   minutes locally). Closing a tab abruptly still logs interrupted writes; check that nothing is lost.
-- [ ] **BUG-6 — Quiet places with the window closed.** Quiet hours are followed, but arriving at a quiet place is noticed only
-  when the app is opened. A fix needs Android's "location all the time" permission:
-  [owner decision](OWNER-TODO.md#decisions--deferred-until-you-choose-to-revisit-them).
-- [ ] **BUG-7 — Saved commands after a crash (architecture B).** Finish the audit of mailbox, Talk and Nearby commands. Decide what
-  to do with old Talk and Nearby commands left in the journal (kept, never replayed), and with two pages that want
-  different Nearby states. [Plan and evidence](TODO-HISTORY.md#detailed-architecture-reliability-plan)
+- [ ] **BUG-6 — Location with the app closed.** Done in 1.0.400 ([record](completed.md#closed-app-location)). Left:
+  - [ ] A real walk, and its battery cost over some hours (so far moved with Android's test locations).
+  - [ ] Walking away from a Place with the app closed: you leave it only when the app is opened again.
+- [ ] **BUG-7 — Saved commands after a crash (architecture B).** Finish the audit of mailbox, Talk and Nearby commands. Old Talk
+  and Nearby commands left in the journal can be deleted: no old data is supported (owner, 2026-12-23). Decide what to
+  do with two pages that want different Nearby states. [Plan and evidence](TODO-HISTORY.md#detailed-architecture-reliability-plan)
 
 ### Watch — not reproduced lately, act only if seen again
 
@@ -69,15 +69,13 @@ deferred items wait until the owner promotes them. Inside a category the most im
 
 - [ ] **BUG-8 — Website and Play installs cannot replace each other (OPEN-115).** They have different signers; changing over
   needs an uninstall. The website offers our own signed file (owner, 2026-12-18).
-- [ ] **BUG-9 — Old shared data (OPEN-103).** Migrate historical graph copies and legacy audiences. Nothing before 1.0.381 is
-  supported now, so this may no longer be needed: [owner decision](OWNER-TODO.md#decisions--deferred-until-you-choose-to-revisit-them).
 - [ ] **BUG-10 — External security review of the transport (OPEN-25)** before peer forwarding on mobile data or BLE data is on by default.
 
 ## 2. Test coverage and speed
 
 ### Coverage
 
-- [ ] **TEST-1 — Release gate for 1.0.399.** `test:all` and the five-phone sweep have not run since 1.0.395.
+- [ ] **TEST-1 — Release gate for 1.0.400.** `test:all` and the five-phone sweep have not run since 1.0.395.
 - [ ] **TEST-2 — Real-phone gaps** ([journey table](testing/journey-coverage.md)):
   - [ ] J-FILE-01/02 files withdrawn or cut off, J-TALK-07 phone ↔ browser Talk and DM, J-DEAL-01 deals, J-MAP-01 map taps,
     J-DM-02 opening a DM from its toast.
@@ -104,7 +102,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 - [ ] **UI-2 — Android notifications look generic.** They use Android's stock chat and Bluetooth icons, not ours, and follow the phone's
   language even if another language is chosen in the app.
 - [ ] **UI-3 — A toast covers the top Talks row on a phone.** A swipe there does nothing until the toast fades.
-- [ ] **UI-4 — Settings should say what quiet places do when the app is closed** (see BUG-6). Today only "Not a guarantee…" is shown.
+
 - [ ] **UI-5 — Narrow phones (390 px).** The headcount is cut on Me ("0 nearby · 1 on…") and has no room in Settings. Left as is on
   2026-11-24; recheck.
 - [ ] **UI-6 — Scrolling during a burst.** Contacts and Me redraw as exchanges arrive. Check on a phone that this does not disturb
@@ -116,12 +114,6 @@ deferred items wait until the owner promotes them. Inside a category the most im
 ## 4. New and deferred features
 
 Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
-
-### Next
-
-- [ ] **FEAT-1 — Local first when many people are nearby** (owner, 2026-12-23). Prefer Wi-Fi and Bluetooth over the internet in a crowd,
-  and keep the internet for people local search cannot reach. Needs a number for "many":
-  [owner decision](OWNER-TODO.md#decisions--deferred-until-you-choose-to-revisit-them).
 
 ### In progress
 

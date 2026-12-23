@@ -80,6 +80,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
     private var awaitingLocationFromSettings = false
+    private var backgroundLocationAskedAt = 0L
+    /** Android answers at once, without showing anything, when it was refused before. */
+    private val backgroundLocationLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (!granted && android.os.SystemClock.elapsedRealtime() - backgroundLocationAskedAt < 500) openNearbySettings("app")
+        }
 
     // ── WebView → Android permission / picker bridge ────────────────────────────────────────────
     // A bare WebViewClient handles none of these: getUserMedia is silently denied ("Camera access
@@ -252,6 +258,14 @@ class MainActivity : AppCompatActivity() {
         else locationPermissionLauncher.launch(LOCATION_PERMISSIONS.toTypedArray())
     }
 
+    fun requestBackgroundLocation() = runOnUiThread {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !hasLocationPermission()) requestLocationPermission()
+        else if (!LocationFollower.allowedInBackground(this)) {
+            backgroundLocationAskedAt = android.os.SystemClock.elapsedRealtime()
+            backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        }
+    }
+
     // Nearby features never open a permission dialog by themselves: the first-launch batch asked
     // once, and Settings → App permissions leads to the system page after that. These report the
     // current grants so the feature turns itself on or stays off.
@@ -270,6 +284,7 @@ class MainActivity : AppCompatActivity() {
         return org.json.JSONObject()
             .put("notifications", notifications)
             .put("location", hasLocationPermission())
+            .put("backgroundLocation", LocationFollower.allowedInBackground(this))
             .put("nearby", NEARBY_PERMISSIONS.all { isGranted(it) })
             .put("camera", isGranted(Manifest.permission.CAMERA))
             .toString()

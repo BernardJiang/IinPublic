@@ -1,3 +1,4 @@
+import { askForBackgroundLocation, backgroundLocationMissing } from './background-location-dialog';
 import type { TalkIntakeFilters } from '../../shared/types';
 import type { UiTranslationKey } from './ui-translations';
 import type { ConnectivitySettings } from './connectivity-settings';
@@ -115,6 +116,7 @@ function renderQuietPlaces(t: T, quiet: QuietSettings): string {
         <span>–</span>
         <input type="time" class="form-input" id="settings-quiet-end" value="${quiet.schedule.end}" style="width:auto;" aria-label="${escape(t('quietScheduleEnd'))}">
       </label>
+      ${backgroundLocationMissing() ? `<div role="button" tabindex="0" id="settings-quiet-background" data-testid="settings-quiet-background" style="${help}margin-top:8px;text-decoration:underline;cursor:pointer;">${t('quietOnlyWhileOpen')}</div>` : ''}
       <div style="${help}margin-top:8px;">${t('quietLimits')}</div>
     </div>`;
 }
@@ -181,6 +183,7 @@ export function bindQuietPlaces(deps: { t: T; rerender: () => void }): void {
       update((quiet) => { quiet.places = quiet.places.filter((place) => place.id !== id); }, true);
     });
   });
+  document.getElementById('settings-quiet-background')?.addEventListener('click', () => askForBackgroundLocation(deps.t));
   document.getElementById('settings-quiet-add')?.addEventListener('click', () => {
     const t = deps.t;
     const relabel: Partial<Record<UiTranslationKey, UiTranslationKey>> = {
@@ -201,6 +204,7 @@ export function bindQuietPlaces(deps: { t: T; rerender: () => void }): void {
           radiusMeters: DEFAULT_QUIET_RADIUS_METERS,
           action: quiet.quietNowAction,
         });
+        askForBackgroundLocation(t);
       }, true),
     });
   });

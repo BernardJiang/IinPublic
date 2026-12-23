@@ -26,6 +26,8 @@ class NearbyJavascriptBridge(
     @JavascriptInterface fun requestPermissions() = activity.requestNearbyPermissions()
     /** OPEN-54: Settings → "Use my location" — ask again, or open the app's settings. */
     @JavascriptInterface fun requestLocationPermission() = activity.requestLocationPermission()
+    /** "Allow all the time", asked after the page explained why. */
+    @JavascriptInterface fun requestBackgroundLocation() = activity.requestBackgroundLocation()
     /** Platform location fallback (`NativeLocation`): the newest fix as JSON, or "" without one. */
     @JavascriptInterface fun lastLocation(): String {
         NativeLocation.requestFresh(activity.applicationContext)

@@ -523,9 +523,16 @@ such as home or work.
 - **GPS refresh:** while the app is open, a Resident with at least one quiet place re-reads GPS every
   5 minutes, and once more when the app returns to the foreground. That is how arriving at a quiet
   place is noticed. Nobody else pays the battery cost.
-- **With the window closed** the node follows the schedule itself: it hides and stops looking when the
-  hours begin, and looks again when they end. Places are judged by the last GPS fix the window took:
-  a fix with no window needs Android's background-location permission, which the app does not ask for.
+- **With the window closed** the node follows the schedule and the places itself (owner, 2026-12-23): it
+  hides or blurs when one begins and looks for people again when it ends. The Android service follows
+  the phone while no window does (`LocationFollower.kt`) and puts the newest fix in its report to the
+  node, which also moves my Nearby card (never at a travel point or in a Place) and records the daily
+  track if it is on (`PeerHostService.takeFix`). It listens to Android's network/fused fixes every
+  two minutes and looks with GPS only when those stay silent; steady GPS runs only for the daily track
+  and only while the phone moves. It needs Android's "Allow all the time", asked for after our own
+  explanation (`background-location-dialog.ts`); without it, places are noticed while the app is open.
+- **How soon others notice:** the phone hides at once. Someone who had my card keeps it for up to about
+  a minute more (43 s on phones); it shows the area I was in before, never the quiet place.
 
 Blur is the default because hiding every evening from the same 1 km square outlines the home.
 Settings say plainly that neither action is a guarantee.

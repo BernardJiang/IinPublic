@@ -276,6 +276,8 @@ const modernSerials = modern.map((device) => device.serial);
 // Android 12+ BACK can merely background the root Activity. The unattended-node tests
 // require an actual closed Activity, so reserve an Android 11-or-older author at runtime.
 const closedActivitySerials = planOnly ? serials : capabilities.filter(({ sdk }) => sdk !== null && sdk <= 30).map(({ device }) => device.serial);
+// Test locations over adb (`cmd location providers`) need Android 12.
+const mockLocationSerials = planOnly ? serials : capabilities.filter(({ sdk }) => sdk !== null && sdk >= 31).map(({ device }) => device.serial);
 const uiLanguages = new Map(planOnly ? [] : serials.map((serial) => [serial, androidUiLanguage(serial)]));
 if (planOnly) console.log('[android-sweep] closed-Activity author choices are provisional; live SDK preflight requires Android 11 or older.');
 const upgradePair = mixedReleasePair(serials, modernSerials);
@@ -539,6 +541,12 @@ try {
       reuseSignedChain ? { ...journey, E2E_ANDROID_REUSE_SIGNED_CHAIN: '1' } : journey, { lan: true, exclusive: true });
       if (!reuseSignedChain) {
         nativeJob('signed-chain', 'two-person signed exchange chain', ['39-android-signed-exchange-chain'], journeyPairs, journey, { lan: true });
+      }
+      const mockLocationPairs = mockLocationSerials.flatMap((walker) => serials.filter((peer) => peer !== walker).map((peer) => [walker, peer]));
+      if (mockLocationPairs.length) {
+        nativeJob('follows-location', 'a closed app follows the phone to a quiet place and on', ['54-android-closed-app-follows-location'], mockLocationPairs, journey, { lan: true });
+      } else {
+        omissions.push('closed app follows the phone, 54 (needs an Android 12 or newer phone)');
       }
       const closedActivityPairs = closedActivitySerials.flatMap((author) =>
         serials.filter((peer) => peer !== author).map((peer) => [author, peer]));

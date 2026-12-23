@@ -76,7 +76,8 @@ Left for the owner, in order:
 **Precise location reason** (Play allows 4000 characters):
 
 > IinPublic shows people near you and lets you meet them. Precise location is used for six
-> user-facing features, always while the app is in use and never in the background:
+> user-facing features. Quiet places, the Nearby area and the optional track history also work while
+> the app is closed, only if the user separately allows location "all the time":
 >
 > 1. Your own position on the map and Nearby list. With approximate location only, a user's own
 >    dot was placed 1–3 km away from where they stand, so the nearest-people list and the map were
@@ -90,7 +91,7 @@ Left for the owner, in order:
 >    phones requires ACCESS_FINE_LOCATION on those Android versions; on Android 13 and newer the
 >    app uses NEARBY_WIFI_DEVICES and Bluetooth permissions instead, marked "neverForLocation".
 > 4. Optional private track history. If the user turns it on in Settings > Location (off by
->    default), the app saves their own exact positions on the device while the app is in use, so
+>    default), the app saves their own exact positions on the device, so
 >    they can review where they have been. These points are never sent to other users or to us,
 >    and are erased after 30 days or on request.
 > 5. Automatic location on the user's own content. When a user creates a Talk, the app attaches
@@ -106,10 +107,21 @@ Left for the owner, in order:
 > Location is optional: the permission dialog still lets the user choose "Approximate", and the
 > app works without location.
 
+**Background location (from 1.0.400; needs Google's separate review before the release):**
+
+> The core feature is Quiet places. The user marks places such as home, and the app must blur or hide
+> them on arrival even though the app is closed by then; without background access they would stay
+> visible at home. The same position keeps the user's own Nearby area right while they move, and
+> continues the optional private track history. It is asked for after an in-app explanation, on its
+> own, when the user adds a quiet place, turns the track on, or opens the app a second time. The app
+> works fully in the foreground if it is refused.
+
+Google also asks for a short video: open Settings > Location, tap the line about quiet places, the
+explanation, Android's "Allow all the time", then the quiet place taking effect with the app closed.
+
 Update this declaration in the release that adds an automatic move-by-move event log, Talks that
-publish a precise location (for example a taxi pair-tag), or any background location: those can
-add "Location tagging by user", shared live tracking, or a separate background-location
-declaration (owner 2026-12-15).
+publish a precise location (for example a taxi pair-tag): those can
+add "Location tagging by user" or shared live tracking (owner 2026-12-15).
 
 ## Short description (draft, ≤ 80 characters)
 

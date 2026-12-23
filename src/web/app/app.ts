@@ -211,7 +211,8 @@ import { WifiDirectLinkService } from '../services/wifi-direct-link-service';
 import { AndroidWifiDirectNative, EmbeddedNodeLocalRelay, readAndroidWifiDirectBridge, resolveWifiDirectLinkFlag } from '../services/android-wifi-direct-native';
 import { readNearbyBridge } from '../services/nearby-bridge';
 import type { LocalSearchSettings, LocalSearchState, LocalSearchView, NearbyReadinessGap, NearbyStatus } from '../../shared/nearby-local-search';
-import type { QuietPlan } from '../../peer-host/protocol';
+import type { LocationPlan, QuietPlan } from '../../peer-host/protocol';
+import { askForBackgroundLocation, askForBackgroundLocationOnce } from '../ui/background-location-dialog';
 import {
   ActiveExchangeRoomController,
   roomDeliveryMatchesActiveRoom,
@@ -2187,6 +2188,7 @@ export class IinPublicApp {
   private startQuietWatch(): void {
     if (this.quietTimer) return;
     this.refreshQuietState();
+    askForBackgroundLocationOnce((key) => this.uiText(key));
     installPlaceAutoLeave({
       currentPlaceId: () => (this.currentChatroomId && isPlaceRoomId(this.currentChatroomId) ? this.currentChatroomId : null),
       atPlace: () => !this.appearsAsTraveler(), // a Resident there, not a visitor from afar
@@ -3465,9 +3467,9 @@ export class IinPublicApp {
     (statusTimer as ReturnType<typeof setInterval> & { unref?: () => void }).unref?.();
   }
 
-  private searchSettings(): { localSearch?: LocalSearchSettings; quiet?: QuietPlan | undefined } {
+  private searchSettings(): { localSearch?: LocalSearchSettings; quiet?: QuietPlan | undefined; location?: LocationPlan | undefined } {
     const localSearch = this.localSearchSettings();
-    return { ...(localSearch ? { localSearch } : {}), quiet: this.quietPlan() };
+    return { ...(localSearch ? { localSearch } : {}), quiet: this.quietPlan(), location: this.locationPlan() };
   }
 
   /** What the node's Wi-Fi and Bluetooth search needs from Settings (Android only). */
@@ -3483,6 +3485,22 @@ export class IinPublicApp {
       cellular: getNearbyProviderEnabled('cellular'),
       meteredPermission: settings.meteredPermission,
       routePreferences: routePreferencesFromSettings(settings),
+    };
+  }
+
+  /** How the node goes on from here with the phone's own location while this window is closed. */
+  private locationPlan(): LocationPlan | undefined {
+    if (!readNearbyBridge() || usesSelfDefinedEncounterLocation() || this.locationPinned) return undefined;
+    const hidden = this.quietState?.active === true && this.quietState.action === 'hide';
+    const travelling = this.travelModeActive && this.travelNearbyPoint != null;
+    const fixAt = this.locationConfirmed && this.currentLocation ? new Date(this.currentLocation.timestamp).getTime() : 0;
+    return {
+      fixAt: Number.isFinite(fixAt) ? fixAt : 0,
+      moves: !travelling && (hidden || isNearbyRoomId(this.currentChatroomId ?? '')),
+      travelling,
+      record: getWhereaboutsTrackingEnabled(),
+      areaMode: loadConnectivitySettings().nearbyPrivacyMode,
+      square: this.lastPublicHomeLocation,
     };
   }
 
@@ -7758,6 +7776,8 @@ export class IinPublicApp {
     });
     this.uiManager.on('whereaboutsTrackingChanged', ({ enabled }: { enabled?: boolean }) => {
       this.whereaboutsTracking.sync(enabled === true);
+      void this.peerHost?.syncSettings?.();
+      if (enabled) askForBackgroundLocation((key) => this.uiText(key));
     });
     this.uiManager.on('eraseWhereaboutsPrecise', () => { void this.whereaboutsTracking.erasePrecise(); });
 

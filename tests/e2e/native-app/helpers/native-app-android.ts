@@ -108,7 +108,9 @@ export async function resetAndroidAppData(serial: string, options: { grantLocati
   if (options.grantLocation === false) return;
   const sdk = Number(String((await execFileAsync('adb', ['-s', serial, 'shell', 'getprop', 'ro.build.version.sdk'], { timeout: 5_000 })).stdout).trim());
   // Fine location is declared only up to Android 12L (maxSdkVersion 32); coarse everywhere.
-  const permissions = ['android.permission.ACCESS_COARSE_LOCATION', ...(sdk <= 32 ? ['android.permission.ACCESS_FINE_LOCATION'] : [])];
+  const permissions = ['android.permission.ACCESS_COARSE_LOCATION', ...(sdk <= 32 ? ['android.permission.ACCESS_FINE_LOCATION'] : []),
+    // Allowed already, so a second start does not explain and ask for it over the journey.
+    ...(sdk >= 29 ? ['android.permission.ACCESS_BACKGROUND_LOCATION'] : [])];
   for (const permission of permissions) {
     await execFileAsync('adb', ['-s', serial, 'shell', 'pm', 'grant', ANDROID_PACKAGE, permission], { timeout: 5_000 }).catch(() => undefined);
   }

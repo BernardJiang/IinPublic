@@ -20,10 +20,14 @@ import org.json.JSONObject
  * update so the next read is current. Coordinates go only to the page, which blurs them itself.
  */
 internal object NativeLocation {
-    private fun granted(context: Context): Boolean = listOf(
+    fun granted(context: Context): Boolean = listOf(
         Manifest.permission.ACCESS_FINE_LOCATION,
         Manifest.permission.ACCESS_COARSE_LOCATION,
     ).any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
+
+    /** The user allowed the precise location, not only the approximate one. */
+    fun precise(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     /** `{latitude, longitude, accuracy, timeMs}` of the newest fix any provider holds, or null. */
     @SuppressLint("MissingPermission")
@@ -33,12 +37,14 @@ internal object NativeLocation {
         val best = manager.getProviders(true).mapNotNull { provider ->
             try { manager.getLastKnownLocation(provider) } catch (_: Exception) { null }
         }.maxByOrNull { it.time } ?: return null
-        return JSONObject()
-            .put("latitude", best.latitude)
-            .put("longitude", best.longitude)
-            .put("accuracy", if (best.hasAccuracy()) best.accuracy.toDouble() else 1000.0)
-            .put("timeMs", best.time)
+        return json(best)
     }
+
+    fun json(fix: Location): JSONObject = JSONObject()
+        .put("latitude", fix.latitude)
+        .put("longitude", fix.longitude)
+        .put("accuracy", if (fix.hasAccuracy()) fix.accuracy.toDouble() else 1000.0)
+        .put("timeMs", fix.time)
 
     /** Ask the enabled GPS and network providers for one fresh fix (answered into lastFix). */
     @SuppressLint("MissingPermission")

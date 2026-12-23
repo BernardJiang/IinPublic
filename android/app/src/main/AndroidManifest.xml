@@ -13,6 +13,9 @@
     <!-- Precise location for my own map and Nearby square on every Android version (owner 2026-12-14);
          only the public grid square leaves the device (public-location.ts). -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Optional ("Allow all the time"): quiet places, Nearby and the daily track go on following
+         the phone with the app closed. Asked for on its own, after our own explanation. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" />
     <!-- Android 11 and older: BLE scan/advertise for offline nearby presence (OPEN-36). -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />

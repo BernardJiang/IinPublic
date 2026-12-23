@@ -6,8 +6,7 @@ the details of category 4 (features) and category 5 (iOS and other platforms).
 ## Feature list by status
 
 Regrouped 2026-12-23. These are categories 4 and 5 of [TODO.md](TODO.md), which holds the short list of what
-is left. Inside a group the most important or simplest item is first. An item's id leads to its detailed record below. The new item
-"local first when many people are nearby" is FEAT-1 in TODO.md. "First ten items" in the records below
+is left. Inside a group the most important or simplest item is first. An item's id leads to its detailed record below. "First ten items" in the records below
 means the numbered list of 2026-12-06.
 
 ### In progress

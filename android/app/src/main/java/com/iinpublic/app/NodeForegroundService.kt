@@ -229,6 +229,7 @@ class NodeForegroundService : Service() {
     private lateinit var nearbyManager: NearbyConnectivityManager
     private var mailboxWatcher: MailboxWatcher? = null
     private var radioLink: NodeRadioLink? = null
+    private lateinit var locationFollower: LocationFollower
     /** Counts the times this service stopped every radio by itself: the node then starts them again. */
     @Volatile private var radioGeneration = 0
     private lateinit var backgroundAgent: BackgroundAgentCoordinator
@@ -277,6 +278,7 @@ class NodeForegroundService : Service() {
         mailboxWatcher = MailboxWatcher(applicationContext, LOCAL_PORT, backgroundAgentToken) {
             backgroundAgent.drainBlocking()
         }.also { it.start() }
+        locationFollower = LocationFollower(applicationContext) { radioLink?.changed() }
         radioLink = NodeRadioLink(LOCAL_PORT, backgroundAgentToken, ::radioSnapshot, ::runRadioCommand).also { it.start() }
     }
 
@@ -357,6 +359,7 @@ class NodeForegroundService : Service() {
         backgroundAgent.stopLifecycleUpdates()
         mailboxWatcher?.stop()
         radioLink?.stop()
+        locationFollower.follow(LocationFollower.OFF)
         stopRadios()
         if (serviceInstance === this) serviceInstance = null
         super.onDestroy()
@@ -419,6 +422,8 @@ class NodeForegroundService : Service() {
         .put("wifiDirect", nearbyManager.wifiDirectState())
         .put("networkPath", networkPathState())
         .put("measurements", nearbyManager.measurementDiagnostics())
+        .put("following", locationFollower.mode)
+        .put("location", locationFollower.latest ?: JSONObject.NULL)
 
     /** One command of the node's search (`NativeRadioLink.bridge`). */
     private fun runRadioCommand(name: String, args: JSONArray) {
@@ -444,6 +449,7 @@ class NodeForegroundService : Service() {
             "joinWifiDirectGroup" -> withNearbyManager {
                 it.joinWifiDirectGroup(args.getString(0), args.getString(1), args.getString(2), args.getInt(3).coerceIn(0, 7125))
             }
+            "followLocation" -> locationFollower.follow(args.getString(0))
             "leaveWifiDirectGroup" -> withNearbyManager { it.leaveWifiDirectGroup() }
         }
     }

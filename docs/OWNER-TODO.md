@@ -11,10 +11,10 @@ records; never share private keys, passwords or passphrases in chat.
 
 | Category in [TODO.md](TODO.md) | Yours |
 |---|---|
-| 1. Bug fixes | Decide on background location (BUG-6) and old shared data (BUG-9); security reviewer (OPEN-25) |
+| 1. Bug fixes | Google Play's background-location form and video (BUG-6); security reviewer (OPEN-25) |
 | 2. Tests | Walk and transit (OPEN-81), unplugged battery run (OPEN-76), free phones for the sweep |
 | 3. GUI and layout | Nothing now |
-| 4. Features | Say how many people nearby count as "many" (FEAT-1); choose which deferred features to promote |
+| 4. Features | Choose which deferred features to promote |
 | 5. iOS and other platforms | iPhones, Windows signing identity, access to the test machines |
 | Release | Google's review, Play installs, last app swap, key custody (OPEN-77), Hacker News post |
 
@@ -35,6 +35,9 @@ records; never share private keys, passwords or passphrases in chat.
 
 ### Before later releases
 
+- [ ] **Background location on Google Play (1.0.400 and later).** Before such a version goes to Play, fill in the
+  background-location form and upload a short video ([text and steps](guides/PLAY_PRODUCTION_LISTING.md#location-permissions-declaration-draft)).
+  Google reviews it separately and may take longer or refuse. The website version does not need it.
 - [ ] **Review location disclosures before shipping.** Check the privacy page, app settings,
   Play listing, Data safety and permission explanations together. Separate coarse matching,
   a one-time exact message and optional local history. Review the [disk test](completed.md#track-privacy)
@@ -122,11 +125,6 @@ signed APK instead, so ignore the release script's closing hint about `release:w
 
 ## Decisions — deferred until you choose to revisit them
 
-- [ ] **Local first (FEAT-1, wanted now):** How many people nearby count as "many"? Suggested start: 20 reachable without
-  internet.
-- [ ] **Background location (BUG-6):** Should the app ask for "location all the time", so arriving at a quiet place is
-  noticed with the app closed? It means another permission question and a stricter Google Play review.
-- [ ] **Old shared data (OPEN-103, BUG-9):** Nothing before 1.0.381 is supported any more. Can this migration be dropped?
 - [ ] **Advanced Place defenses:** Decide whether public Places also need reputable backers/visitors,
   official-build credentials or reputation-weighted ranking. The current starter rule is already
   settled: one room per creator, 12 incoming Friend marks and fewer than three received blocks.

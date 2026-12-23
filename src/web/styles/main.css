@@ -3877,6 +3877,7 @@ button.talk-icon-btn:hover {
   .modal-actions > button,
   .modal-actions > .btn {
     width: 100%;
+    justify-content: center;
     min-height: 44px;
   }
   .walkthrough-card {

@@ -6,12 +6,13 @@
 import type { UiTranslationKey } from './ui-translations';
 
 type T = (key: UiTranslationKey) => string;
-type PermissionStatus = { notifications: boolean; location: boolean; nearby: boolean; camera: boolean };
+type PermissionStatus = { notifications: boolean; location: boolean; backgroundLocation?: boolean; nearby: boolean; camera: boolean };
 type PermissionBridge = { permissionStatus?: () => string; openNearbySettings?: (kind: string) => void };
 
 const ROWS: Array<{ key: keyof PermissionStatus; label: UiTranslationKey; help: UiTranslationKey }> = [
   { key: 'notifications', label: 'appPermissionNotifications', help: 'appPermissionNotificationsHelp' },
   { key: 'location', label: 'appPermissionLocation', help: 'appPermissionLocationHelp' },
+  { key: 'backgroundLocation', label: 'appPermissionBackgroundLocation', help: 'appPermissionBackgroundLocationHelp' },
   { key: 'nearby', label: 'appPermissionNearby', help: 'appPermissionNearbyHelp' },
   { key: 'camera', label: 'appPermissionCamera', help: 'appPermissionCameraHelp' },
 ];
@@ -35,7 +36,7 @@ export function readAppPermissionStatus(): PermissionStatus | null {
 }
 
 export function renderAppPermissionRows(t: T, status: PermissionStatus | null = readAppPermissionStatus()): string {
-  return ROWS.map((row) => {
+  return ROWS.filter((row) => row.key !== 'backgroundLocation' || status?.backgroundLocation !== undefined).map((row) => {
     const allowed = status?.[row.key] === true;
     return `<div data-testid="app-permission-${row.key}" data-allowed="${allowed}" style="display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--border);">
       <div><div style="font-weight:600;">${t(row.label)}</div><div style="font-size:0.82em;color:var(--text-tertiary);">${t(row.help)}</div></div>

@@ -2,6 +2,27 @@
 
 Last updated 2026-12-23
 
+<a id="closed-app-location"></a>
+## 2026-12-23 — The app follows where the phone is while it is closed (1.0.400)
+
+Owner: "the app should be aware of location changes and record it and act accordingly."
+
+- With no window, the Android service follows the phone and Node acts on it: quiet places begin and end,
+  the Nearby card moves to the new square, and the daily track goes on if it is switched on (still off
+  by default). How it works: [design §3.5](design/nearby-and-place-chatrooms.md).
+- "Allow all the time" is asked for once, after an explanation: on adding a quiet place, on turning the
+  track on, or at the second start. Settings shows it, and says when quiet places work only while open.
+- Phones (native-app/54, M10 with Android 16 + P30 with Android 10), three runs, with and without the
+  track: Alice's phone hid at once at her quiet place and left Bob's list after 42-43 s (his phone kept
+  her card with the earlier area until then); in the next town Bob saw her after 1.2 s, never at her exact point.
+  Android 10 also gave its real location to Node with the app closed.
+- Closed phones still find each other (native-app/53, PH-1 + Honor FRD). Unit 4,451, integration 154, phone-path 29.
+- Not done: a real walk, the battery cost, the full release gate.
+
+**Closed without code (owner, 2026-12-23):** "local first when many are nearby": the existing room
+capacity of 498 decides what "many" is. OPEN-103, migration of old shared data: no old logic or
+format is supported.
+
 <a id="kept-after-a-kill"></a>
 ## 2026-12-23 — Messages and Talks survive a kill right after they are made (D10, 1.0.396)
 

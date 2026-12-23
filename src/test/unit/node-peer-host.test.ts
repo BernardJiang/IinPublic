@@ -9,6 +9,7 @@
  * Signalling uses the in-memory stand-in for the `p2p-signal` Gun calls (Gun does not echo writes
  * inside Jest); everything else is the production code path.
  */
+import { NativeRadioLink } from '../../node-app/native-radio-link';
 import { gunFixture } from '../support/gun-fixture';
 import { randomBytes } from 'crypto';
 import Gun from 'gun';
@@ -292,6 +293,95 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
         service.applySearch();
         expect(made).toHaveLength(1);
       } finally { service.retire(); }
+    });
+
+    // Owner, 2026-12-23: the app is aware of location changes, records them and acts on them.
+    describe('follows the phone', () => {
+      const cafe = { latitude: 32.7, longitude: -117.1 };
+      const home = { latitude: 32.8, longitude: -117.2 };
+      const start = (name: string, location: Record<string, unknown>, action: 'blur' | 'hide' = 'hide') => {
+        const made = setup(name);
+        const radio = new NativeRadioLink();
+        made.service.options.radio = radio;
+        made.service.stopFixes = radio.onSnapshot((snapshot: any) => made.service.takeFix(snapshot.location));
+        const core = jest.fn(async (_request: any) => undefined);
+        made.service.options.core = core;
+        let at = 0;
+        const report = (more: Record<string, unknown> = {}) => radio.report({ epoch: '', waitMs: 0, snapshot: {
+          at: ++at, enabled: true, generation: 0, capabilities: {}, readiness: {}, wifiDirect: {}, networkPath: {}, measurements: {}, ...more } as any });
+        const quietAtHome = { ...quiet(action, '22:00', '22:00'), residentFix: cafe };
+        quietAtHome.settings.schedule.enabled = false;
+        quietAtHome.settings.places = [{ id: 'h', name: 'Home', ...home, radiusMeters: 500, action }] as any;
+        made.service.settings = {
+          position: { point, traveler: false }, quiet: quietAtHome,
+          location: { fixAt: 1_000, moves: true, travelling: false, record: true, areaMode: 'close-nearby', square: null, ...location },
+        };
+        return { ...made, report, core };
+      };
+      const fixAt = (place: typeof cafe, timeMs: number) => ({ location: { ...place, accuracy: 20, timeMs } });
+
+      it('hides on arriving at a quiet place and is back, where the phone is, after leaving it', async () => {
+        const { service, made, report, core } = start('follow-hide', {});
+        try {
+          await report();
+          service.applySearch();
+          expect((await report()).commands).toEqual([expect.objectContaining({ name: 'followLocation', args: ['track'] })]);
+          expect(made).toHaveLength(1);
+          await report(fixAt(home, 2_000));
+          expect(made[0]!.stopped).toBe(true);
+          expect(core).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'deviceGraph.setLocation', point: null, trackEnabled: true, trackPoint: expect.objectContaining(home) }));
+          const away = { latitude: 33.5, longitude: -117.9 };
+          await report(fixAt(away, 3_000));
+          expect(made).toHaveLength(2);
+          const shown = (made[1]!.position() as any).point;
+          expect(Math.abs(shown.latitude - away.latitude)).toBeLessThan(0.1);
+          expect(shown).not.toMatchObject(away);
+        } finally { service.retire(); }
+      });
+
+      it('shows only the wide area at a place set to blur', async () => {
+        const { service, made, report } = start('follow-blur', {}, 'blur');
+        try {
+          await report();
+          service.applySearch();
+          await report(fixAt(home, 2_000));
+          expect(made[0]!.position()).toMatchObject({ point: { precisionMeters: 50_000 } });
+        } finally { service.retire(); }
+      });
+
+      it('records nothing without the daily track, and nothing at all at a travel point', async () => {
+        const quietly = start('follow-no-track', { record: false });
+        const travelling = start('follow-travelling', { moves: false, travelling: true });
+        try {
+          for (const { report, service } of [quietly, travelling]) { await report(); service.applySearch(); await report(fixAt({ latitude: 33, longitude: -117 }, 2_000)); }
+          expect(quietly.core.mock.calls.map(([request]) => request.trackEnabled)).toEqual([false]);
+          expect(quietly.core.mock.calls[0]![0]).not.toHaveProperty('trackPoint');
+          expect(travelling.core).not.toHaveBeenCalled();
+          expect(travelling.made[0]!.position()).toEqual({ point, traveler: false });
+        } finally { quietly.service.retire(); travelling.service.retire(); }
+      });
+
+      it('never shows someone who chose Contacts only, and ignores a fix older than the window had', async () => {
+        const { service, report } = start('follow-contacts-only', { areaMode: 'contacts-only' }, 'blur');
+        try {
+          await report(fixAt(home, 500));
+          expect(service.position()).toEqual({ point, traveler: false });
+          await report(fixAt(home, 2_000));
+          expect(service.position()).toBeNull();
+        } finally { service.retire(); }
+      });
+
+      it('leaves it to the window while one is open', async () => {
+        const { service, report, core } = start('follow-window', {});
+        try {
+          await report();
+          service.setNativeForeground(true);
+          await report(fixAt(home, 2_000));
+          expect((await report()).commands).toEqual([]);
+          expect(core).not.toHaveBeenCalled();
+          expect(service.position()).toEqual({ point, traveler: false });
+        } finally { service.retire(); }
+      });
     });
 
     it('goes on looking, at the wide area only, when quiet means blur', () => {

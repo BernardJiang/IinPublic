@@ -15,7 +15,13 @@ export type RadioSnapshot = {
   wifiDirect: Record<string, unknown>;
   networkPath: Record<string, unknown>;
   measurements: Record<string, unknown>;
+  /** What the service was last told by `follow`. */
+  following?: LocationFollowMode;
+  /** The newest place the phone was at while followed. */
+  location?: { latitude: number; longitude: number; accuracy?: number; timeMs: number } | null;
 };
+/** `places`: where I am, cheaply; `track`: also every turn of the way; '': not at all. */
+export type LocationFollowMode = '' | 'places' | 'track';
 export type RadioEvent = { name: string; detail: unknown };
 export type RadioCommand = { seq: number; name: string; args: Array<string | number | boolean> };
 export type RadioReport = { snapshot?: RadioSnapshot; events?: RadioEvent[]; epoch?: string; ack?: number; waitMs?: number };
@@ -79,6 +85,13 @@ export class NativeRadioLink {
       const timer = setTimeout(done, REFRESH_TIMEOUT_MS);
       if (!this.queue.some((command) => command.name === 'report')) this.send('report');
     });
+  }
+
+  /** Have the service follow the phone's location; sent again if a restarted service forgot. */
+  follow(mode: LocationFollowMode): void {
+    if (!this.snapshot) return;
+    const waiting = this.queue.filter((command) => command.name === 'followLocation').at(-1);
+    if ((waiting ? waiting.args[0] : this.snapshot.following ?? '') !== mode) this.send('followLocation', mode);
   }
 
   bridge(): NearbyOfflineBridge & AndroidWifiDirectBridge {

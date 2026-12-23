@@ -10,6 +10,7 @@ import type { NearbyCardScope, NearbyCountIdentity } from '../shared/nearby-v3-c
 import type { NearbyV3Config } from '../shared/nearby-v3-config';
 import type { NearbyAttestorKey } from '../shared/nearby-v3-attestation';
 import type { PublicLocation } from '../shared/public-location';
+import type { NearbyPrivacyMode } from '../shared/nearby-rooms';
 import type { ActiveExchangeRoom } from '../shared/active-exchange-room';
 import type { LocalSearchSettings } from '../shared/nearby-local-search';
 import type { QuietSettings } from '../shared/quiet-places';
@@ -29,12 +30,30 @@ export type NearbyPosition = { point: PublicLocation; traveler: boolean; scope?:
  */
 export type QuietPlan = {
   settings: QuietSettings;
-  /** The device's own last GPS fix (a Resident's); the node cannot read GPS with no window. */
+  /** The window's last GPS fix (a Resident's). The node uses a newer one of its own (`LocationPlan`). */
   residentFix: { latitude: number; longitude: number } | null;
   /** My card's point when nothing is quiet, and at the wide "blur" area. */
   normal: NearbyPosition | null;
   blurred: NearbyPosition | null;
   room: ActiveExchangeRoom | null;
+};
+
+/**
+ * How the node acts on the phone's own location while no window shows the app (owner, 2026-12-23).
+ * Absent: I appear at a point I chose, or this device has no GPS.
+ */
+export type LocationPlan = {
+  /** When the window read the fix it knows. */
+  fixAt: number;
+  /** My Nearby card moves with me (not in a Place, not at a travel point). */
+  moves: boolean;
+  /** Nearby shows me at a point picked on the map: my own location is not reported or recorded. */
+  travelling: boolean;
+  /** The daily track is on in Settings. */
+  record: boolean;
+  areaMode: NearbyPrivacyMode;
+  /** The square I was last shown in: it stays until I am clearly out of it. */
+  square: PublicLocation | null;
 };
 
 /** What the GUI knows and the node cannot find out itself (yet): where I am, settings. */
@@ -51,6 +70,7 @@ export type PeerHostSettings = {
   localSearch?: LocalSearchSettings;
   /** Absent: no quiet place or hours are set. */
   quiet?: QuietPlan | undefined;
+  location?: LocationPlan | undefined;
   /** The page is hidden: Nearby's own pause rule (§3.7). */
   paused?: boolean;
   /** What the node may do with arriving Talks while no window is open (step 3). */

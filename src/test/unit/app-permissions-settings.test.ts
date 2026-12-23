@@ -30,6 +30,9 @@ describe('Settings → App permissions', () => {
     expect(html).toContain('data-testid="app-permission-nearby" data-allowed="true"');
     expect(html).toContain('data-testid="app-permission-camera" data-allowed="false"');
     expect(html).toContain('Not allowed');
+    expect(html).not.toContain('app-permission-backgroundLocation');
+    expect(renderAppPermissionRows(t, { notifications: true, location: true, backgroundLocation: false, nearby: true, camera: true }))
+      .toContain('data-testid="app-permission-backgroundLocation" data-allowed="false"');
   });
 
   it('a Settings redraw replaces its visibility listener instead of adding one more', () => {
