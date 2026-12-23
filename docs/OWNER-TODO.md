@@ -22,7 +22,9 @@ records; never share private keys, passwords or passphrases in chat.
   2026-12-24 ([log](guides/PLAY_CLOSED_TEST_TESTERS.md)).
 - [ ] **Install 1.0.395 from Play on the five phones**, once approved, with the tester account. Uninstall the test build first;
   do the C10 after the last swap on 2026-12-24.
-- [ ] **Post the launch announcement.** The Show HN draft is ready.
+- [ ] **Post on Hacker News in January 2027** (owner, 2026-12-23), for example Tuesday 2027-01-05, 6-9 am Pacific,
+  from the old account. HN does not accept generated or AI-edited text or automated posting: write the text
+  yourself and press submit yourself. The [draft](guides/LAUNCH_DRAFTS_2026-12.md#show-hn-post) is only a list of facts.
 
 ### Before later releases
 

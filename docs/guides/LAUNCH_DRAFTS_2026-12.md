@@ -46,6 +46,10 @@ worldwide early phase is a selling point, not a footnote:
 
 ## Show HN post
 
+**Do not paste this draft (2026-12-23).** The [HN guidelines](https://news.ycombinator.com/newsguidelines.html)
+do not allow generated text or automated posting. Use it as a list of facts and write the post in your own words.
+Planned for January 2027.
+
 "Show HN" is a post type on Hacker News (news.ycombinator.com) for showing something you built.
 Rules that matter: people must be able to try it without signing up (true here), the author posts
 it, and the author answers comments, especially in the first 2–3 hours. Best time: a weekday
