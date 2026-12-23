@@ -127,7 +127,7 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
 - [ ] **FEAT-8 — [Reviews after a coupon](FEATURE-TODO.md#feature-draft-open-84) (DRAFT-OPEN-84).** Only the survey template exists.
 - [ ] **FEAT-9 — [Moving to a new phone and two-device sync](FEATURE-TODO.md#feature-wp5) (WP5).** Left: new keys after unlink, safe erase of the old phone.
 
-### New — not started
+### New — not now (waits until the owner starts it)
 
 - [ ] **FEAT-10 — [My trail: replay my day on the map](FEATURE-TODO.md#feature-open-130) (OPEN-130, owner, 2026-12-23).** Optional, like a hiking
   or biking tracker, and only for myself: a whole day of my past track plays as an animation, with figures along the way, such as how

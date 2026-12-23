@@ -21,9 +21,9 @@ means the numbered list of 2026-12-06.
 - **[Post-coupon reviews and surveys (DRAFT-OPEN-84)](#feature-draft-open-84) — In progress.** Build the minimum coupon flow needed for short feedback Talks, with cadence and privacy controls.
 - **[Encrypted migration and two-device sync (WP5)](#feature-wp5) — Partially implemented.** Finish authorized encrypted migration and synchronization, including remaining revocation and erase gates.
 
-### New, not started
+### New — not now (waits until the owner starts it)
 
-- **[My trail: replay my day on the map (OPEN-130)](#feature-open-130) — New (owner, 2026-12-23).** Play back my own past track with figures along the way, such as Talks exchanged at a place.
+- **[My trail: replay my day on the map (OPEN-130)](#feature-open-130) — New feature, not now (owner, 2026-12-23).** Play back my own past track with figures along the way, such as Talks exchanged at a place.
 
 ### Promoted, not started
 
@@ -133,6 +133,8 @@ apply. Plans also contain requirements and acceptance checks for existing behavi
 - [ ] **OPEN-130 — My trail: replay my day on the map (owner, 2026-12-23).** Like a fitness tracker for hiking
   or biking trails, optional, and shown only to the user: their own past track as an animation on the
   map, with statistics along the way.
+
+  **Status:** new feature, not being built now (owner, 2026-12-23).
 
   **Already there:** the daily track with its times ([OPEN-127](#feature-open-127), on by default since 1.0.401), the
   map line with a date picker, and signed events for Talks and answers that carry the time and, for up
