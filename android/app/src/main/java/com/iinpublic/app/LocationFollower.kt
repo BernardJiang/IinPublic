@@ -16,7 +16,7 @@ import androidx.core.content.ContextCompat
 import org.json.JSONObject
 
 /**
- * Follows where the phone is while no window shows the app. The node decides when (`followLocation`,
+ * Follows where the phone is, also while no window shows the app. The node decides when (`followLocation`,
  * `src/node-app/peer-host-service.ts`) and what a move means; this only listens, as cheaply as it can:
  * Android's network/fused fixes every two minutes, one GPS look when those do not answer, and steady
  * GPS only for the daily track and only while the phone is moving.
@@ -87,7 +87,8 @@ internal class LocationFollower(private val context: Context, private val onFix:
     private fun apply(next: String) {
         if (next != mode) return // a newer request is on its way
         stopListening()
-        if (next == OFF || !allowedInBackground(context)) return
+        // With "only while using the app", Android itself answers only while the window is open.
+        if (next == OFF || !NativeLocation.granted(context)) return
         val now = SystemClock.elapsedRealtime()
         heardAt = now
         movedAt = now

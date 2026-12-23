@@ -49,6 +49,8 @@ export type PeerHostEvent =
   | { type: 'manifest-compatibility' }
   /** The Wi-Fi and Bluetooth search linked to another phone, or needs a switch turned on. */
   | { type: 'local-peer' }
+  /** The node added a point to my daily track (a map that shows it can draw it). */
+  | { type: 'track-recorded' }
   | { type: 'local-search-gap'; gap: NearbyReadinessGap }
   | { type: 'ping' | 'pong'; fromUserId: string }
   /** The node answered a Talk while no window was open; the window does its own part now. */

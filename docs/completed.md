@@ -2,14 +2,25 @@
 
 Last updated 2026-12-23
 
+<a id="daily-track-default"></a>
+## 2026-12-23 — The daily track is on by default (1.0.401)
+
+- Owner: on by default; off in Settings or without location permission. Whoever had switched it off keeps it off.
+- Node records it with the window open or closed (`PeerHostService.takeFix`); on Android the page no longer
+  keeps GPS on. GPS runs only while the phone moves: on the PH-1 it went off after 5 minutes lying still.
+- Fixed from 1.0.400: an old last-known position could be recorded as the place where I am now.
+- native-app/54 passed with the track on (3 points: start, quiet place, next town) and switched off after the start
+  (1 point); native-app/53 passed. Unit 4,454, integration 154, stage1/92 4.
+- Not measured: battery, and idle CPU with the track on (the short run was cut off by its time limit).
+
 <a id="closed-app-location"></a>
 ## 2026-12-23 — The app follows where the phone is while it is closed (1.0.400)
 
 Owner: "the app should be aware of location changes and record it and act accordingly."
 
 - With no window, the Android service follows the phone and Node acts on it: quiet places begin and end,
-  the Nearby card moves to the new square, and the daily track goes on if it is switched on (still off
-  by default). How it works: [design §3.5](design/nearby-and-place-chatrooms.md).
+  the Nearby card moves to the new square, and the daily track goes on if it is switched on (on by
+  default since 1.0.401). How it works: [design §3.5](design/nearby-and-place-chatrooms.md).
 - "Allow all the time" is asked for once, after an explanation: on adding a quiet place, on turning the
   track on, or at the second start. Settings shows it, and says when quiet places work only while open.
 - Phones (native-app/54, M10 with Android 16 + P30 with Android 10), three runs, with and without the

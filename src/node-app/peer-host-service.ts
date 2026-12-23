@@ -53,6 +53,8 @@ import { mailboxEnvelopeId } from '../core/mailbox-delivery';
  * A window polls again within ~20 s (its wait), so the gap is only a closed or frozen one.
  */
 const UNATTENDED_GRACE_MS = Number(process.env.IINPUBLIC_UNATTENDED_GRACE_MS) || 30_000;
+/** A location this recent says where the phone is now. */
+const FRESH_FIX_MS = 60_000;
 const UNATTENDED_CHECK_MS = 2_000;
 /** How often an unattended node looks again for arrivals nobody decided on. */
 const UNDECIDED_RECHECK_MS = 5 * 60_000;
@@ -555,12 +557,15 @@ export class PeerHostService {
     return (quiet === 'blur' ? this.settings!.quiet!.blurred : this.settings!.quiet!.normal) ?? null;
   }
 
-  /** How closely the phone's service should follow where I am: only while no window does. */
+  /**
+   * How closely the phone's service should follow where I am. The daily track is the node's own work,
+   * window or not; the rest a window that is open does itself.
+   */
   private followMode(): LocationFollowMode {
     const plan = this.settings?.location;
-    if (!plan || !this.host || this.networkPaused || this.retired || this.attended()
-      || this.options.radio?.current()?.enabled !== true) return '';
+    if (!plan || !this.host || this.networkPaused || this.retired) return '';
     if (plan.record && !plan.travelling) return 'track';
+    if (this.attended() || this.options.radio?.current()?.enabled !== true) return '';
     return plan.moves || this.settings?.quiet?.settings.places.length ? 'places' : '';
   }
 
@@ -568,21 +573,25 @@ export class PeerHostService {
   private takeFix(fix: RadioSnapshot['location']): void {
     if (this.retired || !fix || !Number.isFinite(fix.timeMs) || fix.timeMs <= (this.fix?.timeMs ?? 0)
       || !Number.isFinite(fix.latitude) || !Number.isFinite(fix.longitude)) return;
-    const first = !this.fix;
     this.fix = fix;
     const plan = this.settings?.location;
-    if (first && plan && !this.attended()) this.log('[peer-host] following where the phone is, with no window');
-    if (!plan || !this.movedTo()) return;
-    this.applySearch();
-    if (plan.travelling || !this.identity) return;
+    if (!plan) return;
+    const moved = this.movedTo() !== null;
+    if (moved) this.applySearch();
+    // The first fix after a pause may be an old one: that is not where I am now.
+    const record = plan.record && Math.abs(Date.now() - fix.timeMs) <= FRESH_FIX_MS;
+    if (plan.travelling || !this.identity || (!moved && !record)) return;
     const point = {
       latitude: fix.latitude, longitude: fix.longitude, source: 'gps' as const,
       ...(typeof fix.accuracy === 'number' ? { accuracy: fix.accuracy } : {}),
     };
-    const shown = this.quietNow() !== 'hide' && publicLocationPrecisionMeters(plan.areaMode) !== null;
+    const quiet = this.settings?.quiet ? quietStateFor(this.settings.quiet.settings, fix) : null;
+    const shown = !(quiet?.active && quiet.action === 'hide') && publicLocationPrecisionMeters(plan.areaMode) !== null;
     void this.options.core({
-      name: 'deviceGraph.setLocation', point: shown ? point : null, trackEnabled: plan.record,
-      ...(plan.record ? { trackPoint: point } : {}),
+      name: 'deviceGraph.setLocation', point: shown ? point : null, trackEnabled: record,
+      ...(record ? { trackPoint: point } : {}),
+    }).then((result) => {
+      if (this.attended() && (result as { track?: { recorded?: boolean } } | undefined)?.track?.recorded) this.push({ type: 'track-recorded' });
     }).catch((error) => this.log(`[peer-host] could not record where I am: ${String(error)}`));
   }
 

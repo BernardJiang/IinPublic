@@ -1188,6 +1188,8 @@ export class IinPublicApp {
       setMapSource: (source) => this.uiManager.setMapDailyTrackSource(source),
       refreshMap: () => this.uiManager.refreshMapDailyTrack(),
       isTraveler: usesSelfDefinedEncounterLocation,
+      // A build with a simulated location has nothing to watch, and must not ask for the real one.
+      nodeFollows: () => readNearbyBridge() !== null || !deviceHasGps(undefined, false),
       partialText: () => this.uiText('mapTrackPartial'),
       approximateText: () => this.uiText('mapTrackApproximate'),
       dateLabel: () => this.uiText('mapTrackDate'),
@@ -3604,6 +3606,7 @@ export class IinPublicApp {
         manifestCompatibility: () => { void this.syncActiveRoomProtocolCheckpoint(); },
         // Another phone's node linked with ours: ask it for the room's members now, and once more
         // after the handshake settles, instead of at the next 60 s membership heartbeat.
+        trackRecorded: () => this.uiManager.refreshMapDailyTrack(),
         localPeer: () => {
           const room = this.chatroomService.getCurrentChatroomId?.() || this.currentChatroomId;
           if (!room) return;

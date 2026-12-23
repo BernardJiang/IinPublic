@@ -21,6 +21,10 @@ means the numbered list of 2026-12-06.
 - **[Post-coupon reviews and surveys (DRAFT-OPEN-84)](#feature-draft-open-84) — In progress.** Build the minimum coupon flow needed for short feedback Talks, with cadence and privacy controls.
 - **[Encrypted migration and two-device sync (WP5)](#feature-wp5) — Partially implemented.** Finish authorized encrypted migration and synchronization, including remaining revocation and erase gates.
 
+### New, not started
+
+- **[My trail: replay my day on the map (OPEN-130)](#feature-open-130) — New (owner, 2026-12-23).** Play back my own past track with figures along the way, such as Talks exchanged at a place.
+
 ### Promoted, not started
 
 - **[Broader public-image graph (DEFERRED-09)](#feature-deferred-09) — Promoted.** Extend the public-image graph beyond existing profile Q&A and contextual credit or reputation.
@@ -95,7 +99,8 @@ apply. Plans also contain requirements and acceptance checks for existing behavi
   very few points while the person stays inside the accuracy-aware stationary radius; while moving,
   retain enough points to show a useful walking/running route. Never upload the track, place it in
   another user's graph, or infer that a blurred public location grants consent to precise history.
-  The feature is opt-in per device. Exact coordinates use deletable private GPS sidecars and follow
+  The feature is on by default and can be switched off in Settings or by refusing location (owner,
+  2026-12-23; before that it was opt-in). Exact coordinates use deletable private GPS sidecars and follow
   the existing 30-day retention rule; immutable signed events keep only time and blurred cells.
   `ix/track` must remain a private, rebuildable, hour-bucketed index with bounded range queries under
   REQ-GRAPH-54. The GUI draws the returned points and labels partial coverage honestly; it does not
@@ -106,8 +111,8 @@ apply. Plans also contain requirements and acceptance checks for existing behavi
   Within 25 m it waits at least two hours. At 25 m or more it accepts a fix once it clears the
   accuracy threshold or two minutes have passed. This does not guarantee a fix every two minutes.
   After GPS sidecar deletion, reads fall back to the signed event's blurred cell. Rebuild and
-  trim restore/remove the track index. Location Settings offers a default-off English/Chinese
-  opt-in. While the GUI can observe GPS it forwards
+  trim restore/remove the track index. Location Settings offers an English/Chinese
+  switch (on by default since 1.0.401). While the GUI can observe GPS it forwards
   raw fixes, and the Chatrooms map draws the selected day's Node-provided route as a purple line,
   visibly labels partial reads, and provides a date picker. Settings includes a confirmed action
   that erases precise track sidecars while retaining signed blurred event history.
@@ -123,6 +128,28 @@ apply. Plans also contain requirements and acceptance checks for existing behavi
     walk/run, screen lock and restart. Record sample counts, gaps and battery cost without
     attaching the route. Describe actual coverage. If continuous capture is needed, qualify
     an approved native sensor feed while keeping sampling and storage policy in Node.js.
+
+<a id="feature-open-130"></a>
+- [ ] **OPEN-130 — My trail: replay my day on the map (owner, 2026-12-23).** Like a fitness tracker for hiking
+  or biking trails, optional, and shown only to the user: their own past track as an animation on the
+  map, with statistics along the way.
+
+  **Already there:** the daily track with its times ([OPEN-127](#feature-open-127), on by default since 1.0.401), the
+  map line with a date picker, and signed events for Talks and answers that carry the time and, for up
+  to 30 days, the exact place.
+
+  - [ ] **Replay.** A marker moves along the day's line. Play, pause and speed belong in the AppBar or on a
+    tap of the line or marker: no buttons in the view. Gaps in the recording are shown as gaps, never joined.
+  - [ ] **On the way.** Where Talks were exchanged, the map shows how many; matches and answers too. A tap on
+    the figure lists them.
+  - [ ] **The day in figures.** Distance, time moving, time standing still, average speed, Talks exchanged, matches.
+  - [ ] **Node does the work.** It joins track and events by time and place and sends the window a bounded result.
+  - [ ] **Private.** Nothing leaves the phone. After 30 days, or after erasing the precise track, only the
+    approximate areas can be replayed, and the view says so.
+  - [ ] **Checks.** A long day (2,000 points) stays smooth on the slow phones; a real walk or ride with exchanges
+    on the way shows the right counts at the right places.
+
+  **Decided (owner, 2026-12-23):** a trip is a whole day. No height or climb for now.
 
 <a id="feature-open-123"></a>
 - [ ] **OPEN-123 — Three useful recent-activity figures (owner priority, 2026-12-05).** Start

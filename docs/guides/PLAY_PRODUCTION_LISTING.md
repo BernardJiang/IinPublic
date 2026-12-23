@@ -90,8 +90,8 @@ Left for the owner, in order:
 > 3. Nearby devices on Android 12 and older. Wi-Fi Direct and Bluetooth discovery between two
 >    phones requires ACCESS_FINE_LOCATION on those Android versions; on Android 13 and newer the
 >    app uses NEARBY_WIFI_DEVICES and Bluetooth permissions instead, marked "neverForLocation".
-> 4. Optional private track history. If the user turns it on in Settings > Location (off by
->    default), the app saves their own exact positions on the device, so
+> 4. Optional private track history. It is on when the user allows location and can be
+>    turned off in Settings > Location (from 1.0.401). The app saves their own exact positions on the device, so
 >    they can review where they have been. These points are never sent to other users or to us,
 >    and are erased after 30 days or on request.
 > 5. Automatic location on the user's own content. When a user creates a Talk, the app attaches
@@ -113,7 +113,7 @@ Left for the owner, in order:
 > them on arrival even though the app is closed by then; without background access they would stay
 > visible at home. The same position keeps the user's own Nearby area right while they move, and
 > continues the optional private track history. It is asked for after an in-app explanation, on its
-> own, when the user adds a quiet place, turns the track on, or opens the app a second time. The app
+> own, when the user adds a quiet place, turns the track back on, or opens the app a second time. The app
 > works fully in the foreground if it is refused.
 
 Google also asks for a short video: open Settings > Location, tap the line about quiet places, the

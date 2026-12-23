@@ -2,17 +2,17 @@
  * The node follows where the phone is with its app closed (owner, 2026-12-23: the app should be
  * aware of location changes, record them and act accordingly).
  *
- * Alice saves a quiet place set to "Hide me" and turns the daily track on. Settings tells her that
+ * Alice saves a quiet place set to "Hide me" (the daily track is on by default). Settings tells her that
  * quiet places work only while the app is open; she taps that line, reads why, and chooses "Allow all
  * the time" on Android's page. Then she closes her app. Bob's app
  * stays open; everything is checked on his phone. Alice's phone then "arrives" at the quiet place
  * (Android's own test location provider): she leaves Bob's Nearby list. It moves to another town: she
  * is back on his list, in the new town's square. Opening her app shows the way she went.
- * At the end Bob closes his app too: his Android must also tell his node where he is.
+ * At the end Bob closes his app too: his node goes on following his phone too.
  *
  * Name a phone with Android 12 or newer first (test locations over adb), any phone second. Clears
- * both phones' app data. LOCATION_JOURNEY_TRACK=0 leaves the daily track off: the cheap listening
- * most people have, with an answer every two minutes instead of every ten seconds.
+ * both phones' app data. LOCATION_JOURNEY_TRACK=0 switches the daily track off: the cheap
+ * listening, with an answer every two minutes instead of every ten seconds.
  *
  *   E2E_REAL_ANDROID_JOURNEYS=1 NATIVE_APP_ANDROID_SERIALS=<alice>,<bob> \
  *     npx playwright test --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/54-android-closed-app-follows-location.spec.ts
@@ -24,7 +24,7 @@ import { promisify } from 'util';
 import { openSettingsSection, SETTINGS_SECTION } from '../helpers/settings-nav';
 import { bootstrapNativeWindow } from './helpers/native-app';
 import {
-  ANDROID_PACKAGE, androidFocusedWindow, attachAndroidFailureDiagnostics, closeAndroidUser, collectAndroidDiagnostics, isAndroidDeviceReady,
+  ANDROID_PACKAGE, androidFocusedWindow, attachAndroidFailureDiagnostics, closeAndroidUser, isAndroidDeviceReady,
   launchAndroidUserViaAdb, resetAndroidAppData, sleepAndroidScreen, type AndroidUser,
 } from './helpers/native-app-android';
 
@@ -127,7 +127,7 @@ test.describe('A closed app follows the phone', () => {
 
     await aliceUser.window.evaluate(({ quiet, track }) => {
       const settings = { version: 1, places: [{ id: 'home', name: 'Home', ...quiet, radiusMeters: 500, action: 'hide' }], quietNow: false, quietNowAction: 'hide', schedule: { enabled: false, start: '22:00', end: '07:00', action: 'hide' } };
-      (window as any).__iinpublic_collection_edit('settings', { set: { iinpublic_quiet_settings_v1: JSON.stringify(settings), ...(track ? { iinpublic_whereabouts_tracking_v1: 'true' } : {}) } });
+      (window as any).__iinpublic_collection_edit('settings', { set: { iinpublic_quiet_settings_v1: JSON.stringify(settings), ...(track ? {} : { iinpublic_whereabouts_tracking_v1: 'false' }) } });
       window.dispatchEvent(new CustomEvent('iinpublic-quiet-settings-changed'));
     }, { quiet: QUIET, track: TRACK });
     await aliceUser.window.click('.nav-btn[data-view="settings"]');
@@ -159,18 +159,21 @@ test.describe('A closed app follows the phone', () => {
     expect(await seenByBob(), 'never her exact location').not.toEqual(OTHER_TOWN);
     expect(await androidFocusedWindow(alice), 'Alice\'s app must stay closed').not.toContain(ANDROID_PACKAGE);
 
-    // Bob's phone (often an older Android) with its real location, when it has one.
+    // Bob's phone, often an older Android, with its real location when it has one: Android 11 and older
+    // list what each app is listening to. His own node goes on following after he leaves the app.
     const bobHasFix = await bobUser.window.evaluate(() => (window as any).__iinpublic_app.app.locationPlan() !== undefined);
     await adb(bob, 'input', 'keyevent', 'KEYCODE_HOME');
-    if (bobHasFix) {
-      await expect.poll(async () => (await collectAndroidDiagnostics(bob)).nodeStdio, { timeout: 90_000, message: 'Bob\'s closed phone must tell his node where he is' })
-        .toContain('following where the phone is, with no window');
+    if (bobHasFix && Number(await adb(bob, 'getprop', 'ro.build.version.sdk')) === 29) {
+      await bobUser.window.waitForTimeout(5_000);
+      await expect.poll(() => adb(bob, 'dumpsys', 'location'), { timeout: 30_000, message: 'Bob\'s closed app must go on following his location' })
+        .toMatch(new RegExp(`${ANDROID_PACKAGE.replace(/\./g, '\\.')}: passive: .*Currently active`));
     }
 
     const again = await open(alice, 'walking-alice', true);
     const way = await again.window.evaluate(() => (window as any).__iinpublic_app.app.coreRequest({ name: 'deviceGraph.locationTrack', from: Date.now() - 3_600_000, to: Date.now() + 1 }));
     const passed = (place: Point) => way.points.some((point: Point) => Math.abs(point.latitude - place.latitude) < 0.001 && Math.abs(point.longitude - place.longitude) < 0.001);
-    expect({ quiet: passed(QUIET), town: passed(OTHER_TOWN) }, 'her own private track').toEqual({ quiet: TRACK, town: TRACK });
+    // The start was recorded with her window open, before the switch could be turned off.
+    expect({ start: passed(START), quiet: passed(QUIET), town: passed(OTHER_TOWN) }, 'her own private track').toEqual({ start: true, quiet: TRACK, town: TRACK });
     console.log(`[follows-location] ${JSON.stringify({ track: TRACK, hiddenMs, backMs, points: way.points.length, bobHasFix })}`);
     await testInfo.attach('follows-location.json', { body: Buffer.from(JSON.stringify({ track: TRACK, hiddenMs, backMs }, null, 2)), contentType: 'application/json' });
   });

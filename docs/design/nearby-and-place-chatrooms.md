@@ -531,6 +531,8 @@ such as home or work.
   two minutes and looks with GPS only when those stay silent; steady GPS runs only for the daily track
   and only while the phone moves. It needs Android's "Allow all the time", asked for after our own
   explanation (`background-location-dialog.ts`); without it, places are noticed while the app is open.
+- **The daily track** is on by default (owner, 2026-12-23) and recorded by the node, window open or not;
+  the window only draws it. It stops when switched off in Settings or without location permission.
 - **How soon others notice:** the phone hides at once. Someone who had my card keeps it for up to about
   a minute more (43 s on phones); it shows the area I was in before, never the quiet place.
 

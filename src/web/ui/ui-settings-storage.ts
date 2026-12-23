@@ -75,9 +75,9 @@ export function setLocationAutoMatchConsent(consent: boolean): void {
 
 const WHEREABOUTS_TRACKING_KEY = 'iinpublic_whereabouts_tracking_v1';
 
-/** Precise daily whereabouts are sensitive and therefore opt-in on every device. */
+/** On until switched off (owner, 2026-12-23). Kept on this device only; without location permission there is nothing to record. */
 export function getWhereaboutsTrackingEnabled(): boolean {
-  return settingsStorage.getItem(WHEREABOUTS_TRACKING_KEY) === 'true';
+  return settingsStorage.getItem(WHEREABOUTS_TRACKING_KEY) !== 'false';
 }
 
 export function setWhereaboutsTrackingEnabled(enabled: boolean): void {

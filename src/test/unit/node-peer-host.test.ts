@@ -314,11 +314,12 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
         quietAtHome.settings.places = [{ id: 'h', name: 'Home', ...home, radiusMeters: 500, action }] as any;
         made.service.settings = {
           position: { point, traveler: false }, quiet: quietAtHome,
-          location: { fixAt: 1_000, moves: true, travelling: false, record: true, areaMode: 'close-nearby', square: null, ...location },
+          location: { fixAt: Date.now() - 9_000, moves: true, travelling: false, record: true, areaMode: 'close-nearby', square: null, ...location },
         };
         return { ...made, report, core };
       };
-      const fixAt = (place: typeof cafe, timeMs: number) => ({ location: { ...place, accuracy: 20, timeMs } });
+      const now = Date.now();
+      const fixAt = (place: typeof cafe, timeMs: number) => ({ location: { ...place, accuracy: 20, timeMs: now - 10_000 + timeMs } });
 
       it('hides on arriving at a quiet place and is back, where the phone is, after leaving it', async () => {
         const { service, made, report, core } = start('follow-hide', {});
@@ -372,7 +373,7 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
       });
 
       it('leaves it to the window while one is open', async () => {
-        const { service, report, core } = start('follow-window', {});
+        const { service, report, core } = start('follow-window', { record: false });
         try {
           await report();
           service.setNativeForeground(true);
@@ -380,6 +381,31 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
           expect((await report()).commands).toEqual([]);
           expect(core).not.toHaveBeenCalled();
           expect(service.position()).toEqual({ point, traveler: false });
+        } finally { service.retire(); }
+      });
+
+      it('records the daily track under an open window too, and tells its map', async () => {
+        const { service, report, core } = start('follow-window-track', {});
+        core.mockImplementation(async () => ({ ok: true, track: { recorded: true } }) as any);
+        try {
+          await report();
+          service.setNativeForeground(true);
+          expect((await report()).commands).toEqual([expect.objectContaining({ name: 'followLocation', args: ['track'] })]);
+          await report(fixAt(cafe, 2_000));
+          expect(core).toHaveBeenLastCalledWith(expect.objectContaining({ point: expect.objectContaining(cafe), trackEnabled: true }));
+          await new Promise((resolve) => setImmediate(resolve));
+          expect(service.queue.map((item: any) => item.event.type)).toContain('track-recorded');
+          await report(fixAt(home, 3_000));
+          expect(core).toHaveBeenLastCalledWith(expect.objectContaining({ point: null, trackEnabled: true })); // a place set to hide
+        } finally { service.retire(); }
+      });
+
+      it('does not record an old fix as if I were there now', async () => {
+        const { service, report, core } = start('follow-old-fix', { fixAt: 0 });
+        try {
+          await report();
+          await report(fixAt(cafe, -3_600_000));
+          expect(core).toHaveBeenLastCalledWith(expect.objectContaining({ trackEnabled: false }));
         } finally { service.retire(); }
       });
     });

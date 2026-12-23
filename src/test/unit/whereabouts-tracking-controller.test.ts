@@ -4,6 +4,7 @@ import {
   createLocationReport,
   WhereaboutsTrackingController,
 } from '../../web/app/whereabouts-tracking-controller';
+import { getWhereaboutsTrackingEnabled, setWhereaboutsTrackingEnabled } from '../../web/ui/ui-settings-storage';
 import type { CoreRequester } from '../../web/services/node-core-link';
 
 const point = { latitude: 32.7157, longitude: -117.1611, accuracy: 8, timestamp: new Date() };
@@ -118,5 +119,25 @@ describe('whereabouts tracking controller', () => {
     expect(setMapSource).toHaveBeenLastCalledWith(null);
     controller.stop();
     expect(clearWatch).toHaveBeenCalledWith(17);
+  });
+
+  it('is on until switched off, and leaves the watching to a node that follows by itself', () => {
+    localStorage.clear();
+    expect(getWhereaboutsTrackingEnabled()).toBe(true);
+    setWhereaboutsTrackingEnabled(false);
+    expect(getWhereaboutsTrackingEnabled()).toBe(false);
+    const watchPosition = jest.fn();
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition, clearWatch: jest.fn() } });
+    const setMapSource = jest.fn();
+    const controller = new WhereaboutsTrackingController({
+      core: () => (async () => ({ ok: true })) as unknown as CoreRequester, enabled: () => true, nodeFollows: () => true,
+      snapshot: () => createLocationReport({ confirmed: true, selfDefined: false, sharing: true }),
+      setMapSource, refreshMap: jest.fn(), isTraveler: () => false, partialText: () => '', approximateText: () => '',
+      dateLabel: () => '', erased: jest.fn(), eraseFailed: jest.fn(),
+    });
+    controller.useNodeHost(true);
+    expect(watchPosition).not.toHaveBeenCalled();
+    expect(setMapSource).toHaveBeenLastCalledWith(expect.objectContaining({ load: expect.any(Function) }));
+    controller.stop();
   });
 });

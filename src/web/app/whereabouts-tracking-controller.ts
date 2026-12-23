@@ -57,6 +57,8 @@ export class WhereaboutsTrackingController {
     setMapSource: (source: MapDailyTrackSource | null) => void;
     refreshMap: () => void;
     isTraveler: () => boolean;
+    /** Android: the node follows the phone's location itself, window or not; no watch here. */
+    nodeFollows?: () => boolean;
     partialText: () => string;
     approximateText: () => string;
     dateLabel: () => string;
@@ -97,7 +99,7 @@ export class WhereaboutsTrackingController {
     this.recording = enabled && this.nodeOwned && this.deps.enabled() && !this.deps.isTraveler();
     this.report();
     this.deps.setMapSource(this.recording && this.deps.core() ? this.todaySource() : null);
-    if (!this.recording || typeof navigator === 'undefined'
+    if (!this.recording || this.deps.nodeFollows?.() || typeof navigator === 'undefined'
       || !navigator.geolocation?.watchPosition) return;
     const generation = this.watchGeneration;
     const started = Date.now();

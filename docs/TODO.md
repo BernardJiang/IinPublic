@@ -22,7 +22,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 | Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
 | iinpublic.com and the five phones | **1.0.395 since 2026-12-23** (tag `v1.0.395`), with our own-key Android file in the downloads folder |
-| Development (`dev.claude`, not pushed) | 1.0.400: Node searches and follows location with the window closed, match alerts. P30, PH-1, FRD and M10 have it as a debug build; the full release gate has not run on it |
+| Development (`dev.claude`, not pushed) | 1.0.401: Node searches and follows location with the window closed, match alerts. P30, PH-1, FRD and M10 have it as a debug build; the full release gate has not run on it |
 | Release gate for 1.0.395 | `test:all` 17m48s and the five-phone sweep (65 of 65), zero failures; [idle night](completed.md#idle-night-2026-12-23) clean |
 
 ## 1. Bug fixes on existing features
@@ -49,7 +49,8 @@ deferred items wait until the owner promotes them. Inside a category the most im
 - [ ] **BUG-5 — Browser tabs.** Confirm overnight on the live site that an idle tab no longer grows (it held for 60
   minutes locally). Closing a tab abruptly still logs interrupted writes; check that nothing is lost.
 - [ ] **BUG-6 — Location with the app closed.** Done in 1.0.400 ([record](completed.md#closed-app-location)). Left:
-  - [ ] A real walk, and its battery cost over some hours (so far moved with Android's test locations).
+  - [ ] A real walk, and the battery and idle CPU cost over some hours with the daily track on, as it now is by default (so far
+    moved with Android's test locations; GPS went off after 5 minutes lying still on the PH-1).
   - [ ] Walking away from a Place with the app closed: you leave it only when the app is opened again.
 - [ ] **BUG-7 — Saved commands after a crash (architecture B).** Finish the audit of mailbox, Talk and Nearby commands. Old Talk
   and Nearby commands left in the journal can be deleted: no old data is supported (owner, 2026-12-23). Decide what to
@@ -75,7 +76,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 
 ### Coverage
 
-- [ ] **TEST-1 — Release gate for 1.0.400.** `test:all` and the five-phone sweep have not run since 1.0.395.
+- [ ] **TEST-1 — Release gate for 1.0.401.** `test:all` and the five-phone sweep have not run since 1.0.395.
 - [ ] **TEST-2 — Real-phone gaps** ([journey table](testing/journey-coverage.md)):
   - [ ] J-FILE-01/02 files withdrawn or cut off, J-TALK-07 phone ↔ browser Talk and DM, J-DEAL-01 deals, J-MAP-01 map taps,
     J-DM-02 opening a DM from its toast.
@@ -125,6 +126,12 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
 - [ ] **FEAT-7 — [Starter Talks and first run without typing](FEATURE-TODO.md#feature-deferred-13) (DEFERRED-13, DRAFT-OPEN-82).**
 - [ ] **FEAT-8 — [Reviews after a coupon](FEATURE-TODO.md#feature-draft-open-84) (DRAFT-OPEN-84).** Only the survey template exists.
 - [ ] **FEAT-9 — [Moving to a new phone and two-device sync](FEATURE-TODO.md#feature-wp5) (WP5).** Left: new keys after unlink, safe erase of the old phone.
+
+### New — not started
+
+- [ ] **FEAT-10 — [My trail: replay my day on the map](FEATURE-TODO.md#feature-open-130) (OPEN-130, owner, 2026-12-23).** Optional, like a hiking
+  or biking tracker, and only for myself: a whole day of my past track plays as an animation, with figures along the way, such as how
+  many Talks were exchanged at a place.
 
 ### Promoted, not started, and deferred
 

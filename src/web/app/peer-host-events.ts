@@ -62,6 +62,7 @@ export type PeerHostGui = {
   manifestCompatibility(): void;
   /** The node linked to another phone nearby (LAN or Wi-Fi Direct). */
   localPeer(): void;
+  trackRecorded(): void;
   /** The node's search needs a phone switch the user turned off. */
   localSearchGap(gap: NearbyReadinessGap): void;
   pings: () => MeshPingDiagnostics;
@@ -79,6 +80,7 @@ export function peerHostEventHandler(gui: PeerHostGui): (event: PeerHostEvent) =
       case 'broadcast-offered': gui.broadcastOffered?.(event); return;
       case 'manifest-compatibility': gui.manifestCompatibility(); return;
       case 'local-peer': gui.localPeer(); return;
+      case 'track-recorded': gui.trackRecorded(); return;
       case 'local-search-gap': gui.localSearchGap(event.gap); return;
       case 'ping': case 'pong': {
         const diag = gui.pings();
