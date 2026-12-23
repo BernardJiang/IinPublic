@@ -23,6 +23,8 @@ export interface NodeStore {
    * the RAM copy's write-behind). Bounded: a write storage never confirms is waited for 1.5 s at most.
    */
   durable?(): Promise<void>;
+  /** This device just made the id in this soul, so nothing is stored there: its write is the whole node. */
+  created?(soul: string): void;
   /** Release this store's cache listener before reusing the Gun for a new core. */
   dispose?(): void;
 }
@@ -158,6 +160,7 @@ function createRamCache(gun: any, max: number) {
       touch(soul, { ...(nodes.get(soul) ?? {}), ...value });
     },
     forget: (soul: string) => { nodes.delete(soul); },
+    created: (soul: string) => { if (!nodes.has(soul)) touch(soul, null); },
   };
 }
 
@@ -178,6 +181,7 @@ export function gunNodeStore(gun: any, options: { putTimeoutMs?: number; cacheIn
       disposed = true;
       ram?.dispose();
     },
+    created: (soul) => { ram?.created(soul); },
     async durable(): Promise<void> {
       const waiting = [...unconfirmed];
       if (!waiting.length) return;

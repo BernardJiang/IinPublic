@@ -345,6 +345,22 @@ The M10 (Android 16) app died twice in the foreground during these runs: SIGSEGV
 thread in `libhwui` `FunctorDrawable::syncFunctor` (WebView 158.0.8127.92), not in app code. The
 M10 now uses WebView Dev 161.0.8198.0.
 
+<a id="large-profile"></a>
+## 1,300 received Talks (native-app 51, 2026-12-22, 1.0.392 debug)
+
+Receiving all of them, then usable / synced after a cold start and after a reopen, in seconds:
+
+| Phone | Receive, before | Receive, 1.0.392 | Cold start | Reopen |
+|---|---|---|---|---|
+| P30 | 134 | 153 | 3.2 / 5.2 | 0.6 / 2.5 |
+| FRD | 458 | 288 | 3.4 / 8.5 | 3.4 / 11.3 |
+| PH-1 | 355 | 619 | 3.0 / 6.7 | 2.2 / 5.4 |
+| C10 | 1,215 | 751 | 7.9 / 15.1 | 3.3 / 8.3 |
+| M10 | 1,341 | 768 | 8.6 / 15.3 | 3.5 / 8.2 |
+
+Single runs. The PH-1 took 350 s in the run before this one, so its 619 s is not explained yet; the Mac
+ran other tests during the last one. The M10 row's start times come from the four-round run.
+
 ## Not measured yet
 
 - A long unplugged battery run (real drain, not the model estimate).

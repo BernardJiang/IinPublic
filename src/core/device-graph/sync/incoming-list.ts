@@ -26,6 +26,9 @@ import { appTalkOf } from './graph-host';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+/** How many Talks `undecided` looks at side by side. */
+const UNDECIDED_LOOKS_AT_ONCE = 40;
+
 type Shown = { name: string; omit?: string[] };
 export type UndecidedTalkArrival = {
   talkId: string;
@@ -78,10 +81,12 @@ export function createIncomingList(options: { store: NodeStore; graph: DeviceGra
     async undecided(limit = 50, exclude: string[] = []): Promise<UndecidedTalkArrival[]> {
       if (limit <= 0) return [];
       const skip = new Set(exclude);
-      const perTalk = await Promise.all((await graph.arrivals.incoming()).map(async (talkId) => {
-        const [shown, declined, deleted, latest] = await Promise.all([
-          store.get(shownSoul(talkId)), store.get(declinedSoul(talkId)),
-          store.get(souls.index(`deleted/${talkId}`)), arrivals(talkId),
+      const look = async (talkId: string) => {
+        const [shown, received] = await Promise.all([store.get(shownSoul(talkId)), store.get(souls.index(`received/${talkId}`))]);
+        // On the list from everyone who sent it, as nearly all are: nothing more to read.
+        if (Object.entries(received || {}).every(([from, arrival]) => !linkSoul(arrival) || parseShown(shown?.[from]))) return [];
+        const [declined, deleted, latest] = await Promise.all([
+          store.get(declinedSoul(talkId)), store.get(souls.index(`deleted/${talkId}`)), arrivals(talkId),
         ]);
         if (linkSoul(deleted?.ev)) return [];
         return [...latest.entries()].flatMap(([from, arrival]) => {
@@ -91,10 +96,20 @@ export function createIncomingList(options: { store: NodeStore; graph: DeviceGra
           if (skip.has(`${talkId}|${from}|${when}`)) return [];
           return [{ talkId, from, when, versionId: version.slice(souls.event('').length), rawContext: arrival.offerContext }];
         });
-      }));
-      const selected = perTalk.flat().sort((a, b) => b.when - a.when).slice(0, limit);
+      };
+      // A few Talks at a time, and one that cannot be read does not hide the others: with 1,300
+      // Talks, 5,200 reads at once during a phone's start-up always held one storage gave up on
+      // (2026-12-22). What was not read is an error only when nothing else was found.
+      const found: Awaited<ReturnType<typeof look>> = [];
+      let unread: unknown;
+      const talkIds = await graph.arrivals.incoming();
+      for (let i = 0; i < talkIds.length; i += UNDECIDED_LOOKS_AT_ONCE) {
+        await Promise.all(talkIds.slice(i, i + UNDECIDED_LOOKS_AT_ONCE).map((talkId) =>
+          look(talkId).then((rows) => { found.push(...rows); }, (error) => { unread = error; })));
+      }
+      const selected = found.sort((a, b) => b.when - a.when).slice(0, limit);
       const results = await Promise.all(selected.map(async ({ talkId, from, when, versionId, rawContext }) => {
-        const talk = await graph.talks.readVersion(talkId, versionId);
+        const talk = await graph.talks.readVersion(talkId, versionId).catch((error) => { unread = error; return undefined; });
         if (!talk) return undefined;
         let context: TalkArrivalContext | undefined;
         if (typeof rawContext === 'string') {
@@ -102,7 +117,9 @@ export function createIncomingList(options: { store: NodeStore; graph: DeviceGra
         }
         return { talkId, from, when, talk: appTalkOf(talk), ...(context ? { context } : {}) };
       }));
-      return results.filter((arrival) => arrival !== undefined);
+      const read = results.filter((arrival) => arrival !== undefined);
+      if (unread && !read.length) throw unread;
+      return read;
     },
 
     /** The app refused this arrival: it is decided, until the sender's next arrival of it. */

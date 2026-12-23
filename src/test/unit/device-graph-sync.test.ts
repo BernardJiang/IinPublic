@@ -286,6 +286,35 @@ describe('Talk exchange by Gun sync', () => {
     await until(async () => !!(await bob.graph.arrivals.read(second)));
   });
 
+  it('a link replaced while their log is being applied does not apply the same entries twice (1,300 Talks on phones)', async () => {
+    const alice = await device('alice-relink');
+    const bob = await device('bob-relink');
+    void pump();
+    const receive = bob.graph.arrivals.receive;
+    const applied: string[] = [];
+    bob.graph.arrivals.receive = (async (incoming: any, ...rest: any[]) => {
+      applied.push(incoming.talkId);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return (receive as any)(incoming, ...rest);
+    }) as typeof receive;
+    await alice.sync.open('bob-relink');
+    const ids: string[] = [];
+    for (let i = 0; i < 12; i += 1) {
+      ids.push(await alice.graph.talks.create(tennis(`Walk ${i}`)));
+      await alice.sync.offerTalk(ids[i]!, ['bob-relink']);
+    }
+    await bob.sync.open('alice-relink');
+    await until(() => applied.length >= 3);
+    for (let i = 0; i < 3; i += 1) { // a phone's connection replaced, as WebRTC does
+      alice.sync.close('bob-relink'); bob.sync.close('alice-relink');
+      await alice.sync.open('bob-relink'); await bob.sync.open('alice-relink');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    await until(() => new Set(applied).size === 12 && bob.sync.openLinks().length === 1);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(applied).toEqual(ids);
+  });
+
   it('an entry whose every frame was lost while the link stayed open still arrives (stage5 HR route)', async () => {
     const [eve, hal] = [await device('eve-d'), await device('hal-d')];
     void pump();

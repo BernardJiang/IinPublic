@@ -1,0 +1,46 @@
+/** @jest-environment node */
+
+// Which store the app opens on a phone (src/web/services/node-core-link.ts). 2026-12-22: the M10's
+// node was slow to start, the window took that for "no node" and opened an empty store of its own
+// in the WebView: 1,300 received Talks and the history were gone from the screen.
+
+import { resolveNativeNode } from '../../web/services/node-core-link';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+const realFetch = globalThis.fetch;
+const answer = (status: number, body?: unknown) => ({ ok: status < 400, status, json: async () => { if (body === undefined) throw new Error('no body'); return body; } }) as any;
+
+beforeEach(() => { (globalThis as any).window = { __IINPUBLIC_LOCAL_NODE_TOKEN__: 'x'.repeat(40) }; });
+afterEach(() => { globalThis.fetch = realFetch; delete (globalThis as any).window; });
+
+const resolve = () => resolveNativeNode('http://127.0.0.1:1', { retryMs: 5, channel: false });
+
+it('waits for a busy node instead of opening an empty store in the page', async () => {
+  const asked: string[] = [];
+  const answers = [
+    () => { throw new TypeError('fetch failed'); },
+    () => answer(503),
+    () => answer(200, { ok: true, value: { protocolVersion: 1, features: [] } }),
+  ];
+  globalThis.fetch = (async (_url: string, init: any) => { asked.push(JSON.parse(init.body).request.name); return answers.shift()!(); }) as any;
+  expect(await resolve()).not.toBeNull();
+  // Nothing that reads storage: a busy phone answers that late, or not at all.
+  expect(asked).toEqual(['core.capabilities', 'core.capabilities', 'core.capabilities']);
+});
+
+it('takes a node that answers with an error for a node', async () => {
+  globalThis.fetch = (async () => answer(400, { ok: false, error: 'storage did not answer for local/x' })) as any;
+  expect(await resolve()).not.toBeNull();
+});
+
+it('uses the page store when the server refuses the secret or has no core', async () => {
+  globalThis.fetch = (async () => answer(404)) as any;
+  expect(await resolve()).toBeNull();
+});
+
+it('uses the page store when the shell gives no secret', async () => {
+  (globalThis as any).window = {};
+  globalThis.fetch = (async () => { throw new Error('not asked'); }) as any;
+  expect(await resolve()).toBeNull();
+});

@@ -2,6 +2,37 @@
 
 Last updated 2026-12-22
 
+<a id="large-profile-storage"></a>
+## 2026-12-22 — Phones with many Talks: lost records, an empty app, Talks never listed (1.0.392, D10)
+
+Found with native-app 51 on five phones holding 1,300 received Talks; no user reported any of it.
+**Released versions up to 1.0.388 have these problems.**
+
+- **Records lost on disk.** Gun's Radisk could write an old copy of a file over a newer one, or split a
+  file and lose the half still in memory. A repeatable test lost 41-108 of 1,500 records, and 59 of 900
+  with the process killed in between; now none. (`scripts/patch-gun-radix.js`, `patchRadiskLostWrites`)
+- **An empty app.** The window asked its node a question that reads storage. When a busy phone answered
+  late or with an error, the window took that for "no node" and opened an empty store in the WebView: no
+  Talks, no history, and anything written there stayed there. The data itself was intact. The window
+  now waits for its node; only a refused secret means there is none (`node-core-link.ts`).
+- **Talks received but never listed** (40 on the C10, 15 on the M10). Storage too busy to answer sent the
+  arrival to the window without its Talk, and the window skipped it. The read is now repeated. What is
+  still undecided is offered again to every window that joins, a few Talks at a time. An answer to my
+  Talk was lost the same way, for good; it is read again and noted for the next start.
+- **Half-read records.** A record was taken as complete while Gun was still merging it, which showed 0 of
+  1,300 Talks or a "gap" in a complete history. Reads wait for the merge, 200 run at once, and time the
+  phone stood still is not counted.
+- **History check.** An entry written while the check ran was reported as a break.
+- **The same incoming entries applied twice** when a link was replaced during a long catch-up.
+
+Checked on P30, PH-1, FRD, C10 and M10: all 1,300 Talks received and listed. 45 cold starts and reopens
+in a row all showed 1,300, with every history check passing. The 55 Talks missing from an earlier run
+came back by themselves. In the last full run the FRD's history check gave the false break above; its
+copy on disk was whole, and that fix is covered by a unit test. [Times](testing/android-transport-measurements.md#large-profile).
+Phone-path 02, 05, 07, 07b, 14-16, 18, 27, 28, 30-32 pass (15 of 15), and 14 related web tests.
+
+Still slow: an M10 reopened 10 s after a cold start once took 39 s.
+
 <a id="background-file-sharing"></a>
 ## 2026-12-22 — Shared files survive interruptions, and withdrawn ones stop being shared (1.0.391, D10)
 

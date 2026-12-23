@@ -62,6 +62,7 @@ const isContentRef = (value: unknown): value is ContentRef => !!value && typeof 
   'v' in value && typeof value.v === 'string';
 
 /** Items of one batch entry applied side by side (each a Talk's arrival or an answer). */
+const SAVE_PROGRESS_EVERY_MS = 5_000;
 const BATCH_APPLY_PARALLEL = 32;
 
 /** The Talk a log body is about (items about one Talk are applied in order). */
@@ -942,6 +943,23 @@ export function createGraphSync(options: {
     await store.put(stateSoul, { next: cp.n + 1, hash: cp.hash, sub: null });
   }
 
+  /**
+   * The pass over each person's log that is running, whichever connection started it. A connection
+   * replaced meanwhile starts its own pass, from the saved position: side by side they applied the
+   * same Talks two to four times on phones (3,800 arrivals of 1,300 Talks, 2026-12-22).
+   */
+  const reading = new Map<string, Promise<unknown>>();
+  function readLogAlone(peerUserId: string, link: Link): Promise<boolean> {
+    const before = reading.get(peerUserId);
+    const pass = (async () => {
+      if (before) await before.catch(() => undefined);
+      return links.get(peerUserId) === link ? readLog(peerUserId, link) : false;
+    })();
+    reading.set(peerUserId, pass);
+    void pass.catch(() => undefined).then(() => { if (reading.get(peerUserId) === pass) reading.delete(peerUserId); });
+    return pass;
+  }
+
   /** Apply every entry of theirs that arrived, in order, proving the chain. */
   function catchUp(peerUserId: string): Promise<void> {
     const link = links.get(peerUserId);
@@ -951,7 +969,7 @@ export function createGraphSync(options: {
       let stalled = false;
       do {
         link.again = false;
-        stalled = await readLog(peerUserId, link).catch((error) => {
+        stalled = await readLogAlone(peerUserId, link).catch((error) => {
           link.lastError = (error as Error).message;
           options.log?.(`[graph-sync] ${peerUserId}: ${link.lastError}`);
           return true;
@@ -1016,11 +1034,13 @@ export function createGraphSync(options: {
     // and before any acknowledgement: with the RAM copy's write-behind a reload could keep the
     // position (and tell them they need not resend) yet lose the messages it covers (stage2/29).
     let saved = next;
+    let savedAt = now();
     const saveProgress = async (): Promise<void> => {
       if (next === saved) return;
       await store.durable?.();
       await store.put(stateSoul, { next, hash: prev, sub: null });
       saved = next;
+      savedAt = now();
     };
     try {
       while (link.pending.has(next)) {
@@ -1070,6 +1090,11 @@ export function createGraphSync(options: {
         prev = entryHash(entry);
         next += 1;
         state = { next, hash: prev };
+        // A long pass saves on the way (the app may be stopped), and leaves the rest to the
+        // connection that replaced this one.
+        if (now() - savedAt >= SAVE_PROGRESS_EVERY_MS) await saveProgress();
+        const current = links.get(peerUserId);
+        if (current && current !== link) break;
       }
     } finally {
       await saveProgress().catch(() => undefined);

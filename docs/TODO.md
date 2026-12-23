@@ -43,10 +43,10 @@ before physical-device work. When work is completed, move its outcome and verifi
 
 | Where | Status |
 |---|---|
-| Google Play, Production | 1.0.381 live since 2026-12-19 in 12 countries, about 10 installs; **1.0.388 sent for review 2026-12-22**. Managed publishing is off, so it goes live once approved |
+| Google Play, Production | **1.0.388 live since 2026-12-22** in 12 countries. Managed publishing is off |
 | Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
-| Closed testing (Alpha) / Internal testing | 1.0.378 / 1.0.380. The Alpha update to 1.0.388 is saved, not sent: sending it restarts the Production review |
-| iinpublic.com | Runs 1.0.388 (`dacc67c2`, tag `v1.0.388`); offers no Android download yet |
+| Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
+| iinpublic.com | Runs 1.0.388 (`dacc67c2`, tag `v1.0.388`); the 1.0.388 Android file is uploaded, not offered yet (one command, [owner checklist](OWNER-TODO.md#current-actions)) |
 | Release gate for 1.0.388 | `test:all` 17m10s and the five-phone sweep, zero failures |
 
 ## Priorities (2026-12-22)
@@ -57,8 +57,10 @@ Owner-only steps are detailed in the [owner checklist](OWNER-TODO.md#current-act
    1.0.386 and later trust the new key; the next release activates it and retires both old keys,
    after 1.0.388 has been live for a few days and Alpha is updated
    ([runbook](security/techsupport-key-custody-and-rotation.md)).
-2. **After 1.0.388 is approved.** Send the Alpha update, offer the Android download on the website
-   (OPEN-115), and pause or keep Internal testing.
+2. **One release on 2026-12-23 (owner, 2026-12-22).** iinpublic.com with its Android download
+   (OPEN-115), the five phones and Google Play, together with the TechSupport key switch, once the full
+   regression passes. It also fixes the storage bugs in 1.0.388
+   ([list](completed.md#large-profile-storage)).
 3. **Unattended Android services (D10).** Active engineering work: durable retries, alerts and
    recovery after a restart.
 4. **Browser memory.** Confirm with a long idle run that the listener fix (`075ae8d7`) holds. Slow
@@ -648,8 +650,12 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     ([checks](completed.md#unattended-recovery)).
     **2026-12-22 (1.0.391):** a shared file cut off by a node restart or a broken link is fetched
     again with no window; a deleted Talk's file is removed, and one whose Talk is off is offered to
-    nobody ([checks](completed.md#background-file-sharing)). Left in D10: storage stalls and cold
-    reopen on slow phones, files on real phones, a signed release build, a long idle.
+    nobody ([checks](completed.md#background-file-sharing)). Checked
+    on real phones by native-app 49 and 50 (P30+M10, FRD+C10).
+    **2026-12-22 (1.0.392):** phones with 1,300 received Talks lose no records, never open on an empty
+    store, and list every Talk ([checks](completed.md#large-profile-storage)). Left in D10: files cut
+    off on real phones, a signed release build, a long idle, the M10's slow reopen right after a cold
+    start (39 s once), and why the PH-1 took 619 s instead of 350 s to receive them.
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
     auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must
     not generate that alert. Recognized auto-answered legacy Talks, responses and discarded/blocked

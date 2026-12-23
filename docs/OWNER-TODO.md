@@ -11,16 +11,10 @@ records; never share private keys, passwords or passphrases in chat.
 
 ### Now, by priority (updated 2026-12-22)
 
-1.0.381 is live on Google Play Production. 1.0.388 is in Google's review and goes live by itself once
-approved, because managed publishing is off. See the [current status](TODO.md#current-status-2026-12-22).
+1.0.388 is live on Google Play Production and Alpha since 2026-12-22. Internal testing is paused. See the [current status](TODO.md#current-status-2026-12-22).
 
 - [ ] **Revoke the old Telegram bot token** in @BotFather, if not done already. It is in the public
   Git history; the bots now read their token from the environment.
-- [ ] **After 1.0.388 is approved, decide three things.**
-  - [ ] Send the saved Closed testing (Alpha) update to 1.0.388. Do this before the key switch:
-    1.0.378 and 1.0.380 do not trust the new TechSupport key.
-  - [ ] Offer the 1.0.388 Android download on the website (OPEN-115 below).
-  - [ ] Pause Internal testing (1.0.380, 0% of installs) or leave it.
 - [ ] **Authorize the TechSupport key switch.** The next release activates the new key and retires both
   old ones. Wait until 1.0.388 has been live for a few days. Keep the vault passphrase separate from
   the vault backup.

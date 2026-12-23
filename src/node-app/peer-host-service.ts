@@ -49,6 +49,12 @@ const UNATTENDED_GRACE_MS = Number(process.env.IINPUBLIC_UNATTENDED_GRACE_MS) ||
 const UNATTENDED_CHECK_MS = 2_000;
 /** How often an unattended node looks again for arrivals nobody decided on. */
 const UNDECIDED_RECHECK_MS = 5 * 60_000;
+/** A window that joins a running node is given the undecided arrivals once its start-up is over. */
+const UNDECIDED_OFFER_MS = 15_000;
+/** Storage too busy to say what is undecided is asked again after this long. */
+const UNDECIDED_RETRY_MS = 30_000;
+/** `graph.undecided` answers this many at a time, newest first. */
+const UNDECIDED_BATCH = 50;
 
 /**
  * What the last window ran, without the private keys (those stay under OS keystore custody): a
@@ -185,6 +191,11 @@ export class PeerHostService {
   private unattendedRunning = false;
   private unattendedSince = 0;
   private undecidedCheckedAt = 0;
+  private readonly undecidedOfferMs = UNDECIDED_OFFER_MS;
+  private readonly undecidedRetryMs = UNDECIDED_RETRY_MS;
+  private undecidedTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Talks (`talkId|from`) queued since the window joined: it has them, it is not given them twice. */
+  private readonly offeredTalks = new Set<string>();
   /** Talks kept for the user while no window was open (`UnattendedTalks.keyOf` → when): the phone says so. */
   private readonly waitingForUser = new Map<string, number>();
   /** Caught-up arrivals (talkId|from|when) already handled: the next look skips them. */
@@ -564,7 +575,12 @@ export class PeerHostService {
       if (nowMs - this.undecidedCheckedAt >= UNDECIDED_RECHECK_MS) {
         this.undecidedCheckedAt = nowMs;
         await this.dropRetractedWaiting();
-        for (const { key, event } of await this.undecidedArrivals([...this.caughtUp])) {
+        const undecided = await this.undecidedArrivals([...this.caughtUp]).catch((error) => {
+          this.log(`[unattended] undecided arrivals not read: ${String(error)}`);
+          this.undecidedCheckedAt = Date.now() - UNDECIDED_RECHECK_MS + this.undecidedRetryMs;
+          return [];
+        });
+        for (const { key, event } of undecided) {
           events.push(event);
           arrivalKeys.set(event, key);
         }
@@ -599,8 +615,7 @@ export class PeerHostService {
 
   /** Arrivals neither accepted nor declined, as the graph events they came as (newest first). */
   private async undecidedArrivals(exclude: string[] = []): Promise<Array<{ key: string; event: GraphEvent }>> {
-    const rows = await (this.options.core({ name: 'graph.undecided', ...(exclude.length ? { exclude } : {}) }) as Promise<CoreResponse<{ name: 'graph.undecided' }>>)
-      .catch(() => []);
+    const rows = await (this.options.core({ name: 'graph.undecided', ...(exclude.length ? { exclude } : {}) }) as Promise<CoreResponse<{ name: 'graph.undecided' }>>);
     return (rows ?? []).map((row) => ({
       key: `${row.talkId}|${row.from}|${row.when}`,
       event: {
@@ -610,6 +625,42 @@ export class PeerHostService {
     }));
   }
 
+  /**
+   * The arrivals nobody decided on (their event was lost: a node or window that stopped, storage too
+   * busy) go to the window, which treats them as any arriving Talk. Looked up again while storage
+   * does not answer, and until there are no more.
+   */
+  private async offerUndecided(exclude: string[] = []): Promise<void> {
+    clearTimeout(this.undecidedTimer);
+    const host = this.host;
+    if (!host || this.retired) return;
+    let delay: number | undefined;
+    try {
+      const rows = await this.undecidedArrivals(exclude);
+      if (this.host !== host || this.retired) return;
+      for (const { key, event } of rows) {
+        exclude.push(key);
+        if (event.type === 'talk' && !this.offeredTalks.has(`${event.talkId}|${event.from}`)) this.push({ type: 'graph', event });
+      }
+      // Some found: there may be more, or some that could not be read this time.
+      if (rows.length) delay = rows.length >= UNDECIDED_BATCH ? 0 : this.undecidedRetryMs;
+    } catch (error) {
+      if (this.host !== host || this.retired) return;
+      this.log(`[peer-host] undecided arrivals not read: ${String(error)}`);
+      delay = this.undecidedRetryMs;
+    }
+    if (delay !== undefined) this.offerUndecidedIn(delay, exclude);
+  }
+
+  private offerUndecidedIn(ms: number, exclude: string[] = []): void {
+    clearTimeout(this.undecidedTimer);
+    this.undecidedTimer = setTimeout(() => {
+      // With no window the node takes them itself (`takeUnattended`).
+      if (this.attended()) void this.offerUndecided(exclude);
+    }, ms);
+    this.undecidedTimer.unref?.();
+  }
+
   static readonly capability = PEER_HOST_CAPABILITY;
 
   /** `asker.open()` says whether the window that asked is still connected (a long poll's events). */
@@ -617,7 +668,14 @@ export class PeerHostService {
     if (this.retired) throw new Error('peer host retired');
     switch (request.name) {
       case 'peer.start': {
+        const running = this.host;
         const state = await this.start(request.identity, request.settings);
+        if (running && running === this.host) {
+          // A window joining a running host: what an earlier window took and never decided is given
+          // to it too. Its own queue it gets anyway.
+          this.resetOffered();
+          this.offerUndecidedIn(this.undecidedOfferMs);
+        }
         this.saveResume({ settings: request.settings });
         return state;
       }
@@ -651,7 +709,7 @@ export class PeerHostService {
     }
   }
 
-  private async start(identity: PeerHostIdentity, settings: PeerHostSettings): Promise<PeerHostState> {
+  private async start(identity: PeerHostIdentity, settings: PeerHostSettings, resumed = false): Promise<PeerHostState> {
     if (!identity?.userId || !identity.pair?.pub || !identity.pair.priv || !identity.pair.epub || !identity.pair.epriv) {
       throw new Error('peer.start needs a user id and a complete key pair');
     }
@@ -680,6 +738,7 @@ export class PeerHostService {
       this.host.setProtocolManifestController(this.controller);
       this.unattended.reset();
       this.caughtUp.clear();
+      this.resetOffered();
       if (this.readResume()?.pub !== identity.pair.pub) this.clearWaiting(); // another person's questions
       this.matches.reset();
       this.shares = null;
@@ -692,7 +751,9 @@ export class PeerHostService {
     if (!same) {
       // A window joining a new host gets the arrivals nobody decided on (the queue they were in
       // went with a node restart); it treats them as it does any arriving Talk.
-      for (const { event } of await this.undecidedArrivals()) this.push({ type: 'graph', event });
+      // Resumed with no window: the node looks for them itself (`takeUnattended`), and a window that
+      // joins later is given what is left.
+      if (!resumed) void this.offerUndecided();
     }
     return this.state();
   }
@@ -740,7 +801,7 @@ export class PeerHostService {
     const saved = this.readResume();
     if (!saved) return { resumed: false, reason: 'nothing-to-resume' };
     if (!pair?.priv || !pair.epriv || pair.pub !== saved.pub || pair.epub !== saved.epub) return { resumed: false, reason: 'other-identity' };
-    await this.start({ userId: saved.userId, stageName: saved.stageName, pair }, saved.settings);
+    await this.start({ userId: saved.userId, stageName: saved.stageName, pair }, saved.settings, true);
     const restored = await this.restoreSaved();
     this.log(`[peer-host] resumed ${saved.userId.slice(0, 8)} with no window (room ${restored.room ? 'rejoined' : 'none'}, Nearby ${restored.nearby ? 'on' : 'off'})`);
     return { resumed: true };
@@ -811,6 +872,7 @@ export class PeerHostService {
     this.retired = true;
     this.stopCoreChanges?.();
     clearInterval(this.unattendedTimer);
+    clearTimeout(this.undecidedTimer);
     this.manifestTestGate?.release();
     this.stop();
     this.identity = null;
@@ -826,8 +888,19 @@ export class PeerHostService {
     fs.rmSync(`${this.resumeFile}.tmp`, { force: true });
   }
 
+  /** Only what is still queued is known to reach the window that joins now. */
+  private resetOffered(): void {
+    this.offeredTalks.clear();
+    for (const { event } of this.queue) this.noteOffered(event);
+  }
+
+  private noteOffered(event: PeerHostEvent): void {
+    if (event.type === 'graph' && event.event.type === 'talk' && event.event.talk) this.offeredTalks.add(`${event.event.talkId}|${event.event.from}`);
+  }
+
   private push(event: PeerHostEvent): void {
     if (this.retired) return;
+    this.noteOffered(event);
     if (this.ownsBroadcastOn) {
       if (event.type === 'nearby-roster' || event.type === 'neighbor-connected' || event.type === 'link-opened'
         || event.type === 'manifest-compatibility') this.catchUp.schedule();

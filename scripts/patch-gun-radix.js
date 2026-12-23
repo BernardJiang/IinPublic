@@ -168,3 +168,222 @@ function patchGunChainWarning() {
 }
 
 patchGunChainWarning();
+
+/**
+ * Radisk keeps the names of its files in one directory file (`%1C`), rewritten for every new file.
+ * Gun's disk store (rfs.js) writes a temporary file and renames it, with nothing keeping two writes
+ * of the same file in order: when several files are made at almost the same time, an older directory
+ * can be renamed into place last. Until the next new file, a restart then no longer finds the files
+ * it leaves out: their records read as absent although they are on disk (2026-12-22: 5 of 6 trial
+ * runs left out 2-4 of 15 files). Fix: one write per file at a time, the newest content last.
+ */
+function patchRfsWriteOrder() {
+  const target = path.join(targetRoot, 'node_modules', 'gun', 'lib', 'rfs.js');
+  const marker = 'IinPublic patch (scripts/patch-gun-radix.js): one write per file at a time';
+  if (!fs.existsSync(target)) {
+    console.warn(`[patch-gun-radix] ${target} not found — gun not installed yet? skipping.`);
+    return;
+  }
+  let source = fs.readFileSync(target, 'utf8');
+  if (source.includes(marker)) return;
+  const find = '\tstore.get = function(file, cb){ var tmp; // this took 3s+?';
+  const replacement = `\t// ${marker}. A write made meanwhile waits;
+\t// of several waiting ones only the newest content is written, and all are answered then.
+\tvar write = store.put, busy = {};
+\tstore.put = function(file, data, cb){ var b = busy[file];
+\t\tif(b){
+\t\t\tb.data = data; (b.cbs || (b.cbs = [])).push(cb);
+\t\t\tputs[file] = {id: 'waiting', data: data}; // reads see the newest content
+\t\t\treturn;
+\t\t}
+\t\tbusy[file] = b = {};
+\t\twrite(file, data, function(err, ok){
+\t\t\tdelete busy[file];
+\t\t\tif(b.cbs){ store.put(file, b.data, function(err, ok){ b.cbs.forEach(function(cb){ cb(err, ok) }) }) }
+\t\t\tcb(err, ok);
+\t\t});
+\t};
+${find}`;
+  if (!source.includes(find)) {
+    throw new Error('[patch-gun-radix] rfs.js anchor not found; review the installed Gun version.');
+  }
+  source = source.replace(find, () => replacement);
+  fs.writeFileSync(target, source);
+  console.log('[patch-gun-radix] ordered disk writes in', target);
+}
+
+/**
+ * The other half: a device whose directory already leaves files out (see above, or killed between a
+ * new file and its directory) finds them again. At start the files on disk are compared with the
+ * directory, and those it does not name are added. A name marked bad (0) stays out. Records written
+ * meanwhile into the neighbouring file are moved to the right one by Radisk's own check.
+ */
+function patchRadiskDirectory() {
+  const marker = 'IinPublic patch (scripts/patch-gun-radix.js): files the directory left out';
+  if (!fs.existsSync(RADISK_TARGET)) {
+    console.warn(`[patch-gun-radix] ${RADISK_TARGET} not found — gun not installed yet? skipping.`);
+    return;
+  }
+  let source = fs.readFileSync(RADISK_TARGET, 'utf8');
+  if (source.includes(marker)) return;
+  const find = '\t\t\t\tif(disk){ drain(disk); return }\n\t\t\t\tdir = dir || disk || Radix();';
+  const replacement = `\t\t\t\tif(disk){ // ${marker}
+\t\t\t\t\tvar found = 0;
+\t\t\t\t\ttry{ opt.store.list && opt.store.list(function(name){ var has;
+\t\t\t\t\t\tif(!name){ return }
+\t\t\t\t\t\ttry{ name = decodeURIComponent(name) }catch(e){ return }
+\t\t\t\t\t\tif(name === f){ return }
+\t\t\t\t\t\thas = disk(name);
+\t\t\t\t\t\tif(u !== has && 'object' != typeof has){ return } // named already
+\t\t\t\t\t\tdisk(name, 1); found++;
+\t\t\t\t\t}) }catch(e){ console.warn('[radisk] could not list the files on disk', e) }
+\t\t\t\t\tdrain(disk);
+\t\t\t\t\tif(found){
+\t\t\t\t\t\tconsole.warn('[radisk] ' + found + ' files were missing from the directory: added');
+\t\t\t\t\t\tr.write(f, dir, function(){}, true);
+\t\t\t\t\t}
+\t\t\t\t\treturn;
+\t\t\t\t}
+\t\t\t\tdir = dir || disk || Radix();`;
+  if (!source.includes(find)) {
+    throw new Error('[patch-gun-radix] radisk.js directory anchor not found; review the installed Gun version.');
+  }
+  source = source.replace(find, () => replacement);
+  fs.writeFileSync(RADISK_TARGET, source);
+  console.log('[patch-gun-radix] directory repair in', RADISK_TARGET);
+}
+
+/**
+ * Radisk lost records it had confirmed as saved (2026-12-22: 41-108 of 1,500 on a slow disk; on two
+ * slow phones a few of 1,300 received Talks). Its open files (`r.disk`) are plain objects shared by
+ * saves that are still running, with nothing telling an old copy from the current one:
+ *   - a finished write dropped whatever copy was open under that name, also a newer one made by a
+ *     split, with records in it that were not written yet;
+ *   - a read that began before a write and ended after it brought the old content back as the open
+ *     copy, and the next save wrote that to disk (Gun's own source asks: "What if memory disk gets
+ *     filled with updates, and we get an old one back?");
+ *   - a save that waited for its file while that file was split went into the wrong half, and the
+ *     later move to the right one could put an older value over a newer one;
+ *   - the first write of a new file waits for the directory, a second one did not: the older landed last;
+ *   - a new file whose name begins a longer one was never put in the directory;
+ *   - two saves of one record that waited for its file could end in the wrong order;
+ *   - a split wrote both halves at once: killed in between, the half that moved could be gone.
+ * Fix: `r.gen` counts the contents of each file; a copy that is not the current one is read again.
+ * A write drops only its own copy, a save looks up its file again after a split, an older
+ * value never replaces a newer one, and the shortened file is written after the new one is on disk.
+ */
+function patchRadiskLostWrites() {
+  const marker = 'IinPublic patch (scripts/patch-gun-radix.js): no lost writes';
+  if (!fs.existsSync(RADISK_TARGET)) {
+    console.warn(`[patch-gun-radix] ${RADISK_TARGET} not found — gun not installed yet? skipping.`);
+    return;
+  }
+  let source = fs.readFileSync(RADISK_TARGET, 'utf8');
+  if (source.includes(marker)) return;
+  const edits = [
+    // Which content of a file is the current one.
+    [`\t\tr.save = function(key, data, cb, tag, DBG){
+\t\t\tvar s = {key: key}, tags, f, d, q;
+\t\t\ts.find = function(file){ var tmp;
+`, `\t\t// ${marker}. gen: counts the contents of each file; files: how many
+\t\t// files were added; hold: shortened files that wait for the file with their other half.
+\t\tr.gen = {}; r.files = 0; r.hold = {};
+\t\tr.stale = function(file, disk, op){
+\t\t\tvar gen = r.gen[file];
+\t\t\tif(!gen || r.disk[file] || (disk && disk.gen === gen)){ return false }
+\t\t\treturn (op.again = (op.again || 0) + 1) < 9; // a file that cannot be written must not loop
+\t\t}
+\t\tr.save = function(key, data, cb, tag, DBG, moved){
+\t\t\tvar s = {key: key}, tags, f, d, q;
+\t\t\ts.find = function(file){ var tmp;
+\t\t\t\ts.files = r.files;
+`],
+    [`\t\t\t\tvar file = s.file = (disk||'').file || s.file, tmp;
+\t\t\t\tif(!disk && file !== opt.code.from){ // corrupt file?
+\t\t\t\t\tr.find.bad(file); // remove from dir list
+\t\t\t\t\tr.save(key, data, cb, tag); // try again
+`, `\t\t\t\tvar file = s.file = (disk||'').file || s.file, tmp;
+\t\t\t\tif(s.files !== r.files || r.stale(file, disk, s)){ r.find(key, s.find); return }
+\t\t\t\tif(!disk && file !== opt.code.from){ // corrupt file?
+\t\t\t\t\tr.find.bad(file); // remove from dir list
+\t\t\t\t\tr.save(key, data, cb, tag, u, moved); // try again
+`],
+    [`\t\t\t\t(s.disk = disk)(key, data);
+`, `\t\t\t\ts.disk = disk; tmp = (disk(key)||'')['>']; // never an older value over a newer one: waiting saves may end in any order
+\t\t\t\tif(moved && tmp >= data['>']){ cb(u, -1); return }
+\t\t\t\tif(!(tmp > (data||'')['>'])){ disk(key, data) }
+`],
+    // Writing.
+    [`\t\t\t\tr.disk[file = rad.file || f.file || file] = rad;
+`, `\t\t\t\tr.disk[file = rad.file || f.file || file] = rad;
+\t\t\t\trad.gen = r.gen[file] = (r.gen[file] || 0) + 1;
+`],
+    [`\t\t\t\t\topt.store.put(ename(file), text, function safe(err, ok){
+`, `\t\t\t\t\tif(r.gen[file] !== rad.gen || rad.raw !== text){ // written again while the directory was: only the newest counts
+\t\t\t\t\t\tvar newest = (r.disk[file]||'').raw;
+\t\t\t\t\t\tif(!newest){ safe(u, 1); return }
+\t\t\t\t\t\ttext = newest;
+\t\t\t\t\t}
+\t\t\t\t\tvar put = function(cb){ opt.store.put(ename(file), text, cb) }, hold = r.hold[file];
+\t\t\t\t\tif(hold){ hold.put = put; hold.cbs.push(safe); return }
+\t\t\t\t\tput(safe);
+\t\t\t\t\tfunction safe(err, ok){
+`],
+    [`\t\t\t\t\t\tif(!rad.Q){ delete r.disk[file] } // VERY IMPORTANT! Clean up memory, but not if there is already queued writes on it!
+\t\t\t\t\t});
+`, `\t\t\t\t\t\tif(!rad.Q && r.disk[file] === rad){ delete r.disk[file] } // VERY IMPORTANT! Clean up memory, but not if there is already queued writes on it!
+\t\t\t\t\t}
+`],
+    [`\t\t\t\tr.write(f.end, f.sub, f.both, o);
+`, `\t\t\t\tvar name = rad.file, hold = r.hold[name] || (r.hold[name] = {wait: 0, cbs: []});
+\t\t\t\thold.wait++;
+\t\t\t\tr.write(f.end, f.sub, function(err, ok){
+\t\t\t\t\tif(!--hold.wait){
+\t\t\t\t\t\tdelete r.hold[name];
+\t\t\t\t\t\thold.put && hold.put(function(err, ok){ for(var i = 0; i < hold.cbs.length; i++){ hold.cbs[i](err, ok) } });
+\t\t\t\t\t}
+\t\t\t\t\tf.both(err, ok);
+\t\t\t\t}, o);
+`],
+    // Reading.
+    [`\t\t\t\t\t//console.log(4, process.memoryUsage().heapUsed);
+\t\t\t\t\tg.get(err, disk, info);
+`, `\t\t\t\t\t//console.log(4, process.memoryUsage().heapUsed);
+\t\t\t\t\tvar name = (info||'').file || (disk||'').file || g.file;
+\t\t\t\t\tif(!err && r.stale(name, disk, g)){ r.parse(name, g.check); return }
+\t\t\t\t\tg.get(err, disk, info);
+`],
+    [`\t\t\t\t\t\t\t\tif(err){ r.save(key, val, ack); return } // ad infinitum???
+`, `\t\t\t\t\t\t\t\tif(err){ r.save(key, val, ack, u, u, true); return } // ad infinitum???
+`],
+    [`"MISLOCATED DATA CORRECTED", id, ename(key), ename(info.file), ename(file));
+\t\t\t\t\t\t\t});
+`, `"MISLOCATED DATA CORRECTED", id, ename(key), ename(info.file), ename(file));
+\t\t\t\t\t\t\t}, u, u, true);
+`],
+    [`\t\t\t\t(p.disk = Radix()).file = file;
+`, `\t\t\t\t(p.disk = Radix()).file = file;
+\t\t\t\tp.disk.gen = r.gen[file];
+`],
+    [`\t\t\t\tif(has || file === f){ cb(u, 1); return }
+\t\t\t\tdir(file, 1);
+\t\t\t\tcb.found = (cb.found || 0) + 1;
+`, `\t\t\t\tif((has && 'object' != typeof has && 'function' != typeof has) || file === f){ cb(u, 1); return } // not: a longer name starts with it
+\t\t\t\tdir(file, 1);
+\t\t\t\tr.files++;
+\t\t\t\tcb.found = (cb.found || 0) + 1;
+`],
+  ];
+  for (const [find, replacement] of edits) {
+    if (source.split(find).length !== 2) {
+      throw new Error(`[patch-gun-radix] radisk.js lost-writes anchor not found once: ${find.trim().slice(0, 80)}; review the installed Gun version.`);
+    }
+    source = source.replace(find, () => replacement);
+  }
+  fs.writeFileSync(RADISK_TARGET, source);
+  console.log('[patch-gun-radix] no lost writes in', RADISK_TARGET);
+}
+
+patchRfsWriteOrder();
+patchRadiskDirectory();
+patchRadiskLostWrites();

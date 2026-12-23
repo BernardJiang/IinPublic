@@ -204,8 +204,14 @@ export async function verifyChain(
     fromSeq = cpSeq + 1;
   }
 
-  const mine = (await readEvents())
-    .filter(({ event }) => typeof event.seq === 'number' && event.device === me.deviceId)
+  const headBefore = await store.get(chainHeadSoul(souls));
+  const loaded = await readEvents();
+  const headAfter = await store.get(chainHeadSoul(souls));
+  // The app goes on writing while a slow phone reads: then the chain is checked up to where it stood.
+  const movedOn = Number(headAfter?.seq) > Number(headBefore?.seq);
+  const head = movedOn ? headBefore : headAfter;
+  const mine = loaded
+    .filter(({ event }) => typeof event.seq === 'number' && event.device === me.deviceId && !(movedOn && Number(event.seq) > Number(head!.seq)))
     .sort((a, b) => Number(a.event.seq) - Number(b.event.seq));
 
   let prevHash = '';
@@ -228,7 +234,6 @@ export async function verifyChain(
       return { checked: i, ok: false, firstBadSeq: seq, reason: 'sig', fromSeq };
     prevHash = eventHash(event);
   }
-  const head = await store.get(chainHeadSoul(souls));
   if (tail.length === 0) {
     if (cp != null) {
       // Everything trimmed up to the checkpoint: the head must rest on it.

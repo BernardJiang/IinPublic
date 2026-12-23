@@ -27,4 +27,17 @@ describe('coalesced refresh', () => {
     jest.useRealTimers();
     release = [];
   });
+
+  it('a slow read is followed by a rest three times as long, 5 s at most', async () => {
+    jest.useFakeTimers();
+    try {
+      let reads = 0;
+      const refresh = coalesced(async () => { reads += 1; await new Promise((r) => setTimeout(r, 4_000)); }, 1_000);
+      void refresh(); void refresh();
+      await jest.advanceTimersByTimeAsync(8_900);
+      expect(reads).toBe(1);
+      await jest.advanceTimersByTimeAsync(200);
+      expect(reads).toBe(2);
+    } finally { jest.useRealTimers(); }
+  });
 });

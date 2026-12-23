@@ -16,8 +16,9 @@ export interface GraphStore {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { listenersAddedBy } from './gun-listeners';
+import { storageReads } from './gun-storage-reads';
 
-export type GunReadOptions = { getTimeoutMs?: number; readWaitMs?: number; missWaitMs?: number; reaskMs?: number };
+export type GunReadOptions = { getTimeoutMs?: number; readWaitMs?: number; missWaitMs?: number; reaskMs?: number; maxAtOnce?: number };
 
 /**
  * How long a read waits for storage before asking again. Gun 0.2020's radisk loses the answer to
@@ -27,12 +28,22 @@ export type GunReadOptions = { getTimeoutMs?: number; readWaitMs?: number; missW
  */
 export const GUN_READ_REASK_MS = 500;
 
+/**
+ * Reads asked of Gun at the same time. After a restart a list of 1,300 Talks asks for thousands at
+ * once; on a slow phone many then passed their time limit only waiting for the others, and the list
+ * failed ("storage did not answer", 2026-12-22). The limit of each now starts when its turn comes.
+ */
+const GUN_READS_AT_ONCE = 200;
+const LIMIT_STEPS = 12;
+
 /** One node by soul, as Gun's storage answers it: the raw node with `_`, or null when absent. */
 export function gunNodeReader(gun: any, options: GunReadOptions = {}): (soul: string) => Promise<any> {
   // Reads ask for the node's soul directly: a chained node's soul is its path (`local/exchanges`).
   // Walking the chain on a cold start (after a reload) loses the first callback while Gun loads
   // each parent from storage; one direct lookup does not (found by e2e stage1/94).
   const soul = (path: string): string => path.split('/').filter(Boolean).join('/');
+  const storage = storageReads(gun);
+  const turn = readTurns(options.maxAtOnce ?? GUN_READS_AT_ONCE);
   // A node that does not exist answers at once (undefined); no answer at all means storage is slow
   // or busy — an error, so the caller can retry rather than mistake it for "nothing here".
   // Gun's `once(cb, { wait })` always waits the whole `wait` before calling back, found or not.
@@ -44,14 +55,25 @@ export function gunNodeReader(gun: any, options: GunReadOptions = {}): (soul: st
     // Every ask's listener comes off when the read ends, answered or not (src/core/gun-listeners.ts).
     // After this turn, not inside Gun's own callback loop.
     const listeners: Array<() => void> = [];
-    const release = (): void => { setTimeout(() => { for (const off of listeners.splice(0)) off(); }, 0); };
-    const timer = setTimeout(() => {
+    let reading = true;
+    storage.begin(soul(path));
+    const release = (): void => {
+      if (reading) { reading = false; storage.end(soul(path)); }
+      setTimeout(() => { for (const off of listeners.splice(0)) off(); }, 0);
+    };
+    // The limit is counted in short steps: time in which a busy phone stood still is one step, however
+    // long, so an answer that is already there is taken before the read gives up.
+    const step = (options.getTimeoutMs ?? 6000) / LIMIT_STEPS;
+    let steps = 0;
+    const tick = (): void => {
       if (done) return;
+      if ((steps += 1) < LIMIT_STEPS) { timer = setTimeout(tick, step); return; }
       done = true;
       if (reask) clearTimeout(reask);
       release();
       reject(new Error(`storage did not answer for ${path}`));
-    }, options.getTimeoutMs ?? 6000);
+    };
+    let timer = setTimeout(tick, step);
     // Each re-ask waits twice as long as the one before: a read lost by radisk is still asked again
     // soon, but a store that is only busy is not sent the same read every 500 ms, which made a slow
     // phone slower (five-phone starter tags, 2026-11-21: up to ~11 asks per read under load).
@@ -60,6 +82,12 @@ export function gunNodeReader(gun: any, options: GunReadOptions = {}): (soul: st
       const node = gun.get(soul(path));
       listeners.push(listenersAddedBy(node, () => node.once((data: any) => {
         if (done) return;
+        // Part of the record so far (`gun-storage-reads.ts`): look again shortly.
+        if (!storage.whole(soul(path), data)) {
+          if (reask) clearTimeout(reask);
+          reask = setTimeout(() => { if (!done) ask(); }, wait);
+          return;
+        }
         done = true;
         clearTimeout(timer);
         if (reask) clearTimeout(reask);
@@ -82,10 +110,30 @@ export function gunNodeReader(gun: any, options: GunReadOptions = {}): (soul: st
   // answers a miss for certain (the native node's disk) passes `missWaitMs: 0`; every read there
   // used to cost the whole wait, 1.5 s, and a phone's start-up made dozens of them (OPEN-91 P5).
   return async (path: string): Promise<any> => {
-    const found = await onceWithin(path, options.readWaitMs ?? 30);
+    const found = await turn(() => onceWithin(path, options.readWaitMs ?? 30));
     const missWait = options.missWaitMs ?? 1500;
     if (found !== null || missWait <= 0) return found;
     return onceWithin(path, missWait);
+  };
+}
+
+/**
+ * At most `max` at once. The newest waiting read goes first, so one the user waits for does not
+ * stand behind a whole list being built; every fourth turn is the oldest one's, so none waits for good.
+ */
+function readTurns(max: number): <T>(run: () => Promise<T>) => Promise<T> {
+  const waiting: Array<() => void> = [];
+  let running = 0;
+  let turns = 0;
+  return async (run) => {
+    if (running >= max) await new Promise<void>((resolve) => waiting.push(resolve));
+    else running += 1;
+    try {
+      return await run();
+    } finally {
+      const next = (turns += 1) % 4 ? waiting.pop() : waiting.shift();
+      if (next) next(); else running -= 1;
+    }
   };
 }
 

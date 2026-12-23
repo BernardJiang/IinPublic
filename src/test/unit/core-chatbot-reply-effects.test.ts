@@ -66,6 +66,34 @@ describe('ChatbotReplyEffects', () => {
     expect(host.schedule).toHaveBeenLastCalledWith(expect.any(Function), 20);
   });
 
+  it('many waiting Talks are asked about one at a time, with rests, and no longer than one alone', async () => {
+    jest.useFakeTimers();
+    try {
+      let running = 0, most = 0, asked = 0, skipped = 0;
+      const effects = new ChatbotReplyEffects(ports({
+        decide: jest.fn(async (): Promise<ChatbotDecisionWithAnswers> => {
+          asked += 1; running += 1; most = Math.max(most, running);
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          running -= 1;
+          return { act: 'wait', contentId: 'content-1' };
+        }),
+        schedule: (task, delayMs) => { setTimeout(task, delayMs); },
+        onEvent: (event) => { if (event.type === 'skipped') skipped += 1; },
+      }));
+      for (let i = 0; i < 100; i += 1) void effects.reply({ ...params, talkId: `talk-${i}` });
+      await jest.advanceTimersByTimeAsync(20);
+      most = 0; asked = 0;
+      await jest.advanceTimersByTimeAsync(5_000);
+      expect(most).toBe(1);
+      expect(asked).toBeGreaterThan(80); // each of them about every 4-5 s instead of every 0.5 s
+      expect(asked).toBeLessThan(150);
+      await jest.advanceTimersByTimeAsync(200_000);
+      expect(skipped).toBe(100);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('marks before dispatch and releases the pair when no usable answer exists', async () => {
     const host = ports({ resolveAnswers: jest.fn(async () => null) });
     const effects = new ChatbotReplyEffects(host);

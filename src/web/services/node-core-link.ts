@@ -1,7 +1,7 @@
 /**
  * The device core hosted by the app's own embedded node (OPEN-91 P5), reached over loopback from
- * the WebView with the shell's per-install secret. Used when the shell provides that secret and the
- * node answers; otherwise the GUI keeps the web worker's core (browsers, iOS for now).
+ * the WebView with the shell's per-install secret. Used whenever the shell provides that secret and
+ * the server accepts it; otherwise the GUI keeps the web worker's core (browsers, iOS for now).
  *
  * The secret comes only from the shell — Android's `IinPublicBackground.localNodeToken()`, the
  * desktop preload's `iinpublicNative.localNodeToken()` — never from the page the node serves,
@@ -114,17 +114,61 @@ export function coalesceCollectionUpserts(send: CoreRequester): CoreRequester {
   };
 }
 
-/** This app's embedded node, or null when this device has none (no secret, or no answer). */
-export async function resolveNativeNode(baseUrl = typeof window === 'undefined' ? '' : window.location.origin): Promise<NativeNode | null> {
+/** One question to the node may take this long before it is asked again. */
+const PROBE_TIMEOUT_MS = 20_000;
+const PROBE_RETRY_MS = 500;
+
+/**
+ * Whether this server is the app's node. The shell gave a secret, so there should be one: it is
+ * waited for as long as it takes, and only a server that refuses (wrong secret, no core) is "no".
+ * A slow start was once taken for "no node", and the app opened on an empty store in the WebView
+ * with all the person's data out of sight (M10, 2026-12-22). The question reads no storage.
+ */
+async function nodeAnswers(baseUrl: string, token: string, retryMs: number): Promise<boolean> {
+  for (let tries = 1; ; tries += 1) {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), PROBE_TIMEOUT_MS);
+    let reason: string;
+    try {
+      const response = await fetch(`${baseUrl}/api/core`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: JSON.stringify({ request: { name: 'core.capabilities' } }),
+        signal: abort.signal,
+      });
+      if ([401, 403, 404, 405].includes(response.status)) return false;
+      const answer = await response.json().catch(() => null) as { ok?: unknown } | null;
+      if (typeof answer?.ok === 'boolean') return true;
+      reason = `answered ${response.status}`;
+    } catch (error) {
+      reason = String((error as Error)?.message || error);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (tries % 10 === 1) console.warn(`[core] waiting for the app's node (try ${tries}): ${reason}`);
+    await new Promise((resolve) => setTimeout(resolve, retryMs));
+  }
+}
+
+/** This app's embedded node, or null when this device has none (no secret, or it is refused). */
+export async function resolveNativeNode(
+  baseUrl = typeof window === 'undefined' ? '' : window.location.origin,
+  options: { retryMs?: number; channel?: boolean } = {},
+): Promise<NativeNode | null> {
   const token = await shellToken();
   if (!token) return null;
-  const http = httpCoreRequester(baseUrl, token);
   // One WebSocket for everything the page asks its node (the WebView allows 6 HTTP connections to
   // it, and a busy exchange queued 179 requests behind them). An older node has no channel: HTTP.
-  let channel: DeviceChannel | null = typeof WebSocket === 'undefined' ? null : new DeviceChannel({ baseUrl, token });
+  let channel: DeviceChannel | null = options.channel === false || typeof WebSocket === 'undefined' ? null : new DeviceChannel({ baseUrl, token });
+  const opening = channel?.connect().then(() => true, () => false);
+  if (!(await nodeAnswers(baseUrl, token, options.retryMs ?? PROBE_RETRY_MS))) {
+    channel?.close();
+    return null;
+  }
   if (channel) {
+    // Counted from the node's first answer: before that it was not up to open anything.
     const opened = await Promise.race([
-      channel.connect().then(() => true, () => false),
+      opening,
       new Promise<boolean>((resolve) => setTimeout(() => resolve(false), CHANNEL_CONNECT_MS)),
     ]);
     if (!opened) {
@@ -132,14 +176,8 @@ export async function resolveNativeNode(baseUrl = typeof window === 'undefined' 
       channel = null;
     }
   }
-  const core = channelCoreRequester(channel, http);
-  try {
-    await core({ name: 'delivery.get', objectId: 'probe', recipientId: 'probe' });
-    return { token, baseUrl, core, channel, changes: channel };
-  } catch {
-    channel?.close();
-    return null;
-  }
+  const core = channelCoreRequester(channel, httpCoreRequester(baseUrl, token));
+  return { token, baseUrl, core, channel, changes: channel };
 }
 
 /**

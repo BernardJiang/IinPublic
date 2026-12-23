@@ -34,7 +34,7 @@ function setup() {
     await graph.arrivals.receive({ talkId: id, versionId: id, authorId: author, when, device, talk }, { userId: author, ...(context ? { context } : {}) });
     return id;
   }
-  return { graph, list, receive };
+  return { store, graph, list, receive };
 }
 
 describe('the incoming list from graph arrivals', () => {
@@ -55,6 +55,15 @@ describe('the incoming list from graph arrivals', () => {
     expect(Object.keys(row!.talkIds).sort()).toEqual([fromAdam, fromBea].sort());
     expect(row!.title).toBe('Tennis partner');
     expect(JSON.parse(row!.questionsJson!)).toHaveLength(2);
+  });
+
+  it('building the list again reads a few records per Talk, not every question and answer', async () => {
+    const d = setup();
+    for (let i = 0; i < 20; i += 1) await d.list.accept(await d.receive('adam', tennis(`Talk ${i}`)), 'adam', 'Adam');
+    const first = await d.list.rows();
+    const reads = jest.spyOn(d.store, 'get');
+    expect(await d.list.rows()).toEqual(first);
+    expect(reads.mock.calls.length / 20).toBeLessThan(12); // was 27 for these two questions
   });
 
   it('a Talk its author deleted leaves the list', async () => {
@@ -104,6 +113,27 @@ describe('the incoming list from graph arrivals', () => {
     expect(await d.list.undecided(0)).toEqual([]);
     const [seen] = await d.list.undecided();
     expect(await d.list.undecided(50, [`${seen!.talkId}|${seen!.from}|${seen!.when}`])).toEqual([]);
+  });
+
+  // 2026-12-22 (1,300 Talks on a C10): one read storage gave up on hid 40 undecided Talks.
+  it('lists the undecided arrivals it could read, and fails only when it read none', async () => {
+    const d = setup();
+    const listed = await d.receive('adam', tennis('Tennis'));
+    await d.list.accept(listed, 'adam', 'Adam');
+    const open = await d.receive('bea', tennis('Chess'));
+    const busy = await d.receive('carl', tennis('Golf'));
+    const get = d.store.get.bind(d.store);
+    const asked: string[] = [];
+    d.store.get = async (soul) => {
+      asked.push(soul);
+      if (soul === `local/ix/received/${busy}`) throw new Error('storage did not answer');
+      return get(soul);
+    };
+    expect((await d.list.undecided()).map((row) => row.from)).toEqual(['bea']);
+    // A Talk already on the list costs two reads, not one per question about it.
+    expect(asked.filter((soul) => soul.endsWith(listed))).toEqual([`local/ix/shown/${listed}`, `local/ix/received/${listed}`]);
+    await d.list.accept(open, 'bea', 'Bea');
+    await expect(d.list.undecided()).rejects.toThrow('storage did not answer');
   });
 
   it('replays each sender with the version that arrived with their offer', async () => {

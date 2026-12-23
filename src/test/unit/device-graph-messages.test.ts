@@ -448,6 +448,49 @@ describe('chat messages as chained graph events', () => {
     ]);
   });
 
+  // 2026-12-22 (1,300 Talks on a C10 and an M10): the Talk is read back for its event; storage too
+  // busy to answer sent the event without the Talk, the window skipped it, and it was never listed.
+  it('hands out an arrived Talk whole once busy storage answers', async () => {
+    const make = async (userId: string) => {
+      const pair = (await (SEA as any).pair()) as SeaPair;
+      keys.set(userId, { pub: pair.pub, epub: pair.epub });
+      const gun = gunFixture(Gun, { peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
+      gun._.opt.peers[HUB] = { id: HUB, url: HUB, wire: { send: () => undefined } };
+      const store = gunNodeStore(gun, { missWaitMs: 60, readWaitMs: 10 });
+      const graph = createDeviceGraph(store, { randomBytes: (n) => new Uint8Array(randomBytes(n)) });
+      const host = createGraphHost({ gun, store, graph, crypto, busyRetryMs: [20, 20, 20] });
+      await host.handle({ name: 'graph.identity', userId, pair });
+      devices.push({ userId, pair, gun, store, graph, host, sync: host.sync()! });
+      return { graph, host, sync: host.sync()! };
+    };
+    const [adam, eve] = [await make('adam-m8'), await make('eve-m8')];
+    void pump();
+    await Promise.all([
+      adam.host.handle({ name: 'graph.open', peerUserId: 'eve-m8', ...keys.get('eve-m8')! }),
+      eve.host.handle({ name: 'graph.open', peerUserId: 'adam-m8', ...keys.get('adam-m8')! }),
+    ]);
+    const read = eve.graph.arrivals.read.bind(eve.graph.arrivals);
+    let fails = 2;
+    jest.spyOn(eve.graph.arrivals, 'read').mockImplementation(async (...args) => {
+      if (fails > 0) { fails -= 1; throw new Error('storage did not answer'); }
+      return read(...args);
+    });
+    const talkId = await adam.graph.talks.create({
+      title: 'Coffee', type: 'survey', language: 'en', isAdult: false,
+      questions: [{ id: 'q0', text: 'Coffee?', answerSelectionMode: 'single', answers: [{ id: 'a0', text: 'Yes' }] }],
+    });
+    await adam.sync.offerTalk(talkId, ['eve-m8']);
+    const talkEvents: any[] = [];
+    await until(async () => {
+      // This pull also takes frames meant for adam: passed on, as the page does.
+      const pulled = await eve.host.handle({ name: 'graph.pull', waitMs: 0 }) as any;
+      for (const { to, raw } of pulled.out) devices.find((d) => d.userId === to)?.sync.hear('eve-m8', raw);
+      talkEvents.push(...pulled.events.filter((e: any) => e.type === 'talk'));
+      return talkEvents.length > 0;
+    });
+    expect(talkEvents[0]).toMatchObject({ talkId, from: 'adam-m8', talk: { title: 'Coffee' } });
+  });
+
   // 2026-11-30 (phone-path/26): a DM's "still to deliver" record is stored with the message, kept
   // until delivery is done, and never sent to the hub.
   it('keeps the DM outbox record with the message until it is marked done', async () => {

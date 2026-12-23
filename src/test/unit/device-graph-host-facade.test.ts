@@ -180,6 +180,24 @@ describe('DeviceGraphHostFacade', () => {
     expect(apply).toHaveBeenLastCalledWith({ version: 2 });
   });
 
+  it('a caller waits for the read after its call only, and slow reads are spaced by their own length', async () => {
+    jest.useFakeTimers();
+    try {
+      const starts: number[] = [];
+      const began = Date.now();
+      const facade = new DeviceGraphHostFacade({ applyTabSnapshot: jest.fn(), repeatGapMs: 50 });
+      facade.connect(jest.fn(async () => { starts.push(Date.now() - began); await new Promise((r) => setTimeout(r, 1_000)); return {}; }) as any);
+      let firstDone = false;
+      void facade.refreshTabSnapshot().then(() => { firstDone = true; });
+      const events = setInterval(() => { void facade.refreshTabSnapshot(); }, 100);
+      await jest.advanceTimersByTimeAsync(1_050);
+      expect(firstDone).toBe(true); // start-up waits for this one; arrivals went on
+      await jest.advanceTimersByTimeAsync(6_850);
+      clearInterval(events);
+      expect(starts).toEqual([0, 2_000, 4_000, 6_000]);
+    } finally { jest.useRealTimers(); }
+  });
+
   it('refreshes the graph projection when the connected host invalidates it', async () => {
     let listener: ((change: { targets: Array<'graphTab' | '*'> }) => void) | undefined;
     const apply = jest.fn();

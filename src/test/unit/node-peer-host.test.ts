@@ -235,6 +235,50 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     }
   });
 
+  // 2026-12-22 (1,300 Talks on a C10 and an M10): 40 and 15 received Talks never reached the list.
+  // One failed read made the look-up count as "none", and a window joining a running node got none.
+  it('gives every window the arrivals nobody decided on, looking again when storage was busy', async () => {
+    const row = (talkId: string) => ({ talkId, from: 'bob', when: 1, talk: { title: talkId } });
+    let rows = [row('t1')];
+    let fails = 1;
+    const service = new PeerHostService({
+      core: async (request) => {
+        if (request.name !== 'graph.undecided') return undefined;
+        if (fails > 0) { fails -= 1; throw new Error('storage did not answer'); }
+        return rows.filter((r) => !request.exclude?.includes(`${r.talkId}|${r.from}|${r.when}`));
+      },
+      gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1', dataDir: path.join(DATA, 'undecided-window'),
+      log: () => undefined,
+    });
+    Object.assign(service as any, { undecidedOfferMs: 20, undecidedRetryMs: 20 });
+    let ack = 0;
+    const got: string[] = [];
+    const poll = async () => {
+      const answer = await service.handle({ name: 'peer.events', ack, waitMs: 0 }) as any;
+      ack = answer.seq;
+      for (const e of answer.events) if (e.type === 'graph' && e.event.type === 'talk') got.push(e.event.talkId);
+    };
+    const identity = { userId: 'alice', stageName: 'Alice', pair: await (SEA as any).pair() };
+    const start = () => service.handle({ name: 'peer.start', identity,
+      settings: { authoritativeDirectTalkDelivery: true, nearbyConfig: { ...NEARBY_V3_DEFAULTS } } });
+    try {
+      await poll();
+      await start();
+      await until(async () => { await poll(); return got.length > 0; }, 5_000);
+      expect(got).toEqual(['t1']);
+      // The window died with t1 and t2 came meanwhile: a new one on the same running node gets both.
+      rows = [row('t1'), row('t2')];
+      ack = 0;
+      await start();
+      await until(async () => { await poll(); return got.length > 2; }, 5_000);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await poll();
+      expect(got).toEqual(['t1', 't1', 't2']); // each once per window
+    } finally {
+      service.retire();
+    }
+  });
+
   it('leaves a recovered offer from another room for the visible window to decide', async () => {
     const offer = { talkId: 'talk', from: 'bob', talk: { title: 'Question' }, context: { roomId: 'place_previous' } };
     const logged: string[] = [];

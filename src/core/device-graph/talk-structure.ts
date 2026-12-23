@@ -338,19 +338,41 @@ export async function talkStructureStored(store: NodeStore, revKey: string, pref
   return !!(await store.get(graphSouls(prefix).rev(revKey)));
 }
 
+/**
+ * Structures read before, as JSON, per store: the key names the content, so what it holds never
+ * changes. Only its root is read again, which redaction and trimming clear (`redact.ts`, `trim.ts`).
+ * With 1,300 received Talks one build of the incoming list read 23,000 records, more than the RAM
+ * copy holds, and took 6-8 s on an M10 (2026-12-22).
+ */
+const structuresRead = new WeakMap<NodeStore, Map<string, { root: string; structure: string }>>();
+const STRUCTURES_KEPT = 2_000;
+
 /** A structure read back from the graph by its soul key, or undefined when it is not (completely) stored. */
 export async function readTalkStructure(store: NodeStore, revKey: string, prefix?: string): Promise<TalkStructure | undefined> {
+  const soul = graphSouls(prefix).rev(revKey);
+  let kept = structuresRead.get(store);
+  if (!kept) structuresRead.set(store, kept = new Map());
   try {
-    return await readStructureOrThrow(store, revKey, graphSouls(prefix));
+    const root = await store.get(soul);
+    if (!root) return undefined;
+    const rootText = JSON.stringify(root);
+    const before = kept.get(soul);
+    kept.delete(soul);
+    if (before?.root === rootText) {
+      kept.set(soul, before);
+      return JSON.parse(before.structure) as TalkStructure;
+    }
+    const structure = await readStructureOrThrow(store, revKey, graphSouls(prefix), root);
+    kept.set(soul, { root: rootText, structure: JSON.stringify(structure) });
+    if (kept.size > STRUCTURES_KEPT) kept.delete(kept.keys().next().value as string);
+    return structure;
   } catch (error) {
     if (error instanceof Incomplete) return undefined;
     throw error;
   }
 }
 
-async function readStructureOrThrow(store: NodeStore, revKey: string, souls: ReturnType<typeof graphSouls>): Promise<TalkStructure | undefined> {
-  const root = await store.get(souls.rev(revKey));
-  if (!root) return undefined;
+async function readStructureOrThrow(store: NodeStore, revKey: string, souls: ReturnType<typeof graphSouls>, root: GraphNode): Promise<TalkStructure> {
   const getLinked = async (value: unknown) => need(await store.get(need(linkSoul(value))));
   const pairList = (flat: string[]) => {
     const out: Array<[string, string]> = [];

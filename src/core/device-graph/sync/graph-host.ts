@@ -288,11 +288,15 @@ export function createPullBuffer(maxBatches = MAX_UNACKED_PULLS) {
   };
 }
 
+/** How long an arrival's read waits between tries while the phone's storage is too busy to answer. */
+const BUSY_RETRY_MS = [1_000, 3_000, 10_000, 30_000, 60_000, 120_000];
+
 export function createGraphHost(options: { gun: any; store: NodeStore; graph: DeviceGraph; crypto: GraphCrypto; log?: (message: string) => void;
   /** Where answers are written and sent (`app-answers.ts`, which needs this host's sync). */
   appAnswers?: () => import('./app-answers').AppAnswers;
   /** The app's id for my graph Talk (`own-talks.ts`). */
   appTalkId?: (talkId: string) => Promise<string>;
+  busyRetryMs?: number[];
 }) {
   const { store, graph } = options;
   let sync: ReturnType<typeof createGraphSync> | undefined;
@@ -307,25 +311,55 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
   const push = (event: GraphEvent) => { events.push(event); sync?.wakePull(); };
 
   /**
+   * What an arrival's event carries is read back from storage. Storage too busy to answer is asked
+   * again: an event sent without its Talk or its answers is skipped by whoever gets it, and on two
+   * slow phones 40 and 15 of 1,300 received Talks were never listed (2026-12-22).
+   */
+  async function patiently<T>(read: () => Promise<T>): Promise<T> {
+    const delays = options.busyRetryMs ?? BUSY_RETRY_MS;
+    const mine = userId;
+    for (let i = 0; ; i += 1) {
+      try { return await read(); } catch (error) {
+        if (i >= delays.length || userId !== mine) throw error;
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, delays[i]);
+          (timer as { unref?: () => void }).unref?.();
+        });
+      }
+    }
+  }
+
+  /**
    * An answer to my Talk, handed to whoever decides it (the window's match step, or the node's with
    * no window). The event queue lives only in this process, so a note is kept in the store first and
    * cleared once the answer's outcome is recorded (`answerDecided`); notes a restart left behind are
    * handed out again (`replayPendingAnswers`). Deciding is idempotent (`decideResponseIngest`).
    */
   async function emitAnswer(talkId: string, from: string, eventId: string, context?: Record<string, unknown>, replays = 0): Promise<void> {
+    const keepNote = (appTalkId: string) => {
+      const note = { talkId, from, eventId, responseId: answerResponseId(eventId, context), replays, ...(context ? { context } : {}) };
+      return putKeyed(store, pendingAnswersSoul(graph.prefix), { [pendingAnswerKey(appTalkId, from)]: JSON.stringify(note) })
+        .catch((error) => options.log?.(`[graph-host] answer note for ${eventId} not kept: ${String(error)}`));
+    };
+    const mine = userId;
     try {
-      const event = await store.get(`${graph.prefix}ev/${eventId}`);
-      const talk = await graph.talks.read(talkId);
-      const set = await graph.answers.answerSet(eventId);
+      const { event, talk, set, appTalkId } = await patiently(async () => ({
+        event: await store.get(`${graph.prefix}ev/${eventId}`),
+        talk: await graph.talks.read(talkId),
+        set: await graph.answers.answerSet(eventId),
+        appTalkId: options.appTalkId ? await options.appTalkId(talkId) : talkId,
+      }));
+      if (userId !== mine) return; // another identity since: not theirs
       const mode = typeof event?.mode === 'string' ? event.mode : 'manual';
       const answers = talk && set ? appAnswersOf(talk, set, mode) : undefined;
       if (talk && answers) await graph.exchange.recordAnswer(from, eventId, answeredAtoms(appTalkOf(talk), answers.map((a) => a.answerId))).catch(() => undefined);
-      const appTalkId = options.appTalkId ? await options.appTalkId(talkId) : talkId;
-      const note = { talkId, from, eventId, responseId: answerResponseId(eventId, context), replays, ...(context ? { context } : {}) };
-      await putKeyed(store, pendingAnswersSoul(graph.prefix), { [pendingAnswerKey(appTalkId, from)]: JSON.stringify(note) })
-        .catch((error) => options.log?.(`[graph-host] answer note for ${eventId} not kept: ${String(error)}`));
+      await keepNote(appTalkId);
       push({ type: 'answer', talkId, ...(appTalkId !== talkId ? { appTalkId } : {}), from, eventId, mode, ...(typeof event?.when === 'number' ? { when: event.when } : {}), ...(context ? { context } : {}), ...(answers ? { answers } : {}) });
-    } catch {
+    } catch (error) {
+      if (userId !== mine) return;
+      // Kept for the next start (`replayPendingAnswers`): nobody can decide an answer without its choices.
+      options.log?.(`[graph-host] answer ${eventId} could not be read: ${String(error)}`);
+      await keepNote(await options.appTalkId?.(talkId).catch(() => talkId) ?? talkId);
       push({ type: 'answer', talkId, from, eventId });
     }
   }
@@ -512,9 +546,13 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
               onTalk: (talkId, from, context, applied) => {
                 // The page gets the Talk in the app's shape with the event: the version just applied
                 // is used as it is (its structure is not read back), none read there.
-                void graph.arrivals.read(talkId, applied).then((talk) => {
+                void patiently(() => graph.arrivals.read(talkId, applied)).then((talk) => {
+                  if (userId !== request.userId) return; // another identity since
                   push({ type: 'talk', talkId, from, ...(context ? { context } : {}), ...(talk ? { talk: appTalkOf(talk) } : {}) });
-                }).catch(() => push({ type: 'talk', talkId, from, ...(context ? { context } : {}) }));
+                }).catch((error) => {
+                  // Still undecided in the store: the next window or an unattended node is given it.
+                  options.log?.(`[graph-host] Talk ${talkId} could not be read: ${String(error)}`);
+                });
               },
               onTalkDeleted: (talkId, from) => {
                 // What it passed between us leaves the exchange index: it may be exchanged again.
@@ -812,6 +850,7 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
     },
     sync: () => sync,
     userId: () => userId,
+    emitAnswer,
     replayPendingAnswers,
     /** The outcome of this answer is recorded: its note goes (a newer answer's note stays). */
     async answerDecided(appTalkId: string, responderId: string, responseId: string): Promise<void> {

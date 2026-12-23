@@ -102,6 +102,7 @@ export function createArrivalGraph(store: NodeStore, ids: EventIds, options: { p
         batch.push(putEvent(store, souls, incoming.versionId, version, options.chain));
       }
       const arrivalId = await ids.next(when);
+      store.created?.(souls.event(arrivalId));
       const arrival: GraphNode = {
         v, when, device: await ids.deviceId(), with: link(person(from.userId)),
         talk: link(souls.event(incoming.talkId)), re: link(souls.event(incoming.versionId)),

@@ -75,6 +75,12 @@ const direct = (soul, v) => new Promise((ok) => gun.get(soul).put(v, () => ok())
   out.pendingWrite = (await store.get('local/mine/talk/t')).latest;
   await new Promise((r) => setTimeout(r, 700));
   out.afterGun = (await store.get('local/mine/talk/t')).latest;
+  // 6. A record under an id just made is in RAM from its write on.
+  store.created('local/ev/new');
+  await store.put('local/ev/new', { when: 7 });
+  const beforeNew = reads;
+  out.created1 = await store.get('local/ev/new');
+  out.readsForCreated = reads - beforeNew;
   process.stdout.write(JSON.stringify(out));
   setTimeout(() => process.exit(0), 300);
 })();
@@ -101,6 +107,8 @@ describe('device graph RAM cache', () => {
       expect(out.overlap).toBe('new');
       expect(out.pendingWrite).toEqual({ '#': 'local/ev/v2' });
       expect(out.afterGun).toEqual({ '#': 'local/ev/v2' });
+      expect(out.created1).toEqual({ when: 7 });
+      expect(out.readsForCreated).toBe(0);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

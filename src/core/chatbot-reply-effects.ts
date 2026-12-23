@@ -46,10 +46,16 @@ export type ChatbotReplyEffectsOptions = {
   failureDelaysMs?: readonly number[];
 };
 
+/** The shortest rest between two waiting Talks asked about again. */
+const ASK_AGAIN_REST_MS = 25;
+
 export class ChatbotReplyEffects {
   private readonly handledPairs = new Set<string>();
-  private readonly retryCounts = new Map<string, number>();
+  private readonly retryCounts = new Map<string, { tries: number; since: number }>();
   private readonly retryScheduled = new Set<string>();
+  /** Waiting Talks whose time to be asked about again has come, oldest first. */
+  private readonly due: Array<() => Promise<unknown>> = [];
+  private askingDue = false;
   private readonly failures = new Map<string, number>();
   private readonly failureDelaysMs: readonly number[];
   private readonly fastRetries: number;
@@ -108,9 +114,11 @@ export class ChatbotReplyEffects {
     }
 
     if (decision.act === 'wait') {
-      const retries = this.retryCounts.get(pairKey) ?? 0;
+      const { tries: retries, since } = this.retryCounts.get(pairKey) ?? { tries: 0, since: Date.now() };
       const retryLimit = this.fastRetries + this.slowRetries;
-      if (retries >= retryLimit) {
+      // Many waiting Talks take turns, so each has fewer tries; none waits longer for that.
+      const waitLimitMs = 1.1 * (this.fastRetries * this.fastDelayMs + this.slowRetries * this.slowDelayMs);
+      if (retries >= retryLimit || Date.now() - since > waitLimitMs) {
         this.retryCounts.delete(pairKey);
         this.ports.onEvent?.({
           type: 'skipped',
@@ -122,11 +130,11 @@ export class ChatbotReplyEffects {
         return 'skipped';
       }
       if (!this.retryScheduled.has(pairKey)) {
-        this.retryCounts.set(pairKey, retries + 1);
+        this.retryCounts.set(pairKey, { tries: retries + 1, since });
         this.retryScheduled.add(pairKey);
         this.ports.schedule(() => {
-          this.retryScheduled.delete(pairKey);
-          void this.reply(params).catch((error) => this.ports.onFailure?.(error));
+          this.due.push(() => { this.retryScheduled.delete(pairKey); return this.reply(params); });
+          if (!this.askingDue) void this.askDue();
         }, retries < this.fastRetries ? this.fastDelayMs : this.slowDelayMs);
       }
       return 'waiting';
@@ -169,6 +177,26 @@ export class ChatbotReplyEffects {
       this.ports.onEvent?.({ type: 'gave-up', talkId: params.talkId, authorId: params.authorId, tries });
     }
     return 'failed';
+  }
+
+  /**
+   * One waiting Talk at a time, then a rest three times as long as the question took. Each asked on its own
+   * timer put 270 questions a second to the P30's node with 900 Talks waiting, and storage reads on
+   * slower phones (M10, C10) then went unanswered (2026-12-22).
+   */
+  private async askDue(): Promise<void> {
+    this.askingDue = true;
+    try {
+      for (let next = this.due.shift(); next; next = this.due.shift()) {
+        const startedAt = Date.now();
+        await next().catch((error) => this.ports.onFailure?.(error));
+        if (!this.due.length) break;
+        const restMs = Math.min(2_000, Math.max(ASK_AGAIN_REST_MS, 3 * (Date.now() - startedAt)));
+        await new Promise<void>((resolve) => this.ports.schedule(resolve, restMs));
+      }
+    } finally {
+      this.askingDue = false;
+    }
   }
 
   async tryReply(params: ChatbotReplyParams, graphAnswers: any[] | null = null): Promise<boolean> {

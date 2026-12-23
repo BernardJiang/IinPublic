@@ -68,14 +68,14 @@ function setup(outcomes: Record<string, { responseId: string }> = {}) {
       recordAnswer: async () => undefined,
     },
   };
-  const host = createGraphHost({ gun, store, graph: graph as any, crypto: {} as any });
+  const host = createGraphHost({ gun, store, graph: graph as any, crypto: {} as any, busyRetryMs: [5, 5, 5] });
   const note = (talkId: string, from: string, eventId: string, extra: Record<string, unknown> = {}) =>
     putKeyed(store, SOUL, { [pendingAnswerKey(talkId, from)]: JSON.stringify({ talkId, from, eventId, responseId: answerResponseId(eventId), replays: 0, ...extra }) });
   const notes = async () => {
     const node = await readKeyed(store, SOUL);
     return Object.fromEntries(Object.entries(node).filter(([, v]) => typeof v === 'string').map(([k, v]) => [decodeURIComponent(k), JSON.parse(v as string)]));
   };
-  return { host, store, note, notes };
+  return { host, graph: graph as any, store, note, notes };
 }
 
 describe('pending answer notes', () => {
@@ -99,6 +99,27 @@ describe('pending answer notes', () => {
     expect((await notes())['talk-a|ann']).toMatchObject({ replays: 3 });
     expect(await host.replayPendingAnswers()).toBe(0);
     expect(await notes()).toEqual({});
+  });
+
+  // 2026-12-22 (1,300 Talks on slow phones): an answer read back from busy storage went out empty,
+  // which the window ignores, and with no note nothing found it again.
+  it('hands out an answer whole once busy storage answers, and keeps its note when it never does', async () => {
+    const { host, graph, note, notes } = setup();
+    const talk = { id: 'talk-a', title: 'T', questions: [{ id: 'q', text: 'Q?', answers: [{ id: 'a', text: 'Yes' }] }] };
+    let fails = 2;
+    graph.talks.read = async () => { if (fails > 0) { fails -= 1; throw new Error('storage did not answer'); } return talk; };
+    graph.answers.answerSet = async () => ({});
+    const recorded = jest.spyOn(graph.exchange, 'recordAnswer');
+    await note('talk-a', 'ann', 'ev-a');
+    await host.replayPendingAnswers();
+    // Recorded only with the Talk and the choices in hand: what the event then carries.
+    expect(recorded).toHaveBeenCalledWith('ann', 'ev-a', expect.any(Array));
+
+    const second = setup();
+    second.graph.talks.read = async () => { throw new Error('storage did not answer'); };
+    await second.host.emitAnswer('talk-c', 'cat', 'ev-c');
+    expect((await second.notes())['talk-c|cat']).toMatchObject({ eventId: 'ev-c' });
+    expect(await notes()).toHaveProperty('talk-a|ann');
   });
 
   it('answerDecided clears the note for that response only', async () => {

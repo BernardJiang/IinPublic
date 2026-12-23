@@ -1647,7 +1647,7 @@ export class IinPublicApp {
     // here — clearing the graph before SEA auth breaks gun.user().auth()).
     // Native (OPEN-91 P5): the app's node holds the device's one Gun and its core; the WebView runs
     // no Gun, and keeps its worker only until what an earlier version stored there is copied over.
-    const nativeNode = await resolveNativeNode().catch(() => null);
+    const nativeNode = await resolveNativeNode();
     if (nativeNode) {
       const marks = await nativeNode.core({ name: 'collection.snapshot', collection: 'appData' }).catch(() => ({})) as Record<string, unknown>;
       this.gunService.useNativeNode({ ...nativeNode, keepWorker: !marks[MIGRATION_MARKS.collections] || !marks[MIGRATION_MARKS.privates] });

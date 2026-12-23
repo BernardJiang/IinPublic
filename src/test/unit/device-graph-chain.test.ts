@@ -89,6 +89,22 @@ describe('device event chain (REQ-GRAPH-40)', () => {
     expect(await verify()).toEqual({ checked: 3, ok: true, fromSeq: 0 });
   });
 
+  // 2026-12-22 (FRD): an event written while a slow phone walked 1,321 of them read as a break.
+  it('is not confused by an event written while it checks', async () => {
+    const { graph, store, souls, pair, myEvents } = await setup();
+    await graph.talks.create(tennis());
+    await graph.talks.create(tennis('Chess'));
+    const deviceId = await graph.ids.deviceId();
+    const check = (during: () => Promise<unknown>) => verifyChain(store, souls, { verify: portableEcdsaVerify }, { pub: pair.pub, deviceId },
+      async () => { const events = await myEvents(); await during(); return events; });
+    const before = (await myEvents()).length;
+    expect(await check(() => graph.talks.create(tennis('Golf')))).toMatchObject({ ok: true, checked: before });
+    // A head put back to an older event is still a break.
+    const head = (await store.get(chainHeadSoul(souls)))!;
+    await store.put(chainHeadSoul(souls), { ...head, seq: Number(head.seq) - 1 });
+    expect(await check(async () => undefined)).toMatchObject({ ok: false, reason: 'head' });
+  });
+
   it('detects a tampered event', async () => {
     const { store, souls, graph, verify } = await setup();
     const talkId = await graph.talks.create(tennis());

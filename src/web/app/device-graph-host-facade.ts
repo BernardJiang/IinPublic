@@ -23,8 +23,8 @@ export interface DeviceGraphHostFacadePorts {
 /** Stable web-host access to the optional device core and its live read projections. */
 export class DeviceGraphHostFacade {
   private requester: CoreRequester | null = null;
-  private tabRefresh: Promise<void> | null = null;
-  private tabRefreshAgain = false;
+  private tabReading: Promise<void> | null = null;
+  private tabNext: Promise<void> | null = null;
   private statsGeneration = 0;
   private stopChanges: (() => void) | null = null;
 
@@ -147,29 +147,38 @@ export class DeviceGraphHostFacade {
     return stats;
   }
 
+  /**
+   * One read at a time. Calls made during a read share the next one, which starts after a rest as
+   * long as the last read took (5 s at most); each caller waits for the read after its call only, so
+   * start-up does not wait for a burst of arrivals to end.
+   */
   refreshTabSnapshot(): Promise<void> {
-    if (this.tabRefresh) {
-      this.tabRefreshAgain = true;
-      return this.tabRefresh;
-    }
+    if (this.tabNext) return this.tabNext;
+    if (!this.tabReading) return this.readTabSnapshot();
+    const next = this.tabReading.then(() => {
+      if (this.tabNext === next) this.tabNext = null;
+      return this.readTabSnapshot();
+    });
+    this.tabNext = next;
+    return next;
+  }
+
+  /** The read itself; `tabReading` also covers the rest after it. */
+  private readTabSnapshot(): Promise<void> {
     const requester = this.requester;
     if (!requester) return Promise.resolve();
-    const refresh = (async () => {
-      do {
-        this.tabRefreshAgain = false;
-        try {
-          this.ports.applyTabSnapshot(await requester({ name: 'graph.tabSnapshot' }));
-        } catch (error) {
-          this.ports.log?.('[graph] tab projection refresh failed', error);
-        }
-        if (this.tabRefreshAgain) {
-          await new Promise((resolve) => setTimeout(resolve, this.ports.repeatGapMs ?? 50));
-        }
-      } while (this.tabRefreshAgain);
-    })().finally(() => {
-      if (this.tabRefresh === refresh) this.tabRefresh = null;
-    });
-    this.tabRefresh = refresh;
-    return refresh;
+    const startedAt = Date.now();
+    const read = (async () => {
+      try {
+        this.ports.applyTabSnapshot(await requester({ name: 'graph.tabSnapshot' }));
+      } catch (error) {
+        this.ports.log?.('[graph] tab projection refresh failed', error);
+      }
+    })();
+    const reading = read.then(() => new Promise<void>((resolve) => {
+      setTimeout(resolve, Math.max(this.ports.repeatGapMs ?? 50, Math.min(5_000, Date.now() - startedAt)));
+    })).then(() => { if (this.tabReading === reading) this.tabReading = null; });
+    this.tabReading = reading;
+    return read;
   }
 }
