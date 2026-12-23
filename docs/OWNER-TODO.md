@@ -13,13 +13,9 @@ records; never share private keys, passwords or passphrases in chat.
 
 1.0.395 is live on iinpublic.com and in Google's review for Play Production (sent 2026-12-23); Play still serves 1.0.388 until it is approved. See the [current status](TODO.md#current-status-2026-12-23).
 
-- [ ] **Revoke the old Telegram bot token** in @BotFather, if not done already. It is in the public
-  Git history; the bots now read their token from the environment.
-- [ ] **Check the Android download** on iinpublic.com offers 1.0.395.
 - [ ] **Watch Google's review of 1.0.395.** It publishes by itself once approved. Versions before 1.0.386
   cannot verify TechSupport until they update. Keep the vault passphrase separate from the vault backup.
-- [ ] **Finish the app swaps:** Wickwatch and Tempo Sudoku through 2026-12-23, Nebevî through
-  2026-12-24 ([log](guides/PLAY_CLOSED_TEST_TESTERS.md)).
+- [ ] **Last app swap: Nebevî on 2026-12-24** ([log](guides/PLAY_CLOSED_TEST_TESTERS.md)). All others are finished.
 - [ ] **Install 1.0.395 from Play on the five phones**, once approved, with the tester account. Uninstall the test build first;
   do the C10 after the last swap on 2026-12-24.
 - [ ] **Post on Hacker News in January 2027** (owner, 2026-12-23), for example Tuesday 2027-01-05, 6-9 am Pacific,
@@ -110,8 +106,7 @@ records; never share private keys, passwords or passphrases in chat.
 show "Get this app from Play" when it is installed from a website. The owner chose to offer our own
 signed APK instead, so ignore the release script's closing hint about `release:website-apk`.
 
-- [ ] Check the public download. The 1.0.395 file is in the server's `public/downloads` and in `SHA256SUMS`
-  since 2026-12-23.
+- [x] 1.0.395 is offered on iinpublic.com (owner checked 2026-12-23).
   A website install and a Play install have different signers and cannot update each other.
 
 ## Decisions — deferred until you choose to revisit them

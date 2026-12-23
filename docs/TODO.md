@@ -55,8 +55,8 @@ before physical-device work. When work is completed, move its outcome and verifi
 
 Owner-only steps are detailed in the [owner checklist](OWNER-TODO.md#current-actions).
 
-1. **Security.** Revoke the old Telegram bot token (owner). The TechSupport key is
-   switched and live since 1.0.395 ([details](completed.md#techsupport-key-switch)).
+1. **Security: done.** The owner revoked the old Telegram bot token (confirmed 2026-12-23). The TechSupport
+   key is switched and live since 1.0.395 ([details](completed.md#techsupport-key-switch)).
 2. **Finish the 1.0.395 release.** Google's review, then an install from Play on the phones (owner).
    It fixes the storage bugs in 1.0.388 ([list](completed.md#large-profile-storage)).
 3. **Unattended Android services (D10).** Active engineering work: durable retries, alerts and
