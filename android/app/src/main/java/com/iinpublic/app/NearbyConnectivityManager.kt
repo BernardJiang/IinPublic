@@ -60,6 +60,14 @@ class NearbyConnectivityManager(
         private const val RESOLVE_TIMEOUT_MS = 10_000L
         private const val MAX_RESOLVE_TIMEOUTS = 2
         private const val RESOLVE_TIMEOUT_QUARANTINE_MS = 10 * 60_000L
+        /**
+         * The presence scan never pauses (owner, 2026-12-23), but Android turns a scan that runs too
+         * long (30 min; 10 min on newer versions) into one that finds nobody by itself. Start it over
+         * before that.
+         */
+        private const val BLE_SCAN_RENEW_MS = 8 * 60_000L
+        /** A phone nearby is heard several times a second; the same beacon is news this often. */
+        private const val BLE_REPEAT_MS = 10_000L
         val BLE_SERVICE_UUID: UUID = UUID.fromString("7db78a2e-30f4-4e86-9fb7-33a318ea7e81")
     }
 
@@ -432,6 +440,7 @@ class NearbyConnectivityManager(
      * Battery (measured on PH-1, 2026-10-04): LOW_LATENCY scan + advertise cost ~79 mAh per 20 min
      * (~7.7 %/h). Advertise BALANCED, scan BALANCED only while searching, and not at all once this
      * phone is in a group (`scan = false`) — it still advertises so newcomers find the group.
+     * Since 2026-12-23 the app asks for the scan all the time (owner: always look for people).
      */
     fun startBlePresence(payload: ByteArray, scan: Boolean = true) {
         if (!hasBluetoothPermission()) { listener.onStatus("android-ble-presence", "permission-denied"); return }
@@ -486,8 +495,7 @@ class NearbyConnectivityManager(
             val stoppedAt = SystemClock.elapsedRealtime()
             bleScanStartedAt?.let { bleScanActiveMs += stoppedAt - it }
             bleScanStartedAt = null
-            presenceScanCallback?.let { runCatching { adapter.bluetoothLeScanner?.stopScan(it) } }
-            presenceScanCallback = null
+            stopPresenceScan(adapter)
             return
         }
         if (presenceScanCallback != null) return
@@ -495,6 +503,11 @@ class NearbyConnectivityManager(
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val bytes = result.scanRecord?.getServiceData(parcelUuid) ?: return
                 bleResults += 1
+                val now = SystemClock.elapsedRealtime()
+                val beacon = bytes.joinToString("") { "%02x".format(it) }
+                if (now - (heardBeacons[beacon] ?: -BLE_REPEAT_MS) < BLE_REPEAT_MS) return
+                heardBeacons.values.removeAll { now - it >= BLE_REPEAT_MS }
+                heardBeacons[beacon] = now
                 listener.onBlePresence(bytes, result.rssi)
             }
             override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach { onScanResult(0, it) }
@@ -513,6 +526,24 @@ class NearbyConnectivityManager(
                 callback,
             )
         }
+        handler.postDelayed(renewPresenceScan, BLE_SCAN_RENEW_MS)
+    }
+
+    private val heardBeacons = mutableMapOf<String, Long>()
+    private val renewPresenceScan = Runnable {
+        val payload = presencePayload ?: return@Runnable
+        if (presenceScanCallback == null) return@Runnable
+        val adapter = context.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter ?: return@Runnable
+        bleScanStartedAt?.let { bleScanActiveMs += SystemClock.elapsedRealtime() - it }
+        bleScanStartedAt = null
+        stopPresenceScan(adapter)
+        startBlePresence(payload, true)
+    }
+
+    private fun stopPresenceScan(adapter: BluetoothAdapter?) {
+        handler.removeCallbacks(renewPresenceScan)
+        presenceScanCallback?.let { runCatching { adapter?.bluetoothLeScanner?.stopScan(it) } }
+        presenceScanCallback = null
     }
 
     fun stopBlePresence() {
@@ -525,7 +556,7 @@ class NearbyConnectivityManager(
         presenceAdvertiseCallback?.let { runCatching { adapter?.bluetoothLeAdvertiser?.stopAdvertising(it) } }; presenceAdvertiseCallback = null
         presenceSet?.stop(adapter)
         presencePayload = null
-        presenceScanCallback?.let { runCatching { adapter?.bluetoothLeScanner?.stopScan(it) } }; presenceScanCallback = null
+        stopPresenceScan(adapter)
     }
 
     fun stop() {

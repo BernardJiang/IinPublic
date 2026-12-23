@@ -22,10 +22,9 @@ import {
 } from '../../shared/nearby-offline';
 import {
   DiscoveryDutyMetrics,
-  DiscoveryPolicy,
+  decideDiscovery,
   discoveryProviderAvailability,
   NearbyCandidateRegistry,
-  type DiscoveryPolicyTiming,
   type DiscoveryPolicyDecision,
   type DiscoveryReadiness,
   type DiscoveryStage,
@@ -46,7 +45,6 @@ export type NearbyOfflineBridge = {
   /** Android active-network health and NET_CAPABILITY_NOT_METERED; never contains SSID. */
   networkPathState?(): string;
   openNearbySettings(kind: string): void;
-  /** `scan` false once in a group: keep advertising (newcomers find us), stop scanning (battery). */
   startBlePresence(payloadHex: string, scan: boolean): void;
   stopBlePresence(): void;
   /** Content-free native radio counters, when supported by the Android shell. */
@@ -70,8 +68,6 @@ export type NearbyStatus =
   | { kind: 'off'; lanPhones: number }
   | { kind: 'blocked'; gap: 'permission' | 'wifi' | 'location'; lanPhones: number }
   | { kind: 'searching'; lanPhones: number }
-  /** Offline and nobody found: beacon only, the next scan window is backed off. */
-  | { kind: 'quiet'; lanPhones: number; nextScanInSeconds: number }
   /** `online`: this phone reaches the hub and links with offline nearby phones to exchange Talks. */
   | { kind: 'wifi-direct'; online: boolean; hosting: boolean; phones: number | null; lanPhones: number };
 
@@ -123,8 +119,6 @@ export type NearbyOfflineServiceOptions = {
   tickMs?: number;
   /** While the hub is reachable and no offline link is in use, the check runs this often (default 30 s). */
   onlineTickMs?: number;
-  /** Debug/measurement override; production callers omit this and use the signed defaults. */
-  discoveryTiming?: DiscoveryPolicyTiming;
 };
 
 /** After a failed create/join, wait before planning again. */
@@ -151,16 +145,13 @@ const FALLBACK_OWNER_COOLDOWN_MS = 5 * 60_000;
 const OWNER_CONFLICT_UNRESOLVED_MS = 60_000;
 
 /**
- * OPEN-36 offline mode (see `src/shared/nearby-offline.ts`), driven by the staged
- * `DiscoveryPolicy` (`src/shared/nearby-discovery-policy.ts`):
- * - LAN NSD peers the page's Gun with other phones' nodes, but only while the active room has
- *   another member or the hub is unavailable — a lone online user stays silent.
- * - The BLE beacon advertises whenever Bluetooth is on (and, online, already permitted); scans are
- *   duty-cycled with a quiet-singleton backoff.
- * - Wi-Fi Direct is network-free: offline it runs in scan windows; online it stays idle until an
- *   OFFLINE same-room phone needs a link so the two can exchange Talks (bridging that phone on to
- *   the hub is deferred). A group
- *   forms only for a proof-verified (or roster-bound) same-room phone the LAN does not reach.
+ * OPEN-36 local search (see `src/shared/nearby-offline.ts`), driven by `decideDiscovery`
+ * (`src/shared/nearby-discovery-policy.ts`):
+ * - LAN NSD and the BLE beacon and scan are always on (Bluetooth online: once already permitted).
+ * - Wi-Fi Direct is network-free: always on offline; online it stays idle until an OFFLINE same-room
+ *   phone needs a link so the two can exchange Talks (bridging that phone on to the hub is
+ *   deferred). A group forms only for a proof-verified (or roster-bound) same-room phone the LAN
+ *   does not reach.
  * Every sighting goes through one `NearbyCandidateRegistry`, so a phone seen over LAN, BLE and
  * DNS-SD (and across id rotations) is one logical peer.
  */
@@ -169,7 +160,6 @@ export class NearbyOfflineService {
   private readonly events: EventTarget;
   private id = '';
   private readonly registry = new NearbyCandidateRegistry({ ttlMs: NEARBY_RECORD_TTL_MS * 2, lanTtlMs: NEARBY_LAN_TTL_MS });
-  private readonly policy: DiscoveryPolicy;
   private readonly dutyMetrics: DiscoveryDutyMetrics;
   private lastDecision: DiscoveryPolicyDecision | null = null;
   private lanRunning = false;
@@ -309,7 +299,6 @@ export class NearbyOfflineService {
     this.lanAllowed = opts.lanDiscovery !== false;
     this.now = opts.now ?? Date.now;
     this.events = opts.events ?? window;
-    this.policy = new DiscoveryPolicy(opts.discoveryTiming);
     this.dutyMetrics = new DiscoveryDutyMetrics(this.now());
   }
 
@@ -345,7 +334,6 @@ export class NearbyOfflineService {
     this.blePresence = settings.bluetooth;
     this.wifiDirectAllowed = settings.wifiDirect;
     if (settings.lan !== undefined) this.lanAllowed = settings.lan;
-    this.policy.reset();
     if (!settings.lan && settings.lan !== undefined) this.applyLan(false);
     if (!settings.bluetooth) this.applyBle(false, false);
     if (!settings.wifiDirect) {
@@ -360,9 +348,8 @@ export class NearbyOfflineService {
     void this.tick();
   }
 
-  /** Room change or an explicit retry: forget the quiet-singleton backoff. */
-  resetDiscoveryBackoff(): void {
-    this.policy.reset();
+  /** Somebody joined the room: look at the plan now, not at the next tick. */
+  checkNow(): void {
     this.singletonSince = null;
     void this.tick();
   }
@@ -386,9 +373,6 @@ export class NearbyOfflineService {
     if (readiness?.wifiEnabled === false) return { kind: 'blocked', gap: 'wifi', lanPhones };
     if (readiness?.locationEnabled === false) return { kind: 'blocked', gap: 'location', lanPhones };
     if (this.permissionDenied || readiness?.permission === false) return { kind: 'blocked', gap: 'permission', lanPhones };
-    if (this.lastDecision?.stage === 'offline-quiet') {
-      return { kind: 'quiet', lanPhones, nextScanInSeconds: Math.max(0, Math.round((this.lastDecision.nextReviewAt - this.now()) / 1000)) };
-    }
     if (this.wifiDirectActive || this.lastDecision?.stage === 'offline-searching' || this.lastDecision?.stage === 'offline-peers') {
       return { kind: 'searching', lanPhones };
     }
@@ -423,7 +407,6 @@ export class NearbyOfflineService {
       permissionDenied: this.permissionDenied,
       stage: this.lastDecision?.stage ?? null,
       lanNsd: this.lanRunning,
-      backoff: this.policy.getBackoffState(),
       discoveryDuty: this.dutyMetrics.snapshot(now),
       nativeMeasurements: (() => {
         try { return this.opts.bridge.measurementDiagnostics ? JSON.parse(this.opts.bridge.measurementDiagnostics()) : null; } catch { return null; }
@@ -497,7 +480,6 @@ export class NearbyOfflineService {
       const state = this.opts.native.getState();
       const inGroup = state.state === 'owner' || state.state === 'client';
       const ourGroup = inGroup && this.isRoomGroup(state.networkName);
-      const soleOwner = this.isSoleOwner(state);
       // A room group from another room, from before yesterday, or one Android kept from an earlier
       // app process with other credentials (the OS keeps a Wi-Fi Direct group after the app is
       // killed or its data cleared) is never ours: leave it, or it blocks hosting
@@ -527,8 +509,7 @@ export class NearbyOfflineService {
       const groupCandidates = this.registry.eligibleRecords(now)
         .filter((record) => record.id !== this.id && !lanIds.has(record.id) && record.joinByCredential
           && (offline || !record.online)).length;
-      const decision = this.policy.decide({
-        now,
+      const decision = decideDiscovery({
         lan: this.lanAllowed,
         wifiDirect: wifiDirectUsable,
         bluetooth: bleUsable,
@@ -537,7 +518,6 @@ export class NearbyOfflineService {
         radioPeers: this.registry.freshCount(now),
         groupCandidates,
         inGroup: ourGroup,
-        ownsEmptyGroup: soleOwner,
       });
       if (decision.stage !== this.lastDecision?.stage || decision.lanNsd !== this.lastDecision.lanNsd
         || decision.bleScan !== this.lastDecision.bleScan || decision.wifiDirectDiscovery !== this.lastDecision.wifiDirectDiscovery) {
@@ -547,7 +527,7 @@ export class NearbyOfflineService {
       this.dutyMetrics.record({
         lanNsd: decision.lanNsd,
         bleAdvertise: decision.bleAdvertise && !this.permissionDenied,
-        bleScan: decision.bleScan && !(inGroup && offline && !soleOwner),
+        bleScan: decision.bleScan,
         wifiDirectDiscovery: decision.wifiDirectDiscovery,
       }, now);
       this.applyLan(decision.lanNsd);
@@ -565,10 +545,10 @@ export class NearbyOfflineService {
       }
       if (decision.wifiDirectDiscovery && !this.wifiDirectActive) await this.startWifiDirect();
       else if (!decision.wifiDirectDiscovery && this.wifiDirectActive && !inGroup) {
-        this.stopWifiDirect(offline ? 'quiet-backoff' : 'hub-reachable');
+        this.stopWifiDirect('hub-reachable');
       }
       if (this.disposed) return;
-      this.applyBle(decision.bleAdvertise && !this.permissionDenied, decision.bleScan && !(inGroup && offline && !soleOwner));
+      this.applyBle(decision.bleAdvertise && !this.permissionDenied, decision.bleScan);
       if (!this.wifiDirectActive) return;
       this.advertise();
       if (inGroup) {
@@ -752,12 +732,6 @@ export class NearbyOfflineService {
     }
   }
 
-  /** Owns the room's group and nobody has joined it yet. */
-  private isSoleOwner(state: WifiDirectNativeState): boolean {
-    return state.state === 'owner' && (state.clientCount ?? 0) === 0
-      && this.isRoomGroup(state.networkName);
-  }
-
   /**
    * Another phone hosts the same room group and outranks this one (`planOwnerConflict`): leave, and
    * the next idle tick joins it with the shared credentials. Members of the group we leave fall
@@ -854,9 +828,7 @@ export class NearbyOfflineService {
     const inGroup = state.state === 'owner' || state.state === 'client';
     const txt = JSON.stringify(encodeNearbyTxt({ ...self, port: this.opts.port, roomToken: scope.roomToken, group, groupAge: this.groupAge(state.networkName) ?? 0, online: this.isOnlineStage() }));
     const advertisementState = txt + (inGroup ? '|in-group' : '');
-    // Keep the same scan policy as tick(): an online group member watches for offline peers.
-    // Unconditionally stopping here makes every tick start the scanner and immediately stop it.
-    if (this.bleState) this.applyBle(true, (this.lastDecision?.bleScan ?? true) && (!inGroup || this.isOnlineStage() || this.isSoleOwner(state)));
+    if (this.bleState) this.applyBle(true, this.lastDecision?.bleScan ?? true);
     if (advertisementState === this.lastAdvertised) return;
     this.lastAdvertised = advertisementState;
     this.opts.bridge.advertiseWifiDirectService(txt);

@@ -200,6 +200,8 @@ export class NearbyV3Service {
   private list: NearbyList | null = null;
   private ownCard: NearbyCard | null = null;
   private searchedKey = '';
+  /** When I last started a swap with each person on my list, by pub. */
+  private readonly contactedAt = new Map<string, number>();
   private lastGossipAt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running = false;
@@ -781,6 +783,19 @@ export class NearbyV3Service {
     })().catch(() => undefined);
   }
 
+  /**
+   * Somebody new before anybody again (owner, 2026-12-23: the saving comes from not contacting the
+   * same person repeatedly): whoever I asked longest ago, those never asked first; random among equals.
+   */
+  private leastRecentPartner(list: NearbyList, random: () => number): NearbyCard {
+    const cards = list.entries().map((entry) => entry.card);
+    const listed = new Set(cards.map((card) => card.pub));
+    for (const pub of this.contactedAt.keys()) if (!listed.has(pub)) this.contactedAt.delete(pub);
+    const oldest = Math.min(...cards.map((card) => this.contactedAt.get(card.pub) ?? 0));
+    const waiting = cards.filter((card) => (this.contactedAt.get(card.pub) ?? 0) === oldest);
+    return waiting[Math.floor(random() * waiting.length)]!;
+  }
+
   private async gossipOnce(chosen?: NearbyCard, retry = false): Promise<void> {
     const list = this.list;
     const own = this.ownCard;
@@ -789,7 +804,8 @@ export class NearbyV3Service {
     if (this.deps.link.ready?.() === false) return;
     const config = this.deps.config();
     const random = this.deps.random ?? Math.random;
-    const partner = chosen ?? list.entries()[Math.floor(random() * list.size)]!.card;
+    const partner = chosen ?? this.leastRecentPartner(list, random);
+    this.contactedAt.set(partner.pub, this.now());
     let answer: unknown;
     try {
       answer = await this.deps.link.request(partner, {
@@ -881,9 +897,11 @@ export class NearbyV3Service {
 
   /**
    * Pass news on (§3.7 "Spreading news"): outward only (to people farther from the card's point than
-   * I am, nearest it first), skipping its owner and the person I heard it from; stop after two
+   * I am, those nearest me first), skipping its owner and the person I heard it from; stop after two
    * "known", two "new", or four tries. Outward, because the people nearer than me heard it first:
-   * the three a newcomer announces to are each other's nearest.
+   * the three a newcomer announces to are each other's nearest. Nearest me, not nearest the card:
+   * that order crossed to the card's far side, met two who knew, and left out my own neighbor at
+   * the edge until a chance swap.
    * Someone the card would not rank among their `C` nearest (counted among the cards I hold) is
    * skipped: the rumour stops at the edge of the people it matters to.
    */
@@ -904,7 +922,7 @@ export class NearbyV3Service {
         .filter((other) => placeScoped || people.length < config.capacity
           || people.filter((third) => third.pub !== other.pub
             && metersBetween(third.point, other.point) < metersBetween(card.point, other.point)).length < config.capacity)
-        .sort((a, b) => distance(a) - distance(b));
+        .sort((a, b) => (placeScoped ? 0 : metersBetween(own.point, a.point) - metersBetween(own.point, b.point)));
       let fresh = 0;
       let known = 0;
       let tries = 0;

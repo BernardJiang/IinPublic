@@ -358,10 +358,10 @@ describe('NearbyOfflineService BLE presence', () => {
         await t.tick();
       }
       expect(t.calls.filter((call) => call.startsWith('ble:'))).toEqual([]);
-      // Losing the hub changes the policy: an offline group member stops scanning.
+      // Without the hub the group member goes on looking for the next person too.
       t.setHub(false);
       await t.tick();
-      expect(t.calls.filter((call) => call.startsWith('ble:')).at(-1)).toContain(':no-scan');
+      expect(t.calls.some((call) => call.endsWith(':no-scan'))).toBe(false);
     } finally {
       t.service.dispose();
     }
@@ -377,10 +377,10 @@ describe('NearbyOfflineService BLE presence', () => {
     // Owner of a group nobody joined yet: advertising as host and still scanning, so it can hear
     // another owner (field 2026-11-09: two owners with scans off never met).
     expect(t.calls.at(-1)).toBe(`ble:${scopedBle({ id, canHost: true, joinByCredential: true, hostScore: 1, hosting: true })}`);
-    // Once someone joined: no more scanning (battery).
+    // Someone joined: still looking for the next one.
     t.native.set({ state: 'owner', localIp: '192.168.49.1', clientCount: 1, ...TEST_GROUP_CREDENTIALS });
     await flush();
-    expect(t.calls.at(-1)).toBe(`ble:${scopedBle({ id, canHost: true, joinByCredential: true, hostScore: 1, hosting: true })}:no-scan`);
+    expect(t.calls.at(-1)).toBe(`ble:${scopedBle({ id, canHost: true, joinByCredential: true, hostScore: 1, hosting: true })}`);
     t.service.dispose();
     expect(t.calls).toContain('ble-stop');
   });
@@ -825,21 +825,18 @@ describe('NearbyOfflineService staged discovery', () => {
     t.service.dispose();
   });
 
-  it('a lone offline phone backs off, then performs a bounded host probe in a later window', async () => {
+  it('a lone offline phone never stops looking, and hosts for a bounded time so others can find it', async () => {
     const t = setup({ roomPeers: { count: 0, pubs: [] } });
     await t.service.start();
     expect(t.calls).toContain('wd-start');
+    t.advance(30_000);
+    await t.tick();
     expect(t.service.getStatus().kind).toBe('searching');
-    t.advance(30_000);
-    await t.tick();
-    expect(t.calls).toContain('wd-stop');
-    expect(t.service.getStatus()).toMatchObject({ kind: 'quiet', nextScanInSeconds: 30 });
     expect(t.native.created).toHaveLength(0);
-    // The beacon keeps advertising (no scan) so an arriving phone still finds this one.
-    expect(t.calls.at(-1)).toMatch(/^ble:03.*:no-scan$/);
     t.advance(30_000);
     await t.tick();
-    expect(t.calls.filter((call) => call === 'wd-start')).toHaveLength(2);
+    expect(t.calls).not.toContain('wd-stop');
+    expect(t.calls.some((call) => call.endsWith(':no-scan'))).toBe(false);
     expect(t.native.created).toEqual([TEST_GROUP_CREDENTIALS]);
     t.native.set({ state: 'owner', localIp: '192.168.49.1', clientCount: 0, ...TEST_GROUP_CREDENTIALS });
     await flush();

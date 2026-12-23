@@ -107,58 +107,6 @@ export function hubDiscoveryPathAllowed(path: DiscoveryNetworkPath | null, cellu
 
 // ── Staged policy ─────────────────────────────────────────────────────────────────────────────
 
-/** One radio scan window. */
-export const DISCOVERY_SCAN_WINDOW_MS = 30_000;
-/** Quiet-singleton backoff after an empty window: base doubles per empty window up to the cap. */
-export const DISCOVERY_OFFLINE_BACKOFF_BASE_MS = 30_000;
-export const DISCOVERY_OFFLINE_BACKOFF_MAX_MS = 10 * 60_000;
-/** Without a BLE beacon, DNS-SD windows are the only way two quiet phones meet: keep them close. */
-export const DISCOVERY_OFFLINE_BACKOFF_MAX_NO_BLE_MS = 2 * 60_000;
-export const DISCOVERY_ONLINE_BACKOFF_BASE_MS = 60_000;
-/** As offline (owner, 2026-12-23): the app always looks for people nearby, internet or not. */
-export const DISCOVERY_ONLINE_BACKOFF_MAX_MS = DISCOVERY_OFFLINE_BACKOFF_MAX_MS;
-
-export type DiscoveryPolicyTiming = {
-  scanWindowMs: number;
-  offlineBackoffBaseMs: number;
-  offlineBackoffMaxMs: number;
-  offlineBackoffMaxNoBleMs: number;
-  onlineBackoffBaseMs: number;
-  onlineBackoffMaxMs: number;
-};
-
-export const DEFAULT_DISCOVERY_POLICY_TIMING: DiscoveryPolicyTiming = {
-  scanWindowMs: DISCOVERY_SCAN_WINDOW_MS,
-  offlineBackoffBaseMs: DISCOVERY_OFFLINE_BACKOFF_BASE_MS,
-  offlineBackoffMaxMs: DISCOVERY_OFFLINE_BACKOFF_MAX_MS,
-  offlineBackoffMaxNoBleMs: DISCOVERY_OFFLINE_BACKOFF_MAX_NO_BLE_MS,
-  onlineBackoffBaseMs: DISCOVERY_ONLINE_BACKOFF_BASE_MS,
-  onlineBackoffMaxMs: DISCOVERY_ONLINE_BACKOFF_MAX_MS,
-};
-
-/** Debug-only query override parser used by the Android physical measurement harness. */
-export function discoveryPolicyTimingFromSearch(search: string): DiscoveryPolicyTiming | undefined {
-  const params = new URLSearchParams(search);
-  const keys: Record<keyof DiscoveryPolicyTiming, string> = {
-    scanWindowMs: 'e2e_discovery_scan_ms',
-    offlineBackoffBaseMs: 'e2e_discovery_offline_base_ms',
-    offlineBackoffMaxMs: 'e2e_discovery_offline_max_ms',
-    offlineBackoffMaxNoBleMs: 'e2e_discovery_offline_no_ble_max_ms',
-    onlineBackoffBaseMs: 'e2e_discovery_online_base_ms',
-    onlineBackoffMaxMs: 'e2e_discovery_online_max_ms',
-  };
-  if (!Object.values(keys).some((key) => params.has(key))) return undefined;
-  const timing = { ...DEFAULT_DISCOVERY_POLICY_TIMING };
-  for (const [property, key] of Object.entries(keys) as Array<[keyof DiscoveryPolicyTiming, string]>) {
-    const parsed = Number(params.get(key));
-    if (Number.isFinite(parsed) && parsed >= 1_000 && parsed <= 30 * 60_000) timing[property] = Math.round(parsed);
-  }
-  timing.offlineBackoffMaxMs = Math.max(timing.offlineBackoffBaseMs, timing.offlineBackoffMaxMs);
-  timing.offlineBackoffMaxNoBleMs = Math.max(timing.offlineBackoffBaseMs, timing.offlineBackoffMaxNoBleMs);
-  timing.onlineBackoffMaxMs = Math.max(timing.onlineBackoffBaseMs, timing.onlineBackoffMaxMs);
-  return timing;
-}
-
 export type DiscoveryProviderActivity = {
   lanNsd: boolean;
   bleAdvertise: boolean;
@@ -238,19 +186,16 @@ export class DiscoveryDutyMetrics {
 }
 
 export type DiscoveryStage =
-  /** Hub available, nobody else in the room: LAN NSD, BLE beacon + bounded scans. */
+  /** Hub available, nobody else in the room: nobody found nearby. */
   | 'online-singleton'
-  /** Hub available, room has peers: LAN NSD for the free IP fast path, BLE bounded. */
+  /** Hub available, room has peers: somebody is in the room or nearby. */
   | 'online-peers'
-  /** No hub: a scan window is open. */
+  /** No hub, nobody found yet. */
   | 'offline-searching'
-  /** No hub, nobody found: beacon only until the next (backed-off) window. */
-  | 'offline-quiet'
-  /** No hub, a same-room phone is nearby or a group exists: scan continuously, form groups. */
+  /** No hub, a same-room phone is nearby or a group exists: form groups. */
   | 'offline-peers';
 
 export type DiscoveryPolicyInput = {
-  now: number;
   /** Availability after the switch, capability, permission and radio checks. */
   lan: boolean;
   wifiDirect: boolean;
@@ -268,11 +213,6 @@ export type DiscoveryPolicyInput = {
   groupCandidates: number;
   /** Currently in the room's offline Wi-Fi Direct group. */
   inGroup: boolean;
-  /**
-   * This phone owns the room group and nobody has joined yet. It keeps scanning so it can hear
-   * another owner and settle on one (`planOwnerConflict`); a group with members stops (battery).
-   */
-  ownsEmptyGroup?: boolean;
 };
 
 export type DiscoveryPolicyDecision = {
@@ -280,96 +220,34 @@ export type DiscoveryPolicyDecision = {
   lanNsd: boolean;
   /** Advertise the BLE beacon (cheap, continuous while the provider is on). */
   bleAdvertise: boolean;
-  /** Actively scan BLE (duty-cycled while singleton). */
+  /** Scan BLE. */
   bleScan: boolean;
   /** Wi-Fi Direct DNS-SD advertise + discovery. */
   wifiDirectDiscovery: boolean;
   /** May create or join the room's Wi-Fi Direct group (an eligible peer that needs it is required). */
   groupFormation: boolean;
-  /** When the policy wants to be re-evaluated even if nothing else changes. */
-  nextReviewAt: number;
 };
 
-/** Mutable planner state: duty-cycle window and quiet-singleton backoff. */
-export class DiscoveryPolicy {
-  private trigger = '';
-  private emptyWindows = 0;
-  private windowEndsAt: number | null = null;
-  private nextWindowAt = 0;
-
-  constructor(private readonly timing: DiscoveryPolicyTiming = DEFAULT_DISCOVERY_POLICY_TIMING) {}
-
-  /** Forget backoff (room change, explicit retry, Settings change). */
-  reset(): void {
-    this.trigger = '';
-    this.emptyWindows = 0;
-    this.windowEndsAt = null;
-    this.nextWindowAt = 0;
-  }
-
-  getBackoffState(): { emptyWindows: number; windowEndsAt: number | null; nextWindowAt: number } {
-    return { emptyWindows: this.emptyWindows, windowEndsAt: this.windowEndsAt, nextWindowAt: this.nextWindowAt };
-  }
-
-  decide(input: DiscoveryPolicyInput): DiscoveryPolicyDecision {
-    const { now } = input;
-    const roomHasPeers = input.roomPeerCount === null || input.roomPeerCount > 0;
-    const nearbyPeers = input.radioPeers > 0 || input.inGroup;
-    // Any change in what the phone knows restarts the backoff with an immediate window.
-    const trigger = `${input.hubForDiscovery}|${roomHasPeers}|${nearbyPeers}|${input.bluetooth}|${input.wifiDirect}`;
-    if (trigger !== this.trigger) {
-      this.trigger = trigger;
-      this.emptyWindows = 0;
-      this.windowEndsAt = null;
-      this.nextWindowAt = now;
-    }
-    let scanning: boolean;
-    if (nearbyPeers) {
-      // Somebody is here: keep looking; the window/backoff resumes once they are gone.
-      scanning = true;
-      this.windowEndsAt = null;
-      this.nextWindowAt = now;
-    } else {
-      if (this.windowEndsAt !== null && now >= this.windowEndsAt) {
-        this.emptyWindows += 1;
-        this.windowEndsAt = null;
-        this.nextWindowAt = now + this.backoffMs(input);
-      }
-      if (this.windowEndsAt === null && now >= this.nextWindowAt) this.windowEndsAt = now + this.timing.scanWindowMs;
-      scanning = this.windowEndsAt !== null;
-    }
-    const offline = !input.hubForDiscovery;
-    const stage: DiscoveryStage = offline
-      ? (nearbyPeers ? 'offline-peers' : scanning ? 'offline-searching' : 'offline-quiet')
-      : (roomHasPeers || nearbyPeers ? 'online-peers' : 'online-singleton');
-    const nextReviewAt = nearbyPeers
-      ? now + this.timing.scanWindowMs
-      : (this.windowEndsAt ?? this.nextWindowAt);
-    return {
-      stage,
-      // The free IP path, always looked at: the hub may not know the person on this Wi-Fi
-      // (owner, 2026-12-23: seek anyone, over whichever connection there is).
-      lanNsd: input.lan,
-      bleAdvertise: input.bluetooth,
-      // An offline group member stops scanning (battery) unless it owns a group nobody joined yet;
-      // an online bridge keeps bounded scans so it notices when the offline phones it serves are gone.
-      bleScan: input.bluetooth && scanning && !(input.inGroup && offline && !input.ownsEmptyGroup),
-      // Offline: Wi-Fi Direct DNS-SD runs in scan windows. Online it stays idle (it takes the radio
-      // off the Wi-Fi channel) until an offline same-room phone needs it.
-      wifiDirectDiscovery: input.wifiDirect && (input.inGroup || input.groupCandidates > 0 || (offline && scanning)),
-      groupFormation: input.wifiDirect && input.groupCandidates > 0,
-      nextReviewAt,
-    };
-  }
-
-  private backoffMs(input: DiscoveryPolicyInput): number {
-    const offline = !input.hubForDiscovery;
-    const base = offline ? this.timing.offlineBackoffBaseMs : this.timing.onlineBackoffBaseMs;
-    const max = offline
-      ? (input.bluetooth ? this.timing.offlineBackoffMaxMs : this.timing.offlineBackoffMaxNoBleMs)
-      : this.timing.onlineBackoffMaxMs;
-    return Math.min(max, base * 2 ** Math.min(this.emptyWindows - 1, 16));
-  }
+/**
+ * Every radio the phone may use is always on (product owner, 2026-12-23: the app always seeks new
+ * people, internet or local; the saving comes from not contacting the same person again, never from
+ * looking less). Wi-Fi Direct is the one exception: its scan takes the radio off the Wi-Fi channel,
+ * so while the hub carries us it waits for Bluetooth to hear a phone that needs it.
+ */
+export function decideDiscovery(input: DiscoveryPolicyInput): DiscoveryPolicyDecision {
+  const roomHasPeers = input.roomPeerCount === null || input.roomPeerCount > 0;
+  const nearbyPeers = input.radioPeers > 0 || input.inGroup;
+  const offline = !input.hubForDiscovery;
+  return {
+    stage: offline
+      ? (nearbyPeers ? 'offline-peers' : 'offline-searching')
+      : (roomHasPeers || nearbyPeers ? 'online-peers' : 'online-singleton'),
+    lanNsd: input.lan,
+    bleAdvertise: input.bluetooth,
+    bleScan: input.bluetooth,
+    wifiDirectDiscovery: input.wifiDirect && (offline || input.inGroup || input.groupCandidates > 0),
+    groupFormation: input.wifiDirect && input.groupCandidates > 0,
+  };
 }
 
 // ── Provider-neutral candidate registry ───────────────────────────────────────────────────────

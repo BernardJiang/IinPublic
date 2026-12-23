@@ -118,8 +118,7 @@ Enabling discovery does not mean eagerly forming every possible connection. All 
 are deduplicated to the same verified peer identity and active-audience capability. The route selector
 chooses LAN, direct Internet, Wi-Fi Direct, or relay without changing eligibility. Wi-Fi Direct must
 never form an empty group and should form a group only when an eligible peer needs that route.
-Scanning and advertising use bounded duty cycles/backoff, including a quiet singleton state, while
-remaining discoverable often enough for a newcomer.
+Scanning and advertising never pause (product owner, 2026-12-23).
 
 **Implemented policy (2026-10-10, `src/shared/nearby-discovery-policy.ts`).**
 - **Network-free principle (product owner, 2026-10-11).** Every provider works with whatever
@@ -130,18 +129,22 @@ remaining discoverable often enough for a newcomer.
   whichever connection there is; being online or offline must not matter to the person. With few users
   the internet connects them; once many people are nearby, local comes first.
   - The hub counts as reachable when it answers, whatever Android says about the network.
-  - Not built yet: (a) LAN, BLE and Wi-Fi Direct search runs in the app's window and stops when it
-    closes; it belongs in the node, which already keeps the internet search. (b) The switch to local
-    first when many people are nearby.
+  - Wi-Fi and Bluetooth search is always on. The saving comes from not contacting the same person
+    again, never from looking less: a gossip swap goes to whoever was asked longest ago, those never
+    asked first.
+  - Not built yet: LAN, BLE and Wi-Fi Direct search runs in the app's window and stops when it
+    closes; it belongs in the node, which already keeps the internet search.
 - **LAN NSD** runs whenever the LAN switch and Wi-Fi are on.
-- **BLE** keeps a beacon advertising and scans in 30 s windows. After each empty window the
-  quiet-singleton backoff doubles: offline 30 s → 10 min, online 60 s → 10 min.
+- **BLE** keeps a beacon advertising and scans all the time, alone, in a group, online and offline.
+  The Android side starts the scan over every 8 minutes, because Android silently turns a longer one
+  into a scan that finds nobody.
   - Online, the beacon needs an already-granted permission.
   - Online beacons (and DNS-SD TXT) set an "online" flag (BLE bit 4, TXT `o`).
 - **Wi-Fi Direct** does not depend on the hub.
-  - Offline, discovery runs in scan windows and a group forms for any eligible peer the LAN does
+  - Offline, discovery runs all the time and a group forms for any eligible peer the LAN does
     not reach, including an online one.
-  - Online, it stays idle until an eligible OFFLINE peer is seen. The online phone then
+  - Online, it stays idle until an eligible OFFLINE peer is seen (its scan takes the radio off the
+    Wi-Fi channel that carries the internet). The online phone then
     links with it so the two can exchange Talks, leaving one minute after no offline phone remains.
     Relaying the offline phone onward to the hub (bridging) is deferred (product owner,
     2026-10-11).
@@ -183,8 +186,8 @@ access.
 
 For one user alone, location produces no match. The client still publishes one expiring presence so
 the next user can find it. A phone also advertises that presence through enabled local providers on
-a bounded, quiet-singleton schedule. It creates no connection and no empty Wi-Fi Direct group. A
-completely offline first phone must continue bounded local advertising; otherwise an offline second
+all the time. It creates no connection and no lasting empty Wi-Fi Direct group. A
+completely offline first phone must continue local advertising; otherwise an offline second
 phone cannot find it.
 
 If the second person is the only other online user, each user's `A` is one, so both personal Nearby
@@ -921,7 +924,8 @@ plain reissue.
 - The newcomer (or someone who moved, or whose card changed) swaps with the three nearest people,
   as before. That swap is how they hear of the newcomer.
 - A phone that learns news forwards it once, as a one-way **rumour** message (`nearby-gossip-rumour`:
-  the card and a hop count), to people on its list nearest the card's point, nearest first,
+  the card and a hop count), to people on its list farther from the card's point than itself, those
+  nearest itself first (nearest the card first left out the person at the edge of a group, 2026-12-23),
   skipping the card's owner, the person it heard it from, and anyone it already knows has it.
 - Each receiver answers **new** or **known**. The forwarder stops at the first **known** (the
   news has reached people who know it already) or after two **new** answers, and makes at most three
@@ -936,8 +940,8 @@ plain reissue.
 Each person who needs the card hears it about once or twice, within about log₂(n) hops, and the
 spreading ends at the first duplicates.
 
-**3. Repair swaps.** Online, each phone still swaps with one random person from its list every
-10 minutes, never sooner for news. A repair swap catches anything the rumour missed (a lost
+**3. Repair swaps.** Online, each phone still swaps with one person from its list every
+10 minutes, the one it asked longest ago, never sooner for news. A repair swap catches anything the rumour missed (a lost
 message, a phone that was asleep). Offline, the period rules above stay.
 
 **4. Links.** A rumour or swap goes over a link that is already open when there is one; a new

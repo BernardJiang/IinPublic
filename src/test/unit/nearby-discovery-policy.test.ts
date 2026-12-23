@@ -1,13 +1,6 @@
 import {
-  DISCOVERY_OFFLINE_BACKOFF_BASE_MS,
-  DISCOVERY_OFFLINE_BACKOFF_MAX_MS,
-  DISCOVERY_OFFLINE_BACKOFF_MAX_NO_BLE_MS,
-  DISCOVERY_ONLINE_BACKOFF_BASE_MS,
-  DISCOVERY_ONLINE_BACKOFF_MAX_MS,
-  DISCOVERY_SCAN_WINDOW_MS,
   DiscoveryDutyMetrics,
-  DiscoveryPolicy,
-  discoveryPolicyTimingFromSearch,
+  decideDiscovery,
   discoveryProviderAvailability,
   hubDiscoveryPathAllowed,
   NEARBY_REGISTRY_MAX_PEERS,
@@ -18,7 +11,6 @@ import { NEARBY_ID_EPOCH_MS, planOfflineGroup, rotatingNearbyId, type NearbyReco
 
 const T0 = 10 * NEARBY_ID_EPOCH_MS;
 const input = (overrides: Partial<DiscoveryPolicyInput> = {}): DiscoveryPolicyInput => ({
-  now: T0,
   lan: true,
   wifiDirect: true,
   bluetooth: true,
@@ -75,30 +67,18 @@ describe('discovery provider availability', () => {
   });
 });
 
-describe('staged discovery policy', () => {
-  it('parses bounded debug timing overrides and preserves unspecified defaults', () => {
-    expect(discoveryPolicyTimingFromSearch('?unrelated=1')).toBeUndefined();
-    expect(discoveryPolicyTimingFromSearch('?e2e_discovery_scan_ms=5000&e2e_discovery_offline_max_ms=10000')).toMatchObject({
-      scanWindowMs: 5_000,
-      offlineBackoffBaseMs: DISCOVERY_OFFLINE_BACKOFF_BASE_MS,
-      offlineBackoffMaxMs: DISCOVERY_OFFLINE_BACKOFF_BASE_MS,
-      onlineBackoffMaxMs: 10 * 60_000,
-    });
+describe('discovery policy: always looking (owner, 2026-12-23)', () => {
+  it('Wi-Fi and Bluetooth search is on in every situation: alone or not, internet or not, in a group or not', () => {
+    for (const hubForDiscovery of [true, false]) for (const roomPeerCount of [0, 5]) for (const inGroup of [true, false]) {
+      expect(decideDiscovery(input({ hubForDiscovery, roomPeerCount, inGroup })))
+        .toMatchObject({ lanNsd: true, bleAdvertise: true, bleScan: true });
+    }
   });
 
-  it('supports bounded measurement timing without changing production defaults', () => {
-    const policy = new DiscoveryPolicy({
-      scanWindowMs: 1_000,
-      offlineBackoffBaseMs: 2_000,
-      offlineBackoffMaxMs: 4_000,
-      offlineBackoffMaxNoBleMs: 3_000,
-      onlineBackoffBaseMs: 5_000,
-      onlineBackoffMaxMs: 6_000,
-    });
-    expect(policy.decide(input({ now: T0, hubForDiscovery: false })).bleScan).toBe(true);
-    const quiet = policy.decide(input({ now: T0 + 1_000, hubForDiscovery: false }));
-    expect(quiet).toMatchObject({ bleScan: false, nextReviewAt: T0 + 3_000 });
-    expect(policy.decide(input({ now: T0 + 3_000, hubForDiscovery: false })).bleScan).toBe(true);
+  it('Wi-Fi Direct looks all the time without the hub; with it, only once somebody nearby needs it', () => {
+    expect(decideDiscovery(input({ hubForDiscovery: false }))).toMatchObject({ stage: 'offline-searching', wifiDirectDiscovery: true, groupFormation: false });
+    expect(decideDiscovery(input({ hubForDiscovery: false, radioPeers: 1, groupCandidates: 1 }))).toMatchObject({ stage: 'offline-peers', groupFormation: true });
+    expect(decideDiscovery(input())).toMatchObject({ stage: 'online-singleton', wifiDirectDiscovery: false });
   });
 
   it('measures per-provider commanded duty without payload or identity data', () => {
@@ -113,133 +93,31 @@ describe('staged discovery policy', () => {
     expect(snapshot.providers.wifiDirectDiscovery).toMatchObject({ active: true, activeMs: 60_000, starts: 1 });
   });
 
-  it('lone online user: LAN NSD and beacon on, bounded BLE scans, no Wi-Fi Direct', () => {
-    const policy = new DiscoveryPolicy();
-    const first = policy.decide(input());
-    expect(first).toMatchObject({ stage: 'online-singleton', lanNsd: true, bleAdvertise: true, bleScan: true, wifiDirectDiscovery: false, groupFormation: false });
-    const closed = policy.decide(input({ now: T0 + DISCOVERY_SCAN_WINDOW_MS }));
-    expect(closed.bleScan).toBe(false);
-    expect(closed.bleAdvertise).toBe(true);
-    expect(closed.nextReviewAt).toBe(T0 + DISCOVERY_SCAN_WINDOW_MS + DISCOVERY_ONLINE_BACKOFF_BASE_MS);
-  });
-
-  it('lone online user doubles quiet periods only up to the production cap, the same as offline', () => {
-    const policy = new DiscoveryPolicy();
-    let now = T0;
-    const gaps: number[] = [];
-    for (let i = 0; i < 14; i += 1) {
-      expect(policy.decide(input({ now })).bleScan).toBe(true);
-      now += DISCOVERY_SCAN_WINDOW_MS;
-      const quiet = policy.decide(input({ now }));
-      gaps.push(quiet.nextReviewAt - now);
-      now = quiet.nextReviewAt;
-    }
-    expect(gaps[0]).toBe(DISCOVERY_ONLINE_BACKOFF_BASE_MS);
-    expect(Math.max(...gaps)).toBe(DISCOVERY_ONLINE_BACKOFF_MAX_MS);
-  });
-
   it('second same-room member online: LAN NSD stays on, no Wi-Fi Direct while nobody needs it', () => {
-    const policy = new DiscoveryPolicy();
-    expect(policy.decide(input({ roomPeerCount: 1 }))).toMatchObject({ stage: 'online-peers', lanNsd: true, wifiDirectDiscovery: false, groupFormation: false });
+    expect(decideDiscovery(input({ roomPeerCount: 1 }))).toMatchObject({ stage: 'online-peers', lanNsd: true, wifiDirectDiscovery: false, groupFormation: false });
     // An online phone near another online phone: no candidate (the hub is their route).
-    expect(policy.decide(input({ roomPeerCount: 1, radioPeers: 1, groupCandidates: 0 }))).toMatchObject({ wifiDirectDiscovery: false, groupFormation: false });
+    expect(decideDiscovery(input({ roomPeerCount: 1, radioPeers: 1, groupCandidates: 0 }))).toMatchObject({ wifiDirectDiscovery: false, groupFormation: false });
   });
 
   it('network-free: an online phone links with an offline same-room phone to exchange Talks', () => {
-    const decision = new DiscoveryPolicy().decide(input({ radioPeers: 1, groupCandidates: 1 }));
+    const decision = decideDiscovery(input({ radioPeers: 1, groupCandidates: 1 }));
     expect(decision).toMatchObject({ stage: 'online-peers', wifiDirectDiscovery: true, groupFormation: true, lanNsd: true });
-    // In the group an online phone keeps scanning so it notices when the offline phone leaves.
-    expect(new DiscoveryPolicy().decide(input({ inGroup: true })).bleScan).toBe(true);
   });
 
   it('unknown roster keeps LAN on (older callers)', () => {
-    expect(new DiscoveryPolicy().decide(input({ roomPeerCount: null })).lanNsd).toBe(true);
-  });
-
-  it('lone offline user: searches one window, then goes quiet with doubling backoff up to the cap', () => {
-    const policy = new DiscoveryPolicy();
-    let now = T0;
-    const offline = (at: number) => policy.decide(input({ now: at, hubForDiscovery: false }));
-    expect(offline(now)).toMatchObject({ stage: 'offline-searching', lanNsd: true, bleScan: true, wifiDirectDiscovery: true, groupFormation: false });
-    const gaps: number[] = [];
-    let scanMs = 0;
-    for (let i = 0; i < 12; i += 1) {
-      now += DISCOVERY_SCAN_WINDOW_MS;
-      scanMs += DISCOVERY_SCAN_WINDOW_MS;
-      const quiet = offline(now);
-      expect(quiet).toMatchObject({ stage: 'offline-quiet', bleScan: false, wifiDirectDiscovery: false, bleAdvertise: true });
-      gaps.push(quiet.nextReviewAt - now);
-      now = quiet.nextReviewAt;
-      expect(offline(now).stage).toBe('offline-searching');
-    }
-    expect(gaps[0]).toBe(DISCOVERY_OFFLINE_BACKOFF_BASE_MS);
-    expect(gaps[1]).toBe(DISCOVERY_OFFLINE_BACKOFF_BASE_MS * 2);
-    expect(Math.max(...gaps)).toBe(DISCOVERY_OFFLINE_BACKOFF_MAX_MS);
-    // Bounded duty cycle: an isolated phone does not scan indefinitely.
-    expect(scanMs / (now - T0)).toBeLessThan(0.1);
-  });
-
-  it('without Bluetooth the offline backoff stays short so DNS-SD windows can still meet', () => {
-    const policy = new DiscoveryPolicy();
-    let now = T0;
-    let longest = 0;
-    for (let i = 0; i < 10; i += 1) {
-      policy.decide(input({ now, hubForDiscovery: false, bluetooth: false }));
-      now += DISCOVERY_SCAN_WINDOW_MS;
-      const quiet = policy.decide(input({ now, hubForDiscovery: false, bluetooth: false }));
-      longest = Math.max(longest, quiet.nextReviewAt - now);
-      now = quiet.nextReviewAt;
-    }
-    expect(longest).toBe(DISCOVERY_OFFLINE_BACKOFF_MAX_NO_BLE_MS);
-  });
-
-  it('a same-room phone nearby ends the quiet state and keeps scanning; a group forms only for an eligible candidate', () => {
-    const policy = new DiscoveryPolicy();
-    policy.decide(input({ hubForDiscovery: false }));
-    policy.decide(input({ now: T0 + DISCOVERY_SCAN_WINDOW_MS, hubForDiscovery: false }));
-    const seen = policy.decide(input({ now: T0 + DISCOVERY_SCAN_WINDOW_MS + 1, hubForDiscovery: false, radioPeers: 1 }));
-    expect(seen).toMatchObject({ stage: 'offline-peers', bleScan: true, wifiDirectDiscovery: true, groupFormation: false });
-    expect(policy.decide(input({ now: T0 + 10 * DISCOVERY_SCAN_WINDOW_MS, hubForDiscovery: false, radioPeers: 1 })).bleScan).toBe(true);
-    expect(policy.decide(input({ now: T0 + 11 * DISCOVERY_SCAN_WINDOW_MS, hubForDiscovery: false, radioPeers: 1, groupCandidates: 1 })).groupFormation).toBe(true);
+    expect(decideDiscovery(input({ roomPeerCount: null })).lanNsd).toBe(true);
   });
 
   it('no empty Wi-Fi Direct group: never group formation without a candidate, in any stage', () => {
-    const policy = new DiscoveryPolicy();
     for (const hub of [true, false]) {
       for (const radioPeers of [0, 3]) {
-        expect(policy.decide(input({ hubForDiscovery: hub, radioPeers, groupCandidates: 0 })).groupFormation).toBe(false);
+        expect(decideDiscovery(input({ hubForDiscovery: hub, radioPeers, groupCandidates: 0 })).groupFormation).toBe(false);
       }
     }
   });
 
-  it('hub loss and recovery restart the backoff with an immediate window', () => {
-    const policy = new DiscoveryPolicy();
-    let now = T0;
-    for (let i = 0; i < 5; i += 1) {
-      policy.decide(input({ now }));
-      now += DISCOVERY_SCAN_WINDOW_MS;
-      now = policy.decide(input({ now })).nextReviewAt;
-    }
-    expect(policy.getBackoffState().emptyWindows).toBeGreaterThan(0);
-    const lost = policy.decide(input({ now: now + 1, hubForDiscovery: false }));
-    expect(lost).toMatchObject({ stage: 'offline-searching', wifiDirectDiscovery: true });
-    expect(policy.getBackoffState().emptyWindows).toBe(0);
-    const back = policy.decide(input({ now: now + 2 }));
-    expect(back).toMatchObject({ stage: 'online-singleton', wifiDirectDiscovery: false, bleScan: true });
-  });
-
-  it('in the offline group: Wi-Fi Direct stays up, BLE stops scanning but keeps advertising', () => {
-    const decision = new DiscoveryPolicy().decide(input({ hubForDiscovery: false, inGroup: true }));
-    expect(decision).toMatchObject({ stage: 'offline-peers', wifiDirectDiscovery: true, bleAdvertise: true, bleScan: false });
-  });
-
-  it('owning an offline group nobody joined yet keeps the BLE scan on to hear another owner', () => {
-    const decision = new DiscoveryPolicy().decide(input({ hubForDiscovery: false, inGroup: true, ownsEmptyGroup: true }));
-    expect(decision).toMatchObject({ stage: 'offline-peers', wifiDirectDiscovery: true, bleAdvertise: true, bleScan: true });
-  });
-
   it('a switched-off provider never runs', () => {
-    const decision = new DiscoveryPolicy().decide(input({ hubForDiscovery: false, lan: false, bluetooth: false, wifiDirect: false, radioPeers: 2, groupCandidates: 2 }));
+    const decision = decideDiscovery(input({ hubForDiscovery: false, lan: false, bluetooth: false, wifiDirect: false, radioPeers: 2, groupCandidates: 2 }));
     expect(decision).toMatchObject({ lanNsd: false, bleAdvertise: false, bleScan: false, wifiDirectDiscovery: false, groupFormation: false });
   });
 });

@@ -32,7 +32,7 @@ before physical-device work. When work is completed, move its outcome and verifi
   network traffic and battery use, and verify reliable mobile-data Talk and DM delivery
   in repeated trials and network handoff scenarios.
 - **Compatibility baseline (owner, 2026-12-21).** 1.0.381 is the first official release. Nothing
-  before it is supported; changes must keep working with 1.0.381.
+  before it is supported. Working with older versions is not a release condition (owner, 2026-12-23).
   [Checks](completed.md#compatibility-baseline).
 - **Architecture reliability and release readiness.** Complete the durable effect recovery
   audit, profile upgrade and erasure checks, location privacy validation and signed-build

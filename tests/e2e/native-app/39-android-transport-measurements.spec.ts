@@ -83,18 +83,6 @@ const SCREEN_OFF_SERIALS = serialSet('E2E_MEASURE_SCREEN_OFF_SERIALS');
 const SCREEN_ON_SERIALS = serialSet('E2E_MEASURE_SCREEN_ON_SERIALS');
 const screenGoesOff = (serial: string) => !SCREEN_ON_SERIALS.has(serial) && (SCREEN_OFF || SCREEN_OFF_SERIALS.has(serial));
 const ONLINE_SERIAL = process.env.E2E_MEASURE_ONLINE_SERIAL?.trim() || '';
-const timingNumber = (name: string): number | undefined => {
-  const value = Number(process.env[name]);
-  return Number.isFinite(value) && value >= 1_000 ? Math.round(value) : undefined;
-};
-const DISCOVERY_TIMING = {
-  scanWindowMs: timingNumber('E2E_DISCOVERY_SCAN_MS'),
-  offlineBackoffBaseMs: timingNumber('E2E_DISCOVERY_OFFLINE_BASE_MS'),
-  offlineBackoffMaxMs: timingNumber('E2E_DISCOVERY_OFFLINE_MAX_MS'),
-  offlineBackoffMaxNoBleMs: timingNumber('E2E_DISCOVERY_OFFLINE_NO_BLE_MAX_MS'),
-  onlineBackoffBaseMs: timingNumber('E2E_DISCOVERY_ONLINE_BASE_MS'),
-  onlineBackoffMaxMs: timingNumber('E2E_DISCOVERY_ONLINE_MAX_MS'),
-};
 const PACKAGE = 'com.iinpublic.app';
 const FIXED_LOCATION = { latitude: 32.7157, longitude: -117.1611, accuracy: 10, timestamp: '2026-10-18T12:00:00.000Z' };
 
@@ -511,7 +499,6 @@ test.describe('Native app: transport measurements on real phones', () => {
         hubGunUrl: hubUrlFor(device.serial),
         deviceSerial: device.serial,
         disableLanDiscovery: MODE !== 'hub-lan',
-        discoveryTiming: DISCOVERY_TIMING,
       });
       const lines: string[] = consoleLines[device.name] = [];
       user.window.on('console', (message) => {

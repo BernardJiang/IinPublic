@@ -183,7 +183,7 @@ import {
 } from '../../shared/techsupport-delegate-invite';
 import { uiLanguageFromProfile, uiText, type UiTranslationKey } from '../ui/ui-translations';
 import { getChatbotTemplates, getMatchCollectionEnabled, getNearbyBluetoothEnabled, getNearbyProviderEnabled, getNearbyWifiDirectEnabled, getUiLanguagePreference, getWhereaboutsTrackingEnabled, NEARBY_SETTINGS_EVENT, setMatchCollectionEnabled } from '../ui/ui-settings-storage';
-import { discoveryPolicyTimingFromSearch, hubDiscoveryPathAllowed, type DiscoveryNetworkPath } from '../../shared/nearby-discovery-policy';
+import { hubDiscoveryPathAllowed, type DiscoveryNetworkPath } from '../../shared/nearby-discovery-policy';
 import { CONFIG } from '../../shared/config';
 import { assignRandomEncounterLocation, deviceHasGps, readDeviceLocation, ENCOUNTER_LOCATION_EVENT, encounterLocationCoordinate, getEncounterLocation, isGpsFixUnavailable, setEncounterLocation, setGpsFixUnavailable, usesSelfDefinedEncounterLocation, type EncounterLocation } from '../services/encounter-location';
 import {
@@ -782,7 +782,7 @@ export class IinPublicApp {
       count: others.length,
       pubs: others.map((member) => String(member.pub || '').trim()).filter(Boolean),
     };
-    if (wasAlone && others.length > 0) this.nearbyOfflineService?.resetDiscoveryBackoff();
+    if (wasAlone && others.length > 0) this.nearbyOfflineService?.checkNow();
   }
 
   /**
@@ -3462,7 +3462,6 @@ export class IinPublicApp {
       location: 'nearbyOfflineLocationOff',
       bluetooth: 'nearbyOfflineBluetoothOff',
     };
-    const discoveryTiming = discoveryPolicyTimingFromSearch(window.location.search);
     const service = new NearbyOfflineService({
       localPub,
       getRoomScope: () => this.activeExchangeRoomController?.getScope() ?? null,
@@ -3532,7 +3531,6 @@ export class IinPublicApp {
         return roster && roster.roomId === roomId ? { count: roster.count, pubs: roster.pubs } : null;
       },
       blePresence: getNearbyBluetoothEnabled() && new URLSearchParams(window.location.search).get('nearby_ble') !== '0',
-      ...(discoveryTiming ? { discoveryTiming } : {}),
       // A missing permission was the user's answer to the one first-launch batch; Settings → App
       // permissions shows it. Only radio/service switches that are off get a hint.
       onReadinessGap: (gap) => gap === 'permission' ? undefined : this.uiManager.showNotification(uiText(getUiLanguagePreference(uiLanguageFromProfile(this.currentUser?.languages)), gapMessages[gap]), 'warning', {
@@ -3613,8 +3611,6 @@ export class IinPublicApp {
       ? (status.online
         ? (status.hosting ? text('settingsNearbyStatusBridging', status.phones ?? 0) : text('settingsNearbyStatusBridgingJoined'))
         : (status.hosting ? text('settingsNearbyStatusHosting', status.phones ?? 0) : text('settingsNearbyStatusJoined')))
-      : status.kind === 'quiet'
-        ? text('settingsNearbyStatusQuiet', Math.max(1, Math.ceil(status.nextScanInSeconds / 60)))
         : status.kind === 'blocked'
           ? text(status.gap === 'permission' ? 'settingsNearbyStatusPermission' : status.gap === 'wifi' ? 'settingsNearbyStatusWifi' : 'settingsNearbyStatusLocation')
         : text(status.kind === 'searching' ? 'settingsNearbyStatusSearching' : status.kind === 'off' ? 'settingsNearbyStatusOff' : 'settingsNearbyStatusStandby');

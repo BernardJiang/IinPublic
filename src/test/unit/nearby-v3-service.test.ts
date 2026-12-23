@@ -562,11 +562,12 @@ describe('NearbyV3Service', () => {
     }
   });
 
-  it('a newcomer spreads as a rumour to the people it matters to, and stops there (OPEN-124)', async () => {
+  // 1, 5 and 16: the person at the end of the row was left out until a chance swap.
+  it.each([3, 1, 5, 16])('a newcomer spreads as a rumour to the people it matters to, and stops there (OPEN-124), layout %i', async (seed) => {
     const cfg = config({ capacity: 8 });
     // 24 people in a row about 1.5 km apart; each list holds its 8 nearest.
     const at = (i: number) => snapPublicLocation({ latitude: 32.70 + i * 0.0135, longitude: -117.16 }, 1_000);
-    const net = network(cfg, Array.from({ length: 24 }, (_, i) => at(i)), { vouching: true });
+    const net = network(cfg, Array.from({ length: 24 }, (_, i) => at(i)), { vouching: true, seed });
     for (const phone of net.phones.values()) await phone.service.tick();
     for (let i = 0; i < 30; i += 1) await net.round();
     const minutes = async (count: number) => {
@@ -608,6 +609,28 @@ describe('NearbyV3Service', () => {
     const settled = net.rumours.length;
     await minutes(5);
     expect(net.rumours.length).toBe(settled);
+  });
+
+  it('swaps with everybody once before anybody again', async () => {
+    const at = (i: number) => snapPublicLocation({ latitude: 32.70 + i * 0.0135, longitude: -117.16 }, 1_000);
+    const net = network(config({ capacity: 8 }), Array.from({ length: 6 }, (_, i) => at(i)));
+    for (const phone of net.phones.values()) await phone.service.tick();
+    for (let i = 0; i < 10; i += 1) await net.round();
+    const me = net.phones.get('p0')!.service;
+    const asked: string[] = [];
+    const link = (me as unknown as { deps: { link: NearbyV3Link } }).deps.link;
+    (me as unknown as { deps: { link: NearbyV3Link } }).deps.link = {
+      ...link,
+      request: (to, message, timeoutMs) => {
+        if ((message as { kind?: string }).kind === 'nearby-gossip-request') asked.push(to.pub);
+        return link.request(to, message, timeoutMs);
+      },
+    };
+    const start = me.stats().swaps;
+    for (let i = 0; i < 10; i += 1) { net.advance(1_000); await me.gossipNow(); }
+    expect(me.stats().swaps - start).toBe(10);
+    // Any five in a row are five different people once everyone had a turn.
+    expect(new Set(asked.slice(-5)).size).toBe(5);
   });
 
   it('answers "busy" past its incoming limit', async () => {
