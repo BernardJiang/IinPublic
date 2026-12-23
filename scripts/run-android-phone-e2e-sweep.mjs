@@ -573,12 +573,12 @@ try {
           { E2E_REAL_ANDROID_DESKTOP_DEVICE_SYNC: '1' }, { resources: ['desktop'], lan: true });
         nativeJob('matrix', 'current-version browser, desktop, and phone matrix', ['06-seven-client-real-device-matrix'], [serials],
           { E2E_REAL_DEVICE_MATRIX: '1' }, { resources: ['desktop'], lan: true });
-        if (process.env.TECHSUPPORT_SEA_PAIR_JSON?.trim()) {
+        if (process.env.TECHSUPPORT_KEY_FILE?.trim() || process.env.TECHSUPPORT_SEA_PAIR_JSON?.trim()) {
           omissions.push('TechSupport root-operator gate 08 (root browser mode is disabled in production bundles; 09 covers delegates)');
           nativeJob('delegate', 'TechSupport delegate answers an asker', ['09-android-techsupport-delegate-answers'], pairs, (phones) => ({
             E2E_REAL_ANDROID_TECHSUPPORT_DELEGATE: '1', NATIVE_APP_ANDROID_SERIAL_DELEGATE: phones[0], NATIVE_APP_ANDROID_SERIAL_ASKER: phones[1],
           }), { resources: ['desktop'], lan: true });
-        } else omissions.push('TechSupport answer and delegate gates 08/09 (TECHSUPPORT_SEA_PAIR_JSON not set in .env.local)');
+        } else omissions.push('TechSupport answer and delegate gates 08/09 (TECHSUPPORT_KEY_FILE not set in .env.local)');
       }
       if (process.env.TECHSUPPORT_RECOVERY_KEY_FILE?.trim() || process.env.TECHSUPPORT_RECOVERY_SEA_PAIR_JSON?.trim()) {
         nativeJob('recovery', 'TechSupport recovery anchor catch-up', ['27-android-techsupport-recovery-anchor-catch-up'], singles, {}, { lan: true });

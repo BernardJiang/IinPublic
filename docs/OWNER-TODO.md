@@ -15,9 +15,10 @@ records; never share private keys, passwords or passphrases in chat.
 
 - [ ] **Revoke the old Telegram bot token** in @BotFather, if not done already. It is in the public
   Git history; the bots now read their token from the environment.
-- [ ] **Authorize the TechSupport key switch.** The next release activates the new key and retires both
-  old ones. Wait until 1.0.388 has been live for a few days. Keep the vault passphrase separate from
-  the vault backup.
+- [ ] **Release on 2026-12-23: say go, then upload the app to Google Play.** One release for
+  iinpublic.com with its Android download, the five phones and Google Play. It switches the TechSupport
+  key; versions before 1.0.386 cannot verify TechSupport until they update. Keep the vault passphrase
+  separate from the vault backup.
 - [ ] **Finish the app swaps:** Wickwatch and Tempo Sudoku through 2026-12-23, Nebevî through
   2026-12-24 ([log](guides/PLAY_CLOSED_TEST_TESTERS.md)).
 - [ ] **Install from Play on the five phones** with the tester account. Uninstall the test build first;

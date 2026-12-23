@@ -2,8 +2,9 @@ import type { TechSupportSeaPair } from '../../shared/techsupport';
 import { loadTechSupportPairSync } from '../../server/security/techsupport-key-custody';
 
 /**
- * Loads the real TechSupport signing key from this machine's own `.env.local`
- * (`TECHSUPPORT_SEA_PAIR_JSON`, sourced into `process.env` by `npm test`/`test:unit`/
+ * Loads the real TechSupport signing key from the encrypted vault this machine's own `.env.local`
+ * names (`TECHSUPPORT_KEY_FILE` + `TECHSUPPORT_KEY_PASSPHRASE_FILE`; the key itself is not in
+ * `.env.local`. `TECHSUPPORT_SEA_PAIR_JSON`, the older plaintext setting, still works; sourced into `process.env` by `npm test`/`test:unit`/
  * `test:integration` before Jest starts). Rotated 2026-09-16 specifically so this key is never
  * committed to the repo — the previous value was a placeholder whose private half sat in
  * plaintext across multiple E2E fixture files in a public repo, so it was never actually
@@ -11,20 +12,14 @@ import { loadTechSupportPairSync } from '../../server/security/techsupport-key-c
  * `describeWithRealTechSupportPair`) when it's unset, rather than falling back to a hardcoded
  * fixture.
  *
- * CI impact: unless a CI job is separately given `TECHSUPPORT_SEA_PAIR_JSON` as a secret, these
+ * CI impact: unless a CI job is separately given the key as a secret, these
  * tests will skip there. That's the intended tradeoff of not committing the real key anywhere —
  * add the secret to CI if you want this coverage to run there too.
  */
 export function loadRealTechSupportPair(): TechSupportSeaPair | null {
-  const raw = process.env.TECHSUPPORT_SEA_PAIR_JSON;
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Partial<TechSupportSeaPair>;
-    if (!parsed.pub || !parsed.priv || !parsed.epub || !parsed.epriv) return null;
-    return parsed as TechSupportSeaPair;
-  } catch {
-    return null;
-  }
+  if (!process.env.TECHSUPPORT_KEY_FILE && !process.env.TECHSUPPORT_SEA_PAIR_JSON) return null;
+  // Set but unreadable is an error, not a skip: a wrong path must not pass as "not configured".
+  return loadTechSupportPairSync() as TechSupportSeaPair;
 }
 
 /**
@@ -38,7 +33,7 @@ export function describeWithRealTechSupportPair(
 ): void {
   const pair = loadRealTechSupportPair();
   if (!pair) {
-    describe.skip(`${name} (skipped: no TECHSUPPORT_SEA_PAIR_JSON in .env.local)`, () => {
+    describe.skip(`${name} (skipped: no TECHSUPPORT_KEY_FILE in .env.local)`, () => {
       it('is skipped', () => {});
     });
     return;

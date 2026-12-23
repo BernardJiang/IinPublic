@@ -53,10 +53,9 @@ before physical-device work. When work is completed, move its outcome and verifi
 
 Owner-only steps are detailed in the [owner checklist](OWNER-TODO.md#current-actions).
 
-1. **Security.** Revoke the old Telegram bot token (owner). Finish the TechSupport key replacement:
-   1.0.386 and later trust the new key; the next release activates it and retires both old keys,
-   after 1.0.388 has been live for a few days and Alpha is updated
-   ([runbook](security/techsupport-key-custody-and-rotation.md)).
+1. **Security.** Revoke the old Telegram bot token (owner). The TechSupport key is
+   switched in 1.0.393 and goes out with the next release
+   ([details](completed.md#techsupport-key-switch)).
 2. **One release on 2026-12-23 (owner, 2026-12-22).** iinpublic.com with its Android download
    (OPEN-115), the five phones and Google Play, together with the TechSupport key switch, once the full
    regression passes. It also fixes the storage bugs in 1.0.388

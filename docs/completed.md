@@ -2,6 +2,20 @@
 
 Last updated 2026-12-22
 
+<a id="techsupport-key-switch"></a>
+## 2026-12-22 — TechSupport signs with its new key; both old keys are retired (1.0.393)
+
+The old key was exposed on 2026-12-21. 1.0.386 to 1.0.392 trusted old and new; from 1.0.393 only the new
+one counts (`URgiqP…`). Identity, greeting, support reply, tips and the 28 FAQ answers are signed again.
+Until they update, versions before 1.0.386 cannot verify them. A helper permission (delegate grant)
+signed with an old key no longer works and must be issued again.
+
+The private key is no longer in `.env.local`: tests, the phone sweep, the bundle check and `doctor:env`
+open the encrypted vault it names (`TECHSUPPORT_KEY_FILE`, `TECHSUPPORT_KEY_PASSPHRASE_FILE`).
+
+Checked: Jest 4,704 pass with the real key (4 skipped), the key, helper, recovery and manifest tool
+tests, and the web support tests (18 pass, 1 skipped: it needs the offline recovery key).
+
 <a id="large-profile-storage"></a>
 ## 2026-12-22 — Phones with many Talks: lost records, an empty app, Talks never listed (1.0.392, D10)
 

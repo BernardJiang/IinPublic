@@ -18,6 +18,7 @@ import {
   TechSupportAnnouncementService,
 } from '../../server/services/techsupport-announcement-service';
 import { sealPair } from '../../server/security/techsupport-key-custody';
+import { loadRealTechSupportPair } from '../support/techsupport-real-pair';
 
 describe('system announcements', () => {
   it('requires a current signed TechSupport admin authorization before publishing', async () => {
@@ -129,9 +130,8 @@ describe('system announcements', () => {
     const originalLegacyPair = process.env.TECHSUPPORT_SEA_PAIR_JSON;
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-announcement-vault-'));
     const keyFile = path.join(directory, 'key.json');
-    const realPair = process.env.TECHSUPPORT_SEA_PAIR_JSON
-      ? JSON.parse(process.env.TECHSUPPORT_SEA_PAIR_JSON)
-      : null;
+    const originalPassphraseFile = process.env.TECHSUPPORT_KEY_PASSPHRASE_FILE;
+    const realPair = loadRealTechSupportPair();
     if (!realPair) {
       fs.rmSync(directory, { recursive: true });
       return;
@@ -143,9 +143,11 @@ describe('system announcements', () => {
       process.env.TECHSUPPORT_KEY_FILE = keyFile;
       process.env.TECHSUPPORT_KEY_PASSPHRASE = 'announcement-test-passphrase';
       delete process.env.TECHSUPPORT_SEA_PAIR_JSON;
+      delete process.env.TECHSUPPORT_KEY_PASSPHRASE_FILE;
       const service = new TechSupportAnnouncementService({ putPath: jest.fn() } as any);
       expect(service.isConfigured()).toBe(true);
     } finally {
+      if (originalPassphraseFile !== undefined) process.env.TECHSUPPORT_KEY_PASSPHRASE_FILE = originalPassphraseFile;
       if (originalFile === undefined) delete process.env.TECHSUPPORT_KEY_FILE;
       else process.env.TECHSUPPORT_KEY_FILE = originalFile;
       if (originalPassphrase === undefined) delete process.env.TECHSUPPORT_KEY_PASSPHRASE;

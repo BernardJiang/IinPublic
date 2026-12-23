@@ -28,22 +28,19 @@ const { spawn } = require('child_process');
 const repoRoot = path.resolve(__dirname, '..');
 const bundlePath = path.join(repoRoot, 'dist', 'embedded-mobile', 'server', 'node-app', 'embedded-node.js');
 
+/** The signing key: from the encrypted vault `.env.local` names, or its older plaintext setting. */
 function loadRealPair() {
   const envLocalPath = path.join(repoRoot, '.env.local');
   if (!fs.existsSync(envLocalPath)) return null;
   const content = fs.readFileSync(envLocalPath, 'utf8');
-  const match = content.match(/^TECHSUPPORT_SEA_PAIR_JSON=(.*)$/m);
-  if (!match) return null;
-  // .env.local wraps the value in single quotes (TECHSUPPORT_SEA_PAIR_JSON='{"pub":...}') —
-  // strip a matching pair before parsing, same as `set -a; . ./.env.local` would via the shell.
-  let raw = match[1].trim();
-  if (raw.startsWith("'") && raw.endsWith("'")) raw = raw.slice(1, -1);
-  else if (raw.startsWith('"') && raw.endsWith('"')) raw = raw.slice(1, -1);
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
+  const env = {};
+  for (const name of ['TECHSUPPORT_KEY_FILE', 'TECHSUPPORT_KEY_PASSPHRASE_FILE', 'TECHSUPPORT_SEA_PAIR_JSON']) {
+    const match = content.match(new RegExp(`^${name}=(.*)$`, 'm'));
+    // Quotes go, as `set -a; . ./.env.local` would drop them in the shell.
+    if (match) env[name] = match[1].trim().replace(/^(['"])(.*)\1$/, '$2');
   }
+  if (!env.TECHSUPPORT_KEY_FILE && !env.TECHSUPPORT_SEA_PAIR_JSON) return null;
+  return require('../src/server/security/techsupport-key-custody').loadTechSupportPairSync({ env });
 }
 
 async function waitForHealth(port, timeoutMs) {
@@ -69,7 +66,7 @@ async function main() {
 
   const pair = loadRealPair();
   if (!pair) {
-    console.log('[verify-embedded-mobile-bundle] SKIP: no TECHSUPPORT_SEA_PAIR_JSON in .env.local — cannot sign a trust-anchor-accepted grant to exercise this bundle end to end.');
+    console.log('[verify-embedded-mobile-bundle] SKIP: no TECHSUPPORT_KEY_FILE in .env.local — cannot sign a trust-anchor-accepted grant to exercise this bundle end to end.');
     return;
   }
 
