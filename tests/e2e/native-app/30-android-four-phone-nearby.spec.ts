@@ -534,9 +534,11 @@ test.describe('Native app: four Android phones in one current Nearby room (OPEN-
       }
 
       // Talks can travel over the hub alone; this proves every phone also found every other over LAN NSD.
+      // Only peers bound to a person on this hub count: a phone outside the test that runs IinPublic on
+      // the same Wi-Fi is found too, but never bound (release attempt 2026-12-22: four, not three).
       if (!LAN_OFF) await expect.poll(async () => Promise.all(peers.map((peer) => peer.user.window.evaluate(() => {
         const diagnostics = (window as any).__iinpublicNearbyOffline?.getDiagnostics?.();
-        const onLan = (diagnostics?.peers || []).filter((entry: { onLan?: boolean }) => entry.onLan).length;
+        const onLan = (diagnostics?.peers || []).filter((entry: { onLan?: boolean; identityBound?: boolean }) => entry.onLan && entry.identityBound).length;
         return diagnostics?.lanNsd === true ? onLan : -1;
       }))), {
         timeout: 120_000,
