@@ -9,19 +9,18 @@ records; never share private keys, passwords or passphrases in chat.
 
 ## Current actions
 
-### Now, by priority (updated 2026-12-22)
+### Now, by priority (updated 2026-12-23)
 
-1.0.388 is live on Google Play Production and Alpha since 2026-12-22. Internal testing is paused. See the [current status](TODO.md#current-status-2026-12-22).
+1.0.395 is live on iinpublic.com and in Google's review for Play Production (sent 2026-12-23); Play still serves 1.0.388 until it is approved. See the [current status](TODO.md#current-status-2026-12-23).
 
 - [ ] **Revoke the old Telegram bot token** in @BotFather, if not done already. It is in the public
   Git history; the bots now read their token from the environment.
-- [ ] **Release on 2026-12-23: say go, then upload the app to Google Play.** One release for
-  iinpublic.com with its Android download, the five phones and Google Play. It switches the TechSupport
-  key; versions before 1.0.386 cannot verify TechSupport until they update. Keep the vault passphrase
-  separate from the vault backup.
+- [ ] **Check the Android download** on iinpublic.com offers 1.0.395.
+- [ ] **Watch Google's review of 1.0.395.** It publishes by itself once approved. Versions before 1.0.386
+  cannot verify TechSupport until they update. Keep the vault passphrase separate from the vault backup.
 - [ ] **Finish the app swaps:** Wickwatch and Tempo Sudoku through 2026-12-23, Nebevî through
   2026-12-24 ([log](guides/PLAY_CLOSED_TEST_TESTERS.md)).
-- [ ] **Install from Play on the five phones** with the tester account. Uninstall the test build first;
+- [ ] **Install 1.0.395 from Play on the five phones**, once approved, with the tester account. Uninstall the test build first;
   do the C10 after the last swap on 2026-12-24.
 - [ ] **Post the launch announcement.** The Show HN draft is ready.
 
@@ -109,8 +108,8 @@ records; never share private keys, passwords or passphrases in chat.
 show "Get this app from Play" when it is installed from a website. The owner chose to offer our own
 signed APK instead, so ignore the release script's closing hint about `release:website-apk`.
 
-- [ ] After the Play release is approved, ask the agent to put `dist/release/<version>/IinPublic-<version>-android.apk`
-  in the server's `public/downloads`, add it to `SHA256SUMS`, and check the public download.
+- [ ] Check the public download. The 1.0.395 file is in the server's `public/downloads` and in `SHA256SUMS`
+  since 2026-12-23.
   A website install and a Play install have different signers and cannot update each other.
 
 ## Decisions — deferred until you choose to revisit them

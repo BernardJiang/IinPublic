@@ -1,6 +1,6 @@
 # IinPublic TODO
 
-Last reviewed 2026-12-22. Historical status and evidence retain their original dates.
+Last reviewed 2026-12-23. Historical status and evidence retain their original dates.
 
 This is the maintenance, bug-fix and architecture list. The other two current lists are
 [owner actions](OWNER-TODO.md) and [new and deferred features](FEATURE-TODO.md). Completed
@@ -41,27 +41,24 @@ before physical-device work. When work is completed, move its outcome and verifi
   physical walking, transit and unplugged battery measurements. OPEN-103 and deferred
   platform/infrastructure work remain separately tracked.
 
-## Current status (2026-12-22)
+## Current status (2026-12-23)
 
 | Where | Status |
 |---|---|
-| Google Play, Production | **1.0.388 live since 2026-12-22** in 12 countries. Managed publishing is off |
+| Google Play, Production | 1.0.388 live since 2026-12-22 in 12 countries; **1.0.395 sent for review 2026-12-23** (full rollout). Managed publishing is off, so it goes live once approved |
 | Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
-| iinpublic.com | Runs 1.0.388 (`dacc67c2`, tag `v1.0.388`); the 1.0.388 Android file is uploaded, not offered yet (one command, [owner checklist](OWNER-TODO.md#current-actions)) |
-| Release gate for 1.0.388 | `test:all` 17m10s and the five-phone sweep, zero failures |
+| iinpublic.com and the five phones | **1.0.395 since 2026-12-23** (tag `v1.0.395`), with our own-key Android file in the downloads folder |
+| Release gate for 1.0.395 | `test:all` 17m48s and the five-phone sweep (65 of 65), zero failures; [idle night](completed.md#idle-night-2026-12-23) clean |
 
-## Priorities (2026-12-22)
+## Priorities (2026-12-23)
 
 Owner-only steps are detailed in the [owner checklist](OWNER-TODO.md#current-actions).
 
 1. **Security.** Revoke the old Telegram bot token (owner). The TechSupport key is
-   switched in 1.0.393 and goes out with the next release
-   ([details](completed.md#techsupport-key-switch)).
-2. **One release on 2026-12-23 (owner, 2026-12-22).** iinpublic.com with its Android download
-   (OPEN-115), the five phones and Google Play, together with the TechSupport key switch, once the full
-   regression passes. It also fixes the storage bugs in 1.0.388
-   ([list](completed.md#large-profile-storage)).
+   switched and live since 1.0.395 ([details](completed.md#techsupport-key-switch)).
+2. **Finish the 1.0.395 release.** Google's review, then an install from Play on the phones (owner).
+   It fixes the storage bugs in 1.0.388 ([list](completed.md#large-profile-storage)).
 3. **Unattended Android services (D10).** Active engineering work: durable retries, alerts and
    recovery after a restart.
 4. **Browser memory.** Confirm with a long idle run that the listener fix (`075ae8d7`) holds. Slow

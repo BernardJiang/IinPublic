@@ -17,6 +17,16 @@ data was already cleared. Now a read lacking a write of mine is not kept
 The sweep's four-phone Nearby check also counted another device running IinPublic on the same Wi-Fi; it
 now counts only identified people.
 
+<a id="release-1-0-395"></a>
+## 2026-12-23 — Release 1.0.395
+
+- One release on the owner's go: tag `v1.0.395`, dev and dev.claude pushed, iinpublic.com updated at 06:29
+  (down up to 6 minutes), our own-key Android file and its checksum on the server. Play Production: sent
+  for review at 100 % in 12 countries.
+- All five phones, with fresh data, reached the live site, found each other and exchanged Talks.
+- The server's 400/404/503 answers after the update are the same kinds as before it (an old browser tab;
+  attestation is not configured there).
+
 <a id="idle-night-2026-12-23"></a>
 ## 2026-12-23 — Idle night on 1.0.395 (OPEN-124)
 
