@@ -40,6 +40,10 @@ const STEPS: WalkthroughStep[] = [
     taglineFallback: 'Ask once. Answer once. Never repeat yourself.',
     bodyKey: 'walkthroughWelcomeBody',
     bodyFallback: 'Build your digital you. Your own chatbot shares your questions with people nearby and uses your approved replies to answer repeat questions.',
+    points: [
+      { icon: '💬', key: 'walkthroughWelcomeTalksForYou', fallback: 'Introvert? Shy? Let your digital you talk for you.' },
+      { icon: '⚡', key: 'walkthroughWelcomeLightSpeed', fallback: 'Talk at light speed: with hundreds of people, on hundreds of topics, at once.' },
+    ],
   },
   {
     icon: '🌐',

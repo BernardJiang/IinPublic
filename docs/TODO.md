@@ -659,7 +659,9 @@ preserved. Broader redesign remains paused unless explicitly promoted.
     start (39 s once), and why the PH-1 took 619 s instead of 350 s to receive them.
     **2026-12-23 (1.0.396):** messages and Talks survive a kill right after they are made
     ([checks](completed.md#kept-after-a-kill)). Not covered: a power cut (the journal is not forced to
-    disk). Known leftover: an answer sent, saved again unsent, then sent anew and deleted leaves the
+    disk). **Next (owner, 2026-12-23):** the app is an active seeker. Move LAN, Bluetooth and Wi-Fi Direct search
+    from the app's window into the node, so it goes on with the window closed; then local first when
+    many people are nearby ([rule](design/nearby-and-place-chatrooms.md)). Known leftover: an answer sent, saved again unsent, then sent anew and deleted leaves the
     first one in the author's question index.
   - [ ] Persist actionable unanswered-question state and notify only for work requiring the user;
     auto-answered Talks, answers, duplicates, rejected content and generic envelope arrivals must
@@ -740,7 +742,7 @@ preserved. Broader redesign remains paused unless explicitly promoted.
   (302 s on 1.0.339). No M10 reading: its lock-screen clean-up stopped the app before the idle window.
   **Found:** the Honor counted itself offline for the whole run although it reached the hub. Android 7
   never marked its Wi-Fi as validated, and `hubReachable` (`app.ts`) takes that over the hub's own answer,
-  so it keeps searching as an offline phone does. To decide: should a hub that answers win?
+  so it kept searching as an offline phone does. Fixed: a hub that answers wins (owner, 2026-12-23).
   Left: phones linked over the LAN still pass each other's signalling reads (42 a minute, each a
   disk read); each connect still opens a second, replaced attempt (one restart + extra offer);
   an overnight idle run to confirm.

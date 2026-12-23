@@ -46,6 +46,8 @@ test.describe('First-run introduction', () => {
     await expect(p.locator('[data-testid="walkthrough-step-0"]')).toContainText('Build your digital you');
     await expect(p.getByTestId('walkthrough-tagline')).toHaveText('Ask once. Answer once. Never repeat yourself.');
     await expect(p.getByTestId('walkthrough-step-0')).toContainText('shares your questions with people nearby');
+    await expect(p.getByTestId('walkthrough-step-0')).toContainText('Introvert? Shy? Let your digital you talk for you.');
+    await expect(p.getByTestId('walkthrough-step-0')).toContainText('Talk at light speed: with hundreds of people, on hundreds of topics, at once.');
     await expect(p.getByTestId('walkthrough-step-0')).toContainText('uses your approved replies to answer repeat questions');
     await expect(p.locator('[data-testid="walkthrough-skip-btn"]')).toHaveCount(0);
     await expect(p.locator('[data-testid="walkthrough-back-btn"]')).toHaveCount(0);

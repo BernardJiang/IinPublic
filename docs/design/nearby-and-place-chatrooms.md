@@ -126,10 +126,16 @@ remaining discoverable often enough for a newcomer.
   network is up, and any working network is used to reach as many eligible peers as possible.
 - **Cellular** is the only uplink switch. Off, discovery never uses mobile data; the hub is still
   reached over Wi-Fi/Ethernet.
-- **LAN NSD** runs only while the active page or Place has another member, an eligible radio
-  sighting exists, or the hub is unavailable.
+- **Active seeker (product owner, 2026-12-23).** The app keeps looking for anyone it can talk to, over
+  whichever connection there is; being online or offline must not matter to the person. With few users
+  the internet connects them; once many people are nearby, local comes first.
+  - The hub counts as reachable when it answers, whatever Android says about the network.
+  - Not built yet: (a) LAN, BLE and Wi-Fi Direct search runs in the app's window and stops when it
+    closes; it belongs in the node, which already keeps the internet search. (b) The switch to local
+    first when many people are nearby.
+- **LAN NSD** runs whenever the LAN switch and Wi-Fi are on.
 - **BLE** keeps a beacon advertising and scans in 30 s windows. After each empty window the
-  quiet-singleton backoff doubles: offline 30 s → 10 min, online 60 s → 30 min.
+  quiet-singleton backoff doubles: offline 30 s → 10 min, online 60 s → 10 min.
   - Online, the beacon needs an already-granted permission.
   - Online beacons (and DNS-SD TXT) set an "online" flag (BLE bit 4, TXT `o`).
 - **Wi-Fi Direct** does not depend on the hub.

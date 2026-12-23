@@ -792,16 +792,16 @@ describe('NearbyOfflineService keeps Gun peers alive', () => {
 describe('NearbyOfflineService staged discovery', () => {
   const legacyBle = (id: string, hosting = false) => `02${id}${TEST_ROOM_SCOPE.roomToken.slice(0, 8)}${(hosting ? 1 : 0 | 2 | 4).toString(16).padStart(2, '0')}`;
 
-  it('a lone online user keeps LAN NSD silent; a second room member starts it', async () => {
+  it('LAN NSD runs whether or not the hub knows anybody else', async () => {
     const t = setup({ hubReachable: true, roomPeers: { count: 0, pubs: [] } });
     await t.service.start();
-    expect(t.calls.filter((call) => call.startsWith('lan:'))).toEqual([]);
+    expect(t.calls.filter((call) => call.startsWith('lan:'))).toHaveLength(1);
     t.setRoomPeers({ count: 1, pubs: ['peer-pub'] });
     await t.tick();
-    expect(t.calls.filter((call) => call.startsWith('lan:'))).toHaveLength(1);
     t.setRoomPeers({ count: 0, pubs: [] });
     await t.tick();
-    expect(t.calls).toContain('lan-stop');
+    expect(t.calls.filter((call) => call.startsWith('lan:'))).toHaveLength(1);
+    expect(t.calls).not.toContain('lan-stop');
     t.service.dispose();
   });
 

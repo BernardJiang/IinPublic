@@ -117,7 +117,12 @@ to run it, since HN readers will open the code.
 When the listing now in review is approved, edit the full description so it opens:
 
 > Ask once, Answer once, Never repeat yourself.
-> Build your digital you.
+> Introvert? Let your digital you talk for you.
+> Shy? Let your digital you talk for you.
+> Talk at light speed: with hundreds of people, on hundreds of topics, at once.
+
+(Second slogan: owner 2026-12-23. On one line: "Introvert? Shy? Let your digital you talk for you.")
+Chinese: 内向？害羞？让数字化的你替你开口。光速交谈：同时和数百人聊数百个话题。
 
 then save and send for review again (owner clicks Publish). The "FOR ADULTS" section stays unless
 the owner changes the 18+ target audience (Teen content rating is the owner's choice and stays).

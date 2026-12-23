@@ -2,6 +2,8 @@
 
 **Ask once. Answer once. Never repeat yourself.**
 
+*Introvert? Shy? Let your digital you talk for you. Talk at light speed: with hundreds of people, on hundreds of topics, at once.*
+
 IinPublic is a local-first, peer-to-peer app for the things you keep telling new people: what you
 think, what you like, what you are looking for. You say each of them once, and your own chatbot
 repeats your answers for you.

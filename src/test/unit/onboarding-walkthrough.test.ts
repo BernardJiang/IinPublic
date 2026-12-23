@@ -23,6 +23,10 @@ describe('onboarding walkthrough', () => {
       .toContain('shares your questions with people nearby');
     expect(document.querySelector('[data-testid="walkthrough-step-0"]')?.textContent)
       .toContain('uses your approved replies to answer repeat questions');
+    expect(document.querySelector('[data-testid="walkthrough-step-0"]')?.textContent)
+      .toContain('Introvert? Shy? Let your digital you talk for you.');
+    expect(document.querySelector('[data-testid="walkthrough-step-0"]')?.textContent)
+      .toContain('Talk at light speed: with hundreds of people, on hundreds of topics, at once.');
     expect(document.querySelector('[data-testid="walkthrough-skip-btn"]')).toBeNull();
     expect(document.querySelector('[data-testid="walkthrough-back-btn"]')).toBeNull();
 

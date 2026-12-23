@@ -3475,14 +3475,14 @@ export class IinPublicApp {
       hubReachable: async () => {
         const res = await fetchWithTimeout(`${apiBase}/api/local-link/hub-status`, { cache: 'no-store' });
         if (!res.ok || ((await res.json()) as { reachable?: unknown }).reachable !== true) return false;
-        let nativePath: { connected?: unknown; validated?: unknown; metered?: unknown; transports?: unknown } = {};
+        let nativePath: { connected?: unknown; metered?: unknown; transports?: unknown } = {};
         try {
           nativePath = bridge.networkPathState ? JSON.parse(bridge.networkPathState()) as typeof nativePath : {};
         } catch {
           // Old native shells have no path metadata; preserve their reachable-hub behavior.
           return true;
         }
-        if (nativePath.connected === false || nativePath.validated === false) return false;
+        if (nativePath.connected === false) return false;
         const transports = Array.isArray(nativePath.transports) ? nativePath.transports.map(String) : [];
         // Cellular switch off: a cellular-only path never serves discovery; the radios take over.
         if (!hubDiscoveryPathAllowed({ transports }, getNearbyProviderEnabled('cellular'))) return false;

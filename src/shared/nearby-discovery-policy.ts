@@ -92,11 +92,13 @@ export type DiscoveryNetworkPath = {
 
 /**
  * The hub may be used for discovery over this path. Only a cellular-only path is affected by the
- * Cellular switch; an unknown path (older shells) keeps the reachable-hub behavior.
+ * Cellular switch; an unknown path (older shells) keeps the reachable-hub behavior. Android's own
+ * "validated" verdict is not asked: the hub's answer is the proof that counts, and an Honor FRD whose
+ * working Wi-Fi was never validated took itself for offline all day (2026-12-23).
  */
 export function hubDiscoveryPathAllowed(path: DiscoveryNetworkPath | null, cellularEnabled: boolean): boolean {
   if (!path) return true;
-  if (path.connected === false || path.validated === false) return false;
+  if (path.connected === false) return false;
   if (cellularEnabled) return true;
   const transports = (path.transports ?? []).map(String);
   const freeUplink = transports.includes('wifi') || transports.includes('ethernet');
@@ -113,7 +115,8 @@ export const DISCOVERY_OFFLINE_BACKOFF_MAX_MS = 10 * 60_000;
 /** Without a BLE beacon, DNS-SD windows are the only way two quiet phones meet: keep them close. */
 export const DISCOVERY_OFFLINE_BACKOFF_MAX_NO_BLE_MS = 2 * 60_000;
 export const DISCOVERY_ONLINE_BACKOFF_BASE_MS = 60_000;
-export const DISCOVERY_ONLINE_BACKOFF_MAX_MS = 30 * 60_000;
+/** As offline (owner, 2026-12-23): the app always looks for people nearby, internet or not. */
+export const DISCOVERY_ONLINE_BACKOFF_MAX_MS = DISCOVERY_OFFLINE_BACKOFF_MAX_MS;
 
 export type DiscoveryPolicyTiming = {
   scanWindowMs: number;
@@ -235,7 +238,7 @@ export class DiscoveryDutyMetrics {
 }
 
 export type DiscoveryStage =
-  /** Hub available, nobody else in the room: LAN silent, BLE beacon + rare bounded scans. */
+  /** Hub available, nobody else in the room: LAN NSD, BLE beacon + bounded scans. */
   | 'online-singleton'
   /** Hub available, room has peers: LAN NSD for the free IP fast path, BLE bounded. */
   | 'online-peers'
@@ -344,8 +347,9 @@ export class DiscoveryPolicy {
       : (this.windowEndsAt ?? this.nextWindowAt);
     return {
       stage,
-      // The free IP path: only worth multicast wake-ups when there is somebody to find.
-      lanNsd: input.lan && (offline || roomHasPeers || input.radioPeers > 0),
+      // The free IP path, always looked at: the hub may not know the person on this Wi-Fi
+      // (owner, 2026-12-23: seek anyone, over whichever connection there is).
+      lanNsd: input.lan,
       bleAdvertise: input.bluetooth,
       // An offline group member stops scanning (battery) unless it owns a group nobody joined yet;
       // an online bridge keeps bounded scans so it notices when the offline phones it serves are gone.

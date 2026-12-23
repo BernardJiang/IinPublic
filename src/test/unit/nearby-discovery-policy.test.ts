@@ -70,6 +70,8 @@ describe('discovery provider availability', () => {
     expect(hubDiscoveryPathAllowed({ transports: ['ethernet'] }, false)).toBe(true);
     expect(hubDiscoveryPathAllowed(null, false)).toBe(true);
     expect(hubDiscoveryPathAllowed({ connected: false, transports: ['wifi'] }, true)).toBe(false);
+    // Android never validated this Wi-Fi, but the hub answers over it (Honor FRD, 2026-12-23).
+    expect(hubDiscoveryPathAllowed({ connected: true, validated: false, transports: ['wifi'] }, true)).toBe(true);
   });
 });
 
@@ -80,7 +82,7 @@ describe('staged discovery policy', () => {
       scanWindowMs: 5_000,
       offlineBackoffBaseMs: DISCOVERY_OFFLINE_BACKOFF_BASE_MS,
       offlineBackoffMaxMs: DISCOVERY_OFFLINE_BACKOFF_BASE_MS,
-      onlineBackoffMaxMs: 30 * 60_000,
+      onlineBackoffMaxMs: 10 * 60_000,
     });
   });
 
@@ -111,17 +113,17 @@ describe('staged discovery policy', () => {
     expect(snapshot.providers.wifiDirectDiscovery).toMatchObject({ active: true, activeMs: 60_000, starts: 1 });
   });
 
-  it('lone online user: LAN silent, beacon on, bounded BLE scans, no Wi-Fi Direct', () => {
+  it('lone online user: LAN NSD and beacon on, bounded BLE scans, no Wi-Fi Direct', () => {
     const policy = new DiscoveryPolicy();
     const first = policy.decide(input());
-    expect(first).toMatchObject({ stage: 'online-singleton', lanNsd: false, bleAdvertise: true, bleScan: true, wifiDirectDiscovery: false, groupFormation: false });
+    expect(first).toMatchObject({ stage: 'online-singleton', lanNsd: true, bleAdvertise: true, bleScan: true, wifiDirectDiscovery: false, groupFormation: false });
     const closed = policy.decide(input({ now: T0 + DISCOVERY_SCAN_WINDOW_MS }));
     expect(closed.bleScan).toBe(false);
     expect(closed.bleAdvertise).toBe(true);
     expect(closed.nextReviewAt).toBe(T0 + DISCOVERY_SCAN_WINDOW_MS + DISCOVERY_ONLINE_BACKOFF_BASE_MS);
   });
 
-  it('lone online user doubles quiet periods only up to the 30-minute production cap', () => {
+  it('lone online user doubles quiet periods only up to the production cap, the same as offline', () => {
     const policy = new DiscoveryPolicy();
     let now = T0;
     const gaps: number[] = [];
@@ -136,7 +138,7 @@ describe('staged discovery policy', () => {
     expect(Math.max(...gaps)).toBe(DISCOVERY_ONLINE_BACKOFF_MAX_MS);
   });
 
-  it('second same-room member online: LAN NSD starts, no Wi-Fi Direct while nobody needs it', () => {
+  it('second same-room member online: LAN NSD stays on, no Wi-Fi Direct while nobody needs it', () => {
     const policy = new DiscoveryPolicy();
     expect(policy.decide(input({ roomPeerCount: 1 }))).toMatchObject({ stage: 'online-peers', lanNsd: true, wifiDirectDiscovery: false, groupFormation: false });
     // An online phone near another online phone: no candidate (the hub is their route).
