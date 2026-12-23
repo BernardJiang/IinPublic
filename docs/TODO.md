@@ -117,10 +117,13 @@ and precise locations out of shared logs.
   the signed handshake on reused links. Earlier builds timed out before the first Talk appeared.
   The 1.0.374 mixed-manifest debug fixtures gated delivery during verification, exchanged Talks
   after accepting the signed history and delivered another Talk after the older phone restarted.
-  A short LAN measurement also missed a Talk sent after five minutes in the background.
+  The "missed" Talk after five minutes in the background was a measuring fault (2026-12-23): spec 39
+  asks the page, which is not woken while the app is hidden. The node took the Talk in 5 s and
+  notified; the page listed it 2 s after reopening. Spec 39 should ask the node instead.
   See the [Activity handoff results](completed.md#android-node-activity).
 - [ ] **Memory and idle cost (OPEN-124).** The OPEN-125 overnight check on 1.0.362 found a
-  stable heap. Repeat spec 39 after the same Talk load on the combined Android build.
+  stable heap. **Overnight 2026-12-23 on 1.0.395 (300 min, three phones): no growth**
+  ([figures](completed.md#idle-night-2026-12-23)); battery and mobile data are still to be measured. Repeat spec 39 after the same Talk load on the combined Android build.
   Require no crashes and a stable post-GC trend after warm-up.
   Compare CPU and network bytes per 15 minutes with prior runs. Measure unplugged battery
   separately under OPEN-76 (three or more phones, six hours screen off and one hour active).

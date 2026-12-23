@@ -17,6 +17,17 @@ data was already cleared. Now a read lacking a write of mine is not kept
 The sweep's four-phone Nearby check also counted another device running IinPublic on the same Wi-Fi; it
 now counts only identified people.
 
+<a id="idle-night-2026-12-23"></a>
+## 2026-12-23 — Idle night on 1.0.395 (OPEN-124)
+
+- Spec 39 hub-lan, 300 idle minutes, own hub,
+  M10 screen on, P30, C10 screen off. App share of one core, against 1.0.374 in the same run:
+  M10 5.2 % (5.9), P30 4.7 % (5.1), C10 4.0 % (3.9; its Wi-Fi is off with the screen, both times).
+  Each half hour cost the same from start to end. App memory (PSS) did not grow: M10 293-316 MB,
+  P30 380-405 MB, C10 429-459 MB; on average the M10 is 17 MB higher than on 1.0.374 and the C10
+  48 MB lower. No app crash, no restart, no error line in the saved node logs. A Talk sent to the M10
+  in the background was taken by its node in 5 s, with a notification.
+
 <a id="update-checks-2026-12-22"></a>
 ## 2026-12-22 — Checks before the 2026-12-23 release: updates, mixed versions, killed senders
 
