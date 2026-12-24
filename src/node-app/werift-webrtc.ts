@@ -11,9 +11,12 @@
 import { webcrypto } from 'crypto';
 import * as werift from 'werift';
 import { installWeriftIceRelease } from './werift-ice-release';
+import { installWeriftGatherCap } from './werift-gather-cap';
 
 // A connection closed while ICE is checking must not stay in memory (OPEN-125).
 installWeriftIceRelease((werift as unknown as { Connection?: unknown }).Connection);
+// An address that never gets a STUN answer must not hold back every offer and answer (BUG-2).
+installWeriftGatherCap((werift as unknown as { Connection?: unknown }).Connection);
 
 type SdpInit = { type: 'offer' | 'answer' | 'pranswer' | 'rollback'; sdp?: string };
 
