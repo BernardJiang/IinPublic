@@ -666,7 +666,8 @@ export function createAnswerGraph(store: NodeStore, ids: EventIds, options: { pr
         v, when: params.when, device: params.device, by: link(personSoul(prefix, params.byUser)),
         talk: link(souls.event(params.talkId)), gave: link(souls.answerSet(key)), mode: params.mode,
       };
-      if (params.replaces) event.replaces = link(souls.event(params.replaces));
+      const replaces = await this.replacedHere(params.talkId, params.byUser, params.eventId, params.replaces);
+      if (replaces) event.replaces = link(souls.event(replaces));
       if (params.reEntry) { event.reEntryN = params.reEntry.n; event.reEntryHash = params.reEntry.hash; }
       const at = link(souls.event(params.eventId));
       const userKey = encodeURIComponent(params.byUser);
@@ -682,6 +683,17 @@ export function createAnswerGraph(store: NodeStore, ids: EventIds, options: { pr
         addToIndex(store, souls.index(`person/${userKey}/ev`), { key: params.eventId, target: souls.event(params.eventId), when: params.when }),
       ]);
       return true;
+    },
+
+    /**
+     * Which of their answers a new one replaces in my indexes: the one it names, if I have it. A
+     * person can save answers that are never sent; an answer naming one of those replaces the last one
+     * I did receive. Without that link, deleting the answer left the earlier one in my question index.
+     */
+    async replacedHere(talkId: string, byUser: string, eventId: string, named: string | undefined): Promise<string | undefined> {
+      if (named && await store.get(souls.event(named))) return named;
+      const latest = linkSoul((await store.get(keyedBucketSoul(souls.index(`theirs/${talkId}`), byUser)))?.[byUser])?.slice(souls.event('').length);
+      return latest && latest !== eventId ? latest : named;
     },
 
     /**

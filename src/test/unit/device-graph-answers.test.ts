@@ -432,6 +432,54 @@ describe('deleting (owner decision 2026-11-03: deletes propagate to contacts)', 
     expect((await rebuildIndexes(crashed)).repaired).toBe(0);
   });
 
+  // BUG-1 (2026-12-24): an answer sent, saved again unsent, then sent anew and deleted left the first
+  // one in the author's question index: the third names the second, which the author never got.
+  it('their answer to my Talk: deleting it also forgets one sent before an answer I never got', async () => {
+    const mine = memoryNodeStore();
+    const ids = myIds();
+    let clock = Date.UTC(2026, 11, 24, 9);
+    const options = { now: () => { clock += 60_000; return clock; } };
+    const talkId = await createTalkGraph(mine, ids, options).create(tennis());
+    const talk = (await createTalkGraph(mine, ids, options).read(talkId))!;
+    const author = createAnswerGraph(mine, ids, options);
+
+    // Eve's device: three answers in a row, each naming the one before; the second is never sent.
+    const eve = bob();
+    await eve.arrivals.receive({ talkId, versionId: talkId, authorId: 'adam', when: clock, device: 'a'.repeat(32), talk: tennis() }, { userId: 'adam' });
+    const received = (await eve.arrivals.read(talkId))!;
+    const save = async (often: string, replaces?: string) => eve.answers.answer({
+      talkId, structure: received, withUser: 'adam', mode: 'manual', ...(replaces ? { replaces } : {}),
+      steps: [{ questionId: 'q_0', answerIds: ['a_0_0'] }, { questionId: 'q_1', answerIds: [often] }],
+    });
+    const send = async (eventId: string, replaces?: string) => expect(await author.receiveAnswer({
+      talkId, structure: talk, eventId, byUser: 'eve', when: parseEventId(eventId)!.when, device: 'b'.repeat(32), mode: 'manual',
+      set: (await eve.answers.answerSet(eventId))!, ...(replaces ? { replaces } : {}),
+    })).toBe(true);
+    const first = await save('a_1_0');
+    await send(first);
+    const unsent = await save('a_1_1', first);
+    const third = await save('a_1_0', unsent);
+    await send(third, unsent);
+
+    const listed = (store: ReturnType<typeof memoryNodeStore>) => Promise.all(store.souls()
+      .filter((soul) => /\/ix\/(q\/.*\/theirs|talk\/.*\/ev|theirs)\//.test(soul))
+      // A cleared entry stays as an empty (null) field: only what still links somewhere is listed.
+      .map(async (soul) => JSON.stringify(Object.entries((await store.get(soul)) ?? {}).filter(([, value]) => value !== null)))).then((nodes) => nodes.join());
+    expect(await listed(mine)).toContain(first);
+    expect(await listed(mine)).toContain(third);
+
+    const at = clock + 1000;
+    expect(await author.receiveAnswerDeletion({ talkId, eventId: `${at}-${'b'.repeat(32)}-9`, byUser: 'eve', when: at, device: 'b'.repeat(32), answerEventId: third })).toBe(true);
+    expect(await author.theirs(talkId)).toEqual({});
+    expect(await listed(mine)).not.toContain(third);
+    expect(await listed(mine)).not.toContain(first);
+
+    const crashed = await crashCopy(mine);
+    await rebuildIndexes(crashed);
+    expect(await listed(crashed)).not.toContain(first);
+    expect((await rebuildIndexes(crashed)).repaired).toBe(0);
+  });
+
   it('the author deleted a Talk I received: gone from my list, later copies ignored; nobody else may delete it', async () => {
     const { store, arrivals } = bob();
     const a = offer(tennis(), 'adam');
