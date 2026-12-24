@@ -1,7 +1,7 @@
 /**
  * Someone matches Alice's Talk while her app is away. Android says so, she taps the alert, and sees
  * the conversation with that person, in that Talk, not just the app. Twice: with the app left by
- * HOME (its window still exists) and by BACK (up to Android 11 the window is gone, and the app starts anew).
+ * HOME (its window still exists) and closed (its window is gone, and the app starts anew).
  *
  *   E2E_REAL_ANDROID_JOURNEYS=1 NATIVE_APP_ANDROID_SERIALS=<alice>,<bob> NATIVE_APP_E2E_GUN_PORT=9078 \
  *     npx playwright test --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/55-android-match-alert-opens-the-match.spec.ts
@@ -17,7 +17,7 @@ import { userId } from '../phone-path/phone-path-helpers';
 import { bootstrapNativeWindow } from './helpers/native-app';
 import {
   ANDROID_PACKAGE, androidFocusedWindow, attachAndroidFailureDiagnostics, attachAndroidProcess,
-  closeAndroidUser, isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser,
+  closeAndroidUser, closeAndroidWindow, isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser,
 } from './helpers/native-app-android';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -73,7 +73,7 @@ test.describe('Two real phones: the match alert', () => {
     let page = aliceUser.window;
     const results: Array<Record<string, unknown>> = [];
 
-    for (const key of ['HOME', 'BACK']) {
+    for (const key of ['HOME', 'CLOSED']) {
       const title = `${key} seat ${Date.now()}`;
       await createSimpleFlowTalk(page, title, YES, 'No thanks', { isPublic: false });
       const { talkId } = await readCreatedTalkFromMyTalks(page, title);
@@ -82,7 +82,8 @@ test.describe('Two real phones: the match alert', () => {
 
       await page.evaluate(() => { (window as any).__sameWindow = true; });
       const pid = await adb(alice, 'shell', 'pidof', ANDROID_PACKAGE);
-      await adb(alice, 'shell', 'input', 'keyevent', `KEYCODE_${key}`);
+      if (key === 'HOME') await adb(alice, 'shell', 'input', 'keyevent', 'KEYCODE_HOME');
+      else await closeAndroidWindow(alice);
       await expect.poll(async () => (await androidFocusedWindow(alice)).includes(ANDROID_PACKAGE), { timeout: 15_000, message: 'the app is still on screen' }).toBe(false);
       await bobUser.window.locator(`input.choice-radio[data-answer-text="${YES}"][data-mode="manual"]`).first().click();
       await waitForResponseModalClosed(bobUser.window);

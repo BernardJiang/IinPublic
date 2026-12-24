@@ -6,7 +6,7 @@
  * makes a Talk that goes out by itself, and closes it. Nobody touches a phone again: when Bob's quiet
  * hours end, his node looks for people, connects to Alice's, and her Talk waits for him. Meanwhile
  * both screens are off, the phones think they are unplugged and Android's Doze is forced on.
- * Name phones with Android 11 or older (BACK destroys the window there). Clears their app data.
+ * Clears both phones' app data.
  *
  *   E2E_REAL_ANDROID_JOURNEYS=1 NATIVE_APP_ANDROID_SERIALS=<alice>,<bob> \
  *     npx playwright test --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/53-android-closed-phones-find-each-other.spec.ts

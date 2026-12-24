@@ -13,7 +13,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import * as os from 'os';
 import { bootstrapNativeWindow } from './helpers/native-app';
-import { closeAndroidUser, collectAndroidDiagnostics, isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser } from './helpers/native-app-android';
+import { closeAndroidUser, closeAndroidWindow, collectAndroidDiagnostics, isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser } from './helpers/native-app-android';
 import { autoExchangeJourney } from '../journeys/auto-exchange-journey';
 import { publishStarterTalk, receivedStarterTalk, selectStarterTalk } from '../helpers/starter-talk-fixture';
 
@@ -88,10 +88,7 @@ test.describe('Two real phones: automatic Talk exchange, chatbot answers', () =>
     await expectNodeBroadcast(author);
     const talk = await selectStarterTalk(author.window, 'coffee');
     await publishStarterTalk(author.window, talk);
-    await adb('adb', ['-s', sender, 'shell', 'input', 'keyevent', 'KEYCODE_BACK'], { timeout: 15_000 });
-    await expect.poll(async () => (await adb('adb', ['-s', sender, 'shell', 'dumpsys', 'activity', 'activities'])).stdout
-      .split('\n').some((line) => /(?:mResumedActivity|topResumedActivity).*com\.iinpublic\.app\/.*MainActivity/.test(line)),
-    { timeout: 20_000 }).toBe(false);
+    await closeAndroidWindow(sender);
     const newcomer = await launchAndroidUserViaAdb({ deviceSerial: receiver, hubGunUrl, disableLanDiscovery: true });
     users.push(newcomer);
     await bootstrapNativeWindow(newcomer.window, 'new-nearby-peer', { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });

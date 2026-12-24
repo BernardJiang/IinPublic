@@ -273,13 +273,13 @@ const firstTwo = serials.slice(0, 2);
 const capabilities = planOnly ? [] : await androidPhoneCapabilities(devices);
 const modern = planOnly ? devices.filter((device) => device.model !== 'FRD_L04') : capabilities.filter((entry) => entry.wifiDirect).map((entry) => entry.device);
 const modernSerials = modern.map((device) => device.serial);
-// Android 12+ BACK can merely background the root Activity. The unattended-node tests
-// require an actual closed Activity, so reserve an Android 11-or-older author at runtime.
-const closedActivitySerials = planOnly ? serials : capabilities.filter(({ sdk }) => sdk !== null && sdk <= 30).map(({ device }) => device.serial);
+// The unattended-node tests close the app's window: with BACK up to Android 11, swiped away from
+// recents on newer versions (closeAndroidWindow). Newer phones go first, as most people have them.
+const closedActivitySerials = planOnly ? serials : capabilities.filter(({ sdk }) => sdk !== null)
+  .sort((a, b) => b.sdk - a.sdk).map(({ device }) => device.serial);
 // Test locations over adb (`cmd location providers`) need Android 12.
 const mockLocationSerials = planOnly ? serials : capabilities.filter(({ sdk }) => sdk !== null && sdk >= 31).map(({ device }) => device.serial);
 const uiLanguages = new Map(planOnly ? [] : serials.map((serial) => [serial, androidUiLanguage(serial)]));
-if (planOnly) console.log('[android-sweep] closed-Activity author choices are provisional; live SDK preflight requires Android 11 or older.');
 const upgradePair = mixedReleasePair(serials, modernSerials);
 const firstFour = serials.slice(0, 4);
 const requestedX3Offset = Number(process.env.E2E_PORT_OFFSET || '700');
@@ -565,18 +565,18 @@ try {
         if (!reuseUnattendedAttachment) {
           nativeJob('unattended-attachment', 'two-person unattended attachment serving', ['49-android-unattended-attachment'], closedActivityPairs, journey, { lan: true, overlapIsolatedPair: isolatedPairOverlap });
         }
-        // Both windows are closed with BACK, so both phones need Android 11 or older.
         const bothClosedPairs = closedActivityPairs.filter(([, peer]) => closedActivitySerials.includes(peer));
         if (bothClosedPairs.length) {
           nativeJob('closed-phones', 'two closed phones find each other after quiet hours', ['53-android-closed-phones-find-each-other'], bothClosedPairs, journey, { lan: true, exclusive: true });
         } else {
-          omissions.push('closed phones find each other, 53 (needs two Android 11 or older phones)');
+          omissions.push('closed phones find each other, 53 (needs two phones whose Android version is known)');
         }
         nativeJob('unattended-match-share', 'two-person unattended match and share', ['50-android-unattended-match-share'], closedActivityPairs, journey, { lan: true, overlapIsolatedPair: isolatedPairOverlap });
+        nativeJob('interrupted-file', 'a shared file cut off by a crash still arrives', ['56-android-interrupted-file'], closedActivityPairs, journey, { lan: true, exclusive: true });
         nativeJob('match-alert', 'a tap on the match alert opens the match', ['55-android-match-alert-opens-the-match'], closedActivityPairs, journey, { lan: true });
       } else {
         nativeJob('auto-exchange', 'two-person automatic exchange and chatbot', ['42-android-auto-exchange-journey'], autoChoices, journey, { lan: true, flags: ['--grep', 'publish → received'] });
-        omissions.push('closed-Activity sender and unattended-node gates 42/48/49/50/55 (needs an Android 11 or older author)');
+        omissions.push('closed-Activity sender and unattended-node gates 42/48/49/50/55/56 (needs a phone whose Android version is known)');
       }
       omissions.push('extended Android starter-tag, profile/answer/gesture and DM burst/reconnect gates 43/44/45 (standalone physical specs)');
       // The Place gates use only their own hub: LAN discovery off. With it on, J-PLACE-09 never got

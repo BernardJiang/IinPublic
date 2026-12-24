@@ -10,6 +10,7 @@ import {
 import { execFile } from 'child_process';
 import * as http from 'http';
 import { promisify } from 'util';
+import { expect } from '@playwright/test';
 
 const execFileAsync = promisify(execFile);
 
