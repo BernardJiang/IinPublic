@@ -11,7 +11,8 @@ const SMALLEST_PX = 12;
 /** A part can be marked 1 (goes last) to 3 (goes first). */
 const MOST_DROPS = 3;
 
-const measured = new WeakMap<HTMLElement, string>();
+/** What a row held when it was measured; the first child tells a redrawn row with the same text. */
+const measured = new WeakMap<HTMLElement, { key: string; first: Node | null }>();
 
 type Row = { element: HTMLElement; base: number; dropped: number };
 
@@ -58,14 +59,15 @@ function fitChanged(): void {
   document.querySelectorAll<HTMLElement>('.one-line').forEach((element) => {
     if (element.closest('.view-panel:not(.active)')) return;
     const key = `${width}|${element.textContent}`;
-    if (measured.get(element) === key) return;
+    const last = measured.get(element);
+    if (last?.key === key && last.first === element.firstChild) return;
     changed.push(element);
     keys.push(key);
   });
   // Not drawn yet (a closed window): measured when it opens.
   const drawn = changed.map((element) => element.clientWidth > 0);
   fitOneLine(changed.filter((_, index) => drawn[index]));
-  changed.forEach((element, index) => { if (drawn[index]) measured.set(element, keys[index]!); });
+  changed.forEach((element, index) => { if (drawn[index]) measured.set(element, { key: keys[index]!, first: element.firstChild }); });
 }
 
 function schedule(): void {

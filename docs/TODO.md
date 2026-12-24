@@ -116,7 +116,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 The app should be simple to look at and rich underneath. The graph keeps every fact; a page shows the one thing most
 useful there, and the rest is one tap away. Done: UI-10 to UI-13 ([completed](completed.md#simpler-talks-rows-2026-12-23)),
 UI-16 and UI-17 ([completed](completed.md#answer-and-create-2026-12-23)), UI-15 with UI-5
-([completed](completed.md#status-bar-2026-12-24)). Next: UI-14, UI-9, then the tag tree (FEAT-11).
+([completed](completed.md#status-bar-2026-12-24)), most of UI-14. Next: UI-9, then the tag tree (FEAT-11).
 
 - [ ] **UI-9 — One main thing on each page.** Today seven filter controls stand above the first Talk (In, Out, four types,
   Filters), under a header with two lines of numbers and up to four icons. Agree on the main thing first, then move or remove the rest:
@@ -131,15 +131,8 @@ UI-16 and UI-17 ([completed](completed.md#answer-and-create-2026-12-23)), UI-15 
 
   - [ ] List every control on each page with how often it is needed; each one stays, moves into Filters or `⋯`, or goes.
   - [ ] An active filter stays visible, so nobody wonders where their Talks went.
-- [ ] **UI-14 — One row stays one row, on every page.** Rows that break today: tags with 📍 Nearby, "4 in common · 100% alike · #1 most
-  alike" in Chatrooms and Contacts, Me answers (links, then title again and a full date), Statistics titles, toasts. In this order:
-  - [ ] Say less: no 📍 for Nearby (nearly every row has it), only for a named Place; no title twice; "5:54 PM" or "Tue" instead
-    of a full date.
-  - [ ] Drop the least important part of the row, as the header's links already do.
-  - [ ] Shrink the text a little, to a fixed smallest size (proposal: 85 %, never under 12 px), and respect the phone's text size.
-  - [ ] Last, cut a title with "…". Questions and messages may still use several lines.
-  - [ ] CSS cannot fit text to a width on Android 7, so this needs one small shared helper that measures many rows at once and does not slow a
-    long list. Check 320, 360 and 390 px, English and Chinese, and large text.
+- [ ] **UI-14 — One row stays one row: what is left** ([rows done](completed.md#one-line-rows-2026-12-24)). Statistics titles, the
+  badges on Place rows ("Current", "Traveler"), toasts.
 
 Tests that touch these controls: 13 files read the status text, 12 use the Broadcast box, 5 the ♡.
 

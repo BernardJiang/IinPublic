@@ -109,16 +109,17 @@ test('four tabs traverse people, non-tag Talks, answers and historical Places wi
     await expect(page.getByTestId('talks-focus-chip')).toContainText('New answers');
     const card = page.locator('#talks-list .talk-list-item[data-talk-id="graph-flow"]').first();
     for (const [link, view] of [['answer-people', 'contacts'], ['graph-my-answers', 'me'], ['answer-place', 'chatrooms']]) {
-      // Nearby is not named on the row (nearly every Talk was exchanged there): its details do.
-      await (link === 'answer-place' ? await openRowDetails(page, card) : card).getByTestId(link!).click();
+      // The row names the people; my answers and Nearby stand in its details (UI-14).
+      await (link === 'answer-people' ? card : await openRowDetails(page, card)).getByTestId(link!).click();
       await active(view!);
       await back();
       await expect(card).toBeVisible();
     }
-    // Me → Contacts, Talks, Chatrooms from the same answered question.
-    await card.getByTestId('graph-my-answers').click();
+    // Me → Contacts, Talks from the same answered question; Chatrooms from the tag, whose row names
+    // the Place it was exchanged in (never Nearby).
+    await (await openRowDetails(page, card)).getByTestId('graph-my-answers').click();
     const answer = page.locator('#answers-list .answer-talk-item:visible').filter({ hasText: 'Coffee tomorrow?' });
-    for (const [link, view] of [['answer-people', 'contacts'], ['answer-talks', 'talks'], ['answer-place', 'chatrooms']]) {
+    for (const [link, view] of [['answer-people', 'contacts'], ['answer-talks', 'talks']]) {
       await answer.getByTestId(link!).click();
       await active(view!);
       await back();
@@ -138,6 +139,10 @@ test('four tabs traverse people, non-tag Talks, answers and historical Places wi
     await page.keyboard.press('Enter');
     await active('me');
     await expect(page.locator('#me-focus-chip')).toContainText('Graph hiking');
+    // Me → Chatrooms: the row names the one Place, not Nearby.
+    await expect(page.locator('#answers-list .answer-talk-item:visible').getByTestId('answer-place')).toHaveCount(1);
+    await page.locator('#answers-list .answer-talk-item:visible').getByTestId('answer-place').click();
+    await active('chatrooms');
     expect(await page.evaluate(() => (window as any).__iinpublic_app.getApp().getCurrentChatroomId())).toBe(originalRoom);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   } finally {

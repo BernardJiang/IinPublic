@@ -107,17 +107,16 @@ test.describe('Contacts: stranger default label → save relationship → sort (
     await waitForStatusBarMatchCountAtLeast(pageJerry, 1);
     await afterSync();
 
-    // ─── Step 1: Tom opens Contacts → Jerry appears as Stranger ───────────────
+    // ─── Step 1: Tom opens Contacts → Jerry appears, with no relationship yet ───────────────
     await pageTom.click('.nav-btn[data-view="contacts"]');
     await afterNav();
     const jerryContactItem = pageTom.locator('.contact-item:not([data-support-contact="true"])').filter({ hasText: 'Jerry' }).first();
     await expect(jerryContactItem).toBeVisible({ timeout: 20_000 });
 
-    // Contact meta line should show "Stranger" as the relationship (case-insensitive).
-    // Relationship is stated once, in the first .contact-item-meta line (buildMetaLine's
-    // trailing segment); the second line now carries only the sent/received counts.
-    const metaText = await jerryContactItem.locator('.contact-item-meta').first().innerText().catch(() => '');
-    expect(metaText.toLowerCase()).toContain('stranger');
+    // The row names a relationship only once I set one (UI-14); until then it says what we exchanged.
+    const metaText = await jerryContactItem.locator('.contact-item-meta').first().innerText();
+    expect(metaText).toMatch(/\d+ (talk|match)/);
+    expect(metaText.toLowerCase()).not.toContain('friend');
 
     // ─── Step 2: Open Jerry's detail → verify "Stranger" in detail view ───────
     await jerryContactItem.click();

@@ -2,6 +2,22 @@
 
 Last updated 2026-12-24
 
+<a id="one-line-rows-2026-12-24"></a>
+## 2026-12-24 — One row stays one row (UI-14, 1.0.418)
+
+- One helper (`src/web/ui/one-line.ts`): a row with the class `one-line` that is too long first gets smaller letters
+  (down to 85 %, never under 12 px), then loses its least important part (`data-drop`), and only then ends in "…". It
+  measures many rows at once and skips pages that are not shown.
+- A person (Contacts, Chatrooms, `person-row.ts`): name, online dot and a short time; then one line, "4 in common · #1
+  most alike · 5 matches". A rank only for the first three, otherwise "12% alike". The relationship stands there once I
+  set one; "Stranger" only where nothing was exchanged. All counts are the hover text, and ↑ ↓ stand on the person's
+  page. In Chatrooms the three most alike come first, then the nearest.
+- Me: a tag is one line; a question keeps its full text, with my answer below it. The Talk's title stands there only when
+  it says something else. No popularity rank, no 📍 for Nearby, only for a named Place.
+- Talks: the title and the line below it stay on one row; "My answers" moved into the details (long press).
+- Times are short everywhere (`short-when.ts`): "5:54 PM" today, "Tue" this week, "Dec 3" before that.
+- Checked: all 4,493 unit tests, 15 browser specs (39 tests), pictures at 412 and 360 px, light, dark and Chinese.
+
 <a id="status-bar-2026-12-24"></a>
 ## 2026-12-24 — A status bar that says something (UI-15 with UI-5, 1.0.417)
 

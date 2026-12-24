@@ -171,7 +171,7 @@ test.describe('Talk lifecycle — survey multi-responder matrix (D4)', () => {
     await expect(
       pageJerry.locator('#answers-content .answer-talk-item').filter({ hasText: 'Rate our service' }).first(),
     ).toBeVisible({ timeout: 30_000 });
-    await expect(pageJerry.locator('#answers-content .answer-talk-item').filter({ hasText: 'Rate our service' }).first().locator('.answer-recent-context'))
+    await expect(pageJerry.locator('#answers-content .answer-talk-item').filter({ hasText: 'Rate our service' }).first().locator('.answer-talk-title'))
       .toContainText(created.title);
     const recentAnswers = pageJerry.getByTestId('recent-answers-by-talk');
     await recentAnswers.locator('summary').click();

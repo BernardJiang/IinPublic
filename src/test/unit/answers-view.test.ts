@@ -5,8 +5,7 @@ import { resetAnswerHistoryForTests } from '../../web/ui/answer-history-storage'
 
 import { answerTalkMatchesQuery, applyMeAnswerFilter, buildAnswerItemModels, displayAnswersList, getAnswerDisplayText } from '../../web/ui/answers-view';
 import { longPress } from './helpers/long-press';
-import { bindGraphLinks, clearContactsFocus, clearMeFocus, getContactsFocus, getMeFocus, invalidateTagPopularity, openMeFocus, tagFaceHtml } from '../../web/ui/graph-focus';
-import { configureTagGraphView } from '../../web/ui/tag-graph-view';
+import { bindGraphLinks, clearContactsFocus, clearMeFocus, getContactsFocus, getMeFocus, openMeFocus, tagFaceHtml } from '../../web/ui/graph-focus';
 import {
   appendAutoUse,
   createEmptyExactChatbotMemoryState,
@@ -141,7 +140,7 @@ describe('answers view models', () => {
     const content = document.getElementById('answers-content')?.textContent || '';
     expect(content).toContain('Tennis? -> Yes');
     expect(content).toContain('Badminton? -> Yes');
-    expect(row.querySelector('.answer-recent-context')?.textContent).toContain('Branching cafe talk');
+    expect(row.querySelector('.answer-talk-title')?.textContent).toContain('Branching cafe talk');
     expect(document.querySelector('.answer-copy-talk-jump')).toBeNull();
   });
 
@@ -160,7 +159,8 @@ describe('answers view models', () => {
     });
     const row = document.querySelector<HTMLElement>('.answer-question-item')!;
     expect(row.dataset.answeredAt).toBe('0');
-    expect(row.querySelector('.answer-recent-context')?.textContent).toContain('Old Talk · Answer time unknown');
+    expect(row.querySelector<HTMLElement>('.answer-recent-context')?.title).toBe('Old Talk · Answer time unknown');
+    expect(row.querySelector('.answer-recent-context')?.textContent).toBe('');
   });
 
   it('shows current answers separately by Talk, newest first, without duplicate Talk rows', () => {
@@ -1166,32 +1166,16 @@ describe('Me rows lead through the graph (owner design 2026-10-25)', () => {
     expect(opened).toBe(false);
   });
 
-  it('a tag row shows its popularity (#rank · ✕ passes) after 👥, as on Talks (OPEN-113, spec §6.1b)', () => {
-    // Phone check 2026-11-25: Me rows showed 👥 but never the rank; the face was drawn without Talk ids.
-    const tagTalk = { id: 'tag-pizza', type: 'tag', title: 'Pizza', questions: [{ id: 'q_0', text: 'Pizza', answers: [{ id: 'm', text: 'Pizza', isMatch: true }] }] };
-    configureTagGraphView({
-      graphInput: () => ({
-        currentUserId: 'me',
-        incoming: [],
-        myTalks: { 'tag-pizza': { role: 'created', likesTag: true, fullTalk: tagTalk } },
-        exchanges: {
-          a: { peerId: 'ann', peerName: 'ann', talkId: 'tag-pizza', type: 'tag', title: 'Pizza', outcome: 'match' },
-          b: { peerId: 'ben', peerName: 'ben', talkId: 'tag-pizza', type: 'tag', title: 'Pizza', outcome: 'mismatch' },
-        },
-      }),
-      t: (key) => key,
-    });
-    invalidateTagPopularity();
-    try {
-      displayAnswersList(deps(tagHistory('Pizza', 'tag-pizza', true)) as any);
-      const pizza = document.querySelector<HTMLElement>('.answer-talk-item[data-talk-id="tag-pizza"]')!;
-      const popularity = pizza.querySelector<HTMLElement>('[data-testid="tag-popularity"]');
-      expect(popularity?.textContent).toBe('#1 · ✕ 1');
-      expect(popularity?.dataset.rank).toBe('1');
-    } finally {
-      invalidateTagPopularity();
-      configureTagGraphView({ graphInput: () => ({ currentUserId: '', incoming: [], myTalks: {}, exchanges: {} }), t: (key) => key });
-    }
+  it('a tag is one line: its text once, 👥, 💬 and a short time; no rank, no Nearby (UI-14)', () => {
+    localStorage.setItem('localTalkExchanges', JSON.stringify({
+      'ann::tag-pizza': { peerId: 'ann', talkId: 'tag-pizza', type: 'tag', outcome: 'match', date: '2026-10-25T10:00:00.000Z', roomId: 'nearby-v3', roomName: 'Nearby' },
+    }));
+    displayAnswersList(deps(tagHistory('Pizza', 'tag-pizza', true)) as any);
+    const pizza = document.querySelector<HTMLElement>('.answer-talk-item[data-talk-id="tag-pizza"]')!;
+    expect(pizza.querySelectorAll('.answer-line')).toHaveLength(1);
+    expect(pizza.textContent!.match(/Pizza/g)).toHaveLength(1);
+    expect(pizza.querySelector('[data-testid="tag-popularity"]')).toBeNull();
+    expect(pizza.querySelector('[data-testid="answer-place"]')).toBeNull();
   });
 
   it('a passed tag shows ✕ and can be liked again from the AppBar; a liked one can be passed', () => {

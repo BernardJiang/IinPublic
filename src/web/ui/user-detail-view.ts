@@ -746,6 +746,8 @@ function buildStatsSubtitle(stageName: string, stats: PeerRelationshipStats, dep
     ? deps.text('stranger')
     : format(deps, stats.totalTalks === 1 ? 'peerTalkExchangedOne' : 'peerTalksExchangedCount', { count: stats.totalTalks });
   parts.push(stageLine);
+  // Which way they went: no longer on the person's row (UI-14).
+  if (stats.totalTalks > 0) parts.push(`↑${stats.sent.talks} ↓${stats.received.talks}`);
   return parts.join(' · ');
 }
 

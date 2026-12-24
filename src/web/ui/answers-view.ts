@@ -14,7 +14,9 @@ import { renderListProgressively } from './render-list-progressively';
 import { avatarInnerHtml } from './profile-avatar';
 import { getPinnedIds, pinnedFirst, toggleListItemPin } from './list-pins';
 import { createRowSelection, type RowSelection } from './list-row-selection';
-import { bindGraphLinks, clearMeFocus, getMeFocus, openContactsTopic, peopleForTopic, peopleLinkHtml, placeLinkHtml, placesOf, popularityHtml, syncFocusChip, tagFaceHtml, tagText, talksLinkHtml } from './graph-focus';
+import { isNearbyRoomId } from '../../shared/nearby-rooms';
+import { shortWhen } from './short-when';
+import { bindGraphLinks, clearMeFocus, getMeFocus, openContactsTopic, peopleForTopic, peopleLinkHtml, placeLinkHtml, placesOf, syncFocusChip, tagFaceHtml, tagText, talksLinkHtml } from './graph-focus';
 import { STARTER_TAGS_SOURCE_ID } from '../../shared/starter-tags';
 import { graphRecentAnswerRecords, refreshGraphAnswerHistory, refreshGraphRecentAnswers, startGraphRecentBackfill } from './graph-answer-history';
 import { answerTalkIsPendingRemoval, pendingRecentAnswerRecords } from './answer-history-storage';
@@ -641,8 +643,7 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
           <span class="answer-context-jump" data-talk-id="${deps.escapeHtml(variant.talkId)}" data-talk-title="${deps.escapeHtml(variant.talkTitle)}" data-question-id="${deps.escapeHtml(variant.questionId)}" data-has-senders="${hasSenders ? '1' : '0'}">
             → ${deps.escapeHtml(formatChoiceForDisplay(variant, deps))}${chatbotMark(variant)}${contextSuffix}
           </span>
-        </span>
-      `;
+        </span>`;
     };
 
     const rowTalks = deps.getMyTalks();
@@ -662,37 +663,37 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
       // Who exchanged this question with me (for a tag, who like it), the most recent first, and the
       // Talks that asked it: the two ways a row leads through the graph (graph-focus.ts).
       const people = peopleForTopic({ talkIds, isTag: tagState !== '' });
-      // A tag also shows its popularity (#rank · ✕ passes) after 👥, as on Talks (spec §6.1b).
+      // One line for the answer (UI-14): at its end 👥 people, 💬 its Talks, a Place
+      // that is not Nearby, and a short time. The full time is the hover text.
       const linksHtml = peopleLinkHtml(group.prompt, people.length, deps, talkIds, tagState !== '')
-        + (tagState ? popularityHtml(talkIds, deps) : '')
         + talksLinkHtml(group.prompt, talkIds, deps)
-        + placeLinkHtml(placesOf({ talkIds }), deps);
+        + placeLinkHtml(placesOf({ talkIds }).filter((place) => !isNearbyRoomId(place.roomId)), deps);
+      const fullTime = primary.answeredAt > 0 ? new Date(primary.answeredAt).toLocaleString() : deps.text('meAnswerTimeUnknown');
+      const talkTitle = primary.talkTitle || deps.text('talksIncomingFallback');
+      const endHtml = `<span class="answer-end">${linksHtml}<span class="answer-recent-context" title="${deps.escapeHtml(`${talkTitle} · ${fullTime}`)}">${deps.escapeHtml(shortWhen(primary.answeredAt))}</span></span>`;
+      // The Talk is named only where its title says more than the question does.
+      const sameTitle = tagState !== '' || normalizeTagText(talkTitle) === normalizeTagText(group.prompt);
+      const titleHtml = sameTitle ? '' : `<span class="answer-talk-title" data-drop="1"> · ${deps.escapeHtml(talkTitle)}</span>`;
+      const line = (mainHtml: string, attrs = '', className = ''): string =>
+        `<div class="qa-line answer-line${className}"${attrs}><span class="answer-main one-line">${mainHtml}</span>${endHtml}</div>`;
       // A Pair tag keeps its two halves here too: the question on the left, my answer on the right.
       const isPair = talkTypes.includes('tag') && rowVariants.length === 1 && primary.booleanTag === false && primary.outcome === 'match';
       const bodyHtml = isPair
-        ? `<div class="qa-line qa-question answer-context-jump" data-talk-id="${deps.escapeHtml(primary.talkId)}" data-question-id="${deps.escapeHtml(primary.questionId)}" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight:600;">
-            ${pairHalvesHtml({ counterpartTag: group.prompt, authorTag: formatChoiceForDisplay(primary, deps) })}${chatbotMark(primary)}${linksHtml}
-          </div>`
+        ? line(`${pairHalvesHtml({ counterpartTag: group.prompt, authorTag: formatChoiceForDisplay(primary, deps) })}${chatbotMark(primary)}`,
+          ` data-talk-id="${deps.escapeHtml(primary.talkId)}" data-question-id="${deps.escapeHtml(primary.questionId)}"`, ' qa-question answer-context-jump')
         : tagState
-        ? `<div class="qa-line qa-question" style="display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;font-weight:600;">
-            ${tagFaceHtml({ state: tagState === 'checked' ? 'liked' : 'passed', text: tagText(primary.talkTitle, group.prompt), topic: group.prompt, people: 0 }, deps)}${linksHtml}
-          </div>`
+        ? line(tagFaceHtml({ state: tagState === 'checked' ? 'liked' : 'passed', text: tagText(primary.talkTitle, group.prompt), topic: group.prompt, people: 0 }, deps), '', ' qa-question')
         : rowVariants.length === 1
-        ? `<div class="qa-line" style="display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;">
-            <span class="qa-question" style="font-weight:600;">${deps.escapeHtml(group.prompt)}</span>
-            ${renderAnswerLine(rowVariants[0], false)}${linksHtml}
-          </div>`
-        : `
-          <div class="qa-question" style="font-weight:600;">${deps.escapeHtml(group.prompt)}${linksHtml}</div>
+        ? `<div class="qa-question">${deps.escapeHtml(group.prompt)}</div>${line(`${renderAnswerLine(rowVariants[0], false)}${titleHtml}`)}`
+        : `<div class="qa-question">${deps.escapeHtml(group.prompt)}</div>
           <div class="qa-context-list" style="margin-left:14px;">
             ${rowVariants.map((v) => renderAnswerLine(v, true)).join('')}
           </div>
-        `;
+          ${line(sameTitle ? '' : `<span class="answer-talk-title">${deps.escapeHtml(talkTitle)}</span>`)}`;
       return `
-        <div class="answer-question-item answer-talk-item${primary.answeredByChatbot ? ' answer-answered-by-chatbot' : ''}${talkTypes.includes('tag') && talkIds.some((id) => talkPairTagLabel(rowTalks[id])) ? ' talk-type-pair' : ''} ${talkTypes.map((t) => `talk-type-${deps.escapeHtml(t)}`).join(' ')}" data-question-id="${deps.escapeHtml(group.questionId)}" data-pin-id="${deps.escapeHtml(pinKey)}" data-talk-type="${deps.escapeHtml(talkTypes.join(' '))}" data-talk-ids="${deps.escapeHtml(talkIds.join(' '))}" data-tag-state="${tagState}" data-outcome="${deps.escapeHtml(primary.outcome)}" data-answered-at="${primary.answeredAt}" data-chatbot-use-count="${group.variants.reduce((t, v) => t + v.autoUseCount, 0)}" data-chatbot-last-used-at="${Math.max(0, ...group.variants.map((v) => v.latestAutoUseAt || 0))}" data-answer-text="${deps.escapeHtml(primary.choice.toLowerCase())}" data-search-text="${deps.escapeHtml(searchText)}" data-context-count="${rowVariants.length}" data-talk-id="${deps.escapeHtml(primary.talkId)}" data-talk-title="${deps.escapeHtml(primary.talkTitle)}" data-answer-question-id="${deps.escapeHtml(primary.questionId)}" data-has-senders="${primary.senderIds.length > 0 ? '1' : '0'}" data-people-count="${people.length}" data-topic="${deps.escapeHtml(group.prompt)}" style="display: flex;flex-direction:column;gap:2px;padding:10px 48px 10px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface);${people.length > 0 ? 'cursor:pointer;' : ''}">
+        <div class="answer-question-item answer-talk-item${primary.answeredByChatbot ? ' answer-answered-by-chatbot' : ''}${talkTypes.includes('tag') && talkIds.some((id) => talkPairTagLabel(rowTalks[id])) ? ' talk-type-pair' : ''} ${talkTypes.map((t) => `talk-type-${deps.escapeHtml(t)}`).join(' ')}" data-question-id="${deps.escapeHtml(group.questionId)}" data-pin-id="${deps.escapeHtml(pinKey)}" data-talk-type="${deps.escapeHtml(talkTypes.join(' '))}" data-talk-ids="${deps.escapeHtml(talkIds.join(' '))}" data-tag-state="${tagState}" data-outcome="${deps.escapeHtml(primary.outcome)}" data-answered-at="${primary.answeredAt}" data-chatbot-use-count="${group.variants.reduce((t, v) => t + v.autoUseCount, 0)}" data-chatbot-last-used-at="${Math.max(0, ...group.variants.map((v) => v.latestAutoUseAt || 0))}" data-answer-text="${deps.escapeHtml(primary.choice.toLowerCase())}" data-search-text="${deps.escapeHtml(searchText)}" data-context-count="${rowVariants.length}" data-talk-id="${deps.escapeHtml(primary.talkId)}" data-talk-title="${deps.escapeHtml(primary.talkTitle)}" data-answer-question-id="${deps.escapeHtml(primary.questionId)}" data-has-senders="${primary.senderIds.length > 0 ? '1' : '0'}" data-people-count="${people.length}" data-topic="${deps.escapeHtml(group.prompt)}" style="display: flex;flex-direction:column;gap:2px;padding:10px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface);${people.length > 0 ? 'cursor:pointer;' : ''}">
           ${pinned ? `<span class="list-pin-badge" data-testid="answer-pin-badge" role="img" title="${deps.escapeHtml(pinLabel)}" aria-label="${deps.escapeHtml(pinLabel)}">📌</span>` : ''}
           ${bodyHtml}
-          <div class="answer-recent-context" style="font-size:0.8em;color:var(--text-secondary);">${deps.escapeHtml(primary.talkTitle || deps.text('talksIncomingFallback'))} · ${deps.escapeHtml(primary.answeredAt > 0 ? new Date(primary.answeredAt).toLocaleString() : deps.text('meAnswerTimeUnknown'))}</div>
         </div>
       `;
     };

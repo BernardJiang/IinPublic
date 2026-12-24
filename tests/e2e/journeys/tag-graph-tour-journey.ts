@@ -152,7 +152,10 @@ export async function tagGraphTourJourney(ann: Page, ben: Page, cy: Page): Promi
   const back = a.locator('[data-testid="graph-back-btn"]');
   await a.locator('.nav-btn[data-view="me"]').click();
   await expect(back).toBeHidden();
-  await pizzaRow.locator('[data-testid="answer-place"]').click();
+  // Me names only a Place, never Nearby (UI-14): Nearby stands in the Talk's details.
+  await pizzaRow.locator('[data-testid="answer-talks"]').click();
+  await expect(active('talks')).toHaveClass(/\bactive\b/);
+  await (await openRowDetails(a, a.locator('#talks-list .talk-tag-chip').first())).locator('[data-testid="answer-place"]').first().click();
   await expect(active('chatrooms')).toHaveClass(/\bactive\b/);
   await a.locator('[data-testid="place-graph-links"]:visible [data-testid="place-people"]').click();
   await expect(a.locator('[data-testid="contacts-focus-chip"]')).toContainText('📍');
@@ -160,11 +163,13 @@ export async function tagGraphTourJourney(ann: Page, ben: Page, cy: Page): Promi
   await openPersonFromList(a, benId);
   await expect(a.locator('[data-testid="peer-met-in"] [data-testid="answer-place"]')).toContainText('📍');
   // The person page's own ‹ closes it; then the AppBar's ‹ steps back along the links: to the
-  // place, then to my answer on Me.
+  // place, to the Talk, then to my answer on Me.
   await a.locator('#back-from-peer-detail').click();
   await back.click();
   await expect(active('chatrooms')).toHaveClass(/\bactive\b/);
   await expect(a.locator('[data-testid="place-graph-links"]:visible [data-testid="place-talks"]')).toBeVisible();
+  await back.click();
+  await expect(active('talks')).toHaveClass(/\bactive\b/);
   await back.click();
   await expect(active('me')).toHaveClass(/\bactive\b/);
   await expect(pizzaRow).toBeVisible();

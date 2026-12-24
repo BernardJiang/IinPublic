@@ -2132,8 +2132,8 @@ button:focus:not(:focus-visible) {
   padding: 8px;
 }
 
-/* One person row on Contacts and in the Nearby list (person-row.ts): avatar, name + online dot,
-   then at most two lines (meta line, tags-in-common chip). */
+/* One person row on Contacts and in the Nearby list (person-row.ts): avatar; name, online dot and
+   time; then one line: in common, how alike, matches. */
 .person-row {
   display: flex;
   align-items: center;
@@ -2198,13 +2198,25 @@ button:focus:not(:focus-visible) {
   cursor: pointer;
 }
 
-.person-row .person-row-meta {
-  font-size: 0.85em;
-  color: var(--text-secondary);
+.person-row-line {
   margin-top: 4px;
+  font-size: 0.88em;
+  color: var(--text-secondary);
+}
+
+.person-row .person-row-meta {
+  margin: 0;
+  font-size: inherit;
+  color: inherit;
+}
+
+.person-row-when {
+  flex: none;
+  margin-left: auto;
+  padding-left: 8px;
+  font-size: 0.78em;
+  color: var(--text-tertiary);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .person-row-arrow {
@@ -3276,13 +3288,14 @@ button.contacts-broadcast-icon-btn {
 
 .talk-item-status-line {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 0 8px;
   margin-top: 4px;
 }
-.talk-item-status-line > :first-child { flex: 1 0 auto; max-width: 100%; }
+.talk-item-status-line > :first-child { flex: 1 1 auto; }
+.talk-item-status-line > .talk-graph-links { flex: none; flex-wrap: nowrap; max-width: 60%; overflow: hidden; }
 
 .talk-item-title {
   flex: 1 1 auto;
@@ -6236,7 +6249,15 @@ body.iinpublic-debug .peer-transport-status { display: block; }
 .tag-graph-person-name { font-weight: 600; }
 .tag-graph-shared { font-size: 0.8em; color: var(--accent); }
 .tag-graph-empty { color: var(--text-tertiary); text-align: center; margin: 8px 0; }
-.contact-item-shared-tags { font-size: 0.8em; color: var(--accent); font-weight: 700; margin-top: 4px; }
+.contact-item-shared-tags { color: var(--accent); font-weight: 700; }
+/* Me: an answer on one line, with people, Talks and time at its end (UI-14). */
+.answer-talk-item .qa-question { font-weight: 600; }
+.answer-line { flex-wrap: nowrap; min-width: 0; }
+.answer-main { flex: 1 1 auto; min-width: 0; }
+.answer-end { flex: none; display: inline-flex; align-items: center; gap: 8px; margin-left: auto; font-weight: 400; }
+.answer-end .graph-link { margin-left: 0; }
+.answer-recent-context { font-size: 0.78em; color: var(--text-tertiary); white-space: nowrap; }
+.answer-talk-title { color: var(--text-tertiary); font-size: 0.9em; }
 .contact-similarity-rank { color: var(--success); }
 /* A tag's popularity among the people I exchanged with (OPEN-113): plain text, not a link. */
 .tag-popularity { font-size: 0.8em; color: var(--text-secondary); margin-left: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }

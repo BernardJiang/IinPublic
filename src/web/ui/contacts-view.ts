@@ -3,6 +3,7 @@ import { TECHSUPPORT_ROOT_USER_ID, TECHSUPPORT_STAGE_NAME } from '../../shared/t
 import type { PeerSummary } from '../../shared/peer-summary-types';
 import { avatarInnerHtml } from './profile-avatar';
 import { personRowHtml, personRowText } from './person-row';
+import { shortWhen } from './short-when';
 import { buildDisplayName, formatRelationshipLabel } from './person-row-data';
 import type { UiTranslationKey } from './ui-translations';
 import {
@@ -782,11 +783,11 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
       const matchRateChip = ` · <span class="contact-item-match-rate" data-match-percent="${matchPercent}" data-matched-talks="${metrics.matchedTalks}" data-total-talks="${peer.stats.totalTalks}" style="color:var(--accent);font-weight:700;">${deps.text('matchRate')} ${matchPercent}%</span>`;
       const rankChip = ` · <span class="contact-item-rank" title="${deps.escapeHtml(metrics.explanation)}" style="color:var(--text-secondary);">${deps.text('relevanceScore')} ${metrics.relevance}</span>`;
       const interaction = interactions?.get(peer.peerId);
-      const interactionChip = interaction
-        ? ` · <span class="contact-item-last-interaction">${deps.escapeHtml(formatText(deps, 'contactsLastKnownInteraction', { date: new Date(interaction.when).toLocaleString() }))}</span>`
-        : ` · <span class="contact-item-last-interaction">${deps.escapeHtml(deps.text('contactsInteractionTimeUnknown'))}</span>`;
+      const fullTime = interaction
+        ? formatText(deps, 'contactsLastKnownInteraction', { date: new Date(interaction.when).toLocaleString() })
+        : deps.text('contactsInteractionTimeUnknown');
+      const whenHtml = `<span class="person-row-when contact-item-last-interaction" title="${deps.escapeHtml(fullTime)}">${interaction ? deps.escapeHtml(shortWhen(interaction.when)) : ''}</span>`;
       const pinned = pinnedContactIds.has(peer.peerId);
-      // Name, then at most two lines: the meta line and the tags-in-common chip (person-row.ts).
       return personRowHtml({
         kind: 'contact',
         userId: peer.peerId,
@@ -800,7 +801,8 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
           sent: peer.stats.sent.talks,
           received: peer.stats.received.talks,
         },
-        metaExtraHtml: (sortOrder === 'match-rate' ? matchRateChip : sortOrder === 'weighted' ? rankChip : '') + interactionChip,
+        metaExtraHtml: sortOrder === 'match-rate' ? matchRateChip : sortOrder === 'weighted' ? rankChip : '',
+        whenHtml,
         chipHtml: sharedTagsChipHtml(sharedTags(peer.peerId), deps.text('tagsInCommon'), similarity(peer.peerId), similarityText),
         nameBadgesHtml: blockedBadge,
         trailingHtml: pinned ? `<span class="list-pin-badge" data-testid="contact-pin-badge" role="img" title="${deps.escapeHtml(deps.text('unpinItem'))}" aria-label="${deps.escapeHtml(deps.text('unpinItem'))}">📌</span>` : '',

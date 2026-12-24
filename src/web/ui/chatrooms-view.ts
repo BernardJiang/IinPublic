@@ -699,7 +699,9 @@ function renderNearbyPersonRows(members: readonly ChatroomMember[], deps: Chatro
   const similarity = similarityCounter();
   const similarityText = { alike: deps.text('contactsAlike'), mostAlike: deps.text('contactsMostAlike') };
   const text = personRowText(deps.text);
-  return members.map((member) => {
+  // The three most alike first; everyone else stays in the list's own order (nearest first).
+  const place = new Map(members.map((member, index) => [member, similarity(member.userId).rank || 1_000 + index]));
+  return [...members].sort((a, b) => place.get(a)! - place.get(b)!).map((member) => {
     const summary = summaries.get(member.userId);
     const isMatched = deps.matchedUserIds.has(member.userId);
     const travelerBadge = member.isTraveler

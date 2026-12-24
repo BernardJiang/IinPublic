@@ -577,7 +577,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                     : '';
                 const matchedLine =
                   matchedPeople.length > 0
-                    ? `<div class="talk-item-matched talk-matched-people" data-matched-people="${escapeHtml(JSON.stringify(matchedPeople))}" style="font-size: 0.85em; color: var(--success-text); margin-top: 4px; cursor: pointer;">${deps.tf('talksMatchedWith', { names: escapeHtml(matchedNames.join(', ')) })}</div>`
+                    ? `<div class="talk-item-matched talk-matched-people one-line" data-matched-people="${escapeHtml(JSON.stringify(matchedPeople))}" style="font-size: 0.85em; color: var(--success-text); margin-top: 4px; cursor: pointer;">${deps.tf('talksMatchedWith', { names: escapeHtml(matchedNames.join(', ')) })}</div>`
                     : '';
                 // TODO §Q build-order item 17: "people I've separately exchanged this same
                 // content with" (e.g. a separate broadcast round), from this device's own graph
@@ -640,7 +640,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
             <span class="talk-broadcast-icon" aria-hidden="true">${BROADCAST_ICON}</span>
           </label>
           ${outChatbotBadge}
-          <div class="talk-item-title">${escapeHtml(talk.title)}${pairLabelHtml(talk) || tagAnswerSuffix(talk).replace('>?', '> · ')}</div>
+          <div class="talk-item-title one-line">${escapeHtml(talk.title)}</div>
           ${pinButtonHtml(`out:${talkId}`)}
           ${passButtonHtml(true)}
         </div>
@@ -672,7 +672,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           ${talkTypeLower !== 'tag' ? `<button type="button" class="btn survey-stats-btn talk-icon-btn" data-talk-id="${escapeHtml(talkId)}" data-testid="survey-stats-button" style="margin-top:6px;color:var(--accent-text);">📊 ${deps.t('talksResults')}</button>` : ''}
           ${metrics.responses > 0 ? `<button type="button" class="btn talk-view-responses-btn talk-icon-btn" data-talk-id="${escapeHtml(talkId)}" data-talk-title="${escapeHtml(talk.title)}" data-testid="talk-view-responses-button" style="margin-top:6px;color:var(--accent-text);">👥 ${escapeHtml(deps.tf('talksViewResponses', { count: metrics.responses }))}</button>` : ''}
           ${coExchangedLine}
-          ${talkPlacesHtml(talkId)}
+          ${talkPlacesHtml(talkId, talk.title)}
         </div>
       </div>
     `;
@@ -817,7 +817,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
         <div class="talk-item-header">
           ${talkTypeIconHtml(incomingType, deps.formatTalkType(incomingType))}
           ${chatbotBadge}
-          <button type="button" class="talk-item-title view-talk-btn" data-talk-id="${talkId}" data-identity-key="${escapeHtml(identityKey)}" style="${titleStyle}background:none;border:none;padding:0;text-align:left;cursor:pointer;font:inherit;">${escapeHtml(cluster?.title || deps.t('talksIncomingFallback'))}${pairLabelHtml(cluster?.latestTalk)}</button>
+          <button type="button" class="talk-item-title one-line view-talk-btn" data-talk-id="${talkId}" data-identity-key="${escapeHtml(identityKey)}" style="${titleStyle}background:none;border:none;padding:0;text-align:left;cursor:pointer;font:inherit;">${escapeHtml(cluster?.title || deps.t('talksIncomingFallback'))}${pairLabelHtml(cluster?.latestTalk)}</button>
           ${copyButtonHtml(talkId, identityKey)}
           ${pinButtonHtml(pinKey)}
           ${passButtonHtml(false)}
@@ -847,7 +847,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
             <span class="talk-item-time">${deps.formatTalkRelativeTime(new Date(cluster?.updatedAt || Date.now()))}</span>
           </div>
           ${coExchangedLine}
-          ${talkPlacesHtml(String(talkId), identityKey)}
+          ${talkPlacesHtml(String(talkId), cluster?.title, identityKey)}
         </div>
       </div>
     `;
@@ -857,18 +857,20 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
     const answeredTalkIds = new Set(Object.values(getFlatAnswerHistory()).map((record) => record.talkId));
     const talkGraphLinks = (talkId: string, title: string, identityKey?: string): string => {
       const ids = [...new Set([talkId, ...(identityKey ? [identityKey] : [])])];
-      const linkDeps = { escapeHtml, text: deps.t, answeredTalkIds };
-      return `<span class="talk-graph-links">${peopleLinkHtml(title, peopleWhoExchanged(ids, false).length, linkDeps, ids)}${answersLinkHtml(title, ids, linkDeps)}${placeLinkHtml(placesOf({ talkIds: ids }).filter((place) => !isNearbyRoomId(place.roomId)), linkDeps)}</span>`;
+      const linkDeps = { escapeHtml, text: deps.t };
+      return `<span class="talk-graph-links">${peopleLinkHtml(title, peopleWhoExchanged(ids, false).length, linkDeps, ids)}${placeLinkHtml(placesOf({ talkIds: ids }).filter((place) => !isNearbyRoomId(place.roomId)), linkDeps)}</span>`;
     };
-    // Nearly every Talk was exchanged Nearby, so the row names only a Place; the details name all.
-    const talkPlacesHtml = (talkId: string, identityKey?: string): string => {
-      const links = placeLinkHtml(placesOf({ talkIds: [talkId, ...(identityKey ? [identityKey] : [])] }), { escapeHtml, text: deps.t });
+    // Nearly every Talk was exchanged Nearby, so the row names only a Place; the details name all,
+    // and lead to my answers.
+    const talkPlacesHtml = (talkId: string, title: string, identityKey?: string): string => {
+      const ids = [talkId, ...(identityKey ? [identityKey] : [])];
+      const links = answersLinkHtml(title, ids, { escapeHtml, text: deps.t, answeredTalkIds }) + placeLinkHtml(placesOf({ talkIds: ids }), { escapeHtml, text: deps.t });
       return links ? `<div class="tag-details-links">${links}</div>` : '';
     };
     const pairLabelHtml = (talk: any): string => {
       const pair = talkPairTagLabel(talk);
       return pair && pair !== talk?.title
-        ? `<span class="talk-tag-answer-suffix" style="color:var(--text-tertiary);font-weight:400;"> · ${escapeHtml(pair)}</span>`
+        ? `<span class="talk-tag-answer-suffix" data-drop="1" style="color:var(--text-tertiary);font-weight:400;"> · ${escapeHtml(pair)}</span>`
         : '';
     };
     const tagFace = (face: { state: 'liked' | 'passed' | 'open'; talk: any; talkId: string; suffixHtml?: string }): string => {

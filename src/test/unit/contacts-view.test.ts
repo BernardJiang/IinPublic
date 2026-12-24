@@ -140,7 +140,8 @@ describe('Contacts ranking and relationship filters', () => {
     await displayContactsList(deps());
     const rows = Array.from(document.querySelectorAll<HTMLElement>('.contact-item[data-contact-user-id]'));
     expect(rows.slice(0, 2).map((row) => row.dataset.contactUserId)).toEqual(['strong', 'weak']);
-    expect(rows[0]?.querySelector('.contact-item-last-interaction')?.textContent).toContain('Last known interaction (event time):');
+    expect(rows[0]?.querySelector<HTMLElement>('.contact-item-last-interaction')?.title).toContain('Last known interaction (event time):');
+    expect(rows[0]?.querySelector('.person-row-title .contact-item-last-interaction')?.textContent).not.toBe('');
   });
 
   it('treats interaction times as unknown while the graph snapshot is unavailable', async () => {
@@ -150,7 +151,8 @@ describe('Contacts ranking and relationship filters', () => {
     await displayContactsList(deps());
     const rows = Array.from(document.querySelectorAll<HTMLElement>('.contact-item[data-contact-user-id]'));
     expect(rows.slice(0, 2).map((row) => row.dataset.contactUserId)).toEqual(['strong', 'weak']);
-    expect(rows[0]?.querySelector('.contact-item-last-interaction')?.textContent).toContain('Interaction time unknown');
+    expect(rows[0]?.querySelector<HTMLElement>('.contact-item-last-interaction')?.title).toBe('Interaction time unknown');
+    expect(rows[0]?.querySelector('.contact-item-last-interaction')?.textContent).toBe('');
   });
 
   function deps(knownPeople: KnownPerson[] = [knownPartner]) {
@@ -342,8 +344,9 @@ describe('Contacts ranking and relationship filters', () => {
     await displayContactsList(contactDeps);
 
     expect(contactDeps.updateStatsStrip).toHaveBeenCalledWith('1 contact from exchanged talks · ');
-    expect(document.getElementById('contacts-list')?.textContent).toContain('1 talk');
-    expect(document.getElementById('contacts-list')?.textContent).toContain('1 match');
+    const line = document.querySelector<HTMLElement>('[data-contact-user-id="strong"] .person-row-line')!;
+    expect(line.textContent).toContain('1 match');
+    expect(line.title).toBe('1 match · 1 talk · Sent 1 · Received 0');
   });
 
   it('a tag or question filter lists its people, latest first: tapped on Me or typed, the same list', async () => {
@@ -400,9 +403,9 @@ describe('Contacts ranking and relationship filters', () => {
     });
     try {
       await displayContactsList(deps());
-      // OPEN-113: every row states the relationship (in common · % alike · rank), whatever the sort.
+      // OPEN-113: every row states how alike we are (in common · rank, or % alike), whatever the sort.
       const chip = (id: string) => document.querySelector<HTMLElement>(`.contact-item[data-contact-user-id="${id}"] [data-testid="contact-shared-tags"]`);
-      expect(chip('strong')?.textContent).toBe('🏷️ 2 in common · 100% alike · #1 most alike');
+      expect(chip('strong')?.textContent).toBe('🏷️ 2 in common · #1 most alike');
       expect(chip('strong')?.dataset).toMatchObject({ sharedTags: '2', similarity: '100', similarityRank: '1' });
       expect(chip('weak')).toBeNull();
     } finally {

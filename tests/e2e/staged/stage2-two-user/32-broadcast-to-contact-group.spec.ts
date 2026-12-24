@@ -131,7 +131,7 @@ test.describe('Broadcast to a contact group', () => {
     await pageTom.click('.nav-btn[data-view="contacts"]');
     await afterNav();
     await expect(pageTom.locator(`[data-contact-user-id="${jerryId}"] .contact-item-last-interaction`))
-      .toContainText('Last known interaction (event time):', { timeout: 30_000 });
+      .toHaveAttribute('title', /Last known interaction \(event time\):/, { timeout: 30_000 });
     await pageTom.click('#contacts-broadcast-group-btn');
 
     const modal = pageTom.locator('#broadcast-group-modal');

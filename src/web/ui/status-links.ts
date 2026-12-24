@@ -125,7 +125,10 @@ export function renderStatusLinks(view: string, deps: StatusLinksDeps): void {
     showStatusFacts(element, facts, deps.text);
     return;
   }
-  stopStatusFacts(element);
-  if (element.innerHTML !== html) element.innerHTML = html;
+  if (element.dataset.facts) stopStatusFacts(element);
+  if (element.dataset.drawn !== html) {
+    element.innerHTML = html;
+    element.dataset.drawn = html;
+  }
   element.hidden = !html;
 }

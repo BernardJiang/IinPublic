@@ -5075,6 +5075,11 @@ leads, each option. A Flow with one question and two answers fits on one phone s
 the one I would give myself; a second tap takes it away. ✕ is the only way out without creating. A type is explained for
 the first three Talks written of it, later behind the ? at the top.
 
+**One row stays one row (owner, 2026-12-24).** A list row never breaks into a second line for lack of width: its letters
+shrink (to 85 %, never under 12 px), then its least important part goes, and last it ends in "…"
+(`src/web/ui/one-line.ts`). Only questions, answers to them and messages may use several lines. Times are short; the full
+time and all counts are the hover text.
+
 **The status bar (owner, 2026-12-24).** Line 1 says how many people are near me ("Near 3"; in a Place "3 here") and a tap
 opens them. Line 2 tells one fact at a time that the bottom bar cannot, newest first, and a tap opens exactly that; it
 changes about every 8 seconds, never while touched or with reduced motion, and moves nothing. On a page narrowed to a

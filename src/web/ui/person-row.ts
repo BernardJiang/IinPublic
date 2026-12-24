@@ -3,10 +3,11 @@ import { avatarInnerHtml } from './profile-avatar';
 import type { UiTranslationKey } from './ui-translations';
 
 /**
- * One person row, the same on Contacts and in the Nearby list: avatar, name with the online dot,
- * then at most two lines — the meta line (relationship · matches · talks · ↑sent ↓received) and the
- * tags-in-common chip. Each tab keeps its own classes and data attributes (its click handlers,
- * tests and effects use them); the look comes from `.person-row` in main.css.
+ * One person row, the same on Contacts and in the Nearby list: avatar; name with the online dot
+ * and, on Contacts, when we last exchanged something; then one line (UI-14): what we have in
+ * common, how alike we are, our matches. How many Talks went each way stands on the person's page
+ * and in the line's hover text. Each tab keeps its own classes and data attributes (its click
+ * handlers, tests and effects use them); the look comes from `.person-row` in main.css.
  */
 export type PersonRowStats = {
   totalTalks: number;
@@ -39,8 +40,10 @@ export type PersonRowInput = {
   stats?: PersonRowStats | null;
   /** Already-escaped HTML appended to the meta line (a sort's own figure). */
   metaExtraHtml?: string;
-  /** Already-escaped HTML for the second line (the tags-in-common chip), or ''. */
+  /** Already-escaped HTML that starts the line (the tags-in-common chip), or ''. */
   chipHtml?: string;
+  /** Already-escaped HTML at the end of the name's line (Contacts: the last exchange's time). */
+  whenHtml?: string;
   /** Already-escaped HTML after the name (Blocked badge). */
   nameBadgesHtml?: string;
   /** Already-escaped HTML over the avatar's corner (Traveler ✈). */
@@ -59,18 +62,23 @@ export type PersonRowInput = {
 const count = (value: number, one: string, many: string): string =>
   (value === 1 ? one : many).replace('{count}', String(value));
 
-/** "Friend · 16 matches · 16 talks · ↑14 ↓16": most important first; the arrows are spelled out in the title. */
+/** "Friend · 16 matches"; Talks when nothing matched yet, "Stranger" when nothing was exchanged. */
 export function personMetaLineHtml(input: Pick<PersonRowInput, 'relationship' | 'stats' | 'text' | 'escapeHtml'>): string {
-  const { text, escapeHtml } = input;
-  const parts = [escapeHtml(input.relationship || text.stranger)];
-  const stats = input.stats;
+  const { text, escapeHtml, stats } = input;
+  const parts = input.relationship ? [escapeHtml(input.relationship)] : [];
   if (stats && stats.totalTalks + stats.sent + stats.received > 0) {
-    parts.push(escapeHtml(count(stats.matches, text.matchOne, text.matchMany)));
-    parts.push(escapeHtml(count(stats.totalTalks, text.talkOne, text.talkMany)));
-    const traffic = `${text.sent} ${stats.sent} · ${text.received} ${stats.received}`;
-    parts.push(`<span class="person-row-traffic contact-item-traffic" data-sent="${stats.sent}" data-received="${stats.received}" title="${escapeHtml(traffic)}" aria-label="${escapeHtml(traffic)}">↑${stats.sent} ↓${stats.received}</span>`);
+    parts.push(escapeHtml(stats.matches > 0
+      ? count(stats.matches, text.matchOne, text.matchMany)
+      : count(stats.totalTalks, text.talkOne, text.talkMany)));
   }
-  return parts.join(' · ');
+  return parts.join(' · ') || escapeHtml(text.stranger);
+}
+
+/** Everything the line leaves out, for a hover: "16 matches · 16 talks · Sent 14 · Received 16". */
+function personLineTitle({ stats, text }: Pick<PersonRowInput, 'stats' | 'text'>): string {
+  if (!stats) return '';
+  return [count(stats.matches, text.matchOne, text.matchMany), count(stats.totalTalks, text.talkOne, text.talkMany),
+    `${text.sent} ${stats.sent}`, `${text.received} ${stats.received}`].join(' · ');
 }
 
 export function personRowHtml(input: PersonRowInput): string {
@@ -87,9 +95,8 @@ export function personRowHtml(input: PersonRowInput): string {
         <span class="${avatarClass}">${avatarInnerHtml(input.headshot ?? undefined, initial, escapeHtml)}</span>${input.avatarBadgeHtml ?? ''}
       </div>
       <div class="person-row-info">
-        <div class="person-row-title"><span class="${nameClass}"${input.nameTitle ? ` title="${escapeHtml(input.nameTitle)}"` : ''}>${escapeHtml(input.displayName)}</span>${presence}${input.nameBadgesHtml ?? ''}</div>
-        <div class="${metaClass}">${personMetaLineHtml(input)}${input.metaExtraHtml ?? ''}</div>
-        ${input.chipHtml ?? ''}
+        <div class="person-row-title"><span class="${nameClass}"${input.nameTitle ? ` title="${escapeHtml(input.nameTitle)}"` : ''}>${escapeHtml(input.displayName)}</span>${presence}${input.nameBadgesHtml ?? ''}${input.whenHtml ?? ''}</div>
+        <div class="person-row-line one-line" title="${escapeHtml(personLineTitle(input))}">${input.chipHtml ? `${input.chipHtml} · ` : ''}<span class="${metaClass}">${personMetaLineHtml(input)}${input.metaExtraHtml ?? ''}</span></div>
       </div>
       ${input.trailingHtml ?? ''}
       <span class="person-row-arrow" aria-hidden="true">›</span>

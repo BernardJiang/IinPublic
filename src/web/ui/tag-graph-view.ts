@@ -74,9 +74,8 @@ export function similarityCounter(): (peerId: string) => PersonSimilarity {
 }
 
 /**
- * "🏷️ N in common · 60% alike · #1 most alike" under a Contacts row (OPEN-113): the person's
- * relationship with me from the tag graph; nothing when no tag is shared. The rank shows for the
- * three most alike.
+ * "🏷️ 4 in common · #1 most alike" on a person's row (OPEN-113): how alike we are from the tag
+ * graph; nothing when no tag is shared. The rank for the three most alike, "12% alike" for others.
  */
 export function sharedTagsChipHtml(
   count: number,
@@ -86,12 +85,12 @@ export function sharedTagsChipHtml(
 ): string {
   if (count <= 0) return '';
   const percent = similarity ? Math.round(similarity.score * 100) : 0;
-  const alike = similarity && text ? ` · ${escapeHtml(text.alike.replace('{percent}', String(percent)))}` : '';
-  const rank = similarity && text && similarity.rank > 0 && similarity.rank <= 3
-    ? ` · <span class="contact-similarity-rank">${escapeHtml(text.mostAlike.replace('{rank}', String(similarity.rank)))}</span>`
-    : '';
+  const ranked = similarity && similarity.rank > 0 && similarity.rank <= 3;
+  const alike = !similarity || !text ? '' : ranked
+    ? `<span data-drop="1"> · <span class="contact-similarity-rank">${escapeHtml(text.mostAlike.replace('{rank}', String(similarity.rank)))}</span></span>`
+    : `<span data-drop="1"> · ${escapeHtml(text.alike.replace('{percent}', String(percent)))}</span>`;
   const data = similarity ? ` data-similarity="${percent}" data-similarity-rank="${similarity.rank}"` : '';
-  return `<div class="contact-item-shared-tags" data-testid="contact-shared-tags" data-shared-tags="${count}"${data}>🏷️ ${escapeHtml(fill(template, count))}${alike}${rank}</div>`;
+  return `<span class="contact-item-shared-tags" data-testid="contact-shared-tags" data-shared-tags="${count}"${data}>🏷️ ${escapeHtml(fill(template, count))}${alike}</span>`;
 }
 
 /**
