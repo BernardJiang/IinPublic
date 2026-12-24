@@ -236,6 +236,59 @@ function patchRfsSync() {
 }
 
 /**
+ * Forced writes go one at a time. A Radisk flush rewrites dozens of files at once, and each forced
+ * write holds one of Node's four file threads until the disk has it: every read and the write journal
+ * waited behind them (reads 111 ms instead of 0.1 ms in a burst of 40; with 1,300 Talks arriving on the
+ * M10 "storage did not answer" 49 times, 2026-12-24). Nobody waits for these writes, the journal has
+ * already confirmed the records. A file written again before its turn is written once, with the newest
+ * content.
+ */
+function patchRfsOneForcedWrite() {
+  const target = path.join(targetRoot, 'node_modules', 'gun', 'lib', 'rfs.js');
+  const marker = 'IinPublic patch (scripts/patch-gun-radix.js): one forced write at a time';
+  if (!fs.existsSync(target)) {
+    console.warn(`[patch-gun-radix] ${target} not found — gun not installed yet? skipping.`);
+    return;
+  }
+  let source = fs.readFileSync(target, 'utf8');
+  if (source.includes(marker)) return;
+  // What patchRfsWriteOrder put there.
+  const find = `\t\tbusy[file] = b = {};
+\t\twrite(file, data, function(err, ok){
+\t\t\tdelete busy[file];
+\t\t\tif(b.cbs){ store.put(file, b.data, function(err, ok){ b.cbs.forEach(function(cb){ cb(err, ok) }) }) }
+\t\t\tcb(err, ok);
+\t\t});
+\t};`;
+  if (!source.includes(find)) {
+    throw new Error('[patch-gun-radix] rfs.js ordered write not found; review patchRfsWriteOrder.');
+  }
+  source = source.replace(find, () => `\t\tbusy[file] = b = {};
+\t\tvar go = function(done){ var cbs = [cb];
+\t\t\tif(b.cbs){ data = b.data; cbs = cbs.concat(b.cbs); b.cbs = null } // newer content came before its turn
+\t\t\twrite(file, data, function(err, ok){ var more = b.cbs;
+\t\t\t\tdelete busy[file];
+\t\t\t\tif(more){ store.put(file, b.data, function(err, ok){ more.forEach(function(cb){ cb(err, ok) }) }) }
+\t\t\t\tdone();
+\t\t\t\tcbs.forEach(function(cb){ cb(err, ok) });
+\t\t\t});
+\t\t};
+\t\tif(!opt.sync){ go(function(){}); return }
+\t\tputs[file] = {id: 'waiting', data: data};
+\t\tline.push(go); turn();
+\t};
+\t// ${marker}: reads and the journal keep the other file threads.
+\tvar line = [], forcing = false;
+\tfunction turn(){ var go;
+\t\tif(forcing || !(go = line.shift())){ return }
+\t\tforcing = true;
+\t\tgo(function(){ forcing = false; turn() });
+\t}`);
+  fs.writeFileSync(target, source);
+  console.log('[patch-gun-radix] one forced write at a time in', target);
+}
+
+/**
  * The other half: a device whose directory already leaves files out (see above, or killed between a
  * new file and its directory) finds them again. At start the files on disk are compared with the
  * directory, and those it does not name are added. A name marked bad (0) stays out. Records written
@@ -409,5 +462,6 @@ function patchRadiskLostWrites() {
 
 patchRfsWriteOrder();
 patchRfsSync();
+patchRfsOneForcedWrite();
 patchRadiskDirectory();
 patchRadiskLostWrites();
