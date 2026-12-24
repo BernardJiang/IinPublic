@@ -1374,8 +1374,7 @@ export function createGraphSync(options: {
       const talkSoul = linkSoul(event?.talk);
       if (!event || !talkSoul) throw new Error(`no answer event ${answerEventId}`);
       const talkId = talkSoul.slice(souls.event('').length);
-      const first = await store.get(talkSoul);
-      const author = personIdOf(prefix, linkSoul(first?.by));
+      const author = await graph.arrivals.authorOf(talkId);
       if (!author) throw new Error(`Talk ${talkId} has no author on this device`);
       const set = await graph.answers.answerSet(answerEventId);
       if (!set) throw new Error(`answer ${answerEventId} has no answer set`);
@@ -1420,8 +1419,7 @@ export function createGraphSync(options: {
       const event = await store.get(souls.event(deletionEventId));
       const answerEventId = heldAnswerEventId ?? (linkSoul(event?.re) || '').slice(souls.event('').length);
       if (!event?.deleted || !answerEventId) throw new Error(`no answer deletion ${deletionEventId}`);
-      const first = await store.get(souls.event(talkId));
-      const author = personIdOf(prefix, linkSoul(first?.by));
+      const author = await graph.arrivals.authorOf(talkId);
       if (!author) throw new Error(`Talk ${talkId} has no author on this device`);
       await append(author, { deletedAnswer: { talkId, eventId: deletionEventId, answerEventId, when: Number(event.when), device: String(event.device ?? '') } });
     },

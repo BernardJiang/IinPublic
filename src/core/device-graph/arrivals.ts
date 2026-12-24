@@ -67,7 +67,25 @@ export function createArrivalGraph(store: NodeStore, ids: EventIds, options: { p
   const talks = createTalkGraph(store, ids, options);
   const v = GRAPH_SCHEMA_VERSION;
 
+  /**
+   * Who wrote a Talk I received. Its first version names them, but a Talk edited before it first
+   * reached me has only its newer version here: then the version that arrived names them.
+   */
+  async function authorOf(talkId: string): Promise<string | undefined> {
+    const byFirst = personIdOf(prefix, linkSoul((await store.get(souls.event(talkId)))?.by));
+    if (byFirst) return byFirst;
+    for (const value of Object.values((await store.get(souls.index(`received/${talkId}`))) || {})) {
+      const arrivalSoul = linkSoul(value);
+      const versionSoul = arrivalSoul ? linkSoul((await store.get(arrivalSoul))?.re) : undefined;
+      const by = versionSoul ? personIdOf(prefix, linkSoul((await store.get(versionSoul))?.by)) : undefined;
+      if (by) return by;
+    }
+    return undefined;
+  }
+
   return {
+    authorOf,
+
     /**
      * `importing`: a Talk from today's collections (spec §31.10). Old texts predate the filter and
      * are kept for the owner's history, so they are not checked.
@@ -134,8 +152,7 @@ export function createArrivalGraph(store: NodeStore, ids: EventIds, options: { p
      * Only the author may delete: a deletion from anyone else is refused.
      */
     async receiveDeletion(deletion: { talkId: string; eventId: string; authorId: string; when: number; device: string; versionId?: string }): Promise<boolean> {
-      const first = await store.get(souls.event(deletion.talkId));
-      const author = personIdOf(prefix, linkSoul(first?.by));
+      const author = await authorOf(deletion.talkId);
       if (author && author !== deletion.authorId) return false;
       const [people, at] = await Promise.all([
         personWrites(store, prefix, [{ userId: deletion.authorId }], now()),

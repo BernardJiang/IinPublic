@@ -235,6 +235,35 @@ describe('Talk exchange by Gun sync', () => {
     expect((await eve.sync.status('adam')).broken).toBeUndefined();
   });
 
+  it('a Talk edited before it first reached me: my answer and its removal still reach the author, and only the author deletes it', async () => {
+    // P30 and PH-1, 2026-12-24: 52 answers failed with "Talk … has no author on this device". Only the
+    // edited version had arrived, so nothing was stored under the Talk's own id.
+    const [ina, jon] = [await device('ina'), await device('jon')];
+    pumping = true;
+    void pump();
+    const talkId = await ina.graph.talks.create(tennis());
+    await ina.graph.talks.edit(talkId, tennis('Tennis buddy'));
+    await Promise.all([ina.sync.open('jon'), jon.sync.open('ina')]);
+    expect(await ina.sync.offerTalk(talkId, ['jon'])).toBe(1);
+    await until(async () => (await jon.graph.arrivals.read(talkId))?.title === 'Tennis buddy');
+
+    const received = (await jon.graph.arrivals.read(talkId))!;
+    const answerId = await jon.graph.answers.answer({ talkId, structure: received, withUser: 'ina', mode: 'manual',
+      steps: [{ questionId: 'q_0', answerIds: ['a_0_0'] }, { questionId: 'q_1', answerIds: ['a_1_0'] }] });
+    await jon.sync.sendAnswer(answerId);
+    await until(async () => (await ina.graph.answers.theirs(talkId)).jon === answerId);
+    const removal = await jon.graph.answers.remove(talkId);
+    await jon.sync.sendAnswerDeletion(talkId, removal!);
+    await until(async () => !(await ina.graph.answers.theirs(talkId)).jon);
+
+    // Someone else's deletion of Ina's Talk is refused, though the first version never arrived.
+    const deletion = { talkId, eventId: `${Date.now()}-${'e'.repeat(32)}-1`, when: Date.now(), device: 'e'.repeat(32) };
+    expect(await jon.graph.arrivals.receiveDeletion({ ...deletion, authorId: 'mallory' })).toBe(false);
+    expect(await jon.graph.arrivals.read(talkId)).toBeDefined();
+    expect(await jon.graph.arrivals.receiveDeletion({ ...deletion, authorId: 'ina' })).toBe(true);
+    expect(await jon.graph.arrivals.read(talkId)).toBeUndefined();
+  });
+
   it('a link refuses souls the other person may not write, and a broken log stops with a reason', async () => {
     const [bob, dan] = [await device('bob'), await device('dan')];
     await Promise.all([bob.sync.open('dan'), dan.sync.open('bob')]);
