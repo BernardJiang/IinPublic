@@ -1097,8 +1097,8 @@ export class PeerHostService {
     if (event.type === 'nearby-roster') this.connectListed(event.members);
     if (event.type === 'link-opened') this.dm?.linkOpened(event.userId);
     if (this.ownsBroadcastOn) {
-      if (event.type === 'nearby-roster' || event.type === 'neighbor-connected' || event.type === 'link-opened'
-        || event.type === 'manifest-compatibility') this.catchUp.schedule();
+      if (event.type === 'neighbor-connected' || event.type === 'link-opened') this.catchUp.linkOpened(event.userId);
+      if (event.type === 'nearby-roster' || event.type === 'manifest-compatibility') this.catchUp.schedule();
       if (event.type === 'graph' && event.event.type === 'declined') this.catchUp.declined(event.event.from);
     }
     if (event.type === 'graph' && event.event.type === 'owed') {

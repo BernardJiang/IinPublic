@@ -25,6 +25,9 @@ export class BroadcastCatchUp {
   private attempts = 0;
   private retryAt = 0;
   private readonly checked = new Set<string>();
+  /** People whose link has just opened: served at once, whatever the retry timer says. */
+  private readonly linked = new Set<string>();
+  private linkTimer: ReturnType<typeof setTimeout> | undefined;
   private generation = 0;
   private roomId: string | undefined;
   private sharedMembers = new Set<string>();
@@ -55,6 +58,9 @@ export class BroadcastCatchUp {
     this.roomId = undefined;
     this.sharedMembers.clear();
     this.checked.clear();
+    this.linked.clear();
+    clearTimeout(this.linkTimer);
+    this.linkTimer = undefined;
     this.generation += 1;
     this.attempts = 0;
     this.retryAt = 0;
@@ -85,10 +91,46 @@ export class BroadcastCatchUp {
     this.arm(GATHER_MS);
   }
 
+  /**
+   * A link to this person is up. Only they are served now: the others keep their retry time, so one
+   * new link does not dial everybody who did not answer again. (Waiting for that retry held the first
+   * Talk on mobile data back until 17 s after it was sent, 3 runs of 3, 2026-12-24.)
+   */
+  linkOpened(peerId: string): void {
+    if (!this.roomId || !this.ports.allowed()) return;
+    this.linked.add(peerId);
+    this.armLinked();
+  }
+
+  private armLinked(): void {
+    if (this.linkTimer || this.running || !this.linked.size) return;
+    this.linkTimer = setTimeout(() => {
+      this.linkTimer = undefined;
+      if (this.running) return; // The pass that runs now comes back here when it ends.
+      const only = new Set(this.linked);
+      this.linked.clear();
+      this.running = true;
+      void this.run(only).catch((error) => {
+        this.ports.log(`[broadcast] catch-up failed: ${String(error)}`);
+        return true;
+      }).then((retry) => {
+        this.running = false;
+        if (retry && this.roomId && this.ports.allowed()) this.arm(RETRY_MS);
+        if (this.again) {
+          this.again = false;
+          this.schedule();
+        }
+        this.armLinked();
+      });
+    }, GATHER_MS);
+    this.linkTimer.unref?.();
+  }
+
   private arm(delay: number): void {
     if (this.timer) return;
     this.timer = setTimeout(() => {
       this.timer = undefined;
+      if (this.running) { this.arm(GATHER_MS); return; }
       this.running = true;
       void this.run().catch((error) => {
         this.ports.log(`[broadcast] catch-up failed: ${String(error)}`);
@@ -105,6 +147,7 @@ export class BroadcastCatchUp {
           this.again = false;
           this.schedule();
         }
+        this.armLinked();
       });
     }, delay);
     this.timer.unref?.();
@@ -141,7 +184,8 @@ export class BroadcastCatchUp {
         policy.knownContactIds.map((userId) => ({ userId })), audience.peers.get(peerId)?.traveler ? new Set([peerId]) : undefined);
   }
 
-  private async run(): Promise<boolean> {
+  /** `only`: just these people (their link opened); everybody not served yet without it. */
+  private async run(only?: ReadonlySet<string>): Promise<boolean> {
     const host = this.ports.host();
     const me = this.ports.identity();
     if (!host || !me || isTechSupportUser({ id: me.userId, stageName: me.stageName })) return false;
@@ -150,7 +194,7 @@ export class BroadcastCatchUp {
     const { roomId } = audience;
     const generation = this.generation;
     for (const id of this.checked) if (!audience.peers.has(id)) this.checked.delete(id);
-    const pending = [...audience.peers.keys()].filter((id) => !this.checked.has(id) && this.permitted(audience, me, id));
+    const pending = [...audience.peers.keys()].filter((id) => (!only || only.has(id)) && !this.checked.has(id) && this.permitted(audience, me, id));
     if (!pending.length) return false;
     const talkIds = await this.ports.core({ name: 'graph.broadcastIds' }) as string[];
     const current = () => generation === this.generation && this.ports.identity()?.userId === me.userId && this.audience(host);
