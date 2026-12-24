@@ -237,7 +237,7 @@ test.describe('Chatrooms and Talks UI regressions', () => {
 
     await copiedOut.evaluate((row: HTMLElement) => row.click());
     await expect(pageJerry.locator('#talk-editor-modal')).toBeVisible({ timeout: 15_000 });
-    await pageJerry.locator('#cancel-talk-btn').click();
+    await pageJerry.locator('#close-talk-editor-btn').click();
     await pageJerry.waitForSelector('#talk-editor-modal', { state: 'detached', timeout: 10_000 });
   });
 

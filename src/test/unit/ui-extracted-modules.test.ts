@@ -101,17 +101,14 @@ describe('extracted UI helpers', () => {
     select.dispatchEvent(new Event('change', { bubbles: true }));
     expect(updateAnswer).toHaveBeenCalledWith('pref1', 'a2', 'No');
 
-    const modeSelect = document.querySelector('.mode-select') as HTMLSelectElement;
-    expect(Array.from(modeSelect.options).map((option) => option.value)).toEqual([
-      'auto',
-      'manual',
-    ]);
-    modeSelect.value = 'auto';
-    modeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    // One button of two halves; the remembered half is marked (UI-16).
+    const half = (mode: string) => document.querySelector(`.mode-radio[value="${mode}"]`) as HTMLInputElement;
+    const before = preference.mode === 'whenever' ? 'auto' : 'manual';
+    expect(half(before).checked).toBe(true);
+    half('auto').checked = true;
+    half('auto').dispatchEvent(new Event('change', { bubbles: true }));
     expect(updateMode).toHaveBeenCalledWith('pref1', 'auto');
-
-    const badge = document.querySelector('.mode-badge-pref1') as HTMLElement;
-    expect(badge.textContent).toContain('Auto');
+    expect(document.querySelector('.auto-manual')?.textContent).toContain('Auto');
   });
 
   it('renders Me dialogs through the Chinese catalog', () => {
@@ -348,7 +345,6 @@ describe('extracted UI helpers', () => {
   function makeEditorDOM() {
     document.body.innerHTML = `
       <form id="talk-editor-form"></form>
-      <button id="cancel-talk-btn" type="button">Cancel</button>
       <button id="add-question-btn" type="button">Add Question</button>
       <select id="talk-type"><option value="flow" selected>flow</option></select>
       <div id="questions-container"></div>
@@ -372,7 +368,8 @@ describe('extracted UI helpers', () => {
     const firstQuestion = container.querySelector('[data-question-index="0"]') as HTMLElement;
     expect(firstQuestion).not.toBeNull();
     expect(container.querySelectorAll('.answer-item')).toHaveLength(4);
-    expect(container.querySelectorAll('.self-answer-ignore-row')).toHaveLength(2);
+    // No answer of mine is marked, and there is no "Ignore" line for that.
+    expect(container.querySelectorAll('.self-answer-radio:checked')).toHaveLength(0);
 
     const firstSelect = firstQuestion.querySelector('.answer-next') as HTMLSelectElement;
     const optionValues = Array.from(firstSelect.options).map((opt) => opt.value);
@@ -382,6 +379,33 @@ describe('extracted UI helpers', () => {
     const addQuestionBtn = document.getElementById('add-question-btn') as HTMLButtonElement;
     addQuestionBtn.click();
     expect(container.querySelectorAll('.question-item')).toHaveLength(3);
+  });
+
+  it('marks one answer of mine per question; a second tap takes it away; several when any may be chosen', () => {
+    const { container, options } = makeEditorDOM();
+    addQuestionToForm(0, container, options);
+    updateAllAnswerDropdowns(options);
+    const marks = () => Array.from(container.querySelectorAll<HTMLInputElement>('.self-answer-radio'));
+    const marked = () => marks().map((mark) => mark.checked);
+    marks()[0]!.click();
+    marks()[1]!.click();
+    expect(marked()).toEqual([false, true]);
+    marks()[1]!.click();
+    expect(marked()).toEqual([false, false]);
+    // An answer that leads to a match is mine unless I say otherwise.
+    const next = container.querySelector('.answer-next') as HTMLSelectElement;
+    next.value = 'noticed';
+    next.dispatchEvent(new Event('change'));
+    expect(marked()).toEqual([true, false]);
+
+    const mode = container.querySelector('.answer-selection-mode') as HTMLSelectElement;
+    mode.value = 'multiple';
+    mode.dispatchEvent(new Event('change'));
+    marks()[1]!.click();
+    expect(marked()).toEqual([true, true]);
+    mode.value = 'single';
+    mode.dispatchEvent(new Event('change'));
+    expect(marked()).toEqual([true, false]);
   });
 
   it('non-last questions have no Noticed option; last question has Noticed but no Go-to', () => {

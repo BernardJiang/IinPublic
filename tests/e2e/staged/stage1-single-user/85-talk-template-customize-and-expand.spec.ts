@@ -75,7 +75,7 @@ test.describe('Talk template picker — more use cases + customize/expand', () =
     await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]')).toHaveValue('need a roommate');
     await expect(page.locator('.route-question-text[data-qid="q_1"]')).toHaveValue("What's your monthly budget?");
     await expect(page.locator('.route-answer-text[data-qid="q_1"][data-aid="q_1_a0"]')).toHaveValue('Under $800');
-    await page.locator('#cancel-talk-btn').click();
+    await page.locator('#close-talk-editor-btn').click();
     await page.waitForSelector('#talk-editor-modal', { state: 'detached' });
 
     // ── Lost & Found ──────────────────────────────────────────────────────────────────
@@ -86,7 +86,7 @@ test.describe('Talk template picker — more use cases + customize/expand', () =
     await expect(page.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('found something');
     await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]')).toHaveValue('lost something');
     await expect(page.locator('.route-question-text[data-qid="q_1"]')).toHaveValue('What did you lose?');
-    await page.locator('#cancel-talk-btn').click();
+    await page.locator('#close-talk-editor-btn').click();
     await page.waitForSelector('#talk-editor-modal', { state: 'detached' });
 
     // ── Pet Sitting ───────────────────────────────────────────────────────────────────
@@ -97,7 +97,7 @@ test.describe('Talk template picker — more use cases + customize/expand', () =
     await expect(page.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('offering pet sitting');
     await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]')).toHaveValue('need a pet sitter');
     await expect(page.locator('.route-question-text[data-qid="q_1"]')).toHaveValue('What kind of pet?');
-    await page.locator('#cancel-talk-btn').click();
+    await page.locator('#close-talk-editor-btn').click();
     await page.waitForSelector('#talk-editor-modal', { state: 'detached' });
 
     // ── Study Buddy / Tutoring ────────────────────────────────────────────────────────
@@ -108,7 +108,7 @@ test.describe('Talk template picker — more use cases + customize/expand', () =
     await expect(page.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('offering tutoring');
     await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]')).toHaveValue('need a tutor');
     await expect(page.locator('.route-question-text[data-qid="q_1"]')).toHaveValue('What subject?');
-    await page.locator('#cancel-talk-btn').click();
+    await page.locator('#close-talk-editor-btn').click();
     await page.waitForSelector('#talk-editor-modal', { state: 'detached' });
   });
 

@@ -360,8 +360,7 @@ test.describe('Talks matching — contextual chatbot Q/A memory', () => {
     // on a second visible row; this is the response path the grouped row invokes internally.
     await openTalkDataWithAutoAnswers(pageBob, aliceTalkData);
     const review = pageBob.locator('#talk-response-modal');
-    await expect(review.locator(`input[type="radio"][data-answer-text="Apple"]`)).toBeChecked();
-    await expect(review.locator('.modal-content')).toContainText('(pre-filled)');
+    await expect(review.locator(`input[type="radio"][data-answer-text="Apple"][data-mode="auto"]`)).toBeChecked();
     await review.locator('#review-submit-btn').click();
     await waitForResponseModalClosed(pageBob);
     await waitForRecordedResponse(pageBob, aliceTalkId);

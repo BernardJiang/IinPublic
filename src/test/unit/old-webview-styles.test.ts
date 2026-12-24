@@ -21,7 +21,6 @@ describe('styles on an old Android WebView', () => {
     expect(uses.map((line) => line.trim())).toEqual([
       '.modal-header:has(.close-button) {',
       '.modal-header:has(.close-button) .modal-title {',
-      '.talk-type-option:has(input:checked) {',
     ]);
   });
 });

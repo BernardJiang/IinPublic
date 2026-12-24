@@ -63,13 +63,13 @@ describe('startup chatroom first paint', () => {
 
     (document.getElementById('create-talk-btn') as HTMLButtonElement).click();
     expect(document.getElementById('talk-editor-modal')).not.toBeNull();
-    (document.getElementById('cancel-talk-btn') as HTMLButtonElement).click();
+    (document.getElementById('close-talk-editor-btn') as HTMLButtonElement).click();
 
     (document.getElementById('chatroom-list-view-btn') as HTMLButtonElement).click();
     expect((document.getElementById('chatroom-list') as HTMLElement).hidden).toBe(false);
     (document.getElementById('create-talk-btn') as HTMLButtonElement).click();
     expect(document.getElementById('talk-editor-modal')).not.toBeNull();
-    (document.getElementById('cancel-talk-btn') as HTMLButtonElement).click();
+    (document.getElementById('close-talk-editor-btn') as HTMLButtonElement).click();
 
     // Direct messages is grayed out until someone has an unread message for me: its picker would
     // list nobody (renderMatchBadge enables it, notification-badges.test.ts).

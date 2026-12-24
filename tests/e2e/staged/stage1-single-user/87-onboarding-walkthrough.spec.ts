@@ -89,7 +89,7 @@ test.describe('First-run introduction', () => {
     await prompt.locator('[data-testid="starter-tag-create-btn"]').click();
     await expect(p.locator('#talk-editor-form')).toBeVisible();
     await expect(p.locator('input[name="talk-type-radio"][value="tag"]')).toBeChecked();
-    await p.locator('#cancel-talk-btn').click();
+    await p.locator('#close-talk-editor-btn').click();
 
     // The starter Talks are the user's own Talks, every one with Broadcast Off.
     const mine = p.locator('.talk-list-item.talk-direction-out');

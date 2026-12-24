@@ -5,7 +5,7 @@
  * the source specs' beforeEach hooks).
  *
  * Ordering is deliberate: 66 (settings matrix) runs LAST because it mutates persisted
- * intake filters and the stage name; 67 closes its editor via #cancel-talk-btn so it
+ * intake filters and the stage name; 67 closes its editor via #close-talk-editor-btn so it
  * cannot leave a modal covering later tests.
  */
 import { BrowserContext, Page } from '@playwright/test';
@@ -264,7 +264,7 @@ test.describe('Option matrices — talks/me filters, announcement, talk editor, 
     await afterSync();
     await expect(p.locator('#talk-editor-modal')).toBeVisible();
     // Merged-file hygiene: close the editor so it cannot cover the next test.
-    await p.locator('#cancel-talk-btn').click();
+    await p.locator('#close-talk-editor-btn').click();
     await afterNav();
     await expect(p.locator('#talk-editor-modal')).toHaveCount(0);
   });

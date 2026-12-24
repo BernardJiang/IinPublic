@@ -40,7 +40,7 @@ describe('talk response dialog answer controls', () => {
     localStorage.clear(); resetAnswerHistoryForTests();
   });
 
-  it('retains the existing reusable choice for the ordinary tag checkbox', () => {
+  it('likes a tag with a tap: the chatbot may reuse it', () => {
     const options = deps({ talk: {
       id: 'tag-1', authorId: 'sender-1', title: 'Coffee', type: 'tag', language: 'en',
       questions: [{ id: 'q1', text: 'Coffee', answers: [
@@ -49,8 +49,7 @@ describe('talk response dialog answer controls', () => {
       ] }],
     } });
     showTalkResponseDialog(options);
-    (document.getElementById('tag-match-checkbox') as HTMLInputElement).checked = true;
-    (document.getElementById('tag-submit-response') as HTMLButtonElement).click();
+    (document.getElementById('tag-like-btn') as HTMLButtonElement).click();
     expect(options.completeTalk).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({ mode: 'auto' })], 'match');
   });
 
@@ -67,41 +66,67 @@ describe('talk response dialog answer controls', () => {
     showTalkResponseDialog(options);
     expect(document.getElementById('starter-tag-auto-opt-in')).toBeNull();
     expect(options.resolveAnswerPreferenceForTalkQuestion).toHaveBeenCalled();
-    (document.getElementById('tag-match-checkbox') as HTMLInputElement).checked = true;
-    (document.getElementById('tag-submit-response') as HTMLButtonElement).click();
+    (document.getElementById('tag-like-btn') as HTMLButtonElement).click();
     expect(options.completeTalk).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({ mode: 'auto' })], 'match');
   });
 
-  it('shows only Auto and Manual for each answer and separates receiver Ignore', () => {
-    const options = deps({ canIgnore: true, autoAnswerMode: 'whenever' });
+  it('passes a tag with its ✕: remembered, and nothing is sent to its author', () => {
+    const options = deps({ talk: {
+      id: 'tag-1', authorId: 'sender-1', title: 'Coffee', type: 'tag', language: 'en',
+      questions: [{ id: 'q1', text: 'Coffee', answers: [
+        { id: 'yes', text: 'Coffee', isMatch: true, isTerminal: true },
+        { id: 'no', text: 'No', isIgnore: true, isTerminal: true },
+      ] }],
+    } });
     showTalkResponseDialog(options);
-
-    const modal = document.getElementById('talk-response-modal')!;
-    expect(modal.querySelector('.answer-grid-header')?.textContent).toContain('Answer');
-    expect(modal.querySelector('.answer-grid-header')?.textContent).toContain('Auto');
-    expect(modal.querySelector('.answer-grid-header')?.textContent).toContain('Manual');
-    expect(modal.querySelectorAll('input.choice-radio')).toHaveLength(4);
-    expect(modal.querySelectorAll('input.choice-radio[data-mode="whenever"]')).toHaveLength(2);
-    expect(modal.querySelector('.answer-radio-grid')?.textContent).not.toContain('Whenever offered');
-    expect(modal.querySelector('.answer-radio-grid')?.textContent).not.toContain('Same context');
-    expect(modal.querySelector('.response-question-row [data-testid="receiver-ignore-btn"]')).not.toBeNull();
-
-    (modal.querySelector('[data-testid="receiver-ignore-btn"]') as HTMLButtonElement).click();
+    (document.getElementById('tag-pass-btn') as HTMLButtonElement).click();
     expect(options.saveAnswerPreference).toHaveBeenCalledWith(
-      expect.anything(), 'talk-1', expect.anything(), 'ignore', 'ignore', expect.anything(), 'suppressed',
+      expect.anything(), 'tag-1', expect.anything(), 'ignore', 'ignore', expect.anything(), 'suppressed',
     );
-    expect(options.completeTalk).toHaveBeenCalledWith(
-      expect.anything(), expect.anything(), 'mismatch', { withholdFromSender: true },
-    );
+    expect(options.completeTalk).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'mismatch', { withholdFromSender: true });
   });
 
-  it('does not offer the receiver Ignore action to the Talk author', () => {
-    showTalkResponseDialog(deps({ canIgnore: false }));
-    expect(document.querySelector('[data-testid="receiver-ignore-btn"]')).toBeNull();
+  it('gives each answer one Auto | Manual button, without a header row or an Ignore button', () => {
+    const options = deps({ autoAnswerMode: 'whenever' });
+    showTalkResponseDialog(options);
+    const modal = document.getElementById('talk-response-modal')!;
+    expect(modal.querySelectorAll('[data-testid="auto-manual"]')).toHaveLength(2);
+    expect(modal.querySelector('.answer-grid-header')).toBeNull();
+    expect(modal.querySelector('[data-testid="receiver-ignore-btn"]')).toBeNull();
+    expect(modal.querySelectorAll('input.choice-radio')).toHaveLength(4);
+    expect(modal.querySelectorAll('input.choice-radio[data-mode="whenever"]')).toHaveLength(2);
+    expect(modal.querySelector('input.choice-radio')?.getAttribute('aria-label')).toBe('Yes: Auto');
+    expect(modal.querySelector('.answer-radio-grid')?.textContent).not.toContain('Whenever offered');
+    // ✕ only closes the window.
+    (modal.querySelector('[data-testid="close-response-btn"]') as HTMLButtonElement).click();
+    expect(document.getElementById('talk-response-modal')).toBeNull();
+    expect(options.completeTalk).not.toHaveBeenCalled();
+  });
+
+  it('marks the half chosen before when the Talk is opened again', () => {
+    showTalkResponseDialog(deps({ resolveAnswerPreferenceForTalkQuestion: jest.fn(() => ({ answerId: 'yes', answerText: 'Yes', mode: 'manual' })) }));
+    const chosen = Array.from(document.querySelectorAll<HTMLInputElement>('input.choice-radio:checked')).map((input) => input.value);
+    expect(chosen).toEqual(['yes_manual']);
+  });
+
+  it('review: the remembered answers are marked, and another half changes the answer and how it is kept', () => {
+    const options = deps({
+      skipAutoAnswer: false, autoAnswerMode: 'whenever',
+      resolveAnswerPreferenceForTalkQuestion: jest.fn(() => ({ answerId: 'yes', answerText: 'Yes', mode: 'auto' })),
+    });
+    showTalkResponseDialog(options);
+    const half = (value: string) => document.querySelector(`input.review-radio[value="${value}"]`) as HTMLInputElement;
+    expect(half('yes_auto').checked).toBe(true);
+    half('later_manual').click();
+    half('later_auto').click();
+    (document.getElementById('review-submit-btn') as HTMLButtonElement).click();
+    expect(options.completeTalk).toHaveBeenCalledWith(
+      expect.anything(), [expect.objectContaining({ answerId: 'later', mode: 'whenever' })], 'mismatch',
+    );
   });
 
   it('maps the visible Auto choice to the global internal scope', () => {
-    const options = deps({ canIgnore: true, autoAnswerMode: 'whenever' });
+    const options = deps({ autoAnswerMode: 'whenever' });
     showTalkResponseDialog(options);
 
     (document.querySelector('input.choice-radio[data-answer-id="yes"][data-mode="whenever"]') as HTMLInputElement).click();

@@ -41,9 +41,10 @@ test.describe('Talk editor compact phone layout', () => {
       return { x: box.x, y: box.y, right: box.right };
     }));
     expect(Math.abs(boxes[0].y - boxes[1].y)).toBeLessThanOrEqual(1);
-    expect(Math.abs(boxes[2].y - boxes[3].y)).toBeLessThanOrEqual(1);
+    // The four types stand in one row (UI-17).
+    expect(Math.abs(boxes[0].y - boxes[3].y)).toBeLessThanOrEqual(1);
     expect(boxes[0].x).toBeLessThan(boxes[1].x);
-    expect(boxes[1].right).toBeLessThanOrEqual(390);
+    expect(boxes[3].right).toBeLessThanOrEqual(390);
 
     const submit = page.locator('#talk-submit-btn');
     const more = page.locator('#talk-editor-more');
@@ -71,6 +72,25 @@ test.describe('Talk editor compact phone layout', () => {
     await expect(more).toHaveJSProperty('open', true);
     await expect(page.locator('#questions-form-group')).toBeVisible();
     await expect(submit).toBeInViewport();
+
+    // Explanations stand there for the first Talks and behind the ? later.
+    const hint = page.locator('#talk-editor-type-hint');
+    await expect(hint).toBeVisible();
+    await page.locator('#talk-editor-help-btn').click();
+    await expect(hint).toBeHidden();
+    // A Flow with one question and two answers fits on one screen, Public included (UI-17).
+    await expect(page.locator('#talk-send-chatroom-group')).toBeInViewport({ ratio: 1 });
+    const line = await page.locator('.answer-item').first().evaluate((row) => ['.self-answer', '.answer-text', '.answer-next']
+      .map((part) => { const box = row.querySelector(part)!.getBoundingClientRect(); return Math.round(box.y + box.height / 2); }));
+    expect(Math.max(...line) - Math.min(...line)).toBeLessThanOrEqual(1);
+    // My own answer: a tap marks it, a second tap takes the mark away; one per question.
+    const marks = page.locator('.self-answer-radio');
+    await marks.nth(0).click();
+    await marks.nth(1).click();
+    await expect(marks.nth(0)).not.toBeChecked();
+    await expect(marks.nth(1)).toBeChecked();
+    await marks.nth(1).click();
+    await expect(page.locator('.self-answer-radio:checked')).toHaveCount(0);
 
     await page.locator('input[name="talk-type-radio"][value="tag"]').check();
     await page.locator('#talk-title').fill('Coffee');

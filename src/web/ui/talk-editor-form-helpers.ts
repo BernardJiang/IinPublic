@@ -22,23 +22,25 @@ function format(
   );
 }
 
-function renumberSelfAnswerRadios(answersContainer: HTMLElement): void {
+/** The answers I would give myself: one per question, or any number when several may be chosen. */
+function renumberSelfAnswers(answersContainer: HTMLElement): void {
   const questionItem = answersContainer.closest('.question-item');
   if (!questionItem) return;
   const qIndex = parseInt(questionItem.getAttribute('data-question-index') ?? '0', 10);
-  const name = `self-answer-q_${qIndex}`;
-  answersContainer.querySelectorAll('.answer-item').forEach((answerItem, aIdx) => {
-    const radio = answerItem.querySelector('.self-answer-radio') as HTMLInputElement | null;
-    if (radio) {
-      radio.name = name;
-      radio.value = `a_${qIndex}_${aIdx}`;
-    }
+  answersContainer.querySelectorAll<HTMLInputElement>('.answer-item .self-answer-radio').forEach((mark, aIdx) => {
+    mark.name = `self-answer-q_${qIndex}`;
+    mark.value = `a_${qIndex}_${aIdx}`;
   });
-  const ignoreRow = answersContainer.querySelector('.self-answer-ignore-row');
-  if (ignoreRow) {
-    const ignoreRadio = ignoreRow.querySelector('input[type="radio"]') as HTMLInputElement | null;
-    if (ignoreRadio) ignoreRadio.name = name;
-  }
+}
+
+/** Marks my own answer; with one answer per question the mark leaves the others. */
+function markSelfAnswer(mark: HTMLInputElement): void {
+  mark.checked = true;
+  const questionItem = mark.closest('.question-item');
+  if (questionAnswerSelectionMode(questionItem) === 'multiple') return;
+  questionItem?.querySelectorAll<HTMLInputElement>('.self-answer-radio').forEach((other) => {
+    if (other !== mark) other.checked = false;
+  });
 }
 
 function renumberAnswers(container: HTMLElement, options: TalkEditorFormHelperOptions): void {
@@ -61,24 +63,8 @@ function renumberQuestions(options: TalkEditorFormHelperOptions): void {
       header.textContent = format(options, 'editorQuestionNumber', 'Question {count}', { count: idx + 1 });
     }
     const answersContainer = q.querySelector('.answers-container') as HTMLElement | null;
-    if (answersContainer) {
-      renumberSelfAnswerRadios(answersContainer);
-      const ignoreRow = answersContainer.querySelector('.self-answer-ignore-row input[type="radio"]') as HTMLInputElement | null;
-      if (ignoreRow) ignoreRow.name = `self-answer-q_${idx}`;
-    }
+    if (answersContainer) renumberSelfAnswers(answersContainer);
   });
-}
-
-export function appendIgnoreRow(container: HTMLElement, qIndex: number, options?: TalkEditorFormHelperOptions): void {
-  if (container.querySelector('.self-answer-ignore-row')) return;
-  const row = document.createElement('div');
-  row.className = 'self-answer-ignore-row';
-  row.style.cssText = 'display: flex; align-items: center; gap: 10px; margin-top: 6px; margin-bottom: 8px;';
-  row.innerHTML = `
-    <input type="radio" name="self-answer-q_${qIndex}" value="ignore" class="self-answer-radio" checked title="${options ? text(options, 'editorMyAnswer', 'My answer') : 'My answer'}">
-    <span style="font-size: 0.9em; color: var(--text-secondary);">${options ? text(options, 'editorIgnore', 'Ignore') : 'Ignore'}</span>
-  `;
-  container.appendChild(row);
 }
 
 /** Spec §3.4 FR-QA-15 / §30.8: 'single' (default, radio) or 'multiple' (checkbox) — read from
@@ -91,42 +77,40 @@ function questionAnswerSelectionMode(questionItem: Element | null): 'single' | '
 export function addAnswerToQuestion(container: HTMLElement, index: number, options: TalkEditorFormHelperOptions): void {
   const questionItem = container.closest('.question-item');
   const qIdx = questionItem ? parseInt(questionItem.getAttribute('data-question-index') ?? '0', 10) : 0;
-  const mode = questionAnswerSelectionMode(questionItem);
   const answerDiv = document.createElement('div');
   answerDiv.className = 'answer-item';
   answerDiv.dataset.answerIndex = index.toString();
   const radioName = `self-answer-q_${qIdx}`;
   const radioValue = `a_${qIdx}_${index}`;
-  const selfAnswerInputType = mode === 'multiple' ? 'checkbox' : 'radio';
   answerDiv.innerHTML = `
-    <input type="${selfAnswerInputType}" name="${radioName}" value="${radioValue}" class="self-answer-radio" title="${text(options, 'editorMyAnswer', 'My answer')}">
+    <label class="self-answer" title="${text(options, 'editorMyAnswer', 'My answer')}">
+      <input type="checkbox" name="${radioName}" value="${radioValue}" class="self-answer-radio" aria-label="${text(options, 'editorMyAnswer', 'My answer')}">
+      <span class="self-answer-face" aria-hidden="true">🤖</span>
+    </label>
     <input
       type="text"
       class="form-input answer-text"
       placeholder="${format(options, 'editorAnswerPlaceholder', 'Answer {count}', { count: index + 1 })}"
       required
     >
-    <span class="answer-next-arrow" aria-hidden="true">→</span>
-    <select class="form-input answer-next">
+    <select class="form-input answer-next" aria-label="${text(options, 'editorAnswerLeadsTo', 'This answer leads to')}">
       <option value="ignore">${text(options, 'editorIgnoreFilter', 'No match')}</option>
       <option value="noticed">${text(options, 'editorNoticed', 'Match')}</option>
     </select>
     ${index > 1 ? `<button type="button" class="btn btn-small btn-danger-quiet btn-remove-answer" aria-label="${text(options, 'editorRemove', 'Remove')}">×</button>` : ''}
   `;
 
-  const ignoreRow = container.querySelector('.self-answer-ignore-row');
-  if (ignoreRow) {
-    container.insertBefore(answerDiv, ignoreRow);
-  } else {
-    container.appendChild(answerDiv);
-  }
+  container.appendChild(answerDiv);
+
+  // A second tap on my own answer takes the mark away: no answer of mine.
+  const mark = answerDiv.querySelector('.self-answer-radio') as HTMLInputElement;
+  mark.addEventListener('change', () => { if (mark.checked) markSelfAnswer(mark); });
 
   const nextSelect = answerDiv.querySelector('.answer-next') as HTMLSelectElement | null;
   nextSelect?.addEventListener('change', () => {
     const val = nextSelect.value;
     if (val && val !== 'ignore' && (val === 'noticed' || val.startsWith('q_'))) {
-      const radio = answerDiv.querySelector(`input[name="${radioName}"]`) as HTMLInputElement | null;
-      if (radio) radio.checked = true;
+      markSelfAnswer(mark);
     }
   });
 
@@ -135,7 +119,7 @@ export function addAnswerToQuestion(container: HTMLElement, index: number, optio
     container.removeChild(answerDiv);
     renumberAnswers(container, options);
     updateAllAnswerDropdowns(options);
-    renumberSelfAnswerRadios(container);
+    renumberSelfAnswers(container);
   });
 }
 
@@ -145,8 +129,8 @@ export function addQuestionToForm(index: number, container: HTMLElement, options
   questionDiv.dataset.questionIndex = index.toString();
 
   questionDiv.innerHTML = `
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-      <strong style="color: var(--accent);">${format(options, 'editorQuestionNumber', 'Question {count}', { count: index + 1 })}</strong>
+    <div class="question-head">
+      <strong>${format(options, 'editorQuestionNumber', 'Question {count}', { count: index + 1 })}</strong>
       ${index > 0 ? `<button type="button" class="btn btn-small btn-danger-quiet btn-remove-question">${text(options, 'editorRemove', 'Remove')}</button>` : ''}
     </div>
     <input
@@ -154,10 +138,12 @@ export function addQuestionToForm(index: number, container: HTMLElement, options
       class="form-input question-text"
       placeholder="${text(options, 'editorQuestionPlaceholder', 'Enter your question here (e.g., Do you like coffee?)')}"
       required
-      style="margin-bottom: 10px;"
     >
-    <details class="question-advanced" style="margin-bottom: 10px;">
-      <summary style="cursor: pointer; font-size: 0.88em; color: var(--text-secondary); user-select: none;">${text(options, 'editorAdvancedToggle', 'Advanced options')}</summary>
+    <div class="answers-container" data-legend="${text(options, 'editorAnswersLegend', 'Mark the answer you would give yourself')}"></div>
+    <div class="question-foot">
+    <button type="button" class="btn btn-small btn-add-answer">${text(options, 'editorAddAnswer', '+ Add Answer')}</button>
+    <details class="question-advanced">
+      <summary>${text(options, 'editorAdvancedToggle', 'Advanced options')}</summary>
       <div style="margin-top: 8px;">
         <label style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 0.88em; color: var(--text-secondary);">
           ${text(options, 'editorAnswerSelectionModeLabel', 'Respondent may select:')}
@@ -232,8 +218,7 @@ export function addQuestionToForm(index: number, container: HTMLElement, options
         </div>
       </div>
     </details>
-    <div class="answers-container" data-legend="${text(options, 'editorAnswersLegend', 'Mark the answer you would give yourself')}"></div>
-    <button type="button" class="btn btn-small btn-add-answer">${text(options, 'editorAddAnswer', '+ Add Answer')}</button>
+    </div>
   `;
 
   container.appendChild(questionDiv);
@@ -241,7 +226,6 @@ export function addQuestionToForm(index: number, container: HTMLElement, options
   const answersContainer = questionDiv.querySelector('.answers-container') as HTMLElement;
   addAnswerToQuestion(answersContainer, 0, options);
   addAnswerToQuestion(answersContainer, 1, options);
-  appendIgnoreRow(answersContainer, index, options);
 
   const removeBtn = questionDiv.querySelector('.btn-remove-question');
   removeBtn?.addEventListener('click', () => {
@@ -329,31 +313,13 @@ export function applyTagKindVisibilityToQuestion(questionItem: HTMLElement): voi
 }
 
 /**
- * Spec §3.4 FR-QA-15 / §30.8: switches every existing answer row's self-answer input (and the
- * ignore row, when present) between radio (single) and checkbox (multiple) in place, without
- * losing already-typed answer text — only the input `type` and `checked` semantics change.
- * 'multiple' mode drops the ignore row entirely: the author's own self-answer is simply
- * "whichever boxes I check" (possibly none), not a special ignore choice — Ignore stays
- * meaningful per-option (the answer-next dropdown, unaffected by this function) but not as a
- * distinct self-answer state.
+ * Spec §3.4 FR-QA-15 / §30.8: "one answer" or "any that apply". Back to one, only the first of my
+ * own marked answers stays marked.
  */
 export function applyAnswerSelectionModeToQuestion(questionItem: HTMLElement, mode: 'single' | 'multiple'): void {
-  const inputType = mode === 'multiple' ? 'checkbox' : 'radio';
-  questionItem.querySelectorAll<HTMLInputElement>('.self-answer-radio').forEach((input) => {
-    if (input.type !== inputType) {
-      const wasChecked = input.checked;
-      input.type = inputType;
-      input.checked = wasChecked;
-    }
-  });
-  const ignoreRow = questionItem.querySelector('.self-answer-ignore-row');
-  if (mode === 'multiple' && ignoreRow) {
-    ignoreRow.remove();
-  } else if (mode === 'single' && !ignoreRow) {
-    const answersContainer = questionItem.querySelector('.answers-container') as HTMLElement | null;
-    const qIdx = parseInt(questionItem.getAttribute('data-question-index') ?? '0', 10);
-    if (answersContainer) appendIgnoreRow(answersContainer, qIdx);
-  }
+  if (mode === 'multiple') return;
+  const [first] = Array.from(questionItem.querySelectorAll<HTMLInputElement>('.self-answer-radio:checked'));
+  if (first) markSelfAnswer(first);
 }
 
 /**
@@ -519,9 +485,7 @@ export function collectFlowSurveyEditorQuestions(
     // construction. The version-2 chatbot deliberately does not combine these separate events
     // into an automatic multi-select answer; that requires a future atomic complete-set record.
     item.querySelectorAll<HTMLInputElement>(`input[name="self-answer-${questionId}"]:checked`).forEach((selfInput) => {
-      if (selfInput.value !== 'ignore') {
-        selfAnswers.push({ questionId, answerId: selfInput.value });
-      }
+      selfAnswers.push({ questionId, answerId: selfInput.value });
     });
     const questionText = (item.querySelector('.question-text') as HTMLInputElement).value;
     const answerItems = item.querySelectorAll('.answer-item');
@@ -641,7 +605,7 @@ export function updateAllAnswerDropdowns(options: TalkEditorFormHelperOptions): 
         dropdownOptions.push(`<option value="noticed">${text(options, 'editorNoticed', 'Match')}</option>`);
       } else {
         for (let i = qIdx + 1; i < totalQuestions; i++) {
-          dropdownOptions.push(`<option value="q_${i}">${format(options, 'editorGoToQuestion', 'Go to Question {count}', { count: i + 1 })}</option>`);
+          dropdownOptions.push(`<option value="q_${i}">${format(options, 'editorGoToQuestion', '→ Question {count}', { count: i + 1 })}</option>`);
         }
       }
 
@@ -667,15 +631,8 @@ export function updateAllAnswerDropdowns(options: TalkEditorFormHelperOptions): 
 
 export function setupTalkFormHandlers(modal: HTMLElement, options: TalkEditorFormHelperOptions): void {
   const form = document.getElementById('talk-editor-form') as HTMLFormElement | null;
-  const cancelBtn = document.getElementById('cancel-talk-btn');
   const addQuestionBtn = document.getElementById('add-question-btn');
   const questionsContainer = document.getElementById('questions-container');
-
-  cancelBtn?.addEventListener('click', () => {
-    if (document.body.contains(modal)) {
-      document.body.removeChild(modal);
-    }
-  });
 
   addQuestionBtn?.addEventListener('click', () => {
     const questionCount = questionsContainer?.children.length || 0;

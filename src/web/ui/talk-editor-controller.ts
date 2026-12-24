@@ -5,7 +5,6 @@ import { getDefaultTalkLanguagePreference } from './ui-settings-storage';
 import {
   addAnswerToQuestion,
   addQuestionToForm,
-  appendIgnoreRow,
   applyBuiltInKindToQuestion,
   applyTagKindVisibilityToQuestion,
   collectFlowSurveyEditorQuestions,
@@ -130,7 +129,6 @@ export function createTalkEditorController(deps: TalkEditorControllerDeps) {
         .find((record) => record.talkId === talkId)?.items.find((item) => item.questionId === questionId)?.answerId,
       addQuestionToForm: (index, container) => addQuestionToForm(index, container, formHelperOptions()),
       addAnswerToQuestion: (container, index) => addAnswerToQuestion(container, index, formHelperOptions()),
-      appendIgnoreRow: (container, index) => appendIgnoreRow(container, index, formHelperOptions()),
       applyBuiltInKindToQuestion,
       applyTagKindVisibilityToQuestion,
       updateAllAnswerDropdowns: updateAnswerDropdowns,

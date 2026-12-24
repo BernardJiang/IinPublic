@@ -165,7 +165,7 @@ test.describe('Super user: copy talk broadcast toggle + delete', () => {
     await waitForTabActive(pageTom, 'chatrooms');
     const talkEditorModal = pageTom.locator('#talk-editor-modal');
     if (await talkEditorModal.isVisible()) {
-      await pageTom.locator('#cancel-talk-btn').click();
+      await pageTom.locator('#close-talk-editor-btn').click();
       await pageTom.waitForSelector('#talk-editor-modal', { state: 'detached', timeout: 5000 });
     }
 

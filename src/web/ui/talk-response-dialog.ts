@@ -3,6 +3,8 @@ import { immediateParentQAPairs, type QAPair } from '../../shared/flattened-answ
 import { checkIfMatch, getRouteRootChildQuestionIds } from '../../shared/talk-engine';
 import { pairTagRoles } from '../../shared/pair-tags';
 import { pairTagLabel } from './ui-formatters';
+import { autoManualButtonHtml } from './auto-manual-button';
+import { pairHalvesHtml } from './talk-type-look';
 import type { UiTranslationKey } from './ui-translations';
 import { settingsStorage } from '../services/core-storage';
 
@@ -92,7 +94,6 @@ export function nextSurveyQuestion(talk: any, currentQuestion: any): any | null 
 type TalkResponseDialogOptions = {
   talk: any;
   /** False when the current user authored the Talk; only receivers may withhold with Ignore. */
-  canIgnore?: boolean;
   /** Internal persistence mode selected by the one device-wide Auto scope setting. */
   autoAnswerMode?: 'auto' | 'whenever';
   skipAutoAnswer?: boolean;
@@ -234,15 +235,10 @@ function renderStepIndicator(
   const timeLabel = text(minutes === 1 ? 'responseEstimateMinute' : 'responseEstimateMinutes', '~{count} min')
     .replace('{count}', String(minutes));
   return `
-    <div class="response-step-panel">
-      <div class="response-step-summary">
-        <span>${escapeHtml(text('responseQuestion', 'Question'))} ${step} ${escapeHtml(text('responseOf', 'of'))} ${total}</span>
-        <span>${escapeHtml(timeLabel)}</span>
-      </div>
-      <div class="response-step-dots" aria-label="${escapeHtml(text('responseProgress', 'Response progress'))}">
-        ${dots}
-      </div>
-    </div>
+    <span class="response-step-dots" aria-label="${escapeHtml(text('responseProgress', 'Response progress'))}">
+      ${dots}
+    </span>
+    <span>${escapeHtml(timeLabel)}</span>
   `;
 }
 
@@ -290,7 +286,6 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
   const skipAutoAnswer = options.skipAutoAnswer === true;
   const isTalkSuperseded = options.isTalkSuperseded ?? false;
   const senderName = options.senderName ?? '';
-  const canIgnore = options.canIgnore ?? true;
   const autoAnswerMode = options.autoAnswerMode ?? 'auto';
   // Only one response modal at a time. Opening a second incoming talk while a previous
   // response dialog is still in the DOM used to stack modals that share the fixed id
@@ -308,6 +303,23 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
     }
   };
 
+  /** One answer's green Auto | yellow Manual button. `mode` is how it was chosen before, if it was. */
+  const answerButton = (
+    name: string, inputClass: string, answer: any, shownText: string, mode: string | undefined,
+    autoMode: string, attributes: Record<string, string>,
+  ): string => {
+    const shared = { ...attributes, 'answer-id': String(answer.id), 'answer-text': shownText };
+    return autoManualButtonHtml({
+      name,
+      label: shownText,
+      inputClass,
+      auto: { value: `${answer.id}_auto`, attributes: { ...shared, mode: autoMode } },
+      manual: { value: `${answer.id}_manual`, attributes: { ...shared, mode: 'manual' } },
+      chosen: mode === undefined ? undefined : mode === 'manual' ? 'manual' : 'auto',
+      words: { auto: text('responseAuto', 'Auto'), manual: text('responseManual', 'Manual') },
+    });
+  };
+
   if (talk.type === 'tag') {
     const q = talk.questions?.[0];
     if (!q || !q.answers?.length) {
@@ -315,7 +327,6 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
       return;
     }
     const matchAnswer = q.answers.find((a: any) => a.isMatch);
-    const ignoreAnswer = q.answers.find((a: any) => a.isIgnore);
     const matchText = pairTagRoles(q)?.counterpartTag ?? matchAnswer?.text;
     const savedTagPreference = options.resolveAnswerPreferenceForTalkQuestion(talk, 0, [], q, talk.id);
     const isSavedMatch =
@@ -324,86 +335,43 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
       (savedTagPreference.answerId === matchAnswer.id ||
         savedTagPreference.answerText?.toLowerCase() === (matchText || '').toLowerCase());
 
+    // The tag as it stands on Talks: a tap likes it, its ✕ passes it (UI-16).
+    const roles = pairTagRoles(q);
     modal.innerHTML = `
       <div class="modal-content" style="max-width: 600px;">
-        <div class="modal-header">
+        <div class="modal-header response-header">
           <h2 class="modal-title">${options.escapeHtml(talk.title)}</h2>
-          <p>${text('responseTagHelp', 'Check the tag if it describes you')}</p>
+          <button type="button" class="icon-button response-close-button" data-testid="close-response-btn" aria-label="${text('responseClose', 'Close response')}">×</button>
         </div>
-        <div style="padding: 20px;">
-          <div class="response-question-row" style="margin-bottom: 20px;">
-            <div class="response-question-text">${options.escapeHtml(pairTagLabel(q) ?? q.text)}</div>
-            ${canIgnore ? `<button type="button" class="response-ignore-action" data-testid="receiver-ignore-btn">${text('responseIgnore', 'Ignore')}</button>` : ''}
-          </div>
-          <label class="tag-checkbox-label" style="display: flex; align-items: center; gap: 12px; cursor: pointer; font-size: 1.1em;">
-            <input type="checkbox" id="tag-match-checkbox" class="tag-match-checkbox" ${isSavedMatch ? 'checked' : ''}>
-            <span>${text('responseInterested', "Match (I'm interested)")}</span>
-          </label>
-          <div class="modal-actions">
-            <button type="button" class="btn primary-btn" id="tag-submit-response">${text('responseSubmit', 'Submit')}</button>
-          </div>
+        <p class="response-tag-help">${text('responseTagHelp', 'Tap the tag if it describes you, ✕ if it does not.')}</p>
+        <div class="response-tag${roles ? ' is-pair' : ''}">
+          <button type="button" class="response-tag-like" id="tag-like-btn" aria-pressed="${isSavedMatch}"><span aria-hidden="true">${isSavedMatch ? '♥' : '♡'}</span> ${roles ? pairHalvesHtml(roles) : `<span>${options.escapeHtml(q.text)}</span>`}</button>
+          <button type="button" class="response-tag-pass" id="tag-pass-btn" aria-label="${text('talksTagPass', 'Pass')}">✕</button>
         </div>
       </div>
     `;
     injectViewInMyAnswersLink(modal, options);
     document.body.appendChild(modal);
-    // Scope to THIS modal so a second stacked dialog can't read the first modal's checkbox
-    // (fixed ids would otherwise resolve to the first-opened modal via document.getElementById).
-    const checkbox = modal.querySelector('#tag-match-checkbox') as HTMLInputElement | null;
-    const submitButton = modal.querySelector('#tag-submit-response') as HTMLButtonElement | null;
-    const answers: ResponseDraft['answers'] = [];
-    modal.querySelector('[data-testid="receiver-ignore-btn"]')?.addEventListener('click', () => {
-      const selected: ResponseDraft['answers'][number] = {
-        questionId: q.id,
-        answerId: 'ignore',
-        answerText: 'ignore',
-        mode: 'manual',
-      };
-      answers.push(selected);
+    const complete = (liked: boolean): void => {
+      const selected: ResponseDraft['answers'][number] = liked
+        ? { questionId: q.id, answerId: matchAnswer?.id ?? 'match', answerText: matchText || 'Match.', mode: 'auto' }
+        : { questionId: q.id, answerId: 'ignore', answerText: 'ignore', mode: 'manual' };
+      const answers = [selected];
       selected.contextHash = options.saveAnswerPreference(
-        talk, talk.id, q, 'ignore', 'ignore', answers, 'suppressed',
+        talk, talk.id, q, selected.answerId, selected.answerText, answers, liked ? 'auto' : 'suppressed',
       );
-      options.showNotification(text('responseTalkIgnored', 'Talk ignored - no match'), 'info');
-      options.completeTalk(talk, answers, 'mismatch', { withholdFromSender: true });
-      closeModal();
-    });
-    const completeFromCheckbox = (checked: boolean) => {
-      const answer = checked && matchAnswer ? matchAnswer : ignoreAnswer;
-      if (!answer) {
-        options.completeTalk(talk, [], 'mismatch');
-      } else {
-        const answerMode = 'auto';
-        const answerText = checked ? matchText || 'Match.' : answer.text || 'Ignore.';
-        const selected: ResponseDraft['answers'][number] = {
-          questionId: q.id,
-          answerId: answer.id,
-          answerText,
-          // The existing tag checkbox records an Auto preference; carry that explicit mode
-          // into completion so the background template follows the same choice.
-          mode: answerMode,
-        };
-        answers.push(selected);
-        const contextHash = options.saveAnswerPreference(
-          talk,
-          talk.id,
-          q,
-          answer.id,
-          answerText,
-          answers,
-          answerMode,
-        );
-        selected.contextHash = contextHash;
-        if (checked && matchAnswer) {
-          options.showNotification(text('responseMatch', 'Match! You both noticed each other.'), 'success');
-          options.completeTalk(talk, answers, 'match');
-        } else {
-          options.showNotification(text('responseTagIgnored', 'Tag ignored - no match'), 'info');
-          options.completeTalk(talk, answers, 'mismatch');
-        }
-      }
+      options.showNotification(
+        liked ? text('responseMatch', 'Match! You both noticed each other.') : text('responseTagIgnored', 'Tag ignored - no match'),
+        liked ? 'success' : 'info',
+      );
+      // A passed Talk sends nothing to its author, the same as ✕ on its row.
+      if (liked) options.completeTalk(talk, answers, 'match');
+      else options.completeTalk(talk, answers, 'mismatch', { withholdFromSender: true });
       closeModal();
     };
-    submitButton?.addEventListener('click', () => completeFromCheckbox(!!checkbox?.checked));
+    modal.querySelector('#tag-like-btn')?.addEventListener('click', () => complete(true));
+    modal.querySelector('#tag-pass-btn')?.addEventListener('click', () => complete(false));
+    modal.querySelector('[data-testid="close-response-btn"]')?.addEventListener('click', closeModal);
     return;
   }
 
@@ -431,67 +399,49 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
       const reviewAnswers: Array<{ questionId: string; answerId: string; answerText: string; mode: string; contextHash?: string }> =
         allAutoAnswers ?? [];
 
+      const updated = senderName
+        ? text('responseTalkUpdatedBy', '{name} updated this Talk.').replace('{name}', () => senderName)
+        : text('responseTalkUpdated', 'This Talk was updated.');
       const supersededBanner = isTalkSuperseded
-        ? `<div class="chatbot-review-banner" style="background:var(--warning-soft);border:1px solid var(--warning-border);border-radius:6px;padding:12px 16px;margin-bottom:16px;font-size:0.95em;">
-            ${senderName
-              ? `<strong>${options.escapeHtml(senderName)}</strong> updated this talk.`
-              : 'This talk was updated.'}
-            Your previous answers are pre-filled — please review and answer any new questions.
-           </div>`
+        ? `<div class="chatbot-review-banner">${options.escapeHtml(updated)} ${text('responseTalkUpdatedHelp', 'Your earlier answers are marked. Answer any new questions.')}</div>`
         : '';
 
       // Render summary rows for pre-filled answers
       const summaryRows = talk.questions
         .map((q: any) => {
           const filled = reviewAnswers.find((a) => a.questionId === q.id);
-          const reviewMode = filled && filled.mode !== 'manual' ? 'auto' : 'manual';
           const answersHtml = (q.answers || [])
-            .map((a: any) => {
-              const isSelected = filled?.answerId === a.id;
-              return `<label class="review-answer-option${isSelected ? ' review-answer-selected' : ''}" style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:6px 8px;border-radius:4px;${isSelected ? 'background:var(--accent-soft);font-weight:600;' : ''}">
-                <input type="radio" name="review-${q.id}" value="${a.id}"
-                  data-question-id="${q.id}"
-                  data-answer-id="${a.id}"
-                  data-answer-text="${options.escapeHtml(a.text)}"
-                  ${isSelected ? 'checked' : ''} style="accent-color:var(--accent);">
-                ${options.escapeHtml(a.text)}
-                ${isSelected && filled?.mode !== 'manual' ? '<span style="font-size:0.8em;color:#888;margin-left:4px;">(pre-filled)</span>' : ''}
-              </label>`;
-            })
+            .map((a: any) => `<div class="answer-grid-row">
+                <span class="answer-grid-label">${options.escapeHtml(a.text)}</span>
+                ${answerButton(`review-${q.id}`, 'review-radio', a, a.text, filled?.answerId === a.id ? filled?.mode : undefined, 'auto', { 'question-id': q.id })}
+              </div>`)
             .join('');
-          return `<div class="review-question-block" data-question-id="${options.escapeHtml(q.id)}" style="margin-bottom:18px;">
-            <div style="font-weight:600;margin-bottom:8px;">${options.escapeHtml(q.text)}</div>
-            <div class="review-answers-list">${answersHtml}</div>
-            ${!filled ? `<p style="color:#999;font-size:0.9em;font-style:italic;">— ${text('responseNeedsInput' as UiTranslationKey, 'Please choose an answer')}</p>` : ''}
-            <label class="review-contract-scope" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;font-size:0.9em;">
-              <span>${text('responseRememberAs' as UiTranslationKey, 'Remember as')}</span>
-              <select class="review-mode-select" data-question-id="${options.escapeHtml(q.id)}" style="max-width:190px;min-width:0;">
-                <option value="auto" ${reviewMode === 'auto' ? 'selected' : ''}>${text('responseAuto', 'Auto')}</option>
-                <option value="manual" ${reviewMode === 'manual' ? 'selected' : ''}>${text('responseManual', 'Manual')}</option>
-              </select>
-            </label>
+          return `<div class="review-question-block" data-question-id="${options.escapeHtml(q.id)}">
+            <div class="response-question-text">${options.escapeHtml(q.text)}</div>
+            ${!filled ? `<p class="review-needs-input">${text('responseNeedsInput', 'Please choose an answer')}</p>` : ''}
+            <div class="answer-radio-grid">${answersHtml}</div>
           </div>`;
         })
         .join('');
 
       modal.innerHTML = `
         <div class="modal-content" style="max-width:620px;">
-          <div class="modal-header response-review-header">
-            <div>
+          <div class="modal-header response-header">
+            <div class="response-heading">
               <h2 class="modal-title">${options.escapeHtml(talk.title)}</h2>
-              <p style="color:#666;font-size:0.9em;">${text('responseReviewPrompt' as UiTranslationKey, 'Review your answers before submitting')}</p>
+              <p>${text('responseReviewPrompt', 'Review your answers before submitting')}</p>
             </div>
-            ${canIgnore ? `<button type="button" class="response-ignore-action" data-testid="receiver-ignore-btn">${text('responseIgnore', 'Ignore')}</button>` : ''}
+            <button type="button" class="icon-button response-close-button" data-testid="close-response-btn" aria-label="${text('responseClose', 'Close response')}">×</button>
           </div>
-          <div style="padding:20px;">
+          <div class="response-body">
             ${supersededBanner}
             ${summaryRows}
-            <div style="display:flex;gap:12px;margin-top:20px;justify-content:flex-end;">
+            <div class="review-actions">
               <button type="button" class="btn btn-secondary" id="review-edit-btn">
-                ${text('responseEditAnswers' as UiTranslationKey, 'Edit answers manually')}
+                ${text('responseEditAnswers', 'One by one')}
               </button>
               <button type="button" class="btn primary-btn" id="review-submit-btn">
-                ${text('responseConfirmSubmit' as UiTranslationKey, 'Confirm & Submit')}
+                ${text('responseConfirmSubmit', 'Submit')}
               </button>
             </div>
           </div>
@@ -501,40 +451,17 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
       document.body.appendChild(modal);
       scrollToTargetQuestion(modal, options);
 
-      modal.querySelector('[data-testid="receiver-ignore-btn"]')?.addEventListener('click', () => {
-        const q = talk.questions[0];
-        const ignored = [{ questionId: q.id, answerId: 'ignore', answerText: 'ignore', mode: 'manual' as const }];
-        options.saveAnswerPreference(talk, talk.id, q, 'ignore', 'ignore', ignored, 'suppressed');
-        options.showNotification(text('responseTalkIgnored', 'Talk ignored - no match'), 'info');
-        options.completeTalk(talk, ignored, 'mismatch', { withholdFromSender: true });
-        closeModal();
-      });
+      modal.querySelector('[data-testid="close-response-btn"]')?.addEventListener('click', closeModal);
 
-      // Live update reviewAnswers when user selects a radio
-      modal.querySelectorAll<HTMLInputElement>('input[type="radio"]').forEach((radio) => {
+      // A tap on a half chooses the answer and how it is kept.
+      modal.querySelectorAll<HTMLInputElement>('input.review-radio').forEach((radio) => {
         radio.addEventListener('change', () => {
-          const qId = radio.dataset.questionId!;
-          const aId = radio.dataset.answerId!;
-          const aText = radio.dataset.answerText || '';
-          const idx = reviewAnswers.findIndex((a) => a.questionId === qId);
-          if (idx >= 0) {
-            reviewAnswers[idx] = { questionId: qId, answerId: aId, answerText: aText, mode: 'manual' };
-          } else {
-            reviewAnswers.push({ questionId: qId, answerId: aId, answerText: aText, mode: 'manual' });
-          }
-          const scope = Array.from(modal.querySelectorAll<HTMLSelectElement>('.review-mode-select'))
-            .find((select) => select.dataset.questionId === qId);
-          if (scope) scope.value = 'manual';
-        });
-      });
-
-      modal.querySelectorAll<HTMLSelectElement>('.review-mode-select').forEach((select) => {
-        select.addEventListener('change', () => {
-          const qId = select.dataset.questionId;
-          if (!qId) return;
-          const answer = reviewAnswers.find((candidate) => candidate.questionId === qId);
-          if (!answer) return;
-          answer.mode = select.value as AnswerSelectionMode;
+          const { questionId, answerId, answerText = '', mode } = radio.dataset;
+          const chosen = { questionId: questionId!, answerId: answerId!, answerText, mode: mode === 'auto' ? 'auto' : 'manual' };
+          const idx = reviewAnswers.findIndex((a) => a.questionId === questionId);
+          if (idx >= 0) reviewAnswers[idx] = chosen;
+          else reviewAnswers.push(chosen);
+          radio.closest('.review-question-block')?.querySelector('.review-needs-input')?.remove();
         });
       });
 
@@ -550,7 +477,7 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
         const unanswered = talk.questions.find((q: any) => !reviewAnswers.find((a) => a.questionId === q.id));
         if (unanswered) {
           options.showNotification(
-            text('responseAnswerAllQuestions' as UiTranslationKey, 'Please answer all questions before submitting.'),
+            text('responseAnswerAllQuestions', 'Please answer all questions before submitting.'),
             'warning',
           );
           return;
@@ -844,25 +771,19 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
 
     modal.innerHTML = `
       <div class="modal-content" style="max-width: 600px;">
-        <div class="modal-header" style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
-          <div>
+        <div class="modal-header response-header">
+          ${showBackButton ? `<button type="button" class="icon-button response-back-button" data-testid="back-question-btn" title="${text('responsePrevious', 'Previous question')}" aria-label="${text('responsePrevious', 'Previous question')}">←</button>` : ''}
+          <div class="response-heading">
             <h2 class="modal-title">${options.escapeHtml(talk.title)}</h2>
-            <p>${text('responseQuestion', 'Question')} ${headerProgress.step} ${text('responseOf', 'of')} ${headerProgress.total}</p>
+            <div class="response-step-line">
+              <span>${text('responseQuestion', 'Question')} ${headerProgress.step} ${text('responseOf', 'of')} ${headerProgress.total}</span>
+              ${stepIndicator}
+            </div>
           </div>
-          <div class="response-header-actions">
-            ${showBackButton ? `<button type="button" class="btn btn-back-question" data-testid="back-question-btn">← ${text('responsePrevious', 'Previous question')}</button>` : ''}
-            <button type="button" class="icon-button response-close-button" data-testid="close-response-btn" aria-label="${text('responseClose', 'Close response')}">×</button>
-          </div>
+          <button type="button" class="icon-button response-close-button" data-testid="close-response-btn" aria-label="${text('responseClose', 'Close response')}">×</button>
         </div>
-        <div style="padding: 20px;">
-          ${stepIndicator}
-          <div class="response-question-row" style="margin-bottom: 16px;">
-            <div class="response-question-text">${options.escapeHtml(pairTagLabel(currentQuestion) ?? currentQuestion.text)}</div>
-            ${canIgnore ? `<button type="button" class="response-ignore-action" data-testid="receiver-ignore-btn"
-              data-answer-id="ignore" data-answer-text="ignore" data-mode="manual"
-              data-is-terminal="false" data-is-ignore="true" data-is-match="false"
-              data-next-question-id="">${text('responseIgnore', 'Ignore')}</button>` : ''}
-          </div>
+        <div class="response-body">
+          <div class="response-question-text">${options.escapeHtml(pairTagLabel(currentQuestion) ?? currentQuestion.text)}</div>
           ${isMultiSelect ? `
           <div class="answer-checkbox-list" data-testid="answer-checkbox-list">
             ${currentQuestion.answers
@@ -884,33 +805,18 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
           <button type="button" class="btn primary-btn" id="submit-checkbox-answers-btn" data-testid="submit-checkbox-answers-btn" style="margin-top:12px;">${text('responseSubmit', 'Submit')}</button>
           ` : `
           <div class="answer-radio-grid" role="radiogroup" aria-label="Choose answer and mode">
-            <div class="answer-grid-header">
-              <span>${text('responseAnswer', 'Answer')}</span><span>${text('responseAuto', 'Auto')}</span><span>${text('responseManual', 'Manual')}</span>
-            </div>
             ${currentQuestion.answers
               .map((answer: any) => {
-                const prevMode = previousChoice?.answerId === answer.id ? (previousChoice?.mode ?? 'manual') : '';
+                const chosenMode = previousChoice?.answerId === answer.id ? (previousChoice?.mode ?? 'manual') : undefined;
                 return `
               <div class="answer-grid-row">
                 <span class="answer-grid-label">${options.escapeHtml(choiceText(answer))}</span>
-                <label class="answer-grid-cell"><input type="radio" name="${choiceRadioName}" value="${answer.id}_auto" class="choice-radio"
-                  data-answer-id="${answer.id}"
-                  data-answer-text="${options.escapeHtml(choiceText(answer))}"
-                  data-mode="${autoAnswerMode}"
-                  data-is-terminal="${answer.isTerminal || false}"
-                  data-is-ignore="${answer.isIgnore || false}"
-                  data-is-match="${answer.isMatch || false}"
-                  data-next-question-id="${answer.nextQuestionId || ''}"
-                  ${prevMode !== '' && prevMode !== 'manual' ? 'checked' : ''}></label>
-                <label class="answer-grid-cell"><input type="radio" name="${choiceRadioName}" value="${answer.id}_manual" class="choice-radio"
-                  data-answer-id="${answer.id}"
-                  data-answer-text="${options.escapeHtml(choiceText(answer))}"
-                  data-mode="manual"
-                  data-is-terminal="${answer.isTerminal || false}"
-                  data-is-ignore="${answer.isIgnore || false}"
-                  data-is-match="${answer.isMatch || false}"
-                  data-next-question-id="${answer.nextQuestionId || ''}"
-                  ${prevMode === 'manual' ? 'checked' : ''}></label>
+                ${answerButton(choiceRadioName, 'choice-radio', answer, choiceText(answer), chosenMode, autoAnswerMode, {
+                  'is-terminal': String(answer.isTerminal || false),
+                  'is-ignore': String(answer.isIgnore || false),
+                  'is-match': String(answer.isMatch || false),
+                  'next-question-id': String(answer.nextQuestionId || ''),
+                })}
               </div>
             `;
               })
@@ -925,12 +831,6 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
 
     const applyChoice = (radio: HTMLElement): void => {
       const answerId = radio.dataset.answerId!;
-      // The receiver's own opt-out — a dedicated action rendered separately from
-      // `currentQuestion.answers` (literal sentinel id "ignore"), distinct from any answer
-      // the asker themselves provided. An asker-provided answer can ALSO carry
-      // `data-is-ignore="true"` (e.g. a flow's designed "No" branch) — that's a real,
-      // complete answer, not this.
-      const isDedicatedIgnore = answerId === 'ignore';
       const isIgnore = radio.dataset.isIgnore === 'true';
       const answerText = radio.dataset.answerText || '';
       const answerMode = (radio.dataset.mode || 'manual') as AnswerSelectionMode;
@@ -958,19 +858,6 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
         isIgnore ? 'suppressed' : answerMode,
       );
 
-      if (isDedicatedIgnore) {
-        // Ignoring a question means ignoring the whole talk, at any question, in any talk
-        // type — the sender must receive nothing at all, not even a mismatch record. Local
-        // bookkeeping (this device's own history) still happens via completeTalk. Stays a
-        // hard stop even in matchThreshold-route mode — an explicit opt-out on one spec is a
-        // decision to withhold the whole response, not "this one spec didn't match."
-        options.showNotification(text('responseTalkIgnored', 'Talk ignored - no match'), 'info');
-        clearResponseDraft(talk);
-        options.completeTalk(talk, answers, 'mismatch', { withholdFromSender: true });
-        closeModal();
-        return;
-      }
-
       if (routeChildIds) {
         if (tryAdvanceToNextRouteSpec()) return;
         completeRouteWalk();
@@ -981,7 +868,7 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
       if (talk.type === 'survey') {
         // Any valid (asker-provided) answer — regardless of its own isIgnore/isMatch/
         // isTerminal flags — advances to the next question; only the actual last question
-        // ends the response. Only the dedicated Ignore choice above ends it early.
+        // ends the response. (Passing the whole Talk is the ✕ on its row.)
         const next = nextSurveyQuestion(talk, currentQuestion);
         if (next) {
           currentQuestion = next;
@@ -1072,9 +959,6 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
       }
     };
     modal.querySelector('#submit-checkbox-answers-btn')?.addEventListener('click', applyCheckboxSubmit);
-    modal.querySelector<HTMLElement>('[data-testid="receiver-ignore-btn"]')?.addEventListener('click', (event) => {
-      applyChoice(event.currentTarget as HTMLElement);
-    });
 
     modal.querySelectorAll('.choice-radio').forEach((radioEl) => {
       radioEl.addEventListener('change', (event) => {
@@ -1089,7 +973,7 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
         // decides the final outcome by itself (only the aggregate score does) — the normal
         // "leads to a match"/"ends this route" phrasing would be actively misleading here.
         const previewText = routeChildIds
-          ? text('responseRouteSpecRecorded' as UiTranslationKey, 'This answer is recorded — continue to the next question')
+          ? text('responseRouteSpecRecorded', 'This answer is recorded — continue to the next question')
           : nextQuestion
             ? text('responseRouteLeadsTo', 'This leads to: {question}').replace('{question}', nextQuestion.text || '')
             : radio.dataset.isMatch === 'true'

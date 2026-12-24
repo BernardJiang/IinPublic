@@ -186,7 +186,8 @@ test.describe('Starter interest tags (OPEN-87)', () => {
     await expect(a.locator('#talks-list .talk-tag-chip')).toContainText(shared.text);
 
     await a.locator('.nav-btn[data-view="contacts"]').click();
-    await people.first().locator('.contact-item-meta').first().click();
+    // The list is not narrowed here and Carol may stand above Bob: pick Bob by name.
+    await people.filter({ hasText: 'Bob Tags' }).locator('.contact-item-meta').first().click();
     await a.locator('[data-testid="peer-shared-tags-link"]').click();
     await expect(a.locator('[data-testid="me-focus-chip"]')).toContainText('Bob Tags');
     await expect(a.locator('#answers-list .answer-talk-item:visible')).toHaveCount(1);

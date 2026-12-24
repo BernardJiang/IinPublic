@@ -41,6 +41,18 @@ export function noteTalkOpened(type: string, talkId: string): void {
   settingsStorage.setItem(OPENED_KEY, JSON.stringify({ ...opened, [known]: [...ids, talkId] }));
 }
 
+/** I wrote a Talk of this type: after three the create window stops explaining the type (UI-17). */
+export function noteTalkWritten(type: string, title: string): void {
+  const opened = openedTalks();
+  const key = `written-${type}`;
+  const titles = Array.isArray(opened[key]) ? opened[key] : [];
+  if (titles.length >= TYPE_WORD_UNTIL_OPENED || titles.includes(title)) return;
+  settingsStorage.setItem(OPENED_KEY, JSON.stringify({ ...opened, [key]: [...titles, title] }));
+}
+
+export const writingLearned = (type: string): boolean =>
+  (openedTalks()[`written-${type}`]?.length ?? 0) >= TYPE_WORD_UNTIL_OPENED;
+
 export const talkTypeLearned = (type: string): boolean =>
   (openedTalks()[cardType(type)]?.length ?? 0) >= TYPE_WORD_UNTIL_OPENED;
 

@@ -66,10 +66,11 @@ test.describe('Chinese UI localization traversal (D2)', () => {
     await p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.uiManager?.showTalkEditorDialog());
     await expect(p.locator('#talk-editor-modal')).toContainText('创建话题');
     // No manual per-talk language picker anymore — language is auto-detected from the
-    // title (`detectTalkLanguage` in talk-form-processor.ts); assert the Cancel button's own
+    // title (`detectTalkLanguage` in talk-form-processor.ts); assert the buttons'
     // localization instead so Chinese-locale coverage of the editor isn't lost.
-    await expect(p.locator('#cancel-talk-btn')).toHaveText('取消');
-    await p.locator('#cancel-talk-btn').click();
+    await expect(p.locator('#talk-submit-btn')).toHaveText('创建');
+    await expect(p.locator('#close-talk-editor-btn')).toHaveAttribute('aria-label', '关闭');
+    await p.locator('#close-talk-editor-btn').click();
 
     await p.locator('.nav-btn[data-view="me"]').click();
     await afterNav();

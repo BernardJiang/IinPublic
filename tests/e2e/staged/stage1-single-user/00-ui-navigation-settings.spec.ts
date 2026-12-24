@@ -469,14 +469,14 @@ test.describe('UI navigation and settings shell', () => {
     await expect(p.locator('.question-text').first()).toHaveAttribute('placeholder', '输入问题（例如：你喜欢咖啡吗？）');
     await expect(p.locator('.answer-next').first().locator('option[value="noticed"]')).toHaveText('匹配');
     await p.locator('input[name="talk-type-radio"][value="route"]').check();
-    await expect(p.locator('#talk-editor-modal')).toContainText('问题与分支');
+    await expect(p.locator('#route-form-group .talk-editor-explain').first()).toContainText('同一个问题可以出现在另一个分支里');
     // A fresh route question seeds exactly 1 default answer (Match — no auto "Ignore", a
     // responder always has their own universal decline regardless of the talk's own answers)
     // rendered as an editable kind `<select>`, not a fixed badge; both localized option labels
     // are still verified via the same select.
     await expect(p.locator('.route-answer-kind-select').first()).toHaveValue('match');
     await expect(p.locator('.route-answer-kind-select').first().locator('option[value="match"]')).toHaveText('匹配');
-    await expect(p.locator('.route-answer-kind-select').first().locator('option[value="ignore"]')).toHaveText('忽略');
+    await expect(p.locator('.route-answer-kind-select').first().locator('option[value="ignore"]')).toHaveText('不匹配');
     await expect(p.locator('.route-question-text').first()).toHaveAttribute('placeholder', '问题（以 ? 结尾）');
     await expect(p.locator('.route-answer-text').first()).toHaveAttribute('placeholder', '答案内容（例如：是。）');
     // The match answer starts blank and mirrors the question text as the author types it
@@ -486,7 +486,7 @@ test.describe('UI navigation and settings shell', () => {
     await p.locator('.route-add-child-btn').first().click();
     await expect(p.locator('.route-remove-question-btn')).toHaveText('移除');
     await expect(p.locator('.route-node[data-qid="q_1"] .route-answer-text').first()).toHaveValue('');
-    await p.locator('#cancel-talk-btn').click();
+    await p.locator('#close-talk-editor-btn').click();
     await p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.uiManager?.showTalkCompletion('localized', 'match'));
     await expect(p.locator('.notification').filter({ hasText: '话题完成结果：匹配' })).toBeVisible();
     await p.locator('.notification').filter({ hasText: '话题完成结果：匹配' }).click();
@@ -508,9 +508,9 @@ test.describe('UI navigation and settings shell', () => {
       }],
     }, { skipAutoAnswer: true }));
     await expect(p.locator('#talk-response-modal')).toContainText('问题 1 共 1');
-    // Answer modes were simplified to per-answer Auto / Manual columns (03b1afe6).
+    // Answer modes were simplified to one Auto | Manual button per answer (UI-16).
     const modeGroup = p.locator('#talk-response-modal [role="radiogroup"]');
-    await expect(modeGroup).toContainText('回答');
+    await expect(modeGroup).toContainText('One');
     await expect(modeGroup).toContainText('自动');
     await expect(modeGroup).toContainText('手动');
     await p.evaluate(() => document.getElementById('talk-response-modal')?.remove());
@@ -640,13 +640,13 @@ test.describe('UI navigation and settings shell', () => {
     await expect(p.locator('#preferences-modal')).toContainText('我的回答');
     await expect(p.locator('#preferences-modal')).toContainText('最近回答：');
     // Answer modes are Auto / Manual (03b1afe6); a Just once answer is Manual.
-    await expect(p.locator('#preferences-modal .mode-select')).toHaveValue('manual');
+    await expect(p.locator('#preferences-modal .mode-radio[value="manual"]')).toBeChecked();
     await expect(p.locator('#preferences-modal .preference-item')).toHaveCount(1);
-    await expect(p.locator('#preferences-modal .mode-select option')).toHaveText(['自动', '手动']);
+    await expect(p.locator('#preferences-modal .auto-manual-word')).toHaveText(['自动', '手动']);
     // Auto's scope defaults to "whenever offered"; pin the same-context scope so this keeps
     // covering the temporary (same context and choices) contract.
     await p.evaluate(() => localStorage.setItem('iinpublic_auto_answer_scope', 'same-context'));
-    await p.locator('#preferences-modal .mode-select').selectOption('auto');
+    await p.locator('#preferences-modal .mode-radio[value="auto"]').click();
     await expect(p.locator('.notification').filter({ hasText: '仅在上下文和选项相同时重复此选择' })).toBeVisible();
     await expect
       .poll(() => p.evaluate(async () => ((await (window as any).__iinpublic_graph_remembered?.()) ?? [])[0]?.reuse || ''))

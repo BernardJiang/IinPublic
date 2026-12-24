@@ -2,6 +2,25 @@
 
 Last updated 2026-12-23
 
+<a id="answer-and-create-2026-12-23"></a>
+## 2026-12-23 — Answering and creating a Talk (UI-16 and UI-17, 1.0.414)
+
+- UI-16, one button per answer (owner): the left half green 🤖 Auto, the right half yellow ✋ Manual; one tap answers. No
+  header row. The chosen half has a frame and a ✓, so it does not depend on color. The same button stands in the review
+  of answers and in My Answers on Me (`src/web/ui/auto-manual-button.ts`). Questions with several answers keep check boxes.
+- No "Ignore" button: the window's ✕ closes it and keeps half-given answers; passing is the ✕ on the Talk's row. That ✕
+  does the same as "Ignore" did: remembered for the chatbot, and the sender hears nothing (stage2/84).
+- A tag in this window looks as on Talks: a tap likes it, its ✕ passes it. "Previous question" is an arrow (it pushed the
+  ✕ out of the window). The review's texts are now in Chinese too.
+- UI-17, create window: the four types in one row, title and its label on one line, an answer and where it leads on one
+  line, options on one line each, Public / Adults / Photo or file as icons with a word. No "Cancel" (✕ does it), templates
+  behind 🎨 at the top. A Flow with one question and two answers fits on a 390 × 844 screen (stage1/89).
+- My own answer in my own Talk: a green 🤖 in front of it, a second tap takes it away; no "Ignore" line. It is one mark, not
+  the two halves: the chatbot always reuses an answer I wrote into my own Talk, so "Manual" would mean nothing there.
+- A Pair tag is written on its two halves, the question left and my role right.
+- Explanations stand there for the first three Talks written of a type, later behind the ? at the top.
+- Tests: talk-response-dialog-ui, ui-extracted-modules, stage1/00, 74, 89, 100, stage2/84, stage3/14 and 74, stage5 similar people.
+
 <a id="simpler-talks-rows-2026-12-23"></a>
 ## 2026-12-23 — Simpler Talks rows (UI-10 to UI-13, 1.0.413)
 

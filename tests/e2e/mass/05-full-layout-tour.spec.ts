@@ -160,7 +160,7 @@ test.describe('M5 full-layout screenshot tour', () => {
         await afterAction();
         await shot(page, 'Talks', `talks-editor-${type}`, `Talk editor — ${type} type question/branching UI.`);
       }
-      await page.click('#cancel-talk-btn');
+      await page.click('#close-talk-editor-btn');
       await afterAction();
 
       // OUT talk details popup (long-press) — tag rows are intentionally excluded: they're

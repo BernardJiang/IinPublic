@@ -13,6 +13,7 @@ import {
 import { mountTalkPreviewPanel, type TalkPreviewCollectors } from './talk-editor-preview';
 import { renderMediaTile } from './attachment-metadata';
 import { pairTagRoles } from '../../shared/pair-tags';
+import { BROADCAST_ICON, writingLearned } from './talk-type-look';
 
 // docs/TODO.md §LL: shared auto-fill/lock/preview behavior for a `type: 'tag'` talk's tag-word
 // question (`#talk-title`) and the author's role (`#talk-answer`). Typing into the
@@ -91,7 +92,6 @@ type TalkEditorDialogOptions = {
   getSelfAnswer: (talkId: string, questionId: string) => string | undefined;
   addQuestionToForm: (index: number, container: HTMLElement) => void;
   addAnswerToQuestion: (container: HTMLElement, index: number) => void;
-  appendIgnoreRow: (container: HTMLElement, qIndex: number) => void;
   applyBuiltInKindToQuestion: (questionItem: HTMLElement, kind: string) => void;
   applyTagKindVisibilityToQuestion: (questionItem: HTMLElement) => void;
   updateAllAnswerDropdowns: () => void;
@@ -156,17 +156,15 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
             <h2 class="modal-title">${isEdit ? text('editorEditTitle', 'Edit Talk') : text('editorCreateTitle', 'Create a Talk')}</h2>
             <p class="talk-editor-promise">${text('editorPromise', 'Write conversations, not code.')}</p>
           </div>
-          <button type="button" class="close-button talk-editor-close" id="close-talk-editor-btn" aria-label="${text('close', 'Close')}">&times;</button>
+          <div class="talk-editor-header-actions">
+            ${!existingTalk ? `<button type="button" class="icon-button talk-editor-icon" id="browse-talk-templates-btn" title="${text('editorBrowseTemplates', 'Start from a template')}" aria-label="${text('editorBrowseTemplates', 'Start from a template')}">🎨</button>` : ''}
+            <button type="button" class="icon-button talk-editor-icon talk-editor-help" id="talk-editor-help-btn" title="${text('editorExplain', 'Explain')}" aria-label="${text('editorExplain', 'Explain')}"><span aria-hidden="true">?</span></button>
+            <button type="button" class="close-button talk-editor-close" id="close-talk-editor-btn" aria-label="${text('close', 'Close')}">&times;</button>
+          </div>
         </div>
         <form id="talk-editor-form" class="talk-editor-form" data-editing-talk-id="${isOwnedEdit ? existingTalk.id : ''}" data-revise-source-talk="${!isOwnedEdit && existingTalk?.id ? options.escapeHtml(JSON.stringify(existingTalk)) : ''}">
-          <p class="talk-editor-description">${text('editorDescription', 'Build a branching conversation flow - each answer can lead to a different question')}</p>
-          ${!existingTalk ? `
-          <div class="form-group">
-            <button type="button" class="btn btn-secondary" id="browse-talk-templates-btn" style="width: 100%;">${text('editorBrowseTemplates', '🎨 Start from a template')}</button>
-          </div>
-          ` : ''}
           <fieldset class="form-group talk-type-picker">
-            <legend class="form-label">${text('editorType', 'Type')}</legend>
+            <legend class="visually-hidden">${text('editorType', 'Type')}</legend>
             <div class="talk-type-grid">
               <label class="talk-type-option talk-type-tag">
                 <input type="radio" name="talk-type-radio" value="tag" ${existingTalk?.type === 'tag' || !existingTalk ? 'checked' : ''}>
@@ -191,49 +189,41 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
               <option value="survey">Survey</option>
               <option value="route">Route</option>
             </select>
+            <p class="talk-editor-description talk-editor-explain"></p>
           </fieldset>
 
-          <div class="form-group">
-            <label class="form-label" for="talk-title">${text('editorTalkTitle', 'Talk Title')}</label>
-            <input type="text" class="form-input" id="talk-title" placeholder="${text('editorTitlePlaceholder', 'e.g., Coffee Meetup, Quick Survey')}" required value="${options.escapeHtml(existingPair?.counterpartTag ?? existingTalk?.title ?? '')}">
+          <div class="talk-title-row" id="talk-title-row">
+            <div class="form-group" id="talk-title-group">
+              <label class="form-label" for="talk-title">${text('editorTalkTitle', 'Talk Title')}</label>
+              <input type="text" class="form-input" id="talk-title" placeholder="${text('editorTitlePlaceholder', 'e.g., Coffee Meetup, Quick Survey')}" required value="${options.escapeHtml(existingPair?.counterpartTag ?? existingTalk?.title ?? '')}">
+            </div>
+            <div class="form-group" id="tag-answer-group" style="display: none;">
+              <label class="form-label" for="talk-answer">${text('editorTagAnswerLabel', 'Your role')}</label>
+              <input type="text" class="form-input" id="talk-answer" value="${options.escapeHtml(existingPair?.authorTag ?? '')}" placeholder="${text('editorTagAnswerPlaceholder', 'e.g., sell')}">
+            </div>
           </div>
+          <p id="talk-answer-preview" class="talk-editor-explain" style="display: none;"></p>
 
           <div class="form-group" id="tag-pair-group" data-look="pair" style="display: none;">
-            <label class="talk-send-chatroom-label" style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
+            <label class="talk-send-chatroom-label">
               <input type="checkbox" id="tag-pair-checkbox" ${existingPair ? 'checked' : ''}>
               <span>${text('editorTagPairCheckboxLabel', 'Pair tag')}</span>
             </label>
           </div>
 
-          <div class="form-group" id="tag-answer-group" style="display: none;">
-            <label class="form-label" for="talk-answer">${text('editorTagAnswerLabel', 'Your role')}</label>
-            <input
-              type="text"
-              class="form-input"
-              id="talk-answer"
-              value="${options.escapeHtml(existingPair?.authorTag ?? '')}"
-              placeholder="${text('editorTagAnswerPlaceholder', 'e.g., sell')}"
-            >
-            <p id="talk-answer-preview" style="margin: 6px 0 0 0; font-size: 0.85em; color: var(--text-secondary);"></p>
-          </div>
-
           <div class="form-group" id="questions-form-group">
-            <label class="form-label" id="questions-form-label">${text('editorQuestions', 'Questions & Branching')}</label>
-            <p class="talk-editor-type-hint" id="talk-editor-type-hint" style="margin: 0 0 10px 0; font-size: 0.9em; color: var(--text-secondary);"></p>
+            <p class="talk-editor-type-hint talk-editor-explain" id="talk-editor-type-hint"></p>
             <div id="questions-container"></div>
-            <button type="button" id="add-question-btn" class="btn" style="margin-top: 10px;">${text('editorAddQuestion', '+ Add Question')}</button>
+            <button type="button" id="add-question-btn" class="btn btn-small">${text('editorAddQuestion', '+ Add Question')}</button>
           </div>
 
           <div class="form-group" id="route-form-group" style="display: none;">
-            <label class="form-label">${text('editorRouteTitle', 'Questions and branches')}</label>
-            <p style="margin: 0 0 10px 0; font-size: 0.9em; color: var(--text-secondary);">
+            <p class="talk-editor-explain">
               ${text('editorRouteHelp', 'The same question can come up again in another branch, but only once on the way through.')}
             </p>
             <div id="route-editor"></div>
-            <label class="form-label" for="talk-match-threshold" style="margin-top: 14px; display: block;">${text('editorMatchThresholdLabel' as UiTranslationKey, 'Matches needed (optional)')}</label>
-            <p style="margin: 0 0 8px 0; font-size: 0.85em; color: var(--text-secondary);">
-              ${text('editorMatchThresholdHelp' as UiTranslationKey, 'Empty: the last answer decides. A number: every branch of the first question is asked, and that many must match.')}
-            </p>
+            <div class="talk-option-line">
+            <label class="form-label" for="talk-match-threshold">${text('editorMatchThresholdLabel' as UiTranslationKey, 'Matches needed (optional)')}</label>
             <input
               type="number"
               class="form-input"
@@ -242,8 +232,11 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
               step="1"
               value="${existingTalk?.matchThreshold != null ? existingTalk.matchThreshold : ''}"
               placeholder="${text('editorMatchThresholdPlaceholder' as UiTranslationKey, 'e.g. 2')}"
-              style="max-width: 140px;"
             >
+            </div>
+            <p class="talk-editor-explain">
+              ${text('editorMatchThresholdHelp' as UiTranslationKey, 'Empty: the last answer decides. A number: every branch of the first question is asked, and that many must match.')}
+            </p>
           </div>
 
           <div class="form-group" id="talk-validation-group" style="display: none;">
@@ -254,8 +247,8 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
           <details class="talk-editor-more" id="talk-editor-more" ${isEdit ? 'open' : ''}>
             <summary>${text('editorMoreOptions' as UiTranslationKey, 'More options')}</summary>
             <div class="talk-editor-more-body">
-          <div class="form-group" id="talk-options-group">
-            <label class="form-label">${text('editorExpiration', 'Expiration')}</label>
+          <div class="form-group talk-option-line" id="talk-options-group">
+            <label class="form-label" for="talk-expires">${text('editorExpiration', 'Expiration')}</label>
             <select class="form-input" id="talk-expires" aria-label="Talk expiration">
               <option value="">${text('editorForever', 'Forever')}</option>
               <option value="1y">${text('editorOneYear', 'One year')}</option>
@@ -264,7 +257,7 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
               <option value="1d">${text('editorOneDay', 'One day')}</option>
             </select>
           </div>
-          <div class="form-group">
+          <div class="form-group talk-option-line">
             <label class="form-label" for="talk-collection-importance">${text('matchCollectionImportanceLabel' as UiTranslationKey, 'Collection priority')}</label>
             <select class="form-input" id="talk-collection-importance">
               <option value="">${text('matchCollectionImportanceNormal' as UiTranslationKey, 'Normal')}</option>
@@ -272,40 +265,41 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
               <option value="must-have" ${existingTalk?.collectionImportance === 'must-have' ? 'selected' : ''}>${text('matchCollectionImportanceMustHave' as UiTranslationKey, 'Must-have')}</option>
             </select>
           </div>
-          <div class="form-group" id="talk-location-group">
-            <label class="form-label">${text('editorLocation', 'Location')}</label>
+          <div class="form-group talk-option-line" id="talk-location-group">
+            <label class="form-label" for="talk-location-radius">${text('editorLocation', 'Location')}</label>
             <select class="form-input" id="talk-location-radius" aria-label="Location radius">
               <option value="">${text('editorAnywhere', 'Anywhere')}</option>
               ${talkRadiusOptions().map((option) => `<option value="${option.miles}">${option.label}</option>`).join('')}
             </select>
           </div>
-          <div class="form-group" id="talk-send-chatroom-group" style="display: ${isEdit ? 'none' : 'block'};">
-            <label class="talk-send-chatroom-label" style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
-              <input type="checkbox" id="talk-send-to-chatroom" ${options.startBroadcastOff ? '' : 'checked'} aria-label="Public">
-              <span>${text('editorSendChatroom', 'Public — exchanged automatically with people nearby')}</span>
+          <div class="talk-option-chips">
+            <label class="talk-option-chip is-public" id="talk-send-chatroom-group" title="${text('editorSendChatroom', 'Public — exchanged automatically with people nearby')}">
+              <input type="checkbox" id="talk-send-to-chatroom" ${options.startBroadcastOff ? '' : 'checked'} aria-label="${text('editorSendChatroom', 'Public — exchanged automatically with people nearby')}">
+              <span class="talk-option-chip-face"><span class="talk-broadcast-icon" aria-hidden="true">${BROADCAST_ICON}</span> ${text('editorPublicShort', 'Public')}</span>
+            </label>
+            <label class="talk-option-chip" id="talk-adult-group" title="${text('editorAdult', 'Adult content (18+) - only delivered to age-verified users')}">
+              <input type="checkbox" id="talk-is-adult" aria-label="${text('editorAdult', 'Adult content (18+) - only delivered to age-verified users')}" ${existingTalk?.isAdult ? 'checked' : ''}>
+              <span class="talk-option-chip-face"><span aria-hidden="true">🔞</span> ${text('editorAdultShort', 'Adults')}</span>
+            </label>
+            <label class="talk-option-chip" id="talk-attachment-group" style="display: ${isEdit ? 'none' : ''};" title="${text('editorAttachment', 'Attach media (link shared automatically when someone matches)')}">
+              <input type="file" id="talk-attachment-input" aria-label="${text('editorAttachment', 'Attach media (link shared automatically when someone matches)')}">
+              <span class="talk-option-chip-face"><span aria-hidden="true">📎</span> <span id="talk-attachment-name">${text('editorMediaShort', 'Photo or file')}</span></span>
             </label>
           </div>
-          <div class="form-group" id="talk-adult-group">
-            <label class="talk-send-chatroom-label" style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
-              <input type="checkbox" id="talk-is-adult" aria-label="Adult content (18+)" ${existingTalk?.isAdult ? 'checked' : ''}>
-              <span>🔞 ${text('editorAdult', 'Adult content (18+) - only delivered to age-verified users')}</span>
-            </label>
+          <div class="talk-editor-explain">
+            <p>📣 ${text('editorSendChatroom', 'Public — exchanged automatically with people nearby')}</p>
+            <p>🔞 ${text('editorAdult', 'Adult content (18+) - only delivered to age-verified users')}</p>
+            <p>📎 ${text('editorAttachment', 'Attach media (link shared automatically when someone matches)')}</p>
           </div>
           <div class="form-group" id="talk-existing-attachment-group" style="display: ${existingAttachmentMarkup ? 'block' : 'none'};">
             <label class="form-label">${text('editorExistingAttachment', 'Photo to share when matched')}</label>
             <div id="talk-existing-attachment-preview">${existingAttachmentMarkup}</div>
-          </div>
-          <div class="form-group" id="talk-attachment-group" style="display: ${isEdit ? 'none' : 'block'};">
-            <label class="form-label">${text('editorAttachment', 'Attach media (link shared automatically when someone matches)')}</label>
-            <input type="file" class="form-input" id="talk-attachment-input" aria-label="Attach media to share on match">
-            <div id="talk-attachment-name" style="margin-top: 6px; font-size: 0.85em; color: var(--text-tertiary);"></div>
           </div>
           <div class="form-group" id="talk-preview-panel"></div>
             </div>
           </details>
         </form>
           <div class="modal-actions talk-editor-actions">
-            <button type="button" class="btn btn-secondary" id="cancel-talk-btn">${text('editorCancel', 'Cancel')}</button>
             <button type="submit" class="btn" id="talk-submit-btn" form="talk-editor-form">${isEdit ? text('editorSave', 'Save changes') : text('editorCreate', 'Create')}</button>
           </div>
       </div>
@@ -385,7 +379,6 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
                   if (answerInput) answerInput.value = a.text || '';
                 }
               });
-              options.appendIgnoreRow(answersContainer, qIndex);
             }
           }
         });
@@ -412,12 +405,7 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
             const pref = { answerId: options.getSelfAnswer(editingId, questionId) };
             const questionItem = questionsContainer.querySelector(`[data-question-index="${qIndex}"]`);
             const radio = questionItem?.querySelector(`input[name="self-answer-q_${qIndex}"][value="${pref?.answerId}"]`) as HTMLInputElement | null;
-            if (radio) {
-              radio.checked = true;
-            } else {
-              const ignoreRadio = questionItem?.querySelector('.self-answer-ignore-row input[value="ignore"]') as HTMLInputElement | null;
-              if (ignoreRadio) ignoreRadio.checked = true;
-            }
+            if (radio) radio.checked = true;
           });
         }
       } else {
@@ -459,12 +447,24 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
     const routeFormGroup = document.getElementById('route-form-group');
     const advancedOptions = document.getElementById('talk-editor-more') as HTMLDetailsElement | null;
     const questionsTypeHint = document.getElementById('talk-editor-type-hint');
-    const questionsFormLabel = document.getElementById('questions-form-label');
 
+    // Explanations stand there for the first Talks of a type; later behind the ? at the top (UI-17).
+    let helpWanted: boolean | undefined;
+    const updateHelp = (): void => {
+      const explained = helpWanted ?? !writingLearned(talkTypeSelect?.value || 'tag');
+      modal.querySelector('.talk-editor-shell')?.classList.toggle('is-explained', explained);
+      document.getElementById('talk-editor-help-btn')?.setAttribute('aria-expanded', String(explained));
+    };
     const updateFormForType = (): void => {
       const type = talkTypeSelect?.value || 'tag';
       const titleInput = document.getElementById('talk-title') as HTMLInputElement | null;
       const desc = modal.querySelector('.talk-editor-description');
+      const isPair = type === 'tag' && !!tagPairCheckbox?.checked;
+      // A Pair tag is written the way it looks: the question on the left half, my role on the right.
+      document.getElementById('talk-title-row')?.classList.toggle('is-pair', isPair);
+      const preview = document.getElementById('talk-answer-preview');
+      if (preview) preview.style.display = isPair ? '' : 'none';
+      updateHelp();
       if (questionsFormGroup) questionsFormGroup.style.display = 'none';
       if (routeFormGroup) routeFormGroup.style.display = 'none';
       if (tagPairGroup) tagPairGroup.style.display = 'none';
@@ -482,7 +482,7 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
         // A simple tag needs only a keyword (and a second one for a Pair tag). Keep optional controls one
         // tap away instead of forcing phone users to scroll through them before reaching Create.
         if (advancedOptions && !isEdit) advancedOptions.open = false;
-        if (tagPairGroup) tagPairGroup.style.display = 'block';
+        if (tagPairGroup) tagPairGroup.style.display = '';
         if (tagAnswerGroup) tagAnswerGroup.style.display = tagPairCheckbox?.checked ? 'block' : 'none';
         if (titleInput) {
           const label = tagPairCheckbox?.checked
@@ -502,9 +502,9 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
       // Flow/survey/route authors commonly need delivery, expiry and preview controls while they
       // build the longer form. Keep those visible by default; they can still collapse the panel.
       if (advancedOptions) advancedOptions.open = true;
-      if (talkOptionsGroup) talkOptionsGroup.style.display = 'block';
-      if (talkLocationGroup) talkLocationGroup.style.display = 'block';
-      if (talkSendChatroomGroup) talkSendChatroomGroup.style.display = isEdit ? 'none' : 'block';
+      if (talkOptionsGroup) talkOptionsGroup.style.display = '';
+      if (talkLocationGroup) talkLocationGroup.style.display = '';
+      if (talkSendChatroomGroup) talkSendChatroomGroup.style.display = isEdit ? 'none' : '';
       if (titleInput) {
         titleInput.placeholder = text('editorTitlePlaceholder', 'e.g., Coffee Meetup, Quick Survey');
         titleInput.removeAttribute('aria-label');
@@ -526,13 +526,11 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
         });
       }
       if (type === 'survey') {
-        if (questionsFormLabel) questionsFormLabel.textContent = text('editorSurveyQuestions', 'Questions');
         if (questionsTypeHint) {
           questionsTypeHint.textContent = text('editorSurveyHint', 'Each question stands on its own, so the order does not matter.');
         }
         if (desc) (desc as HTMLElement).textContent = text('editorSurveyDescription', 'Survey: ask anything and see how many people gave each answer.');
       } else {
-        if (questionsFormLabel) questionsFormLabel.textContent = text('editorFlowQuestions', 'Questions');
         if (questionsTypeHint) {
           questionsTypeHint.textContent = text('editorFlowHint', 'The first answer leads on: to the next question, or to a match. Any other answer ends the Talk without a match.');
         }
@@ -557,6 +555,15 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
       updateFormForType();
     }
     tagPairCheckbox?.addEventListener('change', updateFormForType);
+    document.getElementById('talk-attachment-input')?.addEventListener('change', (event) => {
+      const name = (event.target as HTMLInputElement).files?.[0]?.name;
+      const shown = document.getElementById('talk-attachment-name');
+      if (shown) shown.textContent = name || text('editorMediaShort', 'Photo or file');
+    });
+    document.getElementById('talk-editor-help-btn')?.addEventListener('click', () => {
+      helpWanted = !modal.querySelector('.talk-editor-shell')?.classList.contains('is-explained');
+      updateHelp();
+    });
 
     // docs/TODO.md §LL: `type: 'tag'` talks reframe the tag word (from `#talk-title`) as the
     // question and `#talk-answer` as the answer — auto-fill/lock/preview behavior (seeded

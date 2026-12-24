@@ -2367,7 +2367,6 @@ export class UIManager extends EventEmitter {
     const talkId = String(talk?.id || '');
     openTalkResponseDialog({
       talk,
-      canIgnore: String(talk?.authorId || '') !== String(this.currentUser?.id || ''),
       autoAnswerMode: getAutoAnswerPreferenceMode(),
       ...(options?.skipAutoAnswer !== undefined ? { skipAutoAnswer: options.skipAutoAnswer === true } : {}),
       ...(options?.isTalkSuperseded ? { isTalkSuperseded: true } : {}),

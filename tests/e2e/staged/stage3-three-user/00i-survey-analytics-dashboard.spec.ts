@@ -170,7 +170,7 @@ test.describe('Survey analytics dashboard', () => {
     await expect(pageTom.locator('#talk-title')).toHaveValue(new RegExp(`^Follow-up: ${title}`));
     await expect(pageTom.locator('#talk-type')).toHaveValue('survey');
 
-    await pageTom.click('#cancel-talk-btn');
+    await pageTom.click('#close-talk-editor-btn');
     await detailsPopup.locator('#close-item-details-popup').click();
     await pageTom.click('.nav-btn[data-view="settings"]');
     await waitForTabActive(pageTom, 'settings');

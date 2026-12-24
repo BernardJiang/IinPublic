@@ -1,3 +1,4 @@
+import { autoManualButtonHtml } from './auto-manual-button';
 import type { UiTranslationKey } from './ui-translations';
 
 export type AnswerPreferenceUiMode = 'auto' | 'manual';
@@ -39,21 +40,6 @@ export function showPreferencesDialog(options: PreferencesDialogOptions): { refr
     if ((mode === 'auto' || mode === 'temporary') && contextVersion === 2) return 'auto';
     return 'manual';
   };
-  const modeLabel = (mode: AnswerPreferenceUiMode): string => {
-    const keys: Record<AnswerPreferenceUiMode, UiTranslationKey> = {
-      auto: 'preferencesAutoBadge',
-      manual: 'preferencesManualBadge',
-    };
-    const fallbacks: Record<AnswerPreferenceUiMode, string> = {
-      auto: 'Auto',
-      manual: 'Manual',
-    };
-    return text(keys[mode], fallbacks[mode]);
-  };
-  const modeTone = (mode: AnswerPreferenceUiMode): string => {
-    if (mode === 'auto') return 'background: var(--success-soft); color: var(--success-text);';
-    return 'background: var(--danger-border); color: var(--danger-hover);';
-  };
   const modal = document.createElement('div');
   modal.className = 'modal-overlay';
   modal.id = 'preferences-modal';
@@ -74,82 +60,40 @@ export function showPreferencesDialog(options: PreferencesDialogOptions): { refr
           <h2 class="modal-title">${text('preferencesAnswersTitle', 'My Answers')}</h2>
           <button class="close-button" id="close-preferences-modal" style="background: none; border: none; font-size: 24px; cursor: pointer; color: #666;">&times;</button>
         </div>
-        <div style="padding: 20px;">
+        <div>
           ${
             preferenceEntries.length === 0
               ? `<p style="text-align: center; color: #666;">${text('preferencesNoAnswers', 'No answered questions yet. When you answer a question, it will appear here and you can manage your preferences.')}</p>`
               : `
-            <p style="margin-bottom: 20px; color: #666;">${format('preferencesSummary', 'You have answered {count} question(s). You can change your answers and decide how each exact question is handled next time.', { count: preferenceEntries.length })}</p>
-            <div style="max-height: 500px; overflow-y: auto;">
+            <p class="preference-note">${format('preferencesSummary', '{count} answered.', { count: preferenceEntries.length })} ${text('preferencesModeHelp', 'Auto: your chatbot gives this answer next time. Manual: you are asked again.')}</p>
+            <div>
               ${preferenceEntries
                 .map(([key, pref]) => {
-                  const mode = normalizeMode(pref.mode, pref.contextVersion);
-                  const availableModes: AnswerPreferenceUiMode[] = ['auto', 'manual'];
+                  const question = pref.questionText || text('preferencesQuestionFallback', 'Question');
+                  const editable = !!pref.allAnswers && pref.allAnswers.length > 0;
                   return `
-                  <div class="preference-item" style="background: var(--bg-subtle); border: 2px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 20px;">
-                    <div style="margin-bottom: 15px;">
-                      <div style="font-weight: 600; font-size: 1.1em; color: #333; margin-bottom: 8px;">
-                        ${options.escapeHtml(pref.questionText || text('preferencesQuestionFallback', 'Question'))}
-                      </div>
-                      <div style="font-size: 0.8em; color: #999; margin-bottom: 12px;">
-                        ${format('preferencesLastAnswered', 'Last answered: {date}', { date: pref.timestamp ? formatDate(new Date(pref.timestamp)) : text('preferencesUnavailable', 'N/A') })}
-                      </div>
+                  <div class="preference-item">
+                    <div class="preference-question">${options.escapeHtml(question)}</div>
+                    <div class="preference-answer">
+                      ${editable
+                        ? `<select class="form-input answer-select" data-pref-key="${key}" aria-label="${options.escapeHtml(`${text('preferencesYourAnswer', 'Your Answer:')} ${question}`)}">
+                          ${pref.allAnswers!.map((answer) => `<option value="${answer.id}" ${answer.id === pref.answerId ? 'selected' : ''}>${options.escapeHtml(answer.text)}</option>`).join('')}
+                        </select>`
+                        : `<span class="preference-answer-text">${options.escapeHtml(pref.answerText)}</span>`}
+                      ${autoManualButtonHtml({
+                        name: `mode-${key}`,
+                        label: question,
+                        inputClass: 'mode-radio',
+                        auto: { value: 'auto', attributes: { 'pref-key': key, mode: 'auto' } },
+                        manual: { value: 'manual', attributes: { 'pref-key': key, mode: 'manual' } },
+                        chosen: normalizeMode(pref.mode, pref.contextVersion),
+                        words: { auto: text('responseAuto', 'Auto'), manual: text('responseManual', 'Manual') },
+                      })}
                     </div>
-                    <div style="margin-bottom: 15px;">
-                      <label style="display: block; font-size: 0.9em; font-weight: 600; color: #666; margin-bottom: 8px;">
-                        ${text('preferencesYourAnswer', 'Your Answer:')}
-                      </label>
-                      ${
-                        pref.allAnswers && pref.allAnswers.length > 0
-                          ? `<select
-                        class="answer-select"
-                        data-pref-key="${key}"
-                        style="width: 100%; padding: 10px; border: 2px solid var(--border); border-radius: 8px; font-size: 1em; background: var(--surface); cursor: pointer;"
-                      >
-                        ${pref.allAnswers
-                          .map(
-                            (ans: any) => `
-                            <option value="${ans.id}" ${ans.id === pref.answerId ? 'selected' : ''}>
-                              ${options.escapeHtml(ans.text)}
-                            </option>
-                          `,
-                          )
-                          .join('')}
-                      </select>`
-                          : `<div style="width: 100%; padding: 10px; border: 2px solid var(--border); border-radius: 8px; font-size: 1em; background: var(--bg-muted); color: #666;">
-                        ${options.escapeHtml(pref.answerText)}
-                        <div style="font-size: 0.75em; margin-top: 4px; color: #999;">
-                          ${text('preferencesOptionsUnavailable', '(Other options not available - answer this question again to enable editing)')}
-                        </div>
-                      </div>`
-                      }
-                    </div>
-                    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 15px;">
-                      <div>
-                        <label style="font-size: 0.9em; font-weight: 600; color: #666;">
-                          ${text('preferencesMode', 'Mode:')}
-                        </label>
-                        <div style="font-size: 0.85em; color: #999; margin-top: 4px;">
-                          ${text('preferencesModeHelp', 'Auto uses the single scope selected in Settings. Manual asks you each time.')}
-                        </div>
-                      </div>
-                      <select class="mode-select" data-pref-key="${key}" style="max-width: 220px; padding: 9px; border: 2px solid var(--border); border-radius: 8px; background: var(--surface);">
-                        ${availableModes
-                          .map((choice) => `<option value="${choice}" ${choice === mode ? 'selected' : ''}>${modeLabel(choice)}</option>`)
-                          .join('')}
-                      </select>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; align-items: center;">
-                      <div class="mode-badge-${key}" data-mode="${mode}" style="font-size: 0.85em; padding: 6px 12px; border-radius: 6px; font-weight: 600; ${modeTone(mode)}">
-                        ${modeLabel(mode)}
-                      </div>
-                      <button
-                        class="delete-pref-btn"
-                        data-pref-key="${key}"
-                        style="background: var(--danger); color: white; border: none; border-radius: 6px; padding: 8px 16px; cursor: pointer; font-size: 0.85em; font-weight: 600;"
-                      >
-                        🗑️ ${text('preferencesDelete', 'Delete')}
-                      </button>
+                    ${editable ? '' : `<div class="preference-note">${text('preferencesOptionsUnavailable', '(Other options not available - answer this question again to enable editing)')}</div>`}
+                    <div class="preference-foot">
+                      <span>${format('preferencesLastAnswered', 'Last answered: {date}', { date: pref.timestamp ? formatDate(new Date(pref.timestamp)) : text('preferencesUnavailable', 'N/A') })}</span>
+                      <button type="button" class="btn btn-small btn-danger-quiet delete-pref-btn" data-pref-key="${key}">🗑️ ${text('preferencesDelete', 'Delete')}</button>
                     </div>
                   </div>
                 `;
@@ -184,9 +128,9 @@ export function showPreferencesDialog(options: PreferencesDialogOptions): { refr
       });
     });
 
-    modal.querySelectorAll('.mode-select').forEach((select) => {
-      select.addEventListener('change', (event) => {
-        const target = event.currentTarget as HTMLSelectElement;
+    modal.querySelectorAll('.mode-radio').forEach((radio) => {
+      radio.addEventListener('change', (event) => {
+        const target = event.currentTarget as HTMLInputElement;
         const key = target.dataset.prefKey;
         if (!key) return;
         options.updateMode(key, target.value as AnswerPreferenceUiMode);

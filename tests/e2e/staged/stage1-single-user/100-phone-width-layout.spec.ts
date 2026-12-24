@@ -87,17 +87,17 @@ test.describe('Windows on a 360 px wide phone', () => {
     expect(new Set([tag, flow, survey, route].map(([, , , strip]) => strip)).size).toBe(4);
     expect(survey[0]).toBe('dashed');
     expect(parseFloat(route[1])).toBeGreaterThan(parseFloat(flow[1]));
-    await page.locator('#cancel-talk-btn').tap();
+    await page.locator('#close-talk-editor-btn').tap();
   });
 
   test('Talk editor: an answer can be typed, and no internal id is shown', async () => {
     await page.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.showTalkEditorDialog());
-    await page.locator('input[name="talk-type-radio"][value="flow"]').check({ force: true });
-    expect((await page.locator('.answer-text').first().boundingBox())!.width).toBeGreaterThan(200);
-    await page.locator('input[name="talk-type-radio"][value="route"]').check({ force: true });
-    expect((await page.locator('.route-answer-text').first().boundingBox())!.width).toBeGreaterThan(150);
+    await page.locator('input[name="talk-type-radio"][value="flow"]').check();
+    expect((await page.locator('.answer-text').first().boundingBox())!.width).toBeGreaterThan(140);
+    await page.locator('input[name="talk-type-radio"][value="route"]').check();
+    expect((await page.locator('.route-answer-text').first().boundingBox())!.width).toBeGreaterThan(110);
     await expect(page.locator('#route-editor')).not.toContainText('q_0');
-    await page.locator('#cancel-talk-btn').tap();
+    await page.locator('#close-talk-editor-btn').tap();
   });
 
   test('a pair tag looks different from a tag', async () => {

@@ -128,7 +128,7 @@ test.describe('Route: Pair-tag root -> Simple-tag item -> parallel spec fan-out 
     await expect(pageAlice.locator('.route-answer-text[data-qid="q_2"][data-aid="q_2_match"]')).toHaveValue('16pro');
     await expect(pageAlice.locator('.route-question-text[data-qid="q_3"]')).toHaveValue('condition');
     await expect(pageAlice.locator('.route-answer-text[data-qid="q_3"][data-aid="q_3_match"]')).toHaveValue('used');
-    await pageAlice.locator('#cancel-talk-btn').click();
+    await pageAlice.locator('#close-talk-editor-btn').click();
     await pageAlice.waitForSelector('#talk-editor-modal', { state: 'detached' });
 
     // ── Bob receives it and walks every branch to a match ───────────────────────────────

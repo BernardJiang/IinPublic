@@ -99,7 +99,7 @@ test.describe('Talk template picker', () => {
     await page.waitForSelector('#talk-editor-modal');
     await expect(page.locator('#talk-send-to-chatroom')).toBeChecked();
     await expect(page.locator('.question-item[data-question-index="0"] .question-advanced')).not.toHaveJSProperty('open', true);
-    await page.locator('#cancel-talk-btn').click();
+    await page.locator('#close-talk-editor-btn').click();
     await page.waitForSelector('#talk-editor-modal', { state: 'detached' });
 
     await openPicker();
@@ -124,7 +124,7 @@ test.describe('Talk template picker', () => {
     await expect(page.locator('.question-item').nth(0).locator('.question-text')).toHaveValue('How was the value of this offer?');
     await expect(page.locator('.question-item').nth(1).locator('.question-text')).toHaveValue('How was the quality?');
     await expect(page.locator('.question-item').nth(2).locator('.question-text')).toHaveValue('Would you recommend it?');
-    await page.locator('#cancel-talk-btn').click();
+    await page.locator('#close-talk-editor-btn').click();
     await page.waitForSelector('#talk-editor-modal', { state: 'detached' });
     await openPicker();
 
@@ -157,7 +157,7 @@ test.describe('Talk template picker', () => {
     // Once a template is loaded, "Start from a template" doesn't show again (only for a
     // genuinely blank create) — no accidental double-hop back into the picker.
     await expect(page.locator('#browse-talk-templates-btn')).toHaveCount(0);
-    await page.locator('#cancel-talk-btn').click();
+    await page.locator('#close-talk-editor-btn').click();
     await page.waitForSelector('#talk-editor-modal', { state: 'detached' });
 
     // ── Taxi Ride ─────────────────────────────────────────────────────────────────────
@@ -171,7 +171,7 @@ test.describe('Talk template picker', () => {
     await expect(page.locator('.route-question-text[data-qid="q_1"]')).toHaveValue('What type of ride?');
     await expect(page.locator('.route-answer-text[data-qid="q_1"][data-aid="q_1_a0"]')).toHaveValue('Standard');
     await expect(page.locator('.route-question-text[data-qid="q_2"]')).toHaveValue('Are you available right now?');
-    await page.locator('#cancel-talk-btn').click();
+    await page.locator('#close-talk-editor-btn').click();
     await page.waitForSelector('#talk-editor-modal', { state: 'detached' });
 
     // ── Job Seeker / Hiring ───────────────────────────────────────────────────────────
@@ -183,7 +183,7 @@ test.describe('Talk template picker', () => {
     await expect(page.locator('.route-question-reciprocal-tag[data-qid="q_0"]')).toBeChecked();
     await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a0"]')).toHaveValue('job seeker');
     await expect(page.locator('.route-question-text[data-qid="q_1"]')).toHaveValue('What role are you interested in?');
-    await page.locator('#cancel-talk-btn').click();
+    await page.locator('#close-talk-editor-btn').click();
     await page.waitForSelector('#talk-editor-modal', { state: 'detached' });
 
     // ── Dating (age asked first, then 3 parallel Pair-tag gender branches fan out off its
@@ -219,7 +219,7 @@ test.describe('Talk template picker', () => {
     await expect(page.locator('.route-question-reciprocal-tag[data-qid="q_3"]')).toBeChecked();
     await expect(page.locator('.route-answer-text[data-qid="q_3"][data-aid="a_3_match"]')).toHaveValue('');
     await expect(page.locator('.route-question-text[data-qid="q_3c"]')).toHaveValue('Confirm: interested in non-binary people');
-    await page.locator('#cancel-talk-btn').click();
+    await page.locator('#close-talk-editor-btn').click();
     await page.waitForSelector('#talk-editor-modal', { state: 'detached' });
 
     // ── Start from scratch — unchanged blank-editor behavior ────────────────────────────

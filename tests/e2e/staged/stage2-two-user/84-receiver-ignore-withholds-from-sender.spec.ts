@@ -17,8 +17,9 @@ import { openTalkEditor } from '../../helpers/open-talk-editor';
  * owner, 2026-08-02: "outside of all answers to a question provided by asker, the receiver
  * always has an option to ignore the question. for any multiple question talk, if receiver
  * chooses to ignore any question, then he ignore the whole talk, the sender will never get
- * answer." — verifies the dedicated "Ignore" choice (the always-present opt-out row, distinct
- * from any answer the talk's author provided) withholds the response from the sender entirely,
+ * answer." — since UI-16 (2026-12-23) the answer window has no "Ignore" button: its ✕ closes it and
+ * the ✕ on the Talk's row passes the Talk. Verifies that passing (distinct from any answer the
+ * talk's author provided) withholds the response from the sender entirely,
  * for both flow (single early question) and survey (early question, would otherwise advance).
  *
  * Contrast case ("if receiver chooses any valid answer... designed by sender to terminate
@@ -26,7 +27,7 @@ import { openTalkEditor } from '../../helpers/open-talk-editor';
  * 11-mismatch-no-match.spec.ts (clicks a real author-provided "No thanks." answer, confirms the
  * sender DOES receive it) — re-run as part of this change's verification, not duplicated here.
  */
-test.describe('Receiver dedicated Ignore withholds the response from the sender', () => {
+test.describe('Passing a Talk (✕ on its row) withholds the response from the sender', () => {
   let browserTechSupport: Browser;
   let browserTom: Browser;
   let contextTechSupport: BrowserContext;
@@ -111,9 +112,13 @@ test.describe('Receiver dedicated Ignore withholds the response from the sender'
     await expect(flowIncoming).toBeVisible({ timeout: 90000 });
     await flowIncoming.locator('button.view-talk-btn').click();
     await pageTom.waitForSelector('#talk-response-modal .modal-content', { timeout: 25000 });
-    // The dedicated receiver-only Ignore action — distinct from the talk's own answers.
-    await pageTom.locator('[data-testid="receiver-ignore-btn"]').first().click();
-    await pageTom.waitForSelector('#talk-response-modal', { state: 'detached', timeout: 15000 });
+    // The window's ✕ only closes it (UI-16): the Talk stays, unanswered.
+    await pageTom.locator('#talk-response-modal [data-testid="close-response-btn"]').click();
+    await expect(pageTom.locator('#talk-response-modal')).toHaveCount(0);
+    await expect(flowIncoming).toBeVisible();
+    // Passing it is the ✕ on its row — distinct from the talk's own answers.
+    await flowIncoming.locator('[data-testid="talk-row-pass"]').click();
+    await expect(flowIncoming).toHaveCount(0, { timeout: 15000 });
 
     // Tom's local content ledger still records the choice, but Ignore is not a normal answer:
     // it appears only in the dedicated Ignored list and never in ordinary Talks/Me history.
@@ -190,12 +195,15 @@ test.describe('Receiver dedicated Ignore withholds the response from the sender'
     await surveyIncoming.locator('button.view-talk-btn').click();
     await pageTom.waitForSelector('#talk-response-modal .modal-content', { timeout: 25000 });
     await expect(pageTom.locator('#talk-response-modal')).toContainText('S1');
-    // Dedicated Ignore on the FIRST of three questions — must end the response immediately
-    // (not advance to S2), unlike a real answer (covered by 83-survey-ignore-mid-question-
+    // A look at the first question, closed, then passed on its row: the whole Talk is passed, unlike
+    // a real answer (covered by 83-survey-ignore-mid-question-
     // not-complete.spec.ts, which proves a real per-question "ignore-flagged" author answer
     // DOES advance).
-    await pageTom.locator('[data-testid="receiver-ignore-btn"]').first().click();
-    await pageTom.waitForSelector('#talk-response-modal', { state: 'detached', timeout: 15000 });
+    await pageTom.locator('#talk-response-modal [data-testid="close-response-btn"]').click();
+    await expect(pageTom.locator('#talk-response-modal')).toHaveCount(0);
+    await surveyIncoming.locator('[data-testid="talk-row-pass"]').click();
+    // The filter is on "All": a passed Talk stays listed there, washed out.
+    await expect(surveyIncoming).toHaveClass(/talk-incoming-answered|talk-ignored-row/, { timeout: 15000 });
 
     // Tom's Ignored entry has exactly one sentinel choice — the Ignore pick on S1 itself —
     // proof it did not advance through S2/S3 the way a real answer would.

@@ -49,8 +49,7 @@ so adjacent users share the most tags and rank highest by match rate.
 | Broadcast | `app.deliverPendingBroadcastTalksForE2e(n, { skipAudiencePreview: true })` (offers + announcement, no preview HTTP) |
 | Incoming filter | `#talks-filter-incoming` / `#talks-filter-outgoing` (checkboxes) |
 | Incoming tag (unanswered) | `.talk-list-item[data-role="incoming"]:not(.talk-incoming-answered)` |
-| Tag match checkbox | `#tag-match-checkbox` |
-| Submit tag answer | `#tag-submit-response` |
+| Like / pass a tag in the answer window | `#tag-like-btn` / `#tag-pass-btn` |
 | Contacts sort dropdown | `#contacts-sort-order` (value `match-rate`) |
 | Contact row | `.contact-item[data-contact-user-id]` (excludes `[data-support-contact="true"]`) |
 | Match-% chip | `.contact-item-match-rate` (carries `data-match-percent`, `data-matched-talks`) |

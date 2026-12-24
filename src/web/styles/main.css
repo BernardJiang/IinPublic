@@ -2703,9 +2703,12 @@ button:focus:not(:focus-visible) {
 .talk-broadcast-icon path:first-child { fill: currentColor; }
 .talk-broadcast-toggle input:focus-visible + .talk-broadcast-icon { outline: 2px solid var(--accent); outline-offset: 5px; border-radius: 2px; }
 /* Off: gray and crossed out, so it does not depend on color. */
-.talk-broadcast-toggle input:not(:checked) + .talk-broadcast-icon { color: var(--text-secondary); }
-.talk-broadcast-toggle input:not(:checked) + .talk-broadcast-icon path:first-child { fill: none; }
-.talk-broadcast-toggle input:not(:checked) + .talk-broadcast-icon::after {
+.talk-broadcast-toggle input:not(:checked) + .talk-broadcast-icon,
+.talk-option-chip input:not(:checked) + .talk-option-chip-face .talk-broadcast-icon { color: var(--text-secondary); }
+.talk-broadcast-toggle input:not(:checked) + .talk-broadcast-icon path:first-child,
+.talk-option-chip input:not(:checked) + .talk-option-chip-face .talk-broadcast-icon path:first-child { fill: none; }
+.talk-broadcast-toggle input:not(:checked) + .talk-broadcast-icon::after,
+.talk-option-chip input:not(:checked) + .talk-option-chip-face .talk-broadcast-icon::after {
   content: '';
   position: absolute;
   top: 50%;
@@ -4250,48 +4253,12 @@ button.talk-icon-btn:hover {
   filter: brightness(0.97);
 }
 
-/* Answer modal: table-style grid – Auto | Manual | Permanent columns, answers on the right */
-.response-step-panel {
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 10px 12px;
-  margin-bottom: 16px;
-}
-
-.response-step-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  color: var(--text-secondary);
-  font-size: 0.86em;
-  font-weight: 700;
-  margin-bottom: 8px;
-}
-
-.response-step-dots {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.response-step-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: var(--radius-full);
-  background: var(--border-strong);
-  flex: 0 0 10px;
-}
-
-.response-step-done {
-  background: var(--success);
-}
-
-.response-step-current {
-  background: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
+/* Answering a Talk: the step in dots, the question, one Auto | Manual button per answer. */
+.response-step-line { display: flex; align-items: center; gap: 10px; margin-top: 4px; color: var(--text-secondary); font-size: 0.86em; }
+.response-step-dots { display: flex; align-items: center; gap: 6px; }
+.response-step-dot { flex: 0 0 10px; width: 10px; height: 10px; border-radius: var(--radius-full); background: var(--border-strong); }
+.response-step-done { background: var(--success); }
+.response-step-current { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 
 .route-branch-preview {
   min-height: 0;
@@ -4337,114 +4304,57 @@ button.talk-icon-btn:hover {
   line-height: 1;
 }
 
-.response-question-row,
-.response-review-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-}
+#talk-response-modal .response-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+#talk-response-modal .modal-content { width: 100%; }
+.response-heading { flex: 1 1 auto; min-width: 0; }
+.response-back-button { flex: 0 0 auto; width: 36px; height: 36px; border: 1px solid var(--border-strong); border-radius: 50%; background: var(--bg-muted); color: var(--text-primary); font-size: 1.1rem; cursor: pointer; }
+.review-actions > .btn { white-space: nowrap; }
+#talk-response-modal .response-header p { margin: 4px 0 0; color: var(--text-secondary); font-size: 0.9em; }
+.response-question-text { min-width: 0; margin-bottom: 12px; color: var(--text-primary); font-size: 1.1em; font-weight: 600; }
+.answer-radio-grid { width: 100%; min-width: 0; }
+.answer-grid-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+.answer-grid-label { flex: 1 1 auto; min-width: 0; color: var(--text-primary); font-weight: 500; overflow-wrap: anywhere; }
+.review-question-block { margin-bottom: 18px; }
+.review-question-block > .response-question-text { margin-bottom: 6px; font-size: 1em; }
+.review-needs-input { margin: 0 0 6px; color: var(--text-secondary); font-size: 0.9em; font-style: italic; }
+.review-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 16px; }
+.chatbot-review-banner { margin-bottom: 14px; padding: 10px 14px; border: 1px solid var(--warning-border); border-radius: 6px; background: var(--warning-soft); }
 
-.response-question-text {
-  min-width: 0;
-  color: var(--text-primary);
-  font-size: 1.1em;
-  font-weight: 600;
-}
+/* One button of two halves (UI-16): green Auto = my chatbot answers this next time, yellow Manual = only
+   now. The native radio buttons lie over the halves. The same colors in light and dark. */
+.auto-manual { display: inline-flex; flex: 0 0 auto; border-radius: var(--radius-full); overflow: hidden; }
+.auto-manual-half { position: relative; display: block; cursor: pointer; }
+.auto-manual-half > input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
+.auto-manual-face { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 76px; min-height: 44px; padding: 0 8px; border: 3px solid transparent; box-sizing: border-box; font-size: 0.86rem; font-weight: 700; white-space: nowrap; }
+.auto-manual-half.is-auto > .auto-manual-face { padding-left: 11px; border-right-width: 0; border-radius: var(--radius-full) 0 0 var(--radius-full); background: #2f7d3a; color: #fff; }
+.auto-manual-half.is-manual > .auto-manual-face { padding-right: 11px; border-left-width: 0; border-radius: 0 var(--radius-full) var(--radius-full) 0; background: #f5c430; color: #2b2200; }
+.auto-manual-half > input:checked + .auto-manual-face { border: 3px solid var(--text-primary); }
+.auto-manual-half.is-auto .auto-manual-icon { filter: grayscale(1) brightness(1.7); }
+.auto-manual-half.is-manual .auto-manual-icon { filter: grayscale(1) brightness(0.3); }
+.auto-manual-half > input:checked + .auto-manual-face .auto-manual-icon { font-size: 0; filter: none; }
+.auto-manual-half > input:checked + .auto-manual-face .auto-manual-icon::before { content: '✓'; font-size: 1.05rem; }
+.auto-manual-half > input:focus-visible + .auto-manual-face { text-decoration: underline; text-underline-offset: 3px; }
 
-.response-ignore-action {
-  flex: 0 0 auto;
-  padding: 5px 9px;
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-tertiary);
-  cursor: pointer;
-  font-size: 0.78rem;
-  font-weight: 700;
-}
+/* A tag in this window: the pill of the Talks tab, a tap likes it, its ✕ passes it. */
+.response-tag-help { margin: 0 0 12px; color: var(--text-secondary); font-size: 0.92em; }
+.response-tag { display: inline-flex; align-items: stretch; max-width: 100%; border: 1.5px solid var(--accent); border-radius: var(--radius-full); background: var(--accent-soft); overflow: hidden; }
+.response-tag.is-pair { border: 4px double var(--type-pair); background: var(--type-pair-soft); }
+.response-tag > button { min-height: 46px; border: 0; background: none; color: var(--accent-text); font: inherit; cursor: pointer; }
+.response-tag.is-pair > button { color: var(--type-pair); }
+.response-tag-like { display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 0 6px 0 16px; font-size: 1.05rem !important; font-weight: 650 !important; }
+.response-tag-pass { flex: 0 0 46px; font-size: 1rem !important; }
 
-.response-ignore-action:hover {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-
-.answer-radio-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  width: 100%;
-  min-width: 0;
-  max-width: 520px;
-}
-
-.answer-grid-header {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) repeat(2, minmax(0, 0.8fr));
-  gap: 12px 8px;
-  padding: 8px 0;
-  font-size: 0.82em;
-  font-weight: 600;
-  color: var(--text-tertiary);
-  border-bottom: 1px solid var(--border);
-}
-
-.answer-grid-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) repeat(2, minmax(0, 0.8fr));
-  gap: 12px 8px;
-  align-items: center;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.answer-grid-row:last-child {
-  border-bottom: none;
-}
-
-.answer-grid-row .answer-grid-cell {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 38px;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--surface);
-  cursor: pointer;
-}
-
-.answer-grid-row .answer-grid-cell input[type="radio"] {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  cursor: pointer;
-}
-
-.answer-grid-row .answer-grid-label {
-  font-weight: 500;
-  color: var(--text-primary);
-  padding: 4px;
-}
-
-@media (max-width: 480px) {
-  .answer-grid-header,
-  .answer-grid-row {
-    grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 0.8fr));
-    gap: 8px 5px;
-  }
-
-  .answer-grid-header {
-    font-size: 0.74em;
-  }
-
-  .answer-grid-header > span,
-  .answer-grid-row .answer-grid-cell,
-  .answer-grid-row .answer-grid-label {
-    min-width: 0;
-    box-sizing: border-box;
-    overflow-wrap: anywhere;
-  }
+/* What the chatbot remembers: the question, my answer with the same button, when. */
+.preference-item { margin-bottom: 12px; padding: 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-subtle); }
+.preference-question { margin-bottom: 8px; color: var(--text-primary); font-weight: 600; }
+.preference-answer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.preference-answer > .answer-select, .preference-answer-text { flex: 1 1 100px; min-width: 0; padding-left: 8px; padding-right: 4px; }
+.preference-answer-text { padding: 0; }
+.preference-foot > .btn { flex: 0 0 auto; white-space: nowrap; }
+.preference-note { margin: 6px 0; color: var(--text-secondary); font-size: 0.85em; }
+.preference-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; color: var(--text-secondary); font-size: 0.85em; }
+@media (max-width: 380px) {
+  .auto-manual-face { min-width: 66px; padding: 0 5px; font-size: 0.8rem; }
 }
 
 .btn-back-question {
@@ -6018,17 +5928,17 @@ body.iinpublic-debug .conversation-health-status {
   scrollbar-gutter: stable;
 }
 
-.talk-editor-description {
-  margin: 0 0 16px;
-  color: var(--text-secondary);
-  font-size: 0.9rem;
-  line-height: 1.4;
-}
+.talk-type-picker > .talk-editor-description { margin: 10px 0 0; }
+#route-form-group > .talk-option-line { margin-top: 10px; }
 
-#browse-talk-templates-btn {
-  justify-content: center;
-  width: 100%;
-}
+/* Explanations: for the first Talks of a type, later behind the ? at the top (UI-17). */
+.talk-editor-explain { margin: 0 0 10px; color: var(--text-secondary); font-size: 0.86rem; line-height: 1.4; }
+.talk-editor-explain > p { margin: 0 0 6px; }
+.talk-editor-shell:not(.is-explained) .talk-editor-explain { display: none; }
+.talk-editor-header-actions { display: flex; align-items: center; gap: 2px; }
+.talk-editor-icon { width: 44px; height: 44px; border: 0; background: none; color: var(--text-secondary); font-size: 1.25rem; cursor: pointer; }
+.talk-editor-help > span { display: inline-block; width: 24px; border: 2px solid currentColor; border-radius: 50%; font-size: 0.9rem; font-weight: 800; line-height: 20px; }
+.talk-editor-help[aria-expanded="true"] { color: var(--accent-text); }
 
 .talk-type-picker {
   min-width: 0;
@@ -6040,82 +5950,65 @@ body.iinpublic-debug .conversation-health-status {
   padding: 0;
 }
 
-.talk-type-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
+/* The four types stand in one row; the native radio button lies over each. */
+.talk-type-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.talk-type-option { position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 44px; padding: 4px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-secondary); font-size: 0.86rem; font-weight: 650; cursor: pointer; }
+.talk-type-option:is(.talk-type-flow, .talk-type-survey, .talk-type-route) { padding: 4px 2px 4px 22px; }
+.talk-type-option > span { border-radius: inherit; }
+.talk-type-option input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
+.talk-type-option input:checked ~ span { color: var(--accent-text); font-weight: 800; }
+.talk-type-option input:checked ~ span::after { content: ''; position: absolute; inset: -4px; border: 3px solid var(--accent); border-radius: inherit; pointer-events: none; }
+.talk-type-option input:focus-visible ~ span { text-decoration: underline; text-underline-offset: 3px; }
 
-.talk-type-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  min-height: 48px;
-  padding: 9px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--text-secondary);
-  font-weight: 650;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
-}
+#tag-pair-group { width: -moz-fit-content; width: fit-content; margin-bottom: 10px; padding: 6px 20px 6px 14px; border: 4px double var(--type-pair); border-radius: 24px; background: linear-gradient(90deg, var(--type-pair-soft) 50%, var(--surface) 50%); }
+.talk-send-chatroom-label { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.talk-type-option.talk-type-tag { border-radius: var(--radius-full); }
 
-.talk-type-option:hover {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-}
-
-.talk-type-option:has(input:checked) {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-
-.talk-type-option input {
-  flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
-  min-height: 0;
-  margin: 0;
-}
-
-#tag-like-group,
-#tag-pair-group {
-  margin-bottom: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-subtle);
-}
-#tag-pair-group { border: 4px double var(--type-pair); border-radius: 24px; background: linear-gradient(90deg, var(--type-pair-soft) 50%, var(--surface) 50%); }
-.talk-type-option.talk-type-tag { border-radius: var(--radius-full); padding-left: 16px; }
+/* The title and its label on one line; a Pair tag is written on its two halves. */
+#talk-title-group { display: flex; align-items: center; gap: 10px; }
+#talk-title-group > .form-label { flex: 0 0 auto; margin: 0; }
+#talk-title-group > .form-input { flex: 1 1 auto; min-width: 0; }
+.talk-title-row.is-pair { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 8px; border: 4px double var(--type-pair); border-radius: 26px; background: linear-gradient(90deg, var(--type-pair-soft) 50%, var(--surface) 50%); overflow: hidden; }
+.talk-title-row.is-pair > .form-group { display: block !important; min-width: 0; margin: 0 !important; padding: 6px 14px; }
+.talk-title-row.is-pair > .form-group + .form-group { border-left: 1px solid var(--type-pair); }
+.talk-title-row.is-pair .form-label { margin: 0; color: var(--type-pair); font-size: 0.8rem; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.talk-title-row.is-pair .form-input { padding: 4px 0; border-color: transparent; border-bottom-color: var(--type-pair); border-radius: 0; background: transparent; box-shadow: none !important; text-align: center; }
+.talk-title-row.is-pair .form-input:focus { border-color: transparent; border-bottom: 2px solid var(--type-pair); outline: none; }
+#talk-answer-preview { margin: 0 0 10px; color: var(--text-secondary); font-size: 0.85em; }
 
 /* Questions and answers in the editor: what is typed gets the full width of the phone. */
-.question-item, .route-node { padding: 12px; margin-bottom: 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-subtle); }
+/* An answer and where it leads stand on one line; the green robot marks my own answer. */
+.question-item, .route-node { padding: 10px; margin-bottom: 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-subtle); }
 .question-item strong, .route-node-head strong { color: var(--accent-text); }
-.answers-container::before { content: attr(data-legend); display: block; margin: 4px 0 8px; font-size: 0.85em; color: var(--text-secondary); }
-.answer-item { display: grid; grid-template-columns: 22px minmax(0, 1fr) 40px; gap: 6px 8px; align-items: center; margin-bottom: 12px; }
-.answer-item > .self-answer-radio { width: 20px; height: 20px; min-height: 0; margin: 0; }
-.answer-item > .answer-text { grid-column: 2; }
-.answer-item > .btn-remove-answer { grid-column: 3; grid-row: 1; }
-.answer-item > .answer-next-arrow { grid-column: 1; grid-row: 2; text-align: center; color: var(--text-secondary); }
-.answer-item > .answer-next { grid-column: 2; grid-row: 2; }
-.answer-item > .answer-text:nth-last-child(3) { grid-column: 2 / -1; }
-.answer-item > .answer-next:last-child { grid-column: 2 / -1; }
+.question-head { display: flex; align-items: center; justify-content: space-between; min-height: 28px; margin-bottom: 4px; font-size: 0.9rem; }
+.question-item > .question-text { margin-bottom: 8px; }
+.question-item > .question-text, .answer-item > .form-input { min-height: 44px; padding: 8px 10px; }
+.talk-editor-shell.is-explained .answers-container::before { content: attr(data-legend); display: block; margin: 2px 0 6px; font-size: 0.84em; color: var(--text-secondary); }
+.answer-item { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.answer-item > .answer-text { flex: 1 1 0; width: auto; min-width: 0; }
+.answer-item > .answer-next { flex: 0 0 auto; width: auto; max-width: 44%; padding-left: 6px; padding-right: 2px; }
+.answer-item > .btn-remove-answer { flex: 0 0 32px; min-height: 44px; padding: 0; border: 0; background: none; font-size: 1.2rem; }
+.self-answer { position: relative; flex: 0 0 40px; height: 44px; cursor: pointer; }
+.self-answer > .self-answer-radio { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
+.self-answer-face { display: grid; place-items: center; width: 36px; height: 36px; margin: 4px 2px; border: 2px dashed var(--border-strong); border-radius: 50%; box-sizing: border-box; font-size: 1.05rem; filter: grayscale(1); opacity: 0.55; }
+.self-answer > .self-answer-radio:checked + .self-answer-face { border: 2px solid var(--text-primary); background: #2f7d3a; filter: none; opacity: 1; }
+.self-answer > .self-answer-radio:focus-visible + .self-answer-face { outline: 2px solid var(--accent); outline-offset: 2px; }
+.question-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.question-advanced { flex: 0 1 auto; min-width: 0; }
+.question-advanced[open] { flex: 1 0 100%; }
+.question-advanced > summary { padding: 8px 0; color: var(--text-secondary); font-size: 0.88em; cursor: pointer; user-select: none; }
 .route-node { margin: 8px 0 0 calc(var(--route-depth, 0) * 20px); }
 .route-node-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .route-node-head > .route-question-text { order: 1; flex: 1 0 100%; }
 .route-node-head > .route-add-answer-btn { order: 2; }
 .route-answer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 10px 0 4px; }
 .route-answer-label { flex: 0 0 14px; color: var(--text-secondary); }
-.route-answer > .route-answer-text { order: 1; flex: 1 1 calc(100% - 80px); min-width: 0; }
-.route-answer > .route-remove-answer-btn { order: 2; }
-.route-answer > .route-answer-kind-select { order: 3; flex: 0 1 auto; width: auto; margin-left: 22px; }
-.route-answer > .route-answer-kind { order: 3; margin-left: 22px; padding: 2px 8px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-text); font-size: 0.85em; }
-.route-answer > .route-add-child-btn { order: 4; }
+/* The same in a Route: the answer, where it leads and its × on one line, the follow-up below. */
+.route-answer > .route-answer-text { order: 1; flex: 1 1 100px; min-width: 0; }
+.route-answer > .route-answer-kind-select { order: 2; flex: 0 0 auto; width: auto; }
+.route-answer > .route-answer-kind { order: 2; padding: 2px 8px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-text); font-size: 0.85em; }
+.route-answer > .route-remove-answer-btn { order: 3; }
+.route-answer > .route-add-child-btn { order: 4; margin-left: 22px; }
 .btn.btn-small { min-height: 34px; padding: 6px 10px; font-size: 0.88em; }
 .talk-template-row .chatroom-info { padding: 0; border: 0; background: none; }
 .talk-template-row .chatroom-description { white-space: normal; margin-bottom: 4px; }
@@ -6144,9 +6037,22 @@ body.iinpublic-debug .conversation-health-status {
   color: var(--text-primary);
 }
 
-.talk-editor-more-body {
-  padding: 16px 16px 0;
-}
+.talk-editor-more-body { padding: 10px 14px 0; }
+
+/* One option, one line: its name and its choice. */
+.talk-option-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); align-items: center; gap: 10px; }
+.talk-editor-form .talk-option-line { margin-bottom: 6px; }
+.talk-option-line > .form-label { margin: 0; font-size: 0.92rem; }
+.talk-option-line > .form-input { min-height: 44px; padding: 8px 10px; }
+/* On or off: an icon with a word, the native control lies over it. */
+.talk-option-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.talk-option-chip { position: relative; display: inline-flex; max-width: 100%; overflow: hidden; cursor: pointer; }
+.talk-option-chip > input { position: absolute; inset: 0; z-index: 1; width: 100% !important; height: 100% !important; margin: 0; opacity: 0; cursor: pointer; }
+.talk-option-chip-face { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 42px; padding: 0 14px; border: 1.5px dashed var(--border-strong); border-radius: var(--radius-full); box-sizing: border-box; color: var(--text-secondary); font-size: 0.9rem; font-weight: 600; white-space: nowrap; }
+.talk-option-chip > input:checked + .talk-option-chip-face { border: 1.5px solid var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+.talk-option-chip > input:disabled + .talk-option-chip-face { opacity: 0.75; }
+.talk-option-chip > input:focus-visible + .talk-option-chip-face { outline: 2px solid var(--accent); outline-offset: -3px; }
+#talk-attachment-name { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; }
 
 .talk-editor-actions {
   position: relative;
@@ -6199,23 +6105,8 @@ body.iinpublic-debug .conversation-health-status {
     scrollbar-gutter: auto;
   }
 
-  .talk-editor-description {
-    margin-bottom: 12px;
-    font-size: 0.84rem;
-  }
-
   .talk-editor-form .form-group {
-    margin-bottom: 14px;
-  }
-
-  .talk-type-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 7px;
-  }
-
-  .talk-type-option {
-    min-height: 46px;
-    padding: 8px;
+    margin-bottom: 10px;
   }
 
   .talk-editor-form input,
@@ -6224,7 +6115,6 @@ body.iinpublic-debug .conversation-health-status {
     font-size: 16px;
   }
 
-  .talk-type-option input,
   .talk-send-chatroom-label input {
     width: 20px;
     height: 20px;
@@ -6232,7 +6122,7 @@ body.iinpublic-debug .conversation-health-status {
   }
 
   .talk-editor-more-body {
-    padding: 14px 12px 0;
+    padding: 8px 10px 0;
   }
 
   .talk-editor-actions {
@@ -6248,12 +6138,8 @@ body.iinpublic-debug .conversation-health-status {
     min-height: 48px;
   }
 
-  .talk-editor-actions #cancel-talk-btn {
-    flex: 1 1 34%;
-  }
-
   .talk-editor-actions #talk-submit-btn {
-    flex: 2 1 66%;
+    flex: 1 1 100%;
     min-width: 0;
   }
 }
@@ -6435,5 +6321,4 @@ body[data-graph-place-active] #back-to-chatrooms { display: none !important; }
   .modal-header:not(.talk-editor-header):not(.walkthrough-header) > .modal-title { padding-right: 44px; }
   .modal-header:not(.talk-editor-header):not(.walkthrough-header) > .close-button { position: absolute; top: 0; right: 0; }
   .talk-editor-header { display: flex; justify-content: space-between; gap: 12px; }
-  .talk-type-option input:checked ~ * { color: var(--accent-text); }
 }

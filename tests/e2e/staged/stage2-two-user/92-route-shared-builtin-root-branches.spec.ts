@@ -142,7 +142,7 @@ test.describe('Route: shared builtIn root branching into per-item questions (§B
     await expect(pageAlice.locator('.route-builtin-kind[data-qid="q_0"]')).toHaveValue('timeFrame');
     await expect(pageAlice.locator('.route-question-text[data-qid="q_1"]')).toHaveValue('Which item are you interested in?');
     await expect(pageAlice.locator('.route-answer-text[data-qid="q_1"][data-aid="q_1_match"]')).toHaveValue('Notebook');
-    await pageAlice.locator('#cancel-talk-btn').click();
+    await pageAlice.locator('#close-talk-editor-btn').click();
     await pageAlice.waitForSelector('#talk-editor-modal', { state: 'detached' });
 
     // ── Bob receives it, walks the shared root, picks Notebook, and matches ───────────────

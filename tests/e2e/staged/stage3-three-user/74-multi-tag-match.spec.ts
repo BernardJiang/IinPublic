@@ -111,12 +111,10 @@ test.describe('Multiple tag talks each record the right outcome', () => {
     await expect(pageBob.locator('#talk-response-modal')).toHaveCount(1);
     await expect(pageBob.locator('#talk-response-modal')).toContainText('cats');
 
-    // Answer all three: check Match, submit. Each must record independently.
+    // Answer all three with a tap on the tag. Each must record independently.
     for (const talk of talks) {
       await openDialog(talk);
-      await expect(pageBob.locator('#tag-match-checkbox')).toBeVisible({ timeout: E2E_TIMEOUT_MS });
-      await pageBob.check('#tag-match-checkbox');
-      await pageBob.click('#tag-submit-response');
+      await pageBob.click('#tag-like-btn', { timeout: E2E_TIMEOUT_MS });
       await expect(pageBob.locator('#talk-response-modal')).toHaveCount(0, { timeout: E2E_TIMEOUT_MS });
       await afterAction();
     }

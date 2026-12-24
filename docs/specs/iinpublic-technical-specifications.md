@@ -5061,6 +5061,18 @@ incoming is wide at the top and narrow at the bottom, mine is the opposite
 (`talkDirectionHtml`: real elements, so the border, the dashed line and old WebViews keep working). The "Outgoing"
 line stays. Me lists answers, so it has no sides.
 
+**One button to answer (owner, 2026-12-23).** Every answer carries one button of two halves: green 🤖 **Auto** (my
+chatbot gives this answer again next time) and yellow ✋ **Manual** (only this once). One tap answers. Icon, word, frame
+and ✓ carry the meaning besides the color. The same button stands in the review of answers and in My Answers
+(`src/web/ui/auto-manual-button.ts`). There is no "Ignore" button: the window's ✕ only closes it and keeps half-given
+answers; passing the whole Talk is the ✕ on its row, and its author hears nothing. A tag in this window looks as on
+Talks: a tap likes it, its ✕ passes it.
+
+**A compact create window (owner, 2026-12-23).** One line per thing: the four types, the title, an answer with where it
+leads, each option. A Flow with one question and two answers fits on one phone screen. The green 🤖 before an answer marks
+the one I would give myself; a second tap takes it away. ✕ is the only way out without creating. A type is explained for
+the first three Talks written of it, later behind the ? at the top.
+
 **Hard rule — no extra buttons inside views (owner, 2026-11-09).** A screen's actions live in the
 AppBar's right zone (or its `⋯` menu); a view's body holds content only — rows, the filter
 disclosure, and form fields on Settings pages. Never add a card or section with its own action

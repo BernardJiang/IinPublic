@@ -198,28 +198,27 @@ test.describe('Conversation modes — manual answers are never auto-reused (spec
     // choice frame has never been saved. Exit through Edit so this check creates no exact rule.
     await openResponseDialog(p, syntheticFruitTalk('carol-two', ['Banana', 'Apple']));
     await expect(modal.locator('#review-submit-btn')).toBeVisible();
-    await expect(modal.locator('input[data-answer-text="Apple"]')).toBeChecked();
+    await expect(modal.locator('input[data-answer-text="Apple"][data-mode="auto"]')).toBeChecked();
     await modal.locator('#review-edit-btn').click();
     await modal.locator('[data-testid="close-response-btn"]').click();
 
     // A four-choice set also starts with Apple. Bob edits it and promotes Kiwi with Auto;
     // the global Whenever offered scope moves Kiwi ahead of Apple while retaining Apple.
     await openResponseDialog(p, syntheticFruitTalk('four-with-kiwi', ['Apple', 'Banana', 'Pears', 'Kiwi']));
-    await expect(modal.locator('input[data-answer-text="Apple"]')).toBeChecked();
-    await modal.locator('input[data-answer-text="Kiwi"]').click();
-    await modal.locator('.review-mode-select').selectOption('auto');
+    await expect(modal.locator('input[data-answer-text="Apple"][data-mode="auto"]')).toBeChecked();
+    await modal.locator('input[data-answer-text="Kiwi"][data-mode="auto"]').click();
     await modal.locator('#review-submit-btn').click();
     await expect(modal).toHaveCount(0, { timeout: 10_000 });
 
     await expect.poll(() => readWheneverOffered(p)).toEqual(['Kiwi', 'Apple']);
 
     await openResponseDialog(p, syntheticFruitTalk('kiwi-priority', ['Mango', 'Apple', 'Kiwi']));
-    await expect(modal.locator('input[data-answer-text="Kiwi"]')).toBeChecked();
+    await expect(modal.locator('input[data-answer-text="Kiwi"][data-mode="auto"]')).toBeChecked();
     await modal.locator('#review-edit-btn').click();
     await modal.locator('[data-testid="close-response-btn"]').click();
 
     await openResponseDialog(p, syntheticFruitTalk('apple-fallback', ['Orange', 'Apple']));
-    await expect(modal.locator('input[data-answer-text="Apple"]')).toBeChecked();
+    await expect(modal.locator('input[data-answer-text="Apple"][data-mode="auto"]')).toBeChecked();
     await modal.locator('#review-edit-btn').click();
     await modal.locator('[data-testid="close-response-btn"]').click();
 

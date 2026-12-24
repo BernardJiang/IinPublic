@@ -49,7 +49,7 @@ test.describe('AppBar actions', () => {
     await openTalkEditor(p);
     await afterNav();
     await expect(p.locator('#talk-editor-modal')).toBeVisible();
-    await p.locator('#cancel-talk-btn').click();
+    await p.locator('#close-talk-editor-btn').click();
     await expect(p.locator('#talk-editor-modal')).toHaveCount(0);
   });
 

@@ -15,7 +15,6 @@ function openEditor(existingTalk?: any, startBroadcastOff = false): void {
       container.appendChild(row);
     },
     addAnswerToQuestion: jest.fn(),
-    appendIgnoreRow: jest.fn(),
     applyBuiltInKindToQuestion: jest.fn(),
     applyTagKindVisibilityToQuestion: jest.fn(),
     updateAllAnswerDropdowns: jest.fn(),

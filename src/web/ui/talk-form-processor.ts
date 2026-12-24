@@ -9,6 +9,7 @@
  * callback and every internal `this.processTalkForm(form)` call site keep compiling
  * unchanged.
  */
+import { noteTalkWritten } from './talk-type-look';
 import { type Tag } from '../../shared/types';
 import { TalkValidator, TalkAutofix } from '../../shared/talk-engine';
 import { containsFinancialData } from '../../shared/financial-data-guard';
@@ -257,5 +258,6 @@ export function processTalkForm(form: HTMLFormElement, deps: ProcessTalkFormDeps
       ...(reviseSourceTalk ? { reviseSourceTalk } : {}),
     });
   }
+  noteTalkWritten(type, title);
   return true;
 }

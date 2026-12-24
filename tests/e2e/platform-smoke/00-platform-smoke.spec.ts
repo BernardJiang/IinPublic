@@ -82,7 +82,7 @@ test.describe('@smoke platform smoke set', () => {
     await p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.uiManager?.showTalkEditorDialog?.());
     await afterNav();
     await expect(p.locator('#talk-editor-modal')).toBeVisible({ timeout: 8000 });
-    await p.locator('#cancel-talk-btn').click();
+    await p.locator('#close-talk-editor-btn').click();
     await afterNav();
     await expect(p.locator('#talk-editor-modal')).toHaveCount(0);
 
