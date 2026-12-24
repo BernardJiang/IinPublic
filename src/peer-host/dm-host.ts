@@ -291,6 +291,12 @@ export class DmHost {
     (this.watchTimer as { unref?: () => void }).unref?.();
   }
 
+  /** Our link to this person is open (again): the DMs they have not confirmed go over it. */
+  linkOpened(userId: string): void {
+    if (this.stopped) return;
+    void this.transport.resendUnconfirmed(userId).catch((error) => this.log(`[dm] resend to ${userId.slice(0, 8)} failed: ${String(error)}`));
+  }
+
   /** Subscribe to every ordinary conversation in my list (`myConversations` in the device core). */
   async watchConversations(): Promise<number> {
     const me = this.ports.identity()?.userId;

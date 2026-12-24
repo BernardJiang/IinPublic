@@ -1095,6 +1095,7 @@ export class PeerHostService {
     if (this.retired) return;
     this.noteOffered(event);
     if (event.type === 'nearby-roster') this.connectListed(event.members);
+    if (event.type === 'link-opened') this.dm?.linkOpened(event.userId);
     if (this.ownsBroadcastOn) {
       if (event.type === 'nearby-roster' || event.type === 'neighbor-connected' || event.type === 'link-opened'
         || event.type === 'manifest-compatibility') this.catchUp.schedule();

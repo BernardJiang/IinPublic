@@ -179,6 +179,42 @@ describe('DirectP2PConversationTransport (P2P-H)', () => {
     buildSpy.mockRestore();
   });
 
+  // A message sent just as the phone changed networks sat in the mailbox for over 90 s although the
+  // link was back in seconds (native-app/29, 2026-12-24).
+  it('hands an unconfirmed DM over directly once the link to that person is back, and only once', async () => {
+    const buildSpy = jest.spyOn(GunMessageStore.prototype, 'buildMessage').mockResolvedValue(wire);
+    let answers = false;
+    const session = {
+      sendDm: jest.fn(async () => undefined), waitForDmAck: jest.fn(async () => answers),
+      getState: jest.fn(() => 'failed'), reconnect: jest.fn(async () => undefined),
+      setLedgerHooks: jest.fn(), setOnRemoteDm: jest.fn(),
+    };
+    const transport = new DirectP2PConversationTransport(mockGun);
+    jest.spyOn(transport as unknown as { sessionFor: () => Promise<unknown> }, 'sessionFor').mockResolvedValue(session);
+    jest.spyOn(transport as unknown as { hasOpenLink: () => boolean }, 'hasOpenLink').mockReturnValue(true);
+    const onUndeliverable = jest.fn();
+    transport.setUndeliverableHandler(onUndeliverable);
+    const notices: string[] = [];
+    transport.setDeliveryNoticeListener((line) => notices.push(line));
+
+    await transport.sendMessage('conv1', 'alice', 'hello', { otherUserId: 'bob' });
+    await waitForMockCall(onUndeliverable);
+    await new Promise((resolve) => setTimeout(resolve, 0)); // the first delivery has ended
+
+    expect(await transport.resendUnconfirmed('carol')).toBe(0);
+    expect(await transport.resendUnconfirmed('bob')).toBe(0); // not confirmed this time either: kept
+    expect(session.sendDm).toHaveBeenCalledTimes(2);
+    answers = true;
+    expect(await transport.resendUnconfirmed('bob')).toBe(1);
+    expect(session.reconnect).toHaveBeenCalledTimes(2);
+    expect(session.sendDm).toHaveBeenLastCalledWith('alice', 'hello', 'public', wire);
+    expect(notices.at(-1)).toContain('delivered over WebRTC once the link was back');
+    expect(await transport.resendUnconfirmed('bob')).toBe(0);
+    expect(session.sendDm).toHaveBeenCalledTimes(3);
+    expect(onUndeliverable).toHaveBeenCalledTimes(1); // one copy in the mailbox
+    buildSpy.mockRestore();
+  });
+
   it('does not use the mailbox once the other side acknowledged the DM', async () => {
     const buildSpy = jest.spyOn(GunMessageStore.prototype, 'buildMessage').mockResolvedValue(wire);
     const waitForDmAck = jest.fn(async () => true);

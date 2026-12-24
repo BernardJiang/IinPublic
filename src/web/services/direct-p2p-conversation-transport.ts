@@ -21,6 +21,9 @@ export const DM_OPEN_LINK_GRACE_MS = 1_500;
  * receiver acks on arrival, so this only runs out when the link lost it; the mailbox carries it then.
  */
 export const DM_ACK_TIMEOUT_MS = 5_000;
+/** An unconfirmed DM is offered again on a link that comes back within this time; later the mailbox has done it. */
+const DM_UNCONFIRMED_KEEP_MS = 10 * 60_000;
+const DM_UNCONFIRMED_MAX = 50;
 
 /** Encrypting needs the peer's key. If that lookup stalls the send fails, returning the text. */
 export const DM_PREPARE_TIMEOUT_MS = 30_000;
@@ -404,6 +407,50 @@ export class DirectP2PConversationTransport implements ConversationTransport {
   ): Promise<void> {
     if (outbox) await this.requireMessageLog().recordMessage(conversationId, otherUserId, message, outbox);
     else await this.requireMessageLog().recordMessage(conversationId, otherUserId, message);
+  }
+
+  /**
+   * DMs I sent that the other app has not confirmed. They are in its mailbox, but an open app collects
+   * that only every 15 s, once a minute while hidden, and not at all while Android has it frozen: after
+   * a switch from mobile data to Wi-Fi one message was not there in 90 s although our links were back
+   * in seconds (native-app/29, 2026-12-24).
+   */
+  private readonly unconfirmed = new Map<string, { conversationId: string; senderId: string; otherUserId?: string; text: string; channel: string; wire: ConversationMessageWire; at: number }>();
+
+  /**
+   * Our link is back: hand this person the recent DMs they have not confirmed, over the direct link.
+   * They keep messages by id, so one also taken from the mailbox still shows once. Resolves with how
+   * many they confirmed.
+   */
+  async resendUnconfirmed(otherUserId: string): Promise<number> {
+    let confirmed = 0;
+    for (const [id, dm] of [...this.unconfirmed]) {
+      if (Date.now() - dm.at > DM_UNCONFIRMED_KEEP_MS) { this.unconfirmed.delete(id); continue; }
+      if (this.deliveriesInFlight.has(id)) continue;
+      const to = dm.otherUserId ?? await this.resolveOtherUserId(dm.conversationId, dm.senderId).catch(() => '');
+      if (to !== otherUserId || this.deliveriesInFlight.has(id)) continue;
+      this.deliveriesInFlight.add(id);
+      try {
+        const session = await this.sessionFor(dm.conversationId, dm.senderId, otherUserId);
+        // Not through the wait after a failed connect: they are reachable again.
+        if (session.getState() !== 'connected') await session.reconnect();
+        await session.sendDm(dm.senderId, dm.text, dm.channel as Message['channel'], dm.wire);
+        if (!(await session.waitForDmAck(id, DM_ACK_TIMEOUT_MS))) continue;
+        this.unconfirmed.delete(id);
+        confirmed += 1;
+        void this.recordDeliveryState(dm.conversationId, dm.wire, 'sent');
+        const line = `[dm-notify] ${id} delivered over WebRTC once the link was back, ${Date.now() - dm.at} ms after it was sent`;
+        console.info(line);
+        this.deliveryNoticeListener?.(line);
+      } catch (error) {
+        // Still in their mailbox, and tried again when the link next opens.
+        console.warn(`[dm-notify] ${id} could not be sent again yet: ${String(error)}`);
+        return confirmed;
+      } finally {
+        this.deliveriesInFlight.delete(id);
+      }
+    }
+    return confirmed;
   }
 
   /** DMs being delivered now: a resend leaves them to the delivery already under way. */
@@ -804,6 +851,8 @@ export class DirectP2PConversationTransport implements ConversationTransport {
   ): void {
     console.log(`📤 Message sent in conversation ${conversationId} (${channel}, ${this.mode})`);
     this.deliveriesInFlight.add(wire.id);
+    this.unconfirmed.set(wire.id, { conversationId, senderId, ...(opts?.otherUserId ? { otherUserId: opts.otherUserId } : {}), text, channel, wire, at: Date.now() });
+    if (this.unconfirmed.size > DM_UNCONFIRMED_MAX) this.unconfirmed.delete(this.unconfirmed.keys().next().value as string);
     let settled = false;
     const delivered = (): void => {
       if (settled) return;
@@ -879,6 +928,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
           return;
         }
         directSent = true;
+        this.unconfirmed.delete(wire.id);
         delivered();
         showState('sent');
         const line = `[dm-notify] ${wire.id} delivered over WebRTC in ${Date.now() - startedAt} ms`;
