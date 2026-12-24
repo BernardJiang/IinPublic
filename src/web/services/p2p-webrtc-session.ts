@@ -554,11 +554,19 @@ export class P2PConversationSession {
    * under parallel E2E CPU load ("no mesh neighbors" flake).
    */
   private currentOfferId: string | null = null;
-  /** What the current connect attempt had to work with, logged when it times out (cellular links, 2026-12-09). */
+  /** The first address of each kind, mine and theirs: on mobile data the link waits for the relay ones. */
+  private noteAddress(side: 'local' | 'remote', candidate: string | undefined): void {
+    const kind = candidateType(candidate);
+    if (this.attemptIce[side].has(kind)) return;
+    this.attemptIce[side].add(kind);
+    this.step(`${side === 'local' ? 'my' : 'their'} ${kind}`);
+  }
+
   private step(name: string): void {
     this.attemptIce.steps.push(`${name} +${Date.now() - this.attemptIce.started}ms`);
   }
 
+  /** What the current connect attempt had to work with, logged when it times out (cellular links, 2026-12-09). */
   private attemptIce = { servers: '', local: new Set<string>(), remote: new Set<string>(), sent: {} as Record<string, number>, received: {} as Record<string, number>, steps: [] as string[], started: 0 };
   private ledgerLocalSent = false;
   private ledgerRemoteReceived = false;
@@ -1280,7 +1288,7 @@ export class P2PConversationSession {
     pc.onicecandidate = (event) => {
       if (this.pc !== pc) return;
       if (!event.candidate) return;
-      this.attemptIce.local.add(candidateType(event.candidate.candidate));
+      this.noteAddress('local', event.candidate.candidate);
       void this.postSignal('ice-candidate', {
         type: 'ice',
         candidate: event.candidate.toJSON(),
@@ -2033,7 +2041,7 @@ export class P2PConversationSession {
       if (ofAnotherOffer && (this.config.isInitiator || this.handledRemoteOffers.has(payload.offerId!))) return;
       const droppedPrefix = debugDroppedRemoteCandidatePrefix();
       if (droppedPrefix && isDroppedHostCandidate(payload.candidate, droppedPrefix)) return;
-      this.attemptIce.remote.add(candidateType((payload.candidate as { candidate?: string })?.candidate));
+      this.noteAddress('remote', (payload.candidate as { candidate?: string })?.candidate);
       if (ofAnotherOffer || !this.remoteDescriptionSet) {
         if (this.pendingRemoteIce.length < 64) {
           this.pendingRemoteIce.push({ ...(payload.offerId ? { offerId: payload.offerId } : {}), candidate: payload.candidate });

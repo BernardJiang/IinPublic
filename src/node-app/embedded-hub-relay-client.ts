@@ -21,6 +21,9 @@ export class EmbeddedHubRelayRequestError extends Error {
   }
 }
 
+/** When a link signal the hub did not take is sent again. A link attempt lasts 10 s. */
+const SIGNAL_RETRY_DELAYS_MS = [250, 500, 1_000, 2_000];
+
 export type SignalingRelayFrame = {
   conversationId: string;
   kind: string;
@@ -292,7 +295,36 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
       : [];
   }
 
+  /**
+   * Pass a link signal on to the hub. Resolves after the first try; one the hub did not take (a mobile
+   * network slower than the request limit, a lost connection) is tried again behind it. It used to be
+   * dropped without a word, and the two phones waited 10 s for their next attempt (2026-12-24).
+   */
   async postSignalingFrame(conversationId: string, frame: SignalingRelayFrame): Promise<void> {
+    if (!(await this.trySignal(conversationId, frame))) void this.resendSignal(conversationId, frame);
+  }
+
+  private async resendSignal(conversationId: string, frame: SignalingRelayFrame): Promise<void> {
+    for (const [index, delay] of SIGNAL_RETRY_DELAYS_MS.entries()) {
+      await new Promise((resolve) => { (setTimeout(resolve, delay) as { unref?: () => void }).unref?.(); });
+      if (!(await this.trySignal(conversationId, frame))) continue;
+      console.info(`[p2p] ${conversationId.slice(-8)} ${frame.kind} reached the hub on try ${index + 2}`);
+      return;
+    }
+    console.info(`[p2p] ${conversationId.slice(-8)} ${frame.kind} did not reach the hub`);
+  }
+
+  /** False: worth another try. The hub knows a signal by its nonce, so one it has already is refused (400). */
+  private async trySignal(conversationId: string, frame: SignalingRelayFrame): Promise<boolean> {
+    try {
+      await this.sendSignal(conversationId, frame);
+      return true;
+    } catch (error) {
+      return error instanceof EmbeddedHubRelayRequestError && error.status < 500;
+    }
+  }
+
+  private async sendSignal(conversationId: string, frame: SignalingRelayFrame): Promise<void> {
     await this.request(`/api/p2p/signaling-relay/${encodeURIComponent(conversationId)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

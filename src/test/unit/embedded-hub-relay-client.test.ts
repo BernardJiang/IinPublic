@@ -241,4 +241,42 @@ describe('EmbeddedHubRelayClient', () => {
     await expect(client.forwardHubApi('/api/nearby-cohorts/reservations', 'POST'))
       .rejects.toThrow(/refuses path/);
   });
+
+  // Found on mobile data, 2026-12-24: a lost offer or answer cost the whole 10 s link attempt.
+  describe('a link signal', () => {
+    const frame = { conversationId: 'pair', kind: 'offer', nonce: 'n1' } as unknown as Parameters<EmbeddedHubRelayClient['postSignalingFrame']>[1];
+    const client = () => new EmbeddedHubRelayClient({ upstreamHubBaseUrl: 'http://127.0.0.1:8080/', requestTimeoutMs: 500 });
+    const answers = (...replies: Array<number | Error>) => {
+      const mock = jest.fn(async () => {
+        const reply = replies.shift() ?? 200;
+        if (reply instanceof Error) throw reply;
+        return { ok: reply < 400, status: reply, text: async () => '', json: async () => ({}) };
+      });
+      global.fetch = mock as unknown as typeof fetch;
+      return mock;
+    };
+    beforeEach(() => { jest.useFakeTimers(); jest.spyOn(console, 'info').mockImplementation(() => undefined); });
+    afterEach(() => jest.useRealTimers());
+
+    it('the hub did not take is sent again until it does', async () => {
+      const mock = answers(new Error('aborted'), 503, 200);
+      await client().postSignalingFrame('pair', frame);
+      expect(mock).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(mock).toHaveBeenCalledTimes(3);
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(mock).toHaveBeenCalledTimes(3);
+    });
+
+    it('the hub has or refuses is not sent again, and nobody is called for ever', async () => {
+      const refused = answers(400);
+      await client().postSignalingFrame('pair', frame);
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(refused).toHaveBeenCalledTimes(1);
+      const offline = answers(...Array.from({ length: 20 }, () => new Error('offline')));
+      await client().postSignalingFrame('pair', frame);
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(offline).toHaveBeenCalledTimes(5);
+    });
+  });
 });
