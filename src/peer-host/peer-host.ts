@@ -130,6 +130,27 @@ export function localPeerHostTestHooks(host: PeerHost): PeerHostTestHooks {
   };
 }
 
+/** How often the link is asked for the key while the hub's answer is awaited. */
+const EPUB_POLL_MS = 50;
+
+/**
+ * A neighbor's encryption key, from whichever has it first: their greeting on the link (~0.7 s
+ * after it connects) or the hub (1.2-2.3 s on mobile data, native-app/29, 2026-12-24). The link was
+ * looked at only once, before the greeting could be there, so every new link waited for the hub.
+ */
+export async function firstEpub(fromLink: () => string | undefined, fromHub: () => Promise<string>): Promise<string> {
+  const known = fromLink();
+  if (known) return known;
+  let hub: string | undefined;
+  const asked = fromHub().catch(() => '').then((epub) => { hub = epub || ''; });
+  while (hub === undefined) {
+    await Promise.race([asked, new Promise((resolve) => setTimeout(resolve, EPUB_POLL_MS))]);
+    const arrived = fromLink();
+    if (arrived) return arrived;
+  }
+  return hub;
+}
+
 export class PeerHost implements PeerHostClient {
   readonly where = 'local' as const;
   readonly mesh: PeerMeshService;
@@ -191,7 +212,7 @@ export class PeerHost implements PeerHostClient {
       keys: async (peerUserId) => {
         const pub = this.mesh.neighborPub(peerUserId);
         if (!pub) return null;
-        const epub = this.mesh.neighborEpub(peerUserId) || await ports.peerEpub(peerUserId).catch(() => '');
+        const epub = await firstEpub(() => this.mesh.neighborEpub(peerUserId), () => ports.peerEpub(peerUserId));
         return epub ? { pub, epub } : null;
       },
       onEvent: (event) => ports.emit({ type: 'graph', event }),
