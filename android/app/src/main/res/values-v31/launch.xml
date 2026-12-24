@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The size Android 12+ draws the icon in just before, so it does not jump. -->
+    <dimen name="launch_logo">182dp</dimen>
+</resources>

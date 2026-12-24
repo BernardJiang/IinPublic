@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the app shows from the tap on its icon until the page has drawn its first screen. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/launch_background" />
+    <item
+        android:width="@dimen/launch_logo"
+        android:height="@dimen/launch_logo"
+        android:drawable="@drawable/launch_logo"
+        android:gravity="center" />
+</layer-list>

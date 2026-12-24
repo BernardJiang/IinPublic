@@ -11,13 +11,26 @@
     <meta property="og:type" content="website">
     <meta name="iinpublic-stage-seed" content="<%= stageSeed %>">
     <script src="startup-head.js"></script>
+    <style>
+      /* The first paint, before the app's own styles are here: the picture its map opens on. */
+      .start-screen {
+        position: fixed; inset: 0; background-color: #e8f0f2; background-repeat: repeat-x;
+        background-image: var(--start-picture, url("<%= require('./assets/world-map.webp') %>"));
+        background-size: var(--start-size, 1024px 1024px);
+        background-position: var(--start-position, center);
+      }
+      .start-screen > div {
+        position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px;
+        box-sizing: border-box; border: 4px solid rgba(255, 255, 255, 0.75); border-top-color: #c2571a;
+        border-radius: 50%; animation: start-turn 1s linear infinite;
+      }
+      @keyframes start-turn { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .start-screen > div { animation: none; } }
+    </style>
 </head>
 <body>
     <div id="app">
-        <div class="loading">
-            <div class="spinner"></div>
-            <p>Connecting to IinPublic network...</p>
-        </div>
+        <div class="start-screen" data-testid="start-screen"><div></div></div>
     </div>
 </body>
 </html>

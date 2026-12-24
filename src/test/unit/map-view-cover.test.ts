@@ -3,10 +3,11 @@ const store = new Map<string, string>();
 let loaded = true;
 jest.mock('../../web/services/core-storage', () => ({
   appDataLoaded: () => loaded,
-  appStorage: { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => { store.set(key, value); } },
+  settingsStorage: { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => { store.set(key, value); } },
 }));
+import { readFileSync } from 'fs';
 import { CONFIG } from '../../shared/config';
-import { keepMapView, MAP_VIEW_KEY, readSavedMapView, removeMapCover, showMapCover, untilQuiet, worldPicturePlacement } from '../../web/ui/map-view-cover';
+import { keepMapView, MAP_VIEW_KEY, readSavedMapView, removeMapCover, showMapCover, untilQuiet, WORLD_CENTER, worldPicturePlacement } from '../../web/ui/map-view-cover';
 
 const PICTURE = 'data:image/jpeg;base64,AAAA';
 const view = (over = {}) => JSON.stringify({ v: 1, style: CONFIG.CHATROOM_MAP_STYLE_URL, center: [-117.16, 32.7], zoom: 12, width: 400, height: 600, picture: PICTURE, ...over });
@@ -36,15 +37,28 @@ describe('the picture shown while the map starts', () => {
     expect(coverIn(back)).toBeNull();
   });
 
-  it('never flashes the world at a returning user before their data has loaded', () => {
+  it('shows the last view before the device\'s data has loaded: that is what it is for', () => {
     loaded = false;
     store.set(MAP_VIEW_KEY, view());
     const container = box();
     showMapCover(container);
-    expect(coverIn(container)?.dataset.view).toBeUndefined();
-    loaded = true;
-    showMapCover(container);
     expect(coverIn(container)?.dataset.view).toBe('saved');
+  });
+
+  it('the first paint reads the same key and stands on the same centre', () => {
+    const script = readFileSync('public/startup-head.js', 'utf8');
+    expect(script).toContain(`'${MAP_VIEW_KEY}'`);
+    const run = () => { document.documentElement.removeAttribute('style'); new Function(script)(); return document.documentElement.style; };
+    localStorage.setItem(MAP_VIEW_KEY, view());
+    expect(run().getPropertyValue('--start-picture')).toContain(PICTURE);
+    localStorage.setItem(MAP_VIEW_KEY, view({ picture: 'data:image/png;base64,A") red' }));
+    expect(run().getPropertyValue('--start-picture')).toBe('');
+    localStorage.clear();
+    // calc(50vw - Npx) min(0px, calc(50vh - Mpx)): the placement of a tall window at 0,0.
+    const [x, y] = [...run().getPropertyValue('--start-position').matchAll(/- ([\d.]+)px/g)].map((m) => Number(m[1]));
+    const at = worldPicturePlacement(400, 600);
+    expect(200 - x!).toBeCloseTo(at.x, 0);
+    expect(300 - y!).toBeCloseTo(at.y, -1);
   });
 
   it('leaves out a picture of another shape, and ignores a broken or other-style view', () => {
@@ -58,11 +72,11 @@ describe('the picture shown while the map starts', () => {
     }
   });
 
-  it('puts the world picture where the map draws 20° N at its centre', () => {
+  it('puts the world picture where the map draws my longitude and 25° N at its centre', () => {
     const at = worldPicturePlacement(400, 600);
     expect(at.size).toBe(1024);
-    expect(at.x).toBeCloseTo(200 - 512);
-    expect(at.y).toBeCloseTo(300 - 1024 * 0.44328, 1);
+    expect(at.x).toBeCloseTo(200 - 512 - (WORLD_CENTER[0] / 360) * 1024);
+    expect(at.y).toBeCloseTo(300 - 1024 * 0.42823, 1);
     expect(worldPicturePlacement(400, 1000).y).toBe(0);
   });
 
@@ -77,18 +91,20 @@ describe('the picture shown while the map starts', () => {
 
 describe('keepMapView', () => {
   const context = { drawImage: jest.fn() };
+  let zoom = 5;
   beforeEach(() => {
     context.drawImage.mockClear();
+    zoom = 5;
     jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never);
     jest.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done) => done(new Blob(['x'], { type: 'image/jpeg' })));
   });
   afterEach(() => jest.restoreAllMocks());
 
-  function keep(container: HTMLElement): () => void {
+  function keep(container: HTMLElement, visibility = new Map<string, string>()): () => void {
     let idle = (): void => undefined;
     const canvas = document.createElement('canvas');
     canvas.width = 1200; canvas.height = 1800;
-    keepMapView({ getCanvas: () => canvas, getCenter: () => ({ lng: 1, lat: 2 }), getZoom: () => 5, on: (_event, listener) => { idle = listener; } }, container);
+    keepMapView({ getCanvas: () => canvas, getCenter: () => ({ lng: 1, lat: 2 }), getZoom: () => zoom, triggerRepaint: () => idle(), getLayer: () => ({}), setLayoutProperty: (id, _name, value) => { visibility.set(id, value); }, once: (_event, listener) => listener(), on: (_event, listener) => { idle = listener; } }, container);
     return () => idle();
   }
 
@@ -102,10 +118,29 @@ describe('keepMapView', () => {
     expect(readSavedMapView()).toMatchObject({ center: [1, 2], zoom: 5, width: 400, height: 600 });
   });
 
-  it('takes no picture while my private daily track is drawn', () => {
+  it('also keeps the view I end on within ten seconds of the last picture', () => {
+    jest.useFakeTimers();
+    try {
+      const idle = keep(box());
+      idle();
+      zoom = 14;
+      idle();
+      expect(context.drawImage).toHaveBeenCalledTimes(1);
+      jest.advanceTimersByTime(10_100);
+      expect(context.drawImage).toHaveBeenCalledTimes(2);
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('leaves my private daily track out of the picture, and shows it again', () => {
     const container = box();
     container.dataset.trackPointCount = '3';
-    keep(container)();
-    expect(context.drawImage).not.toHaveBeenCalled();
+    const visibility = new Map<string, string>();
+    let atPicture: string[] = [];
+    context.drawImage.mockImplementation(() => { atPicture = [...visibility.values()]; });
+    keep(container, visibility)();
+    expect(context.drawImage).toHaveBeenCalledTimes(1);
+    expect(atPicture).toEqual(['none', 'none']);
+    expect([...visibility.values()]).toEqual(['visible', 'visible']);
+    context.drawImage.mockReset();
   });
 });

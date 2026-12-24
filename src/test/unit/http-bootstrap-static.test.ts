@@ -36,3 +36,16 @@ describe('static mounts skip API paths (OPEN-124)', () => {
     }
   });
 });
+
+describe('the page Android opens from its package (PackagedPage.kt)', () => {
+  it('carries the security headers this server sends', async () => {
+    const fs = await import('fs');
+    const app = express();
+    configureHttpMiddleware(app);
+    app.get('/page', (_req, res) => { res.send('page'); });
+    const { headers } = await request(app).get('/page').expect(200);
+    const packaged = JSON.parse(fs.readFileSync('platforms/mobile/nodejs-project/page-headers.json', 'utf8')) as Record<string, string>;
+    const names = Object.keys(headers).filter((name) => /^(content-security|cross-origin|origin-agent|referrer|x-(content|dns|download|frame|permitted|xss))/.test(name));
+    expect(packaged).toEqual(Object.fromEntries(names.map((name) => [name, headers[name]])));
+  });
+});

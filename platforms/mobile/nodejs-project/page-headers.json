@@ -1,0 +1,13 @@
+{
+  "content-security-policy": "default-src 'self';style-src 'self' 'unsafe-inline';script-src 'self' 'wasm-unsafe-eval';img-src 'self' data: https:;connect-src 'self' ws: wss: https://tiles.openfreemap.org;worker-src 'self' blob:;base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';object-src 'none';script-src-attr 'none'",
+  "cross-origin-opener-policy": "same-origin",
+  "cross-origin-resource-policy": "same-origin",
+  "origin-agent-cluster": "?1",
+  "referrer-policy": "no-referrer",
+  "x-content-type-options": "nosniff",
+  "x-dns-prefetch-control": "off",
+  "x-download-options": "noopen",
+  "x-frame-options": "SAMEORIGIN",
+  "x-permitted-cross-domain-policies": "none",
+  "x-xss-protection": "0"
+}

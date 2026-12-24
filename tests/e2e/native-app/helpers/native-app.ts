@@ -292,7 +292,7 @@ export async function bootstrapNativeWindow(
   } = {},
 ): Promise<string> {
   const readinessTimeoutMs = options.readinessTimeoutMs ?? 45_000;
-  await expect(page.locator('body')).not.toContainText('Connecting to IinPublic network...', { timeout: readinessTimeoutMs });
+  await expect(page.locator('.start-screen')).toHaveCount(0, { timeout: readinessTimeoutMs });
   await waitForAppReady(page, readinessTimeoutMs);
   // The first-run location picker is appended after the walkthrough and therefore sits above it.
   // Dismiss the topmost modal first; otherwise its map canvas intercepts the walkthrough's close

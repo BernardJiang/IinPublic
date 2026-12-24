@@ -8,13 +8,14 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.content.res.Configuration
+import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -30,8 +31,10 @@ import java.net.URL
  * Flow:
  *   1. Start NodeForegroundService → boots the embedded Gun P2P node on
  *      127.0.0.1:LOCAL_PORT (discovery via hub, on-device persistence).
- *   2. Poll the local port until the node is listening.
- *   3. Load http://127.0.0.1:LOCAL_PORT/ — the SAME web UI as the browser.
+ *   2. Load http://127.0.0.1:LOCAL_PORT/ — the SAME web UI as the browser. Its files come from
+ *      the app package until the node listens (PackagedPage); a launch picture covers the page
+ *      until its first screen is drawn.
+ *   3. Poll the local port; from then on the node answers everything itself.
  *
  * The node owns storage and graph state. When it advertises peerHost it also runs WebRTC,
  * graph links and eligible unattended exchanges. Older nodes leave peer work to the WebView.
@@ -43,6 +46,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var nearbyBridge: NearbyJavascriptBridge
     private lateinit var backgroundAgentBridge: BackgroundAgentJavascriptBridge
     @Volatile private var nodeLoadScheduled = false
+    private val packagedPage by lazy { PackagedPage(assets, NodeForegroundService.LOCAL_PORT) }
+    /** The launch picture, over the page until its first screen has been drawn. */
+    private var launchPicture: View? = null
 
     // Android 13+ (API 33, TIRAMISU) requires POST_NOTIFICATIONS to be granted
     // at runtime — declaring it in the manifest alone is not enough. Without
@@ -230,7 +236,7 @@ class MainActivity : AppCompatActivity() {
             // who need larger text should use the in-app UI (none currently exposed) rather
             // than the OS setting silently reflowing a layout that wasn't designed for it.
             settings.textZoom = 100
-            webViewClient = WebViewClient()
+            webViewClient = packagedPage
             webChromeClient = appChromeClient
         }
         nearbyBridge = NearbyJavascriptBridge(this, webView)
@@ -247,6 +253,9 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(if (isNightMode()) 0xFF121212.toInt() else 0xFFFFFFFF.toInt())
             addView(webView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
+        val picture = View(this).apply { setBackgroundResource(R.drawable.launch_screen) }
+        launchPicture = picture
+        root.addView(picture, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
@@ -425,44 +434,39 @@ class MainActivity : AppCompatActivity() {
             nodeLoadScheduled = true
         }
         val port = NodeForegroundService.LOCAL_PORT
+        // Before the Node is up: started before the WebView instead, it made a slow tablet's first
+        // screen 2 s later and nothing sooner (2026-12-24).
+        webView.loadUrl(
+            "http://127.0.0.1:$port/?native_platform=android" +
+                "&app_version=${BuildConfig.VERSION_NAME}" +
+                // Debug APKs use the small debug Place-creation threshold (CONFIG).
+                (if (BuildConfig.DEBUG) "&app_debug=1" else "") +
+                "&perf_process_launch_ms=$activityLaunchEpochMs" +
+                wifiDirectLinkQuery()
+        )
+        // The page says when its first screen is drawn; a page that cannot must not stay covered.
+        webView.postDelayed({ firstScreenShown() }, LAUNCH_PICTURE_MAX_MS)
         Thread {
-            // First launch on older phones can spend 30–45 seconds unpacking the embedded
-            // Node project before the loopback health endpoint opens. A 20-second deadline
-            // stranded otherwise healthy Android 7 devices on the connecting screen forever.
-            // Past this point show a "still starting" note but keep waiting: a node that was only
-            // slow (seen once on the C10 tablet right after an update) used to strand the user on a
-            // permanent "did not start" page even though it came up moments later.
-            val noticeAt = System.currentTimeMillis() + 90_000
+            // First launch on older phones can spend 30–45 seconds unpacking the embedded Node
+            // project. The page is open meanwhile and waits for its node (PackagedPage).
             val deadline = System.currentTimeMillis() + 10 * 60_000
-            var noticeShown = false
             while (System.currentTimeMillis() < deadline) {
-                if (!noticeShown && System.currentTimeMillis() >= noticeAt) {
-                    noticeShown = true
-                    runOnUiThread {
-                        webView.loadData(
-                            "<h2>IinPublic is still starting…</h2><p>This can take a while after an update. It will open by itself.</p>",
-                            "text/html", "utf-8"
-                        )
-                    }
-                }
                 if (portOpen(port)) {
                     val nodeHealthReadyEpochMs = System.currentTimeMillis()
+                    packagedPage.nodeIsUp()
                     runOnUiThread {
-                        webView.loadUrl(
-                            "http://127.0.0.1:$port/?native_platform=android" +
-                                "&app_version=${BuildConfig.VERSION_NAME}" +
-                                // Debug APKs use the small debug Place-creation threshold (CONFIG).
-                                (if (BuildConfig.DEBUG) "&app_debug=1" else "") +
-                                "&perf_process_launch_ms=$activityLaunchEpochMs" +
-                                "&perf_node_health_ready_ms=$nodeHealthReadyEpochMs" +
-                                wifiDirectLinkQuery()
+                        webView.evaluateJavascript(
+                            "if (window.__iinpublicStartupMetrics) window.__iinpublicStartupMetrics.host.nodeHealthReadyEpochMs = $nodeHealthReadyEpochMs",
+                            null,
                         )
                     }
                     return@Thread
                 }
-                Thread.sleep(if (noticeShown) 1_000 else 300)
+                Thread.sleep(100)
             }
+            packagedPage.nodeIsUp()
             runOnUiThread {
+                firstScreenShown()
                 webView.loadData(
                     "<h2>IinPublic node did not start</h2><p>Close the app and open it again.</p>",
                     "text/html", "utf-8"
@@ -471,9 +475,16 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    fun firstScreenShown() = runOnUiThread {
+        val picture = launchPicture ?: return@runOnUiThread
+        launchPicture = null
+        picture.animate().alpha(0f).setDuration(150).withEndAction { (picture.parent as? ViewGroup)?.removeView(picture) }
+    }
+
     /** Device testing: `adb shell am start ... --ez wifi_direct_link true|false` toggles the
      *  OPEN-36 Wi-Fi Direct link flag (the web side persists it in localStorage). */
     internal companion object {
+        private const val LAUNCH_PICTURE_MAX_MS = 12_000L
         private const val FIRST_LAUNCH_PREFS = "iinpublic_first_launch_v1"
         private const val LOCATION_ASKED_PREF = "location_asked"
         private const val PERMISSION_BATCH_ASKED_PREF = "permission_batch_asked"

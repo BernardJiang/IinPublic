@@ -69,6 +69,14 @@ export function markStartupPhase(phase: StartupPhase): void {
     // Older WebViews support performance.now() but not mark options.
     try { performance.mark(`iinpublic:${phase}`); } catch { /* diagnostics only */ }
   }
+  if (phase === 'firstUsableNavigation') tellShellFirstScreen();
+}
+
+/** Android keeps its launch picture over the page until the first screen has really been drawn. */
+function tellShellFirstScreen(): void {
+  const shell = (window as unknown as { IinPublicNearby?: { firstScreenShown?: () => void } }).IinPublicNearby;
+  if (typeof shell?.firstScreenShown !== 'function') return;
+  requestAnimationFrame(() => requestAnimationFrame(() => shell.firstScreenShown?.()));
 }
 
 export function startupMetricsSnapshot(): StartupMetrics {

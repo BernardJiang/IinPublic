@@ -44,3 +44,47 @@ it('uses the page store when the shell gives no secret', async () => {
   globalThis.fetch = (async () => { throw new Error('not asked'); }) as any;
   expect(await resolve()).toBeNull();
 });
+
+it('opens its connection again when the page was there before the node', async () => {
+  let up = false;
+  const sockets: any[] = [];
+  (globalThis as any).WebSocket = class {
+    onopen?: () => void; onclose?: () => void; onmessage?: (message: { data: string }) => void;
+    constructor() {
+      sockets.push(this);
+      setTimeout(() => (up ? this.onopen?.() : this.onclose?.()), 0);
+    }
+    send(text: string) { if (JSON.parse(text).t === 'auth') this.onmessage?.({ data: JSON.stringify({ t: 'ready', session: 's1' }) }); }
+    close() { /* nothing to close */ }
+  };
+  globalThis.fetch = (async () => {
+    await new Promise((done) => setTimeout(done, 20));
+    up = true;
+    return answer(200, { ok: true, value: {} });
+  }) as any;
+  const node = await resolveNativeNode('http://127.0.0.1:1', { retryMs: 5 });
+  delete (globalThis as any).WebSocket;
+  expect(sockets).toHaveLength(2);
+  expect((node!.channel as any).isReady).toBe(true);
+});
+
+it('asks again beside a question that got stuck, a few at once and no more', async () => {
+  let asked = 0;
+  globalThis.fetch = (async () => {
+    asked += 1;
+    if (asked < 3) return new Promise(() => undefined);
+    return answer(200, { ok: true, value: {} });
+  }) as any;
+  const started = Date.now();
+  expect(await resolve()).not.toBeNull();
+  expect(Date.now() - started).toBeLessThan(3_000);
+  expect(asked).toBe(3);
+
+  asked = -100;
+  jest.useFakeTimers();
+  try {
+    void resolve();
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(asked).toBe(-97);
+  } finally { jest.useRealTimers(); }
+});

@@ -62,6 +62,11 @@ async function boot(opts) {
   process.env.IINPUBLIC_DATA_DIR = dataDir;
   process.env.IINPUBLIC_LOOPBACK_ONLY = '1';
 
+  // Keep the compiled form of the 9 MB server between starts. It is written out below, once the
+  // node is up: Android ends the process without an exit, which is when Node would write it.
+  const nodeModule = require('module');
+  try { nodeModule.enableCompileCache(path.join(dataDir, 'compile-cache')); } catch (_) { /* only slower */ }
+
   // eslint-disable-next-line global-require, import/no-dynamic-require
   const { startEmbeddedNode } = require(embeddedEntry);
   await startEmbeddedNode({
@@ -75,6 +80,10 @@ async function boot(opts) {
       loopbackOnly: true,
     },
   });
+
+  setTimeout(() => {
+    try { nodeModule.flushCompileCache(); } catch (_) { /* only slower */ }
+  }, 10_000).unref();
 
   if (bridge && bridge.channel) {
     bridge.channel.send(JSON.stringify({ type: 'node-ready', port: localPort }));

@@ -76,7 +76,7 @@ test.describe('Native app: Android device boot', () => {
     // Nearby has no room row (design §3.7): the list renders the Nearby people section directly.
     // The Chatrooms tab may open on the map, so the list can be rendered but hidden.
     await expect(user.window.locator('#chatroom-list [data-testid="nearby-people-section"]')).toBeAttached({ timeout: 15_000 });
-    await expect(user.window.locator('body')).not.toContainText('Connecting to IinPublic network...', {
+    await expect(user.window.locator('.start-screen')).toHaveCount(0, {
       timeout: 45_000,
     });
     await expect(user.window.locator('#app')).toBeVisible();

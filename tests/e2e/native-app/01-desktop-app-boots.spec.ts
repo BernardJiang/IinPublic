@@ -51,7 +51,7 @@ test.describe('Native app: Electron desktop boot', () => {
     });
 
     await expect(native.window).toHaveURL(new RegExp(`^http://127\\.0\\.0\\.1:${LOCAL_PORT}/\\?`));
-    await expect(native.window.locator('body')).not.toContainText('Connecting to IinPublic network...', {
+    await expect(native.window.locator('.start-screen')).toHaveCount(0, {
       timeout: 45_000,
     });
     await expect(native.window.locator('#app')).toBeVisible();

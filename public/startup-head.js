@@ -22,4 +22,18 @@
       document.documentElement.setAttribute('data-color-scheme', scheme);
     }
   } catch (error) {}
+
+  // The picture on the first paint: my last map view, else my part of the world, where the map's own
+  // picture will stand (map-view-cover.ts: same key, same centre).
+  try {
+    var root = document.documentElement.style;
+    var view = JSON.parse(localStorage.getItem('iinpublic_map_view') || 'null');
+    if (view && view.v === 1 && /^data:image\/[a-z]+;base64,[A-Za-z0-9+/=]+$/.test(view.picture)) {
+      root.setProperty('--start-picture', 'url("' + view.picture + '")');
+      root.setProperty('--start-size', 'cover');
+    } else {
+      var longitude = -new Date().getTimezoneOffset() / 4;
+      root.setProperty('--start-position', 'calc(50vw - ' + (0.5 + longitude / 360) * 1024 + 'px) min(0px, calc(50vh - 438px))');
+    }
+  } catch (error) {}
 })();

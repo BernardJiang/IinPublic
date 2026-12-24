@@ -117,6 +117,13 @@ export function coalesceCollectionUpserts(send: CoreRequester): CoreRequester {
 /** One question to the node may take this long before it is asked again. */
 const PROBE_TIMEOUT_MS = 20_000;
 const PROBE_RETRY_MS = 500;
+/**
+ * No answer by now: ask once more on another connection, the first reply counts. On an old WebView
+ * (Android 7, Chrome 101) the first question often sat on a dead connection until the node closed
+ * it, 5 s at every start, while one asked beside it was answered in 0.2 s (2026-12-24).
+ */
+const PROBE_AGAIN_MS = 700;
+const PROBES_AT_ONCE = 3;
 
 /**
  * Whether this server is the app's node. The shell gave a secret, so there should be one: it is
@@ -125,10 +132,11 @@ const PROBE_RETRY_MS = 500;
  * with all the person's data out of sight (M10, 2026-12-22). The question reads no storage.
  */
 async function nodeAnswers(baseUrl: string, token: string, retryMs: number): Promise<boolean> {
-  for (let tries = 1; ; tries += 1) {
+  let answered = false;
+  /** What this one question brought: a yes, a no, or why there is neither. */
+  const ask = async (): Promise<boolean | string> => {
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), PROBE_TIMEOUT_MS);
-    let reason: string;
     try {
       const response = await fetch(`${baseUrl}/api/core`, {
         method: 'POST',
@@ -139,15 +147,41 @@ async function nodeAnswers(baseUrl: string, token: string, retryMs: number): Pro
       if ([401, 403, 404, 405].includes(response.status)) return false;
       const answer = await response.json().catch(() => null) as { ok?: unknown } | null;
       if (typeof answer?.ok === 'boolean') return true;
-      reason = `answered ${response.status}`;
+      return `answered ${response.status}`;
     } catch (error) {
-      reason = String((error as Error)?.message || error);
+      return String((error as Error)?.message || error);
     } finally {
       clearTimeout(timer);
     }
-    if (tries % 10 === 1) console.warn(`[core] waiting for the app's node (try ${tries}): ${reason}`);
-    await new Promise((resolve) => setTimeout(resolve, retryMs));
-  }
+  };
+  return new Promise((resolve) => {
+    let tries = 0;
+    let open = 0;
+    const next = (): void => {
+      if (answered) return;
+      tries += 1;
+      open += 1;
+      let replaced = false;
+      // Asked again beside the first when that one is slow; not more than a few at once.
+      const slow = setInterval(() => {
+        if (answered) clearInterval(slow);
+        else if (open < PROBES_AT_ONCE) { clearInterval(slow); replaced = true; next(); }
+      }, PROBE_AGAIN_MS);
+      void ask().then((result) => {
+        open -= 1;
+        clearInterval(slow);
+        if (answered) return;
+        if (typeof result === 'boolean') {
+          answered = true;
+          resolve(result);
+          return;
+        }
+        if (tries % 10 === 1) console.warn(`[core] waiting for the app's node (try ${tries}): ${result}`);
+        if (!replaced || open === 0) setTimeout(next, retryMs);
+      });
+    };
+    next();
+  });
 }
 
 /** This app's embedded node, or null when this device has none (no secret, or it is refused). */
@@ -160,10 +194,17 @@ export async function resolveNativeNode(
   // One WebSocket for everything the page asks its node (the WebView allows 6 HTTP connections to
   // it, and a busy exchange queued 179 requests behind them). An older node has no channel: HTTP.
   let channel: DeviceChannel | null = options.channel === false || typeof WebSocket === 'undefined' ? null : new DeviceChannel({ baseUrl, token });
-  const opening = channel?.connect().then(() => true, () => false);
+  let refused = false;
+  let opening = channel?.connect().then(() => true, () => { refused = true; return false; });
   if (!(await nodeAnswers(baseUrl, token, options.retryMs ?? PROBE_RETRY_MS))) {
     channel?.close();
     return null;
+  }
+  if (channel && refused) {
+    // The page opened before its node (Android serves it from the app package): ask again.
+    channel.close();
+    channel = new DeviceChannel({ baseUrl, token });
+    opening = channel.connect().then(() => true, () => false);
   }
   if (channel) {
     // Counted from the node's first answer: before that it was not up to open anything.

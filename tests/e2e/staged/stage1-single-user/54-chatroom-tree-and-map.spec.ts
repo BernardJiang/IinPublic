@@ -129,12 +129,14 @@ test.describe('Nearby and Places list/map views', () => {
   test('a picture of the world, then of my last view, stands in while the map starts', async () => {
     const map = page!.locator('[data-testid="chatroom-map"]');
     const cover = page!.locator('[data-testid="chatroom-map-cover"]');
-    const saved = () => page!.evaluate(() => JSON.parse((window as any).__iinpublic_collection('appData')?.mapView || 'null'));
+    const saved = () => page!.evaluate(() => JSON.parse((window as any).__iinpublic_collection('settings')?.iinpublic_map_view || 'null'));
     const camera = () => map.evaluate((element) => {
       const live = (element as any).__iinpublicMap;
       return live ? { lng: live.getCenter().lng, zoom: live.getZoom() } : null;
     });
-    await page!.evaluate(() => (window as any).__iinpublic_collection_edit('appData', { remove: ['mapView'] }));
+    await page!.evaluate(() => (window as any).__iinpublic_collection_edit('settings', { remove: ['iinpublic_map_view'] }));
+    // The start-up copy too (core-storage.ts), and no map left to take a new picture.
+    await page!.evaluate(() => localStorage.removeItem('iinpublic_map_view'));
     await page!.reload();
     await openList();
     await page!.locator('[data-testid="chatroom-map-view-btn"]').click();
@@ -154,6 +156,8 @@ test.describe('Nearby and Places list/map views', () => {
     await expect(cover).toHaveAttribute('data-view', 'saved');
     await expect.poll(camera, { timeout: 20_000 }).not.toBeNull();
     await expect(cover).toHaveCount(0, { timeout: 20_000 });
+    // The map behind it stands there too, not on the world, while my list is still loading.
+    expect((await camera())?.zoom).toBeCloseTo(6, 1);
   });
 
   test('leaving before the map has started drops it, and coming back starts it again', async () => {

@@ -150,6 +150,8 @@ type MapState = {
   userDotCache?: { key: string; at: number; dots: MapPresenceDot[]; density: MapDensityCell[]; squares?: MapSquareCount[] };
   /** The room has no place of its own and my position was not known yet when it was focused. */
   awaitingSelfCenter: boolean;
+  /** Until then a map that opened on my last view stays there while my list and position load. */
+  keepSavedViewUntil: number;
   /** Nearby was focused before my list had anyone: fit to the list once it does. */
   awaitingListFit?: boolean;
   /** Where I was when the view was last fitted or centred on me ([lng, lat]). */
@@ -225,10 +227,9 @@ function roomLocation(
   };
 }
 
-/** Focus zoom for a room pin by its tree level (Places sit at the finest level). */
-/** Without a location the map opens on my part of the world, by this device's clock, not on Africa. */
-const HOME_VIEW: [number, number] = [-new Date().getTimezoneOffset() / 4, 25];
+const KEEP_SAVED_VIEW_MS = 8_000;
 
+/** Focus zoom for a room pin by its tree level (Places sit at the finest level). */
 function zoomForRoom(room: FlatChatroomNode | undefined): number {
   if (!room) return 2;
   return [2, 2.5, 4, 6, 9][Math.min(room.level, 4)] || 9;
@@ -627,12 +628,21 @@ function focusCurrentRoom(state: MapState): void {
   if (nearby && fitToList(state)) return void (state.awaitingListFit = false);
   const self = focus ? undefined : selfCenter(state);
   state.roomZoom = focus ? zoomForRoom(currentRoom) : SELF_ZOOM;
-  // Nearby, no one else on my list: the world with my dot, until someone arrives (owner 2026-11-19).
-  if (nearby) state.options.container.dataset.mapWorldView = 'true';
   state.awaitingSelfCenter = !focus && !self && !nearby;
   state.framedSelf = focus ? undefined : self;
+  const keep = state.keepSavedViewUntil - performance.now();
+  if (keep > 0 && !focus && (nearby || !self)) {
+    setTimeout(() => {
+      if (state.movedByHand || !(state.awaitingListFit || state.awaitingSelfCenter) || stateByContainer.get(state.options.container) !== state) return;
+      state.focusedChatroom = '';
+      focusCurrentRoom(state);
+    }, keep + 50);
+    return;
+  }
+  // Nearby, no one else on my list: the world with my dot, until someone arrives (owner 2026-11-19).
+  if (nearby) state.options.container.dataset.mapWorldView = 'true';
   state.map.jumpTo({
-    center: focus ? [focus.longitude, focus.latitude] : self ?? HOME_VIEW,
+    center: focus ? [focus.longitude, focus.latitude] : self ?? WORLD_CENTER,
     zoom: nearby ? WORLD_ZOOM : focus || self ? state.roomZoom : zoomForRoom(currentRoom),
   });
 }
@@ -710,6 +720,7 @@ function createMap(maplibre: MapLibre, options: ChatroomMapOptions): MapState {
     userDotMarkers: [],
     userDotRequest: 0, dailyTrackLayer: new DailyTrackMapLayer(map, options.container),
     awaitingSelfCenter: false,
+    keepSavedViewUntil: saved ? performance.now() + KEEP_SAVED_VIEW_MS : 0,
   };
   stateByContainer.set(options.container, state);
   map.addControl(locateSelfControl(state), 'top-right');

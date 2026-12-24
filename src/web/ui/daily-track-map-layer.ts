@@ -16,6 +16,9 @@ export type MapDailyTrackSource = {
 
 const SOURCE_ID = 'iinpublic-daily-track';
 const LAYER_ID = 'iinpublic-daily-track-line';
+const STOPS_LAYER_ID = 'iinpublic-daily-track-stops';
+/** Everything the track draws: left out of the saved map picture (map-view-cover.ts). */
+export const DAILY_TRACK_LAYERS = [LAYER_ID, STOPS_LAYER_ID];
 const CACHE_MS = 30_000;
 // A long pause, a stop or a lost GPS signal is not evidence of a straight-line journey.
 const GAP_MS = 5 * 60_000;
@@ -77,7 +80,7 @@ export class DailyTrackMapLayer {
       layout: { 'line-cap': 'round', 'line-join': 'round' },
     });
     this.map.addLayer({
-      id: 'iinpublic-daily-track-stops', type: 'circle', source: SOURCE_ID,
+      id: STOPS_LAYER_ID, type: 'circle', source: SOURCE_ID,
       filter: ['==', ['geometry-type'], 'Point'],
       paint: {
         'circle-color': '#7c3aed',

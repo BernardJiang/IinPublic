@@ -37,7 +37,7 @@ export function renderAppShell(
                    (status-facts-line.ts), or what a narrowed page holds, as links (status-links.ts). -->
               <div class="header-status-lines">
                 <div class="header-status-line">
-                  <span class="header-status-text" id="status-bar-text" data-header-status-view="chatrooms">Connecting...</span>
+                  <span class="header-status-text" id="status-bar-text" data-header-status-view="chatrooms">${text('statusConnecting')}</span>
                   <span class="header-status-text" id="me-status-text" data-header-status-view="me" data-testid="me-status-title" role="button" tabindex="0" hidden>My answers</span>
                   <span class="header-status-text" id="settings-status-text" data-header-status-view="settings" hidden>Feature and filter controls</span>
                   <span id="broadcast-bulk-ack" data-testid="broadcast-bulk-ack" hidden></span>

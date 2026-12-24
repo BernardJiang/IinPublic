@@ -2,6 +2,36 @@
 
 Last updated 2026-12-24
 
+<a id="launch-2026-12-24"></a>
+## 2026-12-24 — The app opens on a picture, not on a blank window (1.0.421)
+
+Owner: the launch takes too long, and the preloaded picture that used to fill the wait no longer works. Filmed on four
+devices, before and after:
+
+| From the tap to the first screen | Before | Now |
+| --- | --- | --- |
+| P30, PH-1 | 1.5 s white, then an empty map for 2 to 3 s more | 1 s, with my last map view |
+| Honor FRD (Android 7) | 2.6 s white, then an empty map until 10 s | 1 s, with my last map view; the live map after 7 s |
+| M10 tablet | about 9 to 11 s white, then an empty map | logo at once, 5 to 7 s to the first screen |
+
+- **Why the picture was gone.** No picture was taken while the daily track was drawn, and the track has been on by default
+  since 1.0.401: nobody with location had a last view. Now the track is hidden for the one frame the picture is taken from
+  (it stays private). The picture also waited for the device's data to load, which is the wait it is meant to fill; it is now
+  a setting with a start-up copy. The view I end on within ten seconds of the last picture is kept too.
+- The real map starts where the picture stands, and stays there up to 8 s while my list and position load. Before, it went to
+  the world first.
+- Android shows the logo from the tap until the page has drawn its first screen (`launch_screen.xml`), light and dark.
+- The page no longer waits for its Node: until the Node answers, the page's own files come from the app package
+  (`PackagedPage.kt`), with the server's security headers (`page-headers.json`, compared with the server by a unit test).
+  Other requests wait for the Node.
+- On the Honor's old WebView the page's first question to the Node often sat 5 s on a dead connection. No answer within
+  0.7 s: it asks again beside the first, and the first reply counts.
+- The Node keeps its compiled code between starts. On a computer's browser the page shows the map picture while the app loads.
+- Tried and left out: starting the Node before the WebView. The tablet's first screen came 2 s later, and nothing sooner.
+- "Connecting…" follows the language.
+- Checked: 4,512 unit tests, 28 browser tests on the map, Nearby and start-up, the whole phone route (43 passed, 2 skipped),
+  Android unit tests, and films of cold starts on the four devices.
+
 <a id="taps-count-2026-12-24"></a>
 ## 2026-12-24 — A tap reaches what is under the finger (UI-3, part of UI-6, 1.0.420)
 
