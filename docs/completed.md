@@ -3,11 +3,15 @@
 Last updated 2026-12-23
 
 <a id="answer-and-create-2026-12-23"></a>
-## 2026-12-23 — Answering and creating a Talk (UI-16 and UI-17, 1.0.414)
+## 2026-12-23 — Answering and creating a Talk (UI-16 and UI-17, 1.0.414, 1.0.415)
 
 - UI-16, one button per answer (owner): the left half green 🤖 Auto, the right half yellow ✋ Manual; one tap answers. No
-  header row. The chosen half has a frame and a ✓, so it does not depend on color. The same button stands in the review
-  of answers and in My Answers on Me (`src/web/ui/auto-manual-button.ts`). Questions with several answers keep check boxes.
+  header row. The same button stands in the review of answers and in My Answers on Me (`src/web/ui/auto-manual-button.ts`). Questions with several answers keep check boxes.
+- 1.0.415 (owner, "option D" of five drawings): the answer itself stands in the button, one color across both halves; the
+  words are gone. Left: solid green end and line, pale green; right: striped yellow end, dashed line, pale yellow. No ✓
+  (it read as "matched"): the chosen half has a stronger color and a frame. The tapped half shows for 0.3 s before the
+  next question; closing the window meanwhile takes the tap back. A line under the halves explains them for the first
+  three answered Talks. Fixed there: after ← a tap on the same answer did nothing.
 - No "Ignore" button: the window's ✕ closes it and keeps half-given answers; passing is the ✕ on the Talk's row. That ✕
   does the same as "Ignore" did: remembered for the chatbot, and the sender hears nothing (stage2/84).
 - A tag in this window looks as on Talks: a tap likes it, its ✕ passes it. "Previous question" is an arrow (it pushed the

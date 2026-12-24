@@ -5061,9 +5061,11 @@ incoming is wide at the top and narrow at the bottom, mine is the opposite
 (`talkDirectionHtml`: real elements, so the border, the dashed line and old WebViews keep working). The "Outgoing"
 line stays. Me lists answers, so it has no sides.
 
-**One button to answer (owner, 2026-12-23).** Every answer carries one button of two halves: green 🤖 **Auto** (my
-chatbot gives this answer again next time) and yellow ✋ **Manual** (only this once). One tap answers. Icon, word, frame
-and ✓ carry the meaning besides the color. The same button stands in the review of answers and in My Answers
+**One button to answer (owner, 2026-12-23).** Every answer is one button of two halves with the answer written across
+it in one color: left green, solid line, 🤖 **Auto** (my chatbot gives this answer again next time); right yellow, dashed
+line and stripes, ✋ **Manual** (only this once). One tap answers. The chosen half has a stronger color and a frame, never
+a ✓ (it reads as "matched"). "Auto" and "Manual" are said to screen readers; a line under the halves explains them for the
+first three answered Talks. The same button stands in the review of answers, a small one without text in My Answers
 (`src/web/ui/auto-manual-button.ts`). There is no "Ignore" button: the window's ✕ only closes it and keeps half-given
 answers; passing the whole Talk is the ✕ on its row, and its author hears nothing. A tag in this window looks as on
 Talks: a tap likes it, its ✕ passes it.

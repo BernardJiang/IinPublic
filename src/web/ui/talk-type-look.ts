@@ -53,6 +53,16 @@ export function noteTalkWritten(type: string, title: string): void {
 export const writingLearned = (type: string): boolean =>
   (openedTalks()[`written-${type}`]?.length ?? 0) >= TYPE_WORD_UNTIL_OPENED;
 
+/** I answered this Talk: after three the answer window stops explaining the two halves (UI-16). */
+export function noteTalkAnswered(talkId: string): void {
+  const opened = openedTalks();
+  const ids = Array.isArray(opened.answered) ? opened.answered : [];
+  if (!talkId || ids.length >= TYPE_WORD_UNTIL_OPENED || ids.includes(talkId)) return;
+  settingsStorage.setItem(OPENED_KEY, JSON.stringify({ ...opened, answered: [...ids, talkId] }));
+}
+
+export const answeringLearned = (): boolean => (openedTalks().answered?.length ?? 0) >= TYPE_WORD_UNTIL_OPENED;
+
 export const talkTypeLearned = (type: string): boolean =>
   (openedTalks()[cardType(type)]?.length ?? 0) >= TYPE_WORD_UNTIL_OPENED;
 

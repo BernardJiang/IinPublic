@@ -179,8 +179,16 @@ test.describe('Conversation modes — manual answers are never auto-reused (spec
 
     // Bob explicitly contracts Apple without creating hashes for possible future subsets.
     await openResponseDialog(p, syntheticFruitTalk('default-apple', ['Apple', 'Banana', 'Pears']));
-    await expect(modal).toContainText('Auto');
-    await expect(modal).toContainText('Manual');
+    const apple = modal.locator('[data-testid="auto-manual"]').filter({ hasText: 'Apple' });
+    await expect(apple).toHaveCount(1);
+    await expect(apple.locator('.choice-radio').first()).toHaveAttribute('aria-label', 'Apple: Auto');
+    await expect(apple.locator('.choice-radio').last()).toHaveAttribute('aria-label', 'Apple: Manual');
+    // The answer lies across both halves; the halves do not overlap and are equally wide.
+    const [left, right, word] = await Promise.all([apple.locator('.is-auto').boundingBox(), apple.locator('.is-manual').boundingBox(), apple.locator('.auto-manual-text').boundingBox()]);
+    expect(Math.abs(left!.width - right!.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(left!.x + left!.width - right!.x)).toBeLessThanOrEqual(1);
+    expect(word!.x).toBeLessThan(right!.x);
+    expect(word!.x + word!.width).toBeGreaterThan(right!.x);
     await expect(modal).not.toContainText('Same context');
     await expect(modal).not.toContainText('Whenever offered');
     const gridMetrics = await modal.locator('.answer-radio-grid').evaluate((grid) => ({

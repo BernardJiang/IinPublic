@@ -4,9 +4,12 @@ import { checkIfMatch, getRouteRootChildQuestionIds } from '../../shared/talk-en
 import { pairTagRoles } from '../../shared/pair-tags';
 import { pairTagLabel } from './ui-formatters';
 import { autoManualButtonHtml } from './auto-manual-button';
-import { pairHalvesHtml } from './talk-type-look';
+import { answeringLearned, noteTalkAnswered, pairHalvesHtml } from './talk-type-look';
 import type { UiTranslationKey } from './ui-translations';
 import { settingsStorage } from '../services/core-storage';
+
+/** How long the tapped half shows its color before the next question comes. */
+export const CHOSEN_HALF_SHOWN_MS = 300;
 
 type AnswerSelectionMode = 'auto' | 'manual' | 'whenever' | 'permanent';
 
@@ -312,6 +315,7 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
     return autoManualButtonHtml({
       name,
       label: shownText,
+      text: shownText,
       inputClass,
       auto: { value: `${answer.id}_auto`, attributes: { ...shared, mode: autoMode } },
       manual: { value: `${answer.id}_manual`, attributes: { ...shared, mode: 'manual' } },
@@ -411,10 +415,7 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
         .map((q: any) => {
           const filled = reviewAnswers.find((a) => a.questionId === q.id);
           const answersHtml = (q.answers || [])
-            .map((a: any) => `<div class="answer-grid-row">
-                <span class="answer-grid-label">${options.escapeHtml(a.text)}</span>
-                ${answerButton(`review-${q.id}`, 'review-radio', a, a.text, filled?.answerId === a.id ? filled?.mode : undefined, 'auto', { 'question-id': q.id })}
-              </div>`)
+            .map((a: any) => answerButton(`review-${q.id}`, 'review-radio', a, a.text, filled?.answerId === a.id ? filled?.mode : undefined, 'auto', { 'question-id': q.id }))
             .join('');
           return `<div class="review-question-block" data-question-id="${options.escapeHtml(q.id)}">
             <div class="response-question-text">${options.escapeHtml(q.text)}</div>
@@ -808,20 +809,16 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
             ${currentQuestion.answers
               .map((answer: any) => {
                 const chosenMode = previousChoice?.answerId === answer.id ? (previousChoice?.mode ?? 'manual') : undefined;
-                return `
-              <div class="answer-grid-row">
-                <span class="answer-grid-label">${options.escapeHtml(choiceText(answer))}</span>
-                ${answerButton(choiceRadioName, 'choice-radio', answer, choiceText(answer), chosenMode, autoAnswerMode, {
+                return answerButton(choiceRadioName, 'choice-radio', answer, choiceText(answer), chosenMode, autoAnswerMode, {
                   'is-terminal': String(answer.isTerminal || false),
                   'is-ignore': String(answer.isIgnore || false),
                   'is-match': String(answer.isMatch || false),
                   'next-question-id': String(answer.nextQuestionId || ''),
-                })}
-              </div>
-            `;
+                });
               })
               .join('')}
           </div>
+          ${answeringLearned() ? '' : `<p class="auto-manual-hint" data-testid="auto-manual-hint"><span>${text('responseAutoHint', 'My chatbot repeats it')}</span><span>${text('responseManualHint', 'Only this time')}</span></p>`}
           `}
           ${talk.type === 'route' ? '<div class="route-branch-preview" data-testid="route-branch-preview"></div>' : ''}
         </div>
@@ -960,12 +957,21 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
     };
     modal.querySelector('#submit-checkbox-answers-btn')?.addEventListener('click', applyCheckboxSubmit);
 
-    modal.querySelectorAll('.choice-radio').forEach((radioEl) => {
-      radioEl.addEventListener('change', (event) => {
-        const radio = event.target as HTMLInputElement;
-        if (!radio.checked) return;
+    const choiceRadios = Array.from(modal.querySelectorAll<HTMLInputElement>('.choice-radio'));
+    // The tapped half is seen in its color for a moment. Closing the window meanwhile takes the tap back.
+    const answerWith = (radio: HTMLInputElement): void => {
+      choiceRadios.forEach((other) => { other.disabled = true; });
+      setTimeout(() => {
+        if (!radio.isConnected) return;
+        noteTalkAnswered(String(talk.id || ''));
+        applyChoice(radio);
+      }, CHOSEN_HALF_SHOWN_MS);
+    };
+    choiceRadios.forEach((radio) => {
+      // "click", not "change": after ← the earlier answer is marked, and a tap on it must go on too.
+      radio.addEventListener('click', () => {
         if (talk.type !== 'route') {
-          applyChoice(radio);
+          answerWith(radio);
           return;
         }
         const nextQuestion = talk.questions.find((question: any) => question.id === radio.dataset.nextQuestionId);
@@ -993,7 +999,7 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
           radio.checked = false;
           preview.innerHTML = '';
         });
-        preview.querySelector('[data-testid="route-branch-continue"]')?.addEventListener('click', () => applyChoice(radio));
+        preview.querySelector('[data-testid="route-branch-continue"]')?.addEventListener('click', () => answerWith(radio));
       });
     });
 

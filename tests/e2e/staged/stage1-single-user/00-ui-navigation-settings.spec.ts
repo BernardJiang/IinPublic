@@ -511,8 +511,9 @@ test.describe('UI navigation and settings shell', () => {
     // Answer modes were simplified to one Auto | Manual button per answer (UI-16).
     const modeGroup = p.locator('#talk-response-modal [role="radiogroup"]');
     await expect(modeGroup).toContainText('One');
-    await expect(modeGroup).toContainText('自动');
-    await expect(modeGroup).toContainText('手动');
+    // The words are for screen readers; the halves show 🤖 and ✋, explained at first.
+    await expect(modeGroup.locator('.choice-radio').first()).toHaveAttribute('aria-label', 'One: 自动');
+    await expect(p.locator('[data-testid="auto-manual-hint"]')).toContainText('只答这一次');
     await p.evaluate(() => document.getElementById('talk-response-modal')?.remove());
     await p.evaluate(() => (window as any).__iinpublic_collection_edit?.('myTalks', { clear: true }));
     await p.locator('.nav-btn[data-view="me"]').click();
@@ -642,7 +643,8 @@ test.describe('UI navigation and settings shell', () => {
     // Answer modes are Auto / Manual (03b1afe6); a Just once answer is Manual.
     await expect(p.locator('#preferences-modal .mode-radio[value="manual"]')).toBeChecked();
     await expect(p.locator('#preferences-modal .preference-item')).toHaveCount(1);
-    await expect(p.locator('#preferences-modal .auto-manual-word')).toHaveText(['自动', '手动']);
+    await expect(p.locator('#preferences-modal .auto-manual-icon')).toHaveText(['🤖', '✋']);
+    await expect(p.locator('#preferences-modal .mode-radio').first()).toHaveAttribute('aria-label', /自动$/);
     // Auto's scope defaults to "whenever offered"; pin the same-context scope so this keeps
     // covering the temporary (same context and choices) contract.
     await p.evaluate(() => localStorage.setItem('iinpublic_auto_answer_scope', 'same-context'));

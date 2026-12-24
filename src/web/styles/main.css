@@ -3090,6 +3090,7 @@ button.contacts-broadcast-icon-btn {
 
 /* Talk types: shape first, color second, the type in words (`talk-type-look.ts`). */
 :root {
+  --auto-line: #2f7d3a; --auto-soft: #e4f2e5; --auto-chosen: #a8dcae; --manual-line: #b88a00; --manual-soft: #fdf1c4; --manual-chosen: #f8d65c;
   --type-pair: #a3376b; --type-pair-soft: #fbeaf2; --type-pair-mid: #f3d0e0;
   --type-flow: #2d6da3; --type-flow-soft: #e8f1f9;
   --type-survey: #3f7d46; --type-survey-soft: #eaf4ea;
@@ -4312,28 +4313,37 @@ button.talk-icon-btn:hover {
 #talk-response-modal .response-header p { margin: 4px 0 0; color: var(--text-secondary); font-size: 0.9em; }
 .response-question-text { min-width: 0; margin-bottom: 12px; color: var(--text-primary); font-size: 1.1em; font-weight: 600; }
 .answer-radio-grid { width: 100%; min-width: 0; }
-.answer-grid-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
-.answer-grid-label { flex: 1 1 auto; min-width: 0; color: var(--text-primary); font-weight: 500; overflow-wrap: anywhere; }
 .review-question-block { margin-bottom: 18px; }
 .review-question-block > .response-question-text { margin-bottom: 6px; font-size: 1em; }
 .review-needs-input { margin: 0 0 6px; color: var(--text-secondary); font-size: 0.9em; font-style: italic; }
 .review-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 16px; }
 .chatbot-review-banner { margin-bottom: 14px; padding: 10px 14px; border: 1px solid var(--warning-border); border-radius: 6px; background: var(--warning-soft); }
 
-/* One button of two halves (UI-16): green Auto = my chatbot answers this next time, yellow Manual = only
-   now. The native radio buttons lie over the halves. The same colors in light and dark. */
-.auto-manual { display: inline-flex; flex: 0 0 auto; border-radius: var(--radius-full); overflow: hidden; }
+/* One button of two halves (UI-16): the answer in one color across both. Left green, solid line, 🤖 =
+   my chatbot answers this next time; right yellow, dashed line, ✋ = only now. The native radio
+   buttons lie over the halves. The chosen half: stronger color and a frame. */
+.auto-manual { position: relative; display: inline-flex; flex: 0 0 auto; }
+.auto-manual.has-text { display: flex; align-items: center; min-height: 50px; margin: 8px 0; }
 .auto-manual-half { position: relative; display: block; cursor: pointer; }
-.auto-manual-half > input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
-.auto-manual-face { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 76px; min-height: 44px; padding: 0 8px; border: 3px solid transparent; box-sizing: border-box; font-size: 0.86rem; font-weight: 700; white-space: nowrap; }
-.auto-manual-half.is-auto > .auto-manual-face { padding-left: 11px; border-right-width: 0; border-radius: var(--radius-full) 0 0 var(--radius-full); background: #2f7d3a; color: #fff; }
-.auto-manual-half.is-manual > .auto-manual-face { padding-right: 11px; border-left-width: 0; border-radius: 0 var(--radius-full) var(--radius-full) 0; background: #f5c430; color: #2b2200; }
-.auto-manual-half > input:checked + .auto-manual-face { border: 3px solid var(--text-primary); }
-.auto-manual-half.is-auto .auto-manual-icon { filter: grayscale(1) brightness(1.7); }
-.auto-manual-half.is-manual .auto-manual-icon { filter: grayscale(1) brightness(0.3); }
-.auto-manual-half > input:checked + .auto-manual-face .auto-manual-icon { font-size: 0; filter: none; }
-.auto-manual-half > input:checked + .auto-manual-face .auto-manual-icon::before { content: '✓'; font-size: 1.05rem; }
-.auto-manual-half > input:focus-visible + .auto-manual-face { text-decoration: underline; text-underline-offset: 3px; }
+.has-text > .auto-manual-half { position: absolute; top: 0; bottom: 0; width: 50%; }
+.has-text > .is-auto { left: 0; }
+.has-text > .is-manual { right: 0; }
+.auto-manual-half > input { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
+.auto-manual-face { display: flex; align-items: center; min-width: 54px; min-height: 44px; height: 100%; box-sizing: border-box; border: 2.5px solid var(--auto-line); }
+.is-auto > .auto-manual-face { padding-left: 6px; border-right: 0; border-radius: 26px 0 0 26px; background: linear-gradient(90deg, var(--auto-line) 38px, transparent 38px) var(--auto-soft); }
+.is-manual > .auto-manual-face { justify-content: flex-end; padding-right: 6px; border: 2.5px dashed var(--manual-line); border-left: 0; border-radius: 0 26px 26px 0; background: repeating-linear-gradient(135deg, #f5c430 0 6px, #e0a912 6px 9px) right / 38px 100% no-repeat var(--manual-soft); }
+.auto-manual-half.is-auto > input:checked + .auto-manual-face { border: 3px solid var(--text-primary); border-right: 0; background-color: var(--auto-chosen); }
+.auto-manual-half.is-manual > input:checked + .auto-manual-face { border: 3px solid var(--text-primary); border-left: 0; background-color: var(--manual-chosen); }
+/* The small one beside an answer: the chosen half in full color, the other pale. */
+.auto-manual:not(.has-text) .auto-manual-face { justify-content: center; min-width: 50px; padding: 0; }
+.auto-manual:not(.has-text) input:not(:checked) + .auto-manual-face { background-image: none; }
+.auto-manual:not(.has-text) input:checked + .auto-manual-face { background-size: 100% 100%; }
+.auto-manual:not(.has-text) .is-auto > input:checked + .auto-manual-face { background-image: none; background-color: var(--auto-line); }
+.auto-manual-icon { display: flex; align-items: center; justify-content: center; width: 27px; height: 27px; border-radius: 50%; background: #fff; font-size: 16px; line-height: 1; }
+.auto-manual-text { position: relative; z-index: 1; flex: 1 1 auto; min-width: 0; padding: 8px 48px; color: var(--text-primary); font-weight: 600; text-align: center; overflow-wrap: anywhere; pointer-events: none; }
+.auto-manual-half > input:focus-visible + .auto-manual-face { outline: 3px solid var(--accent); outline-offset: 2px; }
+.auto-manual-hint { display: flex; justify-content: space-between; gap: 12px; margin: 10px 6px 0; color: var(--text-secondary); font-size: 0.86em; }
+.auto-manual-hint > span:last-child { text-align: right; }
 
 /* A tag in this window: the pill of the Talks tab, a tap likes it, its ✕ passes it. */
 .response-tag-help { margin: 0 0 12px; color: var(--text-secondary); font-size: 0.92em; }
@@ -4353,10 +4363,6 @@ button.talk-icon-btn:hover {
 .preference-foot > .btn { flex: 0 0 auto; white-space: nowrap; }
 .preference-note { margin: 6px 0; color: var(--text-secondary); font-size: 0.85em; }
 .preference-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; color: var(--text-secondary); font-size: 0.85em; }
-@media (max-width: 380px) {
-  .auto-manual-face { min-width: 66px; padding: 0 5px; font-size: 0.8rem; }
-}
-
 .btn-back-question {
   flex-shrink: 0;
   padding: 8px 12px;
@@ -6155,7 +6161,7 @@ body.iinpublic-debug .conversation-health-status {
     --on-accent: #1e1a14;
     --chatbot-accent: #a58cf0;
     --chatbot-soft: #241d36;
-    --type-pair: #e88bb5; --type-pair-soft: #3a1b2a; --type-pair-mid: #5a2740; --type-flow: #4d8dc4; --type-flow-soft: #17293a;
+    --auto-line: #4fae5e; --auto-soft: #1d3422; --auto-chosen: #2c6b38; --manual-line: #e0b32a; --manual-soft: #3b3113; --manual-chosen: #77600f; --type-pair: #e88bb5; --type-pair-soft: #3a1b2a; --type-pair-mid: #5a2740; --type-flow: #4d8dc4; --type-flow-soft: #17293a;
     --type-survey: #5a9a61; --type-survey-soft: #1a2b1c; --type-route: #8d6fce; --type-route-soft: #271f3d;
   }
 }
@@ -6163,7 +6169,7 @@ body.iinpublic-debug .conversation-health-status {
   --on-accent: #1e1a14;
   --chatbot-accent: #a58cf0;
   --chatbot-soft: #241d36;
-  --type-pair: #e88bb5; --type-pair-soft: #3a1b2a; --type-pair-mid: #5a2740; --type-flow: #4d8dc4; --type-flow-soft: #17293a;
+  --auto-line: #4fae5e; --auto-soft: #1d3422; --auto-chosen: #2c6b38; --manual-line: #e0b32a; --manual-soft: #3b3113; --manual-chosen: #77600f; --type-pair: #e88bb5; --type-pair-soft: #3a1b2a; --type-pair-mid: #5a2740; --type-flow: #4d8dc4; --type-flow-soft: #17293a;
   --type-survey: #5a9a61; --type-survey-soft: #1a2b1c; --type-route: #8d6fce; --type-route-soft: #271f3d;
 }
 .talk-badge-chatbot,

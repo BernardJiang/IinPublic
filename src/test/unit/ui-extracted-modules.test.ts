@@ -108,7 +108,8 @@ describe('extracted UI helpers', () => {
     half('auto').checked = true;
     half('auto').dispatchEvent(new Event('change', { bubbles: true }));
     expect(updateMode).toHaveBeenCalledWith('pref1', 'auto');
-    expect(document.querySelector('.auto-manual')?.textContent).toContain('Auto');
+    expect(document.querySelector('.auto-manual')?.textContent).toBe('🤖✋');
+    expect(half('auto').getAttribute('aria-label')).toMatch(/: Auto$/);
   });
 
   it('renders Me dialogs through the Chinese catalog', () => {
@@ -161,7 +162,8 @@ describe('extracted UI helpers', () => {
     const modalText = document.getElementById('preferences-modal')?.textContent || '';
     expect(modalText).toContain('我的回答');
     expect(modalText).toContain('最近回答：本地日期');
-    expect(modalText).toContain('手动');
+    expect(modalText).toContain('🤖 下次由聊天机器人这样回答');
+    expect(document.querySelector('.mode-radio[value="manual"]')?.getAttribute('aria-label')).toBe('Coffee?: 手动');
   });
 
   it('renders peer detail and its send picker through the Chinese catalog', async () => {
