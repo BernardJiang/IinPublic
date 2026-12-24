@@ -2,6 +2,13 @@
 
 Last updated 2026-12-24
 
+<a id="match-alert-2026-12-24"></a>
+## 2026-12-24 — A shorter match alert (1.0.424)
+
+- The Android alert says "New match" (or "3 new matches") as its title and nothing else. Before, the title repeated
+  "IinPublic" above "You have a new match — open IinPublic" (owner). A tap still opens the conversation.
+- Checked: Android unit tests; native-app/55 on the Honor and the PH-1.
+
 <a id="groups-on-phones-2026-12-24"></a>
 ## 2026-12-24 — Groups with a real finger (1.0.423)
 

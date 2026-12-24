@@ -43,11 +43,12 @@ async function tapMatchAlert(serial: string): Promise<void> {
   let bounds: RegExpMatchArray | null = null;
   await expect.poll(async () => {
     const xml = await adb(serial, 'exec-out', 'uiautomator', 'dump', '/dev/tty').catch(() => '');
-    bounds = xml.match(/text="(?:You have a new match|有 1 个新匹配)[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+    bounds = xml.match(/text="(?:New match|1 个新匹配)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
     return !!bounds;
   }, { timeout: 45_000, message: `${serial} shows no match alert to tap` }).toBe(true);
-  const [x1, y1, x2, y2] = bounds!.slice(1).map(Number) as [number, number, number, number];
-  await adb(serial, 'shell', 'input', 'tap', String(Math.round((x1 + x2) / 2)), String(Math.round((y1 + y2) / 2)));
+  // On its first letters: Huawei's round "clear all" button floats over the middle of the list.
+  const [x1, y1, , y2] = bounds!.slice(1).map(Number) as [number, number, number, number];
+  await adb(serial, 'shell', 'input', 'tap', String(x1 + 30), String(Math.round((y1 + y2) / 2)));
 }
 
 test.describe('Two real phones: the match alert', () => {

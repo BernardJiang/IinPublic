@@ -59,8 +59,8 @@ class MailboxWatcherTest {
 
     @Test
     fun manyMatchesAreOneAlert() {
-        assertEquals("You have a new match — open IinPublic", MailboxWatcher.matchText(1, false))
-        assertEquals("You have 240 new matches — open IinPublic", MailboxWatcher.matchText(240, false))
-        assertEquals("有 3 个新匹配 — 打开 IinPublic 查看", MailboxWatcher.matchText(3, true))
+        assertEquals("New match", MailboxWatcher.matchText(1, false))
+        assertEquals("240 new matches", MailboxWatcher.matchText(240, false))
+        assertEquals("3 个新匹配", MailboxWatcher.matchText(3, true))
     }
 }

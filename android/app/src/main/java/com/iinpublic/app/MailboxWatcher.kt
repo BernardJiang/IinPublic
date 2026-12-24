@@ -84,11 +84,11 @@ internal class MailboxWatcher(
             null
         }
 
-        /** The match alert's words: one alert however many people matched (pure, unit-tested). */
+        /** The match alert's title, its only words: one alert however many people matched (pure, unit-tested). */
         internal fun matchText(matches: Int, zh: Boolean): String =
-            if (zh) "有 $matches 个新匹配 — 打开 IinPublic 查看"
-            else if (matches == 1) "You have a new match — open IinPublic"
-            else "You have $matches new matches — open IinPublic"
+            if (zh) "$matches 个新匹配"
+            else if (matches == 1) "New match"
+            else "$matches new matches"
 
         /**
          * A question the node kept for the user arrived since the last notification (pure, unit-tested).
@@ -155,8 +155,8 @@ internal class MailboxWatcher(
             val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 Notification.Builder(context, CHANNEL_ID) else Notification.Builder(context)
             val notification = builder
-                .setContentTitle("IinPublic")
-                .setContentText(text.take(200))
+                .setContentTitle(if (id == MATCH_NOTIF_ID) text else "IinPublic")
+                .setContentText(if (id == MATCH_NOTIF_ID) null else text.take(200))
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentIntent(open)
                 .setAutoCancel(true)
