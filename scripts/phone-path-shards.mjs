@@ -45,6 +45,7 @@ const SECONDS = {
   '31-withdrawn-file': 60,
   '32-interrupted-file': 60,
   '33-talks-survive-a-kill': 38,
+  '34-talk-sent-before-the-link': 40,
 };
 
 export function phonePathShards(files, n) {

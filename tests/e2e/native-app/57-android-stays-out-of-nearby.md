@@ -1,4 +1,5 @@
 # 57 — A test phone that stays out of Nearby
+covers: SPEC-6.3, SPEC-9.2
 
 Two phones at the same spot, on a hub of their own. One is started with `--ez stay_out_of_nearby true`.
 

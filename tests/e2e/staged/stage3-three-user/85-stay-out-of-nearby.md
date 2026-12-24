@@ -1,4 +1,5 @@
 # 85 — Staying out of Nearby
+covers: SPEC-6.3, SPEC-9.2
 
 Jerry opens the page with `?nearby=off`, before Tom and Eve open it as usual at the same spot.
 

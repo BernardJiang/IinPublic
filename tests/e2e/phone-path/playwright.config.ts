@@ -50,7 +50,9 @@ export default defineConfig({
   use: {
     actionTimeout: 15_000,
     navigationTimeout: 45_000,
-    trace: 'retain-on-failure',
+    // Off as in the other suites: with Node 26 Playwright 1.57 stops half-way through the trace file, so a
+    // failed test hung the shard without a word and left an unreadable trace.zip (2026-12-24).
+    trace: 'off',
     screenshot: 'only-on-failure',
     headless: process.env.PW_HEADED !== '1',
     launchOptions: { args: ['--disable-features=WebRtcHideLocalIpsWithMdns'], slowMo: Number(process.env.PW_SLOW_MO || 0) },

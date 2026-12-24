@@ -40,6 +40,8 @@ export const PHONE_PATH_SPEC_PORTS = {
   mailboxReceivePhone: 18183 + OFFSET,
   /** phone-path/32: a receiver whose node is killed while a file is arriving. */
   fileReceiverPhone: 18182 + OFFSET,
+  /** phone-path/34: a phone whose link signals are held back on their way to the hub. */
+  lateLinkPhone: 18181 + OFFSET,
 } as const;
 
 export type PhonePathOrigin = keyof typeof PHONE_PATH_PORTS;
