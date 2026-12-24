@@ -91,6 +91,6 @@ test.describe('AppBar overflow responsive', () => {
     await expect(p.locator('#app-bar-actions #create-talk-btn')).toBeVisible();
     await expect(p.locator('#app-bar-overflow-menu')).toBeVisible();
     const panelOrder = await p.locator('#app-bar-overflow-panel .app-bar-action-btn').evaluateAll((els) => els.map((el) => el.id));
-    expect(panelOrder).toEqual(['talks-tap-pass-btn', 'talks-tap-like-btn', 'talks-tap-pin-btn', 'talks-statistics-btn', 'icon-legend-btn']);
+    expect(panelOrder).toEqual(['talks-tap-pass-btn', 'talks-tap-like-btn', 'talks-tap-pin-btn', 'talks-tap-group-btn', 'talks-statistics-btn', 'icon-legend-btn']);
   });
 });

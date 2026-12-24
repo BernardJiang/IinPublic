@@ -133,7 +133,7 @@ test.describe('TechSupport ignores broadcast talks entirely (docs/TODO.md K5, in
     expect(await incomingClustersIncludeTitleForUser(techSupportPage, TECHSUPPORT_ROOT_USER_ID, flowTitle)).toBe(false);
 
     // Headcount is unaffected by the broadcasts and the root remains Contacts-only.
-    await expect(headcountOnAlice).toContainText('1', { timeout: 10_000 });
+    await expect(headcountOnAlice).toHaveAttribute('data-status-bar-base', /^0 nearby · 1 online$/, { timeout: 10_000 });
     await expect.poll(() => techSupportPage.evaluate(() =>
       (window as any).__iinpublic_app?.getApp?.()?.currentChatroomId || '')).toBe(CONTACTS_ONLY_SCOPE_ID);
 
