@@ -107,7 +107,6 @@ import {
   adoptLikedStarterTag,
   findStarterTalk,
   starterSeedsFor,
-  starterTalkDrafts,
   placeInStarterSlot,
 } from './starter-talk-seeds';
 import { isStarterTagTalk } from '../../shared/starter-tags';
@@ -2490,7 +2489,7 @@ export class UIManager extends EventEmitter {
       myTalks: readMyTalks() as MyTalkMap, conversations: this.getMyConversations(), knownPeople: this.currentUser?.knownPeople || [], incoming: this.incomingTalkClusters,
       storedDataLoaded: myTalksView.hasSnapshot() && myConversationsView.hasSnapshot() && !!this.currentUser,
     });
-    if (seeds.seedStarterTalks) this.emit('seedStarterTalks', { userId: this.currentUserId, drafts: starterTalkDrafts(this.getUiLanguage()) });
+    if (seeds.seedStarterTalks) this.emit('seedStarterTalks', { userId: this.currentUserId, ...seeds.seedStarterTalks });
     return seeds;
   }
 

@@ -76,7 +76,7 @@ describe('starter interest tags', () => {
     };
     const seeds = starterSeedsFor('u2', 'en', settled);
     expect(seeds.clusters).toHaveLength(EN.length);
-    expect(seeds.seedStarterTalks).toBe(false); // the starter Talks stay for a new identity only
+    expect(seeds.seedStarterTalks).toBeNull(); // the starter Talks stay for a new identity only
     localStorage.setItem(STARTER_CONTACTS_DISABLED_KEY, 'true');
     expect(starterSeedsFor('u3', 'en', fresh).clusters).toHaveLength(0);
   });

@@ -60,17 +60,31 @@ describe('starter Talks', () => {
   });
 
   it('are made once per new identity, never for an established one, never in the E2E harness', () => {
-    expect(claimStarterTalkSeeding('old', false)).toBe(false);
-    expect(claimStarterTalkSeeding('new', true)).toBe(true);
-    expect(claimStarterTalkSeeding('new', true)).toBe(false); // a deleted starter Talk never comes back
+    expect(claimStarterTalkSeeding('old', false)).toBeNull();
+    expect(claimStarterTalkSeeding('new', true)).toBe(0);
+    expect(claimStarterTalkSeeding('new', true)).toBeNull(); // a second redraw does not start again
+    recordSeededStarterTalks('new', ['a', 'b']);
+    expect(claimStarterTalkSeeding('new', true, localStorage, new Set())).toBeNull(); // a deleted starter Talk never comes back
     localStorage.setItem(STARTER_CONTACTS_DISABLED_KEY, 'true');
-    expect(claimStarterTalkSeeding('other', true)).toBe(false);
+    expect(claimStarterTalkSeeding('other', true)).toBeNull();
+  });
+
+  // The M10's page went away after 5 of the 10 were made; the rest never came (native-app/48, 2026-12-24).
+  it('go on at the next start when the app was closed while they were being made', () => {
+    const nextStart = () => new Set<string>();
+    expect(claimStarterTalkSeeding('cut', true, localStorage, nextStart())).toBe(0);
+    recordSeededStarterTalks('cut', ['s1', 's2'], { unfinished: true });
+    // Also when the identity looks established by now: they were promised already.
+    expect(claimStarterTalkSeeding('cut', false, localStorage, nextStart())).toBe(2);
+    recordSeededStarterTalks('cut', ['s1', 's2', 's3']);
+    expect(claimStarterTalkSeeding('cut', true, localStorage, nextStart())).toBeNull();
+    expect(seededStarterTalkIds('cut')).toEqual(['s1', 's2', 's3']);
   });
 
   it('wait until the stored Talks and conversations are read', () => {
-    expect(starterSeedsFor('u1', 'en', { ...empty, storedDataLoaded: false }).seedStarterTalks).toBe(false);
-    expect(starterSeedsFor('u1', 'en', { ...empty, storedDataLoaded: true }).seedStarterTalks).toBe(true);
-    expect(starterSeedsFor('u1', 'en', { ...empty, storedDataLoaded: true }).seedStarterTalks).toBe(false);
+    expect(starterSeedsFor('u1', 'en', { ...empty, storedDataLoaded: false }).seedStarterTalks).toBeNull();
+    expect(starterSeedsFor('u1', 'en', { ...empty, storedDataLoaded: true }).seedStarterTalks).toEqual({ made: [], drafts: starterTalkDrafts('en') });
+    expect(starterSeedsFor('u1', 'en', { ...empty, storedDataLoaded: true }).seedStarterTalks).toBeNull();
   });
 
   it('do not make the identity look established; a Talk of its own does', () => {

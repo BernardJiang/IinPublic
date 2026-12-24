@@ -31,12 +31,14 @@ export function starterTalkDrafts(locale: UiLanguage): any[] {
   return starterTalkCatalog(lang(locale));
 }
 
-type StarterTalksState = { seeded: true; talkIds: string[] };
+/** `unfinished`: the first `talkIds.length` drafts are made, the rest are still to come. */
+type StarterTalksState = { seeded: true; talkIds: string[]; unfinished?: boolean };
 
 function readTalksState(userId: string, storage: Storage): StarterTalksState | null {
   try {
     const parsed = JSON.parse(storage.getItem(talksStateKey(userId)) || 'null');
-    return parsed?.seeded === true ? { seeded: true, talkIds: Array.isArray(parsed.talkIds) ? parsed.talkIds.map(String) : [] } : null;
+    if (parsed?.seeded !== true) return null;
+    return { seeded: true, talkIds: Array.isArray(parsed.talkIds) ? parsed.talkIds.map(String) : [], ...(parsed.unfinished === true ? { unfinished: true } : {}) };
   } catch {
     return null;
   }
@@ -47,27 +49,35 @@ export function seededStarterTalkIds(userId: string, storage: Storage = settings
   return userId ? readTalksState(userId, storage)?.talkIds ?? [] : [];
 }
 
+/** Identities whose starter Talks this page is making (or tried to): a redraw does not start again. */
+const makingHere = new Set<string>();
+
 /**
- * Claims the one-time seeding for a new identity: true at most once per identity (remembered
- * before the Talks are made, so a second render cannot seed twice, and a deleted starter Talk
- * never comes back).
+ * Claims the one-time seeding for a new identity: the number of the first draft to make, or null.
+ * It is remembered before the Talks are made, so a second render cannot seed twice and a deleted
+ * starter Talk never comes back. A page that went away half-way (the app closed in its first
+ * seconds) leaves the rest for the next start: before, they were never made (native-app/48, M10,
+ * 2026-12-24).
  */
-export function claimStarterTalkSeeding(userId: string, eligible: boolean, storage: Storage = settingsStorageAsStorage): boolean {
-  if (!userId || !eligible) return false;
+export function claimStarterTalkSeeding(userId: string, eligible: boolean, storage: Storage = settingsStorageAsStorage, making: Set<string> = makingHere): number | null {
+  if (!userId || making.has(userId)) return null;
   try {
-    if (storage.getItem(STARTER_CONTACTS_DISABLED_KEY) === 'true') return false;
-    if (readTalksState(userId, storage)) return false;
-    storage.setItem(talksStateKey(userId), JSON.stringify({ seeded: true, talkIds: [] }));
-    return true;
+    if (storage.getItem(STARTER_CONTACTS_DISABLED_KEY) === 'true') return null;
+    const state = readTalksState(userId, storage);
+    if (state ? !state.unfinished : !eligible) return null;
+    if (!state) recordSeededStarterTalks(userId, [], { unfinished: true }, storage);
+    making.add(userId);
+    return state?.talkIds.length ?? 0;
   } catch {
-    return false;
+    return null;
   }
 }
 
 /** Notes the ids the seeded starter Talks got, so they do not make the identity look established. */
-export function recordSeededStarterTalks(userId: string, talkIds: string[], storage: Storage = settingsStorageAsStorage): void {
+export function recordSeededStarterTalks(userId: string, talkIds: string[], options: { unfinished?: boolean } = {}, storage: Storage = settingsStorageAsStorage): void {
   if (!userId) return;
-  storage.setItem(talksStateKey(userId), JSON.stringify({ seeded: true, talkIds }));
+  const state: StarterTalksState = { seeded: true, talkIds, ...(options.unfinished ? { unfinished: true } : {}) };
+  storage.setItem(talksStateKey(userId), JSON.stringify(state));
 }
 
 /**
@@ -133,14 +143,14 @@ export function starterInterestClusters(
 
 /**
  * The local starter seeds for one identity: the starter interest tags for the incoming list, and
- * whether its starter Talks are still to be made: once, and only for a new identity with no real
- * Talks, contacts or conversations.
+ * which of its starter Talks are still to be made (and the ids of those that are): once, and only for a new
+ * identity with no real Talks, contacts or conversations.
  */
 export function starterSeedsFor(
   userId: string,
   locale: UiLanguage,
   state: { myTalks: MyTalkMap; conversations: Record<string, any>; knownPeople: KnownPerson[]; incoming?: any[]; storedDataLoaded?: boolean },
-): { clusters: any[]; slots: Map<string, any>; seedStarterTalks: boolean } {
+): { clusters: any[]; slots: Map<string, any>; seedStarterTalks: { made: string[]; drafts: any[] } | null } {
   const eligible = isStarterContactEligible(state.myTalks, state.conversations, state.knownPeople, seededStarterTalkIds(userId));
   // Once a real person has sent the same tag, theirs is the row: answering it must reach them.
   const sentByPeople = new Set((state.incoming || []).map((cluster) => String(cluster?.identityKey || '')));
@@ -156,7 +166,8 @@ export function starterSeedsFor(
   const slots = new Map(allInterests.filter((cluster) => sentByPeople.has(cluster.identityKey)).map((cluster) => [cluster.identityKey, cluster]));
   // Only once the stored Talks and conversations are read: before that an established identity
   // looks new and would be given starter Talks.
-  const seedStarterTalks = state.storedDataLoaded !== false && claimStarterTalkSeeding(userId, eligible);
+  const from = state.storedDataLoaded === false ? null : claimStarterTalkSeeding(userId, eligible);
+  const seedStarterTalks = from === null ? null : { made: seededStarterTalkIds(userId), drafts: starterTalkDrafts(locale).slice(from) };
   return { clusters: interests, slots, seedStarterTalks };
 }
 

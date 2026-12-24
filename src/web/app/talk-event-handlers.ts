@@ -117,15 +117,17 @@ export function registerTalkEventHandlers(deps: TalkEventHandlerDeps): void {
   // same Talk service as a Talk written in the editor, and saved with Broadcast Off. Nothing is
   // sent; the user turns them on, edits or deletes them like any Talk. They carry no position: at
   // first launch the device is most likely at home (owner 2026-12-15: public places only).
-  ui.on('seedStarterTalks', async (data: { userId: string; drafts: Array<Partial<Talk>> }) => {
+  // `made`: the ones an earlier page finished before it went away; each new one is noted at once.
+  ui.on('seedStarterTalks', async (data: { userId: string; made?: string[]; drafts: Array<Partial<Talk>> }) => {
     try {
       const user = deps.currentUser() ?? await deps.waitForCurrentUser?.();
       if (!user || user.id !== data.userId) return;
-      const ids: string[] = [];
+      const ids: string[] = [...(data.made ?? [])];
       for (const draft of data.drafts) {
         const created = await talks.createTalk({ ...draft, authorId: user.id });
         ui.saveCreatedTalk(created, { selfAnswers: [], isPublic: false });
         ids.push(created.id);
+        recordSeededStarterTalks(user.id, ids, { unfinished: true });
       }
       recordSeededStarterTalks(user.id, ids);
     } catch (error) {

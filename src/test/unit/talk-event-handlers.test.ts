@@ -120,6 +120,14 @@ describe('seedStarterTalks (spec §12.4)', () => {
     expect(broadcastCreated).not.toHaveBeenCalled();
     expect(ui.showNotification).not.toHaveBeenCalled();
     expect(seededStarterTalkIds('u1')).toEqual(drafts.map((_, i) => `starter-${i + 1}`));
+
+    // Each one is noted as soon as it is made, so an app closed half-way goes on from there.
+    talks.createTalk.mockImplementation(async (t: any) => { if (++n > drafts.length + 3) throw new Error('the page went away'); return { ...t, id: `starter-${n}` }; });
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    await handlers.seedStarterTalks!({ userId: 'u1', made: ['before'], drafts });
+    error.mockRestore();
+    expect(seededStarterTalkIds('u1')).toEqual(['before', ...[1, 2, 3].map((i) => `starter-${drafts.length + i}`)]);
+    expect(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((key) => key.endsWith(':u1'))!)!).unfinished).toBe(true);
   });
 
   it('makes nothing for another identity than the one asked for', async () => {
