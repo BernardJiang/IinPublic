@@ -50,7 +50,8 @@ type SignalPayload =
   | { type: 'answer'; sdp: RTCSessionDescriptionInit; offerId?: string }
   | { type: 'ice'; candidate: RTCIceCandidateInit | null; offerId?: string }
   /** The answering side rebuilt its connection and asks the offering side for a fresh offer. */
-  | { type: 'restart'; requestId: string; at: number };
+  /** `seen`: the last offer the asking side took (null: none yet; absent: an older app). */
+  | { type: 'restart'; requestId: string; at: number; seen?: string | null };
 
 /** A restart request older than this is a replay from the signaling queue, not a live request. */
 const RESTART_REQUEST_MAX_AGE_MS = 20_000;
@@ -258,6 +259,8 @@ export const P2P_CONNECTED_SIGNAL_POLL_MS = 15_000;
 export const P2P_STANDBY_POLL_MS = 3_000;
 export const P2P_STANDBY_SLOW_POLL_MS = 12_000;
 export const P2P_STANDBY_FAST_FOR_MS = 120_000;
+/** An offer this young is still on its way to a side that asks for one (`restartIsSettled`). */
+export const P2P_FRESH_OFFER_MS = 4_000;
 /** An offer older than this is from an attempt that has already given up. */
 export const P2P_STANDBY_OFFER_MAX_AGE_MS = 30_000;
 /**
@@ -614,6 +617,12 @@ export class P2PConversationSession {
   // A subscription can see queued offers from before this transport was rebuilt.
   private readonly handledRemoteOffers = new BoundedNonceCache(REMOTE_OFFER_HISTORY_LIMIT, SIGNED_FRAME_NONCE_LIFETIME_MS);
   private latestRemoteOfferAt = 0;
+  /** The offer I last took from the other side, named in my requests for a fresh one. */
+  private latestRemoteOfferId: string | null = null;
+  /** When (their clock) the other side answered my current offer, and when I posted it. */
+  private remoteAnswerAt = 0;
+  private offerPostedAt = 0;
+  private connectedSince = 0;
   private applyingRemoteOffer = 0;
   private applyingRemoteAnswer = false;
   /**
@@ -723,7 +732,8 @@ export class P2PConversationSession {
    * match without reporting 'idle' — the Wi-Fi Direct link treats an idle active link as lost and
    * would reconnect on its own, undoing the switch.
    */
-  private async rebuildForRemote(): Promise<void> {
+  private async rebuildForRemote(why: string): Promise<void> {
+    if (this._state === 'connected') console.info(`[p2p] ${this.config.conversationId.slice(-8)} rebuilt ${Date.now() - this.connectedSince} ms after it connected: the other side ${why}`);
     this.closeTransport();
     this.connectPromise = null;
     this._state = 'idle';
@@ -733,6 +743,20 @@ export class P2PConversationSession {
     for (let i = 0; i < 100 && !this.pc && (this._state as P2PConnectionState) === 'connecting'; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
+  }
+
+  /**
+   * The answering side asks for a fresh offer at the start of each attempt, and over a slow hub that
+   * request comes seconds late. Obeyed then, it tore down the link its own answer had just made; the
+   * answering side saw the link go, dialled and asked again, and the two phones rebuilt a working
+   * link over and over (a first Talk took 17-52 s on mobile data, native-app/29, 2026-12-24). It is
+   * settled when they answered my offer after asking (both times are their clock's), or when my
+   * offer has just gone out and they have not seen it yet: that one is their fresh offer.
+   */
+  private restartIsSettled(request: { at: number; seen?: string | null }): boolean {
+    if (request.at <= this.remoteAnswerAt) return true;
+    return request.seen !== undefined && this.currentOfferId !== null && request.seen !== this.currentOfferId
+      && !this.remoteDescriptionSet && Date.now() - this.offerPostedAt < P2P_FRESH_OFFER_MS;
   }
 
   /** P2P-Q: Returns a snapshot of the handshake negotiation diagnostics. */
@@ -931,7 +955,7 @@ export class P2PConversationSession {
     const changed = this._state !== state;
     this._state = state;
     if (state === 'failed') this.lastFailedAt = Date.now();
-    else if (state === 'connected') { this.lastFailedAt = null; this.attemptFromStandby = false; this.standbyFailures = 0; this.standbyQuietUntil = 0; }
+    else if (state === 'connected') { if (changed) this.connectedSince = Date.now(); this.lastFailedAt = null; this.attemptFromStandby = false; this.standbyFailures = 0; this.standbyQuietUntil = 0; }
     if (state === 'failed' && this.config.standbyAfterFailure) queueMicrotask(() => this.enterStandby());
     if (!changed) return;
     for (const listener of [...this.stateListeners]) {
@@ -1121,7 +1145,7 @@ export class P2PConversationSession {
     // and the initiator may still consider its old connection live. A coordinated switch or
     // rebuild for an offer already received explicitly suppresses this request.
     if (requestOffer) {
-      const request: SignalPayload = { type: 'restart', requestId: `restart_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`, at: Date.now() };
+      const request: SignalPayload = { type: 'restart', requestId: `restart_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`, at: Date.now(), seen: this.latestRemoteOfferId };
       void this.postSignal('connection-state', request).catch(() => undefined);
     }
     return attempt;
@@ -1152,6 +1176,8 @@ export class P2PConversationSession {
     this.remoteDescriptionSet = false;
     this.applyingRemoteAnswer = false;
     this.currentOfferId = null;
+    this.remoteAnswerAt = 0;
+    this.offerPostedAt = 0;
     this.pendingRemoteIce = [];
   }
 
@@ -1267,6 +1293,7 @@ export class P2PConversationSession {
       if (cs === 'connected') {
         this.markTransportConnected();
       } else if (cs === 'failed' || cs === 'closed' || cs === 'disconnected') {
+        if (this._state === 'connected') console.info(`[p2p] ${this.config.conversationId.slice(-8)} lost ${Date.now() - this.connectedSince} ms after it connected: ${cs}`);
         this.setState('failed');
         this.connectPromise = null;
       }
@@ -1315,6 +1342,7 @@ export class P2PConversationSession {
       this.step('offer set');
       if (this.pc !== pc) return;
       // The candidates known by now go in the SDP; the others follow one by one (`onicecandidate`).
+      this.offerPostedAt = Date.now();
       await this.postSignal('offer', { type: 'offer', sdp: pc.localDescription ?? offer, offerId });
     }
   }
@@ -1931,7 +1959,8 @@ export class P2PConversationSession {
       if (!this.config.isInitiator || this.handledRestarts.has(payload.requestId)) return;
       if (!Number.isFinite(payload.at) || Math.abs(Date.now() - payload.at) > RESTART_REQUEST_MAX_AGE_MS) return;
       this.handledRestarts.add(payload.requestId);
-      await this.rebuildForRemote();
+      if (this.restartIsSettled(payload)) return;
+      await this.rebuildForRemote('asked for a fresh offer');
       return;
     }
     if (payload.type === 'offer') {
@@ -1940,6 +1969,7 @@ export class P2PConversationSession {
       if (sentAt < this.latestRemoteOfferAt || (payload.offerId && this.handledRemoteOffers.has(payload.offerId))) return;
       this.latestRemoteOfferAt = sentAt;
       if (payload.offerId) this.handledRemoteOffers.add(payload.offerId);
+      this.latestRemoteOfferId = payload.offerId ?? null;
       const generation = ++this.applyingRemoteOffer;
       // A new offer while this connection already has one: the other side rebuilt its connection
       // (reconnect, the Wi-Fi Direct switch). Applying it to this connection fails — its DTLS
@@ -1947,7 +1977,7 @@ export class P2PConversationSession {
       // (OPEN-74). Answer it on a fresh connection instead.
       if (this.currentOfferId || this.remoteDescriptionSet || this.pc.signalingState !== 'stable') {
         const waiting = this.pendingRemoteIce;
-        await this.rebuildForRemote();
+        await this.rebuildForRemote('made a new offer');
         if (!this.pc || generation !== this.applyingRemoteOffer) return;
         this.pendingRemoteIce.unshift(...waiting);
       }
@@ -1980,6 +2010,7 @@ export class P2PConversationSession {
       // applying them would consume `remoteDescriptionSet` and the real answer
       // for the current offer would then be ignored.
       if (payload.offerId && payload.offerId !== this.currentOfferId) return;
+      if (Number.isFinite(sentAt)) this.remoteAnswerAt = sentAt;
       if (this.config.isInitiator && !this.remoteDescriptionSet && !this.applyingRemoteAnswer) {
         const pc = this.pc;
         this.applyingRemoteAnswer = true;

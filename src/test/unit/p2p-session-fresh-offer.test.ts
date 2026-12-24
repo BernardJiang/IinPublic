@@ -143,16 +143,21 @@ describe('P2P session: a fresh offer from a rebuilt connection (OPEN-74)', () =>
   });
 
   it('the answering side asks for a fresh offer when it rebuilds, and the offering side makes one', async () => {
+    const alice = harness(alicePair, bobPair.pub, true);
+    void alice.session.ensureConnected(1_000).catch(() => undefined);
+    await settleUntil(() => alice.posted.some((post) => post.kind === 'offer'));
+    const offers = () => alice.posted.filter((post) => post.kind === 'offer');
+    expect(offers()).toHaveLength(1);
+
     const bob = harness(bobPair, alicePair.pub, false);
+    void bob.session.ensureConnected(1_000).catch(() => undefined);
+    await settle();
+    await bob.signal(offers()[0].payload);
     void bob.session.reconnect(1_000).catch(() => undefined);
     await settleUntil(() => bob.posted.some((post) => post.payload.type === 'restart'));
     const restart = bob.posted.find((post) => post.payload.type === 'restart');
     expect(restart?.kind).toBe('connection-state');
-
-    const alice = harness(alicePair, bobPair.pub, true);
-    void alice.session.ensureConnected(1_000).catch(() => undefined);
-    await settleUntil(() => alice.posted.some((post) => post.kind === 'offer'));
-    expect(alice.posted.filter((post) => post.kind === 'offer')).toHaveLength(1);
+    expect(restart?.payload.seen).toBe(offers()[0].payload.offerId);
     await alice.signal(restart!.payload);
     await settleUntil(() => alice.posted.filter((post) => post.kind === 'offer').length >= 2);
     expect(alice.posted.filter((post) => post.kind === 'offer')).toHaveLength(2);
@@ -191,6 +196,39 @@ describe('P2P session: a fresh offer from a rebuilt connection (OPEN-74)', () =>
     await alice.signal(ice('of bob', offerId));
     await alice.signal({ type: 'answer', sdp: { type: 'answer', sdp: 'bob-pc' }, offerId });
     expect(FakePeerConnection.instances.at(-1)!.candidates).toEqual(['of bob']);
+  });
+
+  // BUG-2 and BUG-4, 2026-12-24: over a slow hub the request came after the link was up. Alice tore
+  // the link down for it, Bob dialled and asked again, and so on.
+  it('a request for a fresh offer that is settled by now changes nothing', async () => {
+    const alice = harness(alicePair, bobPair.pub, true);
+    const offers = () => alice.posted.filter((post) => post.kind === 'offer');
+    void alice.session.ensureConnected(1_000).catch(() => undefined);
+    await settleUntil(() => offers().length > 0);
+    const first = FakePeerConnection.instances.at(-1)!;
+    const offerId = offers()[0].payload.offerId;
+    const bobStarted = Date.now() - 3_000;
+    const ask = (requestId: string, at: number, seen?: string | null) => ({ type: 'restart', requestId, at, ...(seen !== undefined ? { seen } : {}) });
+
+    // Bob has not seen the offer that just went out: it is on its way to him.
+    await alice.signal(ask('unseen', bobStarted, null));
+    await alice.signal(ask('unseen-older-offer', bobStarted, 'offer-before'));
+    // Bob answered it after he asked (both by his clock).
+    await alice.signal({ type: 'answer', sdp: { type: 'answer', sdp: 'bob-pc' }, offerId }, bobStarted + 1_000);
+    await alice.signal(ask('late', bobStarted));
+    await settle();
+    expect(first.closed).toBe(false);
+    expect(offers()).toHaveLength(1);
+
+    // He asks after his answer: his side really is new.
+    await alice.signal(ask('rebuilt', bobStarted + 2_000, offerId));
+    await settleUntil(() => offers().length >= 2);
+    expect(first.closed).toBe(true);
+    expect(offers()).toHaveLength(2);
+    // An older app does not say what it saw: it gets its fresh offer as before.
+    await alice.signal(ask('older-app', Date.now()));
+    await settleUntil(() => offers().length >= 3);
+    expect(offers()).toHaveLength(3);
   });
 
   it('retires an offer still applying its SDP when a newer offer arrives', async () => {
