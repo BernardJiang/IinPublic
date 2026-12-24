@@ -25,6 +25,8 @@ means the numbered list of 2026-12-06.
 
 - **[My trail: replay my day on the map (OPEN-130)](#feature-open-130) — New feature, not now (owner, 2026-12-23).** Play back my own past track with figures along the way, such as Talks exchanged at a place.
 
+- **[Tag tree (OPEN-131)](#feature-open-131) — Written down, not started (owner, 2026-12-23).** Organize tags in branches that open and close, while each stays an ordinary tag.
+
 ### Promoted, not started
 
 - **[Broader public-image graph (DEFERRED-09)](#feature-deferred-09) — Promoted.** Extend the public-image graph beyond existing profile Q&A and contextual credit or reputation.
@@ -152,6 +154,28 @@ apply. Plans also contain requirements and acceptance checks for existing behavi
     on the way shows the right counts at the right places.
 
   **Decided (owner, 2026-12-23):** a trip is a whole day. No height or climb for now.
+
+<a id="feature-open-131"></a>
+- [ ] **OPEN-131 — Tag tree (owner, 2026-12-23).** The starter tags are already shown in sections and read almost like a survey:
+  "Food & drink: which of these do you like?" Make that a tidy way to organize all tags, without losing what a tag does.
+
+  **Status:** written down, not started. Do the simpler tags first ([UI-10](TODO.md#3-gui-and-layout)).
+
+  **Already there:** nine sections of starter tags in English and nine in Chinese (`src/shared/starter-tags.ts`). A section is
+  only a heading: it is not in the graph, and a tag that a user or another person made belongs to none.
+
+  - [ ] **Branches that open and close.** Closed: "Food & drink · 3 of 8". Open: its tags, liked and passed as now. The same tree on Talks and Me, so
+    a long flat list becomes a few lines.
+  - [ ] **A tag stays a tag.** The branch is a link next to the tag, not part of its content. "Coffee" stays the same tag for everyone,
+    wherever they file it; matching stays exact, and nobody matches because of a branch alone.
+  - [ ] **Own tags.** A new tag can be put in a branch; without one it goes to "My own tags". Tags from others go where I have the
+    same tag, otherwise under "Other".
+  - [ ] **Better figures.** Likes per branch say more than one number: "You and Leo: music 4, food 1". This also gives the status line (UI-15)
+    and the "most alike" order something to say.
+  - [ ] **Checks.** Exact matching unchanged between two people with different trees; both languages; a long list on the slow phones.
+
+  **Owner to decide:** may a branch itself be liked ("Music" in general)? Proposal: yes, as an ordinary tag of that name. May a tag sit
+  in two branches (Anime under movies and games)? Proposal: one at first. Is my tree private? Proposal: yes.
 
 <a id="feature-open-123"></a>
 - [ ] **OPEN-123 — Three useful recent-activity figures (owner priority, 2026-12-05).** Start
@@ -2958,6 +2982,29 @@ device can calculate them without scanning the full exchange history when a scre
   question. The regression tests cover a duplicate selection and one skipped question. Two answers
   in three responses now show 66.7% completion and one skip.
   [Summary calculation](../src/shared/talk-stats.ts#L259) · [Regression test](../src/test/unit/talk-stats.test.ts)
+
+<a id="open-128-enough"></a>
+#### Do we record enough, and combine it well? (owner, 2026-12-23)
+
+First reading of the code (1.0.412): much is recorded and little is combined. An event holds when, with whom, where (an approximate area),
+the Talk version, the answers given, and whether the chatbot or I gave them; messages, encounters and Place visits are events too. The
+screens mostly show totals: people, Talks, matches, tag likes and rank.
+
+- [ ] Write the useful questions first, and check each one: recorded? combined? shown, and where? Start with these:
+
+  | Question | Recorded | Shown today |
+  |---|---|---|
+  | What is new since I last looked? | Times of all events; when I last looked: to check | No |
+  | Whom do I keep meeting, and where? | Encounters and Place visits | Partly, as places and counts |
+  | What do we have in common, by subject? | Tag likes, no subjects | A count and a percentage |
+  | Which of my Talks works, when and where? | Answers with time and area | Answers and matches per Talk, answers per day |
+  | What does my chatbot do for me? | Chatbot or manual, per answer | 🤖 on single rows |
+  | Did my tastes change? | Every changed answer is a new event | Only the latest answer |
+
+- [ ] Record something new only when a question needs it and nothing recorded answers it.
+- [ ] Each answer gets one place to live: the status line ([UI-15](TODO.md#3-gui-and-layout)), the page of the person, Talk or tag, or Statistics. Not
+  a new number on every row.
+- [ ] All of it stays on the device, worked out by Node.
 
 #### Proposed collection and presentation
 

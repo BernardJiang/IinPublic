@@ -22,7 +22,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 | Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
 | iinpublic.com and the five phones | **1.0.395 since 2026-12-23** (tag `v1.0.395`), with our own-key Android file in the downloads folder |
-| Development (`dev.claude`, not pushed) | 1.0.403: Node searches and follows location with the window closed, match alerts. P30, PH-1, FRD and M10 have it as a debug build; the full release gate has not run on it |
+| Development (`dev.claude`, not pushed) | 1.0.412: Node searches and follows location with the window closed, match alerts, the new Talk look. P30, PH-1, FRD and M10 have it as a debug build; the full release gate has not run on it |
 | Release gate for 1.0.395 | `test:all` 17m48s and the five-phone sweep (65 of 65), zero failures; [idle night](completed.md#idle-night-2026-12-23) clean |
 
 ## 1. Bug fixes on existing features
@@ -101,17 +101,86 @@ deferred items wait until the owner promotes them. Inside a category the most im
 
 - [ ] **UI-2 — Android notifications look generic.** They use Android's stock chat and Bluetooth icons, not ours, and follow the phone's
   language even if another language is chosen in the app.
-- [ ] **UI-3 — A toast covers the top Talks row on a phone.** A swipe there does nothing until the toast fades.
-
+- [ ] **UI-3 — Toasts cover what is under them.** On Talks the top row cannot be swiped until the toast fades. When several tags
+  match at once, a stack of them also hides the top of an open window (Statistics, the Talk editor; seen on the P30, 1.0.412).
 - [ ] **UI-5 — Narrow phones (390 px).** The headcount is cut on Me ("0 nearby · 1 on…") and has no room in Settings. Left as is on
-  2026-11-24; recheck.
+  2026-11-24; solve it with UI-15.
 - [ ] **UI-6 — Scrolling during a burst.** Contacts and Me redraw as exchanges arrive. Check on a phone that this does not disturb
   someone scrolling.
 - [ ] **UI-7 — Talk templates are hard to find again** once the Talks list is no longer empty (part of DEFERRED-13).
 - [ ] **UI-8 — Layout review, what is left.** The review and most of its fixes are done
   ([completed](completed.md#gui-review-2026-12-23)). Left: the Place page ("1 visit" next to "Lifetime visits 0"); the quiet-place map opens on
-  Africa; the storage inspector and linked devices are too technical; Me rows repeat the title and a long time. Then
-  large phones and the browser. No buttons may be added inside views.
+  Africa; the storage inspector and linked devices are too technical. Then
+  large phones, the tablet in landscape (pages stretch over the whole width) and the browser. No buttons may be added inside views.
+
+### Simpler screens — written down, not started (owner, 2026-12-23)
+
+The app should be simple to look at and rich underneath. The graph keeps every fact; a page shows the one thing most
+useful there, and the rest is one tap away. Suggested order: UI-10 and UI-11 (they only take things away), UI-12 with
+UI-13 (same spot on the card), UI-14, UI-15, UI-9, then the tag tree (FEAT-11). Show the owner pictures of UI-12, UI-13
+and UI-15 before building them.
+
+- [ ] **UI-9 — One main thing on each page.** Today seven filter controls stand above the first Talk (In, Out, four types,
+  Filters), under a header with two lines of numbers and up to four icons. Agree on the main thing first, then move or remove the rest:
+
+  | Page | Main thing (proposal) | Move behind a tap |
+  |---|---|---|
+  | Chatrooms | Who is near me, the most alike first | Counts per person (matches, Talks, ↑↓) |
+  | Contacts | Who has something new for me, or whom to write to | Filters, sort order, rank |
+  | Talks | What waits for my answer; then what my own Talks brought | The six In / Out / type boxes go into Filters |
+  | Me | What my chatbot says for me | Counts, place and full time of each answer |
+  | A person | What we share, and writing to them | The list of single matched Talks, relationship and credit |
+
+  - [ ] List every control on each page with how often it is needed; each one stays, moves into Filters or `⋯`, or goes.
+  - [ ] An active filter stays visible, so nobody wonders where their Talks went.
+- [ ] **UI-10 — Simpler tags.** My own tag carries six extras today: ♡, 👥 count, #rank, the 📣 box, 📍 place and ✕. Wanted: the tag, 👥 count
+  when someone shares it, and ✕.
+  - [ ] No Broadcast box: a tag I like is always broadcast.
+  - [ ] No ♡: liking an incoming tag moves it to my side at once. ♡ is also the link to my answer on Me; that link goes too. On Me,
+    only a passed tag needs a mark.
+  - [ ] ✕ on an incoming tag removes it from the list (already so); it stays findable under Filters → Ignored.
+  - [ ] #rank and place move to the long-press details.
+  - [ ] **Owner to decide:** a tag switched off today is a private one: I like it, but it is not broadcast. Without the box there is no private
+    tag. Proposal: one "private" choice in the long-press details, and tags that are off now stay private; the update must never
+    publish them. Also decide on the Settings switch "Keep a copy of tags I accept" and the editor's "I like this tag" box, which
+    contradict the new rule.
+- [ ] **UI-11 — Broadcast is one icon.** On a Flow, Survey or Route the box and 📣 become one icon; a tap turns broadcast on or off.
+  Off must be clear without color (crossed out, and the card pale as now), with a finger-sized target and a short message after the
+  tap, because a wrong tap sends the Talk to people. It replaces an existing control, so the rule about buttons holds.
+- [ ] **UI-12 — Type without the word.** "Flow", "Survey" and "Route" on every card cost space once known.
+  - [ ] Fault: an incoming Flow, Survey and Route all show the same 📥 (`talks-list-view.ts`, the incoming row). Put an icon
+    of the type there; the arrow of UI-13 says that it is incoming.
+  - [ ] The word goes, and time and counts move up, so a card can be one line shorter. Shape, color and strip still tell the type.
+  - [ ] **Owner to decide:** when the word goes. Proposal: a new user sees it until they have opened three Talks of that type; it stays
+    in Filters, the editor, the icon legend and for screen readers. This changes the rule of 2026-12-23, "an icon alone never carries the type" (spec, AppBar section).
+- [ ] **UI-13 — Arrow and slanted edge for direction,** added to left / right and outline / filled.
+  - [ ] An arrow on every row and tag: pointing in for incoming, out for mine.
+  - [ ] A trapezoid border: one side slanted, mirrored for the other direction. Only that side changes, since the
+    outline already tells the type (pill, card, ruled paper, large card).
+  - [ ] Draw the slant so that the border, the dashed Survey line and dark mode survive it: a plain CSS cut also cuts the border off.
+    Check on Android 7 (Chrome 101).
+- [ ] **UI-14 — One row stays one row, on every page.** Rows that break today: tags with 📍 Nearby, "4 in common · 100% alike · #1 most
+  alike" in Chatrooms and Contacts, Me answers (links, then title again and a full date), Statistics titles, toasts. In this order:
+  - [ ] Say less: no 📍 for Nearby (nearly every row has it), only for a named Place; no title twice; "5:54 PM" or "Tue" instead
+    of a full date.
+  - [ ] Drop the least important part of the row, as the header's links already do.
+  - [ ] Shrink the text a little, to a fixed smallest size (proposal: 85 %, never under 12 px), and respect the phone's text size.
+  - [ ] Last, cut a title with "…". Questions and messages may still use several lines.
+  - [ ] CSS cannot fit text to a width on Android 7, so this needs one small shared helper that measures many rows at once and does not slow a
+    long list. Check 320, 360 and 390 px, English and Chinese, and large text.
+- [ ] **UI-15 — A status bar that says something.** Line 1 today: people near me, everyone online, all my matches. Line 2: on Talks,
+  "1 person" is how many people I exchanged the listed Talks with, "1 answered" how many of those Talks I answered; a tap opens
+  Contacts or Me with only those. With nothing narrowed this is almost the bottom bar again.
+  - [ ] Line 1 is "Near 3": three people near me. A tap opens them.
+  - [ ] Line 2 shows one fact at a time that the bottom bar cannot give, and a tap opens exactly that: "2 new answers since yesterday",
+    "Leo likes 4 of your tags", "Coffee: most liked near you", "3 Talks wait for you". New things first; no line when there is nothing to say.
+  - [ ] It changes slowly (about 8 s), stops while touched or with reduced motion, never moves the layout, and is not read
+    out again and again by a screen reader.
+  - [ ] When a page is narrowed (one tag, person, Talk or Place), line 2 stands still and says it in words: "Coffee · 3 people · 2 near you".
+    Here the graph links are really useful; keep them.
+  - [ ] Node prepares the facts; the window only shows them.
+
+Tests that touch these controls: 13 files read the status text, 12 use the Broadcast box, 5 the ♡.
 
 ## 4. New and deferred features
 
@@ -123,7 +192,8 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
 - [ ] **FEAT-3 — [Daily location tracks](FEATURE-TODO.md#feature-open-127) (OPEN-127).** Left: checks on phones and the location disclosures.
 - [ ] **FEAT-4 — [Match-collection outings](FEATURE-TODO.md#feature-open-81) (OPEN-81).** Left: cold start and abuse rules; the walk is TEST-3.
 - [ ] **FEAT-5 — [Precise location to one contact](FEATURE-TODO.md#feature-deferred-04) (DEFERRED-04).** Left: device permission and recovery after a restart.
-- [ ] **FEAT-6 — [Statistics review](FEATURE-TODO.md#feature-open-128) (OPEN-128).** Left: agree what is counted; test with 300 Talks and 500 people.
+- [ ] **FEAT-6 — [Statistics review](FEATURE-TODO.md#feature-open-128) (OPEN-128).** Left: agree what is counted; test with 300 Talks and 500 people;
+  and the owner's question of 2026-12-23, [do we record enough, and combine it well?](FEATURE-TODO.md#open-128-enough)
 - [ ] **FEAT-7 — [Starter Talks and first run without typing](FEATURE-TODO.md#feature-deferred-13) (DEFERRED-13, DRAFT-OPEN-82).**
 - [ ] **FEAT-8 — [Reviews after a coupon](FEATURE-TODO.md#feature-draft-open-84) (DRAFT-OPEN-84).** Only the survey template exists.
 - [ ] **FEAT-9 — [Moving to a new phone and two-device sync](FEATURE-TODO.md#feature-wp5) (WP5).** Left: new keys after unlink, safe erase of the old phone.
@@ -133,6 +203,9 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
 - [ ] **FEAT-10 — [My trail: replay my day on the map](FEATURE-TODO.md#feature-open-130) (OPEN-130, owner, 2026-12-23).** Optional, like a hiking
   or biking tracker, and only for myself: a whole day of my past track plays as an animation, with figures along the way, such as how
   many Talks were exchanged at a place.
+
+- [ ] **FEAT-11 — [Tag tree](FEATURE-TODO.md#feature-open-131) (OPEN-131, owner, 2026-12-23).** Tags sit in branches such as Food & drink → Coffee,
+  which open and close; each one is still an ordinary tag. After the simpler screens in section 3.
 
 ### Promoted, not started, and deferred
 
