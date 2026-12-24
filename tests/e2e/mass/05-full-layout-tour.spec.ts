@@ -33,6 +33,7 @@ import { TECHSUPPORT_ROOT_USER_ID } from '../../../src/shared/techsupport';
 import { openSettingsSection, backToSettingsMenu, SETTINGS_SECTION } from '../helpers/settings-nav';
 import { openCurrentChatroom } from '../helpers/chatroom-nav';
 import { openTalkEditor } from '../helpers/open-talk-editor';
+import { openCollapsedFilters } from '../helpers/filter-bar';
 
 const SCREENSHOT_DIR = process.env.E2E_SCREENSHOT_DIR
   || path.join(os.tmpdir(), 'iinpublic-tour-shots-full');
@@ -326,6 +327,8 @@ test.describe('M5 full-layout screenshot tour', () => {
 
       const answersSearch = page.locator('#answers-search-input');
       if (await answersSearch.count().then((c) => c > 0)) {
+        // The search is behind the "Filters" line at every width (1.0.419).
+        await openCollapsedFilters(page, 'me-filter-toggle');
         await answersSearch.fill('Answer 4');
         await afterAction();
         await shot(page, 'Me', 'me-search-filtered', 'Answers filtered by search.');
