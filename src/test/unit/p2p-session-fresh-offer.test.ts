@@ -52,7 +52,11 @@ class FakePeerConnection {
     this.boundTo = description.sdp;
     this.signalingState = description.type === 'offer' ? 'have-remote-offer' : 'stable';
   }
-  async addIceCandidate() {}
+  readonly candidates: string[] = [];
+  async addIceCandidate(candidate: { candidate: string }) {
+    if (!this.boundTo) throw new Error('InvalidStateError: The remote description was null');
+    this.candidates.push(candidate.candidate);
+  }
   close() { this.closed = true; }
 }
 
@@ -99,17 +103,20 @@ describe('P2P session: a fresh offer from a rebuilt connection (OPEN-74)', () =>
   let bobPair: SeaSigningPair;
   const realPeerConnection = (globalThis as any).RTCPeerConnection;
   const realDescription = (globalThis as any).RTCSessionDescription;
+  const realCandidate = (globalThis as any).RTCIceCandidate;
 
   beforeAll(async () => {
     alicePair = await SEA.pair() as SeaSigningPair;
     bobPair = await SEA.pair() as SeaSigningPair;
     (globalThis as any).RTCPeerConnection = FakePeerConnection;
     (globalThis as any).RTCSessionDescription = class { constructor(init: object) { Object.assign(this, init); } };
+    (globalThis as any).RTCIceCandidate = class { constructor(init: object) { Object.assign(this, init); } };
   });
 
   afterAll(() => {
     (globalThis as any).RTCPeerConnection = realPeerConnection;
     (globalThis as any).RTCSessionDescription = realDescription;
+    (globalThis as any).RTCIceCandidate = realCandidate;
   });
 
   beforeEach(() => { FakePeerConnection.instances = []; });
@@ -157,6 +164,33 @@ describe('P2P session: a fresh offer from a rebuilt connection (OPEN-74)', () =>
     await alice.signal({ ...restart!.payload, requestId: 'old', at: Date.now() - 60_000 });
     await settle();
     expect(alice.posted.filter((post) => post.kind === 'offer')).toHaveLength(2);
+  });
+
+  // BUG-2, 2026-12-24: an offer goes out before its addresses are known, and each signal is verified
+  // on its own, so an address can arrive first. It was dropped, and the link lost its relay address.
+  it('an address that overtakes its offer or answer is used once that is applied', async () => {
+    const ice = (candidate: string, offerId: string) => ({ type: 'ice', candidate: { candidate }, offerId });
+    const bob = harness(bobPair, alicePair.pub, false);
+    void bob.session.ensureConnected(1_000).catch(() => undefined);
+    await settle();
+    await bob.signal(ice('one', 'offer-1'));
+    await bob.signal({ type: 'offer', sdp: { type: 'offer', sdp: 'alice-pc-1' }, offerId: 'offer-1' });
+    expect(FakePeerConnection.instances.at(-1)!.candidates).toEqual(['one']);
+    // Alice rebuilt: an address of the new offer comes while Bob still has the old connection.
+    await bob.signal(ice('two', 'offer-2'));
+    await bob.signal({ type: 'offer', sdp: { type: 'offer', sdp: 'alice-pc-2' }, offerId: 'offer-2' });
+    await bob.signal(ice('late, of the retired offer', 'offer-1'));
+    await bob.signal(ice('three', 'offer-2'));
+    expect(FakePeerConnection.instances.at(-1)!.boundTo).toBe('alice-pc-2');
+    expect(FakePeerConnection.instances.at(-1)!.candidates).toEqual(['two', 'three']);
+
+    const alice = harness(alicePair, bobPair.pub, true);
+    void alice.session.ensureConnected(1_000).catch(() => undefined);
+    await settleUntil(() => alice.posted.length > 0);
+    const offerId = alice.posted[0].payload.offerId;
+    await alice.signal(ice('of bob', offerId));
+    await alice.signal({ type: 'answer', sdp: { type: 'answer', sdp: 'bob-pc' }, offerId });
+    expect(FakePeerConnection.instances.at(-1)!.candidates).toEqual(['of bob']);
   });
 
   it('retires an offer still applying its SDP when a newer offer arrives', async () => {
@@ -274,6 +308,23 @@ describe('P2P session: a fresh offer from a rebuilt connection (OPEN-74)', () =>
     ensure.mockReset().mockRejectedValueOnce(new Error('WebRTC session disposed'));
     await expect(bob.session.reconnect(1_000)).rejects.toThrow('WebRTC session disposed');
     expect(ensure).toHaveBeenCalledTimes(1);
+  });
+
+  // Both sides dial at once: the first attempt is retired for its replacement. The file asked for
+  // then was never asked for again (node-dm-host.test.ts, 2026-12-24).
+  it('a file request, a mesh frame and a setting follow it too', async () => {
+    const bob = harness(bobPair, alicePair.pub, false);
+    const ensure = jest.spyOn(bob.session, 'ensureConnected');
+    (bob.session as any).dc = { readyState: 'open' };
+    const sendFrame = jest.spyOn(bob.session as any, 'sendChannelFrame').mockResolvedValue(undefined);
+    const replacedOnce = () => ensure.mockRejectedValueOnce(new Error('WebRTC connection replaced')).mockResolvedValueOnce(undefined);
+    replacedOnce();
+    await bob.session.requestAttachment('cid-1');
+    replacedOnce();
+    await bob.session.sendMeshFrame({ type: 'x' } as any);
+    replacedOnce();
+    await bob.session.sendConversationControl({ mute: true });
+    expect(sendFrame.mock.calls.map(([frame]: any) => frame.type)).toEqual(['attach-request', 'mesh', 'conversation-control']);
   });
 
   it('a DM send follows a coordinated connection replacement', async () => {

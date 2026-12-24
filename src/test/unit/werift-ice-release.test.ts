@@ -1,10 +1,10 @@
 /** @jest-environment node */
 
-// werift 0.24.4 kept every connection closed while ICE was checking (OPEN-125): `close()` woke
-// `connect()` with one ICE_FAILED but left `checkList` full, so `connect()` waited again forever and
-// kept the closed connection; a phone node gained ~25 of them in 160 idle minutes (2026-12-10).
+// werift 0.24 kept every connection closed while ICE was checking (OPEN-125): `connect()` waited
+// forever and kept the closed connection; a phone node gained ~25 of them in 160 idle minutes
+// (2026-12-10). werift 0.29 ends it itself; this fails if an upgrade brings the leak back.
 import * as werift from 'werift';
-import { installWeriftIceRelease } from '../../node-app/werift-ice-release';
+import { __test, CLOSED_ICE_RECHECK_MS } from '../../node-app/werift-webrtc';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -28,26 +28,17 @@ async function connectThenClose(): Promise<'ok' | 'failed' | 'hung'> {
 describe('werift ICE close while checking (OPEN-125)', () => {
   jest.setTimeout(30_000);
 
-  it('without the patch connect() never settles after close (the werift bug)', async () => {
-    // Documents what the patch works around; if a werift upgrade fixes it, this flips.
-    expect(await connectThenClose()).toBe('hung');
-  });
-
-  it('with the patch connect() fails at once, so the closed connection can be collected', async () => {
-    installWeriftIceRelease((werift as any).Connection);
+  it('connect() fails at once, so the closed connection can be collected', async () => {
     expect(await connectThenClose()).toBe('failed');
   });
 });
 
 describe('a connection this node closed keeps its ICE closed (OPEN-125)', () => {
   jest.setTimeout(30_000);
-  // Loaded once these tests run: loading the adapter installs the ICE patch the first suite checks without.
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const adapter = () => require('../../node-app/werift-webrtc');
 
   /** A connection with an offer applied, then closed by this node; returns it and its ICE. */
   async function closedConnection(): Promise<{ pc: any; ice: any; transport: any }> {
-    const pc = new (adapter().__test.NodeRTCPeerConnection)({ iceServers: [] });
+    const pc = new __test.NodeRTCPeerConnection({ iceServers: [] });
     pc.createDataChannel('x');
     await pc.setLocalDescription(await pc.createOffer());
     await pc.close();
@@ -71,7 +62,7 @@ describe('a connection this node closed keeps its ICE closed (OPEN-125)', () => 
     const { ice, transport } = await closedConnection();
     transport.restart();
     expect(ice.state).toBe('new');
-    await new Promise((resolve) => setTimeout(resolve, adapter().CLOSED_ICE_RECHECK_MS[0] + 500));
+    await new Promise((resolve) => setTimeout(resolve, CLOSED_ICE_RECHECK_MS[0] + 500));
     expect(ice.state).toBe('closed');
   });
 });

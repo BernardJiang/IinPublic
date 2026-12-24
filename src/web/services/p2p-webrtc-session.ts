@@ -617,10 +617,10 @@ export class P2PConversationSession {
   private applyingRemoteOffer = 0;
   private applyingRemoteAnswer = false;
   /**
-   * The answerer's ICE candidates that came before any offer was applied. They may belong to an
-   * older offer: werift buffers them itself and then rejects the new offer when one does not match
-   * its ICE credentials ("No media section matched the ICE usernameFragment"). So they wait here,
-   * and only the applied offer's candidates are added.
+   * The other side's ICE candidates that came before its offer or answer was applied. The answerer's
+   * may belong to an older offer: werift buffers them itself and then rejects the new offer when one
+   * does not match its ICE credentials ("No media section matched the ICE usernameFragment"). So
+   * they wait here, and only those of the applied description are added.
    */
   private pendingRemoteIce: Array<{ offerId?: string; candidate: RTCIceCandidateInit }> = [];
   /** Listening between attempts (standbyAfterFailure). */
@@ -827,6 +827,7 @@ export class P2PConversationSession {
   async requestAttachment(cid: string): Promise<void> {
     const key = String(cid || '').trim();
     if (!key) return;
+    await this.ensureLinked().catch(() => undefined);
     const running = this.attachmentRequests.get(key);
     if (running && running.channel === this.dc && Date.now() - running.at < ATTACHMENT_STALL_MS) return;
     const channel = this.dc;
@@ -1066,7 +1067,7 @@ export class P2PConversationSession {
           const ice = this.attemptIce;
           // Both descriptions applied and ICE still checking pairs: this attempt is getting there.
           // Two phones on mobile data reach each other only through the TURN relay, and the answer
-          // alone can take 2–6 s to arrive (the phone node's WebRTC gathers every candidate first),
+          // alone could take 2–6 s to arrive (the phone node's WebRTC gathered every candidate first),
           // so their checks were cut off at 10 s on every attempt and both sides restarted out of
           // step: a first Talk took up to 94 s, or never arrived (native-app/29, 2026-12-09).
           // Nor is one cut off whose ICE has connected and whose channel is about to open: two such
@@ -1313,8 +1314,7 @@ export class P2PConversationSession {
       await pc.setLocalDescription(offer);
       this.step('offer set');
       if (this.pc !== pc) return;
-      // Node gathers candidates while setting the description. Keep them in the SDP even if the
-      // peer switched its signaling subscription and missed their standalone trickle messages.
+      // The candidates known by now go in the SDP; the others follow one by one (`onicecandidate`).
       await this.postSignal('offer', { type: 'offer', sdp: pc.localDescription ?? offer, offerId });
     }
   }
@@ -1946,8 +1946,10 @@ export class P2PConversationSession {
       // identity is new — so every first reconnect failed until ICE gave up on the old one
       // (OPEN-74). Answer it on a fresh connection instead.
       if (this.currentOfferId || this.remoteDescriptionSet || this.pc.signalingState !== 'stable') {
+        const waiting = this.pendingRemoteIce;
         await this.rebuildForRemote();
         if (!this.pc || generation !== this.applyingRemoteOffer) return;
+        this.pendingRemoteIce.unshift(...waiting);
       }
       // Track which offer generation we are answering so the initiator can
       // correlate our answer (and discard answers to retired offers).
@@ -1986,6 +1988,7 @@ export class P2PConversationSession {
           if (this.pc !== pc) return;
           this.step('remote answer set');
           this.remoteDescriptionSet = true;
+          for (const entry of this.pendingRemoteIce.splice(0)) await pc.addIceCandidate(new RTCIceCandidate(entry.candidate)).catch(() => undefined);
         } finally {
           if (this.pc === pc) this.applyingRemoteAnswer = false;
         }
@@ -1993,11 +1996,14 @@ export class P2PConversationSession {
     } else if (payload.type === 'ice' && payload.candidate) {
       // Same correlation for ICE: candidates from a retired connect cycle target a
       // closed RTCPeerConnection on the other side and only pollute this one.
-      if (payload.offerId && this.currentOfferId && payload.offerId !== this.currentOfferId) return;
+      // One for an offer still on its way waits for it (each signal is verified on its own, so an
+      // address can overtake its offer).
+      const ofAnotherOffer = !!payload.offerId && !!this.currentOfferId && payload.offerId !== this.currentOfferId;
+      if (ofAnotherOffer && (this.config.isInitiator || this.handledRemoteOffers.has(payload.offerId!))) return;
       const droppedPrefix = debugDroppedRemoteCandidatePrefix();
       if (droppedPrefix && isDroppedHostCandidate(payload.candidate, droppedPrefix)) return;
       this.attemptIce.remote.add(candidateType((payload.candidate as { candidate?: string })?.candidate));
-      if (!this.config.isInitiator && !this.remoteDescriptionSet) {
+      if (ofAnotherOffer || !this.remoteDescriptionSet) {
         if (this.pendingRemoteIce.length < 64) {
           this.pendingRemoteIce.push({ ...(payload.offerId ? { offerId: payload.offerId } : {}), candidate: payload.candidate });
         }
@@ -2011,27 +2017,32 @@ export class P2PConversationSession {
     }
   }
 
+  /**
+   * Connected, for something about to be sent. When both sides dial at once, a coordinated restart
+   * retires the attempt this waits for and puts its replacement on the same session at once: that
+   * is progress, not a failure. A file asked for then was never asked for again, and a DM went to
+   * the mailbox. The overall deadline stays; disposal, timeout and real failures still surface.
+   */
+  private async ensureLinked(): Promise<void> {
+    const deadline = Date.now() + P2P_WEBRTC_CONNECT_TIMEOUT_MS;
+    for (;;) {
+      try {
+        await this.ensureConnected(Math.max(1, deadline - Date.now()));
+        return;
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== 'WebRTC connection replaced') throw error;
+        if (Date.now() >= deadline) throw new Error('WebRTC connection timeout');
+      }
+    }
+  }
+
   async sendDm(
     senderId: string,
     text: string,
     channel: Message['channel'] = 'public',
     persistedWire?: Partial<DmWirePayload['message']> & Pick<DmWirePayload['message'], 'id' | 'senderId' | 'text' | 'timestamp' | 'channel'>,
   ): Promise<void> {
-    // A coordinated restart can retire the exact connection attempt this send was awaiting while
-    // immediately installing its replacement on the same session. Treat that internal handoff as
-    // progress, not as a delivery failure that needlessly falls back to the mailbox. Keep the
-    // original overall deadline and still surface disposal, timeout, and genuine failures.
-    const deadline = Date.now() + P2P_WEBRTC_CONNECT_TIMEOUT_MS;
-    let connected = false;
-    while (!connected) {
-      try {
-        await this.ensureConnected(Math.max(1, deadline - Date.now()));
-        connected = true;
-      } catch (error) {
-        if (!(error instanceof Error) || error.message !== 'WebRTC connection replaced') throw error;
-        if (Date.now() >= deadline) throw new Error('WebRTC connection timeout');
-      }
-    }
+    await this.ensureLinked();
     await this.waitForLedgerReady();
     if (!this.dc || this.dc.readyState !== 'open') {
       throw new Error('DataChannel not open');
@@ -2055,7 +2066,7 @@ export class P2PConversationSession {
   }
 
   async sendMeshFrame(frame: P2PMeshFrame): Promise<void> {
-    await this.ensureConnected();
+    await this.ensureLinked();
     if (!this.dc || this.dc.readyState !== 'open') {
       throw new Error('DataChannel not open');
     }
@@ -2063,7 +2074,7 @@ export class P2PConversationSession {
   }
 
   async sendConversationControl(metadata: Record<string, unknown>): Promise<void> {
-    await this.ensureConnected();
+    await this.ensureLinked();
     await this.sendChannelFrame({ type: 'conversation-control', metadata });
   }
 

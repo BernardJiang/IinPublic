@@ -128,6 +128,7 @@ type Neighbor = {
   wasLive?: boolean;
   /** A connect attempt on this session has not settled yet (reconcile must not stack more). */
   connecting?: boolean;
+  connectedAt?: number;
 };
 
 /**
@@ -765,6 +766,7 @@ export class PeerMeshService {
     this.manifestReadyPeerIds.add(userId);
     const neighbor = this.neighbors.get(userId);
     if (!neighbor || !isNeighborLive(neighbor)) return;
+    console.info(`[mesh] neighbor ${userId.slice(0, 8)} ready ${Date.now() - (neighbor.connectedAt ?? Date.now())} ms after it connected`);
     this.notifyNeighborConnected(userId);
   }
 
@@ -859,6 +861,7 @@ export class PeerMeshService {
         const reconnected = newlyConnected && !!neighbor.wasLive;
         if (newlyConnected) console.info(`[mesh] neighbor ${neighbor.userId.slice(0, 8)} ${reconnected ? 'reconnected' : 'connected'} (${Date.now() - startedAt} ms this attempt)`);
         neighbor.connected = true;
+        neighbor.connectedAt = Date.now();
         neighbor.wasLive = true;
         if (reconnected) this.notifyNeighborReconnected(neighbor.userId);
         this.connectFailures.delete(neighbor.userId);

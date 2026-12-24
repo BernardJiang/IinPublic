@@ -1,22 +1,18 @@
 /**
  * WebRTC for the embedded node (Android unattended service, design step 2): the page's
  * `P2PConversationSession` runs unchanged in Node when these W3C globals exist. werift (pure
- * TypeScript, MIT; 0.24.x is the last line that supports the phone's Node 18) supplies the
- * peer connection and data channels; this file only fills the few places where its shapes
- * differ from the browser's, for the subset of the API the session uses.
+ * TypeScript, MIT) supplies the peer connection and data channels; this file only fills the few
+ * places where its shapes differ from the browser's, for the subset of the API the session uses.
+ *
+ * Not below werift 0.29: 0.24's DTLS handshake hung for good when a packet was lost or overtaken,
+ * its offers waited 5 s for an address that gets no STUN answer (BUG-2, werift-bad-line.test.ts),
+ * and a connection closed while checking stayed in memory (OPEN-125, werift-ice-release.test.ts).
  *
  * Interop with Chromium data channels, both offerer and answerer, was checked on Node 18.20.4
  * on 2026-12-06 (docs/architecture/android-unattended-talk-design.md).
  */
 import { webcrypto } from 'crypto';
 import * as werift from 'werift';
-import { installWeriftIceRelease } from './werift-ice-release';
-import { installWeriftGatherCap } from './werift-gather-cap';
-
-// A connection closed while ICE is checking must not stay in memory (OPEN-125).
-installWeriftIceRelease((werift as unknown as { Connection?: unknown }).Connection);
-// An address that never gets a STUN answer must not hold back every offer and answer (BUG-2).
-installWeriftGatherCap((werift as unknown as { Connection?: unknown }).Connection);
 
 type SdpInit = { type: 'offer' | 'answer' | 'pranswer' | 'rollback'; sdp?: string };
 
@@ -101,17 +97,37 @@ const CLOSE_FLUSH_MS = 50;
  */
 export const CLOSED_ICE_RECHECK_MS = [2_000, 30_000];
 
+type IceServer = { urls: string | string[]; username?: string; credential?: string };
+
+/**
+ * One URL per entry, as werift takes them, and only the first relay (TURN) address. werift 0.29 asks
+ * every one for a port, over UDP as well as TCP, and never gives a UDP port back: the server keeps it
+ * for 10 minutes, while a TCP one is free when the connection closes. The production relay has 64
+ * ports; with both, two phones used them up within minutes (871 "no available ports", 2026-12-24)
+ * and no phone on mobile data could connect. `turnTcpFirst` puts TCP first.
+ */
+export function weriftIceServers(servers: IceServer[]): Array<{ urls: string; username?: string; credential?: string }> {
+  let relays = 0;
+  return servers
+    .flatMap((server) => (Array.isArray(server.urls) ? server.urls : [server.urls]).map((urls) => ({
+      urls,
+      ...(server.username ? { username: server.username } : {}),
+      ...(server.credential ? { credential: server.credential } : {}),
+    })))
+    .filter(({ urls }) => !/^turns?:/i.test(urls) || ++relays === 1);
+}
+
 /** W3C-shaped peer connection over werift: data channels and the handlers the session sets. */
 class NodeRTCPeerConnection extends werift.RTCPeerConnection {
-  constructor(config: { iceServers?: Array<{ urls: string | string[]; username?: string; credential?: string }> } = {}) {
-    // werift takes one URL per entry; browsers accept a list.
-    const iceServers = (config.iceServers ?? []).flatMap((server) =>
-      (Array.isArray(server.urls) ? server.urls : [server.urls]).map((urls) => ({
-        urls,
-        ...(server.username ? { username: server.username } : {}),
-        ...(server.credential ? { credential: server.credential } : {}),
-      })));
-    super({ iceServers, maxMessageSize: NODE_RTC_MAX_MESSAGE_SIZE });
+  constructor(config: { iceServers?: IceServer[] } = {}) {
+    super({
+      iceServers: weriftIceServers(config.iceServers ?? []),
+      maxMessageSize: NODE_RTC_MAX_MESSAGE_SIZE,
+      // As browsers do: the offer or answer goes at once and each address follows when it is found.
+      // werift's default waits for the TURN relay first, 3–6 s on mobile data: that left the two
+      // phones' 10 s attempts hardly any time in common (BUG-2, native-app/29, 2026-12-24).
+      iceGatheringCompletion: 'standard',
+    });
     // werift calls `this.connect()` when a description is applied; on a connection this node has
     // closed it only closes ICE again (see CLOSED_ICE_RECHECK_MS).
     const self = this as unknown as { connect: () => Promise<void> };

@@ -1,6 +1,6 @@
 {
   "name": "iinpublic",
-  "version": "1.0.426",
+  "version": "1.0.429",
   "description": "IinPublic - Location-Based Chatbot Matching & Talk System",
   "main": "dist/server/server/index.js",
   "scripts": {
@@ -226,7 +226,7 @@
     "socket.io-client": "^4.8.0",
     "stream-browserify": "^3.0.0",
     "uuid": "^10.0.0",
-    "werift": "0.24.4"
+    "werift": "0.29.4"
   },
   "devDependencies": {
     "@babel/core": "^7.29.0",

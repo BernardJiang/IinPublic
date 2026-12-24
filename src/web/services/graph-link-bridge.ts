@@ -109,8 +109,10 @@ export class GraphLinkBridge {
       const token = {};
       this.openingTokens.set(userId, token);
       pending = (async () => {
+        const startedAt = Date.now();
         try {
           const keys = await this.options.keys(userId);
+          const keysMs = Date.now() - startedAt;
           if (!this.running || this.openingTokens.get(userId) !== token) return false;
           if (!keys?.pub || !keys.epub) {
             this.openWhenKeysKnown(userId);
@@ -120,6 +122,7 @@ export class GraphLinkBridge {
           await this.options.core({ name: 'graph.open', peerUserId: userId, pub: keys.pub, epub: keys.epub });
           if (!this.running || this.openingTokens.get(userId) !== token) return false;
           this.opened.add(userId);
+          this.options.log?.(`[graph-link] ${userId.slice(0, 8)} open after ${Date.now() - startedAt} ms (keys ${keysMs} ms)`);
           this.clearKeysWait(userId);
           try { this.options.onOpened?.(userId); } catch { /* the app's follow-up must not undo the open */ }
           return true;

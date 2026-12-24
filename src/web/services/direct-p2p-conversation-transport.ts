@@ -249,7 +249,6 @@ export class DirectP2PConversationTransport implements ConversationTransport {
     cid: string,
   ): Promise<void> {
     const session = await this.sessionFor(conversationId, localUserId, otherUserId);
-    await session.ensureConnected().catch(() => undefined);
     await session.requestAttachment(cid);
   }
 
