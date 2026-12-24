@@ -8,3 +8,6 @@ One user on a phone-size touch screen groups starter tags and a Talk, as app ico
 4. Carries a tag out of the group.
 5. Reloads: the group is still there, closed. Its name is in no Talk.
 6. Renames it and ungroups it; the rows are back in the list.
+
+A second test passes every tag of the first section of starter tags. The next section opens, and the
+user's own tag further down is still on the page.

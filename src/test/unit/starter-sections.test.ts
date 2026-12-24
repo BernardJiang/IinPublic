@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import { applyStarterSections, forgetStarterSections, toggleStarterSection } from '../../web/ui/starter-sections';
+import { drawRowsKeyed } from '../../web/ui/render-rows-keyed';
 import { starterChipsScrolledPast } from '../../web/ui/tag-chip-fly';
 
 const chip = (id: string) => `<div id="${id}" class="talk-tag-chip talk-incoming-new" data-starter-tag="true"></div>`;
@@ -20,6 +21,23 @@ it('only the first section is open; when it is answered the next one opens by it
   expect(list().querySelectorAll('.is-closed')).toHaveLength(2);
   draw('movies', 'music');
   expect(open()).toEqual(['movies']);
+});
+
+// Two phones, 2026-12-24: "60 to answer · 16 mine", and none of the 16 on the page.
+it('my own tags stay on the page when a section is used up', () => {
+  const heading = (id: string) => `<div class="starter-tag-group-heading" data-starter-group="${id}">${id}</div>`;
+  const drawKeyed = (...ids: string[]) => {
+    drawRowsKeyed(list(), [
+      ...ids.flatMap((id) => [heading(id), chip(`${id}-1`)]),
+      '<div class="talks-direction-divider"></div>', '<div id="my-tag" class="talk-tag-chip talk-tag-out"></div>',
+    ], '', { itemClass: 'talk-tag-chip', wrapperClass: 'talk-tag-chip-flow' });
+    applyStarterSections(list());
+  };
+  drawKeyed('food', 'movies', 'music');
+  drawKeyed('movies', 'music');
+  expect(document.getElementById('my-tag')!.closest('.is-closed')).toBeNull();
+  expect(open()).toEqual(['movies']);
+  expect(document.getElementById('music-1')!.closest('.is-closed')).not.toBeNull();
 });
 
 it('a tap opens or closes a section and a redraw keeps that', () => {

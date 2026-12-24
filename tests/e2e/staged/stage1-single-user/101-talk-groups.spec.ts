@@ -110,4 +110,30 @@ test.describe('groups of tags and Talks', () => {
     await expect(heading()).toHaveCount(0);
     await expect(page.locator('[data-talk-id="group-flow"].talk-list-item')).toBeVisible();
   });
+
+  // Two phones, 2026-12-24: "60 to answer · 16 mine", and none of the 16 on the page. The hidden
+  // chips of a used-up section came back as the place for my own tags.
+  test('my own tag stays on the page when a section of starter tags is used up', async () => {
+    test.setTimeout(120_000);
+    await page.evaluate(() => {
+      const app = (window as any).__iinpublic_app.getApp();
+      const at = new Date().toISOString();
+      const tag = { id: 'my-own-tag', title: 'Night kayaking', type: 'tag', authorId: app.currentUser.id, status: 'active', language: 'en', questions: [{ id: 'q', text: 'Night kayaking', answers: [{ id: 'y', text: 'Night kayaking', isMatch: true }] }] };
+      (window as any).__iinpublic_collection_edit('myTalks', { set: { [tag.id]: { title: tag.title, type: tag.type, role: 'created', timestamp: at, lastInteraction: at, fullTalk: tag } } });
+    });
+    await openTalks();
+    const mine = page.locator('#talks-list .talk-list-item[data-talk-id="my-own-tag"]');
+    const headings = page.locator('#talks-list .starter-tag-group-heading');
+    await expect(mine).toBeVisible();
+    const sections = await headings.count();
+    const inFirst = page.locator('#talks-list .starter-tag-group-heading:first-child + .talk-tag-chip-flow .talk-tag-chip');
+    for (let left = await inFirst.count(); left > 0; left--) {
+      const id = await inFirst.first().getAttribute('data-identity-key');
+      await inFirst.first().getByTestId('talk-row-pass').click();
+      await expect(byId(id).and(page.locator('.talk-incoming-new'))).toHaveCount(0);
+    }
+    await expect(headings).toHaveCount(sections - 1);
+    await expect(headings.first()).toHaveAttribute('aria-expanded', 'true');
+    await expect(mine).toBeVisible();
+  });
 });
