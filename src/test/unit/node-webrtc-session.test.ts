@@ -9,7 +9,7 @@
  * inside Jest); everything from the signed SDP frames down to SCTP is real.
  */
 import SEA from 'gun/sea';
-import { installNodeWebRtcGlobals } from '../../node-app/werift-webrtc';
+import { __test as nodeWebRtc, installNodeWebRtcGlobals } from '../../node-app/werift-webrtc';
 import { P2PConversationSession, setP2PContactIdentityResolver } from '../../web/services/p2p-webrtc-session';
 import type { P2PMeshFrame } from '../../shared/p2p-mesh-protocol';
 
@@ -125,5 +125,29 @@ describe('P2PConversationSession on werift in Node', () => {
     console.log(`[node-webrtc] bob noticed alice's close after ${Date.now() - closedAt} ms (state ${bob.getState()})`);
     expect(bob.getState()).not.toBe('connected');
     expect(Date.now() - closedAt).toBeLessThan(3_000);
+  });
+
+  // BUG-2 (2026-12-24): the lookup of a browser's hidden address took 10 s on mobile data, the whole
+  // connect attempt, and the phone made its answer only after it.
+  it("answers a browser that hides its address behind a .local name without waiting for the lookup", async () => {
+    const browser = new nodeWebRtc.NodeRTCPeerConnection();
+    const phone = new nodeWebRtc.NodeRTCPeerConnection();
+    try {
+      browser.createDataChannel('iinpublic-dm');
+      const offer = await browser.createOffer();
+      await browser.setLocalDescription(offer);
+      // As a browser sends it: no usable address in the offer itself.
+      const sdp = offer.sdp.split('\r\n').filter((line) => !line.startsWith('a=candidate')).join('\r\n');
+      await phone.setRemoteDescription({ type: 'offer', sdp } as never);
+      const started = Date.now();
+      await phone.addIceCandidate({
+        candidate: 'candidate:1 1 udp 2113937151 0f3a7c1e-9b52-4d6e-8a10-5c7d2e4b9f00.local 50000 typ host',
+        sdpMid: '0', sdpMLineIndex: 0,
+      } as never);
+      await phone.createAnswer();
+      expect(Date.now() - started).toBeLessThan(1_000);
+    } finally {
+      await Promise.all([browser.close(), phone.close()]);
+    }
   });
 });

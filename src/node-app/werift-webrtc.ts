@@ -141,6 +141,18 @@ class NodeRTCPeerConnection extends werift.RTCPeerConnection {
     return channel;
   }
 
+  /**
+   * A browser hides its own address behind a `<uuid>.local` name. werift looks that up over mDNS and
+   * resolves only then: up to 10 s where nobody answers, as on mobile data. The session adds the
+   * candidates it has before it makes its answer, so a phone never answered a browser on another
+   * network within the 10 s of a connect attempt (BUG-2, 2026-12-24). The lookup goes on by itself.
+   */
+  override async addIceCandidate(candidate: Parameters<werift.RTCPeerConnection['addIceCandidate']>[0] = {}): Promise<void> {
+    const added = super.addIceCandidate(candidate);
+    if (candidate?.candidate?.split(' ')[4]?.endsWith('.local')) { added.catch(() => undefined); return; }
+    await added;
+  }
+
   private finalClose = false;
 
   /**

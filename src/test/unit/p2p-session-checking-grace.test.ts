@@ -56,6 +56,18 @@ describe('P2P session: an attempt still checking ICE pairs gets more time', () =
     s.dispose();
   });
 
+  // BUG-2, two phones on mobile data (2026-12-24): ICE had connected and the channel was about to
+  // open, twice in a row, when the 10 s were over. The first Talk took 24 s.
+  it('waits the grace period when ICE has connected and the channel is not open yet', async () => {
+    jest.useFakeTimers();
+    const s = session({ iceConnectionState: 'connected', signalingState: 'stable' });
+    const attempt = (s as any).ensureConnected(1_000);
+    expect(await outcomeAfter(attempt, 1_100)).toBe('pending');
+    (s as any).setState('connected');
+    expect(await outcomeAfter(attempt, 300)).toBe('connected');
+    s.dispose();
+  });
+
   it('fails at the timeout when the answer never came', async () => {
     jest.useFakeTimers();
     const s = session({ iceConnectionState: 'new', signalingState: 'have-local-offer' });

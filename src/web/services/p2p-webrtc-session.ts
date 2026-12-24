@@ -215,7 +215,7 @@ type ChannelWirePayload = SignedChannelWirePayload | EncryptedChannelWirePayload
 
 /** Local/same-machine peers should connect well under this; longer waits usually mean a bug. */
 export const P2P_WEBRTC_CONNECT_TIMEOUT_MS = 10_000;
-/** Extra time, once, for an attempt whose ICE is still checking pairs when the timeout fires. */
+/** Extra time, once, for an attempt that is getting there when the timeout fires (`onTimeout`). */
 export const P2P_WEBRTC_CHECKING_GRACE_MS = 15_000;
 
 /**
@@ -1069,9 +1069,11 @@ export class P2PConversationSession {
           // alone can take 2–6 s to arrive (the phone node's WebRTC gathers every candidate first),
           // so their checks were cut off at 10 s on every attempt and both sides restarted out of
           // step: a first Talk took up to 94 s, or never arrived (native-app/29, 2026-12-09).
-          if (!graceGiven && this.pc?.iceConnectionState === 'checking' && this.pc.signalingState === 'stable') {
+          // Nor is one cut off whose ICE has connected and whose channel is about to open: two such
+          // cuts in a row made a first Talk take 24 s (BUG-2, 2026-12-24).
+          if (!graceGiven && this.pc?.signalingState === 'stable' && ['checking', 'connected', 'completed'].includes(this.pc.iceConnectionState)) {
             graceGiven = true;
-            this.step('still checking');
+            this.step(`given more time, ice ${this.pc.iceConnectionState}`);
             timer = setTimeout(onTimeout, P2P_WEBRTC_CHECKING_GRACE_MS);
             (timer as { unref?: () => void }).unref?.();
             return;
@@ -1272,6 +1274,7 @@ export class P2PConversationSession {
       if (this.pc !== pc) return;
       const ice = pc.iceConnectionState;
       if (ice === 'connected' || ice === 'completed') {
+        this.step(`ice ${ice}`);
         this.markTransportConnected();
       } else if (ice === 'failed') {
         this.setState('failed');
@@ -1522,6 +1525,10 @@ export class P2PConversationSession {
     channel.onopen = () => {
       if (this.disposed || this.dc !== channel) return;
       const generation = this.secureGeneration;
+      this.step('channel open');
+      // Where a link's time went, also when it worked: a slow first Talk could not be explained from
+      // the failed attempts alone (BUG-2).
+      console.info(`[p2p] ${this.config.conversationId.slice(-8)} connected (${this.config.isInitiator ? 'offering' : 'answering'} side): ${this.attemptIce.steps.join(', ')}`);
       this.setState('connected');
       this.clearSecureHandshakeWatchdog();
       this.secureHandshakeWatchdog = setTimeout(() => {

@@ -78,6 +78,8 @@ export type OpenUserOptions = {
   denyLocation?: boolean;
   /** A touch-screen phone (finger gestures through CDP touch events, J-ROW-01). */
   touch?: boolean;
+  /** Runs in the page before the app's own code. */
+  initScript?: () => void;
 };
 
 /** The phone nodes' device-core secret (scripts/e2e-phone-node.mjs). */
@@ -114,6 +116,7 @@ export async function openUser(
     });
   }
   if (!options.context) await injectIdbClear(page);
+  if (options.initScript) await page.addInitScript(options.initScript);
   // A phone's page reaches its node's device core with the shell's secret (OPEN-91 P5); the hub
   // page (a browser) keeps the web worker's core.
   if (origin !== 'hub') {
