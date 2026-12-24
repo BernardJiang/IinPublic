@@ -27,44 +27,38 @@ describe('updateStatusBar', () => {
     expect(document.getElementById('status-bar-text')!.textContent).toBe('statusBarUsers(0)');
   });
 
-  it('appends the match suffix, singular vs plural, when there are matches', () => {
+  it('keeps the match count as data and hover text, not on the line (UI-15)', () => {
+    const bar = document.getElementById('status-bar-text')!;
     updateStatusBar('Global', 3, undefined, { tf, getTotalMatches: () => 1 });
-    expect(document.getElementById('status-bar-text')!.textContent).toBe('statusBarUsers(3) · statusBarMatch(1)');
+    expect(bar.textContent).toBe('statusBarUsers(3)');
+    expect(bar.dataset.matchCount).toBe('1');
+    expect(bar.title).toBe('statusBarUsers(3) · statusBarMatch(1)');
 
-    updateStatusBar('Global', 3, undefined, { tf, getTotalMatches: () => 4 });
-    expect(document.getElementById('status-bar-text')!.textContent).toBe('statusBarUsers(3) · statusBarMatches(4)');
-  });
-
-  it('omits the match suffix entirely when there are no matches', () => {
     updateStatusBar('Global', 3, undefined, { tf, getTotalMatches: () => 0 });
-    expect(document.getElementById('status-bar-text')!.textContent).toBe('statusBarUsers(3)');
+    expect(bar.dataset.matchCount).toBe('0');
+    expect(bar.title).toBe('statusBarUsers(3)');
   });
 
-  it('prefers the local getTotalMatches() count over a passed-in fallback when local is positive', () => {
+  it('prefers the local count over a passed-in fallback, which counts only when there is no local one', () => {
+    const bar = document.getElementById('status-bar-text')!;
     updateStatusBar('Global', 3, 99, { tf, getTotalMatches: () => 2 });
-    expect(document.getElementById('status-bar-text')!.textContent).toContain('statusBarMatches(2)');
-  });
-
-  it('falls back to the passed-in totalMatches when the local count is zero', () => {
+    expect(bar.dataset.matchCount).toBe('2');
     updateStatusBar('Global', 3, 7, { tf, getTotalMatches: () => 0 });
-    expect(document.getElementById('status-bar-text')!.textContent).toContain('statusBarMatches(7)');
+    expect(bar.dataset.matchCount).toBe('7');
   });
 
-  it('stores the pre-match-suffix text in data-status-bar-base', () => {
-    updateStatusBar('Global', 3, undefined, { tf, getTotalMatches: () => 2 });
-    expect((document.getElementById('status-bar-text') as HTMLElement).dataset.statusBarBase).toBe('statusBarUsers(3)');
-  });
-
-  it('uses a scope-specific Nearby summary instead of the redundant inclusive user count', () => {
+  it('shows "Near 3" and keeps the full count behind it', () => {
     updateStatusBar('Nearby', 4, undefined, {
       tf,
       getTotalMatches: () => 0,
       baseText: '3 nearby · 14 online',
+      shortText: 'Near 3',
       baseTestId: 'nearby-headcount',
     });
     const bar = document.getElementById('status-bar-text')!;
-    expect(bar.textContent).toBe('3 nearby · 14 online');
+    expect(bar.textContent).toBe('Near 3');
     expect(bar.dataset.statusBarBase).toBe('3 nearby · 14 online');
+    expect(bar.title).toBe('3 nearby · 14 online');
     expect(bar.getAttribute('data-testid')).toBe('nearby-headcount');
   });
 });
@@ -75,40 +69,13 @@ describe('syncStatusBarMatchCount', () => {
     expect(() => syncStatusBarMatchCount({ tf, getTotalMatches: () => 0 })).not.toThrow();
   });
 
-  it('reuses the base stashed by updateStatusBar and appends the new match count', () => {
+  it('changes the match count and leaves the head count alone', () => {
     updateStatusBar('Global', 3, undefined, { tf, getTotalMatches: () => 0 });
     syncStatusBarMatchCount({ tf, getTotalMatches: () => 2 });
-    expect(document.getElementById('status-bar-text')!.textContent).toBe('statusBarUsers(3) · statusBarMatches(2)');
-  });
-
-  it('falls back to stripping a legacy English match suffix when no base is stashed', () => {
-    document.getElementById('status-bar-text')!.textContent = 'Global · 3 users · 1 match';
-    syncStatusBarMatchCount({ tf, getTotalMatches: () => 5 });
-    expect(document.getElementById('status-bar-text')!.textContent).toBe('Global · 3 users · statusBarMatches(5)');
-  });
-
-  it('renders the base alone when there are no matches', () => {
-    updateStatusBar('Global', 3, undefined, { tf, getTotalMatches: () => 0 });
-    syncStatusBarMatchCount({ tf, getTotalMatches: () => 0 });
-    expect(document.getElementById('status-bar-text')!.textContent).toBe('statusBarUsers(3)');
-  });
-
-  it('uses the singular match text for exactly one match', () => {
-    updateStatusBar('Global', 3, undefined, { tf, getTotalMatches: () => 0 });
-    syncStatusBarMatchCount({ tf, getTotalMatches: () => 1 });
-    expect(document.getElementById('status-bar-text')!.textContent).toBe('statusBarUsers(3) · statusBarMatch(1)');
-  });
-});
-
-describe('compact dynamic status', () => {
-  it('shows counts without the redundant room name or pin', () => {
-    document.body.innerHTML = '<span id="status-bar-text"></span>';
-    updateStatusBar('📍 Nearby', 3, 2, { tf: (key, vars) => `${vars.count} ${key === 'statusBarUsers' ? 'users' : 'matches'}`, getTotalMatches: () => 0 });
     const bar = document.getElementById('status-bar-text')!;
-    expect(bar.querySelector('.status-bar-name')).toBeNull();
-    expect(bar.querySelector('.status-bar-meta')?.textContent).toBe('3 users · 2 matches');
-    expect(bar.textContent).toBe('3 users · 2 matches');
-    expect(bar.title).toBe('3 users · 2 matches');
+    expect(bar.textContent).toBe('statusBarUsers(3)');
+    expect(bar.dataset.matchCount).toBe('2');
+    expect(bar.title).toBe('statusBarUsers(3) · statusBarMatches(2)');
   });
 });
 

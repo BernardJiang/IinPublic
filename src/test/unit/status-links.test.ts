@@ -1,7 +1,9 @@
 /** @jest-environment jsdom */
 /** The AppBar's links line (owner, 2026-11-16): a tab's numbers open another tab at the same scope. */
-import { clearContactsFocus, clearTalksFocus, getTalksFocus } from '../../web/ui/graph-focus';
+import { clearContactsFocus, clearTalksFocus, getTalksFocus, openContactsTopic, openTalksFocus } from '../../web/ui/graph-focus';
 import { renderStatusLinks, statusLinksHtml } from '../../web/ui/status-links';
+import { FACT_SHOWN_MS, stopStatusFacts } from '../../web/ui/status-facts-line';
+import type { StatusFact } from '../../core/status-facts';
 import { uiText } from '../../web/ui/ui-translations';
 
 const deps = { escapeHtml: (value: string) => value, text: (key: Parameters<typeof uiText>[1]) => uiText('en', key) };
@@ -26,53 +28,103 @@ afterEach(() => {
   clearTalksFocus();
 });
 
+const place = 'place_32.7_-117.1_aaaaaaaaaaaa';
+const line = (): HTMLElement => document.getElementById('status-bar-links')!;
+const narrowContacts = (peerIds: string[]): void =>
+  openContactsTopic('Pizza', { label: 'Pizza', talkIds: ['tag-pizza'], isTag: false, peerIds });
+
 describe('status links', () => {
-  it('Chatrooms: met here, Talks here', () => {
-    const html = statusLinksHtml('chatrooms', { ...deps, currentChatroom: 'nearby-v3' });
-    expect(html).toContain('2 met here');
-    expect(html).toContain('2 Talks here');
+  it('Chatrooms in a Place: met here, Talks here; Nearby itself has none', () => {
+    localStorage.setItem('localTalkExchanges', JSON.stringify(exchange('ann', 'tag-pizza', place)));
+    const html = statusLinksHtml('chatrooms', { ...deps, currentChatroom: place });
+    expect(html).toContain('1 met here');
+    expect(html).toContain('1 Talks here');
+    expect(html).not.toMatch(/👥|💬/u);
+    expect(statusLinksHtml('chatrooms', { ...deps, currentChatroom: 'nearby-v3' })).toBe('');
   });
 
-  it('Contacts: the Talks exchanged with my contacts', () => {
-    const html = statusLinksHtml('contacts', deps);
-    expect(html).toContain('data-testid="status-link-talks"');
-    expect(html).toContain('2 Talks');
-    expect(html).not.toContain('status-link-people');
+  it('a page that is not narrowed has no totals: the bottom bar opens the same', () => {
+    for (const view of ['contacts', 'talks', 'me', 'settings']) expect(statusLinksHtml(view, deps)).toBe('');
   });
 
-  it('Talks: the people these Talks reached, and a tap opens Contacts narrowed to them', () => {
+  it('Contacts narrowed to people: who of them is near, and their Talks', () => {
+    narrowContacts(['ann', 'ben']);
+    renderStatusLinks('contacts', { ...deps, nearIds: new Set(['ben', 'eve']) });
+    expect(line().textContent).toBe('1 near you · 2 Talks');
+    line().querySelector<HTMLElement>('[data-testid="status-link-talks"]')!.click();
+    expect(getTalksFocus()?.talkIds.sort()).toEqual(['tag-jazz', 'tag-pizza']);
+  });
+
+  it('Talks narrowed: the people these Talks reached, and a tap opens Contacts at them', () => {
+    openTalksFocus({ label: 'Pizza', talkIds: ['tag-pizza'] });
     renderStatusLinks('talks', deps);
-    const line = document.getElementById('status-bar-links')!;
-    expect(line.hidden).toBe(false);
-    const people = line.querySelector<HTMLElement>('[data-testid="status-link-people"]')!;
-    expect(people.textContent).toContain('2 people');
+    const people = line().querySelector<HTMLElement>('[data-testid="status-link-people"]')!;
+    expect(people.textContent).toBe('2 people');
     expect(people.dataset.peerIds!.split(' ').sort()).toEqual(['ann', 'ben']);
   });
 
   it('one person, one Talk: no plural', () => {
     localStorage.setItem('localTalkExchanges', JSON.stringify(exchange('ann', 'tag-pizza', 'nearby-v3')));
+    openTalksFocus({ label: 'Pizza', talkIds: ['tag-pizza'] });
     expect(statusLinksHtml('talks', deps)).toContain('1 person');
+    narrowContacts(['ann']);
     expect(statusLinksHtml('contacts', deps)).toMatch(/1 Talk</);
   });
 
-  it('Contacts → Talks opens Talks narrowed to those Talks', () => {
-    renderStatusLinks('contacts', deps);
-    document.querySelector<HTMLElement>('[data-testid="status-link-talks"]')!.click();
-    expect(getTalksFocus()?.talkIds.sort()).toEqual(['tag-jazz', 'tag-pizza']);
-  });
-
-  it('keeps the words apart from icon and number, so a narrow bar can hide only the words', () => {
-    renderStatusLinks('talks', deps);
-    const people = document.querySelector<HTMLElement>('[data-testid="status-link-people"]')!;
-    expect(people.getAttribute('aria-label')).toBe('👥 2 people');
-    people.querySelectorAll('.status-link-word').forEach((word) => word.remove());
-    expect(people.textContent).toBe('👥 2');
-  });
-
-  it('nothing to link: the line is hidden', () => {
-    localStorage.setItem('localTalkExchanges', '{}');
+  it('nothing to link and nothing to tell: the line is hidden', () => {
     renderStatusLinks('me', deps);
-    expect(document.getElementById('status-bar-links')!.hidden).toBe(true);
-    expect(statusLinksHtml('settings', deps)).toBe('');
+    expect(line().hidden).toBe(true);
+  });
+});
+
+describe('status facts', () => {
+  const facts: StatusFact[] = [
+    { id: 'new-answers', count: 5, talkIds: ['tag-pizza'] },
+    { id: 'waiting', count: 2 },
+    { id: 'most-alike', count: 4, person: { id: 'leo', name: 'Leo <b>' } },
+  ];
+  const withFacts = { ...deps, facts: () => facts };
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => { stopStatusFacts(line()); jest.useRealTimers(); });
+
+  it('shows one at a time, changing every 8 seconds', () => {
+    renderStatusLinks('chatrooms', withFacts);
+    expect(line().textContent).toBe('5 new answers since yesterday');
+    jest.advanceTimersByTime(FACT_SHOWN_MS);
+    expect(line().textContent).toBe('2 Talks wait for you');
+    // A redraw of the page does not start over.
+    renderStatusLinks('chatrooms', withFacts);
+    expect(line().textContent).toBe('2 Talks wait for you');
+    jest.advanceTimersByTime(FACT_SHOWN_MS);
+    expect(line().textContent).toBe('Leo <b> likes 4 of your tags');
+    jest.advanceTimersByTime(FACT_SHOWN_MS);
+    expect(line().textContent).toBe('5 new answers since yesterday');
+  });
+
+  it('stands still after a touch and while the screen reader or keyboard is on it', () => {
+    renderStatusLinks('chatrooms', withFacts);
+    jest.advanceTimersByTime(FACT_SHOWN_MS - 1000);
+    line().dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    jest.advanceTimersByTime(FACT_SHOWN_MS - 1000);
+    expect(line().textContent).toContain('new answers');
+    line().querySelector<HTMLElement>('.status-fact')!.focus();
+    jest.advanceTimersByTime(FACT_SHOWN_MS * 4);
+    expect(line().textContent).toContain('new answers');
+  });
+
+  it('a tap opens exactly what it says', () => {
+    renderStatusLinks('chatrooms', withFacts);
+    line().querySelector<HTMLElement>('.status-fact')!.click();
+    expect(getTalksFocus()?.talkIds).toEqual(['tag-pizza']);
+  });
+
+  it('Talks does not say what it shows itself; a narrowed page shows its links instead', () => {
+    renderStatusLinks('talks', { ...deps, facts: () => [facts[1]!] });
+    expect(line().hidden).toBe(true);
+    openTalksFocus({ label: 'Pizza', talkIds: ['tag-pizza'] });
+    renderStatusLinks('talks', withFacts);
+    expect(line().textContent).toBe('2 people');
+    jest.advanceTimersByTime(FACT_SHOWN_MS * 3);
+    expect(line().textContent).toBe('2 people');
   });
 });

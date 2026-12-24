@@ -12,22 +12,27 @@ import { focusContactsTopicFilter } from './graph-focus';
  * structure `setupAppBarChrome` (`ui-manager.ts`) builds and ships today; the two are unrelated
  * despite the similar name.
  */
+/** Room for "4 new answers since yesterday" in the smallest letters. */
+const SECOND_LINE_W = 150;
+
 /**
  * The width an element's text needs, not what it has now: an ellipsized child (the headcount's
  * `.status-bar-meta`) keeps its full width in its own scrollWidth while its flex parent reports
  * the shrunk one (11 px for "0 nearby · 1 online" at 390 px, OPEN-118).
  */
 function naturalWidth(el: HTMLElement): number {
+  // The second line changes by itself: a fixed room, so no button moves when it does (UI-15).
+  if (el.id === 'status-bar-links') return SECOND_LINE_W;
   const style = getComputedStyle(el);
   const children = (Array.from(el.children) as HTMLElement[]).filter((child) => getComputedStyle(child).display !== 'none');
   if (!children.length) return el.scrollWidth;
   const widths = children.map(naturalWidth);
   // A flex row lays its children side by side (count, then the Me title); anything else stacks them.
   const row = (style.display === 'flex' || style.display === 'inline-flex') && !style.flexDirection.startsWith('column');
-  const inner = row
+  // Its own scrollWidth would count the empty room it is stretched over.
+  return row
     ? widths.reduce((sum, width) => sum + width, 0) + (parseFloat(style.columnGap) || 0) * (widths.length - 1)
     : Math.max(...widths);
-  return Math.max(el.scrollWidth, inner);
 }
 
 export function syncAppBarOverflow(): void {
@@ -94,12 +99,6 @@ export function syncAppBarOverflow(): void {
   for (const btn of folded) panel.appendChild(btn);
   menu.style.display = folded.length > 0 ? 'flex' : 'none';
   if (folded.length === 0) panel.classList.remove('open');
-  // Second line: icon and number only when the words do not fit.
-  const links = document.getElementById('status-bar-links');
-  if (links) {
-    links.classList.remove('compact');
-    if (links.scrollWidth > links.clientWidth + 1) links.classList.add('compact');
-  }
 }
 
 export type AppBarChromeDeps = {

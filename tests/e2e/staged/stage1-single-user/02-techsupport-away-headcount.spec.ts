@@ -49,7 +49,7 @@ test.describe('TechSupport — Contacts-only and away with no device running', (
     // 1. TechSupport is not a synthetic room member or headcount floor.
     const headcount = page.locator('[data-testid="nearby-headcount"]');
     await headcount.waitFor({ state: 'visible', timeout: 15000 });
-    await expect(headcount).toContainText('0 nearby', { timeout: 20000 });
+    await expect(headcount).toHaveAttribute('data-status-bar-base', /^0 nearby/, { timeout: 20000 });
 
     // 2. Contacts tab: the built-in support contact is listed, and its presence indicator
     // reads away — settled, not a transient "checking" state (defaults to away, only flips on

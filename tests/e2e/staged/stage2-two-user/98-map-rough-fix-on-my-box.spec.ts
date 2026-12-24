@@ -40,7 +40,7 @@ test.describe('Map: a rough fix next to me is on my box', () => {
     const { page: tom } = await bootstrapUser(browserTom, 'Tom', 'Tom Precise', undefined, undefined, HOME);
     const { page: jerry } = await bootstrapUser(browserJerry, 'Jerry', 'Jerry Rough', undefined, undefined,
       { ...JERRY, accuracy: 2_000 });
-    await expect(tom.locator('[data-testid="nearby-headcount"]')).toContainText('1 nearby', { timeout: 60_000 });
+    await expect(tom.locator('[data-testid="nearby-headcount"]')).toHaveAttribute('data-status-bar-base', /^1 nearby/, { timeout: 60_000 });
     // Jerry's rough fix publishes a 10 km square, as the C10 and M10 did on the walk.
     await expect.poll(() => jerry.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.nearbyV3?.service?.card?.()?.point?.precisionMeters),
       { timeout: 30_000 }).toBe(10_000);

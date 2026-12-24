@@ -1,6 +1,8 @@
 import { readLocalTalkExchanges } from '../services/local-peer-derivation';
 import { STARTER_TAGS_SOURCE_ID } from '../../shared/starter-tags';
-import { NEARBY_V3_ROOM_ID } from '../../shared/nearby-rooms';
+import { isNearbyRoomId, NEARBY_V3_ROOM_ID } from '../../shared/nearby-rooms';
+import type { StatusFact } from '../../core/status-facts';
+import { showStatusFacts, stopStatusFacts } from './status-facts-line';
 import {
   answeredTalkIds,
   answersLinkHtml,
@@ -15,18 +17,17 @@ import {
 import type { UiTranslationKey } from './ui-translations';
 
 /**
- * The AppBar's second status line: the numbers of this tab's scope that open another tab at that
- * same scope (owner, 2026-11-16). It replaces the fixed lines that used to sit inside the views
- * ("5 met here · 30 Talks here · My answers" under You, Contacts' promise and stats, the Talks
- * stats strip). The bottom bar opens a tab at its widest (or last saved) scope; these open it
- * narrowed to what this tab shows now:
+ * The AppBar's second line. On a page narrowed to something (a tag, a person's Talks, a Place) it
+ * says in words what that narrowing holds, each part a link that opens another tab at the same
+ * scope (owner, 2026-11-16):
  *
- * - Chatrooms: 👥 met here → Contacts · 💬 Talks here → Talks · ✍️ answered here → Me
- * - Contacts:  💬 Talks with these people → Talks · ✍️ answered → Me
- * - Talks:     👥 people these Talks reached → Contacts · ✍️ answered → Me
- * - Me:        👥 people I exchanged these with → Contacts · 💬 the Talks → Talks
+ * - Chatrooms, a Place: met here → Contacts · Talks here → Talks · answered here → Me
+ * - Contacts: 2 near you · Talks with these people → Talks · answered → Me
+ * - Talks:    the people these Talks reached → Contacts · answered → Me
+ * - Me:       the people I exchanged these with → Contacts · the Talks → Talks
  *
- * Counts come from this device only (the exchange view and my answer history).
+ * Otherwise it shows one fact at a time (UI-15, status-facts-line.ts); the plain totals said
+ * nothing the bottom bar does not. Everything is counted on this device.
  */
 export type StatusLinksDeps = {
   escapeHtml: (text: string) => string;
@@ -34,6 +35,10 @@ export type StatusLinksDeps = {
   /** The Chatrooms tab's current scope (Nearby or a Place) and its name. */
   currentChatroom?: string;
   currentChatroomName?: string;
+  /** The people on my Nearby list now. */
+  nearIds?: ReadonlySet<string>;
+  /** What to tell on a page that is not narrowed. */
+  facts?: () => StatusFact[];
 };
 
 type Exchange = { peerId: string; talkId: string };
@@ -50,67 +55,55 @@ function count(deps: StatusLinksDeps, key: UiTranslationKey, n: number): string 
 
 function peopleLink(deps: StatusLinksDeps, topic: string, peerIds: string[]): string {
   if (!peerIds.length) return '';
-  return `<span class="graph-link graph-people-link" data-testid="status-link-people" data-topic="${deps.escapeHtml(topic)}" data-peer-ids="${deps.escapeHtml(peerIds.join(' '))}" role="link" tabindex="0">👥 ${count(deps, peerIds.length === 1 ? 'statusLinkPeopleOne' : 'statusLinkPeople', peerIds.length)}</span>`;
+  return `<span class="graph-link graph-people-link" data-testid="status-link-people" data-topic="${deps.escapeHtml(topic)}" data-peer-ids="${deps.escapeHtml(peerIds.join(' '))}" role="link" tabindex="0">${count(deps, peerIds.length === 1 ? 'statusLinkPeopleOne' : 'statusLinkPeople', peerIds.length)}</span>`;
 }
 
 function talksLink(deps: StatusLinksDeps, topic: string, talkIds: string[]): string {
   if (!talkIds.length) return '';
-  return `<span class="graph-link graph-talks-link" data-testid="status-link-talks" data-topic="${deps.escapeHtml(topic)}" data-talk-ids="${deps.escapeHtml(talkIds.join(' '))}" role="link" tabindex="0">💬 ${count(deps, talkIds.length === 1 ? 'statusLinkTalksOne' : 'statusLinkTalks', talkIds.length)}</span>`;
+  return `<span class="graph-link graph-talks-link" data-testid="status-link-talks" data-topic="${deps.escapeHtml(topic)}" data-talk-ids="${deps.escapeHtml(talkIds.join(' '))}" role="link" tabindex="0">${count(deps, talkIds.length === 1 ? 'statusLinkTalksOne' : 'statusLinkTalks', talkIds.length)}</span>`;
 }
 
 function answeredLink(deps: StatusLinksDeps, topic: string, talkIds: string[]): string {
-  return answersLinkHtml(topic, talkIds, deps, undefined, 'statusLinkAnswered').replace('data-testid="graph-my-answers"', 'data-testid="status-link-answered"');
+  return answersLinkHtml(topic, talkIds, deps, undefined, 'statusLinkAnswered').replace('✍️ ', '').replace('data-testid="graph-my-answers"', 'data-testid="status-link-answered" data-drop="1"');
 }
 
-/** The links for one tab; '' when this tab has none (Settings, or nothing exchanged yet). */
+const joined = (parts: string[]): string => parts.filter(Boolean).join('<span class="status-link-dot" aria-hidden="true"> · </span>')
+    // The part a narrow bar leaves out goes with its dot.
+    .replace(/<span class="status-link-dot"([^>]*>[^<]*<\/span><span [^>]*data-drop="1")/, '<span data-drop="1" class="status-link-dot"$1');
+
+/** The links for one tab; '' when it is not narrowed to anything. */
 export function statusLinksHtml(view: string, deps: StatusLinksDeps): string {
   if (view === 'chatrooms') {
-    // A Place's history panel carries its own links; the live list's are here.
-    if (getPlaceFocus()) return '';
-    return placeLinksHtml(deps.currentChatroom || NEARBY_V3_ROOM_ID, deps.currentChatroomName || '', deps);
+    // A Place's history panel carries its own links; those of the Place I am in are here.
+    if (getPlaceFocus() || isNearbyRoomId(deps.currentChatroom || NEARBY_V3_ROOM_ID)) return '';
+    const html = placeLinksHtml(deps.currentChatroom!, deps.currentChatroomName || '', deps);
+    return html.replace(/(👥|💬|✍️) /gu, '').replace(/<\/span><span class="graph-link/g, '</span><span class="status-link-dot" aria-hidden="true"> · </span><span class="graph-link');
   }
-  const all = exchanges();
-  let html = '';
+  let parts: string[] = [];
   if (view === 'contacts') {
     const focus = getContactsFocus();
-    const peers = focus ? new Set(focus.peerIds) : null;
-    const talkIds = [...new Set(all.filter((exchange) => !peers || peers.has(exchange.peerId)).map((exchange) => exchange.talkId))];
-    const topic = focus?.label || deps.text('statusScopeContacts');
-    html = talksLink(deps, topic, talkIds) + answeredLink(deps, topic, talkIds);
+    if (!focus) return '';
+    const peers = new Set(focus.peerIds);
+    const talkIds = [...new Set(exchanges().filter((exchange) => peers.has(exchange.peerId)).map((exchange) => exchange.talkId))];
+    const near = focus.peerIds.filter((peerId) => deps.nearIds?.has(peerId)).length;
+    parts = [
+      near ? `<span class="status-near-you" data-testid="status-near-you">${count(deps, 'statusNearYou', near)}</span>` : '',
+      talksLink(deps, focus.label, talkIds),
+      answeredLink(deps, focus.label, talkIds),
+    ];
   } else if (view === 'talks') {
     const focus = getTalksFocus();
-    const talkIds = focus ? focus.talkIds : [...new Set(all.map((exchange) => exchange.talkId))];
-    const topic = focus?.label || deps.text('statusScopeTalks');
-    html = peopleLink(deps, topic, peopleWhoExchanged(talkIds, false)) + answeredLink(deps, topic, talkIds);
+    if (!focus) return '';
+    parts = [peopleLink(deps, focus.label, peopleWhoExchanged(focus.talkIds, false)), answeredLink(deps, focus.label, focus.talkIds)];
   } else if (view === 'me') {
     const focus = getMeFocus();
+    if (!focus) return '';
     const known = answeredTalkIds();
-    const talkIds = (focus ? focus.talkIds : [...known]).filter((id) => known.has(id));
-    const topic = focus?.label || deps.text('statusScopeMe');
-    html = peopleLink(deps, topic, peopleWhoExchanged(talkIds, false)) + talksLink(deps, topic, talkIds);
+    const talkIds = focus.talkIds.filter((id) => known.has(id));
+    parts = [peopleLink(deps, focus.label, peopleWhoExchanged(talkIds, false)), talksLink(deps, focus.label, talkIds)];
   }
-  return html ? `<div class="status-scope-links" data-view="${deps.escapeHtml(view)}">${html}</div>` : '';
-}
-
-const drawn = new WeakMap<HTMLElement, string>();
-
-/**
- * "👥 2 met here" → the words in their own spans, which a narrow bar hides (`compact`, set by
- * syncAppBarOverflow) so every link still shows its icon and number instead of being cut off.
- */
-function foldWords(link: HTMLElement): void {
-  const full = link.textContent || '';
-  const parts = /^(\S+ )(\D*)(\d+)(.*)$/su.exec(full);
-  if (!parts) return;
-  const word = (text: string): HTMLElement => {
-    const span = document.createElement('span');
-    span.className = 'status-link-word';
-    span.textContent = text;
-    return span;
-  };
-  link.title = full;
-  link.setAttribute('aria-label', full);
-  link.replaceChildren(parts[1], word(parts[2]), parts[3], word(parts[4]));
+  const html = joined(parts);
+  return html ? `<span class="status-scope-links" data-view="${deps.escapeHtml(view)}">${html}</span>` : '';
 }
 
 /** Draws #status-bar-links for the tab now shown; hides the line when it is empty. */
@@ -118,17 +111,21 @@ export function renderStatusLinks(view: string, deps: StatusLinksDeps): void {
   const element = document.getElementById('status-bar-links');
   if (!element) return;
   bindGraphLinks();
+  element.dataset.view = view;
   let html = '';
   try {
     html = statusLinksHtml(view, deps);
   } catch {
     html = '';
   }
-  if (drawn.get(element) !== html || !element.firstChild) {
-    element.innerHTML = html;
-    drawn.set(element, html);
-    element.querySelectorAll<HTMLElement>('.graph-link').forEach(foldWords);
+  // Waiting Talks are what the Talks tab itself shows; a Place's page and Settings have their own business.
+  const facts = html || view === 'settings' ? [] : (deps.facts?.() ?? []).filter((fact) => view !== 'talks' || fact.id !== 'waiting');
+  element.classList.toggle('is-facts', facts.length > 0);
+  if (facts.length) {
+    showStatusFacts(element, facts, deps.text);
+    return;
   }
+  stopStatusFacts(element);
+  if (element.innerHTML !== html) element.innerHTML = html;
   element.hidden = !html;
-  element.dataset.view = view;
 }

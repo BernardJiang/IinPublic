@@ -103,8 +103,6 @@ deferred items wait until the owner promotes them. Inside a category the most im
   language even if another language is chosen in the app.
 - [ ] **UI-3 — Toasts cover what is under them.** On Talks the top row cannot be swiped until the toast fades. When several tags
   match at once, a stack of them also hides the top of an open window (Statistics, the Talk editor; seen on the P30, 1.0.412).
-- [ ] **UI-5 — Narrow phones (390 px).** The headcount is cut on Me ("0 nearby · 1 on…") and has no room in Settings. Left as is on
-  2026-11-24; solve it with UI-15.
 - [ ] **UI-6 — Scrolling during a burst.** Contacts and Me redraw as exchanges arrive. Check on a phone that this does not disturb
   someone scrolling.
 - [ ] **UI-7 — Talk templates are hard to find again** once the Talks list is no longer empty (part of DEFERRED-13).
@@ -117,7 +115,8 @@ deferred items wait until the owner promotes them. Inside a category the most im
 
 The app should be simple to look at and rich underneath. The graph keeps every fact; a page shows the one thing most
 useful there, and the rest is one tap away. Done: UI-10 to UI-13 ([completed](completed.md#simpler-talks-rows-2026-12-23)),
-UI-16 and UI-17 ([completed](completed.md#answer-and-create-2026-12-23)). Next: UI-14, UI-15, UI-9, then the tag tree (FEAT-11).
+UI-16 and UI-17 ([completed](completed.md#answer-and-create-2026-12-23)), UI-15 with UI-5
+([completed](completed.md#status-bar-2026-12-24)). Next: UI-14, UI-9, then the tag tree (FEAT-11).
 
 - [ ] **UI-9 — One main thing on each page.** Today seven filter controls stand above the first Talk (In, Out, four types,
   Filters), under a header with two lines of numbers and up to four icons. Agree on the main thing first, then move or remove the rest:
@@ -141,17 +140,6 @@ UI-16 and UI-17 ([completed](completed.md#answer-and-create-2026-12-23)). Next: 
   - [ ] Last, cut a title with "…". Questions and messages may still use several lines.
   - [ ] CSS cannot fit text to a width on Android 7, so this needs one small shared helper that measures many rows at once and does not slow a
     long list. Check 320, 360 and 390 px, English and Chinese, and large text.
-- [ ] **UI-15 — A status bar that says something.** Line 1 today: people near me, everyone online, all my matches. Line 2: on Talks,
-  "1 person" is how many people I exchanged the listed Talks with, "1 answered" how many of those Talks I answered; a tap opens
-  Contacts or Me with only those. With nothing narrowed this is almost the bottom bar again.
-  - [ ] Line 1 is "Near 3": three people near me. A tap opens them.
-  - [ ] Line 2 shows one fact at a time that the bottom bar cannot give, and a tap opens exactly that: "2 new answers since yesterday",
-    "Leo likes 4 of your tags", "Coffee: most liked near you", "3 Talks wait for you". New things first; no line when there is nothing to say.
-  - [ ] It changes slowly (about 8 s), stops while touched or with reduced motion, never moves the layout, and is not read
-    out again and again by a screen reader.
-  - [ ] When a page is narrowed (one tag, person, Talk or Place), line 2 stands still and says it in words: "Coffee · 3 people · 2 near you".
-    Here the graph links are really useful; keep them.
-  - [ ] Node prepares the facts; the window only shows them.
 
 Tests that touch these controls: 13 files read the status text, 12 use the Broadcast box, 5 the ♡.
 

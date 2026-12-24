@@ -1,10 +1,9 @@
 import { expect, type Page, type Locator } from '@playwright/test';
 import { E2E_ASSERT_TIMEOUT_MS } from './timing';
 
-/** Parse "· 3 matches" from `#status-bar-text`; 0 if no match segment. */
-export function parseStatusBarMatchCount(text: string): number {
-  const m = text.match(/·\s*(\d+)\s+match(?:es)?/i);
-  return m ? parseInt(m[1], 10) : 0;
+/** My matches as the top bar counts them (its data; the visible line is "Near 3", UI-15). */
+export async function statusBarMatchCount(page: Page): Promise<number> {
+  return Number(await page.locator('#status-bar-text').getAttribute('data-match-count')) || 0;
 }
 
 /** Wait until the status bar reports at least `min` matches (durable; avoids Match! toasts). */
@@ -15,8 +14,7 @@ export async function waitForStatusBarMatchCountAtLeast(
 ): Promise<void> {
   await expect
     .poll(
-      async () =>
-        parseStatusBarMatchCount((await page.locator('#status-bar-text').textContent()) || ''),
+      () => statusBarMatchCount(page),
       { timeout, message: `status bar should show ≥ ${min} match(es)` },
     )
     .toBeGreaterThanOrEqual(min);
@@ -30,8 +28,7 @@ export async function waitForStatusBarMatchCountAtMost(
 ): Promise<void> {
   await expect
     .poll(
-      async () =>
-        parseStatusBarMatchCount((await page.locator('#status-bar-text').textContent()) || ''),
+      () => statusBarMatchCount(page),
       { timeout, message: `status bar should show ≤ ${max} match(es)` },
     )
     .toBeLessThanOrEqual(max);

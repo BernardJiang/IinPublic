@@ -205,6 +205,8 @@ import { initialChatroomBrowseMode, type ChatroomBrowseMode } from './chatroom-b
 import { getMyConversations, readMyConversations, setMyConversations } from './my-conversations-storage';
 import { settingsStorage } from '../services/core-storage';
 import { renderStatusLinks as renderStatusLinksImpl } from './status-links';
+import { startOneLine } from './one-line';
+import { statusFactsSource } from './status-facts-source';
 import { bindTipOnTap, showTipOnce as showTipOnceImpl } from './ui-tips';
 import { readTalksTabState, writeTalksTabState } from './talks-tab-state';
 import { adaptiveRedraw } from './adaptive-redraw';
@@ -255,6 +257,7 @@ export class UIManager extends EventEmitter {
   private chatroomsDetailRoomId: string | null = null;
   private currentChatroomMembers: Array<{ userId: string; stageName: string }> = [];
   private nearbyOnline: number | undefined;
+  private readonly statusFacts = statusFactsSource();
   private nearbyCount: number | undefined;
   /** The scope (Nearby or a Place id) the hub's `nearbyCount` was computed for. */
   private nearbyCountScope: string | undefined;
@@ -406,6 +409,10 @@ export class UIManager extends EventEmitter {
       languageLabel: (code, fallback) =>
         languageOptionLabel(this.getUiLanguage(), code, fallback),
     });
+    // The head count was written in the old language.
+    if (this.currentUser && isPersonalListScope(this.currentChatroom)) {
+      this.updateStatusBar('', '', this.currentChatroomMembers.length, this.getTotalMatches());
+    }
   }
 
   // Callback for stage name changes
@@ -680,6 +687,7 @@ export class UIManager extends EventEmitter {
    * measurement, and the mobile "Filters ▾" disclosure toggles (redesign §1–§3, §6).
    */
   private setupAppBarChrome(): void {
+    startOneLine();
     configureGraphText(this.t.bind(this));
     setupAppBarChrome({
       t: this.t.bind(this),
@@ -729,8 +737,6 @@ export class UIManager extends EventEmitter {
     document.querySelectorAll<HTMLElement>('.header-status-text[data-header-status-view]').forEach((status) => {
       status.hidden = status.dataset.headerStatusView !== viewName;
     });
-    // A class, not CSS `:has()`: WebViews before Chrome 105 (Android 7) skip that.
-    document.querySelector('.header-status-line')?.classList.toggle('is-settings', viewName === 'settings');
     this.refreshStatusLinks(viewName);
   }
 
@@ -747,6 +753,11 @@ export class UIManager extends EventEmitter {
       text: (key) => this.t(key),
       currentChatroom: this.currentChatroom === CONTACTS_ONLY_SCOPE_ID ? '' : this.currentChatroom,
       currentChatroomName: this.customChatrooms.find((room) => room.id === this.currentChatroom)?.name || '',
+      nearIds: new Set(this.currentChatroomMembers.map((member) => member.userId)),
+      facts: () => this.statusFacts({
+        incoming: this.incomingTalkClusters, allIncoming: () => this.allIncomingTalkClusters(), online: this.nearbyOnline,
+        user: this.currentUser, location: this.currentLocation, nameOf: (id, fallback) => this.getPeerName(id, fallback),
+      }),
     });
     bindTipOnTap('me-status-text', () => this.t('meAnswersIntro'), (message) => this.showNotification(message, 'info'));
   }
@@ -2292,16 +2303,21 @@ export class UIManager extends EventEmitter {
         || (isNearbyRoomId(this.nearbyCountScope) && isNearbyRoomId(this.currentChatroom)))
       ? this.nearbyCount
       : undefined;
+    const near = hubCount ?? this.currentChatroomMembers.length;
     const nearbyText = personal
       ? nearbyHeadcountText({
           text: (key) => this.t(key),
           ...(this.nearbyOnline !== undefined ? { nearbyOnline: this.nearbyOnline } : {}),
-        }, hubCount ?? this.currentChatroomMembers.length)
+        }, near)
       : undefined;
     updateStatusBarImpl(chatroomName, memberCount, totalMatches, {
       tf: this.tf.bind(this),
       getTotalMatches: () => this.getTotalMatches(),
-      ...(nearbyText ? { baseText: nearbyText, baseTestId: 'nearby-headcount' } : {}),
+      ...(nearbyText ? {
+        baseText: nearbyText,
+        shortText: this.tf(isNearbyRoomId(this.currentChatroom) ? 'statusNear' : 'statusHere', { count: near }),
+        baseTestId: 'nearby-headcount',
+      } : {}),
     });
   }
 

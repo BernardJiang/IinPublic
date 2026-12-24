@@ -74,9 +74,9 @@ test.describe('Statistics dashboard', () => {
 
     await expect(page.locator('#talks-view')).toBeVisible();
 
-    // No stats line inside Talks (owner, 2026-11-16): the AppBar's links line counts the
-    // people these Talks reached (3 responders) and links to them in Contacts.
-    await expect(page.locator('#status-bar-links [data-testid="status-link-people"]')).toContainText('3 people', { timeout: 20_000 });
+    // No stats line inside Talks (owner, 2026-11-16): the top bar's second line tells what is new,
+    // here the three answers, in turn with its other facts (UI-15).
+    await expect(page.locator('#status-bar-links')).toHaveAttribute('data-facts', /new-answers:3/, { timeout: 20_000 });
 
     // No bottom-nav Stats tab (statistics is only accessible via the Settings-level dashboard).
     await expect(page.locator('.nav-btn[data-view="statistics"]')).toHaveCount(0);

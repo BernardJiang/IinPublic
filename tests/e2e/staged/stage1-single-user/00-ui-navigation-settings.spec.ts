@@ -48,7 +48,7 @@ test.describe('UI navigation and settings shell', () => {
     await afterNav();
     await expect(p.locator('#header-title')).toBeEmpty();
     await expect(p.locator('#header-status')).toBeVisible();
-    await expect(p.locator('#status-bar-text')).not.toContainText('Nearby');
+    await expect(p.locator('#status-bar-text')).toHaveText('Near 0');
     await expect(p.locator('#status-bar-text')).not.toContainText('📍');
     await expect(p.locator('#status-bar-text')).not.toContainText(/User.* in /);
     await expect(p.locator('#chatrooms-view > #status-bar')).toHaveCount(0);
@@ -81,11 +81,11 @@ test.describe('UI navigation and settings shell', () => {
     await p.locator('.nav-btn[data-view="contacts"]').click();
     await afterNav();
     await expect(p.locator('#header-title')).toBeEmpty();
-    // No stats line inside the view (owner, 2026-11-16): the AppBar's links line carries the
-    // scope's numbers, and a fresh account has none to link to.
+    // No stats line inside the view (owner, 2026-11-16), and the top bar's second line has no
+    // totals: a fresh account sees at most how many people are online.
     await expect(p.locator('#contacts-stats-strip')).toHaveCount(0);
     await expect(p.locator('[data-testid="contacts-product-promise"]')).toHaveCount(0);
-    await expect(p.locator('#status-bar-links')).toBeHidden();
+    await expect(p.locator('#status-bar-links .graph-link')).toHaveCount(0);
     await expect(p.locator('#contacts-view .status-bar')).toHaveCount(0);
     await expect(p.locator('.contacts-action-bar')).toBeVisible();
 
@@ -128,7 +128,8 @@ test.describe('UI navigation and settings shell', () => {
     await expect(p.locator('#header-title')).toBeEmpty();
     await expect(p.locator('#settings-status-text')).toBeVisible();
     await expect(p.locator('#settings-status-text')).toHaveText('Settings');
-    await expect(p.locator('.header-status-line')).toHaveClass(/is-settings/);
+    // The short head count has room beside the title on every tab (UI-5, UI-15).
+    await expect(p.locator('#status-bar-text')).toHaveText('Near 0');
     await expect(p.locator('#settings-view .status-bar')).toHaveCount(0);
     // Settings actions live in the AppBar now (redesign §1): 📍 refresh-location icon.
     await expect(p.locator('#top-header #settings-refresh-location-btn')).toBeVisible();

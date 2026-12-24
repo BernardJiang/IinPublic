@@ -53,7 +53,7 @@ test.describe('Login — two users headcount', () => {
     await ensureWindowFitsViewport(page, 960, 1200);
     await afterLoad();
     attachE2eBrowserTabLabel(page, 'User1');
-    await expect(activeHeadcount(page)).toContainText('0 nearby', { timeout: 20000 });
+    await expect(activeHeadcount(page)).toHaveAttribute('data-status-bar-base', /^0 nearby/, { timeout: 20000 });
 
     context2 = await browser2.newContext({ viewport: { width: 960, height: 1200 }, deviceScaleFactor: 1 });
     page2 = await context2.newPage();
@@ -64,8 +64,8 @@ test.describe('Login — two users headcount', () => {
     await ensureWindowFitsViewport(page2, 960, 1200);
     await afterLoad();
     attachE2eBrowserTabLabel(page2, 'User2');
-    await expect(activeHeadcount(page)).toContainText('1 nearby', { timeout: 20000 });
-    await expect(activeHeadcount(page2)).toContainText('1 nearby', { timeout: 20000 });
+    await expect(activeHeadcount(page)).toHaveAttribute('data-status-bar-base', /^1 nearby/, { timeout: 20000 });
+    await expect(activeHeadcount(page2)).toHaveAttribute('data-status-bar-base', /^1 nearby/, { timeout: 20000 });
 
     await page2.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
     await wait(1000, 3000);
@@ -81,8 +81,8 @@ test.describe('Login — two users headcount', () => {
     await afterNav();
     await afterLoad();
     attachE2eBrowserTabLabel(page2, 'User2 re-login');
-    await expect(activeHeadcount(page)).toContainText('1 nearby', { timeout: 20000 });
-    await expect(activeHeadcount(page2)).toContainText('1 nearby', { timeout: 20000 });
+    await expect(activeHeadcount(page)).toHaveAttribute('data-status-bar-base', /^1 nearby/, { timeout: 20000 });
+    await expect(activeHeadcount(page2)).toHaveAttribute('data-status-bar-base', /^1 nearby/, { timeout: 20000 });
 
     await page.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
     await page2.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));

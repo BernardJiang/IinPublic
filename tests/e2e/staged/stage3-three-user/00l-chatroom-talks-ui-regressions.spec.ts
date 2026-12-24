@@ -132,7 +132,7 @@ test.describe('Chatrooms and Talks UI regressions', () => {
     contextJerry = jerry.context;
     pageJerry = jerry.page;
 
-    await expect(pageTom.locator('[data-testid="nearby-headcount"]')).toContainText('1 nearby', {
+    await expect(pageTom.locator('[data-testid="nearby-headcount"]')).toHaveAttribute('data-status-bar-base', /^1 nearby/, {
       timeout: 30_000,
     });
 
@@ -147,7 +147,7 @@ test.describe('Chatrooms and Talks UI regressions', () => {
 
     await pageTom.click('#back-to-chatrooms');
     await afterSync();
-    await expect(pageTom.locator('[data-testid="nearby-headcount"]')).toContainText('0 nearby', {
+    await expect(pageTom.locator('[data-testid="nearby-headcount"]')).toHaveAttribute('data-status-bar-base', /^0 nearby/, {
       timeout: 30_000,
     });
   });
@@ -165,7 +165,7 @@ test.describe('Chatrooms and Talks UI regressions', () => {
 
     await expect(pageBob.locator('#chatroom-list-container')).toBeVisible();
     await expect(pageBob.locator('#chatroom-detail-container')).toBeHidden();
-    await expect(pageBob.locator('[data-testid="nearby-headcount"]')).toContainText('2 nearby', {
+    await expect(pageBob.locator('[data-testid="nearby-headcount"]')).toHaveAttribute('data-status-bar-base', /^2 nearby/, {
       timeout: 45_000,
     });
 

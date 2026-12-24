@@ -17,16 +17,18 @@ export function countMatchConversations(conversations: Record<string, unknown>):
 export type UpdateStatusBarDeps = {
   tf: (key: UiTranslationKey, vars: Record<string, string | number>) => string;
   getTotalMatches: () => number;
-  /** Scope-specific text such as "3 near you · 14 online". */
+  /** The scope's full count, such as "3 nearby · 14 online": the hover text. */
   baseText?: string;
+  /** What the bar shows of it: "Near 3" (UI-15). */
+  shortText?: string;
   /** Applied to the status element so E2E and accessibility checks can identify the summary. */
   baseTestId?: string;
 };
 
 /**
- * Renders only changing status in the AppBar: "N users[ · M matches]". The room/list already
- * names the active scope, so repeating "📍 Nearby" here wastes the narrow center column.
- * Stores the pre-match-suffix count in `data-status-bar-base` so other code can rebuild it.
+ * The top bar's first line says one thing, how many people are near me: "Near 3" (UI-15). The
+ * full count and my matches are its hover text and its data attributes; what else is worth
+ * knowing takes turns on the second line (status-facts-line.ts).
  */
 export function updateStatusBar(
   _chatroomName: string,
@@ -34,60 +36,30 @@ export function updateStatusBar(
   totalMatches: number | undefined,
   deps: UpdateStatusBarDeps,
 ): void {
-  const statusBarText = document.getElementById('status-bar-text');
-  if (!statusBarText) return;
-
+  const element = document.getElementById('status-bar-text');
+  if (!element) return;
   const base = deps.baseText
     ?? deps.tf(memberCount === 1 ? 'statusBarUser' : 'statusBarUsers', { count: memberCount });
-  statusBarText.dataset.statusBarBase = base;
-  if (deps.baseTestId) statusBarText.setAttribute('data-testid', deps.baseTestId);
-  else statusBarText.removeAttribute('data-testid');
-  const localTotalMatches = deps.getTotalMatches();
-  const effectiveTotalMatches = localTotalMatches > 0 ? localTotalMatches : (totalMatches ?? 0);
-  let text = base;
-  if (effectiveTotalMatches > 0) {
-    const matchText = deps.tf(
-      effectiveTotalMatches === 1 ? 'statusBarMatch' : 'statusBarMatches',
-      { count: effectiveTotalMatches },
-    );
-    text += ` · ${matchText}`;
-  }
-  renderStatusBar(statusBarText, text);
-}
-
-/**
- * One compact dynamic line between the AppBar buttons. The selected folder or detail heading owns
- * the room name; this element owns only counts.
- */
-function renderStatusBar(element: HTMLElement, text: string): void {
+  element.dataset.statusBarBase = base;
+  if (deps.baseTestId) element.setAttribute('data-testid', deps.baseTestId);
+  else element.removeAttribute('data-testid');
   const metaEl = document.createElement('span');
   metaEl.className = 'status-bar-meta';
-  metaEl.textContent = text;
+  metaEl.textContent = deps.shortText ?? base;
   element.replaceChildren(metaEl);
-  element.title = text;
+  showMatchCount(element, deps.getTotalMatches() || (totalMatches ?? 0), deps);
 }
 
-/**
- * Refreshes just the match-count suffix on the status bar (e.g. after a match/ignore
- * change-of-mind), without needing the room name/member count again — reads the base text
- * `updateStatusBar` stashed in `data-status-bar-base`, falling back to stripping a legacy
- * English match suffix for text rendered before that attribute existed.
- */
+function showMatchCount(element: HTMLElement, matches: number, deps: UpdateStatusBarDeps): void {
+  element.dataset.matchCount = String(matches);
+  const base = element.dataset.statusBarBase || '';
+  element.title = matches > 0
+    ? `${base} · ${deps.tf(matches === 1 ? 'statusBarMatch' : 'statusBarMatches', { count: matches })}`
+    : base;
+}
+
+/** Refreshes just the match count (e.g. after a change of mind); the head count stays as it is. */
 export function syncStatusBarMatchCount(deps: UpdateStatusBarDeps): void {
-  const statusBarText = document.getElementById('status-bar-text');
-  if (!statusBarText) return;
-  const base =
-    statusBarText.dataset.statusBarBase ||
-    statusBarText.textContent?.replace(/\s*·\s*\d+\s+match(?:es)?\s*$/i, '').trim() ||
-    '';
-  const totalMatches = deps.getTotalMatches();
-  if (totalMatches > 0) {
-    const matchText = deps.tf(
-      totalMatches === 1 ? 'statusBarMatch' : 'statusBarMatches',
-      { count: totalMatches },
-    );
-    renderStatusBar(statusBarText, `${base} · ${matchText}`);
-  } else {
-    renderStatusBar(statusBarText, base);
-  }
+  const element = document.getElementById('status-bar-text');
+  if (element) showMatchCount(element, deps.getTotalMatches(), deps);
 }

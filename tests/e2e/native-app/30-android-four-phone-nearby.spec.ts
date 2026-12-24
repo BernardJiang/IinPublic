@@ -525,7 +525,7 @@ test.describe('Native app: four Android phones in one current Nearby room (OPEN-
       // Online, the hub counts everyone else whatever their area size: all fit on one page here.
       if (AREA_SIZES.length) {
         await expect.poll(() => Promise.all(peers.map((peer) => peer.user.window.evaluate(() =>
-          document.querySelector('[data-testid="nearby-headcount"]')?.textContent?.trim() ?? ''))), {
+          document.querySelector('[data-testid="nearby-headcount"]')?.getAttribute('data-status-bar-base') ?? ''))), {
           timeout: 120_000,
           intervals: [2_000, 5_000],
           message: 'every phone should count the others whatever their area size',

@@ -5075,6 +5075,12 @@ leads, each option. A Flow with one question and two answers fits on one phone s
 the one I would give myself; a second tap takes it away. ✕ is the only way out without creating. A type is explained for
 the first three Talks written of it, later behind the ? at the top.
 
+**The status bar (owner, 2026-12-24).** Line 1 says how many people are near me ("Near 3"; in a Place "3 here") and a tap
+opens them. Line 2 tells one fact at a time that the bottom bar cannot, newest first, and a tap opens exactly that; it
+changes about every 8 seconds, never while touched or with reduced motion, and moves nothing. On a page narrowed to a
+tag, person, Talk or Place, line 2 stands still and says what the page holds, each part a link to the same scope on
+another tab.
+
 **Hard rule — no extra buttons inside views (owner, 2026-11-09).** A screen's actions live in the
 AppBar's right zone (or its `⋯` menu); a view's body holds content only — rows, the filter
 disclosure, and form fields on Settings pages. Never add a card or section with its own action

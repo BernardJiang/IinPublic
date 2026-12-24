@@ -101,9 +101,12 @@ test('four tabs traverse people, non-tag Talks, answers and historical Places wi
     await page.locator('#back-from-peer-detail').click();
     await active('chatrooms');
     // Talks → Contacts, Me, Chatrooms from a non-tag card, preserving its focused origin.
-    // The live list's place links are the AppBar's second line (status-links.ts).
-    await page.locator('#status-bar-links').getByTestId('place-talks').click();
+    // Nearby is not a narrowed page: its second line tells facts in turn, each a link (UI-15).
+    const newAnswers = page.locator('#status-bar-links [data-fact="new-answers"]');
+    await expect(newAnswers).toHaveText('3 new answers since yesterday', { timeout: 60_000 });
+    await newAnswers.click();
     await active('talks');
+    await expect(page.getByTestId('talks-focus-chip')).toContainText('New answers');
     const card = page.locator('#talks-list .talk-list-item[data-talk-id="graph-flow"]').first();
     for (const [link, view] of [['answer-people', 'contacts'], ['graph-my-answers', 'me'], ['answer-place', 'chatrooms']]) {
       // Nearby is not named on the row (nearly every Talk was exchanged there): its details do.

@@ -3,7 +3,6 @@ import { expect } from './fixtures';
 import { gunBaseURL, isDirectTalkDeliveryE2e } from './ports';
 import { localIncomingClustersIncludeTitle } from './talks-matching-flow';
 import {
-  parseStatusBarMatchCount,
   waitForStatusBarMatchCountAtLeast,
   waitForStatusBarMatchCountAtMost,
   dismissNotificationOverlays,
@@ -96,4 +95,4 @@ export async function assertStatusChecks(page: Page, checks: StatusCheck[]): Pro
   await dismissNotificationOverlays(page);
 }
 
-export { parseStatusBarMatchCount, waitForStatusBarMatchCountAtLeast, waitForStatusBarMatchCountAtMost };
+export { waitForStatusBarMatchCountAtLeast, waitForStatusBarMatchCountAtMost };

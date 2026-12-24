@@ -33,8 +33,8 @@ export function renderAppShell(
             <div class="header-title" id="header-title"></div>
             <div class="header-status" id="header-status" style="display: none;">
               <div class="header-user-info" id="header-user-info"></div>
-              <!-- Line 1: counts (and the view title on Me/Settings). Line 2 (status-links.ts): the
-                   same numbers as links that open another tab at this tab's scope. -->
+              <!-- Line 1: "Near 3" (and the view title on Me/Settings). Line 2: one fact at a time
+                   (status-facts-line.ts), or what a narrowed page holds, as links (status-links.ts). -->
               <div class="header-status-lines">
                 <div class="header-status-line">
                   <span class="header-status-text" id="status-bar-text" data-header-status-view="chatrooms">Connecting...</span>
@@ -42,7 +42,7 @@ export function renderAppShell(
                   <span class="header-status-text" id="settings-status-text" data-header-status-view="settings" hidden>Feature and filter controls</span>
                   <span id="broadcast-bulk-ack" data-testid="broadcast-bulk-ack" hidden></span>
                 </div>
-                <div class="header-status-links" id="status-bar-links" data-testid="status-bar-links" aria-label="${text('statusLinksLabel')}" hidden></div>
+                <div class="header-status-links one-line" id="status-bar-links" data-testid="status-bar-links" aria-label="${text('statusLinksLabel')}" hidden></div>
               </div>
             </div>
           </div>

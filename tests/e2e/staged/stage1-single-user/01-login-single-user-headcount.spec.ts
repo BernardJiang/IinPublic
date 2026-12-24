@@ -79,10 +79,10 @@ test.describe('Login — single user headcount', () => {
     // Greeting text/signature correctness is 03-support-greeting-signed.spec.ts's job (K2,
     // docs/TODO.md) — this spec only proves the contact exists and headcount holds.
 
-    const expectedHeadcount = '0 nearby'; // my Nearby list, without me (§3.7)
+    const expectedHeadcount = /^0 nearby/; // my Nearby list, without me (§3.7)
     const headcount = page.locator('[data-testid="nearby-headcount"]');
     await headcount.waitFor({ state: 'visible', timeout: 15000 });
-    await expect(headcount).toContainText(expectedHeadcount, { timeout: 20000 });
+    await expect(headcount).toHaveAttribute('data-status-bar-base',expectedHeadcount, { timeout: 20000 });
     await page.screenshot({ path: path.join(screenshotDir, '01-first-login.png'), fullPage: true });
 
     await page.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup());
@@ -102,7 +102,7 @@ test.describe('Login — single user headcount', () => {
     const reloginState = await readFirstUserSupportState(page);
     expect(reloginState.currentUserId).toBe(firstLoginState.currentUserId);
     expect(reloginState.supportConversationCount).toBe(1);
-    await expect(page.locator('[data-testid="nearby-headcount"]')).toContainText(
+    await expect(page.locator('[data-testid="nearby-headcount"]')).toHaveAttribute('data-status-bar-base',
       expectedHeadcount,
       { timeout: 20000 },
     );

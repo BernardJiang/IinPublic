@@ -82,7 +82,7 @@ test.describe('TechSupport ignores broadcast talks entirely (docs/TODO.md K5, in
 
     // Only Alice occupies this Nearby room. TechSupport has no room presence or headcount floor.
     const headcountOnAlice = alicePage.locator('[data-testid="nearby-headcount"]');
-    await expect(headcountOnAlice).toContainText('0 nearby', { timeout: 20_000 });
+    await expect(headcountOnAlice).toHaveAttribute('data-status-bar-base', /^0 nearby/, { timeout: 20_000 });
 
     // `waitForChatroomMemberCountViaApi` (used internally by clickBroadcastUntilBulkAck's default
     // peer-count wait) deliberately excludes TECHSUPPORT_ROOT_USER_ID from its receiver count,

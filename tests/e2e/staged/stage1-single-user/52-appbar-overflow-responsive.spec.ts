@@ -37,7 +37,7 @@ test.describe('AppBar overflow responsive', () => {
     await afterNav();
 
     const panelOrder = () => p.locator('#app-bar-overflow-panel .app-bar-action-btn').evaluateAll((els) => els.map((el) => el.id));
-    // The headcount is drawn whole, not cut with an ellipsis (OPEN-118).
+    // The head count is drawn whole, not cut with an ellipsis (OPEN-118).
     const headcountWhole = () => p.locator('#status-bar-text .status-bar-meta').first()
       .evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
 

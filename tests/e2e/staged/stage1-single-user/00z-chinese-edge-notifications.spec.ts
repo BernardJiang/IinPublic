@@ -67,7 +67,7 @@ test.describe('Chinese UI edge surface localization (D2)', () => {
     await expect
       .poll(
         async () => {
-          const txt = await p.locator('#status-bar-text').textContent();
+          const txt = await p.locator('#status-bar-text').getAttribute('title');
           return txt ?? '';
         },
         { timeout: 20_000, message: 'Status bar should contain the Chinese Nearby headcount' },
@@ -75,7 +75,8 @@ test.describe('Chinese UI edge surface localization (D2)', () => {
       .toMatch(/附近 \d+ 人 · \d+ 人在线/);
 
     // English "user" / "users" must NOT appear in the status bar
-    const statusText = await p.locator('#status-bar-text').textContent();
+    await expect(p.locator('#status-bar-text')).toHaveText(/^附近 \d+ 人$/);
+    const statusText = await p.locator('#status-bar-text').getAttribute('title');
     expect(statusText ?? '').not.toMatch(/\b(user(s)?|nearby|online)\b/i);
 
     // --- Talk editor: the Public box (automatic exchange, OPEN-112) is labelled in Chinese ---

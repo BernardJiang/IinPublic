@@ -404,12 +404,12 @@ test.describe('20-user San Diego/Los Angeles Nearby and Place pagination demo', 
     // The app keeps running normally from here on: hub presence expires two reissue periods after
     // the last heartbeat, and the Talk exchanges below take longer than that.
     await Promise.all(pages.slice(0, SAN_DIEGO_NAMES.length).map((page) =>
-      expect(page.locator('[data-testid="nearby-headcount"]')).toHaveText(
+      expect(page.locator('[data-testid="nearby-headcount"]')).toHaveAttribute('data-status-bar-base',
         '13 nearby · 20 online',
         { timeout: 120_000 },
       )));
     await Promise.all(pages.slice(SAN_DIEGO_NAMES.length).map((page) =>
-      expect(page.locator('[data-testid="nearby-headcount"]')).toHaveText(
+      expect(page.locator('[data-testid="nearby-headcount"]')).toHaveAttribute('data-status-bar-base',
         '5 nearby · 20 online',
         { timeout: 120_000 },
       )));
@@ -435,7 +435,7 @@ test.describe('20-user San Diego/Los Angeles Nearby and Place pagination demo', 
       await app?.refreshActiveRooms?.();
     });
     await first.bringToFront();
-    await expect(first.locator('[data-testid="nearby-headcount"]')).toHaveText(
+    await expect(first.locator('[data-testid="nearby-headcount"]')).toHaveAttribute('data-status-bar-base',
       '13 nearby · 20 online',
       { timeout: 120_000 },
     );

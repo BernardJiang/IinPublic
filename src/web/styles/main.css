@@ -419,10 +419,6 @@ button:focus:not(:focus-visible) {
   display: none;
 }
 
-.header-status-links.compact .status-link-word {
-  display: none;
-}
-
 .app-bar-overflow-menu {
   display: none;
   align-items: center;
@@ -657,16 +653,18 @@ button:focus:not(:focus-visible) {
   display: none;
 }
 
-/* Two lines in the AppBar's middle: counts, then the same scope's links to other tabs
-   (status-links.ts). The links line is hidden when a tab has none. */
+/* Two lines in the AppBar's middle: "Near 3", then one fact at a time or, on a narrowed page,
+   what it holds as links (status-links.ts). */
 .header-status-lines {
   display: flex;
+  flex: 1 1 auto; /* the whole middle, from the picture on: nothing moves when a fact changes */
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   min-width: 0;
   max-width: 100%;
   gap: 1px;
+  text-align: left;
 }
 
 .header-status-line {
@@ -688,22 +686,46 @@ button:focus:not(:focus-visible) {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  font-size: 0.85rem;
   font-weight: 500;
-  line-height: 1.2;
+  line-height: 1.3;
 }
 
 .header-status-links .status-scope-links,
 .header-status-links .place-graph-links {
-  display: inline-flex;
-  flex-wrap: nowrap;
-  gap: 10px;
+  display: inline;
   margin: 0;
 }
 
 .header-status-links .graph-link {
   margin-left: 0;
-  font-size: 0.8rem;
+  font-size: inherit;
 }
+
+.status-fact { animation: status-fact-in 0.35s ease-out; }
+.status-fact,
+.status-near-you { color: var(--text-secondary); }
+/* A quiet line with an arrow, not a loud link that changes by itself. */
+.status-fact.graph-link { color: var(--text-secondary); text-decoration: none; }
+.status-fact.graph-link::after { content: " ›"; color: var(--accent-text); font-weight: 700; }
+
+@keyframes status-fact-in {
+  from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-fact { animation: none; }
+}
+
+/* A row that never breaks into two lines (one-line.ts): smaller letters, then without its least
+   important parts, then "…". */
+.one-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.one-line .is-dropped { display: none; }
 
 #me-status-text {
   cursor: help;
@@ -734,18 +756,16 @@ button:focus:not(:focus-visible) {
 }
 
 #status-bar-text .status-bar-meta {
-  font-weight: 500;
-  color: var(--text-secondary, #4b5563);
+  font-weight: 700;
 }
 
-/* A phone's bar: smaller text and margins, so "20 nearby · 35 online · 12 matches" is not cut. */
+/* A phone's bar: smaller text and margins. */
 @media (max-width: 480px) {
   .top-header { padding: 0 8px; gap: 4px; }
   .header-status { font-size: 0.8em; }
-  .header-status-links .graph-link { font-size: 0.75rem; }
+  .header-status-links { font-size: 0.8rem; }
+  .header-status-line { font-size: 1.1em; }
   .header-user-info .user-avatar { width: 30px; height: 30px; }
-  /* Settings has no links line: its title goes above the headcount, not beside it. */
-  .header-status-line.is-settings { flex-direction: column-reverse; gap: 1px; }
 }
 
 /* View Container */

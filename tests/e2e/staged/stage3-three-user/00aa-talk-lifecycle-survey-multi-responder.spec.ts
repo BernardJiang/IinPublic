@@ -160,9 +160,7 @@ test.describe('Talk lifecycle — survey multi-responder matrix (D4)', () => {
 
     // --- Creator (Tom) does NOT get a match notification for survey talks ---
     // Confirm status bar shows 0 matches (surveys never produce matches).
-    const matchBadge = pageTom!.locator('#status-bar-text');
-    const matchBadgeText = await matchBadge.textContent({ timeout: 5_000 }).catch(() => '');
-    expect(matchBadgeText ?? '').not.toMatch(/1\s*match/i);
+    await expect(pageTom!.locator('#status-bar-text')).toHaveAttribute('data-match-count', '0');
 
     // --- Jerry's Me/Answers tab shows survey as answered ---
     // docs/TODO.md §LL.2 follow-up: the row's visible content is the question prompt

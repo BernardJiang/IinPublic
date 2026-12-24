@@ -27,7 +27,7 @@ test.describe('Stage 3 — Eve joins Tom and Adam', () => {
         .poll(
           async () => {
             // "N nearby · G online": Eve's list without herself (design §3.7).
-            const text = (await eve.page.locator('[data-testid="nearby-headcount"]').textContent()) || '';
+            const text = (await eve.page.locator('[data-testid="nearby-headcount"]').getAttribute('data-status-bar-base')) || '';
             const match = text.match(/(\d+) nearby/);
             return match ? Number(match[1]) : 0;
           },

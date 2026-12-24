@@ -58,7 +58,7 @@ async function expectShape(
 ): Promise<void> {
   await expect.poll(async () => {
     await refreshCounts(pages);
-    const [text, shape] = await Promise.all([header(page).textContent(), audience(page)]);
+    const [text, shape] = await Promise.all([header(page).getAttribute('data-status-bar-base'), audience(page)]);
     return { header: text?.trim(), mode: shape?.mode, pageable: shape?.pageable };
   }, { timeout: 120_000, intervals: [1_000, 2_000, 5_000] }).toEqual(expected);
   if (expected.pageable) await expect(meetAction(page)).toBeVisible({ timeout: 60_000 });
@@ -131,7 +131,7 @@ test.describe('Nearby audience shapes at C = 3 (OPEN-86 E5)', () => {
     // The last page: no empty page 3, only the way back.
     await expect(meetAction(s1)).toBeHidden({ timeout: 30_000 });
     await expect(backAction(s1)).toBeVisible();
-    await expect(header(s1)).toHaveText('4 nearby · 8 online');
+    await expect(header(s1)).toHaveAttribute('data-status-bar-base', '4 nearby · 8 online');
 
     // The map: the whole San Diego area is green (later pages included), North Park is yellow.
     await s1.locator('[data-testid="chatroom-map-view-btn"]').click();

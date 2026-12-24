@@ -1,6 +1,23 @@
 # IinPublic Completed Work
 
-Last updated 2026-12-23
+Last updated 2026-12-24
+
+<a id="status-bar-2026-12-24"></a>
+## 2026-12-24 — A status bar that says something (UI-15 with UI-5, 1.0.417)
+
+- Line 1 is "Near 3" (in a Place: "3 here"). A tap opens those people; on Chatrooms, which lists them already, it opens
+  the people the current match collection reached. The full count and my matches are its hover text and its data
+  (`data-status-bar-base`, `data-match-count`), which the tests read.
+- Line 2 tells one fact at a time and a tap opens exactly that: new answers since yesterday, Talks that wait for me, my
+  last match, who likes most of my tags, the tag most people like, how many are online. It changes every 8 s, not while
+  touched, pointed at or focused, not with reduced motion, and moves nothing (its room in the bar is fixed). The facts
+  come from `src/core/status-facts.ts`, a pure function; the window calls it with the exchange log and tag graph it
+  already holds, again only when those changed. Having Node send the facts is not done.
+- On a narrowed page line 2 stands still and says in words what the page holds, as links: "2 near you · 6 Talks · I
+  answered 6". The totals of a page that is not narrowed are gone.
+- UI-5: the short count fits beside "My answers" and "Settings" at 360 px.
+- Checked: unit tests (`status-facts`, `status-links`, `status-bar`, `one-line`), 21 browser specs, pictures at 412 and
+  360 px, light, dark and Chinese.
 
 <a id="answer-and-create-2026-12-23"></a>
 ## 2026-12-23 — Answering and creating a Talk (UI-16 and UI-17, 1.0.414, 1.0.415)

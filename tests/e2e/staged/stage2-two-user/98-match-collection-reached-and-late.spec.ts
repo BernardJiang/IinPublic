@@ -59,7 +59,7 @@ test.describe('Match collection: reached people and late replies', () => {
     test.setTimeout(240_000);
     const { page: tom } = await bootstrapUser(browserTom, 'Tom', 'Tom Outing');
     const { page: jerry } = await bootstrapUser(browserJerry, 'Jerry', 'Jerry Outing');
-    await expect(tom.locator('[data-testid="nearby-headcount"]')).toContainText('1 nearby', { timeout: 60_000 });
+    await expect(tom.locator('[data-testid="nearby-headcount"]')).toHaveAttribute('data-status-bar-base', /^1 nearby/, { timeout: 60_000 });
     const jerryId = await userId(jerry);
     expect(jerryId).not.toBe('');
 

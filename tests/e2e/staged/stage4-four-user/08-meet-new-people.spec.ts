@@ -60,7 +60,7 @@ test.describe('Chatroom browser layout and Nearby paging (§3.7)', () => {
 
     // Page 1 is already the root screen: no Nearby room or redundant people heading.
     await expect(groupMembers(adam)).toHaveCount(3, { timeout: 90_000 });
-    await expect(adam.locator('[data-testid="nearby-headcount"]')).toContainText('4 nearby', { timeout: 90_000 });
+    await expect(adam.locator('[data-testid="nearby-headcount"]')).toHaveAttribute('data-status-bar-base', /^4 nearby/, { timeout: 90_000 });
     await expect(adam.getByText('People near you', { exact: true })).toHaveCount(0);
     await expect(adam.getByText('Loading rooms…', { exact: true })).toHaveCount(0);
     await expect(adam.locator('.chatroom-item[data-chatroom-id="nearby-v3"]')).toHaveCount(0);
@@ -92,7 +92,7 @@ test.describe('Chatroom browser layout and Nearby paging (§3.7)', () => {
       });
       ui?.setNearbyOnline(5);
     });
-    await expect(adam.locator('[data-testid="nearby-headcount"]')).toHaveText('4 nearby · 5 online');
+    await expect(adam.locator('[data-testid="nearby-headcount"]')).toHaveAttribute('data-status-bar-base','4 nearby · 5 online');
     const sections = adam.locator('[data-testid="nearby-browser-list"] > section');
     // People, then rooms. No outing card: the status line opens the collection (owner, 2026-11-09).
     await expect(sections).toHaveCount(2);
@@ -133,7 +133,7 @@ test.describe('Chatroom browser layout and Nearby paging (§3.7)', () => {
     await meetAction.click();
     await expect(adam.locator('[data-testid="nearby-meet-confirm"]')).toHaveCount(0);
     await expect.poll(() => memberNames(adam), { timeout: 90_000 }).toEqual(notMet);
-    await expect(adam.locator('[data-testid="nearby-headcount"]')).toContainText('4 nearby');
+    await expect(adam.locator('[data-testid="nearby-headcount"]')).toHaveAttribute('data-status-bar-base', /^4 nearby/);
     await expect(adam.locator('[data-testid="nearby-back-to-first-group-action"]')).toBeVisible();
     // The new person gets Adam's active Talk without another broadcast (same as entering a Place).
     expect(await waitForIncomingTalk(othersByName.get(notMet[0]!)!, notMet[0]!, talk.title)).toBe(talk.talkId);

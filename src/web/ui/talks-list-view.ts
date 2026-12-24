@@ -1,7 +1,6 @@
-import { buildTalkIdentityKey, computeTalkIdFromTalkData } from '../../shared/cid';
+import { buildTalkIdentityKey } from '../../shared/cid';
 import type { GPSCoordinate, User } from '../../shared/types';
-import { answeredTalkIdsByContent } from './answered-talks';
-import { getFlatAnswerHistory, getTalkContentKey } from './answer-history-storage';
+import { getFlatAnswerHistory } from './answer-history-storage';
 import { resolveExpiresAtMs } from './broadcast-audience-preview';
 import type { CreatorReplyRow } from './creator-replies-view';
 import { BROADCAST_ICON, noteTalkOpened, talkDirectionHtml, talkTypeIconHtml, talkTypeRowWordHtml } from './talk-type-look';
@@ -14,6 +13,7 @@ import { getPinnedIds, pinnedFirst, toggleListItemPin } from './list-pins';
 import { filterIncomingTalkClusters, getTalkIntakeFilters } from './talk-intake-filters';
 import { formatTalkExpiryTone, getIncomingQuestionCount } from './talk-list-metadata';
 import { escapeHtml, tagAnswerSuffix, talkPairTagLabel } from './ui-formatters';
+import { unansweredClusters } from './waiting-talks';
 import { flyTagChips, starterChipsScrolledPast, starterGroupHeadings } from './tag-chip-fly';
 import {
   clearTalkRowSelection,
@@ -387,20 +387,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
   );
   const incomingFilterResult = { ...filteredIncoming, visible: [...rawIncomingEntries.filter(isStarter), ...filteredIncoming.visible] };
   const hiddenReasonsText = deps.formatReasonCounts(incomingFilterResult.hiddenByReason);
-  const answeredByContent = answeredTalkIdsByContent();
-  const backendInEntries = incomingFilterResult.visible.filter((cluster: any) => {
-    if (cluster?.isAnswered) return false;
-    const identityKey = String(cluster?.identityKey || '');
-    if (identityKey && answeredByContent[identityKey]) return false;
-    try {
-      const latestTalk = cluster?.latestTalk;
-      if (latestTalk && answeredByContent[getTalkContentKey(latestTalk)]) return false;
-      if (latestTalk && answeredByContent[computeTalkIdFromTalkData(latestTalk)]) return false;
-    } catch {
-      /* keep visible if the cluster cannot be locally identified */
-    }
-    return true;
-  });
+  const backendInEntries = unansweredClusters(incomingFilterResult.visible);
   // Answered talks are retained locally after they leave the actionable inbox. Put
   // them back in IN as read-only history so All/IN remains a complete talk ledger.
   const answeredIncomingEntries = allEntries

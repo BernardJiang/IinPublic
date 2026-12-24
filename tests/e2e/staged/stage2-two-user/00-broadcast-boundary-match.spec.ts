@@ -93,7 +93,7 @@ test.describe('Broadcast — chatroom boundary matching', () => {
 
       // Server conversation map is durable; localStorage can lag after room switch (parallel e2e).
       await waitForServerConversationBetween(pageJerry, jerryUserId, tomUserId, 120_000);
-      await expect(pageJerry.locator('#status-bar-text')).toContainText(/match/i, { timeout: 30_000 });
+      await expect(pageJerry.locator('#status-bar-text')).toHaveAttribute('data-match-count', /[1-9]/, { timeout: 30_000 });
     } finally {
       await pageTom
         .evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.manualCleanup?.({ settle: false }))

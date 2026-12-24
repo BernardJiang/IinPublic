@@ -333,19 +333,32 @@ function bindBottomNavigation(deps: AppShellControlsDeps): void {
   });
 }
 
-/** The Nearby status line opens the current match collection in Contacts (graph-focus.ts). */
+/**
+ * "Near 3" opens those people: Chatrooms' list. Where that list already shows, it opens the people
+ * the current match collection reached, in Contacts (graph-focus.ts).
+ */
 function bindNearbyStatusLink(deps: AppShellControlsDeps): void {
   const status = document.getElementById('status-bar-text');
   if (!status || status.dataset.collectionLink) return;
   status.dataset.collectionLink = '1';
   status.setAttribute('role', 'link');
   status.tabIndex = 0;
-  status.setAttribute('aria-label', deps.t('matchCollectionOpenContacts'));
-  status.addEventListener('click', () => openMatchCollectionContacts());
+  const open = (): void => {
+    const chatrooms = document.querySelector<HTMLElement>('.nav-btn[data-view="chatrooms"]');
+    if (chatrooms && !chatrooms.classList.contains('active')) chatrooms.click();
+    else openMatchCollectionContacts();
+  };
+  status.setAttribute('aria-describedby', 'status-near-hint');
+  const hint = document.createElement('span');
+  hint.id = 'status-near-hint';
+  hint.hidden = true;
+  hint.textContent = deps.t('statusNearOpen');
+  status.after(hint);
+  status.addEventListener('click', open);
   status.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      openMatchCollectionContacts();
+      open();
     }
   });
 }

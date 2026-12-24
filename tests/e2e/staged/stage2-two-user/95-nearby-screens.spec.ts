@@ -42,7 +42,7 @@ test.describe('Nearby screens', () => {
     // My people list (Jerry, not me) and everyone the hub counts online (both of us) are visible
     // directly. Nearby is an internal delivery scope, not a room row.
     await expect(pageTom.locator('.chatroom-item[data-chatroom-id="nearby-v3"]')).toHaveCount(0);
-    await expect(pageTom.locator('[data-testid="nearby-headcount"]')).toHaveText('1 nearby · 2 online', { timeout: 60_000 });
+    await expect(pageTom.locator('[data-testid="nearby-headcount"]')).toHaveAttribute('data-status-bar-base','1 nearby · 2 online', { timeout: 60_000 });
     // The room-list header no longer repeats the count; the AppBar header is the only one.
     await expect(pageTom.locator('[data-testid="room-list-total"]')).toHaveCount(0);
     await expect(pageTom.getByText('People near you', { exact: true })).toHaveCount(0);
@@ -50,7 +50,7 @@ test.describe('Nearby screens', () => {
     await expect(pageTom.locator('[data-testid="room-list-sort"]')).toHaveCount(0);
     await expect(pageTom.locator('[data-testid="nearby-person-row"]').filter({ hasText: 'Jerry Screens' })).toBeVisible();
     await expect(pageTom.locator('[data-testid="match-collection-toggle"]')).toHaveCount(0);
-    await expect(pageTom.locator('#status-bar-text')).not.toContainText('Nearby');
+    await expect(pageTom.locator('#status-bar-text')).toHaveText('Near 1');
     await expect(pageTom.locator('#status-bar-text')).not.toContainText('📍');
 
     // Paging is a compact AppBar icon shown only when there is a next page (OPEN-86 E4); two people
@@ -73,6 +73,6 @@ test.describe('Nearby screens', () => {
 
     // Jerry's side matches: Tom is on his list.
     await expect(pageJerry.locator('.chatroom-item[data-chatroom-id="nearby-v3"]')).toHaveCount(0);
-    await expect(pageJerry.locator('[data-testid="nearby-headcount"]')).toContainText('1 nearby');
+    await expect(pageJerry.locator('[data-testid="nearby-headcount"]')).toHaveAttribute('data-status-bar-base', /^1 nearby/);
   });
 });
