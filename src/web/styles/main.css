@@ -2600,6 +2600,15 @@ button:focus:not(:focus-visible) {
   touch-action: pan-y;
   position: relative;
 }
+/* A long press selects the row. Without this Android selects its text instead and takes the finger
+ * away from the page, so a held row could not be carried (P30, 2026-12-24). */
+#talks-list .talk-list-item,
+.contact-item,
+.answer-talk-item {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
 
 /* The row's one ✕ (owner 2026-11-21): Pass, or undo on my own row. Top right of a card, the end
  * of a tag pill. Quiet until hovered so a list of rows does not read as a list of buttons. */

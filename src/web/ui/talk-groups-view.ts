@@ -183,6 +183,7 @@ export function bindTalkGroups(next: TalkGroupsViewDeps): void {
   const headingAt = (target: EventTarget | null): string =>
     (target as HTMLElement | null)?.closest?.<HTMLElement>(`#talks-list ${HEADING}`)?.dataset.groupId || '';
   window.addEventListener('contextmenu', (event) => {
+    if (holding) event.preventDefault();
     const id = headingAt(event.target);
     if (!id) return;
     event.preventDefault();
@@ -228,12 +229,12 @@ function openDialog(options: { title: string; body: string; extra?: string; save
     <div class="modal-content size-s" role="dialog" aria-modal="true" aria-labelledby="talk-group-title">
       <div class="modal-header"><h3 class="modal-title" id="talk-group-title">${escapeHtml(options.title)}</h3></div>
       ${options.body}
-      <p class="talk-group-note">${escapeHtml(t('talkGroupPrivate'))}</p>
       <div class="modal-actions">
         ${options.extra ? `<button type="button" class="btn" id="talk-group-extra" data-testid="talk-group-extra">${escapeHtml(options.extra)}</button>` : ''}
         <button type="button" class="btn" id="talk-group-cancel">${escapeHtml(t('cancel'))}</button>
         <button type="button" class="btn primary-btn" id="talk-group-save" data-testid="talk-group-save">${escapeHtml(t('save'))}</button>
       </div>
+      <p class="talk-group-note">${escapeHtml(t('talkGroupPrivate'))}</p>
     </div>`;
   document.body.appendChild(modal);
   let deactivate = (): void => {};
@@ -265,7 +266,7 @@ function openDialog(options: { title: string; body: string; extra?: string; save
 const nameField = (value: string, hidden = false): string => `
   <label class="talk-group-field" id="talk-group-name-field"${hidden ? ' hidden' : ''}>
     <span>${escapeHtml(deps!.t('talkGroupName'))}</span>
-    <input type="text" class="form-input" id="talk-group-name" data-testid="talk-group-name" value="${escapeHtml(value)}" maxlength="${TALK_GROUP_NAME_MAX}" autocomplete="off">
+    <input type="text" class="form-input" id="talk-group-name" data-testid="talk-group-name" value="${escapeHtml(value)}" maxlength="${TALK_GROUP_NAME_MAX}" autocomplete="off" enterkeyhint="done">
   </label>`;
 
 const typedName = (modal: HTMLElement): string => (modal.querySelector<HTMLInputElement>('#talk-group-name')?.value || '').trim();

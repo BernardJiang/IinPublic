@@ -2,6 +2,16 @@
 
 Last updated 2026-12-24
 
+<a id="groups-on-phones-2026-12-24"></a>
+## 2026-12-24 — Groups with a real finger (1.0.423)
+
+- On a P30 a long press selected the row's text and Android took the finger away, so a row could not be carried; the
+  browser test did not show it. Rows on Talks, Contacts and Me no longer select text.
+- In the group window the buttons stand right below the name, so Save is in sight above the keyboard on a small phone.
+- Checked: long press, carry, name, carry into the group and open it on all five devices, and 14 browser tests. The match
+  alert was looked at on the Honor and the PH-1 (native-app/55 passed on both). On the P30 that test did not find the alert
+  in the full notification list, though Android had it.
+
 <a id="talk-groups-2026-12-24"></a>
 ## 2026-12-24 — My own groups on Talks; starter tags for everyone; smaller screen fixes (OPEN-131, FEAT-11, UI-6, UI-8, UI-14, 1.0.422)
 
