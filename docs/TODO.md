@@ -117,8 +117,8 @@ deferred items wait until the owner promotes them. Inside a category the most im
 
 The app should be simple to look at and rich underneath. The graph keeps every fact; a page shows the one thing most
 useful there, and the rest is one tap away. Suggested order: UI-10 and UI-11 (they only take things away), UI-12 with
-UI-13 (same spot on the card), UI-14, UI-15, UI-9, then the tag tree (FEAT-11). Show the owner pictures of UI-12, UI-13
-and UI-15 before building them.
+UI-13 (same spot on the card), UI-16 with UI-17 (answering and creating), UI-14, UI-15, UI-9, then the tag tree (FEAT-11).
+Show the owner pictures of UI-12, UI-13, UI-15, UI-16 and UI-17 before building them.
 
 - [ ] **UI-9 — One main thing on each page.** Today seven filter controls stand above the first Talk (In, Out, four types,
   Filters), under a header with two lines of numbers and up to four icons. Agree on the main thing first, then move or remove the rest:
@@ -140,10 +140,9 @@ and UI-15 before building them.
     only a passed tag needs a mark.
   - [ ] ✕ on an incoming tag removes it from the list (already so); it stays findable under Filters → Ignored.
   - [ ] #rank and place move to the long-press details.
-  - [ ] **Owner to decide:** a tag switched off today is a private one: I like it, but it is not broadcast. Without the box there is no private
-    tag. Proposal: one "private" choice in the long-press details, and tags that are off now stay private; the update must never
-    publish them. Also decide on the Settings switch "Keep a copy of tags I accept" and the editor's "I like this tag" box, which
-    contradict the new rule.
+  - [ ] **Decided (owner, 2026-12-23): no private tags.** Every tag I like is public. The Settings switch "Keep a copy of tags I accept", the
+    editor's "I like this tag" and "Public" boxes for a tag, and the private-tag rules in the specification (OPEN-113) go.
+  - [ ] Tags that are switched off when the update arrives: proposal, they become open again (not liked), so that nothing is published without a tap.
 - [ ] **UI-11 — Broadcast is one icon.** On a Flow, Survey or Route the box and 📣 become one icon; a tap turns broadcast on or off.
   Off must be clear without color (crossed out, and the card pale as now), with a finger-sized target and a short message after the
   tap, because a wrong tap sends the Talk to people. It replaces an existing control, so the rule about buttons holds.
@@ -151,8 +150,8 @@ and UI-15 before building them.
   - [ ] Fault: an incoming Flow, Survey and Route all show the same 📥 (`talks-list-view.ts`, the incoming row). Put an icon
     of the type there; the arrow of UI-13 says that it is incoming.
   - [ ] The word goes, and time and counts move up, so a card can be one line shorter. Shape, color and strip still tell the type.
-  - [ ] **Owner to decide:** when the word goes. Proposal: a new user sees it until they have opened three Talks of that type; it stays
-    in Filters, the editor, the icon legend and for screen readers. This changes the rule of 2026-12-23, "an icon alone never carries the type" (spec, AppBar section).
+  - [ ] **Decided (owner, 2026-12-23):** a new user sees the word until they have opened three Talks of that type. It stays in
+    Filters, the editor, the icon legend and for screen readers. This changes the earlier rule "an icon alone never carries the type" (spec, AppBar section).
 - [ ] **UI-13 — Arrow and slanted edge for direction,** added to left / right and outline / filled.
   - [ ] An arrow on every row and tag: pointing in for incoming, out for mine.
   - [ ] A trapezoid border: one side slanted, mirrored for the other direction. Only that side changes, since the
@@ -180,6 +179,27 @@ and UI-15 before building them.
     Here the graph links are really useful; keep them.
   - [ ] Node prepares the facts; the window only shows them.
 
+- [ ] **UI-16 — One button to answer: Auto | Manual (owner, 2026-12-23).** Today a table with the header "Answer · Auto · Manual" and two
+  round boxes per answer. New: one combined button per answer, the left half green for Auto, the right half yellow for Manual. One tap answers.
+  - [ ] No header row. The halves carry a small 🤖 and ✋ or the word, because color alone fails color-blind people; dark text on yellow; both
+    halves finger-sized, also with a long answer and in dark mode.
+  - [ ] Auto: the chatbot gives this answer again next time. Manual: only this once. The chosen half stays marked when the Talk is opened again.
+  - [ ] The same button wherever Auto or Manual is chosen: answering, the review of answers, and preferences on Me. Questions with several
+    answers keep their check boxes; they have no Auto today.
+  - [ ] No "Ignore" button. Today they differ: the window's ✕ only closes it, the Talk stays and half-given answers are kept; "Ignore" passes
+    the whole Talk and the sender hears nothing. Proposal: the window's ✕ keeps closing, and passing is the ✕ on the Talks row, which is
+    there already. So a window closed by mistake loses nothing. Check that the row's ✕ does all that "Ignore" does, including
+    what the chatbot remembers for that question.
+  - [ ] A tag opened in this window shows a check box, "Submit" and "Ignore": use like and ✕ as on Talks.
+- [ ] **UI-17 — A compact window to create a Talk (owner, 2026-12-23).** A Flow with one empty question and "More options" open is about two and a half
+  screens high. Wanted: one question with two answers fits on one screen.
+  - [ ] An answer and where it leads on one line, not two.
+  - [ ] No "Ignore" line under the answers: no answer marked means the same; a second tap on my own answer unmarks it. My own
+    answer is marked with the button of UI-16.
+  - [ ] "Cancel" and ✕ do the same: keep ✕. "Start from a template" becomes an icon at the top, the four types one row.
+  - [ ] "More options": label and choice on one line (Expiration, Priority, Location); Public becomes the 📣 icon of UI-11, 18+ and media small icons with a
+    word. Explanations only for the first Talks, or behind a tap.
+
 Tests that touch these controls: 13 files read the status text, 12 use the Broadcast box, 5 the ♡.
 
 ## 4. New and deferred features
@@ -204,8 +224,8 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
   or biking tracker, and only for myself: a whole day of my past track plays as an animation, with figures along the way, such as how
   many Talks were exchanged at a place.
 
-- [ ] **FEAT-11 — [Tag tree](FEATURE-TODO.md#feature-open-131) (OPEN-131, owner, 2026-12-23).** Tags sit in branches such as Food & drink → Coffee,
-  which open and close; each one is still an ordinary tag. After the simpler screens in section 3.
+- [ ] **FEAT-11 — [Tag tree](FEATURE-TODO.md#feature-open-131) (OPEN-131, owner, 2026-12-23).** A branch is itself a tag: liking Food & drink likes
+  everything under it, disliking it hides all of it. Tags are grouped by dragging, like app icons on Android. After the simpler screens in section 3.
 
 ### Promoted, not started, and deferred
 

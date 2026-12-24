@@ -25,7 +25,7 @@ means the numbered list of 2026-12-06.
 
 - **[My trail: replay my day on the map (OPEN-130)](#feature-open-130) — New feature, not now (owner, 2026-12-23).** Play back my own past track with figures along the way, such as Talks exchanged at a place.
 
-- **[Tag tree (OPEN-131)](#feature-open-131) — Written down, not started (owner, 2026-12-23).** Organize tags in branches that open and close, while each stays an ordinary tag.
+- **[Tag tree (OPEN-131)](#feature-open-131) — Written down, not started (owner, 2026-12-23).** Tags in a tree whose branches are tags too: like or dislike a whole branch, group tags by dragging.
 
 ### Promoted, not started
 
@@ -164,18 +164,30 @@ apply. Plans also contain requirements and acceptance checks for existing behavi
   **Already there:** nine sections of starter tags in English and nine in Chinese (`src/shared/starter-tags.ts`). A section is
   only a heading: it is not in the graph, and a tag that a user or another person made belongs to none.
 
-  - [ ] **Branches that open and close.** Closed: "Food & drink · 3 of 8". Open: its tags, liked and passed as now. The same tree on Talks and Me, so
-    a long flat list becomes a few lines.
-  - [ ] **A tag stays a tag.** The branch is a link next to the tag, not part of its content. "Coffee" stays the same tag for everyone,
-    wherever they file it; matching stays exact, and nobody matches because of a branch alone.
-  - [ ] **Own tags.** A new tag can be put in a branch; without one it goes to "My own tags". Tags from others go where I have the
-    same tag, otherwise under "Other".
-  - [ ] **Better figures.** Likes per branch say more than one number: "You and Leo: music 4, food 1". This also gives the status line (UI-15)
-    and the "most alike" order something to say.
-  - [ ] **Checks.** Exact matching unchanged between two people with different trees; both languages; a long list on the slow phones.
+  **Decided (owner, 2026-12-23):** a branch is the parent node of a tree and is itself a tag. All tags are public.
 
-  **Owner to decide:** may a branch itself be liked ("Music" in general)? Proposal: yes, as an ordinary tag of that name. May a tag sit
-  in two branches (Anime under movies and games)? Proposal: one at first. Is my tree private? Proposal: yes.
+  - [ ] **Define it first.** The Talk system knows no branch today. Proposal: the branch is an ordinary tag, and a link from
+    each tag to its parent makes the tree. The link is not part of a tag's content, so "Coffee" stays the same tag for everyone
+    wherever it is filed, and matching stays exact.
+  - [ ] **Like a branch:** it opens and everything under it is liked by default; single tags can then be disliked. One tap makes many tags
+    public, so a message says how many ("8 tags liked") and offers Undo.
+  - [ ] **Dislike a branch:** it disappears with everything under it, also tags in it that I had liked, and the same tags when they arrive from
+    others later. It is one entry under Filters → Ignored, and comes back whole.
+  - [ ] **Two people:** I like "Food & drink", you like only "Coffee": we match on Coffee, because my like covers it. No new match rule is needed.
+  - [ ] **Group by dragging, like Android app icons.** Drop a tag on another one: a group, and the app asks for its name, which becomes the branch
+    tag. Drag a tag in or out; a group with one tag left dissolves.
+    - [ ] A long press selects a row today. Proposal: long press and move drags, long press and let go selects as now.
+    - [ ] A way without dragging, for keyboards, screen readers and long lists: select tags, then "Group" in `⋯`.
+  - [ ] **Closed and open.** Closed: "Food & drink · 3 of 8", so a long flat list becomes a few lines. The same tree on Talks and Me.
+  - [ ] **Better figures.** Likes per branch say more than one number: "You and Leo: music 4, food 1", also for the status line (UI-15)
+    and the "most alike" order. Eight likes from one tap should not count like eight single choices.
+  - [ ] **Checks.** Exact matching unchanged between two people with different trees; liking and disliking a branch reaches the other
+    person correctly; both languages; dragging and a long list on the slow phones.
+
+  **Owner to decide:** does a group I made travel to others? Proposal: yes, as its name with the tags in it that I like, so that liking it
+  can expand on their side too; they file it as they want. An older app sees an ordinary tag.
+  **Proposals for the rest:** a tag has one parent; branches in branches are possible in the data, the screen starts with two levels; a tag
+  added later to a branch I like is shown as new, not liked silently.
 
 <a id="feature-open-123"></a>
 - [ ] **OPEN-123 — Three useful recent-activity figures (owner priority, 2026-12-05).** Start
