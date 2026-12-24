@@ -1,7 +1,7 @@
 # 34 — A Talk sent before the link is up
 covers: SPEC-3.4, SPEC-31.9
 
-Alice and Bob, each on a simulated phone, are in a private room but not linked yet. Alice sends a Talk. Three seconds
+Alice and Bob, each on a simulated phone, are in a private room but not linked yet. Alice sends a Talk. Five seconds
 later their link can open.
 
 Until then the signals that open a link are held back on their way to the hub, longer than the phones wait for an

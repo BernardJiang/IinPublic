@@ -14,9 +14,9 @@ import { closeUsers, openUser, resetPhonePath, startPhoneNode, userId, type Jour
 import { PHONE_PATH_PORTS, PHONE_PATH_SPEC_PORTS } from './phone-path-ports';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-/** Long enough for the node's first look at the room, well before its 15 s retry. */
-const LINK_HELD_MS = 3_000;
-/** From the release of the signals to the Talk on Bob's phone; the retry would take about 12 s. */
+/** Twice the 2.5 s the phones wait for the hub, well before the 10 s end of the attempt and the 15 s retry. */
+const LINK_HELD_MS = 5_000;
+/** From the release of the signals to the Talk on Bob's phone: about 3 s; a new attempt takes 8 s or more. */
 const ARRIVES_WITHIN_MS = 7_000;
 
 /** Forwards everything to the hub; signals wait until `release()`. `lost()`: those given up meanwhile. */
