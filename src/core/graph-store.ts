@@ -37,6 +37,8 @@ const GUN_READS_AT_ONCE = 200;
 const LIMIT_STEPS = 12;
 
 /** One node by soul, as Gun's storage answers it: the raw node with `_`, or null when absent. */
+const PARTIAL_LOOK_MS = 120;
+
 export function gunNodeReader(gun: any, options: GunReadOptions = {}): (soul: string) => Promise<any> {
   // Reads ask for the node's soul directly: a chained node's soul is its path (`local/exchanges`).
   // Walking the chain on a cold start (after a reload) loses the first callback while Gun loads
@@ -78,14 +80,19 @@ export function gunNodeReader(gun: any, options: GunReadOptions = {}): (soul: st
     // soon, but a store that is only busy is not sent the same read every 500 ms, which made a slow
     // phone slower (five-phone starter tags, 2026-11-21: up to ~11 asks per read under load).
     let every = options.reaskMs ?? GUN_READ_REASK_MS;
-    const ask = (): void => {
+    // Looking again at a record that is not whole yet asks Gun's memory, not storage: soon at first,
+    // then every PARTIAL_LOOK_MS. It leaves `every` alone, which doubled past any timer's range and
+    // made it a look per millisecond (2026-12-24).
+    let look = wait;
+    const ask = (looking = false): void => {
       const node = gun.get(soul(path));
       listeners.push(listenersAddedBy(node, () => node.once((data: any) => {
         if (done) return;
         // Part of the record so far (`gun-storage-reads.ts`): look again shortly.
         if (!storage.whole(soul(path), data)) {
           if (reask) clearTimeout(reask);
-          reask = setTimeout(() => { if (!done) ask(); }, wait);
+          reask = setTimeout(() => { if (!done) ask(true); }, look);
+          look = Math.min(Math.max(look, 1) * 2, PARTIAL_LOOK_MS);
           return;
         }
         done = true;
@@ -98,7 +105,7 @@ export function gunNodeReader(gun: any, options: GunReadOptions = {}): (soul: st
       if (done) release();
       if (!done && every > 0) {
         const delay = wait + every;
-        every *= 2;
+        if (!looking) every *= 2;
         reask = setTimeout(() => { if (!done) ask(); }, delay);
       }
     };

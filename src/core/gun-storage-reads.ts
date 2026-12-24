@@ -43,10 +43,12 @@ type Asked = { ids: Set<string>; fields: Set<string>; doneAt?: number; looks: nu
 
 function track(root: any): StorageReads {
   const soulOf = new Map<string, string>();
+  /** Reads of this app's own; the others are a peer's, whose answers Gun only passes on. */
+  const own = new Set<string>();
   const asked = new Map<string, Asked>();
   const readers = new Map<string, number>();
   const forget = (soul: string): void => {
-    for (const id of asked.get(soul)?.ids ?? []) soulOf.delete(id);
+    for (const id of asked.get(soul)?.ids ?? []) { soulOf.delete(id); own.delete(id); }
     asked.delete(soul);
   };
   const holds = (node: any, fields: Set<string>): boolean => {
@@ -69,27 +71,37 @@ function track(root: any): StorageReads {
       const chain = root.next?.[soul];
       if (!(chain?.put && chain.rad)) {
         soulOf.set(id, soul);
+        if (!msg._?.via) own.add(id);
         const entry = asked.get(soul);
         if (entry) entry.ids.add(id); else asked.set(soul, { ids: new Set([id]), fields: new Set(), looks: 0 });
       }
     }
     this.to.next(msg);
   });
-  root.on('in', function (this: any, msg: any) {
-    const soul = msg?.['@'] === undefined ? undefined : soulOf.get(msg['@']);
+  const note = (id: unknown, put: any, more: unknown, err: unknown): void => {
+    const soul = typeof id === 'string' ? soulOf.get(id) : undefined;
     const entry = soul === undefined ? undefined : asked.get(soul);
+    if (!entry || err) return;
+    const node = put?.[soul!] ?? {};
+    // A field whose time is in the future (the phone's clock was set back) is held back by Gun until then.
+    const latest = Date.now() + 1_000;
+    for (const field of Object.keys(node)) if (field !== '_' && !(node._?.['>']?.[field] > latest)) entry.fields.add(field);
+    if (more || entry.doneAt !== undefined) return;
+    entry.doneAt = Date.now();
+    const timer: any = setTimeout(() => forgetMerged(soul!, entry), FORGET_CHECK_MS);
+    timer?.unref?.();
+  };
+  // The store itself tells us first (`patchStoreAnswered`, scripts/patch-gun-radix.js), and merges the
+  // answer to a read of ours even when Gun no longer waits for it (9 s, a busy phone). Gun dropped it,
+  // and the record stayed unreadable until the app was restarted (five received Talks, 2026-12-24).
+  root.opt.storageAnswered = (id: unknown, put: any, more: unknown, err: unknown): boolean => {
+    const ours = own.has(String(id));
+    note(id, put, more, err);
+    return ours;
+  };
+  root.on('in', function (this: any, msg: any) {
     // `_.rad`: the answer is storage's, not one from Gun's memory or a peer. `%`: more parts follow.
-    if (entry && msg._?.rad && !msg.err) {
-      const node = msg.put?.[soul!] ?? {};
-      // A field whose time is in the future (the phone's clock was set back) is held back by Gun until then.
-      const latest = Date.now() + 1_000;
-      for (const field of Object.keys(node)) if (field !== '_' && !(node._?.['>']?.[field] > latest)) entry.fields.add(field);
-      if (!msg['%'] && entry.doneAt === undefined) {
-        entry.doneAt = Date.now();
-        const timer: any = setTimeout(() => forgetMerged(soul!, entry), FORGET_CHECK_MS);
-        timer?.unref?.();
-      }
-    }
+    if (msg?.['@'] !== undefined && msg._?.rad) note(msg['@'], msg.put, msg['%'], msg.err);
     this.to.next(msg);
   });
   return {

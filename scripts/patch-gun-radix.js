@@ -460,6 +460,31 @@ function patchRadiskLostWrites() {
   console.log('[patch-gun-radix] no lost writes in', RADISK_TARGET);
 }
 
+/**
+ * Gun throws away a storage answer it no longer waits for (`opt.lack`, 9 s), yet the store has already
+ * marked the record as read, so it is never asked for again: what was written meanwhile passes for the
+ * whole record. src/core/gun-storage-reads.ts noticed, and the record stayed unreadable until the app
+ * was restarted (five received Talks on a busy tablet, 2026-12-24). The store now tells it about every
+ * answer, and Gun merges a late one to a read of this app's own (`miss`: as it does one in time).
+ */
+function patchStoreAnswered() {
+  const target = path.join(targetRoot, 'node_modules', 'gun', 'lib', 'store.js');
+  const marker = 'IinPublic patch (scripts/patch-gun-radix.js): storage answered';
+  if (!fs.existsSync(target)) {
+    console.warn(`[patch-gun-radix] ${target} not found — gun not installed yet? skipping.`);
+    return;
+  }
+  const source = fs.readFileSync(target, 'utf8');
+  if (source.includes(marker)) return;
+  const find = "            root.on('in', {'@': id, put: graph, '%': info.more? 1 : u, err: err? err : u, _: faith, DBG: DBG});";
+  if (source.split(find).length !== 2) {
+    throw new Error('[patch-gun-radix] store.js answer anchor not found once; review the installed Gun version.');
+  }
+  fs.writeFileSync(target, source.replace(find, () => `            if(opt.storageAnswered && opt.storageAnswered(id, graph, info.more, err)){ faith.miss = 1 } // ${marker}\n${find}`));
+  console.log('[patch-gun-radix] storage answers announced in', target);
+}
+
+patchStoreAnswered();
 patchRfsWriteOrder();
 patchRfsSync();
 patchRfsOneForcedWrite();
