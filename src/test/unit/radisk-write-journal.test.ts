@@ -67,6 +67,23 @@ it('keeps every confirmed write when the process is killed at once', async () =>
   expect(await run(READ, undefined, { JOURNAL: '0' })).toContain('kept 40');
 }, 60_000);
 
+// BUG-1 (2026-12-24): Radisk's files take the journal's place, so they must be on the disk by then too
+// (scripts/patch-gun-radix.js). A store without the journal, such as the hub's, writes as before.
+it("forces Radisk's own files to the disk before they replace the journal", async () => {
+  const flushed = async (env: Record<string, string> = {}) => {
+    const lines = await run(`
+const fs = require('fs'); const write = fs.writeFile; const seen = [];
+fs.writeFile = (file, data, options, cb) => { if (String(file).startsWith('radata-')) seen.push(!!options.flush); return write(file, data, options, cb); };
+${OPEN}
+gun.get('local/ev/1').put({ text: 'hi' }, () => setTimeout(() => { say('flushed ' + [...new Set(seen)].join()); process.exit(0); }, 1500));
+`, undefined, env);
+    return lines.filter((line) => line.startsWith('flushed'));
+  };
+  expect(await flushed()).toEqual(['flushed true']);
+  fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+  expect(await flushed({ JOURNAL: '0' })).toEqual(['flushed false']);
+}, 30_000);
+
 // Every message a phone saved took 1.5 s, the most `durable()` waits, not the time storage needs.
 it('the node store hears about each kind of write without waiting out its limit', async () => {
   const cases = `{
