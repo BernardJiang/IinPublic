@@ -22,7 +22,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 | Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
 | iinpublic.com and the five phones | **1.0.395 since 2026-12-23** (tag `v1.0.395`), with our own-key Android file in the downloads folder |
-| Development (`dev.claude`, not pushed) | 1.0.426: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424). The five phones have a debug build; the full release gate has not passed on it yet (TEST-1) |
+| Development (`dev.claude`, not pushed) | 1.0.436: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424), a faster first Talk on mobile data. The five phones have a debug build; the full release gate has not passed on it yet (TEST-1) |
 | Release gate for 1.0.395 | `test:all` 17m48s and the five-phone sweep (65 of 65), zero failures; [idle night](completed.md#idle-night-2026-12-23) clean |
 
 ## 1. Bug fixes on existing features
@@ -32,11 +32,14 @@ deferred items wait until the owner promotes them. Inside a category the most im
 - [ ] **BUG-1 — Android background service (D10).** Search, Talks, answers, files, DMs and alerts work with the
   window closed ([evidence](TODO-HISTORY.md#active-maintenance-queue--website-and-android-first)). Left:
   - [ ] A signed release build, and hours of real idle on battery (so far a few minutes of forced Doze).
-  - [ ] A shared file cut off on real phones (passes on simulated phones, `phone-path/32`).
-- [ ] **BUG-2 — First Talk on mobile data is slow (OPEN-126).** 12 of 12 runs passed on 1.0.396, but the first Talk
-  takes 9 s (median; up to 20 s) and the next ones about 1 s. Find what it waits for. Then repeat with a Wi-Fi
-  handoff, a locked screen and a restart. Also recheck the
-  older relay-to-relay links that stayed `checking`.
+  - [ ] 1,300 received Talks again on 1.0.436: on 1.0.432 the M10 took 968 s and the C10 898 s, slower than on 1.0.392
+    (768 and 751 s).
+- [ ] **BUG-2 — First Talk on mobile data (OPEN-126).** From 17 s to 6–8 s with two phones that were not connected
+  ([record](completed.md#first-talk-mobile-data-2026-12-24)). What is left is the link itself: 1–2 s for the signals, 2–4 s to
+  find a path, 2–3 s for encryption, 1 s for the version check. Left:
+  - [ ] Two phones that are already connected drop their link and build it again when they change rooms.
+  - [ ] Repeat with a network switch, a locked screen and a restart; recheck the older relay-to-relay links that stayed
+    `checking`.
 - [ ] **BUG-3 — Storage with many Talks.** With 1,300 received Talks: the M10 once took 39 s to reopen after a
   cold start, and the PH-1 took 619 s to receive them, not 350 s. Gun also never frees records it has read from
   memory, so a very large store needs eviction.

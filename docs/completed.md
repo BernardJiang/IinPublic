@@ -2,6 +2,35 @@
 
 Last updated 2026-12-24
 
+<a id="first-talk-mobile-data-2026-12-24"></a>
+## 2026-12-24 — The first Talk on mobile data (BUG-2, 1.0.424–1.0.436)
+
+What it waited for, found one after the other with both phones on mobile data and not yet connected:
+
+- **A Talk sent before the link was up waited for a 15 s retry**, even when the link opened earlier. The phone's node now
+  serves a person as soon as their link opens. First Talk, three runs each: 17.0, 17.1, 17.0 s before; 8.2, 7.5, 5.8 s after.
+- **A link signal the hub did not take in 2.5 s was lost without a word**, and both phones waited out the 10 s attempt. It is
+  now sent again. With a lost offer on simulated phones: about 8 s before, about 3 s after.
+- **The link itself**: the WebRTC library werift is now 0.29.4 (a lost packet no longer hangs the encryption handshake),
+  offers go out at once and addresses follow one by one, a silent carrier address no longer costs 5 s, and an attempt that
+  has found its path is not cut off.
+- **A DM caught in a network switch** goes over the link as soon as it is back.
+- Checked: `phone-path/34` (new; fails without either of the first two fixes), unit tests, `native-app/29`.
+- Test phones on the public hub now stay out of Nearby (`stage3/85`, `native-app/57`): two of them had kept matching
+  with a real person there. During this work a debug build also used up the production relay's 64 ports from 13:00 to
+  13:08 on 2026-12-24; that build was never released.
+
+<a id="late-storage-answer-2026-12-24"></a>
+## 2026-12-24 — Talks on the disk that could not be read (BUG-1, 1.0.434)
+
+- **On a busy phone five of 500 received Talks were missing from the list until the app was restarted.** Gun throws away a
+  disk answer that comes after 9 s and never asks for that record again. Such an answer is now used. In the same state
+  the app also looked at the record every millisecond; it now looks about eight times a second. Releases up to 1.0.395 have both.
+- Checked: `gun-late-storage-answer.test.ts` (new); 500 Talks on the M10 and the C10, twice, all received and listed
+  (M10 290 and 248 s, C10 217 and 191 s).
+- Forcing each saved record to the disk, for a power cut, stays on. On the C10 it made no difference that can be measured
+  (198 s without, 201 s with); the M10 has no number without it, because that run hit the bug above.
+
 <a id="edited-talk-answers-2026-12-24"></a>
 ## 2026-12-24 — Answers to corrected Talks, and starter Talks after an interrupted start (1.0.427–1.0.431)
 
