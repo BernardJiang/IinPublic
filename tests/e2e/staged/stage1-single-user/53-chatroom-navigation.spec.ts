@@ -178,7 +178,7 @@ test.describe('Nearby and Place navigation — back, list/map, create, return ho
     await expect(row).not.toHaveAttribute('data-level', /.*/);
 
     await p.locator('[data-testid="chatroom-map-view-btn"]').click();
-    await expect(p.locator('#chatroom-map-status')).toContainText('Showing 1 Places');
+    await expect(p.locator('#chatroom-map-status')).toContainText('Showing 1 Place.');
     await expect(p.locator(`.chatroom-map-marker[data-chatroom-id="${createdPlaceId}"]`)).toBeVisible();
   });
 

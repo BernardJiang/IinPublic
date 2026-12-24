@@ -123,6 +123,12 @@ test.describe('Windows on a 360 px wide phone', () => {
     const flow = (await page.locator('#talks-list .talk-tag-chip-flow').filter({ hasText: 'Astronomy' }).boundingBox())!;
     const box = (await tag.boundingBox())!;
     expect(box.x).toBeGreaterThan(list.x + 20);
+    // However long the title, the ✕ stays at the top right.
+    await createTag('National parks and other places far away');
+    const long = page.locator('#talks-list .talk-tag-out', { hasText: 'National parks' });
+    const [row, cross] = [(await long.boundingBox())!, (await long.getByTestId('talk-row-pass').boundingBox())!];
+    expect(cross.y - row.y).toBeLessThan(20);
+    expect(row.x + row.width - cross.x - cross.width).toBeLessThan(20);
     expect((await page.locator('#talks-list .talk-tag-out').evaluateAll((chips) => Math.max(...chips.map((chip) => chip.getBoundingClientRect().right))))).toBeCloseTo(flow.x + flow.width, 0);
   });
 
@@ -160,5 +166,21 @@ test.describe('Windows on a 360 px wide phone', () => {
       return [lightness(style.color), lightness(style.backgroundColor)];
     });
     expect(text - background).toBeGreaterThan(120);
+    // Every color scheme: the text colors are light in the dark ("Matched with: …" was not, 2026-12-23).
+    for (const scheme of ['goldenHour', 'tropicalForest', 'snowMountain', 'beachSunset']) {
+      const dark = await page.evaluate((name) => {
+        const probe = document.createElement('div');
+        probe.dataset.theme = 'dark';
+        probe.dataset.colorScheme = name;
+        document.body.append(probe);
+        const light = ['--accent-text', '--success-text', '--warning-text'].filter((token) => {
+          probe.style.color = `var(${token})`;
+          return getComputedStyle(probe).color.match(/\d+/g)!.slice(0, 3).reduce((sum, part) => sum + Number(part), 0) / 3 < 110;
+        });
+        probe.remove();
+        return light;
+      }, scheme);
+      expect(dark, scheme).toEqual([]);
+    }
   });
 });

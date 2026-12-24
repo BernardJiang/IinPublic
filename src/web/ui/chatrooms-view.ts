@@ -475,9 +475,9 @@ export function renderChatroomList(deps: ChatroomsViewDeps): void {
     const customNote = unmappedCustomCount > 0
       ? ` ${deps.text('chatroomMapCustomRoomsNote').replace('{count}', String(unmappedCustomCount))}`
       : '';
-    const summary = deps.text('chatroomMapSummary').replace('{count}', String(mappedCount));
-    mapStatus.textContent = `${summary}${customNote}`;
-    if (startedMapVisit) showTransientMapHint(mapStatus);
+    const summary = mappedCount === 0 ? '' : deps.text(mappedCount === 1 ? 'chatroomMapSummaryOne' : 'chatroomMapSummary').replace('{count}', String(mappedCount));
+    mapStatus.textContent = `${summary}${customNote}`.trim();
+    if (startedMapVisit && mapStatus.textContent) showTransientMapHint(mapStatus);
     if (!mapContainer.classList.contains('maplibregl-map')) showMapCover(mapContainer);
     void renderChatroomMap({
       container: mapContainer,

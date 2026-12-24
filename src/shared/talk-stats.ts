@@ -219,9 +219,9 @@ function pad2(n: number): string {
   return n < 10 ? `0${n}` : String(n);
 }
 
-/** ISO week number (1–53) using the Monday-start convention. */
+/** ISO week number (1–53) using the Monday-start convention, of the reader's own calendar day. */
 function isoWeek(d: Date): { year: number; week: number } {
-  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
   const day = t.getUTCDay() || 7;
   t.setUTCDate(t.getUTCDate() + 4 - day);
   const yearStart = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
@@ -229,13 +229,14 @@ function isoWeek(d: Date): { year: number; week: number } {
   return { year: t.getUTCFullYear(), week };
 }
 
+/** Days, weeks and months are the reader's own (counted on the device), not UTC's. */
 export function bucketKey(createdAt: number, bucket: TimeBucket): string {
   const d = new Date(createdAt);
   if (bucket === 'day') {
-    return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
   }
   if (bucket === 'month') {
-    return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}`;
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
   }
   const { year, week } = isoWeek(d);
   return `${year}-W${pad2(week)}`;

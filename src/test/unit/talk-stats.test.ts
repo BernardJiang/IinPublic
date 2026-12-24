@@ -20,7 +20,7 @@ const responses: TalkResponse[] = [
       { questionId: 'q_color', answerId: 'blue', answerText: 'Blue' },
       { questionId: 'q_sport', answerId: 'tennis', answerText: 'Tennis' },
     ],
-    createdAt: Date.UTC(2026, 4, 10, 23, 50),
+    createdAt: new Date(2026, 4, 10, 23, 50).getTime(),
     outcome: 'match',
   },
   {
@@ -34,7 +34,7 @@ const responses: TalkResponse[] = [
       { questionId: 'q_color', answerId: 'blue', answerText: 'Blue' },
       { questionId: 'q_sport', answerId: 'soccer', answerText: 'Soccer' },
     ],
-    createdAt: Date.UTC(2026, 4, 11, 0, 10),
+    createdAt: new Date(2026, 4, 11, 0, 10).getTime(),
     outcome: 'ignore',
   },
   {
@@ -49,7 +49,7 @@ const responses: TalkResponse[] = [
       { questionId: 'q_color', answerId: 'green', answerText: 'Green' },
       { questionId: 'q_sport', answerId: 'tennis', answerText: 'Tennis' },
     ],
-    createdAt: Date.UTC(2026, 4, 17, 1, 0),
+    createdAt: new Date(2026, 4, 17, 1, 0).getTime(),
     outcome: 'match',
   },
 ];
