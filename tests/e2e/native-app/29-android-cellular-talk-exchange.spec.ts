@@ -38,6 +38,9 @@ const BOTH_WIFI = process.env.E2E_CELLULAR_BOTH_WIFI === '1';
 /** Put the peer on mobile data too (it needs a SIM): both phones behind carrier NAT. */
 const PEER_CELLULAR = process.env.E2E_CELLULAR_PEER_TOO === '1';
 
+/** Then the same link again: a locked screen, mobile data → Wi-Fi → mobile data, and a restart (OPEN-126). */
+const REPEATS = process.env.E2E_CELLULAR_REPEATS === '1';
+
 /** Diagnostic: log where a DM spends its time on both phones (E2E_CELLULAR_DM_TRACE=1). */
 const DM_TRACE = process.env.E2E_CELLULAR_DM_TRACE === '1';
 
@@ -134,6 +137,31 @@ async function broadcastCellularTalk(peer: Peer, talkId: string): Promise<{ talk
     const app = (window as any).__iinpublic_app.getApp();
     return app.deliverPendingBroadcastTalksForE2e(1, { talkIds: [wanted] });
   }, talkId);
+}
+
+/**
+ * Send one message and wait until it is in the other phone's open conversation. Says how it went, as
+ * the sender's page logs it: over the direct link, or through the mailbox.
+ */
+async function timedMessage(from: Peer, to: Peer, conversationId: string, text: string, arrived: () => Promise<boolean>): Promise<void> {
+  const notices: string[] = [];
+  const listen = (message: { text(): string }): void => {
+    const line = message.text();
+    if (/^\[dm-notify\].*(delivered|queueing)|^Direct P2P WebRTC notify failed/.test(line)) notices.push(line);
+  };
+  from.user.window.on('console', listen);
+  const startedAt = Date.now();
+  await from.user.window.evaluate(async ({ cid, sid, body }) => {
+    await (window as any).__iinpublic_app?.getApp?.()?.conversationService.sendMessage(cid, sid, body);
+  }, { cid: conversationId, sid: from.id, body: text });
+  await expect.poll(arrived, { timeout: 90_000, intervals: [250], message: `${to.name} should get "${text}"` }).toBe(true);
+  console.log(`[cellular] ${text}: there after ${Date.now() - startedAt}ms (${notices.at(-1)?.replace(/^\[dm-notify\] \S+ /, '').slice(0, 90) ?? 'not confirmed yet'})`);
+  from.user.window.off('console', listen);
+}
+
+/** The message is in this phone's open conversation (the page holds it even with the screen off). */
+function inConversation(peer: Peer, text: string): () => Promise<boolean> {
+  return async () => (await peer.user.window.locator('#conversation-messages .message-text').filter({ hasText: text }).count().catch(() => 0)) > 0;
 }
 
 test.describe('Native app: real cellular phone exchanges Talks and a DM through the public hub', () => {
@@ -270,5 +298,32 @@ test.describe('Native app: real cellular phone exchanges Talks and a DM through 
       ).toBe(true);
       console.log(`[cellular] DM ${from.name} → ${to.name} visible after ${Date.now() - t}ms`);
     }
+    if (!REPEATS) return;
+
+    // The other phone's screen is off and locked for a while: its node still takes the message.
+    await adb(wifi.serial, 'shell', 'input', 'keyevent', 'KEYCODE_SLEEP');
+    await new Promise((resolve) => setTimeout(resolve, 30_000));
+    await timedMessage(cell, wifi, conversationId, 'to a locked phone', inConversation(wifi, 'to a locked phone'));
+    await wakeAndUnlock(wifi.serial);
+
+    // The SIM phone comes home and goes out again. Its old addresses are gone each time.
+    for (const [network, on] of [['Wi-Fi', true], ['mobile data', false]] as const) {
+      await setWifi(cell.serial, on);
+      await expect.poll(() => onCellularOnly(cell.serial), { timeout: 60_000, message: `${cell.serial} should be on ${network}` }).toBe(!on);
+      for (const [from, to] of [[cell, wifi], [wifi, cell]] as const) {
+        const text = `${from.name} to ${to.name} just after the switch to ${network}`;
+        await timedMessage(from, to, conversationId, text, inConversation(to, text));
+      }
+    }
+
+    // The SIM phone's app is stopped and started; the first message to it, then one back.
+    const restartedAt = Date.now();
+    cell.user = await launchAndroidUserViaAdb({ hubGunUrl: HUB, deviceSerial: cell.serial, disableLanDiscovery: true });
+    launchedUsers.push(cell.user);
+    expect(await bootstrapNativeWindow(cell.user.window, 'cell-cellular', { waitForSupportGreeting: false, readinessTimeoutMs: 150_000, pinStableLocation: false })).toBe(cell.id);
+    await openConversationViaServer(cell.user.window, cell.id, 'cell-wifi', wifi.id);
+    console.log(`[cellular] restarted and in the conversation after ${Date.now() - restartedAt}ms`);
+    await timedMessage(wifi, cell, conversationId, 'to the restarted phone', inConversation(cell, 'to the restarted phone'));
+    await timedMessage(cell, wifi, conversationId, 'from the restarted phone', inConversation(wifi, 'from the restarted phone'));
   });
 });

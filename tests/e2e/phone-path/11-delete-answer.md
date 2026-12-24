@@ -3,7 +3,7 @@ covers: SPEC-7.7, SPEC-3.4
 
 **File:** `tests/e2e/phone-path/11-delete-answer.spec.ts`
 
-Alice on phone A writes a Talk and broadcasts it; Bob on phone B answers it as a match and both
+Alice on phone A writes a Talk, corrects its title and broadcasts it; Bob on phone B answers it as a match and both
 get the conversation. Bob then deletes that answer the way a person would: Me tab, long-press the
 row, Delete answer, confirm. The walk is shared: `journeys/delete-answer-journey.ts`.
 

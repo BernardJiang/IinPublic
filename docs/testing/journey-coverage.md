@@ -63,6 +63,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | **Start** | | | | |
 | J-START-01 | Fresh install opens, an identity is made, app is usable | ✅ `stage0/*`, `platform-smoke/00` | ✅ every phone-path spec | ✅ `native-app/05` |
 | J-START-02 | Restart keeps the same identity | ✅ `platform-smoke/01` | ✅ `phone-path/05` | ✅ `native-app/12` |
+| J-START-05 | The app is closed while its starter Talks are made: the next start makes the rest, each once (2026-12-24) | ✅ `stage1/102-starter-talks-interrupted` | — | — |
 | J-START-03 | Location given → placed in the right Nearby room | ✅ `stage1/27` | ✅ `phone-path/02` | ✅ `native-app/30` |
 | J-START-04 | Location refused → still usable | ✅ `platform-smoke/02` (opt-in, production bundle) | ✅ `phone-path/17` | ✅ `native-app/35` (re-ask from Settings, OPEN-54) |
 | J-PROFILE-01 | Rename → the welcome and other people show the new name | ◐ `native-app/08` setup | ✅ `phone-path/06` | ✅ `native-app/44` |
@@ -98,8 +99,8 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-TALK-04 | Non-matching answer → no conversation for either | ✅ `stage3/11` | ✅ `phone-path/04` | ✅ `native-app/38` |
 | J-TALK-05 | Blocked person's Talks stop arriving | ✅ `stage2/15b` | ✅ `phone-path/04` | ✅ `native-app/38` |
 | J-TALK-06 | A phone and a browser offer each other a Talk right after they meet; each arrives | — | ✅ `phone-path/13` | ◐ `native-app/12` setup |
-| J-TALK-07 | Phone ↔ browser: Talk, match and DM, each side writing once | — | ✅ `phone-path/24` (2026-11-29) | — |
-| J-ANS-01 | Delete my answer from Me: it leaves my Me tab at once; the author's device forgets it and withdraws our conversation ("They deleted their answer") | ✅ `stage2/99-delete-answer-journey` | ✅ `phone-path/11` | ✅ `native-app/44` |
+| J-TALK-07 | Phone ↔ browser: Talk, match and DM, each side writing once; also with a browser that hides its address (2026-12-24) | — | ✅ `phone-path/24` (2026-11-29) | — |
+| J-ANS-01 | Answer a Talk its author had corrected before sending it (2026-12-24), then delete my answer from Me: it leaves my Me tab at once; the author's device forgets it and withdraws our conversation ("They deleted their answer") | ✅ `stage2/99-delete-answer-journey` | ✅ `phone-path/11` | ✅ `native-app/44` |
 | **Signed log (OPEN-108)** | | | | |
 | J-GRAPH-01 | After an exchange each device's own event chain verifies and each holds the other's signed acknowledgement | ✅ `stage2/97` | ✅ `phone-path/12` | ✅ `native-app/37` (full sweep), `native-app/39` (standalone) |
 | J-GRAPH-02 | One of my own events rewritten in the stopped device's store is reported after restart (first bad seq), never repaired | ✅ `stage2/97` | ✅ `phone-path/12` | ✅ `native-app/37` (full sweep), `native-app/39` (standalone) |
@@ -114,13 +115,13 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 
 | **Added 2026-11-26 (OPEN-121): features newer than this matrix** | | | | |
 | J-AUTO-01..03 | Auto exchange: a Talk switched to Broadcast reaches people with no send step; *Auto* answers it; replies come back (OPEN-112) | ✅ `stage2/98` | ✅ `phone-path/14` | ✅ `native-app/42` |
-| J-AUTO-04 | The app is closed; the phone's node takes a Talk in and its chatbot answers; the reopened app has the conversation (step 3, 2026-12-06) | — (browsers have no node) | ✅ `phone-path/27` | ✅ `native-app/48` |
-| J-AUTO-05 | Two phones with closed windows find each other when quiet hours end, and a Talk goes across (2026-12-23) | — (browsers have no node) | — | ✅ `native-app/53` (screens off, Doze forced) |
+| J-AUTO-04 | The app is closed; the phone's node takes a Talk in and its chatbot answers; the reopened app has the conversation (step 3, 2026-12-06) | — (browsers have no node) | ✅ `phone-path/27` | ✅ `native-app/48` (Android 14 and 16 with the app swiped away, 2026-12-24) |
+| J-AUTO-05 | Two phones with closed windows find each other when quiet hours end, and a Talk goes across (2026-12-23) | — (browsers have no node) | — | ✅ `native-app/53` (screens off, Doze forced; Android 14 and 16, 2026-12-24) |
 | J-AUTO-06 | Someone matches her Talk while her app is away; she taps the phone's alert and sees that conversation, app still open behind or closed (2026-12-23) | — (Android alert) | — | ✅ `native-app/55` |
 | J-LOC-01 | With her app closed, someone reaches a quiet place and leaves the other person's Nearby list; in the next town they are back there; their own daily track shows the way; Android's "all the time" question is answered on its real page (2026-12-23) | — (browsers have no node) | — (unit `node-peer-host`) | ✅ `native-app/54` (Android 16; Android 10 for the closed-app fix) |
 | J-KILL-01 | Ten Talks made just before the app is killed are kept, and each arrives once (2026-12-23) | — (browsers have no node) | ✅ `phone-path/33` | ✅ `native-app/45` |
 | J-FILE-01 | A Talk turned off gives its file to nobody, turned on gives it again, deleted removes it (2026-12-22) | ◐ `talks-matching/09-ipfs-auto-share` (sharing only) | ✅ `phone-path/31` | — |
-| J-FILE-02 | The receiver's node is killed while a file arrives; restarted with the app closed, it gets the whole file (2026-12-22) | — (browsers have no node) | ✅ `phone-path/32` | — |
+| J-FILE-02 | The receiver's node is killed while a file arrives; restarted with the app closed, it gets the whole file (2026-12-22) | — (browsers have no node) | ✅ `phone-path/32` | ✅ `native-app/56` |
 | J-TAGS-01 | Starter tags: each person likes some tags; everyone's Contacts list orders the others by tags in common, with the right counts | ✅ `stage5/starter-tags-similar-people`, `stage2/88` | ✅ `phone-path/15` (2 phones) | ✅ `native-app/43` (4 phones) |
 | J-ROW-01 | Talks row gestures: ✕ / swipe left = Pass, tap / swipe right = Like, long-press selects; same on every row | ◐ `stage1/83-incoming-talk-gesture-actions` (own screen) | ✅ `phone-path/20` (finger swipes; the author gets the match, a Pass sends nothing) | ✅ `native-app/44` (CDP touch on the WebView) |
 | J-LINK-01 | Link two devices of one person; both show the link; history moves; unlink supersedes | ✅ `stage1/71`, `stage2/73-identity-link-mutual`, `74-device-handoff-transfer`, `95-device-sync-continuous` | ✅ `phone-path/23` (two phones; unlink while one is off, 2026-11-29) | ✅ `cross-platform/x3` (website ↔ phone, in `test:android:full`) |

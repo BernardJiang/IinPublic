@@ -1,6 +1,6 @@
 # IinPublic TODO
 
-Last reviewed 2026-12-23. All open work, in five categories:
+Last reviewed 2026-12-24. All open work, in five categories:
 
 1. [Bug fixes on existing features](#1-bug-fixes-on-existing-features)
 2. [Test coverage and speed](#2-test-coverage-and-speed)
@@ -22,7 +22,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 | Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
 | iinpublic.com and the five phones | **1.0.395 since 2026-12-23** (tag `v1.0.395`), with our own-key Android file in the downloads folder |
-| Development (`dev.claude`, not pushed) | 1.0.413: Node searches and follows location with the window closed, match alerts, the new Talk look. P30, PH-1, FRD and M10 have it as a debug build; the full release gate has not run on it |
+| Development (`dev.claude`, not pushed) | 1.0.426: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424). The five phones have a debug build; the full release gate has not passed on it yet (TEST-1) |
 | Release gate for 1.0.395 | `test:all` 17m48s and the five-phone sweep (65 of 65), zero failures; [idle night](completed.md#idle-night-2026-12-23) clean |
 
 ## 1. Bug fixes on existing features
@@ -32,10 +32,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 - [ ] **BUG-1 — Android background service (D10).** Search, Talks, answers, files, DMs and alerts work with the
   window closed ([evidence](TODO-HISTORY.md#active-maintenance-queue--website-and-android-first)). Left:
   - [ ] A signed release build, and hours of real idle on battery (so far a few minutes of forced Doze).
-  - [ ] Android 11 and newer with the app swiped away.
   - [ ] A shared file cut off on real phones (passes on simulated phones, `phone-path/32`).
-  - [ ] A power cut can lose the last writes: the journal is not forced to disk.
-  - [ ] An answer sent, saved again unsent, then sent anew and deleted stays in the author's question index.
 - [ ] **BUG-2 — First Talk on mobile data is slow (OPEN-126).** 12 of 12 runs passed on 1.0.396, but the first Talk
   takes 9 s (median; up to 20 s) and the next ones about 1 s. Find what it waits for. Then repeat with a Wi-Fi
   handoff, a locked screen and a restart. Also recheck the
@@ -76,7 +73,9 @@ deferred items wait until the owner promotes them. Inside a category the most im
 
 ### Coverage
 
-- [ ] **TEST-1 — Release gate for 1.0.403.** `test:all` and the five-phone sweep have not run since 1.0.395.
+- [ ] **TEST-1 — Release gate for the next release.** `test:all`, the five-phone sweep and the mixed browsers have not passed
+  since 1.0.395. First run on 1.0.424 (2026-12-24): 4,792 unit tests passed; 3 browser tests failed because they did not
+  know the new screens (fixed).
 - [ ] **TEST-2 — Real-phone gaps** ([journey table](testing/journey-coverage.md)):
   - [ ] J-FILE-01/02 files withdrawn or cut off, J-TALK-07 phone ↔ browser Talk and DM, J-DEAL-01 deals, J-MAP-01 map taps,
     J-DM-02 opening a DM from its toast.

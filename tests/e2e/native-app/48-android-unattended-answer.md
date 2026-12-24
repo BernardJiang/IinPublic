@@ -8,7 +8,9 @@ from recents on newer versions, where BACK only moves it to the back. The node's
 it with no window, and Bob records the match. Alice's app is opened again on the same node (no
 force-stop), and the conversation with Bob is there.
 
-Before closing, notifications are turned off for Alice's app on Android's settings page. Bob also
+Before closing, notifications are turned off for Alice's app on Android's settings page. From Android 13
+on that ends the app's process, and Android starts its service again by itself (45 s on the C10,
+2026-12-24); the test waits for it. Bob also
 publishes a question her chatbot cannot answer: her node keeps it and no alert is shown. With
 notifications on again, the alert comes. Then the app's process is crashed: Android starts the node
 again, the same question still waits and is not announced twice (75 s). Opening the app removes the

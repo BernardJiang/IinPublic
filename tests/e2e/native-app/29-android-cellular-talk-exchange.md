@@ -4,6 +4,7 @@ covers: SPEC-3.4, SPEC-19.4
 **File:** 29-android-cellular-talk-exchange.spec.ts
 **Gate:** `E2E_REAL_ANDROID_CELLULAR=1`, `NATIVE_APP_ANDROID_CELLULAR=<serial with SIM>`, `NATIVE_APP_ANDROID_WIFI_PEER=<serial>`
 **Both on mobile data:** `E2E_CELLULAR_PEER_TOO=1` (the peer needs a SIM too; its Wi-Fi is turned off and back on)
+**Repeats:** `E2E_CELLULAR_REPEATS=1` goes on after the DMs: the other phone's screen locked, the SIM phone to Wi-Fi and back to mobile data, and its app restarted, with timed messages after each (OPEN-126)
 **Hub:** `NATIVE_APP_CELLULAR_HUB` (default `https://www.iinpublic.com/gun` — production)
 
 ## What this test does (in plain English)

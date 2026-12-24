@@ -2,6 +2,28 @@
 
 Last updated 2026-12-24
 
+<a id="edited-talk-answers-2026-12-24"></a>
+## 2026-12-24 — Answers to corrected Talks, and starter Talks after an interrupted start (1.0.427–1.0.431)
+
+- **An answer to a Talk its author had corrected before sending it never left the phone.** Such a Talk arrives as version 2
+  only, and the answer looked for its author in version 1, which was never here. Ten phone runs logged it 52 times. By the
+  same gap anyone could have deleted such a Talk; now only its author can. (`authorOf` in `device-graph/arrivals.ts`)
+- **Starter Talks stopped for good if the app was closed while they were made.** On the M10 five of ten came, the rest never.
+  Now each is noted as it is made, and the next start makes the rest.
+- Checked: unit tests for both; `stage1/102-starter-talks-interrupted` (new);
+  the delete-answer journey now corrects its Talk first, on the web and on simulated phones.
+
+<a id="closed-app-android-12-2026-12-24"></a>
+## 2026-12-24 — The closed app on Android 12 and newer (BUG-1, 1.0.425–1.0.430)
+
+- With the app swiped away on the C10 (Android 14) and the M10 (Android 16): the chatbot answers and the alerts come
+  (native-app/48), a file in a chat arrives (49), a match gets its file (50), two closed phones find each other (53), and a
+  file cut off by a crash is finished after Android restarts the service (56). All five specs passed on this pair.
+- Turning notifications off on Android 13 or newer ends the app's process; its service was back after 45 s on the C10.
+- **A power cut no longer loses the last writes**: saved records are forced to the disk before they are confirmed.
+- **Deleting an answer also forgets an earlier copy of it** that the author got after all.
+- **A file asked for just as the link was replaced was never sent**: the request now waits for the new link.
+
 <a id="match-alert-2026-12-24"></a>
 ## 2026-12-24 — A shorter match alert (1.0.424)
 
