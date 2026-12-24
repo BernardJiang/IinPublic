@@ -11,7 +11,10 @@
  * Radisk again at the next start, before the first read is answered. Radisk never puts an older
  * value over a newer one (`patchRadiskLostWrites`), so replaying is safe in any order.
  *
- * As with Radisk's own files there is no fsync: this is about a killed process, not a power cut.
+ * A power cut takes what the system had not put on the disk yet, up to half a minute of files it had
+ * reported written. So a journal line is confirmed only once it is forced to the disk (1-12 ms on the
+ * test phones, 2026-12-24; writes that arrive meanwhile share the next one), and Radisk's own files are
+ * forced too before the journal lines they replace go (`opt.sync`, scripts/patch-gun-radix.js).
  */
 import fs from 'fs';
 import path from 'path';
@@ -90,7 +93,7 @@ export function journalRadisk(rad: any, opt: { until?: number | undefined }, dir
     }
     segment.pending += lines.length;
     writing = true;
-    fs.appendFile(segment.fd, lines.map((line) => line.text).join(''), (error) => {
+    const written = (error: Error | null | undefined): void => {
       writing = false;
       if (error) {
         log(`[journal] cannot write: ${String(error)}`);
@@ -101,6 +104,14 @@ export function journalRadisk(rad: any, opt: { until?: number | undefined }, dir
       for (const line of lines) line.written(error ? undefined : segment);
       if (!segment.closed) finish(segment);
       flush();
+    };
+    fs.appendFile(segment.fd, lines.map((line) => line.text).join(''), (error) => {
+      if (error) { written(error); return; }
+      fs.fdatasync(segment.fd, (syncError) => {
+        // Written, only not forced: still worth more than nothing, and Radisk stores it as well.
+        if (syncError) log(`[journal] cannot force to disk: ${String(syncError)}`);
+        written(undefined);
+      });
     });
   };
 
@@ -248,6 +259,7 @@ export function installRadiskWriteJournal(Gun: any, log: (message: string) => vo
     const Radisk = require('gun/lib/radisk');
     const Store = require('gun/lib/rfs');
     /* eslint-enable @typescript-eslint/no-var-requires */
+    opt.sync = true; // Radisk's files reach the disk before they take a journal line's place
     opt.store = opt.store || Store(opt);
     const journal = journalRadisk(Radisk(opt), opt, path.resolve(`${file}-journal`), log);
     journals.set(file, journal);

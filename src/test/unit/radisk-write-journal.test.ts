@@ -119,6 +119,34 @@ describe('the journal itself', () => {
     expect(await journal.settled(10)).toBe(true);
   });
 
+  // BUG-1 (2026-12-24): what is only handed to the system is lost in a power cut.
+  it('confirms a line only once it is forced to the disk; a disk that refuses still confirms it', async () => {
+    const forced: Array<(error?: Error | null) => void> = [];
+    const sync = jest.spyOn(fs, 'fdatasync').mockImplementation(((_fd: number, cb: (error?: Error | null) => void) => { forced.push(cb); }) as never);
+    try {
+      const { saves, journal, log } = open();
+      const acks: string[] = [];
+      journal.rad('a', { ':': 1, '>': 1 }, (error: unknown) => acks.push(`a ${String(error)}`));
+      await until(() => forced.length === 1);
+      // Lines that arrive meanwhile share the next one.
+      journal.rad('b', { ':': 2, '>': 1 }, (error: unknown) => acks.push(`b ${String(error)}`));
+      journal.rad('c', { ':': 3, '>': 1 }, (error: unknown) => acks.push(`c ${String(error)}`));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(acks).toEqual([]);
+      expect(fs.readFileSync(path.join(at, files()[0]!), 'utf8')).toBe('["a",{":":1,">":1}]\n');
+      forced[0]!(null);
+      expect(acks).toEqual(['a undefined']);
+      await until(() => forced.length === 2);
+      forced[1]!(new Error('no such call'));
+      expect(acks).toEqual(['a undefined', 'b undefined', 'c undefined']);
+      expect(log.join()).toContain('cannot force to disk');
+      for (const { cb } of saves) cb(undefined, 1);
+      expect(files()).toEqual([]);
+    } finally {
+      sync.mockRestore();
+    }
+  });
+
   it('keeps a record Radisk failed to store for the next start, and reads wait for it', async () => {
     const first = open();
     let acked = false;

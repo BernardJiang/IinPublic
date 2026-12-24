@@ -213,6 +213,29 @@ ${find}`;
 }
 
 /**
+ * With `opt.sync` (the embedded node, radisk-write-journal.ts) a file's content is on the disk before it
+ * is renamed into place and reported stored. Without it a power cut could leave the new name with
+ * nothing in it, and the journal that still had the records was already gone. Node 21 and newer.
+ */
+function patchRfsSync() {
+  const target = path.join(targetRoot, 'node_modules', 'gun', 'lib', 'rfs.js');
+  const marker = 'IinPublic patch (scripts/patch-gun-radix.js): on the disk before the rename';
+  if (!fs.existsSync(target)) {
+    console.warn(`[patch-gun-radix] ${target} not found — gun not installed yet? skipping.`);
+    return;
+  }
+  let source = fs.readFileSync(target, 'utf8');
+  if (source.includes(marker)) return;
+  const find = '\t\tfs.writeFile(tmp, data, function(err, ok){';
+  if (!source.includes(find)) {
+    throw new Error('[patch-gun-radix] rfs.js write anchor not found; review the installed Gun version.');
+  }
+  source = source.replace(find, () => `\t\tfs.writeFile(tmp, data, {flush: !!opt.sync}, function(err, ok){ // ${marker}`);
+  fs.writeFileSync(target, source);
+  console.log('[patch-gun-radix] files forced to disk with opt.sync in', target);
+}
+
+/**
  * The other half: a device whose directory already leaves files out (see above, or killed between a
  * new file and its directory) finds them again. At start the files on disk are compared with the
  * directory, and those it does not name are added. A name marked bad (0) stays out. Records written
@@ -385,5 +408,6 @@ function patchRadiskLostWrites() {
 }
 
 patchRfsWriteOrder();
+patchRfsSync();
 patchRadiskDirectory();
 patchRadiskLostWrites();
