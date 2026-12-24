@@ -40,8 +40,8 @@ const LONG_PRESS_MS = 500;
 /** Trackpad: horizontal wheel distance that commits, and the pause that ends one swipe. */
 const WHEEL_COMMIT = 80;
 const WHEEL_IDLE_MS = 250;
-/** Inside a row but not part of its swipe: links, toggles and the row's own ✕. */
-const EXCLUDED = '.talk-item-actions, .talk-item-inline-actions, .talk-copy-button, .talk-icon-badge, .talk-matched-people, .talk-sender-people, .talk-item-details, .talk-restore-ignored-btn, .talk-row-pass, .graph-link';
+/** Inside a row but not part of its swipe: links and toggles. (A swipe may start on the ✕: its touch area is the row's end.) */
+const EXCLUDED = '.talk-item-actions, .talk-item-inline-actions, .talk-copy-button, .talk-icon-badge, .talk-matched-people, .talk-sender-people, .talk-item-details, .talk-restore-ignored-btn, .graph-link';
 
 const commitThreshold = (row: HTMLElement): number =>
   (row.classList.contains('talk-tag-chip') ? TAG_COMMIT_THRESHOLD : COMMIT_THRESHOLD);
@@ -111,6 +111,7 @@ export function bindTalksRowGestures(deps: TalksRowGesturesDeps): void {
     if (!row) return;
     const state: GestureState = { row, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, dragging: false };
     gestureState = state;
+    if ((e.target as HTMLElement).closest('.talk-row-pass')) return; // however slow, a press on the ✕ is a tap on it
     const longPressTimer = window.setTimeout(() => {
       if (gestureState !== state || state.dragging) return;
       gestureState = null;

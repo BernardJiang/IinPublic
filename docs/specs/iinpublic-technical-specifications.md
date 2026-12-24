@@ -5048,6 +5048,10 @@ Talks, Me, the editor and the templates: a tag is a small pill; a pair tag a pil
 Flow a card with a strip of steps; a Survey ruled paper with a strip of bars; a Route the largest card, with a strip
 that branches. An icon alone never carries the type. Code: `src/web/ui/talk-type-look.ts`, "Talk types" in `main.css`.
 
+**Direction is a side (owner, 2026-12-23).** On Talks, like chat bubbles: an incoming card or pill sits on the left, mine
+on the right, with a gap on the other side; a card's type strip is on its own side's edge; an incoming tag is an
+outline, mine is filled. 📥/📣 and the "Outgoing" line stay. Me lists answers, so it has no sides.
+
 **Hard rule — no extra buttons inside views (owner, 2026-11-09).** A screen's actions live in the
 AppBar's right zone (or its `⋯` menu); a view's body holds content only — rows, the filter
 disclosure, and form fields on Settings pages. Never add a card or section with its own action

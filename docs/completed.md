@@ -3,7 +3,7 @@
 Last updated 2026-12-23
 
 <a id="gui-review-2026-12-23"></a>
-## 2026-12-23 — GUI review: faults, layout, and Talk types that look different (UI-8, 1.0.404–1.0.407)
+## 2026-12-23 — GUI review: faults, layout, and Talk types that look different (UI-8, 1.0.404–1.0.408)
 
 - 1.0.404: seven faults seen at phone width (a survey that could not be saved said nothing, Settings ran off the screen, …).
 - 1.0.405: one main button per window; the top bar fits a phone.
@@ -14,6 +14,10 @@ Last updated 2026-12-23
   pill; pair tag: pill of two halves in a double border; Flow: card with a strip of steps; Survey: ruled paper with a
   strip of bars; Route: the largest card, with a strip that branches. Same on Talks, Me, the editor and the templates
   (`src/web/ui/talk-type-look.ts`, "Talk types" in `main.css`).
+- 1.0.408, direction: 1.0.407 had dropped the left/right edge that told incoming from outgoing. Now the side says it:
+  incoming on the left, mine on the right, strip on that edge; incoming tags outlined, mine filled (stage1/100, stage2/102).
+  Also fixed: since 1.0.406 a swipe that began on the larger ✕ area did nothing, or with a mouse liked the tag; a swipe
+  may now start there (stage1/83 gestures).
 - 1.0.407, Talk editor: answers use the full width, plain words instead of "DAG" and "context ids", errors name the
   question as the screen does ("Question 1.2", not "q_5"); "Matches needed" is now also in Chinese.
 - Checked: tsc, eslint, 4,468 unit tests, the related browser tests of each step. Not run: test:all, phones.

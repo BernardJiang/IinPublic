@@ -51,6 +51,11 @@ test.describe('Windows on a 360 px wide phone', () => {
     // Its row says what it is.
     await page.locator('.nav-btn[data-view="talks"]').tap();
     await expect(page.locator('#talks-list .talk-type-survey', { hasText: 'Farmers market' }).getByTestId('talk-type-word')).toHaveClass(/is-survey/);
+    // It is mine: on the right, its strip on the right edge.
+    const mine = page.locator('#talks-list .talk-direction-out.talk-type-survey', { hasText: 'Farmers market' });
+    const [card, list] = [(await mine.boundingBox())!, (await page.locator('#talks-list').boundingBox())!];
+    expect(card.x - list.x).toBeGreaterThan(list.x + list.width - card.x - card.width + 15);
+    expect(await mine.evaluate((row) => getComputedStyle(row, '::before').right)).toBe('0px');
   });
 
   test('Settings: "Your location" stays inside the screen', async () => {
@@ -112,6 +117,12 @@ test.describe('Windows on a 360 px wide phone', () => {
     const tag = page.locator('#talks-list .talk-tag-out', { hasText: 'Astronomy' });
     await expect(pair).toHaveCSS('border-top-style', 'double');
     await expect(tag).toHaveCSS('border-top-style', 'solid');
+    // Both are mine: they end at the right edge.
+    const list = (await page.locator('#talks-list').boundingBox())!;
+    const flow = (await page.locator('#talks-list .talk-tag-chip-flow').filter({ hasText: 'Astronomy' }).boundingBox())!;
+    const box = (await tag.boundingBox())!;
+    expect(box.x).toBeGreaterThan(list.x + 20);
+    expect((await page.locator('#talks-list .talk-tag-out').evaluateAll((chips) => Math.max(...chips.map((chip) => chip.getBoundingClientRect().right))))).toBeCloseTo(flow.x + flow.width, 0);
   });
 
   test('dark mode: the Filters button can be read', async () => {

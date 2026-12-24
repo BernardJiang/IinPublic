@@ -70,6 +70,18 @@ test.describe('Starter Talks: Broadcast Off until the user turns one on', () => 
     expect((await deliver()).talksSent).toBe(1);
 
     await expect.poll(async () => (await incomingTitles(ben.page)).includes(TITLES[0]!), { timeout: 90_000 }).toBe(true);
+    // Mine sits on the right, the same Talk is on the left at Ben's.
+    const side = async (page: Page, direction: 'in' | 'out') => {
+      const card = page.locator(`#talks-list .talk-direction-${direction}`).filter({ hasText: TITLES[0]! }).first();
+      await expect(card).toBeVisible({ timeout: 20_000 });
+      return card.evaluate((row) => {
+        const [box, list] = [row.getBoundingClientRect(), document.getElementById('talks-list')!.getBoundingClientRect()];
+        return box.left - list.left > list.right - box.right ? 'right' : 'left';
+      });
+    };
+    expect(await side(ann.page, 'out')).toBe('right');
+    await ben.page.locator('.nav-btn[data-view="talks"]').click();
+    expect(await side(ben.page, 'in')).toBe('left');
     // Automatic exchange keeps running meanwhile: the others still never arrive.
     await ben.page.waitForTimeout(5_000);
     const arrived = await incomingTitles(ben.page);

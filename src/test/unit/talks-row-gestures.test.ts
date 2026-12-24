@@ -112,17 +112,43 @@ describe('bindTalksRowGestures: the same gestures on every row (owner 2026-11-21
     expect(scroll.defaultPrevented).toBe(false);
   });
 
-  it("a swipe that starts on the row's ✕ or a link is not a swipe", () => {
+  it("a swipe may start on the row's ✕ (its touch area is the row's end), not on a link", () => {
     const row = makeRow({ role: 'incoming' });
     row.insertAdjacentHTML('beforeend', '<button class="talk-row-pass">×</button><a class="graph-link">2</a>');
     const deps = makeDeps();
     bindFresh(deps);
-    for (const selector of ['.talk-row-pass', '.graph-link']) {
+    const clicks = jest.fn();
+    row.addEventListener('click', clicks);
+    const swipeFrom = (selector: string) => {
       pointer('pointerdown', row.querySelector(selector)!, 200, 200);
       pointer('pointermove', document.body, 100, 200);
       pointer('pointerup', document.body, 100, 200);
-    }
+    };
+    swipeFrom('.graph-link');
     expect(deps.actOnRow).not.toHaveBeenCalled();
+    swipeFrom('.talk-row-pass');
+    row.click(); // a mouse released off the ✕ clicks the row: it must not Like it
+    expect(deps.actOnRow).toHaveBeenCalledTimes(1);
+    expect(deps.actOnRow).toHaveBeenCalledWith(row, 'pass');
+    expect(clicks).not.toHaveBeenCalled();
+  });
+
+  it('a slow press on the ✕ stays a tap on it: no selection, no details, its click goes through', () => {
+    jest.useFakeTimers();
+    const row = makeRow({ role: 'incoming' });
+    row.insertAdjacentHTML('beforeend', '<button class="talk-row-pass">×</button>');
+    const deps = makeDeps();
+    bindFresh(deps);
+    const pass = row.querySelector<HTMLElement>('.talk-row-pass')!;
+    const clicks = jest.fn();
+    pass.addEventListener('click', clicks);
+    pointer('pointerdown', pass, 200, 200);
+    jest.advanceTimersByTime(900);
+    pointer('pointerup', pass, 200, 200);
+    pass.click();
+    expect(deps.showDetailsPopupFor).not.toHaveBeenCalled();
+    expect(row.classList.contains('is-selected')).toBe(false);
+    expect(clicks).toHaveBeenCalledTimes(1);
   });
 
   it('a drag swallows exactly the click its release fires; a quick next tap goes through (OPEN-90)', async () => {
