@@ -1,3 +1,4 @@
+import { isIPv4 } from 'net';
 import {
   _android as android,
   chromium,
@@ -95,7 +96,7 @@ export async function attachAndroidFailureDiagnostics(users: readonly AndroidUse
  */
 export function isLocalTestHub(hubGunUrl: string): boolean {
   const { hostname } = new URL(hubGunUrl);
-  return hostname === 'localhost' || /^(127|10)\./.test(hostname) || /^192\.168\./.test(hostname) || /^172\.(1[6-9]|2\d|3[01])\./.test(hostname);
+  return hostname === 'localhost' || (isIPv4(hostname) && /^(127|10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(hostname));
 }
 
 /**
@@ -424,7 +425,7 @@ export async function launchAndroidUserViaAdb(options: LaunchAndroidUserOptions 
     '--ez', 'skip_first_run_tour', 'true',
     ...(options.disableLanDiscovery || process.env.NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY === '1' ? ['--ez', 'disable_lan_discovery', 'true'] : []),
     ...(process.env.NATIVE_APP_E2E_DISABLE_BLE_PRESENCE === '1' ? ['--ez', 'disable_ble_presence', 'true'] : []),
-    ...(isLocalTestHub(options.hubGunUrl) && process.env.NATIVE_APP_E2E_STAY_OUT_OF_NEARBY !== '1' ? [] : ['--ez', 'stay_out_of_nearby', 'true']),
+    ...(options.stayOutOfNearby ?? !isLocalTestHub(options.hubGunUrl) ? ['--ez', 'stay_out_of_nearby', 'true'] : []),
     ...(options.enablePortableCoreTests ? ['--ez', 'portable_core_tests', 'true'] : []),
   ], { timeout: 5_000 });
 
@@ -458,7 +459,7 @@ export async function launchAndroidUserViaAdb(options: LaunchAndroidUserOptions 
           '--ez', 'skip_first_run_tour', 'true',
           ...(options.disableLanDiscovery || process.env.NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY === '1' ? ['--ez', 'disable_lan_discovery', 'true'] : []),
           ...(process.env.NATIVE_APP_E2E_DISABLE_BLE_PRESENCE === '1' ? ['--ez', 'disable_ble_presence', 'true'] : []),
-          ...(isLocalTestHub(options.hubGunUrl) && process.env.NATIVE_APP_E2E_STAY_OUT_OF_NEARBY !== '1' ? [] : ['--ez', 'stay_out_of_nearby', 'true']),
+          ...(options.stayOutOfNearby ?? !isLocalTestHub(options.hubGunUrl) ? ['--ez', 'stay_out_of_nearby', 'true'] : []),
           ...(options.enablePortableCoreTests ? ['--ez', 'portable_core_tests', 'true'] : []),
         ], { timeout: 5_000 }).catch(() => undefined);
       }
@@ -492,6 +493,8 @@ export type LaunchAndroidUserOptions = {
   keepNode?: boolean;
   /** Keep a controlled matrix isolated from unrelated mDNS-advertised IinPublic nodes. */
   disableLanDiscovery?: boolean;
+  /** Publish no Nearby card and look for nobody. Always so on a hub outside this network (`isLocalTestHub`). */
+  stayOutOfNearby?: boolean;
   /** Enable the fixed, loopback-only embedded-Node parity endpoint in a debug APK. */
   enablePortableCoreTests?: boolean;
   /** adb device serial (from `adb devices`) — required when more than one device/emulator
@@ -548,7 +551,7 @@ export async function launchAndroidUser(options: LaunchAndroidUserOptions): Prom
       '--ez', 'skip_first_run_tour', 'true',
       ...(options.disableLanDiscovery || process.env.NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY === '1' ? ['--ez', 'disable_lan_discovery', 'true'] : []),
       ...(process.env.NATIVE_APP_E2E_DISABLE_BLE_PRESENCE === '1' ? ['--ez', 'disable_ble_presence', 'true'] : []),
-      ...(isLocalTestHub(options.hubGunUrl) && process.env.NATIVE_APP_E2E_STAY_OUT_OF_NEARBY !== '1' ? [] : ['--ez', 'stay_out_of_nearby', 'true']),
+      ...(options.stayOutOfNearby ?? !isLocalTestHub(options.hubGunUrl) ? ['--ez', 'stay_out_of_nearby', 'true'] : []),
       ...(options.enablePortableCoreTests ? ['--ez', 'portable_core_tests', 'true'] : []),
     ],
     { timeout: 5_000 },

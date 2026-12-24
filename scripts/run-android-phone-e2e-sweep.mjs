@@ -585,6 +585,8 @@ try {
       // exchange. Both create Places in the same test cell, as does room-leave.
       nativeJob('place', 'two-phone Place lifecycle', ['33-android-place-smoke'], journeyPairs, { ...isolatedPairEnv, E2E_REAL_ANDROID_PLACE_SMOKE: '1', E2E_PLACE_SMOKE_HUB_PORT: String(releaseBasePort) }, placeOptions);
       nativeJob('place-refusals', 'two-phone Place refusals', ['46-android-place-refusals'], journeyPairs, { ...isolatedPairEnv, E2E_REAL_ANDROID_PLACE_REFUSALS: '1', E2E_PLACE_REFUSALS_HUB_PORT: String(releaseBasePort + 1) }, placeOptions);
+      // The cellular gates run on the public hub: this proves their phones are met by nobody there.
+      nativeJob('stay-out', 'a test phone that stays out of Nearby', ['57-android-stays-out-of-nearby'], journeyPairs, { ...isolatedPairEnv, E2E_REAL_ANDROID_STAY_OUT: '1', E2E_STAY_OUT_HUB_PORT: String(releaseBasePort + 2) }, placeOptions);
       if (desktopBuildReady) {
         nativeJob('device-sync', 'Android and macOS device sync', ['10-android-macmini-device-sync-conversation-merge'], singles,
           { E2E_REAL_ANDROID_DESKTOP_DEVICE_SYNC: '1' }, { resources: ['desktop'], lan: true });
