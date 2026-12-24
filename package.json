@@ -1,6 +1,6 @@
 {
   "name": "iinpublic",
-  "version": "1.0.412",
+  "version": "1.0.413",
   "description": "IinPublic - Location-Based Chatbot Matching & Talk System",
   "main": "dist/server/server/index.js",
   "scripts": {

@@ -86,9 +86,7 @@ test.describe('Super user: copy talk broadcast toggle + delete', () => {
     const tom = await bootstrapSuperUser(browserTom, 'Tom', TOM_NAME);
     contextTom = tom.context;
     pageTom = tom.page;
-    // Prove that adding is optional before answering: keep this received talk out of OUT until
-    // Tom explicitly retrieves it from the Answered filter afterward.
-    await pageTom.evaluate(() => localStorage.setItem('copyTalkAutoSave', 'false'));
+    // A received Flow stays out of OUT until Tom explicitly retrieves it from the Answered filter.
     await openCurrentChatroom(pageTom);
     await afterLoad();
 

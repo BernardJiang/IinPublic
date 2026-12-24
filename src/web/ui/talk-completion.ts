@@ -3,7 +3,6 @@ import { isTagTalk } from '../../core/my-talk-rules';
 import { isStarterTagContent, isStarterTagTalk, STARTER_TAGS_SOURCE_ID } from '../../shared/starter-tags';
 import { answeredTalkIdsByContent, getAnsweredTalkId } from './answered-talks';
 import { deleteFlatAnswerHistoryForTalk, getTalkContentKey, saveFlatAnswerHistoryRecord } from './answer-history-storage';
-import { getCopyTalkAutoSave } from './ui-settings-storage';
 import { getMyTalks, setMyTalks, type MyTalkEntry } from './my-talks-storage';
 import type { UiTranslationKey } from './ui-translations';
 
@@ -87,7 +86,7 @@ export function completeTalk(
              : existingEntry?.role === 'copied' ? 'copied'
              : existingEntry?.role === 'created' ? 'created'
              : meta?.forceCopyToMyTalks && !wasIgnored ? 'copied'
-             : getCopyTalkAutoSave() && !wasIgnored && autoCopiesOnAnswer(talk) ? 'copied'
+             : !wasIgnored && autoCopiesOnAnswer(talk) ? 'copied'
              : 'answered';
   const completedAnswers = answers.map((answer) => ({
     questionId: answer.questionId,

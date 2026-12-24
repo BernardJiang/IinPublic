@@ -22,7 +22,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 | Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
 | iinpublic.com and the five phones | **1.0.395 since 2026-12-23** (tag `v1.0.395`), with our own-key Android file in the downloads folder |
-| Development (`dev.claude`, not pushed) | 1.0.412: Node searches and follows location with the window closed, match alerts, the new Talk look. P30, PH-1, FRD and M10 have it as a debug build; the full release gate has not run on it |
+| Development (`dev.claude`, not pushed) | 1.0.413: Node searches and follows location with the window closed, match alerts, the new Talk look. P30, PH-1, FRD and M10 have it as a debug build; the full release gate has not run on it |
 | Release gate for 1.0.395 | `test:all` 17m48s and the five-phone sweep (65 of 65), zero failures; [idle night](completed.md#idle-night-2026-12-23) clean |
 
 ## 1. Bug fixes on existing features
@@ -113,12 +113,11 @@ deferred items wait until the owner promotes them. Inside a category the most im
   Africa; the storage inspector and linked devices are too technical. Then
   large phones, the tablet in landscape (pages stretch over the whole width) and the browser. No buttons may be added inside views.
 
-### Simpler screens — written down, not started (owner, 2026-12-23)
+### Simpler screens — started (owner, 2026-12-23)
 
 The app should be simple to look at and rich underneath. The graph keeps every fact; a page shows the one thing most
-useful there, and the rest is one tap away. Suggested order: UI-10 and UI-11 (they only take things away), UI-12 with
-UI-13 (same spot on the card), UI-16 with UI-17 (answering and creating), UI-14, UI-15, UI-9, then the tag tree (FEAT-11).
-Show the owner pictures of UI-12, UI-13, UI-15, UI-16 and UI-17 before building them.
+useful there, and the rest is one tap away. Done: UI-10 to UI-13 ([completed](completed.md#simpler-talks-rows-2026-12-23)).
+Next: UI-16 with UI-17 (answering and creating), UI-14, UI-15, UI-9, then the tag tree (FEAT-11).
 
 - [ ] **UI-9 — One main thing on each page.** Today seven filter controls stand above the first Talk (In, Out, four types,
   Filters), under a header with two lines of numbers and up to four icons. Agree on the main thing first, then move or remove the rest:
@@ -133,31 +132,6 @@ Show the owner pictures of UI-12, UI-13, UI-15, UI-16 and UI-17 before building 
 
   - [ ] List every control on each page with how often it is needed; each one stays, moves into Filters or `⋯`, or goes.
   - [ ] An active filter stays visible, so nobody wonders where their Talks went.
-- [ ] **UI-10 — Simpler tags.** My own tag carries six extras today: ♡, 👥 count, #rank, the 📣 box, 📍 place and ✕. Wanted: the tag, 👥 count
-  when someone shares it, and ✕.
-  - [ ] No Broadcast box: a tag I like is always broadcast.
-  - [ ] No ♡: liking an incoming tag moves it to my side at once. ♡ is also the link to my answer on Me; that link goes too. On Me,
-    only a passed tag needs a mark.
-  - [ ] ✕ on an incoming tag removes it from the list (already so); it stays findable under Filters → Ignored.
-  - [ ] #rank and place move to the long-press details.
-  - [ ] **Decided (owner, 2026-12-23): no private tags.** Every tag I like is public. The Settings switch "Keep a copy of tags I accept", the
-    editor's "I like this tag" and "Public" boxes for a tag, and the private-tag rules in the specification (OPEN-113) go.
-  - [ ] Tags that are switched off when the update arrives: proposal, they become open again (not liked), so that nothing is published without a tap.
-- [ ] **UI-11 — Broadcast is one icon.** On a Flow, Survey or Route the box and 📣 become one icon; a tap turns broadcast on or off.
-  Off must be clear without color (crossed out, and the card pale as now), with a finger-sized target and a short message after the
-  tap, because a wrong tap sends the Talk to people. It replaces an existing control, so the rule about buttons holds.
-- [ ] **UI-12 — Type without the word.** "Flow", "Survey" and "Route" on every card cost space once known.
-  - [ ] Fault: an incoming Flow, Survey and Route all show the same 📥 (`talks-list-view.ts`, the incoming row). Put an icon
-    of the type there; the arrow of UI-13 says that it is incoming.
-  - [ ] The word goes, and time and counts move up, so a card can be one line shorter. Shape, color and strip still tell the type.
-  - [ ] **Decided (owner, 2026-12-23):** a new user sees the word until they have opened three Talks of that type. It stays in
-    Filters, the editor, the icon legend and for screen readers. This changes the earlier rule "an icon alone never carries the type" (spec, AppBar section).
-- [ ] **UI-13 — Arrow and slanted edge for direction,** added to left / right and outline / filled.
-  - [ ] An arrow on every row and tag: pointing in for incoming, out for mine.
-  - [ ] A trapezoid border: one side slanted, mirrored for the other direction. Only that side changes, since the
-    outline already tells the type (pill, card, ruled paper, large card).
-  - [ ] Draw the slant so that the border, the dashed Survey line and dark mode survive it: a plain CSS cut also cuts the border off.
-    Check on Android 7 (Chrome 101).
 - [ ] **UI-14 — One row stays one row, on every page.** Rows that break today: tags with 📍 Nearby, "4 in common · 100% alike · #1 most
   alike" in Chatrooms and Contacts, Me answers (links, then title again and a full date), Statistics titles, toasts. In this order:
   - [ ] Say less: no 📍 for Nearby (nearly every row has it), only for a named Place; no title twice; "5:54 PM" or "Tue" instead
@@ -197,7 +171,7 @@ Show the owner pictures of UI-12, UI-13, UI-15, UI-16 and UI-17 before building 
   - [ ] No "Ignore" line under the answers: no answer marked means the same; a second tap on my own answer unmarks it. My own
     answer is marked with the button of UI-16.
   - [ ] "Cancel" and ✕ do the same: keep ✕. "Start from a template" becomes an icon at the top, the four types one row.
-  - [ ] "More options": label and choice on one line (Expiration, Priority, Location); Public becomes the 📣 icon of UI-11, 18+ and media small icons with a
+  - [ ] "More options": label and choice on one line (Expiration, Priority, Location); Public becomes the 📣 icon of the Talks rows, 18+ and media small icons with a
     word. Explanations only for the first Talks, or behind a tap.
 
 Tests that touch these controls: 13 files read the status text, 12 use the Broadcast box, 5 the ♡.

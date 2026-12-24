@@ -35,10 +35,12 @@ describe('extracted UI helpers', () => {
       talk1: {
         title: 'Coffee',
         role: 'created' as const,
-        type: 'tag',
+        type: 'flow',
         disabled: false,
         lastInteraction: '2026-04-21T10:00:00.000Z',
       },
+      // A tag is always public: no switch (UI-10).
+      tag1: { title: 'Tacos', role: 'created' as const, type: 'tag', disabled: false, lastInteraction: '2026-04-20T10:00:00.000Z' },
     };
     const onToggleBroadcast = jest.fn();
     const onOpenTalk = jest.fn();
@@ -52,6 +54,7 @@ describe('extracted UI helpers', () => {
       onClearAll: jest.fn(),
     });
 
+    expect(document.querySelectorAll('.toggle-broadcast-my-talks-btn')).toHaveLength(1);
     const toggleBtn = document.querySelector('.toggle-broadcast-my-talks-btn') as HTMLButtonElement;
     toggleBtn.click();
     expect(onToggleBroadcast).toHaveBeenCalledWith('talk1', true);

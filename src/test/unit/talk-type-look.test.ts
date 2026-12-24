@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { talkTypeWordHtml } from '../../web/ui/talk-type-look';
+import { noteTalkOpened, pairHalvesHtml, talkDirectionHtml, talkTypeIconHtml, talkTypeRowWordHtml, talkTypeWordHtml, TYPE_WORD_UNTIL_OPENED } from '../../web/ui/talk-type-look';
 import { errorWithQuestionNumbers } from '../../web/ui/editor-error-text';
 
 describe('Talk types in words', () => {
@@ -7,6 +7,30 @@ describe('Talk types in words', () => {
     expect(talkTypeWordHtml('survey', 'Survey')).toContain('is-survey');
     expect(talkTypeWordHtml('other', '<b>')).toContain('is-flow');
     expect(talkTypeWordHtml('other', '<b>')).toContain('&lt;b&gt;');
+  });
+
+  it('the word leaves the rows once three different Talks of the type were opened; screen readers keep it', () => {
+    for (let i = 1; i < TYPE_WORD_UNTIL_OPENED; i++) { noteTalkOpened('survey', `s${i}`); noteTalkOpened('survey', `s${i}`); }
+    expect(talkTypeRowWordHtml('survey', 'Survey')).toContain('data-testid="talk-type-word"');
+    noteTalkOpened('survey', 'last');
+    const learned = talkTypeRowWordHtml('survey', 'Survey');
+    expect(learned).toContain('visually-hidden');
+    expect(learned).toContain('Survey');
+    expect(talkTypeRowWordHtml('route', 'Route')).toContain('data-testid="talk-type-word"');
+  });
+
+  it('each type has its own icon, each direction its own arrow with a name', () => {
+    const icons = ['flow', 'survey', 'route'].map((type) => talkTypeIconHtml(type, type).replace(/data-type="\w+"|title="\w+"/g, ''));
+    expect(new Set(icons).size).toBe(3);
+    expect(talkDirectionHtml('in', 'In')).toContain('data-direction="in"');
+    expect(talkDirectionHtml('out', '<Out>')).toContain('&lt;Out&gt;');
+  });
+
+  it('a Pair tag: the question on the left half, the answer on the right one', () => {
+    document.body.innerHTML = pairHalvesHtml({ counterpartTag: 'buy <x>?', authorTag: 'sell' });
+    expect([...document.querySelectorAll('.pair-half')].map((half) => half.textContent)).toEqual(['buy <x>?', 'sell']);
+    expect(document.querySelector('.is-long')).toBeNull();
+    expect(pairHalvesHtml({ counterpartTag: 'teach guitar', authorTag: 'learn' })).toContain('is-long');
   });
 });
 

@@ -224,8 +224,8 @@ test.describe('Option matrices — talks/me filters, announcement, talk editor, 
       if (type === 'route') {
         await expect(p.locator('#route-form-group')).toBeVisible();
       } else if (type === 'tag') {
-        // Tag talks have no question editor — one keyword plus the like-checkbox group.
-        await expect(p.locator('#tag-like-group')).toBeVisible();
+        // Tag talks have no question editor — one keyword, and a second one for a Pair tag.
+        await expect(p.locator('#tag-pair-group')).toBeVisible();
         await expect(p.locator('#questions-form-group')).toBeHidden();
       } else {
         await expect(p.locator('#questions-form-group')).toBeVisible();

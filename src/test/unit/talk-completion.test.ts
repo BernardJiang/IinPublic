@@ -92,7 +92,7 @@ describe('completeTalk', () => {
     expect(myTalks.t1.senders).toEqual(expect.arrayContaining(['author-1', 'author-2']));
   });
 
-  it('marks role "ignored" when an ignore answer is present, even with copy-autosave on', () => {
+  it('marks role "ignored" when an ignore answer is present, and copies nothing', () => {
     const d = deps();
     completeTalk(talk(), [{ questionId: 'q1', answerId: 'ignore' }], 'mismatch', undefined, d);
     expect(getMyTalks().t1.role).toBe('ignored');
@@ -100,8 +100,7 @@ describe('completeTalk', () => {
     expect(d.showNotification).toHaveBeenCalledWith('talksIgnored', 'info');
   });
 
-  it('marks an answered tag talk "copied" when copy-autosave is on', () => {
-    localStorage.setItem('copyTalkAutoSave', 'true');
+  it('an answered tag is always mine too: "copied" (UI-10)', () => {
     const d = deps();
     completeTalk(talk({ type: 'tag' }), [{ questionId: 'q1', answerId: 'yes' }], 'match', undefined, d);
     expect(getMyTalks().t1.role).toBe('copied');
@@ -121,7 +120,6 @@ describe('completeTalk', () => {
   });
 
   it('never auto-copies a non-tag talk, so a buyer never re-broadcasts a sell deal (OPEN-55)', () => {
-    localStorage.setItem('copyTalkAutoSave', 'true');
     const d = deps();
     const sellTalk = talk({
       questions: [

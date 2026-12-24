@@ -9,15 +9,6 @@ export type ChatbotTemplate = {
   talkData: any;
 };
 
-export function getCopyTalkAutoSave(): boolean {
-  const value = settingsStorage.getItem('copyTalkAutoSave');
-  return value === null || value === 'true';
-}
-
-export function setCopyTalkAutoSave(enabled: boolean): void {
-  settingsStorage.setItem('copyTalkAutoSave', String(enabled));
-}
-
 const MATCH_COLLECTION_ENABLED_KEY = 'iinpublic_match_collection_enabled_v1';
 
 /**

@@ -13,6 +13,7 @@ import {
   saveTemporaryAnswer,
 } from '../../shared/exact-chatbot-memory';
 import { uiText } from '../../web/ui/ui-translations';
+import { tagRowDetailsHtml } from '../../web/ui/tag-row-details';
 
 describe('answers view models', () => {
   it('renders tags as checked or unchecked choices', () => {
@@ -1124,7 +1125,16 @@ describe('Me rows lead through the graph (owner design 2026-10-25)', () => {
     localStorage.clear(); resetAnswerHistoryForTests();
   });
 
-  it('a liked tag shows ♡ and its keyword only, and leads to the people who like it, the latest first', () => {
+  it('a Pair tag keeps its two halves: the question on the left, my answer on the right', () => {
+    displayAnswersList(deps({ sell: {
+      id: 'sell', talkId: 'sell', title: 'Buy', type: 'tag', outcome: 'match', answeredAt: '2026-12-23T10:00:00.000Z', senderIds: [],
+      items: [{ questionId: 'q', answerId: 'a', prompt: 'Buy', choice: 'Sell', kind: 'tag', booleanTag: false, contextPath: [] }],
+    } }) as any);
+    const row = document.querySelector<HTMLElement>('.answer-talk-item[data-talk-id="sell"]')!;
+    expect([...row.querySelectorAll('.pair-half')].map((half) => half.textContent)).toEqual(['Buy?', 'Sell']);
+  });
+
+  it('a liked tag shows its keyword only, and leads to the people who like it, the latest first', () => {
     localStorage.setItem('localTalkExchanges', JSON.stringify({
       'ann::tag-pizza': { peerId: 'ann', talkId: 'tag-pizza', type: 'tag', outcome: 'match', date: '2026-10-25T10:00:00.000Z' },
       'ben::tag-pizza': { peerId: 'ben', talkId: 'tag-pizza', type: 'tag', outcome: 'match', date: '2026-10-25T11:00:00.000Z' },
@@ -1133,7 +1143,7 @@ describe('Me rows lead through the graph (owner design 2026-10-25)', () => {
     displayAnswersList(deps({ ...tagHistory('Pizza', 'tag-pizza', true), ...tagHistory('Jazz', 'tag-jazz', true) }) as any);
 
     const pizza = document.querySelector<HTMLElement>('.answer-talk-item[data-talk-id="tag-pizza"]')!;
-    expect(pizza.querySelector('[data-testid="answer-tag-mark"]')?.textContent).toBe('♡');
+    expect(pizza.querySelector('[data-testid="answer-tag-mark"]')).toBeNull();
     expect(pizza.textContent).not.toMatch(/Checked|Liked/);
     expect(pizza.dataset.peopleCount).toBe('2');
     expect(pizza.querySelector('[data-testid="answer-people"]')?.textContent).toContain('2');
@@ -1265,14 +1275,21 @@ describe('Me focus: a person page or a Talks tag shows only its answers (graph-f
     }
   });
 
-  it('on Talks, a tag’s ♡ is my answer: it opens that answer on Me', () => {
-    document.body.innerHTML = `<button class="nav-btn" data-view="me"></button><div id="chip">${
-      tagFaceHtml({ state: 'liked', text: '🍕 Pizza', topic: 'Pizza', people: 2, talkIds: ['tag-pizza'], markLinksToAnswer: true }, { escapeHtml: (v: string) => v, text: (key) => uiText('en', key) })
-    }</div>`;
+  it('a liked tag has no mark; my answer to it is a link in its long-press details, which close first', () => {
+    const deps = { escapeHtml: (v: string) => v, text: (key: any) => uiText('en', key), answeredTalkIds: new Set(['tag-pizza']) };
+    const face = (state: 'liked' | 'passed') => tagFaceHtml({ state, text: '🍕 Pizza', topic: 'Pizza', people: 2, talkIds: ['tag-pizza'] }, deps);
+    expect(face('liked')).not.toContain('answer-tag-mark');
+    expect(face('passed')).toContain('✕');
+    expect(tagRowDetailsHtml('tag-nobody', 'Nobody', { ...deps, answeredTalkIds: new Set() })).toBe('');
+    document.body.innerHTML = `<button class="nav-btn" data-view="me"></button>
+      <div id="item-details-popup"><button id="close-item-details-popup"></button>${tagRowDetailsHtml('tag-pizza', 'Pizza', deps)}</div>`;
+    const closed = jest.fn();
+    document.getElementById('close-item-details-popup')!.addEventListener('click', closed);
     bindGraphLinks();
     try {
-      document.querySelector<HTMLElement>('#chip [data-testid="answer-tag-mark"]')!.click();
-      expect(getMeFocus()).toEqual({ label: '♡ Pizza', talkIds: ['tag-pizza'] });
+      document.querySelector<HTMLElement>('[data-testid="graph-my-answers"]')!.click();
+      expect(closed).toHaveBeenCalledTimes(1);
+      expect(getMeFocus()).toEqual({ label: 'Pizza', talkIds: ['tag-pizza'] });
     } finally {
       clearMeFocus();
     }

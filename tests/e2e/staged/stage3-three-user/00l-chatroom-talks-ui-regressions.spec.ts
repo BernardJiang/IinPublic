@@ -251,8 +251,6 @@ test.describe('Chatrooms and Talks UI regressions', () => {
     const jerry = await bootstrapUser(browserJerry, 'Jerry', 'Jerry Auto Copy Receiver');
     contextJerry = jerry.context;
     pageJerry = jerry.page;
-    // Auto-save stays on (its default): it only ever applies to tags.
-    expect(await pageJerry.evaluate(() => localStorage.getItem('copyTalkAutoSave'))).not.toBe('false');
 
     await createSimpleFlowTalk(pageTom, answeredTitle, 'Match without copy', 'Skip without copy', {
       isPublic: false,

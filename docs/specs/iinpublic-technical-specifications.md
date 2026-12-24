@@ -929,8 +929,11 @@ export function deriveNearbyCounts(viewer: Presence, live: Presence[], C: number
 There is no Broadcast button. The user only decides which Talks are public; the app and the
 chatbot do the rest, for every pair of people on each other's list.
 
-- **Public = Broadcast On.** Each of my Talks has the Broadcast On/Off toggle (Talks tab row, My
-  Talks dialog). The Talk editor's "Public" box sets it for a new Talk (`isPublic`, default on);
+- **Every tag I like is public (owner, 2026-12-23).** There are no private tags and no switch for them: liking a
+  tag, or making one, publishes it; ✕ takes it back. A tag that was switched off in an earlier version is open
+  again (dashed); a tap likes it. Nothing is published without a tap.
+- **Public = Broadcast On.** Each of my Flows, Surveys and Routes has the Broadcast On/Off switch: one 📣 icon,
+  crossed out when off (Talks tab row; also the My Talks dialog). The Talk editor's "Public" box sets it for a new Talk (`isPublic`, default on);
   an edit keeps the Talk's current choice. Talks assembled from a DM capture start private.
 - **Audience = my current list,** capped at the room capacity `C` (Nearby, or the Place I am in).
   A person enters the audience by being on *my* list; a link opened from their side alone does not
@@ -943,7 +946,7 @@ chatbot do the rest, for every pair of people on each other's list.
 - **Answering:** the receiver's chatbot answers from saved rules and templates (on by default);
   a Talk it cannot answer waits in that person's Incoming list. Responses, matches and the
   resulting conversation follow as before.
-- **Copies stay as received:** a Talk I copy (the Copy action, or copy-on-answer) starts private
+- **Copies stay as received:** a Flow, Survey or Route I copy (the Copy action) starts private
   (Broadcast Off) and goes nowhere until I switch it on (owner, 2026-11-13). Switched on, it goes to
   the people on *my* list; it keeps its original author (§Y1) and is never offered back to that
   author (`receiversExcludingAuthor`).
@@ -956,11 +959,12 @@ chatbot do the rest, for every pair of people on each other's list.
 ### 6.1b Live tag statistics (OPEN-113, 2026-11-14)
 
 One model, three views, all from what this device exchanged (no hub counts): `src/core/tag-graph.ts`
-(who likes and who passed each tag; a tag I like is mine whether I share it or not) and
+(who likes and who passed each tag) and
 `src/core/tag-stats.ts` (`tagPopularity`: likes, passes, rank by likes; `personSimilarity`: tags in
 common, % alike = shared ÷ union of liked tags, rank by tags in common then % alike).
 - **Contacts:** every person row: "🏷️ N in common · X% alike · #k most alike" (rank for the top 3).
-- **Talks and Me:** every rated tag shows "#rank · ✕ passes" next to its 👥 likes (one tag face).
+- **Me:** every rated tag shows "#rank · ✕ passes" next to its 👥 likes. **Talks:** a tag shows only 👥; a long press
+  shows its rank, passes, my answer on Me and every place where it was exchanged (UI-10).
 - The open tab redraws when an exchange arrives (`scheduleStatsViewsRefresh`).
 - The contact-group send (Contacts ⋯ → broadcast to a group) is unchanged: it is a deliberate
   send to known people, outside the room.
@@ -5046,11 +5050,16 @@ Every screen uses the same component so spacing, height, icon size, and the over
 **Talk types look different (owner, 2026-12-23).** Shape first, color second, and the type in words, the same on
 Talks, Me, the editor and the templates: a tag is a small pill; a pair tag a pill of two halves in a double border; a
 Flow a card with a strip of steps; a Survey ruled paper with a strip of bars; a Route the largest card, with a strip
-that branches. An icon alone never carries the type. Code: `src/web/ui/talk-type-look.ts`, "Talk types" in `main.css`.
+that branches. A Pair tag has its question on the left half ("buy?") and my answer on the right half ("sell"). An
+incoming Flow, Survey or Route also has its type's icon. The word leaves the Talks rows once I have opened three Talks
+of that type; it stays in the filters, the editor, the icon legend and for screen readers. Code: `src/web/ui/talk-type-look.ts`, "Talk types" in `main.css`.
 
 **Direction is a side (owner, 2026-12-23).** On Talks, like chat bubbles: an incoming card or pill sits on the left, mine
 on the right, with a gap on the other side; a card's type strip is on its own side's edge; an incoming tag is an
-outline, mine is filled. 📥/📣 and the "Outgoing" line stay. Me lists answers, so it has no sides.
+outline, mine is filled. An arrow (↙ in, ↗ out) and one slanted edge toward the middle say it again:
+incoming is wide at the top and narrow at the bottom, mine is the opposite
+(`talkDirectionHtml`: real elements, so the border, the dashed line and old WebViews keep working). The "Outgoing"
+line stays. Me lists answers, so it has no sides.
 
 **Hard rule — no extra buttons inside views (owner, 2026-11-09).** A screen's actions live in the
 AppBar's right zone (or its `⋯` menu); a view's body holds content only — rows, the filter
@@ -5278,7 +5287,7 @@ Banners and toasts: at ≥ 768 toasts stack top-right (max 3 visible, newest on 
 | Edit Profile | `settings-edit-profile-button` opens; `profile-languages-select` | L | language checkboxes; headshot choices; profile Q&A rows (question, answer, visibility select public/contacts/private, remove) + add row | Cancel · Save | full-screen takeover; Q&A rows stack |
 | Camera capture | `settings-camera-capture-modal`, `settings-camera-capture`, `settings-camera-cancel` | S | live `<video>` preview, Capture, Cancel; permission-denied ⇒ status text + error toast, modal never opens | Capture (→ Photo preview) · Cancel | bottom sheet; video letterboxed |
 | Photo preview | `settings-photo-preview-modal`, `-confirm`, `-cancel` | S | image preview, Save, Cancel | Save · Cancel | bottom sheet |
-| Talk Editor | `#talk-editor-modal` | XL | title (req), language select, type radios ×4 (tag/flow/survey/route — switching swaps question area), tag-like checkbox (tag only), questions container + Add Question, route DAG editor (`route-branch-*`), expiration (forever/1y/1M/1w/1d), location radius (anywhere/10/100/1000 mi), Send-to-Chatroom checkbox (create only), 🔞 adult checkbox, validation-error + autofix banners | Cancel · Create/Save (validation blocks submit, errors shown inline) | full-screen takeover; route editor scrolls internally |
+| Talk Editor | `#talk-editor-modal` | XL | title (req), language select, type radios ×4 (tag/flow/survey/route — switching swaps question area), Pair tag checkbox (tag only), questions container + Add Question, route DAG editor (`route-branch-*`), expiration (forever/1y/1M/1w/1d), location radius (anywhere/10/100/1000 mi), Send-to-Chatroom checkbox (create only), 🔞 adult checkbox, validation-error + autofix banners | Cancel · Create/Save (validation blocks submit, errors shown inline) | full-screen takeover; route editor scrolls internally |
 | Talk Response | tag-row `talk-tag-in-pass` / `talk-tag-in-like`; `#talk-response-modal`, `close-response-btn`, `back-question-btn` for other types | M | tag/Pair-tag: tap / swipe right or down = Like, ✕ / swipe left = Pass; flow/route: one question per step with answer buttons + Back; survey: sequential questions; the user may inspect pre-filled answers | Tag direct decision; other types Submit path · close · scrim | Complete approved automatic answers do not require opening this dialog (§10.4) |
 | Survey stats | `survey-stats-button` opens | L | per-question response counts/funnel | close · scrim | full-screen takeover |
 | My Talks | `close-my-talks-modal` | L | per-talk cards: role + type badges, last interaction, talk id, broadcast enable/disable toggle | `✕` · scrim | full-screen takeover |
@@ -5899,10 +5908,9 @@ Parts 3–4 say *which screens* get specs; this part pins **every user-facing co
 | Triage `reply-sort-order` | **all 9**: recent, oldest, user, talk, relationship, matches, talk-matches, talk-replies, weighted | first-row assertion each | `stage2/65` | 2 |
 | Triage `reply-group-order` | **all 5**: none, responder, talk, relationship, day | group headers correct across 3 responders | `stage2/65` (values) · **New** `stage3/70-reply-triage-grouping-multi` (semantics) | 2, 3 |
 | `reply-clear-filters` + active-filter chips | set several → clear | chips render per active filter; clear resets all to defaults | `stage2/65` | 2 |
-| Editor type radios | tag / flow / survey / route | form sections swap (tag-like appears for tag; route editor for route); hint text per type 🌐 | **New** `stage1/67-talk-editor-option-matrix` | 1 |
+| Editor type radios | tag / flow / survey / route | form sections swap (Pair tag appears for tag; route editor for route); hint text per type 🌐 | **New** `stage1/67-talk-editor-option-matrix` | 1 |
 | Editor `talk-title` | empty (R4) / valid | required blocks submit | `stage1/67` | 1 |
 | Editor `talk-language` | each offered language | stored on talk; respected by intake filter | `stage1/67` · stage3 intake | 1, 3 |
-| Editor `tag-like-checkbox` | on ↔ off | match/ignore semantics of resulting tag | `stage1/67` + stage2 answer pass | 1, 2 |
 | Editor questions | add ×N, remove, reorder branches; route `route-branch-change/-continue/-preview`; duplicate-question-on-path (R4) | validation errors + autofix banner behavior | `stage1/67` + existing D3 specs | 1 |
 | Editor `talk-expires` | **all 5**: forever, 1y, 1M, 1w, 1d | stored; expired talk not delivered (server-side check at stage 2) | `stage1/67` | 1, 2 |
 | Editor `talk-location-radius` | **all 4**: anywhere, 10, 100, 1000 | stored; distance filtering honors it | `stage1/67` · stage3 intake | 1, 3 |
@@ -5942,7 +5950,6 @@ Parts 3–4 say *which screens* get specs; this part pins **every user-facing co
 | `settings-default-talk-language` | each language | editor pre-selects it | `stage1/66` | 1 |
 | Incoming-language checkboxes | subset; zero ⇒ fallback `['en']` (R4); count label updates | intake include/exclude end-to-end | `stage1/66` (UI) · stage3 intake (delivery) | 1, 3 |
 | `settings-credit-visible` | on ↔ off (R2) | peers see/don't see credit | `stage1/66` · stage2 visibility | 1, 2 |
-| `settings-copy-talk-autosave` | on ↔ off (R2) | copy-talk flow honors it | existing `stage2/08` | 2 |
 | `settings-chatbot-enabled` | on ↔ off (R2) | auto-reply + bot badge only when on | stage3 chatbot specs | 3 |
 | `settings-min/max-distance` | valid pair; min > max (R4 toast + revert); empty | delivery honors bounds | `stage1/66` · stage3 intake | 1, 3 |
 | `settings-home-room` | default room; custom room | return-home targets it | `stage1/66` | 1 |

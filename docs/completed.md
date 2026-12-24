@@ -2,6 +2,23 @@
 
 Last updated 2026-12-23
 
+<a id="simpler-talks-rows-2026-12-23"></a>
+## 2026-12-23 — Simpler Talks rows (UI-10 to UI-13, 1.0.413)
+
+- UI-10, tags: a tag shows its text, 👥 count and ✕. No Broadcast box, no ♡, no rank or place on the pill; a long press
+  shows those (`src/web/ui/tag-row-details.ts`). Every tag I like is public: gone are the Settings switch "Keep a copy of
+  tags I accept" and the editor's "I like this tag". A tag switched off earlier is open again and needs a tap.
+- UI-11, broadcast: one megaphone icon on a Flow, Survey or Route, filled when on, crossed out when off, 42 px to touch.
+- UI-12, type: an incoming Flow, Survey and Route each have their own icon (all three showed 📥); the word leaves the rows
+  after three opened Talks of that type.
+- UI-13, direction: an arrow and one slanted edge on every row and tag.
+- Pair tags (owner): the question stands on the left half, my answer on the right half, on Talks and on Me; both halves are
+  equally wide, so the color changes exactly between them. Long words get smaller letters before they are cut.
+- The slant (owner): incoming is wide at the top and narrow at the bottom, mine is the opposite.
+- Every liked tag being public, the same tag now comes from several people; it stays one row for everybody (new stage3/84).
+- Checked in light and dark, and on P30, PH-1, Honor FRD (Android 7) and M10 with a real match on each pair.
+- Tests: talk-type-look, talks-list-view, answers-view, stage1/95 and 100, stage3/00l, 82 and 84, stage5 starter tags.
+
 <a id="gui-review-2026-12-23"></a>
 ## 2026-12-23 — GUI review: faults, layout, and Talk types that look different (UI-8, 1.0.404–1.0.412)
 

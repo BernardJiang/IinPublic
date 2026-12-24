@@ -22,7 +22,6 @@ describe('styles on an old Android WebView', () => {
       '.modal-header:has(.close-button) {',
       '.modal-header:has(.close-button) .modal-title {',
       '.talk-type-option:has(input:checked) {',
-      '.talk-tag-chip:has(.graph-place-link) { flex-wrap: wrap; }',
     ]);
   });
 });

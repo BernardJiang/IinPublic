@@ -198,13 +198,6 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
             <input type="text" class="form-input" id="talk-title" placeholder="${text('editorTitlePlaceholder', 'e.g., Coffee Meetup, Quick Survey')}" required value="${options.escapeHtml(existingPair?.counterpartTag ?? existingTalk?.title ?? '')}">
           </div>
 
-          <div class="form-group" id="tag-like-group" style="display: none;">
-            <label class="talk-send-chatroom-label" style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
-              <input type="checkbox" id="tag-like-checkbox" checked aria-label="${text('editorTagLike', 'I like this tag')}">
-              <span>${text('editorTagLike', 'I like this tag')}</span>
-            </label>
-          </div>
-
           <div class="form-group" id="tag-pair-group" data-look="pair" style="display: none;">
             <label class="talk-send-chatroom-label" style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
               <input type="checkbox" id="tag-pair-checkbox" ${existingPair ? 'checked' : ''}>
@@ -458,8 +451,6 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
     const talkOptionsGroup = document.getElementById('talk-options-group');
     const talkLocationGroup = document.getElementById('talk-location-group');
     const talkSendChatroomGroup = document.getElementById('talk-send-chatroom-group');
-    const tagLikeGroup = document.getElementById('tag-like-group');
-    const tagLikeCheckbox = document.getElementById('tag-like-checkbox') as HTMLInputElement | null;
     const tagPairGroup = document.getElementById('tag-pair-group');
     const tagPairCheckbox = document.getElementById('tag-pair-checkbox') as HTMLInputElement | null;
     const tagAnswerGroup = document.getElementById('tag-answer-group');
@@ -476,7 +467,6 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
       const desc = modal.querySelector('.talk-editor-description');
       if (questionsFormGroup) questionsFormGroup.style.display = 'none';
       if (routeFormGroup) routeFormGroup.style.display = 'none';
-      if (tagLikeGroup) tagLikeGroup.style.display = 'none';
       if (tagPairGroup) tagPairGroup.style.display = 'none';
       if (tagAnswerGroup) tagAnswerGroup.style.display = 'none';
       if (talkOptionsGroup) talkOptionsGroup.style.display = 'none';
@@ -489,11 +479,9 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
       }
 
       if (type === 'tag') {
-        // A simple tag needs only a keyword and the two tag toggles. Keep optional controls one
+        // A simple tag needs only a keyword (and a second one for a Pair tag). Keep optional controls one
         // tap away instead of forcing phone users to scroll through them before reaching Create.
         if (advancedOptions && !isEdit) advancedOptions.open = false;
-        if (tagLikeGroup) tagLikeGroup.style.display = 'block';
-        if (tagLikeCheckbox && !isEdit && tagLikeCheckbox.checked === false) tagLikeCheckbox.checked = true;
         if (tagPairGroup) tagPairGroup.style.display = 'block';
         if (tagAnswerGroup) tagAnswerGroup.style.display = tagPairCheckbox?.checked ? 'block' : 'none';
         if (titleInput) {

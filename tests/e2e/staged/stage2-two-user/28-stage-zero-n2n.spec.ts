@@ -154,7 +154,6 @@ async function configureFirstUser(page: Page, name: string): Promise<void> {
   await backToSettingsMenu(page);
 
   await openSettingsSection(page, SETTINGS_SECTION.talkBehavior);
-  await page.locator('#settings-copy-talk-autosave').check();
   await page.locator('#settings-chatbot-enabled').check();
   await backToSettingsMenu(page);
   await afterSync();
@@ -202,7 +201,6 @@ test.describe('Stage zero N2N smoke', () => {
     await backToSettingsMenu(page);
 
     await openSettingsSection(page, SETTINGS_SECTION.talkBehavior);
-    await expect(page.locator('#settings-copy-talk-autosave')).toBeChecked();
     await expect(page.locator('#settings-chatbot-enabled')).toBeChecked();
     await backToSettingsMenu(page);
 

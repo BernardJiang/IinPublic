@@ -12,7 +12,7 @@ describe('icon legend (OPEN-116 e)', () => {
       expect(uiText('zh', key)).toBeTruthy();
     }
     const icons = ICON_LEGEND.flatMap((section) => section.entries.map((entry) => entry.icon)).join(' ');
-    for (const icon of ['♡', '👥', '#4', '📍', '📣', '📥', '🤖', '📋', '📌', '↑14 ↓10', '✉️', '🎚️']) {
+    for (const icon of ['👥', '#4', '📍', 'flow', 'survey', 'route', 'in', 'out', 'broadcast', '🤖', '📋', '📌', '↑14 ↓10', '✉️', '🎚️']) {
       expect(icons).toContain(icon);
     }
   });

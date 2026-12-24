@@ -148,7 +148,6 @@ test.describe('UI navigation and settings shell', () => {
     await backToSettingsMenu(p);
 
     await openSettingsSection(p, SETTINGS_SECTION.talkBehavior);
-    await expect(p.locator('#settings-copy-talk-autosave')).toBeVisible();
     await expect(p.locator('#settings-chatbot-enabled')).toBeVisible();
     await expect(p.locator('#settings-sent-after')).toBeVisible();
     await backToSettingsMenu(p);
@@ -452,7 +451,6 @@ test.describe('UI navigation and settings shell', () => {
     await expect(p.locator('#talk-editor-modal')).toContainText('创建话题');
     // A Tag's title field is its keyword (d5aa9c97 relabels it); Flow and Route call it the title.
     await expect(p.locator('label[for="talk-title"]')).toHaveText('标签关键词');
-    await expect(p.locator('#talk-editor-modal')).toContainText('我喜欢这个标签');
     await expect(p.locator('#talk-title')).toHaveAttribute('placeholder', '例如：咖啡、网球、工作');
     // No manual per-talk language picker — language is auto-detected from the title (see
     // detectTalkLanguage in talk-form-processor.ts); the editor's own dropdown was removed.
@@ -621,11 +619,10 @@ test.describe('UI navigation and settings shell', () => {
       ui?.displayAnswersList();
     });
     // docs/TODO.md §LL.2 follow-up: no talk metadata (senders/location/mode/type/language
-    // badges) is shown on the Me tab anymore — a tag row shows ♡ (liked) or ✕ (passed) and its
-    // keyword only (owner design 2026-10-25).
+    // badges) is shown on the Me tab anymore — a liked tag row shows its keyword only, a passed
+    // one ✕ before it (UI-10).
     await expect(p.locator('#answers-content')).toContainText('Coffee');
-    await expect(p.locator('#answers-content [data-testid="answer-tag-mark"]').first()).toHaveText('♡');
-    await expect(p.locator('#answers-content [data-testid="answer-tag-mark"]').first()).toHaveAttribute('aria-label', '喜欢');
+    await expect(p.locator('#answers-content .answer-talk-item[data-tag-state="checked"]').first().locator('[data-testid="answer-tag-mark"]')).toHaveCount(0);
     await expect(p.locator('#answers-content')).not.toContainText('Welcome to IinPublic');
     // A Just once (manual) answer the chatbot remembers in the device graph (OPEN-106).
     await p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.uiManager?.showTalkResponseDialog?.({
@@ -679,7 +676,6 @@ test.describe('UI navigation and settings shell', () => {
     await backToSettingsMenu(p);
 
     await openSettingsSection(p, SETTINGS_SECTION.talkBehavior);
-    await p.locator('#settings-copy-talk-autosave').uncheck();
     await p.locator('#settings-chatbot-enabled').uncheck();
     await backToSettingsMenu(p);
 
@@ -697,7 +693,6 @@ test.describe('UI navigation and settings shell', () => {
           requireGoodGrammar: filters.requireGoodGrammar,
           blockDirtyWords: filters.blockDirtyWords,
           customBlockedTerms: filters.customBlockedTerms,
-          copyTalkAutoSave: localStorage.getItem('copyTalkAutoSave'),
           chatbotEnabled: localStorage.getItem('chatbotEnabled'),
         };
       }))
@@ -706,12 +701,10 @@ test.describe('UI navigation and settings shell', () => {
         requireGoodGrammar: false,
         blockDirtyWords: false,
         customBlockedTerms: ['alpha', 'beta'],
-        copyTalkAutoSave: 'false',
         chatbotEnabled: 'false',
       });
     await p.locator('.nav-btn[data-view="me"]').click();
     await afterNav();
-    await expect(p.locator('#settings-copy-talk-autosave')).toBeHidden();
     await expect(p.locator('#settings-chatbot-enabled')).toBeHidden();
     await expect(p.locator('.settings-filter-language-option').first()).toBeHidden();
     await expect(p.locator('#settings-custom-blocked')).toBeHidden();
@@ -719,7 +712,6 @@ test.describe('UI navigation and settings shell', () => {
     await afterNav();
 
     await openSettingsSection(p, SETTINGS_SECTION.talkBehavior);
-    await expect(p.locator('#settings-copy-talk-autosave')).not.toBeChecked();
     await expect(p.locator('#settings-chatbot-enabled')).not.toBeChecked();
     await backToSettingsMenu(p);
 
@@ -866,8 +858,6 @@ test.describe('UI navigation and settings shell', () => {
 
     await p.locator('.nav-btn[data-view="settings"]').click();
     await afterNav();
-    await openSettingsSection(p, SETTINGS_SECTION.talkBehavior);
-    await p.locator('#settings-copy-talk-autosave').check();
 
     const result = await p.evaluate(() => {
       const app = (window as any).__iinpublic_app.getApp();
@@ -946,17 +936,6 @@ test.describe('UI navigation and settings shell', () => {
       };
     }, { talkId: id, talkTitle: title });
     expect((await answerTag('incoming_tag_copy_1', 'hiking')).copiedRole).toBe('copied');
-
-    await p.locator('.nav-btn[data-view="settings"]').click();
-    await afterNav();
-    await openSettingsSection(p, SETTINGS_SECTION.talkBehavior);
-    await p.locator('#settings-copy-talk-autosave').uncheck();
-    const disabledCopyResult = await answerTag('incoming_no_copy_2', 'History Only Incoming Talk');
-    expect(disabledCopyResult.copiedRole).toBe('answered');
-    expect(disabledCopyResult.historyTitles).toContain('History Only Incoming Talk');
-    await p.locator('.nav-btn[data-view="talks"]').click();
-    await afterNav();
-    await expect(p.locator('.talk-list-item[data-role="copied"]').filter({ hasText: 'History Only Incoming Talk' })).toHaveCount(0);
   });
 
   test('Me filters outcome and sorts answer history; Talks keeps unanswered IN above answered history', async () => {

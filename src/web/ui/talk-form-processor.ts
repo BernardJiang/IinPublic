@@ -125,9 +125,8 @@ export function processTalkForm(form: HTMLFormElement, deps: ProcessTalkFormDeps
         ],
       },
     ];
-    const tagLikeCheckbox = document.getElementById('tag-like-checkbox') as HTMLInputElement | null;
-    const likesTag = tagLikeCheckbox ? tagLikeCheckbox.checked : true;
-    selfAnswers.push({ questionId: 'q_0', answerId: likesTag ? 'a_0_match' : 'a_0_ignore' });
+    // A tag I make is a tag I like (owner, 2026-12-23).
+    selfAnswers.push({ questionId: 'q_0', answerId: 'a_0_match' });
   } else if (type === 'route') {
     const routeResult = deps.collectRouteEditorQuestions();
     if (routeResult.errors.length > 0) {

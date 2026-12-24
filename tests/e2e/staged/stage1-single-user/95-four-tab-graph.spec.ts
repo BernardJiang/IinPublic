@@ -3,6 +3,7 @@ import { test, expect } from '../../helpers/fixtures';
 import { injectIdbClear, gotoWebApp } from '../../helpers/clear-database';
 import { clearGunForStage1Spec } from '../../helpers/e2e-stage-pipeline';
 import { webBaseURL } from '../../helpers/ports';
+import { openRowDetails } from '../../helpers/talk-row-actions';
 
 /** A picture for review, not an assertion: a list redrawn under it (late data) is taken again. */
 async function snap(target: Locator, path: string): Promise<void> {
@@ -105,7 +106,8 @@ test('four tabs traverse people, non-tag Talks, answers and historical Places wi
     await active('talks');
     const card = page.locator('#talks-list .talk-list-item[data-talk-id="graph-flow"]').first();
     for (const [link, view] of [['answer-people', 'contacts'], ['graph-my-answers', 'me'], ['answer-place', 'chatrooms']]) {
-      await card.getByTestId(link!).click();
+      // Nearby is not named on the row (nearly every Talk was exchanged there): its details do.
+      await (link === 'answer-place' ? await openRowDetails(page, card) : card).getByTestId(link!).click();
       await active(view!);
       await back();
       await expect(card).toBeVisible();
@@ -122,12 +124,14 @@ test('four tabs traverse people, non-tag Talks, answers and historical Places wi
     // Every recorded tag Place is independently selectable, including one absent from room rows.
     await page.locator('.nav-btn[data-view="talks"]').click();
     const tag = page.locator('#talks-list .talk-list-item[data-talk-id="graph-tag"]');
-    await expect(tag.getByTestId('answer-place')).toHaveCount(2);
-    await tag.locator('[data-room-id="place_40.71_-74.00_abcdefabcdef"]').click();
+    await expect(tag.getByTestId('answer-place')).toBeHidden();
+    const details = await openRowDetails(page, tag);
+    await expect(details.getByTestId('answer-place')).toHaveCount(2);
+    await details.locator('[data-room-id="place_40.71_-74.00_abcdefabcdef"]').click();
     await expect(history).toHaveAttribute('data-room-id', 'place_40.71_-74.00_abcdefabcdef');
     await back();
-    // Enter follows the focused child link, not the tag's answer/selection action.
-    await tag.getByTestId('answer-tag-mark').focus();
+    // The details went back into their row. Enter follows the focused link inside them.
+    await (await openRowDetails(page, tag)).getByTestId('graph-my-answers').focus();
     await page.keyboard.press('Enter');
     await active('me');
     await expect(page.locator('#me-focus-chip')).toContainText('Graph hiking');

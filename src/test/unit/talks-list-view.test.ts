@@ -319,13 +319,13 @@ describe('displayTalksList', () => {
     expect(showNotification).toHaveBeenCalledWith('talksBroadcastDisabled', 'success');
   });
 
-  it('gives an outgoing Tag its own broadcast toggle without triggering the Tag action', () => {
+  it('an outgoing Tag has no broadcast switch; one that was off is liked, so public, on a tap (UI-10)', () => {
     jest.useFakeTimers();
     installTalksDom();
     localStorage.setItem('myTalks', JSON.stringify({
       tag: {
         talkId: 'tag', title: 'Tennis', type: 'tag', role: 'created',
-        timestamp: '2026-09-12T00:00:00.000Z',
+        timestamp: '2026-09-12T00:00:00.000Z', disabled: true,
         fullTalk: {
           id: 'tag', title: 'Tennis', type: 'tag',
           questions: [{ id: 'q1', text: 'Tennis', answers: [{ id: 'yes', text: 'Yes' }] }],
@@ -336,11 +336,14 @@ describe('displayTalksList', () => {
     const emit = jest.fn();
     renderFresh(makeDeps({ setTalkDisabled, emit }));
 
-    const checkbox = document.querySelector<HTMLInputElement>('.talk-tag-out .talk-broadcast-toggle-checkbox');
-    expect(checkbox).not.toBeNull();
-    checkbox!.click();
+    const chip = document.querySelector<HTMLElement>('.talk-tag-out')!;
+    expect(chip.querySelector('.talk-broadcast-toggle-checkbox, .answer-tag-mark')).toBeNull();
+    expect(chip.querySelector<HTMLElement>('[data-testid="talk-arrow"]')?.dataset.direction).toBe('out');
+    expect(setTalkDisabled).not.toHaveBeenCalled();
+    chip.click();
+    jest.advanceTimersByTime(TAG_CHIP_FLY_MS);
 
-    expect(setTalkDisabled).toHaveBeenCalledWith('tag', true);
+    expect(setTalkDisabled).toHaveBeenCalledWith('tag', false);
     expect(emit).not.toHaveBeenCalledWith('loadTalkForEdit', expect.anything());
   });
 
@@ -358,7 +361,6 @@ describe('displayTalksList', () => {
     renderFresh(makeDeps({ quickIgnoreIncomingTalk }));
 
     const chip = document.querySelector<HTMLElement>('.talk-tag-out[data-role="copied"]');
-    expect(chip?.querySelector('.talk-tag-text')?.nextElementSibling?.classList).toContain('talk-tag-broadcast-toggle');
     chip?.querySelector<HTMLElement>('.talk-tag-text')?.click();
     jest.advanceTimersByTime(TAG_CHIP_FLY_MS);
     expect(quickIgnoreIncomingTalk).not.toHaveBeenCalled();

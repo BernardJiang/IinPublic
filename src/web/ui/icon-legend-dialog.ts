@@ -1,12 +1,14 @@
 import { activateModalAccessibility } from './modal-accessibility';
 import type { UiTranslationKey } from './ui-translations';
+import { BROADCAST_ICON, DIRECTION_ARROWS, TALK_TYPE_ICONS } from './talk-type-look';
 
 /**
  * "What the icons mean" (OPEN-116 e): every small icon on the Nearby, Contacts, Talks and Me rows,
  * explained in one list. Phones have no hover, so a row icon's `title` alone explains nothing.
  * Opened from the AppBar (ℹ️), never from a button inside a view.
  */
-export type IconLegendEntry = { icon: string; key: UiTranslationKey };
+/** `html`: a drawn icon (a trusted constant); `icon` is then its plain name for tests and search. */
+export type IconLegendEntry = { icon: string; html?: string; key: UiTranslationKey };
 export type IconLegendSection = { titleKey: UiTranslationKey; entries: IconLegendEntry[] };
 
 export const ICON_LEGEND: readonly IconLegendSection[] = [
@@ -22,21 +24,23 @@ export const ICON_LEGEND: readonly IconLegendSection[] = [
   {
     titleKey: 'iconLegendTagRows',
     entries: [
-      { icon: '♡', key: 'iconLegendLiked' },
       { icon: '👥 3', key: 'iconLegendPeople' },
       { icon: '#4', key: 'iconLegendRank' },
       { icon: '✕ 2', key: 'iconLegendPassCount' },
       { icon: '📍 Nearby', key: 'iconLegendPlace' },
       { icon: '💬 1', key: 'iconLegendAskedBy' },
-      { icon: '☑ 📣', key: 'iconLegendPublic' },
       { icon: '✕', key: 'iconLegendRowPass' },
     ],
   },
   {
     titleKey: 'iconLegendTalkRows',
     entries: [
-      { icon: '🏷️ ➡️ 📊 🔀', key: 'iconLegendTypes' },
-      { icon: '📥', key: 'iconLegendReceived' },
+      { icon: 'flow', html: TALK_TYPE_ICONS.flow, key: 'iconLegendFlow' },
+      { icon: 'survey', html: TALK_TYPE_ICONS.survey, key: 'iconLegendSurvey' },
+      { icon: 'route', html: TALK_TYPE_ICONS.route, key: 'iconLegendRoute' },
+      { icon: 'in', html: DIRECTION_ARROWS.in, key: 'iconLegendReceived' },
+      { icon: 'out', html: DIRECTION_ARROWS.out, key: 'iconLegendSent' },
+      { icon: 'broadcast', html: BROADCAST_ICON, key: 'iconLegendPublic' },
       { icon: '👤 1', key: 'iconLegendSenders' },
       { icon: 'Q1/2', key: 'iconLegendQuestionProgress' },
       { icon: '🤖', key: 'iconLegendChatbot' },
@@ -71,7 +75,7 @@ export function iconLegendHtml(text: (key: UiTranslationKey) => string, escapeHt
       <dl class="icon-legend-list">
         ${section.entries.map((entry) => `
           <div class="icon-legend-row" data-testid="icon-legend-row">
-            <dt class="icon-legend-icon">${escapeHtml(entry.icon)}</dt>
+            <dt class="icon-legend-icon">${entry.html ?? escapeHtml(entry.icon)}</dt>
             <dd class="icon-legend-meaning">${escapeHtml(text(entry.key))}</dd>
           </div>`).join('')}
       </dl>

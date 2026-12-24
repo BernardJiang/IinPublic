@@ -19,7 +19,6 @@ function makeFormDOM(type: 'flow' | 'survey' | 'tag' | 'route' = 'tag'): HTMLFor
       <input id="talk-send-to-chatroom" type="checkbox" checked>
       <input id="tag-pair-checkbox" type="checkbox">
       <input id="talk-answer" type="text" value="">
-      <input id="tag-like-checkbox" type="checkbox" checked>
       <input id="talk-match-threshold" type="text" value="">
       <input id="talk-is-adult" type="checkbox">
       <select id="talk-collection-importance">

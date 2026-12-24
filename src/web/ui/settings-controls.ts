@@ -18,7 +18,6 @@ import {
   setNearbySetting,
   setChatbotEnabled,
   setColorSchemePreference,
-  setCopyTalkAutoSave,
   setDefaultTalkLanguagePreference,
   setKeepOldTalkOnEdit,
   setLocationAutoMatchConsent,
@@ -297,9 +296,6 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
   document
     .getElementById('settings-start-guide-btn')
     ?.addEventListener('click', () => deps.showActionableGuide());
-  document.getElementById('settings-copy-talk-autosave')?.addEventListener('change', (event) => {
-    setCopyTalkAutoSave((event.currentTarget as HTMLInputElement).checked);
-  });
   document.getElementById('settings-match-collection-enabled')?.addEventListener('change', (event) => {
     const enabled = (event.currentTarget as HTMLInputElement).checked;
     setMatchCollectionEnabled(enabled);

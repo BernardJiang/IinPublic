@@ -20,6 +20,7 @@ import { openCurrentChatroom } from '../helpers/chatroom-nav';
 import { createSimpleFlowTalk } from '../helpers/broadcast-cancellation-helpers';
 import { openIncomingTalkModal, waitForResponseModalClosed } from '../helpers/talks-matching-flow';
 import { clickAppBarActionAt } from '../helpers/list-row-actions';
+import { openRowDetails } from '../helpers/talk-row-actions';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -111,11 +112,11 @@ export async function tagGraphTourJourney(ann: Page, ben: Page, cy: Page): Promi
   const talkPizza = a.locator('#talks-list .talk-tag-chip[data-role="copied"]').filter({ hasText: PIZZA });
   // Cy's answer to Ann's own Pizza can land after his own Pizza Talk did (both count above).
   await expect(talkPizza).toHaveCount(1, { timeout: 30_000 });
-  await expect(talkPizza.locator('[data-testid="answer-tag-mark"]')).toHaveText('♡');
+  await expect(talkPizza.locator('[data-testid="answer-tag-mark"]')).toHaveCount(0);
   await expect(talkPizza.locator('[data-testid="answer-people"]')).toContainText('2');
 
-  // ── Talk → my answer: Pizza's ♡ opens it on Me ──────────────────────────
-  await talkPizza.locator('[data-testid="answer-tag-mark"]').click();
+  // ── Talk → my answer: Pizza's details (long press) open it on Me ────────
+  await (await openRowDetails(a, talkPizza)).locator('[data-testid="graph-my-answers"]').click();
   await expect(a.locator('[data-testid="me-focus-chip"]')).toContainText(PIZZA);
   // The Me tab settles once the graph's answer history is read back.
   await expect(a.locator('#answers-list .answer-talk-item:visible')).toHaveCount(1, { timeout: 30_000 });
@@ -195,7 +196,9 @@ export async function tagGraphTourJourney(ann: Page, ben: Page, cy: Page): Promi
   await expect(c.locator('[data-testid="talks-focus-chip"]')).toBeVisible();
   const flowCard = c.locator('#talks-list .talk-list-item').filter({ hasText: flowTitle });
   await expect(flowCard).toHaveCount(1);
-  await flowCard.locator('[data-testid="answer-place"]').click();
+  // The details are what the row knew when they opened: wait until the exchange is recorded.
+  await expect(flowCard.locator('.talk-item-details [data-testid="answer-place"]')).toHaveCount(1, { timeout: 30_000 });
+  await (await openRowDetails(c, flowCard)).locator('[data-testid="answer-place"]').click();
   await expect(c.locator('.nav-btn[data-view="chatrooms"]')).toHaveClass(/\bactive\b/);
   // Ann's side: her Talk counts Cy's answer.
   await goTo(a, 'talks');

@@ -115,6 +115,13 @@ test.describe('Windows on a 360 px wide phone', () => {
     await createTag('Astronomy');
     await page.locator('.nav-btn[data-view="talks"]').tap();
     const pair = page.locator('#talks-list .talk-tag-out', { hasText: 'sell bikes' });
+    // The question is on the left half, my answer on the right one; both halves are equally wide.
+    const [question, answer] = [pair.locator('.pair-half.is-question'), pair.locator('.pair-half.is-answer')];
+    await expect(question).toHaveText('buy bikes?');
+    await expect(answer).toHaveText('sell bikes');
+    const [left, right] = [(await question.boundingBox())!, (await answer.boundingBox())!];
+    expect(left.x + left.width).toBeCloseTo(right.x, 0);
+    expect(left.width).toBeCloseTo(right.width, 0);
     const tag = page.locator('#talks-list .talk-tag-out', { hasText: 'Astronomy' });
     await expect(pair).toHaveCSS('border-top-style', 'double');
     await expect(tag).toHaveCSS('border-top-style', 'solid');

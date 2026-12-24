@@ -41,7 +41,7 @@ const LONG_PRESS_MS = 500;
 const WHEEL_COMMIT = 80;
 const WHEEL_IDLE_MS = 250;
 /** Inside a row but not part of its swipe: links and toggles. (A swipe may start on the ✕: its touch area is the row's end.) */
-const EXCLUDED = '.talk-item-actions, .talk-item-inline-actions, .talk-copy-button, .talk-icon-badge, .talk-matched-people, .talk-sender-people, .talk-item-details, .talk-restore-ignored-btn, .graph-link';
+const EXCLUDED = '.talk-item-actions, .talk-item-inline-actions, .talk-copy-button, .talk-broadcast-toggle, .talk-matched-people, .talk-sender-people, .talk-item-details, .talk-restore-ignored-btn, .graph-link';
 
 const commitThreshold = (row: HTMLElement): number =>
   (row.classList.contains('talk-tag-chip') ? TAG_COMMIT_THRESHOLD : COMMIT_THRESHOLD);

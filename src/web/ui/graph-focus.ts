@@ -16,6 +16,7 @@ import { exchangesRevision, readExchanges } from '../services/exchange-view';
 import { getFlatAnswerHistory } from './answer-history-storage';
 import { uiText, type UiTranslationKey } from './ui-translations';
 import { escapeHtml } from './ui-formatters';
+import { pairHalvesHtml } from './talk-type-look';
 import { getActiveMatchCollectionSession, getLatestMatchCollectionSession } from '../services/match-collection-session';
 import { graphPeopleForPlace, graphPeopleForTalk, graphPlaceScopesForPerson, graphTalkIdsForPerson } from '../services/graph-tab-projection';
 
@@ -458,17 +459,18 @@ export function syncTopicOptions(): void {
 }
 
 /**
- * One face for a tag on the Talks and Me tabs: ♡ liked or ✕ passed (none while unanswered), its
- * text, and — once people exchanged it with me — "👥 N", a link to them.
+ * One face for a tag on the Talks and Me tabs: ✕ when I passed it (a liked tag needs no mark, UI-10),
+ * its text, and — once people exchanged it with me — "👥 N", a link to them.
  */
 export function tagFaceHtml(
-  face: { state: 'liked' | 'passed' | 'open'; text: string; topic: string; people: number; talkIds?: string[]; suffixHtml?: string; markLinksToAnswer?: boolean },
+  face: { state: 'liked' | 'passed' | 'open'; text: string; topic: string; people: number; talkIds?: string[]; suffixHtml?: string; pair?: { counterpartTag: string; authorTag: string } | undefined },
   deps: { escapeHtml: (text: string) => string; text: (key: UiTranslationKey) => string },
 ): string {
-  const mark = face.state === 'open'
-    ? ''
-    : `<span class="answer-tag-mark${face.markLinksToAnswer && face.talkIds?.length ? ' graph-link graph-answer-link' : ''}" data-testid="answer-tag-mark"${face.markLinksToAnswer && face.talkIds?.length ? ` data-topic="${deps.escapeHtml(face.topic)}" data-talk-ids="${deps.escapeHtml(face.talkIds.join(' '))}" role="link" tabindex="0" title="${deps.escapeHtml(deps.text('talksViewInMyAnswers'))}"` : ''} aria-label="${deps.escapeHtml(deps.text(face.state === 'liked' ? 'meFilterLiked' : 'meFilterPassed'))}">${face.state === 'liked' ? '♡' : '✕'}</span>`;
-  return `${mark}<span class="talk-tag-text">${deps.escapeHtml(face.text)}${face.suffixHtml ?? ''}</span>${peopleLinkHtml(face.topic, face.people, deps, face.talkIds, true)}${popularityHtml(face.talkIds ?? [], deps)}`;
+  const mark = face.state === 'passed'
+    ? `<span class="answer-tag-mark" data-testid="answer-tag-mark" role="img" aria-label="${deps.escapeHtml(deps.text('meFilterPassed'))}">✕</span>`
+    : '';
+  const text = face.pair ? pairHalvesHtml(face.pair) : `${deps.escapeHtml(face.text)}${face.suffixHtml ?? ''}`;
+  return `${mark}<span class="talk-tag-text">${text}</span>${peopleLinkHtml(face.topic, face.people, deps, face.talkIds, true)}`;
 }
 
 /**
@@ -537,6 +539,8 @@ export function bindGraphLinks(): void {
     if (!link) return;
     event.stopPropagation();
     event.preventDefault();
+    // Followed from a row's long-press details: put them back into their row first.
+    if (link.closest('#item-details-popup')) document.getElementById('close-item-details-popup')?.click();
     const topic = link.dataset.topic || '';
     const talkIds = (link.dataset.talkIds || '').split(' ').filter(Boolean);
     const peerIds = link.dataset.peerIds ? link.dataset.peerIds.split(' ').filter(Boolean) : undefined;
@@ -545,7 +549,7 @@ export function bindGraphLinks(): void {
     } else if (peerIds) {
       openContactsTopic(topic, { label: topic, talkIds, isTag: false, peerIds, ...(link.dataset.roomId ? { roomId: link.dataset.roomId } : {}) });
     } else if (link.classList.contains('graph-answer-link')) {
-      openMeFocus({ label: link.classList.contains('answer-tag-mark') ? `${link.textContent || ''} ${topic}`.trim() : topic, talkIds, ...(link.dataset.roomId ? { roomId: link.dataset.roomId } : {}) });
+      openMeFocus({ label: topic, talkIds, ...(link.dataset.roomId ? { roomId: link.dataset.roomId } : {}) });
     } else if (link.classList.contains('graph-people-link')) {
       openContactsTopic(topic, talkIds.length ? { label: topic, talkIds, isTag: link.dataset.tag === '1' } : undefined);
     } else {

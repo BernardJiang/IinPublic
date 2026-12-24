@@ -1,4 +1,5 @@
 import { talkPairTagLabel } from './ui-formatters';
+import { pairHalvesHtml } from './talk-type-look';
 import { answerTalksToDelete } from './talk-deletion';
 import {
   LOCAL_EXACT_CHATBOT_USER_ID,
@@ -657,7 +658,7 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
       // Preserved for the top filter bar (ui-manager.ts's applyMeAnswerFilter) — computed from
       // the most-recent variant, same rule renderTagRow used to apply.
       const tagState = primary.booleanTag === true ? (primary.choice === 'Checked' ? 'checked' : 'unchecked') : '';
-      // A tag is a short question answered publicly: ♡ liked or ✕ passed, no answer text.
+      // A tag is a short question answered publicly: no mark when liked, ✕ when passed (UI-10).
       // Who exchanged this question with me (for a tag, who like it), the most recent first, and the
       // Talks that asked it: the two ways a row leads through the graph (graph-focus.ts).
       const people = peopleForTopic({ talkIds, isTag: tagState !== '' });
@@ -666,7 +667,13 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
         + (tagState ? popularityHtml(talkIds, deps) : '')
         + talksLinkHtml(group.prompt, talkIds, deps)
         + placeLinkHtml(placesOf({ talkIds }), deps);
-      const bodyHtml = tagState
+      // A Pair tag keeps its two halves here too: the question on the left, my answer on the right.
+      const isPair = talkTypes.includes('tag') && rowVariants.length === 1 && primary.booleanTag === false && primary.outcome === 'match';
+      const bodyHtml = isPair
+        ? `<div class="qa-line qa-question answer-context-jump" data-talk-id="${deps.escapeHtml(primary.talkId)}" data-question-id="${deps.escapeHtml(primary.questionId)}" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight:600;">
+            ${pairHalvesHtml({ counterpartTag: group.prompt, authorTag: formatChoiceForDisplay(primary, deps) })}${chatbotMark(primary)}${linksHtml}
+          </div>`
+        : tagState
         ? `<div class="qa-line qa-question" style="display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;font-weight:600;">
             ${tagFaceHtml({ state: tagState === 'checked' ? 'liked' : 'passed', text: tagText(primary.talkTitle, group.prompt), topic: group.prompt, people: 0 }, deps)}${linksHtml}
           </div>`

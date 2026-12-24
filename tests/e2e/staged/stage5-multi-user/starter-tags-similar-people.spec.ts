@@ -563,11 +563,11 @@ test.describe('Find similar people with starter tags', () => {
       const knownPeers = new Set(results.find((result) => result.index === index)!.known.map((row) => row.peerId));
       await page.locator('.nav-btn[data-view="me"]').click();
       const visibleTags = page.locator('#answers-list .answer-talk-item[data-tag-state]:visible');
-      // Passed tags are hidden by default: the liked ones show (30 starters, plus step 5b's), each with ♡.
+      // Passed tags are hidden by default: the liked ones show (30 starters, plus step 5b's), without a mark (UI-10).
       const likedCount = LIKES_PER_USER + extraLiked[index]!;
       await expect(page.locator('#answers-list .answer-talk-item[data-tag-state="checked"]:visible')).toHaveCount(likedCount, { timeout: 20_000 });
       await expect(page.locator('#answers-list .answer-talk-item[data-tag-state="unchecked"]:visible')).toHaveCount(0);
-      expect(await visibleTags.locator('[data-testid="answer-tag-mark"]').allTextContents()).toEqual(Array(likedCount).fill('♡'));
+      await expect(visibleTags.locator('[data-testid="answer-tag-mark"]')).toHaveCount(0);
       // The liked tag shared with the most people I know: its row lists exactly them.
       const best = LIKES[index]!
         .map((tagIndex) => ({ tagIndex, likers: users.filter((other) => knownPeers.has(other.id) && LIKES[other.index]!.includes(tagIndex)) }))
@@ -592,13 +592,13 @@ test.describe('Find similar people with starter tags', () => {
       for (const known of best.likers) expect(listed).toContain(known.id);
       console.log(`[${NAMES[index]}] Me → ♡ ${keyword} → ${listed.map((id) => NAMES[indexById.get(id)!]).join(', ')}`);
       await page.locator('[data-testid="contacts-focus-clear"]').click();
-      // 💬 on the same Me row: Talks, narrowed to that tag, which looks the same there (♡, 👥).
+      // 💬 on the same Me row: Talks, narrowed to that tag, which looks the same there (👥).
       await page.locator('.nav-btn[data-view="me"]').click();
       await row.locator('[data-testid="answer-talks"]').click();
       await expect(page.locator('[data-testid="talks-focus-chip"]')).toContainText(keyword, { timeout: 10_000 });
       const talkChips = page.locator('#talks-list .talk-tag-chip');
       await expect(talkChips).toHaveCount(1);
-      await expect(talkChips.first().locator('[data-testid="answer-tag-mark"]')).toHaveText('♡');
+      await expect(talkChips.first().locator('[data-testid="answer-tag-mark"]')).toHaveCount(0);
       await expect(talkChips.first().locator('[data-testid="answer-people"]')).toContainText(String(shown));
       await page.locator('[data-testid="talks-focus-clear"]').click();
       // Back to all contacts for the hold.

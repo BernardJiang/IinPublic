@@ -612,8 +612,6 @@ export async function createFlowOrSurveyTalkViaEditor(
 
 export type CreateTagTalkViaEditorOpts = {
   title: string;
-  /** Whether the author's own self-answer is "match" (checked, default) or "ignore" (unchecked). */
-  likesTag?: boolean;
   timeoutMs?: number;
 };
 
@@ -635,8 +633,6 @@ export async function createTagTalkViaEditor(
 
   await page.fill('#talk-title', opts.title);
   await selectTalkEditorType(page, 'tag');
-  const wantChecked = opts.likesTag !== false;
-  await page.locator('#tag-like-checkbox').setChecked(wantChecked, { force: true });
   // `#talk-send-to-chatroom` is CSS `display:none` for the tag type (updateFormForType,
   // talk-editor-dialog.ts) — no bounding box, so even a forced Playwright click can't reach it.
   // `processTalkForm` still reads its `.checked` property at submit time regardless of

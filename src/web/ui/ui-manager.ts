@@ -96,13 +96,11 @@ import {
   getChatbotEnabled,
   getAutoAnswerPreferenceMode,
   getChatbotTemplate as loadChatbotTemplate,
-  getCopyTalkAutoSave,
   getDefaultTalkLanguagePreference,
   getKeepOldTalkOnEdit,
   getUiLanguagePreference,
   saveChatbotTemplate as storeChatbotTemplate,
   setChatbotEnabled,
-  setCopyTalkAutoSave,
 } from './ui-settings-storage';
 import {
   adoptLikedStarterTag,
@@ -2566,14 +2564,6 @@ export class UIManager extends EventEmitter {
 
   saveChatbotTemplate(talkId: string, data: { answers: any[]; talkData: any }): void {
     storeChatbotTemplate(talkId, data);
-  }
-
-  getCopyTalkAutoSave(): boolean {
-    return getCopyTalkAutoSave();
-  }
-
-  setCopyTalkAutoSave(enabled: boolean): void {
-    setCopyTalkAutoSave(enabled);
   }
 
   getChatbotEnabled(): boolean {

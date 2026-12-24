@@ -4,7 +4,8 @@ import { answeredTalkIdsByContent } from './answered-talks';
 import { getFlatAnswerHistory, getTalkContentKey } from './answer-history-storage';
 import { resolveExpiresAtMs } from './broadcast-audience-preview';
 import type { CreatorReplyRow } from './creator-replies-view';
-import { talkTypeWordHtml } from './talk-type-look';
+import { BROADCAST_ICON, noteTalkOpened, talkDirectionHtml, talkTypeIconHtml, talkTypeRowWordHtml } from './talk-type-look';
+import { tagRowDetailsHtml } from './tag-row-details';
 import { getMyTalks, readMyTalks } from './my-talks-storage';
 import { uncopyIncomingTalk } from './quick-incoming-talk-actions';
 import { avatarInnerHtml } from './profile-avatar';
@@ -23,6 +24,8 @@ import {
   type TalkToolbarAction,
 } from './tag-tap-mode';
 import { STARTER_TAGS_CONTACT_ID } from '../../shared/starter-tags';
+import { isNearbyRoomId } from '../../shared/nearby-rooms';
+import { pairTagRoles } from '../../shared/pair-tags';
 import { incomingSortTime } from './starter-talk-seeds';
 import type { TalkRowIntent } from './talks-row-gestures';
 
@@ -146,8 +149,13 @@ export function actOnTalkRow(row: HTMLElement, intent: TalkRowIntent, deps: Disp
   if (role === 'copied' || role === 'created') {
     if (!talkId) return;
     if (intent !== 'pass') {
+      // A tag switched off in an earlier version is open: a tap likes it, and a liked tag is public.
+      if (isTag && row.classList.contains('talk-broadcast-disabled')) {
+        deps.setTalkDisabled(talkId, false);
+        deps.showNotification(deps.t('talksBroadcastEnabled'), 'success');
+      }
       // Already mine: a tap points at the ✕ (undo) instead of doing nothing (phone-path 10).
-      if (isTag) hintRowPass(row);
+      else if (isTag) hintRowPass(row);
       return;
     }
     const undo = (): void => {
@@ -160,7 +168,10 @@ export function actOnTalkRow(row: HTMLElement, intent: TalkRowIntent, deps: Disp
     return;
   }
   if (!isTag) {
-    if (intent === 'like') deps.showTalkDetail(talkId, identityKey);
+    if (intent === 'like') {
+      noteTalkOpened(row.dataset.incomingType || '', talkId);
+      deps.showTalkDetail(talkId, identityKey);
+    }
     else deps.quickIgnoreIncomingTalk(talkId, identityKey);
     return;
   }
@@ -302,10 +313,9 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
       { capture: true },
     );
   }
-  // Broadcast on/off is now a real checkbox (same widget as the tag pill's own checkbox),
-  // so it uses 'change' — not the mousedown-capture pattern above, which exists to hijack
-  // custom-behavior elements before a native default (checked state, focus) applies. A
-  // native checkbox's own toggle is exactly the behavior wanted here.
+  // Broadcast on/off is one 📣 icon over a native checkbox (UI-11), so it uses 'change' — not the
+  // mousedown-capture pattern above, which exists to hijack custom-behavior elements before a
+  // native default (checked state, focus) applies.
   if (!documentState.broadcastCheckboxBound) {
     documentState.broadcastCheckboxBound = true;
     document.body.addEventListener('change', (e) => {
@@ -617,20 +627,16 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                 if (talkTypeLower === 'tag') {
                   return `
       <div class="talk-list-item talk-tag-chip talk-tag-out is-liked${talkPairTagLabel(talk) ? ' talk-type-pair' : ''} ${disabled ? 'talk-broadcast-disabled' : 'talk-broadcast-enabled'}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(`out:${talkId}`)}" data-role="${talk.role || 'created'}" data-talk-type="tag" title="${escapeHtml(observedActivity)}" data-pass-label="${escapeHtml(deps.t('talksRowUndo'))}" role="button" tabindex="0" aria-label="${escapeHtml(`${deps.t('talksTagLiked')}: ${talk.title || ''}`)}">
+        ${talkDirectionHtml('out', deps.t('talksOutgoingSection'))}
         ${tagFace({ state: 'liked', talk, talkId, suffixHtml: tagAnswerSuffix(talk) })}
-        <label class="talk-icon-badge talk-tag-broadcast-toggle" title="${escapeHtml(deps.t(disabled ? 'talksBroadcastOff' : 'talksBroadcastOn'))}">
-          <input type="checkbox" class="talk-broadcast-toggle-checkbox" data-talk-id="${talkId}" ${disabled ? '' : 'checked'} aria-label="${escapeHtml(deps.t(disabled ? 'talksBroadcastOff' : 'talksBroadcastOn'))}">
-          <span aria-hidden="true">📣</span>
-        </label>
         ${pinButtonHtml(`out:${talkId}`)}
         ${passButtonHtml(true)}
       </div>
     `;
                 }
                 // Row is a single tap target (opens the editor) plus a gesture, not a row of
-                // buttons: the checkbox in the top-left badge is the one persistent explicit
-                // control (broadcast on/off — same widget as the tag pill's own checkbox, so
-                // both "is this actively going out" toggles look and feel the same); everything
+                // buttons: the 📣 icon at the top left is the one persistent explicit control
+                // (broadcast on/off; a tag has none, a liked tag is always public); everything
                 // else that used to be a button moved to a different mechanism — 🗑️ delete ->
                 // swipe-left gesture, ℹ️ details -> long-press (still the exact same
                 // .talk-item-details/showDetailsPopupFor content, nothing dropped), 📊 survey
@@ -640,10 +646,11 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                 // N3 click-to-DM affordance, not decorative detail.
                 return `
       <div class="talk-list-item talk-direction-out talk-type-${escapeHtml(talkTypeLower || 'flow')} ${disabled ? 'talk-broadcast-disabled' : 'talk-broadcast-enabled'}${outByChatbot ? ' talk-answered-by-chatbot' : ''}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(`out:${talkId}`)}" data-role="${talk.role || 'created'}" data-talk-type="${escapeHtml(talkTypeLower || 'flow')}" data-pass-label="${escapeHtml(deps.t('talksRowUndo'))}"${outByChatbot ? ' data-answered-by="chatbot"' : ''}>
+        ${talkDirectionHtml('out', deps.t('talksOutgoingSection'))}
         <div class="talk-item-header">
-          <label class="talk-icon-badge" title="${disabled ? deps.t('talksBroadcastOff') : deps.t('talksBroadcastOn')}">
-            <input type="checkbox" class="talk-broadcast-toggle-checkbox" data-talk-id="${talkId}" ${disabled ? '' : 'checked'}>
-            <span aria-hidden="true">📣</span>
+          <label class="talk-icon-badge talk-broadcast-toggle" title="${escapeHtml(deps.t(disabled ? 'talksBroadcastOff' : 'talksBroadcastOn'))}">
+            <input type="checkbox" role="switch" class="talk-broadcast-toggle-checkbox" data-talk-id="${talkId}" ${disabled ? '' : 'checked'} aria-label="${escapeHtml(deps.t('talksBroadcast'))}">
+            <span class="talk-broadcast-icon" aria-hidden="true">${BROADCAST_ICON}</span>
           </label>
           ${outChatbotBadge}
           <div class="talk-item-title">${escapeHtml(talk.title)}${pairLabelHtml(talk) || tagAnswerSuffix(talk).replace('>?', '> · ')}</div>
@@ -652,7 +659,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
         </div>
         <div class="talk-item-status-line">
           <span style="display:flex;align-items:center;gap:6px;min-width:0;">
-            ${talkTypeWordHtml(talkTypeLower || 'flow', deps.formatTalkType(talkTypeLower || 'flow'))}
+            ${talkTypeRowWordHtml(talkTypeLower || 'flow', deps.formatTalkType(talkTypeLower || 'flow'))}
             <span class="talk-results-link" data-talk-id="${escapeHtml(talkId)}" data-testid="talk-results-link" role="button" tabindex="0" title="${escapeHtml(deps.t('talksResultsHint'))}" aria-label="${escapeHtml(`${deps.t('talksResults')}: ${metrics.responses}`)}" style="flex:none;font-size:0.85em;color:var(--accent-text);cursor:pointer;white-space:nowrap;">📊 ${metrics.responses}</span>
             <span class="talk-item-status-summary" style="font-size:0.85em;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml([rowMatches, deps.formatTalkRelativeTime(new Date(talk.lastInteraction || 0))].filter(Boolean).join(' · '))}</span>
           </span>
@@ -678,6 +685,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           ${talkTypeLower !== 'tag' ? `<button type="button" class="btn survey-stats-btn talk-icon-btn" data-talk-id="${escapeHtml(talkId)}" data-testid="survey-stats-button" style="margin-top:6px;color:var(--accent-text);">📊 ${deps.t('talksResults')}</button>` : ''}
           ${metrics.responses > 0 ? `<button type="button" class="btn talk-view-responses-btn talk-icon-btn" data-talk-id="${escapeHtml(talkId)}" data-talk-title="${escapeHtml(talk.title)}" data-testid="talk-view-responses-button" style="margin-top:6px;color:var(--accent-text);">👥 ${escapeHtml(deps.tf('talksViewResponses', { count: metrics.responses }))}</button>` : ''}
           ${coExchangedLine}
+          ${talkPlacesHtml(talkId)}
         </div>
       </div>
     `;
@@ -766,8 +774,9 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                 }
                 return `
       <div class="talk-list-item talk-direction-in talk-type-${escapeHtml(incomingType)} talk-ignored-row" data-talk-id="${escapeHtml(talkId)}" data-role="ignored" data-incoming-type="${escapeHtml(incomingType)}">
+        ${talkDirectionHtml('in', deps.t('talksFilterIn'))}
         <div class="talk-item-header">
-          <span class="talk-icon-badge" aria-hidden="true">📥</span>
+          ${talkTypeIconHtml(incomingType, deps.formatTalkType(incomingType))}
           <span class="talk-item-title">${escapeHtml(cluster?.title || deps.t('talksIncomingFallback'))}</span>
           <button type="button" class="btn talk-restore-ignored-btn" data-talk-id="${escapeHtml(talkId)}">${escapeHtml(deps.t('talksRestore'))}</button>
         </div>
@@ -779,6 +788,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                 return `${heading ? `
       <div class="starter-tag-group-heading" data-testid="starter-tag-group-heading" data-starter-group="${escapeHtml(heading.id)}"><span aria-hidden="true">${escapeHtml(heading.icon)}</span> ${escapeHtml(heading.label)}</div>` : ''}
       <div class="talk-list-item talk-tag-chip talk-tag-in${talkPairTagLabel(cluster?.latestTalk || cluster) ? ' talk-type-pair' : ''} ${isAnswered ? 'talk-incoming-answered' : 'talk-incoming-new'}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(pinKey)}" data-identity-key="${escapeHtml(identityKey)}" data-role="incoming" data-incoming-type="tag"${isStarterTagRow(cluster) ? ' data-starter-tag="true"' : ''}${cluster?.starterGroup?.id ? ` data-starter-group="${escapeHtml(cluster.starterGroup.id)}"` : ''} data-pass-label="${escapeHtml(deps.t('talksTagPass'))}" data-like-label="${escapeHtml(deps.t('talksTagLike'))}" role="button" tabindex="0" aria-label="${escapeHtml(cluster?.title || deps.t('talksIncomingFallback'))}">
+        ${talkDirectionHtml('in', deps.t('talksFilterIn'))}
         ${tagFace({ state: 'open', talk: cluster?.latestTalk || cluster, talkId: String(talkId) })}
         ${pinButtonHtml(pinKey)}
         ${passButtonHtml(false)}
@@ -816,8 +826,9 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                 : '';
               return `
       <div class="talk-list-item talk-direction-in talk-type-${escapeHtml(incomingType)} ${isAnswered ? 'talk-incoming-answered' : 'talk-incoming-new'}${byChatbot ? ' talk-answered-by-chatbot' : ''}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(pinKey)}" data-identity-key="${escapeHtml(identityKey)}" data-role="incoming" data-incoming-type="${escapeHtml(incomingType)}"${byChatbot ? ' data-answered-by="chatbot"' : ''} data-ignore-label="${escapeHtml(deps.t('talksIgnore'))}" data-like-label="${escapeHtml(deps.t('talksAnswerAction'))}">
+        ${talkDirectionHtml('in', deps.t('talksFilterIn'))}
         <div class="talk-item-header">
-          <span class="talk-icon-badge" title="${escapeHtml(deps.formatTalkType(String(cluster?.type || 'flow')))}" aria-hidden="true">📥</span>
+          ${talkTypeIconHtml(incomingType, deps.formatTalkType(incomingType))}
           ${chatbotBadge}
           <button type="button" class="talk-item-title view-talk-btn" data-talk-id="${talkId}" data-identity-key="${escapeHtml(identityKey)}" style="${titleStyle}background:none;border:none;padding:0;text-align:left;cursor:pointer;font:inherit;">${escapeHtml(cluster?.title || deps.t('talksIncomingFallback'))}${pairLabelHtml(cluster?.latestTalk)}</button>
           ${copyButtonHtml(talkId, identityKey)}
@@ -825,7 +836,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           ${passButtonHtml(false)}
         </div>
         <div class="talk-item-status-line">
-          ${talkTypeWordHtml(incomingType, deps.formatTalkType(incomingType))}
+          ${talkTypeRowWordHtml(incomingType, deps.formatTalkType(incomingType))}
           <span class="talk-item-status-summary" style="${metaStyle}font-size:0.85em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(row2Parts.join(' · '))}</span>
           ${talkGraphLinks(String(talkId), cluster?.title, identityKey)}
         </div>
@@ -849,17 +860,23 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
             <span class="talk-item-time">${deps.formatTalkRelativeTime(new Date(cluster?.updatedAt || Date.now()))}</span>
           </div>
           ${coExchangedLine}
+          ${talkPlacesHtml(String(talkId), identityKey)}
         </div>
       </div>
     `;
     };
 
-    // One face for a tag on Talks and Me (graph-focus.ts): ♡ / ✕ / none, its text, and "👥 N".
+    // One face for a tag on Talks and Me (graph-focus.ts): ✕ if passed, its text, and "👥 N".
     const answeredTalkIds = new Set(Object.values(getFlatAnswerHistory()).map((record) => record.talkId));
     const talkGraphLinks = (talkId: string, title: string, identityKey?: string): string => {
       const ids = [...new Set([talkId, ...(identityKey ? [identityKey] : [])])];
       const linkDeps = { escapeHtml, text: deps.t, answeredTalkIds };
-      return `<span class="talk-graph-links">${peopleLinkHtml(title, peopleWhoExchanged(ids, false).length, linkDeps, ids)}${answersLinkHtml(title, ids, linkDeps)}${placeLinkHtml(placesOf({ talkIds: ids }), linkDeps)}</span>`;
+      return `<span class="talk-graph-links">${peopleLinkHtml(title, peopleWhoExchanged(ids, false).length, linkDeps, ids)}${answersLinkHtml(title, ids, linkDeps)}${placeLinkHtml(placesOf({ talkIds: ids }).filter((place) => !isNearbyRoomId(place.roomId)), linkDeps)}</span>`;
+    };
+    // Nearly every Talk was exchanged Nearby, so the row names only a Place; the details name all.
+    const talkPlacesHtml = (talkId: string, identityKey?: string): string => {
+      const links = placeLinkHtml(placesOf({ talkIds: [talkId, ...(identityKey ? [identityKey] : [])] }), { escapeHtml, text: deps.t });
+      return links ? `<div class="tag-details-links">${links}</div>` : '';
     };
     const pairLabelHtml = (talk: any): string => {
       const pair = talkPairTagLabel(talk);
@@ -877,13 +894,12 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
       return tagFaceHtml({
         state: face.state,
         text: pair || (simple ? tagText(title, keyword) : title),
+        pair: pairTagRoles(questions[0]),
         topic: keyword || title,
         people,
         talkIds: [face.talkId],
-        // On Talks, the ♡ / ✕ is my answer: it opens that answer on Me.
-        markLinksToAnswer: true,
         ...(face.suffixHtml ? { suffixHtml: face.suffixHtml } : {}),
-      }, { escapeHtml, text: deps.t }) + placeLinkHtml(placesOf({ talkIds: [face.talkId] }), { escapeHtml, text: deps.t });
+      }, { escapeHtml, text: deps.t }) + tagRowDetailsHtml(face.talkId, keyword || title, { escapeHtml, text: deps.t, answeredTalkIds });
     };
 
     const isStale = () => renderSeq !== documentState.renderSeq;
@@ -999,12 +1015,6 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           return;
         }
         if (target.closest('#talks-list')) clearTalkRowSelection();
-        // The outgoing Tag pill contains its own broadcast checkbox. Let the native checkbox
-        // change event below handle it; do not also treat that tap as the Tag's primary action.
-        if (target.closest('.talk-tag-broadcast-toggle')) {
-          e.stopPropagation();
-          return;
-        }
         // The row's ✕: Pass, or undo on my own row (see actOnTalkRow).
         const passButton = target.closest('#talks-list .talk-row-pass') as HTMLElement | null;
         const passRow = passButton?.closest('.talk-list-item') as HTMLElement | null;
@@ -1071,6 +1081,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           e.stopPropagation();
           const talkId = viewButton.dataset.talkId || '';
           const identityKey = viewButton.dataset.identityKey || '';
+          noteTalkOpened((viewButton.closest('.talk-list-item') as HTMLElement | null)?.dataset.incomingType || '', talkId);
           if (talkId || identityKey) currentDeps.showTalkDetail(talkId, identityKey || undefined);
           return;
         }
@@ -1102,7 +1113,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
 
         // Row click opens edit/detail only when not clicking an action button (handled
         // in the mousedown-capture delegation above).
-        if (target.closest('.talk-item-actions, .talk-item-inline-actions, .talk-tag-decision-actions, .talk-icon-badge, .view-talk-btn, .talk-copy-button, .talk-matched-people, .talk-sender-people, .talk-item-details')) return;
+        if (target.closest('.talk-item-actions, .talk-item-inline-actions, .talk-tag-decision-actions, .talk-broadcast-toggle, .view-talk-btn, .talk-copy-button, .talk-matched-people, .talk-sender-people, .talk-item-details')) return;
         const item = target.closest('.talk-list-item') as HTMLElement | null;
         if (!item) return;
         const talkId = item.dataset.talkId || '';
@@ -1110,6 +1121,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
         const role = item.dataset.role;
         if (role === 'incoming' && !talkId && !identityKey) return;
         if (role !== 'incoming' && !talkId) return;
+        noteTalkOpened(item.dataset.talkType || item.dataset.incomingType || '', talkId);
         if (role === 'copied') {
           const copied = getMyTalks()[talkId];
           if (copied?.fullTalk) {

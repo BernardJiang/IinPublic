@@ -72,9 +72,6 @@ test.describe('Talks matching — answered incoming remains in IN history', () =
     pageJerry = jerry.page;
     await openCurrentChatroom(pageJerry);
     await afterSync();
-    // This scenario covers the read-only answered-IN ledger, not the separate
-    // auto-copy-to-OUT feature (which is enabled by default for new users).
-    await pageJerry.evaluate(() => localStorage.setItem('copyTalkAutoSave', 'false'));
 
     await openTalkEditor(pageTom);
     await pageTom.waitForSelector('#talk-editor-form');

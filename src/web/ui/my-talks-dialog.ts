@@ -93,13 +93,13 @@ export function showMyTalksDialog(options: MyTalksDialogOptions): void {
                       ${text('myTalksId', 'Talk ID:')} <code style="background: var(--border); padding: 2px 6px; border-radius: 4px; font-size: 0.9em;">${talkId}</code>
                     </div>
                     <div style="margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap;">
-                      <button
+                      ${String(talk.type || '').toLowerCase() === 'tag' ? '' : `<button
                         class="toggle-broadcast-my-talks-btn"
                         data-talk-id="${talkId}"
                         style="background: ${talk.disabled ? 'var(--border)' : 'var(--success)'}; color: ${talk.disabled ? 'var(--text-secondary)' : '#fff'}; border: 1px solid ${talk.disabled ? 'var(--border-strong)' : 'var(--success-hover)'}; border-radius: 6px; padding: 8px 16px; cursor: pointer; font-size: 0.85em; font-weight: 600;"
                       >
                         ${talk.disabled ? text('talksBroadcastOff', 'Broadcast Off') : text('talksBroadcastOn', 'Broadcast On')}
-                      </button>
+                      </button>`}
                       <button
                         class="delete-talk-btn"
                         data-talk-id="${talkId}"

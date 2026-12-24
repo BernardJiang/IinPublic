@@ -83,7 +83,9 @@ test.describe('Three-user complete talk matrix', () => {
   test('exchanges 36 distinct talks per user and flattens all answered questions', async () => {
     test.setTimeout(720_000);
     await resetTalksMatchingSession({}, {}, clearGunForStage3Spec);
-    const runId = `matrix-${Date.now()}`;
+    // Written as the app sends it (a capital first): these answers are saved from this data, not from what
+    // arrived, and a liked tag also comes back from the others who like it (84-liked-tag-stays-one-row).
+    const runId = `Matrix-${Date.now()}`;
 
     for (const user of users) {
       const boot = await bootstrapUser(user.browser, user.name, user.stageName);
@@ -91,9 +93,6 @@ test.describe('Three-user complete talk matrix', () => {
       user.page = boot.page;
       user.id = await user.page.evaluate(() => (window as any).__iinpublic_app.getApp().currentUser.id);
       await user.page.evaluate(() => {
-        // The matrix asserts the read-only answered-IN ledger. Auto-copy is a
-        // separate opt-in flow that deliberately moves matched talks to OUT.
-        localStorage.setItem('copyTalkAutoSave', 'false');
         (window as any).__iinpublic_app.getApp().setTalkLedgerQuotaUnlimitedForE2e(true);
       });
       await openCurrentChatroom(user.page);
@@ -122,11 +121,12 @@ test.describe('Three-user complete talk matrix', () => {
       await openCollapsedFilters(page, 'talks-filter-toggle');
       await page.locator('#talks-filter-completion').selectOption('all');
       await expect.poll(() => page.locator('#talks-list .talk-list-item').count(), { timeout: 90_000 }).toBe(36);
+      // The six tags I liked are mine now (UI-10): 18 answered Talks in, 12 + 6 out.
       await page.locator('#talks-filter-outgoing').uncheck();
-      await expect.poll(() => page.locator('#talks-list .talk-list-item').count(), { timeout: 30_000 }).toBe(24);
+      await expect.poll(() => page.locator('#talks-list .talk-list-item').count(), { timeout: 30_000 }).toBe(18);
       await page.locator('#talks-filter-outgoing').check();
       await page.locator('#talks-filter-incoming').uncheck();
-      await expect.poll(() => page.locator('#talks-list .talk-list-item').count(), { timeout: 30_000 }).toBe(12);
+      await expect.poll(() => page.locator('#talks-list .talk-list-item').count(), { timeout: 30_000 }).toBe(18);
       await page.locator('#talks-filter-incoming').check();
       for (const type of ['tag', 'flow', 'survey']) {
         await page.locator(`.talks-type-checkbox[value="${type}"]`).uncheck();

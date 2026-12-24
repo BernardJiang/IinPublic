@@ -25,7 +25,6 @@ import {
   getAutoAnswerScope,
   getChatbotEnabled,
   getColorSchemePreference,
-  getCopyTalkAutoSave,
   getMatchCollectionEnabled,
   getDefaultTalkLanguagePreference,
   getKeepOldTalkOnEdit,
@@ -527,10 +526,6 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
           { id: 'settings-section-talk-behavior', title: deps.t('settingsTalkBehavior') },
           `
           <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:0.95em;">
-            <input type="checkbox" id="settings-copy-talk-autosave" ${getCopyTalkAutoSave() ? 'checked' : ''}>
-            <span>${deps.t('settingsCopyTalk')}</span>
-          </label>
-          <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:0.95em;margin-top:12px;">
             <input type="checkbox" id="settings-match-collection-enabled" data-testid="settings-match-collection-enabled" ${getMatchCollectionEnabled() ? 'checked' : ''}>
             <span>${deps.t('settingsMatchCollection')}</span>
           </label>

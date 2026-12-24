@@ -71,9 +71,6 @@ test.describe('Talks matching — change a Tag from Passed to Liked', () => {
     pageTom = tom.page;
     await openCurrentChatroom(pageTom);
     await afterSync();
-    // Keep this assertion focused on answered IN history rather than the
-    // independent auto-copy-to-OUT preference.
-    await pageTom.evaluate(() => localStorage.setItem('copyTalkAutoSave', 'false'));
 
     // Alice creates and broadcasts a tag
     await pageAlice.click('.nav-btn[data-view="talks"]');
