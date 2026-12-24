@@ -55,3 +55,19 @@ it('the same notice is not shown twice; of others at most two', () => {
   jest.advanceTimersByTime(3_100);
   expect(shown()).toHaveLength(0);
 });
+
+it('when a window opens, an old plain notice leaves and a match moves below the title', async () => {
+  under('.bottom-nav');
+  showNotification('Created', 'success', undefined, deps);
+  showNotification('Match! Leo noticed you on "Ramen"', 'success', { conversationId: 'c' }, deps);
+  jest.advanceTimersByTime(500);
+  showNotification('Just now', 'info', undefined, deps);
+  under('#inside');
+  const opened = document.createElement('div');
+  opened.className = 'modal-overlay';
+  document.body.appendChild(opened);
+  await Promise.resolve();
+  expect(shown().map((item) => item.textContent)).toEqual(['Match! Leo noticed you on "Ramen"', 'Just now']);
+  expect(shown()[0]!.style.top).toBe('76px');
+  expect(shown()[0]!.style.bottom).toBe('auto');
+});

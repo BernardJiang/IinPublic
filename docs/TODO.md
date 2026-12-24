@@ -99,8 +99,9 @@ deferred items wait until the owner promotes them. Inside a category the most im
 
 ## 3. GUI and layout
 
-- [ ] **UI-6 — Scrolling during a burst.** Contacts and Me redraw as exchanges arrive. Check on a phone that this does not disturb
-  someone scrolling.
+- [ ] **UI-6 — Scrolling during a burst: what is left.** Contacts now keeps the rows that did not change (1.0.420; before,
+  every row was rebuilt every one to four seconds on all four phones). Left: Me still rebuilds its whole list when
+  something changes, and Contacts still computes its list that often; find out what asks for it.
 - [ ] **UI-8 — Layout review: what is left** ([done so far](completed.md#one-main-thing-2026-12-24)). The storage inspector still
   speaks to developers; look at the wide layout on the tablet lying on its side.
 

@@ -321,6 +321,21 @@ describe('Contacts ranking and relationship filters', () => {
     expect(document.getElementById('contacts-list')?.textContent).toContain('Coffee Circle');
   });
 
+  it('a redraw keeps the rows that did not change, so a tap or a long press on them still counts', async () => {
+    const talk = (peerId: string) => ({ peerId, peerName: peerId, talkId: `${peerId}-talk`, title: 'T', outcome: 'match', direction: 'sent', date: '2026-06-04T00:00:00.000Z' });
+    localStorage.setItem('localTalkExchanges', JSON.stringify({ a: talk('ann'), b: talk('bob') }));
+    const row = (id: string) => document.querySelector(`.contact-item[data-contact-user-id="${id}"]`);
+    const contactDeps = deps([]);
+    await displayContactsList(contactDeps);
+    const [ann, bob] = [row('ann'), row('bob')];
+    expect(ann && bob).toBeTruthy();
+
+    await displayContactsList({ ...contactDeps, isUserOnline: (id: string) => id === 'bob' });
+
+    expect(row('ann')).toBe(ann);
+    expect(row('bob')).not.toBe(bob);
+  });
+
   it('pins an established TechSupport channel above ranked ordinary contacts without counting it', async () => {
     const contactDeps = { ...deps(), hasSupportContact: () => true };
     await displayContactsList(contactDeps);

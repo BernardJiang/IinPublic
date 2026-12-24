@@ -2,6 +2,17 @@
 
 Last updated 2026-12-24
 
+<a id="taps-count-2026-12-24"></a>
+## 2026-12-24 — A tap reaches what is under the finger (UI-3, part of UI-6, 1.0.420)
+
+- A notice from the page before lay on the Broadcast button of the Create window just opened, and took its tap (a fault of
+  1.0.419, found by browser spec 28). When a window opens, plain notices go; a match, a message or an error moves below
+  the window's title.
+- Contacts rebuilt every row every one to four seconds on all four phones. A row that did not change now stays
+  (`renderRowsKeyed`, as in Talks). Found when a scripted tap was lost on two phones.
+- Checked: unit tests and all browser specs that touch these screens; three outdated checks now follow the 1.0.418 and
+  1.0.419 layout.
+
 <a id="one-main-thing-2026-12-24"></a>
 ## 2026-12-24 — One main thing on each page (UI-9, UI-3, UI-2, UI-7, most of UI-8, 1.0.419)
 

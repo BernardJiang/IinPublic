@@ -57,6 +57,34 @@ export function placeNotifications(): void {
   }
 }
 
+/** A notice raised together with the window it belongs to is not an old one. */
+const SAME_MOMENT_MS = 300;
+let windowWatch: MutationObserver | null = null;
+
+/**
+ * A notice from the page before must not lie on the buttons of the window just opened (it took the
+ * tap meant for the Broadcast button, 2026-12-24): a plain one goes away, one that asks for
+ * something (a match, a message, an error) moves below the window's title.
+ */
+function watchForWindows(): void {
+  if (windowWatch || typeof MutationObserver === 'undefined') return;
+  windowWatch = new MutationObserver((records) => {
+    const opened = records.some((record) => Array.from(record.addedNodes)
+      .some((node) => (node as Element).classList?.contains('modal-overlay')));
+    if (opened) {
+      for (const item of Array.from(document.querySelectorAll<HTMLElement>('.notification:not([data-keep])'))) {
+        if (Date.now() - Number(item.dataset.shownAt) > SAME_MOMENT_MS) item.remove();
+      }
+      placeNotifications();
+    }
+    if (!document.querySelector('.notification')) {
+      windowWatch?.disconnect();
+      windowWatch = null;
+    }
+  });
+  windowWatch.observe(document.body, { childList: true });
+}
+
 /**
  * Click-to-dismiss toast (redesign §4/§9, TODO §CC/§P/N1/N2a/N6): a Match! notice navigates to
  * its conversation on click, a DM-arrival notice navigates to the sender via the same 'person'
@@ -139,8 +167,12 @@ export function showNotification(
     }
   });
 
+  notification.dataset.shownAt = String(Date.now());
+  if (isMatchNotification || type === 'error' || type === 'warning'
+    || options?.conversationId || options?.peerId || options?.retry || options?.safetyToast) notification.dataset.keep = 'true';
   document.body.appendChild(notification);
   placeNotifications();
+  watchForWindows();
 
   const hideAfter = options?.durationMs ?? (isMatchNotification
     ? 8000

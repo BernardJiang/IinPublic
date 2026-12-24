@@ -119,7 +119,10 @@ test.describe('Peer/contact layout parity', () => {
     // Messages first, then who the person is, then the history (GUI review 2026-12-23).
     const order = fromContact.sections;
     expect(order.indexOf('peer-messaging-section')).toBeLessThan(order.indexOf('peer-context-section'));
-    expect(order.indexOf('peer-context-section')).toBeLessThan(order.indexOf('peer-stats-section'));
-    expect(order.indexOf('peer-stats-section')).toBeLessThan(order.indexOf('peer-talk-history-list'));
+    expect(order.indexOf('peer-context-section')).toBeLessThan(order.indexOf('peer-more'));
+    // The numbers and the history are one tap away, under "Profile and history" (UI-9).
+    await expect(tom.locator('#peer-more #peer-stats-section')).toHaveCount(1);
+    await expect(tom.locator('#peer-more #peer-talk-history-list')).toHaveCount(1);
+    await expect(tom.locator('#peer-more')).not.toHaveAttribute('open', '');
   });
 });

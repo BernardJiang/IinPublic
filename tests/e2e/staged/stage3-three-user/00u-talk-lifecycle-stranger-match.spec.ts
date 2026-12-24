@@ -92,7 +92,9 @@ test.describe('Talk lifecycle: stranger before match, then contact', () => {
     await afterSync();
     const jerryRow = pageTom.locator('#contacts-list .contact-item').filter({ hasText: 'Jerry Lifecycle' });
     await expect(jerryRow).toBeVisible({ timeout: 60_000 });
-    await expect(jerryRow).toContainText(/Stranger/i);
+    // A row names a relationship only when one is saved (UI-14); a stranger's shows the match alone.
+    await expect(jerryRow).toContainText(/1 match/i);
+    await expect(jerryRow).not.toContainText(/Stranger|Friend/i);
     await afterAction();
   });
 });

@@ -11,7 +11,7 @@ import {
   deriveLocalPeers,
   localTalkHistoryForPeer,
 } from '../services/local-peer-derivation';
-import { renderListProgressively } from './render-list-progressively';
+import { renderRowsKeyed } from './render-rows-keyed';
 import { getPinnedIds, pinnedFirst } from './list-pins';
 import { showBlockConfirmModal, type BlockNotifyResult } from './block-notify-modal';
 import { contactsRowSelection } from './contacts-row-selection';
@@ -25,7 +25,7 @@ import { graphLatestInteractions } from '../services/graph-tab-projection';
 /**
  * TODO §R1: how many contact rows render synchronously, immediately — matches
  * CREATOR_REPLY_PAGE_SIZE's existing precedent (ui-manager.ts) for "above the fold".
- * The rest renders quietly in the background (`renderListProgressively`), never behind
+ * The rest renders quietly in the background (`renderRowsKeyed`), never behind
  * a manual "load more" control — the requirement asks for automatic quiet fill.
  */
 const CONTACTS_FIRST_CHUNK_SIZE = 25;
@@ -821,7 +821,7 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
     // a tab visit, is most of a 500-contact list — renders quietly a moment later, off the
     // blocking render path. Never touches the support row or already-rendered first-chunk
     // nodes when it does.
-    renderListProgressively(listEl, visiblePeers, {
+    renderRowsKeyed(listEl, visiblePeers, {
       firstChunkSize: CONTACTS_FIRST_CHUNK_SIZE,
       prefixHtml: supportRow,
       renderRow: renderContactRow,

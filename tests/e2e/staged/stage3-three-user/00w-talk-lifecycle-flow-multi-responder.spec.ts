@@ -149,7 +149,9 @@ test.describe('Talk lifecycle — flow multi-responder matrix (D4)', () => {
     const jerryContact = pageTom.locator('#contacts-list .contact-item').filter({ hasText: 'Jerry Matrix' });
     const bobContact = pageTom.locator('#contacts-list .contact-item').filter({ hasText: 'Bob Matrix' });
     await expect(jerryContact).toBeVisible({ timeout: 60_000 });
-    await expect(jerryContact).toContainText(/Stranger/i);
+    // A row names a relationship only when one is saved (UI-14); a stranger's shows the match alone.
+    await expect(jerryContact).toContainText(/1 match/i);
+    await expect(jerryContact).not.toContainText(/Stranger|Friend/i);
     await expect(bobContact).toBeVisible({ timeout: 60_000 });
 
     // docs/TODO.md §LL.2 follow-up: the row's visible content is the question prompt
