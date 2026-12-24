@@ -38,8 +38,8 @@ deferred items wait until the owner promotes them. Inside a category the most im
   ([record](completed.md#first-talk-mobile-data-2026-12-24)). What is left is the link itself: 1–2 s for the signals, 2–4 s to
   find a path, 2–3 s for encryption, 1 s for the version check. Left:
   - [ ] Two phones that are already connected drop their link and build it again when they change rooms.
-  - [ ] Repeat with a network switch, a locked screen and a restart; recheck the older relay-to-relay links that stayed
-    `checking`.
+  - [ ] A message to the phone that has just moved to mobile data takes 11 to 13 s.
+  - [ ] Recheck the older relay-to-relay links that stayed `checking`.
 - [ ] **BUG-3 — Storage with many Talks.** With 1,300 received Talks: the M10 once took 39 s to reopen after a
   cold start, and the PH-1 took 619 s to receive them, not 350 s. Gun also never frees records it has read from
   memory, so a very large store needs eviction.

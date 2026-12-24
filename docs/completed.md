@@ -8,13 +8,15 @@ Last updated 2026-12-24
 What it waited for, found one after the other with both phones on mobile data and not yet connected:
 
 - **A Talk sent before the link was up waited for a 15 s retry**, even when the link opened earlier. The phone's node now
-  serves a person as soon as their link opens. First Talk, three runs each: 17.0, 17.1, 17.0 s before; 8.2, 7.5, 5.8 s after.
+  serves a person as soon as their link opens. First Talk: 17.0, 17.1, 17.0 s before; 8.2, 7.5, 5.8 s after, and 5.1 to 8.0 s in five runs on 1.0.436.
 - **A link signal the hub did not take in 2.5 s was lost without a word**, and both phones waited out the 10 s attempt. It is
   now sent again. With a lost offer on simulated phones: about 8 s before, about 3 s after.
 - **The link itself**: the WebRTC library werift is now 0.29.4 (a lost packet no longer hangs the encryption handshake),
   offers go out at once and addresses follow one by one, a silent carrier address no longer costs 5 s, and an attempt that
   has found its path is not cut off.
-- **A DM caught in a network switch** goes over the link as soon as it is back.
+- **A DM caught in a network switch** goes over the link as soon as it is back. Two runs on 1.0.436: all eight messages sent
+  right after a switch arrived, in 1 to 13 s (one was missing after 90 s on 1.0.432); 0.7 and 1.0 s to a locked phone, about 1 s
+  after a restart. The P30 sent four link signals again during the switches; all reached the hub.
 - Checked: `phone-path/34` (new; fails without either of the first two fixes), unit tests, `native-app/29`.
 - Test phones on the public hub now stay out of Nearby (`stage3/85`, `native-app/57`): two of them had kept matching
   with a real person there. During this work a debug build also used up the production relay's 64 ports from 13:00 to

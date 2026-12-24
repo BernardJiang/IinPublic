@@ -99,3 +99,17 @@ candidate types each way, signals sent and received, and the time of each descri
   can stay `checking` to the end: relay ↔ relay pairs through our coturn do not connect from werift
   (in October the WebView's WebRTC connected the same two phones in ~1 s). Each phone also keeps
   dialling unreachable public-hub Nearby people every 10–20 s.
+
+## The first Talk waited for fixed timers (2026-12-24, 1.0.434–1.0.436)
+
+P30 and PH-1, both on mobile data (AT&T), not connected before the room, both kept out of Nearby:
+
+| Build | First Talk | Next Talk |
+|---|---|---|
+| 1.0.434 | 17.0, 17.1, 17.0 s | 1.6–1.9 s |
+| 1.0.435 (a Talk goes out when the link opens) | 8.2, 7.5, 5.8 s | 1.5–1.7 s |
+| 1.0.436 (a lost link signal is sent again) | 6.9, 8.0, 7.4, 5.8, 5.1 s | 1.6–1.9 s |
+
+The link itself: both relay addresses known after 1.5–4 s, path found after 4–5 s, channel open after 6–8 s, version check
+another 0.6–1.4 s. A ping to the hub takes 170–280 ms. Runs in which the phones met in Nearby first look faster: do not
+compare them. On a hub outside this network the phones now stay out of Nearby, and the test stops if one does not.
