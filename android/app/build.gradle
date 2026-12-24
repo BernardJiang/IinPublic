@@ -26,8 +26,8 @@ android {
         applicationId "com.iinpublic.app"
         minSdk 24
         targetSdk 36
-        versionCode 1000415
-        versionName "1.0.415"
+        versionCode 1000416
+        versionName "1.0.416"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 

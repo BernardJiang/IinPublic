@@ -818,7 +818,7 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
               })
               .join('')}
           </div>
-          ${answeringLearned() ? '' : `<p class="auto-manual-hint" data-testid="auto-manual-hint"><span>${text('responseAutoHint', 'My chatbot repeats it')}</span><span>${text('responseManualHint', 'Only this time')}</span></p>`}
+          ${answeringLearned() ? '' : `<p class="auto-manual-hint" data-testid="auto-manual-hint"><span>${text('responseAutoHint', '🤖 Repeat for me')}</span><span>${text('responseManualHint', 'Just once ✋')}</span></p>`}
           `}
           ${talk.type === 'route' ? '<div class="route-branch-preview" data-testid="route-branch-preview"></div>' : ''}
         </div>
