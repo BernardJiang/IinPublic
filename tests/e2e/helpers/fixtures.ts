@@ -14,7 +14,7 @@
 import { test as base, expect } from '@playwright/test';
 import { setE2eParallelSlotFromWorker, webBaseURL } from './ports';
 import { clearE2eBrowserTabTitleRunContext, setE2eBrowserTabTitleRunContext } from './e2e-tab-title';
-import { waitForAppReady, reloadAppReady } from './timing';
+import { waitForAppReady } from './timing';
 
 export const test = base.extend<{
   /** Worker parallel index (0 … workers−1); also initializes ports.ts slot. */
@@ -46,7 +46,8 @@ export const test = base.extend<{
     const reload = page.reload.bind(page);
     page.reload = async (options) => {
       const response = await reload(options);
-      await reloadAppReady(page);
+      await page.waitForLoadState('load').catch(() => {});
+      await waitForAppReady(page);
       return response;
     };
     await use(page);
