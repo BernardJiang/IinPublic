@@ -186,6 +186,15 @@ test.describe.serial('Two real phones: the node answers with the app closed', ()
     const alerts = watchQuestionAlerts(serialA!);
     cleanups.push(() => alerts.stop(), () => adb(serialA!, 'forward', '--remove', `tcp:${port}`));
     await allowNotifications(serialA!, false);
+    // Android 13+ ends an app's process when its notifications are turned off ("PermissionHelper");
+    // its service starts again by itself.
+    if (Number(await adb(serialA!, 'shell', 'getprop', 'ro.build.version.sdk')) >= 33) {
+      const offAt = Date.now();
+      await expect.poll(() => appPid(serialA!), { timeout: 15_000 }).not.toBe(pidBefore).catch(() => undefined);
+      await expect.poll(questions, { timeout: 420_000, intervals: [1_000], message: 'the node did not start again after notifications were turned off' }).not.toBeNull();
+      console.log(`[unattended] node there ${Date.now() - offAt} ms after notifications were turned off`);
+      pidBefore = await appPid(serialA!);
+    }
     const { timings } = await answerWithClosedApp(actors[0], actors[1], prepared, {
       waiting: async () => (await questions())?.count ?? -1,
       reopen: async () => {

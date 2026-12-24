@@ -13,7 +13,7 @@ import * as os from 'os';
 import { promisify } from 'util';
 import { bootstrapNativeWindow } from './helpers/native-app';
 import {
-  ANDROID_PACKAGE, androidFocusedWindow, attachAndroidFailureDiagnostics, closeAndroidUser, closeAndroidWindow,
+  ANDROID_PACKAGE, androidFocusedWindow, attachAndroidFailureDiagnostics, closeAndroidUser, closeAndroidWindow, collectAndroidDiagnostics,
   isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser,
 } from './helpers/native-app-android';
 import { reopenConversationFromContacts, talkMatchChatJourney } from '../journeys/talk-match-chat-journey';
@@ -35,7 +35,9 @@ function lanIp(): string {
 }
 const adb = async (serial: string, ...args: string[]): Promise<string> =>
   String((await execFileAsync('adb', ['-s', serial, ...args], { timeout: 20_000 })).stdout).trim();
-const appPid = (serial: string): Promise<string> => adb(serial, 'shell', 'pidof', ANDROID_PACKAGE).catch(() => '');
+/** What each start of this phone's node wrote to its log, oldest first. */
+const nodeRuns = async (serial: string): Promise<string[]> =>
+  (await collectAndroidDiagnostics(serial)).nodeStdio.split(/^(?=\[embedded-node\] starting on )/m).filter((run) => run.startsWith('[embedded-node]'));
 
 test.describe('Two real phones: a file cut off while it arrives', () => {
   test.skip(!RUN, 'Set E2E_REAL_ANDROID_JOURNEYS=1 to run the physical-device journeys.');
@@ -80,8 +82,6 @@ test.describe('Two real phones: a file cut off while it arrives', () => {
       const files = await core({ name: 'collection.snapshot', collection: 'pendingFiles' });
       return files === undefined ? undefined : Object.keys(files ?? {});
     };
-    const held = async (cid: string): Promise<number> =>
-      Buffer.from((await core({ name: 'content.get', cid, localOnly: true }))?.bytes ?? '', 'base64').length;
     expect(await pending()).toEqual([]);
 
     const pid = await closeAndroidWindow(serialB);
@@ -91,16 +91,18 @@ test.describe('Two real phones: a file cut off while it arrives', () => {
     await expect.poll(async () => { cid = (await pending())?.[0] ?? ''; return cid; }, { timeout: 180_000, intervals: [100], message: 'the share never reached Bob\'s node' }).not.toBe('');
     await adb(serialB, 'shell', 'am', 'crash', pid);
     const crashedAt = Date.now();
-    await expect.poll(async () => { const now = await appPid(serialB); return now !== '' && now !== pid; },
-      { timeout: 420_000, intervals: [500], message: 'Android did not start the service again' }).toBe(true);
-    // Read before the node can have fetched it anew: either it still waits, with nothing held yet.
-    await expect.poll(pending, { timeout: 120_000, intervals: [100], message: 'the node forgot the file it was getting' }).toEqual([cid]);
-    expect(await held(cid), 'the file had arrived before the crash: nothing was interrupted').toBe(0);
+    // From here on only its log tells: a new process has a new token, given to its own window alone.
+    const short = cid.slice(0, 16);
+    await expect.poll(async () => (await nodeRuns(serialB)).length, { timeout: 420_000, intervals: [1_000], message: 'Android did not start the node again' }).toBe(2);
     const backMs = Date.now() - crashedAt;
+    const restarted = async (): Promise<string> => (await nodeRuns(serialB)).at(-1) ?? '';
+    await expect.poll(async () => /^\[dm\] still to fetch: (.*)$/m.exec(await restarted())?.[1] ?? '',
+      { timeout: 120_000, intervals: [1_000], message: 'the node forgot the file it was getting' }).toBe(short);
+    expect((await nodeRuns(serialB))[0], 'the file had arrived before the crash: nothing was interrupted').not.toContain(`${short} is here`);
 
-    await expect.poll(() => held(cid), { timeout: 420_000, intervals: [2_000], message: 'the restarted node did not get the file' }).toBe(FILE_BYTES);
+    await expect.poll(async () => Number(new RegExp(`${short} is here: (\\d+) bytes`).exec(await restarted())?.[1] ?? 0),
+      { timeout: 420_000, intervals: [2_000], message: 'the restarted node did not get the file' }).toBeGreaterThanOrEqual(FILE_BYTES);
     const completeMs = Date.now() - crashedAt;
-    await expect.poll(pending, { timeout: 30_000 }).toEqual([]);
     expect(await androidFocusedWindow(serialB), 'Bob\'s app must stay closed').not.toContain(ANDROID_PACKAGE);
     console.log(`[interrupted-file] node back after ${backMs} ms, file complete after ${completeMs} ms`);
     await testInfo.attach('interrupted-file.json', { body: Buffer.from(JSON.stringify({ backMs, completeMs }, null, 2)), contentType: 'application/json' });

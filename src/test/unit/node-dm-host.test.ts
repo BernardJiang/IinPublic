@@ -198,7 +198,7 @@ describe('DmHost: the node owns the DM links, the window is its client', () => {
     expect(node.dmCall).toHaveBeenCalledTimes(1);
   });
 
-  async function device(userId: string, signal: unknown, content: ReturnType<typeof memoryContent>, opts: { mailbox?: ReturnType<typeof fakeMailbox>; unattended?: Record<string, unknown>; background?: boolean; onNetwork?: (on: boolean) => void; network?: () => 'wifi' | 'cellular' | 'other' | null; networks?: { cellular?: boolean; wifi?: boolean } } = {}) {
+  async function device(userId: string, signal: unknown, content: ReturnType<typeof memoryContent>, opts: { log?: (line: string) => void; mailbox?: ReturnType<typeof fakeMailbox>; unattended?: Record<string, unknown>; background?: boolean; onNetwork?: (on: boolean) => void; network?: () => 'wifi' | 'cellular' | 'other' | null; networks?: { cellular?: boolean; wifi?: boolean } } = {}) {
     const pair = (await (SEA as any).pair()) as SeaPair;
     pairs.set(userId, pair);
     const gun = gunFixture(Gun, { peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
@@ -227,7 +227,7 @@ describe('DmHost: the node owns the DM links, the window is its client', () => {
       ...(opts.onNetwork ? { onNetwork: opts.onNetwork } : {}),
       ...(opts.mailbox ? { dmTest: { mailboxTransport: opts.mailbox.transport, mailboxAttempts: 1, mailboxRetryMs: 10 } } : {}),
       ...(opts.network ? { activeNetwork: opts.network } : {}),
-      log: process.env.DM_TEST_LOG ? (line) => console.warn(`${userId} ${line}`) : () => undefined,
+      log: opts.log ?? (process.env.DM_TEST_LOG ? (line) => console.warn(`${userId} ${line}`) : () => undefined),
     });
     hosts.push(service);
     const dmEvents: DmHostEvent[] = [];
@@ -368,7 +368,8 @@ describe('DmHost: the node owns the DM links, the window is its client', () => {
     const aliceContent = memoryContent();
     const bobContent = memoryContent();
     const alice = await device('alice-later', signal, aliceContent);
-    const bob = await device('bob-later', signal, bobContent);
+    const lines: string[] = [];
+    const bob = await device('bob-later', signal, bobContent, { log: (line) => lines.push(line) });
     const conversationId = `conv_pair_${alice.userId}_${bob.userId}`;
     await knowEachOther(alice, bob, conversationId);
     const file = new Uint8Array(randomBytes(20_000));
@@ -390,6 +391,9 @@ describe('DmHost: the node owns the DM links, the window is its client', () => {
     (bob.service as any).dm = (bob.service as any).createDm();
     await until(() => bobContent.blocks.has(cid), 40_000);
     await until(async () => (await pending()).length === 0);
+    // The phone's log says so too: native-app/56 can read nothing else once the window is closed.
+    expect(lines).toContain(`[dm] still to fetch: ${cid.slice(0, 16)}`);
+    expect(lines).toContain(`[dm] ${cid.slice(0, 16)} is here: 20000 bytes`);
   }, 90_000);
 
   it('a node does not serve a file to a person either of them blocked', async () => {

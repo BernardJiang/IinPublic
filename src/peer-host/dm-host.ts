@@ -524,6 +524,7 @@ export class DmHost {
         this.log(`[dm] dropped ${bytes.length} bytes from ${String(senderId || '').slice(0, 8)}: not the content of ${cid.slice(0, 16)}`);
         return false;
       }
+      this.log(`[dm] ${cid.slice(0, 16)} is here: ${bytes.length} bytes`);
       this.dropPending(cid); // a long file can arrive after its round of tries ended
       this.ports.emit({ type: 'dm-attachment', cid, ...(senderId ? { senderId } : {}) });
       return true;
@@ -566,6 +567,7 @@ export class DmHost {
       if (!file?.conversationId || !file.senderId || this.pendingFiles.has(cid)) continue;
       this.pendingFiles.set(cid, file);
     }
+    if (this.pendingFiles.size) this.log(`[dm] still to fetch: ${[...this.pendingFiles.keys()].map((cid) => cid.slice(0, 16)).join(', ')}`);
     this.resumeFiles();
   }
 
