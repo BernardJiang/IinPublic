@@ -11,6 +11,7 @@ import { establishContactsTomJerry, getCurrentUserId } from '../../helpers/reput
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { openSettingsSection, backToSettingsMenu, SETTINGS_SECTION } from '../../helpers/settings-nav';
 import { openCurrentChatroom } from '../../helpers/chatroom-nav';
+import { openPeerMore } from '../../helpers/peer-more';
 
 test.describe('Profile foundation', () => {
   test.setTimeout(180_000);
@@ -253,6 +254,7 @@ test.describe('Profile foundation', () => {
       await expect(peerPage.locator('#conversation-detail-overlay')).toBeVisible({ timeout: 15_000 });
       await peerPage.click('#back-from-conversation');
     }
+    await openPeerMore(peerPage);
     await expect(peerPage.locator('#peer-stats-section')).toContainText('Public Profile');
     await expect(peerPage.locator('#peer-stats-section')).toContainText('Languages: English');
     await expect(peerPage.locator('#peer-stats-section')).toContainText('Favorite drink');
@@ -274,6 +276,7 @@ test.describe('Profile foundation', () => {
     // ⟨User⟩ layout (peer-detail) — no DM conversation step to back out of first.
     await expect(peerPage.locator('#peer-detail-overlay')).toBeVisible({ timeout: 15_000 });
     await expect(peerPage.locator('#peer-detail-subtitle')).toContainText('talk', { timeout: 45000 });
+    await openPeerMore(peerPage);
     await expect(peerPage.locator('#peer-stats-section .profile-avatar-image').first()).toBeVisible({ timeout: 45000 });
 
     await page.click('.nav-btn[data-view="settings"]');

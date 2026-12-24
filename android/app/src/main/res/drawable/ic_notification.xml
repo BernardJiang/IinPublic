@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app icon's own drawing in one color, as Android's status bar needs it: a speech bubble
+     between two people. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M12,1.6a2.3,2.3 0,1 0,0 4.6a2.3,2.3 0,1 0,0 -4.6z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M14.4,17.8a2.3,2.3 0,1 0,0 4.6a2.3,2.3 0,1 0,0 -4.6z" />
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineJoin="round"
+        android:pathData="M5,8.3h14a1.6,1.6 0,0 1,1.6 1.6v4.2a1.6,1.6 0,0 1,-1.6 1.6h-7.6l-3.6,3v-3h-2.8a1.6,1.6 0,0 1,-1.6 -1.6v-4.2a1.6,1.6 0,0 1,1.6 -1.6z" />
+</vector>

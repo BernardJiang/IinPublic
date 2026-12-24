@@ -33,6 +33,7 @@ import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
 import { ensureChatroomList, openCurrentChatroom } from '../../helpers/chatroom-nav';
 import { openTalkEditor } from '../../helpers/open-talk-editor';
+import { openPeerMore } from '../../helpers/peer-more';
 
 test.describe('Chatroom peer detail views', () => {
   let browserTom: Browser;
@@ -179,6 +180,7 @@ test.describe('Chatroom peer detail views', () => {
       // Peer detail (User layout) underneath
       await expect(pageTom.locator('#peer-detail-overlay')).toBeVisible({ timeout: 10_000 });
       await expect(pageTom.locator('#peer-detail-name')).not.toBeEmpty();
+      await openPeerMore(pageTom);
       await expect(pageTom.locator('#peer-stats-section')).toBeVisible();
       await expect(pageTom.locator('#peer-send-talks-btn')).toBeVisible();
 
@@ -280,6 +282,7 @@ test.describe('Chatroom peer detail views', () => {
 
       // OPEN-94: a person link opens the person page directly (no auto-opened DM).
       await expect(pageTom.locator('#peer-detail-overlay')).toBeVisible({ timeout: 10_000 });
+      await openPeerMore(pageTom);
       const hasHistory = await pageTom
         .locator('.peer-history-item')
         .first()
@@ -291,6 +294,7 @@ test.describe('Chatroom peer detail views', () => {
 
       // Controls can stay hidden in degraded stats mode; validate sorting/filtering when visible.
       if (hasHistory && (await pageTom.locator('#peer-history-controls').isVisible().catch(() => false))) {
+        await openPeerMore(pageTom);
         await pageTom.click('.peer-sort-btn[data-sort="outcome"]');
         await afterAction();
         await expect(pageTom.locator('.peer-sort-btn[data-sort="outcome"]')).toHaveClass(/active/);
@@ -386,6 +390,7 @@ test.describe('Chatroom peer detail views', () => {
       await expect(pageTom.locator('#peer-detail-overlay')).toBeVisible({ timeout: 10_000 });
 
       // Auto mode should be checked by default
+      await openPeerMore(pageTom);
       await expect(pageTom.locator('#peer-auto-mode-checkbox')).toBeChecked();
 
       // Click Send My Talks
@@ -407,6 +412,7 @@ test.describe('Chatroom peer detail views', () => {
       await expect(pageJerry.locator('#talks-list')).not.toContainText(expiredTitle);
 
       // Manual picker should list the expired talk as unavailable instead of hiding it.
+      await openPeerMore(pageTom);
       const autoCheckbox = pageTom.locator('#peer-auto-mode-checkbox');
       await autoCheckbox.click();
       await expect(autoCheckbox).not.toBeChecked();
@@ -478,6 +484,7 @@ test.describe('Chatroom peer detail views', () => {
       }
 
       // Switch to manual mode
+      await openPeerMore(pageTom);
       const autoCheckbox = pageTom.locator('#peer-auto-mode-checkbox');
       await expect(autoCheckbox).toBeChecked();
       await autoCheckbox.click();

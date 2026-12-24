@@ -6,6 +6,7 @@
 import { expect, type Page } from '@playwright/test';
 import { openCollapsedFilters } from '../helpers/filter-bar';
 import { starterTagsFor } from '../../../src/shared/starter-tags';
+import { openStarterSections } from '../helpers/starter-sections';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -102,6 +103,7 @@ export async function decideStarterTags(page: Page, likes: number[], pollTimeout
     // registered). Tap again while the tag is still unanswered, as a person would.
     const chip = unansweredStarterChips(page).filter({ hasText: whole }).first();
     await expect(async () => {
+      await openStarterSections(page);
       if (await chip.count()) await chip.click({ timeout: 5_000 });
       await expect.poll(async () => (await starterRoles(page))[tagIndex], { timeout: 5_000 }).toBe('copied');
     }).toPass({ timeout: pollTimeoutMs * 2 });

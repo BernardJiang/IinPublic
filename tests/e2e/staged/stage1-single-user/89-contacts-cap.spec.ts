@@ -10,6 +10,7 @@ import { clearGunForStage1Spec } from '../../helpers/e2e-stage-pipeline';
 import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
 import { afterNav } from '../../helpers/timing';
 import { webAppURLStableChatroom } from '../../helpers/ports';
+import { openCollapsedFilters } from '../../helpers/filter-bar';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -67,6 +68,7 @@ test.describe('Contacts cap (OPEN-87)', () => {
     // Contacts no longer lists a pruned person; the Friend is still there.
     await p.locator('.nav-btn[data-view="contacts"]').click();
     await afterNav();
+    await openCollapsedFilters(p, 'contacts-filter-toggle');
     await p.locator('#contacts-filter-name').fill('Peer 599');
     await expect(p.locator('.contact-item').filter({ hasText: 'Peer 599' })).toHaveCount(0);
     await p.locator('#contacts-filter-name').fill('Old Friend');

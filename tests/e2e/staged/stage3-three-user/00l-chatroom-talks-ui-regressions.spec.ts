@@ -23,6 +23,7 @@ import {
 } from '../../helpers/talks-matching-browsers';
 import { openCurrentChatroom } from '../../helpers/chatroom-nav';
 import { dismissNotificationOverlays } from '../../helpers/durable-ui';
+import { openCollapsedFilters } from '../../helpers/filter-bar';
 
 async function getMyTalkIdByTitle(page: Page, title: string): Promise<string> {
   return page.evaluate((needle) => {
@@ -206,6 +207,7 @@ test.describe('Chatrooms and Talks UI regressions', () => {
 
     const copiedId = await getMyTalkIdByTitle(pageJerry, copiedTitle);
     expect(copiedId).toBeTruthy();
+    await openCollapsedFilters(pageJerry, 'talks-filter-toggle');
     await pageJerry.locator('#talks-filter-incoming').uncheck();
     await afterSync();
     const copiedCheckbox = () =>
@@ -292,6 +294,7 @@ test.describe('Chatrooms and Talks UI regressions', () => {
     await waitForResponseModalClosed(pageJerry);
     await afterSync();
 
+    await openCollapsedFilters(pageJerry, 'talks-filter-toggle');
     await pageJerry.locator('#talks-filter-incoming').uncheck();
     await afterSync();
     await expect(pageJerry.locator('.talk-list-item[data-role="copied"]').filter({ hasText: answeredTitle })).toHaveCount(0);

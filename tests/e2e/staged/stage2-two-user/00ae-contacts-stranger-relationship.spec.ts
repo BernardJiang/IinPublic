@@ -28,6 +28,7 @@ import { waitForStatusBarMatchCountAtLeast } from '../../helpers/durable-ui';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
 import { openCurrentChatroom } from '../../helpers/chatroom-nav';
+import { openCollapsedFilters } from '../../helpers/filter-bar';
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -152,6 +153,7 @@ test.describe('Contacts: stranger default label → save relationship → sort (
     // ─── Step 5: Sort by relationship → Jerry still visible ───────────────────
     // 640px viewport: contacts filters live behind the "Filters ▾" disclosure (redesign §6).
     await pageTom.click('[data-testid="contacts-filter-toggle"]');
+    await openCollapsedFilters(pageTom, 'contacts-filter-toggle');
     await pageTom.locator('#contacts-sort-order').selectOption('relationship');
     await afterAction();
     await expect(pageTom.locator('.contact-item:not([data-support-contact="true"])').filter({ hasText: 'Jerry' })).toBeVisible({ timeout: 15_000 });

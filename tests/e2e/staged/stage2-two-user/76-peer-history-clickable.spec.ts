@@ -11,6 +11,7 @@ import { headless, afterNav, afterAction } from '../../helpers/timing';
 import { setupFastMatchedDm, teardownFastDmPair, FastDmPair } from '../../helpers/fast-dm-setup';
 import { bootstrapUser } from '../../helpers/talks-matching-flow';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
+import { openPeerMore } from '../../helpers/peer-more';
 
 test.describe('Peer-detail exchanged-talk history is clickable (O)', () => {
   let browserA: Browser;
@@ -76,6 +77,7 @@ test.describe('Peer-detail exchanged-talk history is clickable (O)', () => {
       await expect(pageTom.locator('#peer-detail-overlay')).toBeVisible({ timeout: 10_000 });
 
       const historyRow = pageTom.locator('.peer-history-item[data-talk-id="qa_mismatch1"]');
+      await openPeerMore(pageTom);
       await expect(historyRow).toBeVisible({ timeout: 10_000 });
 
       // No conversation should exist yet.
@@ -151,6 +153,7 @@ test.describe('Peer-detail exchanged-talk history is clickable (O)', () => {
     // Click the ALREADY-matched talk's history row — no regression: opens the same thread
     // #peer-conversations-section already would.
     const matchedRow = pageA.locator(`.peer-history-item[data-talk-id="${matchedTalkId}"]`);
+    await openPeerMore(pageA);
     await expect(matchedRow).toBeVisible({ timeout: 10_000 });
     // Click the meta line (outcome/date), not the row's geometric center: the matched talk's
     // auto-generated title (setupFastMatchedDm's "Fast DM Setup Talk fast-dm-<id>") is long
@@ -172,6 +175,7 @@ test.describe('Peer-detail exchanged-talk history is clickable (O)', () => {
     await afterNav();
     await expect(pageA.locator('#peer-detail-overlay')).toBeVisible({ timeout: 10_000 });
     const secondRow = pageA.locator('.peer-history-item[data-talk-id="qa_mismatch2"]');
+    await openPeerMore(pageA);
     await expect(secondRow).toBeVisible({ timeout: 10_000 });
     await secondRow.click();
     await afterAction();

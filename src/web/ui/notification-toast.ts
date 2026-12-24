@@ -18,6 +18,45 @@ export type ShowNotificationDeps = {
   navigateToPerson: (person: { type: 'person'; id: string; name: string }) => void;
 };
 
+function isMatchMessage(message: string, options: NotificationOptions | undefined, deps: ShowNotificationDeps): boolean {
+  return options?.persistent ??
+    (message.startsWith(deps.t('talksMatchNoticePrefix')) ||
+      message === deps.t('responseMatch') ||
+      message === deps.t('responseMatchAuto'));
+}
+
+const PHONE_WIDTH = 767;
+
+/**
+ * Where notices stand (UI-3). On a phone's main pages: just above the bottom navigation, so the
+ * first rows stay free for a tap or swipe. Over an open window: below that window's own title. On
+ * a wide window: below the app bar, at the right.
+ */
+export function placeNotifications(): void {
+  const items = Array.from(document.querySelectorAll<HTMLElement>('.notification'));
+  const navTop = document.querySelector('.bottom-nav')?.getBoundingClientRect().top ?? 0;
+  const under = navTop > 0 ? document.elementsFromPoint?.(window.innerWidth / 2, navTop + 12).find((el) => !el.closest('.notification')) : undefined;
+  const onMainPage = !!under?.closest('.bottom-nav');
+  if (window.innerWidth <= PHONE_WIDTH && onMainPage) {
+    let bottom = Math.round(window.innerHeight - navTop) + 8;
+    for (const item of items) {
+      item.style.top = 'auto';
+      item.style.bottom = `${bottom}px`;
+      bottom += item.offsetHeight + 6;
+    }
+    return;
+  }
+  const openWindow = onMainPage ? null : under?.closest<HTMLElement>('.modal-overlay, .peer-detail-overlay, .conversation-detail-overlay');
+  const title = openWindow?.querySelector('.modal-header, .app-bar') ?? document.getElementById('top-header');
+  let top = Math.round(title?.getBoundingClientRect().bottom ?? 0) + 4;
+  if (top <= 4) top = 62;
+  for (const item of items) {
+    item.style.bottom = 'auto';
+    item.style.top = `${top}px`;
+    top += item.offsetHeight + 6;
+  }
+}
+
 /**
  * Click-to-dismiss toast (redesign §4/§9, TODO §CC/§P/N1/N2a/N6): a Match! notice navigates to
  * its conversation on click, a DM-arrival notice navigates to the sender via the same 'person'
@@ -33,9 +72,19 @@ export function showNotification(
   deps: ShowNotificationDeps,
 ): void {
   if (deps.isSuppressedForE2e()) return;
+  let earlier = 0;
+
+  if (isMatchMessage(message, options, deps)) {
+    // Several matches at once are one notice: the latest, and how many came before it (UI-3).
+    const shown = document.querySelector<HTMLElement>('.notification[data-match-notification]');
+    if (shown && shown.dataset.message !== message) {
+      shown.remove();
+      earlier = Number(shown.dataset.earlier || 0) + 1;
+    }
+  }
 
   const visible = Array.from(document.querySelectorAll<HTMLElement>('.notification'));
-  const duplicate = visible.find((item) => item.textContent === message && item.classList.contains(type));
+  const duplicate = visible.find((item) => item.dataset.message === message && item.classList.contains(type));
   if (duplicate) return;
   // Keep the app usable during event bursts. Two notices give useful context without covering
   // an entire phone screen; the oldest rolls away when a third arrives.
@@ -45,7 +94,9 @@ export function showNotification(
 
   const notification = document.createElement('div');
   notification.className = `notification ${type}`;
-  notification.textContent = message;
+  notification.textContent = earlier ? `${message} (+${earlier})` : message;
+  notification.dataset.message = message;
+  if (earlier) notification.dataset.earlier = String(earlier);
   // Content-filter toasts (redesign §9) carry a marker so E2E can assert the
   // send/receive block without matching on translated text.
   if (options?.contentFilter) {
@@ -62,11 +113,7 @@ export function showNotification(
   // (redesign §4, rule G1). `options.persistent` stays as a caller override for the
   // marker only — e.g. the "can now chat" banner starts with the Match! prefix but is
   // an ordinary toast.
-  const isMatchNotification =
-    options?.persistent ??
-    (message.startsWith(deps.t('talksMatchNoticePrefix')) ||
-      message === deps.t('responseMatch') ||
-      message === deps.t('responseMatchAuto'));
+  const isMatchNotification = isMatchMessage(message, options, deps);
   if (isMatchNotification) {
     notification.dataset.matchNotification = 'true';
   }
@@ -93,14 +140,7 @@ export function showNotification(
   });
 
   document.body.appendChild(notification);
-  // Start below the app bar wherever it actually is (a banner above it, a status-bar inset):
-  // at a fixed 58 px, toasts sat over the app-bar actions for 3–10 s and a tap there only
-  // dismissed the toast (gui-responsiveness-audit.md F9).
-  const headerBottom = document.getElementById('top-header')?.getBoundingClientRect().bottom ?? 0;
-  Array.from(document.querySelectorAll<HTMLElement>('.notification')).forEach((item, index) => {
-    item.style.setProperty('--toast-index', String(index));
-    if (headerBottom > 0) item.style.setProperty('--toast-top', `${Math.round(headerBottom) + 4}px`);
-  });
+  placeNotifications();
 
   const hideAfter = options?.durationMs ?? (isMatchNotification
     ? 8000

@@ -176,6 +176,7 @@ function renderPeerShellCopy(deps: UserDetailViewDeps): void {
     ['#peer-auto-mode-text', 'peerAutoMode'],
     ['#peer-dm-label', 'peerSendDirectMessage'],
     ['#peer-messaging-title', 'peerMessages'],
+    ['#peer-more-title', 'peerMoreAbout'],
   ];
   for (const [selector, key] of textBySelector) {
     const element = document.querySelector<HTMLElement>(selector);
@@ -261,6 +262,7 @@ export function openPeerDetailView(
     }).catch(() => { /* best effort — never block peer detail on this */ });
   }
 
+  document.getElementById('peer-more')?.removeAttribute('open');
   overlay.style.display = 'flex';
 
   // Back button
@@ -510,6 +512,8 @@ async function fetchAndRenderStats(peerId: string, peerName: string, deps: UserD
         statsEl.innerHTML = renderProfileHtml(publicUser, deps, peerId) +
           renderTransportHtml(deps) +
           renderStatsHtml(stats, deps);
+        // A warning from my own contacts is seen without a tap.
+        if (statsEl.querySelector('.peer-contact-block-warning')) document.getElementById('peer-more')?.setAttribute('open', '');
       }
     };
     render(null);
@@ -523,6 +527,8 @@ async function fetchAndRenderStats(peerId: string, peerName: string, deps: UserD
       const subtitleEl = document.getElementById('peer-detail-subtitle');
       if (subtitleEl) subtitleEl.textContent = `${peerName} · blocked`;
       if (statsEl) {
+        // A block is not something to hide behind a tap.
+        document.getElementById('peer-more')?.setAttribute('open', '');
         statsEl.innerHTML = `<div style="padding:12px;color:var(--text-tertiary);">${deps.text('contactProfileUnavailable')} ${deps.text('peerBlockedDetail')}</div>`;
       }
       await applySendButtonFromBlockStatus(peerId, deps, blockStatus);
@@ -644,8 +650,6 @@ function renderProfileHtml(publicUser: any, deps: UserDetailViewDeps, peerId: st
 }
 
 function renderStatsHtml(stats: PeerRelationshipStats, deps: UserDetailViewDeps): string {
-  const sentIcon = stats.sent.talks === 0 ? '📤' : '📤';
-  const receivedIcon = stats.received.talks === 0 ? '📥' : '📥';
   const nickname = String(deps.knownPerson?.nickname || '').trim();
   const relationship = formatRelationshipLabel(deps.knownPerson?.labels, deps);
   return `
@@ -659,7 +663,7 @@ function renderStatsHtml(stats: PeerRelationshipStats, deps: UserDetailViewDeps)
         </div>
       </div>
       <div class="peer-stat-card">
-        <div class="peer-stat-icon">${sentIcon}</div>
+        <div class="peer-stat-icon">📤</div>
         <div class="peer-stat-body">
           <div class="peer-stat-label">${deps.text('sent')}</div>
           <div class="peer-stat-value">${format(deps, stats.sent.talks === 1 ? 'contactsTalkCountOne' : 'contactsTalkCount', { count: stats.sent.talks })}</div>
@@ -667,7 +671,7 @@ function renderStatsHtml(stats: PeerRelationshipStats, deps: UserDetailViewDeps)
         </div>
       </div>
       <div class="peer-stat-card">
-        <div class="peer-stat-icon">${receivedIcon}</div>
+        <div class="peer-stat-icon">📥</div>
         <div class="peer-stat-body">
           <div class="peer-stat-label">${deps.text('received')}</div>
           <div class="peer-stat-value">${format(deps, stats.received.talks === 1 ? 'contactsTalkCountOne' : 'contactsTalkCount', { count: stats.received.talks })}</div>
@@ -852,22 +856,28 @@ function renderMatchedConversations(peerId: string, deps: UserDetailViewDeps): v
     const bt = new Date(summaries[b]?.lastMessageTime || 0).getTime();
     return bt - at;
   });
-  const threadRows = sortedTalkIds
-    .map((talkId) => {
-      const talkTitle = same.titleOf(talkId) || exchangedTitles.get(talkId) || deps.text('peerTalkFallback');
-      return threadRow(talkId, String(talkTitle), 'matched-talk-thread', summaries[talkId] || {});
-    });
-  // The latest few; the rest open on a tap, so the page below stays within reach.
-  const shownThreads = threadRows.slice(0, 3).join('');
-  const moreThreads = threadRows.length > 3
-    ? `<details class="peer-more-threads"><summary>${escapeHtml(format(deps, 'peerMoreThreads', { count: threadRows.length - 3 }))}</summary>${threadRows.slice(3).join('')}</details>`
-    : '';
+  // A Talk we wrote about is a row with its last message; the others are only named, side by side
+  // (UI-9). The latest few; the rest open on a tap, so the page below stays within reach.
+  const threads = sortedTalkIds.map((talkId) => {
+    const title = String(same.titleOf(talkId) || exchangedTitles.get(talkId) || deps.text('peerTalkFallback'));
+    const written = !!summaries[talkId]?.lastMessage;
+    return { written, html: written
+      ? threadRow(talkId, title, 'matched-talk-thread', summaries[talkId]!)
+      : `<span class="peer-thread-item peer-thread-chip" data-testid="matched-talk-thread" data-conv-id="${escapeHtml(convId)}" data-talk-id="${escapeHtml(talkId)}" role="button" tabindex="0" title="${escapeHtml(deps.text('peerStartChatting'))}">${escapeHtml(title)}</span>` };
+  });
+  const listOf = (written: boolean, few: number): string => {
+    const all = threads.filter((thread) => thread.written === written).map((thread) => thread.html);
+    const more = all.length > few
+      ? `<details class="peer-more-threads"><summary>${escapeHtml(format(deps, 'peerMoreThreads', { count: all.length - few }))}</summary>${all.slice(few).join('')}</details>`
+      : '';
+    return all.slice(0, few).join('') + more;
+  };
 
   section.innerHTML = `
     <div class="peer-thread-list" id="peer-conv-list">
       ${dmRow}
       ${sortedTalkIds.length > 0 ? `<div class="peer-thread-group-label">${format(deps, 'peerConversations', { count: sortedTalkIds.length })}</div>` : ''}
-      ${shownThreads}${moreThreads}
+      ${listOf(true, 3)}<div class="peer-thread-chips">${listOf(false, 9)}</div>
     </div>
   `;
 

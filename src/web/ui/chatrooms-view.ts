@@ -165,18 +165,18 @@ export function nearbyHeadcountText(deps: Pick<ChatroomsViewDeps, 'text' | 'near
     : deps.text('nearbyCountNearYou').replace('{count}', String(count));
 }
 
+const countText = (deps: ChatroomsViewDeps, count: number, one: UiTranslationKey, many: UiTranslationKey): string =>
+  deps.text(count === 1 ? one : many).replace('{count}', String(count));
+
 function formatMetrics(
   deps: ChatroomsViewDeps,
   memberCount: number,
   visits: { visitCount: number; uniqueVisitorCount: number },
 ): string {
-  const formatCount = (count: number, singular: UiTranslationKey, plural: UiTranslationKey): string =>
-    deps.text(count === 1 ? singular : plural).replace('{count}', String(count));
-
   return deps.text('chatroomMetrics')
-    .replace('{members}', formatCount(memberCount, 'chatroomMemberOne', 'chatroomMembers'))
-    .replace('{visits}', formatCount(visits.visitCount, 'chatroomVisitOne', 'chatroomVisits'))
-    .replace('{unique}', formatCount(visits.uniqueVisitorCount, 'chatroomUniqueOne', 'chatroomUniqueVisitors'));
+    .replace('{members}', countText(deps, memberCount, 'chatroomMemberOne', 'chatroomMembers'))
+    .replace('{visits}', countText(deps, visits.visitCount, 'chatroomVisitOne', 'chatroomVisits'))
+    .replace('{unique}', countText(deps, visits.uniqueVisitorCount, 'chatroomUniqueOne', 'chatroomUniqueVisitors'));
 }
 
 function renderCustomRoomMetadata(deps: ChatroomsViewDeps, custom: CustomChatroomRow | undefined): void {
@@ -188,8 +188,6 @@ function renderCustomRoomMetadata(deps: ChatroomsViewDeps, custom: CustomChatroo
     return;
   }
 
-  const memberCount = deps.chatroomMemberCounts.get(custom.id) || 0;
-  const visits = deps.chatroomVisitCounts.get(custom.id) || { visitCount: 0, uniqueVisitorCount: 0 };
   const createdAt = custom.createdAt ? new Date(custom.createdAt) : null;
   const createdLabel = createdAt && !Number.isNaN(createdAt.getTime())
     ? deps.formatDate(createdAt)
@@ -201,16 +199,14 @@ function renderCustomRoomMetadata(deps: ChatroomsViewDeps, custom: CustomChatroo
       <strong>${value(text)}</strong>
     </div>`;
 
+  // People and visits stand in the line above; said again here they could disagree with it (UI-8).
   container.style.display = 'block';
   container.innerHTML = `
     <div class="chatroom-metadata-title">${value(deps.text('chatroomDetails'))}</div>
     ${row('chatroomType', deps.text(custom.type === 'business' ? 'chatroomTypeBusiness' : 'chatroomTypeCommunity'))}
-    ${row('chatroomDescription', custom.description || deps.text('unavailable'))}
-    ${custom.type === 'business' ? row('chatroomBusinessHeadlineLabel', custom.businessInfo?.headline || deps.text('unavailable')) : ''}
+    ${custom.description ? row('chatroomDescription', custom.description) : ''}
+    ${custom.businessInfo?.headline ? row('chatroomBusinessHeadlineLabel', custom.businessInfo.headline) : ''}
     ${row('chatroomCreatedDate', createdLabel)}
-    ${row('chatroomActiveMembers', memberCount)}
-    ${row('chatroomLifetimeVisits', visits.visitCount)}
-    ${row('chatroomUniqueVisitorsLabel', visits.uniqueVisitorCount)}
   `;
 }
 
@@ -345,16 +341,15 @@ export function renderChatroomList(deps: ChatroomsViewDeps): void {
              role="button" tabindex="0">
           ${room.icon ? `<div class="chatroom-icon">${room.icon}</div>` : ''}
           <div class="chatroom-info">
-            <div class="chatroom-name">
+            <div class="chatroom-name one-line">
               ${deps.escapeHtml(room.name)}
               ${isCurrentRoom ? `<span class="current-room-badge">${deps.text('chatroomCurrent')}</span>` : ''}
               ${isCurrentRoom && deps.travelModeActive ? `<span class="current-room-badge">${deps.text('chatroomTraveler')}</span>` : ''}
             </div>
             <div class="chatroom-description">${deps.escapeHtml(room.description || '')}</div>
             <div class="chatroom-flat-metrics">
-              ${showCount ? `<span class="chatroom-headcount">${deps.text('roomListPeople')
-                .replace('{count}', String(memberCount))}</span>` : ''}
-              ${isPlaceRoomId(room.id) ? `<span class="chatroom-visitcount">${deps.text('chatroomVisits').replace('{count}', String(visitCounts.visitCount))}</span>` : ''}
+              ${showCount ? `<span class="chatroom-headcount">${countText(deps, memberCount, 'contactsPeopleOne', 'contactsPeople')}</span>` : ''}
+              ${isPlaceRoomId(room.id) ? `<span class="chatroom-visitcount">${countText(deps, visitCounts.visitCount, 'chatroomVisitOne', 'chatroomVisits')}</span>` : ''}
             </div>
           </div>
         </div>

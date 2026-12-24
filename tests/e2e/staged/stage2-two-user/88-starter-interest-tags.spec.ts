@@ -25,6 +25,7 @@ import { bootstrapUser } from '../../helpers/talks-matching-flow';
 import { starterTagsFor } from '../../../../src/shared/starter-tags';
 import { talkToolbarAction } from '../../helpers/talk-row-actions';
 import { clickAppBarActionAt } from '../../helpers/list-row-actions';
+import { openStarterSections } from '../../helpers/starter-sections';
 
 const STARTER_TAGS = starterTagsFor('en');
 
@@ -39,6 +40,7 @@ async function showStarterTags(page: Page): Promise<void> {
   await page.locator('.nav-btn[data-view="talks"]').click();
   await page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.uiManager?.displayTalksList?.());
   await expect(starterChips(page)).toHaveCount(STARTER_TAGS.length, { timeout: 20_000 });
+  await openStarterSections(page);
 }
 
 async function like(page: Page, keyword: string): Promise<void> {

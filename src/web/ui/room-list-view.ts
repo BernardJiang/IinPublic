@@ -144,7 +144,7 @@ export function emptyPlaceRows(
 
 /** "3 people". A Place is never full (§3.7 "Places in v3"), so there is no capacity to show. */
 export function roomMetaText(row: RoomListRow, t: T): string {
-  return t('roomListPeople').replace('{count}', String(row.memberCount));
+  return t(row.memberCount === 1 ? 'contactsPeopleOne' : 'roomListPeople').replace('{count}', String(row.memberCount));
 }
 
 /** The room sort row. Nearby headcounts live in the AppBar, where they remain visible. */

@@ -458,7 +458,7 @@ export function showLinkedDevicesDialog(
           </section>` : ''}
           <section data-testid="linked-devices-card" style="padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--surface);">
             <h3 style="margin:0 0 8px;font-size:1em;">${deps.text('linkedDevicesTitle', 'Linked devices')}</h3>
-            <p style="font-size:0.8em;color:var(--text-tertiary);margin:0 0 8px;">${deps.text('linkedDevicesNoTransfer', 'A direct link does not authorize data transfer, synchronization, recovery, or merged authorship.')}</p>
+            <p style="font-size:0.8em;color:var(--text-tertiary);margin:0 0 8px;">${deps.text('linkedDevicesNoTransfer', 'Linking copies nothing by itself. You choose afterwards what to sync.')}</p>
             <div id="linked-devices-list">${renderList()}</div>
             <div class="modal-actions" style="flex-wrap:wrap;justify-content:flex-start;">
               <button type="button" class="btn primary-btn" id="link-a-device-btn" data-testid="link-a-device-btn">${deps.text('linkADevice', 'Link a device')}</button>
@@ -663,7 +663,7 @@ export function showLinkedDevicesDialog(
       <div class="modal-content size-s" role="dialog" aria-modal="true" aria-labelledby="link-device-start-title" aria-describedby="link-device-start-warning">
         <div class="modal-header"><h3 class="modal-title" id="link-device-start-title">${deps.text('linkADevice', 'Link a device')}</h3></div>
         <p id="link-device-start-warning" style="font-size:0.86em;color:var(--text-secondary);">${deps.text('linkPublicCorrelationWarning', 'Linking can publicly reveal that two pseudonymous identities are controlled together. Removing the link later cannot erase copies of the earlier signed relationship.')}</p>
-        <p style="font-size:0.82em;color:var(--text-tertiary);">${deps.text('linkedDevicesNoTransfer', 'A direct link does not authorize data transfer, synchronization, recovery, or merged authorship.')}</p>
+        <p style="font-size:0.82em;color:var(--text-tertiary);">${deps.text('linkedDevicesNoTransfer', 'Linking copies nothing by itself. You choose afterwards what to sync.')}</p>
         <div class="modal-actions">
           <button type="button" class="btn" id="link-device-start-cancel">${deps.text('cancel', 'Cancel')}</button>
           <button type="button" class="btn primary-btn" id="link-device-start-continue" data-testid="confirm-generate-link-code">${deps.text('generateLinkCode', 'Generate code')}</button>

@@ -99,40 +99,19 @@ deferred items wait until the owner promotes them. Inside a category the most im
 
 ## 3. GUI and layout
 
-- [ ] **UI-2 — Android notifications look generic.** They use Android's stock chat and Bluetooth icons, not ours, and follow the phone's
-  language even if another language is chosen in the app.
-- [ ] **UI-3 — Toasts cover what is under them.** On Talks the top row cannot be swiped until the toast fades. When several tags
-  match at once, a stack of them also hides the top of an open window (Statistics, the Talk editor; seen on the P30, 1.0.412).
 - [ ] **UI-6 — Scrolling during a burst.** Contacts and Me redraw as exchanges arrive. Check on a phone that this does not disturb
   someone scrolling.
-- [ ] **UI-7 — Talk templates are hard to find again** once the Talks list is no longer empty (part of DEFERRED-13).
-- [ ] **UI-8 — Layout review, what is left.** The review and most of its fixes are done
-  ([completed](completed.md#gui-review-2026-12-23)). Left: the Place page ("1 visit" next to "Lifetime visits 0"); the quiet-place map opens on
-  Africa; the storage inspector and linked devices are too technical. Then
-  large phones, the tablet in landscape (pages stretch over the whole width) and the browser. No buttons may be added inside views.
+- [ ] **UI-8 — Layout review: what is left** ([done so far](completed.md#one-main-thing-2026-12-24)). The storage inspector still
+  speaks to developers; look at the wide layout on the tablet lying on its side.
 
 ### Simpler screens — started (owner, 2026-12-23)
 
 The app should be simple to look at and rich underneath. The graph keeps every fact; a page shows the one thing most
 useful there, and the rest is one tap away. Done: UI-10 to UI-13 ([completed](completed.md#simpler-talks-rows-2026-12-23)),
 UI-16 and UI-17 ([completed](completed.md#answer-and-create-2026-12-23)), UI-15 with UI-5
-([completed](completed.md#status-bar-2026-12-24)), most of UI-14. Next: UI-9, then the tag tree (FEAT-11).
+([completed](completed.md#status-bar-2026-12-24)), UI-9 ([completed](completed.md#one-main-thing-2026-12-24)), most of UI-14. Next: the tag tree (FEAT-11).
 
-- [ ] **UI-9 — One main thing on each page.** Today seven filter controls stand above the first Talk (In, Out, four types,
-  Filters), under a header with two lines of numbers and up to four icons. Agree on the main thing first, then move or remove the rest:
-
-  | Page | Main thing (proposal) | Move behind a tap |
-  |---|---|---|
-  | Chatrooms | Who is near me, the most alike first | Counts per person (matches, Talks, ↑↓) |
-  | Contacts | Who has something new for me, or whom to write to | Filters, sort order, rank |
-  | Talks | What waits for my answer; then what my own Talks brought | The six In / Out / type boxes go into Filters |
-  | Me | What my chatbot says for me | Counts, place and full time of each answer |
-  | A person | What we share, and writing to them | The list of single matched Talks, relationship and credit |
-
-  - [ ] List every control on each page with how often it is needed; each one stays, moves into Filters or `⋯`, or goes.
-  - [ ] An active filter stays visible, so nobody wonders where their Talks went.
-- [ ] **UI-14 — One row stays one row: what is left** ([rows done](completed.md#one-line-rows-2026-12-24)). Statistics titles, the
-  badges on Place rows ("Current", "Traveler"), toasts.
+- [ ] **UI-14 — One row stays one row: what is left** ([rows done](completed.md#one-line-rows-2026-12-24)). Statistics titles.
 
 Tests that touch these controls: 13 files read the status text, 12 use the Broadcast box, 5 the ♡.
 

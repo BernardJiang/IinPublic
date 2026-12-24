@@ -10,6 +10,7 @@ import { injectIdbClear, gotoWebApp } from '../../helpers/clear-database';
 import { clearGunForStage1Spec } from '../../helpers/e2e-stage-pipeline';
 import { afterNav, afterSync } from '../../helpers/timing';
 import { webBaseURL } from '../../helpers/ports';
+import { openCollapsedFilters } from '../../helpers/filter-bar';
 
 test.describe('Me tab — answer history and dialogs (merged)', () => {
   let context: BrowserContext | undefined;
@@ -69,6 +70,7 @@ test.describe('Me tab — answer history and dialogs (merged)', () => {
     await expect(p.locator('#answers-list')).toContainText('Do you like coffee?');
 
     // Matching search (by talk title, still indexed even though not displayed) keeps it.
+    await openCollapsedFilters(p, 'me-filter-toggle');
     await p.fill('#answers-search-input', 'Coffee');
     await afterSync();
     await expect(p.locator('#answers-list')).toContainText('Do you like coffee?');

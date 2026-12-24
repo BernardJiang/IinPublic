@@ -526,12 +526,13 @@ class NodeForegroundService : Service() {
     }
 
     private fun buildNotification(): Notification {
+        val zh = AppLanguage.isChinese(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             mgr.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_ID,
-                    "IinPublic peer node",
+                    if (zh) "保持连接" else "Staying connected",
                     NotificationManager.IMPORTANCE_LOW,
                 )
             )
@@ -550,19 +551,13 @@ class NodeForegroundService : Service() {
             Intent(this, NodeForegroundService::class.java).setAction(ACTION_STOP_NEARBY),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val status = when {
-            nearbyMode == "off" -> "Nearby exchange off · peer node running"
-            nearbyPaused -> "Nearby exchange paused · $activeRoom"
-            activeRoom.isNotBlank() -> "Exchanging in $activeRoom · $nearbyMode"
-            else -> "Peer node running · nearby $nearbyMode"
-        }
         return builder
             .setContentTitle("IinPublic")
-            .setContentText(status)
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setContentText(AppLanguage.nodeStatus(nearbyMode, nearbyPaused, zh))
+            .setSmallIcon(R.drawable.ic_notification)
             .setOngoing(true)
-            .addAction(android.R.drawable.ic_media_pause, "Pause nearby", pauseIntent)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop nearby", stopIntent)
+            .addAction(android.R.drawable.ic_media_pause, if (zh) "暂停附近" else "Pause nearby", pauseIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, if (zh) "停止附近" else "Stop nearby", stopIntent)
             .build()
     }
 }

@@ -62,6 +62,7 @@ test.describe('Contacts: filter/sort option matrix', () => {
       await expect(pageA.locator('#contacts-sort-order')).toHaveValue(value);
     }
 
+    await openCollapsedFilters(pageA, 'contacts-filter-toggle');
     await pageA.fill('#contacts-filter-name', 'ContactB');
     await afterSync();
     await expect(pageA.locator('#contacts-filter-name')).toHaveValue('ContactB');

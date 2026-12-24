@@ -18,6 +18,7 @@ import {
 import { createMatchTalk, enterGlobalChatroom } from '../../helpers/blocking-e2e-helpers';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { openCurrentChatroom } from '../../helpers/chatroom-nav';
+import { openPeerMore } from '../../helpers/peer-more';
 
 test.describe('Blocking system — block stops delivery', () => {
   let browserTom: Browser;
@@ -152,6 +153,7 @@ test.describe('Blocking system — block stops delivery', () => {
     await expect(tomMember).toBeVisible({ timeout: 15000 });
     await tomMember.click();
     await expect(pageJerry.locator('#peer-detail-overlay')).toBeVisible({ timeout: 10000 });
+    await openPeerMore(pageJerry);
     await expect(pageJerry.locator('#peer-stats-section')).toContainText('Profile unavailable', { timeout: 10000 });
     await expect(pageJerry.locator('#peer-detail-subtitle')).toContainText('blocked', { timeout: 10000 });
   });

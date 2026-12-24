@@ -234,6 +234,7 @@ test.describe('Find similar people', () => {
     await Promise.all(
       setups.map(async ({ page }) => {
         await waitForTabActive(page, 'talks');
+        await openCollapsedFilters(page, 'talks-filter-toggle');
         await page.locator('#talks-filter-incoming').uncheck();
         await afterAction();
         await expect

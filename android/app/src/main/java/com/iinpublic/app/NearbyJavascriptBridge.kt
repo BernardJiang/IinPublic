@@ -45,6 +45,8 @@ class NearbyJavascriptBridge(
     @JavascriptInterface fun setMailboxWatch(userId: String) = NodeForegroundService.setMailboxRecipient(userId)
     /** OPEN-38: a Talk arrived while the app isn't visible — show the activity notification. */
     @JavascriptInterface fun notifyNewActivity(text: String) = NodeForegroundService.notifyFromPage(text)
+    /** The language chosen in the app, for the notifications. */
+    @JavascriptInterface fun setAppLanguage(language: String) = AppLanguage.remember(activity.applicationContext, language)
     /** Wi-Fi Direct + BLE permissions for offline nearby, in one system prompt. */
     @JavascriptInterface fun requestOfflineNearbyPermission() = activity.requestOfflineNearbyPermission()
     /** Opens the system screen that fixes a readiness gap: "wifi" or "location". */

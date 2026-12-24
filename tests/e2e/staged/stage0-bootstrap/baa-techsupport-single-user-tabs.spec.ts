@@ -39,6 +39,7 @@ test.describe('Stage 0 — TechSupport single-user traversal', () => {
     await page.click('.nav-btn[data-view="talks"]');
     await afterNav();
     await expect(page.locator('#talks-list')).toBeVisible();
+    await openCollapsedFilters(page, 'talks-filter-toggle');
     await expect(page.locator('#talks-filter-incoming')).toBeVisible();
     await expect(page.locator('#talks-filter-outgoing')).toBeVisible();
     await expect(page.locator('.talks-type-checkbox')).toHaveCount(4);

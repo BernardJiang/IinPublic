@@ -5075,6 +5075,11 @@ leads, each option. A Flow with one question and two answers fits on one phone s
 the one I would give myself; a second tap takes it away. ✕ is the only way out without creating. A type is explained for
 the first three Talks written of it, later behind the ? at the top.
 
+**One main thing on each page (2026-12-24).** On a phone one line above a list says what it holds, or which filter is set;
+all filters are behind it. Starter tags stand in sections of which only the first is open; a like passes only tags that
+were in sight. On a person's page writing comes first; profile, numbers and history are one tap away, but a block or a
+warning is always shown. Notices never cover the first row or a window's title.
+
 **One row stays one row (owner, 2026-12-24).** A list row never breaks into a second line for lack of width: its letters
 shrink (to 85 %, never under 12 px), then its least important part goes, and last it ends in "…"
 (`src/web/ui/one-line.ts`). Only questions, answers to them and messages may use several lines. Times are short; the full

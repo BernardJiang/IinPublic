@@ -18,6 +18,7 @@ import { webBaseURL } from '../../helpers/ports';
 import { attachE2eBrowserTabLabel } from '../../helpers/e2e-tab-title';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
+import { openCollapsedFilters } from '../../helpers/filter-bar';
 
 const TALK_COUNT = 40;
 
@@ -102,6 +103,7 @@ test.describe('Talks tab: progressive render for long lists (R2)', () => {
     // itself (one merged, chronologically-sorted list, no per-mode sub-container) — the
     // same shape as Contacts' listEl, where a stale deferred remainder could visibly
     // duplicate rows in the live container rather than an already-detached one.
+    await openCollapsedFilters(page, 'talks-filter-toggle');
     await page.locator('#talks-filter-incoming').uncheck();
     await afterAction();
 

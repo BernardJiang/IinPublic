@@ -4,6 +4,7 @@ import type { PeerSummary } from '../../shared/peer-summary-types';
 import { avatarInnerHtml } from './profile-avatar';
 import { personRowHtml, personRowText } from './person-row';
 import { shortWhen } from './short-when';
+import { syncFilterSummary } from './filter-summary';
 import { buildDisplayName, formatRelationshipLabel } from './person-row-data';
 import type { UiTranslationKey } from './ui-translations';
 import {
@@ -300,8 +301,8 @@ function renderContactContextSummary(
       : '';
   return `
     <div class="contact-context-summary" style="display:grid; gap:10px; margin-top:10px; padding:12px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
-      <div class="contact-context-relationship" style="font-size:0.88em;color:var(--text-primary);">
-        ${deps.text('relationship')}: ${deps.escapeHtml(formatRelationshipLabel(known, deps))}
+      <div class="contact-context-relationship one-line" style="font-size:0.88em;color:var(--text-primary);">
+        ${known?.labels?.length ? `<span data-drop="1">${deps.text('relationship')}: </span>` : ''}${deps.escapeHtml(formatRelationshipLabel(known, deps))}
       </div>
       ${known?.notes ? `<div class="contact-context-notes" style="font-size:0.88em;color:var(--text-primary);">${deps.text('contactNotes')}: ${deps.escapeHtml(known.notes)}</div>` : ''}
       ${publicUser || blockedBy ? `<div class="contact-context-credit" style="padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);">
@@ -737,6 +738,7 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
       ? focus.peerIds.flatMap((peerId) => peerById.get(peerId) ?? [])
       : pinnedFirst(visiblePeersByCurrentSort, 'contacts', (peer) => peer.peerId);
     const pinnedContactIds = getPinnedIds('contacts');
+    syncFilterSummary('contacts', formatCountText(deps, visiblePeers.length, 'contactsPeopleOne', 'contactsPeople'), deps.text);
 
     if (peers.length === 0 && !showSupportContact) {
       listEl.innerHTML = `

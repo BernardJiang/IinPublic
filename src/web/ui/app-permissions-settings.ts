@@ -7,7 +7,7 @@ import type { UiTranslationKey } from './ui-translations';
 
 type T = (key: UiTranslationKey) => string;
 type PermissionStatus = { notifications: boolean; location: boolean; backgroundLocation?: boolean; nearby: boolean; camera: boolean };
-type PermissionBridge = { permissionStatus?: () => string; openNearbySettings?: (kind: string) => void };
+type PermissionBridge = { permissionStatus?: () => string; setAppLanguage?: (language: string) => void; openNearbySettings?: (kind: string) => void };
 
 const ROWS: Array<{ key: keyof PermissionStatus; label: UiTranslationKey; help: UiTranslationKey }> = [
   { key: 'notifications', label: 'appPermissionNotifications', help: 'appPermissionNotificationsHelp' },
@@ -20,6 +20,11 @@ const ROWS: Array<{ key: keyof PermissionStatus; label: UiTranslationKey; help: 
 function bridge(): PermissionBridge | undefined {
   if (typeof window === 'undefined') return undefined;
   return (window as unknown as { IinPublicNearby?: PermissionBridge }).IinPublicNearby;
+}
+
+/** The language chosen in the app, for the notifications Android shows outside it (UI-2). */
+export function tellAndroidLanguage(language: string): void {
+  bridge()?.setAppLanguage?.(language);
 }
 
 export function hasAppPermissionsBridge(): boolean {

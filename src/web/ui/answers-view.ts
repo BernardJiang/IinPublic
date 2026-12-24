@@ -16,6 +16,7 @@ import { getPinnedIds, pinnedFirst, toggleListItemPin } from './list-pins';
 import { createRowSelection, type RowSelection } from './list-row-selection';
 import { isNearbyRoomId } from '../../shared/nearby-rooms';
 import { shortWhen } from './short-when';
+import { syncFilterSummary } from './filter-summary';
 import { bindGraphLinks, clearMeFocus, getMeFocus, openContactsTopic, peopleForTopic, peopleLinkHtml, placeLinkHtml, placesOf, syncFocusChip, tagFaceHtml, tagText, talksLinkHtml } from './graph-focus';
 import { STARTER_TAGS_SOURCE_ID } from '../../shared/starter-tags';
 import { graphRecentAnswerRecords, refreshGraphAnswerHistory, refreshGraphRecentAnswers, startGraphRecentBackfill } from './graph-answer-history';
@@ -606,13 +607,12 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   container.innerHTML = `
     ${identityHeaderHtml}
     <div class="answers-view-inner" style="padding: 16px; max-width: min(980px, 96%); margin: 0 auto;">
-      ${recentAnswers.length || indexedRecent !== null ? `<details id="recent-answers-by-talk" data-testid="recent-answers-by-talk" data-source="${indexedRecent === null ? 'history' : 'graph'}" ${recentAnswersOpen ? 'open' : ''} style="margin-bottom:12px;">
+      <div id="answers-list" class="answers-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
+      ${recentAnswers.length || indexedRecent !== null ? `<details id="recent-answers-by-talk" data-testid="recent-answers-by-talk" data-source="${indexedRecent === null ? 'history' : 'graph'}" ${recentAnswersOpen ? 'open' : ''} style="margin-top:14px;">
         <summary>${deps.escapeHtml(deps.text('meRecentAnswersByTalk'))}</summary>
         <p>${deps.escapeHtml(deps.text('meRecentAnswersScope'))}</p>
         <ol>${recentAnswers.map(({ record, when }) => `<li data-testid="recent-answer-talk"><strong>${deps.escapeHtml(record.title || deps.text('talksIncomingFallback'))}</strong> · ${deps.escapeHtml(when ? new Date(when).toLocaleString() : deps.text('meAnswerTimeUnknown'))}<ul>${record.items.map((item) => `<li>${deps.escapeHtml(item.prompt)}: ${deps.escapeHtml(item.choice)}</li>`).join('')}</ul></li>`).join('')}</ol>
       </details>` : ''}
-      <input id="answers-search-input" class="form-input" type="search" placeholder="${deps.text('meSearchAnswers')}" style="width:100%; margin-bottom:12px;">
-      <div id="answers-list" class="answers-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
     </div>
   `;
   container.querySelector<HTMLDetailsElement>('#recent-answers-by-talk')?.addEventListener('toggle', (event) => {
@@ -675,7 +675,7 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
       const sameTitle = tagState !== '' || normalizeTagText(talkTitle) === normalizeTagText(group.prompt);
       const titleHtml = sameTitle ? '' : `<span class="answer-talk-title" data-drop="1"> · ${deps.escapeHtml(talkTitle)}</span>`;
       const line = (mainHtml: string, attrs = '', className = ''): string =>
-        `<div class="qa-line answer-line${className}"${attrs}><span class="answer-main one-line">${mainHtml}</span>${endHtml}</div>`;
+        `<div class="qa-line answer-line${className}"${attrs}><span class="answer-main${className === ' is-answer' ? '' : ' one-line'}">${mainHtml}</span>${endHtml}</div>`;
       // A Pair tag keeps its two halves here too: the question on the left, my answer on the right.
       const isPair = talkTypes.includes('tag') && rowVariants.length === 1 && primary.booleanTag === false && primary.outcome === 'match';
       const bodyHtml = isPair
@@ -684,7 +684,7 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
         : tagState
         ? line(tagFaceHtml({ state: tagState === 'checked' ? 'liked' : 'passed', text: tagText(primary.talkTitle, group.prompt), topic: group.prompt, people: 0 }, deps), '', ' qa-question')
         : rowVariants.length === 1
-        ? `<div class="qa-question">${deps.escapeHtml(group.prompt)}</div>${line(`${renderAnswerLine(rowVariants[0], false)}${titleHtml}`)}`
+        ? `<div class="qa-question">${deps.escapeHtml(group.prompt)}</div>${line(`${renderAnswerLine(rowVariants[0], false)}${titleHtml}`, '', ' is-answer')}`
         : `<div class="qa-question">${deps.escapeHtml(group.prompt)}</div>
           <div class="qa-context-list" style="margin-left:14px;">
             ${rowVariants.map((v) => renderAnswerLine(v, true)).join('')}
@@ -715,26 +715,13 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
     }
     selection.reapply();
   }
-
-  const searchInput = document.getElementById('answers-search-input') as HTMLInputElement | null;
-  searchInput?.addEventListener('input', () => {
-    const query = searchInput.value.trim().toLowerCase();
-    document.querySelectorAll<HTMLElement>('#answers-list .answer-talk-item').forEach((item) => {
-      const matchesQuery = !query || String(item.dataset.searchText || '').toLowerCase().includes(query);
-      item.style.display = matchesQuery ? 'flex' : 'none';
-    });
-    window.dispatchEvent(new CustomEvent('iinpublic:answers-filter-change'));
-  });
 }
 
 /**
  * Applies every Me-tab Answers filter/sort control (talk-type checkboxes, §LL.2 tag-state
  * checkboxes, free-text search, answer-text search, outcome, date range) and re-sorts the
  * already-rendered `.answer-talk-item` rows in place, toggling an empty-state placeholder
- * when nothing matches. Reads its own filter-control values directly from the DOM — this is
- * the multi-criteria filter bound to the full control panel, distinct from the standalone
- * live search-input listener `displayAnswersList` attaches above (which only handles a plain
- * text query and is intentionally left as-is; not this function's concern).
+ * when nothing matches. Reads its own filter-control values directly from the DOM.
  */
 export function applyMeAnswerFilter(t: (key: UiTranslationKey) => string): void {
   // A person page or a Talks tag (graph-focus.ts) shows only its answers, whatever the filters say.
@@ -808,5 +795,6 @@ export function applyMeAnswerFilter(t: (key: UiTranslationKey) => string): void 
       })
       .forEach((row) => list.appendChild(row));
   }
+  syncFilterSummary('me', t(visibleCount === 1 ? 'meAnswerCountOne' : 'meAnswerCount').replace('{count}', String(visibleCount)), t);
   if (empty) empty.style.display = visibleCount === 0 && document.querySelector('#answers-content .answer-talk-item') ? 'block' : 'none';
 }

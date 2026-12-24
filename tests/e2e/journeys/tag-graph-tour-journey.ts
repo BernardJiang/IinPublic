@@ -21,6 +21,7 @@ import { createSimpleFlowTalk } from '../helpers/broadcast-cancellation-helpers'
 import { openIncomingTalkModal, waitForResponseModalClosed } from '../helpers/talks-matching-flow';
 import { clickAppBarActionAt } from '../helpers/list-row-actions';
 import { openRowDetails } from '../helpers/talk-row-actions';
+import { openStarterSections } from '../helpers/starter-sections';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -39,6 +40,8 @@ async function likeStarterTags(page: Page, keywords: string[]): Promise<void> {
   await page.evaluate(() => ((window as any).__iinpublic_collection_edit?.('settings', { remove: ['iinpublic_starter_contacts_disabled'] }), localStorage.removeItem('iinpublic_starter_contacts_disabled')));
   await page.locator('.nav-btn[data-view="talks"]').click();
   await page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.uiManager?.displayTalksList?.());
+  await expect(page.locator('#talks-list .starter-tag-group-heading').first()).toBeVisible();
+  await openStarterSections(page);
   for (const keyword of keywords) {
     await starterChip(page, keyword).first().click();
     await expect(page.locator('#talks-list .talk-tag-chip[data-role="copied"]').filter({ hasText: keyword })).toHaveCount(1, { timeout: 10_000 });

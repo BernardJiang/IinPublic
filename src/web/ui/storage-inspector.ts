@@ -122,7 +122,7 @@ function storagePolicyLabel(value: string | undefined, text: StorageInspectorOpt
 }
 
 function renderStoragePill(label: string, value: string): string {
-  return `<span style="display:inline-flex;align-items:center;gap:6px;padding:5px 8px;border:1px solid var(--border-strong);border-radius:8px;background:var(--bg-subtle);color:var(--text-primary);"><span style="font-weight:600;">${escapeHtml(label)}</span><span>${escapeHtml(value)}</span></span>`;
+  return `<span style="display:inline-flex;align-items:center;gap:6px;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;padding:5px 8px;border:1px solid var(--border-strong);border-radius:8px;background:var(--bg-subtle);color:var(--text-primary);"><span style="font-weight:600;">${escapeHtml(label)}</span><span>${escapeHtml(value)}</span></span>`;
 }
 
 function renderAppStateInspector(options: StorageInspectorOptions): string {

@@ -136,14 +136,14 @@ describe('starter interest tags', () => {
     expect(starterChipsScrolledPast(document.getElementById('real')!)).toEqual([]);
   });
 
-  it('puts each group heading on the first remaining tag of that group', () => {
+  it('puts each group heading, with its count, on the first remaining tag of that group', () => {
     const food = { id: 'food', icon: '🍜', label: 'Food' };
     const music = { id: 'music', icon: '🎵', label: 'Music' };
     const headings = starterGroupHeadings([
       { identityKey: 'a', starterGroup: food }, { identityKey: 'b', starterGroup: food },
       { identityKey: 'real' }, { identityKey: 'c', starterGroup: music },
     ]);
-    expect(Array.from(headings.entries())).toEqual([['a', food], ['c', music]]);
+    expect(Array.from(headings.entries())).toEqual([['a', { ...food, count: 2 }], ['c', { ...music, count: 1 }]]);
   });
 
   it('plays the like/pass motion, then answers once', () => {

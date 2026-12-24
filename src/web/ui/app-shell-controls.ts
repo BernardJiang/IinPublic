@@ -64,10 +64,12 @@ function bindAnswerFilters(deps: AppShellControlsDeps): void {
   ['me-outcome-filter', 'me-answer-sort', 'me-answer-date-from', 'me-answer-date-to'].forEach((id) => {
     document.getElementById(id)?.addEventListener('change', () => applyAnswerFilter(deps));
   });
-  document.getElementById('me-answer-filter')?.addEventListener('input', () => applyAnswerFilter(deps));
+  ['answers-search-input', 'me-answer-filter'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('input', () => applyAnswerFilter(deps));
+  });
   document.getElementById('me-clear-filters')?.addEventListener('click', () => {
     document.querySelectorAll<HTMLInputElement>('.me-talk-type-checkbox, .me-tag-state-checkbox')
-      .forEach((checkbox) => { checkbox.checked = true; });
+      .forEach((checkbox) => { checkbox.checked = checkbox.defaultChecked; });
     const defaults: Record<string, string> = {
       'me-outcome-filter': 'all',
       'me-answer-sort': 'answered-desc',

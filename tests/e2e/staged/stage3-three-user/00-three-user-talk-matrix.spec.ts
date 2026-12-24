@@ -133,6 +133,7 @@ test.describe('Three-user complete talk matrix', () => {
       }
       await expect.poll(() => page.locator('#talks-list .talk-list-item').count(), { timeout: 30_000 }).toBe(9);
       for (const type of ['tag', 'flow', 'survey']) {
+        await openCollapsedFilters(page, 'talks-filter-toggle');
         await page.locator(`.talks-type-checkbox[value="${type}"]`).check();
       }
 

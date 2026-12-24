@@ -15,6 +15,8 @@ import { formatTalkExpiryTone, getIncomingQuestionCount } from './talk-list-meta
 import { escapeHtml, tagAnswerSuffix, talkPairTagLabel } from './ui-formatters';
 import { unansweredClusters } from './waiting-talks';
 import { flyTagChips, starterChipsScrolledPast, starterGroupHeadings } from './tag-chip-fly';
+import { applyStarterSections, toggleStarterSection } from './starter-sections';
+import { syncFilterSummary } from './filter-summary';
 import {
   clearTalkRowSelection,
   flowTagChips,
@@ -517,6 +519,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
   const talksDateTo = document.getElementById('talks-filter-date-to') as HTMLInputElement | null;
   if (talksDateFrom) talksDateFrom.value = deps.talksDateFrom;
   if (talksDateTo) talksDateTo.value = deps.talksDateTo;
+  syncFilterSummary('talks', deps.tf('talksPlainSummary', { count: inEntries.filter((entry: any) => !entry.isAnswered).length, mine: filteredOutEntries.length }), deps.t);
 
   if (filteredOutEntries.length === 0 && inEntries.length === 0) {
     const hasTalkHistory = allEntries.length > 0 || rawIncomingEntries.length > 0;
@@ -680,7 +683,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
 
     // TODO §R2: named so it can be passed to renderListProgressively as `renderRow`.
     // OPEN-87: starter tags sit under their group heading (icon + label), set after sorting below.
-    let starterHeadings = new Map<string, { id: string; icon: string; label: string }>();
+    let starterHeadings = new Map<string, { id: string; icon: string; label: string; count: number }>();
     let lastStarterKey = '';
     const renderInRow = (cluster: any): string => {
               const sendersObj = cluster?.senders && typeof cluster.senders === 'object' ? cluster.senders : {};
@@ -773,7 +776,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
               if (incomingType === 'tag') {
                 const heading = starterHeadings.get(identityKey);
                 return `${heading ? `
-      <div class="starter-tag-group-heading" data-testid="starter-tag-group-heading" data-starter-group="${escapeHtml(heading.id)}"><span aria-hidden="true">${escapeHtml(heading.icon)}</span> ${escapeHtml(heading.label)}</div>` : ''}
+      <div class="starter-tag-group-heading" data-testid="starter-tag-group-heading" data-starter-group="${escapeHtml(heading.id)}" role="button" tabindex="0"><span aria-hidden="true">${escapeHtml(heading.icon)}</span> ${escapeHtml(heading.label)} <span class="starter-tag-group-count">${heading.count}</span></div>` : ''}
       <div class="talk-list-item talk-tag-chip talk-tag-in${talkPairTagLabel(cluster?.latestTalk || cluster) ? ' talk-type-pair' : ''} ${isAnswered ? 'talk-incoming-answered' : 'talk-incoming-new'}" data-talk-id="${talkId}" data-pin-id="${escapeHtml(pinKey)}" data-identity-key="${escapeHtml(identityKey)}" data-role="incoming" data-incoming-type="tag"${isStarterTagRow(cluster) ? ' data-starter-tag="true"' : ''}${cluster?.starterGroup?.id ? ` data-starter-group="${escapeHtml(cluster.starterGroup.id)}"` : ''} data-pass-label="${escapeHtml(deps.t('talksTagPass'))}" data-like-label="${escapeHtml(deps.t('talksTagLike'))}" role="button" tabindex="0" aria-label="${escapeHtml(cluster?.title || deps.t('talksIncomingFallback'))}">
         ${talkDirectionHtml('in', deps.t('talksFilterIn'))}
         ${tagFace({ state: 'open', talk: cluster?.latestTalk || cluster, talkId: String(talkId) })}
@@ -944,8 +947,8 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
       renderRow: renderMergedRow,
       prefixHtml: '',
       flow: TALK_CHIP_FLOW,
-      onFirstChunkRendered: () => { flowTagChips(talksList); reapplyTalkRowSelection(); },
-      onRemainderRendered: () => { flowTagChips(talksList); reapplyTalkRowSelection(); },
+      onFirstChunkRendered: () => { flowTagChips(talksList); applyStarterSections(talksList); reapplyTalkRowSelection(); },
+      onRemainderRendered: () => { flowTagChips(talksList); applyStarterSections(talksList); reapplyTalkRowSelection(); },
       isStale,
     });
 
@@ -976,6 +979,10 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           if (talkId) (documentState.latestDeps || deps).showSurveyStatsDialog(talkId);
           return;
         }
+        if ((e.key === 'Enter' || e.key === ' ') && e.target instanceof HTMLElement && toggleStarterSection(e.target)) {
+          e.preventDefault();
+          return;
+        }
         const chip = (e.target as HTMLElement | null)?.closest?.('#talks-list .talk-tag-chip') as HTMLElement | null;
         if (!chip) return;
         const currentDeps = documentState.latestDeps || deps;
@@ -1004,6 +1011,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           return;
         }
         if (target.closest('#talks-list')) clearTalkRowSelection();
+        if (toggleStarterSection(target)) return;
         // The row's ✕: Pass, or undo on my own row (see actOnTalkRow).
         const passButton = target.closest('#talks-list .talk-row-pass') as HTMLElement | null;
         const passRow = passButton?.closest('.talk-list-item') as HTMLElement | null;

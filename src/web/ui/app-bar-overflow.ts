@@ -168,6 +168,10 @@ export function setupAppBarChrome(deps: AppBarChromeDeps): void {
       toggle.textContent = open ? `${deps.t('filters')} ▴` : `${deps.t('filters')} ▾`;
     });
   });
+  // The words left of it (filter-summary.ts) open it too.
+  document.querySelectorAll<HTMLElement>('.filter-summary').forEach((summary) => summary.addEventListener('click', () => {
+    summary.parentElement?.querySelector<HTMLElement>('.filter-bar-toggle')?.click();
+  }));
   // docs/TODO.md §U — broadcast to a contact group, from the Contacts tab.
   document.getElementById('contacts-broadcast-group-btn')?.addEventListener('click', () => {
     deps.showBroadcastToGroupDialog();

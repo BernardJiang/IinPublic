@@ -43,12 +43,14 @@ test.describe('Option matrices — talks/me filters, announcement, talk editor, 
     const OUTCOME = ['all', 'match', 'mismatch'];
     await page!.locator('.nav-btn[data-view="talks"]').click();
     await afterNav();
+    await openCollapsedFilters(page!, 'talks-filter-toggle');
     await page!.locator('#talks-filter-incoming').uncheck();
     await afterNav();
     await openCollapsedFilters(page!, 'talks-filter-toggle');
     const p = page!;
 
     // Direction checkboxes: both on (all), incoming-only, outgoing-only.
+    await openCollapsedFilters(p, 'talks-filter-toggle');
     await p.locator('#talks-filter-incoming').check();
     await afterNav();
     await expect(p.locator('#talks-filter-incoming')).toBeChecked();

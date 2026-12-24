@@ -16,6 +16,7 @@ import { completeTalkInAppByAnswerIds, submitTalkEditorAndWaitForOut } from '../
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { openCurrentChatroom } from '../../helpers/chatroom-nav';
 import { openTalkEditor } from '../../helpers/open-talk-editor';
+import { openPeerMore } from '../../helpers/peer-more';
 
 async function createSimpleFlowTalk(page: Page, title: string): Promise<void> {
   await page.click('.nav-btn[data-view="talks"]');
@@ -98,6 +99,7 @@ test.describe('Full graph traversal (Chatroom -> Person -> Talk -> Q&A) has no d
       // ── Hop 2: Person -> Talk. The exchanged-talk history row for this specific
       // talk opens the conversation scoped to it. ──
       const historyRow = pageJerry.locator(`.peer-history-item[data-talk-id="${talkId}"]`);
+      await openPeerMore(pageJerry);
       await expect(historyRow).toBeVisible({ timeout: 15_000 });
       await historyRow.click();
       await afterAction();

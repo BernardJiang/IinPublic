@@ -118,10 +118,11 @@ export function renderAppShell(
           <div class="view-panel" id="contacts-view">
             <div class="view-content">
               <div class="filter-bar contacts-action-bar">
+                <span class="filter-summary one-line" data-testid="contacts-filter-summary"></span>
                 <button type="button" class="filter-bar-toggle" data-testid="contacts-filter-toggle" aria-expanded="false">Filters ▾</button>
                 <!-- The people of a tag or question (graph-focus.ts): "♡ Pizza ✕", shown while the filter below is set. -->
                 <span class="focus-chip" id="contacts-focus-chip" data-testid="contacts-focus-chip" hidden><span class="focus-chip-label"></span><button type="button" class="focus-chip-clear" data-testid="contacts-focus-clear">✕</button></span>
-                <!-- Row 1, always shown: search by name and sort. Row 2 (the Filters disclosure on phones): the filters. -->
+                <div class="filter-bar-content">
                 <input class="form-input" id="contacts-filter-name" type="search" placeholder="Filter by name" aria-label="Filter by name">
                 <select class="form-input" id="contacts-sort-order" aria-label="Sort">
                   <option value="recent">Recent</option>
@@ -133,7 +134,6 @@ export function renderAppShell(
                   <option value="name">Name</option>
                   <option value="relationship">Relationship</option>
                 </select>
-                <div class="filter-bar-content">
                 <input class="form-input" id="contacts-filter-topic" data-testid="contacts-filter-topic" type="search" list="contacts-filter-topic-options" placeholder="${text('contactsFilterTopic')}" aria-label="${text('contactsFilterTopic')}">
                 <datalist id="contacts-filter-topic-options"></datalist>
                 <select class="form-input" id="contacts-filter-relation">
@@ -170,12 +170,17 @@ export function renderAppShell(
           <div class="view-panel" id="talks-view">
             <div class="view-content" id="talks-view-content">
               <div class="filter-bar talks-action-bar">
+                <span class="filter-summary one-line" data-testid="talks-filter-summary"></span>
+                <button type="button" class="filter-bar-toggle" data-testid="talks-filter-toggle" aria-expanded="false">Filters ▾</button>
+                <!-- The Talks that asked a question (graph-focus.ts): "💬 Pizza ✕", shown only while the list is narrowed to them. -->
+                <span class="focus-chip" id="talks-focus-chip" data-testid="talks-focus-chip" hidden><span class="focus-chip-label"></span><button type="button" class="focus-chip-clear" data-testid="talks-focus-clear">✕</button></span>
+                <div class="filter-bar-content">
                 <div class="talks-primary-filters">
                   <label>
-                    <input type="checkbox" id="talks-filter-incoming" checked> <span class="talks-filter-label" data-talks-filter-label="in">In</span> <span class="talks-direction-count" id="talks-count-in" data-testid="talks-count-in"></span>
+                    <input type="checkbox" id="talks-filter-incoming" data-filter-group="direction" checked> <span class="talks-filter-label" data-talks-filter-label="in">In</span> <span class="talks-direction-count" id="talks-count-in" data-testid="talks-count-in"></span>
                   </label>
                   <label>
-                    <input type="checkbox" id="talks-filter-outgoing" checked> <span class="talks-filter-label" data-talks-filter-label="out">Out</span> <span class="talks-direction-count" id="talks-count-out" data-testid="talks-count-out"></span>
+                    <input type="checkbox" id="talks-filter-outgoing" data-filter-group="direction" checked> <span class="talks-filter-label" data-talks-filter-label="out">Out</span> <span class="talks-direction-count" id="talks-count-out" data-testid="talks-count-out"></span>
                   </label>
                   <span class="talks-primary-divider"></span>
                   <label class="talks-type-label">
@@ -191,10 +196,6 @@ export function renderAppShell(
                     <input type="checkbox" class="talks-type-checkbox" value="route" checked> <span class="talks-filter-label talk-type-word is-route" data-talks-filter-label="route">Route</span>
                   </label>
                 </div>
-                <button type="button" class="filter-bar-toggle" data-testid="talks-filter-toggle" aria-expanded="false">Filters ▾</button>
-                <!-- The Talks that asked a question (graph-focus.ts): "💬 Pizza ✕", shown only while the list is narrowed to them. -->
-                <span class="focus-chip" id="talks-focus-chip" data-testid="talks-focus-chip" hidden><span class="focus-chip-label"></span><button type="button" class="focus-chip-clear" data-testid="talks-focus-clear">✕</button></span>
-                <div class="filter-bar-content">
                 <select class="form-input" id="talks-out-sort-order" aria-label="Sort outgoing talks">
                   <option value="recent">Latest activity</option>
                   <option value="oldest">Oldest creation</option>
@@ -383,6 +384,8 @@ export function renderAppShell(
                   </div>
                 </div>
                 <div id="peer-context-section"></div>
+                <details class="peer-more" id="peer-more" data-testid="peer-more">
+                <summary id="peer-more-title">Profile and history</summary>
                 <div id="peer-stats-section"></div>
                 <div class="peer-section-header">
                   <div class="peer-section-title" id="peer-talk-history-title" style="font-weight:700;padding:12px 16px 4px;">Talk History</div>
@@ -410,6 +413,7 @@ export function renderAppShell(
                     <span id="peer-auto-mode-text">Auto mode - send all new talks automatically</span>
                   </label>
                 </div>
+                </details>
               </div>
             </div>
           </div>
@@ -418,10 +422,12 @@ export function renderAppShell(
           <div class="view-panel" id="me-view">
             <div class="view-content">
               <div class="filter-bar me-action-bar" style="gap:12px;">
+                <span class="filter-summary one-line" data-testid="me-filter-summary"></span>
                 <button type="button" class="filter-bar-toggle" data-testid="me-filter-toggle" aria-expanded="false">Filters ▾</button>
                 <!-- The answers a person page or a Talks tag leads to (graph-focus.ts): "♡ Ann ✕". -->
                 <span class="focus-chip" id="me-focus-chip" data-testid="me-focus-chip" hidden><span class="focus-chip-label"></span><button type="button" class="focus-chip-clear" data-testid="me-focus-clear">✕</button></span>
                 <div class="filter-bar-content" style="gap:12px;">
+                <input id="answers-search-input" class="form-input" type="search" placeholder="${text('meSearchAnswers')}" aria-label="${text('meSearchAnswers')}">
                 <span id="me-talk-type-filter-label" style="font-size:0.82em;color:var(--text-tertiary);font-weight:700;">Talk types</span>
                 <label class="me-talk-type-filter" data-me-talk-type="tag" style="display:flex;align-items:center;gap:5px;font-size:0.86em;">
                   <input type="checkbox" class="me-talk-type-checkbox" value="tag" checked>
@@ -614,6 +620,8 @@ export function applyAppShellTranslations(
   });
   const contactsFilter = root.getElementById('contacts-filter-name') as HTMLInputElement | null;
   if (contactsFilter) contactsFilter.placeholder = text('filterByName');
+  const answersSearch = root.getElementById('answers-search-input') as HTMLInputElement | null;
+  if (answersSearch) answersSearch.placeholder = text('meSearchAnswers');
   const replyFilter = root.getElementById('reply-filter-query') as HTMLInputElement | null;
   if (replyFilter) replyFilter.placeholder = text('repliesSearchPlaceholder');
   const optionTextBySelector: Array<[string, UiTranslationKey]> = [

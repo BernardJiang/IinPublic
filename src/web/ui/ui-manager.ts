@@ -1,3 +1,4 @@
+import { tellAndroidLanguage } from './app-permissions-settings';
 import { configureGraphText, openMapPerson } from './graph-focus';
 import { formatGroupOfferReport, type TalkOfferReport } from './broadcast-group-report';
 import {
@@ -409,6 +410,7 @@ export class UIManager extends EventEmitter {
       languageLabel: (code, fallback) =>
         languageOptionLabel(this.getUiLanguage(), code, fallback),
     });
+    tellAndroidLanguage(this.getUiLanguage());
     // The head count was written in the old language.
     if (this.currentUser && isPersonalListScope(this.currentChatroom)) {
       this.updateStatusBar('', '', this.currentChatroomMembers.length, this.getTotalMatches());
@@ -1378,7 +1380,6 @@ export class UIManager extends EventEmitter {
     });
     this.refreshStatusLinks();
     this.showTipOnce('meAnswersIntro', this.t('meAnswersIntro'));
-    document.getElementById('answers-search-input')?.addEventListener('input', () => applyMeAnswerFilter(this.t.bind(this)));
   }
 
   /** K7-adjacent WP5 wiring: a background update (an incoming synced preference, a delegate

@@ -13,6 +13,7 @@ import {
 } from '../../helpers/reputation-e2e-helpers';
 import { waitForContactDetailReady } from '../../helpers/durable-ui';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
+import { openPeerMore } from '../../helpers/peer-more';
 
 test.describe('Reputation system — peer star rating', () => {
   let browserTom: Browser;
@@ -76,6 +77,7 @@ test.describe('Reputation system — peer star rating', () => {
     await waitForContactDetailReady(pageTom);
     await expect(pageTom.locator('#peer-detail-name')).toContainText('Jerry', { timeout: 10000 });
     await expect(pageTom.locator('#peer-detail-subtitle')).toContainText('talk', { timeout: 15000 });
+    await openPeerMore(pageTom);
     await expect(pageTom.locator('.contact-public-profile-summary')).toBeVisible({ timeout: 15000 });
 
     await pageTom.click('#contact-edit-relationship-btn');

@@ -121,6 +121,7 @@ test.describe('Talks matching — answered incoming remains in IN history', () =
 
     await waitForResponseModalClosed(pageJerry);
     await waitForTabActive(pageJerry, 'talks');
+    await openCollapsedFilters(pageJerry, 'talks-filter-toggle');
     await pageJerry.locator('#talks-filter-outgoing').uncheck();
     await openCollapsedFilters(pageJerry, 'talks-filter-toggle');
     await pageJerry.locator('#talks-filter-completion').selectOption('answered');

@@ -20,6 +20,7 @@ import {
   sweepClickables,
   type HubFaultHandle,
 } from '../helpers/ui-responsiveness';
+import { openPeerMore } from '../helpers/peer-more';
 
 test.describe('GUI responsiveness: two users, hub stalled for one', () => {
   test.describe.configure({ timeout: 10 * 60_000 });
@@ -88,6 +89,7 @@ test.describe('GUI responsiveness: two users, hub stalled for one', () => {
 
   test('every control on the person page responds; its stats are not stuck on "Loading"', async () => {
     await openPersonPage();
+    await openPeerMore(tom);
     await expect(tom.locator('#peer-stats-section')).not.toContainText(/Loading relationship stats/i, { timeout: 1_000 });
     const report = await sweepClickables(tom, {
       surface: 'person-page',

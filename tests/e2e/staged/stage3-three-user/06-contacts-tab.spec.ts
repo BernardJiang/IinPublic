@@ -17,6 +17,7 @@ import { attachFilteredConsoleLog } from '../../helpers/e2e-console';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
 import { ensureChatroomList, openCurrentChatroom } from '../../helpers/chatroom-nav';
+import { openPeerMore } from '../../helpers/peer-more';
 
 test.describe('Contacts tab: list of users with matches, click to see matching talks', () => {
   let browserTom: Browser;
@@ -191,6 +192,7 @@ test.describe('Contacts tab: list of users with matches, click to see matching t
     await afterNav();
     await waitForContactDetailReady(pageTom);
     await expect(pageTom.locator('#peer-detail-name')).toContainText('Jerry', { timeout: 10000 });
+    await openPeerMore(pageTom);
     await expect(pageTom.locator('.peer-history-item').filter({ hasText: TALK_TENNIS })).toBeVisible({ timeout: 10000 });
     await pageTom.click('#back-from-peer-detail');
     await afterAction();
@@ -198,6 +200,7 @@ test.describe('Contacts tab: list of users with matches, click to see matching t
     await afterNav();
     await waitForContactDetailReady(pageTom);
     await expect(pageTom.locator('#peer-detail-name')).toContainText('Bob', { timeout: 10000 });
+    await openPeerMore(pageTom);
     await expect(pageTom.locator('.peer-history-item').filter({ hasText: TALK_COFFEE })).toBeVisible({ timeout: 10000 });
 
     await pageJerry.click('.nav-btn[data-view="contacts"]');
@@ -206,6 +209,7 @@ test.describe('Contacts tab: list of users with matches, click to see matching t
     await pageJerry.locator('.contact-item').filter({ hasText: 'Tom' }).first().click();
     await afterNav();
     await waitForContactDetailReady(pageJerry);
+    await openPeerMore(pageJerry);
     await expect(pageJerry.locator('.peer-history-item').filter({ hasText: TALK_TENNIS })).toBeVisible({ timeout: 10000 });
 
     await pageBob.click('.nav-btn[data-view="contacts"]');
@@ -214,6 +218,7 @@ test.describe('Contacts tab: list of users with matches, click to see matching t
     await pageBob.locator('.contact-item').filter({ hasText: 'Tom' }).first().click();
     await afterNav();
     await waitForContactDetailReady(pageBob);
+    await openPeerMore(pageBob);
     await expect(pageBob.locator('.peer-history-item').filter({ hasText: TALK_COFFEE })).toBeVisible({ timeout: 10000 });
   });
 });

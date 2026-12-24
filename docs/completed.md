@@ -2,6 +2,30 @@
 
 Last updated 2026-12-24
 
+<a id="one-main-thing-2026-12-24"></a>
+## 2026-12-24 — One main thing on each page (UI-9, UI-3, UI-2, UI-7, most of UI-8, 1.0.419)
+
+- One slim line above each list on a phone (`src/web/ui/filter-summary.ts`): "3 to answer · 23 mine", "2 people", "15
+  answers", and "Filters ▾". The In, Out and type boxes, the name filter, the sort order and Me's search are behind it. A
+  filter that is set is named on that line in the accent color ("Out · Tag, Flow · Matched"). A tap on the words opens
+  the filters too. Wide windows show the filters themselves.
+- Starter tags: each section opens and closes and says how many tags it has (`starter-sections.ts`). Only the first is
+  open; when its last tag is answered the next one opens. Liking a tag passes the ones above it only where they were in
+  sight, never those of a closed section.
+- A person: writing comes first. Matched Talks nobody wrote about are small labels side by side instead of a list of
+  "Start chatting…"; the relationship is one line; profile, numbers and history open under "Profile and history". It
+  opens by itself when that person blocked me or people I know warn about them.
+- Me: "Recent answers by Talk" stands below the answers.
+- UI-3, notices: on a phone they stand above the bottom navigation, no longer on the first row; over an open window they
+  stand below its title. Several matches at once are one notice, "Match! Leo … (+2)".
+- UI-2, Android: our own icon, and the language chosen in the app (`AppLanguage.kt`). The lasting notification says
+  "Looking for people to talk with".
+- UI-7: the templates are behind 🎨 in every new Talk window since 1.0.414.
+- UI-8: a Place says its visits once; "1 person", "1 visit"; the map without a location opens on my part of the world,
+  not on Africa; the text for linked devices is plain; long values in the storage inspector wrap; lists stay 860 px wide
+  on wide windows.
+- Checked: 4,504 unit tests, Android unit tests, 90 browser spec files, pictures at 412 and 360 px, light, dark and Chinese.
+
 <a id="one-line-rows-2026-12-24"></a>
 ## 2026-12-24 — One row stays one row (UI-14, 1.0.418)
 

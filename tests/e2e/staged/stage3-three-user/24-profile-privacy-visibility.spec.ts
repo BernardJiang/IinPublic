@@ -17,6 +17,7 @@ import { attachFilteredConsoleLog } from '../../helpers/e2e-console';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
 import { openCurrentChatroom } from '../../helpers/chatroom-nav';
+import { openPeerMore } from '../../helpers/peer-more';
 
 test.describe('Profile privacy visibility', () => {
   let browser: Browser;
@@ -124,6 +125,7 @@ test.describe('Profile privacy visibility', () => {
     await afterNav();
 
     await expect(page.locator('#peer-detail-overlay')).toBeVisible({ timeout: 15_000 });
+    await openPeerMore(page);
     await expect(page.locator('#peer-stats-section')).toContainText('Public Profile', { timeout: 60_000 });
   }
 

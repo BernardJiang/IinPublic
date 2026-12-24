@@ -28,6 +28,7 @@ import { completeTalkInAppByAnswerIds, submitTalkEditorAndWaitForOut } from '../
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { openTalkEditor } from '../../helpers/open-talk-editor';
 import { rowToolbarAction } from '../../helpers/list-row-actions';
+import { openPeerMore } from '../../helpers/peer-more';
 
 async function createSimpleFlowTalk(page: Page, title: string): Promise<void> {
   await page.click('.nav-btn[data-view="talks"]');
@@ -121,6 +122,7 @@ test.describe('Me tab: an answer links to its talk and to the sender\'s contact'
       await people.first().locator('.contact-item-meta').first().click();
       await afterNav();
       await waitForContactDetailReady(pageJerry, 20_000);
+      await openPeerMore(pageJerry);
       await expect(pageJerry.locator('.peer-history-item').filter({ hasText: 'Trivia Night' })).toBeVisible({ timeout: 10_000 });
     } finally {
       await pageTom.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false })).catch(() => {});

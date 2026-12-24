@@ -11,6 +11,7 @@ import { afterAction, afterNav } from '../../helpers/timing';
 import { webBaseURL } from '../../helpers/ports';
 import { talkToolbarAction } from '../../helpers/talk-row-actions';
 import { rowToolbarAction } from '../../helpers/list-row-actions';
+import { openCollapsedFilters } from '../../helpers/filter-bar';
 
 test.describe('manual pins across Contacts, Talks, and Me', () => {
   let context: BrowserContext;
@@ -136,6 +137,7 @@ test.describe('manual pins across Contacts, Talks, and Me', () => {
   async function openContacts(): Promise<void> {
     await page.locator('.nav-btn[data-view="contacts"]').click();
     await afterNav();
+    await openCollapsedFilters(page, 'contacts-filter-toggle');
     await page.locator('#contacts-sort-order').selectOption('recent');
     await expect(ordinaryContacts()).toHaveCount(2);
   }
@@ -143,6 +145,7 @@ test.describe('manual pins across Contacts, Talks, and Me', () => {
   async function openOutgoingTalks(): Promise<void> {
     await page.locator('.nav-btn[data-view="talks"]').click();
     await afterNav();
+    await openCollapsedFilters(page, 'talks-filter-toggle');
     await page.locator('#talks-filter-incoming').uncheck();
     await page.locator('#talks-filter-outgoing').check();
     await page.locator('#talks-out-sort-order').selectOption('recent');

@@ -43,6 +43,7 @@ import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 // name and, transitively, this test's own outcome-filter assertions).
 import { bootstrapUser, waitForTabActive } from '../../helpers/talks-matching-flow';
 import { openCurrentChatroom } from '../../helpers/chatroom-nav';
+import { openPeerMore } from '../../helpers/peer-more';
 
 test.describe('Contacts/Talks cross-navigation: outcome filters + a talk\'s responses list', () => {
   let browserTom: Browser;
@@ -214,6 +215,7 @@ test.describe('Contacts/Talks cross-navigation: outcome filters + a talk\'s resp
     await pageTom.locator(`.contact-item[data-contact-user-id="${jerryId}"]`).first().click();
     await afterNav();
     await waitForContactDetailReady(pageTom);
+    await openPeerMore(pageTom);
     await expect(pageTom.locator('.peer-history-item')).toHaveCount(2, { timeout: 10_000 });
 
     await pageTom.locator('.peer-outcome-tab[data-outcome="match"]').click();
@@ -273,6 +275,7 @@ test.describe('Contacts/Talks cross-navigation: outcome filters + a talk\'s resp
     await pageTom.locator(`.creator-reply-row[data-responder-id="${jerryId}"]`).click();
     await afterNav();
     await waitForContactDetailReady(pageTom, 30_000);
+    await openPeerMore(pageTom);
     await expect(pageTom.locator('.peer-history-item').filter({ hasText: TALK_CHESS })).toBeVisible({ timeout: 10_000 });
   });
 });

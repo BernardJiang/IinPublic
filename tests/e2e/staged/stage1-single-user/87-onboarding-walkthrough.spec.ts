@@ -80,6 +80,13 @@ test.describe('First-run introduction', () => {
     const headings = p.locator('[data-testid="starter-tag-group-heading"]');
     await expect(headings.first()).toContainText(STARTER_TAGS[0]!.group.label);
     await expect(headings).toHaveCount(new Set(STARTER_TAGS.map((tag) => tag.group.id)).size);
+    // The first section is open, the others wait closed (UI-9); a tap opens one.
+    await expect(headings.first()).toHaveAttribute('aria-expanded', 'true');
+    await expect(headings.nth(1)).toHaveAttribute('aria-expanded', 'false');
+    const second = p.locator(`.talk-tag-chip[data-starter-group="${await headings.nth(1).getAttribute('data-starter-group')}"]`).first();
+    await expect(second).toBeHidden();
+    await headings.nth(1).click();
+    await expect(second).toBeVisible();
     await expect.poll(() => p.evaluate(() => localStorage.getItem('iinpublic_actionable_guide_seen_v1'))).toBe('true');
     // After the last starter tag: "Create my tag".
     const prompt = p.locator('[data-testid="starter-tag-create-prompt"]');

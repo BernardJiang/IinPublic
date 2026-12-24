@@ -18,6 +18,8 @@ import {
   type ThreeBrowsers,
 } from '../../helpers/talks-matching-browsers';
 import { openTalkEditor } from '../../helpers/open-talk-editor';
+import { openCollapsedFilters } from '../../helpers/filter-bar';
+import { openPeerMore } from '../../helpers/peer-more';
 
 async function createSimpleFlowTalk(page: Page, title: string, question: string): Promise<void> {
   await openTalkEditor(page);
@@ -126,17 +128,18 @@ test.describe('UX polish: contacts, talks navigation, and answers details', () =
     const contactItem = pageTom.locator('#contacts-list .contact-item').filter({ hasText: 'Jerry' }).first();
     await expect(contactItem).toBeVisible({ timeout: 15000 });
     await expect
-      .poll(async () => (await contactItem.textContent()) || '', {
+      .poll(async () => (await contactItem.locator('.person-row-line').getAttribute('title')) || '', {
         timeout: 15_000,
         message: 'Jerry contact should show either one-way or reconciled P2P talk accounting',
       })
-      .toMatch(/(?:1 talk|2 talks) · ↑1 ↓[01]/);
+      .toMatch(/(?:1 talk|2 talks) · Sent 1 · Received [01]/);
     await contactItem.click();
     // contacts-view.ts tap-target split: the row click lands directly on the shared
     // ⟨User⟩ layout (peer-detail) — no DM conversation step to back out of first.
     await expect(pageTom.locator('#peer-detail-overlay')).toBeVisible({ timeout: 15_000 });
     await afterSync();
     await expect(pageTom.locator('#peer-detail-name')).toContainText('Jerry', { timeout: 10000 });
+    await openPeerMore(pageTom);
     await expect(pageTom.locator('.peer-history-item').filter({ hasText: 'Tom Out Talk' }).first()).toBeVisible({ timeout: 30000 });
     await pageTom.click('#back-from-peer-detail');
     await afterAction();
@@ -153,6 +156,7 @@ test.describe('UX polish: contacts, talks navigation, and answers details', () =
 
     await pageTom.click('.nav-btn[data-view="talks"]');
     await afterSync();
+    await openCollapsedFilters(pageTom, 'talks-filter-toggle');
     await expect(pageTom.locator('#talks-filter-incoming')).toBeVisible();
     await expect(pageTom.locator('#talks-list')).toContainText('Tom Out Talk');
     await expect(pageTom.locator('#talks-list')).toContainText('Jerry Out Talk');

@@ -538,63 +538,45 @@ button:focus:not(:focus-visible) {
 .talks-action-bar select.form-input { flex: 0 0 auto; width: auto; }
 .filter-date .form-input { width: auto; min-width: 0; }
 
-/* Talks on a phone: In, Out and Filters ▾ on the first line, the four types on the second. The
-   opened filters are two per line. */
+/* One line above a list on a phone (filter-summary.ts): what it shows, then Filters ▾. Opened, the
+   filters are two per line below it. On a wide window the filters stand there themselves. */
+.filter-summary { display: none; }
+
 @media (max-width: 767px) {
-  .talks-primary-filters { display: contents; }
-  .talks-primary-filters label { font-size: 0.88em; min-height: 32px; }
-  .talks-action-bar { gap: 2px 12px; }
-  .talks-action-bar .filter-bar-toggle { order: 1; margin-left: auto; }
-  .talks-primary-divider { order: 2; flex: 0 0 100%; height: 0; align-self: auto; }
-  .talks-type-label { order: 3; }
-  .talks-action-bar .focus-chip { order: 4; }
-  .talks-action-bar .filter-bar-content { order: 5; }
-  .talks-action-bar .filter-bar-content.open {
+  .filter-bar { gap: 6px 10px; padding: 5px 12px; }
+  .filter-summary {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 1.4em;
+    font-size: 0.86em;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+  .filter-bar .focus-chip:not([hidden]) { order: -1; flex: 0 1 auto; min-width: 0; }
+  .filter-bar-toggle { margin-left: auto; background: none; border-color: transparent; padding: 6px 2px 6px 8px; color: var(--text-secondary); }
+  .is-filtered .filter-summary,
+  .is-filtered .filter-bar-toggle { color: var(--accent); font-weight: 600; }
+  .talks-action-bar .filter-bar-content.open,
+  .contacts-action-bar .filter-bar-content.open {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
-    padding-top: 6px;
+    padding: 4px 0 6px;
   }
-  #talks-filter-query { order: -1; }
-  .talks-action-bar .filter-bar-content .form-input { width: 100%; min-width: 0; padding: 8px 10px; }
-}
-
-/* Contacts: at most two rows. Row 1 (always): Filters ▾ · name · sort. Row 2: the four filters
-   (behind "Filters ▾" on phones). The focus chip, when set, takes its own line. */
-.contacts-action-bar {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
-  align-items: center;
-}
-
-.contacts-action-bar > .filter-bar-toggle { grid-row: 1; grid-column: 1; }
-.contacts-action-bar > #contacts-filter-name { grid-row: 1; grid-column: 2; }
-.contacts-action-bar > #contacts-sort-order { grid-row: 1; grid-column: 3; }
-
-.contacts-action-bar .focus-chip:not([hidden]) {
-  grid-column: 1 / -1;
-}
-
-.contacts-action-bar .filter-bar-content,
-.contacts-action-bar .filter-bar-content.open {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  .talks-primary-filters { grid-column: 1 / -1; gap: 4px 14px; }
+  .talks-primary-filters label { min-height: 36px; }
+  .talks-primary-divider { flex: 0 0 100%; height: 0; align-self: auto; }
+  .filter-bar-content .form-input { min-width: 0; padding: 8px 10px; }
+  .talks-action-bar .filter-bar-content .form-input,
+  .contacts-action-bar .filter-bar-content .form-input { width: 100%; }
+  #answers-search-input { flex: 1 1 100%; }
 }
 
 .contacts-action-bar .form-input {
   padding: 6px 8px;
   min-width: 0;
   text-overflow: ellipsis;
-}
-
-@media (max-width: 767px) {
-  .contacts-action-bar .filter-bar-content:not(.open) {
-    display: none;
-  }
-  .contacts-action-bar .filter-bar-content.open {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 .header-btn {
@@ -3002,11 +2984,20 @@ button.contacts-broadcast-icon-btn {
 
 /* Starter tags (OPEN-87): an icon heading per group, its tags indented below it. */
 .starter-tag-group-heading {
-  margin: 14px 0 4px;
-  font-size: 0.85em;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 0.95em;
   font-weight: 700;
   color: var(--text-secondary);
 }
+
+.starter-tag-group-count { font-weight: 400; color: var(--text-tertiary); }
+.starter-tag-group-heading::after { content: '▸'; margin-left: auto; color: var(--text-tertiary); }
+.starter-tag-group-heading[aria-expanded='true']::after { content: '▾'; }
+.talk-tag-chip-flow.is-closed { display: none; }
 
 .starter-tag-create-prompt {
   margin: 14px 0 6px 18px;
@@ -3671,8 +3662,8 @@ button.talk-icon-btn:hover {
 /* Notifications - above modals so "no talks to broadcast" etc. are visible when modal opens */
 .notification {
   position: fixed;
-  /* --toast-top: the app bar's measured bottom (notification-toast.ts); never over its actions. */
-  top: calc(var(--toast-top, 62px) + (var(--toast-index, 0) * 58px));
+  /* Its place is measured (placeNotifications, notification-toast.ts). */
+  top: 62px;
   right: 20px;
   padding: 15px 20px;
   border-radius: var(--radius-sm);
@@ -3681,15 +3672,8 @@ button.talk-icon-btn:hover {
   animation: slideIn 0.3s ease;
 }
 
-/* Toast placement per width (GUI redesign §8): < 768px they render full-width
-   at the top, one at a time, instead of stacking top-right. */
 @media (max-width: 767px) {
-  .notification {
-    top: calc(var(--toast-top, calc(58px + env(safe-area-inset-top, 0px))) + (var(--toast-index, 0) * 58px));
-    left: 12px;
-    right: 12px;
-    text-align: center;
-  }
+  .notification { left: 12px; right: 12px; padding: 10px 14px; font-size: 0.92em; text-align: center; }
 }
 
 .notification.success {
@@ -6229,6 +6213,15 @@ body.iinpublic-debug .conversation-health-status {
 .peer-relationship { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 16px 0; }
 .peer-relationship > .contact-context-summary { flex: 1; min-width: 0; margin: 0 !important; }
 .peer-relationship > .btn { flex: 0 0 auto; padding: 6px 12px; font-size: 0.85em; }
+.peer-relationship > .contact-context-summary { grid-template-columns: minmax(0, 1fr); border: 0 !important; background: none !important; padding: 0 !important; }
+.peer-thread-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.peer-thread-chips:empty { display: none; }
+.peer-thread-chip { display: inline-flex; min-height: 40px; box-sizing: border-box; max-width: 100%; margin: 0; padding: 6px 12px; border-radius: var(--radius-full); font-size: 0.92em; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.peer-more-threads { flex: 1 1 100%; }
+.peer-more-threads[open] > .peer-thread-chip { margin: 0 6px 6px 0; }
+.peer-more { margin-top: 14px; border-top: 1px solid var(--border); }
+.peer-more > summary { padding: 14px 16px; font-weight: 700; cursor: pointer; }
+#peer-dm-input { background: var(--surface); color: var(--text-primary); }
 .peer-more-threads > summary { padding: 8px 2px; color: var(--accent-text); font-size: 0.88em; cursor: pointer; }
 /* How messages travel: for debug view only, like the same lines in the chat. */
 .peer-transport-status { display: none; }
@@ -6254,6 +6247,8 @@ body.iinpublic-debug .peer-transport-status { display: block; }
 .answer-talk-item .qa-question { font-weight: 600; }
 .answer-line { flex-wrap: nowrap; min-width: 0; }
 .answer-main { flex: 1 1 auto; min-width: 0; }
+.answer-line.is-answer { flex-wrap: wrap; }
+.answer-line.is-answer > .answer-main { flex: 1 1 60%; }
 .answer-end { flex: none; display: inline-flex; align-items: center; gap: 8px; margin-left: auto; font-weight: 400; }
 .answer-end .graph-link { margin-left: 0; }
 .answer-recent-context { font-size: 0.78em; color: var(--text-tertiary); white-space: nowrap; }
@@ -6368,4 +6363,14 @@ body[data-graph-place-active] #back-to-chatrooms { display: none !important; }
   .modal-header:not(.talk-editor-header):not(.walkthrough-header) > .modal-title { padding-right: 44px; }
   .modal-header:not(.talk-editor-header):not(.walkthrough-header) > .close-button { position: absolute; top: 0; right: 0; }
   .talk-editor-header { display: flex; justify-content: space-between; gap: 12px; }
+}
+
+/* Wide windows and tablets on their side: a list stays as wide as is easy to read, in the middle.
+   The map keeps the whole width. */
+@media (min-width: 900px) {
+  .talks-list,
+  .contacts-list,
+  .chatroom-members-list,
+  .nearby-browser-list,
+  .filter-bar { padding-left: max(12px, calc((100% - 860px) / 2)); padding-right: max(12px, calc((100% - 860px) / 2)); }
 }

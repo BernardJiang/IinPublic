@@ -16,7 +16,6 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
@@ -140,7 +139,7 @@ internal class MailboxWatcher(
          */
         internal fun postActivityNotification(context: Context, text: String, id: Int = NOTIF_ID, openMatch: String? = null) {
             val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val zh = Locale.getDefault().language == "zh"
+            val zh = AppLanguage.isChinese(context)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 mgr.createNotificationChannel(
                     NotificationChannel(CHANNEL_ID, if (zh) "新动态" else "New activity", NotificationManager.IMPORTANCE_DEFAULT)
@@ -158,7 +157,7 @@ internal class MailboxWatcher(
             val notification = builder
                 .setContentTitle("IinPublic")
                 .setContentText(text.take(200))
-                .setSmallIcon(android.R.drawable.stat_notify_chat)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 // Many matches in a row: the first makes a sound, the rest only raise the number shown.
@@ -393,14 +392,14 @@ internal class MailboxWatcher(
             || !shouldNotifyWaiting(waiting.matches, waiting.matchedAt, prefs.getLong(MATCHED_NOTIFIED_PREF, 0L), canNotify(context))) return
         prefs.edit().putLong(MATCHED_NOTIFIED_PREF, waiting.matchedAt).apply()
         Log.i(TAG, "matched: ${waiting.matches} match(es) while closed")
-        postActivityNotification(context, matchText(waiting.matches, Locale.getDefault().language == "zh"), MATCH_NOTIF_ID, waiting.lastMatch)
+        postActivityNotification(context, matchText(waiting.matches, AppLanguage.isChinese(context)), MATCH_NOTIF_ID, waiting.lastMatch)
     }
 
     private fun notifyWaitingQuestion(count: Int, latestAt: Long) {
         if (MainActivity.isInForeground || !shouldNotifyWaiting(count, latestAt, prefs.getLong(WAITING_NOTIFIED_PREF, 0L), canNotify(context))) return
         prefs.edit().putLong(WAITING_NOTIFIED_PREF, latestAt).apply()
         Log.i(TAG, "waiting: $count question(s) need the user")
-        val zh = Locale.getDefault().language == "zh"
+        val zh = AppLanguage.isChinese(context)
         postActivityNotification(
             context,
             if (zh) "有 $count 个问题等你回答 — 打开 IinPublic"
@@ -411,7 +410,7 @@ internal class MailboxWatcher(
     }
 
     private fun notifyNewActivity(count: Int) {
-        val zh = Locale.getDefault().language == "zh"
+        val zh = AppLanguage.isChinese(context)
         postActivityNotification(
             context,
             if (zh) "你有 $count 条新动态 — 打开 IinPublic 查看"

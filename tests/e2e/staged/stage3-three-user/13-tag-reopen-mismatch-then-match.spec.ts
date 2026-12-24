@@ -102,6 +102,7 @@ test.describe('Talks matching — change a Tag from Passed to Liked', () => {
     // In the Passed list a tap likes the tag again; no Restore/intermediate state.
     await pageTom.click('.nav-btn[data-view="talks"]');
     await afterSync();
+    await openCollapsedFilters(pageTom, 'talks-filter-toggle');
     await pageTom.locator('#talks-filter-outgoing').uncheck();
     await openCollapsedFilters(pageTom, 'talks-filter-toggle');
     await pageTom.locator('#talks-filter-completion').selectOption('ignored');

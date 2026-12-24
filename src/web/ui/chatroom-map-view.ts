@@ -226,6 +226,9 @@ function roomLocation(
 }
 
 /** Focus zoom for a room pin by its tree level (Places sit at the finest level). */
+/** Without a location the map opens on my part of the world, by this device's clock, not on Africa. */
+const HOME_VIEW: [number, number] = [-new Date().getTimezoneOffset() / 4, 25];
+
 function zoomForRoom(room: FlatChatroomNode | undefined): number {
   if (!room) return 2;
   return [2, 2.5, 4, 6, 9][Math.min(room.level, 4)] || 9;
@@ -629,7 +632,7 @@ function focusCurrentRoom(state: MapState): void {
   state.awaitingSelfCenter = !focus && !self && !nearby;
   state.framedSelf = focus ? undefined : self;
   state.map.jumpTo({
-    center: focus ? [focus.longitude, focus.latitude] : self ?? [0, 20],
+    center: focus ? [focus.longitude, focus.latitude] : self ?? HOME_VIEW,
     zoom: nearby ? WORLD_ZOOM : focus || self ? state.roomZoom : zoomForRoom(currentRoom),
   });
 }

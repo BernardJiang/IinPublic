@@ -11,6 +11,7 @@ import { clearGunForStage2Spec } from '../../helpers/e2e-stage-pipeline';
 import { headless, afterNav, afterSync } from '../../helpers/timing';
 import { setupFastMatchedDm, teardownFastDmPair, FastDmPair } from '../../helpers/fast-dm-setup';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
+import { openPeerMore } from '../../helpers/peer-more';
 
 test.describe('Peer history controls', () => {
   let browserA: Browser;
@@ -50,6 +51,7 @@ test.describe('Peer history controls', () => {
     await expect(pageA.locator('#peer-detail-overlay')).toBeVisible({ timeout: 10000 });
 
     // History controls appear once the pair has ≥1 exchanged talk.
+    await openPeerMore(pageA);
     await expect(pageA.locator('#peer-history-controls')).toBeVisible({ timeout: 10000 });
 
     // Sort buttons.

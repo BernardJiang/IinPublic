@@ -10,6 +10,7 @@ import { clearGunForStage2Spec } from '../../helpers/e2e-stage-pipeline';
 import { headless, afterNav, afterSync } from '../../helpers/timing';
 import { setupFastMatchedDm, teardownFastDmPair, FastDmPair } from '../../helpers/fast-dm-setup';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
+import { openPeerMore } from '../../helpers/peer-more';
 
 test.describe('Send-My-Talks picker', () => {
   let browserA: Browser;
@@ -51,6 +52,7 @@ test.describe('Send-My-Talks picker', () => {
     await expect(pageA.locator('#peer-detail-overlay')).toBeVisible({ timeout: 10000 });
 
     // The picker only opens in MANUAL mode — auto mode sends directly (G6).
+    await openPeerMore(pageA);
     const autoCheckbox = pageA.locator('#peer-auto-mode-checkbox');
     await autoCheckbox.waitFor({ state: 'visible', timeout: 10000 });
     await autoCheckbox.uncheck();

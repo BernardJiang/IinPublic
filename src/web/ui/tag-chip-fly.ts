@@ -2,7 +2,8 @@
  * One-tap tag answering motion (OPEN-87, docs/design/actionable-first-run-starter-talks.md): a
  * liked tag moves right, then down; a passed tag flies left, then up off the screen. Liking a
  * starter tag also passes every still-unanswered starter tag above it — the ones scrolled past
- * without a tap — so a long list takes one tap per liked tag.
+ * without a tap — so a long list takes one tap per liked tag. Tags in a closed section were never
+ * seen, so they stay.
  */
 
 /** How long the two-step motion runs before the answer re-renders the list (CSS keeps in step). */
@@ -12,13 +13,13 @@ export const TAG_CHIP_FLY_MS = 520;
 // gathered, `displayTalksList`): a later like must not pass it again from the stale list.
 const UNANSWERED_STARTER_CHIP = '.talk-tag-chip.talk-incoming-new[data-starter-tag="true"]:not([data-decided])';
 
-/** Unanswered starter tag chips above `row` in the list, top first. */
+/** Unanswered starter tag chips above `row` that were in sight, top first. */
 export function starterChipsScrolledPast(row: HTMLElement): HTMLElement[] {
   if (row.dataset.starterTag !== 'true') return [];
   const list = row.closest('#talks-list') ?? row.parentElement;
   if (!list) return [];
   return Array.from(list.querySelectorAll<HTMLElement>(UNANSWERED_STARTER_CHIP)).filter((chip) =>
-    chip !== row && (chip.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+    chip !== row && !chip.closest('.talk-tag-chip-flow.is-closed') && (chip.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
 }
 
 /**
@@ -60,16 +61,23 @@ export function flyTagChips(
 
 /**
  * Which starter tag carries its group heading: the first one of each group in list order (answered
- * starter tags leave the list, so a heading moves to the group's next tag and goes with the last).
+ * starter tags leave the list, so a heading moves to the group's next tag and goes with the last),
+ * and how many tags the group still has.
  */
-export function starterGroupHeadings(clusters: any[]): Map<string, { id: string; icon: string; label: string }> {
-  const headings = new Map<string, { id: string; icon: string; label: string }>();
-  const seen = new Set<string>();
+export function starterGroupHeadings(clusters: any[]): Map<string, { id: string; icon: string; label: string; count: number }> {
+  const headings = new Map<string, { id: string; icon: string; label: string; count: number }>();
+  const seen = new Map<string, { count: number }>();
   for (const cluster of clusters) {
     const group = cluster?.starterGroup;
-    if (!group?.id || seen.has(group.id)) continue;
-    seen.add(group.id);
-    headings.set(String(cluster.identityKey || ''), group);
+    if (!group?.id) continue;
+    const heading = seen.get(group.id);
+    if (heading) {
+      heading.count += 1;
+      continue;
+    }
+    const first = { ...group, count: 1 };
+    seen.set(group.id, first);
+    headings.set(String(cluster.identityKey || ''), first);
   }
   return headings;
 }

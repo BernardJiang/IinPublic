@@ -28,6 +28,7 @@ import {
 import { WEBRTC_CHROMIUM_ARGS } from '../helpers/webrtc-chromium';
 import { webAppURLStableChatroom } from '../helpers/ports';
 import { newGraphTalkId } from '../helpers/device-graph';
+import { openPeerMore } from '../helpers/peer-more';
 
 /**
  * Timeout for WebRTC overlay formation and response/match propagation.
@@ -408,6 +409,7 @@ test.describe('Local-only contacts — zero server peer/history/replies calls', 
       .locator('.peer-history-item')
       .filter({ hasText: TEST_TALK_TITLE })
       .first();
+    await openPeerMore(pageTom);
     await expect(talkItem).toBeVisible({ timeout: MESH_E2E_TIMEOUT_MS });
 
     // ── 12. Assert ZERO calls to the four removed server endpoints ────────────
