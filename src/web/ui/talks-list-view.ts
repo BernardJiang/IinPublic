@@ -36,7 +36,7 @@ import { TALKS_TAB_STATE_KEY } from './talks-tab-state';
 
 const TALKS_FIRST_CHUNK_SIZE = 25;
 // Consecutive tag chips side by side, as `flowTagChips` lays them out.
-const TALK_CHIP_FLOW: FlowRuns = { itemClass: 'talk-tag-chip', wrapperClass: 'talk-tag-chip-flow', groupedAfterClass: 'starter-tag-group-heading', groupedClass: 'is-grouped' };
+const TALK_CHIP_FLOW: FlowRuns = { itemClass: 'talk-tag-chip', wrapperClass: 'talk-tag-chip-flow', groupedAfterClass: 'starter-tag-group-heading', groupedClass: 'is-grouped', mineItemClass: 'talk-tag-out', mineClass: 'is-mine' };
 
 type TalkStatsMap = Record<string, { responses: number; matches: number; ignores: number; knownResponders?: number; latestObservedAt?: number; unknownReceiptCount?: number }>;
 type PersonTarget = { type: 'person'; id: string; name: string };

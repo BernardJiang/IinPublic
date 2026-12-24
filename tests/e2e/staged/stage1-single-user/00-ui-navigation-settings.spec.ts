@@ -128,6 +128,7 @@ test.describe('UI navigation and settings shell', () => {
     await expect(p.locator('#header-title')).toBeEmpty();
     await expect(p.locator('#settings-status-text')).toBeVisible();
     await expect(p.locator('#settings-status-text')).toHaveText('Settings');
+    await expect(p.locator('.header-status-line')).toHaveClass(/is-settings/);
     await expect(p.locator('#settings-view .status-bar')).toHaveCount(0);
     // Settings actions live in the AppBar now (redesign §1): 📍 refresh-location icon.
     await expect(p.locator('#top-header #settings-refresh-location-btn')).toBeVisible();

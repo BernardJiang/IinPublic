@@ -731,6 +731,8 @@ export class UIManager extends EventEmitter {
     document.querySelectorAll<HTMLElement>('.header-status-text[data-header-status-view]').forEach((status) => {
       status.hidden = status.dataset.headerStatusView !== viewName;
     });
+    // A class, not CSS `:has()`: WebViews before Chrome 105 (Android 7) skip that.
+    document.querySelector('.header-status-line')?.classList.toggle('is-settings', viewName === 'settings');
     this.refreshStatusLinks(viewName);
   }
 

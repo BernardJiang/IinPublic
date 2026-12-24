@@ -3,7 +3,7 @@
 Last updated 2026-12-23
 
 <a id="gui-review-2026-12-23"></a>
-## 2026-12-23 — GUI review: faults, layout, and Talk types that look different (UI-8, 1.0.404–1.0.410)
+## 2026-12-23 — GUI review: faults, layout, and Talk types that look different (UI-8, 1.0.404–1.0.412)
 
 - 1.0.404: seven faults seen at phone width (a survey that could not be saved said nothing, Settings ran off the screen, …).
 - 1.0.405: one main button per window; the top bar fits a phone.
@@ -24,6 +24,10 @@ Last updated 2026-12-23
 - 1.0.410, seen on the new pictures of every window: "Matched with: …" and other colored text could not be read in dark mode
   (all four color schemes); statistics counted UTC days, so an evening answer was dated tomorrow; the ✕ of a long tag
   dropped to a line of its own; "Showing 0 Places." is no longer shown (stage1/100, stage1/53, talk-stats).
+- 1.0.412, seen on four real phones after a match: the Android 7 phone's WebView (Chrome 101) skipped `:has()`, `dvh` and
+  `color-mix()`, so my tags stood on the left, the editor's ✕ had a line of its own and dialogs had no height limit there;
+  "Price range" on Me wore the Route and the Pair-tag look at once; "1 person", "1 Talk" (old-webview-styles,
+  render-rows-keyed, status-links).
 - 1.0.407, Talk editor: answers use the full width, plain words instead of "DAG" and "context ids", errors name the
   question as the screen does ("Question 1.2", not "q_5"); "Matches needed" is now also in Chinese.
 - Checked: tsc, eslint, 4,468 unit tests, the related browser tests of each step. Not run: test:all, phones.

@@ -20,6 +20,9 @@ export interface FlowRuns {
   /** A run right after an element with this class gets `groupedClass`. */
   groupedAfterClass?: string;
   groupedClass?: string;
+  /** A run holding a chip with this class gets `mineClass` (a class, not CSS `:has()`: old WebViews). */
+  mineItemClass?: string;
+  mineClass?: string;
 }
 
 export interface RenderRowsKeyedOptions<T> extends RenderListProgressivelyOptions<T> {
@@ -118,7 +121,10 @@ export function drawRowsKeyed(container: HTMLElement, htmls: readonly string[], 
       run.push(node);
     }
     syncChildren(container, top);
-    for (const [wrapper, chips] of runs) syncChildren(wrapper, chips);
+    for (const [wrapper, chips] of runs) {
+      syncChildren(wrapper, chips);
+      if (flow.mineClass) wrapper.classList.toggle(flow.mineClass, chips.some((chip) => chip.classList.contains(flow.mineItemClass ?? '')));
+    }
   }
   drawn.set(container, ordered);
   return rows.length;

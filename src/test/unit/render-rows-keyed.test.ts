@@ -39,6 +39,21 @@ describe('drawRowsKeyed', () => {
     expect(el.querySelector('[data-talk-id="b"]')).toBeNull();
   });
 
+  it('marks a run of my own tags, and only that one (Android 7 has no CSS :has)', () => {
+    const flow: FlowRuns = { ...FLOW, mineItemClass: 'talk-tag-out', mineClass: 'is-mine' };
+    const mine = (id: string) => chip(id).replace('talk-tag-chip', 'talk-tag-chip talk-tag-out');
+    const marks = (el: HTMLElement) => Array.from(el.querySelectorAll('.talk-tag-chip-flow')).map((run) => run.classList.contains('is-mine'));
+    const el = document.createElement('div');
+    drawRowsKeyed(el, [chip('1'), card('x'), mine('2')], '', flow);
+    expect(marks(el)).toEqual([false, true]);
+    drawRowsKeyed(el, [mine('2'), card('x'), chip('1')], '', flow);
+    expect(marks(el)).toEqual([true, false]);
+    const reference = document.createElement('div');
+    reference.innerHTML = [chip('1'), card('x'), mine('2')].join('');
+    flowTagChips(reference);
+    expect(marks(reference)).toEqual([false, true]);
+  });
+
   it('lays runs of chips out like flowTagChips, and keeps the wrappers and chips', () => {
     const rows = [card('x'), heading, chip('1'), chip('2'), card('y'), chip('3')];
     const el = document.createElement('div');

@@ -88,6 +88,7 @@ export function flowTagChips(container: HTMLElement): void {
         node.before(wrapper);
       }
       wrapper.appendChild(node);
+      if (node.classList.contains('talk-tag-out')) wrapper.classList.add('is-mine');
       continue;
     }
     wrapper = null;

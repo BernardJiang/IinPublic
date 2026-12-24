@@ -50,12 +50,12 @@ function count(deps: StatusLinksDeps, key: UiTranslationKey, n: number): string 
 
 function peopleLink(deps: StatusLinksDeps, topic: string, peerIds: string[]): string {
   if (!peerIds.length) return '';
-  return `<span class="graph-link graph-people-link" data-testid="status-link-people" data-topic="${deps.escapeHtml(topic)}" data-peer-ids="${deps.escapeHtml(peerIds.join(' '))}" role="link" tabindex="0">👥 ${count(deps, 'statusLinkPeople', peerIds.length)}</span>`;
+  return `<span class="graph-link graph-people-link" data-testid="status-link-people" data-topic="${deps.escapeHtml(topic)}" data-peer-ids="${deps.escapeHtml(peerIds.join(' '))}" role="link" tabindex="0">👥 ${count(deps, peerIds.length === 1 ? 'statusLinkPeopleOne' : 'statusLinkPeople', peerIds.length)}</span>`;
 }
 
 function talksLink(deps: StatusLinksDeps, topic: string, talkIds: string[]): string {
   if (!talkIds.length) return '';
-  return `<span class="graph-link graph-talks-link" data-testid="status-link-talks" data-topic="${deps.escapeHtml(topic)}" data-talk-ids="${deps.escapeHtml(talkIds.join(' '))}" role="link" tabindex="0">💬 ${count(deps, 'statusLinkTalks', talkIds.length)}</span>`;
+  return `<span class="graph-link graph-talks-link" data-testid="status-link-talks" data-topic="${deps.escapeHtml(topic)}" data-talk-ids="${deps.escapeHtml(talkIds.join(' '))}" role="link" tabindex="0">💬 ${count(deps, talkIds.length === 1 ? 'statusLinkTalksOne' : 'statusLinkTalks', talkIds.length)}</span>`;
 }
 
 function answeredLink(deps: StatusLinksDeps, topic: string, talkIds: string[]): string {

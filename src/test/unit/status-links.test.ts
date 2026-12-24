@@ -49,6 +49,12 @@ describe('status links', () => {
     expect(people.dataset.peerIds!.split(' ').sort()).toEqual(['ann', 'ben']);
   });
 
+  it('one person, one Talk: no plural', () => {
+    localStorage.setItem('localTalkExchanges', JSON.stringify(exchange('ann', 'tag-pizza', 'nearby-v3')));
+    expect(statusLinksHtml('talks', deps)).toContain('1 person');
+    expect(statusLinksHtml('contacts', deps)).toMatch(/1 Talk</);
+  });
+
   it('Contacts → Talks opens Talks narrowed to those Talks', () => {
     renderStatusLinks('contacts', deps);
     document.querySelector<HTMLElement>('[data-testid="status-link-talks"]')!.click();
