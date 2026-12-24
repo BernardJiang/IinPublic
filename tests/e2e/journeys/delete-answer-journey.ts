@@ -2,7 +2,8 @@
  * Deleting my answer (OPEN-106 step 4), written once against TestActor: phone-path/11 runs it with
  * host phone nodes. Every step is checked on the other person's side too.
  *
- *   J-TALK-01/02  A writes and broadcasts a Talk; B receives it and gives the matching answer;
+ *   J-TALK-01/02  A writes a Talk, corrects its title and broadcasts it, so B only ever gets the
+ *                 corrected version; B gives the matching answer;
  *   J-TALK-03     both get the conversation, and A's device decided B's answer as a match;
  *   J-ANS-01      B deletes that answer from the Me tab (long-press, Delete answer);
  *   J-ANS-02      B's Me row and B's "already answered" for the Talk are gone;
@@ -11,7 +12,7 @@
  */
 import { expect, type Page } from '@playwright/test';
 import { createSimpleFlowTalk, goToChatrooms } from '../helpers/broadcast-cancellation-helpers';
-import { clickBroadcastUntilBulkAck } from '../helpers/talk-demo-ui';
+import { clickBroadcastUntilBulkAck, submitTalkEditorAndWaitForOut } from '../helpers/talk-demo-ui';
 import { openIncomingTalkModal, waitForResponseModalClosed } from '../helpers/talks-matching-flow';
 import { waitForServerConversationBetween } from '../helpers/conversation-e2e';
 import { clickAppBarAction, longPressRow } from '../helpers/list-row-actions';
@@ -27,6 +28,21 @@ function myTalkId(page: Page, title: string): Promise<string> {
     const hit = Object.entries(talks).find(([, e]: [string, any]) => e?.role === 'created' && e?.title === t);
     return hit ? hit[0] : '';
   }, title);
+}
+
+/** Correct my Talk's title in the editor, as its author. */
+async function retitleMyTalk(page: Page, talkId: string, title: string): Promise<void> {
+  await page.locator('.nav-btn[data-view="talks"]').click();
+  await page.locator(`.talk-list-item[data-role="created"][data-talk-id="${talkId}"]`).click();
+  await expect(page.locator('#talk-editor-form')).toHaveAttribute('data-editing-talk-id', talkId);
+  await page.fill('#talk-title', title);
+  await submitTalkEditorAndWaitForOut(page, title);
+  // The device graph holds both versions before the Talk is sent.
+  await expect.poll(() => page.evaluate(async (id) => {
+    const app = (window as any).__iinpublic_app.getApp();
+    const mine = await app.coreRequest({ name: 'collection.snapshot', collection: 'myTalks' });
+    return mine[id]?.title;
+  }, talkId), { timeout: 30_000 }).toBe(title);
 }
 
 /** How the author's device decided this person's answer to the Talk (`ix/outcome`), or null. */
@@ -69,10 +85,13 @@ export async function deleteAnswerJourney(alice: TestActor, bob: TestActor): Pro
   await expect(memberItem(bob.page, aliceId)).toBeAttached({ timeout: 60_000 });
 
   // J-TALK-01/02: A's Talk reaches B, who answers it as a match.
-  const title = `Delete answer ${Date.now()}`;
-  await createSimpleFlowTalk(alice.page, title, MATCH_ANSWER, 'No mismatch', { isPublic: false });
-  const talkId = await myTalkId(alice.page, title);
+  const firstTitle = `Delete anwser ${Date.now()}`;
+  const title = firstTitle.replace('anwser', 'answer');
+  await createSimpleFlowTalk(alice.page, firstTitle, MATCH_ANSWER, 'No mismatch', { isPublic: false });
+  const talkId = await myTalkId(alice.page, firstTitle);
   expect(talkId, `${alice.id}: the Talk is not in My Talks`).toBeTruthy();
+  // Corrected before anyone has it: B's answer to such a Talk never reached A (2026-12-24).
+  await retitleMyTalk(alice.page, talkId, title);
   await goToChatrooms(alice.page);
   await openCurrentRoom(alice.page);
   await clickBroadcastUntilBulkAck(alice.page);
