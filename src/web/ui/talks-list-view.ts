@@ -30,6 +30,8 @@ import { isNearbyRoomId } from '../../shared/nearby-rooms';
 import { pairTagRoles } from '../../shared/pair-tags';
 import { incomingSortTime } from './starter-talk-seeds';
 import type { TalkRowIntent } from './talks-row-gestures';
+import { talkGroupKeys } from './talk-groups';
+import { arrangeTalkGroups, bindTalkGroups, openChooseTalkGroup, toggleTalkGroup } from './talk-groups-view';
 
 /** A starter interest tag row, the local one or a person's copy in its place. */
 const isStarterTagRow = (cluster: any): boolean => cluster?.starterContactId === STARTER_TAGS_CONTACT_ID || cluster?.starterSlot === true;
@@ -233,6 +235,7 @@ function actOnSelectedRow(action: TalkToolbarAction, deps: DisplayTalksListDeps)
     displayTalksList(deps);
     return;
   }
+  if (action === 'group') return openChooseTalkGroup(row);
   clearTalkRowSelection();
   actOnTalkRow(row, action, deps);
 }
@@ -331,6 +334,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
     });
   }
   deps.bindTalksRowGestures();
+  bindTalkGroups({ t: deps.t, tf: deps.tf, refresh: () => displayTalksList(documentState.latestDeps || deps) });
 
   // Sort all talks by last interaction
   const allEntries = Object.entries(myTalks)
@@ -901,7 +905,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
     // redundant wording on top of that. When only one direction is checked, the
     // richer OUT-specific sort modes (matches/responses/weighted/...) still apply;
     // mixing both directions together only makes sense sorted by recency.
-    type MergedTalkRow = { direction: 'in' | 'out' | 'divider'; sortTime: number; needsAnswer: boolean; pinKey: string; payload: any };
+    type MergedTalkRow = { direction: 'in' | 'out' | 'divider' | 'group'; member?: boolean; sortTime: number; needsAnswer: boolean; pinKey: string; payload: any };
     const outRows: MergedTalkRow[] = filteredOutEntries.map(([id, talk]: [string, any]) => ({
       direction: 'out' as const,
       sortTime: new Date(talk.lastInteraction || 0).getTime(),
@@ -923,16 +927,30 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
     const inSection = pinnedFirst(deps.talksShowIncoming && deps.talksShowOutgoing ? [...inRows].sort(byActionThenRecency) : inRows, 'talks', (row) => row.pinKey);
     const outSection = pinnedFirst(deps.talksShowIncoming && deps.talksShowOutgoing ? [...outRows].sort(byActionThenRecency) : outRows, 'talks', (row) => row.pinKey);
     const divider: MergedTalkRow = { direction: 'divider', sortTime: 0, needsAnswer: false, pinKey: '', payload: null };
-    const mergedRows = inSection.length > 0 && outSection.length > 0
-      ? [...inSection, divider, ...outSection]
-      : [...inSection, ...outSection];
-    const inPayloads = mergedRows.filter((row) => row.direction === 'in').map((row) => row.payload);
+    // My groups come first (talk-groups.ts); a search or a narrowed list shows every match as it is.
+    const narrowed = !!focus || !!deps.talksQuery.trim() || deps.talksCompletionFilter === 'ignored';
+    const { grouped, rest } = narrowed ? { grouped: [], rest: [...inSection, ...outSection] } : arrangeTalkGroups([...inSection, ...outSection], {
+      keysOf: ({ direction, payload }) => (direction === 'out'
+        ? talkGroupKeys(payload[0], undefined, payload[1]?.fullTalk)
+        : talkGroupKeys(deps.pickIncomingRowTalkId(payload), payload?.identityKey, payload?.isAnswered ? payload.latestTalk : undefined)),
+      isTag: ({ direction, payload }) => String((direction === 'out' ? payload[1]?.type || payload[1]?.fullTalk?.type : payload?.type) || '').toLowerCase() === 'tag',
+      needsAnswer: (row) => row.needsAnswer,
+    }, deps);
+    const restIn = rest.filter((row) => row.direction === 'in');
+    const restOut = rest.filter((row) => row.direction === 'out');
+    const mergedRows: MergedTalkRow[] = [
+      ...grouped.map((entry) => ('html' in entry ? { ...divider, direction: 'group' as const, payload: entry.html } : { ...entry.row, member: true })),
+      ...restIn, ...(restIn.length > 0 && restOut.length > 0 ? [divider] : []), ...restOut,
+    ];
+    const inPayloads = restIn.map((row) => row.payload);
     starterHeadings = starterGroupHeadings(inPayloads);
     // The last starter interest tag carries the "Create my tag" prompt.
     lastStarterKey = String([...inPayloads].reverse()
       .find(isStarterTagRow)?.identityKey || '');
     const renderMergedRow = (row: MergedTalkRow): string =>
-      row.direction === 'divider'
+      row.member ? renderPlainRow(row).replace('class="talk-list-item', 'class="talk-list-item in-talk-group') : renderPlainRow(row);
+    const renderPlainRow = (row: MergedTalkRow): string =>
+      row.direction === 'group' ? row.payload : row.direction === 'divider'
         ? `<div class="talks-direction-divider" data-testid="talks-direction-divider" role="separator"><span>${escapeHtml(deps.t('talksOutgoingSection'))}</span></div>`
         : row.direction === 'out' ? renderOutRow(row.payload) : renderInRow(row.payload);
 
@@ -979,7 +997,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           if (talkId) (documentState.latestDeps || deps).showSurveyStatsDialog(talkId);
           return;
         }
-        if ((e.key === 'Enter' || e.key === ' ') && e.target instanceof HTMLElement && toggleStarterSection(e.target)) {
+        if ((e.key === 'Enter' || e.key === ' ') && e.target instanceof HTMLElement && (toggleStarterSection(e.target) || toggleTalkGroup(e.target))) {
           e.preventDefault();
           return;
         }
@@ -1011,7 +1029,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           return;
         }
         if (target.closest('#talks-list')) clearTalkRowSelection();
-        if (toggleStarterSection(target)) return;
+        if (toggleStarterSection(target) || toggleTalkGroup(target)) return;
         // The row's ✕: Pass, or undo on my own row (see actOnTalkRow).
         const passButton = target.closest('#talks-list .talk-row-pass') as HTMLElement | null;
         const passRow = passButton?.closest('.talk-list-item') as HTMLElement | null;

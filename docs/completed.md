@@ -2,6 +2,25 @@
 
 Last updated 2026-12-24
 
+<a id="talk-groups-2026-12-24"></a>
+## 2026-12-24 — My own groups on Talks; starter tags for everyone; smaller screen fixes (OPEN-131, FEAT-11, UI-6, UI-8, UI-14, 1.0.422)
+
+- **Groups, like app icons on Android** (owner: "merge a few tags, even Talks, together in one level; it was not intended
+  to send out"). Long-press a row and carry it onto another: it asks for a name. Carry it onto a group: in; out of its
+  group: out. Without dragging: long-press, then `⋯` → Group. A group is one line, "📁 Weekend 3 · 2 to answer", closed
+  until tapped; long-press that line to rename or ungroup. A tag I like stays in its group, and a Like next to it passes
+  nothing. A search shows every match without groups. It is a setting on the device (`talk-groups.ts`,
+  `talk-groups-view.ts`): no Talk holds it, nobody receives it.
+- **The tag tree (OPEN-131, FEAT-11) is dropped** (owner). To ask others about a set of things, make a Survey.
+- **Starter tags go to everyone** (owner), also to someone with Talks, contacts and conversations. Before, they were only for
+  a new identity, a rule from their first version. Tags I liked, passed or made are left out. The starter *Talks* are
+  still made once, for a new identity.
+- Me keeps the rows that did not change, and its page no longer rebuilds. Statistics: a long title stays on one line. A Place's
+  short count includes me ("1 here", as its member count says). Settings → Storage starts with one sentence and two numbers;
+  the technical part is folded.
+- Checked: 4,520 unit tests and 125 browser tests on Talks, Me, Statistics, Settings and the starter tags (new:
+  `stage1/101-talk-groups`).
+
 <a id="launch-2026-12-24"></a>
 ## 2026-12-24 — The app opens on a picture, not on a blank window (1.0.421)
 

@@ -2,7 +2,8 @@
  * Talks-list row gestures, the same on every row (owner design 2026-11-21): swipe left = Pass
  * (on my own row: undo — pass a liked tag, remove a copy, delete a Talk I made); swipe right or
  * down = Like (a tag is liked; a Flow, Survey, Route or Pair-tag opens to answer); long-press
- * selects the row for the AppBar's ✕ ♡ 📌 and shows its details. The row's ✕ and a tap do the
+ * selects the row for the AppBar's ✕ ♡ 📌 and shows its details; long-press and drag groups it
+ * (talk-groups-view.ts). The row's ✕ and a tap do the
  * same as a swipe left / right (`actOnTalkRow`, talks-list-view.ts).
  *
  * Bound once on `window` (delegated, since rows are re-rendered often). A drag captures the
@@ -13,6 +14,7 @@
  */
 
 import { selectTalkRow } from './tag-tap-mode';
+import { holdRowForDrag } from './talk-groups-view';
 
 export type TalkRowIntent = 'like' | 'pass';
 
@@ -123,6 +125,9 @@ export function bindTalksRowGestures(deps: TalksRowGesturesDeps): void {
       selectTalkRow(row);
       const details = row.querySelector('.talk-item-details') as HTMLElement | null;
       if (details) deps.showDetailsPopupFor(details, row);
+      if (row.dataset.role !== 'ignored') {
+        holdRowForDrag(row, state.startX, state.startY, () => document.getElementById('close-item-details-popup')?.click());
+      }
     }, LONG_PRESS_MS);
     const clearTimer = () => window.clearTimeout(longPressTimer);
     window.addEventListener('pointerup', clearTimer, { once: true });

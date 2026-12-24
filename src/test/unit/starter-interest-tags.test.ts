@@ -68,22 +68,25 @@ describe('starter interest tags', () => {
     expect(times.every((time, i) => i === 0 || times[i - 1]! > time)).toBe(true);
   });
 
-  it('stays enrolled after the first answer, skips existing users and the E2E opt-out', () => {
-    starterSeedsFor('u1', 'en', fresh);
-    const answered = { ...fresh, myTalks: { x: { role: 'copied' } as any } };
-    expect(starterSeedsFor('u1', 'en', answered).clusters.length).toBeGreaterThan(0);
-    expect(starterSeedsFor('u2', 'en', answered).clusters).toHaveLength(0);
+  it('goes to everyone, also with Talks, contacts and conversations already; not under the E2E opt-out', () => {
+    const settled = {
+      myTalks: { x: { role: 'created', type: 'flow' } as any },
+      conversations: { c1: { otherUserId: 'bob' } },
+      knownPeople: [{ userId: 'bob' } as any],
+    };
+    const seeds = starterSeedsFor('u2', 'en', settled);
+    expect(seeds.clusters).toHaveLength(EN.length);
+    expect(seeds.seedStarterTalks).toBe(false); // the starter Talks stay for a new identity only
     localStorage.setItem(STARTER_CONTACTS_DISABLED_KEY, 'true');
     expect(starterSeedsFor('u3', 'en', fresh).clusters).toHaveLength(0);
   });
 
-  it('an identity with only its untouched starter Talks still gets the tags; one Talk of its own ends that', () => {
-    localStorage.setItem('iinpublic_starter_talks_v1:u4', JSON.stringify({ seeded: true, talkIds: ['s1', 's2'] }));
-    const starters = { ...fresh, myTalks: { s1: { role: 'created' } as any, s2: { role: 'created' } as any } };
-    expect(starterSeedsFor('u4', 'en', starters).clusters).toHaveLength(EN.length);
-    localStorage.setItem('iinpublic_starter_talks_v1:u5', JSON.stringify({ seeded: true, talkIds: ['s1', 's2'] }));
-    const ownToo = { ...fresh, myTalks: { ...starters.myTalks, mine: { role: 'created' } as any } };
-    expect(starterSeedsFor('u5', 'en', ownToo).clusters).toHaveLength(0);
+  it('leaves out a tag I have made or liked, and waits until my stored Talks are read', () => {
+    const made = { ...starterTagTalk(EN[0]!), id: 'mine', starterContactId: undefined, authorId: 'u1' };
+    const { clusters } = starterSeedsFor('u1', 'en', { ...fresh, myTalks: { mine: { role: 'created', type: 'tag', fullTalk: made } as any } });
+    expect(clusters).toHaveLength(EN.length - 1);
+    expect(clusters.some((cluster) => cluster.starterTagId === EN[0]!.id)).toBe(false);
+    expect(starterSeedsFor('u1', 'en', { ...fresh, storedDataLoaded: false }).clusters).toHaveLength(0);
   });
 
   it('gives way to the same tag sent by a real person, so answering reaches them', () => {

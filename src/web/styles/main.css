@@ -2983,7 +2983,8 @@ button.contacts-broadcast-icon-btn {
 .tag-details-links .graph-link { display: inline-flex; align-items: center; min-height: 40px; margin-left: 0; font-size: 0.95em; }
 
 /* Starter tags (OPEN-87): an icon heading per group, its tags indented below it. */
-.starter-tag-group-heading {
+.starter-tag-group-heading,
+.talk-group-heading {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2995,9 +2996,56 @@ button.contacts-broadcast-icon-btn {
 }
 
 .starter-tag-group-count { font-weight: 400; color: var(--text-tertiary); }
-.starter-tag-group-heading::after { content: '▸'; margin-left: auto; color: var(--text-tertiary); }
-.starter-tag-group-heading[aria-expanded='true']::after { content: '▾'; }
+.starter-tag-group-heading::after,
+.talk-group-heading::after { content: '▸'; margin-left: auto; color: var(--text-tertiary); }
+.starter-tag-group-heading[aria-expanded='true']::after,
+.talk-group-heading[aria-expanded='true']::after { content: '▾'; }
 .talk-tag-chip-flow.is-closed { display: none; }
+
+/* My own groups (talk-groups.ts): a folder's line, its rows set in behind a line. A long-pressed row
+ * is carried (its ghost follows the finger); what it would join is marked. */
+.talk-group-heading {
+  padding: 0 12px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text-primary);
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.talk-group-name { min-width: 0; }
+.talk-group-waiting { flex: 0 0 auto; font-weight: 400; color: var(--accent-hover); }
+.talk-group-heading + .talk-tag-chip-flow,
+.talk-list-item.in-talk-group:not(.talk-tag-chip) { margin-left: 14px; }
+.talk-group-end { height: 0; margin: 2px 0 14px 14px; border-bottom: 1px solid var(--border); }
+.is-group-target { outline: 3px solid var(--accent) !important; outline-offset: 2px; }
+.talk-list-item.is-carried { opacity: 0.35; }
+.talk-group-ghost {
+  position: fixed !important;
+  top: 0;
+  left: 0;
+  z-index: 1200;
+  margin: 0;
+  pointer-events: none;
+  opacity: 0.92;
+  transition: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+.talk-group-choices { display: grid; }
+.talk-group-choice { display: flex; align-items: center; gap: 10px; min-height: 44px; min-width: 0; }
+.talk-group-field { display: grid; gap: 6px; }
+.talk-group-field[hidden] { display: none; }
+.storage-plain p { margin: 0 0 8px; color: var(--text-primary); }
+.storage-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 0 0 12px; }
+.storage-counts div { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.storage-counts strong { display: block; font-size: 1.25em; color: var(--text-primary); }
+.storage-technical > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--text-secondary); font-weight: 600; }
+.storage-technical > summary::before { content: '▸'; margin-right: 8px; }
+.storage-technical[open] > summary::before { content: '▾'; }
+.talk-group-note { margin: 10px 0 0; font-size: 0.85em; color: var(--text-tertiary); }
 
 .starter-tag-create-prompt {
   margin: 14px 0 6px 18px;
@@ -4829,7 +4877,7 @@ button.talk-icon-btn:hover {
 .stats-table :is(th, td) { padding: 7px 4px; text-align: right; white-space: nowrap; }
 .stats-table th { color: var(--text-tertiary); font-size: 0.85em; font-weight: 600; }
 .stats-table td { border-top: 1px solid var(--border); }
-.stats-table :is(th, td):first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.stats-table :is(th, td):first-child { text-align: left; overflow: hidden; text-overflow: ellipsis; }
 .stats-table th:not(:first-child) { width: 5.2em; }
 .stats-table th:nth-child(3) { width: 6.6em; }
 .stats-table small, .stats-bar-row small { color: var(--text-tertiary); font-size: 0.9em; font-weight: 400; }

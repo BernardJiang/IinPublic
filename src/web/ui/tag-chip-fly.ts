@@ -3,7 +3,7 @@
  * liked tag moves right, then down; a passed tag flies left, then up off the screen. Liking a
  * starter tag also passes every still-unanswered starter tag above it — the ones scrolled past
  * without a tap — so a long list takes one tap per liked tag. Tags in a closed section were never
- * seen, so they stay.
+ * seen, so they stay; so do those in a group I made (talk-groups.ts), above or beside the tapped one.
  */
 
 /** How long the two-step motion runs before the answer re-renders the list (CSS keeps in step). */
@@ -15,11 +15,11 @@ const UNANSWERED_STARTER_CHIP = '.talk-tag-chip.talk-incoming-new[data-starter-t
 
 /** Unanswered starter tag chips above `row` that were in sight, top first. */
 export function starterChipsScrolledPast(row: HTMLElement): HTMLElement[] {
-  if (row.dataset.starterTag !== 'true') return [];
+  if (row.dataset.starterTag !== 'true' || row.classList.contains('in-talk-group')) return [];
   const list = row.closest('#talks-list') ?? row.parentElement;
   if (!list) return [];
   return Array.from(list.querySelectorAll<HTMLElement>(UNANSWERED_STARTER_CHIP)).filter((chip) =>
-    chip !== row && !chip.closest('.talk-tag-chip-flow.is-closed') && (chip.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+    chip !== row && !chip.classList.contains('in-talk-group') && !chip.closest('.talk-tag-chip-flow.is-closed') && (chip.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
 }
 
 /**

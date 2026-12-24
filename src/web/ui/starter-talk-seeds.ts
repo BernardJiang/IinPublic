@@ -1,7 +1,6 @@
 import {
   STARTER_TAGS_CONTACT_ID,
   STARTER_TAGS_SOURCE_ID,
-  STARTER_TAGS_VERSION,
   detachStarterTagTalk,
   isStarterTagTalk,
   starterTagTalk,
@@ -13,6 +12,7 @@ import type { KnownPerson } from '../../shared/types';
 import type { MyTalkMap } from './my-talks-storage';
 import type { UiLanguage } from './ui-translations';
 import { settingsStorageAsStorage } from '../services/core-storage';
+import { talkContentKey } from './talk-content-key';
 
 /**
  * Starter Talks (owner, 2026-12-15; they replace the four demo-bot contacts): a new identity gets
@@ -87,31 +87,21 @@ export function isStarterContactEligible(
     && knownPeople.length === 0;
 }
 
-const interestStateKey = (userId: string): string =>
-  `iinpublic_starter_interests_v${STARTER_TAGS_VERSION}:${userId}`;
-
 /**
- * Starter interest tags (OPEN-87) for this identity, as incoming tag clusters from the local starter
- * source. Enrollment needs a new identity (no real Talks, contacts or conversations) and is
- * remembered per user, so answering a tag does not make the rest disappear. Catalog order is kept
- * (first = newest `updatedAt`).
+ * Starter interest tags (OPEN-87), as incoming tag clusters from the local starter source. Everyone
+ * gets them, also someone with Talks and Contacts already (owner, 2026-12-24); a tag leaves the list
+ * once it is liked or passed, like any incoming tag. Catalog order is kept (first = newest
+ * `updatedAt`).
  */
 export function starterInterestClusters(
   userId: string,
   locale: UiLanguage,
-  eligible: boolean,
   storage: Storage = settingsStorageAsStorage,
 ): any[] {
   if (!userId) return [];
   try {
     if (storage.getItem(STARTER_CONTACTS_DISABLED_KEY) === 'true') return [];
-    if (storage.getItem(interestStateKey(userId)) !== 'enrolled') {
-      if (!eligible) return [];
-      storage.setItem(interestStateKey(userId), 'enrolled');
-    }
-  } catch {
-    if (!eligible) return [];
-  }
+  } catch { /* no settings yet: nothing opted out */ }
   // One set per UI language (content written for that audience); groups are headings only.
   const newest = Date.UTC(2026, 0, 2);
   return starterTagsFor(lang(locale)).map((tag, index) => {
@@ -143,24 +133,28 @@ export function starterInterestClusters(
 
 /**
  * The local starter seeds for one identity: the starter interest tags for the incoming list, and
- * whether its starter Talks are still to be made (once, for a new identity). Enrollment needs a new
- * identity with no real Talks, contacts or conversations; once enrolled it is remembered per user.
+ * whether its starter Talks are still to be made: once, and only for a new identity with no real
+ * Talks, contacts or conversations.
  */
 export function starterSeedsFor(
   userId: string,
   locale: UiLanguage,
   state: { myTalks: MyTalkMap; conversations: Record<string, any>; knownPeople: KnownPerson[]; incoming?: any[]; storedDataLoaded?: boolean },
 ): { clusters: any[]; slots: Map<string, any>; seedStarterTalks: boolean } {
-  // Someone with only the untouched starter Talks is still starting out: an identity enrolled
-  // before the starter tags (or a new version of them) gets them too.
   const eligible = isStarterContactEligible(state.myTalks, state.conversations, state.knownPeople, seededStarterTalkIds(userId));
   // Once a real person has sent the same tag, theirs is the row: answering it must reach them.
   const sentByPeople = new Set((state.incoming || []).map((cluster) => String(cluster?.identityKey || '')));
-  const allInterests = starterInterestClusters(userId, locale, eligible);
+  // Not before my stored Talks are read: tags I liked or passed long ago would show for a moment.
+  // Nor a tag I made myself.
+  const mine = new Set(Object.values(state.myTalks)
+    .filter((entry: any) => String(entry?.type || entry?.fullTalk?.type || '').toLowerCase() === 'tag')
+    .map((entry: any) => talkContentKey(entry.fullTalk)));
+  const allInterests = state.storedDataLoaded === false ? []
+    : starterInterestClusters(userId, locale).filter((cluster) => !mine.has(cluster.identityKey));
   const interests = allInterests.filter((cluster) => !sentByPeople.has(cluster.identityKey));
   // The person's row keeps the starter tag's place (group, order, passed by a Like below it).
   const slots = new Map(allInterests.filter((cluster) => sentByPeople.has(cluster.identityKey)).map((cluster) => [cluster.identityKey, cluster]));
-    // Only once the stored Talks and conversations are read: before that an established identity
+  // Only once the stored Talks and conversations are read: before that an established identity
   // looks new and would be given starter Talks.
   const seedStarterTalks = state.storedDataLoaded !== false && claimStarterTalkSeeding(userId, eligible);
   return { clusters: interests, slots, seedStarterTalks };

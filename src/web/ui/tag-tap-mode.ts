@@ -2,13 +2,13 @@
  * Talks rows (owner design 2026-10-24, gestures 2026-11-21): one ✕ per row and no other buttons;
  * - a tap likes (a tag at once, a Flow/Survey/Route opens to answer); ✕ or a swipe left passes,
  *   or undoes on my own row (`actOnTalkRow`);
- * - a long-press selects a row, and the AppBar's ✕ Pass · ♡ Like · 📌 Pin act on the selection,
+ * - a long-press selects a row, and the AppBar's ✕ Pass · ♡ Like · 📌 Pin · ⋯ Group act on the selection,
  *   like the Chatrooms and Contacts actions. With nothing selected they are grayed out.
  * Consecutive tag chips are laid out side by side (`flowTagChips`).
  */
 
-export type TalkToolbarAction = 'pass' | 'like' | 'pin';
-const ACTIONS: readonly TalkToolbarAction[] = ['pass', 'like', 'pin'];
+export type TalkToolbarAction = 'pass' | 'like' | 'pin' | 'group';
+const ACTIONS: readonly TalkToolbarAction[] = ['pass', 'like', 'pin', 'group'];
 
 /** The selected row's key: its pin id, or its talk id for rows that cannot be pinned. */
 let selectedKey = '';
@@ -48,13 +48,13 @@ export function reapplyTalkRowSelection(): void {
 }
 
 /**
- * What each toolbar action can do to a row (the same as its gestures, `actOnTalkRow`): Pin needs a
- * pinnable row; Like an incoming or passed row; Pass (undo on my own row) any row not passed yet.
+ * What each toolbar action can do to a row (the same as its gestures, `actOnTalkRow`): Pin and
+ * Group need a pinnable row; Like an incoming or passed row; Pass (undo on my own row) any row not passed yet.
  */
 export function toolbarActionApplies(action: TalkToolbarAction, row: HTMLElement | null): boolean {
   if (!row) return false;
   const role = row.dataset.role || '';
-  if (action === 'pin') return !!row.dataset.pinId;
+  if (action === 'pin' || action === 'group') return !!row.dataset.pinId;
   if (action === 'like') return role === 'incoming' || role === 'ignored';
   return role !== 'ignored' && !!role;
 }

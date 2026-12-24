@@ -99,20 +99,18 @@ deferred items wait until the owner promotes them. Inside a category the most im
 
 ## 3. GUI and layout
 
-- [ ] **UI-6 — Scrolling during a burst: what is left.** Contacts now keeps the rows that did not change (1.0.420; before,
-  every row was rebuilt every one to four seconds on all four phones). Left: Me still rebuilds its whole list when
-  something changes, and Contacts still computes its list that often; find out what asks for it.
-- [ ] **UI-8 — Layout review: what is left** ([done so far](completed.md#one-main-thing-2026-12-24)). The storage inspector still
-  speaks to developers; look at the wide layout on the tablet lying on its side.
+- [ ] **UI-6 — Scrolling during a burst: what is left.** Contacts (1.0.420) and Me (1.0.422) keep the rows that did not
+  change. Left: Contacts still computes its list every one to four seconds; find out what asks for it.
+- [ ] **UI-8 — Layout review: what is left** ([done so far](completed.md#one-main-thing-2026-12-24)). Look at the wide layout on the
+  tablet lying on its side.
 
 ### Simpler screens — started (owner, 2026-12-23)
 
 The app should be simple to look at and rich underneath. The graph keeps every fact; a page shows the one thing most
 useful there, and the rest is one tap away. Done: UI-10 to UI-13 ([completed](completed.md#simpler-talks-rows-2026-12-23)),
 UI-16 and UI-17 ([completed](completed.md#answer-and-create-2026-12-23)), UI-15 with UI-5
-([completed](completed.md#status-bar-2026-12-24)), UI-9 ([completed](completed.md#one-main-thing-2026-12-24)), most of UI-14. Next: the tag tree (FEAT-11).
-
-- [ ] **UI-14 — One row stays one row: what is left** ([rows done](completed.md#one-line-rows-2026-12-24)). Statistics titles.
+([completed](completed.md#status-bar-2026-12-24)), UI-9 ([completed](completed.md#one-main-thing-2026-12-24)), UI-14
+([completed](completed.md#talk-groups-2026-12-24)). The tag tree (FEAT-11) is dropped: groups are private folders instead.
 
 Tests that touch these controls: 13 files read the status text, 12 use the Broadcast box, 5 the ♡.
 
@@ -137,9 +135,6 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
 - [ ] **FEAT-10 — [My trail: replay my day on the map](FEATURE-TODO.md#feature-open-130) (OPEN-130, owner, 2026-12-23).** Optional, like a hiking
   or biking tracker, and only for myself: a whole day of my past track plays as an animation, with figures along the way, such as how
   many Talks were exchanged at a place.
-
-- [ ] **FEAT-11 — [Tag tree](FEATURE-TODO.md#feature-open-131) (OPEN-131, owner, 2026-12-23).** A branch is itself a tag: liking Food & drink likes
-  everything under it, disliking it hides all of it. Tags are grouped by dragging, like app icons on Android. After the simpler screens in section 3.
 
 ### Promoted, not started, and deferred
 

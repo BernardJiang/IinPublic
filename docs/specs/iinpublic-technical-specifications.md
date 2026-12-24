@@ -2067,7 +2067,8 @@ On the very first launch the runtime establishes identity and room context:
    opens the Talks tab, whose incoming list starts with the starter interest tags
    (docs/design/actionable-first-run-starter-talks.md, OPEN-87). Starter tags are ordinary
    incoming tags with no sender: answering sends nothing and creates no Contact, while Like still
-   teaches the chatbot and copies the tag into My Talks for normal Nearby delivery.
+   teaches the chatbot and copies the tag into My Talks for normal Nearby delivery. Everyone gets
+   them, also someone with Talks and Contacts already (owner, 2026-12-24).
    The three-step guide described below is superseded by this flow.
 5. **Starter Talks** (owner, 2026-12-15; they replace the four demo-bot contacts and their
    practice Talks). A new identity gets the expected everyday uses as complete Talks, taken from
@@ -5107,6 +5108,11 @@ on every row, incoming and outgoing, every type: swipe left or ✕ = Pass; a tap
 swipe down = Like (a tag is liked; a Flow, Survey or Route opens to answer); long-press selects the
 row for the AppBar's ✕ ♡ 📌 and shows its details. A two-finger sideways trackpad swipe works like a
 swipe; rows are `touch-action: pan-y`, so a finger swipe is the row's, not a page pan.
+
+**Groups (owner, 2026-12-24).** A long-pressed row can be carried onto another row: the two become a group with a name, one
+level deep, tags and Talks mixed, as Android groups app icons (also `⋯` → Group). A group only arranges my own list. It is a
+device setting: never in a Talk, never sent, and no part of answering or matching. To ask others about a set of things,
+make a Survey.
 
 ##### 2. Chatrooms tab
 

@@ -80,20 +80,20 @@ export function renderStatisticsDashboard(options: StatisticsDashboardOptions): 
   const empty = text('statsNoData');
 
   const talkRows = (dashboard.topTalks || []).slice(0, 20).map((row) => `
-      <tr class="stats-talk-row" data-talk-id="${escapeHtml(row.talkId)}" data-testid="stats-talk-row" role="button" tabindex="0"><td>${escapeHtml(talkTitle(row.talkId))}</td><td>${row.responses}</td>${matchesCell(row.matches, row.matchRate)}</tr>`).join('');
+      <tr class="stats-talk-row" data-talk-id="${escapeHtml(row.talkId)}" data-testid="stats-talk-row" role="button" tabindex="0"><td title="${escapeHtml(talkTitle(row.talkId))}">${escapeHtml(talkTitle(row.talkId))}</td><td>${row.responses}</td>${matchesCell(row.matches, row.matchRate)}</tr>`).join('');
   const typeRows = (dashboard.byTalkType || []).map((row) => {
     const type = (Object.keys(TYPE_WORDS) as Array<keyof typeof TYPE_WORDS>).find((known) => known === row.talkType) ?? 'flow';
     return `
       <tr><td>${talkTypeWordHtml(type, text(TYPE_WORDS[type]))}</td><td>${row.responses}</td>${matchesCell(row.matches, row.matchRate)}</tr>`;
   }).join('');
   const peerRows = (dashboard.peers?.peers || []).slice(0, 10).map((row) => `
-      <tr><td>${escapeHtml(personName(row.peerId))}</td><td>${row.responses}</td>${matchesCell(row.matches, row.matchRate)}</tr>`).join('');
+      <tr><td title="${escapeHtml(personName(row.peerId))}">${escapeHtml(personName(row.peerId))}</td><td>${row.responses}</td>${matchesCell(row.matches, row.matchRate)}</tr>`).join('');
   const minCohort = dashboard.privacy?.minCohortSize ?? 3;
   const placeRows = (dashboard.chatrooms?.regions || []).slice(0, 8).map((row) => (row.masked
     ? `
       <tr><td>${escapeHtml(formatText('statsHiddenPlace', { count: minCohort }))}</td><td>—</td><td>—</td></tr>`
     : `
-      <tr><td>${escapeHtml(row.region)}</td><td>${row.count}</td>${matchesCell(row.matchCount, row.matchRate)}</tr>`)).join('');
+      <tr><td title="${escapeHtml(row.region)}">${escapeHtml(row.region)}</td><td>${row.count}</td>${matchesCell(row.matchCount, row.matchRate)}</tr>`)).join('');
   const days = (dashboard.timeSeries?.day || []).slice(-14);
   const dayRows = days.slice().reverse().map((item) => `
       <tr><td>${escapeHtml(statisticsDayLabel(item.bucket, text))}</td><td>${item.count}</td></tr>`).join('');

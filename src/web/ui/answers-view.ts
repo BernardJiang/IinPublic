@@ -10,7 +10,7 @@ import {
 } from '../../shared/exact-chatbot-memory';
 import type { FlatAnswerHistoryRecord } from './answer-history-storage';
 import type { UiTranslationKey } from './ui-translations';
-import { renderListProgressively } from './render-list-progressively';
+import { renderRowsKeyed } from './render-rows-keyed';
 import { avatarInnerHtml } from './profile-avatar';
 import { getPinnedIds, pinnedFirst, toggleListItemPin } from './list-pins';
 import { createRowSelection, type RowSelection } from './list-row-selection';
@@ -519,6 +519,17 @@ function answersSelection(deps: AnswersViewDeps): RowSelection {
   return answersRowSelection;
 }
 
+const drawnParts = new WeakMap<Element, string>();
+
+/** Fills a part of the page if its HTML differs from what it was last filled with. */
+function setPart(container: HTMLElement, selector: string, html: string): boolean {
+  const part = container.querySelector(selector);
+  if (!part || drawnParts.get(part) === html) return false;
+  part.innerHTML = html;
+  drawnParts.set(part, html);
+  return true;
+}
+
 export function displayAnswersList(deps: AnswersViewDeps): void {
   bindGraphLinks();
   const container = document.getElementById('answers-content');
@@ -604,20 +615,26 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
 
   // docs/TODO.md §LL.2 follow-up: one flat list, no per-talk sections — every distinct question
   // (by text) is listed exactly once, newest-first (groups is already sorted that way).
-  container.innerHTML = `
-    ${identityHeaderHtml}
-    <div class="answers-view-inner" style="padding: 16px; max-width: min(980px, 96%); margin: 0 auto;">
-      <div id="answers-list" class="answers-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
-      ${recentAnswers.length || indexedRecent !== null ? `<details id="recent-answers-by-talk" data-testid="recent-answers-by-talk" data-source="${indexedRecent === null ? 'history' : 'graph'}" ${recentAnswersOpen ? 'open' : ''} style="margin-top:14px;">
+  // The page stays and each part changes only when its content did, so a redraw while I read or tap
+  // moves nothing (UI-6): rows that did not change keep their elements.
+  if (!container.querySelector('#answers-list')) {
+    container.innerHTML = `
+      <div id="answers-identity"></div>
+      <div class="answers-view-inner" style="padding: 16px; max-width: min(980px, 96%); margin: 0 auto;">
+        <div id="answers-list" class="answers-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
+        <div id="answers-recent"></div>
+      </div>`;
+  }
+  setPart(container, '#answers-identity', identityHeaderHtml);
+  if (setPart(container, '#answers-recent', `${recentAnswers.length || indexedRecent !== null ? `<details id="recent-answers-by-talk" data-testid="recent-answers-by-talk" data-source="${indexedRecent === null ? 'history' : 'graph'}"${recentAnswersOpen ? ' open' : ''} style="margin-top:14px;">
         <summary>${deps.escapeHtml(deps.text('meRecentAnswersByTalk'))}</summary>
         <p>${deps.escapeHtml(deps.text('meRecentAnswersScope'))}</p>
         <ol>${recentAnswers.map(({ record, when }) => `<li data-testid="recent-answer-talk"><strong>${deps.escapeHtml(record.title || deps.text('talksIncomingFallback'))}</strong> · ${deps.escapeHtml(when ? new Date(when).toLocaleString() : deps.text('meAnswerTimeUnknown'))}<ul>${record.items.map((item) => `<li>${deps.escapeHtml(item.prompt)}: ${deps.escapeHtml(item.choice)}</li>`).join('')}</ul></li>`).join('')}</ol>
-      </details>` : ''}
-    </div>
-  `;
-  container.querySelector<HTMLDetailsElement>('#recent-answers-by-talk')?.addEventListener('toggle', (event) => {
-    recentAnswersOpen = (event.currentTarget as HTMLDetailsElement).open;
-  });
+      </details>` : ''}`)) {
+    container.querySelector<HTMLDetailsElement>('#recent-answers-by-talk')?.addEventListener('toggle', (event) => {
+      recentAnswersOpen = (event.currentTarget as HTMLDetailsElement).open;
+    });
+  }
 
   {
     // docs/TODO.md §LL.2 follow-up: one uniform row per question — no more checkbox-pill vs
@@ -705,7 +722,7 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
       deps.onRowsRendered?.();
     };
     if (listEl) {
-      renderListProgressively(listEl, groups, {
+      renderRowsKeyed(listEl, groups, {
         firstChunkSize: ANSWERS_FIRST_CHUNK_SIZE,
         renderRow: renderQuestionRow,
         isStale: () => renderSeq !== answersRenderSeq,
@@ -786,14 +803,14 @@ export function applyMeAnswerFilter(t: (key: UiTranslationKey) => string): void 
     };
     // docs/TODO.md §LL.2 follow-up: rows live directly under the single flat `#answers-list`
     // now (no more per-talk section containers) — sort them all together.
-    Array.from(list.querySelectorAll<HTMLElement>('.answer-talk-item'))
-      .sort((a, b) => {
-        const aPinned = pinnedAnswerIds.has(String(a.dataset.pinId || ''));
-        const bPinned = pinnedAnswerIds.has(String(b.dataset.pinId || ''));
-        if (aPinned !== bPinned) return aPinned ? -1 : 1;
-        return rank(a) - rank(b);
-      })
-      .forEach((row) => list.appendChild(row));
+    const rows = Array.from(list.querySelectorAll<HTMLElement>('.answer-talk-item'));
+    const sorted = [...rows].sort((a, b) => {
+      const aPinned = pinnedAnswerIds.has(String(a.dataset.pinId || ''));
+      const bPinned = pinnedAnswerIds.has(String(b.dataset.pinId || ''));
+      if (aPinned !== bPinned) return aPinned ? -1 : 1;
+      return rank(a) - rank(b);
+    });
+    if (sorted.some((row, index) => row !== rows[index])) sorted.forEach((row) => list.appendChild(row));
   }
   syncFilterSummary('me', t(visibleCount === 1 ? 'meAnswerCountOne' : 'meAnswerCount').replace('{count}', String(visibleCount)), t);
   if (empty) empty.style.display = visibleCount === 0 && document.querySelector('#answers-content .answer-talk-item') ? 'block' : 'none';

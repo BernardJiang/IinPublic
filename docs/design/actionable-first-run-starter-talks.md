@@ -28,10 +28,10 @@ shows the profile, and Settings highlights user control, open source, and peer-t
 Back and Next move through the deck, and the window close icon lets users exit early.
 
 Completion or closing sets `iinpublic_actionable_guide_seen_v1` and then opens the **Talks** tab on
-the incoming list, where the starter interest tags come first (below). Existing users are not enrolled
-retroactively: enrollment occurs only when the identity has no real Talks (its untouched starter
-Talks aside), contacts, or non-support conversations. Enrollment state is stored per user ID, so
-answering the first tag does not make the rest disappear.
+the incoming list, where the starter interest tags come first (below). Everyone
+gets the starter tags, also someone who already has Talks, Contacts and conversations (owner,
+2026-12-24); a tag I liked, passed or made myself is not shown again. Only the starter Talks are made
+once, for a new identity.
 
 ## Starter interest tags (OPEN-87)
 

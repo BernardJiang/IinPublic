@@ -14,8 +14,6 @@
  */
 import { buildTalkIdentityKey, computeTalkIdFromTalkData } from './cid';
 
-export const STARTER_TAGS_VERSION = 2;
-
 /** Sender id of the local starter source. It is not a person: no response, Contact or exchange. */
 export const STARTER_TAGS_SOURCE_ID = 'iinpublic-starter-interests';
 /** `starterContactId` carried by starter tag Talks; the app skips peer delivery for it. */

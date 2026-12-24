@@ -2297,7 +2297,7 @@ export class UIManager extends EventEmitter {
     totalMatches?: number,
   ): void {
     // Nearby and a Place share one header: "N nearby · G online", N excluding me (in a Place,
-    // its occupancy minus me). A count the hub made for another scope is not shown here.
+    // its occupancy minus me; the short "4 here" counts me). A count the hub made for another scope is not shown here.
     const personal = isPersonalListScope(this.currentChatroom);
     const hubCount = this.nearbyCount !== undefined
       && (this.nearbyCountScope === undefined || this.nearbyCountScope === this.currentChatroom
@@ -2316,7 +2316,7 @@ export class UIManager extends EventEmitter {
       getTotalMatches: () => this.getTotalMatches(),
       ...(nearbyText ? {
         baseText: nearbyText,
-        shortText: this.tf(isNearbyRoomId(this.currentChatroom) ? 'statusNear' : 'statusHere', { count: near }),
+        shortText: this.tf(isNearbyRoomId(this.currentChatroom) ? 'statusNear' : 'statusHere', { count: isNearbyRoomId(this.currentChatroom) ? near : near + 1 }),
         baseTestId: 'nearby-headcount',
       } : {}),
     });

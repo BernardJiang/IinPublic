@@ -2,6 +2,8 @@ import { fetchWithTimeout } from '../services/fetch-with-timeout';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
 import { escapeHtml } from './ui-formatters';
 import type { UiTranslationKey } from './ui-translations';
+import { getFlatAnswerHistory } from './answer-history-storage';
+import { getMyTalks } from './my-talks-storage';
 
 export interface StorageInspectorAppState {
   currentUserId?: string;
@@ -310,6 +312,20 @@ function renderDataOwnershipInspector(dataOwnership: any, ttlPolicy: any, diagno
   `;
 }
 
+/** What a person wants to know first: what this device keeps. Everything technical is folded below. */
+function renderPlainSummary(text: StorageInspectorOptions['text']): string {
+  const mine = Object.values(getMyTalks()).filter((talk: any) => talk?.role === 'created' || talk?.role === 'copied').length;
+  const card = (label: string, count: number): string => `<div><strong>${count}</strong>${escapeHtml(label)}</div>`;
+  return `
+    <div class="storage-plain" data-testid="storage-plain">
+      <p>${escapeHtml(text('storagePlainNote'))}</p>
+      <div class="storage-counts">
+        ${card(text('storagePlainTalks'), mine)}
+        ${card(text('storagePlainAnswers'), Object.keys(getFlatAnswerHistory()).length)}
+      </div>
+    </div>`;
+}
+
 export async function refreshStorageInspector(options: StorageInspectorOptions): Promise<void> {
   const { apiBase, appState, text } = options;
   const body = document.getElementById('settings-storage-inspector-body');
@@ -332,6 +348,9 @@ export async function refreshStorageInspector(options: StorageInspectorOptions):
   const transport = serverStorage?.conversationTransport || {};
   const serverRows = serverStorage?.pathClassifications || [];
   body.innerHTML = `
+    ${renderPlainSummary(text)}
+    <details class="storage-technical" id="storage-technical" data-testid="storage-technical">
+    <summary>${escapeHtml(text('storageTechnical'))}</summary>
     <div style="display:grid;gap:12px;">
       <div id="storage-inspector-flags" style="display:flex;flex-wrap:wrap;gap:8px;">
         ${renderStoragePill(text('storageMode'), serverStorage?.mode || 'star')}
@@ -375,5 +394,6 @@ export async function refreshStorageInspector(options: StorageInspectorOptions):
             </div>`}
       </div>
     </div>
+    </details>
   `;
 }
