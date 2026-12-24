@@ -16,10 +16,11 @@ import { test, expect } from '@playwright/test';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { writeFile } from 'fs/promises';
-import { bootstrapNativeWindow, forceJoinRoom } from './helpers/native-app';
+import { bootstrapNativeWindow, forceJoinRoom, nearbyListIds } from './helpers/native-app';
 import {
   closeAndroidUser,
   collectAndroidDiagnostics,
+  isLocalTestHub,
   launchAndroidUserViaAdb,
   resetAndroidAppData,
   type AndroidUser,
@@ -231,6 +232,9 @@ test.describe('Native app: real cellular phone exchanges Talks and a DM through 
     }).toBe(true)));
     if (!BOTH_WIFI) expect(await onCellularOnly(CELLULAR_SERIAL)).toBe(true);
     if (PEER_CELLULAR) expect(await onCellularOnly(WIFI_SERIAL)).toBe(true);
+
+    // Real people are in Nearby on the public hub: these phones must not meet them (isLocalTestHub).
+    if (!isLocalTestHub(HUB)) for (const peer of peers) expect(await nearbyListIds(peer.user.window), `${peer.name} should stay out of Nearby`).toEqual([]);
 
     const runId = `cellular-${Date.now()}`;
     await Promise.all(peers.map((peer) => forceJoinRoom(peer.user.window, runId)));

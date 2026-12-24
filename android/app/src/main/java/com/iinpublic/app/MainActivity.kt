@@ -550,6 +550,8 @@ class MainActivity : AppCompatActivity() {
         if (launch.getBooleanExtra("disable_ble_presence", false)) query += "&nearby_ble=0"
         // Debug only (`--ez skip_first_run_tour true`): no first-run tour (test automation).
         if (launch.getBooleanExtra(SKIP_FIRST_RUN_TOUR_EXTRA, false)) query += "&skip_tour=1"
+        // Debug only (`--ez stay_out_of_nearby true`): a test phone on the public hub meets nobody.
+        if (launch.getBooleanExtra("stay_out_of_nearby", false)) query += "&nearby=off"
         return query
     }
 

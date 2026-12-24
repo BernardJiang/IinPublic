@@ -1,6 +1,7 @@
-import { applyConnectivityPreset, backgroundTalkAgentEnabled, connectivityDiagnosticsText, connectivityStatusText, defaultConnectivitySettings, loadConnectivitySettings, routePreferencesFromSettings, saveConnectivitySettings, takeLegacyPrivacyMigration } from '../../web/ui/connectivity-settings';
+import { applyConnectivityPreset, backgroundTalkAgentEnabled, connectivityDiagnosticsText, connectivityStatusText, defaultConnectivitySettings, loadConnectivitySettings, nearbyAreaMode, routePreferencesFromSettings, saveConnectivitySettings, takeLegacyPrivacyMigration } from '../../web/ui/connectivity-settings';
 import { DEFAULT_FORWARDING_SETTINGS, MeshForwardingPolicy } from '../../shared/mesh-forwarding-policy';
 import { ConnectionManager, pathScore, type PathInfo } from '../../shared/connection-manager';
+import { publicLocationPrecisionMeters } from '../../shared/public-location';
 import type { P2PMeshFrame } from '../../shared/p2p-mesh-protocol';
 
 describe('connectivity UI settings', () => {
@@ -75,6 +76,16 @@ describe('connectivity UI settings', () => {
     }));
     expect(loadConnectivitySettings().nearbyPrivacyMode).toBe('neighborhood');
   });
+  // Test phones on the public hub kept matching with a real person there (2026-12-24).
+  test('a page opened with ?nearby=off publishes no point, whatever area size is saved', () => {
+    saveConnectivitySettings({ ...defaultConnectivitySettings(), nearbyPrivacyMode: 'citywide' });
+    expect(nearbyAreaMode('')).toBe('citywide');
+    expect(nearbyAreaMode('?nearby_lan=0&nearby=on')).toBe('citywide');
+    expect(nearbyAreaMode('?nearby_lan=0&nearby=off')).toBe('contacts-only');
+    expect(publicLocationPrecisionMeters(nearbyAreaMode('?nearby=off'))).toBeNull();
+    expect(loadConnectivitySettings().nearbyPrivacyMode).toBe('citywide'); // the saved choice is untouched
+  });
+
   test('persists broad area sizes and the Traveler location source', () => {
     for (const nearbyPrivacyMode of ['citywide', 'regional'] as const) {
       saveConnectivitySettings({ ...defaultConnectivitySettings(), nearbyPrivacyMode, locationSource: 'traveler' });

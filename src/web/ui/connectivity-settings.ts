@@ -3,7 +3,7 @@ import type { MeteredPermission } from '../../shared/connection-manager';
 import type { RoutePreferences } from '../../shared/connection-manager';
 import type { PathInfo } from '../../shared/connection-manager';
 import type { PeerDiscoveryProviderStatus } from '../../shared/peer-discovery-provider';
-import { isNearbyPublicMode, type NearbyPublicMode } from '../../shared/nearby-rooms';
+import { isNearbyPublicMode, type NearbyPrivacyMode, type NearbyPublicMode } from '../../shared/nearby-rooms';
 import { settingsStorage } from '../services/core-storage';
 
 export type ConnectivityPreset = 'automatic' | 'data-saver' | 'fastest' | 'local-event' | 'private' | 'advanced';
@@ -178,6 +178,15 @@ export function saveConnectivitySettings(value: ConnectivitySettings): void {
 function backgroundNodeOf(value: Partial<ConnectivitySettings>): boolean {
   if (typeof value.backgroundNode === 'boolean') return value.backgroundNode;
   return value.nearbyMode === undefined ? true : value.nearbyMode === 'always';
+}
+
+/**
+ * The area size the page and the phone's node use. A page opened with `?nearby=off` stays out of
+ * Nearby: no card, no search. Test phones on the public hub use it (`--ez stay_out_of_nearby true`),
+ * so that they never meet, match with or message real people there.
+ */
+export function nearbyAreaMode(search = typeof window === 'undefined' ? '' : window.location.search): NearbyPrivacyMode {
+  return new URLSearchParams(search).get('nearby') === 'off' ? 'contacts-only' : loadConnectivitySettings().nearbyPrivacyMode;
 }
 
 /** The Android service's mode for the radios, from the node switch. */

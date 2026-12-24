@@ -90,6 +90,15 @@ export async function attachAndroidFailureDiagnostics(users: readonly AndroidUse
  * sessions from changing the result of the matrix. The APK remains installed.
  */
 /**
+ * A hub on this Mac or its own network. On any other hub (www.iinpublic.com) real people are in
+ * Nearby, so a test phone stays out of it: on 2026-12-24 both phones kept matching with one there.
+ */
+export function isLocalTestHub(hubGunUrl: string): boolean {
+  const { hostname } = new URL(hubGunUrl);
+  return hostname === 'localhost' || /^(127|10)\./.test(hostname) || /^192\.168\./.test(hostname) || /^172\.(1[6-9]|2\d|3[01])\./.test(hostname);
+}
+
+/**
  * Wipe the app's data. Location is then granted again by default: test launches skip the one-time
  * permission dialogs (`skip_first_launch_location`), so a wiped phone used to keep no location and
  * sit at a random point on the map long after the run (2026-10-20). A spec that tests the
@@ -415,6 +424,7 @@ export async function launchAndroidUserViaAdb(options: LaunchAndroidUserOptions 
     '--ez', 'skip_first_run_tour', 'true',
     ...(options.disableLanDiscovery || process.env.NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY === '1' ? ['--ez', 'disable_lan_discovery', 'true'] : []),
     ...(process.env.NATIVE_APP_E2E_DISABLE_BLE_PRESENCE === '1' ? ['--ez', 'disable_ble_presence', 'true'] : []),
+    ...(isLocalTestHub(options.hubGunUrl) && process.env.NATIVE_APP_E2E_STAY_OUT_OF_NEARBY !== '1' ? [] : ['--ez', 'stay_out_of_nearby', 'true']),
     ...(options.enablePortableCoreTests ? ['--ez', 'portable_core_tests', 'true'] : []),
   ], { timeout: 5_000 });
 
@@ -448,6 +458,7 @@ export async function launchAndroidUserViaAdb(options: LaunchAndroidUserOptions 
           '--ez', 'skip_first_run_tour', 'true',
           ...(options.disableLanDiscovery || process.env.NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY === '1' ? ['--ez', 'disable_lan_discovery', 'true'] : []),
           ...(process.env.NATIVE_APP_E2E_DISABLE_BLE_PRESENCE === '1' ? ['--ez', 'disable_ble_presence', 'true'] : []),
+          ...(isLocalTestHub(options.hubGunUrl) && process.env.NATIVE_APP_E2E_STAY_OUT_OF_NEARBY !== '1' ? [] : ['--ez', 'stay_out_of_nearby', 'true']),
           ...(options.enablePortableCoreTests ? ['--ez', 'portable_core_tests', 'true'] : []),
         ], { timeout: 5_000 }).catch(() => undefined);
       }
@@ -537,6 +548,7 @@ export async function launchAndroidUser(options: LaunchAndroidUserOptions): Prom
       '--ez', 'skip_first_run_tour', 'true',
       ...(options.disableLanDiscovery || process.env.NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY === '1' ? ['--ez', 'disable_lan_discovery', 'true'] : []),
       ...(process.env.NATIVE_APP_E2E_DISABLE_BLE_PRESENCE === '1' ? ['--ez', 'disable_ble_presence', 'true'] : []),
+      ...(isLocalTestHub(options.hubGunUrl) && process.env.NATIVE_APP_E2E_STAY_OUT_OF_NEARBY !== '1' ? [] : ['--ez', 'stay_out_of_nearby', 'true']),
       ...(options.enablePortableCoreTests ? ['--ez', 'portable_core_tests', 'true'] : []),
     ],
     { timeout: 5_000 },

@@ -56,7 +56,7 @@ import { getUnsentBroadcastTalkIdsForReceiver } from '../ui/broadcast-delivery-s
 import { DeclinedRetry } from '../../core/declined-retry';
 import { BlockSignalEffects } from '../../core/block-signal-effects';
 import { BATCH_MAX_ITEMS } from '../../core/device-graph/sync/batch-limits';
-import { loadConnectivitySettings, routePreferencesFromSettings, saveConnectivitySettings, takeLegacyPrivacyMigration, type ConnectivitySettings, backgroundTalkAgentEnabled } from '../ui/connectivity-settings';
+import { loadConnectivitySettings, nearbyAreaMode, routePreferencesFromSettings, saveConnectivitySettings, takeLegacyPrivacyMigration, type ConnectivitySettings, backgroundTalkAgentEnabled } from '../ui/connectivity-settings';
 import { WebConversationService } from '../services/web-conversation-service';
 import { WebContentNodeService, type WebContentNode } from '../services/web-content-node-service';
 import { WebLedgerService } from '../services/web-ledger-service';
@@ -2142,7 +2142,7 @@ export class IinPublicApp {
   private effectiveNearbyMode(): NearbyPrivacyMode {
     const quiet = this.quietState;
     if (quiet?.active) return quiet.action === 'hide' ? 'contacts-only' : 'regional';
-    return loadConnectivitySettings().nearbyPrivacyMode;
+    return nearbyAreaMode();
   }
 
   /**
@@ -3509,7 +3509,7 @@ export class IinPublicApp {
       moves: !travelling && (hidden || isNearbyRoomId(this.currentChatroomId ?? '')),
       travelling,
       record: getWhereaboutsTrackingEnabled(),
-      areaMode: loadConnectivitySettings().nearbyPrivacyMode,
+      areaMode: nearbyAreaMode(),
       square: this.lastPublicHomeLocation,
     };
   }
