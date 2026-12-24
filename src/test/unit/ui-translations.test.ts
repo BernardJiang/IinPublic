@@ -46,8 +46,8 @@ describe('UI translations', () => {
     expect(uiText('zh', 'conversationTransport')).toContain('传输');
     expect(uiText('zh', 'transportNoFallbackActive')).toContain('未启用');
     expect(uiText('zh', 'transportLastHealthyContact')).toContain('最近确认');
-    expect(uiText('zh', 'surveyAnalyticsTitle')).toContain('问卷分析');
-    expect(uiText('zh', 'surveyExportSummary')).toContain('导出');
+    expect(uiText('zh', 'surveyAnalyticsTitle')).toContain('问卷结果');
+    expect(uiText('zh', 'surveyExportTitle')).toContain('保存');
     expect(uiText('zh', 'surveyFollowUpTitle')).toContain('后续问卷');
     expect(languageOptionLabel('zh', 'en', 'English')).toBe('英语');
   });

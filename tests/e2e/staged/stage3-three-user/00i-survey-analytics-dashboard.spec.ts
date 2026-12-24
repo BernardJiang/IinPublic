@@ -122,7 +122,7 @@ test.describe('Survey analytics dashboard', () => {
 
     // One tap on the row's 📊 stats line opens its results (not the editor).
     await talkRow.locator('[data-testid="talk-results-link"]').click();
-    await expect(pageTom.locator('#survey-stats-body')).toContainText('Responses', { timeout: 20_000 });
+    await expect(pageTom.locator('#survey-stats-body')).toContainText('Answers', { timeout: 20_000 });
     await expect(pageTom.locator('#talk-editor-form')).toHaveCount(0);
     await pageTom.click('#survey-stats-close-btn');
 
@@ -135,7 +135,7 @@ test.describe('Survey analytics dashboard', () => {
     await expect(stats).not.toContainText(talkId);
     await stats.locator('[data-testid="stats-talk-row"]').filter({ hasText: title }).click();
     await expect(pageTom.locator('[data-testid="statistics-dialog"]')).toHaveCount(0);
-    await expect(pageTom.locator('#survey-stats-body')).toContainText('Responses', { timeout: 20_000 });
+    await expect(pageTom.locator('#survey-stats-body')).toContainText('Answers', { timeout: 20_000 });
     await pageTom.click('#survey-stats-close-btn');
 
     await longPressTalkRow(pageTom, talkRow);
@@ -143,14 +143,14 @@ test.describe('Survey analytics dashboard', () => {
     await expect(detailsPopup).toBeVisible({ timeout: 10_000 });
     await detailsPopup.locator('[data-testid="survey-stats-button"]').click();
 
-    await expect(pageTom.locator('.modal-title', { hasText: 'Survey analytics dashboard' })).toBeVisible({
+    await expect(pageTom.locator('.modal-title', { hasText: 'Survey results' })).toBeVisible({
       timeout: 20_000,
     });
-    await expect(pageTom.locator('#survey-stats-body')).toContainText('Responses');
-    await expect(pageTom.locator('#survey-stats-body')).toContainText('Responses by day');
-    await expect(pageTom.locator('#survey-stats-body')).toContainText('Responses by region');
+    await expect(pageTom.locator('#survey-stats-body')).toContainText('Answers');
+    await expect(pageTom.locator('#survey-stats-body')).toContainText('Answers by day');
+    await expect(pageTom.locator('#survey-stats-body')).toContainText('Answers by place');
     await expect(pageTom.locator('#survey-anon-toggle')).toBeChecked();
-    await expect(pageTom.locator('#survey-stats-body')).toContainText('Anonymize small cohorts (< 3 responses)');
+    await expect(pageTom.locator('#survey-stats-body')).toContainText('Hide counts below 3');
 
     await pageTom.locator('#survey-anon-toggle').uncheck();
     await expect(pageTom.locator('#survey-stats-body')).toContainText('McDonald');
@@ -183,14 +183,14 @@ test.describe('Survey analytics dashboard', () => {
     await longPressTalkRow(pageTom, localizedTalkRow);
     await pageTom.locator('#item-details-popup [data-testid="survey-stats-button"]').click();
 
-    await expect(pageTom.locator('.modal-title', { hasText: '问卷分析仪表板' })).toBeVisible({
+    await expect(pageTom.locator('.modal-title', { hasText: '问卷结果' })).toBeVisible({
       timeout: 20_000,
     });
-    await expect(pageTom.locator('#survey-stats-body')).toContainText('回复数');
-    await expect(pageTom.locator('#survey-stats-body')).toContainText('按日回复');
-    await expect(pageTom.locator('#survey-stats-body')).toContainText('按地区回复');
-    await expect(pageTom.locator('#survey-stats-body')).toContainText('隐藏小样本群体（少于 3 条回复）');
-    await expect(pageTom.locator('#survey-export-summary-btn')).toHaveText('导出汇总 CSV');
+    await expect(pageTom.locator('#survey-stats-body')).toContainText('最近回答');
+    await expect(pageTom.locator('#survey-stats-body')).toContainText('每日回答');
+    await expect(pageTom.locator('#survey-stats-body')).toContainText('各地点的回答');
+    await expect(pageTom.locator('#survey-stats-body')).toContainText('隐藏少于 3 的数字');
+    await expect(pageTom.locator('#survey-export-summary-btn')).toHaveText('回答');
 
     const localizedDownload = pageTom.waitForEvent('download');
     await pageTom.click('#survey-export-summary-btn');

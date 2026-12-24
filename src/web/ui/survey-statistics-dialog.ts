@@ -14,10 +14,12 @@ import {
   type LocalTalkExchange,
 } from '../services/local-peer-derivation';
 import { escapeHtml } from './ui-formatters';
+import type { UiTranslationKey } from './ui-translations';
 import {
   buildSurveyFollowUpDraft,
   createSurveyQuestionLabel,
   renderStatisticsMetricCard,
+  statisticsDayLabel,
   SURVEY_ANONYMITY_MIN_COUNT,
   toSurveyByDayCsv,
   toSurveyByRegionCsv,
@@ -148,13 +150,16 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
       filteredSummary.total > 0
         ? +((filteredSummary.matches * 100) / filteredSummary.total).toFixed(1)
         : 0;
+    const latestDay = filteredByDay.series?.[filteredByDay.series.length - 1]?.bucket;
+    const isSurvey = filteredSummary.talkType === 'survey';
     const cards = `
-      <div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:14px;">
+      <div class="stats-cards">
         ${renderStatisticsMetricCard(text('surveyResponses'), String(filteredSummary.total))}
-        ${renderStatisticsMetricCard(text('surveyQuestions'), String(filteredSummary.byQuestion?.length || 0))}
+        ${isSurvey
+          ? renderStatisticsMetricCard(text('surveyQuestions'), String(filteredSummary.byQuestion?.length || 0))
+          : renderStatisticsMetricCard(text('statsCardMatches'), filteredSummary.matches > 0 ? `${filteredSummary.matches} · ${Math.round(matchRate)}%` : '0')}
         ${renderStatisticsMetricCard(text('surveyRegions'), String(filteredByRegion.series?.length || 0))}
-        ${renderStatisticsMetricCard(text('surveyLatestDayBucket'), filteredByDay.series?.[filteredByDay.series.length - 1]?.bucket || '—')}
-        ${renderStatisticsMetricCard('Match rate', `${matchRate}%`)}
+        ${renderStatisticsMetricCard(text('surveyLatestDayBucket'), latestDay ? statisticsDayLabel(latestDay, text) : '—')}
       </div>`;
     const filterOptions = [
       { value: '', label: text('surveyFilterAll') },
@@ -162,35 +167,36 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
       { value: '30', label: text('surveyFilterDays30') },
       { value: '90', label: text('surveyFilterDays90') },
     ];
-    const privacyLine = `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-subtle);">
-      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:0.9em;color:var(--text-primary);">
-          <input type="checkbox" id="survey-anon-toggle" ${maskSmallCounts ? 'checked' : ''}>
-          <span>${formatText('surveyAnonymizeCohorts', { count: SURVEY_ANONYMITY_MIN_COUNT })}</span>
-        </label>
-        <label style="display:flex;align-items:center;gap:6px;font-size:0.9em;color:var(--text-primary);">
-          <span>${text('surveyFilterLabel')}:</span>
-          <select id="survey-time-filter" style="padding:4px 6px;border:1px solid var(--border-strong);border-radius:6px;font-size:0.9em;">
+    // What is shown, above the figures; the files, below them.
+    const optionsLine = `<div class="stats-options">
+        <label><span>${text('surveyFilterLabel')}</span>
+          <select id="survey-time-filter" class="form-input">
             ${filterOptions.map((option) => `<option value="${option.value}" ${filterDays?.toString() === option.value || (!filterDays && option.value === '') ? 'selected' : ''}>${escapeHtml(option.label)}</option>`).join('')}
           </select>
         </label>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" class="btn" id="survey-export-summary-btn" style="padding:6px 10px;">${text('surveyExportSummary')}</button>
-        <button type="button" class="btn" id="survey-export-day-btn" style="padding:6px 10px;">${text('surveyExportDay')}</button>
-        <button type="button" class="btn" id="survey-export-region-btn" style="padding:6px 10px;">${text('surveyExportRegion')}</button>
-      </div>
-    </div>`;
+        <label>
+          <input type="checkbox" id="survey-anon-toggle" ${maskSmallCounts ? 'checked' : ''}>
+          <span>${formatText('surveyAnonymizeCohorts', { count: SURVEY_ANONYMITY_MIN_COUNT })}</span>
+        </label>
+      </div>`;
+    const exportLine = `<div class="stats-section">
+        <div class="stats-section-title">${text('surveyExportTitle')}</div>
+        <div class="stats-export">
+          <button type="button" class="btn" id="survey-export-summary-btn">${text('surveyExportSummary')}</button>
+          <button type="button" class="btn" id="survey-export-day-btn">${text('surveyExportDay')}</button>
+          <button type="button" class="btn" id="survey-export-region-btn">${text('surveyExportRegion')}</button>
+        </div>
+      </div>`;
 
     const byQuestionParts: string[] = [];
     const completionFunnel =
-      filteredSummary.talkType === 'flow' || filteredSummary.talkType === 'route'
-        ? `<div class="survey-completion-funnel"><div class="survey-chart-title">Question completion</div>${(
+      (filteredSummary.talkType === 'flow' || filteredSummary.talkType === 'route') && filteredSummary.byQuestion.length > 1
+        ? `<div class="survey-completion-funnel"><div class="survey-chart-title">${text('surveyQuestionCompletion')}</div>${(
             filteredSummary.byQuestion || []
           )
             .map((question, index) => {
-              const width = Math.max(12, Math.round(question.completionRate));
-              return `<div class="survey-funnel-step"><span>Q${index + 1}</span><i style="width:${width}%"></i><b>${question.completionRate}%</b></div>`;
+              const width = Math.max(2, Math.round(question.completionRate));
+              return `<div class="survey-funnel-step"><span>Q${index + 1}</span><div class="stats-bar-track"><i style="width:${width}%"></i></div><b>${Math.round(question.completionRate)}%</b></div>`;
             })
             .join('')}</div>`
         : '';
@@ -201,10 +207,8 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
     } else {
       for (const question of filteredSummary.byQuestion) {
         const hideQuestion = maskSmallCounts && question.total < SURVEY_ANONYMITY_MIN_COUNT;
-        const skipLine =
-          !hideQuestion && filteredSummary.total > 0
-            ? `<div style="font-size:0.78em;color:var(--text-muted);margin-top:2px;">${text('surveyCompletionRateLabel')}: ${question.completionRate}% · ${text('surveySkipRate')}: ${question.skipCount > 0 ? question.skipCount : 0} skipped</div>`
-            : '';
+        const answered = formatText(question.total === 1 ? 'surveyAnswersRecordedOne' : 'surveyAnswersRecorded', { count: question.total });
+        const skipped = !hideQuestion && question.skipCount > 0 ? ` · ${formatText('surveySkipped', { count: question.skipCount })}` : '';
         const rows = hideQuestion
           ? `<div style="margin-top:8px;padding:10px;border-radius:8px;border:1px dashed var(--border-strong);background:var(--bg-subtle);color:var(--text-tertiary);">${formatText('surveyHiddenUntil', { count: SURVEY_ANONYMITY_MIN_COUNT })}</div>`
           : question.answers
@@ -212,16 +216,15 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
                 (answer) => `
             <div class="survey-answer-bar">
               <span>${escapeHtml(answer.answerText || answer.answerId)}</span>
+              <strong>${answer.count} <em>· ${Math.round(answer.percentage)}%</em></strong>
               <i><b style="width:${Math.max(2, answer.percentage)}%"></b></i>
-              <strong>${answer.count} <em>(${answer.percentage}%)</em></strong>
             </div>`,
               )
               .join('');
         byQuestionParts.push(`
           <div style="margin-top:16px;">
             <div style="font-weight:700;font-size:0.95em;color:var(--text-primary);margin-bottom:2px;">${escapeHtml(questionLabel(question.questionId))}</div>
-            <div style="font-size:0.8em;color:var(--text-tertiary);">${formatText(question.total === 1 ? 'surveyAnswersRecordedOne' : 'surveyAnswersRecorded', { count: question.total })}</div>
-            ${skipLine}
+            <div style="font-size:0.8em;color:var(--text-tertiary);">${answered}${skipped}</div>
             ${rows}
           </div>`);
       }
@@ -255,7 +258,7 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
         <div style="margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:8px;">
           <div style="font-weight:700;color:var(--text-primary);margin-bottom:4px;">${text('surveyCrossQuestion')}</div>
           <div style="font-size:0.82em;color:var(--text-tertiary);margin-bottom:8px;">${escapeHtml(questionLabel(questionA.questionId))} × ${escapeHtml(questionLabel(questionB.questionId))}</div>
-          <table class="survey-heatmap" style="width:100%;border-collapse:collapse;font-size:0.88em;">
+          <table class="survey-heatmap">
             <thead><tr>
               <th style="text-align:left;padding:6px 8px;">${escapeHtml(questionLabel(questionA.questionId).slice(0, 20))}</th>
               <th style="text-align:left;padding:6px 8px;">${escapeHtml(questionLabel(questionB.questionId).slice(0, 20))}</th>
@@ -273,17 +276,21 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
     }
 
     const dayRows = (filteredByDay.series || [])
-      .map(
-        (item) =>
-          `<tr><td style="padding:6px 8px;border-top:1px solid var(--border);">${escapeHtml(item.bucket)}</td><td style="padding:6px 8px;border-top:1px solid var(--border);text-align:right;">${item.count}</td></tr>`,
-      )
+      .map((item) => `<tr><td>${escapeHtml(statisticsDayLabel(item.bucket, text))}</td><td>${item.count}</td></tr>`)
       .join('');
     const regionRows = (filteredByRegion.series || [])
       .map((item) => {
         const hidden = maskSmallCounts && item.count < SURVEY_ANONYMITY_MIN_COUNT;
-        return `<tr><td style="padding:6px 8px;border-top:1px solid var(--border);">${hidden ? text('surveyHiddenRegion') : escapeHtml(item.region || text('surveyUnknownRegion'))}</td><td style="padding:6px 8px;border-top:1px solid var(--border);text-align:right;">${hidden ? '—' : item.count}</td></tr>`;
+        return `<tr><td>${hidden ? text('surveyHiddenRegion') : escapeHtml(item.region || text('surveyUnknownRegion'))}</td><td>${hidden ? '—' : item.count}</td></tr>`;
       })
       .join('');
+    const countTable = (heading: UiTranslationKey, column: UiTranslationKey, rows: string, empty: UiTranslationKey): string => `
+        <div class="stats-section">
+          <div class="stats-section-title">${text(heading)}</div>
+          ${rows
+            ? `<table class="stats-table"><thead><tr><th>${text(column)}</th><th>${text('surveyCount')}</th></tr></thead><tbody>${rows}</tbody></table>`
+            : `<p class="stats-note">${text(empty)}</p>`}
+        </div>`;
     const followUpCandidates = (filteredSummary.byQuestion || []).filter(
       (question) =>
         question.total > 0 &&
@@ -303,35 +310,24 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
 
     body.innerHTML = `
       ${cards}
-      ${privacyLine}
-      <div style="margin-top:14px;padding:12px;border:1px solid var(--border);border-radius:8px;">
-        <div style="font-weight:700;color:var(--text-primary);">${text('surveyQuestionDistribution')}</div>
+      ${optionsLine}
+      <div class="stats-section">
+        <div class="stats-section-title">${text('surveyQuestionDistribution')}</div>
         ${completionFunnel}
         ${byQuestionParts.join('')}
       </div>
       ${crossQuestionSection}
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px;">
-        <div style="padding:12px;border:1px solid var(--border);border-radius:8px;">
-          <div style="font-weight:700;color:var(--text-primary);">${text('surveyResponsesByDay')}</div>
-          <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:0.9em;">
-            <thead><tr><th style="text-align:left;padding:6px 8px;">${text('surveyBucket')}</th><th style="text-align:right;padding:6px 8px;">${text('surveyCount')}</th></tr></thead>
-            <tbody>${dayRows || `<tr><td colspan="2" style="padding:8px;color:var(--text-tertiary);">${text('surveyNoResponses')}</td></tr>`}</tbody>
-          </table>
-        </div>
-        <div style="padding:12px;border:1px solid var(--border);border-radius:8px;">
-          <div style="font-weight:700;color:var(--text-primary);">${text('surveyResponsesByRegion')}</div>
-          <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:0.9em;">
-            <thead><tr><th style="text-align:left;padding:6px 8px;">${text('surveyRegions')}</th><th style="text-align:right;padding:6px 8px;">${text('surveyCount')}</th></tr></thead>
-            <tbody>${regionRows || `<tr><td colspan="2" style="padding:8px;color:var(--text-tertiary);">${text('surveyNoRegionData')}</td></tr>`}</tbody>
-          </table>
-        </div>
+      <div class="stats-sections">
+        ${countTable('surveyResponsesByDay', 'surveyBucket', dayRows, 'surveyNoResponses')}
+        ${countTable('surveyResponsesByRegion', 'surveyRegion', regionRows, 'surveyNoRegionData')}
       </div>
-      ${filteredSummary.talkType === 'survey' ? `<div style="margin-top:12px;padding:12px;border:1px dashed var(--border-strong);border-radius:8px;background:var(--bg-subtle);">
+      ${isSurvey ? `<div style="margin-top:12px;padding:12px;border:1px dashed var(--border-strong);border-radius:8px;background:var(--bg-subtle);">
         <div style="font-weight:700;color:var(--text-primary);">${text('surveyFollowUpHandling')}</div>
         <p style="margin:8px 0 0;color:var(--text-tertiary);font-size:0.9em;">${escapeHtml(formatText('surveyFollowUpHelp', { title }))}</p>
         ${followUpHint}
       </div>` : ''}
-      <p style="margin:10px 0 0;font-size:0.8em;color:var(--text-muted);">${text('surveyLocalData')}</p>`;
+      ${exportLine}
+      <p class="stats-note">${text('surveyLocalData')}</p>`;
 
     body.querySelector('#survey-anon-toggle')?.addEventListener('change', (event) => {
       const checked = Boolean((event.target as HTMLInputElement | null)?.checked);

@@ -141,9 +141,9 @@ describe('survey-statistics characterization', () => {
     const toggle = body.querySelector<HTMLInputElement>('#survey-anon-toggle');
     expect(toggle?.checked).toBe(true);
     expect(body.textContent).toContain(
-      'Hidden to preserve anonymity until this question has at least 3 responses.',
+      'Hidden until at least 3 people have answered.',
     );
-    expect(body.textContent).toContain('Hidden region');
+    expect(body.textContent).toContain('Hidden place');
     expect(body.querySelector('script')).toBeNull();
 
     toggle!.checked = false;
@@ -159,7 +159,7 @@ describe('survey-statistics characterization', () => {
     timeFilter.dispatchEvent(new Event('change', { bubbles: true }));
 
     expect(body.querySelector<HTMLSelectElement>('#survey-time-filter')?.value).toBe('7');
-    expect(body.textContent?.replace(/\s+/g, ' ')).toContain('Responses 1');
+    expect(body.textContent?.replace(/\s+/g, ' ')).toMatch(/Answers ?1/);
   });
 
   it('owns the modal lifecycle and passes a fresh draft through its injected callback', () => {

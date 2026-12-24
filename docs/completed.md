@@ -3,7 +3,7 @@
 Last updated 2026-12-23
 
 <a id="gui-review-2026-12-23"></a>
-## 2026-12-23 — GUI review: faults, layout, and Talk types that look different (UI-8, 1.0.404–1.0.408)
+## 2026-12-23 — GUI review: faults, layout, and Talk types that look different (UI-8, 1.0.404–1.0.409)
 
 - 1.0.404: seven faults seen at phone width (a survey that could not be saved said nothing, Settings ran off the screen, …).
 - 1.0.405: one main button per window; the top bar fits a phone.
@@ -18,6 +18,9 @@ Last updated 2026-12-23
   incoming on the left, mine on the right, strip on that edge; incoming tags outlined, mine filled (stage1/100, stage2/102).
   Also fixed: since 1.0.406 a swipe that began on the larger ✕ area did nothing, or with a mouse liked the tag; a swipe
   may now start there (stage1/83 gestures).
+- 1.0.409, Talk results and Statistics: labels and table columns stay on a 360 px screen, matches and their share in one
+  column, tags listed once, days and Talk types in words, plain words instead of "bucket" and "cohort", missing Chinese
+  texts added, no match rate on a Survey, file export at the end (stage1/100, stage3/00i).
 - 1.0.407, Talk editor: answers use the full width, plain words instead of "DAG" and "context ids", errors name the
   question as the screen does ("Question 1.2", not "q_5"); "Matches needed" is now also in Chinese.
 - Checked: tsc, eslint, 4,468 unit tests, the related browser tests of each step. Not run: test:all, phones.

@@ -119,10 +119,10 @@ describe('statistics dashboard characterization', () => {
     render(container);
 
     const bodyText = container.textContent?.replace(/\s+/g, ' ') || '';
-    expect(bodyText).toContain('My Talks answered 2');
-    expect(bodyText).toContain('Answers received 9');
-    expect(bodyText).toContain('Match rate 56%');
-    expect(bodyText).toContain('Talks I answered 4');
+    expect(bodyText).toMatch(/My Talks answered ?2/);
+    expect(bodyText).toMatch(/Answers received ?9/);
+    expect(bodyText).toMatch(/Matches ?5 · 56%/);
+    expect(bodyText).toMatch(/Talks I answered ?4/);
     expect(bodyText).toContain('Tennis <partner>');
     expect(bodyText).toContain('<b>Ann</b>');
     expect(bodyText).toContain('Hidden (fewer than 3)');
@@ -132,8 +132,13 @@ describe('statistics dashboard characterization', () => {
     expect(bodyText).toContain('day-2');
     expect(container.querySelector('script')).toBeNull();
     expect(container.querySelector('img')).toBeNull();
-    expect(container.querySelector('b:not(.stats-bar-row b)')).toBeNull();
+    expect(container.querySelector('td b')).toBeNull();
     expect(container.querySelectorAll('button')).toHaveLength(0);
+
+    // The type in words, not its internal name; each tag once, with its passes when it has any.
+    expect(container.querySelector('.talk-type-word.is-survey')?.textContent).toBe('Survey');
+    expect(bodyText.match(/largest/g)).toHaveLength(1);
+    expect(bodyText).toContain('♡ 2 · ✕ 1');
 
     const bars = container.querySelectorAll<HTMLElement>('.stats-bar-track i');
     expect(bars[0]?.style.width).toBe('25%');

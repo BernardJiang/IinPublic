@@ -4,6 +4,7 @@ import { injectIdbClear, gotoWebApp } from '../../helpers/clear-database';
 import { clearGunForStage1Spec } from '../../helpers/e2e-stage-pipeline';
 import { afterSync } from '../../helpers/timing';
 import { webBaseURL } from '../../helpers/ports';
+import { seedLocalTalkExchange } from '../../helpers/talk-demo-ui';
 
 const WIDTH = 360;
 
@@ -123,6 +124,31 @@ test.describe('Windows on a 360 px wide phone', () => {
     const box = (await tag.boundingBox())!;
     expect(box.x).toBeGreaterThan(list.x + 20);
     expect((await page.locator('#talks-list .talk-tag-out').evaluateAll((chips) => Math.max(...chips.map((chip) => chip.getBoundingClientRect().right))))).toBeCloseTo(flow.x + flow.width, 0);
+  });
+
+  test('Statistics and results: every figure is on the screen', async () => {
+    const talkId = 'stats-layout-talk-with-a-rather-long-title-that-has-to-be-cut';
+    for (const [index, outcome] of (['match', 'match', 'mismatch'] as const).entries()) {
+      await seedLocalTalkExchange(page, talkId, {
+        responderId: `Somebody with a long name ${index}`, outcome, talkType: 'flow', region: 'San Francisco Bay Area, California',
+        answers: [{ questionId: 'q1', answerId: 'a', answerText: 'Yes, that works for me' }, { questionId: 'q2', answerId: 'b', answerText: 'No' }],
+      });
+    }
+    // Cut off: a cell or label past the edge of its box, or the box past the edge of the screen.
+    const cutOff = (root: string) => page.locator(root).evaluate((body, width) => Array.from(body.querySelectorAll<HTMLElement>('td:not(:first-child), th:not(:first-child), .stats-card *, .stats-section, .stats-bar-row b, button, select'))
+      .filter((element) => element.getClientRects().length)
+      .filter((element) => {
+        const right = (element.closest('.stats-card, .stats-section') ?? body).getBoundingClientRect().right;
+        return element.getBoundingClientRect().right > Math.min(width, right) + 1 || element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0;
+      })
+      .map((element) => `${element.tagName} ${element.textContent?.trim()}`), WIDTH);
+    await page.locator('.nav-btn[data-view="talks"]').tap();
+    await page.evaluate(() => document.getElementById('talks-statistics-btn')!.click());
+    await expect(page.getByTestId('stats-talk-row')).toHaveCount(1);
+    expect(await cutOff('#statistics-content')).toEqual([]);
+    await page.getByTestId('stats-talk-row').tap();
+    await expect(page.locator('#survey-stats-body .survey-answer-bar').first()).toBeVisible();
+    expect(await cutOff('#survey-stats-body')).toEqual([]);
   });
 
   test('dark mode: the Filters button can be read', async () => {

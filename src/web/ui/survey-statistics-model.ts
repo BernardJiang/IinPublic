@@ -58,10 +58,15 @@ export function createSurveyQuestionLabel(
 }
 
 export function renderStatisticsMetricCard(label: string, value: string): string {
-  return `<div style="padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-subtle);">
-    <div style="font-size:0.78em;color:var(--text-tertiary);">${escapeHtml(label)}</div>
-    <div style="font-size:1.2em;font-weight:700;color:var(--text-primary);">${escapeHtml(value)}</div>
-  </div>`;
+  return `<div class="stats-card"><span>${escapeHtml(label)}</span><b>${escapeHtml(value)}</b></div>`;
+}
+
+/** A day of the statistics ("2026-12-23") in the reader's words ("Dec 23"); anything else as it is. */
+export function statisticsDayLabel(bucket: string, text: SurveyText): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(bucket)) return bucket;
+  const day = new Date(`${bucket}T00:00:00Z`);
+  const year = day.getUTCFullYear() === new Date().getUTCFullYear() ? {} : { year: 'numeric' as const };
+  return day.toLocaleDateString(text('statsDateLocale') === 'zh-CN' ? 'zh-CN' : 'en-US', { month: 'short', day: 'numeric', timeZone: 'UTC', ...year });
 }
 
 export function escapeSurveyCsvCell(value: string): string {
