@@ -18,8 +18,7 @@ import { promisify } from 'util';
 import { bootstrapNativeWindow } from './helpers/native-app';
 import {
   ANDROID_PACKAGE,
-  androidFocusedWindow,
-  closeAndroidUser,
+  closeAndroidUser, closeAndroidWindow,
   attachAndroidFailureDiagnostics,
   isAndroidDeviceReady,
   launchAndroidUserViaAdb,
@@ -39,11 +38,6 @@ function lanIp(): string {
     for (const a of addrs ?? []) if (a.family === 'IPv4' && !a.internal) return a.address;
   }
   throw new Error('Set NATIVE_APP_ANDROID_HOST');
-}
-
-async function sdk(serial: string): Promise<number> {
-  const { stdout } = await execFileAsync('adb', ['-s', serial, 'shell', 'getprop', 'ro.build.version.sdk'], { timeout: 5_000 });
-  return Number(String(stdout).trim());
 }
 
 /** The node process is still alive (its pid), whatever the Activity did. */
@@ -69,7 +63,6 @@ test.describe('Two real phones: the node keeps a match on my Talk with the app c
     test.setTimeout(900_000);
     const [serialA, serialB] = SERIALS;
     for (const serial of [serialA!, serialB!]) test.skip(!(await isAndroidDeviceReady(serial)), `${serial} unavailable`);
-    test.skip((await sdk(serialA!)) > 30, `${serialA}: BACK does not destroy the Activity after Android 11; name an older phone first`);
     await Promise.all([resetAndroidAppData(serialA!), resetAndroidAppData(serialB!)]);
     const hubGunUrl = `http://${lanIp()}:${HUB_GUN_PORT}/gun`;
     const setup = await Promise.allSettled(([['Alice', serialA!], ['Bob', serialB!]] as const).map(async ([name, serial]) => {
@@ -85,10 +78,7 @@ test.describe('Two real phones: the node keeps a match on my Talk with the app c
     let pidBefore = '';
     const { timings } = await unattendedMatchShareJourney(actors[0]!, actors[1]!, {
       close: async () => {
-        pidBefore = await appPid(serialA!);
-        await execFileAsync('adb', ['-s', serialA!, 'shell', 'input', 'keyevent', 'KEYCODE_BACK'], { timeout: 15_000 });
-        await expect.poll(async () => (await androidFocusedWindow(serialA!)).includes(ANDROID_PACKAGE), { timeout: 15_000, message: 'the app is still on screen' }).toBe(false);
-        expect(await appPid(serialA!), 'closing the app must leave its node running').toBe(pidBefore);
+        pidBefore = await closeAndroidWindow(serialA!);
       },
       reopen: async () => {
         expect(await appPid(serialA!), 'the node stopped while the app was closed').toBe(pidBefore);

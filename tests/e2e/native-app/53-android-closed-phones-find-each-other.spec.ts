@@ -18,7 +18,7 @@ import { promisify } from 'util';
 import { createSimpleFlowTalk } from '../helpers/broadcast-cancellation-helpers';
 import { bootstrapNativeWindow } from './helpers/native-app';
 import {
-  ANDROID_PACKAGE, androidFocusedWindow, attachAndroidFailureDiagnostics, closeAndroidUser, collectAndroidDiagnostics,
+  ANDROID_PACKAGE, androidFocusedWindow, attachAndroidFailureDiagnostics, closeAndroidUser, closeAndroidWindow, collectAndroidDiagnostics,
   isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, sleepAndroidScreen, type AndroidUser,
 } from './helpers/native-app-android';
 
@@ -37,13 +37,6 @@ function lanIp(): string {
 }
 const adb = async (serial: string, ...args: string[]): Promise<string> =>
   String((await execFileAsync('adb', ['-s', serial, ...args], { timeout: 20_000 })).stdout).trim();
-
-async function closeWindow(serial: string): Promise<void> {
-  const pid = await adb(serial, 'shell', 'pidof', ANDROID_PACKAGE);
-  await adb(serial, 'shell', 'input', 'keyevent', 'KEYCODE_BACK');
-  await expect.poll(async () => (await androidFocusedWindow(serial)).includes(ANDROID_PACKAGE), { timeout: 15_000, message: 'the app is still on screen' }).toBe(false);
-  expect(await adb(serial, 'shell', 'pidof', ANDROID_PACKAGE), 'the node must go on running').toBe(pid);
-}
 
 test.describe('Two real phones with closed windows', () => {
   test.skip(!RUN, 'Set E2E_REAL_ANDROID_JOURNEYS=1 to run the physical-device journeys.');
@@ -74,7 +67,6 @@ test.describe('Two real phones with closed windows', () => {
     const [alice, bob] = SERIALS as [string, string];
     for (const serial of [alice, bob]) {
       test.skip(!(await isAndroidDeviceReady(serial)), `${serial} unavailable`);
-      test.skip(Number(await adb(serial, 'shell', 'getprop', 'ro.build.version.sdk')) > 30, `${serial}: BACK does not destroy the Activity after Android 11`);
     }
     await Promise.all([alice, bob].map((serial) => resetAndroidAppData(serial)));
     const open = async (serial: string, name: string): Promise<AndroidUser> => {
@@ -97,12 +89,12 @@ test.describe('Two real phones with closed windows', () => {
     });
     await expect.poll(() => bobUser.window.evaluate(async () => (await (window as any).__iinpublicNearbyOffline?.getStatus?.()) ?? null),
       { timeout: 30_000, message: 'hiding must stop the search' }).toBeNull();
-    await closeWindow(bob);
+    await closeAndroidWindow(bob);
 
     const aliceUser = await open(alice, 'closed-alice');
     await createSimpleFlowTalk(aliceUser.window, `Closed ${Date.now()}`, 'Yes, count me in', 'Not this time', { isPublic: true, timeoutMs: 60_000, questionText: 'Kites at the pier on Sunday?' });
     await aliceUser.window.waitForTimeout(6_000); // the node has the window's last settings (pushed every 5 s)
-    await closeWindow(alice);
+    await closeAndroidWindow(alice);
 
     await Promise.all([alice, bob].map(doze));
 

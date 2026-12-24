@@ -17,8 +17,7 @@ import { promisify } from 'util';
 import { bootstrapNativeWindow } from './helpers/native-app';
 import {
   ANDROID_PACKAGE,
-  androidFocusedWindow,
-  closeAndroidUser,
+  closeAndroidUser, closeAndroidWindow,
   attachAndroidFailureDiagnostics,
   isAndroidDeviceReady,
   launchAndroidUserViaAdb,
@@ -38,11 +37,6 @@ function lanIp(): string {
     for (const a of addrs ?? []) if (a.family === 'IPv4' && !a.internal) return a.address;
   }
   throw new Error('Set NATIVE_APP_ANDROID_HOST');
-}
-
-async function sdk(serial: string): Promise<number> {
-  const { stdout } = await execFileAsync('adb', ['-s', serial, 'shell', 'getprop', 'ro.build.version.sdk'], { timeout: 5_000 });
-  return Number(String(stdout).trim());
 }
 
 async function appPid(serial: string): Promise<string> {
@@ -68,7 +62,6 @@ test.describe('Two real phones: an attachment stays available with the app close
     test.setTimeout(600_000);
     const [serialA, serialB] = SERIALS;
     for (const serial of [serialA!, serialB!]) test.skip(!(await isAndroidDeviceReady(serial)), `${serial} unavailable`);
-    test.skip((await sdk(serialA!)) > 30, `${serialA}: BACK does not destroy the Activity after Android 11; name an older phone first`);
     await Promise.all([resetAndroidAppData(serialA!), resetAndroidAppData(serialB!)]);
     const hubGunUrl = `http://${lanIp()}:${HUB_GUN_PORT}/gun`;
     const setup = await Promise.allSettled(([['Alice', serialA!], ['Bob', serialB!]] as const).map(async ([name, serial]) => {
@@ -84,10 +77,7 @@ test.describe('Two real phones: an attachment stays available with the app close
     const [alice, bob] = pages as [Page, Page];
     const attachment = await prepareUnattendedAttachment(alice, bob);
 
-    const pid = await appPid(serialA!);
-    await execFileAsync('adb', ['-s', serialA!, 'shell', 'input', 'keyevent', 'KEYCODE_BACK'], { timeout: 15_000 });
-    await expect.poll(async () => (await androidFocusedWindow(serialA!)).includes(ANDROID_PACKAGE), { timeout: 15_000, message: 'the app is still on screen' }).toBe(false);
-    expect(await appPid(serialA!), 'closing the app must leave its node running').toBe(pid);
+    const pid = await closeAndroidWindow(serialA!);
 
     const timings = await fetchUnattendedAttachment(bob, attachment);
     expect(await appPid(serialA!), 'Alice\'s node stopped while her app was closed').toBe(pid);

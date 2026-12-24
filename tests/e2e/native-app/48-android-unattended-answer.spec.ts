@@ -22,7 +22,7 @@ import { bootstrapNativeWindow } from './helpers/native-app';
 import {
   ANDROID_PACKAGE,
   androidFocusedWindow,
-  closeAndroidUser,
+  closeAndroidUser, closeAndroidWindow,
   attachAndroidFailureDiagnostics,
   isAndroidDeviceReady,
   launchAndroidUserViaAdb,
@@ -100,11 +100,6 @@ async function allowNotifications(serial: string, on: boolean): Promise<void> {
   }
 }
 
-async function sdk(serial: string): Promise<number> {
-  const { stdout } = await execFileAsync('adb', ['-s', serial, 'shell', 'getprop', 'ro.build.version.sdk'], { timeout: 5_000 });
-  return Number(String(stdout).trim());
-}
-
 /** The node process is still alive (its pid), whatever the Activity did. */
 async function appPid(serial: string): Promise<string> {
   const { stdout } = await execFileAsync('adb', ['-s', serial, 'shell', 'pidof', ANDROID_PACKAGE], { timeout: 5_000 }).catch(() => ({ stdout: '' }));
@@ -135,7 +130,6 @@ test.describe.serial('Two real phones: the node answers with the app closed', ()
 
   async function preparePair(): Promise<void> {
     for (const serial of [serialA!, serialB!]) test.skip(!(await isAndroidDeviceReady(serial)), `${serial} unavailable`);
-    test.skip((await sdk(serialA!)) > 30, `${serialA}: BACK does not destroy the Activity after Android 11; name an older phone first`);
     await Promise.all([resetAndroidAppData(serialA!), resetAndroidAppData(serialB!)]);
     const setup = await Promise.allSettled(([['Alice', serialA!], ['Bob', serialB!]] as const).map(async ([name, serial], index) => {
       const user = await launchAndroidUserViaAdb({ hubGunUrl: hubGunUrl(), deviceSerial: serial });
@@ -157,11 +151,8 @@ test.describe.serial('Two real phones: the node answers with the app closed', ()
   }
 
   async function closeActivity(): Promise<void> {
-    pidBefore = await appPid(serialA!);
-    expect(pidBefore).not.toBe('');
     closedAt = Date.now();
-    await execFileAsync('adb', ['-s', serialA!, 'shell', 'input', 'keyevent', 'KEYCODE_BACK'], { timeout: 15_000 });
-    await expect.poll(async () => (await androidFocusedWindow(serialA!)).includes(ANDROID_PACKAGE), { timeout: 15_000, message: 'the app is still on screen' }).toBe(false);
+    pidBefore = await closeAndroidWindow(serialA!);
     await expectClosedNode();
   }
 

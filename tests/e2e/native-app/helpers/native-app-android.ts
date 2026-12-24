@@ -652,6 +652,36 @@ export async function dismissAndroidCompatWarning(serial: string): Promise<boole
   return true;
 }
 
+/** The app's task in Android's recents list, if it has one. */
+async function androidTaskId(serial: string): Promise<string | undefined> {
+  const { stdout } = await execFileAsync('adb', ['-s', serial, 'shell', 'am', 'stack', 'list'], { timeout: 15_000 });
+  return new RegExp(`taskId=(\\d+): ${ANDROID_PACKAGE.replace(/\./g, '\\.')}/`).exec(stdout)?.[1];
+}
+
+/**
+ * Close the app's window as a person does; the node must go on in the same process, whose pid is
+ * returned. Up to Android 11 BACK destroys the Activity. Newer versions only move it to the back, so
+ * there it is swiped away from recents: `am stack remove` is the call the recents screen makes.
+ */
+export async function closeAndroidWindow(serial: string): Promise<string> {
+  const run = async (...args: string[]): Promise<string> =>
+    String((await execFileAsync('adb', ['-s', serial, 'shell', ...args], { timeout: 15_000 })).stdout).trim();
+  const pid = await run('pidof', ANDROID_PACKAGE);
+  expect(pid, `${serial}: the app is not running`).not.toBe('');
+  if (Number(await run('getprop', 'ro.build.version.sdk')) > 30) {
+    await run('input', 'keyevent', 'KEYCODE_HOME');
+    const task = await androidTaskId(serial);
+    expect(task, `${serial}: the app has no task to swipe away`).toBeTruthy();
+    await run('am', 'stack', 'remove', task!);
+    await expect.poll(() => androidTaskId(serial), { timeout: 15_000, message: `${serial}: the app is still in recents` }).toBeUndefined();
+  } else {
+    await run('input', 'keyevent', 'KEYCODE_BACK');
+  }
+  await expect.poll(async () => (await androidFocusedWindow(serial)).includes(ANDROID_PACKAGE), { timeout: 15_000, message: `${serial}: the app is still on screen` }).toBe(false);
+  expect(await run('pidof', ANDROID_PACKAGE), `${serial}: the node must go on running`).toBe(pid);
+  return pid;
+}
+
 /**
  * The focused window line (`mCurrentFocus=Window{… <package>/<activity>}`) of the display that has
  * one. Asks for the current displays (`dumpsys window displays`; Android 7 lists the focus under
