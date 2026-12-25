@@ -22,6 +22,12 @@ describe('showSyncProgressDialog', () => {
     document.body.innerHTML = '';
   });
 
+  it('names what it saves in the app\'s own words', () => {
+    void showSyncProgressDialog(baseDeps({ onSyncFirst: () => new Promise<void>(() => undefined) }));
+    expect([...document.querySelectorAll('.erase-sync-category > span:first-child')].map((word) => word.textContent))
+      .toEqual(['Profile', 'Contacts', 'Content Filters', 'My Answers', 'Talks', 'Messages']);
+  });
+
   it('enables Done when onSyncFirst resolves', async () => {
     let resolveSync!: () => void;
     const onSyncFirst = jest.fn(() => new Promise<void>((resolve) => { resolveSync = resolve; }));

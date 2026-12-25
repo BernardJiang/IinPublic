@@ -9,6 +9,7 @@
  */
 import { OtherDeviceTabOpen } from '../services/device-session-lock';
 import { HANDOFF_CATEGORIES, type HandoffCategory } from '../../shared/device-handoff';
+import { dataKindWord } from './data-kind-words';
 
 export interface EraseDeviceDeps {
   text: (key: string, fallback?: string) => string;
@@ -128,7 +129,7 @@ export function showSyncProgressDialog(deps: EraseDeviceDeps): Promise<void> {
         <div class="modal-header"><h3 class="modal-title">${deps.text('eraseSyncTitle', 'Saving to your device')}</h3></div>
         <div id="erase-sync-categories" style="display:flex;flex-direction:column;gap:6px;">
           ${HANDOFF_CATEGORIES.map(
-            (c) => `<div class="erase-sync-category" data-category="${c}" style="display:flex;justify-content:space-between;font-size:0.86em;"><span>${c}</span><span class="erase-sync-status" data-status="pending">…</span></div>`,
+            (c) => `<div class="erase-sync-category" data-category="${c}" style="display:flex;justify-content:space-between;font-size:0.86em;"><span>${dataKindWord(c, deps.text)}</span><span class="erase-sync-status" data-status="pending">…</span></div>`,
           ).join('')}
         </div>
         <div id="erase-sync-error" data-testid="erase-sync-error" role="alert" style="color:var(--danger);font-size:0.82em;min-height:1em;margin-top:8px;"></div>

@@ -48,6 +48,15 @@ describe('device sync conflict dialog', () => {
     expect(document.activeElement?.id).toBe('opener');
   });
 
+  it('names what changed in the app\'s words, without record ids or raw times', () => {
+    const filters = { ...conflict('talkFilters'), category: 'preferences' as const };
+    void showDeviceSyncConflictDialog({ conflicts: [filters, conflict('user-9f3'), conflict('user-b71')], text });
+    const overlay = document.getElementById('device-sync-conflict-overlay')!;
+    expect([...overlay.querySelectorAll('legend')].map((legend) => legend.textContent)).toEqual(['Content Filters', 'Contacts 1', 'Contacts 2']);
+    expect(overlay.textContent).not.toMatch(/talkFilters|user-9f3|preferences|T20:01|v2/);
+    expect(overlay.textContent).toContain('This device: ' + new Date('2026-08-22T20:01:00.000Z').toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' }));
+  });
+
   it('cancels with Escape and restores focus', async () => {
     const opener = document.getElementById('opener') as HTMLButtonElement;
     opener.focus();
