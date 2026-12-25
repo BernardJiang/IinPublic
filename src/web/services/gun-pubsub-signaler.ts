@@ -136,8 +136,8 @@ export async function handleSignalingFrame(
 /**
  * Gun pub/sub replacement for HTTP signaling polling.
  *
- * Writes each SDP/ICE frame as a one-field Gun NODE keyed by its nonce at
- * gun.get('p2p-signal').get(sharedKey).get(nonce), and the peer subscribes via `.map().on()`.
+ * Writes each SDP/ICE frame as a one-field Gun NODE at gun.get('p2p-signal').get(sharedKey).get(slot),
+ * and the peer subscribes via `.map().on()`.
  * Pure peer↔peer: frames travel over the open Gun connection with no HTTP signaling endpoint
  * and no server in the data path. `.map().on()` fires both for frames already present when the
  * subscription opens (so an offer written before the answerer subscribes is still delivered)
@@ -146,7 +146,11 @@ export async function handleSignalingFrame(
  * Frames MUST be stored as object nodes, not primitive JSON strings: Gun's `.map()` iterates
  * child *nodes*. The signed frame itself is JSON inside the node's single `frame` field. This
  * avoids expanding every SDP/ICE frame into ten Radix entries on low-memory embedded nodes.
- * Keying by the unique nonce means frames never overwrite each other; handleFrame dedups by nonce.
+ * A slot is the sender, their process and the frame's number within its connection attempt: frames of one attempt
+ * never overwrite each other, those of the next attempt replace them, and they are emptied once the
+ * link is up. Every subscription is sent all the channel holds. Under a key of their own (the nonce,
+ * to 2026-12-25) that was every frame of the last minutes: about 40 KB more with each attempt, and a
+ * phone on a weak signal soon could not connect again at all. handleFrame dedups by nonce.
  *
  * The Gun path is in-memory only on the server node (shouldSkipServerGunPersist
  * returns true for 'p2p-signal' paths), so frames never land on radata.
@@ -279,15 +283,22 @@ export function signalChannelHandlerCount(gun: any, sharedKey: string): number {
   return channelsByGun.get(gun)?.get(sharedKey)?.handlers.size ?? 0;
 }
 
+/** Tells this process's slots from those of the same person's other devices, or of an earlier start. */
+const SLOT_PROCESS = Math.random().toString(36).slice(2, 10);
+
 export class GunPubSubSignaler implements SignalingTransport {
   private sharedKey: string | null = null;
+  private attempt: string | undefined;
+  /** Frames posted for `attempt`, and the slots that hold one. */
+  private posted = 0;
+  private readonly filled = new Set<string>();
   private readonly keyReady: Promise<void>;
   // Frames older than SIGNALING_TTL_SECONDS fail verification, so a nonce is kept twice that long.
   private readonly nonces = new BoundedNonceCache(10_000, SIGNED_FRAME_NONCE_LIFETIME_MS);
 
   constructor(
     private readonly gun: any,
-    localPub: string,
+    private readonly localPub: string,
     otherPub: string,
     channelId = '',
   ) {
@@ -296,11 +307,8 @@ export class GunPubSubSignaler implements SignalingTransport {
     });
   }
 
-  async post(conversationId: string, body: PostSignalingBody): Promise<void> {
+  async post(conversationId: string, body: PostSignalingBody, attempt?: string): Promise<void> {
     await this.keyReady;
-    // Store each frame as a flat Gun node keyed by its unique nonce (mirrors the proven
-    // GunMessageStore record-per-id write), so frames never overwrite each other and the
-    // peer's `.map()` iterates them as child nodes.
     const record: SignalFrameRecord = {
       conversationId,
       kind: body.kind,
@@ -313,11 +321,21 @@ export class GunPubSubSignaler implements SignalingTransport {
       signature: body.signature,
       nonce: body.nonce,
     };
-    this.gun
-      .get('p2p-signal')
-      .get(this.sharedKey!)
-      .get(body.nonce)
-      .put({ frame: JSON.stringify(record) });
+    if (attempt !== undefined && attempt !== this.attempt) {
+      this.attempt = attempt;
+      this.posted = 0;
+    }
+    this.fill(`${this.localPub.slice(0, 8)}-${SLOT_PROCESS}-${attempt === undefined ? 'x' : this.posted++}`, JSON.stringify(record));
+  }
+
+  connected(): void {
+    for (const slot of [...this.filled]) this.fill(slot, '');
+  }
+
+  private fill(slot: string, frame: string): void {
+    this.gun.get('p2p-signal').get(this.sharedKey!).get(slot).put({ frame });
+    if (frame) this.filled.add(slot);
+    else this.filled.delete(slot);
   }
 
   startPolling(

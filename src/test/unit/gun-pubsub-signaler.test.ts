@@ -51,6 +51,10 @@ class FakeGunNode {
     }
   }
 
+  values(): unknown[] {
+    return [...this.children.values()].map((child) => child.value);
+  }
+
   once(cb: (value: unknown, key: string) => void): FakeGunNode {
     cb(this.value, this.keyInParent);
     return this;
@@ -176,6 +180,26 @@ describe('HttpRelaySignaler', () => {
       expect(received).toHaveBeenCalledTimes(1);
     } finally { fetch.mockRestore(); }
   });
+
+  // Each poll's answer held every frame of the last two minutes: on a weak signal more than the line
+  // carried, so a phone that had to connect a few times never did again (2026-12-25).
+  it('names the frames it took in the next poll, and none it could not use', async () => {
+    const [local, remote] = [await SEA.pair(), await SEA.pair()];
+    const payload = { type: 'offer', sdp: 'v=0' };
+    const good = { ...await buildSignedBody({ pair: remote, conversationId: 'conv1', recipientPub: local.pub, payload }), conversationId: 'conv1' };
+    const forged = { ...await buildSignedBody({ pair: remote, conversationId: 'conv1', recipientPub: local.pub, payload }), conversationId: 'conv1', signature: 'no' };
+    const asked: string[] = [];
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      asked.push(new URL(String(url)).searchParams.get('have') ?? '');
+      return { ok: true, json: async () => ({ frames: asked.length === 1 ? [good, forged] : [] }) } as Response;
+    });
+    try {
+      const stop = new HttpRelaySignaler('http://localhost', 5).startPolling('conv1', local.pub, jest.fn());
+      await waitUntil(() => asked.length > 1);
+      stop();
+      expect(asked.slice(0, 2)).toEqual(['', good.nonce.slice(-8)]);
+    } finally { fetch.mockRestore(); }
+  });
 });
 
 describe('signaling verification lifecycle', () => {
@@ -249,7 +273,7 @@ describe('GunPubSubSignaler', () => {
     } finally { verify.mockRestore(); }
   });
 
-  it('writes a compact one-field frame node keyed by nonce under p2p-signal/sharedKey', async () => {
+  it('writes a compact one-field frame node under p2p-signal/sharedKey', async () => {
     const gun = new FakeGunNode();
     const signaler = new GunPubSubSignaler(gun, 'localPub', 'otherPub');
     const sharedKey = await deriveSignalingSharedKey('localPub', 'otherPub');
@@ -267,7 +291,7 @@ describe('GunPubSubSignaler', () => {
     };
     await signaler.post('conv1', body);
 
-    const stored = gun.get('p2p-signal').get(sharedKey).get('nonce-123').value as Record<string, string>;
+    const [stored] = gun.get('p2p-signal').get(sharedKey).values() as Array<Record<string, string>>;
     expect(typeof stored).toBe('object');
     expect(Object.keys(stored)).toEqual(['frame']);
     expect(JSON.parse(stored.frame)).toMatchObject({
@@ -276,6 +300,35 @@ describe('GunPubSubSignaler', () => {
       senderPub: 'localPub',
       nonce: 'nonce-123',
     });
+  });
+
+  // Every subscription is sent all the channel holds: with a key of its own for each frame, the
+  // eighth attempt to connect cost 300 KB, and a phone on a weak signal never connected again (2026-12-25).
+  it('a new attempt replaces the frames of the one before, and none of its own or of the other side', async () => {
+    const gun = new FakeGunNode();
+    const [alice, bob] = [await SEA.pair(), await SEA.pair()];
+    const channel = gun.get('p2p-signal').get(await deriveSignalingSharedKey(alice.pub, bob.pub));
+    const [fromAlice, fromBob] = [new GunPubSubSignaler(gun, alice.pub, bob.pub), new GunPubSubSignaler(gun, bob.pub, alice.pub)];
+    const frame = (n: string): PostSignalingBody => ({
+      kind: 'ice-candidate', senderPeerId: 'peer', senderPub: 'pub', recipientPub: 'to', signalCiphertext: encodeSignalingPayload({ n }),
+      timestamp: new Date().toISOString(), payloadHash: 'hash', signature: 'sig', nonce: n,
+    });
+    const held = () => (channel.values() as Array<{ frame: string }>).map(({ frame: raw }) => (raw ? JSON.parse(raw).nonce : '')).sort();
+
+    for (const n of ['a1', 'a2', 'a3']) await fromAlice.post('c', frame(n), 'offer-1');
+    for (const n of ['b1', 'b2']) await fromBob.post('c', frame(n), 'offer-1');
+    expect(held()).toEqual(['a1', 'a2', 'a3', 'b1', 'b2']);
+
+    for (const n of ['a4', 'a5', 'a6']) await fromAlice.post('c', frame(n), 'offer-2');
+    expect(held()).toEqual(['a4', 'a5', 'a6', 'b1', 'b2']);
+
+    // A request for a new offer belongs to no attempt: it replaces none of its frames.
+    await fromAlice.post('c', frame('please'));
+    expect(held()).toEqual(['a4', 'a5', 'a6', 'b1', 'b2', 'please']);
+
+    // Once the link is up what was posted for it goes; the other side empties its own.
+    fromAlice.connected();
+    expect(held()).toEqual(['', '', '', '', 'b1', 'b2']);
   });
 
   it('delivers a valid signed frame from the peer to onEnvelope', async () => {

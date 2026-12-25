@@ -119,6 +119,8 @@ function positiveIntegerEnv(key: string, fallback: number): number {
 }
 
 export const SIGNALING_TTL_SECONDS = 120;
+/** How a signaling frame is named in a poll (`have`): the random end of its nonce. */
+export const signalingFrameTag = (nonce: string): string => nonce.slice(-8);
 export const DISCOVERY_TTL_SECONDS = 60;
 export const NEIGHBOR_CACHE_TTL_SECONDS = 7 * 24 * 60 * 60;
 export const PRESENCE_TTL_SECONDS = positiveIntegerEnv('IINPUBLIC_PRESENCE_TTL_SECONDS', 45);

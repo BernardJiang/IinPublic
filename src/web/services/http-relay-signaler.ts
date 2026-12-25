@@ -1,4 +1,4 @@
-import type { P2PSignalingEnvelope } from '../../shared/p2p-runtime';
+import { SIGNALING_TTL_SECONDS, signalingFrameTag, type P2PSignalingEnvelope } from '../../shared/p2p-runtime';
 import { BoundedNonceCache, SIGNED_FRAME_NONCE_LIFETIME_MS } from '../../shared/p2p-abuse-defense';
 import type { PostSignalingBody, SignalingTransport } from './signaling-transport';
 import { handleSignalingFrame } from './gun-pubsub-signaler';
@@ -7,6 +7,8 @@ import { fetchWithTimeout } from './fetch-with-timeout';
 
 /** A hung poll used to stop polling for good (the next one is scheduled after it returns). */
 const boundedFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => fetchWithTimeout(input, init, 10_000);
+/** Frames one poll names at most (9 characters each). */
+const SIGNALING_HAVE_MAX = 64;
 type SignalingRelayResponse = {
   conversationId: string;
   frames?: unknown[];
@@ -14,6 +16,12 @@ type SignalingRelayResponse = {
 
 export class HttpRelaySignaler implements SignalingTransport {
   private readonly nonces = new BoundedNonceCache(10_000, SIGNED_FRAME_NONCE_LIFETIME_MS);
+  /**
+   * Frames taken, and when: each poll names them and is not sent them again. Every answer used to hold
+   * all frames of the last two minutes, 1–3 KB each, every 0.6 s: after five attempts to connect that
+   * was more than a weak signal carries, and nothing else got through (2026-12-25).
+   */
+  private readonly taken = new Map<string, number>();
 
   constructor(
     private readonly apiBase: string,
@@ -53,6 +61,9 @@ export class HttpRelaySignaler implements SignalingTransport {
       if (stopped) return;
       try {
         const params = new URLSearchParams({ recipientPub: localPub });
+        // The server forgets a frame after its lifetime, and so does this list.
+        for (const [tag, at] of this.taken) if (Date.now() - at > 2 * SIGNALING_TTL_SECONDS * 1000) this.taken.delete(tag);
+        if (this.taken.size) params.set('have', [...this.taken.keys()].slice(-SIGNALING_HAVE_MAX).join('.'));
         const response = await boundedFetch(
           `${this.apiBase}/api/p2p/signaling-relay/${encodeURIComponent(conversationId)}?${params.toString()}`,
           { cache: 'no-store' },
@@ -63,6 +74,8 @@ export class HttpRelaySignaler implements SignalingTransport {
           for (const frame of body.frames ?? []) {
             if (stopped) break;
             await handleSignalingFrame(frame, localPub, this.nonces, onEnvelope, () => !stopped);
+            const { senderPeerId, nonce } = (frame ?? {}) as { senderPeerId?: unknown; nonce?: unknown };
+            if (typeof nonce === 'string' && this.nonces.has(`${String(senderPeerId)}:${nonce}`)) this.taken.set(signalingFrameTag(nonce), Date.now());
           }
         }
       } catch {

@@ -995,7 +995,7 @@ export class P2PConversationSession {
     const changed = this._state !== state;
     this._state = state;
     if (state === 'failed') this.lastFailedAt = Date.now();
-    else if (state === 'connected') { if (changed) this.connectedSince = Date.now(); this.lastFailedAt = null; this.attemptFromStandby = false; this.standbyFailures = 0; this.standbyQuietUntil = 0; }
+    else if (state === 'connected') { if (changed) { this.connectedSince = Date.now(); this.signaling.connected?.(); } this.lastFailedAt = null; this.attemptFromStandby = false; this.standbyFailures = 0; this.standbyQuietUntil = 0; }
     if (state === 'failed' && this.config.standbyAfterFailure) queueMicrotask(() => this.enterStandby());
     if (!changed) return;
     // What the lost link had taken is not coming back over it: its senders use the mailbox now.
@@ -1061,6 +1061,8 @@ export class P2PConversationSession {
   private async postSignal(kind: PostSignalingBody['kind'], payload: SignalPayload): Promise<void> {
     this.attemptIce.sent[kind] = (this.attemptIce.sent[kind] ?? 0) + 1;
     if (!this.config.localPair) throw new Error('P2P signaling requires a SEA signing pair');
+    // A request for a new offer belongs to no attempt yet.
+    const attempt = kind === 'connection-state' ? undefined : this.currentOfferId ?? undefined;
     const signalCiphertext = encodeSignalingPayload(payload);
     const proof = await createSignedP2PEnvelopeProof({
       pair: this.config.localPair,
@@ -1072,6 +1074,8 @@ export class P2PConversationSession {
         signalCiphertext,
       }),
     });
+    // Signing takes a moment: a frame of an attempt that is over must not replace the next one's.
+    if (attempt !== undefined && attempt !== this.currentOfferId) return;
     const body: PostSignalingBody = {
       kind,
       senderPeerId: proof.peerId,
@@ -1083,7 +1087,7 @@ export class P2PConversationSession {
       signature: proof.signature,
       nonce: proof.nonce,
     };
-    await this.signaling.post(this.config.conversationId, body);
+    await this.signaling.post(this.config.conversationId, body, attempt);
   }
 
   ensureConnected(timeoutMs = P2P_WEBRTC_CONNECT_TIMEOUT_MS, options: { requestOffer?: boolean } = {}): Promise<void> {

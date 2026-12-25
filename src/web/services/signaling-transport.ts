@@ -18,7 +18,10 @@ export type PostSignalingBody = {
  * the WebRTC session independent from the underlying signaling bus.
  */
 export interface SignalingTransport {
-  post(conversationId: string, body: PostSignalingBody): Promise<void>;
+  /** `attempt` names the connection attempt (its offer) the frame belongs to. */
+  post(conversationId: string, body: PostSignalingBody, attempt?: string): Promise<void>;
+  /** The link is up: what this side posted for it is of no more use. */
+  connected?(): void;
   startPolling(
     conversationId: string,
     localPub: string,
@@ -34,9 +37,13 @@ export class CompositeSignalingTransport implements SignalingTransport {
     this.transports = transports;
   }
 
-  async post(conversationId: string, body: PostSignalingBody): Promise<void> {
+  connected(): void {
+    for (const transport of this.transports) transport.connected?.();
+  }
+
+  async post(conversationId: string, body: PostSignalingBody, attempt?: string): Promise<void> {
     const results = await Promise.allSettled(
-      this.transports.map((transport) => transport.post(conversationId, body)),
+      this.transports.map((transport) => transport.post(conversationId, body, attempt)),
     );
     if (results.some((result) => result.status === 'fulfilled')) return;
     const first = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');

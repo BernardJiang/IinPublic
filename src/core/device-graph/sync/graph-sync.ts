@@ -1095,7 +1095,7 @@ export function createGraphSync(options: {
       for (const { h } of ask) link.wanted.set(h, now());
       // Short requests, each a whole one: the first answers come while the next ones are still going out.
       const held = partsHeld(link);
-const perFrame = Math.max(1, Math.min(WANT_PER_FRAME, Math.floor((link.frameMax - 200 - JSON.stringify(held).length) / (JSON.stringify(ask[0]).length + 8))));
+      const perFrame = Math.max(1, Math.min(WANT_PER_FRAME, Math.floor((link.frameMax - 200 - JSON.stringify(held).length) / (JSON.stringify(ask[0]).length + 8))));
       for (let at = 0; at < ask.length; at += perFrame) sendFrame(peerUserId, link, { t: 'want', w: ask.slice(at, at + perFrame), ...held });
     }
     // How far I applied is saved once the entries applied are in storage (`durable`), never before,

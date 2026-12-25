@@ -302,19 +302,20 @@ describe('system routes', () => {
       ...(await signedProofFields(pair, p2pSignalingSigningPayload(body), 'nonce_signal_1')),
     });
     expect(posted.status).toBe(200);
-    expect(posted.body.frame).toEqual(
-      expect.objectContaining({
-        conversationId: 'conv_signal',
-        kind: 'offer',
-        senderPub: pair.pub,
-        recipientPub: 'pub_b',
-      }),
-    );
 
-    const listed = await request(app).get('/api/p2p/signaling-relay/conv_signal?recipientPub=pub_b');
-    expect(listed.status).toBe(200);
-    expect(listed.body.frames).toHaveLength(1);
-    expect(listed.body.frames[0]).toEqual(expect.objectContaining({ nonce: 'nonce_signal_1' }));
+    const list = async (query = '') => (await request(app).get(`/api/p2p/signaling-relay/conv_signal?recipientPub=pub_b${query}`)).body.frames;
+    const listed = await list();
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toEqual(expect.objectContaining({ conversationId: 'conv_signal', kind: 'offer', senderPub: pair.pub, recipientPub: 'pub_b', nonce: 'nonce_signal_1' }));
+
+    // A poll names the frames it has (the end of their nonces) and is not sent them again.
+    const second = await request(app).post('/api/p2p/signaling-relay/conv_signal').send({
+      ...body,
+      ...(await signedProofFields(pair, p2pSignalingSigningPayload(body), 'nonce_signal_2')),
+    });
+    expect(second.status).toBe(200);
+    expect((await list('&have=signal_1')).map((frame: { nonce: string }) => frame.nonce)).toEqual(['nonce_signal_2']);
+    expect(await list('&have=signal_1.signal_2')).toEqual([]);
   });
 
   it('stores encrypted short-lived conversation relay envelopes for two peers', async () => {

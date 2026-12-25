@@ -28,6 +28,7 @@ import {
   upsertP2PNeighbor,
   resolveP2PRuntimeFlags,
   SIGNALING_TTL_SECONDS,
+  signalingFrameTag,
   scanRelayStorageForSeaLeaks,
   SEA_IDENTITY_POLICY,
   STAR_GUN_PATH_CLASSIFICATIONS,
@@ -1032,18 +1033,22 @@ export function registerSystemRoutes(
     pruneSignalingRelay();
     const conversationId = String(req.params.conversationId || '');
     const recipientPub = String(req.query.recipientPub || '');
+    // What the asker has already is not sent again.
+    const have = String(req.query.have || '');
+    const known = new Set(have.split('.').filter(Boolean));
     let frames = (signalingByConversation.get(conversationId) || []).filter(
-      (frame) => !recipientPub || frame.recipientPub === recipientPub,
+      (frame) => (!recipientPub || frame.recipientPub === recipientPub) && !known.has(signalingFrameTag(frame.nonce)),
     );
     if (hubRelayClient) {
       try {
         const remoteFrames = await hubRelayClient.listSignalingFrames(
           conversationId,
           recipientPub || undefined,
+          have || undefined,
         );
         const byNonce = new Map<string, SignalingRelayFrame>();
         for (const frame of [...frames, ...remoteFrames]) {
-          if (!frame.nonce) continue;
+          if (!frame.nonce || known.has(signalingFrameTag(frame.nonce))) continue;
           byNonce.set(frame.nonce, frame);
         }
         frames = Array.from(byNonce.values());
@@ -1112,7 +1117,7 @@ export function registerSystemRoutes(
       if (hubRelayClient) {
         await hubRelayClient.postSignalingFrame(conversationId, frame).catch(() => undefined);
       }
-      res.json({ stored: true, frame });
+      res.json({ stored: true });
     } catch (error) {
       res.status(400).json({ error: (error as Error).message });
     }

@@ -62,7 +62,8 @@ export interface EmbeddedHubRelayClientLike {
   ): Promise<void>;
   touchMember(chatroomId: string, userId: string, options?: TouchMemberOptions): Promise<void>;
   removeMember(chatroomId: string, userId: string): Promise<void>;
-  listSignalingFrames(conversationId: string, recipientPub?: string): Promise<SignalingRelayFrame[]>;
+  /** `have`: the frames the asker has already (`signalingFrameTag`), joined by dots. */
+  listSignalingFrames(conversationId: string, recipientPub?: string, have?: string): Promise<SignalingRelayFrame[]>;
   postSignalingFrame(conversationId: string, frame: SignalingRelayFrame): Promise<void>;
   getPublicUser(userId: string): Promise<Partial<User> | null>;
   upsertPublicUser(user: Partial<User> & { id: string }): Promise<void>;
@@ -282,9 +283,11 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
   async listSignalingFrames(
     conversationId: string,
     recipientPub?: string,
+    have?: string,
   ): Promise<SignalingRelayFrame[]> {
     const params = new URLSearchParams();
     if (recipientPub) params.set('recipientPub', recipientPub);
+    if (have) params.set('have', have);
     const suffix = params.toString() ? `?${params.toString()}` : '';
     const response = await this.request(
       `/api/p2p/signaling-relay/${encodeURIComponent(conversationId)}${suffix}`,
