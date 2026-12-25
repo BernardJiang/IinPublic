@@ -75,4 +75,17 @@ describe('map Talk connections', () => {
     expect(host.querySelector<HTMLElement>('[data-testid="map-connection-panel"]')!.hidden).toBe(false);
     expect(host.querySelector('[data-testid="map-connection-panel"]')!.textContent).toContain('3 Talks');
   });
+
+  it('reports when its panel opens and closes, so the legend can give way', () => {
+    const host = document.getElementById('map')!;
+    const panel = jest.fn();
+    const overlay = new MapTalkConnections(host, panel);
+    overlay.sync([link()], text, jest.fn());
+    expect(panel).not.toHaveBeenCalled();
+    overlay.select('eve');
+    overlay.sync([link()], text, jest.fn());
+    expect(panel.mock.calls).toEqual([[true]]);
+    overlay.sync([], text, jest.fn());
+    expect(panel.mock.calls).toEqual([[true], [false]]);
+  });
 });

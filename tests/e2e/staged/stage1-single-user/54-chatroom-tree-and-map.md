@@ -20,7 +20,8 @@ One location-enabled user verifies that:
    connection opens only that person's exchanged Talks. Back returns to the same map position.
 8. At a phone viewport, actual touch taps expose Open Me, Relationship, explicit Travel here,
    and Open Talks actions. The Talks chip can be removed; people with no exchanges have an
-   explicit empty view. No physical phone is required.
+   explicit empty view. The panel of a connection covers the legend and the map credits, not the
+   other way round. No physical phone is required.
 9. List view puts self first, retains peer order, and places custom Places/sorting last. At 390px,
    real broadcast handlers show blue downward and purple upward effects along avatars, without
    targeting Places; refreshes preserve event identity and effects expire. Self opens Me and Back

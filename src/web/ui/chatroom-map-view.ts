@@ -13,6 +13,7 @@ import {
   type ChatroomMapLocation,
 } from '../../shared/chatroom-map-locations';
 import { MapBroadcastEffects, type MapBroadcastEvent, type MapEffectAnchors } from './map-broadcast-effects';
+import { clearSelection, markLinePanel, showSelection } from './map-card-room';
 import { MapTalkConnections, type MapTalkConnection } from './map-talk-connections';
 import { layoutMapUsers, selfMapPosition, type UserDotGroup } from './map-user-layout';
 import { memberCardElement, type RoomMemberCardSource } from './map-member-card';
@@ -235,11 +236,6 @@ function zoomForRoom(room: FlatChatroomNode | undefined): number {
   return [2, 2.5, 4, 6, 9][Math.min(room.level, 4)] || 9;
 }
 
-function clearSelection(state: MapState): void {
-  state.selectionMarker?.remove();
-  state.selectionMarker = undefined;
-}
-
 function handleMapTap(maplibre: MapLibre, state: MapState, latitude: number, longitude: number): void {
   clearSelection(state);
   state.talkConnections?.select();
@@ -259,9 +255,9 @@ function showRoomMemberCard(maplibre: MapLibre, state: MapState, group: UserDotG
     ...(group.kind === 'other' && state.options.selectNearbyPoint
       ? { travel: () => handleMapTap(maplibre, state, group.latitude, group.longitude) } : {}),
   });
-  state.selectionMarker = new maplibre.Marker({ element: card, anchor: 'bottom', offset: [0, -14] })
+  showSelection(state, new maplibre.Marker({ element: card, anchor: 'bottom', offset: [0, -14] })
     .setLngLat([group.displayPoint?.longitude ?? group.longitude, group.displayPoint?.latitude ?? group.latitude])
-    .addTo(state.map);
+    .addTo(state.map));
 }
 
 function showSelfCard(maplibre: MapLibre, state: MapState, group: UserDotGroup): void {
@@ -283,8 +279,8 @@ function showSelfCard(maplibre: MapLibre, state: MapState, group: UserDotGroup):
   card.addEventListener('dblclick', (event) => { event.preventDefault(); event.stopPropagation(); });
   card.appendChild(open);
   const point = group.displayPoint ?? group;
-  state.selectionMarker = new maplibre.Marker({ element: card, anchor: 'bottom', offset: [0, -20] })
-    .setLngLat([point.longitude, point.latitude]).addTo(state.map);
+  showSelection(state, new maplibre.Marker({ element: card, anchor: 'bottom', offset: [0, -20] })
+    .setLngLat([point.longitude, point.latitude]).addTo(state.map));
 }
 
 /** Preview a map point as a flat Nearby destination; no internal tile or room id is exposed. */
@@ -312,9 +308,9 @@ function selectNearbyPoint(
   });
   card.addEventListener('click', (event) => event.stopPropagation());
   card.append(name, enter);
-  state.selectionMarker = new maplibre.Marker({ element: card, anchor: 'bottom' })
+  showSelection(state, new maplibre.Marker({ element: card, anchor: 'bottom' })
     .setLngLat([location.longitude, location.latitude])
-    .addTo(state.map);
+    .addTo(state.map));
 }
 
 function tooltipElement(options: ChatroomMapOptions, room: ChatroomMapRoom): HTMLElement {
@@ -739,7 +735,7 @@ function createMap(maplibre: MapLibre, options: ChatroomMapOptions): MapState {
   });
   map.once('load', () => {
     state.loaded = true;
-    state.talkConnections = new MapTalkConnections(map.getCanvasContainer());
+    state.talkConnections = new MapTalkConnections(map.getCanvasContainer(), (open) => markLinePanel(options.container, open));
     map.on('render', () => syncTalkConnections(state));
     state.broadcastEffects = new MapBroadcastEffects(options.container, () => mapEffectAnchors(state), () => state.options.userDots?.broadcastText, map.getCanvasContainer());
     map.on('remove', () => { state.broadcastEffects?.destroy(); state.talkConnections?.destroy(); });

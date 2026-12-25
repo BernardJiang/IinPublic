@@ -364,8 +364,18 @@ test.describe('Nearby and Places list/map views', () => {
     await expect(page!.locator('#talks-focus-chip')).toContainText('With map-stra');
     await expect(page!.locator('#talks-list')).toContainText('No exchanged Talks with this person');
     await page!.locator('#graph-back-btn').click();
+    const legend = map.locator('.chatroom-map-user-legend');
+    await expect(legend).toBeVisible();
     await line.tap();
-    await page!.locator('[data-testid="map-connection-open"]').tap();
+    // The panel has the bottom of the map to itself: neither the legend nor the credits lie over it.
+    await expect(legend).toBeHidden();
+    const openTalks = page!.locator('[data-testid="map-connection-open"]');
+    expect(await openTalks.locator('xpath=..').evaluate((panel) => {
+      const box = panel.getBoundingClientRect();
+      return [0.05, 0.5, 0.95].flatMap((x) => [0.1, 0.5, 0.9].map((y) => [x, y] as const))
+        .every(([x, y]) => panel.contains(document.elementFromPoint(box.left + box.width * x, box.top + box.height * y)));
+    })).toBe(true);
+    await openTalks.tap();
     await expect(page!.locator('#talks-focus-chip')).toBeVisible();
     await page!.locator('#talks-focus-chip .focus-chip-clear').click();
     await expect(page!.locator('#talks-focus-chip')).toBeHidden();

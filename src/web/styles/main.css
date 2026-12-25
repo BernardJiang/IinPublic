@@ -1349,7 +1349,9 @@ body.keyboard-open .bottom-nav { display: none; }
   pointer-events: none;
 }
 
-.chatroom-map-user-legend[hidden] {
+.chatroom-map-user-legend[hidden],
+.map-card-open > .chatroom-map-user-legend,
+.map-line-open > .chatroom-map-user-legend {
   display: none;
 }
 

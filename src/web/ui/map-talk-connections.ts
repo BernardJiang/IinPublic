@@ -24,7 +24,7 @@ export class MapTalkConnections {
   private openTalks?: (peerId: string, name: string) => void;
   private obstacles: readonly MapEffectPoint[] = [];
 
-  constructor(host: HTMLElement) {
+  constructor(host: HTMLElement, private readonly onPanel?: (open: boolean) => void) {
     this.root.className = 'chatroom-map-connections';
     this.root.dataset.testid = 'map-talk-connections';
     this.svg.classList.add('chatroom-map-connection-lines');
@@ -113,9 +113,15 @@ export class MapTalkConnections {
   clear(): void {
     this.links.clear(); this.selected = undefined;
     for (const row of this.rows.values()) { row.line.remove(); row.hit.remove(); row.label.remove(); }
-    this.rows.clear(); this.panel.hidden = true;
+    this.rows.clear(); this.showPanel(false);
   }
   destroy(): void { this.clear(); this.root.remove(); }
+
+  private showPanel(open: boolean): void {
+    if (this.panel.hidden === !open) return;
+    this.panel.hidden = !open;
+    this.onPanel?.(open);
+  }
 
   private activate(): void {
     const link = this.links.get(this.selected ?? '');
@@ -149,7 +155,7 @@ export class MapTalkConnections {
       row.hit.setAttribute('aria-pressed', String(selected));
     }
     const link = this.links.get(this.selected ?? '');
-    this.panel.hidden = !link;
+    this.showPanel(!!link);
     if (link && this.text) {
       this.title.textContent = `${this.text.with(link.name)} · ${this.text.count(link.count)}`;
       this.open.textContent = this.text.open;
