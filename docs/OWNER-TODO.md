@@ -22,7 +22,7 @@ records; never share private keys, passwords or passphrases in chat.
 
 ### Now, by priority (updated 2026-12-23)
 
-1.0.395 is live on iinpublic.com and in Google's review for Play Production (sent 2026-12-23); Play still serves 1.0.388 until it is approved. See the [current status](TODO.md#current-status-2026-12-23).
+1.0.395 is live on iinpublic.com and in Google's review for Play Production (sent 2026-12-23); Play still serves 1.0.388 until it is approved. See the [current status](TODO.md#current-status-2026-12-25).
 
 - [ ] **Watch Google's review of 1.0.395.** It publishes by itself once approved. Versions before 1.0.386
   cannot verify TechSupport until they update. Keep the vault passphrase separate from the vault backup.

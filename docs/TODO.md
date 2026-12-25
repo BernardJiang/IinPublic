@@ -1,6 +1,6 @@
 # IinPublic TODO
 
-Last reviewed 2026-12-24. All open work, in five categories:
+Last reviewed 2026-12-25. All open work, in five categories:
 
 1. [Bug fixes on existing features](#1-bug-fixes-on-existing-features)
 2. [Test coverage and speed](#2-test-coverage-and-speed)
@@ -14,15 +14,15 @@ do in [OWNER-TODO.md](OWNER-TODO.md), and requirements in
 [the specification](specs/iinpublic-technical-specifications.md). The website and Android come first;
 deferred items wait until the owner promotes them. Inside a category the most important item is first.
 
-## Current status (2026-12-24)
+## Current status (2026-12-25)
 
 | Where | Status |
 |---|---|
 | Google Play, Production | 1.0.388 live since 2026-12-22 in 12 countries; **1.0.395 sent for review 2026-12-23** (full rollout). Managed publishing is off, so it goes live once approved |
 | Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
-| iinpublic.com and the five phones | **1.0.395 since 2026-12-23** (tag `v1.0.395`), with our own-key Android file in the downloads folder |
-| Development (`dev.claude`, not pushed) | 1.0.446: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424), a faster first Talk on mobile data, links kept through a room change, messages right after a network change. The P30 and PH-1 have this debug build, the other three 1.0.440 |
+| iinpublic.com | **1.0.395 since 2026-12-23** (tag `v1.0.395`), with our own-key Android file in the downloads folder |
+| Development (`dev.claude`, not pushed) | 1.0.453: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424), a faster first Talk on mobile data, links kept through a room change, messages right after a network change, Talks over a line that keeps breaking, 1,300 Talks received faster, a chat connected again about 1 s after a break. The P30, PH-1, C10 and M10 have the debug build 1.0.451, the Honor FRD 1.0.440 |
 | Release gate for 1.0.440 | Passed 2026-12-24 with zero failures: `test:all` 16.3 min, the five-phone sweep 34m51s and the mixed browsers ([record](completed.md#release-gate-1-0-440)). A change to the app needs a new run before a release |
 | Release gate for 1.0.395 | `test:all` 17m48s and the five-phone sweep (65 of 65), zero failures; [idle night](completed.md#idle-night-2026-12-23) clean |
 
@@ -145,6 +145,9 @@ All deferred by the owner. The hardware and access they need are in the
 [owner list](OWNER-TODO.md#access-hardware-and-external-review--deferred).
 
 - [ ] **PLAT-1 — iPhone app (OPEN-21).** Build an iOS shell with automated tests. It is the first step for the other iPhone items.
+  Deferred again by the owner 2026-12-25. When it starts: the website in the simulator's Safari, then the shell in the simulator
+  (its Node runtime is missing here, and it has no location permission text). Buy an iPhone (12 or newer, for Wi-Fi Aware) only once
+  the shell exchanges a Talk there.
 - [ ] **PLAT-2 — iPhone key storage (OPEN-26).** The Keychain code passes its checks on a Mac; run it inside the iOS shell. Windows and
   Linux need a reviewed key store. An external review follows.
 - [ ] **PLAT-3 — iPhone ↔ Android without internet (OPEN-22).** Test Apple Wi-Fi Aware on real phones.
