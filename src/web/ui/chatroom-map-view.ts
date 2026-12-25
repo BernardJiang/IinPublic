@@ -295,7 +295,7 @@ function selectNearbyPoint(
   card.dataset.testid = 'map-nearby-point-card';
   card.setAttribute('data-testid', 'map-nearby-point-card');
   const name = document.createElement('strong');
-  name.textContent = state.options.nearbyPointTitle ?? 'Nearby around this point';
+  name.textContent = state.options.nearbyPointTitle ?? 'Nearby here';
   const enter = document.createElement('button');
   enter.type = 'button';
   enter.className = 'chatroom-map-tile-enter';

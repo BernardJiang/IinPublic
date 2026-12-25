@@ -1600,7 +1600,7 @@ discovery** rather than Nearby when that distinction is available from verified 
 
 Map view shows only the user's blurred encounter-area shading and public Place pins/population
 bubbles. It never plots member coordinates. Tapping a Place opens that Place. Tapping empty map
-space opens a **Nearby around this point** preview; joining changes the encounter location and marks
+space opens a **Nearby here** preview; joining changes the encounter location and marks
 the user as a traveler. **Return Home** recomputes the current blurred home area. Internal partition
 boundaries may affect the shaded group footprint, but no partition node is rendered as a pin or
 navigable room. Global, TechSupport, country/state layers, raw coordinate IDs, and room hierarchy

@@ -56,7 +56,7 @@ const CATALOG = {
     chatroomContactsDescription: 'Stranger discovery is off',
     chatroomPlaceDescriptionFallback: 'A public Place anyone can join',
     chatroomCapacitySummary: '{count} people · up to {capacity}',
-    chatroomNearbyPointTitle: 'Nearby around this point',
+    chatroomNearbyPointTitle: 'Nearby here',
     chatroomNearbyPointAction: 'Join as traveler',
     quietEnded: 'Quiet ended: you are shown at your normal area again.',
     quietHidden: 'Quiet: you are hidden from Nearby and the map. Contacts still reach you.',
