@@ -6,14 +6,16 @@
  * node heap 59 → 73 MB in 8.3 h with nothing else growing (OPEN-125, 2026-12-12).
  *
  * Events and gps sidecars are written once and kept on disk (Radisk); trim.ts removes old days.
+ * So are a Talk's structure and its texts, named by their content: with 500 received Talks they and
+ * the events were half of the 7,100 records in a phone node's memory (BUG-3, 2026-12-25).
  * This sweep forgets a record from Gun's memory once nothing has written it for `COLD_AFTER_MS`
  * and nobody listens on its chain. A later read goes to disk, as for any record not yet loaded.
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-/** Write-once device-graph records: an event and the exact-location sidecar of one. */
-export const COLD_RECORD_PREFIXES = ['local/ev/', 'local/gps/'] as const;
+/** Write-once device-graph records: an event, the exact-location sidecar of one, a Talk's structure, a question's and an answer's text. */
+export const COLD_RECORD_PREFIXES = ['local/ev/', 'local/gps/', 'local/rev/', 'local/q/', 'local/a/'] as const;
 export const COLD_AFTER_MS = 10 * 60_000;
 const SWEEP_EVERY_MS = 60_000;
 
