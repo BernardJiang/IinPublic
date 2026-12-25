@@ -159,6 +159,9 @@ internal class MailboxWatcher(
                 .setContentText(if (id == MATCH_NOTIF_ID) null else text.take(200))
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentIntent(open)
+                // A group of its own: Android puts ungrouped notifications of one app together (from
+                // two on), and a tap on that group just starts the app, without the match.
+                .setGroup("iinpublic_alert_$id")
                 .setAutoCancel(true)
                 // Many matches in a row: the first makes a sound, the rest only raise the number shown.
                 .setOnlyAlertOnce(id == MATCH_NOTIF_ID)

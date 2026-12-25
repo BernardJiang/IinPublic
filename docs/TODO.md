@@ -22,7 +22,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 | Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
 | iinpublic.com and the five phones | **1.0.395 since 2026-12-23** (tag `v1.0.395`), with our own-key Android file in the downloads folder |
-| Development (`dev.claude`, not pushed) | 1.0.436: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424), a faster first Talk on mobile data. The five phones have a debug build; the full release gate has not passed on it yet (TEST-1) |
+| Development (`dev.claude`, not pushed) | 1.0.437: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424), a faster first Talk on mobile data. The five phones have a debug build; the full release gate has not passed on it yet (TEST-1) |
 | Release gate for 1.0.395 | `test:all` 17m48s and the five-phone sweep (65 of 65), zero failures; [idle night](completed.md#idle-night-2026-12-23) clean |
 
 ## 1. Bug fixes on existing features
@@ -32,6 +32,8 @@ deferred items wait until the owner promotes them. Inside a category the most im
 - [ ] **BUG-1 — Android background service (D10).** Search, Talks, answers, files, DMs and alerts work with the
   window closed ([evidence](TODO-HISTORY.md#active-maintenance-queue--website-and-android-first)). Left:
   - [ ] A signed release build, and hours of real idle on battery (so far a few minutes of forced Doze).
+  - Known limit: a phone that stops its WebView package (the M10 does, WebView Dev) stops the app with it, node included;
+    Android starts it again minutes later ([seen 2026-12-24](completed.md#match-alert-lost-2026-12-24)).
 - [ ] **BUG-2 — First Talk on mobile data (OPEN-126).** From 17 s to 6–8 s with two phones that were not connected
   ([record](completed.md#first-talk-mobile-data-2026-12-24)). What is left is the link itself: 1–2 s for the signals, 2–4 s to
   find a path, 2–3 s for encryption, 1 s for the version check. Left:
@@ -78,6 +80,9 @@ deferred items wait until the owner promotes them. Inside a category the most im
 - [ ] **TEST-1 — Release gate for the next release.** `test:all`, the five-phone sweep and the mixed browsers have not passed
   since 1.0.395. First run on 1.0.424 (2026-12-24): 4,792 unit tests passed; 3 browser tests failed because they did not
   know the new screens (fixed).
+  Run on 1.0.436: `test:all` passed (4,823 unit and integration, 441 browser, 45 simulated-phone tests); the sweep failed
+  three jobs, fixed in 1.0.437 ([record](completed.md#match-alert-lost-2026-12-24); the third was the list of unit
+  tests that phones run, refreshed).
 - [ ] **TEST-2 — Real-phone gaps** ([journey table](testing/journey-coverage.md)):
   - [ ] J-FILE-01/02 files withdrawn or cut off, J-TALK-07 phone ↔ browser Talk and DM, J-DEAL-01 deals, J-MAP-01 map taps,
     J-DM-02 opening a DM from its toast.

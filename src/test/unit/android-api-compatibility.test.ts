@@ -32,6 +32,15 @@ describe('Android API compatibility boundaries', () => {
     expect(api26Provider).toContain('import android.net.wifi.aware.AttachCallback');
   });
 
+  // Android 14+ puts two ungrouped notifications of an app together, and a tap on that group starts the
+  // app with its launcher intent: the match was lost, under a second app window (C10, 2026-12-24).
+  test('an alert keeps its own tap, and the app keeps one window', () => {
+    const watcher = fs.readFileSync(path.join(androidSource, 'MailboxWatcher.kt'), 'utf8');
+    const manifest = fs.readFileSync(path.resolve(androidSource, '../../../../AndroidManifest.xml'), 'utf8');
+    expect(watcher).toMatch(/\.setContentIntent\(open\)[\s\S]{0,300}\.setGroup\("iinpublic_alert_\$id"\)/);
+    expect(manifest).toMatch(/<activity\s+android:name="\.MainActivity"[^>]*android:launchMode="singleTop"/);
+  });
+
   describe('WebView device permissions (camera / file picker / location)', () => {
     const manifest = fs.readFileSync(
       path.resolve(__dirname, '../../../android/app/src/main/AndroidManifest.xml'),

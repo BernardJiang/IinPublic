@@ -2,6 +2,7 @@
  * Someone matches Alice's Talk while her app is away. Android says so, she taps the alert, and sees
  * the conversation with that person, in that Talk, not just the app. Twice: with the app left by
  * HOME (its window still exists) and closed (its window is gone, and the app starts anew).
+ * Later her icon brings back that same window, not a second one.
  *
  *   E2E_REAL_ANDROID_JOURNEYS=1 NATIVE_APP_ANDROID_SERIALS=<alice>,<bob> NATIVE_APP_E2E_GUN_PORT=9078 \
  *     npx playwright test --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/55-android-match-alert-opens-the-match.spec.ts
@@ -16,7 +17,7 @@ import { openIncomingTalkModalByTalkId, waitForResponseModalClosed } from '../he
 import { userId } from '../phone-path/phone-path-helpers';
 import { bootstrapNativeWindow } from './helpers/native-app';
 import {
-  ANDROID_PACKAGE, androidFocusedWindow, attachAndroidFailureDiagnostics, attachAndroidProcess,
+  ANDROID_MAIN_ACTIVITY, ANDROID_PACKAGE, androidFocusedWindow, attachAndroidFailureDiagnostics, attachAndroidProcess,
   closeAndroidUser, closeAndroidWindow, isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser,
 } from './helpers/native-app-android';
 
@@ -118,6 +119,16 @@ test.describe('Two real phones: the match alert', () => {
       await page.evaluate(() => { document.querySelector<HTMLElement>('#back-from-conversation')?.click(); });
       await expect(page.locator('#conversation-detail-overlay')).toBeHidden();
     }
+    // The alert started this window. Her icon finds it again: it must not lay a second one over it.
+    await page.evaluate(() => { (window as any).__sameWindow = true; });
+    await adb(alice, 'shell', 'input', 'keyevent', 'KEYCODE_HOME');
+    await expect.poll(async () => (await androidFocusedWindow(alice)).includes(ANDROID_PACKAGE), { timeout: 15_000, message: 'the app is still on screen' }).toBe(false);
+    await adb(alice, 'shell', 'am', 'start', '-W', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-f', '0x10200000', '-n', ANDROID_MAIN_ACTIVITY);
+    await expect.poll(async () => (await androidFocusedWindow(alice)).includes(ANDROID_PACKAGE), { timeout: 15_000, message: 'the icon did not open the app' }).toBe(true);
+    const windows = new Set((await adb(alice, 'shell', 'dumpsys', 'activity', 'activities'))
+      .match(new RegExp(`Hist +#\\d+: ActivityRecord\\{\\w+ \\w+ ${ANDROID_MAIN_ACTIVITY.replace(/[./]/g, '\\$&')}`, 'g')));
+    expect(windows.size, 'the app has one window').toBe(1);
+    expect(await page.evaluate(() => (window as any).__sameWindow)).toBe(true);
     console.log(`[match-alert] ${JSON.stringify(results)}`);
     await testInfo.attach('match-alert.json', { body: Buffer.from(JSON.stringify(results, null, 2)), contentType: 'application/json' });
   });

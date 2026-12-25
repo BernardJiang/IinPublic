@@ -2,6 +2,21 @@
 
 Last updated 2026-12-24
 
+<a id="match-alert-lost-2026-12-24"></a>
+## 2026-12-24 — A tap on the match alert that only opened the app (BUG-1, 1.0.437)
+
+Found by the release gate, the first time `native-app/55` ran on the C10 (Android 14):
+
+- **The match was lost.** Android put the alert and the lasting "running" notification into one group. A tap on such a
+  group only starts the app. Each alert now has a group of its own.
+- **A second whole app window lay over the first**, when the app was opened from an alert and later from its icon. Releases up
+  to 1.0.395 have this too. The app now keeps one window (`singleTop`).
+- Checked: `native-app/55`, which now also taps the icon afterwards, passed on the C10 (twice) and the M10 (Android 16):
+  conversation open 1.6–2.2 s after the tap with the app behind HOME, 3.4–3.7 s with it closed; a unit test keeps both settings.
+- The same gate run failed `native-app/53` because the M10 had stopped the app: it shows our page in a test version of
+  WebView (WebView Dev), and its own clean-up stops that some minutes after the screen goes off. Android planned the restart 8 minutes later. The sweep no
+  longer picks such a phone for this test. Logs of a failed phone test now stay in that test's own folder.
+
 <a id="first-talk-mobile-data-2026-12-24"></a>
 ## 2026-12-24 — The first Talk on mobile data (BUG-2, 1.0.424–1.0.436)
 
