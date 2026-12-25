@@ -27,7 +27,7 @@ import { promisify } from 'util';
 import { completeTalksInAppByAnswerIds, createTagTalkViaEditor, findIncomingTalkIdByTitle } from '../helpers/talk-demo-ui';
 import { openConversationViaServer, waitForServerConversationBetween } from '../helpers/conversation-e2e';
 import { bootstrapNativeWindow, enterNearbyAt, forceJoinRoom, nearbyListIds } from './helpers/native-app';
-import { ANDROID_PACKAGE, closeAndroidUser, collectAndroidDiagnostics, launchAndroidUserViaAdb, readAndroidDeviceMetadata, resetAndroidAppData, type AndroidUser } from './helpers/native-app-android';
+import { ANDROID_PACKAGE, closeAndroidUser, collectAndroidDiagnostics, launchAndroidUserViaAdb, readAndroidDeviceMetadata, resetAndroidAppData, wakeAndroidScreen, type AndroidUser } from './helpers/native-app-android';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -201,12 +201,16 @@ test.describe('Two real phones: travel time', () => {
     await Promise.all(SERIALS.map(async (serial) => {
       await changeSetting(serial, 'system', 'screen_off_timeout', '1800000');
       if (ON_MOBILE_DATA.includes(serial)) {
-        // Huawei turns Wi-Fi on again when the screen goes on near a known network (P30, 2026-12-25).
+        // Huawei turns Wi-Fi on again near a known network when the screen goes on, unless this option is off
+        // and the screen was on when Wi-Fi went off (P30, 2026-12-25).
         await changeSetting(serial, 'global', 'wifipro_auto_open_state', '0');
+        await wakeAndroidScreen(serial);
+        await sleep(2_000);
         await setWifi(serial, false);
+        await sleep(12_000);
         await expect.poll(async () => Object.keys(await addresses(serial)).map(radioOf).filter(Boolean).every((radio) => radio === 'cellular')
           && /0% packet loss/.test(await adb(serial, 'ping', '-c', '2', '-W', '5', new URL(hub).hostname).catch(() => '')),
-        { timeout: 60_000, intervals: [2_000], message: `${serial} should reach the hub on mobile data` }).toBe(true);
+        { timeout: 30_000, intervals: [2_000], message: `${serial} should reach the hub on mobile data, with its Wi-Fi off` }).toBe(true);
       }
       await resetAndroidAppData(serial);
       if (MODE === 'wifi-direct') for (const permission of ['NEARBY_WIFI_DEVICES', 'BLUETOOTH_SCAN', 'BLUETOOTH_ADVERTISE', 'BLUETOOTH_CONNECT']) await adb(serial, 'pm', 'grant', ANDROID_PACKAGE, `android.permission.${permission}`).catch(() => '');
