@@ -1,6 +1,34 @@
 # IinPublic Completed Work
 
-Last updated 2026-12-24
+Last updated 2026-12-25
+
+<a id="bad-line-2026-12-25"></a>
+## 2026-12-25 — Talks get through a line that keeps breaking (1.0.449–1.0.451)
+
+Test: 100 Talks from a browser held to 20 KB a second, its connection replaced every 3 seconds (`phone-path/37`). Before,
+none arrived in 3 minutes. Now all do: in 37–42 s when the phone's side makes the offer, in 68–79 s when the browser's does
+(12 runs of 12). On a simulated line that breaks every 0.5 s, 130 Talks went from none in 46 s to all in 8.5 s.
+
+- **A break threw away what had arrived.** Talks travel in signed steps of up to 64, sent in 60 KB pieces; a line that broke
+  before a step was over began it again for ever. A large step or Talk now goes in named 4 KB pieces, and the next
+  connection goes on after the last one that arrived. Contents are asked for 16 at a time and sent as they are ready.
+- **Each new connection was sent the connection messages of all earlier ones** of the last minutes: over Gun about 40 KB more
+  with every attempt (322 KB for the eighth), and the whole list again with every poll of the hub, 0.6 s apart. Now a new
+  attempt replaces the messages of the one before (17–29 KB each time), and a poll names the ones it has. This holds on
+  every network. A hub or app of an older version works as before.
+- **After a break the offer went unanswered.** The side that owes nothing closes the link as soon as it is down, and the other
+  side asked for it again only after its own offer had timed out; two of those meant five minutes of silence. It now asks
+  at once, and that request counts even when it comes before the other side has noticed the break.
+- Checked: unit tests that fail without each fix, all unit and integration tests, all 49 simulated-phone tests, 129 browser specs
+  about Talks, matches and conversations, the relay restart spec, and P30 with PH-1 on mobile data and Wi-Fi through the live
+  hub, which still runs 1.0.395.
+
+<a id="travel-time-2026-12-25"></a>
+## 2026-12-25 — Travel time between two phones, measured on every kind of connection
+
+P30 and PH-1: a message is on the other screen after 0.17–0.22 s on Wi-Fi, 0.22 s on Wi-Fi Direct, 0.27–0.34 s with one phone on
+mobile data and 0.36 s with both; a Talk is on the other list after 1.2–2.2 s
+([table and method](testing/android-transport-measurements.md#travel-time), `native-app/58`).
 
 <a id="link-through-room-change-2026-12-24"></a>
 ## 2026-12-24 — A link that goes along to the next room (BUG-2, 1.0.441–1.0.443)

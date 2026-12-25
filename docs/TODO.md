@@ -42,6 +42,12 @@ deferred items wait until the owner promotes them. Inside a category the most im
 - [ ] **BUG-4 — Idle cost (OPEN-124).** Down to about 5 % of a core on the P30 and 9 % on the Honor. Left: phones on one LAN
   pass on each other's signalling reads (42 a minute, each a disk read), and each connect opens a second attempt that
   is then replaced. The battery run is TEST-3.
+  The relay no longer sends stored signalling frames again with every poll (1.0.451), one suspect for the ~60 MB in 15 idle
+  minutes ([measurements](testing/android-transport-measurements.md)): measure again.
+- [ ] **BUG-8 — A dead link is noticed late.** When one side starts a new connection, the other takes about 5 s to see that the old
+  one is gone, and answers only then (`phone-path/37`: 9–10 s per break instead of 4–7 s).
+- [ ] **BUG-9 — Messages can show out of order.** They are ordered by the sender's clock, and two phones' clocks were 1.4 s apart
+  ([seen 2026-12-25](testing/android-transport-measurements.md#travel-time)).
 - [ ] **BUG-5 — Browser tabs.** Confirm overnight on the live site that an idle tab no longer grows (it held for 60
   minutes locally). Closing a tab abruptly still logs interrupted writes; check that nothing is lost.
 - [ ] **BUG-6 — Location with the app closed.** Done in 1.0.400 ([record](completed.md#closed-app-location)). Left:

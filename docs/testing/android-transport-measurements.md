@@ -365,6 +365,32 @@ The two tablets again (2026-12-24, single runs; reads that got no answer in time
 C10 898 s (176); on 1.0.436 M10 1,060 s (225) and C10 818 s (128). All 1,300 arrived each time. 500 Talks on 1.0.434 and 1.0.435:
 M10 290 and 248 s, C10 217 and 191 s.
 
+<a id="travel-time"></a>
+## How long a message and a Talk travel (native-app 58, 2026-12-25, 1.0.446–1.0.451 debug)
+
+P30 (VOG-L29) and PH-1, both Android 10, screens on, app open. A message counts from the tap on Send until its text is on the
+other phone's screen; a Talk from sending it until its row is on the other phone's Talks list. Each run: 40 messages and 20
+Talks, half in each direction. Median, with the 95th percentile in brackets; one figure per valid run.
+
+| | Message | Message after 15 s of silence | Talk on the other list | Path between the phones |
+|---|---|---|---|---|
+| Both on one Wi-Fi | 217 (342), 200 (282), 169 (278) ms | 294, 326, 247 ms | 1.33 (1.48), 1.34 (1.49), 1.22 (1.43) s | direct, ping 8 ms |
+| Wi-Fi Direct, no hub | 216 (298) ms | 231 ms | 1.34 (1.59) s | direct, ping 4 ms |
+| P30 on mobile data, PH-1 on Wi-Fi | 272 (342), 266 (459) ms | 300, 295 ms | 1.68 (2.81), 1.65 (2.42) s | direct; once through the relay server |
+| PH-1 on mobile data, P30 on Wi-Fi | 343 (618), 302 (624) ms | 349, 322 ms | 1.82 (2.65), 1.78 (2.75) s | direct |
+| Both on mobile data | 359 (526), 367 (529) ms | 499, 364 ms | 1.97 (2.98), 2.15 (3.13) s | through the relay server |
+
+- Everything sent arrived in all ten runs: 400 messages, 200 Talks and 40 messages after a pause. The slowest message took 2.3 s
+  (mobile data), the slowest Talk 4.1 s (Wi-Fi).
+- Most of a message's time is spent in the phones, not on the way: 170–220 ms with a network that answers in 4–8 ms. Of a Talk's
+  time, 0.2–0.3 s pass between its arrival and its row on the list.
+- Opening the link took 8–14 s with a phone on mobile data (public hub, private room of the run).
+- The ping from the phone to the hub: P30 on mobile data 70–83 ms, PH-1 on mobile data 151–159 ms, PH-1 on Wi-Fi about 40 ms.
+- The phones' clocks were 1.4 s apart. That is corrected here (largest error 2.6 ms), but the app orders messages by the sender's
+  clock, so they can show out of order (BUG-9).
+- Six more runs did not count: two "Wi-Fi Direct" runs went over the router in part, and in four the P30 had turned its Wi-Fi on
+  again by itself. The test fails on both.
+
 ## Not measured yet
 
 - A long unplugged battery run (real drain, not the model estimate).
