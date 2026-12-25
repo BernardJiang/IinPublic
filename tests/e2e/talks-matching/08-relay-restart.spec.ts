@@ -39,7 +39,7 @@ test.describe('relay process restart recovery', () => {
       publishAttempt += 1;
       await page.evaluate(async ({ id, attempt }) => {
         const app = (window as any).__iinpublic_app?.getApp?.();
-        await app.gunService.put(`e2e/relay-restart/${id}`, {
+        await app.gunService.put(`public/e2e-relay-restart/${id}`, {
           id,
           afterRestart: true,
           attempt,
