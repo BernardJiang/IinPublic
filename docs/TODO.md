@@ -14,7 +14,7 @@ do in [OWNER-TODO.md](OWNER-TODO.md), and requirements in
 [the specification](specs/iinpublic-technical-specifications.md). The website and Android come first;
 deferred items wait until the owner promotes them. Inside a category the most important item is first.
 
-## Current status (2026-12-23)
+## Current status (2026-12-24)
 
 | Where | Status |
 |---|---|
@@ -22,7 +22,8 @@ deferred items wait until the owner promotes them. Inside a category the most im
 | Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
 | iinpublic.com and the five phones | **1.0.395 since 2026-12-23** (tag `v1.0.395`), with our own-key Android file in the downloads folder |
-| Development (`dev.claude`, not pushed) | 1.0.437: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424), a faster first Talk on mobile data. The five phones have a debug build; the full release gate has not passed on it yet (TEST-1) |
+| Development (`dev.claude`, not pushed) | 1.0.440: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424), a faster first Talk on mobile data. The five phones have a debug build |
+| Release gate for 1.0.440 | Passed 2026-12-24 with zero failures: `test:all` 16.3 min, the five-phone sweep 34m51s and the mixed browsers ([record](completed.md#release-gate-1-0-440)). A change to the app needs a new run before a release |
 | Release gate for 1.0.395 | `test:all` 17m48s and the five-phone sweep (65 of 65), zero failures; [idle night](completed.md#idle-night-2026-12-23) clean |
 
 ## 1. Bug fixes on existing features
@@ -77,12 +78,6 @@ deferred items wait until the owner promotes them. Inside a category the most im
 
 ### Coverage
 
-- [ ] **TEST-1 — Release gate for the next release.** `test:all`, the five-phone sweep and the mixed browsers have not passed
-  since 1.0.395. First run on 1.0.424 (2026-12-24): 4,792 unit tests passed; 3 browser tests failed because they did not
-  know the new screens (fixed).
-  Run on 1.0.436: `test:all` passed (4,823 unit and integration, 441 browser, 45 simulated-phone tests); the sweep failed
-  three jobs, fixed in 1.0.437 ([record](completed.md#match-alert-lost-2026-12-24); the third was the list of unit
-  tests that phones run, refreshed).
 - [ ] **TEST-2 — Real-phone gaps** ([journey table](testing/journey-coverage.md)):
   - [ ] J-FILE-01/02 files withdrawn or cut off, J-TALK-07 phone ↔ browser Talk and DM, J-DEAL-01 deals, J-MAP-01 map taps,
     J-DM-02 opening a DM from its toast.

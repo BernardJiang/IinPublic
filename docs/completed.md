@@ -2,6 +2,32 @@
 
 Last updated 2026-12-24
 
+<a id="release-gate-1-0-440"></a>
+## 2026-12-24 — The release gate passes on 1.0.440 (TEST-1)
+
+Commit `516e5865`, everything on the first try, no retries:
+
+- `test:all`, 16.3 minutes: 4,831 unit and integration tests, 442 browser tests, 45 simulated-phone tests.
+- The five-phone sweep, 34m51s: every step passed on the P30, PH-1, FRD, C10 and M10.
+- Mixed browsers: 6 passed.
+- Not part of it: the desktop app, `native-app/43`–`45` (run separately) and the TechSupport recovery test (needs its key file).
+
+Four earlier runs failed (1.0.424, 1.0.436, 1.0.437, 1.0.439). Some failures were the tests' own; these
+were app faults, several of which first looked like flaky tests:
+
+- **Something removed while it was still being saved came back**, after a restart too. A save stores the content first and
+  lists the entry afterwards; a removal in between was undone by the second step. A setting switched off went on again, and a
+  tapped tag was never liked. On real storage 20 of 20 entries came back with the code of 1.0.381 and of 1.0.395, 0 of 20 now.
+  "Forget these people" also missed exchanges still being saved. Checked by `graph-store-removal.test.ts` and
+  `stage1/94`; both fail without the fix.
+- **A tag or row that could not be liked or passed stayed hidden** after "Could not load talk". It is shown again.
+- **A new install could make two device ids** when two parts of the app asked at the same moment; its event chain then
+  counted as broken until the next start. In a stress test 30 of 30 rounds went wrong before, 0 of 18 after.
+- **A lost acknowledgement was never sent again**, so the sender repeated the same entry for as long as the link lived.
+- **"Center on me" jumped back to the whole world** when the map had just started. 6 of 6 failed before, 72 of 72 pass now.
+- In the phone tests: the touch lock of Huawei phones and leftover permission dialogs are cleared first, and the time to
+  change tabs is measured in the page.
+
 <a id="match-alert-lost-2026-12-24"></a>
 ## 2026-12-24 — A tap on the match alert that only opened the app (BUG-1, 1.0.437)
 
