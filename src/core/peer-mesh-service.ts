@@ -479,9 +479,10 @@ export class PeerMeshService {
       this.connectFailures.delete(userId);
       this.gaveUpAt.delete(userId);
       // Replace an old live session when its peer knocks after restarting. An in-flight
-      // negotiation already works on the new link, so keep it through repeated knocks.
-      const openedAt = this.personalLinkOpenedAt.get(userId) ?? 0;
+      // negotiation already works on the new link, so keep it through repeated knocks; so does a
+      // link that came up just now, which a slow knock was sent for.
       const neighbor = this.neighbors.get(userId);
+      const openedAt = Math.max(this.personalLinkOpenedAt.get(userId) ?? 0, neighbor?.connectedAt ?? 0);
       if (neighbor && Date.now() - openedAt >= PERSONAL_CONNECT_GRACE_MS && isNeighborLive(neighbor)) {
         this.dropNeighbor(userId);
       }
@@ -754,8 +755,9 @@ export class PeerMeshService {
       if (existing && this.takenAlongInVain(existing)) this.dropNeighbor(member.userId);
       else if (existing) {
         if (isNeighborLive(existing)) return;
-        if (this.isPersonal() && existing.wasLive && !existing.connecting && this.onlyTheirKnockHolds(member.userId)) {
-          // The link they knocked for is down: theirs to reopen (see the failure branch below).
+        if (this.isPersonal() && existing.wasLive && !existing.connecting && this.onlyTheirKnockHolds(member.userId) && !this.knockedAt.has(member.userId)) {
+          // The link they knocked for is down: theirs to reopen (see the failure branch below). A
+          // knock since then asks for the next one: they noticed the break seconds before me.
           this.pinnedPeers.delete(member.userId);
           this.dropNeighbor(member.userId);
           return;
@@ -1012,6 +1014,10 @@ export class PeerMeshService {
     // settled ~5 min after deciding instead of seconds).
     if (neighbor.connecting) return;
     neighbor.connecting = true;
+    // They close a link that only my knock held as soon as it is down, and leave the reopening to me
+    // (`onlyTheirKnockHolds`): without a new knock my offer went unanswered until it timed out, and
+    // two such breaks gave them up for five minutes with Talks still waiting (2026-12-25).
+    if (neighbor.wasLive && !this.onlyTheirKnockHolds(neighbor.userId)) this.knockIfPersonal(neighbor);
     const startedAt = Date.now();
     void neighbor.session.ensureConnected()
       .finally(() => { neighbor.connecting = false; })
@@ -1022,12 +1028,8 @@ export class PeerMeshService {
         const newlyConnected = !neighbor.connected;
         const reconnected = newlyConnected && !!neighbor.wasLive;
         if (newlyConnected) console.info(`[mesh] neighbor ${neighbor.userId.slice(0, 8)} ${reconnected ? 'reconnected' : 'connected'} (${Date.now() - startedAt} ms this attempt)`);
-        neighbor.connected = true;
-        neighbor.connectedAt = Date.now();
-        neighbor.wasLive = true;
+        this.linkIsUp(neighbor);
         if (reconnected) this.notifyNeighborReconnected(neighbor.userId);
-        this.connectFailures.delete(neighbor.userId);
-        this.gaveUpAt.delete(neighbor.userId);
         void this.sendProtocolManifestSummary(neighbor);
         if (newlyConnected) this.notifyNeighborConnected(neighbor.userId);
       })
@@ -1044,11 +1046,8 @@ export class PeerMeshService {
         const replacementState = neighbor.session.getState?.();
         if (replacementState === 'connected') {
           const reconnected = neighbor.wasLive;
-          neighbor.connected = true;
           // The replacement is already up, but frames sent on the connection it replaced are lost.
-          neighbor.wasLive = true;
-          this.connectFailures.delete(neighbor.userId);
-          this.gaveUpAt.delete(neighbor.userId);
+          this.linkIsUp(neighbor);
           void this.sendProtocolManifestSummary(neighbor);
           if (reconnected) this.notifyNeighborReconnected(neighbor.userId);
           else this.notifyNeighborConnected(neighbor.userId);
@@ -1094,6 +1093,17 @@ export class PeerMeshService {
         }
         this.scheduleReconcile(500);
       });
+  }
+
+  private linkIsUp(neighbor: Neighbor): void {
+    neighbor.connected = true;
+    neighbor.connectedAt = Date.now();
+    neighbor.wasLive = true;
+    this.connectFailures.delete(neighbor.userId);
+    this.gaveUpAt.delete(neighbor.userId);
+    // My knock was answered and theirs was served: after a break either of us may need a new one at once.
+    this.lastKnockAt.delete(neighbor.userId);
+    this.knockedAt.delete(neighbor.userId);
   }
 
   private scheduleReconcile(delayMs = 1_000): void {

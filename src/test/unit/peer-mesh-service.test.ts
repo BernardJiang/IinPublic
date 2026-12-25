@@ -421,6 +421,97 @@ describe('PeerMeshService', () => {
     (service as any).leaveRoom?.();
   });
 
+  it('knocks at once when it reopens a link it needs, after every break (2026-12-25)', async () => {
+    // The other side leaves the reopening to me and drops its end (the test above): on a line that
+    // kept breaking each offer went unanswered for a whole timeout, and two of those gave them up.
+    const [alicePair, bobPair] = await Promise.all([SEA.pair(), SEA.pair()]) as SeaSigningPair[];
+    const knockPeer = jest.fn(async () => undefined);
+    const service = new PeerMeshService(mockGunService(alicePair, { bob: { pub: bobPair.pub } }), {
+      apiBase: 'http://127.0.0.1:8080',
+      localUserId: 'alice',
+      localStageName: 'Alice',
+      personalRoster: true,
+      createSession: () => { throw new Error('not used'); },
+      knockPeer,
+    });
+    service.setGraphOwed(['bob']);
+    const neighbor = {
+      userId: 'bob', stageName: 'Bob', pub: bobPair.pub, connected: false, wasLive: true,
+      session: { ensureConnected: jest.fn().mockResolvedValue(undefined), getState: jest.fn(() => 'connecting'), sendMeshFrame: jest.fn(async () => undefined), setOnRemoteMeshFrame: jest.fn(), dispose: jest.fn() },
+    };
+    (service as any).neighbors.set('bob', neighbor);
+    for (const breaks of [1, 2]) {
+      neighbor.connected = false;
+      (service as any).connectNeighbor(neighbor);
+      expect(knockPeer).toHaveBeenCalledTimes(breaks); // before the attempt has ended
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+
+    // They knocked too, and the link that came of it broke again: that knock is served, mine is needed.
+    service.pinPeer('bob', bobPair.pub, 60_000, { fromKnock: true });
+    neighbor.connected = false;
+    (service as any).connectNeighbor(neighbor);
+    expect(knockPeer).toHaveBeenCalledTimes(2); // they are opening their side already
+    await new Promise((resolve) => setImmediate(resolve));
+    neighbor.connected = false;
+    (service as any).connectNeighbor(neighbor);
+    expect(knockPeer).toHaveBeenCalledTimes(3);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    // A knock that comes late, when the link it asked for is up, does not close that link.
+    neighbor.session.getState.mockReturnValue('connected');
+    service.pinPeer('bob', bobPair.pub, 60_000, { fromKnock: true });
+    expect((service as any).neighbors.get('bob')).toBe(neighbor);
+    expect(neighbor.session.dispose).not.toHaveBeenCalled();
+    (service as any).knockedAt.clear();
+
+    // While nobody answers it knocks no more often than before.
+    neighbor.session.getState.mockReturnValue('failed');
+    neighbor.session.ensureConnected.mockRejectedValue(new Error('WebRTC connection timeout'));
+    neighbor.connected = false;
+    (service as any).connectNeighbor(neighbor);
+    await new Promise((resolve) => setImmediate(resolve));
+    (service as any).connectNeighbor(neighbor);
+    expect(knockPeer).toHaveBeenCalledTimes(4);
+    (service as any).leaveRoom?.();
+  });
+
+  it('opens its side for a knock that came before it noticed that the old link was gone (2026-12-25)', async () => {
+    // They notice a break at once and knock; WebRTC tells me 4-8 s later. I took that knock for the
+    // one the old link had served, dropped them, and their new offer went unanswered.
+    const [alicePair, bobPair] = await Promise.all([SEA.pair(), SEA.pair()]) as SeaSigningPair[];
+    const service = new PeerMeshService(mockGunService(alicePair, { bob: { pub: bobPair.pub } }), {
+      apiBase: 'http://127.0.0.1:8080',
+      localUserId: 'alice',
+      localStageName: 'Alice',
+      personalRoster: true,
+      createSession: () => { throw new Error('not used'); },
+      knockPeer: jest.fn(async () => undefined),
+    });
+    let state = 'connected';
+    const neighbor = {
+      userId: 'bob', stageName: 'Bob', pub: bobPair.pub, connected: false,
+      session: { ensureConnected: jest.fn(async () => { state = 'connected'; }), getState: jest.fn(() => state), sendMeshFrame: jest.fn(async () => undefined), setOnRemoteMeshFrame: jest.fn(), dispose: jest.fn() },
+    };
+    await service.joinRoom('nearby-v3', [{ userId: 'bob', stageName: 'Bob', pub: bobPair.pub }], { personal: true });
+    for (const knockedAgain of [true, false]) {
+      state = 'connected';
+      service.pinPeer('bob', bobPair.pub, 60_000, { fromKnock: true });
+      (service as any).neighbors.set('bob', neighbor);
+      (service as any).connectNeighbor(neighbor);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      if (knockedAgain) service.pinPeer('bob', bobPair.pub, 60_000, { fromKnock: true });
+      state = 'failed';
+      neighbor.connected = false;
+      neighbor.session.ensureConnected.mockClear();
+      await (service as any).reconcileNeighbors();
+      expect(neighbor.session.ensureConnected).toHaveBeenCalledTimes(knockedAgain ? 1 : 0);
+      expect((service as any).neighbors.get('bob') === neighbor).toBe(knockedAgain);
+    }
+    (service as any).leaveRoom?.();
+  });
+
   it('tries again someone it gave up on once they are owed something new or the network changes', async () => {
     // native-app/30 (2026-11-05): a client tried another client a moment before the Wi-Fi Direct
     // group formed, gave up, and did not try again for five minutes while a Talk waited for them.
