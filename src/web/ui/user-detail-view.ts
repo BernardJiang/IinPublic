@@ -3,7 +3,7 @@ import type { PeerRelationshipStats, TalkHistoryItem } from '../../shared/peer-s
 import type { KnownPerson } from '../../shared/types';
 import { graphOpenAttrs } from './graph-open';
 import { HISTORY_RESULTS, historyResult, historyResultLabel } from './history-result';
-import { avatarInnerHtml } from './profile-avatar';
+import { avatarInnerHtml, nameInitial } from './profile-avatar';
 import type { UiTranslationKey } from './ui-translations';
 import {
   exchangeStatsFor,
@@ -511,7 +511,7 @@ async function fetchAndRenderStats(peerId: string, peerName: string, deps: UserD
       const subtitleEl = document.getElementById('peer-detail-subtitle');
       if (subtitleEl) subtitleEl.textContent = buildStatsSubtitle(peerName, stats, deps);
       if (statsEl) {
-        statsEl.innerHTML = renderProfileHtml(publicUser, deps, peerId) +
+        statsEl.innerHTML = renderProfileHtml(publicUser, deps, peerId, peerName) +
           renderTransportHtml(deps) +
           renderStatsHtml(peerId, peerName, stats, deps);
         // A warning from my own contacts is seen without a tap.
@@ -547,7 +547,7 @@ async function fetchAndRenderStats(peerId: string, peerName: string, deps: UserD
 
 // renderStatsUnavailableHtml removed — P0 step 5 uses inline error handling.
 
-function renderProfileHtml(publicUser: any, deps: UserDetailViewDeps, peerId: string): string {
+function renderProfileHtml(publicUser: any, deps: UserDetailViewDeps, peerId: string, peerName: string): string {
   const headshot = String(publicUser?.headshot || '').trim();
   const languages = Array.isArray(publicUser?.languages) ? publicUser.languages.filter(Boolean) : [];
   const ownLanguages = new Set(
@@ -615,7 +615,7 @@ function renderProfileHtml(publicUser: any, deps: UserDetailViewDeps, peerId: st
   return `
     <div class="peer-stat-card contact-public-profile-summary" style="margin-bottom:12px;">
       <div style="display:flex; gap:12px; align-items:flex-start;">
-        <div class="user-avatar" style="width:56px; height:56px; font-size:1.5em; flex-shrink:0;">${avatarInnerHtml(headshot, '?', escapeHtml)}</div>
+        <div class="user-avatar" style="width:56px; height:56px; font-size:1.5em; flex-shrink:0;">${avatarInnerHtml(headshot, nameInitial(peerName), escapeHtml)}</div>
         <div style="min-width:0; flex:1;">
           <div style="font-weight:700; color:var(--text-primary);">${deps.text('publicProfile')}</div>
           ${compatibility === null ? '' : `<div class="peer-compatibility" aria-label="${escapeHtml(deps.text('peerCompatibility'))} ${compatibility}%">

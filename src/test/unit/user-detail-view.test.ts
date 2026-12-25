@@ -290,6 +290,12 @@ describe('openPeerDetailView — scenario 2 build-trust badge (§16)', () => {
     const badge = document.querySelector('[data-testid="peer-build-trust-badge"]');
     expect(badge?.getAttribute('title')).toBe(uiText('en', 'buildTrustTooltip'));
   });
+
+  it('shows the initial of a person without a photo, as everywhere else', async () => {
+    openPeerDetailView('peer-1', 'nadia', baseDeps());
+    await flush();
+    expect(document.querySelector('#peer-stats-section .user-avatar')?.textContent).toBe('N');
+  });
 });
 
 describe('what the person page says about an exchanged Talk', () => {
