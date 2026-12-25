@@ -179,7 +179,6 @@
     "selective-gun-sync.test.ts",
     "semver-compare.test.ts",
     "settings-section-template.test.ts",
-    "short-when.test.ts",
     "signaling-transport.test.ts",
     "startup-session-runtime.test.ts",
     "status-facts.test.ts",
@@ -1161,6 +1160,10 @@
     {
       "file": "settings-view.test.ts",
       "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "short-when.test.ts",
+      "reason": "locale times, which only the pages write"
     },
     {
       "file": "source-fingerprint.test.ts",

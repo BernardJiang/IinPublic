@@ -116,6 +116,8 @@ const HOST_ONLY_BY_DESIGN = {
   // In the app WebView, IinPublicNearby is Android's own Java bridge: the test cannot replace it
   // and reads the phone's real GPS fix instead (native-app/34 on P30, C10, PH-1, 2026-12-01).
   'native-last-location.test.ts': 'fakes the IinPublicNearby bridge, which the app WebView owns',
+  // The phone's Node has no ICU: it writes no "5:54 PM". Only the app's pages use short-when.
+  'short-when.test.ts': 'locale times, which only the pages write',
 };
 
 // Single tests skipped on phones (reported as skipped, so their ids still match the host): timing
