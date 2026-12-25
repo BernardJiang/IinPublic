@@ -146,7 +146,8 @@ function staticExclusion(source) {
   // Web code is what the app's WebView runs anyway; whether it also runs in embedded Node is
   // decided by actually running it below. Server code never runs on a phone.
   if (/from ['"]\.\.\/\.\.\/server\//.test(source)) return 'imports server code';
-  if (/from ['"]\.\.\/(support|helpers|fixtures)\//.test(source)) return 'imports host test helpers';
+  // gun-fixture only wraps Gun, so it runs anywhere Gun does (the core-sharing tests).
+  if (/from ['"]\.\.\/(support|helpers|fixtures)\/(?!gun-fixture['"])/.test(source)) return 'imports host test helpers';
   return '';
 }
 

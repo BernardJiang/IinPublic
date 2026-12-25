@@ -5,7 +5,9 @@
     "active-rooms.test.ts",
     "answer-history-storage.test.ts",
     "app-lifecycle-runtime.test.ts",
+    "app-talk-of-stable.test.ts",
     "app-update-reminder-view.test.ts",
+    "arrival-retry.test.ts",
     "attachment-metadata.test.ts",
     "authoritative-data-invariants.test.ts",
     "background-talk-agent.test.ts",
@@ -103,8 +105,10 @@
     "identity-custody-store.test.ts",
     "incoming-talk-ids.test.ts",
     "intake-filter-reasons.test.ts",
+    "intent-catalog.test.ts",
     "local-private-conversation-metadata-repository.test.ts",
     "local-private-conversation-repository.test.ts",
+    "location-follow.test.ts",
     "loopback-probe.test.ts",
     "map-match-counts.test.ts",
     "map-match-view.test.ts",
@@ -127,6 +131,7 @@
     "nearby-v3-link.test.ts",
     "nearby-v3-local.test.ts",
     "nearby-v3-position-watch.test.ts",
+    "node-broadcast-catch-up.test.ts",
     "p2p-abuse-defense.test.ts",
     "p2p-handshake.test.ts",
     "p2p-ice-priority.test.ts",
@@ -139,13 +144,17 @@
     "p2p-runtime.test.ts",
     "p2p-schema-boot.test.ts",
     "p2p-schema-migrations.test.ts",
+    "p2p-session-checking-grace.test.ts",
+    "p2p-session-dm-ack.test.ts",
     "p2p-session-ledger-dm.test.ts",
+    "p2p-session-signal-poll.test.ts",
     "p2p-trust-neighbor-bridge.test.ts",
     "p2p-trust.test.ts",
     "peer-discovery-manager.test.ts",
     "peer-discovery-provider.test.ts",
     "peer-discovery-providers.test.ts",
     "peer-headshot-cache.test.ts",
+    "peer-host-first-epub.test.ts",
     "peer-mesh-service.test.ts",
     "peer-talk-delivery.test.ts",
     "person-row-name.test.ts",
@@ -162,13 +171,18 @@
     "public-location.test.ts",
     "quick-answer-incoming-tag.test.ts",
     "quiet-places.test.ts",
+    "received-public-point.test.ts",
     "reputation.test.ts",
     "room-list-empty-places.test.ts",
+    "route-editor-template-blanks.test.ts",
+    "same-talk.test.ts",
     "selective-gun-sync.test.ts",
     "semver-compare.test.ts",
     "settings-section-template.test.ts",
+    "short-when.test.ts",
     "signaling-transport.test.ts",
     "startup-session-runtime.test.ts",
+    "status-facts.test.ts",
     "survey-completeness.test.ts",
     "tag-opposite-pairs.test.ts",
     "tag-similarity.test.ts",
@@ -194,6 +208,7 @@
     "typed-preference-store.test.ts",
     "ui-formatters.test.ts",
     "ui-translations.test.ts",
+    "unattended-talks.test.ts",
     "user-tags.test.ts",
     "user-utils.test.ts",
     "visit-counter.test.ts",
@@ -240,6 +255,10 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "answers-view-empty-state.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "answers-view.test.ts",
       "reason": "needs a DOM test environment"
     },
@@ -268,6 +287,10 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "app-shell-translations.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "app-size-budget.test.ts",
       "reason": "imports a Node built-in"
     },
@@ -288,8 +311,16 @@
       "reason": "imports server code"
     },
     {
+      "file": "background-graph-inbox.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
       "file": "background-talk-agent-service.test.ts",
       "reason": "imports a Node built-in"
+    },
+    {
+      "file": "block-confirm-modal.test.ts",
+      "reason": "needs a DOM test environment"
     },
     {
       "file": "broadcast-audience-preview.test.ts",
@@ -368,6 +399,10 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "conversation-location-share.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "conversation-media-controller.test.ts",
       "reason": "needs a DOM test environment"
     },
@@ -396,6 +431,10 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "core-erase-disk.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
       "file": "core-node-host.test.ts",
       "reason": "imports a Node built-in"
     },
@@ -413,6 +452,10 @@
     },
     {
       "file": "custom-chatroom-dialogs-characterization.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "daily-track-map-layer.test.ts",
       "reason": "needs a DOM test environment"
     },
     {
@@ -584,6 +627,10 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "filter-summary.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "first-run-skip-tour.test.ts",
       "reason": "needs a DOM test environment"
     },
@@ -608,6 +655,10 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "graph-host-pending-answers.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "graph-relay-routes.test.ts",
       "reason": "uses require()"
     },
@@ -624,8 +675,24 @@
       "reason": "imports server code"
     },
     {
+      "file": "gun-cold-record-sweep.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
       "file": "gun-console-guard.test.ts",
       "reason": "imports server code"
+    },
+    {
+      "file": "gun-late-storage-answer.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
+      "file": "gun-listener-release.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
+      "file": "gun-peers.test.ts",
+      "reason": "imports a Node built-in"
     },
     {
       "file": "gun-pubsub-signaler.test.ts",
@@ -640,15 +707,51 @@
       "reason": "imports a Node built-in"
     },
     {
+      "file": "gun-radisk-lost-writes.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
+      "file": "gun-read-listeners.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
+      "file": "gun-rfs-forced-writes.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
       "file": "gun-rpc-stream-backlog.test.ts",
       "reason": "imports a Node built-in"
+    },
+    {
+      "file": "gun-signal-sweep.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "gun-slow-disk-read.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
+      "file": "gun-storage-reads.test.ts",
+      "reason": "needs a DOM test environment"
     },
     {
       "file": "host-lifecycle-handlers.test.ts",
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "hosted-device-core.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
       "file": "http-bootstrap-static.test.ts",
+      "reason": "imports server code"
+    },
+    {
+      "file": "hub-reach-debug-route.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
+      "file": "hub-signal-routing.test.ts",
       "reason": "imports server code"
     },
     {
@@ -748,6 +851,14 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "location-track-disk.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
+      "file": "location-track.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "location.test.ts",
       "reason": "fails under the portable runtime in headless Chromium: LocationPrivacy › getCurrentLocation › should return mock location in test environment: Location error: User denied Geolocation"
     },
@@ -756,12 +867,24 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "map-frame-control.test.ts",
+      "reason": "uses require()"
+    },
+    {
       "file": "map-match-source.test.ts",
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "map-rtl-text-plugin.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
       "file": "map-talk-connections.test.ts",
       "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "map-view-cover.test.ts",
+      "reason": "uses jest.mock (module mocks stay host-only)"
     },
     {
       "file": "match-collection-scale.test.ts",
@@ -796,6 +919,10 @@
       "reason": "fakes the IinPublicNearby bridge, which the app WebView owns"
     },
     {
+      "file": "native-node-probe.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "navigate-to-answer.test.ts",
       "reason": "needs a DOM test environment"
     },
@@ -810,6 +937,10 @@
     {
       "file": "nearby-knock-mailbox.test.ts",
       "reason": "imports server code"
+    },
+    {
+      "file": "nearby-local-search.test.ts",
+      "reason": "does not bundle for chrome61: Could not resolve \"crypto\""
     },
     {
       "file": "nearby-offline-service.test.ts",
@@ -836,11 +967,43 @@
       "reason": "imports server code"
     },
     {
+      "file": "new-talk-id-source-at-boot.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
       "file": "no-inline-baseline-graph.test.ts",
       "reason": "imports a Node built-in"
     },
     {
+      "file": "node-active-network.test.ts",
+      "reason": "does not bundle for chrome61: Could not resolve \"node:os\""
+    },
+    {
+      "file": "node-content-service.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
+      "file": "node-dm-host-mailbox-receive.test.ts",
+      "reason": "uses the DOM or browser globals"
+    },
+    {
+      "file": "node-dm-host.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
+      "file": "node-peer-host.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
+      "file": "node-webrtc-session.test.ts",
+      "reason": "does not bundle for chrome61: Could not resolve \"dgram\""
+    },
+    {
       "file": "notification-badges.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "notification-toast-place.test.ts",
       "reason": "needs a DOM test environment"
     },
     {
@@ -856,16 +1019,24 @@
       "reason": "uses require()"
     },
     {
+      "file": "old-webview-styles.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
       "file": "onboarding-walkthrough.test.ts",
       "reason": "imports a Node built-in"
     },
     {
-      "file": "p2p-secure-session.test.ts",
-      "reason": "does not bundle for chrome61: Could not resolve \"node:crypto\""
+      "file": "one-line.test.ts",
+      "reason": "needs a DOM test environment"
     },
     {
-      "file": "p2p-session-dm-ack.test.ts",
-      "reason": "uses the DOM or browser globals"
+      "file": "opened-match.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "p2p-secure-session.test.ts",
+      "reason": "does not bundle for chrome61: Could not resolve \"node:crypto\""
     },
     {
       "file": "p2p-session-fresh-offer.test.ts",
@@ -892,6 +1063,10 @@
       "reason": "uses jest.mock, jest.mocked (module mocks stay host-only)"
     },
     {
+      "file": "place-auto-leave.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "place-chat-client.test.ts",
       "reason": "fails under the portable runtime in host Node as embedded Node 18: PlaceChatClient › reads bounded pages with the cursor and posts messages through HTTP: File is not defined"
     },
@@ -912,6 +1087,10 @@
       "reason": "imports server code"
     },
     {
+      "file": "production-protocol-manifest-anchor.test.ts",
+      "reason": "uses jest.mock, jest.requireActual (module mocks stay host-only)"
+    },
+    {
       "file": "production-topology-contract.test.ts",
       "reason": "imports a Node built-in"
     },
@@ -922,6 +1101,18 @@
     {
       "file": "quick-incoming-talk-actions.test.ts",
       "reason": "uses the DOM or browser globals"
+    },
+    {
+      "file": "radisk-settings.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "radisk-write-journal.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
+      "file": "recent-answer-index.test.ts",
+      "reason": "needs a DOM test environment"
     },
     {
       "file": "relay-member-touch-throttle.test.ts",
@@ -957,7 +1148,7 @@
     },
     {
       "file": "runtime-profiler.test.ts",
-      "reason": "imports server code"
+      "reason": "uses require()"
     },
     {
       "file": "serial-core-request.test.ts",
@@ -984,6 +1175,10 @@
       "reason": "uses require()"
     },
     {
+      "file": "starter-sections.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "starter-talk-seeds.test.ts",
       "reason": "uses the DOM or browser globals"
     },
@@ -1006,6 +1201,10 @@
     {
       "file": "storage-inspector-characterization.test.ts",
       "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "supertest-loopback.test.ts",
+      "reason": "imports a Node built-in"
     },
     {
       "file": "support-delegate-targeted-invite-views.test.ts",
@@ -1080,6 +1279,10 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "talk-groups.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "talk-peer-registration.test.ts",
       "reason": "needs a DOM test environment"
     },
@@ -1097,6 +1300,10 @@
     },
     {
       "file": "talk-template-picker.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "talk-type-look.test.ts",
       "reason": "needs a DOM test environment"
     },
     {
@@ -1302,6 +1509,22 @@
     {
       "file": "web-user-service.test.ts",
       "reason": "fails under the portable runtime in headless Chromium: WebUserService › a rename updates the API record too, after any sync still in flight: Cannot set property window of #<Window> which has only a getter"
+    },
+    {
+      "file": "werift-bad-line.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
+      "file": "werift-gathering.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "werift-ice-release.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "whereabouts-tracking-controller.test.ts",
+      "reason": "needs a DOM test environment"
     },
     {
       "file": "wifi-direct-link.test.ts",
