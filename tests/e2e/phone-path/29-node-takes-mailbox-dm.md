@@ -11,6 +11,12 @@ mailbox watcher calls after counting new envelopes (`POST /api/native/background
 The node's DM host takes the DM into the conversation and acknowledges the envelope, so it is gone
 from the hub before any window opens. Alice's app then shows the message once.
 
+Before Alice opens her app, her phone changes networks: every connection to the hub breaks, also the
+request with which Android's watcher waits for mail (`GET /api/mailbox/<id>/wait` on her node). Bob
+writes again, and the watcher must be told within seconds. Until 2026-12-24 the node did not repeat
+that request, and the phone heard nothing for up to four minutes (BUG-2). Signals that could open a
+direct link are held back in this part, so that the messages really take the mailbox.
+
 Added 2026-12-08 with `DmHost.receiveMailbox` (unit: `node-dm-host-mailbox-receive`). Only an
 ordinary DM for a conversation already in the list, from that conversation's other person, is
 taken; anything else stays queued for the window.

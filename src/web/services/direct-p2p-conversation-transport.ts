@@ -21,6 +21,12 @@ export const DM_OPEN_LINK_GRACE_MS = 1_500;
  * receiver acks on arrival, so this only runs out when the link lost it; the mailbox carries it then.
  */
 export const DM_ACK_TIMEOUT_MS = 5_000;
+/**
+ * With no ack by now the mailbox carries it too, while the sender goes on waiting: a phone that
+ * changed networks leaves the other side a link that looks open for seconds (2026-12-24). Longer
+ * than a slow phone needs to store a message.
+ */
+export const DM_ACK_GRACE_MS = 2_000;
 /** An unconfirmed DM is offered again on a link that comes back within this time; later the mailbox has done it. */
 const DM_UNCONFIRMED_KEEP_MS = 10 * 60_000;
 const DM_UNCONFIRMED_MAX = 50;
@@ -904,7 +910,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
         });
         return mailbox;
       };
-      const grace = this.hasOpenLink(conversationId, senderId)
+      let grace = this.hasOpenLink(conversationId, senderId)
         ? setTimeout(() => void queueToMailbox(), DM_OPEN_LINK_GRACE_MS)
         : void queueToMailbox();
       try {
@@ -915,9 +921,10 @@ export class DirectP2PConversationTransport implements ConversationTransport {
         // lost in a link whose far end just closed (OPEN-122). No ack in the grace period → the
         // mailbox carries it too (the recipient keys messages by id, so it shows once).
         stage = 'ack';
-        // The channel took it: the grace timer was for a link slow to take it, the ack is for one
-        // that took it and lost it.
+        // The channel took it: the first grace timer was for a link slow to take it, this one is
+        // for a link that took it and lost it.
         if (grace) clearTimeout(grace);
+        grace = setTimeout(() => void queueToMailbox(), DM_ACK_GRACE_MS);
         const waitForAck = (session as { waitForDmAck?: (id: string, ms: number) => Promise<boolean> }).waitForDmAck;
         const acked = waitForAck ? await waitForAck.call(session, wire.id, DM_ACK_TIMEOUT_MS) : true;
         if (!acked) {

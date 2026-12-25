@@ -1,4 +1,4 @@
-import { DirectP2PConversationTransport, DM_OPEN_LINK_GRACE_MS, DM_PREPARE_TIMEOUT_MS } from '../../web/services/direct-p2p-conversation-transport';
+import { DirectP2PConversationTransport, DM_ACK_GRACE_MS, DM_OPEN_LINK_GRACE_MS, DM_PREPARE_TIMEOUT_MS } from '../../web/services/direct-p2p-conversation-transport';
 import { GunMessageStore } from '../../web/services/gun-message-store';
 import type { WebGunService } from '../../web/services/web-gun-service';
 
@@ -385,10 +385,11 @@ describe('DirectP2PConversationTransport (P2P-H)', () => {
   });
 
   describe('choosing the mailbox', () => {
-    const setUp = (sendDm: () => Promise<undefined>, linkOpen: boolean) => {
+    const setUp = (sendDm: () => Promise<undefined>, linkOpen: boolean, waitForDmAck?: () => Promise<boolean>) => {
       const transport = new DirectP2PConversationTransport(mockGun);
       jest.spyOn(transport as unknown as { sessionFor: () => Promise<unknown> }, 'sessionFor').mockResolvedValue({
         sendDm,
+        ...(waitForDmAck ? { waitForDmAck } : {}),
         setLedgerHooks: jest.fn(),
         setOnRemoteDm: jest.fn(),
       });
@@ -438,6 +439,21 @@ describe('DirectP2PConversationTransport (P2P-H)', () => {
       await jest.advanceTimersByTimeAsync(DM_OPEN_LINK_GRACE_MS - 1);
       expect(onUndeliverable).not.toHaveBeenCalled();
       await jest.advanceTimersByTimeAsync(1);
+      expect(onUndeliverable).toHaveBeenCalledTimes(1);
+    });
+
+    // A link to a phone that has just changed networks looks open for some seconds (2026-12-24).
+    it('uses the mailbox too when an open link took the message and no ack comes, and only once', async () => {
+      let ack: (acked: boolean) => void = () => undefined;
+      const { transport, onUndeliverable } = setUp(async () => undefined, true, () => new Promise((resolve) => { ack = resolve; }));
+
+      await transport.sendMessage('conv1', 'alice', 'hello', { otherUserId: 'bob' });
+      await jest.advanceTimersByTimeAsync(DM_ACK_GRACE_MS - 1);
+      expect(onUndeliverable).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      expect(onUndeliverable).toHaveBeenCalledTimes(1);
+      ack(false);
+      await jest.advanceTimersByTimeAsync(20_000);
       expect(onUndeliverable).toHaveBeenCalledTimes(1);
     });
   });

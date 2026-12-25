@@ -68,6 +68,13 @@ type MailboxLike = {
 /** OPEN-44 long-poll bounds. Below common proxy/idle limits; one network wake per window. */
 export const MAILBOX_WAIT_DEFAULT_MS = 4 * 60_000;
 export const MAILBOX_WAIT_MAX_MS = 9 * 60_000;
+/**
+ * When a phone's wait at the hub is repeated after it failed: every second while a new network
+ * settles, then the pause doubles up to the last value.
+ */
+const HUB_WAIT_RETRY_MS = 1_000;
+const HUB_WAIT_SETTLING_MS = 20_000;
+const HUB_WAIT_RETRY_MAX_MS = 30_000;
 const MAILBOX_WAITERS_PER_RECIPIENT = 8;
 
 export type MailboxWaitResult = { changed: boolean; ids: string[]; latest: string };
@@ -245,6 +252,34 @@ export function registerMailboxRoutes(
         if (!res.headersSent) res.json(result);
       };
       const wake = (): void => { void finish(); };
+      // Android closes every connection of a network it leaves, this one too. Not asked again, the
+      // phone was deaf to its mailbox until the wait ran out, up to four minutes (2026-12-24).
+      const waitAtHub = async (): Promise<void> => {
+        const until = Date.now() + timeoutMs;
+        let failingSince = 0;
+        let failures = 0;
+        let pauseMs = HUB_WAIT_RETRY_MS;
+        while (!finished) {
+          const askedAt = Date.now();
+          try {
+            const answer = await hubRelayClient!.waitMailbox!(recipientId, since, Math.max(1, until - askedAt), hubAbort.signal);
+            if (failures) console.info(`[mailbox] the hub answered the wait at try ${failures + 1}, asked ${askedAt - failingSince} ms after it first failed`);
+            await finish(answer);
+            return;
+          } catch {
+            // One that was held open for a while had reached the hub: this is a new interruption.
+            if (!failures || Date.now() - askedAt >= HUB_WAIT_SETTLING_MS) {
+              failingSince = Date.now();
+              failures = 0;
+              pauseMs = HUB_WAIT_RETRY_MS;
+            }
+            failures += 1;
+          }
+          if (finished) return;
+          if (Date.now() - failingSince > HUB_WAIT_SETTLING_MS) pauseMs = Math.min(pauseMs * 2, HUB_WAIT_RETRY_MAX_MS);
+          await new Promise<void>((resolve) => { setTimeout(resolve, failures === 1 ? HUB_WAIT_RETRY_MS / 2 : pauseMs).unref?.(); });
+        }
+      };
       set.add(wake);
       waiters.set(recipientId, set);
       timer = setTimeout(() => { void finish(); }, timeoutMs);
@@ -256,11 +291,7 @@ export function registerMailboxRoutes(
         set.delete(wake);
         hubAbort.abort();
       });
-      if (hubRelayClient?.waitMailbox) {
-        void hubRelayClient.waitMailbox(recipientId, since, timeoutMs, hubAbort.signal)
-          .then((remote) => finish(remote))
-          .catch(() => undefined);
-      }
+      if (hubRelayClient?.waitMailbox) void waitAtHub();
     } catch (error) {
       if (!res.headersSent) res.status(400).json({ error: (error as Error).message });
     }

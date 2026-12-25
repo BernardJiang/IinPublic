@@ -366,5 +366,31 @@ describe('mailbox routes', () => {
       expect(res.body).toEqual({ changed: true, ids: ['hub_env'], latest: '2026-10-11T00:00:00.000Z' });
       expect(hubRelayClient.waitMailbox).toHaveBeenCalledWith('sleeper', '2026-10-10T00:00:00.000Z', 5_000, expect.anything());
     });
+
+    // A phone that changed networks was deaf to its mailbox for up to four minutes (2026-12-24).
+    it('an embedded node asks the hub again when its waiting request is cut, and stops when the wait ends', async () => {
+      const app = express();
+      app.use(express.json());
+      const answers: Array<() => Promise<{ changed: boolean; ids: string[]; latest: string }>> = [
+        () => Promise.reject(new Error('fetch failed: ECONNABORTED')),
+        () => Promise.reject(new Error('fetch failed: ENETUNREACH')),
+        () => Promise.resolve({ changed: true, ids: ['hub_env'], latest: '2026-12-24T00:00:00.000Z' }),
+      ];
+      const waitMailbox = jest.fn(() => (answers.shift() ?? (() => Promise.reject(new Error('still offline'))))());
+      registerMailboxRoutes(app, {
+        mailboxStore: new MailboxStore(),
+        hubRelayClient: { postMailboxEnvelope: jest.fn(), listMailboxEnvelopes: jest.fn().mockResolvedValue([]), waitMailbox } as never,
+        nodeEnv: 'test',
+      });
+      const ask = (timeoutMs: number) => request(app).get('/api/mailbox/mover/wait').query({ since: '2026-12-23T00:00:00.000Z', timeoutMs });
+      const res = await ask(10_000);
+      expect(res.body).toEqual({ changed: true, ids: ['hub_env'], latest: '2026-12-24T00:00:00.000Z' });
+      expect(waitMailbox).toHaveBeenCalledTimes(3);
+
+      expect((await ask(700)).body).toMatchObject({ changed: false });
+      const asked = waitMailbox.mock.calls.length;
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
+      expect(waitMailbox).toHaveBeenCalledTimes(asked);
+    });
   });
 });

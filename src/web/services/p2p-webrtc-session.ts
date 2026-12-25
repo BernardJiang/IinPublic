@@ -998,6 +998,8 @@ export class P2PConversationSession {
     else if (state === 'connected') { if (changed) this.connectedSince = Date.now(); this.lastFailedAt = null; this.attemptFromStandby = false; this.standbyFailures = 0; this.standbyQuietUntil = 0; }
     if (state === 'failed' && this.config.standbyAfterFailure) queueMicrotask(() => this.enterStandby());
     if (!changed) return;
+    // What the lost link had taken is not coming back over it: its senders use the mailbox now.
+    if (state !== 'connected') for (const waiters of [...this.dmAckWaiters.values()]) for (const done of [...waiters]) done(false);
     for (const listener of [...this.stateListeners]) {
       try { listener(state); } catch { /* listeners never disturb the transport */ }
     }
@@ -1603,6 +1605,10 @@ export class P2PConversationSession {
       // the failed attempts alone (BUG-2).
       console.info(`[p2p] ${this.config.conversationId.slice(-8)} connected (${this.config.isInitiator ? 'offering' : 'answering'} side): ${this.attemptIce.steps.join(', ')}`);
       this.setState('connected');
+      // The kinds of address only, never the addresses: whether two phones met directly or by relay.
+      void this.getSelectedCandidatePair().then((pair) => {
+        if (pair) console.info(`[p2p] ${this.config.conversationId.slice(-8)} path: my ${pair.localType ?? '?'}, their ${pair.remoteType ?? '?'}`);
+      });
       this.clearSecureHandshakeWatchdog();
       this.secureHandshakeWatchdog = setTimeout(() => {
         this.secureHandshakeWatchdog = null;
@@ -1927,9 +1933,10 @@ export class P2PConversationSession {
     this.dmAckWaiters.delete(id);
   }
 
-  /** Whether the peer acknowledged this DM (stored it) within `timeoutMs`. */
+  /** Whether the peer acknowledged this DM (stored it) within `timeoutMs`; false at once if the link is lost. */
   waitForDmAck(id: string, timeoutMs: number): Promise<boolean> {
     if (this.dmAcked.has(id)) return Promise.resolve(true);
+    if (this._state === 'failed') return Promise.resolve(false);
     return new Promise((resolve) => {
       const waiters = this.dmAckWaiters.get(id) ?? [];
       const done = (acked: boolean) => {
