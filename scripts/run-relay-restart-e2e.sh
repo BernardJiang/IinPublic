@@ -19,6 +19,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# The spec shuts down the hub on SERVER_PORT. With the port taken that was somebody else's: it stopped the hub of
+# another checkout's test run (2026-12-25). Other ports: these two variables and a matching E2E_PORT_OFFSET.
+for port in "$SERVER_PORT" "$WEB_PORT"; do
+  if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
+    echo "[relay-restart] port $port is in use by another process: not started" >&2
+    exit 1
+  fi
+done
+
 (
   restarts=0
   while [[ "$restarts" -le 1 ]]; do
