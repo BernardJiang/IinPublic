@@ -1,5 +1,6 @@
 import { tellAndroidLanguage } from './app-permissions-settings';
-import { configureGraphText, openMapPerson } from './graph-focus';
+import { configureGraphText, openGraphPage, openMapPerson } from './graph-focus';
+import { setupGraphPages } from './graph-pages';
 import { formatGroupOfferReport, type TalkOfferReport } from './broadcast-group-report';
 import {
   User,
@@ -45,6 +46,7 @@ import { tileIdAt } from '../../shared/room-tiles';
 import { LocationPrivacy } from '../../shared/location';
 import { isPlaceRoomId } from '../../shared/place-rooms';
 import { CONTACTS_ONLY_SCOPE_ID, isLocalOnlyRoomScope, isNearbyRoomId, isPersonalListScope } from '../../shared/nearby-rooms';
+import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
 import type { SupportInboxEntry, SupportFaqEntry } from '../../shared/techsupport-faq';
 import type { TechSupportDelegateGrant } from '../../shared/techsupport-delegate';
 import type { RecoveryAnchorRecord } from '../../shared/techsupport-recovery';
@@ -80,6 +82,7 @@ import {
 import {
   displayConversationMessages as displayConversationMessagesImpl,
   showConversationDetail as showConversationDetailImpl,
+  syncChatPresence,
   type ConversationDetailViewDeps,
 } from './conversation-detail-view';
 import { connectivityDiagnosticsText, type ConnectivityDiagnostics } from './connectivity-settings';
@@ -178,7 +181,7 @@ import { bindAppShellControls, showSettingsPanelIfReady, type AppShellControlsDe
 import { PeerHeadshotCache } from './peer-headshot-cache';
 import { createChatroomShellController, type ChatroomShellController } from './chatroom-shell-controller';
 import { createTalkEditorController, type TalkEditorController } from './talk-editor-controller';
-import { refreshPeerThreadList, closePeerDetailView } from './user-detail-view';
+import { refreshPeerThreadList } from './user-detail-view';
 import type { MapUserDotSource } from './chatroom-map-view';
 import { deviceUiLanguage, languageOptionLabel, uiLanguageFromProfile, uiText, type UiTranslationKey } from './ui-translations';
 import {
@@ -629,7 +632,7 @@ export class UIManager extends EventEmitter {
       allowOutgoingMessage: (message) => this.allowOutgoingMessage(message),
       showTalkEditorDialog: () => this.showTalkEditorDialog(),
       showPreferencesDialog: () => this.showPreferencesDialog(),
-      showStatisticsDialog: () => showStatisticsDialogImpl(this.localStatisticsDeps()),
+      showStatisticsDialog: () => openGraphPage({ kind: 'statistics' }),
       showChatroomList: () => this.showChatroomList(),
       handleCreateCustomChatroomClick: () => this.handleCreateCustomChatroomClick(),
       showContactsList: () => this.showContactsList(),
@@ -690,6 +693,12 @@ export class UIManager extends EventEmitter {
   private setupAppBarChrome(): void {
     startOneLine();
     configureGraphText(this.t.bind(this));
+    setupGraphPages({
+      showResults: (talkId) => this.showSurveyStatsDialog(talkId),
+      showStatistics: () => showStatisticsDialogImpl(this.localStatisticsDeps()),
+      showReplies: (scope) => this.showCreatorReplies(scope),
+      openChat: (conversationId, talkId) => this.showConversationDetail(conversationId, talkId),
+    });
     setupAppBarChrome({
       t: this.t.bind(this),
       showBroadcastToGroupDialog: () => this.showBroadcastToGroupDialog(),
@@ -1182,7 +1191,7 @@ export class UIManager extends EventEmitter {
       quickIgnoreIncomingTalk: (talkId, identityKey) => this.quickIgnoreIncomingTalk(talkId, identityKey),
       quickCopyIncomingTalk: (talkId, identityKey) => this.quickCopyIncomingTalk(talkId, identityKey),
       showTalkDetail: (talkId, identityKey) => this.showTalkDetail(talkId, identityKey),
-      showSurveyStatsDialog: (talkId) => this.showSurveyStatsDialog(talkId),
+      showSurveyStatsDialog: (talkId) => openGraphPage({ kind: 'results', talkId }),
       showCreatorRepliesForTalk: (talkId, title) => this.showCreatorRepliesForTalk(talkId, title),
       setTalkDisabled: (talkId, disabled) => this.setTalkDisabled(talkId, disabled),
       showNotification: (message, type) => this.showNotification(message, type),
@@ -1304,29 +1313,14 @@ export class UIManager extends EventEmitter {
     }
   }
 
-  /**
-   * §M1: opens #creator-replies-panel scoped to one talk — "who answered this?" from a
-   * talk row's "View Responses" button, or from a peer-history item in the ⟨User⟩ layout
-   * (peer-detail-view.ts's openTalkResponses dep). Switches to the Talks tab first (via the
-   * real nav-button click, so the whole tab-switch side effect chain — header, view panel,
-   * refreshCreatorReplies — runs exactly as it would for a manual click) then shows the
-   * panel scoped to talkId; showAllTalks=false leaves scope on for repeat visits, cleared by
-   * the panel's own Clear-filters button or by picking a different talk.
-   */
-  showCreatorRepliesForTalk(talkId: string, talkTitle: string): void {
-    // The ⟨User⟩ layout (#peer-detail-overlay) is a separate full-screen overlay, not a
-    // .view-panel — switching the bottom-nav tab underneath it does not hide it, so a
-    // trigger from inside peer-detail (a peer-history item's title) would otherwise leave
-    // it stacked on top of the Talks tab, blocking the panel it just opened.
-    closePeerDetailView();
-    (document.querySelector('.nav-btn[data-view="talks"]') as HTMLElement | null)?.click();
-    this.creatorReplyScopedTalkId = talkId;
-    this.creatorReplyScopedTalkTitle = talkTitle;
-    const panel = document.getElementById('creator-replies-panel');
-    if (panel) panel.style.display = 'block';
+  /** Who answered this Talk, person by person: a page of the Talks tab with its own way back (graph-pages.ts). */
+  showCreatorRepliesForTalk(talkId: string, title: string): void { openGraphPage({ kind: 'replies', talkId, title }); }
+
+  private showCreatorReplies(scope: { talkId: string; title: string } | null): void {
+    this.creatorReplyScopedTalkId = scope?.talkId ?? null;
+    this.creatorReplyScopedTalkTitle = scope?.title ?? '';
     this.creatorReplyVisibleCount = CREATOR_REPLY_PAGE_SIZE;
-    this.renderCreatorReplies();
-    panel?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (scope) this.renderCreatorReplies();
   }
 
   private renderCreatorReplies(): void {
@@ -1733,7 +1727,7 @@ export class UIManager extends EventEmitter {
       t: (key) => this.t(key),
       tf: (key, values) => this.tf(key, values),
       myTalks: () => this.getMyTalks(),
-      openTalkResults: (talkId) => this.showSurveyStatsDialog(talkId),
+      openTalkResults: (talkId) => openGraphPage({ kind: 'results', talkId }),
     };
   }
 
@@ -2137,6 +2131,8 @@ export class UIManager extends EventEmitter {
       getCurrentUserStageName: () => this.currentUser?.stageName || '',
       getPeerName: (userId, fallback) => this.getPeerName(userId, fallback),
       resolvePeerStageNameLive: (userId) => this.resolvePeerStageNameLive(userId),
+      isUserOnline: (userId) => this.isUserOnline(userId) || (userId === TECHSUPPORT_ROOT_USER_ID && this.peer().isTechSupportOnline()),
+      openPerson: (id, name) => this.navigateToGraphNode({ type: 'person', id, name }),
       getMyTalks: () => this.getMyTalks(),
       t: (key) => this.t(key),
       tf: (key, values) => this.tf(key, values),
@@ -3156,5 +3152,6 @@ export class UIManager extends EventEmitter {
       el.classList.toggle('away', !online);
       el.setAttribute('aria-label', this.t(online ? 'presenceOnline' : 'presenceAway'));
     }
+    syncChatPresence(this.conversationDetailViewDeps().isUserOnline, (key) => this.t(key));
   }
 }

@@ -41,13 +41,54 @@ let tagGraphInput: (() => TagGraphInput) | null = null;
  * Back along the graph: where each followed link was followed from — the tab, its narrowing, and
  * the person page if one was open. The AppBar's ‹ steps back; a tab tapped by hand starts afresh.
  */
-type TrailStep = { view: string; topic: string; contactTopic: GraphTopic | undefined; talks: TalksFocus | null; me: TalksFocus | null; person: { id: string; name: string } | null; place: PlaceFocus | null; chatrooms: { list: string; detail: string } };
+type TrailStep = { page: GraphPage | null; pageScroll: number; chat: { id: string; talkId?: string } | null; view: string; topic: string; contactTopic: GraphTopic | undefined; talks: TalksFocus | null; me: TalksFocus | null; person: { id: string; name: string } | null; place: PlaceFocus | null; chatrooms: { list: string; detail: string } };
 const trail: TrailStep[] = [];
 let openPersonPage: ((peerId: string, name: string) => void) | null = null;
+
+/**
+ * A page of its own over the tabs: a Talk's results, the statistics of all my Talks, or the replies
+ * to a Talk (inside the Talks tab). One is a stop on the trail like a tab, so ‹ leads back to it.
+ */
+export type GraphPage =
+  | { kind: 'statistics' }
+  | { kind: 'results'; talkId: string }
+  | { kind: 'replies'; talkId: string; title: string };
+let graphPage: GraphPage | null = null;
+let drawGraphPage: (page: GraphPage | null, scrollTop: number) => void = () => undefined;
+let openChat: (conversationId: string, talkId?: string) => void = () => undefined;
+
+/** How to draw a page (null: none) and how to reopen a chat when stepping back to it (graph-pages.ts). */
+export function configureGraphPages(draw: typeof drawGraphPage, chat: typeof openChat): void {
+  drawGraphPage = draw;
+  openChat = chat;
+}
+
+export function getGraphPage(): GraphPage | null { return graphPage; }
+
+/** Opens a page; its ‹ (goBackAlongGraph) leads to whatever is on screen now. */
+export function openGraphPage(next: GraphPage): void {
+  if (next.kind === 'replies') {
+    openTab('talks');
+  } else rememberStep();
+  graphPage = next;
+  drawGraphPage(graphPage, 0);
+}
 
 /** How to reopen a person page when stepping back to it (the peer controller). */
 export function configureGraphPersonPage(open: (peerId: string, name: string) => void): void {
   openPersonPage = open;
+}
+
+function shownOverlay(id: string): HTMLElement | null {
+  const overlay = document.getElementById(id);
+  return overlay && getComputedStyle(overlay).display !== 'none' ? overlay : null;
+}
+
+/** A person page or a chat covers the tab under it: step out of both. */
+function closeOverlays(): void {
+  for (const [overlayId, backId] of [['peer-detail-overlay', 'back-from-peer-detail'], ['conversation-detail-overlay', 'back-from-conversation']] as const) {
+    if (shownOverlay(overlayId)) document.getElementById(backId)?.click();
+  }
 }
 
 function syncBackButton(): void {
@@ -57,11 +98,13 @@ function syncBackButton(): void {
 
 function currentStep(): TrailStep {
   const view = (document.querySelector('.nav-btn.active') as HTMLElement | null)?.dataset.view || 'chatrooms';
-  const overlay = document.getElementById('peer-detail-overlay');
-  const personEl = overlay && getComputedStyle(overlay).display !== 'none'
-    ? overlay.querySelector<HTMLElement>('[data-peer-id]')
-    : null;
+  const personEl = shownOverlay('peer-detail-overlay')?.querySelector<HTMLElement>('[data-peer-id]') ?? null;
+  const chatEl = shownOverlay('conversation-detail-overlay');
+  const chatId = chatEl?.dataset.conversationId || '';
   return {
+    page: graphPage,
+    pageScroll: document.querySelector('.graph-page .modal-content')?.scrollTop ?? 0,
+    chat: chatId ? { id: chatId, ...(chatEl?.dataset.talkId ? { talkId: chatEl.dataset.talkId } : {}) } : null,
     view,
     place: placeFocus,
     chatrooms: { list: document.getElementById('chatroom-list-container')?.style.display || '', detail: document.getElementById('chatroom-detail-container')?.style.display || '' },
@@ -78,6 +121,12 @@ export function goBackAlongGraph(): void {
   const step = trail.pop();
   syncBackButton();
   if (!step) return;
+  // Results and Statistics lie over a tab they left untouched: taking them away is enough.
+  if (graphPage && graphPage.kind !== 'replies') {
+    graphPage = step.page;
+    drawGraphPage(graphPage, step.pageScroll);
+    return;
+  }
   if (step.contactTopic) linkedTopics.set(norm(step.topic), step.contactTopic);
   else linkedTopics.delete(norm(step.topic));
   placeFocus = step.place;
@@ -99,6 +148,9 @@ export function goBackAlongGraph(): void {
     openPersonPage(step.person.id, step.person.name);
     bindPersonBack(trail.at(-1));
   }
+  if (step.chat) openChat(step.chat.id, step.chat.talkId);
+  graphPage = step.page;
+  if (graphPage) drawGraphPage(graphPage, step.pageScroll);
 }
 /** Topics a link opened that my answer history does not hold (a tag I created, say), by text. */
 const linkedTopics = new Map<string, GraphTopic>();
@@ -288,6 +340,7 @@ export function getTalksFocus(): TalksFocus | null { return resolveFocus(talksFo
 
 function rememberStep(): void {
   trail.push(currentStep());
+  graphPage = null;
   syncBackButton();
 }
 
@@ -352,6 +405,10 @@ function bindNavReset(): void {
     if (!nav || nav.dataset.focusOpening) return;
     // A tab tapped by hand starts afresh: no way back along links followed before it.
     trail.length = 0;
+    graphPage = null;
+    drawGraphPage(null, 0);
+    // The tabs stay in reach under a person page or a chat: a hand's tap leaves both.
+    if (event.isTrusted) closeOverlays();
     placeFocus = null;
     renderGraphPlaceView();
     syncBackButton();
@@ -363,17 +420,13 @@ function bindNavReset(): void {
 
 function openTab(view: 'contacts' | 'talks' | 'me' | 'chatrooms', options: { record?: boolean } = {}): void {
   bindNavReset();
-  if (options.record !== false) {
-    trail.push(currentStep());
-    syncBackButton();
-  }
+  if (options.record !== false) rememberStep();
+  graphPage = null;
+  drawGraphPage(null, 0);
   navigating = true;
   try {
     // A person page or a chat thread sits over the tabs: step back out of it first, so the list shows.
-    for (const [overlayId, backId] of [['peer-detail-overlay', 'back-from-peer-detail'], ['conversation-detail-overlay', 'back-from-conversation']]) {
-      const overlay = document.getElementById(overlayId);
-      if (overlay && getComputedStyle(overlay).display !== 'none') document.getElementById(backId)?.click();
-    }
+    closeOverlays();
     const tab = document.querySelector<HTMLElement>(`.nav-btn[data-view="${view}"]`);
     if (!tab) return;
     tab.dataset.focusOpening = '1';

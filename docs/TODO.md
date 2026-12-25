@@ -107,17 +107,11 @@ deferred items wait until the owner promotes them. Inside a category the most im
 
 The GUI is a way to walk the graph: each page shows one default list and leads to the two or three things wanted next; every
 total leads to what it counts; no page needs several steps back to leave. The links between the lists work, the statistics
-mostly lead nowhere, and four pages are dead ends ([the review, page by page](design/graph-traversal-audit.md#second-review-2026-12-25)).
+mostly lead nowhere ([the review, page by page](design/graph-traversal-audit.md#second-review-2026-12-25)).
 No new buttons inside views. In this order:
 
-- [ ] **UI-18 — No dead ends.**
-  - [ ] Replies ("Replies To My Talks") stays on top of Talks until the app restarts; opened from a person's history it also loses
-    the way back. It gets a ‹ and leaves with the tab.
-  - [ ] Statistics → a Talk → Close lands on Talks: go back to Statistics. Results and Statistics can be left only at the very
-    bottom: ‹ at the top.
-  - [ ] The chat's name and Talk title lead to the person and the Talk, and a chat or person page is left in one step.
-  - [ ] The phone's Back key does what ‹ does (nothing handles it now), and leaves the app only from a tab's first page.
-- [ ] **BUG-12 — The chat always says "Online"**, also for someone Contacts shows as away.
+Done: UI-18 and BUG-12 ([completed](completed.md#no-dead-ends-2026-12-25)); the Back key is not yet tried on a real phone.
+
 - [ ] **UI-19 — Every number is a link** to the people or Talks it counts, through the narrowed lists that exist.
   - [ ] A Talk's results: answers, matches, each answer's count, days, places. For a Survey totals only (owner, 2026-12-25: its
     answers may stay anonymous to the author, spec FR-SV-4), so "View Responses" stops naming people there too.

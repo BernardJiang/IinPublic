@@ -283,7 +283,7 @@ export function renderAppShell(
                   <button class="btn" id="reply-clear-filters" type="button">Clear</button>
                 </div>
                 <div id="creator-replies-active-filters" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;"></div>
-                <div id="creator-replies-list" style="display:grid;gap:6px;max-height:280px;overflow:auto;"></div>
+                <div id="creator-replies-list" style="display:grid;gap:6px;"></div>
               </section>
               <div class="talks-list" id="talks-list">
                 <div class="empty-state" style="padding: 60px 20px; text-align: center;">

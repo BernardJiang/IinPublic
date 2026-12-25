@@ -14,7 +14,8 @@ export async function openRowDetails(page: Page, row: Locator): Promise<Locator>
 }
 
 export async function longPressTalkRow(page: Page, row: Locator): Promise<void> {
-  await row.scrollIntoViewIfNeeded();
+  // A list redrawn just then (late data) replaces the row: look again.
+  await expect(() => row.scrollIntoViewIfNeeded({ timeout: 2_000 })).toPass({ timeout: 10_000 });
   const box = await row.boundingBox();
   if (!box) throw new Error('row is not visible for a long-press');
   // Away from the left edge: a card keeps its type badge (which takes no gestures) there.

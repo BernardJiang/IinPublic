@@ -373,7 +373,8 @@ test.describe('UI navigation and settings shell', () => {
     await expect(p.locator('.notification').filter({ hasText: 'TechSupport 支持频道已就绪。' })).toBeVisible();
     await expect(p.locator('#conversation-detail-overlay')).toBeVisible();
     await expect(p.locator('#back-from-conversation')).toHaveAttribute('title', '返回');
-    await expect(p.locator('#conversation-status')).toHaveText('在线');
+    // Nobody is signed in as TechSupport here, and the chat says so (BUG-12).
+    await expect(p.locator('#conversation-status')).toHaveText('离线');
     await expect(p.locator('#conversation-transport-status')).toContainText('传输方式: 兼容星型同步');
     await expect(p.locator('#conversation-fallback-status')).toContainText('当前未启用传输回退');
     await expect(p.locator('#conversation-health-status')).toContainText('最近确认通信');

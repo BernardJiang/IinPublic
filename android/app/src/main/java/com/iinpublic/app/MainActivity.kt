@@ -16,6 +16,7 @@ import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
+import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -266,6 +267,14 @@ class MainActivity : AppCompatActivity() {
         WindowCompat.getInsetsController(window, root).apply {
             isAppearanceLightStatusBars = !isNightMode()
             isAppearanceLightNavigationBars = !isNightMode()
+        }
+
+        // Back does what the page's ‹ does (src/web/ui/back-key.ts). Only with nothing left to step
+        // out of does it leave the app, and then the page stays as it is.
+        onBackPressedDispatcher.addCallback(this) {
+            webView.evaluateJavascript("!!(window.__iinpublic_goBack && window.__iinpublic_goBack())") { wentBack ->
+                if (wentBack != "true") moveTaskToBack(true)
+            }
         }
 
         ensureNotificationPermissionThenStart()

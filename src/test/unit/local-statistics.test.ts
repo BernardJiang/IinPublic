@@ -133,7 +133,7 @@ describe('displayStatisticsDashboard', () => {
 });
 
 describe('showStatisticsDialog', () => {
-  it('opens one dialog whose Close removes it; a Talk row closes it and opens the results', () => {
+  it('opens one page whose ‹ removes it; a Talk row opens the results (graph-pages.ts swaps the pages)', () => {
     setExchanges([{ peerId: 'p1', talkId: 't1', outcome: 'match' }]);
     const opened: string[] = [];
     showStatisticsDialog(deps({ openTalkResults: (talkId) => opened.push(talkId) }));
@@ -141,7 +141,6 @@ describe('showStatisticsDialog', () => {
     expect(document.querySelectorAll('#statistics-dialog')).toHaveLength(1);
     (document.querySelector('[data-testid="stats-talk-row"]') as HTMLElement).click();
     expect(opened).toEqual(['t1']);
-    expect(document.getElementById('statistics-dialog')).toBeNull();
     showStatisticsDialog(deps());
     (document.querySelector('[data-testid="statistics-close-btn"]') as HTMLElement).click();
     expect(document.getElementById('statistics-dialog')).toBeNull();

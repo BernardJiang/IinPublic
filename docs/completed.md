@@ -2,6 +2,23 @@
 
 Last updated 2026-12-25
 
+<a id="no-dead-ends-2026-12-25"></a>
+## 2026-12-25 — No dead ends: every page is left in one step (UI-18, BUG-12, 1.0.454)
+
+- **Results, Statistics and Replies are stops on the way back**, like the tabs (`graph-focus.ts` `GraphPage`, `graph-pages.ts`).
+  Statistics → a Talk → `‹` comes back to Statistics; a link followed from a page leads back to it. `‹` stands at the top and
+  stays there while the figures scroll; the Close at the very bottom is gone.
+- **Replies** take the place of the Talks list while they are shown and leave with the tab. Before, they stayed on top of Talks
+  until the app restarted, and opened from a person's history they lost the way back.
+- **A person and a chat** no longer cover the bottom tabs: one tap on a tab leaves both. While the on-screen keyboard is open the tabs
+  make room. The chat's name leads to the person, its Talk title to the Talk, and `‹` there leads back to the chat.
+- **The phone's Back key** does what `‹` does, one thing at a time: dialog, menu, picture, chat, person, page. It never takes a
+  dialog's action, only its ✕ or Cancel. On a tab's first page it leaves the app, and the page stays as it is (`back-key.ts`,
+  `MainActivity.kt`). A browser's own Back does the same through one history entry.
+- **BUG-12:** the chat says "Online" or "Away" as the person's dot in Contacts does, and changes while it is open.
+- Checked: `graph-pages.test.ts`, the journey `stage1/97`, nine related browser specs, and the Android code compiles. **Not on a real
+  phone:** the Back key and the room for the keyboard.
+
 <a id="chat-after-break-2026-12-25"></a>
 ## 2026-12-25 — A chat goes on sooner after its connection broke (BUG-11, 1.0.453)
 

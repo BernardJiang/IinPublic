@@ -2305,7 +2305,11 @@ the device from its own exchanges; no statistics come from the hub.
   matches, match rate, Talks I answered), my Talks by answers (named by title; a row opens its
   results), who answered (by name), answers per day, most-liked tags (the §6.1b tag graph), by type,
   and the place I was in when each answer came (the exchange's room name; small counts hidden).
-  No buttons inside; the dialog's Close is the only one.
+  No buttons inside.
+- **The way back (2026-12-25, UI-18):** Results, Statistics and a Talk's replies are stops on the trail like
+  the tabs: `‹` at the top leads to where the page was opened from, and `‹` after a link followed from a page
+  leads back to the page. The phone's Back key and the browser's Back do what `‹` does; the app is left only
+  from a tab's first page. The bottom tabs stay in reach under a person page and a chat.
 
 Future statistics expansion should focus on visualization polish, skip/completion rates where source timestamps are available, richer chart controls, and production hardening for any analytics that must survive cache loss beyond the current Gun-mirrored response event log.
 

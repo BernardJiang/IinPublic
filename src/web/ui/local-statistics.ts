@@ -3,6 +3,7 @@ import { buildStatsDashboard } from '../../shared/talk-stats';
 import { tagPopularity } from '../../core/tag-stats';
 import { currentTagGraph } from './graph-focus';
 import { renderStatisticsDashboard, type StatisticsTagRow } from './statistics-dashboard';
+import { bindGraphPageBack, graphPageHtml } from './graph-pages';
 import { escapeHtml } from './ui-formatters';
 import type { UiTranslationKey } from './ui-translations';
 
@@ -94,29 +95,20 @@ export function displayStatisticsDashboard(deps: LocalStatisticsDeps, container?
   });
 }
 
-/** Talks AppBar ⋯ → 📊 Statistics: the dashboard in a full-screen dialog with one Close. */
+/** Talks AppBar ⋯ → 📊 Statistics: a page of its own (graph-pages.ts), left by its ‹. */
 export function showStatisticsDialog(deps: LocalStatisticsDeps): void {
   document.getElementById('statistics-dialog')?.remove();
   const modal = document.createElement('div');
-  modal.className = 'modal-overlay';
+  modal.className = 'modal-overlay graph-page';
   modal.id = 'statistics-dialog';
   modal.dataset.testid = 'statistics-dialog';
-  modal.innerHTML = `
-    <div class="modal-content size-l modal-fullscreen" style="max-width:960px;">
-      <div class="modal-header"><h2 class="modal-title">📊 ${escapeHtml(deps.t('statsLocalDashboard'))}</h2></div>
-      <div id="statistics-content" style="min-height:120px;"></div>
-      <div class="modal-actions">
-        <button type="button" class="btn" id="statistics-close-btn" data-testid="statistics-close-btn">${escapeHtml(deps.t('surveyClose'))}</button>
-      </div>
-    </div>`;
+  modal.innerHTML = graphPageHtml({
+    titleHtml: `📊 ${escapeHtml(deps.t('statsLocalDashboard'))}`,
+    backId: 'statistics-close-btn',
+    backText: escapeHtml(deps.t('graphBack')),
+    bodyId: 'statistics-content',
+  });
   document.body.appendChild(modal);
-  const close = (): void => modal.remove();
-  modal.querySelector('#statistics-close-btn')?.addEventListener('click', close);
-  modal.addEventListener('click', (event) => { if (event.target === modal) close(); });
-  displayStatisticsDashboard({
-    ...deps,
-    ...(deps.openTalkResults && {
-      openTalkResults: (talkId: string) => { close(); deps.openTalkResults!(talkId); },
-    }),
-  }, modal.querySelector<HTMLElement>('#statistics-content'));
+  bindGraphPageBack(modal, 'statistics-close-btn');
+  displayStatisticsDashboard(deps, modal.querySelector<HTMLElement>('#statistics-content'));
 }

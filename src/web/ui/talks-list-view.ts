@@ -291,7 +291,10 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           e.stopPropagation();
           const talkId = (surveyStatsBtn as HTMLElement).dataset.talkId;
           if (talkId) {
-            setTimeout(() => void deps.showSurveyStatsDialog(talkId), 0);
+            setTimeout(() => {
+              document.getElementById('close-item-details-popup')?.click();
+              deps.showSurveyStatsDialog(talkId);
+            }, 0);
           }
           return;
         }

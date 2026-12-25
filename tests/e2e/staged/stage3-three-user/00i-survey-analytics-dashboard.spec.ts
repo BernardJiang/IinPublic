@@ -136,7 +136,11 @@ test.describe('Survey analytics dashboard', () => {
     await stats.locator('[data-testid="stats-talk-row"]').filter({ hasText: title }).click();
     await expect(pageTom.locator('[data-testid="statistics-dialog"]')).toHaveCount(0);
     await expect(pageTom.locator('#survey-stats-body')).toContainText('Answers', { timeout: 20_000 });
+    // ‹ leads back to where the results were opened from: the statistics, then Talks (UI-18).
     await pageTom.click('#survey-stats-close-btn');
+    await expect(stats).toBeVisible();
+    await pageTom.click('#statistics-close-btn');
+    await expect(stats).toHaveCount(0);
 
     await longPressTalkRow(pageTom, talkRow);
     const detailsPopup = pageTom.locator('#item-details-popup');
@@ -171,7 +175,7 @@ test.describe('Survey analytics dashboard', () => {
     await expect(pageTom.locator('#talk-type')).toHaveValue('survey');
 
     await pageTom.click('#close-talk-editor-btn');
-    await detailsPopup.locator('#close-item-details-popup').click();
+    await expect(detailsPopup).toHaveCount(0);
     await pageTom.click('.nav-btn[data-view="settings"]');
     await waitForTabActive(pageTom, 'settings');
     await openSettingsSection(pageTom, SETTINGS_SECTION.languages);

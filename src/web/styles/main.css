@@ -783,10 +783,15 @@ button:focus:not(:focus-visible) {
 }
 
 /* Bottom Navigation */
+:root { --bottom-nav-height: calc(70px + env(safe-area-inset-bottom, 0px)); }
+/* While the on-screen keyboard is open, its room goes to what is being written (soft-keyboard.ts). */
+body.keyboard-open { --bottom-nav-height: 0px; }
+body.keyboard-open .bottom-nav { display: none; }
+
 .bottom-nav {
-  height: calc(70px + env(safe-area-inset-bottom, 0px));
-  min-height: calc(70px + env(safe-area-inset-bottom, 0px));
-  max-height: calc(70px + env(safe-area-inset-bottom, 0px));
+  height: var(--bottom-nav-height);
+  min-height: var(--bottom-nav-height);
+  max-height: var(--bottom-nav-height);
   padding-bottom: env(safe-area-inset-bottom, 0px);
   background: var(--surface);
   border-top: 1px solid var(--border);
@@ -5067,6 +5072,8 @@ button.talk-icon-btn:hover {
   right: 0;
   bottom: 0;
   background: var(--surface);
+  /* The tabs stay in reach under a chat and a person page: one tap leaves both (UI-18). */
+  bottom: var(--bottom-nav-height);
   /* Above the peer/User layout (1000): rule N2a stacks ⟨Conv⟩ on top of ⟨User⟩. */
   z-index: 1001;
   display: none; /* Hidden by default */
@@ -5715,7 +5722,7 @@ body.iinpublic-debug .conversation-health-status {
    ============================================================ */
 .peer-detail-overlay {
   position: fixed;
-  inset: 0;
+  inset: 0 0 var(--bottom-nav-height);
   background: var(--surface);
   z-index: 1000;
   display: flex;
@@ -6342,6 +6349,46 @@ body.iinpublic-debug .peer-transport-status { display: block; }
 .tag-graph-heading .graph-link,
 .talk-graph-links .graph-link,
 .talk-tag-chip .graph-link { display: inline-flex; align-items: center; min-height: 32px; font-size: 0.875rem; }
+/* Pages that are no tab (graph-pages.ts): a Talk's results and the statistics fill the room above
+   the tabs, ‹ and title stay on top; a Talk's replies take the place of the Talks list. */
+.graph-page {
+  height: auto;
+  bottom: var(--bottom-nav-height);
+  align-items: stretch;
+  background: var(--surface);
+  backdrop-filter: none;
+  z-index: 1002;
+}
+.graph-page .modal-content.modal-fullscreen {
+  width: 100%;
+  max-width: 860px;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0 16px 20px;
+  border-radius: 0;
+  box-shadow: none;
+}
+.graph-page-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 -16px 12px;
+  padding: 10px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.graph-page-title { min-width: 0; flex: 1; }
+.graph-page-title .modal-title { margin: 0; font-size: 1.15em; }
+.graph-page-title p { margin: 0; color: var(--text-tertiary); font-size: 0.88em; }
+.graph-page-body { min-height: 120px; }
+.showing-replies .talks-action-bar,
+.showing-replies #talks-list { display: none !important; }
+.conversation-detail-info .graph-link { margin-left: 0; font-size: 1.1em; color: inherit; }
+.conversation-detail-info .conversation-thread-scope.graph-link { font-size: 0.82em; color: var(--accent); }
 .graph-place-focused > #chatroom-list-container,
 .graph-place-focused > #chatroom-detail-container { display: none !important; }
 #graph-place-panel { padding: 20px; overflow-y: auto; min-width: 0; }

@@ -14,6 +14,7 @@ import {
   type LocalTalkExchange,
 } from '../services/local-peer-derivation';
 import { escapeHtml } from './ui-formatters';
+import { bindGraphPageBack, graphPageHtml } from './graph-pages';
 import type { UiTranslationKey } from './ui-translations';
 import {
   buildSurveyFollowUpDraft,
@@ -65,32 +66,18 @@ export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOption
   // Every Talk type has results (tap the stats line on my row); only a Survey offers a follow-up.
   const isSurvey = talkType === 'survey';
   const modal = document.createElement('div');
-  modal.className = 'modal-overlay';
+  modal.className = 'modal-overlay graph-page';
   modal.dataset.testid = 'talk-results-dialog';
-  modal.innerHTML = `
-    <div class="modal-content size-l modal-fullscreen" style="max-width:860px;">
-      <div class="modal-header">
-        <h2 class="modal-title">📊 ${isSurvey ? text('surveyAnalyticsTitle') : text('talksResults')}</h2>
-        <p style="margin:0;color:var(--text-tertiary);font-size:0.92em;">${escapeHtml(title)}</p>
-      </div>
-      <div id="survey-stats-body" style="padding:8px 0 16px;min-height:120px;">
-        <p style="text-align:center;color:var(--text-tertiary);">${text('surveyLoading')}</p>
-      </div>
-      <div class="modal-actions">
-        ${isSurvey ? `<button type="button" class="btn" id="survey-stats-followup-btn">${text('surveyCreateFollowUp')}</button>` : ''}
-        <button type="button" class="btn" id="survey-stats-close-btn">${text('surveyClose')}</button>
-      </div>
-    </div>
-  `;
-  document.body.appendChild(modal);
-
-  const close = (): void => {
-    if (document.body.contains(modal)) document.body.removeChild(modal);
-  };
-  modal.querySelector('#survey-stats-close-btn')?.addEventListener('click', close);
-  modal.addEventListener('click', (event) => {
-    if (event.target === modal) close();
+  modal.innerHTML = graphPageHtml({
+    titleHtml: `📊 ${isSurvey ? text('surveyAnalyticsTitle') : text('talksResults')}`,
+    subtitleHtml: escapeHtml(title),
+    backId: 'survey-stats-close-btn',
+    backText: text('graphBack'),
+    bodyId: 'survey-stats-body',
+    ...(isSurvey ? { actionsHtml: `<button type="button" class="btn" id="survey-stats-followup-btn">${text('surveyCreateFollowUp')}</button>` } : {}),
   });
+  document.body.appendChild(modal);
+  const close = bindGraphPageBack(modal, 'survey-stats-close-btn');
 
   const summary = summarize(talkId, talkType, allResponses);
   const byDay = aggregateByTime(talkId, allResponses, 'day');

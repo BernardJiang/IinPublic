@@ -11,6 +11,8 @@ import { setMyConversations } from './my-conversations-storage';
 import { settingsStorage } from '../services/core-storage';
 import { currentLocationForShare, shareConversationLocation } from './conversation-location-share';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
+import { openTalksFocus } from './graph-focus';
+import { shownPeerDetailId } from './user-detail-view';
 
 export interface ConversationDetailViewDeps {
   getMyConversations: () => Record<string, any>;
@@ -29,6 +31,8 @@ export interface ConversationDetailViewDeps {
   getCurrentUserStageName: () => string;
   getPeerName: (userId: string, fallback?: string) => string;
   resolvePeerStageNameLive: (userId: string) => Promise<string | null>;
+  isUserOnline: (userId: string) => boolean;
+  openPerson: (userId: string, name: string) => void;
   getMyTalks: () => Record<string, any>;
   t: (key: UiTranslationKey) => string;
   tf: (key: UiTranslationKey, values: Record<string, string | number>) => string;
@@ -62,6 +66,36 @@ export interface ConversationDetailViewDeps {
   hydrateAttachmentImages: (root: HTMLElement) => void;
 }
 
+/** The chat says whether the other person is online, the same as their dot in Contacts. */
+export function syncChatPresence(isUserOnline: (userId: string) => boolean, t: (key: UiTranslationKey) => string): void {
+  const status = document.getElementById('conversation-status');
+  if (status?.dataset.userId) status.textContent = t(isUserOnline(status.dataset.userId) ? 'presenceOnline' : 'presenceAway');
+}
+
+/** The chat's name leads to the person, and its Talk title to that Talk. */
+function bindChatLinks(conversation: any, deps: ConversationDetailViewDeps): void {
+  const peerId = String(conversation.otherUserId || '');
+  const support = conversation.supportChannel === true || peerId === TECHSUPPORT_ROOT_USER_ID;
+  const link = (id: string, target: boolean, open: () => void): void => {
+    const element = document.getElementById(id);
+    if (!element) return;
+    element.classList.toggle('graph-link', target);
+    element.onclick = target ? open : null;
+    if (target) { element.setAttribute('role', 'link'); element.tabIndex = 0; }
+    else { element.removeAttribute('role'); element.removeAttribute('tabindex'); }
+  };
+  link('conversation-user-name', !!peerId && !support, () => {
+    // Opened from that person's page: it is right behind the chat.
+    if (shownPeerDetailId() === peerId) document.getElementById('back-from-conversation')?.click();
+    else deps.openPerson(peerId, deps.getPeerName(peerId, conversation.otherUserName));
+  });
+  const talkId = deps.getCurrentThreadTalkId() || '';
+  link('conversation-thread-scope', !!talkId && !support, () => {
+    const title = (document.getElementById('conversation-thread-scope')?.textContent || '').replace(/^🧵\s*/u, '');
+    openTalksFocus({ label: `💬 ${title}`, talkIds: [talkId] });
+  });
+}
+
 export function showConversationDetail(
   conversationId: string,
   threadTalkId: string | undefined,
@@ -76,7 +110,12 @@ export function showConversationDetail(
   }
 
   const overlay = document.getElementById('conversation-detail-overlay');
-  if (overlay) overlay.style.display = 'flex';
+  if (overlay) {
+    overlay.style.display = 'flex';
+    // Which chat this is: a link followed from it leads back to it (graph-focus.ts).
+    overlay.dataset.conversationId = conversationId;
+    overlay.dataset.talkId = threadTalkId && threadTalkId !== 'direct' ? threadTalkId : '';
+  }
   // Always land on the message thread, not a leftover media gallery from a prior conversation.
   deps.closeMediaGallery();
 
@@ -105,7 +144,9 @@ export function showConversationDetail(
     }
   }
   const status = document.getElementById('conversation-status');
-  if (status) status.textContent = deps.t('online');
+  if (status) status.dataset.userId = String(conversation.otherUserId || '');
+  syncChatPresence(deps.isUserOnline, deps.t);
+  bindChatLinks(conversation, deps);
   // Per-talk Thread pages (redesign §5) share this component; show the talk scope line
   // when this view is bound to a matched talk.
   const threadScope = document.getElementById('conversation-thread-scope');

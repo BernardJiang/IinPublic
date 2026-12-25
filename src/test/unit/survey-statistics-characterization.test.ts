@@ -188,7 +188,7 @@ describe('survey-statistics characterization', () => {
     });
 
     expect(document.querySelector('.modal-overlay script')).toBeNull();
-    expect(document.querySelector('.modal-header')?.textContent).toContain('<Survey title>');
+    expect(document.querySelector('.graph-page-header')?.textContent).toContain('<Survey title>');
     document.querySelector<HTMLButtonElement>('#survey-stats-followup-btn')?.click();
 
     expect(document.querySelector('.modal-overlay')).toBeNull();
