@@ -10,6 +10,7 @@ import {
   P2PConversationSession,
   P2P_CONNECTED_SIGNAL_POLL_MS,
   P2P_CONNECTING_SIGNAL_POLL_MS,
+  P2P_LOOK_FOR_OFFER_MS,
   signalPollIntervalMs,
 } from '../../web/services/p2p-webrtc-session';
 import { HttpRelaySignaler } from '../../web/services/http-relay-signaler';
@@ -53,6 +54,62 @@ describe('P2P session: signaling poll rate', () => {
       (session as any).setState('failed');
       expect(interval()).toBe(P2P_CONNECTED_SIGNAL_POLL_MS);
     } finally {
+      session.dispose();
+    }
+  });
+
+  it('a live link asks the hub at once, and often, when the other side says it needs one', async () => {
+    // A phone node's Gun has no connection to the hub: an offer made while its old link still looked
+    // alive lay there until the next 15 s poll, or until WebRTC gave the old link up (phone-path/37).
+    const [pair, other] = await Promise.all([SEA.pair(), SEA.pair()]) as SeaSigningPair[];
+    const session = new P2PConversationSession({
+      apiBase: 'http://hub.test', conversationId: 'conv_pair_look-for-offer', gun: undefined,
+      localUserId: 'alice', localPub: pair!.pub, localPair: pair, otherUserId: 'bob', otherPub: other!.pub, isInitiator: false,
+    } as any);
+    const http = ((session as any).signaling.transports as unknown[]).find((transport) => transport instanceof HttpRelaySignaler) as any;
+    const realFetch = global.fetch;
+    const polls = jest.fn(async () => ({ ok: true, json: async () => ({ frames: [] }) }));
+    global.fetch = polls as any;
+    jest.useFakeTimers();
+    try {
+      (session as any).setState('connected');
+      const stop = http.startPolling('conv_pair_look-for-offer', pair!.pub, () => undefined);
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(polls).toHaveBeenCalledTimes(1);
+
+      session.lookForOffer();
+      await jest.advanceTimersByTimeAsync(50);
+      expect(polls).toHaveBeenCalledTimes(2); // at once
+      await jest.advanceTimersByTimeAsync(P2P_LOOK_FOR_OFFER_MS);
+      const hurried = polls.mock.calls.length;
+      expect(hurried).toBeGreaterThanOrEqual(8);
+      expect(hurried).toBeLessThanOrEqual(12);
+      // Nothing came, the link was fine: back to the slow rate, one poll chain.
+      await jest.advanceTimersByTimeAsync(2 * P2P_CONNECTED_SIGNAL_POLL_MS);
+      expect(polls.mock.calls.length - hurried).toBeLessThanOrEqual(2);
+
+      // Without a live link it already polls as it should.
+      const before = polls.mock.calls.length;
+      (session as any)._state = 'failed';
+      session.lookForOffer();
+      await jest.advanceTimersByTimeAsync(50);
+      expect(polls).toHaveBeenCalledTimes(before);
+
+      // Two calls while a poll is on its way start no second chain, and a new link ends the hurry.
+      (session as any)._state = 'connected';
+      session.lookForOffer();
+      session.lookForOffer();
+      http.connected();
+      await jest.advanceTimersByTimeAsync(P2P_LOOK_FOR_OFFER_MS);
+      expect(polls.mock.calls.length - before).toBeLessThanOrEqual(2);
+      stop();
+      session.lookForOffer();
+      const after = polls.mock.calls.length;
+      await jest.advanceTimersByTimeAsync(P2P_CONNECTED_SIGNAL_POLL_MS * 2);
+      expect(polls).toHaveBeenCalledTimes(after);
+    } finally {
+      jest.useRealTimers();
+      global.fetch = realFetch;
       session.dispose();
     }
   });

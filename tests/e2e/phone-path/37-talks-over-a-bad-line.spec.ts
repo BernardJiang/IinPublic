@@ -47,14 +47,14 @@ test.describe('Talks over a bad line', () => {
     await network.send('Network.emulateNetworkConditions', { offline: false, latency: 100, uploadThroughput: BYTES_PER_SECOND, downloadThroughput: BYTES_PER_SECOND, packetLoss: PACKET_LOSS_PERCENT } as any);
 
     const [initiator, other] = annId.localeCompare(bobId) < 0 ? [a.page, bobId] : [b.page, annId];
-    let breaks = 0;
+    const reconnectMs: number[] = [];
     breaking = true;
     const breaker = (async () => {
       while (breaking) {
         await new Promise((resolve) => setTimeout(resolve, BREAK_EVERY_MS));
         if (!breaking) return;
         const again = await initiator.evaluate((id) => (window as any).__iinpublic_peer_test().reconnect(id, 20_000), other).catch(() => undefined);
-        if (again?.ok) breaks += 1;
+        if (again?.ok) reconnectMs.push(Number(again.ms));
       }
     })();
 
@@ -74,9 +74,12 @@ test.describe('Talks over a bad line', () => {
       await expect.poll(listed, { timeout: 180_000, intervals: [1_000], message: 'every Talk should be on the list' }).toBe(TALKS);
     } finally {
       breaking = false;
-      console.log(`[bad-line] ${await listed().catch(() => -1)} of ${TALKS} Talks after ${Date.now() - startedAt} ms, ${breaks} new connections`);
+      console.log(`[bad-line] ${await listed().catch(() => -1)} of ${TALKS} Talks after ${Date.now() - startedAt} ms, ${reconnectMs.length} new connections (ms: ${reconnectMs.join(' ')}), ${initiator === a.page ? 'the phone answers' : 'the phone offers'}`);
       await breaker;
     }
-    expect(breaks, 'the connection should have been replaced on the way').toBeGreaterThan(2);
+    expect(reconnectMs.length, 'the connection should have been replaced on the way').toBeGreaterThan(2);
+    // Usually 3-4 s. It was 8-10 s while the phone took a new offer only when it had noticed for itself
+    // that the old connection was dead.
+    expect([...reconnectMs].sort((x, y) => x - y)[Math.floor(reconnectMs.length / 2)], 'a new connection should be up soon after a break').toBeLessThan(6_000);
   });
 });

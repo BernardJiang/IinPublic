@@ -42,6 +42,8 @@ type RoomMember = {
 
 export type MeshSession = {
   ensureConnected: () => Promise<void>;
+  /** The other side says it needs a link while this one looks alive: ask for its offer now. */
+  lookForOffer?: () => void;
   /** Live transport state when the session exposes it (WebRTC sessions do). */
   getState?: () => string;
   sendMeshFrame: (frame: P2PMeshFrame) => Promise<void>;
@@ -483,8 +485,10 @@ export class PeerMeshService {
       // link that came up just now, which a slow knock was sent for.
       const neighbor = this.neighbors.get(userId);
       const openedAt = Math.max(this.personalLinkOpenedAt.get(userId) ?? 0, neighbor?.connectedAt ?? 0);
-      if (neighbor && Date.now() - openedAt >= PERSONAL_CONNECT_GRACE_MS && isNeighborLive(neighbor)) {
-        this.dropNeighbor(userId);
+      if (neighbor && isNeighborLive(neighbor)) {
+        if (Date.now() - openedAt >= PERSONAL_CONNECT_GRACE_MS) this.dropNeighbor(userId);
+        // Or theirs broke right away, on a line that keeps breaking: then their offer is on its way.
+        else neighbor.session.lookForOffer?.();
       }
     }
     const until = (this.opts.now?.() ?? Date.now()) + Math.max(0, ttlMs);

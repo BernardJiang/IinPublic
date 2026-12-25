@@ -437,7 +437,7 @@ describe('PeerMeshService', () => {
     service.setGraphOwed(['bob']);
     const neighbor = {
       userId: 'bob', stageName: 'Bob', pub: bobPair.pub, connected: false, wasLive: true,
-      session: { ensureConnected: jest.fn().mockResolvedValue(undefined), getState: jest.fn(() => 'connecting'), sendMeshFrame: jest.fn(async () => undefined), setOnRemoteMeshFrame: jest.fn(), dispose: jest.fn() },
+      session: { ensureConnected: jest.fn().mockResolvedValue(undefined), getState: jest.fn(() => 'connecting'), sendMeshFrame: jest.fn(async () => undefined), setOnRemoteMeshFrame: jest.fn(), dispose: jest.fn(), lookForOffer: jest.fn() },
     };
     (service as any).neighbors.set('bob', neighbor);
     for (const breaks of [1, 2]) {
@@ -458,11 +458,14 @@ describe('PeerMeshService', () => {
     expect(knockPeer).toHaveBeenCalledTimes(3);
     await new Promise((resolve) => setImmediate(resolve));
 
-    // A knock that comes late, when the link it asked for is up, does not close that link.
+    // A knock that comes late, when the link it asked for is up, does not close that link. But theirs
+    // may have broken already: it looks for their new offer at once (phone-path/37).
+    expect(neighbor.session.lookForOffer).not.toHaveBeenCalled();
     neighbor.session.getState.mockReturnValue('connected');
     service.pinPeer('bob', bobPair.pub, 60_000, { fromKnock: true });
     expect((service as any).neighbors.get('bob')).toBe(neighbor);
     expect(neighbor.session.dispose).not.toHaveBeenCalled();
+    expect(neighbor.session.lookForOffer).toHaveBeenCalledTimes(1);
     (service as any).knockedAt.clear();
 
     // While nobody answers it knocks no more often than before.

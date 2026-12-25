@@ -254,13 +254,15 @@ export const P2P_CONNECTED_SIGNAL_POLL_MS = 15_000;
  * conversation 20 s apart (phone-path 28, native-app/50, 2026-12-07). A session with
  * `standbyAfterFailure` keeps listening after a failure. The other side's fresh offer (I answer)
  * or restart request (I offer) starts a new attempt. It polls the relay fast at first, then
- * slowly; Gun pub/sub pushes a signal at once anyway.
+ * slowly; between browsers Gun pub/sub pushes a signal at once (a phone node's Gun has no hub).
  */
 export const P2P_STANDBY_POLL_MS = 3_000;
 export const P2P_STANDBY_SLOW_POLL_MS = 12_000;
 export const P2P_STANDBY_FAST_FOR_MS = 120_000;
 /** An offer this young is still on its way to a side that asks for one (`restartIsSettled`). */
 export const P2P_FRESH_OFFER_MS = 4_000;
+/** How long to look for the offer of someone who says they need a link (`lookForOffer`). */
+export const P2P_LOOK_FOR_OFFER_MS = 5_000;
 /** An offer older than this is from an attempt that has already given up. */
 export const P2P_STANDBY_OFFER_MAX_AGE_MS = 30_000;
 /**
@@ -274,7 +276,7 @@ export const P2P_STANDBY_MAX_QUIET_MS = 300_000;
 /**
  * How often a session polls the hub's signaling relay in `state`. Only a connect attempt needs the
  * fast rate. A link whose peer left stays 'failed' and keeps polling, so the peer's offer still
- * reaches it when they come back (Gun pub/sub pushes it sooner) — but at 600 ms it polled forever:
+ * reaches it when they come back (between browsers Gun pub/sub pushes it sooner) — but at 600 ms it polled forever:
  * an always-open browser tab with ~28 dropped chats sent ~2.5 M hub requests a day (2026-12-05).
  */
 export function signalPollIntervalMs(state: P2PConnectionState): number {
@@ -663,10 +665,10 @@ export class P2PConversationSession {
     const { gun, localPub, otherPub, conversationId, apiBase } = this.config;
     return new CompositeSignalingTransport([
       new GunPubSubSignaler(gun, localPub, otherPub, conversationId),
-      // A connected link needs signaling only for a renegotiation, which Gun pub/sub pushes; the
-      // HTTP fallback slows down meanwhile, and so does a link whose peer left (failed). Each
-      // session polled every 600 ms forever, which on a phone is a request through the embedded
-      // node per link per 0.6 s (native-app/39).
+      // A connected link needs signaling only for a renegotiation, which Gun pub/sub pushes between
+      // browsers and `lookForOffer` fetches on a phone; the HTTP fallback slows down meanwhile, and
+      // so does a link whose peer left (failed). Each session polled every 600 ms forever, which on
+      // a phone is a request through the embedded node per link per 0.6 s (native-app/39).
       new HttpRelaySignaler(apiBase, () => signalPollIntervalMs(this._state)),
     ]);
   }
@@ -765,6 +767,16 @@ export class P2PConversationSession {
       remainingMs = deadline - Date.now();
     }
     throw new Error('WebRTC connection timeout');
+  }
+
+  /**
+   * The other side says it needs a link while mine looks alive: it may have lost ours and made a new
+   * offer. A phone node's Gun has no connection to the hub, so nothing pushes that offer, and a live
+   * link asks the hub only every 15 s: it was answered when WebRTC gave the old link up, 4–6 s later
+   * (phone-path/37, 2026-12-25). If the link is fine there is no offer, and it stays as it is.
+   */
+  lookForOffer(): void {
+    if (this._state === 'connected') this.signaling.hurry?.(P2P_LOOK_FOR_OFFER_MS);
   }
 
   /**

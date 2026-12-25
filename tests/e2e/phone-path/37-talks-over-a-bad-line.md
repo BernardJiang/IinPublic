@@ -12,10 +12,14 @@ measures the same on a simulated line.
 
 `PHONE_PATH_BAD_LINE_BPS` and `PHONE_PATH_BAD_LINE_LOSS` (percent of packets lost, 0) change the line.
 
-What it found (0 of 100 Talks in 3 minutes before, all in 37–80 s after, 12 runs of 12):
+What it found (0 of 100 Talks in 3 minutes before, all in 36–42 s after):
 
 - A step of up to 64 Talks was sent in 60 KB pieces and began again from nothing after a break.
 - Each new connection was sent the connection messages of all earlier ones of the last minutes, over Gun and again with
   every poll of the hub, until there was no room for anything else.
 - The side that needs the link did not ask for it again after a break, and the other side dropped it: the offer went
   unanswered until its timeout, and two of those meant five minutes of silence.
+- When the browser made the new connection, the phone took 4–6 s to answer: it asks the hub for messages only every 15 s
+  while its old link looks alive, and went on only when that link timed out. Now the knock that comes just before the
+  offer makes it look at once (8–10 s per break became 3–4 s, which the journey checks). Who makes the new connection
+  depends on the two random ids; the log line says which it was.

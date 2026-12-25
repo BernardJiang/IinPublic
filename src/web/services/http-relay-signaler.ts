@@ -9,6 +9,8 @@ import { fetchWithTimeout } from './fetch-with-timeout';
 const boundedFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => fetchWithTimeout(input, init, 10_000);
 /** Frames one poll names at most (9 characters each). */
 const SIGNALING_HAVE_MAX = 64;
+/** Time between two polls while in a hurry (`hurry`). */
+export const SIGNALING_HURRY_POLL_MS = 600;
 type SignalingRelayResponse = {
   conversationId: string;
   frames?: unknown[];
@@ -22,12 +24,27 @@ export class HttpRelaySignaler implements SignalingTransport {
    * was more than a weak signal carries, and nothing else got through (2026-12-25).
    */
   private readonly taken = new Map<string, number>();
+  private hurryUntil = 0;
+  /** Asks now instead of at the next poll; null while no poll waits. */
+  private pollNow: (() => void) | null = null;
 
   constructor(
     private readonly apiBase: string,
     /** Poll interval in ms; a function lets the session slow down once its link is up. */
     private readonly pollMs: number | (() => number) = 600,
   ) {}
+
+  hurry(forMs: number): void {
+    this.hurryUntil = Date.now() + forMs;
+    this.pollNow?.();
+  }
+
+  connected(): void { this.hurryUntil = 0; }
+
+  private nextPollMs(): number {
+    const usual = typeof this.pollMs === 'function' ? this.pollMs() : this.pollMs;
+    return Date.now() < this.hurryUntil ? Math.min(usual, SIGNALING_HURRY_POLL_MS) : usual;
+  }
 
   async post(conversationId: string, body: PostSignalingBody): Promise<void> {
     const response = await boundedFetch(
@@ -57,8 +74,10 @@ export class HttpRelaySignaler implements SignalingTransport {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
+    const pollNow = () => { if (timer) clearTimeout(timer); void poll(); };
     const poll = async () => {
       if (stopped) return;
+      if (this.pollNow === pollNow) this.pollNow = null;
       try {
         const params = new URLSearchParams({ recipientPub: localPub });
         // The server forgets a frame after its lifetime, and so does this list.
@@ -81,7 +100,10 @@ export class HttpRelaySignaler implements SignalingTransport {
       } catch {
         // Signaling is best-effort; Gun pub/sub or the next HTTP poll may still deliver.
       } finally {
-        if (!stopped) timer = setTimeout(poll, typeof this.pollMs === 'function' ? this.pollMs() : this.pollMs);
+        if (!stopped) {
+          timer = setTimeout(poll, this.nextPollMs());
+          this.pollNow = pollNow;
+        }
       }
     };
 
@@ -89,6 +111,7 @@ export class HttpRelaySignaler implements SignalingTransport {
     return () => {
       stopped = true;
       if (timer) clearTimeout(timer);
+      if (this.pollNow === pollNow) this.pollNow = null;
     };
   }
 }

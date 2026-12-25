@@ -22,6 +22,8 @@ export interface SignalingTransport {
   post(conversationId: string, body: PostSignalingBody, attempt?: string): Promise<void>;
   /** The link is up: what this side posted for it is of no more use. */
   connected?(): void;
+  /** Something is about to arrive: ask often for this long, where nothing pushes it. */
+  hurry?(forMs: number): void;
   startPolling(
     conversationId: string,
     localPub: string,
@@ -39,6 +41,10 @@ export class CompositeSignalingTransport implements SignalingTransport {
 
   connected(): void {
     for (const transport of this.transports) transport.connected?.();
+  }
+
+  hurry(forMs: number): void {
+    for (const transport of this.transports) transport.hurry?.(forMs);
   }
 
   async post(conversationId: string, body: PostSignalingBody, attempt?: string): Promise<void> {
