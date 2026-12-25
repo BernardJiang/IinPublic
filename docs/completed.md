@@ -2,6 +2,23 @@
 
 Last updated 2026-12-25
 
+<a id="offer-at-once-2026-12-25"></a>
+## 2026-12-25 — After a break a phone answers the new connection at once (1.0.452)
+
+| `phone-path/37`, the browser makes the new connection | 1.0.451 | 1.0.452 |
+|---|---|---|
+| New connection up after a break (median of a run) | 8–10 s | 3.0–3.3 s |
+| 100 Talks over the bad line | 68–79 s | 38–40 s (3 runs) |
+
+- It looked like a dead link noticed late, but the phone did not know of the new offer: the code expected Gun to push it, and a
+  phone node's Gun has no connection to the hub. It asks the hub instead, every 15 s while its old link looks alive.
+- The knock sent just before the offer arrives in 0.1 s. For a link older than 8 s it already closed the old one; a younger one
+  is kept, because a knock may come late, and so a line that breaks every few seconds had the full wait each time. Now such a
+  knock makes the phone look for the offer at once, for 5 s. A link that is fine stays as it is.
+- When the phone makes the new connection nothing changed (3–4 s). The hub needs no change.
+- Checked: unit tests that fail without the fix, all 4,743 unit and integration tests, all 49 simulated-phone tests, 129 browser
+  specs about Talks and two users, the relay restart spec. Not on real phones.
+
 <a id="many-talks-2026-12-25"></a>
 ## 2026-12-25 — 1,300 Talks are received faster and take less memory (BUG-3, 1.0.447–1.0.451)
 
