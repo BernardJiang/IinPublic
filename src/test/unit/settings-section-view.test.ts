@@ -57,4 +57,27 @@ describe('applySettingsSectionView', () => {
     expect(() => applySettingsSectionView(null, deps())).not.toThrow();
     expect(() => applySettingsSectionView('anything', deps())).not.toThrow();
   });
+
+  it('opens every page at the top, keeps its place on a re-render, and puts the menu back on ‹', () => {
+    const page = `<div id="settings-menu-container"></div>
+      <div id="settings-detail-container"><div class="settings-section" id="sec-a"></div><div class="settings-section" id="sec-b"></div></div>`;
+    document.body.innerHTML = `<div id="settings-view"><div class="view-content"><div id="settings-content">${page}</div></div></div>`;
+    const scroller = document.querySelector<HTMLElement>('.view-content')!;
+    applySettingsSectionView(null, deps());
+    scroller.scrollTop = 252;
+
+    applySettingsSectionView('sec-a', deps());
+    expect(scroller.scrollTop).toBe(0);
+
+    scroller.scrollTop = 90;
+    document.getElementById('settings-content')!.innerHTML = page;
+    applySettingsSectionView('sec-a', deps());
+    expect(scroller.scrollTop).toBe(90);
+
+    applySettingsSectionView('sec-b', deps());
+    expect(scroller.scrollTop).toBe(0);
+
+    applySettingsSectionView(null, deps());
+    expect(scroller.scrollTop).toBe(252);
+  });
 });

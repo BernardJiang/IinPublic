@@ -8,6 +8,12 @@ export function applySettingsSectionView(sectionId: string | null, deps: ApplySe
   const backBtn = document.getElementById('back-to-settings-menu') as HTMLElement | null;
   const sections = document.querySelectorAll<HTMLElement>('#settings-detail-container .settings-section:not(.settings-section-wrapper .settings-section), #settings-detail-container .settings-section-wrapper');
   const target = sectionId ? document.getElementById(sectionId) : null;
+  // The menu and every page share one scrolling box. A re-render of the page already shown keeps
+  // its place; another page starts at the top, and ‹ puts the menu back where it was.
+  const scroller = document.querySelector<HTMLElement>('#settings-view .view-content');
+  const shownPage = scroller?.dataset.settingsPage ?? '';
+  const nextPage = target ? sectionId! : '';
+  const menuScroll = scroller && !shownPage ? scroller.scrollTop : Number(scroller?.dataset.menuScroll ?? 0);
   if (sectionId && !target) {
     // The remembered section no longer exists in this render (shouldn't happen — the same 9
     // ids are always rendered — but fall back to the menu rather than show a blank detail).
@@ -28,5 +34,10 @@ export function applySettingsSectionView(sectionId: string | null, deps: ApplySe
     sections.forEach((section) => { section.style.display = ''; });
     if (menu) menu.style.display = '';
     if (backBtn) backBtn.style.display = 'none';
+  }
+  if (scroller && shownPage !== nextPage) {
+    scroller.dataset.settingsPage = nextPage;
+    scroller.dataset.menuScroll = String(menuScroll);
+    scroller.scrollTop = nextPage ? 0 : menuScroll;
   }
 }

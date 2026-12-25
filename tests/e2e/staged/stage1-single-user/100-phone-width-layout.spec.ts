@@ -68,6 +68,17 @@ test.describe('Windows on a 360 px wide phone', () => {
     expect(tooWide).toEqual([]);
   });
 
+  test('Settings: a page opens at its top, and ‹ returns to the same place in the menu', async () => {
+    const scroller = page.locator('#settings-view .view-content');
+    const top = () => scroller.evaluate((element) => Math.round(element.scrollTop));
+    await openSettings('help'); // the last entry: the menu is scrolled down to reach it
+    await expect(page.locator('#settings-section-help')).toBeVisible();
+    await expect.poll(top).toBe(0);
+    await page.locator('#back-to-settings-menu').tap();
+    await expect(page.locator('.settings-jump-menu-item[data-target="settings-section-help"]')).toBeInViewport();
+    expect(await top()).toBeGreaterThan(0);
+  });
+
   test('Edit Profile: a question and its answer can be typed', async () => {
     await openSettings('profile');
     await page.locator('#settings-edit-profile-btn').tap();
