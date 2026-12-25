@@ -42,6 +42,8 @@ class NodeForegroundService : Service() {
         const val HUB_GUN_URL_EXTRA = "hub_gun_url"
         /** Test-only isolation switch; normal app launches retain LAN peer discovery. */
         const val DISABLE_LAN_DISCOVERY_EXTRA = "disable_lan_discovery"
+        /** Debug builds only: phones reach each other over the Wi-Fi Direct group and nothing else (native-app/58). */
+        const val WIFI_DIRECT_ONLY_EXTRA = "wifi_direct_only"
         /** Debug-build-only fixed core contract endpoint; never honored by release builds. */
         const val PORTABLE_CORE_TESTS_EXTRA = "portable_core_tests"
         const val ACTION_CONFIGURE_NEARBY = "com.iinpublic.app.CONFIGURE_NEARBY"
@@ -321,6 +323,9 @@ class NodeForegroundService : Service() {
             val disableLanDiscovery = intent?.getBooleanExtra(DISABLE_LAN_DISCOVERY_EXTRA, false) == true
             val enablePortableCoreTests = BuildConfig.DEBUG
                 && intent?.getBooleanExtra(PORTABLE_CORE_TESTS_EXTRA, false) == true
+            if (BuildConfig.DEBUG && intent?.getBooleanExtra(WIFI_DIRECT_ONLY_EXTRA, false) == true) {
+                android.system.Os.setenv("IINPUBLIC_WIFI_DIRECT_ONLY", "1", true)
+            }
             startEmbeddedNode(hubUrl, disableLanDiscovery, enablePortableCoreTests)
             // A node started with no window resumes the last host from Keystore custody.
             backgroundAgent.resumePeerHost()

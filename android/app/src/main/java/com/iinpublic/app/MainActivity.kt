@@ -416,6 +416,10 @@ class MainActivity : AppCompatActivity() {
             intent.putExtra(NodeForegroundService.DISABLE_LAN_DISCOVERY_EXTRA, true)
         }
         if (BuildConfig.DEBUG
+            && this.intent?.getBooleanExtra(NodeForegroundService.WIFI_DIRECT_ONLY_EXTRA, false) == true) {
+            intent.putExtra(NodeForegroundService.WIFI_DIRECT_ONLY_EXTRA, true)
+        }
+        if (BuildConfig.DEBUG
             && this.intent?.getBooleanExtra(NodeForegroundService.PORTABLE_CORE_TESTS_EXTRA, false) == true) {
             intent.putExtra(NodeForegroundService.PORTABLE_CORE_TESTS_EXTRA, true)
         }

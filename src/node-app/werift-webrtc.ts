@@ -13,6 +13,7 @@
  */
 import { webcrypto } from 'crypto';
 import * as werift from 'werift';
+import { isWifiDirectGroupAddress } from '../shared/wifi-direct-link';
 
 type SdpInit = { type: 'offer' | 'answer' | 'pranswer' | 'rollback'; sdp?: string };
 
@@ -117,6 +118,13 @@ export function weriftIceServers(servers: IceServer[]): Array<{ urls: string; us
     .filter(({ urls }) => !/^turns?:/i.test(urls) || ++relays === 1);
 }
 
+/**
+ * Debug builds of the Android app (`wifi_direct_only`): use a path only when the other end is on the
+ * Wi-Fi Direct group. Two phones that also share a Wi-Fi network otherwise talk over that one, and
+ * a measurement of Wi-Fi Direct (native-app/58) measured the router.
+ */
+export const overWifiDirectOnly = (pair: { remoteCandidate: { host: string } }): boolean => isWifiDirectGroupAddress(pair.remoteCandidate.host);
+
 /** W3C-shaped peer connection over werift: data channels and the handlers the session sets. */
 class NodeRTCPeerConnection extends werift.RTCPeerConnection {
   constructor(config: { iceServers?: IceServer[] } = {}) {
@@ -127,6 +135,7 @@ class NodeRTCPeerConnection extends werift.RTCPeerConnection {
       // werift's default waits for the TURN relay first, 3–6 s on mobile data: that left the two
       // phones' 10 s attempts hardly any time in common (BUG-2, native-app/29, 2026-12-24).
       iceGatheringCompletion: 'standard',
+      ...(process.env.IINPUBLIC_WIFI_DIRECT_ONLY === '1' ? { iceFilterCandidatePair: overWifiDirectOnly } : {}),
     });
     // werift calls `this.connect()` when a description is applied; on a connection this node has
     // closed it only closes ICE again (see CLOSED_ICE_RECHECK_MS).

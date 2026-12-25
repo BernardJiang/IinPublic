@@ -430,6 +430,7 @@ export async function launchAndroidUserViaAdb(options: LaunchAndroidUserOptions 
     '--ez', 'skip_first_launch_location', 'true',
     '--ez', 'skip_first_run_tour', 'true',
     ...(options.disableLanDiscovery || process.env.NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY === '1' ? ['--ez', 'disable_lan_discovery', 'true'] : []),
+    ...(options.wifiDirectOnly ? ['--ez', 'wifi_direct_only', 'true'] : []),
     ...(process.env.NATIVE_APP_E2E_DISABLE_BLE_PRESENCE === '1' ? ['--ez', 'disable_ble_presence', 'true'] : []),
     ...(options.stayOutOfNearby ?? !isLocalTestHub(options.hubGunUrl) ? ['--ez', 'stay_out_of_nearby', 'true'] : []),
     ...(options.enablePortableCoreTests ? ['--ez', 'portable_core_tests', 'true'] : []),
@@ -464,6 +465,7 @@ export async function launchAndroidUserViaAdb(options: LaunchAndroidUserOptions 
           '--ez', 'skip_first_launch_location', 'true',
           '--ez', 'skip_first_run_tour', 'true',
           ...(options.disableLanDiscovery || process.env.NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY === '1' ? ['--ez', 'disable_lan_discovery', 'true'] : []),
+          ...(options.wifiDirectOnly ? ['--ez', 'wifi_direct_only', 'true'] : []),
           ...(process.env.NATIVE_APP_E2E_DISABLE_BLE_PRESENCE === '1' ? ['--ez', 'disable_ble_presence', 'true'] : []),
           ...(options.stayOutOfNearby ?? !isLocalTestHub(options.hubGunUrl) ? ['--ez', 'stay_out_of_nearby', 'true'] : []),
           ...(options.enablePortableCoreTests ? ['--ez', 'portable_core_tests', 'true'] : []),
@@ -499,6 +501,8 @@ export type LaunchAndroidUserOptions = {
   keepNode?: boolean;
   /** Keep a controlled matrix isolated from unrelated mDNS-advertised IinPublic nodes. */
   disableLanDiscovery?: boolean;
+  /** Debug builds: the phones reach each other over their Wi-Fi Direct group and nothing else. */
+  wifiDirectOnly?: boolean;
   /** Publish no Nearby card and look for nobody. Always so on a hub outside this network (`isLocalTestHub`). */
   stayOutOfNearby?: boolean;
   /** Enable the fixed, loopback-only embedded-Node parity endpoint in a debug APK. */
@@ -556,6 +560,7 @@ export async function launchAndroidUser(options: LaunchAndroidUserOptions): Prom
       '--ez', 'skip_first_launch_location', 'true',
       '--ez', 'skip_first_run_tour', 'true',
       ...(options.disableLanDiscovery || process.env.NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY === '1' ? ['--ez', 'disable_lan_discovery', 'true'] : []),
+      ...(options.wifiDirectOnly ? ['--ez', 'wifi_direct_only', 'true'] : []),
       ...(process.env.NATIVE_APP_E2E_DISABLE_BLE_PRESENCE === '1' ? ['--ez', 'disable_ble_presence', 'true'] : []),
       ...(options.stayOutOfNearby ?? !isLocalTestHub(options.hubGunUrl) ? ['--ez', 'stay_out_of_nearby', 'true'] : []),
       ...(options.enablePortableCoreTests ? ['--ez', 'portable_core_tests', 'true'] : []),
