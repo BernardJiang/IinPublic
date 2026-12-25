@@ -22,6 +22,8 @@ export class BroadcastCatchUp {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private running = false;
   private again = false;
+  /** A Talk was written, or I changed rooms, while a pass ran: the retry time is not for this. */
+  private fresh = false;
   private attempts = 0;
   private retryAt = 0;
   private readonly checked = new Set<string>();
@@ -48,7 +50,10 @@ export class BroadcastCatchUp {
   }) {}
 
   roomJoined(roomId: string, members: readonly { userId: string }[]): void {
-    if (this.roomId !== roomId) this.leaveRoom();
+    if (this.roomId !== roomId) {
+      this.leaveRoom();
+      this.fresh = this.running;
+    }
     this.roomId = roomId;
     this.sharedMembers = new Set(members.map(({ userId }) => userId));
     this.schedule();
@@ -65,6 +70,7 @@ export class BroadcastCatchUp {
     this.attempts = 0;
     this.retryAt = 0;
     this.again = false;
+    this.fresh = false;
     this.declinedRetry.stop();
     clearTimeout(this.timer);
     this.timer = undefined;
@@ -79,7 +85,7 @@ export class BroadcastCatchUp {
     if (!this.running) {
       clearTimeout(this.timer);
       this.timer = undefined;
-    }
+    } else this.fresh = true;
     this.schedule();
   }
 
@@ -102,6 +108,18 @@ export class BroadcastCatchUp {
     this.armLinked();
   }
 
+  /** A pass has ended, and something new came up meanwhile: everybody is served again now. */
+  private servesFresh(): boolean {
+    if (!this.fresh) return false;
+    this.fresh = false;
+    this.again = false;
+    this.retryAt = 0;
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    this.schedule();
+    return true;
+  }
+
   private armLinked(): void {
     if (this.linkTimer || this.running || !this.linked.size) return;
     this.linkTimer = setTimeout(() => {
@@ -115,6 +133,7 @@ export class BroadcastCatchUp {
         return true;
       }).then((retry) => {
         this.running = false;
+        if (this.servesFresh()) return;
         if (retry && this.roomId && this.ports.allowed()) this.arm(RETRY_MS);
         if (this.again) {
           this.again = false;
@@ -137,6 +156,7 @@ export class BroadcastCatchUp {
         return true;
       }).then((retry) => {
         this.running = false;
+        if (this.servesFresh()) return;
         if (retry && ++this.attempts < MAX_ATTEMPTS && this.roomId && this.ports.allowed()) {
           this.again = false;
           this.arm(RETRY_MS);

@@ -36,6 +36,7 @@ function setup() {
     offered, log: jest.fn(),
   });
   return { catchUp, core, offered, mesh, setRoom: (room: string) => { roomId = room; },
+    setLinkOpen: (open: () => Promise<boolean>) => { (host.graph.open as jest.Mock).mockImplementation(open); },
     setEntries: (value: typeof entries) => { entries = value; } };
 }
 
@@ -125,6 +126,59 @@ describe('Node-owned Broadcast On', () => {
     // The one who did not answer is still tried again, at the usual time.
     await jest.advanceTimersByTimeAsync(15_000);
     expect(d.mesh.openPersonalLink).toHaveBeenCalledTimes(3);
+    d.catchUp.leaveRoom();
+  });
+
+  // P30 and PH-1 on mobile data, 2026-12-24: three Talks of five took 16 s over a link that was up.
+  // Each was written while the short pass for a new link ran, and then waited for the retry timer.
+  it('sends a Talk written during the pass for a new link at once, not at the next retry', async () => {
+    const d = setup();
+    d.setRoom('room_private');
+    d.mesh.isLiveNeighbor.mockReturnValue(false);
+    d.catchUp.roomJoined('room_private', [{ userId: 'friend' }]);
+    await jest.advanceTimersByTimeAsync(500); // no link: tried again in 15 s
+    d.mesh.isLiveNeighbor.mockReturnValue(true);
+    let finish: () => void = () => undefined;
+    d.core.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve(['old talk'] as never); }) as never);
+    d.catchUp.linkOpened('friend');
+    await jest.advanceTimersByTimeAsync(500);
+    d.catchUp.recheck();
+    finish();
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(d.offered).toHaveBeenLastCalledWith('room_private', 'talk', ['friend'], expect.any(String));
+    d.catchUp.leaveRoom();
+  });
+
+  it('sends a Talk written during a full pass at once, although somebody in it did not answer', async () => {
+    const d = setup();
+    d.setRoom('room_private');
+    let answered: (open: boolean) => void = () => undefined;
+    d.setLinkOpen(() => new Promise<boolean>((resolve) => { answered = resolve; }));
+    d.catchUp.roomJoined('room_private', [{ userId: 'friend' }]);
+    await jest.advanceTimersByTimeAsync(500);
+    d.catchUp.recheck();
+    d.setLinkOpen(async () => true);
+    answered(false);
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(d.offered).toHaveBeenCalledWith('room_private', 'talk', ['friend'], expect.any(String));
+    d.catchUp.leaveRoom();
+  });
+
+  it('serves the next room at once when a pass of the last one is still running', async () => {
+    const d = setup();
+    d.setRoom('room_first');
+    d.mesh.isLiveNeighbor.mockReturnValue(false);
+    let answered: (open: boolean) => void = () => undefined;
+    d.catchUp.roomJoined('room_first', [{ userId: 'friend' }]);
+    d.setLinkOpen(() => new Promise<boolean>((resolve) => { answered = resolve; }));
+    d.mesh.isLiveNeighbor.mockReturnValue(true);
+    await jest.advanceTimersByTimeAsync(500); // the pass waits for the link's keys
+    d.setRoom('room_next');
+    d.catchUp.roomJoined('room_next', [{ userId: 'friend' }]);
+    d.setLinkOpen(async () => true);
+    answered(false);
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(d.offered).toHaveBeenCalledWith('room_next', 'talk', ['friend'], expect.any(String));
     d.catchUp.leaveRoom();
   });
 });
