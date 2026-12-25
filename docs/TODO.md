@@ -38,7 +38,6 @@ deferred items wait until the owner promotes them. Inside a category the most im
 - [ ] **BUG-2 — First Talk on mobile data (OPEN-126).** From 17 s to 6–8 s with two phones that were not connected
   ([record](completed.md#first-talk-mobile-data-2026-12-24)). What is left is the link itself: 1–2 s for the signals, 2–4 s to
   find a path, 2–3 s for encryption, 1 s for the version check. Left:
-  - [ ] Two phones that are already connected drop their link and build it again when they change rooms.
   - [ ] A message to the phone that has just moved to mobile data takes 11 to 13 s.
   - [ ] Recheck the older relay-to-relay links that stayed `checking`.
 - [ ] **BUG-3 — Storage with many Talks.** With 1,300 received Talks: the M10 once took 39 s to reopen after a

@@ -2,6 +2,32 @@
 
 Last updated 2026-12-24
 
+<a id="link-through-room-change-2026-12-24"></a>
+## 2026-12-24 — A link that goes along to the next room (BUG-2, 1.0.441–1.0.443)
+
+Two linked people who went to the same Place closed their link and built it again there. Now it is set aside for up to 2 minutes,
+carries nothing meanwhile, and goes on once both have greeted each other in the new room
+([design](design/chatroom-scoped-p2p-traffic.md), "Entering a room"). A version that does not know this closes the link as before.
+
+P30 and PH-1, both on mobile data, private rooms on the public hub, the second one following after 3 s:
+
+| | 1.0.440 (5 changes) | 1.0.443 (10 changes) |
+|---|---|---|
+| Linked again, from the moment the second one sets off (the move itself takes 3–4 s) | 8.5–11.8 s | 3.1–4.4 s |
+| A Talk has arrived, from the same moment | 11.2–20.1 s | 5.7–9.3 s |
+
+Found on the phones, not on simulated ones:
+
+- **The app went back to the room it was leaving.** Until the hub had been told (about 3 s on mobile data), a late member list of
+  the old room joined its links again. An older fault; the list is now ignored.
+- **A Talk written while a sending pass ran waited for the 15 s retry**, in any room: three Talks of five took 16 s over a link
+  that was up. Also older; the node now starts a new pass at once.
+- **The greeting of the one who arrived was thrown away** by the one who was there already: frames are signed with the link's
+  address, and only one side had the new one. An open link now keeps the address it was made under.
+- Checked: `phone-path/35` (new; fails without the kept link, and when the old room's list is listened to again), unit tests that
+  fail without each fix, all 49 simulated-phone tests, 47 browser specs about rooms, Talks and conversations, `native-app/29`
+  twice. Real Places were checked on simulated phones only: a Place on the public hub would be seen by real people.
+
 <a id="release-gate-1-0-440"></a>
 ## 2026-12-24 — The release gate passes on 1.0.440 (TEST-1)
 
