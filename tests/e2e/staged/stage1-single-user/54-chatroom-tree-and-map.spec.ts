@@ -282,12 +282,14 @@ test.describe('Nearby and Places list/map views', () => {
         'map-unrelated': { title: 'Unrelated map talk', type: 'flow', role: 'created', timestamp: new Date().toISOString(), fullTalk: { id: 'map-unrelated', title: 'Unrelated map talk', type: 'flow', questions: [], status: 'active' } },
       } });
     });
+    // The camera must stand still before the next command: "center on me" moves for 500 ms, and a tap on
+    // zoom meanwhile ends it halfway, with me off the screen (test:all under load, 2026-12-24).
+    const cameraStill = () => expect.poll(() => map.evaluate((element) => (element as any).__iinpublicMap.isMoving())).toBe(false);
     await map.locator('.chatroom-map-locate-self').click();
-    // Finish each MapLibre camera transition before the next zoom command.
-    await page!.waitForTimeout(500);
+    await cameraStill();
     for (let i = 0; i < 4; i++) {
       await map.locator('.maplibregl-ctrl-zoom-in').click();
-      await page!.waitForTimeout(500);
+      await cameraStill();
     }
     const line = map.locator('[data-testid="map-talk-line-label"][data-peer-id="map-eve"]');
     await expect(line).toBeVisible();
