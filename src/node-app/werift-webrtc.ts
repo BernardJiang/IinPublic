@@ -119,11 +119,13 @@ export function weriftIceServers(servers: IceServer[]): Array<{ urls: string; us
 }
 
 /**
- * Debug builds of the Android app (`wifi_direct_only`): use a path only when the other end is on the
- * Wi-Fi Direct group. Two phones that also share a Wi-Fi network otherwise talk over that one, and
- * a measurement of Wi-Fi Direct (native-app/58) measured the router.
+ * Debug builds of the Android app (`wifi_direct_only`): use a path only when both ends are on
+ * the Wi-Fi Direct group. Two phones that also share a Wi-Fi network otherwise talk over that one (or
+ * answer over it, when one end has its address there), and a measurement of Wi-Fi Direct
+ * (native-app/58) measured the router.
  */
-export const overWifiDirectOnly = (pair: { remoteCandidate: { host: string } }): boolean => isWifiDirectGroupAddress(pair.remoteCandidate.host);
+export const overWifiDirectOnly = (pair: { protocol: { localCandidate?: { host: string } | undefined }; remoteCandidate: { host: string } }): boolean =>
+  isWifiDirectGroupAddress(pair.remoteCandidate.host) && isWifiDirectGroupAddress(pair.protocol.localCandidate?.host);
 
 /** W3C-shaped peer connection over werift: data channels and the handlers the session sets. */
 class NodeRTCPeerConnection extends werift.RTCPeerConnection {

@@ -17,9 +17,10 @@ describe('a phone that may use its Wi-Fi Direct group only', () => {
   };
 
   it('uses a path to the group and none to another network', () => {
-    const to = (host: string) => overWifiDirectOnly({ remoteCandidate: { host } });
-    expect([to('192.168.49.1'), to('192.168.49.85')]).toEqual([true, true]);
-    expect([to('192.168.10.25'), to('10.2.131.47'), to('192.168.4.9')]).toEqual([false, false, false]);
+    const path = (mine: string, theirs: string) => overWifiDirectOnly({ protocol: { localCandidate: { host: mine } }, remoteCandidate: { host: theirs } });
+    expect([path('192.168.49.85', '192.168.49.1'), path('192.168.49.1', '192.168.49.85')]).toEqual([true, true]);
+    // The last one goes out over the group and is answered over the Wi-Fi network.
+    expect([path('192.168.10.29', '192.168.10.25'), path('192.168.49.85', '10.2.131.47'), path('192.168.10.29', '192.168.49.1')]).toEqual([false, false, false]);
   });
 
   it('is so only when asked for', () => {
