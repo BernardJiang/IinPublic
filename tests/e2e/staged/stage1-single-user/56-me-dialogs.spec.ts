@@ -1,8 +1,8 @@
 /**
- * Me-tab dialogs and answer history (merged: 58-answer-history, 56-my-talks-dialog,
- * 57-preferences-dialog — identical fixture, one boot instead of three).
+ * Me-tab dialog and answer history (merged: 58-answer-history, 57-preferences-dialog — identical
+ * fixture, one boot instead of two).
  * The answer-history localStorage seed (from 58) is applied at shared boot; it is inert
- * for the two dialog open/close tests.
+ * for the dialog's open/close test.
  */
 import { BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../../helpers/fixtures';
@@ -86,16 +86,6 @@ test.describe('Me tab — answer history and dialogs (merged)', () => {
     await p.fill('#answers-search-input', '');
     await afterSync();
     await expect(p.locator('#answers-list')).toContainText('Do you like coffee?');
-  });
-
-  test('My Talks dialog opens and closes', async () => {
-    const p = page!;
-    await p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.uiManager?.showMyTalksDialog?.());
-    await afterNav();
-    await expect(p.locator('#my-talks-modal')).toBeVisible({ timeout: 8000 });
-    await p.locator('#close-my-talks-modal').click();
-    await afterNav();
-    await expect(p.locator('#my-talks-modal')).toHaveCount(0);
   });
 
   test('Preferences dialog opens and closes', async () => {

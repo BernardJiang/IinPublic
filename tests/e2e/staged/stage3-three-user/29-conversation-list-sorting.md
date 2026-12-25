@@ -19,11 +19,9 @@ Row order is asserted via **DOM element ordering** (index of each `.contact-item
 
 ---
 
-## Important finding: the "conversations list" in CLAUDE.md docs is dead code
+## The list under test
 
-`src/web/ui/conversations-view.ts#displayConversationsList` looks up `document.getElementById('conversations-list')`. No static HTML template in the running app defines a `#conversations-list` element — the only place that id exists is a synthetic DOM built by a unit test (`src/test/unit/ui-extracted-modules.test.ts:302`). In the real app, `displayConversationsList()` always no-ops (`if (!conversationsList) return;`). It is called from 6+ places in `ui-manager.ts` but never renders anything visible.
-
-The **live**, rendered, sorted list is the **Contacts tab** (`#contacts-list`, rows `.contact-item[data-contact-user-id="..."]`, rendered by `src/web/ui/contacts-view.ts#displayContactsList`). Its default sort strategy (`sortOrder === 'recent'`, the fallback when no other strategy matches) orders by `lastInteractionAt` descending — this is the recency sort this spec exercises. This selector is also used live in `06-contacts-tab.spec.ts`.
+The list of conversations is the **Contacts tab** (`#contacts-list`, rows `.contact-item[data-contact-user-id="..."]`, rendered by `src/web/ui/contacts-view.ts#displayContactsList`). Its default sort strategy (`sortOrder === 'recent'`, the fallback when no other strategy matches) orders by `lastInteractionAt` descending — this is the recency sort this spec exercises. This selector is also used live in `06-contacts-tab.spec.ts`.
 
 ---
 

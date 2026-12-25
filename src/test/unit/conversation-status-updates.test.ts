@@ -77,7 +77,6 @@ describe('setConversationOnlineStatus', () => {
   function deps(overrides: Partial<Parameters<typeof setConversationOnlineStatus>[1]> = {}) {
     return {
       getMyConversations: jest.fn(() => ({} as Record<string, any>)),
-      refreshConversationsListIfActive: jest.fn(),
       setOnlineUserIds: jest.fn(),
       refreshContactsListIfActive: jest.fn(),
       patchPresenceIndicators: jest.fn(),
@@ -102,7 +101,6 @@ describe('setConversationOnlineStatus', () => {
     const d = deps({ getMyConversations: jest.fn(() => conversations) });
     setConversationOnlineStatus(new Set(['u1']), d);
     expect(localStorage.getItem('iinpublic_core_unsaved_myConversations_v1')).not.toBeNull();
-    expect(d.refreshConversationsListIfActive).toHaveBeenCalledTimes(1);
   });
 
   it('does not refresh or persist when nothing changed', () => {
@@ -110,7 +108,6 @@ describe('setConversationOnlineStatus', () => {
     const d = deps({ getMyConversations: jest.fn(() => conversations) });
     setConversationOnlineStatus(new Set(['u1']), d);
     expect(localStorage.getItem('iinpublic_core_unsaved_myConversations_v1')).toBeNull();
-    expect(d.refreshConversationsListIfActive).not.toHaveBeenCalled();
   });
 
   it('always calls setOnlineUserIds and patchPresenceIndicators', () => {

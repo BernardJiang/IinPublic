@@ -73,7 +73,6 @@ import {
   type ContactsViewDeps,
 } from './contacts-view';
 import { personRowSummaries } from './person-row-data';
-import { displayConversationsList as renderConversationsList } from './conversations-view';
 import {
   addNewConversation as addNewConversationImpl,
   syncConversationMessageSummary as syncConversationMessageSummaryImpl,
@@ -88,7 +87,6 @@ import {
 } from './conversation-detail-view';
 import { connectivityDiagnosticsText, type ConnectivityDiagnostics } from './connectivity-settings';
 import {
-  clearMyTalks,
   getMyTalks,
   readMyTalks, type MyTalkEntry, type MyTalkMap,
 } from './my-talks-storage';
@@ -117,7 +115,6 @@ import { isStarterTagTalk } from '../../shared/starter-tags';
 import { myConversationsView, myTalksView } from '../services/core-views';
 import { filterIncomingTalkClustersByContactPolicy } from '../../shared/talk-contact-policy';
 import { showActionableFirstRun, showFirstRunIfNeeded, showProductReferenceTour } from './first-run-controller';
-import { showMyTalksDialog as openMyTalksDialog } from './my-talks-dialog';
 import { showTalkResponseDialog as openTalkResponseDialog } from './talk-response-dialog';
 import { pairTagRoles } from '../../shared/pair-tags';
 import {
@@ -143,7 +140,6 @@ import {
 } from './conversation-status-updates';
 import { countMatchConversations, updateStatusBar as updateStatusBarImpl, syncStatusBarMatchCount as syncStatusBarMatchCountImpl } from './status-bar';
 import { showTalkDetail as showTalkDetailImpl } from './talk-detail-view';
-import { showLocationRoomSuggestion as showLocationRoomSuggestionImpl } from './location-room-suggestion';
 import { formatTalkDistanceFromAuthor as formatTalkDistanceFromAuthorImpl } from './talk-distance';
 import { actOnTalkRowFromGesture, displayTalksList as displayTalksListView } from './talks-list-view';
 import { updateChatroomInfo as updateChatroomInfoImpl } from './chatroom-info';
@@ -167,7 +163,6 @@ import { displayIncomingTalk as displayIncomingTalkImpl } from './incoming-talk-
 import { fetchDownloadManifest, renderDownloadAppSectionBody, type AppDownloadTextDeps } from './app-download';
 import { showSurveyStatisticsDialog } from './survey-statistics-dialog';
 import { showEditProfileDialog as openEditProfileDialog } from './edit-profile-dialog';
-import { showEditStageNameDialog as openEditStageNameDialog } from './edit-stage-name-dialog';
 import { refreshStorageInspector as renderStorageInspector } from './storage-inspector';
 import {
   graphChatbotAnswers,
@@ -1874,17 +1869,6 @@ export class UIManager extends EventEmitter {
     return findStarterTalk(this.starterSeeds().clusters, talkId, identityKeyFallback);
   }
 
-  displayConversationsList(): void {
-    renderConversationsList({
-      getMyConversations: this.getMyConversations.bind(this),
-      escapeHtml: escapeHtml,
-      formatTimeAgo: this.formatTalkRelativeTime.bind(this),
-      showConversationDetail: this.showConversationDetail.bind(this),
-      text: this.t.bind(this),
-      formatMessage: (message: string) => message,
-    });
-  }
-
   public getMyConversations(): Record<string, any> {
     return getMyConversations();
   }
@@ -2166,15 +2150,6 @@ export class UIManager extends EventEmitter {
     return Promise.resolve({
       languages: [deviceUiLanguage()],
       interests: [],
-    });
-  }
-
-  async showEditStageNameDialog(user: any): Promise<void> {
-    return openEditStageNameDialog({
-      user,
-      text: (key) => this.t(key),
-      formatText: (key, values) => this.tf(key, values),
-      onStageNameChange: this.onStageNameChange,
     });
   }
 
@@ -2615,32 +2590,6 @@ export class UIManager extends EventEmitter {
     }
   }
 
-  showMyTalksDialog(): void {
-    openMyTalksDialog({
-      getMyTalks: () => Object.fromEntries(
-        Object.entries(getMyTalks()).filter(([, talk]) => talk.role !== 'ignored'),
-      ),
-      escapeHtml: escapeHtml,
-      text: this.t.bind(this),
-      formatDate: this.formatUiDate.bind(this),
-      formatType: this.formatTalkType.bind(this),
-      onDeleteTalk: (talkId) => {
-        this.deleteMyTalk(talkId);
-        this.showNotification(this.t('myTalksRemoved'), 'success');
-      },
-      onToggleBroadcast: (talkId, disabled) => {
-        this.setTalkDisabled(talkId, disabled);
-      },
-      onOpenTalk: (talkId) => {
-        this.showTalkDetail(talkId);
-      },
-      onClearAll: () => {
-        clearMyTalks();
-        this.showNotification(this.t('myTalksCleared'), 'success');
-      },
-    });
-  }
-
   private deleteMyTalk(talkId: string): void {
     deleteMyTalkImpl(talkId, {
       displayTalksList: () => this.displayTalksList(),
@@ -2686,14 +2635,6 @@ export class UIManager extends EventEmitter {
       t: this.t.bind(this),
       openConversation: (conversationId) => this.showConversationDetail(conversationId),
       navigateToPerson: (person) => this.navigateToGraphNode(person),
-    });
-  }
-
-  /** Offer the most specific privacy-safe location room without moving the user implicitly. */
-  showLocationRoomSuggestion(roomName: string, onJoin: () => void): void {
-    showLocationRoomSuggestionImpl(roomName, onJoin, {
-      t: (key) => this.t(key),
-      tf: (key, values) => this.tf(key, values),
     });
   }
 
@@ -2999,7 +2940,6 @@ export class UIManager extends EventEmitter {
       isSupportNotificationsMuted: () => this.isSupportNotificationsMuted(),
       showNotification: (message, type, options) => this.showNotification(message, type, options),
       displayContactsList: () => void this.displayContactsList(),
-      displayConversationsList: () => this.displayConversationsList(),
       getCurrentConversationId: () => this.currentConversationId,
       getCurrentThreadTalkId: () => this.currentThreadTalkId,
       refreshOpenPeerThreadList: () => this.refreshOpenPeerThreadList(),
@@ -3042,8 +2982,7 @@ export class UIManager extends EventEmitter {
   /**
    * Step 10: Mark a conversation as withdrawn (hard retraction by author).
    * Finds the conversation by otherUserId+talkId (or talkId alone as fallback),
-   * sets status:'withdrawn' and records retractedAt so the conversation-list
-   * renders a durable "match gone" label assertable by E2E tests.
+   * sets status:'withdrawn' and records retractedAt.
    *
    * If authorId is provided, the search is narrowed to conversations where
    * the other participant is the retracting author (responder-side call).
@@ -3060,8 +2999,7 @@ export class UIManager extends EventEmitter {
   /**
    * Step 9: Mark a conversation as ended (match→ignore change-of-mind).
    * Finds the conversation by otherUserId+talkId, sets status:'ignored' and
-   * records the changedAt timestamp so the conversation-list renders a durable
-   * "answer changed" label assertable by E2E tests.
+   * records the changedAt timestamp.
    */
   markConversationEnded(otherUserId: string, talkId: string, changedAt: string): void {
     markConversationEndedImpl(otherUserId, talkId, changedAt, this.conversationRecordUpdateDeps());
@@ -3072,7 +3010,6 @@ export class UIManager extends EventEmitter {
       getMyConversations: () => this.getMyConversations(),
       updateMatchBadge: () => this.updateMatchBadge(),
       syncStatusBarMatchCount: () => this.syncStatusBarMatchCount(),
-      refreshConversationsListIfActive: () => this.displayConversationsList(),
     };
   }
 
@@ -3130,7 +3067,6 @@ export class UIManager extends EventEmitter {
   public setConversationOnlineStatus(otherUserIds: Set<string>): void {
     setConversationOnlineStatusImpl(otherUserIds, {
       getMyConversations: () => this.getMyConversations(),
-      refreshConversationsListIfActive: () => this.displayConversationsList(),
       setOnlineUserIds: (ids) => { this.onlineUserIds = ids; },
       refreshContactsListIfActive: () => void this.displayContactsList(),
       patchPresenceIndicators: () => this.patchPresenceIndicators(),

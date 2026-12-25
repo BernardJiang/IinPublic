@@ -2,9 +2,7 @@
  * @jest-environment jsdom
  */
 
-import { showMyTalksDialog } from '../../web/ui/my-talks-dialog';
 import { showPreferencesDialog } from '../../web/ui/preferences-dialog';
-import { displayConversationsList } from '../../web/ui/conversations-view';
 import { openPeerDetailView } from '../../web/ui/user-detail-view';
 import { uiText } from '../../web/ui/ui-translations';
 import {
@@ -28,41 +26,6 @@ describe('extracted UI helpers', () => {
     expect(getDefaultTalkLanguagePreference('zh')).toBe('zh');
     setDefaultTalkLanguagePreference('en');
     expect(getDefaultTalkLanguagePreference('zh')).toBe('en');
-  });
-
-  it('my talks dialog calls toggle and open callbacks', () => {
-    const talks = {
-      talk1: {
-        title: 'Coffee',
-        role: 'created' as const,
-        type: 'flow',
-        disabled: false,
-        lastInteraction: '2026-04-21T10:00:00.000Z',
-      },
-      // A tag is always public: no switch (UI-10).
-      tag1: { title: 'Tacos', role: 'created' as const, type: 'tag', disabled: false, lastInteraction: '2026-04-20T10:00:00.000Z' },
-    };
-    const onToggleBroadcast = jest.fn();
-    const onOpenTalk = jest.fn();
-
-    showMyTalksDialog({
-      getMyTalks: () => talks,
-      escapeHtml: (text) => text,
-      onDeleteTalk: jest.fn(),
-      onToggleBroadcast,
-      onOpenTalk,
-      onClearAll: jest.fn(),
-    });
-
-    expect(document.querySelectorAll('.toggle-broadcast-my-talks-btn')).toHaveLength(1);
-    const toggleBtn = document.querySelector('.toggle-broadcast-my-talks-btn') as HTMLButtonElement;
-    toggleBtn.click();
-    expect(onToggleBroadcast).toHaveBeenCalledWith('talk1', true);
-
-    const item = document.querySelector('.talk-history-item') as HTMLDivElement;
-    item.click();
-    expect(onOpenTalk).toHaveBeenCalledWith('talk1');
-    expect(document.getElementById('my-talks-modal')).toBeNull();
   });
 
   it('preferences dialog updates answers and exact-memory modes through callbacks', () => {
@@ -112,33 +75,8 @@ describe('extracted UI helpers', () => {
     expect(half('auto').getAttribute('aria-label')).toMatch(/: Auto$/);
   });
 
-  it('renders Me dialogs through the Chinese catalog', () => {
+  it('renders the My Answers dialog through the Chinese catalog', () => {
     const text = (key: Parameters<typeof uiText>[1]) => uiText('zh', key);
-
-    showMyTalksDialog({
-      getMyTalks: () => ({
-        talk1: {
-          title: 'Coffee',
-          role: 'created',
-          type: 'tag',
-          disabled: false,
-          lastInteraction: '2026-04-21T10:00:00.000Z',
-        },
-      }),
-      escapeHtml: (value) => value,
-      onDeleteTalk: jest.fn(),
-      onToggleBroadcast: jest.fn(),
-      onOpenTalk: jest.fn(),
-      onClearAll: jest.fn(),
-      text,
-      formatDate: () => '本地日期',
-      formatType: () => '标签',
-    });
-    expect(document.getElementById('my-talks-modal')?.textContent).toContain('我的话题');
-    expect(document.getElementById('my-talks-modal')?.textContent).toContain('由我创建');
-    expect(document.getElementById('my-talks-modal')?.textContent).toContain('最近互动：本地日期');
-    expect(document.getElementById('my-talks-modal')?.textContent).toContain('标签');
-    document.getElementById('my-talks-modal')?.remove();
 
     showPreferencesDialog({
       getPreferences: () => ({
@@ -299,49 +237,6 @@ describe('extracted UI helpers', () => {
     } finally {
       (global as any).fetch = previousFetch;
     }
-  });
-
-  it('renders Chinese conversation copy and formatted support previews', () => {
-    document.body.innerHTML = '<div id="conversations-list"></div>';
-    const text = (key: Parameters<typeof uiText>[1]) => uiText('zh', key);
-    // K2 (docs/TODO.md): the stored `lastMessage` is already the verified, rendered greeting
-    // text in whatever locale it was written in — the list preview is a pass-through, not a
-    // re-localizer (the old regex-based `formatConversationMessage` is gone).
-    const formatMessage = (message: string) => message;
-
-    displayConversationsList({
-      getMyConversations: () => ({
-        support: {
-          otherUserName: 'TechSupport',
-          supportChannel: true,
-          online: true,
-          transportMode: 'direct-p2p',
-          unreadCount: 2,
-          lastMessage: '欢迎来到 IinPublic，Ming。如需帮助，TechSupport 随时为你服务。',
-          createdAt: '2026-04-21T10:00:00.000Z',
-        },
-      }),
-      escapeHtml: (value) => value,
-      formatTimeAgo: () => '刚刚',
-      showConversationDetail: jest.fn(),
-      text,
-      formatMessage,
-    });
-    expect(document.getElementById('conversations-list')?.textContent).toContain('欢迎来到 IinPublic，Ming');
-    expect(document.getElementById('conversations-list')?.textContent).toContain('刚刚');
-    expect(document.getElementById('conversations-list')?.textContent).toContain('P2P');
-    expect(document.querySelector('.conversation-online-indicator')).not.toBeNull();
-    expect(document.querySelector('.unread-count-badge')?.textContent).toBe('2');
-
-    displayConversationsList({
-      getMyConversations: () => ({}),
-      escapeHtml: (value) => value,
-      formatTimeAgo: () => '刚刚',
-      showConversationDetail: jest.fn(),
-      text,
-      formatMessage,
-    });
-    expect(document.getElementById('conversations-list')?.textContent).toContain('还没有对话');
   });
 
   function makeEditorDOM() {

@@ -656,13 +656,6 @@ test.describe('UI navigation and settings shell', () => {
       .poll(() => p.evaluate(async () => ((await (window as any).__iinpublic_graph_remembered?.()) ?? [])[0]?.reuse || ''))
       .toBe('auto');
     await p.locator('#close-preferences-modal').click();
-    await p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.uiManager?.showMyTalksDialog());
-    await expect(p.locator('#my-talks-modal')).toContainText('我的话题');
-    await expect(p.locator('#my-talks-modal')).toContainText('由我创建');
-    await expect(p.locator('#my-talks-modal')).toContainText('流程');
-    await expect(p.locator('#my-talks-modal')).toContainText('最近互动：');
-    await expect(p.locator('#my-talks-modal')).toContainText('广播开启');
-    await p.locator('#close-my-talks-modal').click();
     await p.evaluate(() => {
       (window as any).__iinpublic_answer_history_clear?.();
       (window as any).__iinpublic_collection_edit?.('myTalks', { clear: true });

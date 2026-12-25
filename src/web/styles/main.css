@@ -938,99 +938,13 @@ body.keyboard-open .bottom-nav { display: none; }
   color: var(--text-muted);
 }
 
-/* Conversation List */
-.conversation-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 0;
-  background: var(--surface);
-}
-
-.conversation-item {
-  background: var(--surface);
-  border-radius: var(--radius-md);
-  padding: 15px;
-  margin-bottom: 10px;
-  border: 1px solid var(--border);
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.conversation-item:hover {
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
-  transform: translateY(-1px);
-}
-
-.conversation-item.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.conversation-preview {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-}
-
-.conversation-details h4 {
-  margin-bottom: 5px;
-  color: var(--text-primary);
-}
-
-.conversation-details p {
-  color: var(--text-tertiary);
-  font-size: 0.9em;
-}
-
 .conversation-meta {
   text-align: right;
   font-size: 0.8em;
   color: var(--text-muted);
 }
 
-.unread-badge {
-  background: var(--accent);
-  color: var(--on-accent);
-  border-radius: 50%;
-  width: 20px;
-  height: 20px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.8em;
-  margin-top: 5px;
-}
-
 /* Welcome Banner */
-.location-room-suggestion {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--accent-border);
-  border-radius: var(--radius-md);
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-
-.location-room-suggestion button {
-  border: 0;
-  border-radius: var(--radius-sm);
-  padding: 5px 9px;
-  cursor: pointer;
-  background: var(--accent);
-  color: #fff;
-}
-
-.location-room-suggestion button[data-action="dismiss"] {
-  margin-left: auto;
-  background: transparent;
-  color: var(--accent-text);
-  font-size: 18px;
-  line-height: 1;
-}
-
 .system-announcements {
   display: grid;
   gap: 8px;
@@ -4715,69 +4629,6 @@ button.talk-icon-btn:hover {
   transform: scale(0.98);
 }
 
-/* Conversations View Styles */
-.conversations-list {
-  padding: 8px;
-}
-
-.conversation-list-item {
-  display: flex;
-  align-items: center;
-  padding: 12px;
-  background: var(--surface);
-  border-radius: var(--radius-lg);
-  margin-bottom: 8px;
-  cursor: pointer;
-  transition: all 0.2s;
-  border: 1px solid var(--border);
-}
-
-.conversation-list-item:hover {
-  background: var(--bg-muted);
-  transform: translateX(4px);
-}
-
-.conversation-list-item.unread {
-  background: var(--accent-soft);
-  border-color: var(--success);
-}
-
-.conversation-avatar {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: var(--gradient-accent);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.5em;
-  font-weight: bold;
-  margin-right: 12px;
-  flex-shrink: 0;
-}
-
-.conversation-avatar-wrapper {
-  position: relative;
-  margin-right: 12px;
-  flex-shrink: 0;
-}
-
-.conversation-avatar-wrapper .conversation-avatar {
-  margin-right: 0;
-}
-
-.conversation-online-indicator {
-  position: absolute;
-  right: -1px;
-  bottom: -1px;
-  width: 12px;
-  height: 12px;
-  border: 2px solid #fff;
-  border-radius: 50%;
-  background: var(--success);
-}
-
 /* K1 item 3 (docs/TODO.md): TechSupport liveness, never headcount — inline dot next to the
    built-in support row/roster name. Defaults to "away" until a real presence signal arrives. */
 .techsupport-presence-indicator {
@@ -4990,96 +4841,10 @@ button.talk-icon-btn:hover {
 .survey-answer-bar strong { white-space: nowrap; }
 .survey-answer-bar em { color: var(--text-tertiary); font-style: normal; font-weight: 500; }
 
-.conversation-transport-chip {
-  margin-left: 7px;
-  border: 1px solid var(--accent-border);
-  border-radius: var(--radius-sm);
-  background: var(--accent-soft);
-  color: var(--accent-hover);
-  font-size: 0.72em;
-  font-weight: 700;
-  line-height: 1.35;
-  padding: 1px 5px;
-}
-
-.unread-count-badge {
-  display: inline-flex;
-  min-width: 18px;
-  height: 18px;
-  align-items: center;
-  justify-content: center;
-  margin-right: 7px;
-  border-radius: var(--radius-md);
-  background: var(--danger);
-  color: #fff;
-  font-size: 0.72em;
-  font-weight: 700;
-}
-
-.conversation-bot-badge {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  font-size: 1em;
-  line-height: 1;
-  background: var(--bg-muted);
-  border-radius: 50%;
-  width: 22px;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
-}
-
-/* Inline per-message counterpart to .conversation-bot-badge — TechSupport's own auto-answer
-   indicator (docs/TODO.md K5) inside a message bubble rather than floated over an avatar. */
+/* TechSupport's own auto-answer indicator (docs/TODO.md K5) inside a message bubble. */
 .message-bot-badge {
   display: inline-block;
   margin-right: 4px;
-}
-
-.conversation-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.conversation-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 4px;
-}
-
-.conversation-name {
-  font-weight: 600;
-  font-size: 1em;
-  color: var(--text-primary);
-}
-
-.conversation-time {
-  font-size: 0.75em;
-  color: var(--text-muted);
-}
-
-.conversation-preview {
-  font-size: 0.9em;
-  color: var(--text-tertiary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.unread-badge {
-  width: 8px;
-  height: 8px;
-  background: var(--success);
-  border-radius: 50%;
-  display: inline-block;
-  flex-shrink: 0;
 }
 
 /* Conversation Detail Overlay */

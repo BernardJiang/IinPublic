@@ -42,7 +42,6 @@ export function updateConversationTransportMode(
 
 export type SetConversationOnlineStatusDeps = {
   getMyConversations: () => Record<string, any>;
-  refreshConversationsListIfActive: () => void;
   setOnlineUserIds: (ids: Set<string>) => void;
   refreshContactsListIfActive: () => void;
   patchPresenceIndicators: () => void;
@@ -66,8 +65,6 @@ export function setConversationOnlineStatus(otherUserIds: Set<string>, deps: Set
   }
   if (changed) {
     setMyConversations(conversations);
-    const meTab = document.querySelector('.nav-btn[data-view="me"]');
-    if (meTab?.classList.contains('active')) deps.refreshConversationsListIfActive();
   }
 
   deps.setOnlineUserIds(otherUserIds);

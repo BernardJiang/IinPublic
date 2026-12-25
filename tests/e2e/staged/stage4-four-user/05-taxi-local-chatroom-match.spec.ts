@@ -522,8 +522,7 @@ test.describe('Taxi: two drivers reach the same passenger; a confirmed deal (not
     // 'withdrawn') that already fires as a side effect of Alice's own "looking for a ride"
     // request getting disabled once she's a RESPONDER confirming without a specific talk of
     // her own recorded for this conversation (maybeFinalizeConfirmedDeal's fallback). Both are
-    // "ended" in the app's own terms (conversations-view.ts's isEnded check treats them
-    // identically), so assert that rather than one specific status string. Cross-device
+    // "ended" for the user, so assert that rather than one specific status string. Cross-device
     // notification to Frank's own device is a separate, still-real gap (not asserted here) —
     // this only checks Alice's own device.
     await expect

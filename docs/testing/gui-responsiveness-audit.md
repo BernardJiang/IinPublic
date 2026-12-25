@@ -143,8 +143,7 @@ a display name).
 `onStageNameChange` (`app.ts:8289`) awaits `userService.syncPublicUserForRelay`, which is three
 attempts × 4 s plus back-off (`web-user-service.ts:284`). It then awaits
 `renderSupportGreeting`, plus a PATCH `fetch` with no timeout when in a Place. Only after all of
-that does it show "Stage name updated". The rename dialog (`edit-stage-name-dialog.ts:48`) stays
-open the whole time. The Settings field has no saving state. `onProfileChange` (`app.ts:8338`:
+that does it show "Stage name updated". The Settings field has no saving state. `onProfileChange` (`app.ts:8338`:
 headshot select, Remove photo, take or choose photo, Edit profile) awaits `updateProfileFoundation`.
 That reads `getUser` (several Gun reads, 8 s each on a miss), then three puts, then
 `putPublicProfileFoundation` (`fetch` with no timeout, `web-user-service.ts:263`).

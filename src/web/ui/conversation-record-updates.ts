@@ -6,16 +6,11 @@ export type ConversationRecordUpdateDeps = {
   getMyConversations: () => Record<string, any>;
   updateMatchBadge: () => void;
   syncStatusBarMatchCount: () => void;
-  refreshConversationsListIfActive: () => void;
 };
 
 function refreshAfterConversationRecordChange(deps: ConversationRecordUpdateDeps): void {
   deps.updateMatchBadge();
   deps.syncStatusBarMatchCount();
-  const meTab = document.querySelector('.nav-btn[data-view="me"]');
-  if (meTab?.classList.contains('active')) {
-    deps.refreshConversationsListIfActive();
-  }
 }
 
 /** Marks a conversation withdrawn after the author retracted its talk — the match is gone. */

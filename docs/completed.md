@@ -2,6 +2,15 @@
 
 Last updated 2026-12-25
 
+<a id="unused-views-2026-12-25"></a>
+## 2026-12-25 — Four views nothing opened are gone (1.0.458)
+
+- **Deleted:** the My Talks dialog, the Edit Stage Name dialog, the "Suggested room … Join" banner and the old conversations list (their job is
+  done by the Talks tab, Settings → Profile, Chatrooms, and Contacts with the ✉️ list), with their styles, texts, callbacks and tests. Nothing a
+  user could reach changed.
+- What is left: 70 views (5 tabs, 9 pages, 15 Settings pages, 37 dialogs, 4 map cards).
+- Checked: the unit suite, type check, lint, and the four browser specs that touched them (15 tests).
+
 <a id="one-page-per-talk-2026-12-25"></a>
 ## 2026-12-25 — One page per Talk (UI-21, 1.0.457)
 

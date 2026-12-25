@@ -4,14 +4,8 @@
  * fed by conversation.lastMessageTime (src/web/services/local-peer-derivation.ts:159,
  * updated on every message via ui-manager.ts#syncConversationMessageSummary:7399-7400).
  *
- * NOTE: the older "conversations list" (#conversations-list / .conversation-list-item in
- * src/web/ui/conversations-view.ts) is unreachable dead code — no static HTML template
- * defines a `#conversations-list` element outside of a unit-test fixture
- * (src/test/unit/ui-extracted-modules.test.ts:302), so displayConversationsList() never
- * finds its target in the real app and silently no-ops. The Contacts tab
- * (#contacts-list / .contact-item[data-contact-user-id]) is the real, rendered, sorted
- * list — confirmed live in 06-contacts-tab.spec.ts (`#contacts-list .contact-item`). This
- * spec targets that list and its default 'recent' sort.
+ * The Contacts tab (#contacts-list / .contact-item[data-contact-user-id]) is the only list of
+ * conversations; this spec targets its default 'recent' sort.
  *
  * Three users: C is the hub, matched with A and with B (two independent matches sharing
  * the same C). A sends C a message → A's contact row should rank above B's (most recent

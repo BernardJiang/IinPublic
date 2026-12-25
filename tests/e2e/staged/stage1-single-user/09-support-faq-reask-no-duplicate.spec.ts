@@ -169,9 +169,8 @@ test.describe('TechSupport FAQ: a re-asked known question is a hit, not a re-ans
     await expect(answerMessageBubbles.locator('.message-bot-badge')).toHaveCount(1);
 
     // ...and the conversation record carries the same sticky respondedByBot flag, reusing the
-    // identical convention a talk's own saved-answer chatbot already uses — the Me tab's
-    // conversation list renders it as the same 🤖 `.conversation-bot-badge`
-    // (conversations-view.ts). Asserted as durable localStorage state rather than by navigating
+    // identical convention a talk's own saved-answer chatbot already uses.
+    // Asserted as durable localStorage state rather than by navigating
     // through the peer-detail overlay this test opened the conversation from (durable state over
     // a UI click chain — this repo's own testing convention).
     // The bubble is drawn before the conversation record is saved: wait for the record.

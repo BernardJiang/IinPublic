@@ -1,5 +1,5 @@
 import { myTalksView } from '../services/core-views';
-import { forgetGraphTalks, getGraphTabSnapshot, graphProjectionRevision, graphTalksForView, keepGraphTalks } from '../services/graph-tab-projection';
+import { forgetGraphTalks, graphProjectionRevision, graphTalksForView, keepGraphTalks } from '../services/graph-tab-projection';
 
 export type MyTalkRole = 'created' | 'answered' | 'copied' | 'ignored';
 
@@ -76,11 +76,6 @@ export function setMyTalks(myTalks: MyTalkMap): void {
   keepGraphTalks(Object.keys(myTalks));
   myTalksView.remove(Object.keys(current).filter((talkId) => !(talkId in myTalks)));
   forgetGraphTalks(Object.keys(shown).filter((talkId) => !(talkId in myTalks)));
-}
-
-export function clearMyTalks(): void {
-  myTalksView.remove(Object.keys(myTalksView.all()));
-  forgetGraphTalks((getGraphTabSnapshot()?.talks ?? []).map((row) => row.appTalkId || row.talkId));
 }
 
 export function upsertMyTalk(talkId: string, value: MyTalkEntry): MyTalkMap {

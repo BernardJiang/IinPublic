@@ -933,7 +933,7 @@ chatbot do the rest, for every pair of people on each other's list.
   tag, or making one, publishes it; ✕ takes it back. A tag that was switched off in an earlier version is open
   again (dashed); a tap likes it. Nothing is published without a tap.
 - **Public = Broadcast On.** Each of my Flows, Surveys and Routes has the Broadcast On/Off switch: one 📣 icon,
-  crossed out when off (Talks tab row; also the My Talks dialog). The Talk editor's "Public" box sets it for a new Talk (`isPublic`, default on);
+  crossed out when off (Talks tab row). The Talk editor's "Public" box sets it for a new Talk (`isPublic`, default on);
   an edit keeps the Talk's current choice. Talks assembled from a DM capture start private.
 - **Audience = my current list,** capped at the room capacity `C` (Nearby, or the Place I am in).
   A person enters the audience by being on *my* list; a link opened from their side alone does not
@@ -5195,7 +5195,7 @@ App state = **(activeTab, per-tab sub-view stack, modal stack)**.
 - **N3 — Modals.** Modals stack above pages and never change the page stack. Three uniform close paths: Cancel/`✕` button, scrim (click on `.modal-overlay` outside `.modal-content`), and `Esc` (to be added uniformly in `app-bar.ts`-era work — today only some dialogs honor scrim). Submit resolves the dialog's promise and closes it. Closing a modal restores focus to its trigger.
 - **N4 — Chained modals** replace, not stack: Camera capture → Photo preview is one chain; cancel at any link returns to the page (Settings), not to the previous link, and discards the capture.
 - **N5 — Guards.** A transition with a guard listed below must be disabled/hidden when the guard fails (not fail after click). Existing logic carries over: `#return-home-btn` disabled at home, `syncStatusBroadcastButtonVisibility` for broadcast.
-- **N6 — Notification taps.** Clicking a Match! toast opens the Conversation for that match (pushes onto the current tab). Clicking the location-room suggestion "Join" switches to Chatrooms and pushes that Room detail. Other toasts dismiss on click with no navigation.
+- **N6 — Notification taps.** Clicking a Match! toast opens the Conversation for that match (pushes onto the current tab). Other toasts dismiss on click with no navigation.
 
 ##### 7.2 Transition tables
 
@@ -5248,7 +5248,6 @@ Legend: **From → To** with trigger (selector) and back target. `⟨User⟩` = 
 | # | From | Trigger | To | Back returns to |
 |---|---|---|---|---|
 | S1 | Settings root | any itemized row (profile languages, incoming-language, distance, grammar, dirty-word, cutoff, location, travel, age-verify, feature toggles) | that item's page | Settings root |
-| S2 | Settings root | Edit Stage Name | **Edit Stage Name dialog** | Settings root |
 | S3 | Settings root | Headshot → Take Photo | **Camera capture dialog** → **Photo preview dialog** (chain, rule N4) | Settings root |
 | S4 | Settings root | Headshot → Choose Photo (file input) | **Photo preview dialog** | Settings root |
 | S5 | Settings root | `settings-edit-profile-btn` | **Edit Profile dialog** | Settings root |
@@ -5262,9 +5261,7 @@ Legend: **From → To** with trigger (selector) and back target. `⟨User⟩` = 
 | # | Trigger | Opens | Dismissal |
 |---|---|---|---|
 | G1 | any `showNotification()` | toast | auto (3s; Match! 8s) · click (Match! navigates per N6) |
-| G2 | location detected near a room | location-room suggestion banner | Join (→ Room detail) · dismiss · auto |
 | G3 | server announcement | system announcement banner | dismiss |
-| G4 | My Talks entry point | **My Talks dialog** | `close-my-talks-modal` / scrim / Esc |
 | G5 | preferences entry point | **Preferences (My Answers) dialog** | `close-preferences-modal` / scrim / Esc |
 | G6 | ⟨User⟩ `peer-send-talks-btn` | **Send-My-Talks picker** | confirm / cancel / `✕` / scrim / Esc |
 
@@ -5287,7 +5284,6 @@ graph LR
   ME -->|answer row| QD[Q&A detail]
   ME -->|create/edit| ED
   SE -->|item row| SI[Settings item pages ×10]
-  SE --> SN{{Edit Stage Name}}
   SE --> CAM{{Camera capture}} --> PP{{Photo preview}}
   SE --> EP{{Edit Profile}}
   CH --> CR{{Create Room}} --> RD
@@ -5308,7 +5304,7 @@ Reference widths (= the e2e width matrix): **320 · 390 · 768 · 1024** px.
 | Class | Intrinsic max-width | Dialogs |
 |---|---|---|
 | **S** | 400–480px | Create Room (420) · Send-My-Talks picker (420) · Photo preview (420) · Camera capture (480) · Broadcast preamble · Relationship editor |
-| **M** | 500–620px | default `.modal-content` (500) · Edit Stage Name (500) · Talk Response (600) · Response review screen (620) |
+| **M** | 500–620px | default `.modal-content` (500) · Talk Response (600) · Response review screen (620) |
 | **L** | 760–860px | Edit Profile (760) · Preferences / My Answers (800) · My Talks (800) · Survey stats (860) |
 | **XL** | 1000px, `max-height:90vh` | Talk Editor |
 
@@ -5334,14 +5330,12 @@ Banners and toasts: at ≥ 768 toasts stack top-right (max 3 visible, newest on 
 | Popup | id / key testids | Class | Contents (controls) | Close paths | Narrow-width notes |
 |---|---|---|---|---|---|
 | Create Room | `custom-room-name-input`, `custom-room-submit-btn` | S | type select (community/business — business reveals headline input, maxlength 120), display name (2–80, required), description (≤500, optional); no capacity or administrative controls | Cancel · scrim · submit (name < 2 ⇒ warning toast, stays open) | bottom sheet |
-| Edit Stage Name | `stage-name-input`, `save-stage-name-button` | M | name input (3–50, required); too-short ⇒ inline error, stays open | Cancel · submit | bottom sheet |
 | Edit Profile | `settings-edit-profile-button` opens; `profile-languages-select` | L | language checkboxes; headshot choices; profile Q&A rows (question, answer, visibility select public/contacts/private, remove) + add row | Cancel · Save | full-screen takeover; Q&A rows stack |
 | Camera capture | `settings-camera-capture-modal`, `settings-camera-capture`, `settings-camera-cancel` | S | live `<video>` preview, Capture, Cancel; permission-denied ⇒ status text + error toast, modal never opens | Capture (→ Photo preview) · Cancel | bottom sheet; video letterboxed |
 | Photo preview | `settings-photo-preview-modal`, `-confirm`, `-cancel` | S | image preview, Save, Cancel | Save · Cancel | bottom sheet |
 | Talk Editor | `#talk-editor-modal` | XL | title (req), language select, type radios ×4 (tag/flow/survey/route — switching swaps question area), Pair tag checkbox (tag only), questions container + Add Question, route DAG editor (`route-branch-*`), expiration (forever/1y/1M/1w/1d), location radius (anywhere/10/100/1000 mi), Send-to-Chatroom checkbox (create only), 🔞 adult checkbox, validation-error + autofix banners | Cancel · Create/Save (validation blocks submit, errors shown inline) | full-screen takeover; route editor scrolls internally |
 | Talk Response | tag-row `talk-tag-in-pass` / `talk-tag-in-like`; `#talk-response-modal`, `close-response-btn`, `back-question-btn` for other types | M | tag/Pair-tag: tap / swipe right or down = Like, ✕ / swipe left = Pass; flow/route: one question per step with answer buttons + Back; survey: sequential questions; the user may inspect pre-filled answers | Tag direct decision; other types Submit path · close · scrim | Complete approved automatic answers do not require opening this dialog (§10.4) |
 | Survey stats | `survey-stats-button` opens | L | per-question response counts/funnel | close · scrim | full-screen takeover |
-| My Talks | `close-my-talks-modal` | L | per-talk cards: role + type badges, last interaction, talk id, broadcast enable/disable toggle | `✕` · scrim | full-screen takeover |
 | Preferences (My Answers) | `close-preferences-modal` | L | per answered question: answer select (all options) + mode select (ask again / auto once / always auto / skip) | `✕` · scrim | full-screen takeover |
 | Send-My-Talks picker | `peer-send-picker-modal`, `confirm-send-picker`, `cancel-send-picker` | S | eligible talks as checked checkboxes; omitted talks with reasons (read-only); confirm disabled when none eligible | Confirm · Cancel · `✕` · scrim | bottom sheet |
 | Relationship editor | `contact-relationship-modal`, `close-contact-relationship-modal` | S | relationship label (friend/relative/coworker/acquaintance/partner/custom + custom label), credit panel | `✕` · Close btn · scrim | bottom sheet |
@@ -5502,7 +5496,6 @@ Decentralized reality: there is **no server login/logout**. Visiting iinpublic.c
 - `src/web/ui/app-bar.ts` — **new** shared top bar component.
 - `src/web/ui/chatrooms-view.ts` — chatroom list/detail bars.
 - `src/web/ui/user-detail-view.ts` + `src/web/ui/contacts-view.ts` — unified peer/contact detail.
-- `src/web/ui/conversations-view.ts` — messaging area reuse.
 - `src/web/styles/main.css` — app-bar, icon, and overflow-menu styles; remove old `.tab-action-bar` rules.
 - `src/web/ui/ui-translations.ts` — labels/tooltips for the new icon actions and overflow menu.
 
@@ -5526,7 +5519,6 @@ Coverage was measured by counting `tests/e2e/**/*.spec.ts` files that reference 
 | A2 | Top header (title + status + `➕`) | `#top-header` / `#header-status` / `#create-talk-btn` | Good (via tab flows) | ~9 |
 | A3 | Per-view action bar (row 2) | `.tab-action-bar` (`chatroom/contacts/talks/me/settings`) | Good | — |
 | A4 | Toast notifications | `.notification`, `showNotification()` | Good | 7 |
-| A5 | Location-room suggestion banner | `showLocationRoomSuggestion()` / `#location-room-suggestion` | Thin | ~1 |
 | A6 | System announcement banner | `showSystemAnnouncement()` / `#system-announcement-*` | None | 0 |
 
 ##### B. Chatrooms
@@ -5554,13 +5546,11 @@ Coverage was measured by counting `tests/e2e/**/*.spec.ts` files that reference 
 | D2 | Creator "Replies To My Talks" triage panel | `#creator-replies-panel` / `reply-filter-*` | Good | ~4 |
 | D3 | Talk editor dialog (create/edit, 4 types) | `#talk-editor-modal` / `showTalkEditorDialog` | Strong | 33 |
 | D4 | Talk response dialog (answer incoming) | `#talk-response-modal` / `showTalkResponseDialog` | Strong | 8 |
-| D5 | My Talks dialog | `#close-my-talks-modal` / `showMyTalksDialog` | Thin | 1 |
 | D6 | Talk completion notice | `showTalkCompletion()` | Thin | ~1 |
 
 ##### E. Conversations / messaging
 | # | Layout | Key selector / builder | Coverage | Spec count |
 |---|---|---|---|---|
-| E1 | Conversations list (Me tab) | `#conversations-list` / `displayConversationsList` | Good | ~5 |
 | E2 | Conversation detail overlay (chat) | `#conversation-detail-overlay` / `#conversation-message-input` / `#conversation-user-name` | Strong | 10 |
 
 ##### F. Me / profile
@@ -5626,7 +5616,6 @@ Main App  ── persistent bottom nav: 5 tabs ───────────
 │
 └─ 5. SETTINGS
     ├─ Profile  (top only)  ──────────  stage name + headshot ONLY
-    │   ├─ Edit Stage Name   (page)
     │   └─ Headshot          (page)  → Camera capture · Photo preview
     ├─ Itemized settings  (each row opens its OWN page, with open/close where applicable)
     │   ├─ Profile languages
@@ -5652,7 +5641,6 @@ Main App  ── persistent bottom nav: 5 tabs ───────────
 
 Auxiliary overlays (not primary tree; float over any screen):
   · Toast notifications (auto-dismiss)     · Send-My-Talks picker
-  · My Talks dialog                        · Location-room suggestion banner
   · System announcement banner
 ```
 
@@ -5669,16 +5657,16 @@ Counting **distinct page/layout types** (shared nodes counted once):
 | Talks | Creator replies triage, Talk detail/responses, Talk Response | 3 |
 | Shared editor | Talk Editor (Talks + Me) | 1 |
 | Me | Q&A detail | 1 |
-| Settings · profile | Edit Stage Name, Headshot, Camera capture, Photo preview | 4 |
+| Settings · profile | Headshot, Camera capture, Photo preview | 3 |
 | Settings · itemized | languages, incoming-language, distance, grammar, dirty-word, cutoff, location, travel, age-verify, linked devices, feature toggles, erase this device | 12 |
 | Settings · read-only | Credit / Reputation | 1 |
 | Settings · dev | Development settings | 1 |
-| **Primary pages subtotal** | | **34** |
-| Auxiliary overlays | notifications, send-talks picker, My Talks dialog, location-suggestion banner, system-announcement banner | 5 |
+| **Primary pages subtotal** | | **33** |
+| Auxiliary overlays | notifications, send-talks picker, system-announcement banner | 3 |
 | App shell | bottom-nav frame | 1 |
-| **Grand total** | | **≈ 40** |
+| **Grand total** | | **≈ 37** |
 
-So: **34 distinct primary pages**, plus the shell and ~5 floating overlays ≈ **40 navigable layouts**. (Instance counts are unbounded — one Room/User/Conversation/Thread/Talk page type renders per room, per user, per thread, per matched talk.)
+So: **33 distinct primary pages**, plus the shell and 3 floating overlays ≈ **37 navigable layouts**. (Instance counts are unbounded — one Room/User/Conversation/Thread/Talk page type renders per room, per user, per thread, per matched talk.)
 
 ##### Navigation graph — pages travel to and from one another
 
@@ -5741,7 +5729,6 @@ Organized by redesign change (see `gui-redesign-plan.md` §1–6). **New** = spe
 ##### T6 — Regression protection for the "Thin" tail (before migrating them)
 Add focused specs so shell refactors don't silently break single-spec screens:
 - **New** `stage1/55-create-and-rename-room.spec.ts` (P1) — B3/B4.
-- **New** `stage1/56-my-talks-dialog.spec.ts` (P1) — D5.
 - **New** `stage1/57-preferences-dialog.spec.ts` (P2) — G4.
 - **New** `stage1/58-answer-history.spec.ts` (P2) — F2 (beyond the current search-only spec).
 - **New** `stage2/63-send-talks-picker.spec.ts` (P2) — C5.
@@ -5818,7 +5805,7 @@ TechSupport must click through **every** reachable item and establish the empty-
 - **Contacts:** open Contacts → assert **zero contacts** (empty state); exercise the name/relation filters and every sort option on the empty list (no error).
 - **Talks:** create **3 talks of each type** — tag, flow, survey, route (**12 total**) — using the editor's per-type structure (checkbox items / branching flow / survey questions / route DAG); confirm all appear in OUT; exercise the sort control and every filter (type, status, outcome, date range, text query).
 - **Me:** open Me → assert the flattened **Q&A reflects the 12 created talks** (each talk's questions/answers appear); exercise Q&A sort + type/state filters; **create one new talk from the Me tab** (Me ▸ Talk Editor, one type) and assert it appears in **both** Me and Talks (shared-editor edge).
-- **Settings — walk every page:** Profile shows stage name `TechSupport` + headshot control; open **Edit Stage Name** (open→close), **Headshot** → Camera capture + Photo preview (open→close). Then open each itemized page and back out: profile languages, incoming-language filter, distance min/max, **Grammar filter page (toggle open→close)**, **Dirty-word filter page (toggle open→close)**, cutoff/sent-after, location refresh, travel mode, age verification, feature toggles. Open **Credit/Reputation** and assert it is **read-only**. Open **Development settings**. Assert each page opens, its control responds, and back returns to the Settings root.
+- **Settings — walk every page:** Profile shows stage name `TechSupport` + headshot control; **Headshot** → Camera capture + Photo preview (open→close). Then open each itemized page and back out: profile languages, incoming-language filter, distance min/max, **Grammar filter page (toggle open→close)**, **Dirty-word filter page (toggle open→close)**, cutoff/sent-after, location refresh, travel mode, age verification, feature toggles. Open **Credit/Reputation** and assert it is **read-only**. Open **Development settings**. Assert each page opens, its control responds, and back returns to the Settings root.
 - **Notifications:** any toast raised during the run auto-dismisses (T4).
 
 ##### Stage 2 — Tom + Adam (2 ordinary Nearby users): full two-party Talk lifecycle
@@ -5974,7 +5961,6 @@ Parts 3–4 say *which screens* get specs; this part pins **every user-facing co
 | Response — optional inspection | inspect or change pre-filled answers when the user opens a Talk | approved complete answers may submit automatically; only missing answers require input (§10.4) | `stage2/66` + current chatbot specs | 2, 3 |
 | `close-response-btn` / scrim | mid-answer | no answer recorded | `stage2/66` | 2 |
 | `survey-stats-button` → stats dialog | open/close; per-question counts | counts match responses | existing `stage2/41` | 2 |
-| My Talks dialog | open, `✕`, scrim; per-talk broadcast toggle on ↔ off (R2) | disabled talk stops broadcasting | T6 `stage1/56` (extend with toggle) | 1 |
 
 ##### 5.4 Me tab
 
@@ -6023,7 +6009,6 @@ Parts 3–4 say *which screens* get specs; this part pins **every user-facing co
 | `conversation-message-input` + Send | click send; Enter sends; Shift+Enter newline; empty no-op | ordered history both sides | existing E2 (10 specs) | 2 |
 | Content-filter enforcement (DM + thread composers) | dirty word send-block / receive-hide / filter-off reveal; grammar same; whole-word ("cocktail" passes) | `data-content-filter-notification` toasts; placeholder row; composer text preserved | T9 `stage2/70`, `stage2/71` | 2 |
 | Toasts | info / success / warning / error / Match! | auto-dismiss 3s (match 8s); match click navigates to ⟨Conv⟩; `data-match-notification` kept | T4 `stage1/54` | 1–2 |
-| Location-room banner | Join / dismiss | Join pushes Room detail | existing A5 + T7 | 1 |
 | System announcement | show / dismiss | renders + dismisses | **New** `stage1/68-system-announcement` (closes the only "None" gap) | 1 |
 
 ##### 5.7 New specs introduced by this matrix

@@ -163,7 +163,6 @@ UI modules (all in `src/web/ui/`):
 - `talk-editor-dialog.ts` — talk creation/edit form
 - `talk-response-dialog.ts` — answering an incoming talk
 - `contacts-view.ts` — contacts list + relationship/detail modal
-- `conversations-view.ts` — conversation list in the Me tab
 - `answers-view.ts` — past answers/profile Q&A
 - `user-detail-view.ts` — peer detail overlay
 

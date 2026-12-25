@@ -13,7 +13,6 @@ function deps(overrides: Partial<Parameters<typeof markConversationWithdrawn>[3]
     getMyConversations: jest.fn(() => ({} as Record<string, any>)),
     updateMatchBadge: jest.fn(),
     syncStatusBarMatchCount: jest.fn(),
-    refreshConversationsListIfActive: jest.fn(),
     ...overrides,
   };
 }
@@ -69,11 +68,6 @@ describe('markConversationWithdrawn', () => {
     expect(getMyConversations().c1.status).toBe('withdrawn');
     expect(d.updateMatchBadge).toHaveBeenCalledTimes(1);
     expect(d.syncStatusBarMatchCount).toHaveBeenCalledTimes(1);
-    expect(d.refreshConversationsListIfActive).not.toHaveBeenCalled();
-
-    document.body.innerHTML = '<button class="nav-btn active" data-view="me"></button>';
-    markConversationWithdrawn('u1', 't1', Date.now(), d);
-    expect(d.refreshConversationsListIfActive).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -109,7 +103,6 @@ describe('markConversationEnded', () => {
     const d = deps({ getMyConversations: jest.fn(() => conversations) });
     markConversationEnded('u1', 't1', new Date().toISOString(), d);
     expect(d.updateMatchBadge).toHaveBeenCalledTimes(1);
-    expect(d.refreshConversationsListIfActive).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -166,19 +159,8 @@ describe('markOtherDealConversationsEnded', () => {
     expect(getMyConversations().other.status).toBe('ignored');
     expect(d.updateMatchBadge).toHaveBeenCalledTimes(1);
     expect(d.syncStatusBarMatchCount).toHaveBeenCalledTimes(1);
-    expect(d.refreshConversationsListIfActive).not.toHaveBeenCalled();
   });
 
-  it('refreshes the conversations list too when the Me tab is active', () => {
-    document.body.innerHTML = '<button class="nav-btn active" data-view="me"></button>';
-    const conversations: any = {
-      keep: { otherUserId: 'winner', talkId: 't1', status: 'matched' },
-      other: { otherUserId: 'loser', talkId: 't1', status: 'matched' },
-    };
-    const d = deps({ getMyConversations: jest.fn(() => conversations) });
-    markOtherDealConversationsEnded('t1', 'winner', new Date().toISOString(), d);
-    expect(d.refreshConversationsListIfActive).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe('markConversationsSupersededByIds', () => {

@@ -598,10 +598,6 @@
       "reason": "needs a DOM test environment"
     },
     {
-      "file": "edit-stage-name-dialog.test.ts",
-      "reason": "needs a DOM test environment"
-    },
-    {
       "file": "embedded-node-fatal-error.test.ts",
       "reason": "imports a Node built-in"
     },
@@ -840,10 +836,6 @@
     {
       "file": "location-cache.test.ts",
       "reason": "uses the DOM or browser globals"
-    },
-    {
-      "file": "location-room-suggestion.test.ts",
-      "reason": "needs a DOM test environment"
     },
     {
       "file": "location-settings-use-my-location.test.ts",

@@ -23,7 +23,6 @@ export interface ConversationListUpdatesDeps {
     options?: NotificationOptions,
   ) => void;
   displayContactsList: () => void;
-  displayConversationsList: () => void;
   getCurrentConversationId: () => string | undefined;
   getCurrentThreadTalkId: () => string | undefined;
   refreshOpenPeerThreadList: () => void;
@@ -91,11 +90,6 @@ export function addNewConversation(
   if (contactsTab?.classList.contains('active')) {
     deps.displayContactsList();
   }
-
-  const meTab = document.querySelector('.nav-btn[data-view="me"]');
-  if (meTab?.classList.contains('active')) {
-    deps.displayConversationsList();
-  }
 }
 
 export function updateConversationMessage(
@@ -121,11 +115,6 @@ export function updateConversationMessage(
     setMyConversations(conversations);
     deps.updateMatchBadge();
     deps.syncStatusBarMatchCount();
-
-    const meTab = document.querySelector('.nav-btn[data-view="me"]');
-    if (meTab?.classList.contains('active')) {
-      deps.displayConversationsList();
-    }
 
     const contactsTab = document.querySelector('.nav-btn[data-view="contacts"]');
     if (contactsTab?.classList.contains('active')) {
@@ -245,9 +234,6 @@ export function syncConversationMessageSummary(
     });
   }
 
-  // Re-render the conversation list whenever it exists in the DOM (not only when the Me tab is
-  // the active nav item) so an arriving message updates the preview/unread row immediately.
-  if (document.getElementById('conversations-list')) deps.displayConversationsList();
   // Contacts sort by recency reads the same lastMessageTime this method just updated —
   // without a re-render here the visible order freezes at whatever it was when the tab
   // opened (messages arriving while the user watches never reorder the rows).

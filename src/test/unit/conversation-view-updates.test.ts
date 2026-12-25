@@ -25,7 +25,6 @@ function listDeps(
     isSupportNotificationsMuted: () => false,
     showNotification: jest.fn(),
     displayContactsList: jest.fn(),
-    displayConversationsList: jest.fn(),
     getCurrentConversationId: () => undefined,
     getCurrentThreadTalkId: () => undefined,
     refreshOpenPeerThreadList: jest.fn(),
