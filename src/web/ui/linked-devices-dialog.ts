@@ -46,6 +46,11 @@ export interface LinkedDeviceRow {
   state?: 'waiting' | 'linked' | 'revocation-pending' | 'removed' | 'invalid' | 'conflicted';
 }
 
+/** A device's own name never leaves it, so a linked one has none here; older records hold a placeholder. */
+export function givenDeviceName(row: Pick<LinkedDeviceRow, 'stageName'> | undefined): string {
+  return row && row.stageName !== 'Linked identity' ? row.stageName : '';
+}
+
 export interface IdentityDeviceSummary {
   pub: string;
   stageName: string;
@@ -367,7 +372,7 @@ export function showLinkedDevicesDialog(
           <div class="identity-linked-device-summary">
             <span aria-hidden="true" style="font-size:1.2em;">${glyphFor(r.platform)}</span>
             <div style="min-width:0;">
-              <div style="font-weight:600;">${escapeHtml(r.stageName || 'Device')}</div>
+              <div style="font-weight:600;">${escapeHtml(givenDeviceName(r) || deps.text('linkedDeviceDefaultName', 'Linked device'))}</div>
               <div style="font-family:monospace;font-size:0.78em;color:var(--text-secondary);">${escapeHtml(formatIdentityFingerprint(r.pub))}</div>
               <div style="font-size:0.8em;color:var(--text-tertiary);">${deps.text(stateTextKey(r.state), 'Linked')} · ${new Date(r.linkedAt).toLocaleDateString()}</div>
             </div>
@@ -975,7 +980,7 @@ export function showLinkedDevicesDialog(
     modal.innerHTML = `
       <div class="modal-content size-s" role="dialog" aria-modal="true" aria-labelledby="unlink-device-title" aria-describedby="unlink-device-consequences">
         <div class="modal-header"><h3 class="modal-title" id="unlink-device-title">${deps.text('unlinkTitle', 'Remove link')}</h3></div>
-        <p>${deps.text('unlinkConfirm', 'Remove the link to')} <strong>${escapeHtml(row?.stageName || 'this device')}</strong>?</p>
+        <p>${deps.text('unlinkConfirm', 'Remove the link to')} <strong>${escapeHtml(givenDeviceName(row) || deps.text('linkedDeviceDefaultName', 'Linked device'))}</strong>?</p>
         <p id="unlink-device-consequences" style="font-size:0.82em;color:var(--text-tertiary);">${deps.text('unlinkConsequences', 'This stops future trust through this link. It does not erase that device, delete its local data, recall public records, or hide the earlier relationship.')}</p>
         <div class="modal-actions">
           <button type="button" class="btn" id="unlink-cancel">${deps.text('cancel', 'Cancel')}</button>

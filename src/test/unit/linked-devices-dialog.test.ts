@@ -11,6 +11,7 @@ import {
   showLinkedDevicesDialog,
   openLinkedDevicesDialog,
   readLinkedDeviceRecords,
+  givenDeviceName,
   type LinkedDevicesDeps,
   type OpenLinkedDevicesDialogDeps,
   type LinkedDeviceRow,
@@ -266,6 +267,15 @@ describe('readLinkedDeviceRecords', () => {
     expect(readLinkedDeviceRecords(true)).toEqual([]);
     localStorage.setItem(LOCAL_KEY, JSON.stringify({ not: 'an array' }));
     expect(readLinkedDeviceRecords(true)).toEqual([]);
+  });
+});
+
+describe('givenDeviceName', () => {
+  it('is empty for a device nobody named here, also in records kept from earlier versions', () => {
+    expect(givenDeviceName({ stageName: 'Kitchen tablet' })).toBe('Kitchen tablet');
+    expect(givenDeviceName({ stageName: 'Linked identity' })).toBe('');
+    expect(givenDeviceName({ stageName: '' })).toBe('');
+    expect(givenDeviceName(undefined)).toBe('');
   });
 });
 

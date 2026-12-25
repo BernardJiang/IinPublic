@@ -1,5 +1,5 @@
 import { showEraseDeviceDialog } from './erase-device-dialog';
-import type { LinkedDeviceRow } from './linked-devices-dialog';
+import { givenDeviceName, type LinkedDeviceRow } from './linked-devices-dialog';
 import { eraseDevice } from '../services/device-wipe';
 import type { HandoffCategory } from '../../shared/device-handoff';
 import { appStorage } from '../services/core-storage';
@@ -28,7 +28,7 @@ export function openEraseDeviceDialog(deps: EraseDeviceFlowDeps): void {
       return value && value !== key ? value : (fallback ?? key);
     },
     hasLinkedDevice: linked.length > 0,
-    ...(linked[0]?.stageName ? { linkedDeviceName: linked[0].stageName } : {}),
+    ...(givenDeviceName(linked[0]) ? { linkedDeviceName: givenDeviceName(linked[0]) } : {}),
     onErase: async () => {
       await eraseDevice({
         revokeLinks: async () => {

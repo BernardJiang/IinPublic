@@ -202,7 +202,7 @@ export class WebIdentityLinkService {
     ]);
     this.upsertLocalRecord({
       pub: payload.pub,
-      stageName: 'Linked identity',
+      stageName: '',
       platform: 'unknown',
       linkedAt: now,
       state: 'waiting',
@@ -266,7 +266,7 @@ export class WebIdentityLinkService {
     this.removeStorage(PENDING_OUTGOING_KEY);
     this.upsertLocalRecord({
       pub: peerPub,
-      stageName: 'Linked identity',
+      stageName: '',
       platform: 'unknown',
       linkedAt: now,
       state: 'linked',
@@ -464,7 +464,7 @@ export class WebIdentityLinkService {
     const existing = this.listLocalRecords().find((record) => record.pub === pub);
     this.upsertLocalRecord({
       pub,
-      stageName: existing?.stageName || 'Linked identity',
+      stageName: existing?.stageName || '',
       platform: existing?.platform || 'unknown',
       linkedAt: existing?.linkedAt || now,
       state,
