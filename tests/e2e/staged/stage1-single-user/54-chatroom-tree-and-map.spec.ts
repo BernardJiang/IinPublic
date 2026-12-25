@@ -158,6 +158,20 @@ test.describe('Nearby and Places list/map views', () => {
     await expect(cover).toHaveCount(0, { timeout: 20_000 });
     // The map behind it stands there too, not on the world, while my list is still loading.
     expect((await camera())?.zoom).toBeCloseTo(6, 1);
+
+    // "Center on me" while the saved view still stands: the map stays with me. With an empty list it
+    // jumped out to the whole world up to 8 s after the map had started.
+    await page!.evaluate(() => {
+      (window as any).__iinpublic_app.getApp().uiManager.setMapUserDotSource({
+        selfPoint: { latitude: 32.715, longitude: -117.16, precisionMeters: 400 },
+        selfTraveler: true,
+        load: async () => ({ dots: [], density: [] }),
+      });
+    });
+    await map.locator('.chatroom-map-locate-self').click();
+    await expect.poll(async () => (await camera())?.zoom).toBeGreaterThan(10);
+    await page!.waitForTimeout(8_500); // longer than the saved view is kept: nothing may move the map
+    expect((await camera())?.zoom).toBeGreaterThan(10);
   });
 
   test('leaving before the map has started drops it, and coming back starts it again', async () => {
@@ -282,8 +296,8 @@ test.describe('Nearby and Places list/map views', () => {
         'map-unrelated': { title: 'Unrelated map talk', type: 'flow', role: 'created', timestamp: new Date().toISOString(), fullTalk: { id: 'map-unrelated', title: 'Unrelated map talk', type: 'flow', questions: [], status: 'active' } },
       } });
     });
-    // The camera must stand still before the next command: "center on me" moves for 500 ms, and a tap on
-    // zoom meanwhile ends it halfway, with me off the screen (test:all under load, 2026-12-24).
+    // The camera must stand still before the next command: a tap on zoom while "center on me" is
+    // still moving (500 ms) ends it halfway.
     const cameraStill = () => expect.poll(() => map.evaluate((element) => (element as any).__iinpublicMap.isMoving())).toBe(false);
     await map.locator('.chatroom-map-locate-self').click();
     await cameraStill();

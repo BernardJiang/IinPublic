@@ -561,6 +561,9 @@ function centerOnSelf(state: MapState): void {
   const center = selfCenter(state);
   if (!center) return;
   state.movedByHand = false;
+  // The person chose where to look: the world view planned for when my list stays empty is off. It
+  // took the map away again up to 8 s after this tap (found with e2e stage1/54, 2026-12-24).
+  state.keepSavedViewUntil = 0;
   if (isNearbyRoomId(state.options.currentChatroom) && fitToList(state)) return;
   state.map.easeTo({ center, zoom: state.roomZoom ?? state.map.getZoom() });
 }
@@ -630,10 +633,11 @@ function focusCurrentRoom(state: MapState): void {
   state.roomZoom = focus ? zoomForRoom(currentRoom) : SELF_ZOOM;
   state.awaitingSelfCenter = !focus && !self && !nearby;
   state.framedSelf = focus ? undefined : self;
-  const keep = state.keepSavedViewUntil - performance.now();
+  const keepUntil = state.keepSavedViewUntil;
+  const keep = keepUntil - performance.now();
   if (keep > 0 && !focus && (nearby || !self)) {
     setTimeout(() => {
-      if (state.movedByHand || !(state.awaitingListFit || state.awaitingSelfCenter) || stateByContainer.get(state.options.container) !== state) return;
+      if (state.movedByHand || state.keepSavedViewUntil !== keepUntil || !(state.awaitingListFit || state.awaitingSelfCenter) || stateByContainer.get(state.options.container) !== state) return;
       state.focusedChatroom = '';
       focusCurrentRoom(state);
     }, keep + 50);
