@@ -2,6 +2,23 @@
 
 Last updated 2026-12-25
 
+<a id="view-findings-2026-12-25"></a>
+## 2026-12-25 — Fourteen findings from the review of the 70 views (1.0.459)
+
+One commit each, so any can be taken out alone. Findings 15–27 are design choices and wait for the owner.
+
+- **Wrong:** a Settings page opened in the middle of its text, and ‹ lost the place in the menu (1). A survey on the person page said
+  "Mismatch"; now "Answered" or "Sent", and one I sent never tells who answered (2). A photo in a chat was a thumbnail with a white name on
+  light; now it fills the bubble (3). The quiet-place map opened on the whole world (4). The person page showed "?" for a person without a
+  photo (5). The map's legend and credits lay over the card or panel just opened (6).
+- **Words:** no internal names, record ids or raw times when saving to or syncing with another device (7); "Invite code" (8); "Choose a
+  person" (9); the details card carries the name of its tag or Talk (10); replies to one Talk carry its name, rows without type, language
+  and "manual" (11); "Linked device" (12); "Nearby here" (13); "Your location" in the Settings menu (14).
+- A linked device cannot show its own name: a device never sends it (`device-sync-contract.ts`).
+- Checked: each commit type-checks; the unit suite; 83 browser tests in 37 specs around the changed screens; every changed screen looked at in a
+  phone-size browser. Not checked on real phones. The start-up specs `stage0/baa` and `caa` (not part of `test:all`) fail, on 1.0.458 too:
+  they expect "Contacts only" in the top bar.
+
 <a id="unused-views-2026-12-25"></a>
 ## 2026-12-25 — Four views nothing opened are gone (1.0.458)
 
