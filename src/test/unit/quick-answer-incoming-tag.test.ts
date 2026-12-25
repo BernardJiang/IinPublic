@@ -8,6 +8,7 @@ function deps(overrides: Partial<QuickAnswerIncomingTagDeps> = {}): QuickAnswerI
     showNotification: jest.fn(),
     t: (key) => key,
     quickCompleteTagTalk: jest.fn(),
+    refreshTalksList: jest.fn(),
     ...overrides,
   };
 }
@@ -23,6 +24,7 @@ describe('quickAnswerIncomingTag', () => {
     const d = deps();
     quickAnswerIncomingTag('not-a-real-id', undefined, true, d);
     expect(d.showNotification).toHaveBeenCalledWith('talksCouldNotOpen', 'error');
+    expect(d.refreshTalksList).toHaveBeenCalledTimes(1); // the tag that flew off is shown again
   });
 
   it('demands the full talk by id when valid, passing the identityKeyFallback through', () => {
@@ -48,6 +50,7 @@ describe('quickAnswerIncomingTag', () => {
     const call = (d.emit as jest.Mock).mock.calls[0];
     call[1].callback(null);
     expect(d.showNotification).toHaveBeenCalledWith('talksCouldNotLoad', 'error');
+    expect(d.refreshTalksList).toHaveBeenCalledTimes(1);
     expect(d.quickCompleteTagTalk).not.toHaveBeenCalled();
   });
 });

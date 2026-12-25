@@ -1745,10 +1745,7 @@ export class UIManager extends EventEmitter {
 
   private quickAnswerIncomingTag(talkId: string, identityKeyFallback: string | undefined, checked: boolean): void {
     const starterTalk = this.findStarterIncomingTalk(talkId, identityKeyFallback);
-    if (starterTalk) {
-      this.quickCompleteTagTalk(starterTalk, checked);
-      return;
-    }
+    if (starterTalk) return this.quickCompleteTagTalk(starterTalk, checked);
     const storedTalk = this.getMyTalks()[talkId]?.fullTalk;
     if (storedTalk && String(storedTalk?.type || '').toLowerCase() === 'tag') {
       this.quickCompleteTagTalk(storedTalk, checked);
@@ -1759,6 +1756,7 @@ export class UIManager extends EventEmitter {
       showNotification: (message, type) => this.showNotification(message, type),
       t: (key) => this.t(key),
       quickCompleteTagTalk: (talk, checked) => this.quickCompleteTagTalk(talk, checked),
+      refreshTalksList: () => this.displayTalksList(),
     });
   }
 
@@ -1835,6 +1833,7 @@ export class UIManager extends EventEmitter {
         this.saveAnswerPreference(talk, talkInstanceId, currentQuestion, answerId, answerText, fullSessionAnswers, mode),
       completeTalk: (talk, answers, outcome, meta) => this.completeTalk(talk, answers, outcome, meta),
       emit: (event, payload) => this.emit(event, payload),
+      refreshTalksList: () => this.displayTalksList(),
     });
   }
 

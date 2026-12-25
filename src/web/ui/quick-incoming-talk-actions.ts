@@ -43,13 +43,19 @@ export type QuickIgnoreIncomingTalkDeps = {
   ) => void;
   completeTalk: (talk: any, answers: any[], outcome: 'match' | 'mismatch', meta?: { withholdFromSender?: boolean }) => void;
   emit: (event: string, payload: unknown) => void;
+  /** The passed row flew off the list: when the pass fails, a redraw brings it back. */
+  refreshTalksList: () => void;
 };
 
 /** Horizontal row gesture: moves this content to the user's restorable Ignored list. */
 export function quickIgnoreIncomingTalk(talkId: string, identityKeyFallback: string | undefined, deps: QuickIgnoreIncomingTalkDeps): void {
+  const failed: QuickIgnoreIncomingTalkDeps['showNotification'] = (message, type) => {
+    deps.showNotification(message, type);
+    deps.refreshTalksList();
+  };
   const finish = (fullTalk: any): void => {
     if (!fullTalk) {
-      deps.showNotification(deps.t('talksCouldNotLoad'), 'error');
+      failed(deps.t('talksCouldNotLoad'), 'error');
       return;
     }
     const question = Array.isArray(fullTalk.questions) ? fullTalk.questions[0] : null;
@@ -63,7 +69,7 @@ export function quickIgnoreIncomingTalk(talkId: string, identityKeyFallback: str
     }
     deps.completeTalk(fullTalk, answers, 'mismatch', { withholdFromSender: true });
   };
-  resolveIncomingFullTalk(deps.emit, deps.t, deps.showNotification, talkId, identityKeyFallback, finish);
+  resolveIncomingFullTalk(deps.emit, deps.t, failed, talkId, identityKeyFallback, finish);
 }
 
 export type QuickCopyIncomingTalkDeps = {

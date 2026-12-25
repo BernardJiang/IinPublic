@@ -12,6 +12,7 @@ describe('quickIgnoreIncomingTalk', () => {
       saveAnswerPreference: jest.fn(),
       completeTalk: jest.fn(),
       emit: jest.fn(),
+      refreshTalksList: jest.fn(),
       ...overrides,
     };
   }
@@ -20,6 +21,7 @@ describe('quickIgnoreIncomingTalk', () => {
     const d = deps();
     quickIgnoreIncomingTalk('', undefined, d);
     expect(d.showNotification).toHaveBeenCalledWith('talksCouldNotOpen', 'error');
+    expect(d.refreshTalksList).toHaveBeenCalledTimes(1); // the row that flew off is shown again
     expect(d.emit).not.toHaveBeenCalled();
   });
 
@@ -61,6 +63,7 @@ describe('quickIgnoreIncomingTalk', () => {
     const callback = ((d.emit as jest.Mock).mock.calls[0][1] as any).callback;
     callback(null);
     expect(d.showNotification).toHaveBeenCalledWith('talksCouldNotLoad', 'error');
+    expect(d.refreshTalksList).toHaveBeenCalledTimes(1);
     expect(d.completeTalk).not.toHaveBeenCalled();
   });
 
