@@ -93,3 +93,35 @@ or because equivalent surfaces use different navigation behavior.
   existing core-backed GUI views and UI navigation state, with no new persistence schema.
 - Future validation should cover all 12 directed tab pairs with tags and non-tag Talks,
   multiple/unlisted Places, list and map entry points, nested Back, keyboard, and touch.
+
+<a id="second-review-2026-12-25"></a>
+## Second review: from numbers to details, and dead ends (2026-12-25)
+
+Scope: 1.0.453. The first audit asked whether each tab leads to the others. This one asks the owner's three questions: does each
+page lead to the two or three things wanted next, does every total lead to what it counts, and can every page be left without
+several steps back? Method: a scripted walk in a phone-size browser window (390 × 844) with six sample people, three Talks of my
+own and one real incoming Talk. The map, Place pages, Settings and the phone's Back key were read in code only. The open work is
+UI-18 to UI-21 and BUG-12 in [the TODO list](../TODO.md#3-gui-and-layout).
+
+| Tab | Shown first | Next, and how many taps | Missing |
+|---|---|---|---|
+| Chatrooms | People near me, the three most alike first | Person page 1; their Talks, shared tags, chat 2. Map dot → Message, Relationship, Talks 3. A Place's history → people, Talks, my answers 1 each | "2 people online" is not a link |
+| Contacts | Everyone I exchanged with, latest first | Person page 1; shared tags, our Talks, my answers, where we met, chat 2 | "2 matches" does not lead to those Talks; the number cards on the person page are not links |
+| Talks | To answer first, then mine | 📊 results 1; 👥 people 1; each person's answers 2 (long-press, View Responses) | "4 matches" is not a link; an incoming row does not name its sender; a tag's likes and passes are plain text |
+| Me | My answers, newest first | 👥 people, 💬 the Talk, 📍 the Place 1 each | The 👥 list does not show what each person answered; "Recent answers by Talk" is plain text |
+| Settings | A menu one level deep | — | No statistics there |
+
+| Page with totals | What leads to details |
+|---|---|
+| A Place's history | All three numbers |
+| Statistics (Talks ⋯) | One of six tables: Talks. Not people, days, tags, types, places, nor the four totals |
+| A Talk's results | Nothing: "Yes 4 · 67%" cannot show those four people |
+
+Dead ends:
+
+1. **Replies** is only ever shown, never hidden: it stays on top of Talks through tab changes. Opened from a person's history, it
+   clears the way back (`showCreatorRepliesForTalk` taps the tab as a hand would, `bindNavReset` clears the trail).
+2. **Statistics → a Talk → Close** lands on Talks. Close stands at the end of a long page, on Results and on Statistics.
+3. **Chat and person page** cover the bottom tabs: a chat opened from a person takes two steps back. The chat's name and Talk
+   title are not links.
+4. **The phone's Back key** has no code in the Android app or the page, so by Android's default it leaves the app from any page.
