@@ -114,6 +114,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-CHAT-01 | A message sent appears on the other person's screen | ✅ `stage2/09` | ✅ `phone-path/02` | ✅ `native-app/37` |
 | J-CHAT-04 | Sending never makes anyone wait: own message at once, Send stays free, arrival within 2 s, even during a slow local save | ✅ `stage2/99-talk-match-chat-journey` | ✅ `phone-path/02` | ✅ `native-app/37` |
 | J-CHAT-02 | Message to someone offline arrives when they come back | ✅ `cross-platform/x6`, `talks-matching/05` | ✅ `phone-path/16` (receiver's app and node stopped, OPEN-122), `phone-path/18` (sender's burst survives a restart), `phone-path/26` (sender killed outright after a burst to a stopped receiver; each message arrives once after both restart) | ✅ `native-app/13` (receiver offline, app running); ✅ `native-app/45` (receiver force-stopped, sender killed mid-burst, Wi-Fi off; P30 + C10 on 1.0.295 with the DM outbox, 2026-12-01) |
+| J-CHAT-05 | After the direct connection of a chat broke, a message sent at once arrives once, and the chat is connected again within seconds (2026-12-25) | — (the phone is the slow side) | ✅ `phone-path/38` (who dials: both ways) | — |
 | J-CHAT-03 | A sleeping phone is notified and the message is there on wake | — | — | ✅ `native-app/28` |
 | **TechSupport** | | | | |
 | J-SUPPORT-01 | New user gets the signed greeting | ✅ `stage1/03` | ✅ `phone-path/06` | ✅ `native-app/44` (signature verified on each phone) |

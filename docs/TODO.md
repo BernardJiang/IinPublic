@@ -40,10 +40,8 @@ deferred items wait until the owner promotes them. Inside a category the most im
   is then replaced. The battery run is TEST-3.
   The relay no longer sends stored signalling frames again with every poll (1.0.451), one suspect for the ~60 MB in 15 idle
   minutes ([measurements](testing/android-transport-measurements.md)): measure again.
-- [ ] **BUG-11 — A chat's own link on a phone may answer a new connection late.** Found by reading the code, not measured: a chat
-  sends no knock, so an offer made while the phone's old link still looks alive waits for that link's timeout (4–6 s) or
-  the next poll of the hub (15 s) ([same cause in Nearby, fixed](completed.md#offer-at-once-2026-12-25)). The hub could wake
-  the phone for every such message over the long poll it has for knocks; that needs a new hub, and would replace the polls (BUG-4).
+  A phone learns of a new connection by asking the hub (0.6 to 15 s apart). The hub could wake it for each such message over
+  the long poll it already has for knocks, which would replace those requests. Needs a new hub, so with a release.
 - [ ] **BUG-9 — Messages can show out of order.** They are ordered by the sender's clock, and two phones' clocks were 1.4 s apart
   ([seen 2026-12-25](testing/android-transport-measurements.md#travel-time)).
 - [ ] **BUG-5 — Browser tabs.** Confirm overnight on the live site that an idle tab no longer grows (it held for 60

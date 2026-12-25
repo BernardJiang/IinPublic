@@ -2,6 +2,33 @@
 
 Last updated 2026-12-25
 
+<a id="chat-after-break-2026-12-25"></a>
+## 2026-12-25 — A chat goes on sooner after its connection broke (BUG-11, 1.0.453)
+
+A browser and a simulated phone, the browser's end of the connection goes away and it sends a message 0.1 s later
+(`phone-path/38`, medians; "before" is 1.0.452 with the same test):
+
+| | 1.0.452 | 1.0.453 |
+|---|---|---|
+| Connected again, the phone noticed the break: browser / phone dials | 0.8 / 3.9 s | 0.9 / 1.4 s |
+| Connected again, the phone did not notice: browser / phone dials | 6.3 / 5.8 s | 1.1 / 1.1 s |
+| The message has left the browser | 3.1 s | 0.02 s |
+
+- **The message.** Without an open link it goes to the mailbox, and the browser wrote it into its journal first. That takes 3 s in
+  a browser: 1.5 s to be sure that an id is new, and about 0.25 s for each write. Now it is posted while the entry is written.
+  "Stored" is still reported only once the entry is settled, and a post that fails stays in the journal for the next start.
+  This was so for every message a browser sent to someone without a link to it, not only after a break. The
+  device's own Node writes the entry in 0.02 s.
+- **The connection.** A phone hears of a new offer only by asking the hub: every 15 s while its old link looks alive, every 3 s after a
+  loss. A chat sends no knock. Now it asks every 0.6 s for 5 s after losing a live link, and also when mail arrives from that
+  person: mail means they have no link and are dialling. The hub needs no change.
+- Each change works without the other: the first is in the sender's browser, the second in the phone's app.
+- While it is asking that often, more mail does not add requests (40 waiting messages were 41 requests in a first version, now 5).
+- Checked: unit tests that fail without the change, `phone-path/38` failing on 1.0.452 in both directions, all 4,748 unit and
+  integration tests, all 51 simulated-phone tests, 129 browser specs about Talks and two users; after the last small change
+  (fewer requests) again those about links and messages (36 unit, 14 simulated-phone, 9 browser files). Not on real phones.
+- Left: the phone still asks by polling. A hub that wakes it is part of [BUG-4](TODO.md).
+
 <a id="offer-at-once-2026-12-25"></a>
 ## 2026-12-25 — After a break a phone answers the new connection at once (1.0.452)
 
