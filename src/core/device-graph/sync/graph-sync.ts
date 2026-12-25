@@ -42,12 +42,18 @@ export { BATCH_MAX_CHARS, BATCH_MAX_ITEMS, INLINE_ENTRY_MAX_CHARS };
  * policy sends nothing else on a `g/` soul); `{ ptr: n }` names entry `n`. */
 /** Frames (OPEN-114): our own, carried by any link that carries strings. */
 const FRAME_VERSION = 1;
-/** The largest frame sent in one piece unless the link says less (the mesh's graph frames carry 256 KB). */
-export const FRAME_MAX_CHARS = 60_000;
+/** The largest frame sent in one piece unless the link says less (the mesh's graph frames carry 256 KB).
+ * What is on the way when a connection breaks is lost, and on a weak mobile signal 60,000 took longer than
+ * a connection held: nothing ever arrived (`graph-sync-bad-line.test.ts`, 2026-12-25). */
+export const FRAME_MAX_CHARS = 16_000;
 /** A frame larger than this is refused; parts of one frame at most, and how long a partial one waits. */
 const FRAME_RAW_MAX = 256 * 1024;
 const FRAME_PARTS_MAX = 4_096;
-const FRAME_PARTS_TTL_MS = 120_000;
+const FRAME_PARTS_TTL_MS = 10 * 60_000;
+/** The id of a part that names what it belongs to (others are random), and how large such a part is: a
+ * weak signal carries 4 KB a second, and breaks after a few. */
+const NAMED_PART = 'n:';
+const NAMED_PART_CHARS = 4_000;
 
 /** Content asked for and not arrived is asked for again after this long. */
 const CONTENT_ASK_AGAIN_MS = 5_000;
@@ -55,6 +61,9 @@ const CONTENT_ASK_AGAIN_MS = 5_000;
  * in memory until applied. A blob is never stored: the sender makes it again from the Talk's own
  * graph nodes when someone asks (the version's key is stored, `sync/version/<id>`). */
 const WANT_MAX = 512;
+/** How many one frame asks for, and how many of them are made side by side and sent together. */
+const WANT_PER_FRAME = 16;
+const SERVE_PARALLEL = 4;
 const BLOBS_IN_MEMORY = 4_000;
 type ContentRef = { h: string; talk: string; v: string };
 const isContentRef = (value: unknown): value is ContentRef => !!value && typeof value === 'object' &&
@@ -214,6 +223,7 @@ export function createGraphSync(options: {
   const entrySoul = (senderUserId: string, pairTag: string, n: number) => `${graphWireSouls(senderUserId).head(pairTag).slice(0, -'/head'.length)}/e/${n}`;
   const frameMaxDefault = options.frameMaxChars ?? FRAME_MAX_CHARS;
 
+  type Parts = Map<string, { count: number; got: Map<number, string>; at: number }>;
   type Link = {
     keys: PeerKeys; secret: string; pairTag: string;
     /** The largest frame this link carries; a larger one goes in parts (a BLE link sets a small one). */
@@ -238,11 +248,13 @@ export function createGraphSync(options: {
     /** Content I asked them for, and when. */
     wanted: Map<string, number>;
     /** Frames that arrive in parts, by id. */
-    parts: Map<string, { count: number; got: Map<number, string>; at: number }>;
+    parts: Parts;
     /** While they owe me an acknowledgement: my entries are sent again after this many ms. */
     owedMs?: number | undefined; owedTimer?: ReturnType<typeof setTimeout> | undefined;
   };
   const links = new Map<string, Link>();
+  /** What arrived over a connection that broke and is not applied yet: the next one goes on from it. */
+  const arrived = new Map<string, Pick<Link, 'pairTag' | 'pending' | 'decoded' | 'parts' | 'wanted'> & { at: number }>();
   const secrets = new Map<string, { keys: PeerKeys; secret: string; pairTag: string }>();
   /** The last signed acknowledgement each person sent that verified (REQ-GRAPH-43/45). */
   const lastAcks = new Map<string, { n: number; when: number; skewMs: number }>();
@@ -617,11 +629,12 @@ export function createGraphSync(options: {
    * What an offer needs and I have neither as a stored structure nor as a received blob: one read
    * of the structure's root (written last, so it stands for the whole structure).
    */
-  async function missingContent(body: LogBody): Promise<(ContentRef & { rev: string }) | undefined> {
+  async function missingContent(body: LogBody, link: Link): Promise<(ContentRef & { rev: string }) | undefined> {
     if (!('offer' in body) || !body.offer.content || !body.offer.head) return undefined;
     if (blobs.has(body.offer.content.h)) return undefined;
     const rev = typeof body.offer.head.revKey === 'string' ? body.offer.head.revKey : undefined;
-    if (rev && await talkStructureStored(store, rev, prefix).catch(() => false)) return undefined;
+    // Asked for over a connection that broke (0): it was missing then, no need to look again.
+    if (link.wanted.get(body.offer.content.h) !== 0 && rev && await talkStructureStored(store, rev, prefix).catch(() => false)) return undefined;
     return { h: body.offer.content.h, rev: rev ?? body.offer.content.h, talk: body.offer.talkId, v: body.offer.versionId };
   }
 
@@ -799,6 +812,34 @@ export function createGraphSync(options: {
     wake();
   }
 
+  /** How many parts I hold from the start of each frame that is not complete, and of how many: the sender goes on there. */
+  function partsHeld(link: Link): { got?: Record<string, [number, number]> } {
+    const got: Record<string, [number, number]> = {};
+    for (const [id, { count, got: held }] of link.parts) {
+      let first = 0;
+      while (held.has(first)) first += 1;
+      if (first && id.startsWith(NAMED_PART)) got[id] = [first, count];
+    }
+    return Object.keys(got).length ? { got } : {};
+  }
+
+  /**
+   * One log entry or one content blob too large for a frame. Its parts have a name and are the same every
+   * time (so no head in it), and those they hold already (`got`) are not sent again.
+   */
+  function sendNamed(peerUserId: string, link: Link, name: string, frame: Record<string, unknown>, got: unknown): void {
+    const raw = JSON.stringify({ gx: FRAME_VERSION, p: link.pairTag, ...frame });
+    const size = Math.max(64, Math.min(NAMED_PART_CHARS, link.frameMax - 160));
+    const count = Math.ceil(raw.length / size);
+    const id = `${NAMED_PART}${name}`;
+    const held = got && typeof got === 'object' ? (got as Record<string, unknown>)[id] : undefined;
+    const from = Array.isArray(held) && held[1] === count && Number.isInteger(held[0]) && held[0] > 0 && held[0] < count ? held[0] as number : 0;
+    for (let i = from; i < count; i += 1) {
+      outbox.push({ to: peerUserId, raw: JSON.stringify({ gx: FRAME_VERSION, t: 'part', id, i, count, d: raw.slice(i * size, (i + 1) * size) }) });
+    }
+    wake();
+  }
+
   async function myOutState(peerUserId: string): Promise<{ n: number; hash: string }> {
     const state = await store.get(`${prefix}sync/out/${encodeURIComponent(peerUserId)}`);
     return { n: typeof state?.n === 'number' ? state.n : -1, hash: typeof state?.hash === 'string' ? state.hash : '' };
@@ -828,7 +869,7 @@ export function createGraphSync(options: {
 
   /** Send them my entries from `from` on, in frames up to the link's size (a checkpoint first when
    * the start was trimmed). */
-  async function sendLog(peerUserId: string, link: Link, from: number): Promise<void> {
+  async function sendLog(peerUserId: string, link: Link, from: number, got?: unknown): Promise<void> {
     const { n: last } = await myOutState(peerUserId);
     if (from > last) return;
     let start = Math.max(0, from);
@@ -849,6 +890,11 @@ export function createGraphSync(options: {
         sendFrame(peerUserId, link, { t: 'log', from: batchFrom, e: batch });
         batch = []; chars = 0; batchFrom = n;
       }
+      if (cipher.length > link.frameMax - 200) {
+        sendNamed(peerUserId, link, String(n), { t: 'log', from: n, e: [cipher] }, got);
+        batchFrom = n + 1;
+        continue;
+      }
       batch.push(cipher);
       chars += cipher.length;
     }
@@ -861,7 +907,7 @@ export function createGraphSync(options: {
     let next = Math.max(inState.next, link.applied ?? 0);
     while (link.pending.has(next)) next += 1;
     link.asked = { next, at: now() };
-    sendFrame(peerUserId, link, { t: 'hi', next, head: outState.n });
+    sendFrame(peerUserId, link, { t: 'hi', next, head: outState.n, ...partsHeld(link) });
   }
 
   /** A frame from their link. */
@@ -871,6 +917,7 @@ export function createGraphSync(options: {
       if (typeof id !== 'string' || typeof i !== 'number' || typeof count !== 'number' || typeof d !== 'string' || count < 1 || count > FRAME_PARTS_MAX || i < 0 || i >= count) return;
       const held = link.parts.get(id) ?? { count, got: new Map<number, string>(), at: now() };
       held.got.set(i, d);
+      held.at = now();
       link.parts.set(id, held);
       for (const [other, value] of link.parts) if (now() - value.at > FRAME_PARTS_TTL_MS) link.parts.delete(other);
       if (held.got.size < held.count) return;
@@ -889,7 +936,7 @@ export function createGraphSync(options: {
       if (typeof frame.head === 'number') link.theirHead = Math.max(link.theirHead ?? -1, frame.head);
       // They may have lost my acknowledgement: send it again, then what they still need.
       link.ackSent = undefined;
-      await sendLog(peerUserId, link, typeof frame.next === 'number' ? frame.next : 0);
+      await sendLog(peerUserId, link, typeof frame.next === 'number' ? frame.next : 0, frame.got);
       void catchUp(peerUserId);
       return;
     }
@@ -907,21 +954,26 @@ export function createGraphSync(options: {
     if (frame.t === 'ack') { await checkRead(peerUserId, link, frame); return; }
     if (frame.t === 'want') {
       // Content of my Talks they need, each named with the Talk version it belongs to (`w`; `h` is
-      // every frame's head): made again from the graph, sent in as few frames as the link carries.
+      // every frame's head): made again from the graph, a few to a frame.
       const wants: ContentRef[] = (Array.isArray(frame.w) ? frame.w : []).filter(isContentRef).slice(0, WANT_MAX);
-      let batch: Record<string, string> = {};
-      let chars = 0;
-      // Made side by side (each a read at most and an encryption), sent in the order asked.
-      const made = await Promise.all(wants.map((want) => servedContent(want).catch(() => undefined)));
-      for (const [i, want] of wants.entries()) {
-        const h = want.h;
-        const c = made[i];
-        if (!c) continue;
-        if (chars && chars + c.length > link.frameMax - 200) { sendFrame(peerUserId, link, { t: 'blob', b: batch }); batch = {}; chars = 0; }
-        batch[h] = c;
-        chars += c.length;
+      // Made a few side by side (each a read at most and an encryption) and sent as soon as they are
+      // ready, in the order asked: a connection that breaks early has carried some of them.
+      for (let at = 0; at < wants.length; at += SERVE_PARALLEL) {
+        if (links.get(peerUserId) !== link) return; // they ask again over the next connection
+        const some = wants.slice(at, at + SERVE_PARALLEL);
+        const made = await Promise.all(some.map((want) => servedContent(want).catch(() => undefined)));
+        let batch: Record<string, string> = {};
+        let chars = 0;
+        for (const [i, { h }] of some.entries()) {
+          const c = made[i];
+          if (!c) continue;
+          if (c.length > link.frameMax - 200) { sendNamed(peerUserId, link, h, { t: 'blob', b: { [h]: c } }, frame.got); continue; }
+          if (chars && chars + c.length > link.frameMax - 200) { sendFrame(peerUserId, link, { t: 'blob', b: batch }); batch = {}; chars = 0; }
+          batch[h] = c;
+          chars += c.length;
+        }
+        if (chars) sendFrame(peerUserId, link, { t: 'blob', b: batch });
       }
-      if (chars) sendFrame(peerUserId, link, { t: 'blob', b: batch });
       return;
     }
     if (frame.t === 'blob') {
@@ -1013,6 +1065,7 @@ export function createGraphSync(options: {
     let next = state.next;
     let prev = state.hash;
     for (const n of [...link.pending.keys()]) if (n < next) { link.pending.delete(n); link.decoded.delete(n); }
+    for (const id of [...link.parts.keys()]) if (id.startsWith(NAMED_PART) && Number(id.slice(NAMED_PART.length)) < next) link.parts.delete(id);
     const decode = async (n: number): Promise<LogEntry | undefined> => {
       const known = link.decoded.get(n);
       if (known) return known;
@@ -1028,7 +1081,7 @@ export function createGraphSync(options: {
       const entry = await decode(n);
       if (!entry) break;
       const items = 'batch' in entry.body && Array.isArray(entry.body.batch) ? entry.body.batch : [entry.body];
-      for (const item of items) { const need = await missingContent(item); if (need) missing.set(need.h, need); }
+      for (const need of await Promise.all(items.map((item) => missingContent(item, link)))) if (need) missing.set(need.h, need);
     }
     const ask = [...missing].filter(([h, { rev }]) => {
       // Being fetched from someone else: wait for it rather than ask again.
@@ -1040,7 +1093,10 @@ export function createGraphSync(options: {
     }).map(([h, { talk, v }]) => ({ h, talk, v }));
     if (ask.length) {
       for (const { h } of ask) link.wanted.set(h, now());
-      sendFrame(peerUserId, link, { t: 'want', w: ask });
+      // Short requests, each a whole one: the first answers come while the next ones are still going out.
+      const held = partsHeld(link);
+const perFrame = Math.max(1, Math.min(WANT_PER_FRAME, Math.floor((link.frameMax - 200 - JSON.stringify(held).length) / (JSON.stringify(ask[0]).length + 8))));
+      for (let at = 0; at < ask.length; at += perFrame) sendFrame(peerUserId, link, { t: 'want', w: ask.slice(at, at + perFrame), ...held });
     }
     // How far I applied is saved once the entries applied are in storage (`durable`), never before,
     // and before any acknowledgement: with the RAM copy's write-behind a reload could keep the
@@ -1062,7 +1118,7 @@ export function createGraphSync(options: {
         const items0 = 'batch' in entry.body && Array.isArray(entry.body.batch) ? entry.body.batch : [entry.body];
         const lacking = next < scanned
           ? items0.some((item) => 'offer' in item && !!item.offer.content && missing.has(item.offer.content.h) && !blobs.has(item.offer.content.h))
-          : (await Promise.all(items0.map((item) => missingContent(item)))).some(Boolean);
+          : (await Promise.all(items0.map((item) => missingContent(item, link)))).some(Boolean);
         if (lacking) return true;
         const broken = entry.n !== next ? `entry ${next} is numbered ${entry.n}`
           : entry.prev !== prev ? `entry ${next} does not follow entry ${next - 1}`
@@ -1183,6 +1239,14 @@ export function createGraphSync(options: {
       if (links.has(peerUserId)) return;
       const pair = await pairWith(peerUserId);
       const link: Link = { ...pair, frameMax: Math.max(256, linkOptions.frameMaxChars ?? frameMaxDefault), pending: new Map(), decoded: new Map(), wanted: new Map(), parts: new Map(), myHead: (await myOutState(peerUserId)).n };
+      const before = arrived.get(peerUserId);
+      arrived.delete(peerUserId);
+      if (before?.pairTag === link.pairTag) {
+        const { pending, decoded, parts, wanted } = before;
+        // Content asked for over the old connection may still come, but is asked for again now.
+        for (const h of wanted.keys()) wanted.set(h, 0);
+        Object.assign(link, { pending, decoded, parts, wanted });
+      }
       links.set(peerUserId, link);
       // Say where we stand: they send what I miss, and I send what they miss when they say theirs.
       await sendHello(peerUserId, link);
@@ -1198,6 +1262,10 @@ export function createGraphSync(options: {
       links.delete(peerUserId);
       if (link.retryTimer) clearTimeout(link.retryTimer);
       if (link.owedTimer) clearTimeout(link.owedTimer);
+      for (const [other, { at }] of arrived) if (now() - at > FRAME_PARTS_TTL_MS) arrived.delete(other);
+      if (link.pending.size || link.parts.size) arrived.set(peerUserId, { pairTag: link.pairTag, pending: link.pending, decoded: link.decoded, parts: link.parts, wanted: link.wanted, at: now() });
+      // What waits to be sent was meant for the connection that is gone; the next one says what it needs.
+      outbox.splice(0, outbox.length, ...outbox.filter(({ to }) => to !== peerUserId));
     },
 
     /** A frame from this person's link (anything else is ignored). */
