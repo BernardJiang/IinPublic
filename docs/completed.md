@@ -69,6 +69,28 @@ Found by the release gate, the first time `native-app/55` ran on the C10 (Androi
   WebView (WebView Dev), and its own clean-up stops that some minutes after the screen goes off. Android planned the restart 8 minutes later. The sweep no
   longer picks such a phone for this test. Logs of a failed phone test now stay in that test's own folder.
 
+<a id="message-after-switch-2026-12-24"></a>
+## 2026-12-24 — A message just after a phone changes networks (BUG-2 closed, 1.0.444–1.0.446)
+
+- **After a network change a phone heard nothing of new mail.** Android closes every connection of the network it leaves,
+  also the request with which the phone's node waits for mail at the hub. The node did not ask again: until that wait ran
+  out, up to four minutes, only the slow safety checks found a message (15 s with the app open, a minute with it closed).
+  It now asks again after half a second, then every second for 20 s, then less and less often, at most every 30 s.
+- **The sender waited 5 s for a confirmation from a link that was already dead** before it used the mailbox. It now stops
+  waiting when the link is lost, and after 2 s without a confirmation the mailbox carries the message too. It shows once.
+- P30 and PH-1, just after a switch: 10.4 and 6.0 s before for a message to the phone that switched. On 1.0.446, five runs
+  with 20 messages both ways: 0.9 to 4.0 s, and one 7.8 s.
+  In that one the phone itself had no network for about 8 s; the message came with the first try that got through.
+- **Relay-only links connect.** The remark of 2026-12-09 that they stay `checking` was made with werift 0.24. Two of the
+  node's own connections that may use nothing but the relay now connect over UDP, over TCP, on a slow line and with a
+  late answer (`werift-relay-pair.test.ts`, new). Why the old ones did not is not known: 0.24.4 connects in this test as well.
+  On both phones' mobile data one goes through the live relay and the other reaches it directly (new log line `path:`);
+  the live relay on both sides at once was not tried.
+- Checked: unit tests; `phone-path/29` now breaks every connection to the hub first (without the fix: no word of the message
+  in 59 s); `native-app/29`; all simulated-phone specs (47 passed, 2 need an old build), 37 browser specs with messages.
+- What is left of a first Talk's time is the link itself: 1–2 s for the signals, 2–4 s to find a path, 2–3 s for encryption,
+  1 s for the version check.
+
 <a id="first-talk-mobile-data-2026-12-24"></a>
 ## 2026-12-24 — The first Talk on mobile data (BUG-2, 1.0.424–1.0.436)
 

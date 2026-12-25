@@ -22,7 +22,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 | Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
 | iinpublic.com and the five phones | **1.0.395 since 2026-12-23** (tag `v1.0.395`), with our own-key Android file in the downloads folder |
-| Development (`dev.claude`, not pushed) | 1.0.440: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424), a faster first Talk on mobile data. The five phones have a debug build |
+| Development (`dev.claude`, not pushed) | 1.0.446: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424), a faster first Talk on mobile data, links kept through a room change, messages right after a network change. The P30 and PH-1 have this debug build, the other three 1.0.440 |
 | Release gate for 1.0.440 | Passed 2026-12-24 with zero failures: `test:all` 16.3 min, the five-phone sweep 34m51s and the mixed browsers ([record](completed.md#release-gate-1-0-440)). A change to the app needs a new run before a release |
 | Release gate for 1.0.395 | `test:all` 17m48s and the five-phone sweep (65 of 65), zero failures; [idle night](completed.md#idle-night-2026-12-23) clean |
 
@@ -35,11 +35,6 @@ deferred items wait until the owner promotes them. Inside a category the most im
   - [ ] A signed release build, and hours of real idle on battery (so far a few minutes of forced Doze).
   - Known limit: a phone that stops its WebView package (the M10 does, WebView Dev) stops the app with it, node included;
     Android starts it again minutes later ([seen 2026-12-24](completed.md#match-alert-lost-2026-12-24)).
-- [ ] **BUG-2 — First Talk on mobile data (OPEN-126).** From 17 s to 6–8 s with two phones that were not connected
-  ([record](completed.md#first-talk-mobile-data-2026-12-24)). What is left is the link itself: 1–2 s for the signals, 2–4 s to
-  find a path, 2–3 s for encryption, 1 s for the version check. Left:
-  - [ ] A message to the phone that has just moved to mobile data takes 11 to 13 s.
-  - [ ] Recheck the older relay-to-relay links that stayed `checking`.
 - [ ] **BUG-3 — Storage with many Talks.** With 1,300 received Talks: the M10 once took 39 s to reopen after a
   cold start, and the PH-1 took 619 s to receive them, not 350 s. The tablets receive them more slowly than on 1.0.392
   (single runs, cause not known): M10 768 → 1,060 s, C10 751 → 818 s on 1.0.436. Gun also never frees records it has read from

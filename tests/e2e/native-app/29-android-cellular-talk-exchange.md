@@ -97,7 +97,7 @@ candidate types each way, signals sent and received, and the time of each descri
 - **Attempts cut off while checking (fixed, 1.0.343).** werift's answer comes 2–6 s into an
   attempt (it gathers every candidate first), so ICE was still checking at the 10 s timeout. An
   attempt still checking with both descriptions applied now gets 15 s more, once.
-- **Still open:** with relay candidates on both sides, the answer in and the extra time given, ICE
+- **Open then, rechecked on 2026-12-24 (see the end):** with relay candidates on both sides, the answer in and the extra time given, ICE
   can stay `checking` to the end: relay ↔ relay pairs through our coturn do not connect from werift
   (in October the WebView's WebRTC connected the same two phones in ~1 s). Each phone also keeps
   dialling unreachable public-hub Nearby people every 10–20 s.
@@ -126,3 +126,20 @@ P30 and PH-1, both on mobile data. "Linked" counts from the moment the second ph
 | 1.0.441 (link kept; the old room's list ignored) | 4.2, 3.9, 3.0, 3.5, 3.8 s | 15.9, 2.8, 2.5, 16.7, 16.4 s |
 | 1.0.442 (a new Talk does not wait for the 15 s retry) | 3.8, 3.9, 3.6, 4.1, 3.5, 3.5, 3.3, 6.7, 3.4, 3.7 s | 2.8–4.8 s |
 | 1.0.443 (the greeting over the kept link is understood) | 3.2, 3.4, 3.7, 3.9, 4.1, 3.1, 3.7, 3.5, 4.4, 3.2 s | 2.6–5.3 s |
+
+## A message just after a switch (2026-12-24, 1.0.443–1.0.446)
+
+`E2E_CELLULAR_REPEATS=1`; the P30 moves between Wi-Fi and mobile data and both write at once.
+
+| Build | To the P30: on Wi-Fi again / on mobile data again | From the P30: Wi-Fi / mobile data |
+|---|---|---|
+| 1.0.443 | 10.4 / 6.0 s | 1.2 / 1.9 s |
+| 1.0.444 (the node asks for its mail again; the sender gives up on a dead link) | 3.9, 3.3, 3.0 / 1.2, 1.2, 0.9 s | 1.6, 1.4, 2.0 / 2.1, 1.8, 1.0 s |
+| 1.0.445 (the same; one run) | 6.0 / 0.7 s | 1.1 / 1.0 s |
+| 1.0.446 (asks every second while the network settles) | 7.8, 3.1, 2.9, 4.0, 3.6 / 0.9, 0.9, 1.2, 1.2, 1.0 s | 2.1, 1.0, 2.9, 1.6, 1.9 / 1.2, 2.4, 1.6, 3.5, 1.9 s |
+
+The node logs `[mailbox] the hub answered the wait at try N`: mostly try 2 or 3, 0.5–1.5 s after the break. In the 7.8 s
+run it was try 6 after 8.7 s, because the P30 had no network in between (a request to the hub failed within 5 ms).
+
+On mobile data the P30 goes through the relay and the PH-1 reaches it directly (log line `path: my relay, their prflx`,
+1.0.445).
