@@ -265,7 +265,8 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
   // and last destinations. Tapping any row still hides the menu and every OTHER section, leaving
   // just the selected section + a back button (app-bar #back-to-settings-menu). Sections remain
   // rendered up front so their ids stay stable across section switches.
-  type JumpMenuItem = { icon: string; label: string; target: string };
+  // Linked devices and Erase are dialogs, not sections: their row opens the dialog at once.
+  type JumpMenuItem = { icon: string; label: string; target?: string; id?: string };
   const jumpMenuGroups: Array<{ label?: string; items: JumpMenuItem[] }> = [
     {
       items: [{ icon: '👤', label: deps.t('profile'), target: 'settings-section-profile' }],
@@ -289,7 +290,7 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
       label: deps.t('settingsGroupIdentityTrust'),
       items: [
         { icon: '⭐', label: deps.t('credit'), target: 'settings-section-credit' },
-        { icon: '🔐', label: deps.t('settingsIdentityDevices'), target: 'settings-section-linked-devices' },
+        { icon: '🔐', label: deps.t('settingsIdentityDevices'), id: 'settings-linked-devices-btn' },
       ],
     },
     {
@@ -299,7 +300,7 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
         ...(hasAppPermissionsBridge() ? [{ icon: '🔐', label: deps.t('appPermissionsTitle'), target: 'settings-section-app-permissions' }] : []),
         { icon: '📱', label: deps.t('settingsDownloadApp'), target: 'settings-section-download-app' },
         { icon: '💾', label: deps.t('settingsStorage'), target: 'settings-storage-inspector' },
-        { icon: '🗑️', label: deps.t('settingsEraseDevice'), target: 'settings-section-erase-device' },
+        { icon: '🗑️', label: deps.t('settingsEraseDevice'), id: 'settings-erase-device-btn' },
       ],
     },
     ...(user.id === TECHSUPPORT_ROOT_USER_ID
@@ -326,7 +327,7 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
               ${group.items
                 .map(
                   (item, index) => `
-                <button type="button" class="settings-jump-menu-item" data-target="${item.target}" style="${index < group.items.length - 1 ? 'border-bottom:1px solid var(--border);' : ''}">
+                <button type="button" class="settings-jump-menu-item" ${item.id ? `id="${item.id}" data-testid="${item.id}"` : `data-target="${item.target}"`} style="${index < group.items.length - 1 ? 'border-bottom:1px solid var(--border);' : ''}">
                   <span aria-hidden="true" class="settings-jump-menu-icon">${item.icon}</span>
                   <span class="settings-jump-menu-label">${item.label}</span>
                   <span aria-hidden="true" class="settings-jump-menu-chevron">›</span>
@@ -702,30 +703,11 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
           },
           `<div id="settings-download-app-body" data-testid="settings-download-app-body" style="display:grid;gap:10px;">${renderDownloadAppSectionBody(deps.appDownloadTextDeps(), {})}</div>`,
         )}
-        ${renderSettingsSection(
-          {
-            id: 'settings-section-linked-devices',
-            title: deps.t('settingsIdentityDevices'),
-            subtitle: deps.t('settingsIdentityDevicesHelp'),
-            action: `<button type="button" class="btn" id="settings-linked-devices-btn" data-testid="settings-linked-devices-btn">${deps.t('settingsManage')}</button>`,
-          },
-          '',
-        )}
         ${
           user.id === TECHSUPPORT_ROOT_USER_ID
             ? ''
             : '<div id="settings-section-support-delegate" class="settings-section-wrapper"><div id="support-delegate-optin-section"></div></div>'
         }
-        ${renderSettingsSection(
-          {
-            id: 'settings-section-erase-device',
-            title: deps.t('settingsEraseDevice'),
-            subtitle: deps.t('settingsEraseDeviceHelp'),
-            action: `<button type="button" class="btn btn-danger" id="settings-erase-device-btn" data-testid="settings-erase-device-btn">${deps.t('settingsEraseDevice')}</button>`,
-            danger: true,
-          },
-          '',
-        )}
         ${renderSettingsSection(
           {
             id: 'settings-storage-inspector',

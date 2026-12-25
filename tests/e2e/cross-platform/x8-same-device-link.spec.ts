@@ -43,7 +43,7 @@ import { afterLoad, afterSync } from '../helpers/timing';
 import { gunBaseURL, webBaseURL, parallelSlot } from '../helpers/ports';
 import { gotoWebApp, injectIdbClear } from '../helpers/clear-database';
 import { loopbackLinkUrl } from '../../../src/web/services/loopback-probe';
-import { openSettingsSection, SETTINGS_SECTION } from '../helpers/settings-nav';
+import { backToSettingsMenu } from '../helpers/settings-nav';
 
 const repoRoot = path.resolve(__dirname, '..', '..', '..');
 const EMBEDDED_NODE_ENTRY = path.join(repoRoot, 'dist', 'server', 'node-app', 'embedded-node.js');
@@ -88,7 +88,7 @@ async function bootstrapDeviceOnOrigin(browser: Browser, baseURL: string): Promi
 
 async function openIdentityDevices(page: Page): Promise<void> {
   await page.locator('.nav-btn[data-view="settings"]').click();
-  await openSettingsSection(page, SETTINGS_SECTION.linkedDevices);
+  await backToSettingsMenu(page);
   await page.locator('[data-testid="settings-linked-devices-btn"]').click();
   await expect(page.locator('[data-testid="linked-devices-page"]')).toBeVisible();
 }

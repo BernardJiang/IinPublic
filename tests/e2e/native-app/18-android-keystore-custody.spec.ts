@@ -18,7 +18,7 @@ import {
 } from './helpers/native-app-android';
 import { configuredAndroidDevices } from './helpers/android-device-config';
 import { afterNav } from '../helpers/timing';
-import { openSettingsSection, SETTINGS_SECTION } from '../helpers/settings-nav';
+import { backToSettingsMenu } from '../helpers/settings-nav';
 
 const execFileAsync = promisify(execFile);
 const HUB_GUN_PORT = Number(process.env.NATIVE_APP_E2E_GUN_PORT || '9078');
@@ -66,7 +66,7 @@ async function openEraseDevice(page: AndroidUser['window']): Promise<void> {
   }
   await page.locator('.nav-btn[data-view="settings"]').click();
   await afterNav();
-  await openSettingsSection(page, SETTINGS_SECTION.eraseDevice);
+  await backToSettingsMenu(page);
   await page.locator('[data-testid="settings-erase-device-btn"]').click();
   await expect(page.locator('[data-testid="erase-device-modal"]')).toBeVisible({ timeout: 20_000 });
 }

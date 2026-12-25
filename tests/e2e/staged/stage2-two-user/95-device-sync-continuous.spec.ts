@@ -14,11 +14,11 @@ import { injectIdbClear, gotoWebApp } from '../../helpers/clear-database';
 import { clearGunForStage2Spec } from '../../helpers/e2e-stage-pipeline';
 import { afterLoad } from '../../helpers/timing';
 import { webBaseURL } from '../../helpers/ports';
-import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
+import { backToSettingsMenu, openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
 
 async function openIdentityDevices(page: Page): Promise<void> {
   await page.locator('.nav-btn[data-view="settings"]').click();
-  await openSettingsSection(page, SETTINGS_SECTION.linkedDevices);
+  await backToSettingsMenu(page);
   await page.locator('[data-testid="settings-linked-devices-btn"]').click();
   await expect(page.locator('[data-testid="linked-devices-page"]')).toBeVisible();
 }

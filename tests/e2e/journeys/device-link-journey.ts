@@ -15,13 +15,13 @@
  */
 import { expect, type Page } from '@playwright/test';
 import type { TestActor } from '../helpers/test-actor';
-import { backToSettingsMenu, openSettingsSection, SETTINGS_SECTION } from '../helpers/settings-nav';
+import { backToSettingsMenu } from '../helpers/settings-nav';
 
 const app = (page: Page) => page.evaluate(() => Boolean((window as any).__iinpublic_app?.getApp?.()));
 
 export async function openIdentityDevices(page: Page): Promise<void> {
   await page.locator('.nav-btn[data-view="settings"]').evaluate((element) => (element as HTMLElement).click());
-  await openSettingsSection(page, SETTINGS_SECTION.linkedDevices);
+  await backToSettingsMenu(page);
   await page.locator('[data-testid="settings-linked-devices-btn"]').click();
   await expect(page.locator('[data-testid="linked-devices-page"]')).toBeVisible();
 }
@@ -80,7 +80,7 @@ export async function handoffBeforeErase(a: TestActor, b: TestActor, options: { 
   await expect.poll(() => a.page.evaluate((id) => Boolean(((window as any).__iinpublic_collection?.('myTalks') ?? {})[id]), markerId)).toBe(true);
 
   await a.page.locator('.nav-btn[data-view="settings"]').evaluate((element) => (element as HTMLElement).click());
-  await openSettingsSection(a.page, SETTINGS_SECTION.eraseDevice);
+  await backToSettingsMenu(a.page);
   await a.page.locator('[data-testid="settings-erase-device-btn"]').click();
   await expect(a.page.locator('[data-testid="erase-device-modal"]')).toBeVisible();
   await a.page.locator('[data-testid="erase-sync-first-btn"]').click();
@@ -154,7 +154,7 @@ export async function eraseRetiredDevice(page: Page): Promise<{ before: string; 
     await close.click();
     await backToSettingsMenu(page);
   }
-  await openSettingsSection(page, SETTINGS_SECTION.eraseDevice);
+  await backToSettingsMenu(page);
   await page.locator('[data-testid="settings-erase-device-btn"]').click();
   await expect(page.locator('[data-testid="erase-device-modal"]')).toContainText('No linked device is online');
   await page.locator('[data-testid="erase-confirm-input"]').fill('ERASE');

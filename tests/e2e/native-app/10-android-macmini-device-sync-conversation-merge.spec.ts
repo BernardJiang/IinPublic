@@ -44,7 +44,7 @@ import {
   type NativeUser,
 } from './helpers/native-app';
 import { afterNav, delay, headless } from '../helpers/timing';
-import { openSettingsSection, SETTINGS_SECTION } from '../helpers/settings-nav';
+import { backToSettingsMenu } from '../helpers/settings-nav';
 
 const HUB_GUN_PORT = Number(process.env.NATIVE_APP_E2E_GUN_PORT || '9078');
 // Mirrors native-app/playwright.config.ts's own derivation exactly (see 08/09's identical comment).
@@ -142,7 +142,7 @@ async function hasConversation(page: Page, conversationId: string): Promise<bool
 async function openIdentityDevices(page: Page): Promise<void> {
   await page.locator('.nav-btn[data-view="settings"]').click();
   await afterNav();
-  await openSettingsSection(page, SETTINGS_SECTION.linkedDevices);
+  await backToSettingsMenu(page);
   await page.locator('[data-testid="settings-linked-devices-btn"]').click();
   await expect(page.locator('[data-testid="linked-devices-page"]')).toBeVisible({ timeout: 20_000 });
 }

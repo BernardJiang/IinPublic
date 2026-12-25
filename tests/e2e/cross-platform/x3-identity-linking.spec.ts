@@ -12,7 +12,7 @@ import { test, expect } from '../helpers/fixtures';
 import { clearGunForStage2Spec } from '../helpers/e2e-stage-pipeline';
 import { gunPort, webBaseURL } from '../helpers/ports';
 import { afterNav } from '../helpers/timing';
-import { openSettingsSection, SETTINGS_SECTION } from '../helpers/settings-nav';
+import { backToSettingsMenu } from '../helpers/settings-nav';
 import {
   bootstrapBrowserUserOnOrigin,
   bootstrapNativeWindow,
@@ -47,7 +47,7 @@ function resolveLanIp(): string {
 async function openIdentityDevices(page: Page): Promise<void> {
   await page.locator('.nav-btn[data-view="settings"]').click();
   await afterNav();
-  await openSettingsSection(page, SETTINGS_SECTION.linkedDevices);
+  await backToSettingsMenu(page);
   await page.locator('[data-testid="settings-linked-devices-btn"]').click();
   await expect(page.locator('[data-testid="linked-devices-page"]')).toBeVisible({ timeout: 20_000 });
 }

@@ -18,11 +18,11 @@ import { injectIdbClear, gotoWebApp } from '../../helpers/clear-database';
 import { clearGunForStage2Spec } from '../../helpers/e2e-stage-pipeline';
 import { afterLoad, afterSync, afterNav } from '../../helpers/timing';
 import { webBaseURL } from '../../helpers/ports';
-import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
+import { backToSettingsMenu } from '../../helpers/settings-nav';
 
 async function openIdentityDevices(page: Page): Promise<void> {
   await page.locator('.nav-btn[data-view="settings"]').click();
-  await openSettingsSection(page, SETTINGS_SECTION.linkedDevices);
+  await backToSettingsMenu(page);
   await page.locator('[data-testid="settings-linked-devices-btn"]').click();
   await expect(page.locator('[data-testid="linked-devices-page"]')).toBeVisible();
 }
@@ -102,7 +102,7 @@ test.describe('device handoff transfer (§J)', () => {
       // ── A: Erase this device → Save to ⟨device⟩ first — triggers the real encrypted send. ──
       await a.page.locator('.nav-btn[data-view="settings"]').click();
       await afterNav();
-      await openSettingsSection(a.page, SETTINGS_SECTION.eraseDevice);
+      await backToSettingsMenu(a.page);
       await a.page.locator('[data-testid="settings-erase-device-btn"]').click();
       await afterNav();
       await expect(a.page.locator('[data-testid="erase-device-modal"]')).toBeVisible();

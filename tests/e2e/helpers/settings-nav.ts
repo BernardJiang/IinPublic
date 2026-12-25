@@ -49,9 +49,13 @@ export async function openSettingsSection(page: Page, sectionId: string): Promis
   await section.waitFor({ state: 'visible' });
 }
 
-/** Returns from a section's detail view back to the Settings menu list. */
+/**
+ * Returns from a section's detail view back to the Settings menu list. Linked devices and Erase device
+ * are rows of that menu (`settings-linked-devices-btn`, `settings-erase-device-btn`), not sections.
+ */
 export async function backToSettingsMenu(page: Page): Promise<void> {
   const menu = page.locator('#settings-menu-container');
+  await page.locator('#settings-menu-container:visible, #back-to-settings-menu:visible').first().waitFor();
   if (await menu.isVisible().catch(() => false)) return;
   await dismissNotificationOverlays(page);
   await page.locator('#back-to-settings-menu').click();
@@ -67,8 +71,6 @@ export const SETTINGS_SECTION = {
   distanceHome: 'settings-section-distance-home',
   contentFilters: 'settings-section-content-filters',
   downloadApp: 'settings-section-download-app',
-  linkedDevices: 'settings-section-linked-devices',
-  eraseDevice: 'settings-section-erase-device',
   storageInspector: 'settings-storage-inspector',
   help: 'settings-section-help',
   supportDelegate: 'settings-section-support-delegate',

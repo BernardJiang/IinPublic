@@ -149,15 +149,13 @@ test.describe('Settings tab cleanup (M4) — shared section wrapper + drill-down
     await expect(page.locator('#settings-nearby-privacy-mode')).toHaveValue('citywide');
     await backToSettingsMenu(page);
 
-    // Linked devices / Erase device / Storage inspector: action buttons still fire their dialogs.
-    await openSettingsSection(page, SETTINGS_SECTION.linkedDevices);
+    // Linked devices and Erase device open their dialogs from the menu row itself.
     await page.click('[data-testid="settings-linked-devices-btn"]');
     await expect(page.locator('[data-testid="linked-devices-page"]')).toBeVisible({ timeout: 10_000 });
     await page.locator('[data-testid="linked-devices-close"]').click();
     await expect(page.locator('[data-testid="linked-devices-page"]')).toHaveCount(0);
-    await backToSettingsMenu(page);
+    await expect(page.locator('#settings-menu-container')).toBeVisible();
 
-    await openSettingsSection(page, SETTINGS_SECTION.eraseDevice);
     await page.click('[data-testid="settings-erase-device-btn"]');
     await expect(page.locator('[data-testid="erase-device-modal"]')).toBeVisible({ timeout: 10_000 });
     await page.click('#erase-cancel-btn');

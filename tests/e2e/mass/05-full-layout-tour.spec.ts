@@ -361,7 +361,7 @@ test.describe('M5 full-layout screenshot tour', () => {
         await afterAction();
       }
 
-      await openSettingsSection(page, SETTINGS_SECTION.eraseDevice);
+      await backToSettingsMenu(page);
       const eraseBtn = page.locator('#settings-erase-device-btn');
       if (await eraseBtn.count().then((c) => c > 0)) {
         await eraseBtn.click();
@@ -379,7 +379,7 @@ test.describe('M5 full-layout screenshot tour', () => {
       // Keep this async, data-refreshing overlay last in the visual tour. Its close-button and
       // Settings return behavior are covered by 77-settings-section-wrapper; no later tour
       // navigation should depend on background identity-link refresh work settling.
-      await openSettingsSection(page, SETTINGS_SECTION.linkedDevices);
+      await backToSettingsMenu(page);
       const linkedDevicesBtn = page.locator('#settings-linked-devices-btn');
       if (await linkedDevicesBtn.count().then((c) => c > 0)) {
         await linkedDevicesBtn.click();

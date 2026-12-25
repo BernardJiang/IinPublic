@@ -10,7 +10,7 @@ import { clearGunForStage1Spec } from '../helpers/e2e-stage-pipeline';
 import { afterSync } from '../helpers/timing';
 import { webAppURLStableChatroom } from '../helpers/ports';
 import { dismissNotificationOverlays } from '../helpers/durable-ui';
-import { openSettingsSection, SETTINGS_SECTION } from '../helpers/settings-nav';
+import { backToSettingsMenu, openSettingsSection, SETTINGS_SECTION } from '../helpers/settings-nav';
 import {
   formatSweepFailures,
   installMainThreadProbe,
@@ -58,7 +58,7 @@ const DIALOGS: Dialog[] = [
     scope: '#linked-devices-overlay',
     open: async (page) => {
       await tab(page, 'settings');
-      await openSettingsSection(page, SETTINGS_SECTION.linkedDevices);
+      await backToSettingsMenu(page);
       await page.locator('#settings-linked-devices-btn').click();
     },
   },
@@ -67,7 +67,7 @@ const DIALOGS: Dialog[] = [
     scope: '#set-identity-password-overlay',
     open: async (page) => {
       await tab(page, 'settings');
-      await openSettingsSection(page, SETTINGS_SECTION.linkedDevices);
+      await backToSettingsMenu(page);
       await page.locator('#settings-linked-devices-btn').click();
       await page.locator('#set-identity-password-btn').click();
     },

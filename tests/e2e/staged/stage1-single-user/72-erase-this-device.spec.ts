@@ -11,7 +11,7 @@ import { gotoWebApp } from '../../helpers/clear-database';
 import { clearGunForStage1Spec } from '../../helpers/e2e-stage-pipeline';
 import { afterNav, afterSync, waitForAppReady } from '../../helpers/timing';
 import { webBaseURL } from '../../helpers/ports';
-import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
+import { backToSettingsMenu } from '../../helpers/settings-nav';
 
 test.describe('Erase this device', () => {
   let context: BrowserContext | undefined;
@@ -44,7 +44,7 @@ test.describe('Erase this device', () => {
     const before = await user(other);
     expect(await user(p)).toBe(before);
     await p.locator('.nav-btn[data-view="settings"]').click();
-    await openSettingsSection(p, SETTINGS_SECTION.eraseDevice);
+    await backToSettingsMenu(p);
     await p.getByTestId('settings-erase-device-btn').click();
     await p.getByTestId('erase-confirm-input').fill('ERASE');
     await p.getByTestId('erase-device-btn').click();
@@ -78,7 +78,7 @@ test.describe('Erase this device', () => {
 
     await p.locator('.nav-btn[data-view="settings"]').click();
     await afterNav();
-    await openSettingsSection(p, SETTINGS_SECTION.eraseDevice);
+    await backToSettingsMenu(p);
     await p.waitForSelector('[data-testid="settings-erase-device-btn"]');
 
     // Open the dialog; the erase button is disabled until the confirm word matches.

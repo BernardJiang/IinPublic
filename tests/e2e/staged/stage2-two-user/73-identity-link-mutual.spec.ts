@@ -8,11 +8,11 @@ import { injectIdbClear, gotoWebApp } from '../../helpers/clear-database';
 import { clearGunForStage2Spec } from '../../helpers/e2e-stage-pipeline';
 import { afterLoad, afterSync } from '../../helpers/timing';
 import { webBaseURL } from '../../helpers/ports';
-import { backToSettingsMenu, openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
+import { backToSettingsMenu } from '../../helpers/settings-nav';
 
 async function openIdentityDevices(page: Page): Promise<void> {
   await page.locator('.nav-btn[data-view="settings"]').click();
-  await openSettingsSection(page, SETTINGS_SECTION.linkedDevices);
+  await backToSettingsMenu(page);
   await page.locator('[data-testid="settings-linked-devices-btn"]').click();
   await expect(page.locator('[data-testid="linked-devices-page"]')).toBeVisible();
 }
@@ -126,7 +126,7 @@ test.describe('mutual direct identity linking', () => {
       expect(retiredPub).not.toBe('');
       await b.page.locator('[data-testid="linked-devices-close"]').click();
       await backToSettingsMenu(b.page);
-      await openSettingsSection(b.page, SETTINGS_SECTION.eraseDevice);
+      await backToSettingsMenu(b.page);
       await b.page.locator('[data-testid="settings-erase-device-btn"]').click();
       await expect(b.page.locator('[data-testid="erase-device-modal"]')).toContainText(
         'No linked device is online',

@@ -13,7 +13,7 @@ import { clearGunForStage1Spec } from '../../helpers/e2e-stage-pipeline';
 import { afterNav, afterSync, afterLoad, waitForAppReady } from '../../helpers/timing';
 import { webBaseURL } from '../../helpers/ports';
 import { decodePairingCode, encodePairingCode, PAIRING_TTL_MS } from '../../../../src/shared/identity-linking';
-import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
+import { backToSettingsMenu } from '../../helpers/settings-nav';
 
 test.describe('Identity & devices page', () => {
   let context: BrowserContext | undefined;
@@ -28,7 +28,7 @@ test.describe('Identity & devices page', () => {
     await afterLoad();
     await page.locator('.nav-btn[data-view="settings"]').click();
     await afterNav();
-    await openSettingsSection(page, SETTINGS_SECTION.linkedDevices);
+    await backToSettingsMenu(page);
     await page.waitForSelector('[data-testid="settings-linked-devices-btn"]');
   });
 
@@ -249,7 +249,7 @@ test.describe('Identity & devices page', () => {
       .toBe(originalPub);
 
     await p.locator('.nav-btn[data-view="settings"]').click();
-    await openSettingsSection(p, SETTINGS_SECTION.linkedDevices);
+    await backToSettingsMenu(p);
     await p.locator('[data-testid="settings-linked-devices-btn"]').click();
     await p.locator('[data-testid="change-identity-password-btn"]').click();
     await p.fill('[data-testid="current-identity-password"]', 'incorrect current password');
@@ -309,7 +309,7 @@ test.describe('Identity & devices page', () => {
     expect(observedRequests.join('\n')).not.toContain('another strong local password');
 
     await p.locator('.nav-btn[data-view="settings"]').click();
-    await openSettingsSection(p, SETTINGS_SECTION.linkedDevices);
+    await backToSettingsMenu(p);
     await p.locator('[data-testid="settings-linked-devices-btn"]').click();
     await p.locator('[data-testid="remove-identity-password-btn"]').click();
     await expect(p.locator('[data-testid="remove-identity-password-warning"]')).toContainText(

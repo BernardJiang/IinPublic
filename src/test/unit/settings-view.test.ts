@@ -143,8 +143,9 @@ describe('settings view extraction', () => {
     expect(document.querySelector('#settings-jump-menu')).not.toBeNull();
     const menuItems = Array.from(
       document.querySelectorAll<HTMLElement>('.settings-jump-menu-item'),
-      (item) => item.dataset.target,
+      (item) => item.dataset.target || item.id,
     );
+    // Linked devices and Erase are dialogs: their rows carry the button ids.
     expect(menuItems).toEqual([
       'settings-section-profile',
       'settings-section-appearance',
@@ -153,10 +154,10 @@ describe('settings view extraction', () => {
       'settings-section-content-filters',
       'settings-section-distance-home',
       'settings-section-credit',
-      'settings-section-linked-devices',
+      'settings-linked-devices-btn',
       'settings-section-download-app',
       'settings-storage-inspector',
-      'settings-section-erase-device',
+      'settings-erase-device-btn',
       'settings-section-support-delegate',
       'settings-section-help',
     ]);
