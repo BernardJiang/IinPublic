@@ -11,7 +11,7 @@
 import { expect, test } from '@playwright/test';
 import * as os from 'os';
 import { bootstrapNativeWindow } from './helpers/native-app';
-import { closeAndroidUser, isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser } from './helpers/native-app-android';
+import { attachAndroidFailureDiagnostics, closeAndroidUser, isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser } from './helpers/native-app-android';
 import { talkMatchChatJourney } from '../journeys/talk-match-chat-journey';
 import { deviceGraphStatus, expectDeviceGraph, expectGraphEvent } from '../helpers/device-graph';
 import { recoverStoppedReceiverDm } from './helpers/stopped-receiver-dm';
@@ -37,6 +37,9 @@ test.describe.serial('Two real phones: talk → answer → match → P2P chat an
   test.skip(SERIALS.length < 2, 'NATIVE_APP_ANDROID_SERIALS needs two phones.');
 
   const users: AndroidUser[] = [];
+  test.afterEach(async ({ browserName: _browserName }, testInfo) => {
+    await attachAndroidFailureDiagnostics(SERIALS.slice(0, 2).map((deviceSerial) => ({ deviceSerial })), testInfo);
+  });
   test.afterAll(async () => {
     await Promise.all(users.map((user) => closeAndroidUser(user)));
   });

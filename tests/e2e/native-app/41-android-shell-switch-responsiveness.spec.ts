@@ -5,6 +5,7 @@
 import { test, expect, type Locator } from '@playwright/test';
 import * as os from 'os';
 import {
+  attachAndroidFailureDiagnostics,
   closeAndroidUser,
   isAndroidDeviceReady,
   launchAndroidUserViaAdb,
@@ -27,27 +28,47 @@ function resolveLanIp(): string {
   );
 }
 
-/** Time the actual input and UI reaction, excluding adb/CDP and Playwright's pre-click wait. */
-async function expectResponsiveAction(button: Locator, expectState: () => Promise<void>): Promise<void> {
-  await button.evaluate((element) => {
-    const timing = window as Window & { shellActionAt?: number };
-    delete timing.shellActionAt;
-    element.addEventListener('click', () => { timing.shellActionAt = performance.now(); }, { capture: true, once: true });
-  });
+/** What the page shows once the tap has done its work. */
+type Shown = { selector: string; as: 'active' | 'pressed' | 'visible' };
+
+/**
+ * How long the person waits: from the tap as the phone received it (`event.timeStamp`, so time the
+ * page was too busy to take it counts) to the first frame that shows the result. Measured in the page:
+ * asked over adb, the answer also waited for whatever ran next. The map starts half a second after the
+ * last tap and holds a C10 for 1.4 s, and that was counted as a slow tab (1,800 ms, 2026-12-24).
+ */
+async function expectResponsiveAction(button: Locator, shown: Shown): Promise<void> {
+  await button.evaluate((element, { selector, as }) => {
+    const timing = window as Window & { shellActionMs?: number };
+    delete timing.shellActionMs;
+    const isShown = (): boolean => {
+      const target = document.querySelector<HTMLElement>(selector);
+      if (!target) return false;
+      if (as === 'active') return target.classList.contains('active');
+      if (as === 'pressed') return target.getAttribute('aria-pressed') === 'true';
+      return target.getClientRects().length > 0;
+    };
+    element.addEventListener('click', (event) => {
+      const look = (): void => {
+        if (isShown()) timing.shellActionMs = performance.now() - event.timeStamp;
+        else requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    }, { capture: true, once: true });
+  }, shown);
   await button.click();
-  await expectState();
-  const elapsed = await button.page().evaluate(() => {
-    const started = (window as Window & { shellActionAt?: number }).shellActionAt;
-    return typeof started === 'number' ? performance.now() - started : null;
-  });
-  expect(elapsed, 'the actual input event must have been observed').not.toBeNull();
-  expect(elapsed!).toBeLessThan(1_500);
+  const read = (): Promise<number> => button.page().evaluate(() => (window as Window & { shellActionMs?: number }).shellActionMs ?? -1);
+  await expect.poll(read, { timeout: 10_000, message: `${shown.selector} was never ${shown.as} after the tap` }).toBeGreaterThanOrEqual(0);
+  const elapsed = await read();
+  console.log(`[responsive] ${shown.selector} ${shown.as} after ${Math.round(elapsed)} ms`);
+  expect(elapsed, `${shown.selector} ${shown.as} after the tap (ms)`).toBeLessThan(1_500);
 }
 
 test.describe('Native app: shell responsiveness after launch', () => {
   let user: AndroidUser | undefined;
 
-  test.afterEach(async () => {
+  test.afterEach(async ({ browserName: _browserName }, testInfo) => {
+    await attachAndroidFailureDiagnostics([{ deviceSerial: ANDROID_SERIAL! }], testInfo);
     await closeAndroidUser(user);
     user = undefined;
   });
@@ -69,7 +90,7 @@ test.describe('Native app: shell responsiveness after launch', () => {
     for (const view of bottomViews) {
       const button = user.window.locator(`.nav-btn[data-view="${view}"]`);
       await expect(button).toBeVisible();
-      await expectResponsiveAction(button, async () => expect(button).toHaveClass(/\bactive\b/, { timeout: 1_500 }));
+      await expectResponsiveAction(button, { selector: `.nav-btn[data-view="${view}"]`, as: 'active' });
     }
 
     // Top app-bar controls must remain responsive immediately after launch. Keep the same
@@ -92,20 +113,20 @@ test.describe('Native app: shell responsiveness after launch', () => {
     // flag on the button's aria-pressed state.
     for (const selector of ['#chatroom-map-view-btn', '#chatroom-list-view-btn']) {
       const button = await showAction(selector);
-      await expectResponsiveAction(button, async () => expect(button).toHaveAttribute('aria-pressed', 'true', { timeout: 1_500 }));
+      await expectResponsiveAction(button, { selector, as: 'pressed' });
     }
 
     const talksTab = user.window.locator('.nav-btn[data-view="talks"]');
     await talksTab.click();
     await expect(talksTab).toHaveClass(/\bactive\b/);
     const createTalk = await showAction('#create-talk-btn');
-    await expectResponsiveAction(createTalk, async () => expect(user!.window.locator('#talk-editor-form')).toBeVisible({ timeout: 1_500 }));
+    await expectResponsiveAction(createTalk, { selector: '#talk-editor-form', as: 'visible' });
     await user.window.locator('#close-talk-editor-btn').click();
     // The test can reuse a profile. The inbox is actionable when it has unread messages.
     const inbox = user.window.locator('#dm-inbox-btn');
     await expect(inbox).toBeVisible();
     if (await inbox.isEnabled()) {
-      await expectResponsiveAction(inbox, async () => expect(user!.window.locator('#dm-inbox-modal')).toBeVisible({ timeout: 1_500 }));
+      await expectResponsiveAction(inbox, { selector: '#dm-inbox-modal', as: 'visible' });
     }
   });
 });

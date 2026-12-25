@@ -77,7 +77,7 @@ export async function collectAndroidDiagnostics(serial: string): Promise<{
   return { logcat, nodeStdio };
 }
 
-export async function attachAndroidFailureDiagnostics(users: readonly AndroidUser[], testInfo: TestInfo): Promise<void> {
+export async function attachAndroidFailureDiagnostics(users: readonly Pick<AndroidUser, 'deviceSerial'>[], testInfo: TestInfo): Promise<void> {
   if (testInfo.status === testInfo.expectedStatus) return;
   for (const serial of new Set(users.map((user) => user.deviceSerial))) {
     const diagnostics = await collectAndroidDiagnostics(serial);
@@ -423,6 +423,7 @@ export async function launchAndroidUserViaAdb(options: LaunchAndroidUserOptions 
     );
   }
   await wakeAndroidScreen(serial);
+  await closeLeftoverPermissionDialog(serial);
   await execFileAsync('adb', [
     '-s', serial, 'shell', 'am', 'start', '-n', ANDROID_MAIN_ACTIVITY,
     '--es', 'hub_gun_url', options.hubGunUrl,
@@ -652,10 +653,40 @@ export async function sleepAndroidScreen(serial: string): Promise<void> {
 /**
  * Turn the screen on and dismiss a swipe-only lock screen. A phone with a PIN or password stays
  * locked: native specs need the lock set to None or Swipe on every test phone.
+ *
+ * Huawei and Honor phones put a touch lock ("do not cover the top of the screen", window
+ * `Emui:ProximityWnd`) over a screen that wakes with something lying on the phone: it takes the focus
+ * and every tap, so no permission dialog could be answered (FRD, specs 36 and 34, 2026-12-24). It
+ * only comes up as the screen wakes, so its setting is off for that moment and then as it was.
  */
 export async function wakeAndroidScreen(serial: string): Promise<void> {
-  for (const args of [['input', 'keyevent', 'KEYCODE_WAKEUP'], ['wm', 'dismiss-keyguard']]) {
-    await settleWithin(execFileAsync('adb', ['-s', serial, 'shell', ...args], { timeout: 5_000 }), 6_000);
+  const script = [
+    'emui=$(getprop ro.build.version.emui)',
+    'if [ -n "$emui" ]; then',
+    '  was=$(settings get system touch_disable_mode); settings put system touch_disable_mode 0',
+    '  if dumpsys window windows | grep -q "mCurrentFocus=.*Emui:ProximityWnd"; then input keyevent KEYCODE_SLEEP; sleep 1; fi',
+    'fi',
+    'input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard',
+    'if [ -n "$emui" ]; then',
+    '  sleep 1; if [ "$was" = null ]; then settings delete system touch_disable_mode; else settings put system touch_disable_mode "$was"; fi',
+    'fi',
+  ].join('\n');
+  await settleWithin(execFileAsync('adb', ['-s', serial, 'shell', script], { timeout: 10_000 }), 11_000);
+}
+
+/** Android's own permission question (its package differs by version and maker). */
+export const PERMISSION_DIALOG = /GrantPermissionsActivity|permissioncontroller|packageinstaller/i;
+
+/**
+ * A permission question a failed test left open stays in the app's task, even after the app's data is
+ * cleared; starting the app then only brings the question to the front, and the app never starts
+ * (FRD, 2026-12-24: one failed spec failed the next one too).
+ */
+async function closeLeftoverPermissionDialog(serial: string): Promise<void> {
+  for (let i = 0; i < 4; i += 1) {
+    if (!PERMISSION_DIALOG.test(await androidFocusedWindow(serial).catch(() => ''))) return;
+    await settleWithin(execFileAsync('adb', ['-s', serial, 'shell', 'input', 'keyevent', 'KEYCODE_BACK'], { timeout: 5_000 }), 6_000);
+    await new Promise((resolve) => setTimeout(resolve, 500));
   }
 }
 

@@ -17,6 +17,7 @@ import * as os from 'os';
 import { promisify } from 'util';
 import {
   ANDROID_PACKAGE,
+  PERMISSION_DIALOG,
   closeAndroidUser,
   isAndroidDeviceReady,
   launchAndroidUserViaAdb,
@@ -32,7 +33,6 @@ const execFileAsync = promisify(execFile);
 const RUN = process.env.E2E_REAL_ANDROID_LOCATION === '1';
 const HUB_GUN_PORT = Number(process.env.NATIVE_APP_E2E_GUN_PORT || '9078');
 const LOCATION_PERMISSIONS = ['android.permission.ACCESS_FINE_LOCATION', 'android.permission.ACCESS_COARSE_LOCATION'];
-const PERMISSION_DIALOG = /GrantPermissionsActivity|permissioncontroller|packageinstaller/i;
 const APP_SETTINGS = /com\.android\.settings|InstalledAppDetails|AppInfo/i;
 const SERIALS = process.env.NATIVE_APP_ANDROID_SERIAL?.trim()
   ? [process.env.NATIVE_APP_ANDROID_SERIAL.trim()]

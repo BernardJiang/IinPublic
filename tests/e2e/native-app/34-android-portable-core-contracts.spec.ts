@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
+  attachAndroidFailureDiagnostics,
   closeAndroidUser,
   isAndroidDeviceReady,
   launchAndroidUserViaAdb,
@@ -32,7 +33,8 @@ function jestFailures(report: PortableJestReport): string {
 test.describe('Android portable core contracts', () => {
   let user: AndroidUser | undefined;
 
-  test.afterEach(async () => {
+  test.afterEach(async ({ browserName: _browserName }, testInfo) => {
+    await attachAndroidFailureDiagnostics([{ deviceSerial: ANDROID_SERIAL! }], testInfo);
     await closeAndroidUser(user);
     user = undefined;
   });

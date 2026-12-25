@@ -17,6 +17,8 @@ import { promisify } from 'util';
 import {
   ANDROID_MAIN_ACTIVITY,
   ANDROID_PACKAGE,
+  PERMISSION_DIALOG,
+  attachAndroidFailureDiagnostics,
   attachAndroidProcess,
   closeAndroidUser,
   isAndroidDeviceReady,
@@ -24,6 +26,7 @@ import {
   androidFocusedWindow as focusedWindow,
   dismissAndroidCompatWarning,
   waitForAndroidPageDrawing,
+  wakeAndroidScreen,
   type AndroidUser,
 } from './helpers/native-app-android';
 import { resolveAndroidMatrixDevices } from './helpers/android-device-config';
@@ -34,7 +37,6 @@ import { dismissBootstrapOverlays } from './helpers/native-app';
 const execFileAsync = promisify(execFile);
 const RUN = process.env.E2E_REAL_ANDROID_PERMISSIONS === '1';
 const HUB_GUN_PORT = Number(process.env.NATIVE_APP_E2E_GUN_PORT || '9078');
-const PERMISSION_DIALOG = /GrantPermissionsActivity|permissioncontroller|packageinstaller/i;
 const APP_SETTINGS = /com\.android\.settings|InstalledAppDetails|AppInfo|AppDetails/i;
 const ALLOW_IDS = ['permission_allow_foreground_only_button', 'permission_allow_button', 'permission_allow_one_time_button'];
 const RUNTIME_PERMISSIONS = [
@@ -137,7 +139,8 @@ for (const serial of SERIALS) {
     test.skip(!RUN, 'Set E2E_REAL_ANDROID_PERMISSIONS=1 (debug build installed) to run the physical-device permission test.');
 
     let user: AndroidUser | undefined;
-    test.afterEach(async () => {
+    test.afterEach(async ({ browserName: _browserName }, testInfo) => {
+      await attachAndroidFailureDiagnostics([{ deviceSerial: serial }], testInfo);
       await closeAndroidUser(user);
       user = undefined;
     });
@@ -146,8 +149,7 @@ for (const serial of SERIALS) {
       test.setTimeout(240_000);
       test.skip(!(await isAndroidDeviceReady(serial)), `${serial} unavailable`);
       const sdk = Number((await adb(serial, 'shell', 'getprop', 'ro.build.version.sdk')).trim());
-      await adb(serial, 'shell', 'input', 'keyevent', 'KEYCODE_WAKEUP').catch(() => '');
-      await adb(serial, 'shell', 'wm', 'dismiss-keyguard').catch(() => '');
+      await wakeAndroidScreen(serial);
       // This spec tests the permission dialogs themselves: nothing may be granted beforehand.
       await resetAndroidAppData(serial, { grantLocation: false });
       for (const permission of RUNTIME_PERMISSIONS) {
