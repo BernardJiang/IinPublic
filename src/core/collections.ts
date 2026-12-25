@@ -150,8 +150,12 @@ export class CollectionStore {
       await cached.ready.catch(() => undefined);
       json = cached.entries.get(key);
     } else {
-      const node = await this.store.get(entryPath(name as CoreCollection, key));
-      json = typeof node?.json === 'string' ? node.json : undefined;
+      // A removed entry is no longer listed, but its content is still in storage: read alone, right
+      // after a start, a deleted Talk was found again.
+      const path = entryPath(name as CoreCollection, key);
+      const at = path.lastIndexOf('/');
+      const [node, listed] = await Promise.all([this.store.get(path), this.store.childKeys(path.slice(0, at))]);
+      json = typeof node?.json === 'string' && listed.includes(path.slice(at + 1)) ? node.json : undefined;
     }
     if (json === undefined) return undefined;
     try { return JSON.parse(json); } catch { return undefined; }

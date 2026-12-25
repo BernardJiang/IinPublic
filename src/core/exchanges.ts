@@ -62,17 +62,38 @@ export class ExchangeStore {
     return records.filter((record): record is ExchangeRecord => !!record);
   }
 
+  /** Exchanges being saved, by record key: they are not listed in storage yet. */
+  private readonly saving = new Map<string, { peerId: string; saves: number }>();
+
   /** Writes each record whole; the caller has already merged it with what it replaces. */
   async upsert(records: ExchangeRecord[]): Promise<number> {
-    await Promise.all(records.map((record) => this.store.put(nodePath(exchangeKey(record)), { json: JSON.stringify(record), peerId: record.peerId })));
+    await Promise.all(records.map(async (record) => {
+      const key = exchangeKey(record);
+      const entry = this.saving.get(key) ?? { peerId: record.peerId, saves: 0 };
+      entry.saves += 1;
+      this.saving.set(key, entry);
+      try {
+        await this.store.put(nodePath(key), { json: JSON.stringify(record), peerId: record.peerId });
+      } finally {
+        entry.saves -= 1;
+        if (entry.saves === 0) this.saving.delete(key);
+      }
+    }));
     return records.length;
   }
 
-  /** Forgets everything exchanged with these people (the Contacts cap's prune). */
+  /**
+   * Forgets everything exchanged with these people (the Contacts cap's prune). An exchange still
+   * being saved is not listed yet: it was missed here and stayed (e2e stage1/94, 2026-12-24).
+   */
   async removePeers(peerIds: string[]): Promise<number> {
     const drop = new Set(peerIds);
-    const doomed = (await this.all()).filter((record) => drop.has(record.peerId));
-    await Promise.all(doomed.map((record) => this.store.put(nodePath(exchangeKey(record)), null)));
-    return doomed.length;
+    const unlisted = [...this.saving].filter(([, entry]) => drop.has(entry.peerId)).map(([key]) => key);
+    const removed = unlisted.map((key) => this.store.put(nodePath(key), null));
+    const doomed = new Set(unlisted);
+    const listed = (await Promise.all([this.all(), ...removed]))[0]
+      .filter((record) => drop.has(record.peerId)).map(exchangeKey).filter((key) => !doomed.has(key));
+    await Promise.all(listed.map((key) => this.store.put(nodePath(key), null)));
+    return doomed.size + listed.length;
   }
 }

@@ -69,4 +69,32 @@ test.describe('The exchange log in the device core', () => {
     await gotoWebApp(page, page.url());
     await expect.poll(coreCount, { timeout: 20_000 }).toBe(0);
   });
+
+  test('what is removed while it is still being saved stays removed after a reload', async () => {
+    test.setTimeout(120_000);
+    browser ??= await chromium.launch({ headless });
+    const { page } = await bootstrapUser(browser, 'Undo', 'Undo Owner');
+    await page.evaluate(async () => {
+      const w = window as any;
+      const core = (request: unknown) => w.__iinpublic_app.getApp().gunService.getBridge().core(request);
+      const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+      const saves: Promise<unknown>[] = [];
+      for (let i = 0; i < 8; i++) {
+        const peerId = `undo-${i}`;
+        w.__iinpublic_collection_edit('settings', { set: { [peerId]: 'on' } });
+        saves.push(core({ name: 'exchanges.upsert', records: [{ peerId, peerName: peerId, talkId: 'qa_undo', title: 'Undo', type: 'tag', outcome: 'match', direction: 'sent', date: new Date().toISOString() }] }));
+        await wait(i * 8);
+        w.__iinpublic_collection_edit('settings', { remove: [peerId] });
+        saves.push(core({ name: 'exchanges.removePeers', peerIds: [peerId] }));
+      }
+      w.__iinpublic_collection_edit('settings', { set: { 'undo-kept': 'on' } });
+      await Promise.all(saves);
+    });
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('iinpublic_core_unsaved_settings_v1')), { timeout: 20_000 }).toBeNull();
+    await gotoWebApp(page, page.url());
+    const left = () => page.evaluate(() => Object.keys((window as any).__iinpublic_collection('settings')).filter((key) => key.startsWith('undo-')));
+    await expect.poll(left, { timeout: 20_000 }).toContain('undo-kept');
+    expect(await left()).toEqual(['undo-kept']);
+    expect((await exchangeKeys(page)).filter((key) => key.startsWith('undo-'))).toEqual([]);
+  });
 });

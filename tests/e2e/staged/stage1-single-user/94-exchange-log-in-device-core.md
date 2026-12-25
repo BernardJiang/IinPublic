@@ -13,3 +13,6 @@ in-memory view of it.
    direction) and removed; both people are listed.
 3. After a reload the exchanges come back from the device core — localStorage holds no blob —
    and Contacts still lists both people.
+
+Second test: a setting and an exchange removed while they are still being saved (0 to 56 ms after
+the save) stay removed after a reload; what was saved and kept is there.

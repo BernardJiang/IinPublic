@@ -98,14 +98,26 @@ export class CoreCollectionView<T> {
     return () => this.listeners.delete(listener);
   }
 
+  /** Keys changed here while a `connect` waits for the core's snapshot. */
+  private changedWhileConnecting: Set<string> | null = null;
+
   /** Connects to the core and loads its snapshot; listed unsaved changes win and are sent again. */
   async connect(link: CollectionCoreLink): Promise<void> {
     this.core = link;
     this.load();
     const unsaved = this.readUnsaved();
-    const snapshot = await link.snapshot(this.collection);
+    // A change made during the wait is newer than both: an entry removed then came back from the
+    // snapshot, and one set again was put back to its listed value.
+    const changed = this.changedWhileConnecting = new Set<string>();
+    let snapshot: Record<string, unknown>;
+    try {
+      snapshot = await link.snapshot(this.collection);
+    } finally {
+      if (this.changedWhileConnecting === changed) this.changedWhileConnecting = null;
+    }
+    for (const key of changed) delete unsaved[key];
     for (const [key, value] of Object.entries(snapshot)) {
-      if (!(key in unsaved) && !this.entries.has(key)) this.entries.set(key, value as T);
+      if (!(key in unsaved) && !changed.has(key) && !this.entries.has(key)) this.entries.set(key, value as T);
     }
     for (const [key, value] of Object.entries(unsaved)) {
       if (value === null) this.entries.delete(key);
@@ -159,6 +171,7 @@ export class CoreCollectionView<T> {
     this.entries.clear();
     this.listeners.clear();
     this.localUnconfirmed.clear();
+    this.changedWhileConnecting = null;
     this.core = null;
     this.loaded = false;
     this.snapshotRead = false;
@@ -214,7 +227,10 @@ export class CoreCollectionView<T> {
   /** Sends changes (null = remove) to the core, listing each until the core has stored it. */
   private save(changes: Record<string, T | null>): void {
     if (Object.keys(changes).length === 0) return;
-    for (const [key, value] of Object.entries(changes)) this.localUnconfirmed.set(key, value);
+    for (const [key, value] of Object.entries(changes)) {
+      this.localUnconfirmed.set(key, value);
+      this.changedWhileConnecting?.add(key);
+    }
     this.writeUnsaved({ ...this.readUnsaved(), ...changes });
     if (!this.core) return;
     const upserts = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== null));

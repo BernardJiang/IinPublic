@@ -157,6 +157,8 @@ export function gunGraphStore(gun: any, options: { putTimeoutMs?: number } & Gun
       else resolve();
     });
   });
+  /** Entries being saved, by soul. A removal marks them: the save then no longer lists its entry. */
+  const saving = new Map<string, Set<{ removed: boolean }>>();
   return {
     put: async (path, value) => {
       const segments = parts(path);
@@ -168,10 +170,23 @@ export function gunGraphStore(gun: any, options: { putTimeoutMs?: number } & Gun
       if (value === null) {
         if (segments.length === 1) throw new Error('cannot delete the storage root');
         const parentSoul = segments.slice(0, -1).join('/');
+        for (const save of saving.get(leafSoul) ?? []) save.removed = true;
         await write(gun.get(parentSoul).get(segments.at(-1)), path, null);
         return;
       }
-      await write(gun.get(leafSoul), path, value);
+      // Content first, its place in the list once that is stored. An entry removed in between stays
+      // removed: the second step used to list it again, on the disk too, so a tag liked and undone
+      // at once was back after a restart (found with e2e stage1/101, 2026-12-24).
+      const save = { removed: false };
+      const saves = saving.get(leafSoul) ?? new Set();
+      saving.set(leafSoul, saves.add(save));
+      try {
+        await write(gun.get(leafSoul), path, value);
+      } finally {
+        saves.delete(save);
+        if (saves.size === 0) saving.delete(leafSoul);
+      }
+      if (save.removed) return;
       const links: Array<Promise<void>> = [];
       for (let i = segments.length - 1; i > 0; i--) {
         const parentSoul = segments.slice(0, i).join('/');

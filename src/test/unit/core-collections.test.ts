@@ -195,6 +195,26 @@ describe('the GUI’s view of a collection', () => {
     expect(localStorage.getItem('iinpublic_core_unsaved_chatbotTemplates_v1')).toBeNull();
   });
 
+  it('a change made while the view connects wins over the old snapshot and the old unsaved list', async () => {
+    const handle = createCoreHandler(memoryGraphStore());
+    const base = linkTo(handle);
+    await handle({ name: 'collection.upsert', collection: 'settings', entries: { removed: 'old', kept: 'old' } });
+    localStorage.setItem('iinpublic_core_unsaved_settings_v1', JSON.stringify({ again: 'listed', listed: 'listed' }));
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const view = new CoreCollectionView<string>('settings', 'no-old-blob');
+    const connecting = view.connect({ ...base, snapshot: async (collection) => { const snapshot = await base.snapshot(collection); await held; return snapshot; } });
+    view.remove(['removed']);
+    view.set({ again: 'newer' });
+    await flush(); // both are stored in the core before its older snapshot arrives
+    release();
+    await connecting;
+    await view.flush();
+    const expected = { kept: 'old', again: 'newer', listed: 'listed' };
+    expect(view.all()).toEqual(expected);
+    expect(await handle({ name: 'collection.snapshot', collection: 'settings' })).toEqual(expected);
+  });
+
   it('refreshes a stale view without replacing a local edit made during the snapshot request', async () => {
     const handle = createCoreHandler(memoryGraphStore());
     const base = linkTo(handle);
