@@ -2,6 +2,7 @@ import { escapeHtml } from './ui-formatters';
 import type { PeerRelationshipStats, TalkHistoryItem } from '../../shared/peer-summary-types';
 import type { KnownPerson } from '../../shared/types';
 import { graphOpenAttrs } from './graph-open';
+import { HISTORY_RESULTS, historyResult, historyResultLabel } from './history-result';
 import { avatarInnerHtml } from './profile-avatar';
 import type { UiTranslationKey } from './ui-translations';
 import {
@@ -943,13 +944,12 @@ function renderHistory(): void {
     items = items.filter((i) => i.direction === filter);
   }
   if (outcomeFilter !== 'all') {
-    items = items.filter((i) => i.outcome === outcomeFilter);
+    items = items.filter((i) => historyResult(i) === outcomeFilter);
   }
 
   // Sort
   if (sort === 'outcome') {
-    const rank = { match: 0, mismatch: 1, pending: 2 } as const;
-    items.sort((a, b) => rank[a.outcome] - rank[b.outcome] || new Date(b.date).getTime() - new Date(a.date).getTime());
+    items.sort((a, b) => HISTORY_RESULTS.indexOf(historyResult(a)) - HISTORY_RESULTS.indexOf(historyResult(b)) || new Date(b.date).getTime() - new Date(a.date).getTime());
   } else {
     items.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }
@@ -963,12 +963,9 @@ function renderHistory(): void {
     .map((item) => {
       const dirIcon = item.direction === 'sent' ? '📤' : '📥';
       const dirLabel = deps.text(item.direction === 'sent' ? 'sent' : 'received');
-      const outcomeClass = `peer-outcome-${item.outcome}`;
-      const outcomeLabel = item.outcome === 'match'
-        ? `✓ ${deps.text('peerMatch')}`
-        : item.outcome === 'mismatch'
-          ? `✗ ${deps.text('peerMismatch')}`
-          : `⏳ ${deps.text('peerPending')}`;
+      const result = historyResult(item);
+      const outcomeClass = `peer-outcome-${result}`;
+      const outcomeLabel = historyResultLabel(result, deps.text);
       const typeLabel = item.type ? talkTypeWordHtml(item.type, deps.formatType(item.type)) : '';
       const dateLabel = deps.formatRelativeTime(new Date(item.date));
       // Only a talk *I* authored (direction 'sent') has a full responses list to show —

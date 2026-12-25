@@ -8,6 +8,7 @@
  * navigated away from), and purely informational — it renders no merged data.
  */
 
+import { historyResult } from '../../web/ui/history-result';
 import { openPeerDetailView, type UserDetailViewDeps } from '../../web/ui/user-detail-view';
 import { uiText } from '../../web/ui/ui-translations';
 import { TECHSUPPORT_ROOT_USER_ID, TECHSUPPORT_STAGE_NAME } from '../../shared/techsupport';
@@ -288,5 +289,27 @@ describe('openPeerDetailView — scenario 2 build-trust badge (§16)', () => {
     await flush();
     const badge = document.querySelector('[data-testid="peer-build-trust-badge"]');
     expect(badge?.getAttribute('title')).toBe(uiText('en', 'buildTrustTooltip'));
+  });
+});
+
+describe('what the person page says about an exchanged Talk', () => {
+  const survey = { type: 'survey' };
+
+  it('never calls a survey a match or a mismatch', () => {
+    expect(historyResult({ ...survey, direction: 'received', outcome: 'mismatch' })).toBe('answered');
+    expect(historyResult({ ...survey, direction: 'received', outcome: 'match' })).toBe('answered');
+    expect(historyResult({ ...survey, direction: 'received', outcome: 'pending' })).toBe('pending');
+  });
+
+  it('does not tell the author of a survey who answered it', () => {
+    for (const outcome of ['match', 'mismatch', 'pending'] as const) {
+      expect(historyResult({ ...survey, direction: 'sent', outcome })).toBe('sent');
+    }
+  });
+
+  it('keeps the outcome of every other Talk', () => {
+    expect(historyResult({ type: 'flow', direction: 'received', outcome: 'mismatch' })).toBe('mismatch');
+    expect(historyResult({ type: 'tag', direction: 'sent', outcome: 'match' })).toBe('match');
+    expect(historyResult({ type: '', direction: 'sent', outcome: 'pending' })).toBe('pending');
   });
 });
