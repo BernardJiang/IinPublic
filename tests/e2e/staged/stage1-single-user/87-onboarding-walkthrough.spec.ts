@@ -153,7 +153,7 @@ test.describe('First-run introduction', () => {
     await p.locator('.nav-btn[data-view="settings"]').click();
     await afterNav();
     await openSettingsSection(p, SETTINGS_SECTION.help);
-    await expect(p.locator('[data-testid="settings-start-guide-btn"]')).toHaveText('Build my digital you');
+    await expect(p.locator('[data-testid="settings-start-guide-btn"]')).toHaveText('Build your digital you');
   });
 
   test('a new user on a Chinese device starts in Chinese, with Chinese starter tags and filter labels', async ({ browser }) => {

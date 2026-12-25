@@ -81,6 +81,8 @@ it('opens all recorded Places independently without requiring or clicking room r
 
 it('Place history leads to its people, Talks, and answers and restores the Place on Back', () => {
   openPlace('place_old');
+  // ‹ in the top bar leads back; the page itself has no button for it.
+  expect(document.querySelector('#graph-place-panel button.btn')).toBeNull();
   for (const [id, view] of [['place-people', 'contacts'], ['place-talks', 'talks'], ['graph-my-answers', 'me']]) {
     click(id!);
     expect(active()).toBe(view);

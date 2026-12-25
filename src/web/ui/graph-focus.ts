@@ -760,7 +760,5 @@ export function renderGraphPlaceView(): void {
   const { roomId, roomName } = placeFocus;
   panel.dataset.roomId = roomId;
   panel.innerHTML = `<h2>${escapeHtml(roomName)}</h2><p>${escapeHtml(graphText('graphPlaceHistory'))}</p>`
-    + (placeLinksHtml(roomId, roomName, { escapeHtml, text: graphText }) || `<p role="status">${escapeHtml(graphText('graphPlaceEmpty'))}</p>`)
-    + `<button type="button" class="btn" data-testid="graph-place-back">${escapeHtml(graphText('graphBack'))}</button>`;
-  panel.querySelector('button')!.addEventListener('click', goBackAlongGraph);
+    + (placeLinksHtml(roomId, roomName, { escapeHtml, text: graphText }) || `<p role="status">${escapeHtml(graphText('graphPlaceEmpty'))}</p>`);
 }
