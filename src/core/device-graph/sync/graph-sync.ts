@@ -889,6 +889,10 @@ export function createGraphSync(options: {
       if (typeof frame.from !== 'number' || !Array.isArray(frame.e)) return;
       frame.e.forEach((cipher: unknown, i: number) => { if (typeof cipher === 'string') link.pending.set(frame.from + i, cipher); });
       link.theirHead = Math.max(link.theirHead ?? -1, frame.from + frame.e.length - 1);
+      // Sent again although I acknowledged it on this link: my acknowledgement was lost, or their
+      // storage was too busy to check it. Without another one they resend it for as long as the link
+      // is up, and never learn that I have it (PH-1, 2026-12-24).
+      if (link.ackSent !== undefined && frame.from <= link.ackSent) link.ackSent = undefined;
       void catchUp(peerUserId);
       return;
     }
@@ -1106,7 +1110,7 @@ export function createGraphSync(options: {
     return true;
   }
 
-  /** Tell them how far I applied their log, once per new value (REQ-GRAPH-43, signed). */
+  /** Tell them how far I applied their log: once per new value, and again when they resend (REQ-GRAPH-43, signed). */
   async function sendAck(peerUserId: string, link: Link, n: number, hash: string): Promise<void> {
     if (n < 0 || link.ackSent === n) return;
     link.ackSent = n;

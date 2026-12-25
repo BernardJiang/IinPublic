@@ -74,12 +74,18 @@ async function device(userId: string, options: { now?: () => number } = {}) {
   return d;
 }
 
+/** `from>to`: how many of their next acknowledgements get lost on the way. */
+const lostAcks = new Map<string, number>();
+
 // Moves Gun messages between linked devices, as the page does over a WebRTC data channel.
 let pumping = true;
 async function pump() {
   while (pumping) {
     for (const from of devices) {
       for (const { to, raw } of await from.sync.pull(0)) {
+        const way = `${from.userId}>${to}`;
+        const lose = raw.includes('"t":"ack"') ? lostAcks.get(way) ?? 0 : 0;
+        if (lose > 0) { lostAcks.set(way, lose - 1); continue; }
         const target = devices.find((d) => d.userId === to);
         if (target?.sync.openLinks().includes(from.userId)) target.sync.hear(from.userId, raw);
       }
@@ -240,5 +246,39 @@ describe('signed acknowledgements and linked exchange sides', () => {
     const good = { n: 0, hash: sent.hash, when: Date.now() };
     kim.sync.hear('lee-c', ackFrame(pairTag, { ...good, sig: await crypto.sign(canonicalJson(good), lee.pair.priv) }));
     await until(() => !kim.sync.owed().includes('lee-c'));
+  });
+
+  it('a lost acknowledgement is sent again when they send the entry again', async () => {
+    const [una, vic] = [await device('una-e'), await device('vic-e')];
+    void pump();
+    await Promise.all([una.sync.open('vic-e'), vic.sync.open('una-e')]);
+    lostAcks.set('vic-e>una-e', 1);
+    const talkId = await una.graph.talks.create(tennis());
+    expect(await una.sync.offerTalk(talkId, ['vic-e'])).toBe(1);
+    await until(async () => !!(await vic.graph.arrivals.read(talkId)));
+    await until(() => lostAcks.get('vic-e>una-e') === 0);
+    expect((await una.sync.status('vic-e')).lastAck).toBeUndefined();
+    await until(async () => (await una.sync.status('vic-e')).lastAck?.n === 0, 10_000);
+    expect(una.sync.owed()).not.toContain('vic-e');
+    // Applied once, however often the entry came.
+    expect((await vic.sync.status('una-e')).appliedUpTo).toBe(0);
+  });
+
+  it('an acknowledgement that came while storage was too busy to check it counts in the end', async () => {
+    const [wes, xia] = [await device('wes-e'), await device('xia-e')];
+    void pump();
+    const { pairTag } = await pairOf(wes, 'xia-e');
+    const block = graphWireSouls('wes-e').logBlock(pairTag, 0);
+    const read = wes.store.get;
+    let busy = 1;
+    await Promise.all([wes.sync.open('xia-e'), xia.sync.open('wes-e')]);
+    const talkId = await wes.graph.talks.create(tennis());
+    wes.store.get = async (soul: string) => {
+      if (soul === block && busy > 0 && new Error().stack?.includes('checkRead')) { busy -= 1; throw new Error(`storage did not answer for ${soul}`); }
+      return read(soul);
+    };
+    expect(await wes.sync.offerTalk(talkId, ['xia-e'])).toBe(1);
+    await until(() => busy === 0);
+    await until(async () => (await wes.sync.status('xia-e')).lastAck?.n === 0, 10_000);
   });
 });
