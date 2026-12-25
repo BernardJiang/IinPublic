@@ -7,6 +7,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../../helpers/fixtures';
 import { injectIdbClear, gotoWebApp } from '../../helpers/clear-database';
 import { clearGunForStage1Spec } from '../../helpers/e2e-stage-pipeline';
+import { editTalkFromRow } from '../../helpers/open-talk-editor';
 import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
 import { afterNav, reloadAppReady } from '../../helpers/timing';
 import { webAppURLStableChatroom } from '../../helpers/ports';
@@ -119,15 +120,16 @@ test.describe('First-run introduction', () => {
     await expect(coffee).toHaveClass(/talk-broadcast-enabled/);
     await expect.poll(async () => (await stored()).find((entry) => entry.title === STARTER_TALK_TITLES[0])?.disabled).toBe(false);
 
-    // Edit one in the normal editor.
-    const survey = mine.filter({ hasText: STARTER_TALK_TITLES[2]! });
-    await survey.click();
-    await expect(p.locator('#talk-editor-modal')).toBeVisible();
+    // Edit one in the normal editor, from the Talk's page.
+    await editTalkFromRow(p, mine.filter({ hasText: STARTER_TALK_TITLES[2]! }));
     const edited = `${STARTER_TALK_TITLES[2]} (edited)`;
     await p.locator('#talk-title').fill(edited);
     await p.click('#talk-submit-btn');
     await expect(mine.filter({ hasText: edited })).toHaveCount(1, { timeout: 15_000 });
     await expect(mine.filter({ hasText: edited })).toHaveClass(/talk-broadcast-disabled/); // an edit keeps it off
+
+    // Saved: the Talk's page again. ‹ leads back to the list.
+    await p.locator('#survey-stats-close-btn').click();
 
     // Delete one with the row's ✕.
     const language = mine.filter({ hasText: STARTER_TALK_TITLES[1]! });

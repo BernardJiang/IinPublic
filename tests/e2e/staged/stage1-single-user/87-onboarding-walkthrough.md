@@ -15,7 +15,7 @@ covers: SPEC-12.4, SPEC-13.2
    (it opens the editor on a tag).
 6. The starter Talks (spec §12.4, 2026-12-15) are in My Talks as the user's own Talks, every one
    with Broadcast Off and no starter mark. The test turns one on with the normal Broadcast switch,
-   edits another in the normal editor (it stays off), deletes a third with the row's ✕, checks that
+   edits another from its page in the normal editor (it stays off; ‹ leads back to the list), deletes a third with the row's ✕, checks that
    Contacts has no demo bots and no ✕ Remove, and after a reload the deleted one stays deleted and
    none is made again.
 7. Reloads to verify the versioned seen gate and checks the durable Settings actions.
