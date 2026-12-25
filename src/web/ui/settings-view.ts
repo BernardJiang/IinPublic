@@ -282,7 +282,7 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
       items: [
         { icon: '🗣️', label: deps.t('settingsTalkBehavior'), target: 'settings-section-talk-behavior' },
         { icon: '🚫', label: deps.t('settingsContentFilters'), target: 'settings-section-content-filters' },
-        { icon: '📍', label: deps.t('settingsDistanceHome'), target: 'settings-section-distance-home' },
+        { icon: '📍', label: deps.t('locationSectionTitle'), target: 'settings-section-distance-home' },
       ],
     },
     {

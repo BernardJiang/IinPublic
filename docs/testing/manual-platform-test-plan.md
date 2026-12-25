@@ -281,7 +281,7 @@ that doesn't as a cross-platform bug, not just a bug.
 
 ### 2.3 Settings tab (drill-down — new as of this build)
 - [ ] Menu list is the default view; tapping any of the 9 rows (Profile, Credit,
-      Languages, Talk Behavior, Distance and Home, Content Filters, Linked devices,
+      Languages, Talk Behavior, Your location, Content Filters, Linked devices,
       Erase this device, Storage Inspector) shows only that section
 - [ ] Back button (top-left) returns to the menu list every time
 - [ ] Edit stage name in Profile → persists across app restart
