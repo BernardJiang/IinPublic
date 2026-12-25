@@ -220,6 +220,30 @@ describe('event ids (REQ-GRAPH-23)', () => {
     expect(after.counter).toBe(8);
     expect(after.deviceId).toBe(parseEventId(ids[0]!)!.deviceId);
   });
+
+  it.each([
+    ['its device id, then an event', ['deviceId', 'next']],
+    ['an event, then its device id', ['next', 'deviceId']],
+    ['its device id twice', ['deviceId', 'deviceId']],
+  ] as const)('a new install makes one device id, also when two ask at once (%s)', async (_name, asks) => {
+    // Storage answers with what it held when it was asked, the second question later than the first.
+    let saved: { deviceId?: string; counter?: number } = {};
+    let loads = 0;
+    const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const ids = createEventIdSource({
+      state: {
+        load: async () => { const held = saved; loads += 1; await later(loads * 15); return held; },
+        save: async (s) => { saved = { ...s }; },
+      },
+      randomBytes: (n) => new Uint8Array(n).map(() => Math.floor(Math.random() * 256)),
+    });
+    const told = await Promise.all(asks.map(async (ask) => (ask === 'next' ? parseEventId(await ids.next())!.deviceId : ids.deviceId())));
+    await later(60);
+    const settled = await ids.deviceId();
+    expect(told).toEqual([settled, settled]);
+    expect(saved.deviceId).toBe(settled);
+    expect(loads).toBe(1);
+  });
 });
 
 describe('a Talk structure as content nodes (spec §31.4)', () => {

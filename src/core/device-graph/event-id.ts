@@ -62,22 +62,30 @@ export function createEventIdSource(options: {
     }
   };
 
+  /**
+   * Everyone takes their turn, asking for the device id too. On a new install two callers at once each
+   * found no saved id and each made one; the second replaced the first, which its caller had already
+   * been given. The app then checked its event chain, for as long as it ran, against an id none of its
+   * events carry ("checked 0", C10 2026-12-22 and PH-1 2026-12-24).
+   */
+  const inTurn = <T>(run: () => T): Promise<T> => {
+    const result = pending.then(async () => {
+      await reserve();
+      return run();
+    });
+    pending = result.then(() => undefined, () => undefined);
+    return result;
+  };
+
   return {
-    /** The next id, for an event happening now (or at `when`). Calls are serialized. */
+    /** The next id, for an event happening now (or at `when`). */
     next(when?: number): Promise<string> {
-      const result = pending.then(async () => {
-        await reserve();
+      return inTurn(() => {
         const id = formatEventId({ when: Math.floor(when ?? now()), deviceId: deviceId!, counter: next });
         next += 1;
         return id;
       });
-      pending = result.then(() => undefined, () => undefined);
-      return result;
     },
-    async deviceId(): Promise<string> {
-      await pending;
-      await reserve();
-      return deviceId!;
-    },
+    deviceId: (): Promise<string> => inTurn(() => deviceId!),
   };
 }
