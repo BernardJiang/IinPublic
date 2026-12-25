@@ -50,6 +50,8 @@ export interface SettingsControlsDeps {
   currentUser: User | undefined;
   incomingTalkClusters: any[];
   currentLocation: GPSCoordinate | undefined;
+  /** My own position, only once a real fix or a chosen point is in hand (not the boot placeholder). */
+  ownPoint?: GPSCoordinate | undefined;
   t: (key: UiTranslationKey) => string;
   showNotification: (message: string, type: 'error') => void;
   emit: (event: string, payload: unknown) => void;
@@ -264,7 +266,7 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
   document.querySelectorAll('.settings-filter-language-option, input[name="settings-talk-audience"]').forEach((el) => {
     el.addEventListener('change', sync);
   });
-  bindQuietPlaces({ t: deps.t, rerender: () => { if (deps.currentUser) deps.renderSettingsView(deps.currentUser); } });
+  bindQuietPlaces({ t: deps.t, myPoint: deps.ownPoint, rerender: () => { if (deps.currentUser) deps.renderSettingsView(deps.currentUser); } });
   document.getElementById('settings-distance-unit')?.addEventListener('change', (event) => {
     setDistanceUnit((event.currentTarget as HTMLSelectElement).value === 'mi' ? 'mi' : 'km');
     if (deps.currentUser) deps.renderSettingsView(deps.currentUser);
@@ -306,6 +308,7 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
     showEncounterLocationPicker({
       t: deps.t,
       initial: current ? { latitude: current.latitude, longitude: current.longitude } : null,
+      openAt: deps.ownPoint,
       onConfirm: (point) => {
         // The app listens for the change and re-resolves the shared Nearby room at this point.
         setEncounterLocation(point.latitude, point.longitude);

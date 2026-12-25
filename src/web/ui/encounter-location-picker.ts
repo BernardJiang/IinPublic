@@ -8,6 +8,8 @@ export type EncounterPoint = { latitude: number; longitude: number };
 export type EncounterLocationPickerDeps = {
   t: (key: UiTranslationKey) => string;
   initial: EncounterPoint | null;
+  /** Where the map opens while nothing is chosen: my own place. It selects nothing. */
+  openAt?: EncounterPoint | undefined;
   onConfirm: (point: EncounterPoint) => void;
   /** Injected in tests; defaults to the lazily loaded MapLibre bundle. */
   loadMap?: () => Promise<MapLibre>;
@@ -118,11 +120,12 @@ export function showEncounterLocationPicker(deps: EncounterLocationPickerDeps): 
     .then((maplibre) => {
       if (closed) return;
       const start = selected();
+      const center = start ?? deps.openAt;
       const map = new maplibre.Map({
         container: mapContainer,
         style: CONFIG.CHATROOM_MAP_STYLE_URL,
-        center: start ? [start.longitude, start.latitude] : [0, 20],
-        zoom: start ? 11 : 1.5,
+        center: center ? [center.longitude, center.latitude] : [0, 20],
+        zoom: center ? 11 : 1.5,
         attributionControl: false,
       });
       map.addControl(new maplibre.NavigationControl({ showCompass: false }), 'top-right');

@@ -170,6 +170,29 @@ describe('encounter location picker', () => {
     expect((document.getElementById('encounter-location-lng') as HTMLInputElement).value).toBe('2.50000');
     expect(document.getElementById('encounter-location-modal')!.textContent).toContain('encounterPickerDisclosure');
   });
+
+  it('opens the map at my own place without choosing it, and at the chosen point once there is one', async () => {
+    const opened: Array<{ center: [number, number]; zoom: number }> = [];
+    class FakeMap {
+      constructor(options: { center: [number, number]; zoom: number }) { opened.push({ center: options.center, zoom: options.zoom }); }
+      addControl() {}
+      on() {}
+      remove() {}
+    }
+    class Marker { setLngLat() { return this; } addTo() { return this; } }
+    class Control {}
+    const loadMap = async () => ({ Map: FakeMap, Marker, NavigationControl: Control, AttributionControl: Control }) as never;
+    const home = { latitude: 32.7157, longitude: -117.1611 };
+    showEncounterLocationPicker({ t: t as never, initial: null, openAt: home, onConfirm: () => undefined, loadMap });
+    await flush();
+    expect(opened.pop()).toEqual({ center: [-117.1611, 32.7157], zoom: 11 });
+    expect((document.getElementById('encounter-location-lat') as HTMLInputElement).value).toBe('');
+    expect((document.getElementById('encounter-location-confirm') as HTMLButtonElement).disabled).toBe(true);
+
+    showEncounterLocationPicker({ t: t as never, initial: { latitude: 1.5, longitude: 2.5 }, openAt: home, onConfirm: () => undefined, loadMap });
+    await flush();
+    expect(opened.pop()?.center).toEqual([2.5, 1.5]);
+  });
 });
 
 describe('readDeviceLocation (OPEN-75)', () => {

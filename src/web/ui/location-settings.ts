@@ -10,7 +10,7 @@ import {
   type QuietSettings,
 } from '../../shared/quiet-places';
 import { loadQuietSettings, saveQuietSettings } from '../services/quiet-settings-store';
-import { showEncounterLocationPicker } from './encounter-location-picker';
+import { showEncounterLocationPicker, type EncounterPoint } from './encounter-location-picker';
 import { formatDistance } from './distance-units';
 
 type T = (key: UiTranslationKey) => string;
@@ -138,7 +138,7 @@ export function renderTalkAudience(t: T, filters: Pick<TalkIntakeFilters, 'conta
 }
 
 /** Wire the quiet-place controls; every change saves at once (device only) and re-renders. */
-export function bindQuietPlaces(deps: { t: T; rerender: () => void }): void {
+export function bindQuietPlaces(deps: { t: T; rerender: () => void; myPoint?: EncounterPoint | undefined }): void {
   const root = document.querySelector('[data-testid="settings-quiet-places"]');
   if (!root) return;
   const update = (change: (quiet: QuietSettings) => void, rerender = false) => {
@@ -195,6 +195,7 @@ export function bindQuietPlaces(deps: { t: T; rerender: () => void }): void {
     showEncounterLocationPicker({
       t: (key) => t(relabel[key as UiTranslationKey] ?? key as UiTranslationKey),
       initial: null,
+      openAt: deps.myPoint,
       onConfirm: (point) => update((quiet) => {
         quiet.places.push({
           id: `quiet-${Date.now().toString(36)}`,

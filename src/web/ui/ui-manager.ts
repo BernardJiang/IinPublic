@@ -1660,6 +1660,7 @@ export class UIManager extends EventEmitter {
       currentUser: this.currentUser,
       incomingTalkClusters: this.incomingTalkClusters,
       currentLocation: this.currentLocation,
+      ownPoint: this.locationConfirmed ? this.currentLocation : undefined,
       t: (key) => this.t(key),
       showNotification: (message, type) => this.showNotification(message, type),
       emit: (event, payload) => this.emit(event, payload),
