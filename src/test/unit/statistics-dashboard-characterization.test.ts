@@ -101,7 +101,7 @@ describe('statistics dashboard characterization', () => {
     document.body.innerHTML = '';
   });
 
-  const render = (container: HTMLElement, onOpenTalk?: (talkId: string) => void): void => renderStatisticsDashboard({
+  const render = (container: HTMLElement): void => renderStatisticsDashboard({
     container,
     dashboard: makeDashboard(),
     text,
@@ -110,7 +110,6 @@ describe('statistics dashboard characterization', () => {
     personName: () => '<b>Ann</b>',
     myAnswerCount: 4,
     tags: [{ label: '<script>tag</script>', likes: 2, passes: 1 }, { label: 'largest', likes: 8, passes: 0 }],
-    ...(onOpenTalk && { onOpenTalk }),
   });
 
   it('renders bounded local aggregates with names, escaped labels, charts and masked places', () => {
@@ -146,14 +145,11 @@ describe('statistics dashboard characterization', () => {
     expect(container.querySelector('.stats-sparkline polyline')?.getAttribute('points')).toBeTruthy();
   });
 
-  it('a Talk row opens that Talk (tap or Enter)', () => {
+  it('a Talk row leads to that Talk (graph-open.test.ts follows the links)', () => {
     const container = document.createElement('div');
-    const onOpenTalk = jest.fn();
-    render(container, onOpenTalk);
+    render(container);
     const row = container.querySelector<HTMLElement>('[data-testid="stats-talk-row"]')!;
-    row.click();
-    row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
-    expect(onOpenTalk).toHaveBeenCalledTimes(2);
-    expect(onOpenTalk).toHaveBeenCalledWith('<script>unsafe talk</script>');
+    expect(JSON.parse(row.dataset.graphOpen!)).toEqual({ to: 'results', talkId: '<script>unsafe talk</script>' });
+    expect(row.tabIndex).toBe(0);
   });
 });

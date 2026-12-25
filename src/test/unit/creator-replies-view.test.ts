@@ -52,18 +52,13 @@ function makeFilterState(overrides: Partial<CreatorReplyFilterState> = {}): Crea
 }
 
 function makeDeps(overrides: Partial<RenderCreatorRepliesDeps> = {}): RenderCreatorRepliesDeps {
-  let scopedTalkId: string | null = null;
-  let scopedTalkTitle = '';
+  let scope: ReturnType<RenderCreatorRepliesDeps['getScope']> = null;
   let visibleCount = CREATOR_REPLY_PAGE_SIZE;
   return {
     getRows: () => [makeRow()],
     readFilterState: () => makeFilterState(),
-    getScopedTalkId: () => scopedTalkId,
-    getScopedTalkTitle: () => scopedTalkTitle,
-    clearScope: () => {
-      scopedTalkId = null;
-      scopedTalkTitle = '';
-    },
+    getScope: () => scope,
+    clearScope: () => { scope = null; },
     getVisibleCount: () => visibleCount,
     growVisibleCount: () => { visibleCount += CREATOR_REPLY_PAGE_SIZE; },
     getMyConversations: () => ({}),
@@ -119,12 +114,11 @@ describe('renderCreatorReplies (UIManager decomposition cluster #11)', () => {
 
   it('scoped-talk filter: hides non-matching rows and shows a clearable scope chip', () => {
     const rows = [makeRow({ responseId: 'r1', talkId: 'talk-a' }), makeRow({ responseId: 'r2', talkId: 'talk-b' })];
-    let scopedTalkId: string | null = 'talk-a';
+    let scope: ReturnType<RenderCreatorRepliesDeps['getScope']> = { label: 'Talk: Talk A', scope: { talkId: 'talk-a' } };
     const deps = makeDeps({
       getRows: () => rows,
-      getScopedTalkId: () => scopedTalkId,
-      getScopedTalkTitle: () => 'Talk A',
-      clearScope: () => { scopedTalkId = null; },
+      getScope: () => scope,
+      clearScope: () => { scope = null; },
     });
     renderCreatorReplies(deps);
 
@@ -134,7 +128,7 @@ describe('renderCreatorReplies (UIManager decomposition cluster #11)', () => {
 
     chip?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
-    expect(scopedTalkId).toBeNull();
+    expect(scope).toBeNull();
     expect(document.querySelectorAll('.creator-reply-row')).toHaveLength(2);
     expect(document.getElementById('reply-scope-chip')).toBeNull();
   });

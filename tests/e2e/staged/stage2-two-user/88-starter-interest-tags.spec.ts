@@ -173,7 +173,7 @@ test.describe('Starter interest tags (OPEN-87)', () => {
     const people = a.locator('.contact-item[data-contact-user-id]:not([data-support-contact="true"])');
     await expect(people).toHaveCount(1);
     await expect(people.first()).toContainText('Bob Tags');
-    await people.first().locator('.contact-item-meta').first().click();
+    await people.first().locator('.contact-item-avatar').first().click();
     await expect(a.locator('#peer-detail-overlay')).toBeVisible();
     const bobsShared = a.locator('[data-testid="peer-tags-section"] [data-tag-key]').filter({ hasText: shared.text });
     await expect(bobsShared).toHaveAttribute('data-shared', 'true');
@@ -181,7 +181,7 @@ test.describe('Starter interest tags (OPEN-87)', () => {
     await expect(a.locator('[data-testid="contacts-focus-chip"]')).toContainText(shared.text);
     await expect(people).toHaveCount(1);
 
-    await people.first().locator('.contact-item-meta').first().click();
+    await people.first().locator('.contact-item-avatar').first().click();
     await a.locator('[data-testid="peer-talks-link"]').click();
     await expect(a.locator('[data-testid="talks-focus-chip"]')).toContainText('Bob Tags');
     await expect(a.locator('#talks-list .talk-tag-chip')).toHaveCount(1);
@@ -189,7 +189,7 @@ test.describe('Starter interest tags (OPEN-87)', () => {
 
     await a.locator('.nav-btn[data-view="contacts"]').click();
     // The list is not narrowed here and Carol may stand above Bob: pick Bob by name.
-    await people.filter({ hasText: 'Bob Tags' }).locator('.contact-item-meta').first().click();
+    await people.filter({ hasText: 'Bob Tags' }).locator('.contact-item-avatar').first().click();
     await a.locator('[data-testid="peer-shared-tags-link"]').click();
     await expect(a.locator('[data-testid="me-focus-chip"]')).toContainText('Bob Tags');
     await expect(a.locator('#answers-list .answer-talk-item:visible')).toHaveCount(1);

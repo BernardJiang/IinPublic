@@ -1,5 +1,5 @@
 import { buildAllLocalTalkResponses, readLocalTalkExchanges } from '../services/local-peer-derivation';
-import { buildStatsDashboard } from '../../shared/talk-stats';
+import { aggregatePeerReputationStats, buildStatsDashboard, DEFAULT_STATS_PRIVACY_POLICY } from '../../shared/talk-stats';
 import { tagPopularity } from '../../core/tag-stats';
 import { currentTagGraph } from './graph-focus';
 import { renderStatisticsDashboard, type StatisticsTagRow } from './statistics-dashboard';
@@ -14,8 +14,6 @@ export type LocalStatisticsDeps = {
   tf: (key: UiTranslationKey, values: Record<string, string | number>) => string;
   /** My Talks (`myTalks`): their titles name the rows. */
   myTalks?: () => Record<string, any>;
-  /** Tap on a Talk row: that Talk's results. */
-  openTalkResults?: (talkId: string) => void;
 };
 
 export function displayContextualStatistics(elementId: string, prefix: string, deps: LocalStatisticsDeps): void {
@@ -50,7 +48,10 @@ function localTagRows(): StatisticsTagRow[] {
     const graph = currentTagGraph();
     if (!graph) return [];
     return Array.from(tagPopularity(graph).entries())
-      .map(([node, stats]) => ({ label: node.label, likes: stats.likes, passes: stats.passes }))
+      .map(([node, stats]) => ({
+        label: node.label, likes: stats.likes, passes: stats.passes,
+        talkIds: node.talkIds.length ? node.talkIds : [node.key], passerIds: [...node.passers.keys()],
+      }))
       .filter((row) => row.likes + row.passes > 0)
       .sort((a, b) => b.likes - a.likes || b.passes - a.passes || a.label.localeCompare(b.label));
   } catch {
@@ -67,20 +68,28 @@ export function displayStatisticsDashboard(deps: LocalStatisticsDeps, container?
   if (!target) return;
   const exchanges = readLocalTalkExchanges();
   const responsesByTalk = buildAllLocalTalkResponses(exchanges);
+  // Only I see this, and a place leads to whom I met there: nothing to hide (UI-19).
   const dashboard = buildStatsDashboard({
     responsesByTalk,
     ...(deps.currentUserId && { viewerId: deps.currentUserId }),
+    privacy: { ...DEFAULT_STATS_PRIVACY_POLICY, minCohortSize: 1 },
   });
+  // Who answered: not for a survey, whose answers may stay anonymous to me (FR-SV-4).
+  const named = [...responsesByTalk.values()].flat().filter((response) => response.talkType !== 'survey');
+  dashboard.peers = aggregatePeerReputationStats(named, deps.currentUserId || undefined);
   const myTalks = deps.myTalks?.() ?? {};
   const titles = new Map<string, string>();
   const names = new Map<string, string>();
   const answered = new Set<string>();
+  const rooms = new Map<string, string>();
   for (const exchange of exchanges) {
     const title = String(exchange.title || '').trim();
     if (title && !titles.has(exchange.talkId)) titles.set(exchange.talkId, title);
     const name = String(exchange.peerName || '').trim();
     if (name) names.set(exchange.peerId, name);
     if (exchange.direction === 'received') answered.add(exchange.talkId);
+    const place = String(exchange.roomName || '').trim();
+    if (place && exchange.roomId) rooms.set(place, exchange.roomId);
   }
   renderStatisticsDashboard({
     container: target,
@@ -90,8 +99,10 @@ export function displayStatisticsDashboard(deps: LocalStatisticsDeps, container?
     talkTitle: (talkId) => String(myTalks[talkId]?.title || '').trim() || titles.get(talkId) || talkId,
     personName: (peerId) => names.get(peerId) || peerId.slice(0, 10),
     myAnswerCount: answered.size,
+    myAnsweredTalkIds: [...answered],
+    answeredTalkIds: [...responsesByTalk.keys()],
+    placeRoomId: (place) => rooms.get(place),
     tags: localTagRows(),
-    ...(deps.openTalkResults && { onOpenTalk: deps.openTalkResults }),
   });
 }
 

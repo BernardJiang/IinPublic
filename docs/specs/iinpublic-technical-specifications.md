@@ -2304,8 +2304,15 @@ the device from its own exchanges; no statistics come from the hub.
 - **All my Talks:** Talks AppBar ⋯ → 📊 Statistics: totals (my Talks answered, answers received,
   matches, match rate, Talks I answered), my Talks by answers (named by title; a row opens its
   results), who answered (by name), answers per day, most-liked tags (the §6.1b tag graph), by type,
-  and the place I was in when each answer came (the exchange's room name; small counts hidden).
+  and the place I was in when each answer came (the exchange's room name).
   No buttons inside.
+- **Every number is a link (2026-12-25, UI-19)** to exactly what it counts: answers, matches, each answer's
+  count, days and types to the replies page narrowed to them (`ReplyScope`: who, which Talk, what they said);
+  a person to their page, a place to its page, a tag's likes and passes to those people, "2 matches" in
+  Contacts and the number cards on a person's page to those Talks. Wired in `src/web/ui/graph-open.ts`.
+- **A Survey shows totals only** (owner, 2026-12-25; FR-SV-4): its results have no links, its row no 👥, "who
+  answered" leaves it out, and the replies page shows it as one line with its number. Counts below 3 are
+  hidden for Surveys only; the other Talks name who answered anyway.
 - **The way back (2026-12-25, UI-18):** Results, Statistics and a Talk's replies are stops on the trail like
   the tabs: `‹` at the top leads to where the page was opened from, and `‹` after a link followed from a page
   leads back to the page. The phone's Back key and the browser's Back do what `‹` does; the app is left only

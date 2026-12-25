@@ -239,7 +239,7 @@ test.describe('Real phones: starter tags find the most similar person', () => {
       await Promise.all(pages.map(async (page, index) => {
         const peerId = picks[index]!;
         await sharedTagRows(page);
-        await page.locator(`.contact-item[data-contact-user-id="${peerId}"] .contact-item-meta`).first().click();
+        await page.locator(`.contact-item[data-contact-user-id="${peerId}"] .contact-item-avatar`).first().click();
         await expect(page.locator('#peer-detail-overlay')).toBeVisible({ timeout: 30_000 });
         await page.locator('#contact-edit-relationship-btn').click();
         await expect(page.locator('#contact-relationship-modal')).toBeVisible({ timeout: 15_000 });

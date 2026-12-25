@@ -57,8 +57,9 @@ export function createSurveyQuestionLabel(
   };
 }
 
-export function renderStatisticsMetricCard(label: string, value: string): string {
-  return `<div class="stats-card"><span>${escapeHtml(label)}</span><b>${escapeHtml(value)}</b></div>`;
+/** One figure; `attrs` (graphOpenAttrs) makes it lead to what it counts. */
+export function renderStatisticsMetricCard(label: string, value: string, attrs = ''): string {
+  return `<div class="stats-card"${attrs ? ` ${attrs}` : ''}><span>${escapeHtml(label)}</span><b>${escapeHtml(value)}</b></div>`;
 }
 
 /** A day of the statistics ("2026-12-23") in the reader's words ("Dec 23"); anything else as it is. */

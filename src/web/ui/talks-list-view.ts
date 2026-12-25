@@ -36,6 +36,7 @@ import { arrangeTalkGroups, bindTalkGroups, openChooseTalkGroup, toggleTalkGroup
 /** A starter interest tag row, the local one or a person's copy in its place. */
 const isStarterTagRow = (cluster: any): boolean => cluster?.starterContactId === STARTER_TAGS_CONTACT_ID || cluster?.starterSlot === true;
 import type { UiTranslationKey } from './ui-translations';
+import { graphOpenAttrs } from './graph-open';
 import { answersLinkHtml, peopleLinkHtml, peopleWhoExchanged, bindGraphLinks, clearTalksFocus, getTalksFocus, peopleWhoLike, placeLinkHtml, placesOf, syncFocusChip, tagFaceHtml, tagText } from './graph-focus';
 import { settingsStorage } from '../services/core-storage';
 import { readExchanges } from '../services/exchange-view';
@@ -658,9 +659,9 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           <span style="display:flex;align-items:center;gap:6px;min-width:0;">
             ${talkTypeRowWordHtml(talkTypeLower || 'flow', deps.formatTalkType(talkTypeLower || 'flow'))}
             <span class="talk-results-link" data-talk-id="${escapeHtml(talkId)}" data-testid="talk-results-link" role="button" tabindex="0" title="${escapeHtml(deps.t('talksResultsHint'))}" aria-label="${escapeHtml(`${deps.t('talksResults')}: ${metrics.responses}`)}" style="flex:none;font-size:0.85em;color:var(--accent-text);cursor:pointer;white-space:nowrap;">📊 ${metrics.responses}</span>
-            <span class="talk-item-status-summary" style="font-size:0.85em;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml([rowMatches, deps.formatTalkRelativeTime(new Date(talk.lastInteraction || 0))].filter(Boolean).join(' · '))}</span>
+            <span class="talk-item-status-summary" style="font-size:0.85em;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${[rowMatches ? `<span class="graph-link talk-matches-link" data-testid="talk-matches-link" ${graphOpenAttrs({ to: 'replies', label: `${talk.title} · ${deps.t('statsCardMatches')}`, scope: { talkId, outcome: 'match' } })}>${escapeHtml(rowMatches)}</span>` : '', escapeHtml(deps.formatTalkRelativeTime(new Date(talk.lastInteraction || 0)))].filter(Boolean).join(' · ')}</span>
           </span>
-          ${talkGraphLinks(talkId, talk.title)}
+          ${talkGraphLinks(talkId, talk.title, undefined, talkTypeLower !== 'survey')}
         </div>
         ${matchedLine}
         <div class="talk-item-details" data-talk-id="${talkId}" style="display:none;">
@@ -680,7 +681,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           <div class="talk-item-observed-activity" style="font-size:0.82em;color:var(--text-secondary);">${escapeHtml(observedActivity)}</div>
           ${rankLine}
           ${talkTypeLower !== 'tag' ? `<button type="button" class="btn survey-stats-btn talk-icon-btn" data-talk-id="${escapeHtml(talkId)}" data-testid="survey-stats-button" style="margin-top:6px;color:var(--accent-text);">📊 ${deps.t('talksResults')}</button>` : ''}
-          ${metrics.responses > 0 ? `<button type="button" class="btn talk-view-responses-btn talk-icon-btn" data-talk-id="${escapeHtml(talkId)}" data-talk-title="${escapeHtml(talk.title)}" data-testid="talk-view-responses-button" style="margin-top:6px;color:var(--accent-text);">👥 ${escapeHtml(deps.tf('talksViewResponses', { count: metrics.responses }))}</button>` : ''}
+          ${metrics.responses > 0 && talkTypeLower !== 'survey' ? `<button type="button" class="btn talk-view-responses-btn talk-icon-btn" data-talk-id="${escapeHtml(talkId)}" data-talk-title="${escapeHtml(talk.title)}" data-testid="talk-view-responses-button" style="margin-top:6px;color:var(--accent-text);">👥 ${escapeHtml(deps.tf('talksViewResponses', { count: metrics.responses }))}</button>` : ''}
           ${coExchangedLine}
           ${talkPlacesHtml(talkId, talk.title)}
         </div>
@@ -865,10 +866,11 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
 
     // One face for a tag on Talks and Me (graph-focus.ts): ✕ if passed, its text, and "👥 N".
     const answeredTalkIds = new Set(Object.values(getFlatAnswerHistory()).map((record) => record.talkId));
-    const talkGraphLinks = (talkId: string, title: string, identityKey?: string): string => {
+    // My survey names nobody (FR-SV-4): its row leads to the totals only.
+    const talkGraphLinks = (talkId: string, title: string, identityKey?: string, people = true): string => {
       const ids = [...new Set([talkId, ...(identityKey ? [identityKey] : [])])];
       const linkDeps = { escapeHtml, text: deps.t };
-      return `<span class="talk-graph-links">${peopleLinkHtml(title, peopleWhoExchanged(ids, false).length, linkDeps, ids)}${placeLinkHtml(placesOf({ talkIds: ids }).filter((place) => !isNearbyRoomId(place.roomId)), linkDeps)}</span>`;
+      return `<span class="talk-graph-links">${people ? peopleLinkHtml(title, peopleWhoExchanged(ids, false).length, linkDeps, ids) : ''}${placeLinkHtml(placesOf({ talkIds: ids }).filter((place) => !isNearbyRoomId(place.roomId)), linkDeps)}</span>`;
     };
     // Nearly every Talk was exchanged Nearby, so the row names only a Place; the details name all,
     // and lead to my answers.

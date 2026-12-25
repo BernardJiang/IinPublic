@@ -15,6 +15,8 @@ import {
 } from '../services/local-peer-derivation';
 import { escapeHtml } from './ui-formatters';
 import { bindGraphPageBack, graphPageHtml } from './graph-pages';
+import { graphOpenAttrs } from './graph-open';
+import type { ReplyScope } from './graph-focus';
 import type { UiTranslationKey } from './ui-translations';
 import {
   buildSurveyFollowUpDraft,
@@ -139,14 +141,19 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
         : 0;
     const latestDay = filteredByDay.series?.[filteredByDay.series.length - 1]?.bucket;
     const isSurvey = filteredSummary.talkType === 'survey';
+    // A figure leads to the answers it counts; a survey's do not, they may stay anonymous (FR-SV-4).
+    const leadsTo = (label: string, scope: ReplyScope, count = 1): string => (isSurvey || count === 0
+      ? ''
+      : ` ${graphOpenAttrs({ to: 'replies', label: [title, label].filter(Boolean).join(' · '), scope: { talkId: filteredSummary.talkId, ...(filterDays && { lastDays: filterDays }), ...scope } })}`);
+    const minCount = isSurvey ? SURVEY_ANONYMITY_MIN_COUNT : 1;
     const cards = `
       <div class="stats-cards">
-        ${renderStatisticsMetricCard(text('surveyResponses'), String(filteredSummary.total))}
+        ${renderStatisticsMetricCard(text('surveyResponses'), String(filteredSummary.total), leadsTo('', {}, filteredSummary.total))}
         ${isSurvey
           ? renderStatisticsMetricCard(text('surveyQuestions'), String(filteredSummary.byQuestion?.length || 0))
-          : renderStatisticsMetricCard(text('statsCardMatches'), filteredSummary.matches > 0 ? `${filteredSummary.matches} · ${Math.round(matchRate)}%` : '0')}
-        ${renderStatisticsMetricCard(text('surveyRegions'), String(filteredByRegion.series?.length || 0))}
-        ${renderStatisticsMetricCard(text('surveyLatestDayBucket'), latestDay ? statisticsDayLabel(latestDay, text) : '—')}
+          : renderStatisticsMetricCard(text('statsCardMatches'), filteredSummary.matches > 0 ? `${filteredSummary.matches} · ${Math.round(matchRate)}%` : '0', leadsTo(text('statsCardMatches'), { outcome: 'match' }, filteredSummary.matches))}
+        ${renderStatisticsMetricCard(text('surveyRegions'), String(filteredByRegion.series?.length || 0), filteredByRegion.series?.length ? 'data-places-below role="button" tabindex="0"' : '')}
+        ${renderStatisticsMetricCard(text('surveyLatestDayBucket'), latestDay ? statisticsDayLabel(latestDay, text) : '—', latestDay ? leadsTo(statisticsDayLabel(latestDay, text), { day: latestDay }) : '')}
       </div>`;
     const filterOptions = [
       { value: '', label: text('surveyFilterAll') },
@@ -161,10 +168,10 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
             ${filterOptions.map((option) => `<option value="${option.value}" ${filterDays?.toString() === option.value || (!filterDays && option.value === '') ? 'selected' : ''}>${escapeHtml(option.label)}</option>`).join('')}
           </select>
         </label>
-        <label>
+        ${isSurvey ? `<label>
           <input type="checkbox" id="survey-anon-toggle" ${maskSmallCounts ? 'checked' : ''}>
           <span>${formatText('surveyAnonymizeCohorts', { count: SURVEY_ANONYMITY_MIN_COUNT })}</span>
-        </label>
+        </label>` : ''}
       </div>`;
     const exportLine = `<div class="stats-section">
         <div class="stats-section-title">${text('surveyExportTitle')}</div>
@@ -201,7 +208,7 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
           : question.answers
               .map(
                 (answer) => `
-            <div class="survey-answer-bar">
+            <div class="survey-answer-bar"${leadsTo(answer.answerText || answer.answerId, { answers: [{ questionId: question.questionId, answerId: answer.answerId }] }, answer.count)}>
               <span>${escapeHtml(answer.answerText || answer.answerId)}</span>
               <strong>${answer.count} <em>· ${Math.round(answer.percentage)}%</em></strong>
               <i><b style="width:${Math.max(2, answer.percentage)}%"></b></i>
@@ -218,7 +225,7 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
     }
 
     const eligibleQuestions = (filteredSummary.byQuestion || []).filter(
-      (question) => question.total >= SURVEY_ANONYMITY_MIN_COUNT,
+      (question) => question.total >= minCount,
     );
     let crossQuestionSection = '';
     if (eligibleQuestions.length >= 2) {
@@ -233,7 +240,7 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
       );
       const crossRows = cross.cells
         .map(
-          (cell) => `<tr>
+          (cell) => `<tr${cell.masked ? '' : leadsTo(`${cell.answerAText} + ${cell.answerBText}`, { answers: [{ questionId: questionA.questionId, answerId: cell.answerAId }, { questionId: questionB.questionId, answerId: cell.answerBId }] }, cell.count)}>
           <td style="padding:6px 8px;border-top:1px solid var(--border);">${cell.masked ? '—' : escapeHtml(cell.answerAText)}</td>
           <td style="padding:6px 8px;border-top:1px solid var(--border);">${cell.masked ? '—' : escapeHtml(cell.answerBText)}</td>
           <td style="padding:6px 8px;border-top:1px solid var(--border);text-align:right;background:rgba(15,118,110,${cell.masked ? 0 : Math.min(0.5, cell.percentage / 160)});">${cell.masked ? '—' : cell.count}</td>
@@ -263,12 +270,12 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
     }
 
     const dayRows = (filteredByDay.series || [])
-      .map((item) => `<tr><td>${escapeHtml(statisticsDayLabel(item.bucket, text))}</td><td>${item.count}</td></tr>`)
+      .map((item) => `<tr${leadsTo(statisticsDayLabel(item.bucket, text), { day: item.bucket })}><td>${escapeHtml(statisticsDayLabel(item.bucket, text))}</td><td>${item.count}</td></tr>`)
       .join('');
     const regionRows = (filteredByRegion.series || [])
       .map((item) => {
         const hidden = maskSmallCounts && item.count < SURVEY_ANONYMITY_MIN_COUNT;
-        return `<tr><td>${hidden ? text('surveyHiddenRegion') : escapeHtml(item.region || text('surveyUnknownRegion'))}</td><td>${hidden ? '—' : item.count}</td></tr>`;
+        return `<tr${hidden ? '' : leadsTo(item.region || text('surveyUnknownRegion'), { place: item.region || 'unknown' })}><td>${hidden ? text('surveyHiddenRegion') : escapeHtml(item.region || text('surveyUnknownRegion'))}</td><td>${hidden ? '—' : item.count}</td></tr>`;
       })
       .join('');
     const countTable = (heading: UiTranslationKey, column: UiTranslationKey, rows: string, empty: UiTranslationKey): string => `
@@ -306,7 +313,7 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
       ${crossQuestionSection}
       <div class="stats-sections">
         ${countTable('surveyResponsesByDay', 'surveyBucket', dayRows, 'surveyNoResponses')}
-        ${countTable('surveyResponsesByRegion', 'surveyRegion', regionRows, 'surveyNoRegionData')}
+        <div data-places>${countTable('surveyResponsesByRegion', 'surveyRegion', regionRows, 'surveyNoRegionData')}</div>
       </div>
       ${isSurvey ? `<div style="margin-top:12px;padding:12px;border:1px dashed var(--border-strong);border-radius:8px;background:var(--bg-subtle);">
         <div style="font-weight:700;color:var(--text-primary);">${text('surveyFollowUpHandling')}</div>
@@ -316,6 +323,11 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
       ${exportLine}
       <p class="stats-note">${text('surveyLocalData')}</p>`;
 
+    // The places are listed further down this page.
+    const placesCard = body.querySelector<HTMLElement>('[data-places-below]');
+    const showPlaces = (): void => body.querySelector('[data-places]')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    placesCard?.addEventListener('click', showPlaces);
+    placesCard?.addEventListener('keydown', (event) => { if (event.key === 'Enter') showPlaces(); });
     body.querySelector('#survey-anon-toggle')?.addEventListener('change', (event) => {
       const checked = Boolean((event.target as HTMLInputElement | null)?.checked);
       render(checked, filterDays);
@@ -341,5 +353,5 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
     });
   };
 
-  render(summary.total < SURVEY_ANONYMITY_MIN_COUNT);
+  render(summary.talkType === 'survey' && summary.total < SURVEY_ANONYMITY_MIN_COUNT);
 }

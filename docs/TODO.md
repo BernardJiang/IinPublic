@@ -110,13 +110,9 @@ total leads to what it counts; no page needs several steps back to leave. The li
 mostly lead nowhere ([the review, page by page](design/graph-traversal-audit.md#second-review-2026-12-25)).
 No new buttons inside views. In this order:
 
-Done: UI-18 and BUG-12 ([completed](completed.md#no-dead-ends-2026-12-25)); the Back key is not yet tried on a real phone.
+Done: UI-18 and BUG-12 ([completed](completed.md#no-dead-ends-2026-12-25)), UI-19 ([completed](completed.md#numbers-lead-on-2026-12-25)). The Back
+key is not yet tried on a real phone.
 
-- [ ] **UI-19 — Every number is a link** to the people or Talks it counts, through the narrowed lists that exist.
-  - [ ] A Talk's results: answers, matches, each answer's count, days, places. For a Survey totals only (owner, 2026-12-25: its
-    answers may stay anonymous to the author, spec FR-SV-4), so "View Responses" stops naming people there too.
-  - [ ] Statistics: people, days, tags, types, places and the four totals, as Talks already do.
-  - [ ] Talks "4 matches" and a tag's likes and passes; "2 matches" in Contacts and the number cards on the person page.
 - [ ] **UI-20 — Say who and what.** The 👥 list shows each person's answer to that question; an incoming row names its sender;
   "Recent answers by Talk" in Me gets links or goes.
 - [ ] **UI-21 — One page per Talk.** Today a Talk is spread over the row, its details, Results, Replies and the editor. A tap on my

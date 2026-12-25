@@ -119,7 +119,7 @@ test.describe('Me tab: an answer links to its talk and to the sender\'s contact'
       await expect(people.first()).toContainText('Tom');
 
       // Tom's row opens his person page, with the Talk in its history.
-      await people.first().locator('.contact-item-meta').first().click();
+      await people.first().locator('.contact-item-avatar').first().click();
       await afterNav();
       await waitForContactDetailReady(pageJerry, 20_000);
       await openPeerMore(pageJerry);

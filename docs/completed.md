@@ -2,6 +2,21 @@
 
 Last updated 2026-12-25
 
+<a id="numbers-lead-on-2026-12-25"></a>
+## 2026-12-25 — Every number leads to what it counts (UI-19, 1.0.455)
+
+- **A Talk's results:** answers, matches, each answer's count, pairs of answers, days and places open the replies page with exactly those
+  answers: who, what they said, when. **Statistics:** a person opens their page, a place its page, a Talk its results, a tag's likes and
+  passes those people; days, types and the four totals open the answers, Talks or my answers they count.
+- **Talks** "2 matches" opens who matched; a tag's long-press details lead to who likes it and who passed it. **Contacts** and Nearby
+  "2 matches", and the number cards on a person's page, open those Talks.
+- **`‹` leads back to the number.** A page opened from a number shows all it counted: filters set earlier are cleared first.
+- **A Survey names nobody** (owner, 2026-12-25): totals only, no links, no 👥 on its row, no "View Responses", left out of "Who answered my
+  Talks", and one line with its number among the replies.
+- **Shown now, hidden before:** counts below 3 for Talks that are no Survey, and places with fewer than 3 answers in Statistics. Both are only
+  on this device, and the same people are named one tap away.
+- Checked: `graph-open.test.ts` compares every number on both pages with the list it opens; the journey `stage1/97b`.
+
 <a id="no-dead-ends-2026-12-25"></a>
 ## 2026-12-25 — No dead ends: every page is left in one step (UI-18, BUG-12, 1.0.454)
 

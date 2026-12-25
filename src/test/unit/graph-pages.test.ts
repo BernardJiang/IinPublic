@@ -12,10 +12,11 @@ const t = ((key: string) => key) as never;
 const active = () => document.querySelector<HTMLElement>('.nav-btn.active')?.dataset.view;
 const tab = (view: string) => document.querySelector<HTMLButtonElement>(`[data-view="${view}"]`)!.click();
 const shown = (id: string) => document.getElementById(id)!.style.display !== 'none';
-const replies: Array<{ talkId: string; title: string } | null> = [];
+const replies: Array<object | null> = [];
+const flowReplies = { kind: 'replies', label: 'Coffee?', scope: { talkId: 'flow' } } as const;
 const chats: Array<[string, string | undefined]> = [];
 
-const deps: LocalStatisticsDeps = { apiBase: '', currentUserId: 'me', t, tf: ((key: string) => key) as never, openTalkResults: (talkId) => openGraphPage({ kind: 'results', talkId }) };
+const deps: LocalStatisticsDeps = { apiBase: '', currentUserId: 'me', t, tf: ((key: string) => key) as never };
 
 function drawResults(talkId: string): void {
   document.body.insertAdjacentHTML('beforeend', `<div class="modal-overlay graph-page" id="results" data-talk="${talkId}"><div class="modal-content"><button class="app-bar-back-btn">‹</button></div></div>`);
@@ -77,7 +78,7 @@ it('a link followed from a page leads back to that page', () => {
 it('Replies leave with the tab, and ‹ leads back to the person they were opened from', () => {
   document.getElementById('peer-detail-overlay')!.style.display = 'flex';
   tab('contacts');
-  openGraphPage({ kind: 'replies', talkId: 'flow', title: 'Coffee?' });
+  openGraphPage(flowReplies);
   expect(active()).toBe('talks');
   expect(shown('creator-replies-panel')).toBe(true);
   expect(shown('peer-detail-overlay')).toBe(false);
@@ -87,7 +88,7 @@ it('Replies leave with the tab, and ‹ leads back to the person they were opene
   expect(shown('peer-detail-overlay')).toBe(true);
   expect(shown('creator-replies-panel')).toBe(false);
 
-  openGraphPage({ kind: 'replies', talkId: 'flow', title: 'Coffee?' });
+  openGraphPage(flowReplies);
   tab('me'); tab('talks');
   expect(shown('creator-replies-panel')).toBe(false);
   expect(replies.at(-1)).toBeNull();

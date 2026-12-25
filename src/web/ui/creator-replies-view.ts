@@ -11,6 +11,9 @@ import { type KnownPerson } from '../../shared/types';
 import { escapeHtml } from './ui-formatters';
 import type { UiLanguage, UiTranslationKey } from './ui-translations';
 import type { GraphNodeTarget } from './graph-navigation';
+import type { ReplyScope } from './graph-focus';
+import { graphOpenAttrs } from './graph-open';
+import { bucketKey } from '../../shared/talk-stats';
 import { appStorage } from '../services/core-storage';
 
 export const CREATOR_REPLY_PAGE_SIZE = 25;
@@ -27,7 +30,22 @@ export type CreatorReplyRow = {
   answerMode: 'manual' | 'auto';
   date: string;
   answers: Array<{ questionId: string; answerId: string; answerText: string }>;
+  place?: string;
+  respondedAt?: number;
 };
+
+const answeredAt = (row: CreatorReplyRow): number => row.respondedAt ?? new Date(row.date).getTime();
+
+/** Whether this answer is one of those a number counted. */
+function inScope(row: CreatorReplyRow, scope: ReplyScope): boolean {
+  return (!scope.talkId || row.talkId === scope.talkId)
+    && (!scope.outcome || row.outcome === scope.outcome)
+    && (!scope.type || String(row.type || 'flow').toLowerCase() === scope.type)
+    && (!scope.place || (row.place || 'unknown') === scope.place)
+    && (!scope.day || bucketKey(answeredAt(row), 'day') === scope.day)
+    && (!scope.lastDays || answeredAt(row) >= Date.now() - scope.lastDays * 86_400_000)
+    && (scope.answers ?? []).every((wanted) => row.answers.some((answer) => answer.questionId === wanted.questionId && answer.answerId === wanted.answerId));
+}
 
 export type CreatorReplyFilterState = {
   query: string;
@@ -94,12 +112,25 @@ export function restoreCreatorReplyFilterState(): void {
   }
 }
 
+/** A page opened from a number shows exactly what it counted: filters set earlier do not narrow it. */
+export function resetCreatorReplyFilters(): void {
+  for (const id of ['query', 'from', 'to']) {
+    const input = document.getElementById(`reply-filter-${id}`) as HTMLInputElement | null;
+    if (input) input.value = '';
+  }
+  for (const id of ['outcome', 'relationship', 'type', 'language']) {
+    const select = document.getElementById(`reply-filter-${id}`) as HTMLSelectElement | null;
+    if (select) select.value = 'all';
+  }
+  persistCreatorReplyFilterState();
+}
+
 export interface RenderCreatorRepliesDeps {
   getRows: () => CreatorReplyRow[];
   readFilterState: () => CreatorReplyFilterState;
-  getScopedTalkId: () => string | null;
-  getScopedTalkTitle: () => string;
-  /** Clears the scoped-talk filter (both id and title) — does not itself re-render. */
+  /** What the page was opened for: a Talk, a day, an answer…; null shows the replies to all my Talks. */
+  getScope: () => { label: string; scope: ReplyScope } | null;
+  /** Drops the scope — does not itself re-render. */
   clearScope: () => void;
   getVisibleCount: () => number;
   /** Grows the visible-count page by `CREATOR_REPLY_PAGE_SIZE` — does not itself re-render. */
@@ -144,8 +175,8 @@ export function renderCreatorReplies(deps: RenderCreatorRepliesDeps): void {
     if (!info || info.matchScore == null || !info.matchTotal) return null;
     return Math.round((info.matchScore / info.matchTotal) * 100);
   };
-  const rows = deps.getRows();
-  const scopedTalkId = deps.getScopedTalkId();
+  const scoped = deps.getScope();
+  const rows = deps.getRows().filter((row) => !scoped || inScope(row, scoped.scope));
   for (const row of rows) {
     const metrics = metricsByResponder.get(row.responderId) || { replies: 0, matches: 0, relevance: 0 };
     metrics.replies += 1;
@@ -158,14 +189,13 @@ export function renderCreatorReplies(deps: RenderCreatorRepliesDeps): void {
     talkMetrics.matchRate = talkMetrics.matches / talkMetrics.replies;
     metricsByTalk.set(row.talkId, talkMetrics);
   }
-  const filtered = rows
+  const all = rows
     .filter((row) => {
       const known = deps.getKnownPerson(row.responderId);
       const labels = known?.labels && known.labels.length > 0
         ? known.labels.map((l) => l.toLowerCase())
         : ['stranger'];
       const time = new Date(row.date).getTime();
-      if (scopedTalkId && row.talkId !== scopedTalkId) return false;
       if (query && !`${row.responderName} ${row.title}`.toLowerCase().includes(query)) return false;
       if (state.outcome !== 'all' && row.outcome !== state.outcome && row.answerMode !== state.outcome) return false;
       if (state.relationship !== 'all' && !labels.includes(state.relationship)) return false;
@@ -215,11 +245,25 @@ export function renderCreatorReplies(deps: RenderCreatorRepliesDeps): void {
       if (state.sort === 'weighted' && bMetrics.relevance !== aMetrics.relevance) return bMetrics.relevance - aMetrics.relevance;
       return new Date(b.date).getTime() - new Date(a.date).getTime() || a.responseId.localeCompare(b.responseId);
     });
+  // A survey's answers may stay anonymous to me (FR-SV-4): one line with their number, no names.
+  const surveys = new Map<string, { title: string; count: number }>();
+  const filtered = all.filter((row) => {
+    if (String(row.type).toLowerCase() !== 'survey') return true;
+    const survey = surveys.get(row.talkId) ?? { title: row.title, count: 0 };
+    survey.count += 1;
+    surveys.set(row.talkId, survey);
+    return false;
+  });
+  const surveyRows = [...surveys].map(([talkId, survey]) => `
+      <div class="creator-reply-survey" data-testid="creator-reply-survey" ${graphOpenAttrs({ to: 'results', talkId })}>
+        <strong>📊 ${escapeHtml(survey.title)}</strong>
+        <span>${escapeHtml(deps.tf('repliesSurveyTotals', { count: survey.count }))}</span>
+      </div>`).join('');
   const visibleCount = deps.getVisibleCount();
-  const shown = Math.min(visibleCount, filtered.length);
+  const shown = Math.min(visibleCount, filtered.length) + all.length - filtered.length;
   summary.textContent = deps.getUiLanguage() === 'zh'
-    ? `显示 ${shown}/${filtered.length} 条筛选回复（共 ${rows.length} 条）`
-    : `Showing ${shown} of ${filtered.length} filtered replies (${rows.length} total)`;
+    ? `显示 ${shown}/${all.length} 条筛选回复（共 ${rows.length} 条）`
+    : `Showing ${shown} of ${all.length} filtered replies (${rows.length} total)`;
   const activeFilters = document.getElementById('creator-replies-active-filters');
   if (activeFilters) {
     const chips = [
@@ -231,23 +275,22 @@ export function renderCreatorReplies(deps: RenderCreatorRepliesDeps): void {
       state.from ? `${deps.getUiLanguage() === 'zh' ? '起始日期' : 'From'}: ${state.from}` : '',
       state.to ? `${deps.getUiLanguage() === 'zh' ? '结束日期' : 'To'}: ${state.to}` : '',
     ].filter(Boolean);
-    const scopedTalkTitle = deps.getScopedTalkTitle();
     activeFilters.innerHTML = chips.map((chip) =>
       `<span class="reply-filter-chip" style="font-size:0.8em;background:var(--border);border-radius:999px;padding:3px 8px;">${escapeHtml(chip)}</span>`,
-    ).join('') + (scopedTalkId
-      ? `<span class="reply-filter-chip reply-scope-chip" id="reply-scope-chip" style="font-size:0.8em;background:var(--accent-soft);color:var(--accent-text);border-radius:999px;padding:3px 8px;cursor:pointer;font-weight:600;" title="${escapeHtml(deps.t('repliesClearScope'))}">${escapeHtml(deps.tf('repliesScopedToTalk', { title: scopedTalkTitle }))} ×</span>`
+    ).join('') + (scoped
+      ? `<span class="reply-filter-chip reply-scope-chip" id="reply-scope-chip" style="font-size:0.8em;background:var(--accent-soft);color:var(--accent-text);border-radius:999px;padding:3px 8px;cursor:pointer;font-weight:600;" title="${escapeHtml(deps.t('repliesClearScope'))}">${escapeHtml(scoped.label)} ×</span>`
       : '');
     document.getElementById('reply-scope-chip')?.addEventListener('click', () => {
       deps.clearScope();
       renderCreatorReplies(deps);
     });
   }
-  if (filtered.length === 0) {
+  if (all.length === 0) {
     list.innerHTML = `<div style="color:var(--text-muted);padding:8px;">${deps.t('repliesNoMatch')}</div>`;
     return;
   }
   let previousGroup = '';
-  list.innerHTML = filtered.slice(0, visibleCount).map((row) => {
+  list.innerHTML = surveyRows + filtered.slice(0, visibleCount).map((row) => {
     const known = deps.getKnownPerson(row.responderId);
     const label = known?.labels?.length ? known.labels.join(', ') : deps.t('stranger');
     const metrics = metricsByResponder.get(row.responderId)!;

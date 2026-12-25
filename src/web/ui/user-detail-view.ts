@@ -1,6 +1,7 @@
 import { escapeHtml } from './ui-formatters';
 import type { PeerRelationshipStats, TalkHistoryItem } from '../../shared/peer-summary-types';
 import type { KnownPerson } from '../../shared/types';
+import { graphOpenAttrs } from './graph-open';
 import { avatarInnerHtml } from './profile-avatar';
 import type { UiTranslationKey } from './ui-translations';
 import {
@@ -511,7 +512,7 @@ async function fetchAndRenderStats(peerId: string, peerName: string, deps: UserD
       if (statsEl) {
         statsEl.innerHTML = renderProfileHtml(publicUser, deps, peerId) +
           renderTransportHtml(deps) +
-          renderStatsHtml(stats, deps);
+          renderStatsHtml(peerId, peerName, stats, deps);
         // A warning from my own contacts is seen without a tap.
         if (statsEl.querySelector('.peer-contact-block-warning')) document.getElementById('peer-more')?.setAttribute('open', '');
       }
@@ -649,12 +650,17 @@ function renderProfileHtml(publicUser: any, deps: UserDetailViewDeps, peerId: st
   `;
 }
 
-function renderStatsHtml(stats: PeerRelationshipStats, deps: UserDetailViewDeps): string {
+function renderStatsHtml(peerId: string, peerName: string, stats: PeerRelationshipStats, deps: UserDetailViewDeps): string {
+  // Each number leads to the Talks it counts (UI-19).
+  const talks = (label: string, count: number, which: { direction?: 'sent' | 'received'; outcome?: 'match' } = {}): string => (count > 0
+    ? ` ${graphOpenAttrs({ to: 'personTalks', id: peerId, label: [peerName, label].filter(Boolean).join(' · '), ...which })}`
+    : '');
+  const matched = deps.text('peerMatch');
   const nickname = String(deps.knownPerson?.nickname || '').trim();
   const relationship = formatRelationshipLabel(deps.knownPerson?.labels, deps);
   return `
     <div class="peer-stats-grid">
-      <div class="peer-stat-card">
+      <div class="peer-stat-card"${talks('', stats.totalTalks)}>
         <div class="peer-stat-icon">🧾</div>
         <div class="peer-stat-body">
           <div class="peer-stat-label">${deps.text('peerTalksExchanged')}</div>
@@ -662,20 +668,20 @@ function renderStatsHtml(stats: PeerRelationshipStats, deps: UserDetailViewDeps)
           <div class="peer-stat-sub">${relationship}</div>
         </div>
       </div>
-      <div class="peer-stat-card">
+      <div class="peer-stat-card"${talks(deps.text('sent'), stats.sent.talks, { direction: 'sent' })}>
         <div class="peer-stat-icon">📤</div>
         <div class="peer-stat-body">
           <div class="peer-stat-label">${deps.text('sent')}</div>
           <div class="peer-stat-value">${format(deps, stats.sent.talks === 1 ? 'contactsTalkCountOne' : 'contactsTalkCount', { count: stats.sent.talks })}</div>
-          <div class="peer-stat-sub">${format(deps, 'peerMatchedCount', { count: stats.sent.matches })}</div>
+          <div class="peer-stat-sub"${talks(`${deps.text('sent')} · ${matched}`, stats.sent.matches, { direction: 'sent', outcome: 'match' })}>${format(deps, 'peerMatchedCount', { count: stats.sent.matches })}</div>
         </div>
       </div>
-      <div class="peer-stat-card">
+      <div class="peer-stat-card"${talks(deps.text('received'), stats.received.talks, { direction: 'received' })}>
         <div class="peer-stat-icon">📥</div>
         <div class="peer-stat-body">
           <div class="peer-stat-label">${deps.text('received')}</div>
           <div class="peer-stat-value">${format(deps, stats.received.talks === 1 ? 'contactsTalkCountOne' : 'contactsTalkCount', { count: stats.received.talks })}</div>
-          <div class="peer-stat-sub">${format(deps, 'peerMatchedCount', { count: stats.received.matches })}</div>
+          <div class="peer-stat-sub"${talks(`${deps.text('received')} · ${matched}`, stats.received.matches, { direction: 'received', outcome: 'match' })}>${format(deps, 'peerMatchedCount', { count: stats.received.matches })}</div>
         </div>
       </div>
       ${nickname ? `
@@ -687,7 +693,7 @@ function renderStatsHtml(stats: PeerRelationshipStats, deps: UserDetailViewDeps)
         </div>
       </div>` : ''}
       ${stats.mutualMatchedTalks > 0 ? `
-      <div class="peer-stat-card peer-stat-mutual">
+      <div class="peer-stat-card peer-stat-mutual"${talks(matched, stats.mutualMatchedTalks, { outcome: 'match' })}>
         <div class="peer-stat-icon">🤝</div>
         <div class="peer-stat-body">
           <div class="peer-stat-label">${deps.text('peerMutualMatches')}</div>

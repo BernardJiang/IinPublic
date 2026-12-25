@@ -530,7 +530,7 @@ test.describe('Find similar people with starter tags', () => {
       const peerId = picks.get(index)!;
       await sharedTagRows(page);
       // The row (not the name, which opens the chat) opens the person page.
-      await page.locator(`.contact-item[data-contact-user-id="${peerId}"] .contact-item-meta`).first().click();
+      await page.locator(`.contact-item[data-contact-user-id="${peerId}"] .contact-item-avatar`).first().click();
       await expect(page.locator('#peer-detail-overlay')).toBeVisible({ timeout: 15_000 });
       await page.locator('#contact-edit-relationship-btn').click();
       await expect(page.locator('#contact-relationship-modal')).toBeVisible({ timeout: 10_000 });

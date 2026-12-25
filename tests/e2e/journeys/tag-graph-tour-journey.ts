@@ -58,7 +58,7 @@ async function goTo(page: Page, view: string): Promise<void> {
 }
 
 async function openPersonFromList(page: Page, peerId: string): Promise<void> {
-  await people(page).and(page.locator(`[data-contact-user-id="${peerId}"]`)).locator('.contact-item-meta').first().click();
+  await people(page).and(page.locator(`[data-contact-user-id="${peerId}"]`)).locator('.contact-item-avatar').first().click();
   await expect(page.locator('#peer-detail-overlay')).toBeVisible({ timeout: 10_000 });
 }
 const stageNameOf = (page: Page) => page.evaluate(() => String((window as any).__iinpublic_app?.getApp?.()?.currentUser?.stageName || ''));

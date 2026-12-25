@@ -108,11 +108,7 @@ describe('displayStatisticsDashboard', () => {
       { peerId: 'p2', talkId: 'other-talk', title: 'Their Talk', outcome: 'match', direction: 'received' },
     ]);
     document.body.innerHTML = '<div id="statistics-content"></div>';
-    const opened: string[] = [];
-    displayStatisticsDashboard(deps({
-      myTalks: () => ({ 'talk-id-1': { title: 'Tennis partner' } }),
-      openTalkResults: (talkId) => opened.push(talkId),
-    }));
+    displayStatisticsDashboard(deps({ myTalks: () => ({ 'talk-id-1': { title: 'Tennis partner' } }) }));
     const html = document.getElementById('statistics-content')!.innerHTML;
     expect(html).toContain('Tennis partner');
     expect(html).toContain('Peer');
@@ -120,8 +116,7 @@ describe('displayStatisticsDashboard', () => {
     expect(html).not.toContain('peer-abcdef-123456</td>');
     // My answer to someone else's Talk is not a row of my Talks, but is counted.
     expect(document.querySelectorAll('[data-testid="stats-talk-row"]')).toHaveLength(1);
-    (document.querySelector('[data-testid="stats-talk-row"]') as HTMLElement).click();
-    expect(opened).toEqual(['talk-id-1']);
+    expect((document.querySelector('[data-testid="stats-talk-row"]') as HTMLElement).dataset.graphOpen).toContain('talk-id-1');
   });
 
   it('has no buttons inside the view', () => {
@@ -133,15 +128,11 @@ describe('displayStatisticsDashboard', () => {
 });
 
 describe('showStatisticsDialog', () => {
-  it('opens one page whose ‹ removes it; a Talk row opens the results (graph-pages.ts swaps the pages)', () => {
+  it('opens one page whose ‹ removes it', () => {
     setExchanges([{ peerId: 'p1', talkId: 't1', outcome: 'match' }]);
-    const opened: string[] = [];
-    showStatisticsDialog(deps({ openTalkResults: (talkId) => opened.push(talkId) }));
-    showStatisticsDialog(deps({ openTalkResults: (talkId) => opened.push(talkId) }));
-    expect(document.querySelectorAll('#statistics-dialog')).toHaveLength(1);
-    (document.querySelector('[data-testid="stats-talk-row"]') as HTMLElement).click();
-    expect(opened).toEqual(['t1']);
     showStatisticsDialog(deps());
+    showStatisticsDialog(deps());
+    expect(document.querySelectorAll('#statistics-dialog')).toHaveLength(1);
     (document.querySelector('[data-testid="statistics-close-btn"]') as HTMLElement).click();
     expect(document.getElementById('statistics-dialog')).toBeNull();
   });

@@ -1,4 +1,5 @@
 import type { KnownPerson } from '../../shared/types';
+import { graphOpenAttrs } from './graph-open';
 import { avatarInnerHtml } from './profile-avatar';
 import type { UiTranslationKey } from './ui-translations';
 
@@ -63,13 +64,20 @@ const count = (value: number, one: string, many: string): string =>
   (value === 1 ? one : many).replace('{count}', String(value));
 
 /** "Friend · 16 matches"; Talks when nothing matched yet, "Stranger" when nothing was exchanged. */
-export function personMetaLineHtml(input: Pick<PersonRowInput, 'relationship' | 'stats' | 'text' | 'escapeHtml'>): string {
-  const { text, escapeHtml, stats } = input;
+export function personMetaLineHtml(input: Pick<PersonRowInput, 'relationship' | 'stats' | 'text' | 'escapeHtml'> & Partial<Pick<PersonRowInput, 'userId' | 'displayName'>>): string {
+  const { text, escapeHtml, stats, userId, displayName } = input;
   const parts = input.relationship ? [escapeHtml(input.relationship)] : [];
   if (stats && stats.totalTalks + stats.sent + stats.received > 0) {
-    parts.push(escapeHtml(stats.matches > 0
+    const words = escapeHtml(stats.matches > 0
       ? count(stats.matches, text.matchOne, text.matchMany)
-      : count(stats.totalTalks, text.talkOne, text.talkMany)));
+      : count(stats.totalTalks, text.talkOne, text.talkMany));
+    // The number leads to those Talks (UI-19).
+    parts.push(userId && stats.totalTalks > 0
+      ? `<span class="graph-link person-row-count" data-testid="person-matches-link" ${graphOpenAttrs({
+        to: 'personTalks', id: userId, label: stats.matches > 0 ? `${displayName} · ${count(stats.matches, text.matchOne, text.matchMany)}` : displayName || '',
+        ...(stats.matches > 0 && { outcome: 'match' as const }),
+      })}>${words}</span>`
+      : words);
   }
   return parts.join(' · ') || escapeHtml(text.stranger);
 }

@@ -1,5 +1,6 @@
 import { tellAndroidLanguage } from './app-permissions-settings';
-import { configureGraphText, openGraphPage, openMapPerson } from './graph-focus';
+import { configureGraphText, openGraphPage, openMapPerson, type ReplyScope } from './graph-focus';
+import { openReplies } from './graph-open';
 import { setupGraphPages } from './graph-pages';
 import { formatGroupOfferReport, type TalkOfferReport } from './broadcast-group-report';
 import {
@@ -198,6 +199,7 @@ import {
   renderCreatorReplies as renderCreatorRepliesImpl,
   CREATOR_REPLY_PAGE_SIZE,
   readCreatorReplyFilterState,
+  resetCreatorReplyFilters,
   type CreatorReplyRow,
 } from './creator-replies-view';
 import { bindTalksRowGestures as bindTalksRowGesturesImpl } from './talks-row-gestures';
@@ -326,8 +328,7 @@ export class UIManager extends EventEmitter {
   private creatorReplyRows: CreatorReplyRow[] = [];
   private creatorReplyVisibleCount = CREATOR_REPLY_PAGE_SIZE;
   /** §M1: when set (via showCreatorRepliesForTalk), scopes #creator-replies-panel to one talk. */
-  private creatorReplyScopedTalkId: string | null = null;
-  private creatorReplyScopedTalkTitle = '';
+  private creatorReplyScope: { label: string; scope: ReplyScope } | null = null;
   /** Row-drag gesture recognizer (ignore/copy/delete) — bound once. */
   /** A committed or cancelled drag swallows the click that would otherwise follow release. */
   private talksGestureSuppressClickUntil = 0;
@@ -665,8 +666,7 @@ export class UIManager extends EventEmitter {
         this.creatorReplyVisibleCount = CREATOR_REPLY_PAGE_SIZE;
       },
       clearCreatorReplyScope: () => {
-        this.creatorReplyScopedTalkId = null;
-        this.creatorReplyScopedTalkTitle = '';
+        this.creatorReplyScope = null;
       },
       renderCreatorRepliesIfVisible: () => {
         if (document.getElementById('creator-replies-panel')?.style.display !== 'none') {
@@ -1314,25 +1314,23 @@ export class UIManager extends EventEmitter {
   }
 
   /** Who answered this Talk, person by person: a page of the Talks tab with its own way back (graph-pages.ts). */
-  showCreatorRepliesForTalk(talkId: string, title: string): void { openGraphPage({ kind: 'replies', talkId, title }); }
+  showCreatorRepliesForTalk(talkId: string, title: string): void {
+    openReplies(this.tf('repliesScopedToTalk', { title }), { talkId });
+  }
 
-  private showCreatorReplies(scope: { talkId: string; title: string } | null): void {
-    this.creatorReplyScopedTalkId = scope?.talkId ?? null;
-    this.creatorReplyScopedTalkTitle = scope?.title ?? '';
+  private showCreatorReplies(page: { label: string; scope: ReplyScope } | null): void {
+    if (page && page.scope !== this.creatorReplyScope?.scope) resetCreatorReplyFilters();
+    this.creatorReplyScope = page ?? this.creatorReplyScope;
     this.creatorReplyVisibleCount = CREATOR_REPLY_PAGE_SIZE;
-    if (scope) this.renderCreatorReplies();
+    if (page) this.renderCreatorReplies();
   }
 
   private renderCreatorReplies(): void {
     renderCreatorRepliesImpl({
       getRows: () => this.creatorReplyRows,
       readFilterState: () => readCreatorReplyFilterState(),
-      getScopedTalkId: () => this.creatorReplyScopedTalkId,
-      getScopedTalkTitle: () => this.creatorReplyScopedTalkTitle,
-      clearScope: () => {
-        this.creatorReplyScopedTalkId = null;
-        this.creatorReplyScopedTalkTitle = '';
-      },
+      getScope: () => this.creatorReplyScope,
+      clearScope: () => { this.creatorReplyScope = null; },
       getVisibleCount: () => this.creatorReplyVisibleCount,
       growVisibleCount: () => { this.creatorReplyVisibleCount += CREATOR_REPLY_PAGE_SIZE; },
       getMyConversations: () => this.getMyConversations(),
@@ -1727,7 +1725,6 @@ export class UIManager extends EventEmitter {
       t: (key) => this.t(key),
       tf: (key, values) => this.tf(key, values),
       myTalks: () => this.getMyTalks(),
-      openTalkResults: (talkId) => openGraphPage({ kind: 'results', talkId }),
     };
   }
 

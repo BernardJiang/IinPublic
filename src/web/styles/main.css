@@ -4895,8 +4895,23 @@ button.talk-icon-btn:hover {
 .stats-table th:not(:first-child) { width: 5.2em; }
 .stats-table th:nth-child(3) { width: 6.6em; }
 .stats-table small, .stats-bar-row small { color: var(--text-tertiary); font-size: 0.9em; font-weight: 400; }
-.stats-talk-row { cursor: pointer; }
-.stats-talk-row td:first-child { color: var(--accent-text); }
+/* A figure that leads to what it counts (graph-open.ts). */
+[data-graph-open],
+[data-places-below] { cursor: pointer; }
+[data-graph-open]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.stats-table tr[data-graph-open] td:first-child,
+.stats-bar-row[data-graph-open] > span,
+.survey-answer-bar[data-graph-open] > span,
+.stats-card[data-graph-open] b,
+.stats-card[data-places-below] b,
+.peer-stat-card[data-graph-open] .peer-stat-value { color: var(--accent-text); }
+.peer-stat-sub[data-graph-open],
+.stats-bar-row small[data-graph-open] { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
+.stats-table tr[data-graph-open] td { padding-top: 11px; padding-bottom: 11px; }
+.graph-link.person-row-count,
+.graph-link.talk-matches-link { margin-left: 0; font-size: inherit; }
+.creator-reply-survey { display: grid; gap: 2px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-subtle); }
+.creator-reply-survey span { color: var(--text-secondary); font-size: 0.86em; }
 .stats-options { display: grid; gap: 8px; }
 .stats-options label { display: flex; align-items: center; gap: 8px; color: var(--text-primary); font-size: 0.9em; }
 .stats-options select { width: auto; flex: 0 1 180px; }

@@ -2,13 +2,14 @@ import type { StatsDashboard } from '../../shared/talk-stats';
 import { escapeHtml } from './ui-formatters';
 import { renderStatisticsMetricCard, statisticsDayLabel } from './survey-statistics-model';
 import { talkTypeWordHtml } from './talk-type-look';
+import { graphOpenAttrs } from './graph-open';
 import type { UiTranslationKey } from './ui-translations';
 
 export type StatisticsDashboardText = (key: UiTranslationKey) => string;
 export type StatisticsDashboardFormat = (key: UiTranslationKey, values: Record<string, string | number>) => string;
 
 /** A tag I know of, counted from my own exchanges (OPEN-113 `tagPopularity`, no hub counts). */
-export type StatisticsTagRow = { label: string; likes: number; passes: number };
+export type StatisticsTagRow = { label: string; likes: number; passes: number; talkIds?: string[]; passerIds?: string[] };
 
 export interface StatisticsDashboardOptions {
   container: HTMLElement;
@@ -21,9 +22,12 @@ export interface StatisticsDashboardOptions {
   personName: (peerId: string) => string;
   /** How many other people's Talks I have answered (my side of the exchanges). */
   myAnswerCount: number;
+  /** Those Talks, and my Talks somebody answered: what the two totals count. */
+  myAnsweredTalkIds?: string[];
+  answeredTalkIds?: string[];
   tags: StatisticsTagRow[];
-  /** Tap on a Talk row: that Talk's results. */
-  onOpenTalk?: (talkId: string) => void;
+  /** A place's room by the name it is counted under; none for exchanges that name no place. */
+  placeRoomId?: (place: string) => string | undefined;
 }
 
 const TYPE_WORDS = { tag: 'talkTypeTag', flow: 'talkTypeFlow', survey: 'talkTypeSurvey', route: 'talkTypeRoute' } as const;
@@ -64,49 +68,62 @@ function bars(rows: StatisticsTagRow[], formatText: StatisticsDashboardFormat): 
   const max = Math.max(...rows.map((row) => row.likes), 1);
   return `<div class="stats-bar-list">${rows.map((row) => {
     const width = Math.max(2, Math.round((row.likes / max) * 100));
-    const passes = row.passes > 0 ? ` <small>${escapeHtml(formatText('statsTagPasses', { count: row.passes }))}</small>` : '';
-    return `<div class="stats-bar-row"><span title="${escapeHtml(row.label)}">${escapeHtml(row.label)}</span><div class="stats-bar-track"><i style="width:${width}%"></i></div><b>♡ ${row.likes}${passes}</b></div>`;
+    const passers = row.passerIds?.length ? ` class="stats-link" ${graphOpenAttrs({ to: 'people', label: `✕ ${row.label}`, peerIds: row.passerIds })}` : '';
+    const passes = row.passes > 0 ? ` <small${passers}>${escapeHtml(formatText('statsTagPasses', { count: row.passes }))}</small>` : '';
+    const likers = row.talkIds?.length && row.likes > 0 ? ` ${graphOpenAttrs({ to: 'likers', label: row.label, talkIds: row.talkIds })}` : '';
+    return `<div class="stats-bar-row"${likers}><span title="${escapeHtml(row.label)}">${escapeHtml(row.label)}</span><div class="stats-bar-track"><i style="width:${width}%"></i></div><b>♡ ${row.likes}${passes}</b></div>`;
   }).join('')}</div>`;
 }
 
 /**
  * The cross-Talk statistics (Talks AppBar ⋯ → 📊 Statistics): what this device has seen of the
- * answers to my Talks, by Talk, person, place, day and tag. Rows name Talks and people, never ids;
- * a Talk row opens that Talk's results. No buttons inside: the dialog's own Close is the only one.
+ * answers to my Talks, by Talk, person, place, day and tag. Rows name Talks and people, never ids,
+ * and every row and total leads to what it counts (graph-open.ts). No buttons inside.
  */
 export function renderStatisticsDashboard(options: StatisticsDashboardOptions): void {
-  const { container, dashboard, text, formatText, talkTitle, personName, myAnswerCount, tags, onOpenTalk } = options;
+  const { container, dashboard, text, formatText, talkTitle, personName, myAnswerCount, tags } = options;
   const totals = dashboard.totals || { talks: 0, responses: 0, matches: 0, ignores: 0, matchRate: 0 };
   const empty = text('statsNoData');
 
   const talkRows = (dashboard.topTalks || []).slice(0, 20).map((row) => `
-      <tr class="stats-talk-row" data-talk-id="${escapeHtml(row.talkId)}" data-testid="stats-talk-row" role="button" tabindex="0"><td title="${escapeHtml(talkTitle(row.talkId))}">${escapeHtml(talkTitle(row.talkId))}</td><td>${row.responses}</td>${matchesCell(row.matches, row.matchRate)}</tr>`).join('');
+      <tr class="stats-talk-row" data-talk-id="${escapeHtml(row.talkId)}" data-testid="stats-talk-row" ${graphOpenAttrs({ to: 'results', talkId: row.talkId })}><td title="${escapeHtml(talkTitle(row.talkId))}">${escapeHtml(talkTitle(row.talkId))}</td><td>${row.responses}</td>${matchesCell(row.matches, row.matchRate)}</tr>`).join('');
   const typeRows = (dashboard.byTalkType || []).map((row) => {
     const type = (Object.keys(TYPE_WORDS) as Array<keyof typeof TYPE_WORDS>).find((known) => known === row.talkType) ?? 'flow';
     return `
-      <tr><td>${talkTypeWordHtml(type, text(TYPE_WORDS[type]))}</td><td>${row.responses}</td>${matchesCell(row.matches, row.matchRate)}</tr>`;
+      <tr ${graphOpenAttrs({ to: 'replies', label: text(TYPE_WORDS[type]), scope: { type: String(row.talkType).toLowerCase() } })}><td>${talkTypeWordHtml(type, text(TYPE_WORDS[type]))}</td><td>${row.responses}</td>${matchesCell(row.matches, row.matchRate)}</tr>`;
   }).join('');
   const peerRows = (dashboard.peers?.peers || []).slice(0, 10).map((row) => `
-      <tr><td title="${escapeHtml(personName(row.peerId))}">${escapeHtml(personName(row.peerId))}</td><td>${row.responses}</td>${matchesCell(row.matches, row.matchRate)}</tr>`).join('');
+      <tr data-testid="stats-person-row" ${graphOpenAttrs({ to: 'person', id: row.peerId, name: personName(row.peerId) })}><td title="${escapeHtml(personName(row.peerId))}">${escapeHtml(personName(row.peerId))}</td><td>${row.responses}</td>${matchesCell(row.matches, row.matchRate)}</tr>`).join('');
   const minCohort = dashboard.privacy?.minCohortSize ?? 3;
+  const placeAttrs = (place: string): string => {
+    const roomId = options.placeRoomId?.(place);
+    return roomId ? ` ${graphOpenAttrs({ to: 'place', roomId, name: place })}` : '';
+  };
+  const dayAttrs = (day: string): string => graphOpenAttrs({ to: 'replies', label: statisticsDayLabel(day, text), scope: { day } });
+  const totalsAttrs = {
+    talks: options.answeredTalkIds?.length ? graphOpenAttrs({ to: 'talks', label: text('statsCardTalks'), talkIds: options.answeredTalkIds }) : '',
+    answers: totals.responses > 0 ? graphOpenAttrs({ to: 'replies', label: text('statsCardAnswers'), scope: {} }) : '',
+    matches: totals.matches > 0 ? graphOpenAttrs({ to: 'replies', label: text('statsCardMatches'), scope: { outcome: 'match' } }) : '',
+    mine: options.myAnsweredTalkIds?.length ? graphOpenAttrs({ to: 'myAnswers', label: text('statsCardMyAnswers'), talkIds: options.myAnsweredTalkIds }) : '',
+  };
   const placeRows = (dashboard.chatrooms?.regions || []).slice(0, 8).map((row) => (row.masked
     ? `
       <tr><td>${escapeHtml(formatText('statsHiddenPlace', { count: minCohort }))}</td><td>—</td><td>—</td></tr>`
     : `
-      <tr><td title="${escapeHtml(row.region)}">${escapeHtml(row.region)}</td><td>${row.count}</td>${matchesCell(row.matchCount, row.matchRate)}</tr>`)).join('');
+      <tr${placeAttrs(row.region)}><td title="${escapeHtml(row.region)}">${escapeHtml(row.region)}</td><td>${row.count}</td>${matchesCell(row.matchCount, row.matchRate)}</tr>`)).join('');
   const days = (dashboard.timeSeries?.day || []).slice(-14);
   const dayRows = days.slice().reverse().map((item) => `
-      <tr><td>${escapeHtml(statisticsDayLabel(item.bucket, text))}</td><td>${item.count}</td></tr>`).join('');
+      <tr ${dayAttrs(item.bucket)}><td>${escapeHtml(statisticsDayLabel(item.bucket, text))}</td><td>${item.count}</td></tr>`).join('');
   const answersAndMatches = [text('statsColAnswers'), text('statsColMatches')];
 
   container.innerHTML = `
     <div class="stats-dashboard" data-testid="stats-dashboard">
       <p class="stats-note">${escapeHtml(text('statsLocalNote'))}</p>
       <div class="stats-cards">
-        ${renderStatisticsMetricCard(text('statsCardTalks'), String(totals.talks))}
-        ${renderStatisticsMetricCard(text('statsCardAnswers'), String(totals.responses))}
-        ${renderStatisticsMetricCard(text('statsCardMatches'), totals.matches > 0 ? `${totals.matches} · ${Math.round(totals.matchRate)}%` : '0')}
-        ${renderStatisticsMetricCard(text('statsCardMyAnswers'), String(myAnswerCount))}
+        ${renderStatisticsMetricCard(text('statsCardTalks'), String(totals.talks), totalsAttrs.talks)}
+        ${renderStatisticsMetricCard(text('statsCardAnswers'), String(totals.responses), totalsAttrs.answers)}
+        ${renderStatisticsMetricCard(text('statsCardMatches'), totals.matches > 0 ? `${totals.matches} · ${Math.round(totals.matchRate)}%` : '0', totalsAttrs.matches)}
+        ${renderStatisticsMetricCard(text('statsCardMyAnswers'), String(myAnswerCount), totalsAttrs.mine)}
       </div>
       <div class="stats-sections">
         ${section(text('statsTopTalksHeader'), [text('statsColTalk'), ...answersAndMatches], talkRows, text('statsLocalEmpty'),
@@ -118,12 +135,4 @@ export function renderStatisticsDashboard(options: StatisticsDashboardOptions): 
         ${section(text('statsChatroomHeader'), [text('statsColPlace'), ...answersAndMatches], placeRows, empty)}
       </div>
     </div>`;
-
-  if (onOpenTalk) {
-    container.querySelectorAll<HTMLElement>('.stats-talk-row').forEach((row) => {
-      const open = (): void => { const id = row.dataset.talkId; if (id) onOpenTalk(id); };
-      row.addEventListener('click', open);
-      row.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); } });
-    });
-  }
 }

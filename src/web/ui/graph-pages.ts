@@ -3,7 +3,8 @@
  * Talk. Each is a stop on the way back (graph-focus.ts): its ‹ stands at the top, a number in it
  * leads to what it counts, and ‹ there leads back to the page.
  */
-import { configureGraphPages, getGraphPage, goBackAlongGraph, type GraphPage } from './graph-focus';
+import { configureGraphPages, getGraphPage, goBackAlongGraph, type GraphPage, type ReplyScope } from './graph-focus';
+import { bindGraphOpen } from './graph-open';
 import { bindBackKey } from './back-key';
 import { activateModalAccessibility } from './modal-accessibility';
 import { watchSoftKeyboard } from './soft-keyboard';
@@ -12,7 +13,7 @@ export type GraphPageDeps = {
   showResults: (talkId: string) => void;
   showStatistics: () => void;
   /** The replies' scope changes, then the list is drawn; null once the page is left. */
-  showReplies: (scope: { talkId: string; title: string } | null) => void;
+  showReplies: (page: { label: string; scope: ReplyScope } | null) => void;
   openChat: (conversationId: string, talkId?: string) => void;
 };
 
@@ -30,6 +31,7 @@ function drawReplies(page: GraphPage | null, deps: GraphPageDeps): void {
 
 export function setupGraphPages(deps: GraphPageDeps): void {
   bindBackKey();
+  bindGraphOpen();
   watchSoftKeyboard();
   configureGraphPages((page, scrollTop) => {
     document.querySelectorAll('.graph-page').forEach((element) => element.remove());

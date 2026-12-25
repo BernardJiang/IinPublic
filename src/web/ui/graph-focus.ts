@@ -24,7 +24,7 @@ import { graphPeopleForPlace, graphPeopleForTalk, graphPlaceScopesForPerson, gra
 export type GraphTopic = { label: string; talkIds: string[]; isTag: boolean; peerIds?: string[]; roomId?: string };
 export type GraphPlace = { roomId: string; roomName: string; at: number };
 export type ContactsFocus = { label: string; peerIds: string[] };
-export type TalksFocus = { label: string; talkIds: string[]; peerId?: string; roomId?: string };
+export type TalksFocus = { label: string; talkIds: string[]; peerId?: string; roomId?: string; direction?: 'sent' | 'received'; outcome?: 'match' };
 
 type PlaceFocus = { roomId: string; roomName: string };
 let placeFocus: PlaceFocus | null = null;
@@ -52,7 +52,19 @@ let openPersonPage: ((peerId: string, name: string) => void) | null = null;
 export type GraphPage =
   | { kind: 'statistics' }
   | { kind: 'results'; talkId: string }
-  | { kind: 'replies'; talkId: string; title: string };
+  | { kind: 'replies'; label: string; scope: ReplyScope };
+
+/** Which answers to my Talks the replies page shows: all that fit every part given. */
+export type ReplyScope = {
+  talkId?: string;
+  outcome?: 'match';
+  type?: string;
+  /** A day as the statistics count it (`bucketKey`), and the place I was in, by its name. */
+  day?: string;
+  place?: string;
+  lastDays?: number;
+  answers?: Array<{ questionId: string; answerId: string }>;
+};
 let graphPage: GraphPage | null = null;
 let drawGraphPage: (page: GraphPage | null, scrollTop: number) => void = () => undefined;
 let openChat: (conversationId: string, talkId?: string) => void = () => undefined;
@@ -328,9 +340,11 @@ export function getContactsFocus(): ContactsFocus | null {
 
 function resolveFocus(focus: TalksFocus | null): TalksFocus | null {
   if (focus?.peerId || focus?.roomId) return { ...focus, talkIds: [...new Set([
-    ...(focus.peerId ? graphTalkIdsForPerson(focus.peerId) : []),
+    ...(focus.peerId && !focus.direction && !focus.outcome ? graphTalkIdsForPerson(focus.peerId) : []),
     ...readExchanges()
-    .filter((exchange) => (!focus.peerId || exchange.peerId === focus.peerId) && (!focus.roomId || exchange.roomId === focus.roomId))
+    .filter((exchange) => (!focus.peerId || exchange.peerId === focus.peerId) && (!focus.roomId || exchange.roomId === focus.roomId)
+      && (!focus.outcome || exchange.outcome === focus.outcome)
+      && (!focus.direction || (exchange.direction === 'received') === (focus.direction === 'received')))
     .map((exchange) => exchange.talkId),
   ])] };
   return focus;

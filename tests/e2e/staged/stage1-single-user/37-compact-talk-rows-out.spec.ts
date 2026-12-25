@@ -103,8 +103,8 @@ test.describe('Compact talk rows (M2) — OUT row 2-line collapse + popup detail
     await surveyPopup.locator('.survey-stats-btn').click();
     await expect(page.locator('#survey-stats-body')).toBeVisible({ timeout: 10_000 });
     await page.locator('#survey-stats-close-btn').click();
-    await expect(surveyPopup.locator('#close-item-details-popup')).toBeVisible();
-    await surveyPopup.locator('#close-item-details-popup').click();
+    // Opening the results closed the popup, so ‹ leads straight back to the list (UI-18).
+    await expect(surveyPopup).toHaveCount(0);
 
     // Remove: swipe-left gesture past the commit threshold, replacing the old 🗑️ button.
     const routeRow = page.locator('.talk-list-item[data-role="created"]').filter({ hasText: routeTalk.title });

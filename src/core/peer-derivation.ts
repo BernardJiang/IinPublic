@@ -313,6 +313,11 @@ export function localTalkHistoryForPeer(
   );
 }
 
+/** Where I was when the answer came (OPEN-89 room name): my own place, never the responder's. */
+const placeOfAnswer = (e: LocalTalkExchange): string => String(e?.roomName || '').trim() || 'unknown';
+/** When it was given; the exchange's own time for an older record. */
+const timeOfAnswer = (e: LocalTalkExchange): number => new Date(e?.respondedAt || e?.date || 0).getTime();
+
 /**
  * Derive CreatorReplyRow-compatible items from localTalkExchanges for the replies panel.
  *
@@ -337,6 +342,9 @@ export type LocalCreatorReplyRow = {
   answerMode: 'manual' | 'auto';
   date: string;
   answers: Array<{ questionId: string; answerId: string; answerText: string }>;
+  /** Where I was when the answer came, and when it was given: what the statistics count by. */
+  place: string;
+  respondedAt: number;
 };
 
 export function deriveLocalCreatorReplies(currentUserId: string, exchanges: LocalTalkExchange[]): LocalCreatorReplyRow[] {
@@ -368,6 +376,8 @@ export function deriveLocalCreatorReplies(currentUserId: string, exchanges: Loca
       answerMode: exchange?.answerMode === 'auto' ? 'auto' : 'manual',
       date: String(exchange?.date || new Date(0).toISOString()),
       answers: Array.isArray(exchange?.answers) ? exchange.answers : [],
+      place: placeOfAnswer(exchange),
+      respondedAt: timeOfAnswer(exchange),
     });
   }
   rows.sort(
@@ -391,12 +401,9 @@ function exchangeToTalkResponse(e: LocalTalkExchange): TalkResponse {
     talkId: e.talkId,
     talkType: (e.type || 'flow') as TalkType,
     responderId: e.peerId,
-    // Where I was when the answer came (OPEN-89 room name): my own place, never the responder's.
-    region: String(e.roomName || '').trim() || 'unknown',
+    region: placeOfAnswer(e),
     answers: Array.isArray(e.answers) ? e.answers : [],
-    createdAt: e.respondedAt
-      ? new Date(e.respondedAt).getTime()
-      : new Date(e.date).getTime(),
+    createdAt: timeOfAnswer(e),
     outcome: e.outcome === 'match' ? 'match' : e.outcome === 'ignore' ? 'ignore' : 'other',
     ...(e.answerMode !== undefined && { answerMode: e.answerMode }),
   };
