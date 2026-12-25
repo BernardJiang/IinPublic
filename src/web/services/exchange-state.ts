@@ -20,6 +20,8 @@ let stopChanges: (() => void) | null = null;
 let refreshing: Promise<void> | null = null;
 let again = false;
 const atomsCache = new Map<string, ExchangeAtom[]>();
+/** More than a long Talks list: emptied at 500, it hashed all 1,300 Talks again for every redraw. */
+const ATOMS_KEPT = 5_000;
 /** The pause before reading the state again when it was asked for during a read. */
 export const EXCHANGE_STATE_REPEAT_GAP_MS = 1_500;
 
@@ -41,12 +43,11 @@ function setState(next: ExchangeStateSnapshot): void {
 
 function atomsOf(talk: any): ExchangeAtom[] {
   const key = JSON.stringify([talk?.type, talk?.questions]);
-  let atoms = atomsCache.get(key);
-  if (!atoms) {
-    atoms = exchangeAtoms(talk);
-    if (atomsCache.size > 500) atomsCache.clear();
-    atomsCache.set(key, atoms);
-  }
+  const known = atomsCache.get(key);
+  if (known) return known;
+  const atoms = exchangeAtoms(talk);
+  if (atomsCache.size >= ATOMS_KEPT) atomsCache.delete(atomsCache.keys().next().value as string);
+  atomsCache.set(key, atoms);
   return atoms;
 }
 
@@ -106,6 +107,7 @@ export function talkOwedToPeer(peerId: string, appTalkId: string, talk: any): bo
  * an answer on it passed between us (for a tag Talk, on one of its tags).
  */
 export function coExchangedPeers(talk: any): string[] {
+  if (![...answeredSets.values()].some((answered) => answered.size)) return [];
   const atoms = atomsOf(talk);
   if (!atoms.length) return [];
   return [...answeredSets.entries()].filter(([, answered]) => atoms.some((a) => answered.has(a.atom))).map(([peer]) => peer);

@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 /** UI-14: a row never breaks; it gets smaller, then says less, then ends in an ellipsis (its CSS). */
-import { fitOneLine } from '../../web/ui/one-line';
+import { fitOneLine, startOneLine } from '../../web/ui/one-line';
 
 /** jsdom has no layout: 1 px of width per letter and pixel of font size, at half width. */
 function row(html: string, width: number): HTMLElement {
@@ -55,4 +55,21 @@ it('starts afresh each time: a wider window brings everything back', () => {
   fitOneLine([element]);
   expect(dropped(element)).toEqual([]);
   expect(element.style.fontSize).toBe('');
+});
+
+it('looks at the rows again when text changes, not for each frame of a drawing (the map\'s rings)', async () => {
+  document.body.innerHTML = '<svg><g></g></svg><div class="one-line">Ann</div>';
+  // Not jsdom's own frames: one still due when the test ends crashes the process.
+  window.requestAnimationFrame = (run) => { setTimeout(() => run(0), 0); return 0; };
+  const frame = () => new Promise((resolve) => setTimeout(resolve, 20));
+  startOneLine();
+  await frame();
+  const looks = jest.spyOn(document, 'querySelectorAll');
+  document.querySelector('g')!.replaceChildren(document.createElementNS('http://www.w3.org/2000/svg', 'circle'));
+  await frame();
+  expect(looks).not.toHaveBeenCalled();
+  document.querySelector('.one-line')!.textContent = 'Ann B.';
+  await frame();
+  expect(looks).toHaveBeenCalledWith('.one-line');
+  looks.mockRestore();
 });

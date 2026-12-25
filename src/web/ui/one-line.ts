@@ -81,8 +81,12 @@ export function startOneLine(): void {
   if (typeof MutationObserver === 'undefined' || typeof requestAnimationFrame === 'undefined') return;
   if (document.body.dataset.oneLine) return;
   document.body.dataset.oneLine = '1';
-  // Text and rows, plus the tab switch (a panel's class); its own font sizes are not watched.
-  new MutationObserver(schedule).observe(document.body, { childList: true, characterData: true, subtree: true });
+  // Text and rows, plus the tab switch (a panel's class); its own font sizes are not watched. A
+  // drawing holds no rows: the map's rings change theirs with every frame, and each time all rows
+  // were looked at again (1,300 Talks, 2026-12-24).
+  new MutationObserver((records) => {
+    if (records.some(({ target }) => !(target instanceof SVGElement))) schedule();
+  }).observe(document.body, { childList: true, characterData: true, subtree: true });
   if (typeof ResizeObserver !== 'undefined') {
     const sizes = new ResizeObserver(schedule);
     sizes.observe(document.body);

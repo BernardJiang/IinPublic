@@ -1156,7 +1156,8 @@ export class UIManager extends EventEmitter {
 
   /** Redraws the Talks list; a burst of calls shares one redraw (`adaptiveRedraw`). */
   readonly displayTalksList: () => void = adaptiveRedraw(() => withLocalReadScope(() => this.displayTalksListNow()), 250, Date.now,
-    () => typeof document !== 'undefined' && !!document.querySelector('#talks-list [data-decided]'));
+    () => typeof document !== 'undefined' && !!document.querySelector('#talks-list [data-decided]'),
+    () => typeof document === 'undefined' || document.getElementById('talks-view')?.classList.contains('active') !== false);
 
   private displayTalksListNow(): void {
     displayTalksListView({
@@ -1249,14 +1250,15 @@ export class UIManager extends EventEmitter {
 
   setIncomingTalkClusters(clusters: any[]): void {
     this.incomingTalkClusters = Array.isArray(clusters) ? clusters : [];
-    for (const cluster of this.incomingTalkClusters) {
-      const senders = cluster?.senders && typeof cluster.senders === 'object' ? cluster.senders : {};
-      for (const sender of Object.values(senders) as Array<{ senderId?: string; senderName?: string }>) {
+    const names = new Map<string, string>(); // each sender once: remembering a name reads the stored list
+    for (const { senders } of this.incomingTalkClusters.filter(Boolean)) {
+      for (const sender of Object.values(senders && typeof senders === 'object' ? senders : {}) as Array<{ senderId?: string; senderName?: string }>) {
         const senderId = String(sender?.senderId || '').trim();
         const senderName = String(sender?.senderName || '').trim();
-        if (senderId && senderName) this.rememberPeerName(senderId, senderName);
+        if (senderId && senderName) names.set(senderId, senderName);
       }
     }
+    names.forEach((name, id) => this.rememberPeerName(id, name));
   }
 
   /** Remembers the Talks tab's direction/type/sort/search/date filters and scroll position
