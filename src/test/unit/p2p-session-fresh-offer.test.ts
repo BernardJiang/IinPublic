@@ -10,7 +10,7 @@
  * drives the session's signaling directly.
  */
 import SEA from 'gun/sea';
-import { P2PConversationSession } from '../../web/services/p2p-webrtc-session';
+import { getOrCreateP2PSession, getP2PSession, P2PConversationSession } from '../../web/services/p2p-webrtc-session';
 import type { SeaSigningPair } from '../../shared/p2p-runtime';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -437,5 +437,41 @@ describe('P2P session: a fresh offer from a rebuilt connection (OPEN-74)', () =>
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('a live link moves to the next room: same connection, new address for its signals (BUG-2)', async () => {
+    const id = (name: string) => `mesh:${name}:alice:bob`;
+    const session = getOrCreateP2PSession({
+      apiBase: 'http://127.0.0.1:1', conversationId: id('first'), gun: undefined, localUserId: 'alice', localPub: alicePair.pub,
+      localPair: alicePair, otherUserId: 'bob', otherPub: bobPair.pub, isInitiator: true,
+    } as any);
+    created.push(session);
+    const listening: string[] = [];
+    const posted: string[] = [];
+    (session as any).createSignaling = () => ({
+      post: async (conversationId: string, body: { kind: string }) => { posted.push(`${body.kind} ${conversationId}`); },
+      startPolling: (conversationId: string) => { listening.push(`on ${conversationId}`); return () => { listening.push(`off ${conversationId}`); }; },
+    });
+    (session as any).signaling = (session as any).createSignaling();
+    session.setIceConfigOverride({ iceServers: [] });
+    void session.ensureConnected(10_000).catch(() => undefined);
+    await settleUntil(() => posted.length > 0);
+    // A session left over from an earlier visit to the next room gives way.
+    const earlier = getOrCreateP2PSession({ ...(session as any).config, conversationId: id('second') });
+    const ended = jest.spyOn(earlier, 'dispose');
+
+    session.moveTo(id('second'));
+    expect(ended).toHaveBeenCalledTimes(1);
+    expect(FakePeerConnection.instances).toHaveLength(1);
+    expect(FakePeerConnection.instances[0]!.closed).toBe(false);
+    expect(session.conversationId).toBe(id('second'));
+    expect(listening).toEqual([`on ${id('first')}`, `off ${id('first')}`, `on ${id('second')}`]);
+    expect(getP2PSession(id('first'), 'alice')).toBeUndefined();
+    expect(getP2PSession(id('second'), 'alice')).toBe(session);
+
+    // Built again later, it dials under the new address.
+    void session.reconnect(10_000).catch(() => undefined);
+    await settleUntil(() => posted.filter((post) => post.startsWith('offer')).length > 1);
+    expect(posted.filter((post) => post.startsWith('offer'))).toEqual([`offer ${id('first')}`, `offer ${id('second')}`]);
   });
 });

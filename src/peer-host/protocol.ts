@@ -117,7 +117,7 @@ export type PeerHostState = {
 /** Mesh and Nearby operations the GUI may ask for, by name (`peer.call`). */
 export type PeerHostCall =
   | { method: 'joinRoom'; args: [roomId: string, members: Array<{ userId: string; stageName?: string; pub?: string; epoch?: string }>, options?: { replace?: boolean; personal?: boolean }] }
-  | { method: 'leaveRoom'; args: [] }
+  | { method: 'leaveRoom'; args: [options?: { switching?: boolean }] }
   | { method: 'networkChanged'; args: [] }
   | { method: 'resumeRoomConnections'; args: [] }
   | { method: 'setGraphOwed'; args: [userIds: string[]] }

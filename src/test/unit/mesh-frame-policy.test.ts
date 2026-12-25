@@ -4,7 +4,7 @@ describe('PeerMesh frame narrowing and mixed versions', () => {
   test('classifies every current frame kind', () => {
     expect(Object.keys(MESH_FRAME_INVENTORY).sort()).toEqual([
       'graph-gun', 'mesh-ping', 'mesh-pong', 'nearby-gossip', 'protocol-manifest-chain', 'protocol-manifest-request',
-      'protocol-manifest-summary',
+      'protocol-manifest-summary', 'room-left',
     ]);
     // Talks travel as device graph nodes in graph-gun frames (OPEN-106); there is no Talk frame.
     expect(MESH_FRAME_INVENTORY['graph-gun']).toBe('retain-control');

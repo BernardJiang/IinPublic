@@ -42,6 +42,9 @@ const PEER_CELLULAR = process.env.E2E_CELLULAR_PEER_TOO === '1';
 /** Then the same link again: a locked screen, mobile data → Wi-Fi → mobile data, and a restart (OPEN-126). */
 const REPEATS = process.env.E2E_CELLULAR_REPEATS === '1';
 
+/** How often both phones go on to another room together at the end; more than once to measure. */
+const ROOM_CHANGES = Number(process.env.E2E_CELLULAR_ROOM_CHANGES ?? '1');
+
 /** Diagnostic: log where a DM spends its time on both phones (E2E_CELLULAR_DM_TRACE=1). */
 const DM_TRACE = process.env.E2E_CELLULAR_DM_TRACE === '1';
 
@@ -160,6 +163,35 @@ async function timedMessage(from: Peer, to: Peer, conversationId: string, text: 
   await expect.poll(async () => notices.some((line) => line.includes('delivered over WebRTC')) || await arrived(), { timeout: 90_000, intervals: [250], message: `${to.name} should get "${text}"` }).toBe(true);
   console.log(`[cellular] ${text}: there after ${Date.now() - startedAt}ms (${notices.at(-1)?.replace(/^\[dm-notify\] \S+ /, '').slice(0, 90) ?? 'not confirmed yet'})`);
   from.user.window.off('console', listen);
+}
+
+/** Both go to another room, the second one 3 s after the first; then a Talk from the first to the second (BUG-2). */
+async function changeRoomsTogether(first: Peer, second: Peer, roomId: string): Promise<void> {
+  const mesh = (peer: Peer) => peer.user.window.evaluate(async () => {
+    const d = await (window as any).__iinpublic_peer_test().meshDiagnostics();
+    return { room: String(d.roomId ?? ''), ready: Number(d.manifestReadyNeighborCount) };
+  }).catch(() => ({ room: '', ready: 0 }));
+  await forceJoinRoom(first.user.window, roomId);
+  await new Promise((resolve) => setTimeout(resolve, 3_000));
+  const followedAt = Date.now();
+  await forceJoinRoom(second.user.window, roomId);
+  const movedMs = Date.now() - followedAt;
+  await expect.poll(async () => (await Promise.all([mesh(first), mesh(second)])).every((side) => side.ready === 1), {
+    timeout: 60_000, intervals: [100], message: 'both phones should be linked in the next room',
+  }).toBe(true);
+  const linkedMs = Date.now() - followedAt;
+  const title = `${roomId} hello`;
+  const sentAt = Date.now();
+  await first.user.window.evaluate((text) => {
+    (window as any).__iinpublic_app.getApp().uiManager.emit('createTalk', {
+      title: text, type: 'flow', language: 'en', isAdult: false, tags: [], selfAnswers: [], isPublic: true, sendToChatroom: true,
+      questions: [{ id: 'q_1', text, answers: [
+        { id: 'a_yes', text: 'Yes', isMatch: true, isTerminal: true }, { id: 'a_no', text: 'No', isIgnore: true, isTerminal: true },
+      ] }],
+    });
+  }, title);
+  await waitForIncoming(second, title);
+  console.log(`[cellular] room change: moved in ${movedMs}ms, linked ${linkedMs}ms after the second one set off, the Talk took ${Date.now() - sentAt}ms`);
 }
 
 /** The message is in this phone's open conversation. */
@@ -304,6 +336,9 @@ test.describe('Native app: real cellular phone exchanges Talks and a DM through 
       ).toBe(true);
       console.log(`[cellular] DM ${from.name} → ${to.name} visible after ${Date.now() - t}ms`);
     }
+
+    // They go on to another room together, as two people do who enter a Place.
+    for (let i = 1; i <= ROOM_CHANGES; i += 1) await changeRoomsTogether(cell, wifi, `${runId}-next-${i}`);
     if (!REPEATS) return;
 
     // The other phone's screen is off and locked for a while: its node still takes the message.

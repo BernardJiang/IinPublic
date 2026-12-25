@@ -499,7 +499,7 @@ export class IinPublicApp {
     travelerIds: () => this.roomTravelerIds,
     intakeFilters: () => getTalkIntakeFilters(),
     isExpired: (talk) => this.isTalkExpiredForDelivery(talk),
-    ensureMesh: () => this.ensurePeerMeshService(),
+    ensureMesh: () => this.activeExchangeRoomController?.hasLeft(this.chatroomService.getCurrentChatroomId() ?? '') ? null : this.ensurePeerMeshService(),
     ensureGraphDelivery: async () => {
       if (!this.graphLinks?.isRunning()) await this.startGraphLinks();
       return Boolean(this.coreRequest && this.graphLinks?.isRunning());
@@ -3271,7 +3271,8 @@ export class IinPublicApp {
   private async stopRoomExchangeRuntime(_room?: ActiveExchangeRoom): Promise<void> {
     this.presenceClient?.stopHeartbeat();
     this.presenceClient = null;
-    this.peerMeshService?.leaveRoom();
+    // On the way to another room, live links are kept for the people who go there too (BUG-2).
+    this.peerMeshService?.leaveRoom({ switching: this.activeExchangeRoomController?.getSnapshot().transition?.phase === 'stopping-old' });
     void this.peerHost?.syncSettings?.();
   }
 
@@ -3836,6 +3837,7 @@ export class IinPublicApp {
       this.peerMeshService?.leaveRoom();
       return;
     }
+    if (this.activeExchangeRoomController?.hasLeft(chatroomId)) return; // a late list of the room I am leaving
     const mesh = this.ensurePeerMeshService();
     if (!mesh || !this.currentUser?.id || !chatroomId) return;
     const withSelf = members.some((member) => member.userId === this.currentUser!.id)

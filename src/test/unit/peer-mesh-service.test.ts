@@ -126,6 +126,36 @@ async function waitUntil(predicate: () => boolean, timeoutMs = 10_000, describe?
   }
 }
 
+/** Sessions that can move to another conversation id, as the WebRTC ones: a link is one shared object. */
+function createMovableNetwork() {
+  type End = { user: string; id: string; hook: (from: string, frame: P2PMeshFrame) => unknown; link: Link | null; everMade: number };
+  type Link = { ends: End[]; up: boolean };
+  const ends: End[] = [];
+  const made: string[] = [];
+  const createSession = (params: { conversationId: string; localUserId: string; otherUserId: string; onRemoteMeshFrame: (from: string, frame: P2PMeshFrame) => unknown }) => {
+    const end: End = { user: params.localUserId, id: params.conversationId, hook: params.onRemoteMeshFrame, link: null, everMade: 0 };
+    ends.push(end);
+    made.push(`${params.localUserId} ${params.conversationId}`);
+    return {
+      getState: () => (end.link?.up ? 'connected' : 'failed'),
+      ensureConnected: async () => {
+        if (end.link?.up) return;
+        const other = ends.find((candidate) => candidate !== end && candidate.id === end.id && candidate.user === params.otherUserId && !candidate.link?.up);
+        if (!other) throw new Error('nobody answers');
+        end.link = other.link = { ends: [end, other], up: true };
+      },
+      setOnRemoteMeshFrame: (hook: End['hook']) => { end.hook = hook; },
+      sendMeshFrame: async (frame: P2PMeshFrame) => {
+        if (!end.link?.up) throw new Error('no link');
+        await end.link.ends.find((candidate) => candidate !== end)!.hook(params.localUserId, frame);
+      },
+      moveTo: (id: string) => { end.id = id; },
+      dispose: () => { if (end.link) end.link.up = false; end.id = 'closed'; },
+    };
+  };
+  return { createSession: createSession as never, made };
+}
+
 describe('PeerMeshService', () => {
   it('notifies graph links when a room change or leave disposes neighbors', async () => {
     const [alicePair, bobPair] = await Promise.all([SEA.pair(), SEA.pair()]) as SeaSigningPair[];
@@ -1192,4 +1222,180 @@ describe('PeerMeshService', () => {
    * when onTalkBody returns false in a multi-hop overlay).
    */
 
+});
+
+describe('a link through a room change (BUG-2)', () => {
+  const setup = async (options: { bobKeeps?: boolean } = {}) => {
+    const [alicePair, bobPair, k2, recovery] = await Promise.all([SEA.pair(), SEA.pair(), SEA.pair(), SEA.pair()]) as SeaSigningPair[];
+    const anchor = meshManifestAnchor(k2, recovery);
+    const users = { alice: { pub: alicePair.pub }, bob: { pub: bobPair.pub } };
+    const network = createMovableNetwork();
+    const events: string[] = [];
+    const heard: string[] = [];
+    const make = async (userId: 'alice' | 'bob', pair: SeaSigningPair) => new PeerMeshService(mockGunService(pair, users), {
+      apiBase: 'http://127.0.0.1:8080', localUserId: userId, localStageName: userId, createSession: network.createSession,
+      protocolManifestController: await ProtocolManifestController.create({ anchor, runtimePolicy: meshManifestRuntimePolicy }),
+      onNeighborConnected: (_other, roomId) => events.push(`${userId} up ${roomId}`),
+      onNeighborDisconnected: () => events.push(`${userId} down`),
+      onGraphGun: (from, _pub, raw) => heard.push(`${userId} heard ${raw} from ${from}`),
+    });
+    const alice = await make('alice', alicePair);
+    const bob = await make('bob', bobPair);
+    if (options.bobKeeps === false) {
+      // A release that does not know `keepsLink`: its greeting does not say so.
+      const send = (bob as any).buildFrame.bind(bob);
+      (bob as any).buildFrame = (kind: string, payload: Record<string, unknown>, opts: unknown) => {
+        const { keepsLink: _keepsLink, ...rest } = payload;
+        return send(kind, rest, opts);
+      };
+    }
+    const both = [{ userId: 'alice', stageName: 'alice', pub: alicePair.pub }, { userId: 'bob', stageName: 'bob', pub: bobPair.pub }];
+    const ready = () => alice.isLiveNeighbor('bob') && bob.isLiveNeighbor('alice');
+    await Promise.all([alice.joinRoom('first', both), bob.joinRoom('first', both)]);
+    await waitUntil(ready, 10_000, () => 'linked in the first room');
+    const stop = () => { alice.leaveRoom(); bob.leaveRoom(); };
+    return { alice, bob, both, network, events, heard, ready, stop };
+  };
+
+  it('goes on in the next room, whoever gets there first, and is not built again', async () => {
+    const t = await setup();
+    expect(t.network.made).toHaveLength(2);
+    t.alice.leaveRoom({ switching: true });
+    await waitUntil(() => !t.bob.isLiveNeighbor('alice'), 10_000, () => 'Bob is told that Alice left');
+    // Alone in the next room: no link there, and nothing of hers reaches Bob, nor his her.
+    await t.alice.joinRoom('second', [t.both[0]!]);
+    expect(t.alice.liveNeighborIds()).toEqual([]);
+    expect(await t.alice.sendGraphGun('bob', 'too early')).toBe(false);
+    expect(await t.bob.sendGraphGun('alice', 'too late')).toBe(false);
+    t.bob.leaveRoom({ switching: true });
+    await Promise.all([t.bob.joinRoom('second', t.both), t.alice.joinRoom('second', t.both)]);
+    await waitUntil(t.ready, 10_000, () => 'linked in the second room');
+    expect(t.network.made).toHaveLength(2); // the same link
+    expect(t.events.filter((event) => event.endsWith('down'))).toEqual(['alice down', 'bob down']);
+    expect(t.events).toEqual(expect.arrayContaining(['alice up second', 'bob up second']));
+    expect(await t.alice.sendGraphGun('bob', 'hello')).toBe(true);
+    await waitUntil(() => t.heard.length > 0);
+    expect(t.heard).toEqual(['bob heard hello from alice']);
+    t.stop();
+  });
+
+  it('is not used while only one of the two has moved, also when the roster still lists the other', async () => {
+    const t = await setup();
+    t.alice.leaveRoom({ switching: true });
+    await waitUntil(() => !t.bob.isLiveNeighbor('alice'));
+    await t.alice.joinRoom('second', t.both); // the hub lists Bob there already
+    await t.bob.joinRoom('first', t.both); // and still lists Alice here
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(t.alice.isLiveNeighbor('bob')).toBe(false);
+    expect(t.bob.isLiveNeighbor('alice')).toBe(false);
+    expect(t.heard).toEqual([]);
+    t.stop();
+  });
+
+  it('is there again when the one who left comes back', async () => {
+    const t = await setup();
+    t.alice.leaveRoom({ switching: true });
+    await t.alice.joinRoom('second', [t.both[0]!]);
+    await waitUntil(() => !t.bob.isLiveNeighbor('alice'));
+    t.alice.leaveRoom({ switching: true });
+    await t.alice.joinRoom('first', t.both);
+    await waitUntil(t.ready, 10_000, () => 'linked in the first room again');
+    expect(t.network.made).toHaveLength(2);
+    t.stop();
+  });
+
+  it('goes on as soon as the other one greets, before the room list has them', async () => {
+    const t = await setup();
+    t.alice.leaveRoom({ switching: true });
+    t.bob.leaveRoom({ switching: true });
+    await t.alice.joinRoom('second', [t.both[0]!]); // her list does not have Bob yet, and gets no news
+    await t.bob.joinRoom('second', t.both);
+    await waitUntil(t.ready, 2_000, () => 'linked before her list has Bob');
+    expect(t.network.made).toHaveLength(2);
+    expect(t.alice.roomMemberIds()).toEqual(['bob']);
+    t.stop();
+  });
+
+  it('in Nearby and in a Place, that greeting counts as a knock', async () => {
+    const t = await setup();
+    t.alice.leaveRoom({ switching: true });
+    t.bob.leaveRoom({ switching: true });
+    const personal = { personal: true, replace: true };
+    await t.alice.joinRoom('place', [t.both[0]!], personal);
+    await t.bob.joinRoom('place', t.both, personal);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(t.bob.isLiveNeighbor('alice')).toBe(false); // in her list, but no reason for a link yet
+    t.bob.setGraphOwed(['alice']);
+    await waitUntil(t.ready, 2_000, () => 'linked when Bob has a Talk for her');
+    expect(t.network.made).toHaveLength(2);
+    expect(t.alice.isPinned('bob')).toBe(true);
+    t.stop();
+  });
+
+  it('survives a second move before the other one has greeted', async () => {
+    const t = await setup();
+    t.alice.leaveRoom({ switching: true });
+    await t.alice.joinRoom('second', t.both); // she greets him, but he is not there
+    t.alice.leaveRoom({ switching: true });
+    t.bob.leaveRoom({ switching: true });
+    await Promise.all([t.alice.joinRoom('third', t.both), t.bob.joinRoom('third', t.both)]);
+    await waitUntil(t.ready, 10_000, () => 'linked in the third room');
+    expect(t.network.made).toHaveLength(2);
+    t.stop();
+  });
+
+  it('a late "I left" from the last room does not touch the link in the next one', async () => {
+    const t = await setup();
+    const late = await (t.alice as any).buildFrame('room-left', { left: true }, { recipientUserId: 'bob', ttlHops: 1 });
+    const verify = (t.bob as any).verifyOrigin.bind(t.bob);
+    let checked: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { checked = resolve; });
+    (t.bob as any).verifyOrigin = async (frame: P2PMeshFrame) => { if (frame.kind === 'room-left') await held; return verify(frame); };
+    const handling = (t.bob as any).handleRemoteFrame('alice', late); // it arrives, and Bob moves while he checks it
+    t.alice.leaveRoom({ switching: true });
+    t.bob.leaveRoom({ switching: true });
+    await Promise.all([t.alice.joinRoom('second', t.both), t.bob.joinRoom('second', t.both)]);
+    await waitUntil(t.ready, 10_000, () => 'linked in the second room');
+    checked();
+    await handling;
+    expect(t.ready()).toBe(true);
+    t.stop();
+  });
+
+  it('is built again when it broke on the way, and when the other app does not keep links', async () => {
+    const broke = await setup();
+    broke.alice.leaveRoom({ switching: true });
+    broke.bob.leaveRoom({ switching: true });
+    for (const parked of (broke.alice as any).parked.values()) parked.neighbor.session.dispose();
+    await Promise.all([broke.alice.joinRoom('second', broke.both), broke.bob.joinRoom('second', broke.both)]);
+    await waitUntil(broke.ready, 10_000, () => 'linked anew after the link broke');
+    expect(broke.network.made).toHaveLength(4);
+    broke.stop();
+
+    const old = await setup({ bobKeeps: false });
+    old.alice.leaveRoom({ switching: true });
+    expect((old.alice as any).parked.size).toBe(0);
+    old.bob.leaveRoom({ switching: true });
+    await Promise.all([old.alice.joinRoom('second', old.both), old.bob.joinRoom('second', old.both)]);
+    await waitUntil(old.ready, 10_000, () => 'linked anew with an older app');
+    old.stop();
+  }, 30_000);
+
+  it('is closed when a room is left for good, and when the time is up', async () => {
+    const t = await setup();
+    t.alice.leaveRoom({ switching: true });
+    const session = [...(t.alice as any).parked.values()][0].neighbor.session;
+    expect(session.getState()).toBe('connected');
+    t.alice.leaveRoom();
+    expect(session.getState()).toBe('failed');
+    t.stop();
+
+    const late = await setup();
+    late.alice.leaveRoom({ switching: true });
+    const parked = [...(late.alice as any).parked.values()][0];
+    parked.until = Date.now() - 1;
+    await late.alice.joinRoom('second', late.both);
+    expect(parked.neighbor.session.getState()).toBe('failed');
+    late.stop();
+  });
 });

@@ -106,6 +106,40 @@ describe('ActiveExchangeRoomController', () => {
     }));
   });
 
+  it('says whether a room is left for another one: only then may links be kept (BUG-2)', async () => {
+    const phases: Array<string | undefined> = [];
+    const controller: ActiveExchangeRoomController = new ActiveExchangeRoomController(memoryStorage(), {
+      stopRoom: () => { phases.push(controller.getSnapshot().transition?.phase); }, startRoom: () => {},
+    });
+    const room = (roomId: string) => ({ roomId, ...BASELINE_ROOM_PROTOCOL_CHECKPOINT });
+    await controller.activate(room('hall-a'));
+    await controller.activate(room('hall-b'));
+    await controller.pause();
+    await controller.resume();
+    await controller.leave();
+    expect(phases).toEqual(['stopping-old', undefined, 'leaving']);
+  });
+
+  it('knows the room I am leaving, so that its late member lists start nothing again (BUG-2)', async () => {
+    const seen: string[] = [];
+    const note = (when: string): void => { seen.push(`${when}: ${['hall-a', 'hall-b'].filter((id) => controller.hasLeft(id)).join() || '-'}`); };
+    const controller: ActiveExchangeRoomController = new ActiveExchangeRoomController(memoryStorage(), {
+      stopRoom: () => note('stop'), startRoom: () => note('start'),
+    });
+    const room = (roomId: string) => ({ roomId, ...BASELINE_ROOM_PROTOCOL_CHECKPOINT });
+    await controller.activate(room('hall-a'));
+    await controller.transitionTo(room('hall-b'), async () => note('telling the hub'));
+    note('there');
+    await controller.leave();
+    note('left for no room');
+    await controller.activate(room('hall-b'));
+    note('back');
+    expect(seen).toEqual([
+      'start: -', 'stop: hall-a', 'telling the hub: hall-a', 'start: hall-a', 'there: -',
+      'stop: hall-b', 'left for no room: hall-b', 'start: -', 'back: -',
+    ]);
+  });
+
   it('recovers an interrupted transition as disconnected instead of running two rooms', () => {
     const active = {
       version: 1,

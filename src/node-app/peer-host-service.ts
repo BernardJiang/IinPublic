@@ -1217,7 +1217,7 @@ export class PeerHostService {
         if (this.host === host && mesh.getDiagnostics().roomId === call.args[0]) this.saveResume({ room: [...call.args] });
         return null;
       }
-      case 'leaveRoom': this.catchUp.leaveRoom(); mesh.leaveRoom(); this.saveResume({ room: undefined }); return null;
+      case 'leaveRoom': this.catchUp.leaveRoom(); mesh.leaveRoom(...call.args); this.saveResume({ room: undefined }); return null;
       case 'networkChanged': mesh.networkChanged(); return null;
       case 'resumeRoomConnections':
         // The Android service keeps its own transports running while the WebView is detached.

@@ -610,6 +610,11 @@ export class P2PConversationSession {
    * derive a key for the new channel from the previous channel's remote offer.
    */
   private secureGeneration = 0;
+  /**
+   * The id the open channel was made under: both sides sign and check its frames with this one. They
+   * take a link to the next room a moment apart (`moveTo`), and must understand each other meanwhile.
+   */
+  private channelConversationId: string | null = null;
   /** Their handshakes are taken in arrival order: two checked at once could leave me on the older one. */
   private handshakeQueue: Promise<void> = Promise.resolve();
   private secureHandshakeWatchdog: ReturnType<typeof setTimeout> | null = null;
@@ -651,15 +656,42 @@ export class P2PConversationSession {
   private disposed = false;
 
   constructor(private config: P2PSessionConfig) {
-    this.signaling = new CompositeSignalingTransport([
-      new GunPubSubSignaler(config.gun, config.localPub, config.otherPub, config.conversationId),
+    this.signaling = this.createSignaling();
+  }
+
+  private createSignaling(): CompositeSignalingTransport {
+    const { gun, localPub, otherPub, conversationId, apiBase } = this.config;
+    return new CompositeSignalingTransport([
+      new GunPubSubSignaler(gun, localPub, otherPub, conversationId),
       // A connected link needs signaling only for a renegotiation, which Gun pub/sub pushes; the
       // HTTP fallback slows down meanwhile, and so does a link whose peer left (failed). Each
       // session polled every 600 ms forever, which on a phone is a request through the embedded
       // node per link per 0.6 s (native-app/39).
-      new HttpRelaySignaler(config.apiBase, () => signalPollIntervalMs(this._state)),
+      new HttpRelaySignaler(apiBase, () => signalPollIntervalMs(this._state)),
     ]);
   }
+
+  /**
+   * Take this live link along to another conversation id (a mesh link that outlives a room change:
+   * the id names the room). The open channel keeps its own id; from now on signals travel under the new
+   * id, so a later rebuild meets the other side there as for a link made in that room.
+   */
+  moveTo(conversationId: string): void {
+    if (conversationId === this.config.conversationId) return;
+    const from = sessionKey(this.config.conversationId, this.config.localUserId);
+    const to = sessionKey(conversationId, this.config.localUserId);
+    if (sessionRegistry.get(from) === this) sessionRegistry.delete(from);
+    sessionRegistry.get(to)?.dispose();
+    sessionRegistry.set(to, this);
+    this.config = { ...this.config, conversationId };
+    const listening = this.stopPolling !== null;
+    this.stopPolling?.();
+    this.stopPolling = null;
+    this.signaling = this.createSignaling();
+    if (listening && this.pc) this.listenForSignals(this.pc);
+  }
+
+  private channelId(): string { return this.channelConversationId ?? this.config.conversationId; }
 
   getState(): P2PConnectionState {
     return this._state;
@@ -1325,19 +1357,7 @@ export class P2PConversationSession {
       };
     }
 
-    this.stopPolling = this.signaling.startPolling(
-      this.config.conversationId,
-      this.config.localPub,
-      async (envelope, payload) => {
-        if (this.pc !== pc) return;
-        const kind = String((payload as SignalPayload)?.type ?? 'unknown');
-        this.attemptIce.received[kind] = (this.attemptIce.received[kind] ?? 0) + 1;
-        // A signal this connection cannot take fails only itself: the attempt's timeout and the
-        // next dial recover, where a throw here went unhandled.
-        await this.handleRemoteSignal(payload as SignalPayload, Date.parse(envelope.timestamp))
-          .catch((error) => console.warn(`[p2p] ${this.config.conversationId}: ${(payload as SignalPayload)?.type} signal not applied: ${String(error)}`));
-      },
-    );
+    this.listenForSignals(pc);
 
     if (this.config.isInitiator) {
       this.dc = pc.createDataChannel('iinpublic-dm', { ordered: true });
@@ -1353,6 +1373,22 @@ export class P2PConversationSession {
       this.offerPostedAt = Date.now();
       await this.postSignal('offer', { type: 'offer', sdp: pc.localDescription ?? offer, offerId });
     }
+  }
+
+  private listenForSignals(pc: RTCPeerConnection): void {
+    this.stopPolling = this.signaling.startPolling(
+      this.config.conversationId,
+      this.config.localPub,
+      async (envelope, payload) => {
+        if (this.pc !== pc) return;
+        const kind = String((payload as SignalPayload)?.type ?? 'unknown');
+        this.attemptIce.received[kind] = (this.attemptIce.received[kind] ?? 0) + 1;
+        // A signal this connection cannot take fails only itself: the attempt's timeout and the
+        // next dial recover, where a throw here went unhandled.
+        await this.handleRemoteSignal(payload as SignalPayload, Date.parse(envelope.timestamp))
+          .catch((error) => console.warn(`[p2p] ${this.config.conversationId}: ${(payload as SignalPayload)?.type} signal not applied: ${String(error)}`));
+      },
+    );
   }
 
   private async sendHandshake(): Promise<void> {
@@ -1455,7 +1491,7 @@ export class P2PConversationSession {
     }
     try {
       const derived = await deriveSecureSession({
-        conversationId: this.config.conversationId,
+        conversationId: this.channelId(),
         privateKey: this.secureOffer.privateKey,
         local: {
           userId: this.localHandshakePayload.userId,
@@ -1558,6 +1594,7 @@ export class P2PConversationSession {
   }
 
   private attachDataChannel(channel: RTCDataChannel): void {
+    this.channelConversationId = this.config.conversationId;
     channel.onopen = () => {
       if (this.disposed || this.dc !== channel) return;
       const generation = this.secureGeneration;
@@ -1667,7 +1704,7 @@ export class P2PConversationSession {
     const proof = await createSignedP2PEnvelopeProof({
       pair: this.config.localPair,
       payload: p2pDataChannelSigningPayload({
-        conversationId: this.config.conversationId,
+        conversationId: this.channelId(),
         frame,
       }),
     });
@@ -1708,7 +1745,7 @@ export class P2PConversationSession {
     const proof = await createSignedP2PEnvelopeProof({
       pair: this.config.localPair,
       payload: p2pDataChannelSigningPayload({
-        conversationId: this.config.conversationId,
+        conversationId: this.channelId(),
         frame: signedBody,
       }),
     });
@@ -1746,7 +1783,7 @@ export class P2PConversationSession {
         signature: parsed.signature,
       },
       payload: p2pDataChannelSigningPayload({
-        conversationId: this.config.conversationId,
+        conversationId: this.channelId(),
         frame: parsed.frame,
       }),
       nonceCache: this.dataChannelNonces,
@@ -1805,7 +1842,7 @@ export class P2PConversationSession {
         signature: parsed.signature,
       },
       payload: p2pDataChannelSigningPayload({
-        conversationId: this.config.conversationId,
+        conversationId: this.channelId(),
         frame: signedBody,
       }),
       nonceCache: this.dataChannelNonces,

@@ -10,6 +10,7 @@ export const MESH_FRAME_INVENTORY: Readonly<Record<P2PMeshMessageKind, MeshFrame
   'nearby-gossip': 'retain-control',
   // The device graph's own Gun sync over the link (OPEN-106): Talks, answers and deletions.
   'graph-gun': 'retain-control',
+  'room-left': 'retain-control',
 };
 
 export type MeshSyncCapabilities = {

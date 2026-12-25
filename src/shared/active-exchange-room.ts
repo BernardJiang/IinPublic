@@ -139,6 +139,7 @@ export function roomDeliveryMatchesActiveRoom(
 export class ActiveExchangeRoomController {
   private snapshot: ActiveExchangeRoomSnapshot;
   private operation: Promise<unknown> = Promise.resolve();
+  private leftRoomId: string | null = null;
 
   constructor(
     private readonly storage: ActiveRoomStorage,
@@ -188,6 +189,17 @@ export class ActiveExchangeRoomController {
     return activeRoomScope(active, now.getTime());
   }
 
+  /**
+   * Whether this room was stopped and its exchange must not start again: I am on my way out of it,
+   * or out. Telling the hub takes seconds on mobile data, and until then the room's list still
+   * changes; each change took the links back into the room just left (2026-12-24).
+   */
+  hasLeft(roomId: string): boolean {
+    const transition = this.snapshot.transition;
+    if (transition) return transition.fromRoomId === roomId && transition.toRoomId !== roomId;
+    return this.leftRoomId === roomId;
+  }
+
   activate(input: ActivateRoomInput): Promise<ActiveExchangeRoom> {
     return this.transitionTo(input);
   }
@@ -209,6 +221,7 @@ export class ActiveExchangeRoomController {
         && current.exchangeState === 'active') return { ...current };
 
       const transitionId = randomTransitionId();
+      this.leftRoomId = null;
       if (current) {
         this.snapshot.transition = {
           id: transitionId,
@@ -306,6 +319,7 @@ export class ActiveExchangeRoomController {
       };
       this.persist();
       await this.hooks.stopRoom({ ...active });
+      this.leftRoomId = active.roomId;
       this.snapshot.active = null;
       this.snapshot.transition = null;
       this.persist();

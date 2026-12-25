@@ -46,6 +46,7 @@ const SECONDS = {
   '32-interrupted-file': 60,
   '33-talks-survive-a-kill': 38,
   '34-talk-sent-before-the-link': 40,
+  '35-link-goes-along': 28,
 };
 
 export function phonePathShards(files, n) {

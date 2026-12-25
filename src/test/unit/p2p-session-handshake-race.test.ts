@@ -151,6 +151,42 @@ describe('P2P session encrypted handshake across a reconnect', () => {
     }
   }, 15_000);
 
+  // Found on the P30 and PH-1, 2026-12-24 (BUG-2): the one who reaches the next room first took the
+  // link along and greeted the other, who had not taken it yet and dropped the greeting as unsigned.
+  it('is understood on both sides while only one of them has taken the link to the next room', async () => {
+    const [alice, bob] = sessions();
+    const heard: string[] = [];
+    alice.setOnRemoteMeshFrame((_from, frame) => { heard.push(`alice: ${(frame as any).say}`); });
+    bob.setOnRemoteMeshFrame((_from, frame) => { heard.push(`bob: ${(frame as any).say}`); });
+    const say = (session: P2PConversationSession, text: string) => (session as any).sendChannelFrame({ type: 'mesh', frame: { say: text } });
+    const agreed = () => internals(alice).secureSessionConfirmed && internals(bob).secureSessionConfirmed;
+    try {
+      const [ca, cb] = openChannel(alice, bob);
+      await pumpUntil(ca, cb, agreed);
+      alice.moveTo('mesh:next-room');
+      await say(alice, 'I am here');
+      await say(bob, 'and I am not yet');
+      await pumpUntil(ca, cb, () => heard.length === 2, 3_000);
+      expect(heard.sort()).toEqual(['alice: and I am not yet', 'bob: I am here']);
+      bob.moveTo('mesh:next-room');
+      await say(bob, 'now I am');
+      await pumpUntil(ca, cb, () => heard.length === 3, 3_000);
+      expect(heard).toContain('alice: now I am');
+
+      // Built again there, the link belongs to the next room on both sides.
+      for (const session of [alice, bob]) internals(session).resetSecureSession();
+      const [ca2, cb2] = openChannel(alice, bob);
+      await pumpUntil(ca2, cb2, agreed);
+      expect(agreed()).toBe(true);
+      await say(alice, 'again');
+      await pumpUntil(ca2, cb2, () => heard.length === 4, 3_000);
+      expect(heard).toContain('bob: again');
+    } finally {
+      alice.dispose();
+      bob.dispose();
+    }
+  }, 30_000);
+
   it('drops a handshake from the previous channel that finishes after the reconnect', async () => {
     const [alice, bob] = sessions();
     // Alice's first contact-key lookup hangs, as a slow lookup on a phone does.

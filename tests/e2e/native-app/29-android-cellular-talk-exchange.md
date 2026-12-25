@@ -16,7 +16,9 @@ covers: SPEC-3.4, SPEC-19.4
 5. The cellular phone authors and broadcasts a tag Talk; the Wi-Fi phone must receive it.
 6. The cellular phone answers the Wi-Fi phone's Talk with a match; both phones must get the conversation.
 7. Each phone sends a DM; the other must see it (direct P2P transport across carrier NAT).
-8. `afterAll` turns Wi-Fi back on.
+8. Both go on to another private room, the second phone 3 s after the first; they must be linked there and a new Talk must
+   arrive (BUG-2). Once by default; `E2E_CELLULAR_ROOM_CHANGES=5` does it five times, to measure.
+9. `afterAll` turns Wi-Fi back on.
 
 ## First run (2026-10-07, 1.0.120)
 
@@ -113,3 +115,14 @@ P30 and PH-1, both on mobile data (AT&T), not connected before the room, both ke
 The link itself: both relay addresses known after 1.5–4 s, path found after 4–5 s, channel open after 6–8 s, version check
 another 0.6–1.4 s. A ping to the hub takes 170–280 ms. Runs in which the phones met in Nearby first look faster: do not
 compare them. On a hub outside this network the phones now stay out of Nearby, and the test stops if one does not.
+
+## Going on to the next room together (2026-12-24, 1.0.440–1.0.443)
+
+P30 and PH-1, both on mobile data. "Linked" counts from the moment the second phone sets off; its move alone takes 3–4 s.
+
+| Build | Linked | The Talk then took |
+|---|---|---|
+| 1.0.440 (link closed and built again) | 8.7, 8.9, 8.8, 11.8, 8.5 s | 11.4, 2.8, 2.8, 3.0, 2.8 s |
+| 1.0.441 (link kept; the old room's list ignored) | 4.2, 3.9, 3.0, 3.5, 3.8 s | 15.9, 2.8, 2.5, 16.7, 16.4 s |
+| 1.0.442 (a new Talk does not wait for the 15 s retry) | 3.8, 3.9, 3.6, 4.1, 3.5, 3.5, 3.3, 6.7, 3.4, 3.7 s | 2.8–4.8 s |
+| 1.0.443 (the greeting over the kept link is understood) | 3.2, 3.4, 3.7, 3.9, 4.1, 3.1, 3.7, 3.5, 4.4, 3.2 s | 2.6–5.3 s |

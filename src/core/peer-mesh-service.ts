@@ -46,6 +46,8 @@ export type MeshSession = {
   getState?: () => string;
   sendMeshFrame: (frame: P2PMeshFrame) => Promise<void>;
   setOnRemoteMeshFrame: (hook: (otherUserId: string, frame: P2PMeshFrame) => void | Promise<void>) => void;
+  /** Take the live link along to another room's conversation id. Without it a room change closes the link. */
+  moveTo?: (conversationId: string) => void;
   dispose?: () => void;
 };
 
@@ -129,6 +131,18 @@ type Neighbor = {
   /** A connect attempt on this session has not settled yet (reconcile must not stack more). */
   connecting?: boolean;
   connectedAt?: number;
+  /** Taken along from the last room at this time; the other side has not greeted me in this one yet. */
+  takenAlongAt?: number;
+};
+
+/** A live link of a room that one of us has left, kept in case we meet in the next one. */
+type ParkedLink = {
+  neighbor: Neighbor;
+  until: number;
+  /** They left the room I am still in: no link to them here until they are back. */
+  theyLeft: boolean;
+  /** Their app run, from the old room's roster; another one in the new room means they restarted. */
+  epoch?: string;
 };
 
 /**
@@ -165,6 +179,17 @@ const PERSONAL_RESPONSE_CONNECT_MS = 15_000;
 const PERSONAL_WARM_MS = 30_000;
 /** After giving up on a person, the broadcast loop leaves them to the mailbox for this long. */
 const PERSONAL_GAVE_UP_COOLDOWN_MS = 5 * 60_000;
+/**
+ * Two people who go to the same Place change rooms a moment apart. Their link used to be closed by
+ * the first and built again there: 5-7 s on mobile data (BUG-2). It now stays up for this long and
+ * carries nothing meanwhile; the newest ones only, since each costs a keepalive every few seconds.
+ */
+const PARKED_LINK_MS = 2 * 60_000;
+const PARKED_LINKS_MAX = 8;
+/** A link taken along is built anew when the other side has not greeted me in this room by then. */
+const TAKEN_ALONG_CONFIRM_MS = 6_000;
+/** A greeting over a link set aside holds it as long as a knock does. */
+const PARKED_GREETING_PIN_MS = 60_000;
 
 /**
  * R4: Bounded FIFO seen-set. Prevents unbounded memory growth in long sessions
@@ -247,6 +272,10 @@ export class PeerMeshService {
    */
   private readonly pinnedPeers = new Map<string, { pub: string; until: number; ownUntil: number }>();
   private readonly gossipWaiters = new Map<string, (message: Record<string, unknown>) => void>();
+  private readonly parked = new Map<string, ParkedLink>();
+  private parkedTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Neighbors that keep a link through a room change (`keepsLink` in their manifest summary). */
+  private readonly linkKeepers = new Set<string>();
   /** The current room is a personal list (Nearby v3) rather than a shared room. */
   private personalMode = false;
   private personalLimit: number | null = null;
@@ -446,6 +475,7 @@ export class PeerMeshService {
     if (!userId || !pub || userId === this.opts.localUserId) return;
     if (options.fromKnock) {
       this.knockedAt.set(userId, Number.isFinite(options.knockedAtMs) ? options.knockedAtMs! : Date.now());
+      this.theyAreBack(userId);
       this.connectFailures.delete(userId);
       this.gaveUpAt.delete(userId);
       // Replace an old live session when its peer knocks after restarting. An in-flight
@@ -580,6 +610,7 @@ export class PeerMeshService {
     const wasInactive = this.currentRoomId === null;
     const roomChanged = this.currentRoomId !== null && this.currentRoomId !== roomId;
     if (roomChanged) {
+      this.parkNeighbors();
       for (const userId of [...this.neighbors.keys()]) this.dropNeighbor(userId);
       this.currentRoomMembers.clear();
       this.currentRoomMemberIds.clear();
@@ -720,7 +751,8 @@ export class PeerMeshService {
 
     await Promise.all(candidates.map(async ({ member, pub }) => {
       const existing = this.neighbors.get(member.userId);
-      if (existing) {
+      if (existing && this.takenAlongInVain(existing)) this.dropNeighbor(member.userId);
+      else if (existing) {
         if (isNeighborLive(existing)) return;
         if (this.isPersonal() && existing.wasLive && !existing.connecting && this.onlyTheirKnockHolds(member.userId)) {
           // The link they knocked for is down: theirs to reopen (see the failure branch below).
@@ -732,6 +764,12 @@ export class PeerMeshService {
         return;
       }
       if (this.currentRoomId !== roomId || !wanted.has(member.userId)) return;
+      const parked = this.liveParked(member.userId, pub, member.epoch);
+      if (parked?.theyLeft) return;
+      if (parked) {
+        this.takeAlong(parked.neighbor, member, roomId);
+        return;
+      }
       const session = this.createSession({
         roomId,
         localPub: local.pub,
@@ -765,6 +803,7 @@ export class PeerMeshService {
     if (this.manifestReadyPeerIds.has(userId)) return;
     this.manifestReadyPeerIds.add(userId);
     const neighbor = this.neighbors.get(userId);
+    if (neighbor) delete neighbor.takenAlongAt;
     if (!neighbor || !isNeighborLive(neighbor)) return;
     console.info(`[mesh] neighbor ${userId.slice(0, 8)} ready ${Date.now() - (neighbor.connectedAt ?? Date.now())} ms after it connected`);
     this.notifyNeighborConnected(userId);
@@ -840,6 +879,129 @@ export class PeerMeshService {
     this.neighbors.delete(userId);
     this.manifestReadyPeerIds.delete(userId);
     this.manifestRejectedPeerIds.delete(userId);
+  }
+
+  /** I leave this room: tell the people linked to me and set their links aside for the next one. */
+  private parkNeighbors(): void {
+    // Whoever left this room before me may be where I go now.
+    for (const parked of this.parked.values()) parked.theyLeft = false;
+    const keep = [...this.neighbors.values()]
+      .filter((neighbor) => isNeighborLive(neighbor) && !!neighbor.session.moveTo
+        && this.linkKeepers.has(neighbor.userId)
+        // One taken along that they have not greeted me on yet was in use a room ago.
+        && (this.manifestReadyPeerIds.has(neighbor.userId) || neighbor.takenAlongAt !== undefined))
+      .sort((a, b) => (b.connectedAt ?? 0) - (a.connectedAt ?? 0))
+      .slice(0, PARKED_LINKS_MAX);
+    for (const neighbor of keep) {
+      void this.buildFrame('room-left', { left: true }, { recipientUserId: neighbor.userId, ttlHops: 1 })
+        .then((frame) => neighbor.session.sendMeshFrame(frame))
+        // They would go on sending to me here: close it, which tells them too.
+        .catch(() => { if (this.parked.get(neighbor.userId)?.neighbor === neighbor) this.closeParked(neighbor.userId); });
+      this.park(neighbor, false);
+    }
+  }
+
+  private park(neighbor: Neighbor, theyLeft: boolean): void {
+    const { userId } = neighbor;
+    this.notifyNeighborDisconnected(userId);
+    this.neighbors.delete(userId);
+    this.manifestReadyPeerIds.delete(userId);
+    this.manifestRejectedPeerIds.delete(userId);
+    if (this.parked.get(userId)?.neighbor !== neighbor) this.closeParked(userId);
+    const epoch = this.currentRoomMembers.get(userId)?.epoch;
+    this.parked.set(userId, { neighbor, until: Date.now() + PARKED_LINK_MS, theyLeft, ...(epoch ? { epoch } : {}) });
+    while (this.parked.size > PARKED_LINKS_MAX) this.closeParked(this.parked.keys().next().value!);
+    this.scheduleParkedCheck();
+  }
+
+  private scheduleParkedCheck(): void {
+    if (this.parkedTimer || this.parked.size === 0) return;
+    const next = Math.min(...[...this.parked.values()].map((parked) => parked.until));
+    this.parkedTimer = setTimeout(() => {
+      this.parkedTimer = null;
+      for (const [userId, parked] of [...this.parked]) if (parked.until <= Date.now()) this.closeParked(userId);
+      this.scheduleParkedCheck();
+    }, Math.max(0, next - Date.now()) + 50);
+    (this.parkedTimer as ReturnType<typeof setTimeout> & { unref?: () => void }).unref?.();
+  }
+
+  private closeParked(userId: string): void {
+    const parked = this.parked.get(userId);
+    if (!parked) return;
+    this.parked.delete(userId);
+    parked.neighbor.session.dispose?.();
+  }
+
+  private closeAllParked(): void {
+    for (const userId of [...this.parked.keys()]) this.closeParked(userId);
+    if (this.parkedTimer) clearTimeout(this.parkedTimer);
+    this.parkedTimer = null;
+  }
+
+  /** The link set aside for this person, if it still works and is still theirs; closed otherwise. */
+  private liveParked(userId: string, pub: string, epoch: string | undefined): ParkedLink | undefined {
+    const parked = this.parked.get(userId);
+    if (!parked) return undefined;
+    const restarted = !!parked.epoch && !!epoch && parked.epoch !== epoch;
+    if (parked.until > Date.now() && parked.neighbor.pub === pub && !restarted && isNeighborLive(parked.neighbor)) return parked;
+    this.closeParked(userId);
+    return undefined;
+  }
+
+  /** The person I had a link with is in this room too: go on with that link. */
+  private takeAlong(neighbor: Neighbor, member: RoomMember, roomId: string): void {
+    this.parked.delete(member.userId);
+    neighbor.session.moveTo!(meshConversationId(roomId, this.opts.localUserId, member.userId));
+    neighbor.stageName = member.stageName || neighbor.stageName;
+    neighbor.takenAlongAt = neighbor.connectedAt = Date.now();
+    this.neighbors.set(member.userId, neighbor);
+    this.personalLinkOpenedAt.set(member.userId, Date.now());
+    console.info(`[mesh] ${member.userId.slice(0, 8)} is in this room too: the link goes on`);
+    this.knockIfPersonal(neighbor);
+    // Nothing else is sent before they greet me in this room (`markManifestReady`).
+    void this.sendProtocolManifestSummary(neighbor);
+  }
+
+  private takenAlongInVain(neighbor: Neighbor): boolean {
+    if (neighbor.takenAlongAt === undefined) return false;
+    return !isNeighborLive(neighbor) || Date.now() - neighbor.takenAlongAt >= TAKEN_ALONG_CONFIRM_MS;
+  }
+
+  /** They left the room I am in: nothing more goes to them here. */
+  private handleRoomLeft(userId: string): void {
+    const neighbor = this.neighbors.get(userId);
+    if (!neighbor) return;
+    if (neighbor.session.moveTo) this.park(neighbor, true);
+    else this.dropNeighbor(userId);
+    if (!this.isPersonal()) return;
+    // As when their link fails twice: the Nearby list checks with a swap whether they are gone.
+    this.connectFailures.delete(userId);
+    this.pinnedPeers.delete(userId);
+    this.gaveUpAt.set(userId, Date.now());
+    this.opts.onPersonalPeerUnreachable?.(userId, neighbor.pub);
+  }
+
+  /** Their signed greeting in my room: as good as a knock, or as their line in the room's list, which comes later. */
+  private greetedOverParked(neighbor: Neighbor): void {
+    const { userId, pub, stageName } = neighbor;
+    if (this.isPersonal()) {
+      this.pinPeer(userId, pub, PARKED_GREETING_PIN_MS, { fromKnock: true });
+      return;
+    }
+    this.theyAreBack(userId);
+    if (!this.currentRoomMembers.has(userId)) {
+      this.currentRoomMembers.set(userId, { userId, stageName, pub });
+      this.currentRoomMemberIds.add(userId);
+    }
+    void this.reconcileNeighbors().catch(() => undefined);
+  }
+
+  /** A sign of them in my room again, after `room-left`. */
+  private theyAreBack(userId: string): void {
+    const parked = this.parked.get(userId);
+    if (!parked?.theyLeft) return;
+    parked.theyLeft = false;
+    this.gaveUpAt.delete(userId);
   }
 
   private connectNeighbor(neighbor: Neighbor): void {
@@ -945,7 +1107,10 @@ export class PeerMeshService {
     (this.reconcileTimer as ReturnType<typeof setTimeout> & { unref?: () => void }).unref?.();
   }
 
-  leaveRoom(): void {
+  /** `switching`: I am on my way to another room, so live links are set aside instead of closed. */
+  leaveRoom(options: { switching?: boolean } = {}): void {
+    if (options.switching && this.currentRoomId) this.parkNeighbors();
+    else if (!options.switching) this.closeAllParked();
     if (this.reconcileTimer) clearTimeout(this.reconcileTimer);
     this.reconcileTimer = null;
     this.reconcileRequested = false;
@@ -973,6 +1138,7 @@ export class PeerMeshService {
    * Room membership and dedup state stay intact; this is a transport refresh, not a room leave.
    */
   async resumeRoomConnections(): Promise<void> {
+    this.closeAllParked();
     if (!this.currentRoomId) return;
     for (const userId of [...this.neighbors.keys()]) this.dropNeighbor(userId);
     this.manifestReadyPeerIds.clear();
@@ -1324,6 +1490,19 @@ export class PeerMeshService {
       if (!(await this.verifyOrigin(frame))) return;
       const directNeighbor = this.neighbors.get(fromUserId);
       if (frame.originUserId === fromUserId && directNeighbor && frame.originPub !== directNeighbor.pub) return;
+      if (!directNeighbor && this.parked.has(fromUserId)) {
+        // A link set aside carries nothing, except that a greeting in my room shows they are here.
+        if (frame.kind !== 'protocol-manifest-summary' || frame.originUserId !== fromUserId
+          || frame.originPub !== this.parked.get(fromUserId)!.neighbor.pub) return;
+        this.greetedOverParked(this.parked.get(fromUserId)!.neighbor);
+        return;
+      }
+      if (frame.kind === 'room-left') {
+        // I may have moved on while the signature was checked: that room is no longer mine then.
+        if (frame.originUserId === fromUserId && frame.recipientUserId === this.opts.localUserId
+          && frame.roomId === this.currentRoomId) this.handleRoomLeft(fromUserId);
+        return;
+      }
       if (isProtocolManifestControlKind(frame.kind)) {
         // Manifest exchange is deliberately one-hop. A relayed public manifest is fine, but the
         // receiver asks its direct neighbor for it and verifies the chain itself.
@@ -1419,6 +1598,7 @@ export class PeerMeshService {
     const payload: P2PProtocolManifestSummaryPayload = {
       ...controller.summary(),
       peerReady: this.manifestReadyPeerIds.has(neighbor.userId),
+      keepsLink: true,
       ...(epub ? { epub } : {}),
     };
     const frame = await this.buildFrame('protocol-manifest-summary', payload, {
@@ -1449,6 +1629,7 @@ export class PeerMeshService {
     if (!controller) return;
     // One hop and signed by this neighbor's proven key (checked in handleRemoteFrame).
     if (remote.epub) this.neighborEpubs.set(fromUserId, remote.epub);
+    if (remote.keepsLink) this.linkKeepers.add(fromUserId); else this.linkKeepers.delete(fromUserId);
     const local = controller.summary();
     if (remote.networkId !== local.networkId) {
       const firstRejection = !this.manifestRejectedPeerIds.has(fromUserId);

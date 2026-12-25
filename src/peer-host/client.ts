@@ -19,7 +19,7 @@ type RoomMember = { userId: string; stageName?: string; pub?: string; epoch?: st
 /** What the GUI uses of the mesh. */
 export interface PeerMeshPort {
   joinRoom(roomId: string, members: RoomMember[], options?: { replace?: boolean; personal?: boolean }): Promise<void>;
-  leaveRoom(): void;
+  leaveRoom(options?: { switching?: boolean }): void;
   networkChanged(): void;
   resumeRoomConnections(): Promise<void>;
   setGraphOwed(userIds: string[]): void;
@@ -132,7 +132,7 @@ export class RemotePeerHost implements PeerHostClient, DmNodePort {
         await this.ready();
         await call({ method: 'joinRoom', args: [roomId, members, ...(options ? [options] : [])] as never });
       },
-      leaveRoom: () => fire({ method: 'leaveRoom', args: [] }),
+      leaveRoom: (options) => fire({ method: 'leaveRoom', args: options ? [options] : [] }),
       networkChanged: () => fire({ method: 'networkChanged', args: [] }),
       resumeRoomConnections: () => call({ method: 'resumeRoomConnections', args: [] }).then(() => undefined),
       setGraphOwed: (userIds) => fire({ method: 'setGraphOwed', args: [userIds] }),

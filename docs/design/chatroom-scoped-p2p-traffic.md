@@ -268,7 +268,14 @@ may still communicate through a separately compatible pair protocol.
 1. Persist the intended room and publish or validate signed, expiring active-room presence under
    the current global protocol epoch.
 2. Stop advertising and discovering the old room.
-3. Stop old room-gossip subscriptions and gracefully close old room-only neighbor links.
+3. Stop old room-gossip subscriptions and gracefully close old room-only neighbor links. Whether a
+   link is room-only is known a little later: people who go to a Place together change rooms a
+   moment apart. So a live link is set aside for up to 2 minutes (at most 8 of them) and the other
+   side is told with a signed `room-left` frame, after which neither sends on it. It carries
+   nothing until both have greeted each other in the same new room; it then goes on under that
+   room's session id. The signed greeting itself counts as a knock (Nearby, a Place) or as the
+   person's line in the room's list, which arrives later. Leaving a room for good, pausing, or no
+   greeting within 6 s closes it. A member list of the old room that arrives after step 2 is ignored.
 4. Keep durable Talk queues, receipts, seen-message IDs, and direct conversations; a room switch
    must not lose work.
 5. Start Internet roster/rendezvous, LAN NSD, BLE presence, Wi-Fi Aware, and Wi-Fi Direct discovery

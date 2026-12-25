@@ -1,0 +1,49 @@
+import * as http from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+export type SignalForwarder = {
+  port: number;
+  /** From now on the signals that open a link wait; everything else goes on. */
+  hold(): void;
+  release(): void;
+  /** The hub's answers about rooms take this much longer, as on mobile data. */
+  slowRooms(ms: number): void;
+  /** Signals the phones gave up while they were held. */
+  lost(): number;
+  close(): void;
+};
+
+/** Forwards everything to the hub, so that a spec can hold back the signals which open a link. */
+export async function signalForwarder(hubPort: number): Promise<SignalForwarder> {
+  let lost = 0;
+  let open: () => void = () => undefined;
+  let gate: Promise<void> = Promise.resolve();
+  let roomsMs = 0;
+  const server = http.createServer((req, res) => {
+    const forward = () => {
+      const upstream = http.request({ host: '127.0.0.1', port: hubPort, path: req.url, method: req.method, headers: req.headers }, (answer) => {
+        res.writeHead(answer.statusCode ?? 502, answer.headers);
+        answer.pipe(res);
+      });
+      upstream.on('error', () => res.destroy());
+      res.on('close', () => upstream.destroy());
+      req.pipe(upstream);
+    };
+    if (req.url?.startsWith('/api/p2p/signaling-relay/')) {
+      void gate.then(() => {
+        if (!res.destroyed) forward();
+        else if (req.method === 'POST') lost += 1;
+      });
+    } else if (roomsMs && req.url?.startsWith('/api/chatrooms/')) setTimeout(() => { if (!res.destroyed) forward(); }, roomsMs);
+    else forward();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    port: (server.address() as AddressInfo).port,
+    hold: () => { gate = new Promise<void>((resolve) => { open = resolve; }); },
+    release: () => open(),
+    slowRooms: (ms) => { roomsMs = ms; },
+    lost: () => lost,
+    close: () => { open(); server.closeAllConnections(); server.close(); },
+  };
+}

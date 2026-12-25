@@ -8,7 +8,8 @@ export type P2PMeshMessageKind =
   | 'protocol-manifest-request'
   | 'protocol-manifest-chain'
   | 'nearby-gossip'
-  | 'graph-gun';
+  | 'graph-gun'
+  | 'room-left';
 
 export type P2PProtocolManifestCheckpoint = {
   networkId: string;
@@ -28,7 +29,15 @@ export type P2PProtocolManifestSummaryPayload = P2PProtocolManifestCheckpoint & 
    * the group owner could not open (native-app/30, 2026-12-04). Older releases ignore it.
    */
   epub?: string;
+  /**
+   * The sender keeps a link through a room change and understands `room-left`. A link to someone
+   * who does not say so is closed when either changes rooms, as in releases up to 1.0.440.
+   */
+  keepsLink?: boolean;
 };
+
+/** I leave the room this frame names. The link stays up a while: we may meet in the next one. */
+export type P2PRoomLeftPayload = { left: true };
 
 export type P2PProtocolManifestRequestPayload = P2PProtocolManifestCheckpoint;
 
@@ -129,6 +138,7 @@ export type P2PMeshFramePayload =
   | P2PProtocolManifestRequestPayload
   | P2PProtocolManifestChainPayload
   | P2PNearbyGossipPayload
+  | P2PRoomLeftPayload
   | P2PGraphGunPayload
   | { msgId: string };
 
@@ -200,7 +210,7 @@ export function isP2PMeshFrame(value: unknown): value is P2PMeshFrame {
   if (!value || typeof value !== 'object') return false;
   const frame = value as Partial<P2PMeshFrame>;
   return frame.version === 1
-    && ['mesh-ping', 'mesh-pong', 'protocol-manifest-summary', 'protocol-manifest-request', 'protocol-manifest-chain', 'nearby-gossip', 'graph-gun'].includes(String(frame.kind))
+    && ['mesh-ping', 'mesh-pong', 'protocol-manifest-summary', 'protocol-manifest-request', 'protocol-manifest-chain', 'nearby-gossip', 'graph-gun', 'room-left'].includes(String(frame.kind))
     && typeof frame.msgId === 'string' && frame.msgId.length > 0 && frame.msgId.length <= 256
     && typeof frame.roomId === 'string' && frame.roomId.length <= 256
     && typeof frame.originUserId === 'string' && frame.originUserId.length <= 256
@@ -234,6 +244,7 @@ export function isP2PProtocolManifestSummaryPayload(value: unknown): value is P2
     && summary.capabilities.length <= 64
     && summary.capabilities.every((capability) => typeof capability === 'string' && capability.length > 0 && capability.length <= 128)
     && (summary.peerReady === undefined || typeof summary.peerReady === 'boolean')
+    && (summary.keepsLink === undefined || typeof summary.keepsLink === 'boolean')
     && (summary.epub === undefined || (typeof summary.epub === 'string' && summary.epub.length > 0 && summary.epub.length <= 2_048));
 }
 

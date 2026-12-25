@@ -100,6 +100,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-TALK-05 | Blocked person's Talks stop arriving | ✅ `stage2/15b` | ✅ `phone-path/04` | ✅ `native-app/38` |
 | J-TALK-06 | A phone and a browser offer each other a Talk right after they meet; each arrives | — | ✅ `phone-path/13` | ◐ `native-app/12` setup |
 | J-TALK-08 | A Talk sent before the link to the other person is up goes out when the link opens (2026-12-24) | — (the browser sends from the page) | ✅ `phone-path/34` | ✅ `native-app/29` (time measured) |
+| J-TALK-09 | Two linked people who go to the same Place, or on to the next room, keep their link; nothing crosses between rooms (2026-12-24) | — (same code; unit tests) | ✅ `phone-path/35` | ✅ `native-app/29` (private rooms, time measured) |
 | J-TALK-07 | Phone ↔ browser: Talk, match and DM, each side writing once; also with a browser that hides its address (2026-12-24) | — | ✅ `phone-path/24` (2026-11-29) | — |
 | J-ANS-01 | Answer a Talk its author had corrected before sending it (2026-12-24), then delete my answer from Me: it leaves my Me tab at once; the author's device forgets it and withdraws our conversation ("They deleted their answer") | ✅ `stage2/99-delete-answer-journey` | ✅ `phone-path/11` | ✅ `native-app/44` |
 | **Signed log (OPEN-108)** | | | | |
