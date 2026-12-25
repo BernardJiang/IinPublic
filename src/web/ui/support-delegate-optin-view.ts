@@ -49,7 +49,7 @@ export function renderSupportDelegateOptInSection(deps: SupportDelegateOptInView
       `${inviteCard}
         <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
           <label style="display:flex;flex-direction:column;gap:4px;font-size:0.85em;flex:1;min-width:160px;">
-            <span>${deps.text('supportDelegatesInvite')}</span>
+            <span>${deps.text('supportDelegateInviteCodeLabel')}</span>
             <input type="text" class="form-input" id="support-delegate-invite-code-input" data-testid="support-delegate-invite-code-input" autocomplete="off" />
           </label>
           <button type="button" class="btn primary-btn" id="support-delegate-invite-code-submit" data-testid="support-delegate-invite-code-submit">${deps.text('supportDelegateInviteEntrySubmit')}</button>
