@@ -24,6 +24,10 @@ type SurveyQuestionSource = {
 export type SurveyStatisticsEntry = {
   title?: string;
   type?: string;
+  role?: string;
+  disabled?: boolean | undefined;
+  expiresAt?: number | undefined;
+  locationRadiusMiles?: number | undefined;
   fullTalk?: {
     type?: string;
     questions?: SurveyQuestionSource[];
@@ -55,6 +59,28 @@ export function createSurveyQuestionLabel(
     const text = String(question?.text || '').trim();
     return text || questionId;
   };
+}
+
+type CountedQuestion = StatsSummary['byQuestion'][number];
+
+/**
+ * The Talk as written, every question with every answer in its order, each with what was counted.
+ * What people answered before an edit took it out of the Talk comes after.
+ */
+export function questionsWithCounts(questions: SurveyQuestionSource[] | undefined, counted: CountedQuestion[]): CountedQuestion[] {
+  const byId = new Map(counted.map((question) => [question.questionId, question]));
+  const written = (Array.isArray(questions) ? questions : []).filter((question) => question?.id).map((question) => {
+    const count = byId.get(question.id!);
+    byId.delete(question.id!);
+    const answers = new Map((count?.answers ?? []).map((answer) => [answer.answerId, answer]));
+    const asWritten = (question.answers ?? []).filter((answer) => answer?.id).map((answer) => {
+      const given = answers.get(answer.id!);
+      answers.delete(answer.id!);
+      return { answerId: answer.id!, answerText: String(answer.text || given?.answerText || ''), count: given?.count ?? 0, percentage: given?.percentage ?? 0 };
+    });
+    return { questionId: question.id!, total: count?.total ?? 0, skipCount: count?.skipCount ?? 0, completionRate: count?.completionRate ?? 0, answers: [...asWritten, ...answers.values()] };
+  });
+  return [...written, ...byId.values()];
 }
 
 /** One figure; `attrs` (graphOpenAttrs) makes it lead to what it counts. */

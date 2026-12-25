@@ -147,7 +147,7 @@ test.describe('Survey analytics dashboard', () => {
     await expect(detailsPopup).toBeVisible({ timeout: 10_000 });
     await detailsPopup.locator('[data-testid="survey-stats-button"]').click();
 
-    await expect(pageTom.locator('.modal-title', { hasText: 'Survey results' })).toBeVisible({
+    await expect(pageTom.locator('.modal-title', { hasText: title })).toBeVisible({
       timeout: 20_000,
     });
     await expect(pageTom.locator('#survey-stats-body')).toContainText('Answers');
@@ -187,9 +187,9 @@ test.describe('Survey analytics dashboard', () => {
     await longPressTalkRow(pageTom, localizedTalkRow);
     await pageTom.locator('#item-details-popup [data-testid="survey-stats-button"]').click();
 
-    await expect(pageTom.locator('.modal-title', { hasText: '问卷结果' })).toBeVisible({
-      timeout: 20_000,
-    });
+    // The Talk's page (UI-21): its title, and what it is in the reader's language.
+    await expect(pageTom.locator('.graph-page .modal-title')).toHaveText(title, { timeout: 20_000 });
+    await expect(pageTom.locator('.graph-page-title p')).toContainText('问卷 · 广播开启');
     await expect(pageTom.locator('#survey-stats-body')).toContainText('最近回答');
     await expect(pageTom.locator('#survey-stats-body')).toContainText('每日回答');
     await expect(pageTom.locator('#survey-stats-body')).toContainText('各地点的回答');

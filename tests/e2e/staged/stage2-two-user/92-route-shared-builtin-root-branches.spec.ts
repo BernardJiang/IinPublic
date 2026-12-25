@@ -24,7 +24,7 @@ import { bootstrapUser, waitForResponseModalClosed, openIncomingTalkModal } from
 import { clickBroadcastUntilBulkAck } from '../../helpers/talk-demo-ui';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { ensureChatroomList, openCurrentChatroom } from '../../helpers/chatroom-nav';
-import { openTalkEditor } from '../../helpers/open-talk-editor';
+import { editTalkFromRow, openTalkEditor } from '../../helpers/open-talk-editor';
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -136,8 +136,7 @@ test.describe('Route: shared builtIn root branching into per-item questions (§B
     // "Next question" kind, not Match/Ignore, and the item branch is still there underneath it.
     const talkItem = pageAlice.locator('.talk-list-item').filter({ hasText: title }).first();
     await talkItem.waitFor({ state: 'visible', timeout: 15_000 });
-    await talkItem.click();
-    await pageAlice.waitForSelector('#talk-editor-modal');
+    await editTalkFromRow(pageAlice, talkItem);
     await expect(pageAlice.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('When are you available?');
     await expect(pageAlice.locator('.route-builtin-kind[data-qid="q_0"]')).toHaveValue('timeFrame');
     await expect(pageAlice.locator('.route-question-text[data-qid="q_1"]')).toHaveValue('Which item are you interested in?');

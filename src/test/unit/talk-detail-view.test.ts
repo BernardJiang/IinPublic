@@ -2,6 +2,7 @@
 
 import { showTalkDetail, type TalkDetailViewDeps } from '../../web/ui/talk-detail-view';
 import { setMyTalks, type MyTalkEntry } from '../../web/ui/my-talks-storage';
+import { getGraphPage } from '../../web/ui/graph-focus';
 
 const VALID_ID = '550e8400-e29b-41d4-a716-446655440000';
 
@@ -46,11 +47,12 @@ describe('showTalkDetail', () => {
     expect(d.showNotification).toHaveBeenCalledWith('talksCouldNotOpen', 'error');
   });
 
-  it('emits loadTalkForEdit for a created talk (not in answer-preview mode)', () => {
+  it('opens the page of a Talk of mine (not in answer-preview mode)', () => {
     setMyTalks({ [VALID_ID]: talk({ role: 'created' }) });
     const d = deps();
     showTalkDetail(VALID_ID, undefined, undefined, d);
-    expect(d.emit).toHaveBeenCalledWith('loadTalkForEdit', { talkId: VALID_ID });
+    expect(getGraphPage()).toEqual({ kind: 'results', talkId: VALID_ID });
+    expect(d.emit).not.toHaveBeenCalled();
   });
 
   it('opens the response dialog without auto-answering for an answered/copied talk', () => {

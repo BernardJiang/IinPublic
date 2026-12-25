@@ -86,6 +86,18 @@ export function openGraphPage(next: GraphPage): void {
   drawGraphPage(graphPage, 0);
 }
 
+/**
+ * One of my Talks was edited: its page shows it as it is now, and so does every step back to it. An
+ * edited copy of someone's Talk is a new Talk of mine, with its own id.
+ */
+export function talkEdited(talkId: string, newTalkId = talkId): void {
+  const now = (page: GraphPage | null): GraphPage | null => (page?.kind === 'results' && page.talkId === talkId ? { ...page, talkId: newTalkId } : page);
+  for (const step of trail) step.page = now(step.page);
+  if (graphPage?.kind !== 'results' || graphPage.talkId !== talkId) return;
+  graphPage = now(graphPage);
+  drawGraphPage(graphPage, document.querySelector('.graph-page .modal-content')?.scrollTop ?? 0);
+}
+
 /** How to reopen a person page when stepping back to it (the peer controller). */
 export function configureGraphPersonPage(open: (peerId: string, name: string) => void): void {
   openPersonPage = open;

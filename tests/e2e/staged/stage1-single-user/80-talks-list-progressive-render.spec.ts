@@ -19,6 +19,7 @@ import { attachE2eBrowserTabLabel } from '../../helpers/e2e-tab-title';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
 import { openCollapsedFilters } from '../../helpers/filter-bar';
+import { editTalkFromRow } from '../../helpers/open-talk-editor';
 
 const TALK_COUNT = 40;
 
@@ -143,12 +144,11 @@ test.describe('Talks tab: progressive render for long lists (R2)', () => {
     expect(new Set(ids).size).toBe(TALK_COUNT);
 
     // A row well past TALKS_FIRST_CHUNK_SIZE (25) — from the deferred remainder — opens
-    // the talk editor on click, proving the delegated listener covers it with nothing to
+    // its page on click, proving the delegated listener covers it with nothing to
     // (re-)attach.
     const remainderRow = page.locator('.talk-list-item[data-talk-id="progressive-talk-040"]');
     await expect(remainderRow).toBeVisible();
-    await remainderRow.click();
-    await expect(page.locator('#talk-editor-form')).toBeVisible({ timeout: 10_000 });
+    await editTalkFromRow(page, remainderRow);
     await expect(page.locator('#talk-title')).toHaveValue('Progressive Talk 40');
   });
 });

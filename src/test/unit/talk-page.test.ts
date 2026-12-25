@@ -1,0 +1,87 @@
+/** @jest-environment jsdom */
+import { bindGraphLinks, configureGraphPages, getGraphPage, goBackAlongGraph, openGraphPage, talkEdited } from '../../web/ui/graph-focus';
+import { showSurveyStatisticsDialog, type SurveyStatisticsDialogOptions } from '../../web/ui/survey-statistics-dialog';
+import { questionsWithCounts } from '../../web/ui/survey-statistics-model';
+import { uiText, type UiTranslationKey } from '../../web/ui/ui-translations';
+
+const text = (key: UiTranslationKey) => uiText('en', key);
+const formatText = (key: UiTranslationKey, values: Record<string, string | number>) =>
+  Object.entries(values).reduce((out, [name, value]) => out.replace(`{${name}}`, String(value)), text(key));
+const questions = [
+  { id: 'q1', text: 'Coffee?', answers: [{ id: 'no', text: 'No' }, { id: 'yes', text: 'Yes' }] },
+  { id: 'q2', text: 'When?', answers: [{ id: 'am', text: 'Morning' }, { id: 'pm', text: 'Evening' }] },
+];
+
+/** The Talk's page (UI-21), answered with `given`: one [question, answer, words] list per person. */
+function show(over: { type?: string; role?: string; edit?: () => void; given?: Array<Array<[string, string, string]>> } = {}): HTMLElement {
+  document.querySelector('.graph-page')?.remove();
+  const type = over.type ?? 'flow';
+  const exchanges = (over.given ?? []).map((answers, index) => ({
+    peerId: `p${index}`, peerName: `P${index}`, talkId: 'coffee', title: 'Our coffee', type, direction: 'sent', outcome: 'match', date: '2026-10-26T10:00:00Z', respondedAt: '2026-10-26T10:00:00Z',
+    answers: answers.map(([questionId, answerId, answerText]) => ({ questionId, answerId, answerText })),
+  }));
+  showSurveyStatisticsDialog({
+    talkId: 'coffee', entry: { title: 'Our coffee', type, role: over.role ?? 'created', fullTalk: { type, questions } }, exchanges, text, formatText,
+    downloadCsv: () => undefined, openFollowUp: () => undefined, facts: () => ['Flow', '', 'Broadcast Off'], edit: over.edit ?? (() => undefined),
+  } as unknown as SurveyStatisticsDialogOptions);
+  return document.querySelector<HTMLElement>('.graph-page')!;
+}
+const shownAnswers = (page: HTMLElement) => Array.from(page.querySelectorAll('.survey-answer-bar')).map((row) => row.textContent!.replace(/\s+/g, ' ').trim());
+
+beforeEach(() => { document.body.innerHTML = '<button class="nav-btn active" data-view="talks"></button><button id="graph-back-btn" hidden></button>'; });
+
+it('a Talk nobody answered yet shows what I wrote, and no empty figures', () => {
+  const page = show();
+  expect(page.querySelector('h2')!.textContent).toBe('Our coffee');
+  expect(page.querySelector('.graph-page-title p')!.textContent).toBe('Flow · Broadcast Off');
+  expect(shownAnswers(page)).toEqual(['No 0 · 0%', 'Yes 0 · 0%', 'Morning 0 · 0%', 'Evening 0 · 0%']);
+  expect(page.querySelector('[data-testid="talk-page-no-answers"]')).not.toBeNull();
+  expect(page.querySelector('.stats-cards, .stats-options, .stats-export, [data-graph-open]')).toBeNull();
+});
+
+it('with answers, every answer stays in the order written; one nobody chose leads nowhere', () => {
+  const page = show({ given: [[['q1', 'yes', 'Yes'], ['q2', 'pm', 'Evening']]] });
+  expect(shownAnswers(page)).toEqual(['No 0 · 0%', 'Yes 1 · 100%', 'Morning 0 · 0%', 'Evening 1 · 100%']);
+  expect(Array.from(page.querySelectorAll('.survey-answer-bar[data-graph-open] span')).map((row) => row.textContent)).toEqual(['Yes', 'Evening']);
+  expect(page.querySelector('.stats-cards')).not.toBeNull();
+});
+
+it('answers given before an edit took them out of the Talk are still counted, after the others', () => {
+  const merged = questionsWithCounts([{ id: 'q1', text: 'Coffee?', answers: [{ id: 'yes', text: 'Yes!' }] }], [
+    { questionId: 'gone', total: 1, skipCount: 1, completionRate: 50, answers: [{ answerId: 'x', answerText: 'X', count: 1, percentage: 100 }] },
+    { questionId: 'q1', total: 2, skipCount: 0, completionRate: 100, answers: [{ answerId: 'maybe', answerText: 'Maybe', count: 1, percentage: 50 }, { answerId: 'yes', answerText: 'Yes', count: 1, percentage: 50 }] },
+  ]);
+  expect(merged.map((question) => [question.questionId, question.answers.map((answer) => `${answer.answerText} ${answer.count}`)])).toEqual([['q1', ['Yes! 1', 'Maybe 1']], ['gone', ['X 1']]]);
+});
+
+it('a survey with one or two answers shows its choices, but not how they were chosen', () => {
+  const page = show({ type: 'survey', given: [[['q1', 'yes', 'Yes']]] });
+  expect(shownAnswers(page).slice(0, 2)).toEqual(['No', 'Yes']);
+  expect(page.textContent).toContain('Hidden until at least 3 people have answered.');
+});
+
+it('Edit is in the top bar of a Talk of mine, a copied one too; not for a tag or a Talk I only answered', () => {
+  const edit = jest.fn();
+  show({ edit }).querySelector<HTMLElement>('.graph-page-header #talk-page-edit-btn')!.click();
+  expect(edit).toHaveBeenCalledTimes(1);
+  expect(show({ role: 'copied' }).querySelector('#talk-page-edit-btn')).not.toBeNull();
+  expect(show({ type: 'tag' }).querySelector('#talk-page-edit-btn')).toBeNull();
+  expect(show({ role: 'answered' }).querySelector('#talk-page-edit-btn')).toBeNull();
+});
+
+it('after an edit the page shows the Talk as it is now, and an edited copy is a new Talk, on the way back too', () => {
+  bindGraphLinks();
+  const drawn: Array<string | null> = [];
+  configureGraphPages((page) => { drawn.push(page?.kind === 'results' ? page.talkId : page?.kind ?? null); }, () => undefined);
+  openGraphPage({ kind: 'results', talkId: 'mine' });
+  talkEdited('other');
+  expect(drawn).toEqual(['mine']);
+  talkEdited('mine');
+  expect(drawn).toEqual(['mine', 'mine']);
+  // From the copy's page on to Statistics: the edit there changes where ‹ leads.
+  openGraphPage({ kind: 'statistics' });
+  talkEdited('mine', 'newer');
+  expect(getGraphPage()).toEqual({ kind: 'statistics' });
+  goBackAlongGraph();
+  expect(drawn.at(-1)).toBe('newer');
+});

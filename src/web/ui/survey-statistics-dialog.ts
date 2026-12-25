@@ -21,6 +21,7 @@ import type { UiTranslationKey } from './ui-translations';
 import {
   buildSurveyFollowUpDraft,
   createSurveyQuestionLabel,
+  questionsWithCounts,
   renderStatisticsMetricCard,
   statisticsDayLabel,
   SURVEY_ANONYMITY_MIN_COUNT,
@@ -43,6 +44,9 @@ export type SurveyStatisticsDialogOptions = {
   formatText: SurveyFormatText;
   downloadCsv: DownloadCsv;
   openFollowUp: (draft: SurveyFollowUpDraft) => void;
+  /** What the Talk is, under its title: type, Broadcast, how long, how far. */
+  facts?: (entry: SurveyStatisticsEntry) => string[];
+  edit?: () => void;
 };
 
 export type SurveyStatisticsDashboardOptions = {
@@ -52,6 +56,8 @@ export type SurveyStatisticsDashboardOptions = {
   byRegion: StatsByRegion;
   questionLabel: (questionId: string) => string;
   title: string;
+  /** The Talk as written, to show its questions and answers whether or not anyone chose them. */
+  questions?: NonNullable<SurveyStatisticsEntry['fullTalk']>['questions'];
   allResponses?: TalkResponse[];
   text: SurveyText;
   formatText: SurveyFormatText;
@@ -70,9 +76,13 @@ export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOption
   const modal = document.createElement('div');
   modal.className = 'modal-overlay graph-page';
   modal.dataset.testid = 'talk-results-dialog';
+  // One page per Talk (UI-21): what I wrote, what came back, and Edit in the top bar. A tag has
+  // nothing to edit: it is liked or passed.
+  const canEdit = !!options.edit && talkType !== 'tag' && !!entry?.fullTalk && ['created', 'copied'].includes(String(entry.role));
   modal.innerHTML = graphPageHtml({
-    titleHtml: `📊 ${isSurvey ? text('surveyAnalyticsTitle') : text('talksResults')}`,
-    subtitleHtml: escapeHtml(title),
+    titleHtml: escapeHtml(title),
+    subtitleHtml: escapeHtml((entry && options.facts?.(entry))?.filter(Boolean).join(' · ') || (isSurvey ? text('surveyAnalyticsTitle') : text('talksResults'))),
+    ...(canEdit ? { barHtml: `<button type="button" class="header-btn" id="talk-page-edit-btn" data-testid="talk-page-edit-btn" title="${text('editorEditTitle')}" aria-label="${text('editorEditTitle')}">✏️</button>` } : {}),
     backId: 'survey-stats-close-btn',
     backText: text('graphBack'),
     bodyId: 'survey-stats-body',
@@ -80,6 +90,8 @@ export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOption
   });
   document.body.appendChild(modal);
   const close = bindGraphPageBack(modal, 'survey-stats-close-btn');
+
+  modal.querySelector('#talk-page-edit-btn')?.addEventListener('click', () => options.edit?.());
 
   const summary = summarize(talkId, talkType, allResponses);
   const byDay = aggregateByTime(talkId, allResponses, 'day');
@@ -101,6 +113,7 @@ export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOption
     byRegion,
     questionLabel,
     title,
+    questions: entry?.fullTalk?.questions,
     allResponses,
     text,
     formatText,
@@ -116,6 +129,7 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
     byRegion,
     questionLabel,
     title,
+    questions,
     allResponses = [],
     text,
     formatText,
@@ -194,24 +208,27 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
             })
             .join('')}</div>`
         : '';
-    if (!filteredSummary.byQuestion || filteredSummary.byQuestion.length === 0) {
+    const written = new Map((questions ?? []).map((question) => [question?.id, question?.answers ?? []]));
+    const shownQuestions = questionsWithCounts(questions, filteredSummary.byQuestion || []);
+    if (shownQuestions.length === 0) {
       byQuestionParts.push(
         `<p style="color:var(--text-tertiary);font-size:0.92em;">${text('surveyNoQuestionBreakdown')}</p>`,
       );
     } else {
-      for (const question of filteredSummary.byQuestion) {
-        const hideQuestion = maskSmallCounts && question.total < SURVEY_ANONYMITY_MIN_COUNT;
+      for (const question of shownQuestions) {
+        const hideQuestion = maskSmallCounts && question.total > 0 && question.total < SURVEY_ANONYMITY_MIN_COUNT;
         const answered = formatText(question.total === 1 ? 'surveyAnswersRecordedOne' : 'surveyAnswersRecorded', { count: question.total });
         const skipped = !hideQuestion && question.skipCount > 0 ? ` · ${formatText('surveySkipped', { count: question.skipCount })}` : '';
         const rows = hideQuestion
-          ? `<div style="margin-top:8px;padding:10px;border-radius:8px;border:1px dashed var(--border-strong);background:var(--bg-subtle);color:var(--text-tertiary);">${formatText('surveyHiddenUntil', { count: SURVEY_ANONYMITY_MIN_COUNT })}</div>`
+          ? `${(written.get(question.questionId) ?? []).map((answer) => `<div class="survey-answer-bar"><span>${escapeHtml(String(answer.text || ''))}</span></div>`).join('')}
+             <div style="margin-top:8px;padding:10px;border-radius:8px;border:1px dashed var(--border-strong);background:var(--bg-subtle);color:var(--text-tertiary);">${formatText('surveyHiddenUntil', { count: SURVEY_ANONYMITY_MIN_COUNT })}</div>`
           : question.answers
               .map(
                 (answer) => `
             <div class="survey-answer-bar"${leadsTo(answer.answerText || answer.answerId, { answers: [{ questionId: question.questionId, answerId: answer.answerId }] }, answer.count)}>
               <span>${escapeHtml(answer.answerText || answer.answerId)}</span>
               <strong>${answer.count} <em>· ${Math.round(answer.percentage)}%</em></strong>
-              <i><b style="width:${Math.max(2, answer.percentage)}%"></b></i>
+              <i><b style="width:${answer.count === 0 ? 0 : Math.max(2, answer.percentage)}%"></b></i>
             </div>`,
               )
               .join('');
@@ -302,6 +319,11 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
             }),
           )}</p>`;
 
+    // Nobody answered yet: the page is the Talk as I wrote it, without empty figures.
+    if (summary.total === 0 && shownQuestions.length > 0) {
+      body.innerHTML = `${byQuestionParts.join('')}<p class="stats-note" data-testid="talk-page-no-answers">${text('surveyNoQuestionBreakdown')}</p>`;
+      return;
+    }
     body.innerHTML = `
       ${cards}
       ${optionsLine}

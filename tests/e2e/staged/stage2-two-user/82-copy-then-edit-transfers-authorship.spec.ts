@@ -2,7 +2,7 @@ import { chromium, Browser, BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../../helpers/fixtures';
 import { clearGunForStage2Spec } from '../../helpers/e2e-stage-pipeline';
 import { afterSync, afterAction, afterNav, afterLoad, delay, headless } from '../../helpers/timing';
-import { clickBroadcastUntilBulkAck, submitTalkEditorAndWaitForOut } from '../../helpers/talk-demo-ui';
+import { clickBroadcastUntilBulkAck, waitForOutgoingTalkRow } from '../../helpers/talk-demo-ui';
 import {
   MATCH_ANSWER,
   IGNORE_ANSWER,
@@ -13,7 +13,7 @@ import {
 import { getCurrentUserId } from '../../helpers/reputation-e2e-helpers';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { openCurrentChatroom } from '../../helpers/chatroom-nav';
-import { openTalkEditor } from '../../helpers/open-talk-editor';
+import { editTalkFromRow, openTalkEditor } from '../../helpers/open-talk-editor';
 
 /**
  * docs/TODO.md §Y1 — a copy is not authorship. Verifies:
@@ -148,8 +148,7 @@ test.describe('Copy then edit transfers authorship', () => {
     expect(copiedFullTalk.authorId).not.toBe(tomId);
 
     // ── Open the copied row's editor (row click, not the broadcast-toggle button) ──
-    await copyTalkRow.click();
-    await pageTom.waitForSelector('#talk-editor-form', { timeout: 15000 });
+    await editTalkFromRow(pageTom, copyTalkRow);
     // The dialog must NOT be in "update in place" mode for a foreign-authored talk.
     const editingTalkId = await pageTom.evaluate(
       () => (document.getElementById('talk-editor-form') as HTMLFormElement | null)?.dataset.editingTalkId || '',
@@ -161,7 +160,10 @@ test.describe('Copy then edit transfers authorship', () => {
     await pageTom.fill('#talk-title', editedTitle);
     const editedQuestion = pageTom.locator('.question-item').first();
     await editedQuestion.locator('.question-text').fill('Edited question text?');
-    await submitTalkEditorAndWaitForOut(pageTom, editedTitle);
+    await pageTom.click('#talk-submit-btn');
+    // The page I edited it from shows the new Talk, not the retired one (UI-21).
+    await expect(pageTom.locator('#survey-stats-body-title')).toHaveText(editedTitle, { timeout: 15_000 });
+    await waitForOutgoingTalkRow(pageTom, editedTitle);
 
     // ── §Y1 assertion 2: the edit minted a new talk owned by Tom, with lineage preserved ──
     const newRow = pageTom.locator('.talk-list-item[data-role="created"]').filter({ hasText: editedTitle }).first();

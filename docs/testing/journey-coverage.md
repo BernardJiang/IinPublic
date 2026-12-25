@@ -106,6 +106,11 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-TALK-12 | How long a message and a Talk take between two phones: Wi-Fi, Wi-Fi Direct, mobile data, one on each (2026-12-25) | — | — | ✅ `native-app/58` (a measurement, in no gate) |
 | J-TALK-07 | Phone ↔ browser: Talk, match and DM, each side writing once; also with a browser that hides its address (2026-12-24) | — | ✅ `phone-path/24` (2026-11-29) | — |
 | J-ANS-01 | Answer a Talk its author had corrected before sending it (2026-12-24), then delete my answer from Me: it leaves my Me tab at once; the author's device forgets it and withdraws our conversation ("They deleted their answer") | ✅ `stage2/99-delete-answer-journey` | ✅ `phone-path/11` | ✅ `native-app/44` |
+| **Walk the graph (2026-12-25)** | | | | |
+| J-WALK-01 | Statistics, a Talk's page, its replies, a person and a chat are each left in one step, by ‹ and by the browser's Back; the tabs stay in reach under a person and a chat | ✅ `stage1/97` | — (same page code) | — (the phone's Back key: not tried yet) |
+| J-WALK-02 | Every number leads to exactly the answers, people or Talks it counts, and back; a Survey names nobody | ✅ `stage1/97b` | — (same page code) | — |
+| J-WALK-03 | My Talk has one page: what I wrote, what came back, Edit in its top bar; an edit shows on it at once, an edited copy too | ✅ `stage1/97c`, `stage2/82` | — (same page code) | — |
+| J-WALK-04 | An incoming row names its sender, and the name leads to them | ✅ `stage2/74` | — (same page code) | — |
 | **Signed log (OPEN-108)** | | | | |
 | J-GRAPH-01 | After an exchange each device's own event chain verifies and each holds the other's signed acknowledgement | ✅ `stage2/97` | ✅ `phone-path/12` | ✅ `native-app/37` (full sweep), `native-app/39` (standalone) |
 | J-GRAPH-02 | One of my own events rewritten in the stopped device's store is reported after restart (first bad seq), never repaired | ✅ `stage2/97` | ✅ `phone-path/12` | ✅ `native-app/37` (full sweep), `native-app/39` (standalone) |

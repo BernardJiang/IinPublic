@@ -2201,6 +2201,8 @@ export class UIManager extends EventEmitter {
       formatText: (key, values) => this.tf(key, values),
       downloadCsv: (filename, csvBody) => this.downloadSurveyCsv(filename, csvBody),
       openFollowUp: (draft) => this.showTalkEditorDialog(draft),
+      edit: () => this.emit('loadTalkForEdit', { talkId }),
+      facts: (entry) => [this.formatTalkType(String(entry.type || 'flow')), this.t(entry.disabled ? 'talksBroadcastOff' : 'talksBroadcastOn'), this.formatTalkExpiration(entry.expiresAt), this.formatTalkLocation(entry.locationRadiusMiles)],
     });
   }
 

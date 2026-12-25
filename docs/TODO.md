@@ -108,13 +108,12 @@ deferred items wait until the owner promotes them. Inside a category the most im
 The GUI is a way to walk the graph: each page shows one default list and leads to the two or three things wanted next; every
 total leads to what it counts; no page needs several steps back to leave. The links between the lists work, the statistics
 mostly lead nowhere ([the review, page by page](design/graph-traversal-audit.md#second-review-2026-12-25)).
-No new buttons inside views. In this order:
+No new buttons inside views.
 
 Done: UI-18 and BUG-12 ([completed](completed.md#no-dead-ends-2026-12-25)), UI-19 ([completed](completed.md#numbers-lead-on-2026-12-25)),
-UI-20 ([completed](completed.md#who-and-what-2026-12-25)). The Back key is not yet tried on a real phone.
+UI-20 ([completed](completed.md#who-and-what-2026-12-25)), UI-21 ([completed](completed.md#one-page-per-talk-2026-12-25)).
 
-- [ ] **UI-21 — One page per Talk.** Today a Talk is spread over the row, its details, Results, Replies and the editor. A tap on my
-  own Talk opens its page, with Edit in the top bar (owner, 2026-12-25).
+- [ ] Try the Back key and the room for the keyboard on real phones (UI-18 was checked in the browser only).
 
 ### Simpler screens — started (owner, 2026-12-23)
 

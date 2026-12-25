@@ -6,7 +6,7 @@ import { launchThreeBrowsers, shutdownThreeBrowsers, type ThreeBrowsers } from '
 import { getCurrentUserId } from '../../helpers/reputation-e2e-helpers';
 import { waitForDistinctGunPeersExcludingSelf, submitTalkEditorAndWaitForOut } from '../../helpers/talk-demo-ui';
 import { selectTalkEditorType } from '../../helpers/talk-editor-e2e';
-import { openTalkEditor } from '../../helpers/open-talk-editor';
+import { editTalkFromRow, openTalkEditor } from '../../helpers/open-talk-editor';
 import { openCurrentChatroom } from '../../helpers/chatroom-nav';
 
 test('contact-group exclusions are enforced at each receiver', async () => {
@@ -90,7 +90,7 @@ test('contact-group exclusions are enforced at each receiver', async () => {
     // Editing creates a new version, which may be deliberately offered to the same contact.
     currentTitle = `${title} edited`;
     await tom.click('.nav-btn[data-view="talks"]');
-    await tom.locator('.talk-list-item').filter({ hasText: title }).first().click();
+    await editTalkFromRow(tom, tom.locator('.talk-list-item').filter({ hasText: title }).first());
     await expect(tom.locator('#talk-editor-form')).toBeVisible();
     await tom.fill('#talk-title', currentTitle);
     await tom.locator('.question-item').first().locator('.question-text').fill('Would you like to join this activity next week?');
@@ -110,7 +110,7 @@ test('contact-group exclusions are enforced at each receiver', async () => {
     }, bobId);
     const blockedTitle = `${title} after block`;
     await tom.click('.nav-btn[data-view="talks"]');
-    await tom.locator('.talk-list-item').filter({ hasText: currentTitle }).first().click();
+    await editTalkFromRow(tom, tom.locator('.talk-list-item').filter({ hasText: currentTitle }).first());
     await tom.fill('#talk-title', blockedTitle);
     await tom.locator('.question-item').first().locator('.question-text').fill('Would you like to join this activity next month?');
     await submitTalkEditorAndWaitForOut(tom, blockedTitle);

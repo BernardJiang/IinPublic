@@ -7,6 +7,7 @@ import type { WebTalkService } from '../services/web-talk-service';
 import { getMyConversations } from '../ui/my-conversations-storage';
 import { getMyTalks } from '../ui/my-talks-storage';
 import { recordSeededStarterTalks } from '../ui/starter-talk-seeds';
+import { talkEdited } from '../ui/graph-focus';
 import type { UIManager } from '../ui/ui-manager';
 
 type CreateTalkInput = Partial<Talk> & {
@@ -100,6 +101,7 @@ export function registerTalkEventHandlers(deps: TalkEventHandlerDeps): void {
       });
       const isPublic = talkData.isPublic !== false;
       ui.saveCreatedTalk(created, { selfAnswers: talkData.selfAnswers ?? [], isPublic });
+      if (reviseSourceTalk) talkEdited(reviseSourceTalk.id, created.id);
       const sendToRoom = isPublic && talkData.sendToChatroom !== false;
       if (isPublic) ui.maybeShowPreSendSafetyToast();
       const sentToRoom = sendToRoom ? deps.broadcastCreated(created) : false;
@@ -188,6 +190,7 @@ export function registerTalkEventHandlers(deps: TalkEventHandlerDeps): void {
       });
       if (updated.ipfsAttachments?.length) await deps.pinAttachments(updated.id, updated.ipfsAttachments);
       ui.saveCreatedTalk(updated, { selfAnswers: data.selfAnswers ?? [] });
+      talkEdited(data.id, updated.id);
       ui.showNotification(ui.formatTalkUpdated(), 'success');
       ui.displayTalksList();
       deps.emitLedger(InteractionKind.TALK_SUPERSEDED, { oldTalkId: data.id, newTalkId: data.id });

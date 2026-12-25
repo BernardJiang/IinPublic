@@ -22,6 +22,7 @@ import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
 import { ensureChatroomList, openCurrentChatroom } from '../../helpers/chatroom-nav';
 import { waitForServerConversationBetween } from '../../helpers/conversation-e2e';
+import { editTalkFromRow } from '../../helpers/open-talk-editor';
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -117,8 +118,7 @@ test.describe('Route: Pair-tag root -> Simple-tag item -> parallel spec fan-out 
     // spec leaves all survived TalkAutofix/TalkValidator/save.
     const talkItem = pageAlice.locator('.talk-list-item').filter({ hasText: title }).first();
     await talkItem.waitFor({ state: 'visible', timeout: 15_000 });
-    await talkItem.click();
-    await pageAlice.waitForSelector('#talk-editor-modal');
+    await editTalkFromRow(pageAlice, talkItem);
     await expect(pageAlice.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('sell');
     await expect(pageAlice.locator('.route-answer-text[data-qid="q_0"][data-aid="a_0_match"]')).toHaveValue('buy');
     await expect(pageAlice.locator('.route-question-reciprocal-tag[data-qid="q_0"]')).toBeChecked();

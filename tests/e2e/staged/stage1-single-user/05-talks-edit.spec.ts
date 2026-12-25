@@ -10,7 +10,7 @@ import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { completeTalkInAppByAnswerIds } from '../../helpers/talk-demo-ui';
 import { longPressTalkRow } from '../../helpers/talks-matching-flow';
 import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
-import { openTalkEditor } from '../../helpers/open-talk-editor';
+import { editTalkFromRow, openTalkEditor } from '../../helpers/open-talk-editor';
 import { rowToolbarAction } from '../../helpers/list-row-actions';
 
 test.describe('Talks: create and edit', () => {
@@ -89,8 +89,7 @@ test.describe('Talks: create and edit', () => {
     await detailsPopup.locator('#close-item-details-popup').click();
     await expect(detailsPopup).toHaveCount(0);
 
-    await talkItem.click();
-    await page.waitForSelector('#talk-editor-modal');
+    await editTalkFromRow(page, talkItem);
     await expect(page.locator('#talk-title')).toHaveValue(TALK_TITLE);
     await expect(page.locator('#talk-type')).toHaveValue('flow');
     // No manual language picker in the editor (removed — language is auto-detected from
@@ -103,8 +102,10 @@ test.describe('Talks: create and edit', () => {
     await expect(editedTalkItem).toBeVisible({ timeout: 15000 });
     await expect(editedTalkItem.locator('.talk-badge-language')).toHaveAttribute('data-language', 'en');
 
-    await editedTalkItem.click();
-    await page.waitForSelector('#talk-editor-modal');
+    // The page it was edited from shows it as it is now; ‹ leaves it.
+    await expect(page.locator('#survey-stats-body-title')).toHaveText(TALK_TITLE_EDITED);
+    await page.locator('#survey-stats-close-btn').click();
+    await editTalkFromRow(page, editedTalkItem);
     await expect(page.locator('#talk-title')).toHaveValue(TALK_TITLE_EDITED);
   });
 

@@ -238,9 +238,11 @@ test.describe('Chatrooms and Talks UI regressions', () => {
     await expect(copiedCheckbox()).toBeChecked();
 
     await copiedOut.evaluate((row: HTMLElement) => row.click());
+    await pageJerry.locator('#talk-page-edit-btn').click();
     await expect(pageJerry.locator('#talk-editor-modal')).toBeVisible({ timeout: 15_000 });
     await pageJerry.locator('#close-talk-editor-btn').click();
     await pageJerry.waitForSelector('#talk-editor-modal', { state: 'detached', timeout: 10_000 });
+    await pageJerry.locator('#survey-stats-close-btn').click();
   });
 
   test('answering a Flow talk never copies it; the row 📋 toggle does, and undoes it', async () => {

@@ -2298,9 +2298,13 @@ Current implementation baseline:
 **Where the statistics are (2026-12-16, owner: "make it more convenient").** Everything is counted on
 the device from its own exchanges; no statistics come from the hub.
 - **A Talk's results:** one tap on the 📊 count at the start of my own Talk row's stats line (every
-  type but a Tag, whose row shows its likes itself), or 📊 Results in its long-press details. The
-  dialog is the survey dashboard above; a Survey adds the follow-up. A tap elsewhere on the row
-  still edits the Talk.
+  type but a Tag, whose row shows its likes itself), or 📊 Results in its long-press details, or a
+  tap anywhere else on the row: they are all the Talk's page (next point).
+- **One page per Talk (2026-12-25, UI-21; owner):** my own Flow, Survey or Route opens as a page with its
+  title, what it is (type, Broadcast, how long, how far), its questions with every answer as written and its
+  count, then the figures of the dashboard above (none while nobody answered); a Survey adds the follow-up.
+  ✏️ Edit stands in the page's top bar; the editor lies above the page, and a saved edit shows on it at once.
+  An edited copy is a new Talk with its own id: the page moves to it (`talkEdited`).
 - **All my Talks:** Talks AppBar ⋯ → 📊 Statistics: totals (my Talks answered, answers received,
   matches, match rate, Talks I answered), my Talks by answers (named by title; a row opens its
   results), who answered (by name), answers per day, most-liked tags (the §6.1b tag graph), by type,

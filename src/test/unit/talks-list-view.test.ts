@@ -126,7 +126,7 @@ describe('displayTalksList', () => {
     expect(deps.bindTalksRowGestures).toHaveBeenCalledTimes(1);
   });
 
-  it('renders an outgoing talk, requests its stats, and routes a row click to editing', () => {
+  it('renders an outgoing talk, requests its stats, and opens its page on a row click', () => {
     installTalksDom();
     localStorage.setItem('myTalks', JSON.stringify({
       'talk-1': {
@@ -145,13 +145,14 @@ describe('displayTalksList', () => {
       },
     }));
     const emit = jest.fn();
-    renderFresh(makeDeps({ emit }));
+    const showSurveyStatsDialog = jest.fn();
+    renderFresh(makeDeps({ emit, showSurveyStatsDialog }));
 
     const row = document.querySelector<HTMLElement>('.talk-list-item[data-talk-id="talk-1"]');
     expect(row?.textContent).toContain('A visible talk');
     expect(emit).toHaveBeenCalledWith('needTalkStats', { talkIds: ['talk-1'] });
     row?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    expect(emit).toHaveBeenCalledWith('loadTalkForEdit', { talkId: 'talk-1' });
+    expect(showSurveyStatsDialog).toHaveBeenCalledWith('talk-1');
   });
 
   it('labels local responder counts and incomplete observed receipt times', () => {

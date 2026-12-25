@@ -2,6 +2,18 @@
 
 Last updated 2026-12-25
 
+<a id="one-page-per-talk-2026-12-25"></a>
+## 2026-12-25 — One page per Talk (UI-21, 1.0.457)
+
+- **A tap on my own Flow, Survey or Route opens its page**, also for a copied one, and wherever my Talk is opened from. Before, the tap
+  opened the editor. Results and the page are one: title, what the Talk is (type, Broadcast, how long, how far), my questions with every
+  answer in the order written and its count, then the figures. Nobody answered yet: only the questions and answers.
+- **✏️ Edit is in the page's top bar.** The editor opens above the page; closing it leads back, a saved edit shows at once, and after
+  editing a copied Talk (a new Talk of mine) the page and every step back to it show the new one (`talkEdited` in `graph-focus.ts`).
+- **A tag has no page tap:** a tap on a tag likes it, as before. The long press on a row is unchanged.
+- A Survey with one or two answers shows its choices without the counts.
+- Checked: `talk-page.test.ts`, the journey `stage1/97c`; ten specs that edited by tapping the row now go through the page.
+
 <a id="who-and-what-2026-12-25"></a>
 ## 2026-12-25 — Rows say who and what (UI-20, 1.0.456)
 

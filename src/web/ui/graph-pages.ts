@@ -1,6 +1,6 @@
 /**
- * The pages that are no tab: a Talk's results, the statistics of all my Talks, and the replies to a
- * Talk. Each is a stop on the way back (graph-focus.ts): its ‹ stands at the top, a number in it
+ * The pages that are no tab: one of my Talks (its questions, results and Edit), the statistics of
+ * all my Talks, and the replies to a Talk. Each is a stop on the way back (graph-focus.ts): its ‹ stands at the top, a number in it
  * leads to what it counts, and ‹ there leads back to the page.
  */
 import { configureGraphPages, getGraphPage, goBackAlongGraph, type GraphPage, type ReplyScope } from './graph-focus';
@@ -44,7 +44,7 @@ export function setupGraphPages(deps: GraphPageDeps): void {
 }
 
 /** A page's frame: ‹ and the title stay at the top while the figures scroll. */
-export function graphPageHtml(input: { titleHtml: string; subtitleHtml?: string; backId: string; backText: string; bodyId: string; actionsHtml?: string }): string {
+export function graphPageHtml(input: { titleHtml: string; subtitleHtml?: string; backId: string; backText: string; bodyId: string; barHtml?: string; actionsHtml?: string }): string {
   return `
     <div class="modal-content modal-fullscreen" role="dialog" aria-modal="true" aria-labelledby="${input.bodyId}-title">
       <div class="graph-page-header">
@@ -53,6 +53,7 @@ export function graphPageHtml(input: { titleHtml: string; subtitleHtml?: string;
           <h2 class="modal-title" id="${input.bodyId}-title">${input.titleHtml}</h2>
           ${input.subtitleHtml ? `<p class="one-line">${input.subtitleHtml}</p>` : ''}
         </div>
+        ${input.barHtml ?? ''}
       </div>
       <div id="${input.bodyId}" class="graph-page-body"></div>
       ${input.actionsHtml ? `<div class="modal-actions">${input.actionsHtml}</div>` : ''}

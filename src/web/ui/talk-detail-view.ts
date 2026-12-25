@@ -1,4 +1,5 @@
 import { isValidTalkId } from '../../shared/incoming-talk-ids';
+import { openGraphPage } from './graph-focus';
 import { getMyTalks } from './my-talks-storage';
 import type { UiTranslationKey } from './ui-translations';
 
@@ -42,8 +43,8 @@ export function showTalkDetail(
   if (talk) {
     const preferAnswerView = options?.preferAnswerView && !!talk.fullTalk;
     if (talk.role === 'created' && !preferAnswerView) {
-      // Open editor for editing
-      deps.emit('loadTalkForEdit', { talkId: tid });
+      // My own Talk: its page, with Edit in the top bar (UI-21).
+      openGraphPage({ kind: 'results', talkId: tid });
     } else if ((talk.role === 'answered' || talk.role === 'copied' || preferAnswerView) && talk.fullTalk) {
       // Open response view without auto-answering (avoid instant "Match!" toast when just viewing)
       deps.showTalkResponseDialog(talk.fullTalk, { skipAutoAnswer: true, ...(options?.questionId ? { targetQuestionId: options.questionId } : {}) });

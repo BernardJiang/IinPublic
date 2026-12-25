@@ -6377,6 +6377,8 @@ body.iinpublic-debug .peer-transport-status { display: block; }
   backdrop-filter: none;
   z-index: 1002;
 }
+/* A dialog opened from a page (Edit) lies above it. */
+.graph-page ~ .modal-overlay:not(.graph-page) { z-index: 1003; }
 .graph-page .modal-content.modal-fullscreen {
   width: 100%;
   max-width: 860px;

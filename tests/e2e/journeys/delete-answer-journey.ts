@@ -18,6 +18,7 @@ import { waitForServerConversationBetween } from '../helpers/conversation-e2e';
 import { clickAppBarAction, longPressRow } from '../helpers/list-row-actions';
 import type { TestActor } from '../helpers/test-actor';
 import { currentRoomId, memberItem, openCurrentRoom, userId } from '../phone-path/phone-path-helpers';
+import { editTalkFromRow } from '../helpers/open-talk-editor';
 
 const MATCH_ANSWER = 'Yes match';
 
@@ -33,7 +34,7 @@ function myTalkId(page: Page, title: string): Promise<string> {
 /** Correct my Talk's title in the editor, as its author. */
 async function retitleMyTalk(page: Page, talkId: string, title: string): Promise<void> {
   await page.locator('.nav-btn[data-view="talks"]').click();
-  await page.locator(`.talk-list-item[data-role="created"][data-talk-id="${talkId}"]`).click();
+  await editTalkFromRow(page, page.locator(`.talk-list-item[data-role="created"][data-talk-id="${talkId}"]`));
   await expect(page.locator('#talk-editor-form')).toHaveAttribute('data-editing-talk-id', talkId);
   await page.fill('#talk-title', title);
   await submitTalkEditorAndWaitForOut(page, title);

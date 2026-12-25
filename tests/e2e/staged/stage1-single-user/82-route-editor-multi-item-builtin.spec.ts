@@ -23,7 +23,7 @@ import { clearGunForStage1Spec } from '../../helpers/e2e-stage-pipeline';
 import { headless } from '../../helpers/timing';
 import { bootstrapUser, waitForTabActive } from '../../helpers/talks-matching-flow';
 import { submitTalkEditorAndWaitForOut } from '../../helpers/talk-demo-ui';
-import { openTalkEditor } from '../../helpers/open-talk-editor';
+import { editTalkFromRow, openTalkEditor } from '../../helpers/open-talk-editor';
 
 test.describe('Route editor: multi-item branching + builtIn leaf questions (§BB Phase 6)', () => {
   let browser: Browser;
@@ -138,8 +138,7 @@ test.describe('Route editor: multi-item branching + builtIn leaf questions (§BB
     // each leaf's builtIn kind + typed value.
     const talkItem = page.locator('.talk-list-item').filter({ hasText: title }).first();
     await talkItem.waitFor({ state: 'visible', timeout: 15_000 });
-    await talkItem.click();
-    await page.waitForSelector('#talk-editor-modal');
+    await editTalkFromRow(page, talkItem);
     await expect(page.locator('.route-question-text[data-qid="q_0"]')).toHaveValue('Which item are you interested in?');
     await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="a_0_match"]')).toHaveValue('Notebook');
     await expect(page.locator('.route-answer-text[data-qid="q_0"][data-aid="q_0_a1"]')).toHaveValue('Pen');

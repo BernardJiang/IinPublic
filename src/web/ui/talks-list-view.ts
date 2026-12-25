@@ -1147,19 +1147,9 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
         if (role === 'incoming' && !talkId && !identityKey) return;
         if (role !== 'incoming' && !talkId) return;
         noteTalkOpened(item.dataset.talkType || item.dataset.incomingType || '', talkId);
-        if (role === 'copied') {
-          const copied = getMyTalks()[talkId];
-          if (copied?.fullTalk) {
-            // docs/TODO.md §Y1: pass the talk as-is (original authorship intact) — the
-            // editor dialog itself decides create-vs-update-in-place by comparing
-            // existingTalk.authorId to currentUserId. Pre-stamping here would make every
-            // copied talk look self-authored before the user has actually edited anything.
-            deps.showTalkEditorDialog(copied.fullTalk);
-          } else {
-            deps.showNotification(deps.t('talksCouldNotLoad'), 'error');
-          }
-        } else if (role === 'created') {
-          deps.emit('loadTalkForEdit', { talkId });
+        // My own Talk opens its page, with Edit in its top bar (UI-21).
+        if (role === 'copied' || role === 'created') {
+          deps.showSurveyStatsDialog(talkId);
         } else {
           deps.showTalkDetail(talkId, identityKey || undefined);
         }

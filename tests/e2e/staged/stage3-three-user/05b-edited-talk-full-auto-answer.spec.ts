@@ -28,7 +28,7 @@ import {
 import { dismissNotificationOverlays } from '../../helpers/durable-ui';
 import { openCollapsedFilters } from '../../helpers/filter-bar';
 import { openCurrentChatroom } from '../../helpers/chatroom-nav';
-import { openTalkEditor } from '../../helpers/open-talk-editor';
+import { editTalkFromRow, openTalkEditor } from '../../helpers/open-talk-editor';
 import { rowToolbarAction } from '../../helpers/list-row-actions';
 
 const TITLE_A = 'E2E Edited Auto A';
@@ -124,8 +124,7 @@ async function createRoute(page: Page, title: string, texts: string[]): Promise<
 async function editQuestionText(page: Page, title: string, index: number, text: string, route: boolean): Promise<void> {
   await page.click('.nav-btn[data-view="talks"]');
   await waitForTabActive(page, 'talks');
-  await page.locator('.talk-list-item[data-role="created"]').filter({ hasText: title }).first().click();
-  await page.waitForSelector('#talk-editor-form');
+  await editTalkFromRow(page, page.locator('.talk-list-item[data-role="created"]').filter({ hasText: title }).first());
   const field = route
     ? page.locator('.route-question-text').nth(index)
     : page.locator('.question-item').nth(index).locator('.question-text');
@@ -202,8 +201,7 @@ test.describe('Edited talk is answered fully automatically', () => {
     // 3. Tom edits Talk A in place: Sunday -> Saturday, then broadcasts again.
     await pageTom.click('.nav-btn[data-view="talks"]');
     await waitForTabActive(pageTom, 'talks');
-    await pageTom.locator('.talk-list-item[data-role="created"]').filter({ hasText: TITLE_A }).first().click();
-    await pageTom.waitForSelector('#talk-editor-form');
+    await editTalkFromRow(pageTom, pageTom.locator('.talk-list-item[data-role="created"]').filter({ hasText: TITLE_A }).first());
     await pageTom.locator('.question-item').nth(2).locator('.question-text').fill(Q3_NEW);
     await submitTalkEditorAndWaitForOut(pageTom, TITLE_A);
     autoReplyLogs.length = 0;
@@ -339,8 +337,7 @@ test.describe('Edited talk is answered fully automatically', () => {
     // Title + routing only: rename, and make "No" on the last question the match instead of "Yes".
     await pageTom.click('.nav-btn[data-view="talks"]');
     await waitForTabActive(pageTom, 'talks');
-    await pageTom.locator('.talk-list-item[data-role="created"]').filter({ hasText: title }).first().click();
-    await pageTom.waitForSelector('#talk-editor-form');
+    await editTalkFromRow(pageTom, pageTom.locator('.talk-list-item[data-role="created"]').filter({ hasText: title }).first());
     await pageTom.fill('#talk-title', retitled);
     const last = pageTom.locator('.question-item').nth(2);
     await last.locator('.answer-item').nth(0).locator('.answer-next').selectOption('ignore');
