@@ -35,10 +35,6 @@ deferred items wait until the owner promotes them. Inside a category the most im
   - [ ] A signed release build, and hours of real idle on battery (so far a few minutes of forced Doze).
   - Known limit: a phone that stops its WebView package (the M10 does, WebView Dev) stops the app with it, node included;
     Android starts it again minutes later ([seen 2026-12-24](completed.md#match-alert-lost-2026-12-24)).
-- [ ] **BUG-3 — Storage with many Talks.** With 1,300 received Talks: the M10 once took 39 s to reopen after a
-  cold start, and the PH-1 took 619 s to receive them, not 350 s. The tablets receive them more slowly than on 1.0.392
-  (single runs, cause not known): M10 768 → 1,060 s, C10 751 → 818 s on 1.0.436. Gun also never frees records it has read from
-  memory, so a very large store needs eviction.
 - [ ] **BUG-4 — Idle cost (OPEN-124).** Down to about 5 % of a core on the P30 and 9 % on the Honor. Left: phones on one LAN
   pass on each other's signalling reads (42 a minute, each a disk read), and each connect opens a second attempt that
   is then replaced. The battery run is TEST-3.
@@ -60,6 +56,8 @@ deferred items wait until the owner promotes them. Inside a category the most im
 
 ### Watch — not reproduced lately, act only if seen again
 
+- With 1,300 Talks the M10 once took 39 s to reopen after a cold start (December), and once 26 s to finish syncing while it was
+  usable after 2.4 s (2026-12-25) ([BUG-3 is done](completed.md#many-talks-2026-12-25)).
 - 1–4 of 20 public Talks missing when a link opens on a busy machine (November; retries were added since).
 - The hub's "chain not yet supported" flood of 2026-11-30 (a console guard limits the damage).
 

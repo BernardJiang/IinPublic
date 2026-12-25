@@ -365,6 +365,18 @@ The two tablets again (2026-12-24, single runs; reads that got no answer in time
 C10 898 s (176); on 1.0.436 M10 1,060 s (225) and C10 818 s (128). All 1,300 arrived each time. 500 Talks on 1.0.434 and 1.0.435:
 M10 290 and 248 s, C10 217 and 191 s.
 
+After the work on BUG-3 (2026-12-25, 1.0.451, nothing else running on the Mac; receiving: single runs, start times: median of 3):
+
+| Phone | Receive | Cold start, usable / synced | Reopen, usable / synced |
+|---|---|---|---|
+| PH-1 | 191 s | – | – |
+| C10 | 484 s | 3.5 / 12.9 s | 1.6 / 7.8 s |
+| M10 | 639 s | 5.4 / 15.4 s | 2.4 / 10.5 s |
+
+One of the M10's three reopens took 26 s to finish syncing; it was usable after 2.4 s. Storage reads that got no answer in time
+while receiving: C10 27, M10 16, PH-1 none. On 1.0.448, with a read cache of 20,000 records and the Mac busy, the M10 took 839 s
+and the C10 578 s; with 60,000 records on 1.0.449, Mac also busy, 633 and 589 s.
+
 <a id="travel-time"></a>
 ## How long a message and a Talk travel (native-app 58, 2026-12-25, 1.0.446–1.0.451 debug)
 

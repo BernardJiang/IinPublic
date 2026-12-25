@@ -2,6 +2,23 @@
 
 Last updated 2026-12-25
 
+<a id="many-talks-2026-12-25"></a>
+## 2026-12-25 — 1,300 Talks are received faster and take less memory (BUG-3, 1.0.447–1.0.451)
+
+| Receiving 1,300 Talks | 1.0.392 | 1.0.436 | 1.0.451 |
+|---|---|---|---|
+| PH-1 | 619 s (350 s the time before) | – | 191 s |
+| C10 | 751 s | 818 s | 484 s |
+| M10 | 768 s | 1,060 s | 639 s |
+
+- **A busy phone was sent its waiting Talks again and again**, because its acknowledgement came late: 19 KB went over the line for
+  each Talk, now 5 KB (`phone-path/36`, fails without the fix).
+- The list of incoming Talks reuses its rows, Radisk finds a record by halving instead of walking through all, and the screen is
+  redrawn less often while Talks pour in.
+- Structures and texts of Talks leave Gun's memory after 10 minutes without use; they were about half of its records. A small
+  cache of the records of about 3,000 Talks (0.3 KB each, 3.75 KB in Gun) keeps them quick to read.
+- Start times and the single runs behind this: [measurements](testing/android-transport-measurements.md#large-profile).
+
 <a id="bad-line-2026-12-25"></a>
 ## 2026-12-25 — Talks get through a line that keeps breaking (1.0.449–1.0.451)
 
