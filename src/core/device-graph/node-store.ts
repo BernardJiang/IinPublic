@@ -46,8 +46,10 @@ export function linkSoul(value: unknown): string | undefined {
  * stage2/29 took 5x as long). Storage confirms a real write well within this. */
 const DURABLE_WAIT_MS = 1_500;
 
-/** How many nodes the RAM cache keeps (oldest used leave first). */
-export const RAM_CACHE_MAX = 20_000;
+/** How many nodes the RAM cache keeps (oldest used leave first): those of about 3,000 received Talks.
+ * A node costs a small part here of what Gun keeps for it, and what Gun has forgotten
+ * (`gun-cold-record-sweep.ts`) is read from disk without it (1,300 Talks on an M10, 2026-12-25). */
+export const RAM_CACHE_MAX = 60_000;
 
 const sameValue = (a: unknown, b: unknown): boolean =>
   a === b || (isLink(a) && isLink(b) && a['#'] === b['#']);
