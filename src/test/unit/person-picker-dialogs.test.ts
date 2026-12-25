@@ -15,7 +15,7 @@ describe('showChooseWhoToDmPicker', () => {
       { t, navigateToPerson: jest.fn() },
     );
     expect(document.querySelectorAll('.talk-dm-picker-row').length).toBe(2);
-    expect(document.querySelector('.modal-title')?.textContent).toBe('talksChooseWhoToDm');
+    expect(document.querySelector('.modal-title')?.textContent).toBe('talksChoosePerson');
   });
 
   it('navigates to the clicked person and closes the modal', () => {

@@ -36,7 +36,7 @@ export function showChooseWhoToDmPicker(
   modal.innerHTML = `
     <div class="modal-content" style="max-width:380px;">
       <div class="modal-header">
-        <h2 class="modal-title">${deps.t('talksChooseWhoToDm')}</h2>
+        <h2 class="modal-title">${deps.t('talksChoosePerson')}</h2>
         <button class="close-button" id="close-talk-dm-picker">&times;</button>
       </div>
       <div style="padding:16px;">${rows}</div>
