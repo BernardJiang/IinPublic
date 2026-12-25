@@ -32,8 +32,6 @@ deferred items wait until the owner promotes them. Inside a category the most im
 - [ ] **BUG-1 — Android background service (D10).** Search, Talks, answers, files, DMs and alerts work with the
   window closed ([evidence](TODO-HISTORY.md#active-maintenance-queue--website-and-android-first)). Left:
   - [ ] A signed release build, and hours of real idle on battery (so far a few minutes of forced Doze).
-  - [ ] 1,300 received Talks again on 1.0.436: on 1.0.432 the M10 took 968 s and the C10 898 s, slower than on 1.0.392
-    (768 and 751 s).
 - [ ] **BUG-2 — First Talk on mobile data (OPEN-126).** From 17 s to 6–8 s with two phones that were not connected
   ([record](completed.md#first-talk-mobile-data-2026-12-24)). What is left is the link itself: 1–2 s for the signals, 2–4 s to
   find a path, 2–3 s for encryption, 1 s for the version check. Left:
@@ -41,7 +39,8 @@ deferred items wait until the owner promotes them. Inside a category the most im
   - [ ] A message to the phone that has just moved to mobile data takes 11 to 13 s.
   - [ ] Recheck the older relay-to-relay links that stayed `checking`.
 - [ ] **BUG-3 — Storage with many Talks.** With 1,300 received Talks: the M10 once took 39 s to reopen after a
-  cold start, and the PH-1 took 619 s to receive them, not 350 s. Gun also never frees records it has read from
+  cold start, and the PH-1 took 619 s to receive them, not 350 s. The tablets receive them more slowly than on 1.0.392
+  (single runs, cause not known): M10 768 → 1,060 s, C10 751 → 818 s on 1.0.436. Gun also never frees records it has read from
   memory, so a very large store needs eviction.
 - [ ] **BUG-4 — Idle cost (OPEN-124).** Down to about 5 % of a core on the P30 and 9 % on the Honor. Left: phones on one LAN
   pass on each other's signalling reads (42 a minute, each a disk read), and each connect opens a second attempt that

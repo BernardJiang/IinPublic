@@ -361,6 +361,10 @@ Receiving all of them, then usable / synced after a cold start and after a reope
 Single runs. The PH-1 took 350 s in the run before this one, so its 619 s is not explained yet; the Mac
 ran other tests during the last one. The M10 row's start times come from the four-round run.
 
+The two tablets again (2026-12-24, single runs; reads that got no answer in time in brackets): on 1.0.432 M10 968 s (36) and
+C10 898 s (176); on 1.0.436 M10 1,060 s (225) and C10 818 s (128). All 1,300 arrived each time. 500 Talks on 1.0.434 and 1.0.435:
+M10 290 and 248 s, C10 217 and 191 s.
+
 ## Not measured yet
 
 - A long unplugged battery run (real drain, not the model estimate).
