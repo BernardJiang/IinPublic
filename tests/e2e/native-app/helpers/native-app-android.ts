@@ -1,4 +1,3 @@
-import { isIPv4 } from 'net';
 import {
   _android as android,
   chromium,
@@ -9,7 +8,9 @@ import {
   type TestInfo,
 } from '@playwright/test';
 import { execFile } from 'child_process';
+import { writeFile } from 'fs/promises';
 import * as http from 'http';
+import { isIPv4 } from 'net';
 import { promisify } from 'util';
 import { expect } from '@playwright/test';
 
@@ -80,16 +81,15 @@ export async function attachAndroidFailureDiagnostics(users: readonly AndroidUse
   if (testInfo.status === testInfo.expectedStatus) return;
   for (const serial of new Set(users.map((user) => user.deviceSerial))) {
     const diagnostics = await collectAndroidDiagnostics(serial);
-    await testInfo.attach(`${serial}-logcat.txt`, { body: Buffer.from(diagnostics.logcat), contentType: 'text/plain' });
-    await testInfo.attach(`${serial}-node-stdio.txt`, { body: Buffer.from(diagnostics.nodeStdio), contentType: 'text/plain' });
+    // As files in the job's own folder: the next job of a sweep overwrites the HTML report (2026-12-24).
+    for (const [name, text] of [[`${serial}-logcat.txt`, diagnostics.logcat], [`${serial}-node-stdio.txt`, diagnostics.nodeStdio]] as const) {
+      const file = testInfo.outputPath(name);
+      await writeFile(file, text);
+      await testInfo.attach(name, { path: file, contentType: 'text/plain' });
+    }
   }
 }
 
-/**
- * Clear the installed app's sandbox before a destructive, isolated physical-device run.
- * This prevents identities, rate-limit ledgers, and Radisk state from earlier manual/test
- * sessions from changing the result of the matrix. The APK remains installed.
- */
 /**
  * A hub on this Mac or its own network. On any other hub (www.iinpublic.com) real people are in
  * Nearby, so a test phone stays out of it: on 2026-12-24 both phones kept matching with one there.
@@ -99,6 +99,11 @@ export function isLocalTestHub(hubGunUrl: string): boolean {
   return hostname === 'localhost' || (isIPv4(hostname) && /^(127|10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(hostname));
 }
 
+/**
+ * Clear the installed app's sandbox before a destructive, isolated physical-device run.
+ * This prevents identities, rate-limit ledgers, and Radisk state from earlier manual/test
+ * sessions from changing the result of the matrix. The APK remains installed.
+ */
 /**
  * Wipe the app's data. Location is then granted again by default: test launches skip the one-time
  * permission dialogs (`skip_first_launch_location`), so a wiped phone used to keep no location and

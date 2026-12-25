@@ -55,6 +55,20 @@ test('SDK and Wi-Fi Direct capabilities share one probe per phone without losing
   assert.deepEqual(capabilities.filter(({ sdk }) => sdk !== null && sdk <= 30).map(({ device }) => device.serial), ['legacy', 'unreadableWifi']);
 });
 
+test('a phone that shows the app in a test version of WebView is known', async () => {
+  const { androidPhoneCapabilities } = await import('../lib/android-offline-wifi-direct.mjs');
+  const webViews = {
+    m10: 'Current WebView package (name, version): (com.google.android.webview.dev, 162.0.8222.0)',
+    c10: 'Current WebView package (name, version): (com.google.android.webview, 159.0.8154.107)\n  Valid package com.google.android.webview.dev (versionName: 162.0.8222.0)',
+  };
+  const phones = await androidPhoneCapabilities(Object.keys(webViews).map((serial) => ({ serial })), async (_command, args) => {
+    const [, serial, , ...query] = args;
+    if (query[0] === 'getprop') return { stdout: '34' };
+    return { stdout: query[1] === 'webviewupdate' ? `Current WebView Update Service state\n  ${webViews[serial]}\n` : 'feature:android.hardware.wifi.direct\n' };
+  });
+  assert.deepEqual(phones.map(({ device, wifiDirect, testWebView }) => [device.serial, wifiDirect, testWebView]), [['m10', true, true], ['c10', true, false]]);
+});
+
 test('mixed-release pairing leaves a capable offline trio idle when possible', async () => {
   const { mixedReleasePair } = await import('../lib/android-offline-wifi-direct.mjs');
   assert.deepEqual(mixedReleasePair(['p30', 'c10', 'ph1', 'frd', 'm10'], ['p30', 'c10', 'ph1', 'm10']), ['frd', 'm10']);

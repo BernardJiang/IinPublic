@@ -12,6 +12,7 @@ export async function androidPhoneCapabilities(devices, runAdb = adb) {
     const shell = ['-s', device.serial, 'shell'];
     let sdk = null;
     let wifiDirect = false;
+    let testWebView = false;
     try {
       const { stdout: sdkOutput } = await runAdb('adb', [...shell, 'getprop', 'ro.build.version.sdk'], adbOptions);
       const parsed = Number(sdkOutput.trim());
@@ -20,11 +21,16 @@ export async function androidPhoneCapabilities(devices, runAdb = adb) {
       if (sdk !== null && sdk >= 29) {
         const { stdout: features } = await runAdb('adb', [...shell, 'pm', 'list', 'features'], adbOptions);
         wifiDirect = features.split(/\r?\n/).some((line) => line.trim() === WIFI_DIRECT_FEATURE);
+        // The PRITOM M10 runs our page in WebView Dev. Some minutes after its screen goes off, its
+        // clean-up stops that package, and Android kills every app using it: ours came back after
+        // 8 minutes ("stop com.google.android.webview.dev due to lock screen", 2026-12-24).
+        const { stdout: webView } = await runAdb('adb', [...shell, 'dumpsys', 'webviewupdate'], adbOptions);
+        testWebView = /Current WebView package[^\n]*\(com\.google\.android\.webview\.(?:dev|beta|canary),/.test(webView);
       }
     } catch {
       // An unreadable capability excludes this phone from gates which require that capability.
     }
-    return { device, sdk, wifiDirect };
+    return { device, sdk, wifiDirect, testWebView };
   }));
 }
 

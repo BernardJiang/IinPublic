@@ -277,6 +277,9 @@ const modernSerials = modern.map((device) => device.serial);
 // recents on newer versions (closeAndroidWindow). Newer phones go first, as most people have them.
 const closedActivitySerials = planOnly ? serials : capabilities.filter(({ sdk }) => sdk !== null)
   .sort((a, b) => b.sdk - a.sdk).map(({ device }) => device.serial);
+// A phone whose own clean-up stops the app while its screen is off (`testWebView`) cannot show what
+// the app does then.
+const screenOffSerials = closedActivitySerials.filter((serial) => !capabilities.some(({ device, testWebView }) => device.serial === serial && testWebView));
 // Test locations over adb (`cmd location providers`) need Android 12.
 const mockLocationSerials = planOnly ? serials : capabilities.filter(({ sdk }) => sdk !== null && sdk >= 31).map(({ device }) => device.serial);
 const uiLanguages = new Map(planOnly ? [] : serials.map((serial) => [serial, androidUiLanguage(serial)]));
@@ -565,11 +568,11 @@ try {
         if (!reuseUnattendedAttachment) {
           nativeJob('unattended-attachment', 'two-person unattended attachment serving', ['49-android-unattended-attachment'], closedActivityPairs, journey, { lan: true, overlapIsolatedPair: isolatedPairOverlap });
         }
-        const bothClosedPairs = closedActivityPairs.filter(([, peer]) => closedActivitySerials.includes(peer));
+        const bothClosedPairs = closedActivityPairs.filter((pair) => pair.every((serial) => screenOffSerials.includes(serial)));
         if (bothClosedPairs.length) {
           nativeJob('closed-phones', 'two closed phones find each other after quiet hours', ['53-android-closed-phones-find-each-other'], bothClosedPairs, journey, { lan: true, exclusive: true });
         } else {
-          omissions.push('closed phones find each other, 53 (needs two phones whose Android version is known)');
+          omissions.push('closed phones find each other, 53 (needs two phones whose Android version is known, without a test version of WebView)');
         }
         nativeJob('unattended-match-share', 'two-person unattended match and share', ['50-android-unattended-match-share'], closedActivityPairs, journey, { lan: true, overlapIsolatedPair: isolatedPairOverlap });
         nativeJob('interrupted-file', 'a shared file cut off by a crash still arrives', ['56-android-interrupted-file'], closedActivityPairs, journey, { lan: true, exclusive: true });
