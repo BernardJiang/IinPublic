@@ -81,8 +81,8 @@ const isPointer = (value: unknown, n: number): boolean => !!value && typeof valu
 const POINTER_MAX_CHARS = 200;
 
 /** A chat message body is small and well-formed: bounded text, a sane conv id, a real event id. */
-/** While someone owes me an acknowledgement over an open link, my head is sent again: first after
- * this many ms, doubling up to the max. */
+/** While someone owes me an acknowledgement over an open link, I say hello again: first after this
+ * many ms, doubling up to the max. */
 export const OWED_RESEND_MS = 3_000;
 export const OWED_RESEND_MAX_MS = 30_000;
 const validMessage = (message: { conv?: unknown; text?: unknown; eventId?: unknown }): message is { conv: string; text: string; eventId: string; re?: string } =>
@@ -224,6 +224,8 @@ export function createGraphSync(options: {
     lastError?: string | undefined;
     /** Their entries that arrived and are not applied yet, by number (ciphertext). */
     pending: Map<number, string>;
+    /** While their log is being applied: the next entry to apply (what is stored lags a few seconds). */
+    applied?: number | undefined;
     /** The last entry their frames named (their head), and my own last entry with them. */
     theirHead?: number;
     myHead: number;
@@ -476,7 +478,10 @@ export function createGraphSync(options: {
 
   /**
    * A frame can be lost while the link stays up (a connection replaced under it). While they owe me
-   * an acknowledgement, send what they have not acknowledged again, backing off.
+   * an acknowledgement, say hello again, backing off: they answer with their acknowledgement, or
+   * ask for what they do not hold. The entries themselves are not sent unasked: a phone still busy
+   * with a long log got all of the rest again every few seconds, and spent half of its time taking
+   * them in (1,300 Talks on an M10, 2026-12-24).
    */
   function resendWhileOwed(peerUserId: string, link: Link): void {
     if (link.owedTimer || !owed.has(peerUserId)) return;
@@ -484,7 +489,7 @@ export function createGraphSync(options: {
     link.owedTimer = setTimeout(() => {
       link.owedTimer = undefined;
       if (links.get(peerUserId) !== link || !owed.has(peerUserId)) { link.owedMs = undefined; return; }
-      void sendLog(peerUserId, link, (link.theirAck ?? -1) + 1).catch(() => undefined).finally(() => resendWhileOwed(peerUserId, link));
+      void sendHello(peerUserId, link).catch(() => undefined).finally(() => resendWhileOwed(peerUserId, link));
     }, link.owedMs);
     (link.owedTimer as { unref?: () => void }).unref?.();
   }
@@ -852,8 +857,11 @@ export function createGraphSync(options: {
 
   async function sendHello(peerUserId: string, link: Link): Promise<void> {
     const [inState, outState] = await Promise.all([myInState(peerUserId), myOutState(peerUserId)]);
-    link.asked = { next: inState.next, at: now() };
-    sendFrame(peerUserId, link, { t: 'hi', next: inState.next, head: outState.n });
+    // The first entry I do not hold: what waits here to be applied is not asked for again.
+    let next = Math.max(inState.next, link.applied ?? 0);
+    while (link.pending.has(next)) next += 1;
+    link.asked = { next, at: now() };
+    sendFrame(peerUserId, link, { t: 'hi', next, head: outState.n });
   }
 
   /** A frame from their link. */
@@ -1093,6 +1101,7 @@ export function createGraphSync(options: {
         link.decoded.delete(next);
         prev = entryHash(entry);
         next += 1;
+        link.applied = next;
         state = { next, hash: prev };
         // A long pass saves on the way (the app may be stopped), and leaves the rest to the
         // connection that replaced this one.
@@ -1102,6 +1111,7 @@ export function createGraphSync(options: {
       }
     } finally {
       await saveProgress().catch(() => undefined);
+      link.applied = undefined;
       await sendAck(peerUserId, link, next - 1, prev).catch(() => undefined);
     }
     if ((link.theirHead ?? -1) < next) return false;

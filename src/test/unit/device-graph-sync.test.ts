@@ -92,6 +92,8 @@ async function device(userId: string, deviceCrypto: GraphCrypto = crypto, syncOp
 const dropped = new Set<string>();
 // `droppedBlocks` loses only log-block writes: their head arrives, the entry it names does not.
 const droppedBlocks = new Set<string>();
+// `droppedAcks` loses only acknowledgements.
+const droppedAcks = new Set<string>();
 let pumping = true;
 async function pump() {
   while (pumping) {
@@ -99,6 +101,7 @@ async function pump() {
       for (const { to, raw } of await from.sync.pull(0)) {
         const target = devices.find((d) => d.userId === to);
         if (dropped.has(`${from.userId}>${to}`) || (droppedBlocks.has(`${from.userId}>${to}`) && raw.includes('"t":"log"'))) continue;
+        if (droppedAcks.has(`${from.userId}>${to}`) && raw.includes('"t":"ack"')) continue;
         if (target?.sync.openLinks().includes(from.userId)) { target.heard.push(raw); target.sync.hear(from.userId, raw); }
       }
     }
@@ -342,6 +345,32 @@ describe('Talk exchange by Gun sync', () => {
     await until(() => new Set(applied).size === 12 && bob.sync.openLinks().length === 1);
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(applied).toEqual(ids);
+  });
+
+  it('a slow receiver with a backlog is not sent the waiting entries again, by either side\'s hello (1,300 Talks on an M10)', async () => {
+    const [kim, leo] = [await device('kim-slow'), await device('leo-slow')];
+    void pump();
+    const receive = leo.graph.arrivals.receive;
+    leo.graph.arrivals.receive = (async (incoming: any, ...rest: any[]) => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      return (receive as any)(incoming, ...rest);
+    }) as typeof receive;
+    await Promise.all([kim.sync.open('leo-slow'), leo.sync.open('kim-slow')]);
+    // Leo waits for Kim's acknowledgement too, so his side asks again as well.
+    droppedAcks.add('kim-slow>leo-slow');
+    await leo.sync.offerTalk(await leo.graph.talks.create(tennis('Mine')), ['kim-slow']);
+    await until(async () => (await kim.sync.status('leo-slow')).appliedUpTo === 0);
+    const ids: string[] = [];
+    for (let i = 0; i < 16; i += 1) {
+      ids.push(await kim.graph.talks.create(tennis(`Walk ${i}`)));
+      await kim.sync.offerTalk(ids[i]!, ['leo-slow']);
+    }
+    await until(async () => (await leo.sync.status('kim-slow')).appliedUpTo > 12, 30_000);
+    droppedAcks.delete('kim-slow>leo-slow');
+    await until(() => !kim.sync.owed().includes('leo-slow') && !leo.sync.owed().includes('kim-slow'), 30_000);
+    for (const id of ids) expect(await leo.graph.arrivals.read(id)).toBeDefined();
+    const sent = leo.heard.map((raw) => JSON.parse(raw)).filter((frame) => frame.t === 'log').flatMap((frame) => frame.e.map((_: string, i: number) => frame.from + i));
+    expect(sent.sort((a: number, b: number) => a - b)).toEqual(ids.map((_, i) => i));
   });
 
   it('an entry whose every frame was lost while the link stayed open still arrives (stage5 HR route)', async () => {
