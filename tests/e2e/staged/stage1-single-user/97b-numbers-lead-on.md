@@ -8,6 +8,7 @@ One browser at 390px with four own Talks (two Flows, a Survey, a tag) that four 
 answered. Every number is a link to what it counts, and `‹` leads back to the number (UI-19).
 
 - Talks: "2 matches" on the row opens the two who matched.
+- 👥 3 on the row opens those people, each with their answer to that question (UI-20).
 - Results: the count of one answer opens the person who gave it; their page and back.
 - Statistics: a person opens their page; "Answers received" opens them all.
 - A Survey names nobody: no links in its results, no 👥 on its row, not among "Who answered my

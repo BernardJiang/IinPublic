@@ -17,6 +17,7 @@ import { createRowSelection, type RowSelection } from './list-row-selection';
 import { isNearbyRoomId } from '../../shared/nearby-rooms';
 import { shortWhen } from './short-when';
 import { syncFilterSummary } from './filter-summary';
+import { graphOpenAttrs } from './graph-open';
 import { bindGraphLinks, clearMeFocus, getMeFocus, openContactsTopic, peopleForTopic, peopleLinkHtml, placeLinkHtml, placesOf, syncFocusChip, tagFaceHtml, tagText, talksLinkHtml } from './graph-focus';
 import { STARTER_TAGS_SOURCE_ID } from '../../shared/starter-tags';
 import { graphRecentAnswerRecords, refreshGraphAnswerHistory, refreshGraphRecentAnswers, startGraphRecentBackfill } from './graph-answer-history';
@@ -629,7 +630,7 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   if (setPart(container, '#answers-recent', `${recentAnswers.length || indexedRecent !== null ? `<details id="recent-answers-by-talk" data-testid="recent-answers-by-talk" data-source="${indexedRecent === null ? 'history' : 'graph'}"${recentAnswersOpen ? ' open' : ''} style="margin-top:14px;">
         <summary>${deps.escapeHtml(deps.text('meRecentAnswersByTalk'))}</summary>
         <p>${deps.escapeHtml(deps.text('meRecentAnswersScope'))}</p>
-        <ol>${recentAnswers.map(({ record, when }) => `<li data-testid="recent-answer-talk"><strong>${deps.escapeHtml(record.title || deps.text('talksIncomingFallback'))}</strong> · ${deps.escapeHtml(when ? new Date(when).toLocaleString() : deps.text('meAnswerTimeUnknown'))}<ul>${record.items.map((item) => `<li>${deps.escapeHtml(item.prompt)}: ${deps.escapeHtml(item.choice)}</li>`).join('')}</ul></li>`).join('')}</ol>
+        <ol>${recentAnswers.map(({ record, when }) => `<li data-testid="recent-answer-talk"><strong class="graph-link recent-answer-link" ${graphOpenAttrs({ to: 'talks', label: `💬 ${record.title || deps.text('talksIncomingFallback')}`, talkIds: [record.talkId] })}>${deps.escapeHtml(record.title || deps.text('talksIncomingFallback'))}</strong> · ${deps.escapeHtml(when ? new Date(when).toLocaleString() : deps.text('meAnswerTimeUnknown'))}<ul>${record.items.map((item) => `<li>${deps.escapeHtml(item.prompt)}: ${deps.escapeHtml(item.choice)}</li>`).join('')}</ul></li>`).join('')}</ol>
       </details>` : ''}`)) {
     container.querySelector<HTMLDetailsElement>('#recent-answers-by-talk')?.addEventListener('toggle', (event) => {
       recentAnswersOpen = (event.currentTarget as HTMLDetailsElement).open;

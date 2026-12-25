@@ -4909,7 +4909,10 @@ button.talk-icon-btn:hover {
 .stats-bar-row small[data-graph-open] { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
 .stats-table tr[data-graph-open] td { padding-top: 11px; padding-bottom: 11px; }
 .graph-link.person-row-count,
+.graph-link.talk-sender-link,
+.graph-link.recent-answer-link,
 .graph-link.talk-matches-link { margin-left: 0; font-size: inherit; }
+.contact-item-answer { color: var(--text-primary); font-weight: 600; }
 .creator-reply-survey { display: grid; gap: 2px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-subtle); }
 .creator-reply-survey span { color: var(--text-secondary); font-size: 0.86em; }
 .stats-options { display: grid; gap: 8px; }

@@ -63,6 +63,16 @@ test('every number leads to the answers, people or Talks it counts; a survey nam
     await back();
     await expect(talkRow('num-coffee')).toBeVisible();
 
+    // 👥 3: the people, each with what they answered to that question (UI-20) → ‹.
+    await talkRow('num-coffee').getByTestId('answer-people').tap();
+    await active('contacts');
+    const said = (peer: string) => page.locator(`.contact-item[data-contact-user-id="${peer}"]`).getByTestId('contact-answer');
+    await expect(said('num-ann')).toHaveText('Yes');
+    await expect(said('num-cat')).toHaveText('No');
+    await picture(page, 'people');
+    await back();
+    await active('talks');
+
     // Results: one answer's count → who said so and only they → a person → ‹ ‹ → the same results.
     await talkRow('num-coffee').getByTestId('talk-results-link').tap();
     await picture(page, 'results');

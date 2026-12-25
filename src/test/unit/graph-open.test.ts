@@ -2,6 +2,7 @@
 import { resetAnswerHistoryForTests } from '../../web/ui/answer-history-storage';
 import { bindGraphLinks, configureGraphPersonPage, getContactsFocus, getGraphPage, getMeFocus, getPlaceFocus, getTalksFocus } from '../../web/ui/graph-focus';
 import { bindGraphOpen, followGraphOpen, openReplies, type GraphOpen } from '../../web/ui/graph-open';
+import { answersToTopic } from '../../web/ui/topic-answers';
 import { displayStatisticsDashboard } from '../../web/ui/local-statistics';
 import { showSurveyStatisticsDialog } from '../../web/ui/survey-statistics-dialog';
 import { CREATOR_REPLY_PAGE_SIZE, readCreatorReplyFilterState, renderCreatorReplies, resetCreatorReplyFilters, type CreatorReplyRow } from '../../web/ui/creator-replies-view';
@@ -141,6 +142,18 @@ it('people, my answers and Talks each open their own list', () => {
   expect(getMeFocus()?.talkIds).toEqual(['theirs']);
   followGraphOpen({ to: 'talks', label: 'My Talks answered', talkIds: ['coffee'] });
   expect(getTalksFocus()?.talkIds).toEqual(['coffee']);
+});
+
+it('a people list narrowed to a question knows what each one answered to it', () => {
+  const answersTo = (label: string, talkIds: string[], isTag = false) => Object.fromEntries(answersToTopic({ label, talkIds, isTag }));
+  // By the question, only that answer; by the Talk's title, all of them.
+  expect(answersTo('When?', ['coffee'])).toEqual({ ann: 'Morning', bob: 'Evening' });
+  expect(answersTo('Our coffee', ['coffee'])).toEqual({ ann: 'Yes, Morning', bob: 'Yes, Evening', cat: 'No' });
+  // What I answered to someone's Talk is not their answer; a survey and a tag tell nothing.
+  upsertExchange({ peerId: 'fay', peerName: 'FAY', talkId: 'theirs', title: 'Theirs', type: 'flow', direction: 'received', outcome: 'match', date: '2026-10-28T10:00:00Z', answers: [{ questionId: 'q', answerId: 'a', answerText: 'Mine' }] } as never);
+  expect(answersTo('Theirs', ['theirs'])).toEqual({});
+  expect(answersTo('Best food?', ['poll'])).toEqual({});
+  expect(answersTo('Coffee?', ['coffee'], true)).toEqual({});
 });
 
 it('a number shows all it counted, whatever was filtered before', () => {

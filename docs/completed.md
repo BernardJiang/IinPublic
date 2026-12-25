@@ -2,6 +2,16 @@
 
 Last updated 2026-12-25
 
+<a id="who-and-what-2026-12-25"></a>
+## 2026-12-25 — Rows say who and what (UI-20, 1.0.456)
+
+- **👥 on a question** opens Contacts with each person's answer to that question at the start of their line ("Yes · 2 matches",
+  `topic-answers.ts`): the latest answer to my Talk. Not for a tag, whose likers all said the same, nor for a Survey.
+- **An incoming row names who asks**, and the name leads to them; with several senders "👥 N" opens the list to choose from. Before, that
+  was in the long-press details only.
+- **"Recent answers by Talk" on Me** stays, and each title leads to its Talk.
+- Checked: `graph-open.test.ts`, the journeys `stage1/97b` and `stage2/74`.
+
 <a id="numbers-lead-on-2026-12-25"></a>
 ## 2026-12-25 — Every number leads to what it counts (UI-19, 1.0.455)
 

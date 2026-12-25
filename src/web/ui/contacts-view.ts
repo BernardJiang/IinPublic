@@ -15,7 +15,8 @@ import { renderRowsKeyed } from './render-rows-keyed';
 import { getPinnedIds, pinnedFirst } from './list-pins';
 import { showBlockConfirmModal, type BlockNotifyResult } from './block-notify-modal';
 import { contactsRowSelection } from './contacts-row-selection';
-import { clearContactsFocus, getContactsFocus, syncFocusChip, syncTopicOptions } from './graph-focus';
+import { answersToTopic } from './topic-answers';
+import { clearContactsFocus, getContactsFocus, getContactsTopic, syncFocusChip, syncTopicOptions } from './graph-focus';
 import { sharedTagCounter, sharedTagsChipHtml, similarityCounter } from './tag-graph-view';
 import { publicProfileFromFoundation } from './public-profile-foundation';
 import { getPrunedPeerIds } from '../services/contacts-prune';
@@ -729,6 +730,7 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
       });
     // A Me row's people (contacts-focus.ts): only them, whoever most recently got my answer first.
     const focus = getContactsFocus();
+    const theirAnswers = answersToTopic(focus ? getContactsTopic() : null);
     syncFocusChip('contacts-focus-chip', focus?.label ?? null, deps.text, () => { clearContactsFocus(); void displayContactsList(deps); });
     syncTopicOptions();
     const topicInput = document.getElementById('contacts-filter-topic') as HTMLInputElement | null;
@@ -805,7 +807,10 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
         },
         metaExtraHtml: sortOrder === 'match-rate' ? matchRateChip : sortOrder === 'weighted' ? rankChip : '',
         whenHtml,
-        chipHtml: sharedTagsChipHtml(sharedTags(peer.peerId), deps.text('tagsInCommon'), similarity(peer.peerId), similarityText),
+        // Narrowed to a question: what this person answered to it comes first (UI-20).
+        chipHtml: theirAnswers.has(peer.peerId)
+          ? `<span class="contact-item-answer" data-testid="contact-answer">${deps.escapeHtml(theirAnswers.get(peer.peerId)!)}</span>`
+          : sharedTagsChipHtml(sharedTags(peer.peerId), deps.text('tagsInCommon'), similarity(peer.peerId), similarityText),
         nameBadgesHtml: blockedBadge,
         trailingHtml: pinned ? `<span class="list-pin-badge" data-testid="contact-pin-badge" role="img" title="${deps.escapeHtml(deps.text('unpinItem'))}" aria-label="${deps.escapeHtml(deps.text('unpinItem'))}">📌</span>` : '',
         rowClass: 'contact-item',

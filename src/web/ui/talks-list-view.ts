@@ -806,14 +806,19 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                 ? `Q1/${questionCount}`
                 : questionCount > 0 ? `${questionCount} Q` : '';
               // Only what is not the usual case: several senders, a distance limit.
-              const senderCountText = senderNames.length > 1
-                ? `👥 ${deps.tf('talksSenders', { count: senderNames.length })}`
-                : '';
+              // Who asks comes first, and leads to them (UI-20); several: the list to choose from.
+              const senderHtml = senderPeople.length > 1
+                ? `<span class="graph-link talk-sender-link talk-sender-people" data-testid="talk-sender-link" data-sender-people="${senderPeopleJson}" role="button" tabindex="0">👥 ${escapeHtml(deps.tf('talksSenders', { count: senderPeople.length }))}</span>`
+                : senderPeople[0]
+                  ? `<span class="graph-link talk-sender-link" data-testid="talk-sender-link" ${graphOpenAttrs({ to: 'person', ...senderPeople[0] })}>${escapeHtml(senderPeople[0].name)}</span>`
+                  : '';
               const row2Parts = [
-                deps.formatTalkRelativeTime(new Date(cluster?.updatedAt || Date.now())),
-                senderCountText,
-                locRadius ? `📍 ${locText}` : '',
-                questionProgressText,
+                senderHtml,
+                ...[
+                  deps.formatTalkRelativeTime(new Date(cluster?.updatedAt || Date.now())),
+                  locRadius ? `📍 ${locText}` : '',
+                  questionProgressText,
+                ].map(escapeHtml),
               ].filter(Boolean);
               // Answered automatically by the receiver's chatbot: a distinct 🤖 marker and tint so
               // the user has a record of it without having done anything; opening the row reviews
@@ -835,7 +840,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
         </div>
         <div class="talk-item-status-line">
           ${talkTypeRowWordHtml(incomingType, deps.formatTalkType(incomingType))}
-          <span class="talk-item-status-summary" style="${metaStyle}font-size:0.85em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(row2Parts.join(' · '))}</span>
+          <span class="talk-item-status-summary" style="${metaStyle}font-size:0.85em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${row2Parts.join(' · ')}</span>
           ${talkGraphLinks(String(talkId), cluster?.title, identityKey)}
         </div>
         <div class="talk-item-details" data-talk-id="${talkId}" style="display:none;">

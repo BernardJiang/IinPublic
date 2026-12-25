@@ -120,7 +120,17 @@ test.describe('Talk row -> person traceback (N3, single partner)', () => {
       // cache, so cluster.senders[id].senderName resolves to a generated placeholder here) —
       // the point under test is that the real senderId is threaded through and navigated to
       // correctly, not the display name.
-      // Sender info now lives in the row's details popup (long-press to open), not the row itself.
+      // The row names who asks, and the name leads to them (UI-20); ‹ comes back to the Talks.
+      const incomingRow = pageJerry.locator('.talk-list-item[data-role="incoming"]').filter({ hasText: 'IN row traceback talk' }).first();
+      const senderLink = incomingRow.locator('[data-testid="talk-sender-link"]');
+      await expect(senderLink).toBeVisible({ timeout: 15_000 });
+      expect(await senderLink.getAttribute('data-graph-open')).toContain(tomId);
+      await senderLink.click();
+      await expect(pageJerry.locator('#peer-detail-overlay')).toBeVisible({ timeout: 10_000 });
+      await expect(pageJerry.locator('#talk-response-modal')).toHaveCount(0);
+      await pageJerry.locator('#back-from-peer-detail').click();
+      await expect(incomingRow).toBeVisible();
+      // The row's details (long press) say it too.
       await longPressTalkRow(pageJerry, pageJerry.locator('.talk-list-item[data-role="incoming"]').first());
       const senderLine = pageJerry.locator('#item-details-popup .talk-sender-people').first();
       await expect(senderLine).toBeVisible({ timeout: 15_000 });

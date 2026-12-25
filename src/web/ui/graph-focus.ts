@@ -325,13 +325,21 @@ export function peopleWhoExchanged(talkIds: Iterable<string>, likedOnly: boolean
   return [...latest].sort((a, b) => b[1] - a[1]).map(([peerId]) => peerId);
 }
 
-/** What Contacts' "Tag or question" filter currently narrows to, if it names a question I answered. */
-export function getContactsFocus(): ContactsFocus | null {
-  const input = document.getElementById(TOPIC_INPUT_ID) as HTMLInputElement | null;
-  const text = input?.value.trim() || '';
+const topicText = (): string => (document.getElementById(TOPIC_INPUT_ID) as HTMLInputElement | null)?.value.trim() || '';
+
+/** The question or tag behind that filter: its Talks, and whether it is a tag. */
+export function getContactsTopic(): GraphTopic | null {
+  const text = topicText();
   if (!text) return null;
   const linked = linkedTopics.get(norm(text));
-  const topic = linked?.isTag ? allTopics().get(norm(text)) ?? linked : linked ?? allTopics().get(norm(text));
+  return (linked?.isTag ? allTopics().get(norm(text)) ?? linked : linked ?? allTopics().get(norm(text))) ?? null;
+}
+
+/** What Contacts' "Tag or question" filter currently narrows to, if it names a question I answered. */
+export function getContactsFocus(): ContactsFocus | null {
+  const text = topicText();
+  if (!text) return null;
+  const topic = getContactsTopic();
   return {
     label: topic?.isTag ? `♡ ${topic.label}` : topic?.label ?? text,
     peerIds: topic?.roomId ? placeSummary(topic.roomId).peerIds : topic ? peopleForTopic(topic) : [],
