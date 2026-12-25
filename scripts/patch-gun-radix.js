@@ -484,9 +484,61 @@ function patchStoreAnswered() {
   console.log('[patch-gun-radix] storage answers announced in', target);
 }
 
+/**
+ * Which file holds a record: Radisk walked the directory tree for every read, every save and every
+ * record of a file it had just read. With 14 files that was a fifth of a slow phone's node while it
+ * received 1,300 Talks (M10, 2026-12-24). The names are now kept in order and searched by halves.
+ * Same answer: the last name that is not after the record's; for no name at all, the last file. An
+ * error in the caller's own code is reported as before, but no longer sends it to the first file too.
+ */
+function patchRadiskFind() {
+  const marker = 'IinPublic patch (scripts/patch-gun-radix.js): file names in order';
+  if (!fs.existsSync(RADISK_TARGET)) {
+    console.warn(`[patch-gun-radix] ${RADISK_TARGET} not found — gun not installed yet? skipping.`);
+    return;
+  }
+  let source = fs.readFileSync(RADISK_TARGET, 'utf8');
+  if (source.includes(marker)) return;
+  const edits = [
+    [`\t\t\t\tRadix.map(r.list = dir, function(val, key){
+\t\t\t\t\tif(!val){ return }
+\t\t\t\t\treturn cb(key) || true;
+\t\t\t\t}, {reverse: 1, end: key}) || cb(opt.code.from);
+`, `\t\t\t\t// ${marker}, until one is added or removed.
+\t\t\t\tif(!names){ names = []; Radix.map(r.list = dir, function(val, name){ if(val){ names.push(name) } }); names.sort() }
+\t\t\t\tvar low = 0, high = names.length, mid;
+\t\t\t\twhile(key && low < high){ if(names[mid = (low + high) >> 1] <= key){ low = mid + 1 } else { high = mid } }
+\t\t\t\ttry{ cb(names[(key? low : high) - 1] || opt.code.from) }catch(e){ console.error(e) }
+`],
+    [`\t\t\tvar dir, f = String.fromCharCode(28), Q;
+`, `\t\t\tvar dir, f = String.fromCharCode(28), Q, names;
+`],
+    [`\t\t\t\tdir(file, 1);
+\t\t\t\tr.files++;
+`, `\t\t\t\tdir(file, 1); names = u;
+\t\t\t\tr.files++;
+`],
+    [`\t\t\t\tdir(file, 0);
+`, `\t\t\t\tdir(file, 0); names = u;
+`],
+    [`\t\t\t\tdir = dir || rad;
+`, `\t\t\t\tdir = dir || rad; names = u;
+`],
+  ];
+  for (const [find, replacement] of edits) {
+    if (source.split(find).length !== 2) {
+      throw new Error(`[patch-gun-radix] radisk.js file lookup anchor not found once: ${find.trim().slice(0, 80)}; review the installed Gun version.`);
+    }
+    source = source.replace(find, () => replacement);
+  }
+  fs.writeFileSync(RADISK_TARGET, source);
+  console.log('[patch-gun-radix] file names in order in', RADISK_TARGET);
+}
+
 patchStoreAnswered();
 patchRfsWriteOrder();
 patchRfsSync();
 patchRfsOneForcedWrite();
 patchRadiskDirectory();
 patchRadiskLostWrites();
+patchRadiskFind();

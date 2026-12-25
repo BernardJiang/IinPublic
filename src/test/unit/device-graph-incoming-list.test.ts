@@ -63,7 +63,49 @@ describe('the incoming list from graph arrivals', () => {
     const first = await d.list.rows();
     const reads = jest.spyOn(d.store, 'get');
     expect(await d.list.rows()).toEqual(first);
-    expect(reads.mock.calls.length / 20).toBeLessThan(12); // was 27 for these two questions
+    expect(reads.mock.calls.length / 20).toBeLessThan(4); // was 27 for these two questions, then 11
+  });
+
+  // 2026-12-24 (1,300 Talks on an M10): each refresh read and named every Talk again.
+  it('a row kept from the last time follows a new sender, an edit, another omission and a deletion', async () => {
+    const d = setup();
+    const talkId = await d.receive('adam', tennis('Original'));
+    const chess = tennis('Chess');
+    chess.questions[0]!.text = 'Do you play chess?';
+    const other = await d.receive('dora', chess);
+    await d.list.accept(talkId, 'adam', 'Adam');
+    await d.list.accept(other, 'dora', 'Dora');
+    const senders = async (title: string) => Object.keys((await d.list.rows()).find((row) => row.title === title)?.senders ?? {}).sort();
+    expect(await senders('Original')).toEqual(['adam']);
+    // The same Talk from someone else: on the row only once accepted.
+    await d.receive('bea', tennis('Original'), talkId);
+    expect(await senders('Original')).toEqual(['adam']);
+    await d.list.accept(talkId, 'bea', 'Bea');
+    expect(await senders('Original')).toEqual(['adam', 'bea']);
+    // An edit arrives: the row is the new version.
+    const when = Date.parse('2026-11-04T09:01:00.000Z');
+    const device = 'b'.repeat(32);
+    await d.graph.arrivals.receive({
+      talkId, versionId: formatEventId({ when, deviceId: device, counter: 1 }), previousVersionId: talkId, authorId: 'adam', when, device, talk: tennis('Edit'),
+    }, { userId: 'adam' });
+    expect((await d.list.rows()).map((row) => row.title).sort()).toEqual(['Chess', 'Edit']);
+    // Known under another name now.
+    await d.list.accept(other, 'dora', 'Dora B.');
+    expect((await d.list.rows()).find((row) => row.title === 'Chess')!.senders.dora!.senderName).toBe('Dora B.');
+    await d.graph.arrivals.receiveDeletion({ talkId, eventId: formatEventId({ when: Date.now(), deviceId: '1'.repeat(32), counter: 98 }), authorId: 'adam', when: Date.now(), device: '1'.repeat(32) });
+    expect((await d.list.rows()).map((row) => row.title)).toEqual(['Chess']);
+  });
+
+  it('a Talk whose arrival could not be read yet is read again, not remembered without it', async () => {
+    const d = setup();
+    const talkId = await d.receive('adam');
+    await d.list.accept(talkId, 'adam', 'Adam');
+    const get = d.store.get.bind(d.store);
+    let missing = true;
+    d.store.get = async (soul) => (missing && soul === `local/ev/${talkId}` ? null : get(soul));
+    expect(await d.list.rows()).toHaveLength(0);
+    missing = false;
+    expect(await d.list.rows()).toHaveLength(1);
   });
 
   it('a Talk its author deleted leaves the list', async () => {

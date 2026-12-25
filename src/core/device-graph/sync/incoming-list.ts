@@ -11,7 +11,6 @@
  * so the row is the Talk as the app was given it. Rows are built on each read; nothing of the
  * Talk is stored twice. A Talk its author deleted leaves the list (its arrivals read as none).
  */
-import { buildTalkIdentityKey } from '../../../shared/cid';
 import {
   DEFAULT_INCOMING_TALK_CLUSTER_MAX_SLOTS,
   mergeIncomingTalkCluster,
@@ -30,6 +29,8 @@ import { appTalkOf } from './graph-host';
 const UNDECIDED_LOOKS_AT_ONCE = 40;
 
 type Shown = { name: string; omit?: string[] };
+/** One sender's Talk on the list, and the row it makes on its own (named by the Talk's content). */
+type Delivery = { talkId: string; talkData: Record<string, unknown>; senderId: string; senderName: string; when: number; row: IncomingTalkClusterWire };
 export type UndecidedTalkArrival = {
   talkId: string;
   from: string;
@@ -63,6 +64,44 @@ export function createIncomingList(options: { store: NodeStore; graph: DeviceGra
       if (arrival && !arrival.ignored) out.set(userId, arrival);
     }));
     return out;
+  }
+
+  /**
+   * What the last `rows()` built for each Talk, and the records it follows from: who sent it, whom I
+   * accepted it from, whether it was deleted. All the rest of an arrived Talk (the arrival, the
+   * version, its structure) is written once, so while these three are the same, so is the result.
+   * Reading and naming all 1,300 Talks again for each refresh kept a tablet's node busy for seconds,
+   * and moved every other record out of the RAM copy (2026-12-24).
+   */
+  const built = new Map<string, { from: string; deliveries: Delivery[] }>();
+
+  async function deliveriesOf(talkId: string): Promise<Delivery[]> {
+    const shown = await store.get(shownSoul(talkId));
+    if (!shown) return [];
+    const from = JSON.stringify([shown, ...await Promise.all([store.get(souls.index(`received/${talkId}`)), store.get(souls.index(`deleted/${talkId}`))])]);
+    const known = built.get(talkId);
+    if (known?.from === from) return known.deliveries;
+    const [talk, latest] = await Promise.all([graph.arrivals.read(talkId), arrivals(talkId)]);
+    if (!talk) return [];
+    const base = appTalkOf(talk as any);
+    const deliveries: Delivery[] = [];
+    let whole = true;
+    for (const senderId of talk.senders) {
+      const accepted = parseShown(shown[senderId]);
+      if (!accepted) continue;
+      const arrival = latest.get(senderId);
+      if (!arrival) { whole = false; continue; }
+      let body: Record<string, any> = base;
+      if (accepted.omit?.length) {
+        const trimmed = filterTalkForRecipient(base as any, new Set(accepted.omit));
+        if (!trimmed) continue;
+        body = trimmed.filtered as Record<string, any>;
+      }
+      const delivery = { talkId, senderId, senderName: accepted.name, when: Number(arrival.when) || 0, talkData: { ...body, id: talkId, authorId: senderId, authorName: accepted.name } };
+      deliveries.push({ ...delivery, row: mergeIncomingTalkCluster(null, { ...delivery, now: new Date(delivery.when) }) });
+    }
+    if (whole) built.set(talkId, { from, deliveries });
+    return deliveries;
   }
 
   return {
@@ -129,37 +168,22 @@ export function createIncomingList(options: { store: NodeStore; graph: DeviceGra
 
     /** The list, newest row last-updated first, at most `maxRows` rows. */
     async rows(): Promise<IncomingTalkClusterWire[]> {
-      type Delivery = { talkId: string; talkData: Record<string, unknown>; senderId: string; senderName: string; when: number };
       // Each arrived Talk is read side by side (one after another this took 15–37 s on a phone
       // mid-exchange, 2026-11-21), then flattened in list order as before.
-      const perTalk = await Promise.all((await graph.arrivals.incoming()).map(async (talkId): Promise<Delivery[]> => {
-        const found: Delivery[] = [];
-        const shown = await store.get(shownSoul(talkId));
-        if (!shown) return found;
-        const [talk, latest] = await Promise.all([graph.arrivals.read(talkId), arrivals(talkId)]);
-        if (!talk) return found;
-        const base = appTalkOf(talk as any);
-        for (const senderId of talk.senders) {
-          const accepted = parseShown(shown[senderId]);
-          const arrival = latest.get(senderId);
-          if (!accepted || !arrival) continue;
-          let body: Record<string, any> = base;
-          if (accepted.omit?.length) {
-            const trimmed = filterTalkForRecipient(base as any, new Set(accepted.omit));
-            if (!trimmed) continue;
-            body = trimmed.filtered as Record<string, any>;
-          }
-          found.push({ talkId, senderId, senderName: accepted.name, when: Number(arrival.when) || 0, talkData: { ...body, id: talkId, authorId: senderId, authorName: accepted.name } });
-        }
-        return found;
-      }));
+      const talkIds = await graph.arrivals.incoming();
+      const perTalk = await Promise.all(talkIds.map(deliveriesOf));
+      if (built.size > talkIds.length) {
+        const listed = new Set(talkIds);
+        for (const talkId of built.keys()) if (!listed.has(talkId)) built.delete(talkId);
+      }
       const deliveries = perTalk.flat();
       // Oldest first, so each row ends on its latest delivery.
       deliveries.sort((a, b) => a.when - b.when);
       const rows = new Map<string, IncomingTalkClusterWire>();
       for (const delivery of deliveries) {
-        const key = buildTalkIdentityKey(delivery.talkData);
-        rows.set(key, mergeIncomingTalkCluster(rows.get(key), { ...delivery, now: new Date(delivery.when) }));
+        const key = delivery.row.identityKey;
+        const row = rows.get(key);
+        rows.set(key, row ? mergeIncomingTalkCluster(row, { ...delivery, now: new Date(delivery.when) }) : { ...delivery.row });
       }
       return [...rows.values()].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0)).slice(0, maxRows);
     },
