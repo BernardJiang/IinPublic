@@ -27,7 +27,62 @@ describe('DurableMailboxTransport', () => {
     expect(flaky).toHaveBeenCalledWith(expect.objectContaining({ name: 'domain.execute' }));
   });
 
-  it('commits a host intent before posting and acknowledges successful delivery', async () => {
+  it('posts at once, while the journal entry is still being written, and says "stored" only after it', async () => {
+    // In a browser the entry takes about 3 s, and the message waited for it (2026-12-25).
+    const handle = createCoreHandler(memoryGraphStore());
+    let write: () => void = () => undefined;
+    const slowDisk = new Promise<void>((resolve) => { write = resolve; });
+    const requests: string[] = [];
+    const core: CoreRequester = async (request) => {
+      requests.push(request.name);
+      if (request.name === 'domain.execute') await slowDisk;
+      return handle(request);
+    };
+    const raw = { encryptForRecipient: jest.fn(), postEnvelope: jest.fn(async () => ({ stored: true })) };
+    const transport = new DurableMailboxTransport({ core: () => core, transport: () => raw });
+    let settled = false;
+    const sending = transport.postEnvelope(params).finally(() => { settled = true; });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(raw.postEnvelope).toHaveBeenCalledTimes(1);
+    expect(requests).toContain('domain.execute'); // begun no later than the post
+    expect(settled).toBe(false);
+    write();
+    await expect(sending).resolves.toEqual({ stored: true, observation: { state: 'unknown' } });
+    // Claimed as it was written: no second step, and nothing left for another window.
+    expect(requests).not.toContain('domain.pending');
+    const report = await core({ name: 'domain.diagnostics' });
+    expect(report.states).toEqual(expect.objectContaining({ succeeded: 1 }));
+  });
+
+  it('a post that failed while the entry was written stays in the journal', async () => {
+    const handle = createCoreHandler(memoryGraphStore());
+    const core: CoreRequester = (request) => handle(request);
+    const raw = { encryptForRecipient: jest.fn(), postEnvelope: jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ stored: true }) };
+    const transport = new DurableMailboxTransport({ core: () => core, transport: () => raw });
+    await expect(transport.postEnvelope(params)).resolves.toEqual({ stored: false, error: 'offline' });
+    // The next start of the app finds it.
+    const later = new DurableMailboxTransport({ core: () => core, transport: () => raw });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await expect(later.drain()).resolves.toBe(1);
+    expect(raw.postEnvelope).toHaveBeenLastCalledWith(params);
+  });
+
+  it('counts as stored what the hub took, also when the journal could not be written', async () => {
+    const handle = createCoreHandler(memoryGraphStore());
+    const core: CoreRequester = async (request) => {
+      if (request.name === 'domain.execute') throw new Error('storage did not acknowledge write');
+      return handle(request);
+    };
+    const raw = { encryptForRecipient: jest.fn(), postEnvelope: jest.fn().mockResolvedValueOnce({ stored: true }).mockResolvedValue({ stored: false, error: 'offline' }) };
+    const onError = jest.fn();
+    const transport = new DurableMailboxTransport({ core: () => core, transport: () => raw, onError });
+    await expect(transport.postEnvelope(params)).resolves.toEqual({ stored: true, observation: { state: 'unknown' } });
+    expect(onError).toHaveBeenCalledTimes(1);
+    // Neither journaled nor taken by the hub: the caller must hear of it, and may try again.
+    await expect(transport.postEnvelope({ ...params, id: 'env-2' })).rejects.toThrow('storage did not acknowledge write');
+  });
+
+  it('acknowledges successful delivery, and does not post the same envelope twice', async () => {
     const handle = createCoreHandler(memoryGraphStore());
     const core: CoreRequester = (request) => handle(request);
     const raw = {
@@ -114,6 +169,7 @@ describe('DurableMailboxTransport', () => {
       const firstStarted = waitForStart();
       const first = transport.postEnvelope(params).catch((error: unknown) => error);
       await firstStarted;
+      await new Promise((resolve) => setImmediate(resolve)); // the journal entry, written meanwhile
       now += 60_001;
       const secondStarted = waitForStart();
       const second = transport.drain();

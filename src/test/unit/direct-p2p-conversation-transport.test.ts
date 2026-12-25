@@ -1,5 +1,6 @@
 import { DirectP2PConversationTransport, DM_ACK_GRACE_MS, DM_OPEN_LINK_GRACE_MS, DM_PREPARE_TIMEOUT_MS } from '../../web/services/direct-p2p-conversation-transport';
 import { GunMessageStore } from '../../web/services/gun-message-store';
+import * as p2pSessions from '../../web/services/p2p-webrtc-session';
 import type { WebGunService } from '../../web/services/web-gun-service';
 
 async function waitForMockCall(mockFn: jest.Mock, timeoutMs = 1000): Promise<void> {
@@ -382,6 +383,21 @@ describe('DirectP2PConversationTransport (P2P-H)', () => {
 
     expect(pub).toBe('pub_bob');
     expect(getPublicUser).toHaveBeenCalledTimes(3);
+  });
+
+  it('mail from someone makes my link to them look for their offer at once', async () => {
+    // They have no working link to me and are dialling; a chat sends no knock (BUG-11, 2026-12-25).
+    const lookForOffer = jest.fn();
+    const find = jest.spyOn(p2pSessions, 'getP2PSession').mockReturnValue({ lookForOffer } as any);
+    try {
+      const transport = new DirectP2PConversationTransport(mockGun);
+      await transport.ingestMessageWire('conv1', 'alice', 'bob', { ...wire, id: 'm-mail', senderId: 'bob' } as any);
+      expect(find).toHaveBeenCalledWith('conv1', 'alice');
+      expect(lookForOffer).toHaveBeenCalledTimes(1);
+      expect(graphRecord).toHaveBeenCalled(); // and the message is saved as before
+    } finally {
+      find.mockRestore();
+    }
   });
 
   describe('choosing the mailbox', () => {

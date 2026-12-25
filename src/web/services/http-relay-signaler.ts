@@ -35,8 +35,10 @@ export class HttpRelaySignaler implements SignalingTransport {
   ) {}
 
   hurry(forMs: number): void {
+    // In a hurry already: the next poll is at most SIGNALING_HURRY_POLL_MS away.
+    const hurrying = Date.now() < this.hurryUntil;
     this.hurryUntil = Date.now() + forMs;
-    this.pollNow?.();
+    if (!hurrying) this.pollNow?.();
   }
 
   connected(): void { this.hurryUntil = 0; }

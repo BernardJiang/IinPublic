@@ -604,13 +604,18 @@ export class DirectP2PConversationTransport implements ConversationTransport {
     await persisted;
   }
 
-  /** Mailbox delivery enters the same graph-first receive path as a live DataChannel frame. */
+  /**
+   * Mailbox delivery enters the same graph-first receive path as a live DataChannel frame. A message
+   * comes this way when its sender has no working link to me, whatever mine looks like, and is dialling:
+   * look for that offer now. A chat sends no knock, and the link was back only 5-6 s later (2026-12-25).
+   */
   async ingestMessageWire(
     conversationId: string,
     localUserId: string,
     otherUserId: string,
     wire: ConversationMessageWire,
   ): Promise<void> {
+    getP2PSession(conversationId, localUserId)?.lookForOffer();
     await this.persistAndPublishRemoteMessage(conversationId, localUserId, otherUserId, wire);
   }
 

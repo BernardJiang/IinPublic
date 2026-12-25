@@ -11,6 +11,7 @@ import {
   P2P_CONNECTED_SIGNAL_POLL_MS,
   P2P_CONNECTING_SIGNAL_POLL_MS,
   P2P_LOOK_FOR_OFFER_MS,
+  P2P_STANDBY_POLL_MS,
   signalPollIntervalMs,
 } from '../../web/services/p2p-webrtc-session';
 import { HttpRelaySignaler } from '../../web/services/http-relay-signaler';
@@ -88,9 +89,16 @@ describe('P2P session: signaling poll rate', () => {
       await jest.advanceTimersByTimeAsync(2 * P2P_CONNECTED_SIGNAL_POLL_MS);
       expect(polls.mock.calls.length - hurried).toBeLessThanOrEqual(2);
 
-      // Without a live link it already polls as it should.
-      const before = polls.mock.calls.length;
+      // The same without a live link; an attempt under way polls fast by itself.
+      let before = polls.mock.calls.length;
       (session as any)._state = 'failed';
+      session.lookForOffer();
+      await jest.advanceTimersByTimeAsync(50);
+      expect(polls).toHaveBeenCalledTimes(before + 1);
+      http.connected();
+      await jest.advanceTimersByTimeAsync(P2P_LOOK_FOR_OFFER_MS);
+      before = polls.mock.calls.length;
+      (session as any)._state = 'connecting';
       session.lookForOffer();
       await jest.advanceTimersByTimeAsync(50);
       expect(polls).toHaveBeenCalledTimes(before);
@@ -111,6 +119,46 @@ describe('P2P session: signaling poll rate', () => {
       jest.useRealTimers();
       global.fetch = realFetch;
       session.dispose();
+    }
+  });
+
+  it('a node that just lost a live link asks often for 5 s, then every 3 s; one that never had it does not', async () => {
+    // The other side dials again at once, but its request came just after the first poll (2026-12-25).
+    const [pair, other] = await Promise.all([SEA.pair(), SEA.pair()]) as SeaSigningPair[];
+    const realFetch = global.fetch;
+    const polls = jest.fn(async () => ({ ok: true, json: async () => ({ frames: [] }) }));
+    global.fetch = polls as any;
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask'] });
+    const gun = { get: () => gun, map: () => gun, on: () => ({ off: () => undefined }), put: () => undefined } as any;
+    try {
+      for (const wasLive of [true, false]) {
+        const session = new P2PConversationSession({
+          apiBase: 'http://hub.test', conversationId: `conv_pair_standby-${wasLive}`, gun, standbyAfterFailure: true,
+          localUserId: 'alice', localPub: pair!.pub, localPair: pair, otherUserId: 'bob', otherPub: other!.pub, isInitiator: true,
+        } as any);
+        (session as any).setState(wasLive ? 'connected' : 'connecting');
+        polls.mockClear();
+        (session as any).setState('failed');
+        await jest.advanceTimersByTimeAsync(P2P_LOOK_FOR_OFFER_MS);
+        expect(session.isOnStandby()).toBe(true);
+        if (wasLive) expect(polls.mock.calls.length).toBeGreaterThanOrEqual(8);
+        else expect(polls.mock.calls.length).toBeLessThanOrEqual(2);
+        const after = polls.mock.calls.length;
+        await jest.advanceTimersByTimeAsync(4 * P2P_STANDBY_POLL_MS);
+        expect(polls.mock.calls.length - after).toBeLessThanOrEqual(5);
+        // Mail from them: they have no link and are dialling (`ingestMessageWire`).
+        const before = polls.mock.calls.length;
+        session.lookForOffer();
+        await jest.advanceTimersByTimeAsync(50);
+        expect(polls).toHaveBeenCalledTimes(before + 1);
+        // A day's mail taken in at once is not a request for each message.
+        for (let mail = 0; mail < 40; mail += 1) { session.lookForOffer(); await jest.advanceTimersByTimeAsync(50); }
+        expect(polls.mock.calls.length - before).toBeLessThanOrEqual(5);
+        session.dispose();
+      }
+    } finally {
+      jest.useRealTimers();
+      global.fetch = realFetch;
     }
   });
 });

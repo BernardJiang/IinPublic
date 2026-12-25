@@ -649,6 +649,9 @@ export class P2PConversationSession {
   private pendingRemoteIce: Array<{ offerId?: string; candidate: RTCIceCandidateInit }> = [];
   /** Listening between attempts (standbyAfterFailure). */
   private stopStandby: (() => void) | null = null;
+  private standbySignals: CompositeSignalingTransport | null = null;
+  /** The last failure ended a live link, not an attempt to open one. */
+  private lostLiveLink = false;
   private standbySince = 0;
   /** The running attempt was started by the other side's signal while on standby. */
   private attemptFromStandby = false;
@@ -773,10 +776,11 @@ export class P2PConversationSession {
    * The other side says it needs a link while mine looks alive: it may have lost ours and made a new
    * offer. A phone node's Gun has no connection to the hub, so nothing pushes that offer, and a live
    * link asks the hub only every 15 s: it was answered when WebRTC gave the old link up, 4–6 s later
-   * (phone-path/37, 2026-12-25). If the link is fine there is no offer, and it stays as it is.
+   * (phone-path/37, 2026-12-25). If the link is fine there is no offer, and it stays as it is. The same
+   * without a live link: between attempts the hub is asked every 3 to 15 s.
    */
   lookForOffer(): void {
-    if (this._state === 'connected') this.signaling.hurry?.(P2P_LOOK_FOR_OFFER_MS);
+    if (this._state !== 'connecting') (this.standbySignals ?? this.signaling).hurry?.(P2P_LOOK_FOR_OFFER_MS);
   }
 
   /**
@@ -1004,9 +1008,10 @@ export class P2PConversationSession {
   }
 
   private setState(state: P2PConnectionState): void {
-    const changed = this._state !== state;
+    const was = this._state;
+    const changed = was !== state;
     this._state = state;
-    if (state === 'failed') this.lastFailedAt = Date.now();
+    if (state === 'failed') { this.lastFailedAt = Date.now(); if (changed) this.lostLiveLink = was === 'connected'; }
     else if (state === 'connected') { if (changed) { this.connectedSince = Date.now(); this.signaling.connected?.(); } this.lastFailedAt = null; this.attemptFromStandby = false; this.standbyFailures = 0; this.standbyQuietUntil = 0; }
     if (state === 'failed' && this.config.standbyAfterFailure) queueMicrotask(() => this.enterStandby());
     if (!changed) return;
@@ -1281,6 +1286,9 @@ export class P2PConversationSession {
       new GunPubSubSignaler(this.config.gun, this.config.localPub, this.config.otherPub, this.config.conversationId),
       relay,
     ]);
+    this.standbySignals = listeners;
+    // The other side usually dials again within a moment of the loss.
+    if (this.lostLiveLink) listeners.hurry(P2P_LOOK_FOR_OFFER_MS);
     this.stopStandby = listeners.startPolling(this.config.conversationId, this.config.localPub, (envelope, raw) => {
       const payload = raw as SignalPayload;
       if (!this.stopStandby || this._state === 'connecting' || this._state === 'connected') return;
@@ -1306,6 +1314,7 @@ export class P2PConversationSession {
   private leaveStandby(): void {
     const stop = this.stopStandby;
     this.stopStandby = null;
+    this.standbySignals = null;
     stop?.();
   }
 
