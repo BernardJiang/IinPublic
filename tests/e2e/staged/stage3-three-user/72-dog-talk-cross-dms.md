@@ -26,5 +26,5 @@ stay isolated — no message from one pair leaks into another.
    broadcasts a second talk — "German Shepherd fans" — carrying the photo attachment with the
    gating question "Do you like German Shepherds?". Bob answers Yes (MATCH) and Adam's
    matched-talk auto-share (L5) drops the `ipfs://<cid>` link into the Adam↔Bob thread; both
-   ends see exactly one share and Bob fetches + decrypts the photo bytes. Carol answers No
+   ends see exactly one share and Bob fetches + decrypts the photo bytes; the photo fills the width of its chat bubble. Carol answers No
    (IGNORE), so her Adam thread never receives the photo link.

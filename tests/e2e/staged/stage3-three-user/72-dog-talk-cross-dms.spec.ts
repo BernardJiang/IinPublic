@@ -479,6 +479,15 @@ test.describe('Three-user dog talk + full DM mesh (both ends)', () => {
         return img?.getAttribute('src') || '';
       }), { timeout: DM_E2E_TIMEOUT_MS, message: 'Bob: inline thumbnail never got a blob source' })
       .toContain('blob:');
+    // The photo fills the width of its bubble and stays inside it.
+    const [shown, bubble] = await pageBob.locator('#conversation-messages .ipfs-attachment-chip-image').first().evaluate((chip) =>
+      [chip.querySelector('img.ipfs-attachment-thumb')!, chip.closest('.message-content')!].map((element) => {
+        const { left, right, width } = element.getBoundingClientRect();
+        return { left, right, width };
+      }));
+    expect(shown.width).toBeGreaterThan(bubble.width * 0.6);
+    expect(shown.left).toBeGreaterThanOrEqual(bubble.left);
+    expect(shown.right).toBeLessThanOrEqual(bubble.right);
     // Tapping the chip opens the in-app lightbox with the full image.
     await pageBob.locator('#conversation-messages .ipfs-attachment-chip').first().click();
     await expect(pageBob.locator('#media-lightbox')).toBeVisible();

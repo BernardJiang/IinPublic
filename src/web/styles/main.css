@@ -5065,6 +5065,7 @@ body.iinpublic-debug .conversation-health-status {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg-subtle);
+  color: var(--text-primary);
 }
 
 .ipfs-attachment-thumb {
@@ -5106,6 +5107,44 @@ body.iinpublic-debug .conversation-health-status {
 
 .ipfs-attachment-chip .ipfs-attachment-download:hover {
   opacity: 1;
+}
+
+/* A photo fills its bubble; name, size and ⬇ share the line below it. Its room is kept while the
+   bytes are on their way, so the chat does not jump when it appears. */
+.ipfs-attachment-chip-image {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 260px;
+  max-width: 100%;
+  padding: 6px;
+}
+
+.ipfs-attachment-chip-image .ipfs-attachment-thumb {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
+.ipfs-attachment-chip-image .ipfs-attachment-thumb[hidden] {
+  display: block;
+  visibility: hidden;
+}
+
+.ipfs-attachment-chip-image .ipfs-attachment-meta {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.ipfs-attachment-chip-image .ipfs-attachment-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.ipfs-attachment-chip-image .ipfs-attachment-size {
+  flex-shrink: 0;
 }
 
 /* In-app full-size photo viewer (lightbox) */
