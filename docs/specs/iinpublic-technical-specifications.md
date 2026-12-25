@@ -5543,7 +5543,7 @@ Coverage was measured by counting `tests/e2e/**/*.spec.ts` files that reference 
 | # | Layout | Key selector / builder | Coverage | Spec count |
 |---|---|---|---|---|
 | D1 | Talks view (All/IN/OUT + filter bar) | `#talks-view` / `.talks-nav-btn` / talks filters | Strong | 9 |
-| D2 | Creator "Replies To My Talks" triage panel | `#creator-replies-panel` / `reply-filter-*` | Good | ~4 |
+| D2 | Creator "Replies to my Talks" triage panel | `#creator-replies-panel` / `reply-filter-*` | Good | ~4 |
 | D3 | Talk editor dialog (create/edit, 4 types) | `#talk-editor-modal` / `showTalkEditorDialog` | Strong | 33 |
 | D4 | Talk response dialog (answer incoming) | `#talk-response-modal` / `showTalkResponseDialog` | Strong | 8 |
 | D6 | Talk completion notice | `showTalkCompletion()` | Thin | ~1 |
@@ -5604,7 +5604,7 @@ Main App  ── persistent bottom nav: 5 tabs ───────────
 │
 ├─ 3. TALKS
 │   └─ Talks list  (All / IN / OUT · sort · filter bar)
-│       ├─ Creator replies triage (Replies To My Talks)
+│       ├─ Creator replies triage (Replies to my Talks)
 │       ├─ Talk detail / responses
 │       ├─ Talk Editor ⟨SHARED⟩   (Create / Edit)          ← also from Me
 │       └─ Talk Response          (answer an incoming talk)

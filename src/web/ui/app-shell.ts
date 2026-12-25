@@ -225,7 +225,7 @@ export function renderAppShell(
               </div>
               <section id="creator-replies-panel" style="display:none;padding:12px;border-bottom:1px solid var(--border);background:var(--surface);">
                 <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:8px;">
-                  <strong>Replies To My Talks</strong>
+                  <strong>Replies to my Talks</strong>
                   <span id="creator-replies-summary" style="font-size:0.85em;color:var(--text-tertiary);">Loading...</span>
                 </div>
                 <button type="button" class="filter-bar-toggle" data-testid="replies-filter-toggle" aria-expanded="false" style="margin-bottom:8px;">Filters ▾</button>

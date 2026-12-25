@@ -177,6 +177,10 @@ export function renderCreatorReplies(deps: RenderCreatorRepliesDeps): void {
   };
   const scoped = deps.getScope();
   const rows = deps.getRows().filter((row) => !scoped || inScope(row, scoped.scope));
+  // Opened for one Talk, the page carries its name and the rows need not repeat it.
+  const oneTalk = scoped?.scope.talkId ? rows[0]?.title : undefined;
+  const heading = document.querySelector('#creator-replies-panel strong');
+  if (heading) heading.textContent = oneTalk || deps.t('repliesTitle');
   for (const row of rows) {
     const metrics = metricsByResponder.get(row.responderId) || { replies: 0, matches: 0, relevance: 0 };
     metrics.replies += 1;
@@ -292,7 +296,7 @@ export function renderCreatorReplies(deps: RenderCreatorRepliesDeps): void {
   let previousGroup = '';
   list.innerHTML = surveyRows + filtered.slice(0, visibleCount).map((row) => {
     const known = deps.getKnownPerson(row.responderId);
-    const label = known?.labels?.length ? known.labels.join(', ') : deps.t('stranger');
+    const label = known?.labels?.length ? known.labels.join(', ') : '';
     const metrics = metricsByResponder.get(row.responderId)!;
     const score = state.sort === 'weighted'
       ? deps.getUiLanguage() === 'zh'
@@ -308,7 +312,7 @@ export function renderCreatorReplies(deps: RenderCreatorRepliesDeps): void {
       : state.group === 'talk'
         ? row.title
         : state.group === 'relationship'
-          ? String(label)
+          ? label || deps.t('stranger')
           : state.group === 'day'
             ? new Date(row.date).toLocaleDateString()
             : '';
@@ -335,7 +339,7 @@ export function renderCreatorReplies(deps: RenderCreatorRepliesDeps): void {
             <span style="color:${row.outcome === 'match' ? 'var(--success-text)' : 'var(--text-tertiary)'};">${escapeHtml(row.outcome === 'match' ? deps.t('match') : row.outcome === 'mismatch' ? deps.t('mismatch') : row.outcome)}</span>${percentChip}
           </span>
         </div>
-        <div style="font-size:0.86em;color:var(--text-secondary);">${escapeHtml(row.title)} · ${escapeHtml(row.type)} · ${escapeHtml(deps.formatTalkLanguage(String(row.language || 'en').toLowerCase()))} · ${escapeHtml(row.answerMode || 'manual')} · ${escapeHtml(String(label))} · ${escapeHtml(new Date(row.date).toLocaleString())}${escapeHtml(score)}</div>
+        <div style="font-size:0.86em;color:var(--text-secondary);">${escapeHtml([oneTalk ? '' : row.title, label, new Date(row.date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })].filter(Boolean).join(' · '))}${row.answerMode === 'auto' ? ` · <span title="${escapeHtml(deps.t('talksAnsweredByChatbot'))}">🤖</span>` : ''}${escapeHtml(score)}</div>
         ${answerPreview ? `<div class="creator-reply-answers" style="font-size:0.84em;color:var(--text-primary);margin-top:4px;">${deps.t('repliesAnswers')}: ${escapeHtml(answerPreview)}</div>` : ''}
       </div>
     `;

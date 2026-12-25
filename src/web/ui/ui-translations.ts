@@ -260,7 +260,7 @@ const CATALOG = {
     travelMovedLocation: 'Moved to new chatroom based on location',
     locationUpdateFailed: 'Failed to update location: {reason}',
     filterByName: 'Filter by name',
-    repliesTitle: 'Replies To My Talks',
+    repliesTitle: 'Replies to my Talks',
     clear: 'Clear',
     pinItem: 'Pin to top',
     unpinItem: 'Unpin from top',

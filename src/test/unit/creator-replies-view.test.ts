@@ -133,6 +133,27 @@ describe('renderCreatorReplies (UIManager decomposition cluster #11)', () => {
     expect(document.getElementById('reply-scope-chip')).toBeNull();
   });
 
+  it('carries the name of the one Talk it was opened for; its rows hold no technical words', () => {
+    document.body.insertAdjacentHTML('afterbegin', '<div id="creator-replies-panel"><strong></strong></div>');
+    let scope: ReturnType<RenderCreatorRepliesDeps['getScope']> = { label: 'Hiking buddy · Yes', scope: { talkId: 'talk-1' } };
+    const deps = makeDeps({
+      getRows: () => [makeRow({ responseId: 'r1', title: 'Hiking buddy' }), makeRow({ responseId: 'r2', title: 'Hiking buddy', answerMode: 'auto' })],
+      getScope: () => scope,
+      clearScope: () => { scope = null; },
+    });
+    renderCreatorReplies(deps);
+    const heading = document.querySelector('#creator-replies-panel strong')!;
+    expect(heading.textContent).toBe('Hiking buddy');
+    const [manual, auto] = [...document.querySelectorAll('.creator-reply-row')].map((row) => row.textContent ?? '');
+    expect(manual).not.toMatch(/flow|EN|manual|Stranger|Hiking buddy|🤖/);
+    expect(auto).toContain('🤖');
+
+    scope = null;
+    renderCreatorReplies(deps);
+    expect(heading.textContent).toBe(t('repliesTitle'));
+    expect(document.querySelector('.creator-reply-row')?.textContent).toContain('Hiking buddy');
+  });
+
   it('pagination: shows a "load more" button that grows the visible page and re-renders', () => {
     const rows = Array.from({ length: CREATOR_REPLY_PAGE_SIZE + 5 }, (_, i) =>
       makeRow({ responseId: `r${i}`, responderName: `User${i}` }),
