@@ -66,4 +66,19 @@ describe('showDetailsPopupFor', () => {
     expect(document.querySelectorAll('#item-details-popup').length).toBe(1);
     expect(document.querySelector('.item-details-popup-body')!.contains(detailsB)).toBe(true);
   });
+
+  it('is named after the tag or the Talk of its row', () => {
+    document.body.innerHTML = `
+      <div id="talk"><div class="talk-item-title">Hiking &amp; more</div><div class="talk-item-details"></div></div>
+      <div id="tag"><div class="talk-item-details" data-title="Chess"></div></div>`;
+    const titleFor = (id: string): string | null | undefined => {
+      const row = document.getElementById(id)!;
+      showDetailsPopupFor(row.querySelector('.talk-item-details') as HTMLElement, row, t);
+      const title = document.querySelector('#item-details-popup .modal-title')?.textContent;
+      document.getElementById('close-item-details-popup')!.click();
+      return title;
+    };
+    expect(titleFor('talk')).toBe('Hiking & more');
+    expect(titleFor('tag')).toBe('Chess');
+  });
 });

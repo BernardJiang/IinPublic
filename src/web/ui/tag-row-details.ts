@@ -25,5 +25,5 @@ export function tagRowDetailsHtml(talkId: string, topic: string, deps: Deps): st
   const links = people + answersLinkHtml(topic, [talkId], deps) + placeLinkHtml(placesOf({ talkIds: [talkId] }), deps);
   if (!popularity && !links) return '';
   // The line break keeps the pill's word a word of its own in the row's text.
-  return `\n<div class="talk-item-details tag-row-details" data-talk-id="${deps.escapeHtml(talkId)}" style="display:none;">${popularity}${links ? `<div class="tag-details-links">${links}</div>` : ''}</div>`;
+  return `\n<div class="talk-item-details tag-row-details" data-talk-id="${deps.escapeHtml(talkId)}" data-title="${deps.escapeHtml(topic)}" style="display:none;">${popularity}${links ? `<div class="tag-details-links">${links}</div>` : ''}</div>`;
 }
