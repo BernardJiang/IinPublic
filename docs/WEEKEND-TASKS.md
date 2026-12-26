@@ -9,7 +9,8 @@ The release is planned for Sunday evening 2026-12-27.
 - Push that branch. Do not push to `dev.claude`, `dev` or `main`; no tag, no release, no deploy, no contact with iinpublic.com.
 - **Ready by Sunday noon.** What is not ready then waits for the next release.
 - Leave the version number, `docs/TODO.md` and `docs/completed.md` alone. Say in the commit message what was wrong, what changed and which checks ran.
-- Own ports, or two checkouts stop each other's servers: Codex `TEST_ALL_PORT_OFFSET=3000`, Hermes `TEST_ALL_PORT_OFFSET=4500` (Claude uses 0 and 1500).
+- Own ports, or two checkouts stop each other's servers: set both `TEST_ALL_PORT_OFFSET` and `E2E_PORT_OFFSET`, Codex to 3000,
+  Hermes to 4500 (Claude uses 0 and 1500).
 - Before pushing: `npm run test:type`, `npm run lint`, `npm run test:unit`, and the browser specs of what you touched. The whole `test:all` is not needed.
 - A test that fails once and then passes is not done: repeat it until the cause is known. BUG-13 was found that way.
 - The five phones belong to one task at a time (E, then the release).
@@ -19,7 +20,7 @@ The release is planned for Sunday evening 2026-12-27.
 ### A — Blocked words that are spelled around (UI-36)
 
 - **Goal:** the filter also catches "f.u.c.k", "fuuck", "sh1t" and simple word forms, and never hides innocent words ("Scunthorpe", "class", "cocktail").
-- **Files:** `src/shared/talk-intake-filters.ts` (`subjectTextMatchesBlockedTerms`, `normalizeDirtyWords`), `ContentFilter` in `src/shared/reputation.js`.
+- **Files:** `src/shared/talk-intake-filters.ts` (`subjectTextMatchesBlockedTerms`, `normalizeDirtyWords`), `ContentFilter` in `src/shared/reputation.ts`.
 - **Done when:** `talk-intake-filters.test.ts` has a list of words to catch and a longer one of words to leave alone, in English and Chinese. No new setting, no new text on screen.
 - **Touches nothing else.** Browser only.
 
