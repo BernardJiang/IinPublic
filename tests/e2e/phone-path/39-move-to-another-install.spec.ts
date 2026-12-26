@@ -87,7 +87,8 @@ async function save(page: Page, then: 'device-backup-move' | 'device-backup-stay
 }
 /** A new install: someone new, until the file is opened. Returns the page after the app started again. */
 async function restore(install: Install, file: string): Promise<Page> {
-  const page = await install.open({});
+  // The restore button is on the first page of the introduction, which test builds show only on request.
+  const page = await install.open({ e2e_walkthrough: '1' });
   const newcomer = await userId(page);
   await page.getByTestId('walkthrough-restore-btn').click();
   await page.getByTestId('device-backup-file').setInputFiles(file);

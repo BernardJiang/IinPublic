@@ -235,6 +235,8 @@ describe('production/development topology contract', () => {
     const allowedFiles = new Set([
       // OPEN-38: the foreground service polls its own on-device node's mailbox.
       'android/app/src/main/java/com/iinpublic/app/BackgroundAgentCoordinator.kt',
+      // BUG-8: the backup file is read from and given to the phone's own node.
+      'android/app/src/main/java/com/iinpublic/app/DeviceBackup.kt',
       'android/app/src/main/java/com/iinpublic/app/MailboxWatcher.kt',
       'android/app/src/main/java/com/iinpublic/app/NodeRadioLink.kt',
       'android/app/src/main/java/com/iinpublic/app/MainActivity.kt',

@@ -123,7 +123,7 @@ test.describe('Place refusals and expiry on the phone route', () => {
     const erin = await openUser(browser, 'Erin', 'phoneB');
     users.push(erin);
     await submitNewPlace(erin.page, `Sixth Place ${Date.now()}`);
-    await expect(notification(erin.page, /already has 5 rooms/i)).toBeVisible({ timeout: 30_000 });
+    await expect(notification(erin.page, /already has 5 Places/i)).toBeVisible({ timeout: 30_000 });
     expect(await currentRoomId(erin.page)).not.toMatch(/^place_/);
     expect(await placeIds(HUB, request)).toHaveLength(5);
     expect(await placeIds(phonePathURL('phoneB'), request)).toHaveLength(5);
@@ -135,7 +135,7 @@ test.describe('Place refusals and expiry on the phone route', () => {
     const olga = await openUser(browser, 'Olga', 'phoneA', { baseUrl: extraNode.url });
     users.push(olga);
     await submitNewPlace(olga.page, `Offline Place ${Date.now()}`);
-    await expect(notification(olga.page, /could not create room.*(reach|network)/i)).toBeVisible({ timeout: 30_000 });
+    await expect(notification(olga.page, /could not create the Place.*(reach|network)/i)).toBeVisible({ timeout: 30_000 });
     expect(await currentRoomId(olga.page)).not.toMatch(/^place_/);
     const olgaPub = await signingPub(olga.page);
     expect(await placeIds(extraNode.url, request, olgaPub)).toEqual([]);
