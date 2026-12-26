@@ -403,6 +403,22 @@ Talks, half in each direction. Median, with the 95th percentile in brackets; one
 - Six more runs did not count: two "Wi-Fi Direct" runs went over the router in part, and in four the P30 had turned its Wi-Fi on
   again by itself. The test fails on both.
 
+<a id="idle-1-0-472"></a>
+## Idle cost of 1.0.472 (2026-12-26)
+
+Three phones on one Wi-Fi with a local hub, 12 idle minutes, screens on, charging hidden from Android (`native-app/39`).
+
+| Phone | App, share of a core | Page renderer (own process) | CPU seconds in 12 min | Wi-Fi in 12 min |
+|---|---|---|---|---|
+| P30 | 10 % | 2.9 % | not given by Android | 1.12 MB in, 0.56 MB out |
+| C10 | 11.3 % | 4.1 % | 114 | not given by Android |
+| FRD | 22.1 % | in the app's own process | 161 | not given by Android |
+
+- Traffic: about 8 MB an hour on the P30. The ~60 MB in 15 minutes seen before 1.0.451 did not come back; 1.0.368 had about 5 MB an hour.
+- Processor: more than before. The P30 had 6.0 % on 1.0.368 and 5.4 % on 1.0.396; the FRD had 135 CPU seconds in 15 minutes on
+  1.0.396. One run only, and the cause is not known. On the P30 the drawing threads (RenderThread, Viz, GPU) are among the busy
+  ones although nothing on the screen should change.
+
 ## Not measured yet
 
 - A long unplugged battery run (real drain, not the model estimate).

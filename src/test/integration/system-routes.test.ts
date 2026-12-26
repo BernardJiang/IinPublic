@@ -10,6 +10,7 @@ import {
 } from '../../shared/p2p-runtime';
 import { peerAckSigningPayload } from '../../shared/p2p-presence';
 import type { EmbeddedHubRelayClientLike } from '../../node-app/embedded-hub-relay-client';
+import { HubOutbox } from '../../node-app/hub-outbox';
 import { signFaqEntry } from '../../shared/techsupport-faq-entry';
 import { buildSupportFaqEntry, supportQuestionKey } from '../../shared/techsupport-faq';
 import { signDelegateGrant } from '../../shared/techsupport-delegate';
@@ -43,7 +44,7 @@ function buildApp(
     gun,
     clearForTesting: jest.fn(),
     nodeEnv,
-    ...(hubRelayClient ? { hubRelayClient } : {}),
+    ...(hubRelayClient ? { hubRelayClient, hubOutbox: new HubOutbox(hubRelayClient) } : {}),
     ...supportGrantDeps,
   });
   return { app, gun };

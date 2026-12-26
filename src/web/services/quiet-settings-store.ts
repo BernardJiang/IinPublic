@@ -9,6 +9,12 @@ import { settingsStorage } from './core-storage';
 const KEY = 'iinpublic_quiet_settings_v1';
 export const QUIET_SETTINGS_EVENT = 'iinpublic-quiet-settings-changed';
 
+/** Changed here or in another window of this browser: whoever hides means it for all of them. */
+export function onQuietSettingsChange(listener: () => void): void {
+  window.addEventListener(QUIET_SETTINGS_EVENT, listener);
+  window.addEventListener('storage', (event) => { if (event.key === KEY || event.key === null) listener(); });
+}
+
 export function loadQuietSettings(): QuietSettings {
   try {
     const raw = settingsStorage.getItem(KEY);

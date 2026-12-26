@@ -54,6 +54,14 @@ export type LocationPlan = {
   areaMode: NearbyPrivacyMode;
   /** The square I was last shown in: it stays until I am clearly out of it. */
   square: PublicLocation | null;
+  /**
+   * The Place I am in and leave by walking away (`place-leave-rules.ts`): its pin, the room I go back to, and the
+   * window's last fix (`fixAt`): a page still alive behind a closed app may read a newer one than the node has.
+   */
+  place?: {
+    id: string; latitude: number; longitude: number; awayMs: number; nearbyRoom: ActiveExchangeRoom;
+    here: { latitude: number; longitude: number; accuracy?: number } | null;
+  };
 };
 
 /** What the GUI knows and the node cannot find out itself (yet): where I am, settings. */

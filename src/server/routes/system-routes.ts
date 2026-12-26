@@ -50,6 +50,7 @@ import type {
   EmbeddedHubRelayClientLike,
   SignalingRelayFrame,
 } from '../../node-app/embedded-hub-relay-client';
+import type { HubOutbox } from '../../node-app/hub-outbox';
 import {
   createPeerAckMessage,
   createPresenceRecord,
@@ -162,6 +163,8 @@ type RegisterSystemRoutesDeps = {
   abuseDefenseConfig?: import('../../shared/p2p-abuse-defense').AbuseDefenseConfig;
   /** S3 explicit relay mode: embedded local nodes mirror relay-only metadata upstream. */
   hubRelayClient?: EmbeddedHubRelayClientLike;
+  /** With it: what the hub must hear of even if there is no network now (BUG-15). */
+  hubOutbox?: HubOutbox;
   /** The room list (shared/active-rooms.ts): Place pins from the room manager; counts come from the v3 hub. */
   activeRoomSource?: {
     placeOf: (roomId: string) => Promise<{
@@ -234,6 +237,7 @@ export function registerSystemRoutes(
     nodeEnv,
     abuseDefenseConfig,
     hubRelayClient,
+    hubOutbox,
     activeRoomSource,
     onPlaceActive,
     techSupportStore,
@@ -556,7 +560,7 @@ export function registerSystemRoutes(
       }
       await appendSupportMessage(message);
       if (hubRelayClient) {
-        await hubRelayClient.postSupportMessage(conversationId, message).catch(() => undefined);
+        await hubOutbox?.offer(`support/${conversationId}/${message.id}`, 'postSupportMessage', conversationId, message);
       }
       if (gunService) {
         void gunService.putPath(
@@ -601,7 +605,7 @@ export function registerSystemRoutes(
       // silently vanish on production's main (ephemeral) graph too. Prefer the durable store,
       // matching every other support-channel write in this file.
       if (hasSupportStorage) await putSupportPath(delegateRequestPath(String(request.requestId)), request);
-      if (hubRelayClient) await hubRelayClient.postDelegateRequest(request).catch(() => undefined);
+      await hubOutbox?.send(`delegate-request/${request.requestId}`, 'postDelegateRequest', request);
       res.json({ stored: true });
     } catch (error) {
       res.status(400).json({ error: (error as Error).message });
@@ -642,9 +646,7 @@ export function registerSystemRoutes(
         return;
       }
       if (hasSupportStorage) await putSupportPath(targetedDelegateInvitePath(invite.targetPub), invite);
-      if (hubRelayClient?.postTargetedDelegateInvite) {
-        await hubRelayClient.postTargetedDelegateInvite(invite).catch(() => undefined);
-      }
+      await hubOutbox?.send(`delegate-invite/${invite.targetPub}`, 'postTargetedDelegateInvite', invite);
       res.json({ stored: true, targetPub: invite.targetPub });
     } catch (error) {
       res.status(400).json({ error: (error as Error).message });
@@ -999,7 +1001,7 @@ export function registerSystemRoutes(
         }
         await putSupportPath(faqEntryRecordPath(entry.questionKey), entry);
       }
-      if (hubRelayClient?.postFaqEntry) await hubRelayClient.postFaqEntry(entry);
+      await hubOutbox?.send(`faq/${entry.questionKey}`, 'postFaqEntry', entry);
       res.json({ stored: true, questionKey: entry.questionKey });
     } catch (error) {
       res.status(400).json({ error: (error as Error).message });
@@ -1027,7 +1029,7 @@ export function registerSystemRoutes(
         return;
       }
       if (hasSupportStorage) await putSupportPath(['techsupport-faq', 'bundle'], bundle);
-      if (hubRelayClient) await hubRelayClient.postFaqBundle(bundle).catch(() => undefined);
+      await hubOutbox?.offer('faq-bundle', 'postFaqBundle', bundle);
       res.json({ stored: true });
     } catch (error) {
       res.status(400).json({ error: (error as Error).message });

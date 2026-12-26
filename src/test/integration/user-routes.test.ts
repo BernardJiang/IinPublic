@@ -1,6 +1,7 @@
 import express from 'express';
 import request from 'supertest';
 import { registerUserRoutes } from '../../server/routes/user-routes';
+import { HubOutbox } from '../../node-app/hub-outbox';
 import type { EmbeddedHubRelayClientLike } from '../../node-app/embedded-hub-relay-client';
 
 function buildHubRelayClient(overrides: Partial<EmbeddedHubRelayClientLike> = {}): EmbeddedHubRelayClientLike {
@@ -133,8 +134,9 @@ describe('user routes', () => {
         getBlockStatus: jest.fn().mockResolvedValue({ ...local, eitherBlocked: local.blocked || local.blockedBy }),
       };
       const hubRelayClient = buildHubRelayClient(hub);
-      registerUserRoutes(app, { userService: userService as any, hubRelayClient });
-      return { app, hubRelayClient };
+      const hubOutbox = new HubOutbox(hubRelayClient);
+      registerUserRoutes(app, { userService: userService as any, hubRelayClient, hubOutbox });
+      return { app, hubRelayClient, hubOutbox };
     };
 
     it('forwards a block and an unblock to the hub', async () => {
@@ -144,6 +146,22 @@ describe('user routes', () => {
       await request(app).delete('/api/users/bob/blocks/alice').expect(200);
       expect(setBlock).toHaveBeenNthCalledWith(1, 'bob', 'alice', true);
       expect(setBlock).toHaveBeenNthCalledWith(2, 'bob', 'alice', false);
+    });
+
+    it('without a network the block waits, and the hub gets it later; its old word about me does not count meanwhile (BUG-15)', async () => {
+      let online = false;
+      const setBlock = jest.fn(async () => { if (!online) throw new TypeError('fetch failed'); });
+      const getBlockStatus = jest.fn().mockResolvedValue({ blocked: true, blockedBy: false });
+      const { app, hubOutbox } = build({ setBlock, getBlockStatus });
+      await request(app).delete('/api/users/bob/blocks/alice').expect(200);
+      expect(hubOutbox.waiting()).toBe(1);
+      expect((await request(app).get('/api/users/bob/block-status/alice').expect(200)).body.blocked).toBe(false);
+      online = true;
+      hubOutbox.hubAnswered();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(setBlock).toHaveBeenLastCalledWith('bob', 'alice', false);
+      expect(hubOutbox.waiting()).toBe(0);
+      expect((await request(app).get('/api/users/bob/block-status/alice').expect(200)).body.blocked).toBe(true);
     });
 
     it('reports a block made on another device, which only the hub knows', async () => {

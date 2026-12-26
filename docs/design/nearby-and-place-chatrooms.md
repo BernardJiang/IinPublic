@@ -1186,7 +1186,9 @@ unchanged.
   3. I go idle: the app was in the background for 30 minutes; when it comes back I am in Nearby.
   A short notice says why ("You left <Place>: you walked away" / "...: the app was idle"). No new
   button: leaving uses actions that exist or happens by itself. Both times are app constants for
-  now (`src/web/app/place-auto-leave.ts`).
+  now (`src/shared/place-leave-rules.ts`). With the app closed on a phone, its node follows rule 2 by
+  itself (1.0.472): the window tells it the Place, its pin and the last fix, and a fix less accurate
+  than its distance from the pin does not count as away.
 - **Members find each other the same way as Nearby**, scoped to the Place: the hub keeps the
   Place's headcount and a bounded sample of its members' cards, and members gossip cards tagged with
   the Place id. Inside a Place everyone is "at" the Place, so ranking is my hash order alone.

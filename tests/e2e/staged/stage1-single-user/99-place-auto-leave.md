@@ -6,7 +6,8 @@ nobody stays "in the coffee shop" all day and missing from Nearby.
 One user creates a Place where they stand (so they are a Resident there), then:
 
 1. walks 26 km away: after the away time they are back in Nearby, with a notice saying they walked
-   away;
+   away; looking at the Talks tab and coming back leaves them in Nearby (until 1.0.471 the Nearby tab
+   opened the Place again, which entered it);
 2. enters the Place again from afar, on purpose: as a visitor they are not removed, even after twice
    the away time;
 3. puts the app in the background briefly: nothing changes; then for longer than the idle time:

@@ -214,6 +214,8 @@ export const ROOM_MEMBERSHIP_TIMEOUT_MS = 8_000;
 export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
   private readonly baseUrl: string;
   private readonly requestTimeoutMs: number;
+  /** The hub answered a request, whatever it said: there is a network (`hub-outbox.ts`). */
+  onAnswer?: () => void;
 
   constructor(params: { upstreamHubBaseUrl: string; requestTimeoutMs?: number }) {
     this.baseUrl = params.upstreamHubBaseUrl.replace(/\/+$/, '');
@@ -507,6 +509,7 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
       `${this.baseUrl}/api/mailbox/${encodeURIComponent(recipientId)}/wait?${params.toString()}`,
       signal ? { signal } : {},
     );
+    this.onAnswer?.();
     if (!response.ok) throw new EmbeddedHubRelayRequestError(response.status, '', `mailbox wait failed with ${response.status}`);
     const body = (await response.json()) as { changed?: unknown; ids?: unknown; latest?: unknown };
     return {
@@ -661,6 +664,7 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
           : {}),
         signal: controller.signal,
       });
+      this.onAnswer?.();
       const parsed = await response.json().catch(() => ({}));
       return { status: response.status, body: parsed };
     } finally {
@@ -676,6 +680,7 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
         ...init,
         signal: controller.signal,
       });
+      this.onAnswer?.();
       if (!response.ok) {
         const text = await response.text().catch(() => '');
         throw new EmbeddedHubRelayRequestError(

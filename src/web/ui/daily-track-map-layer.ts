@@ -1,3 +1,4 @@
+import { publicPointDistanceMeters } from '../../shared/nearby-v3-ranking';
 import { MAP_COLORS } from './map-colors';
 export type MapDailyTrackPoint = {
   eventId: string;
@@ -23,6 +24,8 @@ export const DAILY_TRACK_LAYERS = [LAYER_ID, STOPS_LAYER_ID];
 const CACHE_MS = 30_000;
 // A long pause, a stop or a lost GPS signal is not evidence of a straight-line journey.
 const GAP_MS = 5 * 60_000;
+// Nor is a jump: one wrong fix must not draw a line across the county. 100 m/s is a fast train.
+const MAX_SPEED_MPS = 100;
 const layerByContainer = new WeakMap<HTMLElement, DailyTrackMapLayer>();
 
 /** A new Node-owned sample landed while the map is open; bypass its short display cache. */
@@ -30,10 +33,15 @@ export function invalidateDailyTrack(container: HTMLElement, clear = true): void
   layerByContainer.get(container)?.invalidate(clear);
 }
 
+function couldTravel(from: MapDailyTrackPoint, to: MapDailyTrackPoint): boolean {
+  const meters = publicPointDistanceMeters(from, to) - (from.accuracy ?? 0) - (to.accuracy ?? 0);
+  return meters <= MAX_SPEED_MPS * (to.when - from.when) / 1_000;
+}
+
 export function trackGeoJson(points: ReadonlyArray<MapDailyTrackPoint>): GeoJSON.FeatureCollection<GeoJSON.LineString | GeoJSON.Point> {
   const features: GeoJSON.Feature<GeoJSON.LineString | GeoJSON.Point>[] = [];
   let segment: GeoJSON.Position[] = [];
-  let previous = 0;
+  let previous: MapDailyTrackPoint | undefined;
   const flush = () => {
     if (segment.length) features.push({
       type: 'Feature', properties: {},
@@ -43,11 +51,11 @@ export function trackGeoJson(points: ReadonlyArray<MapDailyTrackPoint>): GeoJSON
     segment = [];
   };
   for (const point of points) {
-    if (!point.precise || point.when - previous > GAP_MS) flush();
+    if (!point.precise || (previous && (point.when - previous.when > GAP_MS || !couldTravel(previous, point)))) flush();
     const coordinates = [point.longitude, point.latitude];
     if (point.precise) segment.push(coordinates);
     else features.push({ type: 'Feature', properties: { approximate: true }, geometry: { type: 'Point', coordinates } });
-    previous = point.when;
+    previous = point;
   }
   flush();
   return { type: 'FeatureCollection', features };

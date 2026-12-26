@@ -508,4 +508,98 @@ describe('DomainCommandKernel', () => {
       oldestPendingAgeMs: null, unknownPendingAgeCount: 1,
     }));
   });
+
+  describe('finished commands (BUG-7)', () => {
+    const DAY = 24 * 60 * 60_000;
+    const counted = () => {
+      const base = memoryGraphStore();
+      const count = { reads: 0 };
+      const store: GraphStore = { ...base, get: (path) => { count.reads += 1; return base.get(path); } };
+      return { store, count };
+    };
+    const run = async (kernel: DomainCommandKernel, commandId: string, outcome: 'succeeded' | 'abandoned' | 'retry' | null) => {
+      const { intentIds } = await kernel.execute(command({ commandId, intents: [{ kind: 'nearby.apply', action: 'refresh' }] }), { consumerId: 'me', leaseMs: 60_000 });
+      if (outcome) await kernel.ack({ intentId: intentIds[0]!, consumerId: 'me', outcome });
+    };
+    const kept = async (store: GraphStore) => [
+      (await store.childKeys(DOMAIN_COMMANDS_PATH)).map(decodeURIComponent).sort(), (await store.childKeys(DOMAIN_INTENTS_PATH)).map(decodeURIComponent).sort(),
+    ];
+
+    it('are read once at most by the looks for work, also after a restart', async () => {
+      const { store, count } = counted();
+      const kernel = new DomainCommandKernel(store);
+      for (let i = 0; i < 30; i += 1) await run(kernel, `done-${i}`, 'succeeded');
+      count.reads = 0;
+      await kernel.pending({ consumerId: 'x', kinds: ['nearby.apply'] });
+      expect(count.reads).toBe(0);
+      const restarted = new DomainCommandKernel(store);
+      for (const kind of ['nearby.apply', 'mesh.deliver', 'mailbox.deliver'] as const) await restarted.pending({ consumerId: 'x', kinds: [kind] });
+      expect(count.reads).toBe(30);
+    });
+
+    it('go after a day, those that still wait stay and are delivered', async () => {
+      let at = 1_000;
+      const { store } = counted();
+      const kernel = new DomainCommandKernel(store, () => at);
+      await run(kernel, 'done', 'succeeded');
+      await run(kernel, 'given-up', 'abandoned');
+      await run(kernel, 'again', 'retry');
+      await run(kernel, 'crashed', null);
+      at += DAY - 1_000;
+      await kernel.pending({ consumerId: 'x', kinds: ['mesh.deliver'] });
+      await kernel.removeFinished();
+      expect((await kept(store))[0]).toEqual(['again', 'crashed', 'done', 'given-up']);
+      at += 2_000;
+      for (const host of [kernel, new DomainCommandKernel(store, () => at)]) {
+        await host.pending({ consumerId: 'x', kinds: ['mesh.deliver'] });
+        await host.removeFinished();
+        expect(await kept(store)).toEqual([['again', 'crashed'], ['again:0', 'crashed:0']]);
+      }
+      expect((await kernel.pending({ consumerId: 'x', kinds: ['nearby.apply'] })).map((intent) => intent.commandId).sort()).toEqual(['again', 'crashed']);
+      // The same command later is a new one.
+      await run(kernel, 'done', null);
+      at += 61_000;
+      expect((await kernel.pending({ consumerId: 'y', kinds: ['nearby.apply'] })).map((intent) => intent.commandId)).toContain('done');
+    });
+
+    it('stay while another effect of the same command waits', async () => {
+      let at = 1_000;
+      const { store } = counted();
+      const kernel = new DomainCommandKernel(store, () => at);
+      await kernel.execute(command(), { consumerId: 'me', leaseMs: 1_000 });
+      await kernel.ack({ intentId: 'cmd-1:0', consumerId: 'me', outcome: 'succeeded' });
+      at += 2 * DAY;
+      await kernel.removeFinished();
+      const [open] = await kernel.pending({ consumerId: 'x' });
+      expect(open).toMatchObject({ intentId: 'cmd-1:1' });
+      await kernel.ack({ intentId: 'cmd-1:1', consumerId: 'x', outcome: 'succeeded' });
+      at += 2 * DAY;
+      await kernel.removeFinished();
+      expect(await kept(store)).toEqual([[], []]);
+    });
+
+    it('a crash or a failed write halfway leaves nothing that is done again, and the rest goes later', async () => {
+      let at = 1_000;
+      const { store: base } = counted();
+      let fail = '';
+      const store: GraphStore = { ...base, put: async (path, value) => {
+        if (fail && value === null && path.startsWith(fail)) throw new Error('storage did not acknowledge write');
+        return base.put(path, value);
+      } };
+      const first = new DomainCommandKernel(store, () => at);
+      await run(first, 'done', 'succeeded');
+      at += 2 * DAY;
+      for (const path of [DOMAIN_COMMANDS_PATH, DOMAIN_INTENTS_PATH]) {
+        fail = path;
+        await first.removeFinished();
+        expect(await new DomainCommandKernel(store, () => at).pending({ consumerId: 'x' })).toEqual([]);
+      }
+      expect((await kept(store))[1]).toEqual(['done:0']);
+      fail = '';
+      const restarted = new DomainCommandKernel(store, () => at);
+      await restarted.pending({ consumerId: 'x' });
+      await restarted.removeFinished();
+      expect(await kept(store)).toEqual([[], []]);
+    });
+  });
 });

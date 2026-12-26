@@ -1,6 +1,7 @@
 import type express from 'express';
 import type { GunService } from '../services/gun-service';
 import type { EmbeddedHubRelayClientLike } from '../../node-app/embedded-hub-relay-client';
+import type { HubOutbox } from '../../node-app/hub-outbox';
 
 /**
  * See src/web/services/graph-relay-client.ts's doc comment for why this exists: an embedded
@@ -33,6 +34,7 @@ const ALLOWED_RELAY_ROOTS = new Set([
 export type RegisterGraphRelayRoutesDeps = {
   gunService: GunService;
   hubRelayClient?: EmbeddedHubRelayClientLike;
+  hubOutbox?: HubOutbox;
 };
 
 function parseAllowedSegments(rest: unknown): string[] | null {
@@ -56,7 +58,7 @@ function relaySoul(segments: string[]): string {
 
 export function registerGraphRelayRoutes(
   app: express.Application,
-  { gunService, hubRelayClient }: RegisterGraphRelayRoutesDeps,
+  { gunService, hubRelayClient, hubOutbox }: RegisterGraphRelayRoutesDeps,
 ): void {
   app.get('/api/relay/graph/*', async (req, res) => {
     const segments = parseAllowedSegments((req.params as Record<string, unknown>)[0]);
@@ -79,7 +81,7 @@ export function registerGraphRelayRoutes(
     }
     const data = (req.body || {}).data ?? null;
     gunService.putFast(relaySoul(segments), data);
-    if (hubRelayClient) await hubRelayClient.putGraphBlob(segments, data).catch(() => undefined);
+    await hubOutbox?.offer(`graph/${relaySoul(segments)}`, 'putGraphBlob', segments, data);
     res.json({ ok: true });
   });
 }

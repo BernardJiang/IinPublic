@@ -51,6 +51,8 @@ export type PeerHostEvent =
   | { type: 'local-peer' }
   /** The node added a point to my daily track (a map that shows it can draw it). */
   | { type: 'track-recorded' }
+  /** I walked away from this Place while no window showed the app: the node took me back to Nearby. */
+  | { type: 'place-left'; placeId: string }
   | { type: 'local-search-gap'; gap: NearbyReadinessGap }
   | { type: 'ping' | 'pong'; fromUserId: string }
   /** The node answered a Talk while no window was open; the window does its own part now. */

@@ -1117,7 +1117,12 @@ export class UIManager extends EventEmitter {
   }
   setCurrentChatroomId(chatroomId: string): void {
     setCurrentChatroomIdImpl(chatroomId, {
-      setCurrentChatroom: (id) => { this.currentChatroom = id; },
+      setCurrentChatroom: (id) => {
+        this.currentChatroom = id;
+        // Opening a room's detail enters it: the one the tab opens again must be the room I am in now,
+        // not the Place the app just took me out of (stage1/99-place-auto-leave).
+        if (this.chatroomsDetailRoomId) this.chatroomsDetailRoomId = id;
+      },
       renderChatroomList: () => this.renderChatroomList(),
       resolveChatroomTitle: (id) => this.resolveChatroomTitle(id),
       t: (key) => this.t(key),

@@ -35,6 +35,7 @@ import {
 import { CHATROOM_HIERARCHY } from '../shared/chatroom-hierarchy';
 import { resolveEmbeddedNodeConfig } from '../shared/embedded-node-config';
 import { EmbeddedHubRelayClient } from '../node-app/embedded-hub-relay-client';
+import { HubOutbox } from '../node-app/hub-outbox';
 import { isLoopbackEmbeddedNode, resolveTlsMode } from './tls-mode';
 import { registerLocalLinkRoutes } from './routes/local-link-routes';
 import { BackgroundTalkAgent } from './services/background-talk-agent';
@@ -98,6 +99,7 @@ class IinPublicServer {
   private reputationService!: ReputationService;
   private techSupportAnnouncements!: TechSupportAnnouncementService;
   private hubRelayClient?: EmbeddedHubRelayClient;
+  private hubOutbox?: HubOutbox;
   private lanGunDiscovery?: LanGunDiscovery;
   private backgroundTalkAgent?: BackgroundTalkAgent;
   /** A phone/desktop node: the hub that `/api/debug/hub-reach` probes. */
@@ -150,6 +152,9 @@ class IinPublicServer {
       this.hubRelayClient = new EmbeddedHubRelayClient({
         upstreamHubBaseUrl: embedded.upstreamHubBaseUrl,
       });
+      const outbox = new HubOutbox(this.hubRelayClient, path.join(process.env.IINPUBLIC_DATA_DIR || process.cwd(), 'hub-outbox'));
+      this.hubRelayClient.onAnswer = () => outbox.hubAnswered();
+      this.hubOutbox = outbox;
       this.hubReachDebugUrl = embedded.upstreamHubBaseUrl;
     }
     this.logStartupSchemaDiagnostics();
@@ -268,6 +273,7 @@ class IinPublicServer {
       },
       nodeEnv: process.env.NODE_ENV,
       ...(this.hubRelayClient ? { hubRelayClient: this.hubRelayClient } : {}),
+      ...(this.hubOutbox ? { hubOutbox: this.hubOutbox } : {}),
       techSupportStore: this.techSupportStore,
       onPlaceActive: (placeId) => { void this.chatroomManager.markPlaceActive(placeId).catch(() => undefined); },
       activeRoomSource: {
@@ -294,6 +300,7 @@ class IinPublicServer {
     registerUserRoutes(this.app, {
       userService: this.userService,
       ...(this.hubRelayClient ? { hubRelayClient: this.hubRelayClient } : {}),
+      ...(this.hubOutbox ? { hubOutbox: this.hubOutbox } : {}),
     });
 
     registerTalkRoutes(this.app, {
@@ -325,7 +332,7 @@ class IinPublicServer {
     if (isLoopbackEmbeddedNode(process.env) && coreToken) {
       const deviceCore = registerCoreRoutes(this.app, this.gun, coreToken, process.env.IINPUBLIC_DATA_DIR || process.cwd(), {
         // Created below; read at wipe time.
-        alsoWipe: async () => { await this.backgroundTalkAgent?.forget(); },
+        alsoWipe: async () => { this.hubOutbox?.wipe(); await this.backgroundTalkAgent?.forget(); },
         // IINPUBLIC_PEER_HOST=off: the page runs the peer host as in a browser (A/B diagnosis).
         ...(process.env.IINPUBLIC_PEER_HOST === 'off' ? {} : { peerHostApiBase: `http://127.0.0.1:${Number(process.env.IINPUBLIC_LOCAL_PORT || process.env.PORT || 8088)}` }),
       });
@@ -377,6 +384,7 @@ class IinPublicServer {
     registerGraphRelayRoutes(this.app, {
       gunService: this.gunService,
       ...(this.hubRelayClient ? { hubRelayClient: this.hubRelayClient } : {}),
+      ...(this.hubOutbox ? { hubOutbox: this.hubOutbox } : {}),
     });
   }
 

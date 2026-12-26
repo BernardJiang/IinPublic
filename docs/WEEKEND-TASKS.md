@@ -56,11 +56,12 @@ The release is planned for Sunday evening 2026-12-27.
 - **E** Done in 1.0.468.
 - **F — Messages out of order (BUG-9).** Done in 1.0.467.
 - **G — Merge.** A to D merged from `dev.codex` in 1.0.471 ([record](completed.md#codex-weekend-2026-12-26)). Anything more that is ready by Sunday noon comes on top.
+- **Open bugs:** BUG-15, BUG-7 and the coding part of BUG-6 are done in 1.0.472 ([records](completed.md#blocked-without-a-network-2026-12-26)).
 - **H — Release test and release** on the owner's go: `test:all`, the phone sweep, the mixed browsers; any failure means a fix and a new run.
 
 ## The owner
 
-- Look at the new colors on a phone, and say yes or no before Sunday noon.
+- ~~Look at the new colors on a phone.~~ Accepted 2026-12-26 ("much better than before").
 - **Saturday night, if wanted:** three charged phones unplugged for six hours with the screen off, then one hour of use (TEST-3, [steps](OWNER-TODO.md#open-76--unplugged-battery-measurements)).
 - **If you go out:** take one phone along for a walk (BUG-6).
 - Sunday evening: the go for the release.
@@ -69,6 +70,6 @@ The release is planned for Sunday evening 2026-12-27.
 
 - **UI-34, the rest** (button heights, corners, text sizes, line icons): it changes every screen, and all of them were looked at for the colors only just now. First thing after the release.
 - **BUG-4** (the hub wakes a phone for a connection; needs a new hub on the server first), **BUG-5** (an idle tab overnight on the live site; needs the new version there),
-  **BUG-7** (saved commands after a crash; deep in storage), **BUG-1** (a signed build idle for hours; the release makes that build).
+  **BUG-1** (a signed build idle for hours; the release makes that build).
 - **BUG-8:** Play's own file on the website comes with the next Play upload.
 - FEAT-2 to FEAT-10, TEST-5 to TEST-7, and iPhone, Windows and Mac (PLAT): unchanged, see [TODO.md](TODO.md).
