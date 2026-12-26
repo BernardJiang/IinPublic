@@ -32,6 +32,10 @@ export interface ConversationListUpdatesDeps {
   lastNotifiedMessageIdByConversation: Map<string, string>;
 }
 
+function refreshContactsIfActive(deps: ConversationListUpdatesDeps): void {
+  if (document.querySelector('.nav-btn[data-view="contacts"].active')) deps.displayContactsList();
+}
+
 export function addNewConversation(
   conversationData: {
     conversationId: string;
@@ -60,7 +64,8 @@ export function addNewConversation(
   const existing = conversations[conversationData.conversationId];
   const isNew = !existing;
   // The merge is the device core's (src/core/conversation-state.ts).
-  conversations[conversationData.conversationId] = mergeConversationRecord(existing, conversationData, deps.getPeerStageName, new Date().toISOString());
+  const merged = mergeConversationRecord(existing, conversationData, deps.getPeerStageName, new Date().toISOString());
+  conversations[conversationData.conversationId] = merged;
 
   setMyConversations(conversations);
 
@@ -89,9 +94,12 @@ export function addNewConversation(
     }
   }
 
-  const contactsTab = document.querySelector('.nav-btn[data-view="contacts"]');
-  if (contactsTab?.classList.contains('active')) {
-    deps.displayContactsList();
+  if (isNew || existing.otherUserId !== merged.otherUserId
+    || Boolean(existing.supportChannel) !== merged.supportChannel
+    || (!merged.supportChannel && (existing.otherUserName !== merged.otherUserName
+      || existing.talkId !== merged.talkId
+      || JSON.stringify(existing.relatedTalkIds ?? []) !== JSON.stringify(merged.relatedTalkIds ?? [])))) {
+    refreshContactsIfActive(deps);
   }
 }
 
@@ -103,26 +111,25 @@ export function updateConversationMessage(
 ): void {
   const conversations = deps.getMyConversations();
 
-  if (conversations[conversationId]) {
-    conversations[conversationId].lastMessage = message;
-    conversations[conversationId].lastMessageTime = timestamp;
+  const conversation = conversations[conversationId];
+  if (conversation) {
+    const latestChanged = conversation.lastMessageTime !== timestamp || conversation.lastMessage !== message;
+    conversation.lastMessage = message;
+    conversation.lastMessageTime = timestamp;
 
     // If the current conversation is not open, mark as unread
     if (
       deps.getCurrentConversationId() !== conversationId &&
-      conversations[conversationId].supportChannel !== true
+      conversation.supportChannel !== true
     ) {
-      conversations[conversationId].unread = true;
+      conversation.unread = true;
     }
 
     setMyConversations(conversations);
     deps.updateMatchBadge();
     deps.syncStatusBarMatchCount();
 
-    const contactsTab = document.querySelector('.nav-btn[data-view="contacts"]');
-    if (contactsTab?.classList.contains('active')) {
-      deps.displayContactsList();
-    }
+    if (latestChanged && conversation.supportChannel !== true) refreshContactsIfActive(deps);
   }
 }
 
@@ -139,8 +146,11 @@ export function syncConversationMessageSummary(
     (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
   );
   const latest = ordered[ordered.length - 1];
-  conversation.lastMessage = String(latest.text || '');
-  conversation.lastMessageTime = new Date(latest.timestamp || Date.now()).toISOString();
+  const lastMessage = String(latest.text || '');
+  const lastMessageTime = new Date(latest.timestamp || Date.now()).toISOString();
+  const latestChanged = conversation.lastMessageTime !== lastMessageTime || conversation.lastMessage !== lastMessage;
+  conversation.lastMessage = lastMessage;
+  conversation.lastMessageTime = lastMessageTime;
 
   const cursorKey = 'iinpublic:conversation-read-cursors';
   let cursors: Record<string, { timestamp: string; id?: string }> = {};
@@ -237,9 +247,7 @@ export function syncConversationMessageSummary(
     });
   }
 
-  // Contacts sort by recency reads the same lastMessageTime this method just updated —
-  // without a re-render here the visible order freezes at whatever it was when the tab
-  // opened (messages arriving while the user watches never reorder the rows).
-  const contactsTab = document.querySelector('.nav-btn[data-view="contacts"]');
-  if (contactsTab?.classList.contains('active')) deps.displayContactsList();
+  // Contacts uses message recency for ordinary peers. The pinned TechSupport row only
+  // shows presence and mute state, even when its poll delivers another message.
+  if ((latestChanged || isDelta) && !conversation.supportChannel) refreshContactsIfActive(deps);
 }

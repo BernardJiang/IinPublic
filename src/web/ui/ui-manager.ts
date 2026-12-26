@@ -3087,10 +3087,16 @@ export class UIManager extends EventEmitter {
   }
 
   public setConversationOnlineStatus(otherUserIds: Set<string>): void {
+    if (otherUserIds.size === this.onlineUserIds.size && [...otherUserIds].every((id) => this.onlineUserIds.has(id))) return;
     setConversationOnlineStatusImpl(otherUserIds, {
       getMyConversations: () => this.getMyConversations(),
-      setOnlineUserIds: (ids) => { this.onlineUserIds = ids; },
-      refreshContactsListIfActive: () => void this.displayContactsList(),
+      setOnlineUserIds: (ids) => { this.onlineUserIds = new Set(ids); },
+      refreshContactsListIfActive: () => {
+        // Only the online filter changes list membership. Otherwise patch the visible dots.
+        if (document.querySelector<HTMLSelectElement>('#contacts-filter-presence')?.value === 'online') {
+          this.displayContactsList();
+        }
+      },
       patchPresenceIndicators: () => this.patchPresenceIndicators(),
     });
   }

@@ -90,7 +90,7 @@ describe('peer controller', () => {
     expect(controller.getPeerName('known')).toBe('Nadia');
   });
 
-  it('patches TechSupport presence without replacing the roster', () => {
+  it('patches TechSupport presence without recomputing the Contacts list', () => {
     document.body.innerHTML = `
       <button class="nav-btn active" data-view="contacts"></button>
       <span class="techsupport-presence-indicator away"></span>`;
@@ -102,7 +102,7 @@ describe('peer controller', () => {
     expect(controller.isTechSupportOnline()).toBe(true);
     expect(indicator.classList.contains('online')).toBe(true);
     expect(indicator.dataset.techsupportOnline).toBe('true');
-    expect(displayContactsList).toHaveBeenCalledTimes(1);
+    expect(displayContactsList).not.toHaveBeenCalled();
   });
 
   it('persists per-user support mute state and refreshes contacts', async () => {
