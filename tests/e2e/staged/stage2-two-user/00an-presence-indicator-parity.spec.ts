@@ -116,6 +116,8 @@ test.describe('Presence indicator parity: Contacts tab vs chatroom member list',
     await expect(contactIndicator).toHaveCount(1);
     await expect(contactIndicator).toHaveClass(/online/);
     await expect(contactIndicator).not.toHaveClass(/away/);
+    // Told apart without color: a full dot, and an empty ring once away (below).
+    await expect(contactIndicator).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 
     // A peer not in the online set stays "away" — the default isn't stuck permanently on.
     await pageTom.evaluate(() => {
@@ -134,6 +136,7 @@ test.describe('Presence indicator parity: Contacts tab vs chatroom member list',
       await pageTom.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.setConversationOnlineStatus(new Set()));
       return jerryContactAgain.getAttribute('class');
     }, { timeout: 15_000 }).toMatch(/away/);
+    await expect(jerryContactAgain).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(jerryContactAgain).not.toHaveClass(/online/);
   });
 });

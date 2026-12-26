@@ -92,6 +92,12 @@ describe('the colors of the app', () => {
     expect(twice.map(([, selector]) => selector!.trim())).toEqual([]);
   });
 
+  it('never stand alone where red-green color blindness would see one color', () => {
+    // Away is an empty ring beside the full dot of online; good and bad news carry a sign.
+    expect(rules).toMatch(/\.presence-indicator\.away \{[^}]*background: transparent;[^}]*box-shadow: inset/);
+    for (const kind of ['success', 'error, .warning']) expect(rules).toMatch(new RegExp(`\\.notification[^{]*\\.${kind}[^{]*::before \\{ content: '`));
+  });
+
   it('are the same on the map, whose canvas cannot read them', () => {
     const value = tokensFor('day', 'goldenHour', 'color');
     expect(MAP_COLORS).toEqual({ me: value('--map-me'), place: value('--map-place'), paper: value('--map-paper') });

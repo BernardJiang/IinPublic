@@ -2,6 +2,17 @@
 
 Last updated 2026-12-25
 
+<a id="underscore-keys-2026-12-25"></a>
+## 2026-12-25 — People whose key starts with "_" were not heard (BUG-13, 1.0.466)
+
+- **Cause:** 1 public key in 64 starts with `_`. Records were stored under names that begin with that key, and readers skipped every name starting
+  with `_` as Gun's own (`_` alone is).
+- **What it did:** in 1.0.395 and before, such a person was not found nearby without internet, and a helper of TechSupport with such a key was not
+  recognized through Gun. Since 1.0.450 (never released) also: no direct connection for chat over Gun for them.
+- **Fix:** only `_` itself is skipped, and the two names now begin with a letter, so the released version finds these people too.
+- **Found by** a unit test that failed once and passed five times alone. Repeated 400 times with new keys it failed 4 times (1 in 64 expected 6);
+  after the fix 1,500 of 1,500 passed. Tests with such a key: `gun-pubsub-signaler`, `nearby-v3-link`.
+
 <a id="violet-and-yellow-2026-12-25"></a>
 ## 2026-12-25 — Violet and yellow through the whole app (UI-34, 1.0.463)
 
@@ -13,6 +24,8 @@ Last updated 2026-12-25
   browser's blue, some fields its gray.
 - Two buttons still had the browser's gray look: "Open Talks" on a map line and "Retry" when the app cannot start (1.0.464).
 - Yellow warnings were white on yellow at night, and my messages in a Place black on violet by day (1.0.465).
+- **Color blindness** (1.0.466, simulated): violet and yellow stay far apart, green and red do not. So color is never the only sign: online is a
+  full dot and away an empty ring, good news starts with ✓ and bad news with ⚠.
 - New app icon, start screen, website icon and Play picture in the same colors (`scripts/gen-app-icons.mjs`).
 - Every view looked at by day and night; the Talks list and a chat in all five backgrounds with both texts.
 - Checked: `color-tokens` (contrast in every combination, no loose color numbers), `stage1/100-phone-width-layout` (the choice shows at once and

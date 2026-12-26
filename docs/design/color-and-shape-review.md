@@ -21,6 +21,9 @@ suggestions. C7 to C10 (heights, corners, text sizes, line icons) are open.
 - A Talk's direction is a color (strip, border, background, title), its type is a shape and a pattern.
 - The five appearances (Golden Hour, Plain White, Tropical Forest, Snow Mountain, Beach Sunset) change
   the background only. The colors above are the same in all of them. Day and night follow the phone.
+- Color is never the only sign (checked with simulated color blindness, 2026-12-25: violet and yellow stay far apart,
+  green and red do not). A match has its word, 🤖 and ✋ their icon, a Talk its side and arrow; online is a full dot and
+  away an empty ring; good news starts with ✓, bad news with ⚠.
 - Text: **Color** (new users) or **Classic**, which is black, white at night; links are underlined.
 - All of it is at the top of `src/web/styles/main.css`; the map's copy, which cannot read CSS, is
   `src/web/ui/map-colors.ts`. `src/test/unit/color-tokens.test.ts` refuses a color number anywhere else

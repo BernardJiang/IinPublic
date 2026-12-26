@@ -18,7 +18,7 @@ export const ICON_LEGEND: readonly IconLegendSection[] = [
       { icon: '👥 4', key: 'iconLegendStatusPeople' },
       { icon: '💬 30', key: 'iconLegendStatusTalks' },
       { icon: '✍️ 30', key: 'iconLegendStatusAnswered' },
-      { icon: '🟢', key: 'iconLegendOnline' },
+      { icon: 'online', html: '<span class="presence-indicator online"></span><span class="presence-indicator away"></span>', key: 'iconLegendOnline' },
     ],
   },
   {

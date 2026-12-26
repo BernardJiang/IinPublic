@@ -3558,6 +3558,11 @@ button.talk-icon-btn:hover {
   .notification { left: 12px; right: 12px; padding: 10px 14px; font-size: 0.92em; text-align: center; }
 }
 
+/* A sign beside the color: the green and the red look the same to many people. */
+.notification:is(.success, .error, .warning)::before { margin-right: 7px; font-weight: 700; }
+.notification.success::before { content: '\2713'; content: '\2713' / ''; }
+.notification:is(.error, .warning)::before { content: '\26A0\FE0E'; content: '\26A0\FE0E' / ''; }
+
 .notification.success {
   background: var(--success);
 }
@@ -4572,8 +4577,11 @@ ol.device-backup-text {
   background: var(--success);
 }
 
-.techsupport-presence-indicator.away {
-  background: var(--text-tertiary);
+.techsupport-presence-indicator.away,
+.presence-indicator.away {
+  /* An empty ring, not only another color: red-green color blindness (1 in 12 men) sees both dots alike. */
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--text-tertiary);
 }
 
 /* General presence dot — same online/away treatment as TechSupport's own indicator above,
@@ -4590,10 +4598,6 @@ ol.device-backup-text {
 
 .presence-indicator.online {
   background: var(--success);
-}
-
-.presence-indicator.away {
-  background: var(--text-tertiary);
 }
 
 /* K3 (docs/TODO.md): permanent app-bar badge whenever the current identity IS the TechSupport
