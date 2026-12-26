@@ -22,6 +22,7 @@ import { openIncomingTalkModal, waitForResponseModalClosed } from '../helpers/ta
 import { clickAppBarActionAt } from '../helpers/list-row-actions';
 import { openRowDetails } from '../helpers/talk-row-actions';
 import { openStarterSections } from '../helpers/starter-sections';
+import { openCollapsedFilters } from '../helpers/filter-bar';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -200,8 +201,15 @@ export async function tagGraphTourJourney(ann: Page, ben: Page, cy: Page): Promi
   await cyAnswer.locator('[data-testid="answer-people"]').click();
   await expect.poll(() => peopleIds(c), { timeout: 15_000 }).toEqual([annId]);
   await c.locator('.nav-btn[data-view="me"]').click();
-  await cyAnswer.locator('[data-testid="answer-talks"]').click();
-  await expect(c.locator('[data-testid="talks-focus-chip"]')).toBeVisible();
+  // The row names the one Talk that asked: a tap opens it.
+  await expect(cyAnswer.locator('[data-testid="answer-talk"]')).toContainText(flowTitle);
+  await cyAnswer.locator('[data-testid="answer-talk"]').click();
+  await expect(c.locator('#talk-response-modal')).toContainText(flowTitle);
+  await c.locator('[data-testid="close-response-btn"]').click();
+  // An answered Talk is listed only with the filter set to all.
+  await goTo(c, 'talks');
+  await openCollapsedFilters(c, 'talks-filter-toggle');
+  await c.locator('#talks-filter-completion').selectOption('all');
   const flowCard = c.locator('#talks-list .talk-list-item').filter({ hasText: flowTitle });
   await expect(flowCard).toHaveCount(1);
   // The details are what the row knew when they opened: wait until the exchange is recorded.

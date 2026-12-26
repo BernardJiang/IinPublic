@@ -13,10 +13,10 @@ Fast single-user smoke test — visit each of the five main tabs and confirm exp
 
 1. **Setup:** Launch one browser at 640×1000 viewport. Clear databases. Navigate to web app.
 2. **Settings tab:** Fill in stage name "Tab Sweep User".
-3. **Chatrooms tab:** Verify navigation landed correctly.
+3. **Places tab:** Verify navigation landed correctly.
 4. **Talks tab:** Confirm `#creator-replies-panel` visible, sort options (Matches, Weighted performance), group-by dropdown present.
 5. **Contacts tab:** Confirm `#contacts-filter-relation` visible, sort order includes "Weighted" option.
-6. **Me tab:** Confirm preferences button and conditional answer filter visible.
+6. **Me tab:** Confirm the tag-state filter is visible.
 7. **Settings tab (again):** Confirm filtered-incoming summary and grammar filter exist.
 
 ## Verifications:

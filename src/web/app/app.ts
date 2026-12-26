@@ -49,7 +49,7 @@ import { publicLocationWithHysteresis, snapPublicLocation, publicLocationPrecisi
 import { isNearbyAudienceCandidate } from '../../shared/nearby-v3-audience';
 import { getAnsweredTalkId } from '../ui/answered-talks';
 import { setGraphChatbotSource } from '../ui/graph-chatbot';
-import { setRememberedAnswersSource } from '../ui/answer-preference-mutations';
+import { setRememberedAnswersSource } from '../ui/remembered-answers';
 import { getMyTalk, getMyTalks, setMyTalks } from '../ui/my-talks-storage';
 import { invalidateTagPopularity } from '../ui/graph-focus';
 import { isUserScrolling } from '../ui/user-scrolling';
@@ -108,7 +108,7 @@ import {
   type TechSupportIdentity,
 } from '../../shared/system-announcements';
 import { pickLatestTalkIdFromIncomingCluster } from '../../shared/incoming-talk-ids';
-import { graphAnswerHistoryTalkIds, refreshGraphAnswerHistory, setGraphAnswerHistorySource, setGraphRecentAnswerSource } from '../ui/graph-answer-history';
+import { graphAnswerHistoryTalkIds, refreshGraphAnswerHistory, setGraphAnswerHistorySource } from '../ui/graph-answer-history';
 import { getFlatAnswerHistory, getTalkContentKey, onAnswersRecorded, setAnswerHistoryCore, setFlatAnswerHistory, upsertFlatAnswerHistory } from '../ui/answer-history-storage';
 import { checkIfMatch } from '../../shared/talk-engine';
 import { computeTalkIdFromTalkData } from '../../shared/cid';
@@ -6030,7 +6030,6 @@ export class IinPublicApp {
           onExchangeStateChanged(() => this.scheduleStatsViewsRefresh());
           // The Me tab's answers are the graph's; saving and removing them are core requests.
           setGraphAnswerHistorySource(() => core({ name: 'graph.answerHistory' }));
-          setGraphRecentAnswerSource(core);
           setAnswerHistoryCore((request) => core(request));
           // My answer is in the graph: the chatbot repeats it to every waiting copy of that content.
           this.stopAnswersRecorded ??= onAnswersRecorded((records) => records.forEach((r) => void core({ name: 'graph.talkBody', talkId: r.talkId }).then((t) => t && this.answerSendersOfStarterTag(t)).catch(() => undefined)));
@@ -6281,7 +6280,6 @@ export class IinPublicApp {
       }
       // The Me tab reads my answers from the graph (OPEN-106 step 1 of the switch-over).
       setGraphAnswerHistorySource(() => core({ name: 'graph.answerHistory' }));
-      setGraphRecentAnswerSource(core);
       // Talk bodies are read from the graph (OPEN-106 step 2e).
       this.talkService.setGraphTalkSource((talkId) => core({ name: 'graph.talkBody', talkId }));
       this.watchGraphStorage();

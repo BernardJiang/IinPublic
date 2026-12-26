@@ -120,34 +120,15 @@ UI-20 ([completed](completed.md#who-and-what-2026-12-25)), UI-21 ([completed](co
 The sheet with the owner's verdicts and comments: `assets/screenshots/views-1.0.458/IinPublic-70-views-reviewed.numbers`. View and finding
 numbers below are the numbers in that sheet.
 
-- [ ] **UI-22 — The map fits the people (view 1).** It opens on the smallest area that holds everyone up to the room limit, with me in the
-  middle; the ◎ button does the same. People inside the smallest area that may be shown stand on its border; people farther away stand at their
-  coarse point. Several people at one point are one larger icon with their number, drawn again at every zoom. While fewer people are online than
-  the room limit, the first 498 people seen stay on the map, online or not; at the limit this stops.
-- [ ] **UI-23 — Me is a list of questions and answers (view 4, finding 18).** One row for each question I answered, not one for each Talk. A
-  three-question Talk gives three rows. Each row links to its Talk, or to every Talk that asks the same question. Two different answers to the
-  same question are two rows, each with its own Talk. A tag is its own question. No Talk types here. The My Answers dialog goes; 🤖/✋ and
-  Delete move to the row (43).
-- [ ] **UI-24 — One word: Place (views 6, 44).** "Chatroom" and "room" become "Place". By default I search the whole map by location; inside a
-  Place the search covers only that Place.
-- [ ] **UI-25 — A tidy person page (view 8).** One way to write a message, no large button; sending leads to the chat.
-- [ ] **UI-26 — Profile (view 15, finding 23).** Photo buttons in one row, short words, "Profile" once, less empty space; photo and languages are
-  set in one place only.
-- [ ] **UI-27 — Languages (view 17).** App language stays; profile and Talk languages become one list of several, with one default. English and
-  Chinese only for now.
-- [ ] **UI-28 — Content filters (view 19).** Blocked words ignore capitals; types in one row: tag, flow, survey, route.
-- [ ] **UI-29 — Quiet places and times (view 20).** A setting of its own: where and when not to use the app. The two times in one row.
-- [ ] **UI-30 — Sending to chosen people (views 37, 41, finding 21).** Only for Talks with Broadcast off: to one person by a long press on 📤, or to
-  a group of relations. No picking of single people for a group.
-- [ ] **UI-31 — Nickname and relations (view 38, finding 22).** My nickname for a person shows wherever their stage name would. Block only in ⋯.
-  Relations and credit need browser tests, the numbers on the Credit page too (view 21).
-- [ ] **UI-32 — Other files open in their own app (view 10)**, after a warning that one leaves IinPublic. Photos stay in the app.
-- [ ] **UI-33 — Agreed findings:** no "Back" button in a Place's history (15); the menu opens Linked devices and Erase device directly (16); my
-  star opens Me (17); one behaviour for every dot (19); ✉ leads to the chat (20); counts are links (24); the introduction in the app's color (25);
-  one place icon in a Talk row (26); one width for dialogs (27); "Build your digital you" (view 29).
-- [ ] **UI-34 — The same colors everywhere (view 16).** Review every view, button, shape and icon; suggest rules to the owner first.
-- [ ] **UI-35 — Questions to answer:** can the first TechSupport build a team (view 66); is the ✈ on my star when I travel (view 69); Contacts is
-  marked "Change" without a comment (view 2): ask the owner.
+Done in 1.0.460: UI-22 to UI-33 ([completed](completed.md#view-review-2026-12-25)).
+
+- [ ] **UI-34 — The same colors everywhere (view 16).** The review and ten suggestions are written
+  ([color and shape review](design/color-and-shape-review.md)); the owner chooses which to do.
+- [ ] **UI-35 — Waiting for the owner:** (a) Contacts is marked "Change" without a comment (view 2). (b) May the first TechSupport person
+  invite others (view 66)? Today only the holder of the master key can, on a computer (`npm run techsupport:delegate`); released apps never
+  show "Invite a chosen person" to anybody. Proposal: a grant that says "may invite", signed with the master key; its holder sees the
+  invitation window in the app, and what they give ends with their own grant. (c) Shall people who went offline stay on the map after a
+  restart of the hub? That needs their public point on its disk, and a sentence in the privacy text.
 - [ ] **UI-36 — Better matching of blocked words (later, view 19).** Beyond capitals: spaced, repeated or replaced letters ("f.u.c.k", "fuuck",
   "sh1t"), and word forms, without hiding innocent words.
 

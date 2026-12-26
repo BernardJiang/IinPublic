@@ -208,7 +208,7 @@ Tests live in `tests/e2e/`. Each spec has a companion `.md` with a plain-English
 
 **Durable assertion patterns:** Prefer `#status-bar-text` (persists while tab is shown) and `.conversation-list-item` (from localStorage) over ephemeral toast notifications for match/mismatch assertions. `waitForTabActive(page, tabName)` is the reliable signal that navigation + Gun sync completed.
 
-**Age verification threshold:** `AGE_VERIFICATION_THRESHOLD = 3`. Call `POST /api/users/:id/age-verify` three times to flip `ageVerified` to `true`.
+**Age verification threshold:** `AGE_VERIFICATION_THRESHOLD = 3`. On a test hub (`E2E_GUN_MEMORY_ONLY=1`, no other has the route) call `POST /api/users/:id/age-verify` three times to flip `ageVerified` to `true`; the app itself sends signed marks (`src/shared/person-mark.ts`).
 
 ### Dev stage seeds
 

@@ -83,65 +83,67 @@ describe('answers view models', () => {
     expect(variants[0].contextLabel).toBe('Need coffee?→Yes, please');
   });
 
-  it('merges route branches with the same prompt into one row, keeping each context distinct as its own sub-line', () => {
+  // Owner, 2026-12-25: Me lists question and answer pairs, never Talks.
+  const pairRecord = (talkId: string, title: string, day: string, answers: Array<[question: string, answer: string, context?: string]>, type = 'flow') => ({
+    id: talkId, talkId, title, type, language: 'en', outcome: 'match' as const,
+    answeredAt: `2026-06-${day}T00:00:00.000Z`, senderIds: ['u1'],
+    items: answers.map(([prompt, choice, contextLabel], i) => ({
+      questionId: `q_${i}`, answerId: `a_${i}`, prompt, choice, kind: 'question' as const, contextPath: [], ...(contextLabel ? { contextLabel } : {}),
+    })),
+  });
+  const drawPairs = (records: Array<ReturnType<typeof pairRecord>>, overrides: Record<string, unknown> = {}) => {
     document.body.innerHTML = '<div id="answers-content"></div>';
-    const baseRecord = {
-      id: 'route-history',
-      talkId: 'route-talk',
-      title: 'Branching cafe talk',
-      type: 'route',
-      language: 'en',
-      outcome: 'match' as const,
-      answeredAt: '2026-06-11T00:00:00.000Z',
-      senderIds: ['u1'],
-      items: [
-        {
-          questionId: 'q_level',
-          answerId: 'a_beginner',
-          prompt: 'Skill level?',
-          choice: 'Beginner',
-          kind: 'question' as const,
-          contextPath: [],
-          contextHash: 'hash_tennis',
-          contextLabel: 'Tennis?→Yes',
-        },
-        {
-          questionId: 'q_level',
-          answerId: 'a_pro',
-          prompt: 'Skill level?',
-          choice: 'Professional',
-          kind: 'question' as const,
-          contextPath: [],
-          contextHash: 'hash_badminton',
-          contextLabel: 'Badminton?→Yes',
-        },
-      ],
-    };
-
     displayAnswersList({
-      getMyTalks: () => ({}),
-      getFlatAnswerHistory: () => ({ history: baseRecord }),
-      escapeHtml: (value) => value,
-      showTalkDetail: jest.fn(),
-      showItemDetailsPopup: jest.fn(),
-      getTalkContentKey: jest.fn(),
-      text: (key) => uiText('en', key),
-      formatDate: () => 'date',
-      formatType: () => 'Route',
-      formatLanguage: () => 'English',
-    });
+      getMyTalks: () => ({}), getFlatAnswerHistory: () => Object.fromEntries(records.map((record) => [record.id, record])),
+      escapeHtml: (value: string) => value, showTalkDetail: jest.fn(), showItemDetailsPopup: jest.fn(), getTalkContentKey: jest.fn(),
+      text: (key: Parameters<typeof uiText>[1]) => uiText('en', key), formatDate: () => 'date', formatType: () => 'Flow', formatLanguage: () => 'English',
+      ...overrides,
+    } as any);
+    return Array.from(document.querySelectorAll<HTMLElement>('.answer-talk-item'));
+  };
+  const pairOf = (row: HTMLElement) => [row.querySelector('.qa-question')?.textContent, row.querySelector('.answer-text')?.textContent?.replace(/\s+/g, ' ').trim()];
 
-    // One merged row for the shared questionId, not two separate top-level rows.
-    expect(document.querySelectorAll('.answer-question-item').length).toBe(1);
-    const row = document.querySelector<HTMLElement>('.answer-question-item')!;
-    expect(row.dataset.contextCount).toBe('2');
-    expect(row.querySelectorAll('.answer-context-jump').length).toBe(2);
+  it('a Talk of three questions is three rows, each linked to that Talk at its question', () => {
+    const showTalkDetail = jest.fn();
+    const rows = drawPairs([pairRecord('t1', 'Tennis partner', '01', [['Do you play?', 'Yes'], ['How often?', 'Weekly'], ['Singles or doubles?', 'Doubles']])], { showTalkDetail });
+    expect(rows.map((row) => row.querySelector('.qa-question')?.textContent)).toEqual(['Do you play?', 'How often?', 'Singles or doubles?']);
+    const links = rows.map((row) => row.querySelector<HTMLElement>('[data-testid="answer-talk"]')!);
+    expect(links.map((link) => link.textContent)).toEqual(['💬 Tennis partner', '💬 Tennis partner', '💬 Tennis partner']);
+    links[1]!.click();
+    expect(showTalkDetail).toHaveBeenCalledWith('t1', 'q_1');
+  });
 
-    const content = document.getElementById('answers-content')?.textContent || '';
-    expect(content).toContain('Tennis? -> Yes');
-    expect(content).toContain('Badminton? -> Yes');
-    expect(row.querySelector('.answer-talk-title')?.textContent).toContain('Branching cafe talk');
-    expect(document.querySelector('.answer-copy-talk-jump')).toBeNull();
+  it('two Talks with the same question and answer are one row with two links', () => {
+    const rows = drawPairs([pairRecord('t1', 'Tennis partner', '01', [['Do you play?', 'Yes']]), pairRecord('t2', 'Club night', '02', [['Do you play?', 'Yes']])]);
+    expect(rows).toHaveLength(1);
+    expect(Array.from(rows[0]!.querySelectorAll('[data-testid="answer-talk"]'), (link) => link.textContent)).toEqual(['💬 Club night', '💬 Tennis partner']);
+  });
+
+  it('two different answers to the same question are two rows, each linked to its own Talk', () => {
+    const rows = drawPairs([pairRecord('t1', 'Tennis partner', '01', [['How often?', 'Weekly']]), pairRecord('t2', 'Running group', '02', [['How often?', 'Every day']])]);
+    expect(rows.map(pairOf)).toEqual([['How often?', '→ Every day'], ['How often?', '→ Weekly']]);
+    expect(rows.map((row) => row.querySelector('[data-testid="answer-talk"]')?.textContent)).toEqual(['💬 Running group', '💬 Tennis partner']);
+  });
+
+  it('answered again, a Talk shows its newest answer only; three Talks are a number', () => {
+    const again = { ...pairRecord('t1', 'Tennis partner', '09', [['Do you play?', 'No']]), id: 'again' };
+    expect(drawPairs([pairRecord('t1', 'Tennis partner', '01', [['Do you play?', 'Yes']]), again]).map(pairOf)).toEqual([['Do you play?', '→ No']]);
+    const [row] = drawPairs(['t1', 't2', 't3'].map((id, i) => pairRecord(id, `Talk ${id}`, `0${i + 1}`, [['Do you play?', 'Yes']])));
+    expect(row!.querySelector('[data-testid="answer-talks"]')?.textContent).toBe('💬 3');
+  });
+
+  it('names no Talk type and lists no Talks', () => {
+    for (const type of ['flow', 'survey', 'route', 'tag']) {
+      const [row] = drawPairs([pairRecord('t1', 'Buy', '01', [['Buy', 'Sell']], type)]);
+      expect(row!.className).not.toContain('talk-type');
+      expect(row!.querySelector('.pair-halves')).toBeNull();
+      expect(document.querySelector('[data-testid="recent-answers-by-talk"]')).toBeNull();
+    }
+  });
+
+  it('shows what was answered before; the same question in two branches with two answers is two rows', () => {
+    const rows = drawPairs([pairRecord('t1', 'Sports', '01', [['Skill level?', 'Beginner', 'Tennis?→Yes'], ['Skill level?', 'Professional', 'Badminton?→Yes']], 'route')]);
+    expect(rows.map(pairOf)).toEqual([['Skill level?', '→ Beginner (Tennis? -> Yes)'], ['Skill level?', '→ Professional (Badminton? -> Yes)']]);
   });
 
   it('does not invent an answer time for an old record', () => {
@@ -161,51 +163,6 @@ describe('answers view models', () => {
     expect(row.dataset.answeredAt).toBe('0');
     expect(row.querySelector<HTMLElement>('.answer-recent-context')?.title).toBe('Old Talk · Answer time unknown');
     expect(row.querySelector('.answer-recent-context')?.textContent).toBe('');
-  });
-
-  it('shows current answers separately by Talk, newest first, without duplicate Talk rows', () => {
-    document.body.innerHTML = '<div id="answers-content"></div>';
-    const record = (talkId: string, answeredAt: string, choice: string) => ({
-      id: `${talkId}-${answeredAt}`, talkId, title: talkId, type: 'flow', language: 'en',
-      outcome: 'match' as const, answeredAt, senderIds: [],
-      items: [{ questionId: 'q', answerId: choice, prompt: 'Question?', choice, kind: 'question' as const, contextPath: [] }],
-    });
-    displayAnswersList({
-      getMyTalks: () => ({}), getFlatAnswerHistory: () => ({
-        old: record('Talk A', '2026-01-01T00:00:00Z', 'Old'),
-        current: record('Talk A', '2026-03-01T00:00:00Z', 'Current'),
-        second: record('Talk B', '2026-02-01T00:00:00Z', 'Other'),
-      }),
-      escapeHtml: (value) => value, showTalkDetail: jest.fn(), showItemDetailsPopup: jest.fn(),
-      getTalkContentKey: jest.fn(), text: (key) => uiText('en', key),
-      formatDate: () => 'date', formatType: () => 'Flow', formatLanguage: () => 'English',
-    });
-    const rows = Array.from(document.querySelectorAll('[data-testid="recent-answer-talk"]'));
-    expect(rows).toHaveLength(2);
-    expect(rows[0]?.textContent).toContain('Talk A');
-    expect(rows[0]?.textContent).toContain('Current');
-    expect(rows[0]?.textContent).not.toContain('Old');
-    expect(rows[1]?.textContent).toContain('Talk B');
-  });
-
-  it('limits recent answers to 50 and leaves invalid times after known times', () => {
-    document.body.innerHTML = '<div id="answers-content"></div>';
-    const records = Array.from({ length: 52 }, (_, i) => ({
-      id: `t${i}`, talkId: `t${i}`, title: `Talk ${i}`, type: 'flow', language: 'en',
-      outcome: 'match' as const, answeredAt: i === 51 ? 'invalid' : new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(), senderIds: [],
-      items: [{ questionId: 'q', answerId: 'a', prompt: 'Question?', choice: 'Yes', kind: 'question' as const, contextPath: [] }],
-    }));
-    displayAnswersList({
-      getMyTalks: () => ({}), getFlatAnswerHistory: () => Object.fromEntries(records.map((record) => [record.id, record])),
-      escapeHtml: (value) => value, showTalkDetail: jest.fn(), showItemDetailsPopup: jest.fn(),
-      getTalkContentKey: jest.fn(), text: (key) => uiText('en', key),
-      formatDate: () => 'date', formatType: () => 'Flow', formatLanguage: () => 'English',
-    });
-    const rows = Array.from(document.querySelectorAll('[data-testid="recent-answer-talk"]'));
-    expect(rows).toHaveLength(50);
-    expect(rows[0]?.textContent).toContain('Talk 50');
-    expect(rows.some((row) => row.textContent?.includes('Talk 51'))).toBe(false);
-    expect(document.querySelector('[data-testid="recent-answers-by-talk"]')?.textContent).toContain('Up to 50');
   });
 
   const contextLines = (records: Array<{ talkId: string; day: string; choice: string; contextLabel: string; contextHash?: string }>): string[] => {
@@ -241,7 +198,7 @@ describe('answers view models', () => {
       formatType: () => 'Flow',
       formatLanguage: () => 'English',
     });
-    return Array.from(document.querySelectorAll('.answer-context-jump'))
+    return Array.from(document.querySelectorAll('.answer-text'))
       .map((line) => (line.textContent || '').replace(/\s+/g, ' ').trim());
   };
 
@@ -577,10 +534,8 @@ describe('answers view models', () => {
     const content = document.getElementById('answers-content')?.textContent || '';
     expect(content).not.toContain('Welcome to IinPublic');
     expect(content).toContain('Need assistance?');
-    // docs/TODO.md §LL.2 follow-up: talk titles are no longer shown on this page at all — the
-    // answered TechSupport talk is still retained (not filtered out like the support message
-    // record), verified via its talk id reaching the rendered row's jump target instead.
-    expect(document.querySelector<HTMLElement>('.answer-context-jump')?.dataset.talkId).toBe('answered_talk');
+    // The answered TechSupport Talk stays (unlike the support message record).
+    expect(document.querySelector<HTMLElement>('.answer-talk-item')?.dataset.talkId).toBe('answered_talk');
   });
 
   it('shows a pointer only where a tap does something (phone-path/10, 2026-12-17)', () => {
@@ -605,7 +560,7 @@ describe('answers view models', () => {
       formatType: () => 'Flow',
       formatLanguage: () => 'English',
     });
-    const lines = Array.from(document.querySelectorAll<HTMLElement>('.answer-context-jump'));
+    const lines = Array.from(document.querySelectorAll<HTMLElement>('.answer-text'));
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) expect(line.style.cursor).toBe('');
     const rows = Array.from(document.querySelectorAll<HTMLElement>('.answer-talk-item'));
@@ -752,7 +707,7 @@ describe('answers view models', () => {
       expect(remainderRow).toBeTruthy();
 
       // A tap on a row nobody exchanged leads nowhere; the Talk opens from the AppBar's 💬.
-      remainderRow!.querySelector<HTMLElement>('.answer-context-jump')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      remainderRow!.querySelector<HTMLElement>('.answer-text')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       expect(showTalkDetail2).not.toHaveBeenCalled();
       jest.useFakeTimers();
       try {
@@ -800,7 +755,6 @@ describe('answers view models', () => {
         formatLanguage: () => 'English',
       } as any);
 
-      expect(document.querySelector('#answers-content #view-preferences-btn')).toBeNull();
       expect(document.querySelector('#answers-content .btn')).toBeNull();
     });
   });
@@ -892,7 +846,7 @@ describe('answers view models', () => {
       expect(content).toContain('What model?');
     });
 
-    it('merges the same question text asked by two different talks into one row with a sub-line per context', () => {
+    it('the same question answered differently in two Talks is a row per answer, each with its context', () => {
       displayAnswersList(
         baseDeps({
           getFlatAnswerHistory: () => ({
@@ -916,16 +870,13 @@ describe('answers view models', () => {
         }) as any,
       );
 
-      // "Are you selling?" and "Are you selling a bike?" are different text — stay separate.
-      // Both talks' "What model?" question — identical text — merges into ONE row with 2
-      // context-tagged answer sub-lines, not two separate rows under two talks.
-      expect(document.querySelectorAll('.answer-question-item').length).toBe(3);
-      const modelRows = Array.from(document.querySelectorAll<HTMLElement>('.answer-question-item'))
-        .filter((row) => row.textContent?.includes('What model?'));
-      expect(modelRows).toHaveLength(1);
-      expect(modelRows[0].querySelectorAll('.answer-context-jump').length).toBe(2);
-      expect(modelRows[0].textContent).toContain('ModelX');
-      expect(modelRows[0].textContent).toContain('BrandY');
+      // "Are you selling?" and "Are you selling a bike?" are different text, and "What model?" got
+      // two answers: four pairs.
+      expect(document.querySelectorAll('.answer-question-item').length).toBe(4);
+      const models = Array.from(document.querySelectorAll<HTMLElement>('.answer-question-item'))
+        .filter((row) => row.textContent?.includes('What model?'))
+        .map((row) => row.querySelector('.answer-text')?.textContent?.replace(/\s+/g, ' ').trim());
+      expect(models).toEqual(['→ BrandY (Bike)', '→ ModelX (Notebook)']);
     });
   });
 });
@@ -942,8 +893,6 @@ describe('applyMeAnswerFilter', () => {
 
   function renderFixture(rows: string): void {
     document.body.innerHTML = `
-      <input type="checkbox" class="me-talk-type-checkbox" value="flow" checked>
-      <input type="checkbox" class="me-talk-type-checkbox" value="tag" checked>
       <input type="checkbox" class="me-tag-state-checkbox" value="checked" checked>
       <input type="checkbox" class="me-tag-state-checkbox" value="unchecked">
       <input type="text" id="answers-search-input">
@@ -975,33 +924,17 @@ describe('applyMeAnswerFilter', () => {
     document.body.innerHTML = '';
   });
 
-  it('shows rows whose talk type matches an active type checkbox', () => {
-    renderFixture(
-      row({ 'question-id': 'q1', 'talk-type': 'flow', outcome: 'match', 'answered-at': '100' }) +
-        row({ 'question-id': 'q2', 'talk-type': 'route', outcome: 'match', 'answered-at': '200' }),
-    );
-    applyMeAnswerFilter(t);
-    expect(visibleIds()).toEqual(['q1']);
-  });
-
-  it('hides everything when no talk-type checkbox is active', () => {
-    renderFixture(row({ 'question-id': 'q1', 'talk-type': 'flow', outcome: 'match', 'answered-at': '100' }));
-    document.querySelectorAll<HTMLInputElement>('.me-talk-type-checkbox').forEach((cb) => (cb.checked = false));
-    applyMeAnswerFilter(t);
-    expect(visibleIds()).toEqual([]);
-  });
-
   it('a row with a non-empty tag-state is filtered by the tag-state checkboxes', () => {
     renderFixture(
-      row({ 'question-id': 'q1', 'talk-type': 'tag', 'tag-state': 'checked', outcome: 'match', 'answered-at': '1' }) +
-        row({ 'question-id': 'q2', 'talk-type': 'tag', 'tag-state': 'unchecked', outcome: 'match', 'answered-at': '2' }),
+      row({ 'question-id': 'q1', 'tag-state': 'checked', outcome: 'match', 'answered-at': '1' }) +
+        row({ 'question-id': 'q2', 'tag-state': 'unchecked', outcome: 'match', 'answered-at': '2' }),
     );
     applyMeAnswerFilter(t);
     expect(visibleIds()).toEqual(['q1']); // only "checked" tag-state box is checked in the fixture
   });
 
   it('a row with no tag-state (an ordinary question, not a tag) is never filtered by tag-state', () => {
-    renderFixture(row({ 'question-id': 'q1', 'talk-type': 'flow', outcome: 'match', 'answered-at': '1' }));
+    renderFixture(row({ 'question-id': 'q1', outcome: 'match', 'answered-at': '1' }));
     document.querySelectorAll<HTMLInputElement>('.me-tag-state-checkbox').forEach((cb) => (cb.checked = false));
     applyMeAnswerFilter(t);
     expect(visibleIds()).toEqual(['q1']);
@@ -1009,8 +942,8 @@ describe('applyMeAnswerFilter', () => {
 
   it('filters by the search-text query', () => {
     renderFixture(
-      row({ 'question-id': 'q1', 'talk-type': 'flow', outcome: 'match', 'answered-at': '1', 'search-text': 'bicycle repair' }) +
-        row({ 'question-id': 'q2', 'talk-type': 'flow', outcome: 'match', 'answered-at': '2', 'search-text': 'car wash' }),
+      row({ 'question-id': 'q1', outcome: 'match', 'answered-at': '1', 'search-text': 'bicycle repair' }) +
+        row({ 'question-id': 'q2', outcome: 'match', 'answered-at': '2', 'search-text': 'car wash' }),
     );
     (document.getElementById('answers-search-input') as HTMLInputElement).value = 'bicycle';
     applyMeAnswerFilter(t);
@@ -1019,8 +952,8 @@ describe('applyMeAnswerFilter', () => {
 
   it('filters by the answer-text query', () => {
     renderFixture(
-      row({ 'question-id': 'q1', 'talk-type': 'flow', outcome: 'match', 'answered-at': '1', 'answer-text': 'yes please' }) +
-        row({ 'question-id': 'q2', 'talk-type': 'flow', outcome: 'match', 'answered-at': '2', 'answer-text': 'no thanks' }),
+      row({ 'question-id': 'q1', outcome: 'match', 'answered-at': '1', 'answer-text': 'yes please' }) +
+        row({ 'question-id': 'q2', outcome: 'match', 'answered-at': '2', 'answer-text': 'no thanks' }),
     );
     (document.getElementById('me-answer-filter') as HTMLInputElement).value = 'yes';
     applyMeAnswerFilter(t);
@@ -1029,8 +962,8 @@ describe('applyMeAnswerFilter', () => {
 
   it('filters by outcome', () => {
     renderFixture(
-      row({ 'question-id': 'q1', 'talk-type': 'flow', outcome: 'match', 'answered-at': '1' }) +
-        row({ 'question-id': 'q2', 'talk-type': 'flow', outcome: 'mismatch', 'answered-at': '2' }),
+      row({ 'question-id': 'q1', outcome: 'match', 'answered-at': '1' }) +
+        row({ 'question-id': 'q2', outcome: 'mismatch', 'answered-at': '2' }),
     );
     (document.getElementById('me-outcome-filter') as HTMLSelectElement).value = 'match';
     applyMeAnswerFilter(t);
@@ -1041,8 +974,8 @@ describe('applyMeAnswerFilter', () => {
     const inRange = new Date('2026-06-15T12:00:00Z').getTime();
     const beforeRange = new Date('2026-01-01T12:00:00Z').getTime();
     renderFixture(
-      row({ 'question-id': 'in', 'talk-type': 'flow', outcome: 'match', 'answered-at': String(inRange) }) +
-        row({ 'question-id': 'out', 'talk-type': 'flow', outcome: 'match', 'answered-at': String(beforeRange) }),
+      row({ 'question-id': 'in', outcome: 'match', 'answered-at': String(inRange) }) +
+        row({ 'question-id': 'out', outcome: 'match', 'answered-at': String(beforeRange) }),
     );
     (document.getElementById('me-answer-date-from') as HTMLInputElement).value = '2026-06-01';
     (document.getElementById('me-answer-date-to') as HTMLInputElement).value = '2026-06-30';
@@ -1052,8 +985,8 @@ describe('applyMeAnswerFilter', () => {
 
   it('sorts visible rows by answered-desc (default), newest first', () => {
     renderFixture(
-      row({ 'question-id': 'older', 'talk-type': 'flow', outcome: 'match', 'answered-at': '100' }) +
-        row({ 'question-id': 'newer', 'talk-type': 'flow', outcome: 'match', 'answered-at': '200' }),
+      row({ 'question-id': 'older', outcome: 'match', 'answered-at': '100' }) +
+        row({ 'question-id': 'newer', outcome: 'match', 'answered-at': '200' }),
     );
     applyMeAnswerFilter(t);
     const order = Array.from(document.querySelectorAll('.answer-talk-item')).map((el) =>
@@ -1064,8 +997,8 @@ describe('applyMeAnswerFilter', () => {
 
   it('sorts by answered-asc when selected', () => {
     renderFixture(
-      row({ 'question-id': 'older', 'talk-type': 'flow', outcome: 'match', 'answered-at': '100' }) +
-        row({ 'question-id': 'newer', 'talk-type': 'flow', outcome: 'match', 'answered-at': '200' }),
+      row({ 'question-id': 'older', outcome: 'match', 'answered-at': '100' }) +
+        row({ 'question-id': 'newer', outcome: 'match', 'answered-at': '200' }),
     );
     (document.getElementById('me-answer-sort') as HTMLSelectElement).value = 'answered-asc';
     applyMeAnswerFilter(t);
@@ -1076,7 +1009,7 @@ describe('applyMeAnswerFilter', () => {
   });
 
   it('shows the empty-state placeholder text only when rows exist but none match', () => {
-    renderFixture(row({ 'question-id': 'q1', 'talk-type': 'flow', outcome: 'match', 'answered-at': '1' }));
+    renderFixture(row({ 'question-id': 'q1', outcome: 'match', 'answered-at': '1' }));
     (document.getElementById('me-outcome-filter') as HTMLSelectElement).value = 'mismatch';
     applyMeAnswerFilter(t);
     const empty = document.getElementById('answers-filter-empty')!;
@@ -1123,15 +1056,6 @@ describe('Me rows lead through the graph (owner design 2026-10-25)', () => {
   beforeEach(() => {
     document.body.innerHTML = '<div id="answers-content"></div><button class="nav-btn" data-view="contacts"></button><input id="contacts-filter-topic"><button id="me-like-btn" disabled></button><button id="me-pass-btn" disabled></button>';
     localStorage.clear(); resetAnswerHistoryForTests();
-  });
-
-  it('a Pair tag keeps its two halves: the question on the left, my answer on the right', () => {
-    displayAnswersList(deps({ sell: {
-      id: 'sell', talkId: 'sell', title: 'Buy', type: 'tag', outcome: 'match', answeredAt: '2026-12-23T10:00:00.000Z', senderIds: [],
-      items: [{ questionId: 'q', answerId: 'a', prompt: 'Buy', choice: 'Sell', kind: 'tag', booleanTag: false, contextPath: [] }],
-    } }) as any);
-    const row = document.querySelector<HTMLElement>('.answer-talk-item[data-talk-id="sell"]')!;
-    expect([...row.querySelectorAll('.pair-half')].map((half) => half.textContent)).toEqual(['Buy?', 'Sell']);
   });
 
   it('a liked tag shows its keyword only, and leads to the people who like it, the latest first', () => {
@@ -1210,7 +1134,6 @@ describe('Me rows lead through the graph (owner design 2026-10-25)', () => {
 
   it('hides passed tags until the Passed filter is ticked', () => {
     document.body.insertAdjacentHTML('beforeend', `
-      <label class="me-talk-type-filter"><input type="checkbox" class="me-talk-type-checkbox" value="tag" checked></label>
       <input type="checkbox" class="me-tag-state-checkbox" value="checked" checked>
       <input type="checkbox" class="me-tag-state-checkbox" id="passed" value="unchecked">`);
     displayAnswersList(deps({ ...tagHistory('Horror', 'tag-horror', false), ...tagHistory('Pizza', 'tag-pizza', true) }) as any);
@@ -1228,7 +1151,6 @@ describe('Me focus: a person page or a Talks tag shows only its answers (graph-f
     document.body.innerHTML = `
       <div id="answers-content"></div><button class="nav-btn" data-view="me"></button>
       <span id="me-focus-chip" hidden><span class="focus-chip-label"></span><button type="button" class="focus-chip-clear">✕</button></span>
-      <label class="me-talk-type-filter"><input type="checkbox" class="me-talk-type-checkbox" value="tag" checked></label>
       <input type="checkbox" class="me-tag-state-checkbox" value="checked" checked>
       <input type="checkbox" class="me-tag-state-checkbox" value="unchecked">`;
     const tag = (keyword: string, talkId: string, liked: boolean) => ({

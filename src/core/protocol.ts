@@ -139,7 +139,7 @@ export type CoreRequest =
   /** What the chatbot remembered on another device of mine (a device handoff). */
   | { name: 'graph.importRemembered'; rows: RememberedAnswer[] }
   /** Change one remembered answer, or forget it; `key: '*'` with `forget` forgets everything. */
-  | { name: 'graph.changeRemembered'; key: string; change: { reuse?: 'auto' | 'once' } | { answerText: string } | { forget: true } };
+  | { name: 'graph.changeRemembered'; key: string; change: { reuse?: 'auto' | 'once' | 'whenever' } | { answerText: string } | { forget: true } };
 
 export type CoreResponse<R extends CoreRequest> =
   R extends { name: 'core.capabilities' } ? { protocolVersion: number; features: CoreCapability[] }

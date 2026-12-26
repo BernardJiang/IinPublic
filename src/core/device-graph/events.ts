@@ -124,7 +124,7 @@ export async function rebuildIndexes(store: NodeStore, options: { prefix?: strin
         const at = souls.index(`ctx/${event.context}`);
         if (event.forget === true) await ensure(at, { entry: null, mode: null, reuse: null, ev: null, when: null });
         else if (typeof event.reuse === 'string') await ensure(at, { reuse: event.reuse });
-        else if (linkSoul(event.entry)) await ensure(at, { entry: link(linkSoul(event.entry)!), when: Number(event.at ?? when) });
+        else if (linkSoul(event.entry)) await ensure(at, { entry: link(linkSoul(event.entry)!), when: Number(event.at ?? when), ...(linkSoul(event.ev) ? { ev: link(linkSoul(event.ev)!), mode: 'manual' } : {}) });
       }
       continue;
     }

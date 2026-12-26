@@ -1,6 +1,6 @@
 import type { TypedAnswerValue } from '../../shared/typed-preference-store';
 import { buildFlatAnswerHistoryRecord, type FlatAnswerHistoryMap, type FlatAnswerHistoryRecord } from './answer-history-records';
-import { graphHistoryRecords, graphRecentAnswerRecords, refreshGraphAnswerHistory } from './graph-answer-history';
+import { graphHistoryRecords, refreshGraphAnswerHistory } from './graph-answer-history';
 import { myTalksView } from '../services/core-views';
 
 export { buildFlatAnswerHistoryRecord, getTalkContentKey, type FlatAnswerHistoryItem, type FlatAnswerHistoryMap, type FlatAnswerHistoryRecord } from './answer-history-records';
@@ -96,9 +96,8 @@ function flushOutgoing(): void {
 
 export function getFlatAnswerHistory(): FlatAnswerHistoryMap {
   const graph = graphHistoryRecords();
-  const recent = graphRecentAnswerRecords();
   for (const talkId of [...removedTalks]) {
-    if (!graph.some((record) => record.talkId === talkId) && !recent?.some((record) => record.talkId === talkId)) removedTalks.delete(talkId);
+    if (!graph.some((record) => record.talkId === talkId)) removedTalks.delete(talkId);
   }
   const out: FlatAnswerHistoryMap = {};
   const confirmed = new Set<string>();
@@ -115,21 +114,6 @@ export function getFlatAnswerHistory(): FlatAnswerHistoryMap {
     out[record.id] = record;
   }
   return JSON.parse(JSON.stringify(out)) as FlatAnswerHistoryMap;
-}
-
-/** Unsaved changes still waiting for the graph's recent-answer projection. */
-export function pendingRecentAnswerRecords(): FlatAnswerHistoryRecord[] {
-  if (!pending.size) return [];
-  const graphByTalk = new Map(graphHistoryRecords().map((record) => [record.talkId, record]));
-  return [...pending.values()].filter((record) => {
-    if (removedTalks.has(record.talkId)) return false;
-    const fromGraph = graphByTalk.get(record.talkId);
-    return !fromGraph || !(Date.parse(fromGraph.answeredAt) >= Date.parse(record.answeredAt) - 1000);
-  });
-}
-
-export function answerTalkIsPendingRemoval(talkId: string): boolean {
-  return removedTalks.has(talkId);
 }
 
 export function setFlatAnswerHistory(history: FlatAnswerHistoryMap): void {

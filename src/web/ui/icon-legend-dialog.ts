@@ -44,6 +44,7 @@ export const ICON_LEGEND: readonly IconLegendSection[] = [
       { icon: '👤 1', key: 'iconLegendSenders' },
       { icon: 'Q1/2', key: 'iconLegendQuestionProgress' },
       { icon: '🤖', key: 'iconLegendChatbot' },
+      { icon: '✋', key: 'iconLegendManual' },
       { icon: '📋', key: 'iconLegendCopy' },
       { icon: '📌', key: 'iconLegendPinned' },
     ],

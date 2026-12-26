@@ -336,16 +336,6 @@ test.describe('M5 full-layout screenshot tour', () => {
         await afterAction();
       }
 
-      const prefsBtn = page.locator('#view-preferences-btn');
-      if (await prefsBtn.count().then((c) => c > 0)) {
-        await prefsBtn.click();
-        await expect(page.locator('#preferences-modal')).toBeVisible({ timeout: 10_000 });
-        await shot(page, 'Me', 'me-preferences-modal', 'Preferences modal — auto-answer mode controls.');
-        const closePrefs = page.locator('#close-preferences-modal');
-        if (await closePrefs.count().then((c) => c > 0)) await closePrefs.click();
-        await afterAction();
-      }
-
       // ================= Settings =================
       await page.locator('.nav-btn[data-view="settings"]').click();
       await waitForTabActive(page, 'settings');

@@ -10,7 +10,7 @@ import { webBaseURL } from '../../helpers/ports';
 import { version as APP_VERSION } from '../../../../package.json';
 import { openSettingsSection, backToSettingsMenu, SETTINGS_SECTION } from '../../helpers/settings-nav';
 import { openCurrentChatroom } from '../../helpers/chatroom-nav';
-import { clickAppBarActionAt } from '../../helpers/list-row-actions';
+import { clickAppBarActionAt, rowToolbarAction } from '../../helpers/list-row-actions';
 
 test.describe('UI navigation and settings shell', () => {
   test.describe.configure({ retries: 0 });
@@ -112,7 +112,6 @@ test.describe('UI navigation and settings shell', () => {
     await expect(p.locator('#me-view .status-bar')).toHaveCount(0);
     await expect(p.locator('#me-view')).toBeVisible();
     await expect(p.locator('#answers-content')).toBeVisible();
-    await expect(p.locator('.me-talk-type-filter')).toHaveText(['Tag', 'Flow', 'Survey', 'Route']);
     await expect(p.locator('.me-tag-state-checkbox')).toHaveCount(3);
     await expect(p.locator('#me-view')).not.toContainText('My Talks');
     await expect(p.locator('#me-view')).not.toContainText('My Answers');
@@ -515,7 +514,6 @@ test.describe('UI navigation and settings shell', () => {
     await p.evaluate(() => (window as any).__iinpublic_collection_edit?.('myTalks', { clear: true }));
     await p.locator('.nav-btn[data-view="me"]').click();
     await afterNav();
-    await expect(p.locator('.me-talk-type-filter')).toHaveText(['标签', '流程', '问卷', '路线']);
     await expect(p.locator('#me-tag-state-filter-label')).toHaveText('标签状态');
     await expect(p.locator('#me-view')).not.toContainText('信用');
     await expect(p.locator('#me-view')).not.toContainText('资料');
@@ -630,23 +628,20 @@ test.describe('UI navigation and settings shell', () => {
     await p.locator('#talk-response-modal input.choice-radio[data-answer-id="a_yes"][data-mode="manual"]').click({ noWaitAfter: true });
     await expect(p.locator('#talk-response-modal')).toHaveCount(0, { timeout: 10_000 });
     await expect.poll(() => p.evaluate(async () => ((await (window as any).__iinpublic_graph_remembered?.()) ?? []).length)).toBe(1);
-    await p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.uiManager?.showPreferencesDialog());
-    await expect(p.locator('#preferences-modal')).toContainText('我的回答');
-    await expect(p.locator('#preferences-modal')).toContainText('最近回答：');
-    // Answer modes are Auto / Manual (03b1afe6); a Just once answer is Manual.
-    await expect(p.locator('#preferences-modal .mode-radio[value="manual"]')).toBeChecked();
-    await expect(p.locator('#preferences-modal .preference-item')).toHaveCount(1);
-    await expect(p.locator('#preferences-modal .auto-manual-icon')).toHaveText(['🤖', '✋']);
-    await expect(p.locator('#preferences-modal .mode-radio').first()).toHaveAttribute('aria-label', /自动$/);
+    // An answer given Just once is Manual (✋) on its row of Me; long-press → 🤖 makes it the chatbot's.
+    await p.locator('.nav-btn[data-view="me"]').click();
+    await afterNav();
+    const answered = p.locator('.answer-talk-item').filter({ hasText: 'Coffee?' });
+    await expect(answered.getByTestId('answer-manual')).toHaveText('✋');
     // Auto's scope defaults to "whenever offered"; pin the same-context scope so this keeps
     // covering the temporary (same context and choices) contract.
     await p.evaluate(() => localStorage.setItem('iinpublic_auto_answer_scope', 'same-context'));
-    await p.locator('#preferences-modal .mode-radio[value="auto"]').click();
-    await expect(p.locator('.notification').filter({ hasText: '仅在上下文和选项相同时重复此选择' })).toBeVisible();
+    await rowToolbarAction(p, answered, 'me-auto-btn');
+    await expect(p.locator('.notification').filter({ hasText: '再遇到这个问题时' })).toBeVisible();
+    await expect(answered.getByTestId('answer-manual')).toHaveCount(0);
     await expect
       .poll(() => p.evaluate(async () => ((await (window as any).__iinpublic_graph_remembered?.()) ?? [])[0]?.reuse || ''))
       .toBe('auto');
-    await p.locator('#close-preferences-modal').click();
     await p.evaluate(() => {
       (window as any).__iinpublic_answer_history_clear?.();
       (window as any).__iinpublic_collection_edit?.('myTalks', { clear: true });

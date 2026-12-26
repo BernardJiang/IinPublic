@@ -52,7 +52,6 @@ test.describe('Stage 0 — TechSupport single-user traversal', () => {
     await page.click('.nav-btn[data-view="me"]');
     await afterNav();
     await expect(page.locator('#answers-content')).toBeVisible();
-    await expect(page.locator('.me-talk-type-filter')).toHaveCount(4);
     await expect(page.locator('.me-tag-state-checkbox')).toHaveCount(3);
 
     await page.click('.nav-btn[data-view="settings"]');

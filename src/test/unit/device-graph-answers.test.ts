@@ -278,6 +278,32 @@ describe('index rebuild (REQ-GRAPH-02)', () => {
     expect((await rebuilt.remembered()).filter((r) => r.reuse !== 'auto').map((r) => [r.reuse, r.answerTexts]).sort()).toEqual([['once', ['Daily']], ['whenever', ['Sometimes']]]);
   });
 
+  it('an answer changes between Whenever offered and Just once, and a rebuild keeps it', async () => {
+    const { store, arrivals, answers } = bob();
+    const a = offer(tennis(['Yes', 'No', 'Sometimes']), 'adam');
+    await arrivals.receive(a, { userId: 'adam' });
+    const talkA = (await arrivals.read(a.talkId))!;
+    const questionKey = questionKeysOf(talkStructureOf(talkA), 'responder').get('q_0')!;
+    await answers.answer({ talkId: a.talkId, structure: talkA, withUser: 'adam', mode: 'manual', steps: [{ questionId: 'q_0', answerIds: ['a_0_0'], reuse: 'whenever' }, { questionId: 'q_1', answerIds: ['a_1_0'], reuse: 'once' }] });
+    await answers.setWhenever(questionKey, ['Yes', 'No']);
+    const first = async () => (await answers.remembered()).filter((r) => r.questionKey === questionKey).map((r) => [r.reuse, r.answerTexts[0]]).sort();
+    const keyOf = async (text: string) => (await answers.remembered()).find((r) => r.questionKey === questionKey && r.answerTexts[0] === text)!.key;
+
+    expect(await answers.changeRemembered(await keyOf('Yes'), { reuse: 'once' })).toBe(true);
+    expect(await first()).toEqual([['once', 'Yes'], ['whenever', 'No']]);
+    // Asked again here: my next preference does not answer for me.
+    expect((await answers.chatbot(talkA)).answers).toEqual([]);
+
+    const crashed = memoryNodeStore();
+    for (const soul of store.souls()) if (!(soul.startsWith('local/ix/') && !soul.startsWith('local/ix/day')) && !soul.startsWith('local/mine/')) await crashed.put(soul, (await store.get(soul))!);
+    await rebuildIndexes(crashed);
+    const rebuilt = createAnswerGraph(crashed, createEventIdSource({ state: { load: async () => ({}), save: async () => undefined }, randomBytes: (n) => new Uint8Array(n).fill(5) }));
+    expect((await rebuilt.remembered()).filter((r) => r.questionKey === questionKey).map((r) => [r.reuse, r.answerTexts[0]]).sort()).toEqual([['once', 'Yes'], ['whenever', 'No']]);
+
+    expect(await answers.changeRemembered(await keyOf('Yes'), { reuse: 'whenever' })).toBe(true);
+    expect((await answers.chatbot(talkA)).answers[0]).toMatchObject({ questionId: 'q_0', answerIds: ['a_0_0'], reason: 'whenever-offered' });
+  });
+
   it('restores Whenever offered lists and Preferences changes, in the order they were made', async () => {
     const { store, arrivals, answers } = bob();
     const a = offer(tennis(['Yes', 'No', 'Sometimes']), 'adam');

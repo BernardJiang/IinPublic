@@ -122,13 +122,11 @@ test.describe('Route editor: multi-item branching + builtIn leaf questions (§BB
 
     await page.click('.nav-btn[data-view="me"]');
     await waitForTabActive(page, 'me');
-    const typedMeRow = page.locator('.answer-question-item').filter({ hasText: 'How many do you have?' });
-    await expect(typedMeRow).toHaveCount(1);
-    await expect(typedMeRow).toHaveAttribute('data-context-count', '2');
-    await expect(typedMeRow).toContainText('5');
-    await expect(typedMeRow).toContainText('1');
-    await expect(typedMeRow).toContainText('Notebook');
-    await expect(typedMeRow).toContainText('Pen');
+    // Two different answers to the same question: a row each, with what was answered before it.
+    const typedMeRows = page.locator('.answer-question-item').filter({ hasText: 'How many do you have?' });
+    await expect(typedMeRows).toHaveCount(2);
+    await expect(typedMeRows.filter({ hasText: 'Notebook' }).locator('.answer-text')).toContainText('→ 5');
+    await expect(typedMeRows.filter({ hasText: 'Pen' }).locator('.answer-text')).toContainText('→ 1');
 
     await page.click('.nav-btn[data-view="talks"]');
     await waitForTabActive(page, 'talks');

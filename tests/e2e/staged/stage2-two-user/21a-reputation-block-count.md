@@ -9,10 +9,10 @@ covers: SPEC-3.8  <!-- auto-seeded; refine by hand -->
 ## What this test does (in plain English):
 
 1. **Tom and Jerry are bootstrapped and connected** via a matching talk so they appear as contacts.
-2. **Tom opens Jerry's contact relationship modal.**
-3. **Tom blocks Jerry.**
+2. **Tom opens Jerry's page.**
+3. **Tom blocks Jerry** from its ⋯ menu.
 4. **Reputation API poll:** Jerry's `reputation.blockCount` becomes `1`.
-5. **Tom unblocks Jerry** through the app (`userService.unblockUser`, the same call the modal makes), so the page's own pending block retry is cancelled.
+5. **Tom unblocks Jerry** through the app (`userService.unblockUser`, the same call the menu makes), so the page's own pending block retry is cancelled.
 6. **Reputation API poll:** Jerry's `reputation.blockCount` returns to `0`.
 
 ## Verifications:

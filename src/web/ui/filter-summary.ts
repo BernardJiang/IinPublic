@@ -21,7 +21,7 @@ export function activeFilterWords(content: HTMLElement, text: Text): string[] {
   for (const boxes of groups.values()) {
     if (boxes.every((box) => box.checked === box.defaultChecked)) continue;
     const on = boxes.filter((box) => box.checked)
-      .map((box) => box.closest('label')?.querySelector('.talks-filter-label, .me-talk-type-label, .me-tag-state-label')?.textContent?.trim() || box.value);
+      .map((box) => box.closest('label')?.querySelector('.talks-filter-label, .me-tag-state-label')?.textContent?.trim() || box.value);
     words.push(on.length ? on.join(', ') : text('filterNothing'));
   }
   content.querySelectorAll<HTMLSelectElement>('select').forEach((select) => {

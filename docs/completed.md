@@ -2,6 +2,38 @@
 
 Last updated 2026-12-25
 
+<a id="view-review-2026-12-25"></a>
+## 2026-12-25 — The owner's review of the 70 views (UI-22 to UI-33, 1.0.460)
+
+The sheet with the owner's verdicts: `assets/screenshots/views-1.0.458/IinPublic-70-views-reviewed.numbers`. Numbers in brackets are
+views of that sheet.
+
+- **Map (1, 69):** I stand in the middle of the smallest view that holds everyone on my list; ◎ does the same. Icons that would overlap
+  become one larger icon with the number of people, at every zoom. My star opens Me, a person opens their page. While fewer people are online
+  than the limit, the first ones stay on the map in gray (in the hub's memory only: a restart empties it). When I travel, ✈ is on my star.
+- **Place (6, 44):** one word for chatroom, room and place, one sign 📍. Outside a Place I search the map by location; inside, only the Place.
+- **Me (4, 43, finding 18):** questions with my answers, no Talks and no Talk types. A Talk of three questions is three rows; the same
+  question and answer in two Talks is one row with two links; two different answers are two rows. 🤖 Auto, ✋ Manual and Delete are in the top
+  bar after a long press; the My Answers dialog is gone. Rules: spec §13.7.
+- **Person page (8, 37, 38, 41, finding 21):** one way to write. A nickname replaces the stage name everywhere on my device. A tap on 📤
+  gives the person my Talks with Broadcast on, holding it lists the ones with Broadcast off. A group gets one such Talk by its relation.
+- **Settings (15, 17, 19, 20):** Profile in one block; one list of languages with one default (English and Chinese); blocked words without
+  regard to capitals; tag, flow, survey, route in one row; quiet places and times on a page of their own.
+- **Files (10):** photos stay in the app; any other file warns first, then opens in the phone's own app. On Android such a tap did nothing before.
+- **Credit (21, 38):** the numbers were wrong in the released versions too: "Matches" always 0, a rating given with a Friend mark was lost,
+  "Vouch 18+" never counted, one person could count several times. Ratings and vouches are signed and count once for each person.
+- **Agreed findings:** 15 to 17, 19, 20, 22 to 27, and "Build your digital you" (29).
+
+**Security, also in the released versions:**
+
+- On Android a link tapped in a chat, or in the map's credits, opened inside the app's own window. Any page there could call the app's bridges,
+  the one that reads the identity key included. Found by reading the code, not tried on a phone. Now only the app's own page loads there.
+- `POST /api/users/:id/age-verify` took unsigned votes from anyone: three calls made a person 18+. The app never used it; only a test hub has it now.
+
+**Order of a release:** the hub goes first; the new apps ask it for signed credit marks. Old apps keep working.
+
+- Checked: unit suites and browser specs around every change, Android unit tests for the link guard and the file bridge. Not tried on a real phone.
+
 <a id="view-findings-2026-12-25"></a>
 ## 2026-12-25 — Fourteen findings from the review of the 70 views (1.0.459)
 

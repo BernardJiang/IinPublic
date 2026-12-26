@@ -21,6 +21,7 @@ function makeDeps(overrides: Partial<TalkEditorControllerDeps> = {}): TalkEditor
   return {
     getCurrentUserId: () => 'self',
     getUiLanguage: () => 'en',
+    getPreferredTalkLanguage: () => 'en',
     emit: jest.fn(),
     t: (key) => String(key),
     hydrateAttachmentImages: jest.fn(),

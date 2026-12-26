@@ -4,7 +4,7 @@ covers: SPEC-3.3, SPEC-13.1
 
 OPEN-40 replacement for the retired Global/tile hierarchy and owner-controlled custom rooms:
 
-1. The chatroom list contains the active Nearby audience plus flat Community-created Places, with
+1. The Places list contains the active Nearby audience plus flat Community-created Places, with
    no Global, tile hierarchy, expand controls, or visible capacity shards.
 2. Room detail uses the AppBar back icon; it disappears on the list and never leaks to Contacts.
 3. The map shades the current Nearby area. Tapping open map does not invent or enter a coordinate

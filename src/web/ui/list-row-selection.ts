@@ -19,6 +19,8 @@ export type RowSelectionConfig = {
   /** A stable key for a row, so the selection survives re-renders. */
   key: (row: HTMLElement) => string;
   actions: RowAction[];
+  /** A row was just selected: time to read what its actions depend on. */
+  onSelect?: () => void;
 };
 
 export type RowSelection = {
@@ -57,6 +59,7 @@ export function createRowSelection(config: RowSelectionConfig): RowSelection {
   const select = (row: HTMLElement): void => {
     selectedKey = config.key(row);
     reapply();
+    config.onSelect?.();
   };
   const clear = (): void => {
     if (!selectedKey) return;

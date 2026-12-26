@@ -141,12 +141,6 @@ test.describe('Three-user complete talk matrix', () => {
       await waitForTabActive(page, 'me');
       await openCollapsedFilters(page, 'me-filter-toggle');
       await expect.poll(() => page.locator('#answers-list .answer-question-item').count(), { timeout: 60_000 }).toBe(54);
-      for (const [type, count] of [['tag', 6], ['flow', 12], ['survey', 12], ['route', 24]] as const) {
-        await page.locator(`.me-talk-type-filter[data-me-talk-type="${type}"]`).click();
-        await expect.poll(() => page.locator(`#answers-list .answer-question-item.talk-type-${type}`).evaluateAll((rows) => rows.filter((row) => getComputedStyle(row).display !== 'none').length)).toBe(0);
-        await page.locator(`.me-talk-type-filter[data-me-talk-type="${type}"]`).click();
-        await expect.poll(() => page.locator(`#answers-list .answer-question-item.talk-type-${type}`).count()).toBe(count);
-      }
     }
   });
 });

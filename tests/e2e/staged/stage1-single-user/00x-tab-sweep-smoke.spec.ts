@@ -58,8 +58,6 @@ test.describe('Tab sweep smoke (D6)', () => {
     await page.click('.nav-btn[data-view="me"]');
     await afterNav();
     await page.click('[data-testid="me-filter-toggle"]');
-    await expect(page.locator('.me-talk-type-filter[data-me-talk-type="tag"]')).toBeVisible();
-    await expect(page.locator('.me-talk-type-filter[data-me-talk-type="route"]')).toBeVisible();
     await expect(page.locator('.me-tag-state-checkbox[value="indeterminate"]')).toBeVisible();
 
     await page.click('.nav-btn[data-view="settings"]');

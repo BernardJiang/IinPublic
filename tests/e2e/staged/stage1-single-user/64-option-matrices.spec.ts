@@ -119,7 +119,6 @@ test.describe('Option matrices — talks/me filters, announcement, talk editor, 
   });
 
   test('type toggles, tag states, outcome, sorts, query, dates, clear', async () => {
-    const TYPES = ['tag', 'flow', 'survey', 'route'];
     const TAG_STATES = ['checked', 'unchecked', 'indeterminate'];
     const OUTCOMES = ['all', 'match', 'mismatch'];
     const SORTS = ['answered-desc', 'answered-asc', 'chatbot-recent', 'chatbot-count'];
@@ -127,18 +126,6 @@ test.describe('Option matrices — talks/me filters, announcement, talk editor, 
     await afterNav();
     await openCollapsedFilters(page!, 'me-filter-toggle');
     const p = page!;
-
-    // 4 talk-type checkboxes: each starts checked; clicking toggles it off/on.
-    for (const type of TYPES) {
-      const cb = p.locator(`.me-talk-type-filter[data-me-talk-type="${type}"] input`);
-      await expect(cb).toBeChecked();
-      await cb.uncheck();
-      await afterSync();
-      await expect(cb).not.toBeChecked();
-      await cb.check(); // restore
-      await afterSync();
-      await expect(cb).toBeChecked();
-    }
 
     // 3 tag-state checkboxes toggle. Passed tags (unchecked) are hidden by default (OPEN-89).
     for (const state of TAG_STATES) {
@@ -175,12 +162,12 @@ test.describe('Option matrices — talks/me filters, announcement, talk editor, 
     await afterSync();
     await expect(p.locator('#me-answer-filter')).toHaveValue('yes');
 
-    // Deactivate a type, then Clear resets everything to defaults.
-    await p.locator('.me-talk-type-filter[data-me-talk-type="tag"] input').click();
+    // Hide the liked tags, then Clear resets everything to defaults.
+    await p.locator('.me-tag-state-filter[data-me-tag-state="checked"] input').click();
     await afterSync();
     await p.locator('#me-clear-filters').click();
     await afterSync();
-    await expect(p.locator('.me-talk-type-filter[data-me-talk-type="tag"] input')).toBeChecked();
+    await expect(p.locator('.me-tag-state-filter[data-me-tag-state="checked"] input')).toBeChecked();
     await expect(p.locator('#me-outcome-filter')).toHaveValue('all');
     await expect(p.locator('#me-answer-filter')).toHaveValue('');
   });

@@ -1,8 +1,6 @@
 /**
- * Me-tab dialog and answer history (merged: 58-answer-history, 57-preferences-dialog — identical
- * fixture, one boot instead of two).
- * The answer-history localStorage seed (from 58) is applied at shared boot; it is inert
- * for the dialog's open/close test.
+ * Me tab: my answers as question and answer pairs, their search, and what the chatbot may repeat
+ * (🤖 / ✋ in the top bar). The answer-history seed is applied at the shared boot.
  */
 import { BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../../helpers/fixtures';
@@ -11,8 +9,9 @@ import { clearGunForStage1Spec } from '../../helpers/e2e-stage-pipeline';
 import { afterNav, afterSync } from '../../helpers/timing';
 import { webBaseURL } from '../../helpers/ports';
 import { openCollapsedFilters } from '../../helpers/filter-bar';
+import { clickAppBarAction, rowToolbarAction } from '../../helpers/list-row-actions';
 
-test.describe('Me tab — answer history and dialogs (merged)', () => {
+test.describe('Me tab — question and answer pairs', () => {
   let context: BrowserContext | undefined;
   let page: Page | undefined;
 
@@ -64,12 +63,9 @@ test.describe('Me tab — answer history and dialogs (merged)', () => {
     await afterNav();
     const p = page!;
     await expect(p.locator('#answers-list')).toBeVisible({ timeout: 10000 });
-    // docs/TODO.md §LL.2 follow-up: the row's visible content is the question prompt, not the
-    // talk title — "Coffee Meetup" is still searchable (buildSearchText includes talkTitle,
-    // answers-view.ts, unaffected by the redesign), just no longer shown as text.
     await expect(p.locator('#answers-list')).toContainText('Do you like coffee?');
 
-    // Matching search (by talk title, still indexed even though not displayed) keeps it.
+    // A search by the Talk's title keeps it.
     await openCollapsedFilters(p, 'me-filter-toggle');
     await p.fill('#answers-search-input', 'Coffee');
     await afterSync();
@@ -88,13 +84,62 @@ test.describe('Me tab — answer history and dialogs (merged)', () => {
     await expect(p.locator('#answers-list')).toContainText('Do you like coffee?');
   });
 
-  test('Preferences dialog opens and closes', async () => {
+  // Owner, 2026-12-25: Me lists question and answer pairs; each links back to its Talk.
+  test('a row is a question and my answer, linked to every Talk it came from', async () => {
     const p = page!;
-    await p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.uiManager?.showPreferencesDialog?.());
-    await afterNav();
-    await expect(p.locator('#preferences-modal')).toBeVisible({ timeout: 8000 });
-    await p.locator('#close-preferences-modal').click();
-    await afterNav();
-    await expect(p.locator('#preferences-modal')).toHaveCount(0);
+    await p.evaluate(() => {
+      const record = (id: string, title: string, pairs: Array<[string, string]>) => ({
+        id, talkId: id, title, type: 'flow', language: 'en', outcome: 'match', answeredAt: new Date().toISOString(), senderIds: ['sender-1'],
+        items: pairs.map(([prompt, choice], i) => ({ questionId: `q${i}`, answerId: `a${i}`, prompt, choice, kind: 'question', contextPath: [] })),
+      });
+      (window as any).__iinpublic_answer_history_seed({
+        tennis: record('tennis', 'Tennis partner', [['Do you play tennis?', 'Yes'], ['How often?', 'Weekly'], ['Singles or doubles?', 'Doubles']]),
+        club: record('club', 'Club night', [['Do you play tennis?', 'Yes']]),
+        running: record('running', 'Running group', [['How often?', 'Every day']]),
+      });
+    });
+    await p.locator('.nav-btn[data-view="talks"]').click();
+    await p.locator('.nav-btn[data-view="me"]').click();
+    const rows = (question: string) => p.locator('#answers-list .answer-talk-item').filter({ has: p.locator('.qa-question').getByText(question, { exact: true }) });
+    // Three questions of one Talk: three rows.
+    await expect(rows('Singles or doubles?')).toHaveCount(1);
+    await expect(rows('Singles or doubles?').getByTestId('answer-talk')).toHaveText('💬 Tennis partner');
+    // The same question and answer in two Talks: one row with two links.
+    await expect(rows('Do you play tennis?')).toHaveCount(1);
+    await expect(rows('Do you play tennis?').getByTestId('answer-talk')).toHaveCount(2);
+    // Two different answers: two rows, each linked to its own Talk.
+    await expect(rows('How often?')).toHaveCount(2);
+    await expect(rows('How often?').filter({ hasText: '→ Weekly' }).getByTestId('answer-talk')).toHaveText('💬 Tennis partner');
+    await expect(rows('How often?').filter({ hasText: '→ Every day' }).getByTestId('answer-talk')).toHaveText('💬 Running group');
+  });
+
+  test('✋ on a row makes the chatbot ask me again; ⋯ makes it forget everything, and the answers stay', async () => {
+    const p = page!;
+    const remembered = () => p.evaluate(async () => ((await (window as any).__iinpublic_graph_remembered?.()) ?? []).map((item: any) => item.reuse as string));
+    await p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.uiManager?.showTalkResponseDialog?.({
+      id: 'tea_talk', talkId: 'tea_talk', title: 'Tea time', authorId: 'e2e-tea-author',
+      type: 'flow', language: 'en', isAdult: false, tags: [], createdAt: new Date().toISOString(), isTemplate: false, usageCount: 0,
+      questions: [{ id: 'q1', text: 'Green tea?', answers: [
+        { id: 'a_yes', text: 'Yes', isMatch: true, isTerminal: true },
+        { id: 'a_no', text: 'No', isIgnore: true, isTerminal: true },
+      ] }],
+    }));
+    await p.locator('#talk-response-modal input.choice-radio[data-answer-id="a_yes"]:not([data-mode="manual"])').click({ noWaitAfter: true });
+    await expect(p.locator('#talk-response-modal')).toHaveCount(0, { timeout: 10_000 });
+    await expect.poll(async () => (await remembered()).some((reuse) => reuse !== 'once')).toBe(true);
+    await p.locator('.nav-btn[data-view="me"]').click();
+    const row = p.locator('#answers-list .answer-talk-item').filter({ hasText: 'Green tea?' });
+    await expect(row).toHaveCount(1);
+    await expect(row.getByTestId('answer-manual')).toHaveCount(0);
+
+    await rowToolbarAction(p, row, 'me-manual-btn');
+    await expect(row.getByTestId('answer-manual')).toHaveText('✋');
+    await expect.poll(async () => (await remembered()).every((reuse) => reuse === 'once')).toBe(true);
+
+    p.once('dialog', (dialog) => void dialog.accept());
+    await clickAppBarAction(p, 'me-ask-again-btn');
+    await expect.poll(async () => (await remembered()).length).toBe(0);
+    await expect(row).toHaveCount(1);
+    await expect(row.getByTestId('answer-manual')).toHaveCount(0);
   });
 });

@@ -35,7 +35,7 @@ it('Contacts: the sort order counts; beside the chip that names the filter the l
   expect(sync('contacts')).toBe('');
 });
 
-it('Me: every type switched off is said too', () => {
-  document.querySelectorAll<HTMLInputElement>('.me-talk-type-checkbox').forEach((box) => { box.checked = false; });
+it('Me: liked and passed tags both switched off is said too', () => {
+  document.querySelectorAll<HTMLInputElement>('.me-tag-state-checkbox').forEach((box) => { box.checked = false; });
   expect(sync('me')).toBe('nothing');
 });

@@ -30,7 +30,7 @@ test('four tabs traverse people, non-tag Talks, answers and historical Places wi
       const app = (window as any).__iinpublic_app.getApp();
       app.uiManager.setNotificationsSuppressedForE2e(true);
       const at = new Date().toISOString();
-      const flow = { id: 'graph-flow', title: 'Graph coffee plan', type: 'flow', authorId: app.currentUser.id, status: 'active', questions: [{ id: 'q', text: 'Coffee tomorrow?', answers: [{ id: 'yes', text: 'Yes' }] }] };
+      const flow = { id: '6f1c2f0e-3b1d-4c52-9a55-0d2a6d7c1a01', title: 'Graph coffee plan', type: 'flow', authorId: app.currentUser.id, status: 'active', questions: [{ id: 'q', text: 'Coffee tomorrow?', answers: [{ id: 'yes', text: 'Yes' }] }] };
       const tag = { id: 'graph-tag', title: 'Graph hiking', type: 'tag', authorId: app.currentUser.id, status: 'active', questions: [{ id: 'q', text: 'Graph hiking', answers: [{ id: 'yes', text: 'Checked' }] }] };
       (window as any).__iinpublic_collection_edit('myTalks', { set: {
         [flow.id]: { title: flow.title, type: flow.type, role: 'created', timestamp: at, fullTalk: flow },
@@ -74,8 +74,8 @@ test('four tabs traverse people, non-tag Talks, answers and historical Places wi
     await peer.getByTestId('peer-talks-link').click();
     await active('talks');
     await expect(page.locator('#talks-focus-chip')).toContainText('Eve');
-    await expect(page.locator('#talks-list .talk-list-item[data-talk-id="graph-flow"]')).toBeVisible();
-    await snap(page.locator('#talks-list .talk-list-item[data-talk-id="graph-flow"]'), '/tmp/iinpublic-graph-talk-mobile.png');
+    await expect(page.locator('#talks-list .talk-list-item[data-talk-id="6f1c2f0e-3b1d-4c52-9a55-0d2a6d7c1a01"]')).toBeVisible();
+    await snap(page.locator('#talks-list .talk-list-item[data-talk-id="6f1c2f0e-3b1d-4c52-9a55-0d2a6d7c1a01"]'), '/tmp/iinpublic-graph-talk-mobile.png');
     await expect(page.locator('#talks-list .talk-list-item[data-talk-id="graph-tag"]')).toHaveCount(0);
     await back();
     await expect(peer).toBeVisible();
@@ -107,7 +107,7 @@ test('four tabs traverse people, non-tag Talks, answers and historical Places wi
     await newAnswers.click();
     await active('talks');
     await expect(page.getByTestId('talks-focus-chip')).toContainText('New answers');
-    const card = page.locator('#talks-list .talk-list-item[data-talk-id="graph-flow"]').first();
+    const card = page.locator('#talks-list .talk-list-item[data-talk-id="6f1c2f0e-3b1d-4c52-9a55-0d2a6d7c1a01"]').first();
     for (const [link, view] of [['answer-people', 'contacts'], ['graph-my-answers', 'me'], ['answer-place', 'chatrooms']]) {
       // The row names the people; my answers and Nearby stand in its details (UI-14).
       await (link === 'answer-people' ? card : await openRowDetails(page, card)).getByTestId(link!).click();
@@ -115,20 +115,23 @@ test('four tabs traverse people, non-tag Talks, answers and historical Places wi
       await back();
       await expect(card).toBeVisible();
     }
-    // Me → Contacts, Talks from the same answered question; Chatrooms from the tag, whose row names
+    // Me → Contacts, its Talk from the same answered question; Chatrooms from the tag, whose row names
     // the Place it was exchanged in (never Nearby).
     await (await openRowDetails(page, card)).getByTestId('graph-my-answers').click();
     const answer = page.locator('#answers-list .answer-talk-item:visible').filter({ hasText: 'Coffee tomorrow?' });
-    for (const [link, view] of [['answer-people', 'contacts'], ['answer-talks', 'talks']]) {
-      await answer.getByTestId(link!).click();
-      await active(view!);
-      await back();
-      await expect(answer).toBeVisible();
-    }
+    await answer.getByTestId('answer-people').click();
+    await active('contacts');
+    await back();
+    await expect(answer).toBeVisible();
+    // One Talk asked it: the link names that Talk and opens it with my answer.
+    await answer.getByTestId('answer-talk').click();
+    await expect(page.locator('#talk-response-modal')).toBeVisible();
+    await page.getByTestId('close-response-btn').click();
+    await expect(answer).toBeVisible();
     // Every recorded tag Place is independently selectable, including one absent from room rows.
     await page.locator('.nav-btn[data-view="talks"]').click();
     const tag = page.locator('#talks-list .talk-list-item[data-talk-id="graph-tag"]');
-    await expect(tag.getByTestId('answer-place')).toBeHidden();
+    await expect(tag.locator('[data-testid="answer-place"]:visible')).toHaveCount(0);
     const details = await openRowDetails(page, tag);
     await expect(details.getByTestId('answer-place')).toHaveCount(2);
     await details.locator('[data-room-id="place_40.71_-74.00_abcdefabcdef"]').click();

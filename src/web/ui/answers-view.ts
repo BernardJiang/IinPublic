@@ -1,5 +1,3 @@
-import { talkPairTagLabel } from './ui-formatters';
-import { pairHalvesHtml } from './talk-type-look';
 import { answerTalksToDelete } from './talk-deletion';
 import {
   LOCAL_EXACT_CHATBOT_USER_ID,
@@ -17,11 +15,10 @@ import { createRowSelection, type RowSelection } from './list-row-selection';
 import { isNearbyRoomId } from '../../shared/nearby-rooms';
 import { shortWhen } from './short-when';
 import { syncFilterSummary } from './filter-summary';
-import { graphOpenAttrs } from './graph-open';
 import { bindGraphLinks, clearMeFocus, getMeFocus, openContactsTopic, peopleForTopic, peopleLinkHtml, placeLinkHtml, placesOf, syncFocusChip, tagFaceHtml, tagText, talksLinkHtml } from './graph-focus';
 import { STARTER_TAGS_SOURCE_ID } from '../../shared/starter-tags';
-import { graphRecentAnswerRecords, refreshGraphAnswerHistory, refreshGraphRecentAnswers, startGraphRecentBackfill } from './graph-answer-history';
-import { answerTalkIsPendingRemoval, pendingRecentAnswerRecords } from './answer-history-storage';
+import { refreshGraphAnswerHistory } from './graph-answer-history';
+import { answerModeOf, refreshRememberedAnswers, type AnswerMode } from './remembered-answers';
 
 /** TODO §R3: first-chunk size for the Me tab's Answers list, same precedent as R1/R2. */
 const ANSWERS_FIRST_CHUNK_SIZE = 25;
@@ -47,6 +44,8 @@ type AnswersViewDeps = {
   answerTag?: (talkId: string, liked: boolean) => void;
   /** 🗑 Delete my answers to these Talks (a Me row's Talks I did not create); asks first. */
   deleteAnswers?: (talkIds: string[]) => void;
+  /** 🤖 / ✋: whether the chatbot gives this answer next time or I am asked again. */
+  setAnswerMode?: (question: string, answer: string, isTag: boolean, mode: AnswerMode) => void;
   /** Reuses ui-manager.ts's shared reparent-into-popup mechanism (showDetailsPopupFor) so
    *  the moved-out metadata/context/variant list keeps working without a second popup
    *  convention — the same mechanism the Talks tab's long-press details popup uses. */
@@ -103,22 +102,13 @@ type AnswerVariant = {
   latestAutoUseAt?: number;
 };
 
-/** One merged row: every answer ever given to this question TEXT, across every talk, talk type,
- *  and context that ever asked it, folded into one entry.
- *
- *  docs/TODO.md §LL.2 follow-up: grouped by normalized question text (`pushVariant`'s `key`,
- *  below) — a deliberate departure from the earlier CID-based identity
- *  (`questionId = CIDv1({text, answers})`, FR-QA-14/§20.3), which treated the answer set as part
- *  of a question's identity and would keep e.g. a Simple tag "buy" and a Pair tag "buy" (whose
- *  answers differ) as separate rows. For the Me tab specifically, the question being asked IS
- *  its text; the answer (and everything before it) is a per-context variant, not part of what
- *  makes two askings "the same question" — so "model" asked inside three different route
- *  branches merges into one row with three context-tagged answers, and a bare self-match tag
- *  "buy" merges with a Pair tag also worded "buy". The talk-scoped `questionId` field (e.g.
- *  `q_0`, positional) is carried forward from the most recent contributing variant purely for
- *  deep-linking (data-question-id → that specific talk's response dialog) — it is never the
- *  grouping key. */
+/** One row: a question and one answer of mine to it, with every Talk in which I gave it (owner,
+ *  2026-12-25). Two Talks that ask the same question and got the same answer are one row with two
+ *  links; a different answer to the same question is a row of its own, linked to its own Talk. A tag
+ *  is its own answer, so it is one row whatever I last chose. A question is its text: the content id
+ *  covers the choices too, and `questionId` (`q_0`, positional) only serves to open the Talk there. */
 type AnswerQuestionGroup = {
+  key: string;
   questionId: string;
   prompt: string;
   /** Newest first. */
@@ -300,25 +290,19 @@ export function answerTalkMatchesQuery(model: { searchText: string }, rawQuery: 
   return model.searchText.includes(query);
 }
 
-/** Builds one merged group per distinct question — keyed by the spec-defined content id
- *  (see AnswerQuestionGroup's doc comment) — folding every talk-completion event that
- *  ever answered it (any talk type, any sender) into that group's `variants`. */
+/** The rows, newest answer first (AnswerQuestionGroup). */
 function buildQuestionGroups(deps: AnswersViewDeps): AnswerQuestionGroup[] {
   const myTalks = deps.getMyTalks();
   // OPEN-106: the history already takes each Talk the device graph has from the graph, without
   // the Talks whose answers I deleted (answer-history-storage.ts `getFlatAnswerHistory`).
   const flatHistory = deps.getFlatAnswerHistory?.() || {};
   const exactMemory = deps.getExactChatbotMemory?.();
-  const groups = new Map<string, AnswerQuestionGroup>();
-
+  // Answered again, a Talk keeps its newest answer to each question (in each context).
+  const latest = new Map<string, { prompt: string; variant: AnswerVariant }>();
   const pushVariant = (prompt: string, variant: AnswerVariant): void => {
-    const key = normalizeTagText(prompt);
-    let group = groups.get(key);
-    if (!group) {
-      group = { questionId: variant.questionId, prompt, variants: [] };
-      groups.set(key, group);
-    }
-    group.variants.push(variant);
+    const key = JSON.stringify([variant.talkId, normalizeTagText(prompt), variant.contextKey]);
+    const known = latest.get(key);
+    if (!known || variant.answeredAt > known.variant.answeredAt) latest.set(key, { prompt, variant });
   };
 
   const flatRecords = Object.entries(flatHistory)
@@ -393,6 +377,13 @@ function buildQuestionGroups(deps: AnswersViewDeps): AnswerQuestionGroup[] {
       });
   }
 
+  const groups = new Map<string, AnswerQuestionGroup>();
+  for (const { prompt, variant } of latest.values()) {
+    const key = `${normalizeTagText(prompt)}${variant.booleanTag === true ? '' : ` → ${normalizeTagText(variant.choice)}`}`;
+    const group = groups.get(key);
+    if (group) group.variants.push(variant);
+    else groups.set(key, { key, questionId: variant.questionId, prompt, variants: [variant] });
+  }
   const result = Array.from(groups.values());
   result.forEach((group) => {
     group.variants.sort((a, b) => b.answeredAt - a.answeredAt);
@@ -404,22 +395,9 @@ function buildQuestionGroups(deps: AnswersViewDeps): AnswerQuestionGroup[] {
   return result;
 }
 
-function distinctContextKeys(group: AnswerQuestionGroup): string[] {
-  const keys = new Set<string>();
-  group.variants.forEach((variant) => {
-    if (variant.contextKey) keys.add(variant.contextKey);
-  });
-  return Array.from(keys);
-}
-
-/** One variant per distinct context key (most recent instance of each), for the row's
- *  per-context lines. A context-free answer keeps its own line beside the others. */
-function contextVariantsFor(group: AnswerQuestionGroup): AnswerVariant[] {
-  const seen = new Map<string, AnswerVariant>();
-  group.variants.forEach((variant) => {
-    if (!seen.has(variant.contextKey)) seen.set(variant.contextKey, variant);
-  });
-  return Array.from(seen.values());
+/** What I had answered before, in the Talks behind this row ("Tennis?→Yes"), newest first. */
+function contextLabelsOf(group: AnswerQuestionGroup): string[] {
+  return Array.from(new Set(group.variants.map((variant) => variant.contextLabel).filter(Boolean)));
 }
 
 function buildSearchText(group: AnswerQuestionGroup, deps: Pick<AnswersViewDeps, 'formatLanguage'>): string {
@@ -427,7 +405,6 @@ function buildSearchText(group: AnswerQuestionGroup, deps: Pick<AnswersViewDeps,
     group.prompt,
     ...group.variants.flatMap((variant) => [
       variant.talkTitle,
-      variant.talkType,
       variant.choice,
       variant.contextLabel,
       deps.formatLanguage(variant.language),
@@ -455,26 +432,34 @@ function formatChoiceForDisplay(variant: AnswerVariant, deps: Pick<AnswersViewDe
  * The source Talk at that question. "No senders" (a Talk I authored myself) opens that Talk's
  * Talks-tab responses list instead.
  */
-function openAnswerTalk(row: HTMLElement, deps: AnswersViewDeps | null): void {
-  const talkId = row.dataset.talkId || '';
-  if (!deps || !talkId) return;
+function openAnswerTalk(talk: { talkId: string; title: string; questionId: string; hasSenders: boolean }, deps: AnswersViewDeps | null): void {
+  if (!deps || !talk.talkId) return;
   // A Talk I hold (one I answered, my own self-answered one included) opens as my answer. Only a
   // row with neither senders nor the Talk opens its replies. Deciding by the Talk, not only by the
   // row's senders, keeps 💬 the same across the row's two draws: from myTalks (an own Talk lists no
   // senders) and from the answer history, which names them (05-talks-edit, 2026-11-18).
-  const holdsTalk = !!deps.getMyTalks()[talkId]?.fullTalk;
-  if (!holdsTalk && row.dataset.hasSenders !== '1' && deps.openTalkResponses) deps.openTalkResponses(talkId, row.dataset.talkTitle || '');
-  else deps.showTalkDetail(talkId, row.dataset.answerQuestionId || undefined);
+  const holdsTalk = !!deps.getMyTalks()[talk.talkId]?.fullTalk;
+  if (!holdsTalk && !talk.hasSenders && deps.openTalkResponses) deps.openTalkResponses(talk.talkId, talk.title);
+  else deps.showTalkDetail(talk.talkId, talk.questionId || undefined);
 }
+
+/** The Talk a row or a 💬 link names. */
+const talkOf = (el: HTMLElement) => ({
+  talkId: el.dataset.talkId || '', title: el.dataset.talkTitle || '',
+  questionId: el.dataset.answerQuestionId || '', hasSenders: el.dataset.hasSenders === '1',
+});
 
 /**
  * Me rows carry no buttons: a long-press selects a row, and the AppBar's 📌 Pin, ✕ Pass · ♡ Like
- * (tags) and 💬 Talk act on it (`list-row-selection.ts`). Created once; actions read the latest
+ * (tags), 🤖 Auto · ✋ Manual, 🗑 Delete and 💬 Talk act on it (`list-row-selection.ts`). Created once; actions read the latest
  * render's deps.
  */
 let answersRowSelection: RowSelection | null = null;
 let selectionDeps: AnswersViewDeps | null = null;
-let recentAnswersOpen = false;
+/** The graph has a new answer: what the chatbot remembers may have changed with it. */
+let answersChanged = true;
+const rowMode = (row: HTMLElement): AnswerMode | null => answerModeOf(row.dataset.topic || '', row.dataset.answer || '', !!row.dataset.tagState);
+const setRowMode = (row: HTMLElement, mode: AnswerMode): void => selectionDeps?.setAnswerMode?.(row.dataset.topic || '', row.dataset.answer || '', !!row.dataset.tagState, mode);
 const rowTalkIds = (row: HTMLElement): string[] => (row.dataset.talkIds || row.dataset.talkId || '').split(' ').filter(Boolean);
 
 function answersSelection(deps: AnswersViewDeps): RowSelection {
@@ -482,7 +467,8 @@ function answersSelection(deps: AnswersViewDeps): RowSelection {
   answersRowSelection ??= createRowSelection({
     list: '#answers-list',
     row: '.answer-talk-item',
-    key: (row) => row.dataset.pinId || row.dataset.questionId || '',
+    key: (row) => row.dataset.rowKey || '',
+    onSelect: () => void refreshRememberedAnswers(0).then((changed) => { if (changed) answersRowSelection?.reapply(); }),
     actions: [
       {
         buttonId: 'me-pin-btn',
@@ -504,6 +490,8 @@ function answersSelection(deps: AnswersViewDeps): RowSelection {
           && selectionDeps.getMyTalks()[row.dataset.talkId || '']?.role !== 'created',
         run: (row) => selectionDeps?.answerTag?.(row.dataset.talkId || '', false),
       },
+      { buttonId: 'me-auto-btn', applies: (row) => rowMode(row) === 'manual', run: (row) => setRowMode(row, 'auto') },
+      { buttonId: 'me-manual-btn', applies: (row) => rowMode(row) === 'auto', run: (row) => setRowMode(row, 'manual') },
       {
         buttonId: 'me-delete-answer-btn',
         applies: (row) => !!selectionDeps?.deleteAnswers
@@ -513,7 +501,7 @@ function answersSelection(deps: AnswersViewDeps): RowSelection {
       {
         buttonId: 'me-talk-btn',
         applies: (row) => !!row.dataset.talkId,
-        run: (row) => openAnswerTalk(row, selectionDeps),
+        run: (row) => openAnswerTalk(talkOf(row), selectionDeps),
       },
     ],
   });
@@ -538,13 +526,13 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   const renderSeq = ++answersRenderSeq;
   // The graph's answers are read after drawing; a change draws the list again.
   void refreshGraphAnswerHistory().then((changed) => {
+    if (changed) answersChanged = true;
     if (changed && renderSeq === answersRenderSeq && document.getElementById('answers-content')) displayAnswersList(deps);
   }, () => undefined);
-  const redrawRecent = () => {
-    if (renderSeq === answersRenderSeq && document.getElementById('answers-content')) displayAnswersList(deps);
-  };
-  startGraphRecentBackfill(redrawRecent);
-  void refreshGraphRecentAnswers().then((changed) => { if (changed) redrawRecent(); }, () => undefined);
+  void refreshRememberedAnswers(answersChanged ? 2_000 : 30_000).then((changed) => {
+    if (changed && renderSeq === answersRenderSeq && document.getElementById('answers-content')) displayAnswersList(deps);
+  });
+  answersChanged = false;
 
   // docs/TODO.md §LL.2 follow-up: delegated on document.body (not #answers-content) so `deps`
   // stashed on the container and read at click time (not closed over at bind time) always
@@ -558,6 +546,9 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
       const liveContainer = document.getElementById('answers-content');
       const currentDeps = (liveContainer as unknown as { __answersDeps?: AnswersViewDeps } | null)?.__answersDeps;
       if (!currentDeps) return;
+
+      const talkLink = target.closest('.answer-talk-link') as HTMLElement | null;
+      if (talkLink) { openAnswerTalk(talkOf(talkLink), currentDeps); return; }
 
       // A row is a link through the graph (owner design 2026-10-25): it opens Contacts narrowed to
       // the people who exchanged this question with me (for a tag, who like it), the most recent
@@ -587,23 +578,7 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   const groupsByCurrentSort = buildQuestionGroups(deps);
   const groups = pinnedFirst(groupsByCurrentSort, 'answers', (group) => normalizeTagText(group.prompt));
   const pinnedAnswerIds = getPinnedIds('answers');
-  const recentByTalk = new Map<string, { record: ReturnType<NonNullable<AnswersViewDeps['getFlatAnswerHistory']>>[string]; when: number }>();
-  const indexedRecent = graphRecentAnswerRecords();
-  const recentCandidates = indexedRecent === null
-    ? Object.values(deps.getFlatAnswerHistory?.() ?? {})
-    : [...indexedRecent.filter((record) => !answerTalkIsPendingRemoval(record.talkId)), ...pendingRecentAnswerRecords()];
-  for (const record of recentCandidates) {
-    if (!record.talkId || record.supportMessage || record.supportChannel || !record.items?.length) continue;
-    const parsed = record.answeredAt ? Date.parse(record.answeredAt) : NaN;
-    const when = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-    const prior = recentByTalk.get(record.talkId);
-    if (!prior || when > prior.when) recentByTalk.set(record.talkId, { record, when });
-  }
-  const recentAnswers = [...recentByTalk.values()].sort((a, b) => b.when - a.when || a.record.talkId.localeCompare(b.record.talkId)).slice(0, 50);
-
-  // Nothing answered yet reads the same before and after the recent-answer index loads (an empty
-  // loaded index used to show the filter panel with "no choices match", a race on a new user).
-  if (groups.length === 0 && recentAnswers.length === 0 && !indexedRecent?.length) {
+  if (groups.length === 0) {
     container.innerHTML = `
       ${identityHeaderHtml}
       <div style="padding: 20px; text-align: center; color: #999;">
@@ -623,55 +598,34 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
       <div id="answers-identity"></div>
       <div class="answers-view-inner" style="padding: 16px; max-width: min(980px, 96%); margin: 0 auto;">
         <div id="answers-list" class="answers-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
-        <div id="answers-recent"></div>
       </div>`;
   }
   setPart(container, '#answers-identity', identityHeaderHtml);
-  if (setPart(container, '#answers-recent', `${recentAnswers.length || indexedRecent !== null ? `<details id="recent-answers-by-talk" data-testid="recent-answers-by-talk" data-source="${indexedRecent === null ? 'history' : 'graph'}"${recentAnswersOpen ? ' open' : ''} style="margin-top:14px;">
-        <summary>${deps.escapeHtml(deps.text('meRecentAnswersByTalk'))}</summary>
-        <p>${deps.escapeHtml(deps.text('meRecentAnswersScope'))}</p>
-        <ol>${recentAnswers.map(({ record, when }) => `<li data-testid="recent-answer-talk"><strong class="graph-link recent-answer-link" ${graphOpenAttrs({ to: 'talks', label: `💬 ${record.title || deps.text('talksIncomingFallback')}`, talkIds: [record.talkId] })}>${deps.escapeHtml(record.title || deps.text('talksIncomingFallback'))}</strong> · ${deps.escapeHtml(when ? new Date(when).toLocaleString() : deps.text('meAnswerTimeUnknown'))}<ul>${record.items.map((item) => `<li>${deps.escapeHtml(item.prompt)}: ${deps.escapeHtml(item.choice)}</li>`).join('')}</ul></li>`).join('')}</ol>
-      </details>` : ''}`)) {
-    container.querySelector<HTMLDetailsElement>('#recent-answers-by-talk')?.addEventListener('toggle', (event) => {
-      recentAnswersOpen = (event.currentTarget as HTMLDetailsElement).open;
-    });
-  }
-
   {
-    // docs/TODO.md §LL.2 follow-up: one uniform row per question — no more checkbox-pill vs
-    // Q&A-line split, no expand-in-place metadata card. A context-free question shows its one
-    // most-recent answer inline; a question with 2+ distinct contexts shows the prompt once with
-    // an indented, independently-clickable line per context. Clicking any answer jumps straight
-    // to its source talk at that question (the click handler above) — no talk metadata (date,
-    // outcome, senders, language, chatbot use) is shown on this page at all.
+    // One row per question and answer, all in the same shape: no Talk types here (owner, 2026-12-25).
+    // A tap opens the people who exchanged it with me, 💬 the Talks it came from.
     // Answered automatically by the chatbot: a 🤖 mark next to the answer is the user's record of
     // it. The row is not tinted: the answer is still the user's own (owner feedback 2026-10-25).
     const chatbotMark = (variant: AnswerVariant): string => variant.answeredByChatbot
       ? ` <span class="answer-chatbot-mark" data-testid="answer-answered-by-chatbot" title="${deps.escapeHtml(deps.text('talksAnsweredByChatbot'))}">🤖</span>`
       : '';
-    const renderAnswerLine = (variant: AnswerVariant, indent: boolean): string => {
-      const hasSenders = variant.senderIds.length > 0;
-      const contextSuffix = variant.contextLabel
-        ? ` <span style="color:var(--text-tertiary);font-size:0.85em;">(${deps.escapeHtml(variant.contextLabel.replace(/→/g, ' -> '))})</span>`
-        : '';
-      // No pointer of its own: the line has no action (its old jump is gone); the row is the link,
-      // and shows a pointer only when it opens someone (phone-path/10 tapped a dead line).
-      return `
-        <span style="${indent ? 'display:block;padding:2px 0;' : 'display:inline;'}">
-          <span class="answer-context-jump" data-talk-id="${deps.escapeHtml(variant.talkId)}" data-talk-title="${deps.escapeHtml(variant.talkTitle)}" data-question-id="${deps.escapeHtml(variant.questionId)}" data-has-senders="${hasSenders ? '1' : '0'}">
-            → ${deps.escapeHtml(formatChoiceForDisplay(variant, deps))}${chatbotMark(variant)}${contextSuffix}
-          </span>
-        </span>`;
+    const manualMark = (group: AnswerQuestionGroup): string => answerModeOf(group.prompt, group.variants[0].choice, group.variants[0].booleanTag === true) === 'manual'
+      ? ` <span class="answer-manual-mark" data-testid="answer-manual" title="${deps.escapeHtml(deps.text('iconLegendManual'))}">✋</span>`
+      : '';
+    /** One or two Talks are links by name to the question there; a tag's, or more, are a number. */
+    const talkLinksHtml = (group: AnswerQuestionGroup, talkIds: string[], isTag: boolean): string => {
+      const talks = talkIds.map((id) => group.variants.find((variant) => variant.talkId === id)!);
+      const named = (variant: AnswerVariant): boolean => !!variant.talkTitle && normalizeTagText(variant.talkTitle) !== normalizeTagText(group.prompt);
+      if (isTag || talks.length > 2 || !talks.every(named)) return talksLinkHtml(group.prompt, talkIds, deps);
+      return talks.map((variant) => `<span class="graph-link answer-talk-link" data-testid="answer-talk" role="link" tabindex="0" data-talk-id="${deps.escapeHtml(variant.talkId)}" data-talk-title="${deps.escapeHtml(variant.talkTitle)}" data-answer-question-id="${deps.escapeHtml(variant.questionId)}" data-has-senders="${variant.senderIds.length ? '1' : '0'}" title="${deps.escapeHtml(variant.talkTitle)}">💬 ${deps.escapeHtml(variant.talkTitle)}</span>`).join('');
     };
 
-    const rowTalks = deps.getMyTalks();
     const renderQuestionRow = (group: AnswerQuestionGroup): string => {
       const pinKey = normalizeTagText(group.prompt);
       const pinned = pinnedAnswerIds.has(pinKey);
       const pinLabel = deps.text(pinned ? 'unpinItem' : 'pinItem');
       const primary = group.variants[0];
-      const rowVariants = distinctContextKeys(group).length > 0 ? contextVariantsFor(group) : [primary];
-      const talkTypes = Array.from(new Set(group.variants.map((v) => v.talkType)));
+      const contexts = contextLabelsOf(group);
       const talkIds = Array.from(new Set(group.variants.map((v) => v.talkId)));
       const searchText = buildSearchText(group, deps);
       // Preserved for the top filter bar (ui-manager.ts's applyMeAnswerFilter) — computed from
@@ -684,32 +638,22 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
       // One line for the answer (UI-14): at its end 👥 people, 💬 its Talks, a Place
       // that is not Nearby, and a short time. The full time is the hover text.
       const linksHtml = peopleLinkHtml(group.prompt, people.length, deps, talkIds, tagState !== '')
-        + talksLinkHtml(group.prompt, talkIds, deps)
+        + talkLinksHtml(group, talkIds, tagState !== '')
         + placeLinkHtml(placesOf({ talkIds }).filter((place) => !isNearbyRoomId(place.roomId)), deps);
       const fullTime = primary.answeredAt > 0 ? new Date(primary.answeredAt).toLocaleString() : deps.text('meAnswerTimeUnknown');
       const talkTitle = primary.talkTitle || deps.text('talksIncomingFallback');
       const endHtml = `<span class="answer-end">${linksHtml}<span class="answer-recent-context" title="${deps.escapeHtml(`${talkTitle} · ${fullTime}`)}">${deps.escapeHtml(shortWhen(primary.answeredAt))}</span></span>`;
-      // The Talk is named only where its title says more than the question does.
-      const sameTitle = tagState !== '' || normalizeTagText(talkTitle) === normalizeTagText(group.prompt);
-      const titleHtml = sameTitle ? '' : `<span class="answer-talk-title" data-drop="1"> · ${deps.escapeHtml(talkTitle)}</span>`;
-      const line = (mainHtml: string, attrs = '', className = ''): string =>
-        `<div class="qa-line answer-line${className}"${attrs}><span class="answer-main${className === ' is-answer' ? '' : ' one-line'}">${mainHtml}</span>${endHtml}</div>`;
-      // A Pair tag keeps its two halves here too: the question on the left, my answer on the right.
-      const isPair = talkTypes.includes('tag') && rowVariants.length === 1 && primary.booleanTag === false && primary.outcome === 'match';
-      const bodyHtml = isPair
-        ? line(`${pairHalvesHtml({ counterpartTag: group.prompt, authorTag: formatChoiceForDisplay(primary, deps) })}${chatbotMark(primary)}`,
-          ` data-talk-id="${deps.escapeHtml(primary.talkId)}" data-question-id="${deps.escapeHtml(primary.questionId)}"`, ' qa-question answer-context-jump')
-        : tagState
-        ? line(tagFaceHtml({ state: tagState === 'checked' ? 'liked' : 'passed', text: tagText(primary.talkTitle, group.prompt), topic: group.prompt, people: 0 }, deps), '', ' qa-question')
-        : rowVariants.length === 1
-        ? `<div class="qa-question">${deps.escapeHtml(group.prompt)}</div>${line(`${renderAnswerLine(rowVariants[0], false)}${titleHtml}`, '', ' is-answer')}`
+      const answerText = formatChoiceForDisplay(primary, deps);
+      const contextHtml = contexts.length
+        ? ` <span class="answer-context">(${deps.escapeHtml(contexts.map((label) => label.replace(/→/g, ' -> ')).join(' / '))})</span>`
+        : '';
+      const marks = `${chatbotMark(primary)}${manualMark(group)}`;
+      const bodyHtml = tagState
+        ? `<div class="qa-line answer-line qa-question"><span class="answer-main one-line">${tagFaceHtml({ state: tagState === 'checked' ? 'liked' : 'passed', text: tagText(primary.talkTitle, group.prompt), topic: group.prompt, people: 0 }, deps)}${marks}</span>${endHtml}</div>`
         : `<div class="qa-question">${deps.escapeHtml(group.prompt)}</div>
-          <div class="qa-context-list" style="margin-left:14px;">
-            ${rowVariants.map((v) => renderAnswerLine(v, true)).join('')}
-          </div>
-          ${line(sameTitle ? '' : `<span class="answer-talk-title">${deps.escapeHtml(talkTitle)}</span>`)}`;
+          <div class="qa-line answer-line is-answer"><span class="answer-main answer-text">→ ${deps.escapeHtml(answerText)}${marks}${contextHtml}</span>${endHtml}</div>`;
       return `
-        <div class="answer-question-item answer-talk-item${primary.answeredByChatbot ? ' answer-answered-by-chatbot' : ''}${talkTypes.includes('tag') && talkIds.some((id) => talkPairTagLabel(rowTalks[id])) ? ' talk-type-pair' : ''} ${talkTypes.map((t) => `talk-type-${deps.escapeHtml(t)}`).join(' ')}" data-question-id="${deps.escapeHtml(group.questionId)}" data-pin-id="${deps.escapeHtml(pinKey)}" data-talk-type="${deps.escapeHtml(talkTypes.join(' '))}" data-talk-ids="${deps.escapeHtml(talkIds.join(' '))}" data-tag-state="${tagState}" data-outcome="${deps.escapeHtml(primary.outcome)}" data-answered-at="${primary.answeredAt}" data-chatbot-use-count="${group.variants.reduce((t, v) => t + v.autoUseCount, 0)}" data-chatbot-last-used-at="${Math.max(0, ...group.variants.map((v) => v.latestAutoUseAt || 0))}" data-answer-text="${deps.escapeHtml(primary.choice.toLowerCase())}" data-search-text="${deps.escapeHtml(searchText)}" data-context-count="${rowVariants.length}" data-talk-id="${deps.escapeHtml(primary.talkId)}" data-talk-title="${deps.escapeHtml(primary.talkTitle)}" data-answer-question-id="${deps.escapeHtml(primary.questionId)}" data-has-senders="${primary.senderIds.length > 0 ? '1' : '0'}" data-people-count="${people.length}" data-topic="${deps.escapeHtml(group.prompt)}" style="display: flex;flex-direction:column;gap:2px;padding:10px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface);${people.length > 0 ? 'cursor:pointer;' : ''}">
+        <div class="answer-question-item answer-talk-item${primary.answeredByChatbot ? ' answer-answered-by-chatbot' : ''}" data-row-key="${deps.escapeHtml(group.key)}" data-question-id="${deps.escapeHtml(group.questionId)}" data-pin-id="${deps.escapeHtml(pinKey)}" data-talk-ids="${deps.escapeHtml(talkIds.join(' '))}" data-tag-state="${tagState}" data-outcome="${deps.escapeHtml(primary.outcome)}" data-answered-at="${primary.answeredAt}" data-chatbot-use-count="${group.variants.reduce((t, v) => t + v.autoUseCount, 0)}" data-chatbot-last-used-at="${Math.max(0, ...group.variants.map((v) => v.latestAutoUseAt || 0))}" data-answer="${deps.escapeHtml(primary.choice)}" data-answer-text="${deps.escapeHtml(primary.choice.toLowerCase())}" data-search-text="${deps.escapeHtml(searchText)}" data-context-count="${contexts.length}" data-talk-id="${deps.escapeHtml(primary.talkId)}" data-talk-title="${deps.escapeHtml(primary.talkTitle)}" data-answer-question-id="${deps.escapeHtml(primary.questionId)}" data-has-senders="${primary.senderIds.length > 0 ? '1' : '0'}" data-people-count="${people.length}" data-topic="${deps.escapeHtml(group.prompt)}"${people.length > 0 ? ' style="cursor:pointer;"' : ''}>
           ${pinned ? `<span class="list-pin-badge" data-testid="answer-pin-badge" role="img" title="${deps.escapeHtml(pinLabel)}" aria-label="${deps.escapeHtml(pinLabel)}">📌</span>` : ''}
           ${bodyHtml}
         </div>
@@ -736,8 +680,7 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
 }
 
 /**
- * Applies every Me-tab Answers filter/sort control (talk-type checkboxes, §LL.2 tag-state
- * checkboxes, free-text search, answer-text search, outcome, date range) and re-sorts the
+ * Applies every Me-tab Answers filter/sort control (tag-state checkboxes, free-text search, answer-text search, outcome, date range) and re-sorts the
  * already-rendered `.answer-talk-item` rows in place, toggling an empty-state placeholder
  * when nothing matches. Reads its own filter-control values directly from the DOM.
  */
@@ -745,9 +688,6 @@ export function applyMeAnswerFilter(t: (key: UiTranslationKey) => string): void 
   // A person page or a Talks tag (graph-focus.ts) shows only its answers, whatever the filters say.
   const focus = getMeFocus();
   syncFocusChip('me-focus-chip', focus?.label ?? null, t, () => { clearMeFocus(); applyMeAnswerFilter(t); });
-  const activeTypes = Array.from(document.querySelectorAll<HTMLInputElement>('.me-talk-type-checkbox:checked'))
-    .map((checkbox) => checkbox.value.toLowerCase())
-    .filter(Boolean);
   const allowedTagStates = Array.from(document.querySelectorAll<HTMLInputElement>('.me-tag-state-checkbox:checked'))
     .map((checkbox) => checkbox.value);
   const query = ((document.getElementById('answers-search-input') as HTMLInputElement | null)?.value || '').trim().toLowerCase();
@@ -761,17 +701,8 @@ export function applyMeAnswerFilter(t: (key: UiTranslationKey) => string): void 
   let visibleCount = 0;
 
   document.querySelectorAll<HTMLElement>('#answers-content .answer-talk-item').forEach((item) => {
-    // A merged row can carry more than one contributing talk type (data-talk-type is a
-    // space-separated set) since the same question may have been asked via several talk
-    // types — matches if ANY contributing type is active, rather than requiring one exact type.
-    const talkTypes = String(item.dataset.talkType || 'flow').toLowerCase().split(' ').filter(Boolean);
     const tagState = String(item.dataset.tagState || '');
-    // docs/TODO.md §LL.2 follow-up: rows no longer have a distinct checkbox-pill CSS class —
-    // whether this row's most-recent variant is a boolean (Checked/Unchecked) tag is now
-    // carried directly in data-tag-state itself (non-empty only for that case; see
-    // renderQuestionRow, answers-view.ts).
     const isTagRow = tagState !== '';
-    const matchesType = activeTypes.length === 0 ? false : talkTypes.some((type) => activeTypes.includes(type));
     const matchesTagState = !isTagRow || allowedTagStates.includes(tagState);
     const matchesQuery = !query || String(item.dataset.searchText || '').toLowerCase().includes(query);
     const answeredAt = Number(item.dataset.answeredAt || 0);
@@ -779,7 +710,7 @@ export function applyMeAnswerFilter(t: (key: UiTranslationKey) => string): void 
     const matchesDate = answeredAt >= fromMs && answeredAt <= toMs;
     const visible = focus
       ? String(item.dataset.talkIds || '').split(' ').some((talkId) => focus.talkIds.includes(talkId))
-      : matchesType && matchesTagState && matchesQuery && matchesAnswer && matchesDate
+      : matchesTagState && matchesQuery && matchesAnswer && matchesDate
         && (outcome === 'all' || item.dataset.outcome === outcome);
     item.style.display = visible ? 'flex' : 'none';
     if (visible) visibleCount += 1;

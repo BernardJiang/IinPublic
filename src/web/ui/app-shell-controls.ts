@@ -19,7 +19,8 @@ export interface AppShellControlsDeps {
   showDmInboxPicker: () => void;
   allowOutgoingMessage: (message: string) => boolean;
   showTalkEditorDialog: () => void;
-  showPreferencesDialog: () => void;
+  /** ⋯ on Me: the chatbot forgets my answers and asks again. */
+  askEverythingAgain: () => void;
   /** Talks AppBar ⋯ → 📊 Statistics. */
   showStatisticsDialog?: () => void;
   showChatroomList: () => void;
@@ -58,7 +59,7 @@ function applyAnswerFilter(deps: AppShellControlsDeps): void {
 }
 
 function bindAnswerFilters(deps: AppShellControlsDeps): void {
-  document.querySelectorAll('.me-talk-type-checkbox, .me-tag-state-checkbox').forEach((checkbox) => {
+  document.querySelectorAll('.me-tag-state-checkbox').forEach((checkbox) => {
     checkbox.addEventListener('change', () => applyAnswerFilter(deps));
   });
   ['me-outcome-filter', 'me-answer-sort', 'me-answer-date-from', 'me-answer-date-to'].forEach((id) => {
@@ -68,7 +69,7 @@ function bindAnswerFilters(deps: AppShellControlsDeps): void {
     document.getElementById(id)?.addEventListener('input', () => applyAnswerFilter(deps));
   });
   document.getElementById('me-clear-filters')?.addEventListener('click', () => {
-    document.querySelectorAll<HTMLInputElement>('.me-talk-type-checkbox, .me-tag-state-checkbox')
+    document.querySelectorAll<HTMLInputElement>('.me-tag-state-checkbox')
       .forEach((checkbox) => { checkbox.checked = checkbox.defaultChecked; });
     const defaults: Record<string, string> = {
       'me-outcome-filter': 'all',
@@ -201,7 +202,7 @@ function bindPrimaryControls(deps: AppShellControlsDeps): void {
     });
   }
   document.getElementById('create-talk-btn')?.addEventListener('click', deps.showTalkEditorDialog);
-  document.getElementById('view-preferences-btn')?.addEventListener('click', deps.showPreferencesDialog);
+  document.getElementById('me-ask-again-btn')?.addEventListener('click', deps.askEverythingAgain);
   document.getElementById('talks-statistics-btn')?.addEventListener('click', () => deps.showStatisticsDialog?.());
   document.getElementById('icon-legend-btn')?.addEventListener('click', () => showIconLegendDialog({ text: deps.t, escapeHtml }));
   document.getElementById('back-to-chatrooms')?.addEventListener('click', deps.showChatroomList);

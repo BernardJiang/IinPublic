@@ -171,15 +171,9 @@ test.describe('Talk lifecycle — survey multi-responder matrix (D4)', () => {
     await expect(
       pageJerry.locator('#answers-content .answer-talk-item').filter({ hasText: 'Rate our service' }).first(),
     ).toBeVisible({ timeout: 30_000 });
-    await expect(pageJerry.locator('#answers-content .answer-talk-item').filter({ hasText: 'Rate our service' }).first().locator('.answer-talk-title'))
-      .toContainText(created.title);
-    const recentAnswers = pageJerry.getByTestId('recent-answers-by-talk');
-    await recentAnswers.locator('summary').click();
-    await expect(recentAnswers.getByTestId('recent-answer-talk').filter({ hasText: created.title }).first())
-      .toContainText('Rate our service');
-    await expect(recentAnswers).toHaveAttribute('data-source', 'graph', { timeout: 30_000 });
-    await expect(recentAnswers.getByTestId('recent-answer-talk').filter({ hasText: created.title }).first())
-      .toContainText('Rate our service');
+    // The row names no Talk type; its link leads to the Talk the question came from.
+    await expect(pageJerry.locator('#answers-content .answer-talk-item').filter({ hasText: 'Rate our service' }).first().getByTestId('answer-talk'))
+      .toHaveText(`💬 ${created.title}`);
 
     // --- Bob's Me/Answers tab shows survey as answered ---
     await pageBob.click('.nav-btn[data-view="me"]');

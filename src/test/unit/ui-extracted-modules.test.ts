@@ -2,7 +2,6 @@
  * @jest-environment jsdom
  */
 
-import { showPreferencesDialog } from '../../web/ui/preferences-dialog';
 import { openPeerDetailView } from '../../web/ui/user-detail-view';
 import { uiText } from '../../web/ui/ui-translations';
 import {
@@ -21,82 +20,6 @@ describe('extracted UI helpers', () => {
   });
 
   it('defaults new-talk language from app language until explicitly overridden', () => {
-  });
-
-  it('preferences dialog updates answers and exact-memory modes through callbacks', () => {
-    const updateAnswer = jest.fn();
-    const preference = {
-      answerId: 'a1',
-      answerText: 'Yes',
-      mode: 'manual',
-      contextVersion: 2,
-      questionDefaultKey: 'question-default-key',
-      questionText: 'Do you like coffee?',
-      allAnswers: [
-        { id: 'a1', text: 'Yes' },
-        { id: 'a2', text: 'No' },
-      ],
-      timestamp: '2026-04-21T10:00:00.000Z',
-    };
-    const updateMode = jest.fn((_key: string, mode: string) => {
-      preference.mode = mode;
-    });
-
-    showPreferencesDialog({
-      getPreferences: () => ({
-        pref1: preference,
-      }),
-      escapeHtml: (text) => text,
-      updateAnswer,
-      updateMode,
-      deletePreference: jest.fn(),
-      clearAll: jest.fn(),
-      notify: jest.fn(),
-    });
-
-    const select = document.querySelector('.answer-select') as HTMLSelectElement;
-    select.value = 'a2';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-    expect(updateAnswer).toHaveBeenCalledWith('pref1', 'a2', 'No');
-
-    // One button of two halves; the remembered half is marked (UI-16).
-    const half = (mode: string) => document.querySelector(`.mode-radio[value="${mode}"]`) as HTMLInputElement;
-    const before = preference.mode === 'whenever' ? 'auto' : 'manual';
-    expect(half(before).checked).toBe(true);
-    half('auto').checked = true;
-    half('auto').dispatchEvent(new Event('change', { bubbles: true }));
-    expect(updateMode).toHaveBeenCalledWith('pref1', 'auto');
-    expect(document.querySelector('.auto-manual')?.textContent).toBe('🤖✋');
-    expect(half('auto').getAttribute('aria-label')).toMatch(/: Auto$/);
-  });
-
-  it('renders the My Answers dialog through the Chinese catalog', () => {
-    const text = (key: Parameters<typeof uiText>[1]) => uiText('zh', key);
-
-    showPreferencesDialog({
-      getPreferences: () => ({
-        pref1: {
-          answerId: 'a1',
-          answerText: 'Yes',
-          mode: 'manual',
-          questionText: 'Coffee?',
-          timestamp: '2026-04-21T10:00:00.000Z',
-        },
-      }),
-      escapeHtml: (value) => value,
-      updateAnswer: jest.fn(),
-      updateMode: jest.fn(),
-      deletePreference: jest.fn(),
-      clearAll: jest.fn(),
-      notify: jest.fn(),
-      text,
-      formatDate: () => '本地日期',
-    });
-    const modalText = document.getElementById('preferences-modal')?.textContent || '';
-    expect(modalText).toContain('我的回答');
-    expect(modalText).toContain('最近回答：本地日期');
-    expect(modalText).toContain('🤖 下次由聊天机器人这样回答');
-    expect(document.querySelector('.mode-radio[value="manual"]')?.getAttribute('aria-label')).toBe('Coffee?: 手动');
   });
 
   it('renders peer detail and its send picker through the Chinese catalog', async () => {

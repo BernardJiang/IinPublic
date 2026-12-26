@@ -471,6 +471,30 @@ export function createAnswerGraph(store: NodeStore, ids: EventIds, options: { pr
     if (record) await recordPreference({ pref: 'whenever', q: questionKey, n: list.length, ...Object.fromEntries(list.map((soul, j) => [String(j), link(soul)])) });
   }
 
+  /** The answers an entry or a Whenever list names. */
+  const choiceSoulsOf = (node: GraphNode | null): string[] =>
+    [linkSoul(node?.a), ...Array.from({ length: Number(node?.n || 0) }, (_, i) => linkSoul(node?.[String(i)]))].filter((soul): soul is string => !!soul);
+
+  /**
+   * No longer Whenever offered: in every situation where I gave this answer it is remembered as
+   * Just once, so the chatbot asks there again (rather than take my next preference) and the answer
+   * can become Auto again.
+   */
+  async function askAgainWhereIGave(questionKey: string, answer: string): Promise<void> {
+    for (const [context, given] of Object.entries((await store.get(souls.index(`q/${questionKey}/mine`))) || {})) {
+      const at = souls.index(`ctx/${context}`);
+      const ev = linkSoul(given);
+      if (!ev || linkSoul((await store.get(at))?.entry)) continue;
+      const event = await store.get(ev);
+      const entry = `${linkSoul(event?.gave)}/${context}`;
+      if (!choiceSoulsOf(await store.get(entry)).includes(souls.answer(answer))) continue;
+      const when = Number(event?.when) || now();
+      await store.put(at, { entry: link(entry), mode: 'manual', reuse: 'once', ev: link(ev), when });
+      await recordPreference({ pref: 'ctx', context, entry: link(entry), ev: link(ev), at: when });
+      await recordPreference({ pref: 'ctx', context, reuse: 'once' });
+    }
+  }
+
   async function writeAnswerSet(situated: SituatedAnswer[], alongside: Array<[string, GraphNode]>): Promise<string> {
     const entries = Object.fromEntries(situated.map((s) => [s.contextHash, s.entry]));
     const key = answerSetKey(entries);
@@ -958,19 +982,31 @@ export function createAnswerGraph(store: NodeStore, ids: EventIds, options: { pr
      * Change what the chatbot remembers (`remembered()` keys): how a situation's answer is reused,
      * the answer itself (one of the choices offered there), or forget it.
      */
-    async changeRemembered(key: string, change: { reuse?: 'auto' | 'once' } | { answerText: string } | { forget: true }): Promise<boolean> {
+    async changeRemembered(key: string, change: { reuse?: Reuse } | { answerText: string } | { forget: true }): Promise<boolean> {
       const [kind, first, second] = key.split('|');
       if (kind === 'whenever' && first && second) {
         if (!('forget' in change) && !('reuse' in change && change.reuse === 'once')) return false;
         const node = await store.get(souls.index(`whenever/${first}`));
         const list = Array.from({ length: Number(node?.n || 0) }, (_, i) => linkSoul(node?.[String(i)])).filter((soul): soul is string => !!soul && soul !== souls.answer(second));
         await putWheneverList(first, list, node, true);
+        if ('reuse' in change) await askAgainWhereIGave(first, second);
         return true;
       }
       if (kind !== 'ctx' || !first) return false;
       const at = souls.index(`ctx/${first}`);
       const index = await store.get(at);
-      if (!linkSoul(index?.entry)) return false;
+      const entrySoul = linkSoul(index?.entry);
+      if (!entrySoul) return false;
+      if ('reuse' in change && change.reuse === 'whenever') {
+        // From one situation to every Talk that asks it: first in the question's list.
+        const event = linkSoul(index?.ev);
+        const questionKey = event ? (await store.get(answerQuestionsSoul(souls, event.slice(souls.event('').length))))?.[first] : undefined;
+        const chosen = choiceSoulsOf(await store.get(entrySoul));
+        if (typeof questionKey !== 'string' || !chosen.length) return false;
+        const old = await store.get(souls.index(`whenever/${questionKey}`));
+        await putWheneverList(questionKey, [...new Set([...chosen, ...choiceSoulsOf(old)])], old, true);
+        return this.changeRemembered(key, { forget: true });
+      }
       if ('forget' in change) {
         await store.put(at, { entry: null, mode: null, reuse: null, ev: null, when: null });
         await recordPreference({ pref: 'ctx', context: first, forget: true });

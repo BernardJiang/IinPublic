@@ -40,11 +40,6 @@ const DIALOGS: Dialog[] = [
     open: async (page) => { await tab(page, 'talks'); await page.locator('#talks-starter-more').click(); },
   },
   {
-    name: 'Answer preferences',
-    scope: '#preferences-modal',
-    open: async (page) => { await tab(page, 'me'); await clickAppBarActionAt(page, '#view-preferences-btn'); },
-  },
-  {
     name: 'Edit profile',
     scope: '.modal-overlay:has(#edit-profile-form)',
     open: async (page) => {

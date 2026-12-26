@@ -60,15 +60,17 @@ export function renderAppShell(
               <button type="button" class="header-btn app-bar-action-btn" id="contacts-pin-btn" data-testid="contacts-pin-btn" data-appbar-view="contacts" data-appbar-priority="2" disabled title="${text('listActionPin')}" aria-label="${text('listActionPin')}"><span class="app-bar-btn-icon" aria-hidden="true">📌</span><span class="app-bar-btn-label">${text('pinItem')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="contacts-broadcast-group-btn" data-testid="contacts-broadcast-group-btn" data-appbar-view="contacts" data-appbar-priority="4" title="${text('contactsBroadcastGroupBtn')}" aria-label="${text('contactsBroadcastGroupBtn')}"><span class="app-bar-btn-icon" aria-hidden="true">📣</span><span class="app-bar-btn-label">${text('contactsBroadcastGroupBtn')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="contacts-tag-directory-btn" data-testid="contacts-tag-directory-btn" data-appbar-view="contacts" data-appbar-priority="4" title="${text('tagDirectoryTitle')}" aria-label="${text('tagDirectoryTitle')}"><span class="app-bar-btn-icon" aria-hidden="true">🏷️</span><span class="app-bar-btn-label">${text('tagDirectoryTitle')}</span></button>
-              <button type="button" class="header-btn app-bar-action-btn" id="view-preferences-btn" data-testid="view-preferences-btn" data-appbar-view="me" data-appbar-priority="1" title="${text('preferences')}" aria-label="${text('preferences')}"><span class="app-bar-btn-icon" aria-hidden="true">🎚️</span><span class="app-bar-btn-label">${text('preferences')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="me-pin-btn" data-testid="me-pin-btn" data-appbar-view="me" data-appbar-priority="2" disabled title="${text('listActionPin')}" aria-label="${text('listActionPin')}"><span class="app-bar-btn-icon" aria-hidden="true">📌</span><span class="app-bar-btn-label">${text('pinItem')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="me-pass-btn" data-testid="me-pass-btn" data-appbar-view="me" data-appbar-priority="2" disabled title="${text('meActionPass')}" aria-label="${text('meActionPass')}"><span class="app-bar-btn-icon" aria-hidden="true">✕</span><span class="app-bar-btn-label">${text('talksTagPass')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="me-like-btn" data-testid="me-like-btn" data-appbar-view="me" data-appbar-priority="2" disabled title="${text('meActionLike')}" aria-label="${text('meActionLike')}"><span class="app-bar-btn-icon" aria-hidden="true">♡</span><span class="app-bar-btn-label">${text('talksTagLike')}</span></button>
+              <button type="button" class="header-btn app-bar-action-btn" id="me-auto-btn" data-testid="me-auto-btn" data-appbar-view="me" data-appbar-priority="3" disabled title="${text('meActionAuto')}" aria-label="${text('meActionAuto')}"><span class="app-bar-btn-icon" aria-hidden="true">🤖</span><span class="app-bar-btn-label">${text('responseAuto')}</span></button>
+              <button type="button" class="header-btn app-bar-action-btn" id="me-manual-btn" data-testid="me-manual-btn" data-appbar-view="me" data-appbar-priority="3" disabled title="${text('meActionManual')}" aria-label="${text('meActionManual')}"><span class="app-bar-btn-icon" aria-hidden="true">✋</span><span class="app-bar-btn-label">${text('responseManual')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="me-delete-answer-btn" data-testid="me-delete-answer-btn" data-appbar-view="me" data-appbar-priority="3" disabled title="${text('meActionDeleteAnswer')}" aria-label="${text('meActionDeleteAnswer')}"><span class="app-bar-btn-icon" aria-hidden="true">🗑</span><span class="app-bar-btn-label">${text('meDeleteAnswer')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="me-talk-btn" data-testid="me-talk-btn" data-appbar-view="me" data-appbar-priority="3" disabled title="${text('meActionTalk')}" aria-label="${text('meActionTalk')}"><span class="app-bar-btn-icon" aria-hidden="true">💬</span><span class="app-bar-btn-label">${text('meOpenTalk')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="return-home-btn" data-testid="return-home-btn" data-appbar-view="chatrooms" data-appbar-priority="4" disabled title="Return Home"><span class="app-bar-btn-icon">🏠</span><span class="app-bar-btn-label">Return Home</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="create-custom-chatroom-btn" data-testid="create-custom-chatroom-btn" data-appbar-view="chatrooms" data-appbar-priority="5" title="New Place"><span class="app-bar-btn-icon">🆕</span><span class="app-bar-btn-label">New Place</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="talks-statistics-btn" data-testid="talks-statistics-btn" data-appbar-view="talks" data-appbar-priority="5" data-appbar-menu-only="1" title="${text('statsAction')}" aria-label="${text('statsAction')}"><span class="app-bar-btn-icon" aria-hidden="true">📊</span><span class="app-bar-btn-label">${text('statsAction')}</span></button>
+              <button type="button" class="header-btn app-bar-action-btn" id="me-ask-again-btn" data-testid="me-ask-again-btn" data-appbar-view="me" data-appbar-priority="5" data-appbar-menu-only="1" title="${text('meAskAgainAll')}" aria-label="${text('meAskAgainAll')}"><span class="app-bar-btn-icon" aria-hidden="true">🔄</span><span class="app-bar-btn-label">${text('meAskAgainAll')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="icon-legend-btn" data-testid="icon-legend-btn" data-appbar-view="chatrooms contacts talks me" data-appbar-priority="6" data-appbar-menu-only="1" title="${text('iconLegendAction')}" aria-label="${text('iconLegendAction')}"><span class="app-bar-btn-icon" aria-hidden="true">ℹ️</span><span class="app-bar-btn-label">${text('iconLegendAction')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="settings-refresh-location-btn" data-testid="settings-refresh-location-btn" data-appbar-view="settings" data-appbar-priority="4" title="Refresh Location"><span class="app-bar-btn-icon">📍</span><span class="app-bar-btn-label">Refresh Location</span></button>
             </span>
@@ -410,23 +412,6 @@ export function renderAppShell(
                 <span class="focus-chip" id="me-focus-chip" data-testid="me-focus-chip" hidden><span class="focus-chip-label"></span><button type="button" class="focus-chip-clear" data-testid="me-focus-clear">✕</button></span>
                 <div class="filter-bar-content" style="gap:12px;">
                 <input id="answers-search-input" class="form-input" type="search" placeholder="${text('meSearchAnswers')}" aria-label="${text('meSearchAnswers')}">
-                <span id="me-talk-type-filter-label" style="font-size:0.82em;color:var(--text-tertiary);font-weight:700;">Talk types</span>
-                <label class="me-talk-type-filter" data-me-talk-type="tag" style="display:flex;align-items:center;gap:5px;font-size:0.86em;">
-                  <input type="checkbox" class="me-talk-type-checkbox" value="tag" checked>
-                  <span class="me-talk-type-label talk-type-word is-tag">Tag</span>
-                </label>
-                <label class="me-talk-type-filter" data-me-talk-type="flow" style="display:flex;align-items:center;gap:5px;font-size:0.86em;">
-                  <input type="checkbox" class="me-talk-type-checkbox" value="flow" checked>
-                  <span class="me-talk-type-label talk-type-word is-flow">Flow</span>
-                </label>
-                <label class="me-talk-type-filter" data-me-talk-type="survey" style="display:flex;align-items:center;gap:5px;font-size:0.86em;">
-                  <input type="checkbox" class="me-talk-type-checkbox" value="survey" checked>
-                  <span class="me-talk-type-label talk-type-word is-survey">Survey</span>
-                </label>
-                <label class="me-talk-type-filter" data-me-talk-type="route" style="display:flex;align-items:center;gap:5px;font-size:0.86em;">
-                  <input type="checkbox" class="me-talk-type-checkbox" value="route" checked>
-                  <span class="me-talk-type-label talk-type-word is-route">Route</span>
-                </label>
                 <span id="me-tag-state-filter-label" style="font-size:0.82em;color:var(--text-tertiary);font-weight:700;margin-left:6px;">Tag states</span>
                 <label class="me-tag-state-filter" data-me-tag-state="checked" style="display:flex;align-items:center;gap:5px;font-size:0.86em;">
                   <input type="checkbox" class="me-tag-state-checkbox" value="checked" checked>
@@ -481,7 +466,7 @@ export function renderAppShell(
         <div class="bottom-nav">
           <button class="nav-btn active" data-view="chatrooms" data-testid="bottom-navigation-button-chat">
             <div class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></div>
-            <div class="nav-label">Chatrooms</div>
+            <div class="nav-label">Places</div>
           </button>
           <button class="nav-btn" data-view="contacts" data-testid="bottom-navigation-button-contacts">
             <div class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
@@ -539,11 +524,6 @@ export function applyAppShellTranslations(
     ['.talks-filter-label[data-talks-filter-label="flow"]', 'talkTypeFlow'],
     ['.talks-filter-label[data-talks-filter-label="survey"]', 'talkTypeSurvey'],
     ['.talks-filter-label[data-talks-filter-label="route"]', 'talkTypeRoute'],
-    ['#me-talk-type-filter-label', 'meTalkTypeFilters'],
-    ['.me-talk-type-filter[data-me-talk-type="tag"] .me-talk-type-label', 'talkTypeTag'],
-    ['.me-talk-type-filter[data-me-talk-type="flow"] .me-talk-type-label', 'talkTypeFlow'],
-    ['.me-talk-type-filter[data-me-talk-type="survey"] .me-talk-type-label', 'talkTypeSurvey'],
-    ['.me-talk-type-filter[data-me-talk-type="route"] .me-talk-type-label', 'talkTypeRoute'],
     ['#me-tag-state-filter-label', 'meTagStateFilters'],
     ['.me-tag-state-filter[data-me-tag-state="checked"] .me-tag-state-label', 'meFilterLiked'],
     ['.me-tag-state-filter[data-me-tag-state="unchecked"] .me-tag-state-label', 'meFilterPassed'],
@@ -563,10 +543,12 @@ export function applyAppShellTranslations(
     ['contacts-pin-btn', 'pinItem', 'listActionPin'],
     ['contacts-broadcast-group-btn', 'contactsBroadcastGroupBtn', 'contactsBroadcastGroupBtn'],
     ['contacts-tag-directory-btn', 'tagDirectoryTitle', 'tagDirectoryTitle'],
-    ['view-preferences-btn', 'preferences', 'preferences'],
     ['me-pin-btn', 'pinItem', 'listActionPin'],
     ['me-pass-btn', 'talksTagPass', 'meActionPass'],
     ['me-like-btn', 'talksTagLike', 'meActionLike'],
+    ['me-auto-btn', 'responseAuto', 'meActionAuto'],
+    ['me-manual-btn', 'responseManual', 'meActionManual'],
+    ['me-ask-again-btn', 'meAskAgainAll', 'meAskAgainAll'],
     ['me-delete-answer-btn', 'meDeleteAnswer', 'meActionDeleteAnswer'],
     ['me-talk-btn', 'meOpenTalk', 'meActionTalk'],
     ['talks-statistics-btn', 'statsAction', 'statsAction'],

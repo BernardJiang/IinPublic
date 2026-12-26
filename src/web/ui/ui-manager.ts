@@ -17,7 +17,7 @@ import { pickLatestTalkIdFromIncomingCluster } from '../../shared/incoming-talk-
 import { completeTalk as completeTalkImpl, saveMyTalk as saveMyTalkImpl } from './talk-completion';
 import { renderAppDownloadBanner as renderAppDownloadBannerImpl } from './app-download-banner';
 import { renderAppUpdateReminderBanner as renderAppUpdateReminderBannerImpl } from './app-update-reminder-view';
-import { openAnswerPreferencesDialog } from './answer-preference-mutations';
+import { forgetRememberedAnswers, setAnswerMode } from './remembered-answers';
 import {
   displayContextualStatistics as displayContextualStatisticsImpl,
   showStatisticsDialog as showStatisticsDialogImpl,
@@ -627,7 +627,7 @@ export class UIManager extends EventEmitter {
       showDmInboxPicker: () => this.showDmInboxPicker(),
       allowOutgoingMessage: (message) => this.allowOutgoingMessage(message),
       showTalkEditorDialog: () => this.showTalkEditorDialog(),
-      showPreferencesDialog: () => this.showPreferencesDialog(),
+      askEverythingAgain: () => this.askEverythingAgain(),
       showStatisticsDialog: () => openGraphPage({ kind: 'statistics' }),
       showChatroomList: () => this.showChatroomList(),
       handleCreateCustomChatroomClick: () => this.handleCreateCustomChatroomClick(),
@@ -1353,6 +1353,12 @@ export class UIManager extends EventEmitter {
       },
       answerTag: (talkId, liked) => (liked ? this.quickAnswerIncomingTag(talkId, undefined, true) : this.quickIgnoreIncomingTalk(talkId)),
       deleteAnswers: (talkIds) => this.deleteMyAnswers(talkIds),
+      setAnswerMode: (question, answer, isTag, mode) => {
+        void setAnswerMode(question, answer, isTag, mode).then((done) => {
+          this.showNotification(this.t(!done ? 'meAnswerModeFailed' : mode === 'auto' ? 'meAnswerModeAuto' : 'meAnswerModeManual'), done ? 'success' : 'error');
+          this.displayAnswersList();
+        });
+      },
       showItemDetailsPopup: this.showDetailsPopupFor.bind(this),
       getTalkContentKey,
       text: this.t.bind(this),
@@ -2482,11 +2488,12 @@ export class UIManager extends EventEmitter {
     };
   }
 
-  showPreferencesDialog(): void {
-    openAnswerPreferencesDialog({
-      showNotification: (message, type) => this.showNotification(message, type),
-      t: (key) => this.t(key),
-      formatUiDate: (date) => this.formatUiDate(date),
+  /** The chatbot forgets what it may answer for me; the answers on Me stay. */
+  private askEverythingAgain(): void {
+    if (!confirm(this.t('meAskAgainAllConfirm'))) return;
+    void forgetRememberedAnswers().then((done) => {
+      this.showNotification(this.t(done ? 'meAskAgainAllDone' : 'meAnswerModeFailed'), done ? 'success' : 'error');
+      this.displayAnswersList();
     });
   }
 

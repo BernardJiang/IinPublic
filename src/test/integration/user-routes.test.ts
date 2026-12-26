@@ -212,6 +212,21 @@ describe('user routes', () => {
     expect((await request(app).get('/api/users/bob/credit?viewerId=alice').expect(403)).body).toEqual({ blockedBy: true });
   });
 
+  it('counts an unsigned 18+ vote on a test hub only', async () => {
+    const vouchAgeVerified = jest.fn().mockResolvedValue(undefined);
+    const vote = (flag: string | undefined) => {
+      const before = process.env.E2E_GUN_MEMORY_ONLY;
+      if (flag === undefined) delete process.env.E2E_GUN_MEMORY_ONLY; else process.env.E2E_GUN_MEMORY_ONLY = flag;
+      const app = express();
+      registerUserRoutes(app, { userService: { vouchAgeVerified } as any });
+      if (before === undefined) delete process.env.E2E_GUN_MEMORY_ONLY; else process.env.E2E_GUN_MEMORY_ONLY = before;
+      return request(app).post('/api/users/bob/age-verify');
+    };
+    await vote(undefined).expect(404);
+    expect(vouchAgeVerified).not.toHaveBeenCalled();
+    await vote('1').expect(200);
+  });
+
   it('shows hidden credit to its owner only', async () => {
     const app = express();
     const reputation = { reviewCount: 2, isHidden: true };

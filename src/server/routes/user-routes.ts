@@ -248,12 +248,16 @@ export function registerUserRoutes(
     }
   });
 
-  app.post('/api/users/:id/age-verify', async (req, res) => {
-    try {
-      await userService.vouchAgeVerified(req.params.id);
-      res.json({ ok: true });
-    } catch (error) {
-      res.status(400).json({ error: (error as Error).message });
-    }
-  });
+  // An unsigned vote, for tests only: on a real hub three calls would make anybody 18+. The app
+  // sends signed marks (`person-mark.ts`).
+  if (process.env.E2E_GUN_MEMORY_ONLY === '1') {
+    app.post('/api/users/:id/age-verify', async (req, res) => {
+      try {
+        await userService.vouchAgeVerified(req.params.id);
+        res.json({ ok: true });
+      } catch (error) {
+        res.status(400).json({ error: (error as Error).message });
+      }
+    });
+  }
 }

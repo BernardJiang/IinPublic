@@ -15,7 +15,7 @@ function deps(overrides: Partial<AppShellControlsDeps> = {}): AppShellControlsDe
     showDmInboxPicker: noop,
     allowOutgoingMessage: () => true,
     showTalkEditorDialog: noop,
-    showPreferencesDialog: noop,
+    askEverythingAgain: noop,
     showChatroomList: noop,
     handleCreateCustomChatroomClick: jest.fn().mockResolvedValue(undefined),
     showContactsList: noop,
@@ -54,7 +54,7 @@ beforeEach(() => {
   document.body.innerHTML = `
     <header><span id="header-title">Old</span><div id="header-actions"></div></header>
     <button id="send-button"></button><textarea id="message-input"></textarea>
-    <button id="create-talk-btn"></button><button id="view-preferences-btn"></button>
+    <button id="create-talk-btn"></button><button id="me-ask-again-btn"></button>
     <button id="dm-inbox-btn"></button><button id="back-to-chatrooms"></button>
     <button id="return-home-btn"></button><button id="settings-refresh-location-btn"></button>
     <button id="back-to-contacts-list"></button><button id="back-to-settings-menu"></button>

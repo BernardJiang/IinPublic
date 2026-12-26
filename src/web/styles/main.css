@@ -3079,12 +3079,12 @@ button.contacts-broadcast-icon-btn {
 .talk-type-survey { --type: var(--type-survey); --type-soft: var(--type-survey-soft); --type-strip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='26' viewBox='0 0 22 26'%3E%3Cpath d='M5 4h13M5 10.5h7M5 17h10M5 23.5h5' stroke='%23fff' stroke-width='3'/%3E%3C/svg%3E"); }
 .talk-type-route { --type: var(--type-route); --type-soft: var(--type-route-soft); --type-strip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='26' viewBox='0 0 22 26'%3E%3Cpath d='M6 0v26M6 5c0 7 10 4 10 11v3' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='16' cy='20' r='3.5' fill='%23fff'/%3E%3Ccircle cx='6' cy='5' r='3.5' fill='%23fff'/%3E%3C/svg%3E"); }
 
-:is(.talk-list-item, .talk-type-option, .talk-template-row, .answer-talk-item):is(.talk-type-flow, .talk-type-survey, .talk-type-route) {
+:is(.talk-list-item, .talk-type-option, .talk-template-row):is(.talk-type-flow, .talk-type-survey, .talk-type-route) {
   position: relative;
   border: 1.5px solid var(--type);
   padding-left: 34px;
 }
-:is(.talk-list-item, .talk-type-option, .talk-template-row, .answer-talk-item):is(.talk-type-flow, .talk-type-survey, .talk-type-route)::before {
+:is(.talk-list-item, .talk-type-option, .talk-template-row):is(.talk-type-flow, .talk-type-survey, .talk-type-route)::before {
   content: '';
   position: absolute;
   inset: 0 auto 0 0;
@@ -3100,8 +3100,6 @@ button.contacts-broadcast-icon-btn {
 /* Not sent out, or already answered: the same shape, washed out. */
 .talk-list-item:is(.talk-incoming-answered, .talk-broadcast-disabled, .talk-ignored-row)::before { opacity: 0.45; }
 .talk-list-item.talk-answered-by-chatbot { background-color: var(--chatbot-soft, #f1ecfb) !important; }
-
-.answer-talk-item:is(.talk-type-flow, .talk-type-survey, .talk-type-route) { padding-left: 34px !important; }
 
 .talk-type-flow:is(.talk-list-item, .talk-type-option, .talk-template-row) { border-radius: var(--radius-md); }
 /* A sheet of ruled paper. */
@@ -3132,10 +3130,6 @@ button.contacts-broadcast-icon-btn {
 /* The left color also lies under the arrow before it, up to the pill's end. */
 .talk-tag-chip.talk-type-pair .pair-half.is-question::before { content: ''; position: absolute; z-index: -1; top: 0; bottom: 0; left: -29px; right: 0; background: var(--pair-left); border-right: 1px solid var(--type-pair); border-radius: 20px 0 0 20px; }
 .talk-tag-out.talk-type-pair .pair-half.is-question::before { border-radius: 0; }
-/* On Me the row is a plain card; the pill is the tag itself. */
-.answer-talk-item .pair-halves { overflow: hidden; border: 4px double var(--type-pair); border-radius: 20px; color: var(--type-pair); }
-.answer-talk-item .pair-half { padding: 3px 12px; }
-.answer-talk-item .pair-half.is-question { background: var(--type-pair-soft); border-right: 1px solid var(--type-pair); }
 .talk-list-item.talk-type-pair .talk-tag-text { font-size: 1.05em; }
 
 /* Direction is a side, like chat bubbles: incoming on the left, mine on the right (owner, 2026-12-23). */
@@ -4327,15 +4321,6 @@ button.talk-icon-btn:hover {
 .response-tag-like { display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 0 6px 0 16px; font-size: 1.05rem !important; font-weight: 650 !important; }
 .response-tag-pass { flex: 0 0 46px; font-size: 1rem !important; }
 
-/* What the chatbot remembers: the question, my answer with the same button, when. */
-.preference-item { margin-bottom: 12px; padding: 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-subtle); }
-.preference-question { margin-bottom: 8px; color: var(--text-primary); font-weight: 600; }
-.preference-answer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
-.preference-answer > .answer-select, .preference-answer-text { flex: 1 1 100px; min-width: 0; padding-left: 8px; padding-right: 4px; }
-.preference-answer-text { padding: 0; }
-.preference-foot > .btn { flex: 0 0 auto; white-space: nowrap; }
-.preference-note { margin: 6px 0; color: var(--text-secondary); font-size: 0.85em; }
-.preference-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; color: var(--text-secondary); font-size: 0.85em; }
 .btn-back-question {
   flex-shrink: 0;
   padding: 8px 12px;
@@ -4710,7 +4695,6 @@ button.talk-icon-btn:hover {
 .stats-table tr[data-graph-open] td { padding-top: 11px; padding-bottom: 11px; }
 .graph-link.person-row-count,
 .graph-link.talk-sender-link,
-.graph-link.recent-answer-link,
 .graph-link.talk-matches-link { margin-left: 0; font-size: inherit; }
 .contact-item-answer { color: var(--text-primary); font-weight: 600; }
 .creator-reply-survey { display: grid; gap: 2px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-subtle); }
@@ -6063,15 +6047,19 @@ body.iinpublic-debug .peer-transport-status { display: block; }
 .tag-graph-empty { color: var(--text-tertiary); text-align: center; margin: 8px 0; }
 .contact-item-shared-tags { color: var(--accent); font-weight: 700; }
 /* Me: an answer on one line, with people, Talks and time at its end (UI-14). */
+.answer-talk-item { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .answer-talk-item .qa-question { font-weight: 600; }
+.answer-context { color: var(--text-tertiary); font-size: 0.85em; }
+/* Two Talk titles share the line with the time; each gives way with an ellipsis. */
+.answer-talk-link { flex: 0 1 auto; min-width: 4em; max-width: 14em; overflow: hidden; text-overflow: ellipsis; }
 .answer-line { flex-wrap: nowrap; min-width: 0; }
 .answer-main { flex: 1 1 auto; min-width: 0; }
 .answer-line.is-answer { flex-wrap: wrap; }
-.answer-line.is-answer > .answer-main { flex: 1 1 60%; }
-.answer-end { flex: none; display: inline-flex; align-items: center; gap: 8px; margin-left: auto; font-weight: 400; }
+.answer-line.is-answer > .answer-main { flex: 1 1 50%; }
+.answer-line.is-answer > .answer-end { flex: 0 1 auto; min-width: 0; }
+.answer-end { flex: none; display: inline-flex; justify-content: flex-end; align-items: center; max-width: 100%; gap: 8px; margin-left: auto; font-weight: 400; }
 .answer-end .graph-link { margin-left: 0; }
 .answer-recent-context { font-size: 0.78em; color: var(--text-tertiary); white-space: nowrap; }
-.answer-talk-title { color: var(--text-tertiary); font-size: 0.9em; }
 .contact-similarity-rank { color: var(--success); }
 /* A tag's popularity among the people I exchanged with (OPEN-113): plain text, not a link. */
 .tag-popularity { font-size: 0.8em; color: var(--text-secondary); margin-left: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }

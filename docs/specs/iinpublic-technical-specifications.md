@@ -136,7 +136,8 @@ The system supports:
 | **Manual Answer** | A private answer not re-used by the chatbot. Stored with `visibility: 'manual'`, SEA-encrypted. |
 | **Contextual Answer** | A known user choice that the chatbot may repeat only when the versioned rolling context matches exactly. The context includes the current question and complete choice set plus, for flow/route, the immediately preceding context hash and answer. |
 | **Just-once Answer** | A user choice used for the current response but not reusable by the chatbot. |
-| **Chatroom** | A public, location-based or user-defined "place" where users can find each other; all conversations remain one-on-one. |
+| **Place** | A user-defined chatroom that users enter and leave to change their search scope. Outside a Place everybody searches the whole map by location; inside one, the search covers only that Place. The app says "Place" everywhere (owner, 2026-12-25); "chatroom" and "room" remain only in code, routes and older text of this document. All conversations stay one-on-one. |
+| **Chatroom** | The older word for a Place (see above). |
 | **Business Chatroom** | A user-defined chatroom bound to a specific brand and address (e.g., a bar). |
 | **Traveler** | A user deliberately present in a chatroom other than their selected home room. |
 | **Tag** | A single-node Talk with direct **Pass** and **Like** actions. Pass privately suppresses the content. Like records interest and retains it as an outgoing tag. Simple tags show one word or phrase. Pair tags show the role sought, `?`, and the author's role. |
@@ -2377,33 +2378,32 @@ const ReputationPrivacy = {
 };
 ```
 
-### 13.7 "Me" Tab — Answer List Rendering (context-aware)
+### 13.7 "Me" Tab — Questions and Answers
 
-The **"Me" tab** presents the user's saved answers as a list of question/answer pairs (their profile
-Q/A attributes, sourced from `AnswerRecord`). The rendering is **not uniform across the four talk
-types**, because an answer's meaning depends on whether the question carries context (FR-QA-14).
+The **"Me" tab** is a list of question and answer pairs, not of Talks (owner, 2026-12-25). Every Talk
+the user answered dissolves into its questions.
 
-**The core distinction — independent vs chained answers:**
+**Rules:**
 
-| Type | `contextHash` | "Me" list entry | Why |
-|---|---|---|---|
-| **tag** | root + current frame | one flat row: *tag → ✓/✗* | no preceding Q/A breadcrumb |
-| **survey** | root + current frame | one flat row per question/context | sibling answers are independent |
-| **flow** | rolling hash | one row per question **with its preceding Q/A path** | earlier choices are committed transitively |
-| **route** | rolling active-branch hash | **one row per contextHash** | the same question reached through different branches is a different answer |
+1. One row per question and answer. A Talk of three questions gives three rows. A tag is its own
+   answer, so a tag is one row, liked or passed.
+2. Each row links back to its Talk (`💬` with the Talk's title; with more than two Talks, their number).
+3. The same question with the same answer in several Talks is one row with a link to each of them.
+4. The same question with two different answers is two rows, each linked to its own Talk. No answer
+   hides another.
+5. No Talk type is named or shown on Me, and there is no filter by type. Questions are the same when
+   their text is the same (without regard to capitals and spaces).
+6. What the user answered before the question, in the same Talk, stands in gray behind the answer
+   (*"→ Doubles (Do you play tennis? -> Yes)"*).
+7. Answered again, a Talk keeps its newest answer to each question.
+8. Rows have no buttons. A long press selects a row; the top bar then offers 📌 Pin, ✕ Pass and
+   ♡ Like (tags), 🤖 Auto and ✋ Manual, 🗑 Delete and 💬 Talk. ✋ on a row says that the chatbot asks
+   again instead of giving this answer. "Ask me everything again" in ⋯ makes the chatbot forget all
+   answers; the rows stay. (These replace the former "My Answers" dialog.)
 
-So for tag and survey the list is a flat `question → answer`. For flow and route the **same question
-text may legitimately appear more than once**, each occurrence carrying a different context and a
-different answer. A flat de-duplicated list would be **wrong** — it would collapse distinct,
-context-specific answers into one and misrepresent what the user actually said.
-
-**Rendering rules:**
-
-1. Entries are keyed by `(questionId, contextHash)`, matching the storage key (FR-TK-11). Two answers to the same question under different contexts are two separate rows.
-2. A row with a non-empty `contextLabel` MUST display its preceding `Q→A` chain as a breadcrumb/sub-label, e.g.
-   *"Do you play singles or doubles?"* under context *"Do you like tennis? → Yes · How often? → Weekly"*.
-3. Rows SHOULD be **grouped by question**, with each distinct context shown as a collapsible sub-entry, so a route question reachable by many paths stays scannable instead of flooding the list.
-4. Each row keeps the per-answer visibility lock (auto/manual, UI-5) and edit/history affordances.
+The chatbot itself still keys what it remembers by question and context (`contextHash`, FR-TK-11);
+the rows only group what the user sees. Code: `buildQuestionGroups` in `src/web/ui/answers-view.ts`,
+`src/web/ui/remembered-answers.ts`.
 
 **Where the context text comes from (design decision):** `AnswerRecord` stores only `contextHash`,
 **not** the human-readable path (FR-TK-11 keeps the record compact and the hash is the match key). The
@@ -2422,28 +2422,11 @@ This makes `AnswerRecord` (see §12.2) carry an optional `contextLabel: string` 
 `contextHash`; tag/survey rows normally leave the display label empty even though their version-2
 matching hash is non-empty.
 
-#### 13.7.1 Sectioning (design 2026-08-11)
+#### 13.7.1 Identity header
 
-The flat/grouped list above does not scale as a single long scroll once a user has accumulated
-answers across many unrelated talks (a marketplace listing, a dating profile, casual chit-chat all
-mixed together). The "Me" tab SHALL divide the answer list into sections:
-
-1. **Identity header (pinned, not part of the scrolling list).** StageName + headshot (FR-UM-9) —
-   profile content (FR-UM-3), not an `AnswerRecord`. The same component renders in the profile
-   editor.
-2. **General section.** Independent answers with no preceding Q/A breadcrumb — normally tag and
-   survey rows. Their matching context hashes still include their own question and choices.
-3. **One section per context-cluster**, titled by the source talk's own tag category (reusing the
-   existing Craigslist-style catalog labels from FR-TG-2 — "Personals," "For Sale," "Housing," etc.
-   — no new taxonomy). Each distinct talk with meaningful context gets its own section (a "For
-   Sale — Sell Used Bike" listing and a "For Sale — Sell Used Notebook" listing are two separate
-   sections, not merged), so criteria that differ per listing (price, quantity) are never conflated
-   under one heading. Within a section, FR-QA-14's per-row `Q→A` breadcrumb still applies for the
-   rare case of the same question reached via more than one branch inside that one context.
-
-Sections SHALL be collapsible, with the most-recently-touched section open by default. This is the
-same collapsible itemized-list interaction the Settings pages already use (§13.1) — no new UI
-idiom, just a new grouping applied to an existing one.
+The user's stage name and picture (FR-UM-9) stand above the list. They are profile content (FR-UM-3),
+not an answer. The list below is one flat list, pinned questions first, then the newest answers; the
+sections planned on 2026-08-11 were dropped.
 
 ---
 
@@ -5015,6 +4998,14 @@ are preserved verbatim in `docs/archive/consolidated-2026-07-29/` for provenance
 
 ## 26. GUI Navigation Shell Redesign & Layout Catalog
 
+> **Changed since this plan (owner's review of all views, 2026-12-25).** The plan below names some
+> parts that no longer exist. The word for a chatroom is now **Place**, and the first tab is Places.
+> A person's page has one way to write (✉ in the top bar opens the chat), and sending Talks to one
+> person starts with a long press on 📤. Profile and languages are edited in Settings only, without a
+> dialog. "My Answers" became actions on the rows of Me (§13.7). Element names such as
+> `peer-dm-input`, `peer-sort-btn`, `peer-auto-mode-checkbox`,
+> `settings-default-talk-language` and `close-preferences-modal` belong to the old layout.
+
 > Merged from `docs/gui-redesign-plan.md` and `docs/gui-layout-catalog-and-e2e-plan.md`
 > (2026-07-29). This is the normative navigation/layout contract referenced throughout
 > `docs/TODO.md` sections A–D, I, J, and M–Q. Items A–D, H, and parts of I/J/K have since
@@ -5081,7 +5072,7 @@ line stays. Me lists answers, so it has no sides.
 it in one color: left green, solid line, 🤖 **Auto** (my chatbot gives this answer again next time); right yellow, dashed
 line and stripes, ✋ **Manual** (only this once). One tap answers. The chosen half has a stronger color and a frame, never
 a ✓ (it reads as "matched"). "Auto" and "Manual" are said to screen readers; a line under the halves explains them for the
-first three answered Talks. The same button stands in the review of answers, a small one without text in My Answers
+first three answered Talks. The same button stands in the review of answers
 (`src/web/ui/auto-manual-button.ts`). There is no "Ignore" button: the window's ✕ only closes it and keeps half-given
 answers; passing the whole Talk is the ✕ on its row, and its author hears nothing. A tag in this window looks as on
 Talks: a tap likes it, its ✕ passes it.
@@ -5262,7 +5253,6 @@ Legend: **From → To** with trigger (selector) and back target. `⟨User⟩` = 
 |---|---|---|---|
 | G1 | any `showNotification()` | toast | auto (3s; Match! 8s) · click (Match! navigates per N6) |
 | G3 | server announcement | system announcement banner | dismiss |
-| G5 | preferences entry point | **Preferences (My Answers) dialog** | `close-preferences-modal` / scrim / Esc |
 | G6 | ⟨User⟩ `peer-send-talks-btn` | **Send-My-Talks picker** | confirm / cancel / `✕` / scrim / Esc |
 
 ##### 7.3 Transition diagram
@@ -5305,7 +5295,7 @@ Reference widths (= the e2e width matrix): **320 · 390 · 768 · 1024** px.
 |---|---|---|
 | **S** | 400–480px | Create Room (420) · Send-My-Talks picker (420) · Photo preview (420) · Camera capture (480) · Broadcast preamble · Relationship editor |
 | **M** | 500–620px | default `.modal-content` (500) · Talk Response (600) · Response review screen (620) |
-| **L** | 760–860px | Edit Profile (760) · Preferences / My Answers (800) · My Talks (800) · Survey stats (860) |
+| **L** | 760–860px | Edit Profile (760) · My Talks (800) · Survey stats (860) |
 | **XL** | 1000px, `max-height:90vh` | Talk Editor |
 
 | Viewport | S | M | L | XL |
@@ -5336,7 +5326,6 @@ Banners and toasts: at ≥ 768 toasts stack top-right (max 3 visible, newest on 
 | Talk Editor | `#talk-editor-modal` | XL | title (req), language select, type radios ×4 (tag/flow/survey/route — switching swaps question area), Pair tag checkbox (tag only), questions container + Add Question, route DAG editor (`route-branch-*`), expiration (forever/1y/1M/1w/1d), location radius (anywhere/10/100/1000 mi), Send-to-Chatroom checkbox (create only), 🔞 adult checkbox, validation-error + autofix banners | Cancel · Create/Save (validation blocks submit, errors shown inline) | full-screen takeover; route editor scrolls internally |
 | Talk Response | tag-row `talk-tag-in-pass` / `talk-tag-in-like`; `#talk-response-modal`, `close-response-btn`, `back-question-btn` for other types | M | tag/Pair-tag: tap / swipe right or down = Like, ✕ / swipe left = Pass; flow/route: one question per step with answer buttons + Back; survey: sequential questions; the user may inspect pre-filled answers | Tag direct decision; other types Submit path · close · scrim | Complete approved automatic answers do not require opening this dialog (§10.4) |
 | Survey stats | `survey-stats-button` opens | L | per-question response counts/funnel | close · scrim | full-screen takeover |
-| Preferences (My Answers) | `close-preferences-modal` | L | per answered question: answer select (all options) + mode select (ask again / auto once / always auto / skip) | `✕` · scrim | full-screen takeover |
 | Send-My-Talks picker | `peer-send-picker-modal`, `confirm-send-picker`, `cancel-send-picker` | S | eligible talks as checked checkboxes; omitted talks with reasons (read-only); confirm disabled when none eligible | Confirm · Cancel · `✕` · scrim | bottom sheet |
 | Relationship editor | `contact-relationship-modal`, `close-contact-relationship-modal` | S | relationship label (friend/relative/coworker/acquaintance/partner/custom + custom label), credit panel | `✕` · Close btn · scrim | bottom sheet |
 | Broadcast preamble | `broadcast-preamble-modal`, `-send`, `-cancel` | S | preview of what will broadcast; Send / Cancel | Send · Cancel · scrim | bottom sheet |
@@ -5567,7 +5556,6 @@ Coverage was measured by counting `tests/e2e/**/*.spec.ts` files that reference 
 | G1 | Settings view (stage name, photo, languages, distance, filters) | `#settings-view` / `#settings-content` | Strong | 23 |
 | G2 | Camera capture modal | `#settings-camera-capture-modal` / `settings-camera-capture` | Thin | 1 |
 | G3 | Photo preview / confirm modal | `settings-photo-preview-confirm/cancel` | Thin | 1 |
-| G4 | Preferences dialog | `#close-preferences-modal` / `showPreferencesDialog` | Thin | 1 |
 | G5 | Intake-filter controls (language/distance/content) | `settings-filter-*` | Good (via intake specs) | ~6 |
 
 ##### H. Identity & gating
