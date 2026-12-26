@@ -463,6 +463,32 @@ describe('WebUserService', () => {
     expect(gunService.putPrivate).toHaveBeenCalledWith('profile', expect.objectContaining({ headshot: '' }));
   });
 
+  it('keeps a filter change and a contact that are saved at the same moment as the profile', async () => {
+    const pair = { pub: 'pub-1', priv: 'priv-1', epub: 'epub-1', epriv: 'epriv-1' };
+    const onScreen = { id: 'user-1', stageName: 'Alice', pub: 'pub-1', epub: 'epub-1', profile: [], languages: ['en'], interests: [], knownPeople: [], location: { region: '', chatrooms: [] }, createdAt: new Date(), lastActive: new Date() } as unknown as User;
+    let stored: any = { languages: ['en'], profile: [], interests: [], knownPeople: [], talkFilters: { allowedLanguages: ['en'] } };
+    const later = <T>(value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), 1));
+    const gunService = {
+      get: jest.fn().mockResolvedValue(onScreen),
+      getPrivate: jest.fn(() => later(stored)),
+      put: jest.fn(() => later(undefined)),
+      putPrivate: jest.fn(async (_key: string, value: unknown) => { await later(undefined); stored = JSON.parse(JSON.stringify(value)); }),
+      getStoredPair: jest.fn(() => pair),
+    };
+    const service = new WebUserService(gunService as any);
+    service.setCurrentUserProvider(() => onScreen);
+    const change = (languages: string[]) => service.updateProfileFoundation('user-1', { languages, profile: [], interests: [] }, onScreen);
+    await Promise.all([
+      service.addKnownPerson('user-1', 'bob', ['friend']),
+      change(['en', 'zh']),
+      service.updateTalkFilters('user-1', { ...getDefaultTalkIntakeFilters(['zh']) }),
+      change(['zh', 'en']),
+    ]);
+    expect(stored.languages).toEqual(['zh', 'en']);
+    expect(stored.talkFilters.allowedLanguages).toEqual(['zh']);
+    expect(stored.knownPeople.map((person: any) => person.userId)).toEqual(['bob']);
+  });
+
   it('updates talk filters in both public mirror and private storage', async () => {
     const currentUser: User = {
       id: 'user-1',

@@ -755,11 +755,25 @@ export class WebUserService {
     if (!updates.headshot && nextUser.headshot) {
       delete (nextUser as Partial<User>).headshot;
     }
-    await this.gunService.put(`users/${userId}`, this.buildPublicUserRecord(nextUser));
-    await this.putPublicProfileFoundation(nextUser);
-    this.putUserTagsBestEffort(nextUser);
-    this.syncPublicProfileFoundationToApiBestEffort(nextUser);
-    await this.putPrivateUserData(nextUser);
+    // In line with the other private writes: a filter saved at the same moment used to put the old
+    // languages back, and this one a contact list without the person just added.
+    await this.withPrivateDataLock(async () => {
+      // My own copy first: it is what the app reads at its next start.
+      const own = await this.readOwnUser(userId);
+      const { talkFilters: _older, ...profilePart } = nextUser;
+      await this.putPrivateUserData({
+        ...profilePart,
+        ...(own.knownPeople ? { knownPeople: own.knownPeople } : {}),
+        ...(own.blockedUserIds ? { blockedUserIds: own.blockedUserIds } : {}),
+        ...(own.receivedBlockSignals ? { receivedBlockSignals: own.receivedBlockSignals } : {}),
+        ...(own.sharedBlockSignals ? { sharedBlockSignals: own.sharedBlockSignals } : {}),
+        ...(own.talkFilters ? { talkFilters: own.talkFilters } : {}),
+      });
+      await this.gunService.put(`users/${userId}`, this.buildPublicUserRecord(nextUser));
+      await this.putPublicProfileFoundation(nextUser);
+      this.putUserTagsBestEffort(nextUser);
+      this.syncPublicProfileFoundationToApiBestEffort(nextUser);
+    });
     return nextUser;
   }
 

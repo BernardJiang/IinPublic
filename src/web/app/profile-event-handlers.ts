@@ -204,6 +204,7 @@ export function registerProfileEventHandlers(deps: ProfileEventHandlerDeps): voi
     }
   };
 
+  let profileChanges = 0;
   ui.onProfileChange = async (
     userId: string,
     updates: {
@@ -214,6 +215,7 @@ export function registerProfileEventHandlers(deps: ProfileEventHandlerDeps): voi
     },
   ) => {
     const previousUser = deps.currentUser();
+    const thisChange = ++profileChanges;
     try {
       if (previousUser?.id === userId) {
         const applied: User = {
@@ -232,6 +234,8 @@ export function registerProfileEventHandlers(deps: ProfileEventHandlerDeps): voi
         updates,
         previousUser?.id === userId ? previousUser : undefined,
       );
+      // A newer change is already on screen and being saved: do not put this one back over it.
+      if (thisChange !== profileChanges) return;
       const currentUser = deps.currentUser();
       if (currentUser?.id === userId) {
         const merged: User = {
