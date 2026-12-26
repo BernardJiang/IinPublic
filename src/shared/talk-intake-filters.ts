@@ -1,5 +1,5 @@
 import type { GPSCoordinate, TalkIntakeFilters } from './types';
-import { ContentFilter } from './reputation';
+import { ContentFilter, foldForMatching } from './reputation';
 
 export type IncomingTalkFilterSubject = {
   title?: string;
@@ -38,10 +38,7 @@ export function normalizeCustomBlockedTerms(raw: unknown): string[] {
   const seen = new Set<string>();
   for (const item of raw) {
     if (out.length >= MAX_CUSTOM_BLOCKED_TERMS) break;
-    const t = String(item ?? '')
-      .trim()
-      .toLowerCase()
-      .slice(0, MAX_CUSTOM_TERM_LEN);
+    const t = foldForMatching(String(item ?? '')).trim().slice(0, MAX_CUSTOM_TERM_LEN);
     if (t.length < 2) continue;
     if (seen.has(t)) continue;
     seen.add(t);
@@ -99,8 +96,8 @@ function parseQuestionsText(subject: IncomingTalkFilterSubject): string[] {
   }
 }
 
-function buildSubjectText(subject: IncomingTalkFilterSubject): string {
-  return [subject.title || '', ...parseQuestionsText(subject)].filter(Boolean).join('. ');
+function buildSubjectText(subject: IncomingTalkFilterSubject, separator = '. '): string {
+  return [subject.title || '', ...parseQuestionsText(subject)].filter(Boolean).join(separator);
 }
 
 function parseQuestionPromptText(subject: IncomingTalkFilterSubject): string[] {
@@ -146,14 +143,13 @@ function buildGrammarSubjectText(subject: IncomingTalkFilterSubject): string {
   return [subject.title || '', ...dedupeCaseInsensitive(parseQuestionPromptText(subject))].filter(Boolean).join('. ');
 }
 
-/** Case-insensitive substring match against talk title + question/answer text. */
+/** Match blocked terms within each title, question, or answer. */
 export function subjectTextMatchesBlockedTerms(
   subject: IncomingTalkFilterSubject,
   terms: readonly string[],
 ): boolean {
   if (!terms.length) return false;
-  const haystack = buildSubjectText(subject).toLowerCase();
-  return terms.some((t) => t.length > 0 && haystack.includes(t.toLowerCase()));
+  return ContentFilter.matchesBlockedTerms(buildSubjectText(subject, '\n'), terms);
 }
 
 /** Miles between two WGS84 points — shared with bulk broadcast targeting. */
@@ -250,19 +246,11 @@ export function intakeFilterRejectReasons(
   }
 
   if (filters.blockDirtyWords) {
-    const result = ContentFilter.applyFilters(
-      subjectText,
-      {
-        language: false,
-        grammar: false,
-        dirtyWords: true,
-        location: { enabled: false, maxDistance: 0 },
-        age: { enabled: false, minAge: 0, maxAge: 0 },
-      },
-      filters.allowedLanguages,
+    const found = ContentFilter.containsDirtyWords(
+      buildSubjectText(subject, '\n'),
       normalizeDirtyWords(filters.dirtyWords),
     );
-    if (!result.passed) return ['intake_dirty_words'];
+    if (found) return ['intake_dirty_words'];
   }
 
   const custom = normalizeCustomBlockedTerms(filters.customBlockedTerms);

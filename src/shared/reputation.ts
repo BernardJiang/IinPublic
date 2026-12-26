@@ -1,19 +1,14 @@
 import { User, Reputation, Filter } from './types';
 import { CONFIG } from './config';
 
-// \p{L}\p{N} Unicode property escapes require a full-ICU build. Built via `new RegExp`
-// (not a literal) so the SyntaxError on ICU-less runtimes — nodejs-mobile's embedded Node
-// lacks full ICU, and a literal fails to even parse, crashing module load and taking down
-// the whole embedded-Node process on Android real hardware (2026-08-08) — is catchable here
-// instead of at import time.
-const WORD_PATTERN: RegExp = (() => {
+// Keep Unicode property escapes out of regex literals so Android's ICU-less embedded Node
+// can fall back to explicit character ranges.
+const WORD_CHARACTERS = (() => {
   try {
-    return new RegExp("[\\p{L}\\p{N}']+", 'gu');
+    new RegExp('[\\p{L}\\p{M}\\p{N}]', 'u');
+    return '\\p{L}\\p{M}\\p{N}';
   } catch {
-    // No full-ICU support: fall back to a script-agnostic "non-separator" tokenizer.
-    // CJK terms are matched separately via substring search (see cjkBlockedTerms below),
-    // so this fallback only affects whole-word matching for Latin/Cyrillic/etc. scripts.
-    return /[^\s.,!?;:"()[\]{}<>@#$%^&*+=|\\/~`]+/g;
+    return '0-9A-Za-z\\u00c0-\\u02ff\\u0300-\\u052f\\u3040-\\u30ff\\u3400-\\u9fff\\uac00-\\ud7af';
   }
 })();
 
@@ -129,7 +124,7 @@ export type ReputationAction =
  * filter there (found by the portable unit files on four phones, 2026-10-17). The fold is a no-op
  * wherever NFKC already did it.
  */
-function foldForMatching(text: string): string {
+export function foldForMatching(text: string): string {
   return text
     .normalize('NFKC')
     .replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
@@ -137,12 +132,61 @@ function foldForMatching(text: string): string {
     .toLowerCase();
 }
 
+const HAN_CHARACTER = /[\u3400-\u9fff]/g;
+const SPELLING_SEPARATOR = '[.·•_\\- \\t]';
+const LEET_LETTERS: Record<string, string> = { a: '4', e: '3', i: '1', o: '0', s: '5', t: '7' };
+
+function literalPattern(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function englishWordForms(word: string): string[] {
+  if (/[^aeiou]y$/.test(word)) {
+    const stem = word.slice(0, -1);
+    return [word, `${stem}ies`, `${stem}ied`, `${word}ing`];
+  }
+  const plural = /(?:s|x|z|ch|sh)$/.test(word) ? `${word}es` : `${word}s`;
+  const stem = /^[^aeiou][aeiou][bdfgklmnprst]$/.test(word) ? word + word.at(-1) : word.replace(/e$/, '');
+  return [word, plural, `${stem}ed`, `${stem}ing`];
+}
+
+function letterPattern(letter: string): string {
+  const digit = LEET_LETTERS[letter];
+  return digit ? '[' + letter + digit + ']' : letter;
+}
+
+function repeatedLetterPattern(word: string): string {
+  // Group runs of identical letters so each one consumes at least its original count.
+  return (word.match(/(.)\1*/g) ?? []).map((run) => letterPattern(run[0]) + '{' + run.length + ',}').join('');
+}
+
+function blockedTermPattern(term: string): { term: string; pattern: RegExp; latin: boolean } {
+  const latin = /^[a-z]+$/.test(term);
+  if (/^[\u3400-\u9fff]+$/.test(term)) {
+    // Chinese does not put spaces around words. Keep matching within sentences.
+    return { term, pattern: new RegExp([...term].join(SPELLING_SEPARATOR + '*'), 'u'), latin };
+  }
+  let spelling = literalPattern(term);
+  if (latin && term.length >= 3) {
+    // Stretch longer words only. Stretching short ones would match "boot" as "bot".
+    const forms = englishWordForms(term).map((form) => term.length >= 4
+      ? repeatedLetterPattern(form) : [...form].map(letterPattern).join(''));
+    const spelledOut = [...term].map(letterPattern).join(SPELLING_SEPARATOR + '+');
+    spelling = '(?:(?=[0-9]*[a-z])(?:' + forms.join('|') + ')|' + spelledOut + ')';
+  }
+  return {
+    term,
+    pattern: new RegExp('(?:^|[^' + WORD_CHARACTERS + '])' + spelling + '(?![' + WORD_CHARACTERS + '])', 'u'),
+    latin,
+  };
+}
+
 export class ContentFilter {
-  private static latinBlockedWords = new Set([
+  private static blockedTerms = [
     'spam', 'scam', 'fake', 'bot', 'phishing', 'fraud', 'fuck', 'shit', 'bitch',
-  ]);
-  private static cjkBlockedTerms = ['垃圾广告', '诈骗', '钓鱼链接'];
-  
+    '垃圾广告', '诈骗', '钓鱼链接',
+  ].map(blockedTermPattern);
+
   /**
    * Apply content filters to a message
    */
@@ -195,34 +239,30 @@ export class ContentFilter {
     return this.assessGrammar(content);
   }
 
-  /**
-   * Return the first dirty word found in `content`, or null if clean. Merges the
-   * built-in blocked words with the caller's custom list. Matching is whole-word
-   * on NFKC-lowercased text, so "cocktail" never matches "cock".
-   */
   static findDirtyWord(content: string, customWords: readonly string[] = []): string | null {
-    const normalized = foldForMatching(content);
-    const words = normalized.match(WORD_PATTERN) || [];
-    // The built-in list is checked in place, not copied per call (O(1) per word).
-    const custom = new Set<string>();
-    for (const w of customWords) {
-      const t = foldForMatching(String(w ?? '')).trim();
-      if (t) custom.add(t);
-    }
-    for (const word of words) {
-      if (this.latinBlockedWords.has(word) || custom.has(word)) return word;
-    }
-    for (const term of this.cjkBlockedTerms) {
-      if (normalized.includes(term)) return term;
-    }
-    for (const w of customWords) {
-      const t = foldForMatching(String(w ?? '')).trim();
-      // Multi-token custom terms (with spaces) fall back to substring matching.
-      if (t.includes(' ') && normalized.includes(t)) return t;
-    }
-    return null;
+    return this.findBlockedTerm(content, [...this.blockedTerms, ...this.customTermPatterns(customWords)]);
   }
-  
+
+  static matchesBlockedTerms(content: string, terms: readonly string[]): boolean {
+    return this.findBlockedTerm(content, this.customTermPatterns(terms)) !== null;
+  }
+
+  private static customTermPatterns(terms: readonly string[]): ReturnType<typeof blockedTermPattern>[] {
+    return terms.map((term) => foldForMatching(String(term ?? '')).trim()).filter(Boolean).map(blockedTermPattern);
+  }
+
+  private static findBlockedTerm(content: string, terms: ReturnType<typeof blockedTermPattern>[]): string | null {
+    const normalized = foldForMatching(content);
+    // A Latin word embedded in Chinese text still has a boundary at each script change.
+    const latinText = normalized.replace(HAN_CHARACTER, '。');
+    let first: { term: string; index: number } | undefined;
+    for (const { term, pattern, latin } of terms) {
+      const match = pattern.exec(latin ? latinText : normalized);
+      if (match && (!first || match.index < first.index)) first = { term, index: match.index };
+    }
+    return first?.term ?? null;
+  }
+
   private static detectLanguage(content: string): string {
     // Simplified language detection - in real implementation would use a proper library
     const text = content.toLowerCase();
