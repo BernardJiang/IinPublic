@@ -82,7 +82,10 @@ export async function attachAndroidFailureDiagnostics(users: readonly Pick<Andro
   for (const serial of new Set(users.map((user) => user.deviceSerial))) {
     const diagnostics = await collectAndroidDiagnostics(serial);
     // As files in the job's own folder: the next job of a sweep overwrites the HTML report (2026-12-24).
-    for (const [name, text] of [[`${serial}-logcat.txt`, diagnostics.logcat], [`${serial}-node-stdio.txt`, diagnostics.nodeStdio]] as const) {
+    const permissions = await execFileAsync('adb', ['-s', serial, 'shell', `dumpsys package ${ANDROID_PACKAGE} | grep -E 'permission.*granted='; logcat -d -b events | grep -E 'GrantPermissions|InstalledAppDetails' | tail -40`], { timeout: 15_000, maxBuffer: 8 * 1024 * 1024 })
+      .then((result) => String(result.stdout), (error: unknown) => String(error));
+    for (const [name, text] of [[`${serial}-logcat.txt`, diagnostics.logcat], [`${serial}-node-stdio.txt`, diagnostics.nodeStdio],
+      [`${serial}-permissions.txt`, permissions]] as const) {
       const file = testInfo.outputPath(name);
       await writeFile(file, text);
       await testInfo.attach(name, { path: file, contentType: 'text/plain' });
@@ -121,14 +124,29 @@ export async function resetAndroidAppData(serial: string, options: { grantLocati
       `Failed to clear ${ANDROID_PACKAGE} data on ${serial}: ${String(result.stdout || result.stderr).trim()}`,
     );
   }
-  if (options.grantLocation === false) return;
+  if (options.grantLocation === false) {
+    await restartPermissionProcess(serial);
+    return;
+  }
   const sdk = Number(String((await execFileAsync('adb', ['-s', serial, 'shell', 'getprop', 'ro.build.version.sdk'], { timeout: 5_000 })).stdout).trim());
-  // Fine location is declared only up to Android 12L (maxSdkVersion 32); coarse everywhere.
+  // Coarse is enough for a journey; fine only where Android has no approximate choice (up to 12L).
   const permissions = ['android.permission.ACCESS_COARSE_LOCATION', ...(sdk <= 32 ? ['android.permission.ACCESS_FINE_LOCATION'] : []),
     // Allowed already, so a second start does not explain and ask for it over the journey.
     ...(sdk >= 29 ? ['android.permission.ACCESS_BACKGROUND_LOCATION'] : [])];
   for (const permission of permissions) {
     await execFileAsync('adb', ['-s', serial, 'shell', 'pm', 'grant', ANDROID_PACKAGE, permission], { timeout: 5_000 }).catch(() => undefined);
+  }
+}
+
+/**
+ * Android's own permission process lives for hours and can hold an old picture of the app: on the C10
+ * it asked to change "approximate to precise" right after a reset, and closed the background-location
+ * question by itself after 20 ms (specs 36 and 54, 2026-12-25; how it gets there is not known). A spec
+ * that reads those questions starts with a new one. `am kill` only ends it while nothing uses it.
+ */
+async function restartPermissionProcess(serial: string): Promise<void> {
+  for (const name of ['com.google.android.permissioncontroller', 'com.android.permissioncontroller']) {
+    await execFileAsync('adb', ['-s', serial, 'shell', 'am', 'kill', name], { timeout: 5_000 }).catch(() => undefined);
   }
 }
 

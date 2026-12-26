@@ -3,6 +3,7 @@ import { expect, type Page } from '@playwright/test';
 import type { Talk } from '../../../src/shared/types';
 import { STARTER_TALKS_VERSION, starterTalkDrafts } from '../../../src/web/ui/starter-talk-seeds';
 import type { UiLanguage } from '../../../src/web/ui/ui-translations';
+import { editTalkFromRow } from './open-talk-editor';
 import { enableAuthoredTalkBroadcast, submitTalkEditorAndWaitForOut } from './talk-demo-ui';
 
 const STARTER_TITLES = {
@@ -51,7 +52,7 @@ export async function selectStarterTalk(page: Page, name: StarterTalkName): Prom
 export async function teachStarterFlow(page: Page, talk: StarterTalkFixture): Promise<void> {
   const started = Date.now();
   const row = page.locator(`.talk-list-item[data-role="created"][data-talk-id="${talk.talkId}"]`);
-  await row.click();
+  await editTalkFromRow(page, row);
   const form = page.locator('#talk-editor-form');
   await expect(form).toHaveAttribute('data-editing-talk-id', talk.talkId);
   const questions = talk.talkData.questions!;
