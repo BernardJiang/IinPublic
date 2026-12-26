@@ -8,6 +8,7 @@ import { getMyConversations } from '../ui/my-conversations-storage';
 import { getMyTalks } from '../ui/my-talks-storage';
 import { recordSeededStarterTalks } from '../ui/starter-talk-seeds';
 import { talkEdited } from '../ui/graph-focus';
+import { detectTalkLanguage } from '../ui/talk-form-processor';
 import type { UIManager } from '../ui/ui-manager';
 
 type CreateTalkInput = Partial<Talk> & {
@@ -160,6 +161,7 @@ export function registerTalkEventHandlers(deps: TalkEventHandlerDeps): void {
         if (!assembled) return;
         const created = await talks.createTalk({
           ...assembled,
+          language: detectTalkLanguage(assembled.title, assembled.language),
           authorId: user.id,
           ...(location ? { authorLocation: location } : {}),
         });

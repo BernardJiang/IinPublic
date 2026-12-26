@@ -20,6 +20,21 @@ describe('FlowCapture.parseChatLine', () => {
     expect(parsed?.answers).toEqual(['Hot.', 'Iced.', 'Neither.']);
   });
 
+  it.each([
+    '你喜欢咖啡吗？喜欢；不喜欢',
+    '你喜欢咖啡吗？喜欢;不喜欢。',
+  ])('parses and preserves Chinese punctuation in %s', (message) => {
+    expect(FlowCapture.parseChatLine(message)).toEqual({
+      question: '你喜欢咖啡吗？', answers: ['喜欢。', '不喜欢。'],
+    });
+  });
+
+  it('accepts an ASCII question mark with a full-width separator', () => {
+    expect(FlowCapture.parseChatLine('Coffee? Yes；No.')).toEqual({
+      question: 'Coffee?', answers: ['Yes.', 'No.'],
+    });
+  });
+
   it('returns null when there is no question mark', () => {
     expect(FlowCapture.parseChatLine('Great, let\'s meet tomorrow.')).toBeNull();
   });
@@ -37,6 +52,8 @@ describe('FlowCapture.parseChatLine', () => {
     ['a link', 'https://example.com/watch?v=abc'],
     ['a wink', 'How are you? ;)'],
     ['a wink after an answer', "How are you? I'm fine ;-)"],
+    ['a Chinese question with a trailing separator', '喝咖啡吗？好；'],
+    ['a full-width wink after an answer', '好吗？好；）'],
   ])('leaves an everyday message alone: %s (UI-38)', (_what, message) => {
     expect(FlowCapture.parseChatLine(message)).toBeNull();
   });
@@ -58,6 +75,11 @@ describe('FlowCapture.isTerminatorLine', () => {
 
   it('is false when the line does not end with a period', () => {
     expect(FlowCapture.isTerminatorLine('no ending punctuation')).toBe(false);
+  });
+
+  it('accepts a Chinese full stop and excludes Chinese questions', () => {
+    expect(FlowCapture.isTerminatorLine('那就明天见。')).toBe(true);
+    expect(FlowCapture.isTerminatorLine('喝咖啡吗？喝；不喝。')).toBe(false);
   });
 });
 
@@ -136,6 +158,13 @@ describe('FlowCapture.assembleCapturedTalk', () => {
   it('derives a title from the first captured question', () => {
     const talk = FlowCapture.assembleCapturedTalk(['Do you like tennis? Yes; No.']);
     expect(talk!.title).toBe('Do you like tennis');
+  });
+
+  it('saves Chinese answer text and removes the full-width question mark from the title', () => {
+    const talk = FlowCapture.assembleCapturedTalk(['你喜欢咖啡吗？喜欢；不喜欢']);
+    expect(talk?.title).toBe('你喜欢咖啡吗');
+    expect(talk?.questions[0]?.text).toBe('你喜欢咖啡吗？');
+    expect(talk?.questions[0]?.answers.map((answer) => answer.text)).toEqual(['喜欢。', '不喜欢。']);
   });
 
   it('end-to-end: answering the first (match) answer at every step matches; any other answer ignores immediately', () => {

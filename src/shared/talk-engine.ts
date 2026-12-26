@@ -1220,41 +1220,34 @@ export class RouteProcessor {
 
 export class FlowCapture {
   /**
-   * Parses a chat line to extract question and answers
-   * Format: "Question? Answer1; Answer2; ...; AnswerN."
-   * Two answers at least, split by a semicolon: "How are you? I'm fine", a link with a "?" and a
-   * wink ";)" are everyday messages (UI-38).
+   * Captures a question with at least two semicolon-separated answers. Both ASCII and
+   * full-width question marks and semicolons work, including a mix of the two.
    */
   static parseChatLine(line: string): { question: string; answers: string[] } | null {
     const trimmed = line.trim();
-    
-    // Must contain a question mark
-    const questionIndex = trimmed.indexOf('?');
+    const questionIndex = trimmed.search(/[?？]/);
     if (questionIndex === -1) return null;
-    
-    const question = trimmed.substring(0, questionIndex + 1);
-    const answersPart = trimmed.substring(questionIndex + 1).trim();
-    
-    // Split by semicolon and clean up
-    const answers = answersPart
-      .replace(/;-?\)/g, '')
-      .split(';')
-      .map(a => a.trim())
-      .filter((a: string) => a.length > 0)
-      .map((a: string) => a.endsWith('.') ? a : a + '.');
-    
+
+    const question = trimmed.slice(0, questionIndex + 1);
+    const period = question.endsWith('？') ? '。' : '.';
+    const answers = trimmed.slice(questionIndex + 1)
+      .replace(/[;；]-?[)）]/g, '')
+      .split(/[;；]/)
+      .map((answer) => answer.trim())
+      .filter(Boolean)
+      .map((answer) => /[.。]$/.test(answer) ? answer : answer + period);
+
     if (answers.length < 2) return null;
-    
-    return { question: question.trim(), answers };
+
+    return { question, answers };
   }
-  
+
   /**
-   * True for a line that closes a capture session (docs/TODO.md §V, FR-TK-7/UI-1d): ends
-   * with `.`, no `?` anywhere — a plain sentence, not another `Question? Answer1; ...`  line.
+   * A plain sentence ending with an ASCII or Chinese period and containing no question mark.
    */
   static isTerminatorLine(line: string): boolean {
     const trimmed = line.trim();
-    return trimmed.endsWith('.') && !trimmed.includes('?');
+    return /[.。]$/.test(trimmed) && !/[?？]/.test(trimmed);
   }
 
   /**
@@ -1278,7 +1271,7 @@ export class FlowCapture {
 
     const draft: Talk = {
       id: '',
-      title: questions[0].text.replace(/\?+\s*$/, '').trim() || 'Captured Talk',
+      title: questions[0].text.replace(/[?？]+\s*$/, '').trim() || 'Captured Talk',
       authorId: '',
       type: 'flow',
       isAdult: false,

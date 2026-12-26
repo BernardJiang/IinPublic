@@ -8,21 +8,15 @@ covers: SPEC-3.6, SPEC-7.6
 
 1. **Setup:** Tom and Jerry establish a direct-p2p DM conversation, same helper every other
    messaging spec uses (`prepareDirectP2PConversation`).
-2. **Shorthand triggers a mandatory confirmation:** Tom types `Do you like coffee? Yes; No.`
-   and hits send. Instead of the message going out immediately, a confirmation modal appears
-   showing the parsed question and answers — the message is not sent until Tom explicitly
-   confirms.
-3. **Chips, not raw text, on both sides:** once confirmed, Tom's own copy of the message
-   renders as a card with tappable "Yes"/"No" buttons — not the raw `CAPTURED_QUESTION:{...}`
-   payload that actually went over the wire. Jerry, receiving the same message independently,
-   sees the identical chip rendering, proving the marker-based detection works for a receiver
-   who never saw Tom's confirmation step.
-4. **Tapping a chip is a quick-reply:** Jerry taps "Yes" — this sends "Yes." back to Tom as an
-   ordinary chat message (not a formal talk answer, since the real Talk doesn't exist yet at
-   this point in the capture). The tapped button becomes disabled so it can't be re-tapped.
-5. **A terminator ends the capture, no confirmation needed:** Tom sends
-   `Great, let's meet tomorrow.` — a plain sentence with no `?`. No confirmation modal appears
-   for this one (it's not shorthand), and it finalizes the capture session in the background.
+2. **Chinese shorthand triggers a mandatory confirmation.** Tom types `你喜欢咖啡吗？喜欢；不喜欢`
+   and hits Send. The dialog shows the question and choices and waits for Tom to confirm.
+3. **Answer chips appear on both sides.** Once confirmed, Tom's own copy of the message
+   renders as a card with tappable `喜欢。` and `不喜欢。` buttons. Jerry receives the encoded
+   message and sees the same choices.
+4. **Tapping a chip sends a quick reply.** Jerry taps `喜欢。` and sends it back to Tom as an
+   ordinary chat message. The tapped button becomes disabled.
+5. **An ordinary sentence ends the capture.** Tom sends `那就明天见。`. The sentence sends
+   directly and finalizes the capture session in the background.
 6. **The captured line is now a real Talk:** Tom's own Talks/OUT list shows a new `flow`-type
    talk titled from the captured question, provable without needing to know its generated id
    in advance (searched by visible text).
