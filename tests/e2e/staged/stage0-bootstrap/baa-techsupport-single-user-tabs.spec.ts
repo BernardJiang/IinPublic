@@ -68,7 +68,7 @@ test.describe('Stage 0 — TechSupport single-user traversal', () => {
     await backToSettingsMenu(page);
 
     await openSettingsSection(page, SETTINGS_SECTION.languages);
-    await expect(page.locator('#settings-profile-languages')).toBeVisible();
+    await expect(page.locator('#settings-my-languages')).toBeVisible();
     await expect(page.locator('#settings-filter-languages')).toBeVisible();
     await expect(page.locator('.settings-filter-language-option[value="en"]')).toBeChecked();
     await backToSettingsMenu(page);

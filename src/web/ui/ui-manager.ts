@@ -99,7 +99,6 @@ import {
   getChatbotEnabled,
   getAutoAnswerPreferenceMode,
   getChatbotTemplate as loadChatbotTemplate,
-  getDefaultTalkLanguagePreference,
   getKeepOldTalkOnEdit,
   getUiLanguagePreference,
   saveChatbotTemplate as storeChatbotTemplate,
@@ -368,7 +367,7 @@ export class UIManager extends EventEmitter {
   private getPreferredTalkLanguage(): string {
     const languages = Array.isArray(this.currentUser?.languages) ? this.currentUser.languages : [];
     const primary = String(languages[0] || '').trim().toLowerCase();
-    return primary || getDefaultTalkLanguagePreference(this.getUiLanguage());
+    return primary || this.getUiLanguage();
   }
 
   private getIncomingResponseCount(talkId: string): number {
@@ -945,6 +944,7 @@ export class UIManager extends EventEmitter {
       this.talkEditorController = createTalkEditorController({
         getCurrentUserId: () => this.currentUserId,
         getUiLanguage: () => this.getUiLanguage(),
+        getPreferredTalkLanguage: () => this.getPreferredTalkLanguage(),
         emit: (event, payload) => this.emit(event, payload),
         t: (key) => this.t(key),
         hydrateAttachmentImages: (root) => this.conversationMedia().hydrateAttachmentImages(root),
@@ -1704,7 +1704,7 @@ export class UIManager extends EventEmitter {
           .map((language) => this.formatTalkLanguage(language))
           .join(', '),
         defaultTalkLanguage: this.formatTalkLanguage(
-          getDefaultTalkLanguagePreference(this.getUiLanguage()),
+          this.getPreferredTalkLanguage(),
         ),
         roomVisitCounts: Array.from(this.chatroomVisitCounts.entries()).map(([roomId, counts]) => ({
           roomId,
@@ -2157,8 +2157,6 @@ export class UIManager extends EventEmitter {
   async showEditProfileDialog(user: User): Promise<void> {
     return openEditProfileDialog({
       user,
-      uiLanguage: this.getUiLanguage(),
-      languageOptions: LANGUAGE_OPTIONS,
       text: (key) => this.t(key),
       onProfileChange: (userId, updates) => this.onProfileChange?.(userId, updates),
     });

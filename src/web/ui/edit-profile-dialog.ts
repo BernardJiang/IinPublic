@@ -9,11 +9,7 @@ import { INTEREST_CATEGORY_LABELS, INTEREST_CATEGORY_SELECT_ORDER } from '../../
 import { normalizeProfileAttributeVisibility } from '../../shared/profile-privacy';
 import { interestsFromCommaInput } from '../../shared/user-utils';
 import { escapeHtml } from './ui-formatters';
-import {
-  languageOptionLabel,
-  type UiLanguage,
-  type UiTranslationKey,
-} from './ui-translations';
+import type { UiTranslationKey } from './ui-translations';
 
 export interface EditProfileUpdates {
   headshot?: string;
@@ -22,15 +18,8 @@ export interface EditProfileUpdates {
   interests: Tag[];
 }
 
-export interface EditProfileLanguageOption {
-  code: string;
-  label: string;
-}
-
 export interface EditProfileDialogOptions {
   user: User;
-  uiLanguage: UiLanguage;
-  languageOptions: readonly EditProfileLanguageOption[];
   text: (key: UiTranslationKey) => string;
   onProfileChange?: (
     userId: string,
@@ -66,23 +55,10 @@ function formatInterestCategory(
   return text(keys[category]);
 }
 
+/** "About me": interests and my own question-and-answer lines. Picture, name and languages have their own places in Settings. */
 export function showEditProfileDialog(options: EditProfileDialogOptions): Promise<void> {
-  const { user, uiLanguage, languageOptions, text, onProfileChange } = options;
+  const { user, text, onProfileChange } = options;
   const currentProfile = Array.isArray(user.profile) ? user.profile : [];
-  const supportedLanguageCodes = new Set(languageOptions.map((language) => language.code));
-  const currentLanguages = (Array.isArray(user.languages) ? user.languages : [])
-    .map((language) => String(language).toLowerCase())
-    .filter((language) => supportedLanguageCodes.has(language));
-  if (currentLanguages.length === 0) currentLanguages.push('en');
-  const languageOptionsHtml = languageOptions.map(
-    (language) => `
-      <label style="display:flex;align-items:center;gap:6px;font-size:0.9em;padding:6px 10px;border:1px solid var(--border-strong);border-radius:999px;background:var(--surface);">
-        <input type="checkbox" class="profile-language-option" value="${language.code}" ${currentLanguages.includes(language.code) ? 'checked' : ''}>
-        <span>${escapeHtml(languageOptionLabel(uiLanguage, language.code, language.label))}</span>
-      </label>
-    `,
-  ).join('');
-  const currentHeadshot = String(user.headshot || '').trim();
   const currentInterests = Array.isArray(user.interests) ? user.interests : [];
   const interestsFieldValue = currentInterests
     .map((tag) => String(tag.name || '').trim())
@@ -142,41 +118,19 @@ export function showEditProfileDialog(options: EditProfileDialogOptions): Promis
           <button type="button" class="btn btn-danger-quiet remove-profile-qa-btn">${text('profileDialogRemove')}</button>
         </div>
       `;
-    const headshotChoices = ['🙂', '😎', '🤠', '🎾', '☕', '🌟', '🐱', '🦊'];
     modal.innerHTML = `
       <div class="modal-content size-l modal-fullscreen" style="max-width:760px;">
         <div class="modal-header">
-          <h2 class="modal-title">${text('editProfile')}</h2>
+          <h2 class="modal-title">${text('aboutMe')}</h2>
           <p>${escapeHtml(text('profileDialogDescription'))}</p>
         </div>
         <form id="edit-profile-form">
-          <div class="form-group">
-            <label class="form-label">${text('profileDialogHeadshot')}</label>
-            <div style="display:flex; flex-wrap:wrap; gap:8px;" id="headshot-choice-group">
-              ${headshotChoices
-                .map(
-                  (choice) => `
-                    <label style="display:flex; align-items:center; justify-content:center; width:52px; height:52px; border:1px solid var(--border-strong); border-radius:14px; cursor:pointer; font-size:1.5em; background:${choice === currentHeadshot ? 'var(--accent-soft)' : 'white'};">
-                      <input type="radio" name="profile-headshot" value="${choice}" ${choice === currentHeadshot ? 'checked' : ''} style="display:none;">
-                      <span>${choice}</span>
-                    </label>
-                  `,
-                )
-                .join('')}
-            </div>
-          </div>
-          <div class="form-group">
-            <label class="form-label">${text('languagesLabel')}</label>
-            <div id="profile-languages-select" data-testid="profile-languages-select" style="display:flex;flex-wrap:wrap;gap:8px;">
-              ${languageOptionsHtml}
-            </div>
-          </div>
           <div class="form-group">
             <label class="form-label">${text('interestsLabel')}</label>
             <input type="text" class="form-input" id="profile-interests-input" value="${escapeHtml(interestsFieldValue)}" placeholder="${escapeHtml(text('profileDialogInterestPlaceholder'))}">
             <label class="form-label" style="margin-top:10px;">${text('profileDialogDefaultCategory')}</label>
             <select class="form-input" id="profile-interest-category-default">${interestCategoryOptionsHtml}</select>
-            <small style="color:#666;font-size:0.85em;">${text('profileDialogCategoryHelp')}</small>
+            <small style="color:var(--text-tertiary);font-size:0.85em;">${text('profileDialogCategoryHelp')}</small>
           </div>
           <div class="form-group">
             <label class="form-label">${text('profileDialogAttributes')}</label>
@@ -232,14 +186,6 @@ export function showEditProfileDialog(options: EditProfileDialogOptions): Promis
     const form = document.getElementById('edit-profile-form') as HTMLFormElement | null;
     form?.addEventListener('submit', async (event) => {
       event.preventDefault();
-      const selectedHeadshot = (
-        modal.querySelector('input[name="profile-headshot"]:checked') as HTMLInputElement | null
-      )?.value?.trim() || '';
-      const languages = Array.from(
-        modal.querySelectorAll<HTMLInputElement>('.profile-language-option:checked'),
-      )
-        .map((language) => language.value)
-        .filter((language) => supportedLanguageCodes.has(language));
       const interestsRaw = (
         document.getElementById('profile-interests-input') as HTMLInputElement | null
       )?.value || '';
@@ -279,15 +225,10 @@ export function showEditProfileDialog(options: EditProfileDialogOptions): Promis
         })
         .filter((item): item is QuestionAnswer => !!item);
 
-      if (languages.length === 0) {
-        alert(text('profileDialogLanguageRequired'));
-        return;
-      }
-
       try {
         await onProfileChange?.(user.id, {
-          ...(selectedHeadshot ? { headshot: selectedHeadshot } : {}),
-          languages,
+          ...(user.headshot ? { headshot: user.headshot } : {}),
+          languages: Array.isArray(user.languages) && user.languages.length > 0 ? user.languages : ['en'],
           profile,
           interests,
         });

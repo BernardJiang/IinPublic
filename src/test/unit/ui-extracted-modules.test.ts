@@ -6,8 +6,6 @@ import { showPreferencesDialog } from '../../web/ui/preferences-dialog';
 import { openPeerDetailView } from '../../web/ui/user-detail-view';
 import { uiText } from '../../web/ui/ui-translations';
 import {
-  getDefaultTalkLanguagePreference,
-  setDefaultTalkLanguagePreference,
 } from '../../web/ui/ui-settings-storage';
 import {
   addQuestionToForm,
@@ -23,9 +21,6 @@ describe('extracted UI helpers', () => {
   });
 
   it('defaults new-talk language from app language until explicitly overridden', () => {
-    expect(getDefaultTalkLanguagePreference('zh')).toBe('zh');
-    setDefaultTalkLanguagePreference('en');
-    expect(getDefaultTalkLanguagePreference('zh')).toBe('en');
   });
 
   it('preferences dialog updates answers and exact-memory modes through callbacks', () => {

@@ -29,7 +29,7 @@ const help = 'font-size:0.82em;color:var(--text-tertiary);';
 
 /**
  * "Your location": where you appear (Resident = blurred GPS, Traveler ✈ = a chosen point), the area
- * size others see, and — for Residents — quiet places. `encounterBlock` is the chosen-point picker.
+ * size others see. `encounterBlock` is the chosen-point picker.
  */
 export function renderLocationSection(input: {
   t: T;
@@ -79,10 +79,14 @@ export function renderLocationSection(input: {
       </label>`}
       <button type="button" class="btn btn-secondary" id="settings-whereabouts-erase" data-testid="settings-whereabouts-erase" style="margin-top:10px;">${t('whereaboutsErase')}</button>
     </div>`;
-  return `${useMine}${source}${traveler ? input.encounterBlock : ''}${area}${whereabouts}${traveler ? '' : renderQuietPlaces(t, loadQuietSettings())}`;
+  return `${useMine}${source}${traveler ? input.encounterBlock : ''}${area}${whereabouts}`;
 }
 
-function renderQuietPlaces(t: T, quiet: QuietSettings): string {
+/**
+ * "Quiet places and times": where and when not to use the app. Quiet now and the times are for
+ * everyone; places need the device's own GPS, so a Traveler does not see them.
+ */
+export function renderQuietSection(t: T, traveler: boolean, quiet: QuietSettings = loadQuietSettings()): string {
   const action: QuietAction = quiet.quietNowAction;
   const rows = quiet.places.map((place) => `
       <div class="settings-quiet-place" data-quiet-id="${escape(place.id)}" data-testid="settings-quiet-place" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0;">
@@ -92,9 +96,7 @@ function renderQuietPlaces(t: T, quiet: QuietSettings): string {
         </select>
         <button type="button" class="btn btn-secondary settings-quiet-remove">${t('quietPlaceRemove')}</button>
       </div>`).join('');
-  return `<div data-testid="settings-quiet-places" style="${card}">
-      <strong>${t('quietTitle')}</strong>
-      <div style="${help}margin:4px 0 8px;">${t('quietHelp')}</div>
+  return `<div data-testid="settings-quiet-places">
       <label style="display:flex;gap:10px;align-items:center;cursor:pointer;">
         <input type="checkbox" id="settings-quiet-now" data-testid="settings-quiet-now" ${quiet.quietNow ? 'checked' : ''}>
         <span><strong>${t('quietNow')}</strong></span>
@@ -105,19 +107,20 @@ function renderQuietPlaces(t: T, quiet: QuietSettings): string {
           <option value="blur" ${action === 'blur' ? 'selected' : ''}>${t('quietActionBlur').replace('{distance}', formatDistance(50_000))}</option>
           <option value="hide" ${action === 'hide' ? 'selected' : ''}>${t('quietActionHide')}</option>
         </select>
+        <small style="${help}">${t('quietActionHelp')}</small>
       </label>
-      <div style="font-size:0.88em;font-weight:600;margin:12px 0 2px;">${t('quietPlacesTitle')}</div>
+      <div style="font-size:0.88em;font-weight:600;margin:16px 0 0;">${t('quietTimesTitle')}</div>
+      <div class="settings-quiet-times" data-testid="settings-quiet-times">
+        <label><input type="checkbox" id="settings-quiet-schedule" data-testid="settings-quiet-schedule" ${quiet.schedule.enabled ? 'checked' : ''}> ${t('quietSchedule')}</label>
+        <input type="time" class="form-input" id="settings-quiet-start" value="${quiet.schedule.start}" aria-label="${escape(t('quietScheduleStart'))}">
+        <span>–</span>
+        <input type="time" class="form-input" id="settings-quiet-end" value="${quiet.schedule.end}" aria-label="${escape(t('quietScheduleEnd'))}">
+      </div>
+      ${traveler ? '' : `<div style="font-size:0.88em;font-weight:600;margin:16px 0 2px;">${t('quietPlacesTitle')}</div>
       ${rows || `<div style="${help}">${t('quietPlacesEmpty')}</div>`}
       ${quiet.places.length < MAX_QUIET_PLACES ? `<button type="button" class="btn" id="settings-quiet-add" data-testid="settings-quiet-add" style="margin-top:6px;">${t('quietPlaceAdd')}</button>` : ''}
-      <label style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;cursor:pointer;margin-top:12px;">
-        <input type="checkbox" id="settings-quiet-schedule" data-testid="settings-quiet-schedule" ${quiet.schedule.enabled ? 'checked' : ''}>
-        <span>${t('quietSchedule')}</span>
-        <input type="time" class="form-input" id="settings-quiet-start" value="${quiet.schedule.start}" style="width:auto;" aria-label="${escape(t('quietScheduleStart'))}">
-        <span>–</span>
-        <input type="time" class="form-input" id="settings-quiet-end" value="${quiet.schedule.end}" style="width:auto;" aria-label="${escape(t('quietScheduleEnd'))}">
-      </label>
-      ${backgroundLocationMissing() ? `<div role="button" tabindex="0" id="settings-quiet-background" data-testid="settings-quiet-background" style="${help}margin-top:8px;text-decoration:underline;cursor:pointer;">${t('quietOnlyWhileOpen')}</div>` : ''}
-      <div style="${help}margin-top:8px;">${t('quietLimits')}</div>
+      ${backgroundLocationMissing() ? `<div role="button" tabindex="0" id="settings-quiet-background" data-testid="settings-quiet-background" style="${help}margin-top:8px;text-decoration:underline;cursor:pointer;">${t('quietOnlyWhileOpen')}</div>` : ''}`}
+      <div style="${help}margin-top:12px;">${t('quietLimits')}</div>
     </div>`;
 }
 

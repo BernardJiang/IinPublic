@@ -39,7 +39,7 @@ function makeFormDOM(type: 'flow' | 'survey' | 'tag' | 'route' = 'tag'): HTMLFor
 function makeDeps(overrides: Partial<ProcessTalkFormDeps> = {}): ProcessTalkFormDeps {
   return {
     getUiLanguage: () => 'en',
-    getDefaultTalkLanguagePreference: () => 'en',
+    getPreferredTalkLanguage: () => 'en',
     t: (key) => String(key),
     emit: jest.fn(),
     showTalkValidationError: jest.fn(),

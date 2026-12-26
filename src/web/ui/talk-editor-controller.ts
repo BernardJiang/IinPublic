@@ -1,7 +1,6 @@
 import { errorWithQuestionNumbers } from './editor-error-text';
 import { escapeHtml } from './ui-formatters';
 import { getFlatAnswerHistory } from './answer-history-storage';
-import { getDefaultTalkLanguagePreference } from './ui-settings-storage';
 import {
   addAnswerToQuestion,
   addQuestionToForm,
@@ -28,6 +27,7 @@ import type { UiLanguage } from './ui-translations';
 export type TalkEditorControllerDeps = {
   getCurrentUserId: () => string;
   getUiLanguage: () => UiLanguage;
+  getPreferredTalkLanguage: () => string;
   emit: (event: string, payload: unknown) => void;
   t: (key: any) => string;
   hydrateAttachmentImages: (container: HTMLElement) => void;
@@ -89,7 +89,7 @@ export function createTalkEditorController(deps: TalkEditorControllerDeps) {
 
   const processTalkForm = (form: HTMLFormElement): boolean => processForm(form, {
     getUiLanguage: deps.getUiLanguage,
-    getDefaultTalkLanguagePreference,
+    getPreferredTalkLanguage: deps.getPreferredTalkLanguage,
     t: deps.t,
     emit: deps.emit,
     showTalkValidationError: showValidationError,

@@ -153,6 +153,7 @@ describe('settings view extraction', () => {
       'settings-section-talk-behavior',
       'settings-section-content-filters',
       'settings-section-distance-home',
+      'settings-section-quiet',
       'settings-section-credit',
       'settings-linked-devices-btn',
       'settings-section-download-app',

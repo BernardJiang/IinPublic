@@ -20,7 +20,7 @@ import type { UiTranslationKey, UiLanguage } from './ui-translations';
 /**
  * Best-effort language auto-detect for a talk's title/question text, so the author never has
  * to pick a language per-talk (that's now a one-time setting: Settings > Languages > Default
- * Talk Language, `getDefaultTalkLanguagePreference`). Short, keyword-only titles ("buy",
+ * language, `getPreferredTalkLanguage`). Short, keyword-only titles ("buy",
  * "iPhone") rarely carry enough signal to detect from — those fall through to `fallback`.
  */
 export function detectTalkLanguage(text: string, fallback: string): string {
@@ -38,7 +38,8 @@ export function detectTalkLanguage(text: string, fallback: string): string {
 
 export type ProcessTalkFormDeps = {
   getUiLanguage: () => UiLanguage;
-  getDefaultTalkLanguagePreference: (defaultLanguage: UiLanguage) => UiLanguage;
+  /** The first of the author's languages (Settings → Languages). */
+  getPreferredTalkLanguage: () => string;
   t: (key: UiTranslationKey) => string;
   emit: (event: string, payload: unknown) => void;
   showTalkValidationError: (errors: string[]) => void;
@@ -56,8 +57,8 @@ export function processTalkForm(form: HTMLFormElement, deps: ProcessTalkFormDeps
     | 'tag'
     | 'route';
   // No per-talk language picker: auto-detected from the title, falling back to the
-  // author's Settings > Languages > Default Talk Language preference.
-  const language = detectTalkLanguage(title, deps.getDefaultTalkLanguagePreference(deps.getUiLanguage()));
+  // author's default language in Settings > Languages.
+  const language = detectTalkLanguage(title, deps.getPreferredTalkLanguage());
 
   const expiresSelect = document.getElementById('talk-expires') as HTMLSelectElement;
   const locationSelect = document.getElementById('talk-location-radius') as HTMLSelectElement;

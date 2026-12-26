@@ -36,6 +36,8 @@ describe('ContentFilter.findDirtyWord (merge + tokenizer + casefold)', () => {
 
   it('NFKC casefolds before matching (fullwidth + uppercase)', () => {
     expect(ContentFilter.findDirtyWord('FUCK you', [...DEFAULT_DIRTY_WORDS])).toBe('fuck');
+    expect(ContentFilter.findDirtyWord('What a CoCk', [...DEFAULT_DIRTY_WORDS])).toBe('cock');
+    expect(ContentFilter.findDirtyWord('bAnAnA', ['BaNaNa'])).toBe('banana');
     // Fullwidth latin letters normalize to ASCII under NFKC.
     expect(ContentFilter.findDirtyWord('ｆｕｃｋ', [...DEFAULT_DIRTY_WORDS])).toBe('fuck');
   });

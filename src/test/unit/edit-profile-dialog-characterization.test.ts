@@ -7,12 +7,6 @@ import {
 } from '../../web/ui/edit-profile-dialog';
 import { uiText, type UiLanguage, type UiTranslationKey } from '../../web/ui/ui-translations';
 
-const languageOptions = [
-  { code: 'en', label: 'English' },
-  { code: 'zh', label: 'Chinese' },
-  { code: 'es', label: 'Spanish' },
-] as const;
-
 const answeredAt = new Date('2026-08-20T12:00:00.000Z');
 
 function makeUser(overrides: Partial<User> = {}): User {
@@ -46,7 +40,7 @@ function makeUser(overrides: Partial<User> = {}): User {
       isHidden: false,
     },
     location: { region: 'test', chatrooms: [] },
-    languages: ['unsupported'],
+    languages: ['zh', 'en'],
     interests: [
       { id: 'one', name: 'Cycling', category: 'community', popularity: 1 },
       { id: 'two', name: 'Hiking', category: 'community', popularity: 1 },
@@ -68,19 +62,17 @@ describe('edit-profile dialog characterization', () => {
     jest.restoreAllMocks();
   });
 
-  it('renders localized controls, falls back to English, and preserves existing attribute identity', async () => {
+  it('renders localized controls, keeps picture and languages, and preserves existing attribute identity', async () => {
     jest.spyOn(Date, 'now').mockReturnValue(123_456);
     const onProfileChange = jest.fn(async () => undefined);
     const promise = showEditProfileDialog({
       user: makeUser(),
-      uiLanguage: 'zh',
-      languageOptions,
       text: text('zh'),
       onProfileChange,
     });
 
-    expect(document.querySelector<HTMLInputElement>('.profile-language-option[value="en"]')?.checked).toBe(true);
-    expect(document.querySelector('.profile-language-option[value="zh"]')?.parentElement?.textContent).toContain('中文');
+    // Picture and languages have their own places in Settings; saving here keeps them as they are.
+    expect(document.querySelectorAll('input[type="radio"], input[type="checkbox"]')).toHaveLength(0);
     expect(document.querySelector<HTMLOptionElement>('#profile-interest-category-default option:checked')?.value).toBe('community');
     expect(document.querySelector<HTMLOptionElement>('#profile-interest-category-default option[value="community"]')?.textContent).toBe('社区');
     expect(document.querySelector<HTMLSelectElement>('.profile-visibility-select')?.value).toBe('private');
@@ -92,7 +84,6 @@ describe('edit-profile dialog characterization', () => {
     addedRow.querySelector<HTMLInputElement>('.profile-question-input')!.value = 'New question';
     addedRow.querySelector<HTMLInputElement>('.profile-answer-input')!.value = 'New answer';
     addedRow.querySelector<HTMLSelectElement>('.profile-visibility-select')!.value = 'contacts_only';
-    document.querySelector<HTMLInputElement>('.profile-language-option[value="zh"]')!.checked = true;
     document.querySelector<HTMLInputElement>('#profile-interests-input')!.value = 'Photography, Custom';
 
     document.querySelector<HTMLFormElement>('#edit-profile-form')?.dispatchEvent(
@@ -105,7 +96,7 @@ describe('edit-profile dialog characterization', () => {
       'profile-user',
       expect.objectContaining({
         headshot: '😎',
-        languages: ['en', 'zh'],
+        languages: ['zh', 'en'],
         interests: [
           expect.objectContaining({ name: 'Photography', category: 'community' }),
           expect.objectContaining({ name: 'Custom', category: 'community' }),
@@ -128,38 +119,11 @@ describe('edit-profile dialog characterization', () => {
     expect(document.querySelector('.modal-overlay')).toBeNull();
   });
 
-  it('requires at least one supported language and keeps the dialog open for correction', async () => {
-    const alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => undefined);
-    const onProfileChange = jest.fn(async () => undefined);
-    const promise = showEditProfileDialog({
-      user: makeUser({ languages: ['en'] }),
-      uiLanguage: 'en',
-      languageOptions,
-      text: text('en'),
-      onProfileChange,
-    });
-
-    document.querySelector<HTMLInputElement>('.profile-language-option[value="en"]')!.checked = false;
-    document.querySelector<HTMLFormElement>('#edit-profile-form')?.dispatchEvent(
-      new Event('submit', { bubbles: true, cancelable: true }),
-    );
-
-    expect(alertSpy).toHaveBeenCalledWith('Please enter at least one language.');
-    expect(onProfileChange).not.toHaveBeenCalled();
-    expect(document.querySelector('.modal-overlay')).not.toBeNull();
-
-    document.querySelector<HTMLButtonElement>('#cancel-profile-btn')?.click();
-    await promise;
-    expect(document.querySelector('.modal-overlay')).toBeNull();
-  });
-
   it('rejects on update failure and leaves the dialog available for retry', async () => {
     const failure = new Error('update failed');
     const alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => undefined);
     const promise = showEditProfileDialog({
       user: makeUser({ languages: ['en'] }),
-      uiLanguage: 'en',
-      languageOptions,
       text: text('en'),
       onProfileChange: async () => {
         throw failure;

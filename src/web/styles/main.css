@@ -2269,7 +2269,8 @@ body.keyboard-open .bottom-nav { display: none; }
 /* Settings tab — drill-down menu */
 /* A fieldset or a select is as wide as its longest line unless told otherwise. */
 #settings-section-distance-home fieldset,
-#settings-section-distance-home .form-input { min-width: 0; max-width: 100%; }
+#settings-section-distance-home .form-input,
+#settings-section-quiet .form-input { min-width: 0; max-width: 100%; }
 
 /* Edit Profile: question and answer side by side, who may see it and Remove below them. */
 .profile-qa-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-bottom: 14px; align-items: center; }
@@ -2278,6 +2279,35 @@ body.keyboard-open .bottom-nav { display: none; }
 
 .relationship-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 16px 18px; border-top: 1px solid var(--border); }
 .relationship-actions > .btn { justify-content: center; }
+
+/* Settings → Profile: picture and name side by side, the picture's controls in one row. */
+.settings-profile { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: end; font-size: 0.9em; }
+.settings-profile-wide { grid-column: 1 / -1; }
+.settings-profile-avatar { width: 64px; height: 64px; font-size: 1.6em; }
+.settings-profile-name { display: grid; gap: 6px; min-width: 0; }
+.settings-profile-help { color: var(--text-tertiary); font-size: 0.88em; }
+.settings-profile-error { color: var(--danger-hover); font-size: 0.9em; }
+.settings-headshot-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.settings-headshot-row > .btn,
+.settings-headshot-row > .form-input { min-width: 0; width: 100%; padding: 8px 4px; font-size: 1em; justify-content: center; text-align: center; }
+.settings-about-me { display: grid; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; }
+.settings-about-me-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+/* Settings → Languages: which languages are mine, and which one is the default. */
+.settings-my-languages { display: grid; gap: 2px; margin-top: 14px; font-size: 0.9em; }
+.settings-my-languages small { color: var(--text-tertiary); }
+.settings-my-language-row { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); }
+.settings-my-language-row label { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+
+/* Settings → Content filters: the four Talk types in one row. */
+.settings-type-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.settings-type-row label { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 4px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); font-size: 0.9em; white-space: nowrap; }
+
+/* Settings → Quiet places and times: "Every day 22:00 – 07:00" in one row. */
+.settings-quiet-times { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
+.settings-quiet-times label { display: flex; align-items: center; gap: 8px; min-height: 44px; white-space: nowrap; cursor: pointer; }
+.settings-quiet-times .form-input { flex: 1 1 0; min-width: 0; width: 0; padding: 8px 4px; font-size: 0.9em; text-align: center; }
+.settings-quiet-times .form-input::-webkit-calendar-picker-indicator { display: none; }
 
 .settings-jump-menu {
   display: grid;

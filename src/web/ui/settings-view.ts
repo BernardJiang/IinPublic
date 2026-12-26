@@ -5,7 +5,7 @@ import {
   type Tag,
   type User,
 } from '../../shared/types';
-import { renderLocationSection, renderTalkAudience } from './location-settings';
+import { renderLocationSection, renderQuietSection, renderTalkAudience } from './location-settings';
 import { getDistanceUnit } from './distance-units';
 import { normalizeProfileAttributeVisibility } from '../../shared/profile-privacy';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
@@ -26,7 +26,6 @@ import {
   getChatbotEnabled,
   getColorSchemePreference,
   getMatchCollectionEnabled,
-  getDefaultTalkLanguagePreference,
   getKeepOldTalkOnEdit,
   getLocationAutoMatchConsent,
   getWhereaboutsTrackingEnabled,
@@ -100,14 +99,10 @@ const SETTINGS_SCHEME_LABEL_KEYS: Record<ColorScheme, UiTranslationKey> = {
   beachSunset: 'schemeBeachSunset',
 };
 
+/** The languages a person can pick. More come later (owner, 2026-12-25). */
 export const LANGUAGE_OPTIONS = [
   { code: 'en', label: 'English' },
   { code: 'zh', label: 'Chinese' },
-  { code: 'es', label: 'Spanish' },
-  { code: 'fr', label: 'French' },
-  { code: 'de', label: 'German' },
-  { code: 'ja', label: 'Japanese' },
-  { code: 'ko', label: 'Korean' },
 ];
 
 export function normalizeStringList(value: unknown, fallback: string[] = []): string[] {
@@ -237,7 +232,9 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
             return `<div style="padding:8px 10px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border);"><div style="font-size:0.78em;color:var(--text-tertiary);">${escapeHtml(question)}</div>${visNote}<div style="font-size:0.92em;font-weight:600;color:var(--text-primary);margin-top:2px;">${escapeHtml(answer)}</div></div>`;
           })
           .join('')
-      : `<div style="font-size:0.88em;color:var(--text-tertiary);">${escapeHtml(deps.t('meNoPublicProfile'))}</div>`;
+      : interestNames.length > 0
+        ? ''
+        : `<div class="settings-profile-help">${escapeHtml(deps.t('aboutMeEmpty'))}</div>`;
   // Never echo a GPS coordinate in Settings. The person manages the disclosed *area*, while the
   // exact fix remains an implementation detail on this device.
   const locationText = deps.currentLocation
@@ -254,11 +251,12 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
       ? [...DEFAULT_DIRTY_WORDS]
       : normalizeDirtyWords(talkFilters.dirtyWords);
   const uiLanguage = deps.getUiLanguage();
-  const defaultTalkLanguage = getDefaultTalkLanguagePreference(uiLanguage);
   const languageOptions = LANGUAGE_OPTIONS.map((language) => ({
     ...language,
     label: languageOptionLabel(uiLanguage, language.code, language.label),
   }));
+  // The first language is the default one, for the profile and for new Talks.
+  const defaultLanguage = profileLanguages.find((code) => LANGUAGE_OPTIONS.some((option) => option.code === code)) ?? 'en';
   const headshotChoices = ['🙂', '😎', '🤠', '🎾', '☕', '🌟', '🐱', '🦊'];
   // Drill-down menu: related destinations are grouped so the settings landing page scans like a
   // short outline instead of one long list. Profile and Help & Tour deliberately remain the first
@@ -284,6 +282,7 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
         { icon: '🗣️', label: deps.t('settingsTalkBehavior'), target: 'settings-section-talk-behavior' },
         { icon: '🚫', label: deps.t('settingsContentFilters'), target: 'settings-section-content-filters' },
         { icon: '📍', label: deps.t('locationSectionTitle'), target: 'settings-section-distance-home' },
+        { icon: '🌙', label: deps.t('quietTitle'), target: 'settings-section-quiet' },
       ],
     },
     {
@@ -354,21 +353,15 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
         ${renderSettingsSection(
           { id: 'settings-section-profile', title: deps.t('profile') },
           `
-          <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start;">
-            <div style="display:grid;gap:8px;min-width:0;">
-              <label style="display:flex;flex-direction:column;gap:6px;font-size:0.9em;">
-                <span>${deps.t('settingsStageName')}</span>
-                <input type="text" class="form-input" id="settings-stage-name-input" data-testid="settings-stage-name-input" value="${escapeHtml(stageNameSafe)}" minlength="${STAGE_NAME_MIN_LENGTH}" maxlength="${STAGE_NAME_MAX_LENGTH}">
-              </label>
-              <div id="settings-stage-name-error" role="alert" style="display:none;font-size:0.82em;color:var(--danger-hover);margin-top:5px;"></div>
-              ${interestNames.length > 0 ? `<div style="font-size:0.86em;color:var(--text-tertiary);">${deps.t('interestsLabel')}: ${escapeHtml(interestNames.join(', '))}</div>` : ''}
-            </div>
-            <div style="display:grid;gap:8px;font-size:0.9em;">
-              <span>${deps.t('settingsHeadshot')}</span>
-              <div class="user-avatar" style="width:72px;height:72px;font-size:1.7em;">
-                ${avatarInnerHtml(headshot, stageNameSafe.charAt(0).toUpperCase() || '?', escapeHtml)}
-              </div>
-              <select class="form-input" id="settings-headshot-select" data-testid="settings-headshot-select">
+          <div class="settings-profile">
+            <div class="user-avatar settings-profile-avatar">${avatarInnerHtml(headshot, stageNameSafe.charAt(0).toUpperCase() || '?', escapeHtml)}</div>
+            <label class="settings-profile-name">
+              <span>${deps.t('settingsStageName')}</span>
+              <input type="text" class="form-input" id="settings-stage-name-input" data-testid="settings-stage-name-input" value="${escapeHtml(stageNameSafe)}" minlength="${STAGE_NAME_MIN_LENGTH}" maxlength="${STAGE_NAME_MAX_LENGTH}">
+            </label>
+            <div id="settings-stage-name-error" role="alert" class="settings-profile-wide settings-profile-error" style="display:none;"></div>
+            <div class="settings-profile-wide settings-headshot-row" role="group" aria-label="${escapeHtml(deps.t('settingsHeadshot'))}">
+              <select class="form-input" id="settings-headshot-select" data-testid="settings-headshot-select" aria-label="${escapeHtml(deps.t('settingsHeadshot'))}">
                 <option value="">${deps.t('settingsInitial')}</option>
                 ${headshotChoices
                   .map(
@@ -377,28 +370,21 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
                   )
                   .join('')}
               </select>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button class="btn" type="button" id="settings-choose-photo-btn">${deps.t('settingsChoosePhoto')}</button>
-                <button class="btn" type="button" id="settings-take-photo-btn">${deps.t('settingsTakePhoto')}</button>
-                <button class="btn" type="button" id="settings-remove-photo-btn">${deps.t('settingsRemove')}</button>
-              </div>
-              <input class="visually-hidden" type="file" id="settings-photo-input" accept="image/*">
-              <input class="visually-hidden" type="file" id="settings-camera-input" accept="image/*" capture="user">
-              <div style="font-size:0.78em;color:var(--text-tertiary);">${deps.t('settingsPhotoHelp')}</div>
-              <div id="settings-camera-status" role="status" style="display:none;font-size:0.8em;color:var(--danger-hover);"></div>
+              <button class="btn" type="button" id="settings-choose-photo-btn">${deps.t('settingsChoosePhoto')}</button>
+              <button class="btn" type="button" id="settings-take-photo-btn">${deps.t('settingsTakePhoto')}</button>
+              <button class="btn" type="button" id="settings-remove-photo-btn">${deps.t('settingsRemove')}</button>
             </div>
-            <div style="display:grid;gap:10px;border-top:1px solid var(--border);padding-top:12px;">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-                <div>
-                  <div style="font-weight:700;color:var(--text-primary);">${deps.t('profile')}</div>
-                  <div style="font-size:0.82em;color:var(--text-tertiary);">${deps.t('meProfileVisibilityHelp')}</div>
-                </div>
+            <input class="visually-hidden" type="file" id="settings-photo-input" accept="image/*">
+            <input class="visually-hidden" type="file" id="settings-camera-input" accept="image/*" capture="user">
+            <div class="settings-profile-wide settings-profile-help">${deps.t('settingsPhotoHelp')}</div>
+            <div id="settings-camera-status" role="status" class="settings-profile-wide settings-profile-error" style="display:none;"></div>
+            <div class="settings-profile-wide settings-about-me">
+              <div class="settings-about-me-head">
+                <strong>${deps.t('aboutMe')}</strong>
                 <button class="btn" type="button" id="settings-edit-profile-btn" data-testid="settings-edit-profile-button">${deps.t('editProfile')}</button>
               </div>
-              <div style="font-size:0.88em;color:var(--text-secondary);">
-                ${deps.t('languagesLabel')}: ${escapeHtml(profileLanguages.map((code) => deps.formatTalkLanguage(code)).join(', '))}
-              </div>
-              <div style="display:grid;gap:8px;">${profilePreview}</div>
+              ${interestNames.length > 0 ? `<div>${deps.t('interestsLabel')}: ${escapeHtml(interestNames.join(', '))}</div>` : ''}
+              ${profilePreview}
             </div>
           </div>
         `,
@@ -475,7 +461,6 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
             <span>${deps.t('settingsUiLanguage')}</span>
             <select class="form-input" id="settings-ui-language" data-testid="settings-ui-language-select">
               ${languageOptions
-                .filter((lang) => lang.code === 'en' || lang.code === 'zh')
                 .map(
                   (lang) =>
                     `<option value="${lang.code}" ${uiLanguage === lang.code ? 'selected' : ''}>${lang.label}</option>`,
@@ -483,28 +468,19 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
                 .join('')}
             </select>
           </label>
-          <label style="display:flex;flex-direction:column;gap:6px;font-size:0.9em;margin-top:10px;">
-            <span>${deps.t('settingsProfileLanguage')}</span>
-            <select class="form-input" id="settings-profile-languages" data-testid="settings-profile-language-select">
-              ${languageOptions
-                .map(
-                  (lang) =>
-                    `<option value="${lang.code}" ${profileLanguages[0] === lang.code ? 'selected' : ''}>${lang.label}</option>`,
-                )
-                .join('')}
-            </select>
-          </label>
-          <label style="display:flex;flex-direction:column;gap:6px;font-size:0.9em;margin-top:10px;">
-            <span>${deps.t('settingsDefaultTalkLanguage')}</span>
-            <select class="form-input" id="settings-default-talk-language" data-testid="settings-default-talk-language-select">
-              ${languageOptions
-                .map(
-                  (lang) =>
-                    `<option value="${lang.code}" ${defaultTalkLanguage === lang.code ? 'selected' : ''}>${lang.label}</option>`,
-                )
-                .join('')}
-            </select>
-          </label>
+          <div class="settings-my-languages" id="settings-my-languages" data-testid="settings-my-languages" role="group" aria-label="${escapeHtml(deps.t('settingsMyLanguages'))}">
+            <span>${deps.t('settingsMyLanguages')}</span>
+            ${languageOptions
+              .map(
+                (lang) => `
+                <div class="settings-my-language-row">
+                  <label><input type="checkbox" class="settings-my-language" value="${lang.code}" ${profileLanguages.includes(lang.code) ? 'checked' : ''}> ${lang.label}</label>
+                  <label><input type="radio" name="settings-default-language" value="${lang.code}" ${defaultLanguage === lang.code ? 'checked' : ''}> ${deps.t('settingsDefaultLanguage')}</label>
+                </div>`,
+              )
+              .join('')}
+            <small>${deps.t('settingsMyLanguagesHelp')}</small>
+          </div>
           <div style="display:flex;flex-direction:column;gap:6px;font-size:0.9em;margin-top:10px;">
             <span>${deps.t('settingsIncomingLanguage')}</span>
             <div id="settings-filter-languages" data-testid="settings-incoming-language-select" style="display:flex;flex-wrap:wrap;gap:8px;">
@@ -588,6 +564,10 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
         `,
         )}
         ${renderSettingsSection(
+          { id: 'settings-section-quiet', title: deps.t('quietTitle'), subtitle: deps.t('quietHelp') },
+          renderQuietSection(deps.t, usesSelfDefinedEncounterLocation()),
+        )}
+        ${renderSettingsSection(
           {
             id: 'settings-section-content-filters',
             title: deps.t('settingsContentFilters'),
@@ -625,15 +605,11 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
           </div>
           <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);">
             <div style="font-size:0.9em;font-weight:600;margin-bottom:6px;">${deps.t('settingsAllowedTypes')}</div>
-            <div style="display:flex;flex-wrap:wrap;gap:8px;">
-              ${(['tag', 'flow', 'route', 'survey'] as const)
+            <div class="settings-type-row">
+              ${([['tag', 'talkTypeTag'], ['flow', 'talkTypeFlow'], ['survey', 'talkTypeSurvey'], ['route', 'talkTypeRoute']] as const)
                 .map(
-                  (type) => `
-                  <label style="display:flex;align-items:center;gap:6px;font-size:0.9em;padding:6px 10px;border:1px solid var(--border-strong);border-radius:999px;background:var(--surface);">
-                    <input type="checkbox" class="settings-talk-filter-type" value="${type}" ${talkFilters.allowedTalkTypes.includes(type) ? 'checked' : ''}>
-                    <span>${type}</span>
-                  </label>
-                `,
+                  ([type, label]) =>
+                    `<label><input type="checkbox" class="settings-talk-filter-type" value="${type}" ${talkFilters.allowedTalkTypes.includes(type) ? 'checked' : ''}> ${deps.t(label)}</label>`,
                 )
                 .join('')}
             </div>

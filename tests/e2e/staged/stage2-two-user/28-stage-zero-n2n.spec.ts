@@ -139,10 +139,10 @@ async function configureFirstUser(page: Page, name: string): Promise<void> {
   await afterSync();
   await backToSettingsMenu(page);
 
-  // #settings-profile-languages lives in the Languages section's markup, not Profile's
+  // #settings-my-languages lives in the Languages section's markup, not Profile's
   // (ui-manager.ts renderSettingsView).
   await openSettingsSection(page, SETTINGS_SECTION.languages);
-  await page.selectOption('#settings-profile-languages', 'en');
+  await page.locator('input[name="settings-default-language"][value="en"]').check();
   await page.locator('.settings-filter-language-option[value="en"]').setChecked(true);
   await page.locator('.settings-filter-language-option[value="zh"]').setChecked(true);
   await page.locator('.settings-filter-language-option[value="zh"]').dispatchEvent('change');
@@ -180,7 +180,7 @@ test.describe('Stage zero N2N smoke', () => {
     await backToSettingsMenu(page);
 
     await openSettingsSection(page, SETTINGS_SECTION.languages);
-    await expect(page.locator('#settings-profile-languages')).toHaveValue('en');
+    await expect(page.locator('input[name="settings-default-language"]:checked')).toHaveValue('en');
     await expect
       .poll(
         () =>

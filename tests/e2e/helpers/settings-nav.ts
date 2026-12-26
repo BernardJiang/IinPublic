@@ -69,6 +69,7 @@ export const SETTINGS_SECTION = {
   languages: 'settings-section-languages',
   talkBehavior: 'settings-section-talk-behavior',
   distanceHome: 'settings-section-distance-home',
+  quiet: 'settings-section-quiet',
   contentFilters: 'settings-section-content-filters',
   downloadApp: 'settings-section-download-app',
   storageInspector: 'settings-storage-inspector',

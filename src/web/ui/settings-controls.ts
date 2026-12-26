@@ -18,7 +18,6 @@ import {
   setNearbySetting,
   setChatbotEnabled,
   setColorSchemePreference,
-  setDefaultTalkLanguagePreference,
   setKeepOldTalkOnEdit,
   setLocationAutoMatchConsent,
   setWhereaboutsTrackingEnabled,
@@ -156,18 +155,11 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
       element.addEventListener('change', persistConnectivity);
     });
 
-  const selectedValues = (id: string): string[] => {
-    const el = document.getElementById(id) as HTMLSelectElement | HTMLInputElement | null;
-    if (!el) return [];
-    if (el instanceof HTMLSelectElement && el.multiple) {
-      return Array.from(el.selectedOptions)
-        .map((option) => option.value.trim().toLowerCase())
-        .filter(Boolean);
-    }
-    return String(el.value || '')
-      .split(',')
-      .map((part) => part.trim().toLowerCase())
-      .filter(Boolean);
+  /** My languages, the default one first. */
+  const myLanguages = (): string[] => {
+    const picked = Array.from(document.querySelectorAll<HTMLInputElement>('.settings-my-language:checked'), (el) => el.value);
+    const first = document.querySelector<HTMLInputElement>('input[name="settings-default-language"]:checked')?.value ?? '';
+    return picked.includes(first) ? [first, ...picked.filter((code) => code !== first)] : picked;
   };
 
   const sync = () => {
@@ -177,7 +169,7 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
       .filter((el) => el.checked)
       .map((el) => el.value.trim().toLowerCase())
       .filter(Boolean);
-    const profileLanguages = selectedValues('settings-profile-languages');
+    const profileLanguages = myLanguages();
     const sentAfterEl = document.getElementById('settings-sent-after') as HTMLInputElement | null;
     const customBlockedEl = document.getElementById(
       'settings-custom-blocked',
@@ -255,8 +247,20 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
     if (document.getElementById('talks-view')?.classList.contains('active'))
       deps.displayTalksList();
   };
+  document.getElementById('settings-my-languages')?.addEventListener('change', (event) => {
+    const changed = event.target as HTMLInputElement;
+    const box = (code: string) => document.querySelector<HTMLInputElement>(`.settings-my-language[value="${code}"]`)!;
+    const defaultRadio = () => document.querySelector<HTMLInputElement>('input[name="settings-default-language"]:checked');
+    if (changed.type === 'radio') box(changed.value).checked = true;
+    // At least one language stays, and the default is always one of them.
+    else if (!document.querySelector('.settings-my-language:checked')) changed.checked = true;
+    else if (!changed.checked && defaultRadio()?.value === changed.value) {
+      const next = document.querySelector<HTMLInputElement>('.settings-my-language:checked')!.value;
+      document.querySelector<HTMLInputElement>(`input[name="settings-default-language"][value="${next}"]`)!.checked = true;
+    }
+    sync();
+  });
   [
-    'settings-profile-languages',
     'settings-sent-after',
     'settings-grammar-filter',
     'settings-dirty-words-filter',
@@ -279,10 +283,6 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
     setUiLanguagePreference(value);
     deps.applyShellTranslations();
     if (deps.currentUser) deps.renderSettingsView(deps.currentUser);
-  });
-  document.getElementById('settings-default-talk-language')?.addEventListener('change', (event) => {
-    const value = (event.currentTarget as HTMLSelectElement).value === 'zh' ? 'zh' : 'en';
-    setDefaultTalkLanguagePreference(value);
   });
   document.getElementById('settings-custom-blocked')?.addEventListener('input', sync);
   bindDirtyWordEditor({ onChange: sync, t: deps.t });

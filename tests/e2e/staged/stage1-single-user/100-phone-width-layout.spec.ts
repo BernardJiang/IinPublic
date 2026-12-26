@@ -5,6 +5,7 @@ import { clearGunForStage1Spec } from '../../helpers/e2e-stage-pipeline';
 import { afterSync } from '../../helpers/timing';
 import { webBaseURL } from '../../helpers/ports';
 import { seedLocalTalkExchange } from '../../helpers/talk-demo-ui';
+import { backToSettingsMenu } from '../../helpers/settings-nav';
 
 const WIDTH = 360;
 
@@ -29,6 +30,7 @@ test.describe('Windows on a 360 px wide phone', () => {
 
   const openSettings = async (section: string) => {
     await page.locator('.nav-btn[data-view="settings"]').tap();
+    await backToSettingsMenu(page);
     await page.locator(`.settings-jump-menu-item[data-target="settings-section-${section}"]`).tap();
   };
 
@@ -59,13 +61,31 @@ test.describe('Windows on a 360 px wide phone', () => {
     expect(await mine.evaluate((row) => getComputedStyle(row, '::before').right)).toBe('0px');
   });
 
-  test('Settings: "Your location" stays inside the screen', async () => {
-    await openSettings('distance-home');
-    await expect(page.locator('#settings-nearby-privacy-mode')).toBeVisible();
-    const tooWide = await page.evaluate((width) => Array.from(document.querySelectorAll<HTMLElement>('#settings-section-distance-home *'))
-      .filter((element) => element.getClientRects().length && element.tagName !== 'OPTION' && element.getBoundingClientRect().right > width)
-      .map((element) => `${element.tagName}#${element.id} ${Math.round(element.getBoundingClientRect().right)}`), WIDTH);
-    expect(tooWide).toEqual([]);
+  test('Settings: pages stay inside the screen, and what belongs together is in one row', async () => {
+    const oneRow = (selector: string) => page.locator(selector).evaluateAll((elements) =>
+      new Set(elements.map((element) => Math.round(element.getBoundingClientRect().top + element.getBoundingClientRect().height / 2))).size);
+    for (const [section, shown] of [
+      ['distance-home', '#settings-nearby-privacy-mode'], ['quiet', '#settings-quiet-start'], ['profile', '#settings-remove-photo-btn'],
+      ['languages', '#settings-my-languages'], ['content-filters', '.settings-type-row'],
+    ] as const) {
+      await openSettings(section);
+      await expect(page.locator(shown)).toBeVisible();
+      const tooWide = await page.evaluate(({ width, id }) => Array.from(document.querySelectorAll<HTMLElement>(`#settings-section-${id} *`))
+        .filter((element) => element.getClientRects().length && element.tagName !== 'OPTION' && !element.classList.contains('visually-hidden') && element.getBoundingClientRect().right > width)
+        .map((element) => `${element.tagName}#${element.id} ${Math.round(element.getBoundingClientRect().right)}`), { width: WIDTH, id: section });
+      expect(tooWide, section).toEqual([]);
+      if (section === 'quiet') expect(await oneRow('.settings-quiet-times > *')).toBe(1);
+      if (section === 'profile') {
+        expect(await oneRow('.settings-headshot-row > *')).toBe(1);
+        const cut = await page.locator('.settings-headshot-row > .btn').evaluateAll((buttons) => buttons.filter((button) => button.scrollWidth > button.clientWidth + 1).map((button) => button.textContent));
+        expect(cut, 'whole words on the photo buttons').toEqual([]);
+        expect((await page.locator('#settings-section-profile').innerText()).match(/profile/gi)).toHaveLength(1);
+      }
+      if (section === 'content-filters') {
+        expect(await oneRow('.settings-type-row > label')).toBe(1);
+        expect(await page.locator('.settings-talk-filter-type').evaluateAll((boxes) => boxes.map((box) => (box as HTMLInputElement).value))).toEqual(['tag', 'flow', 'survey', 'route']);
+      }
+    }
   });
 
   test('Settings: a page opens at its top, and ‹ returns to the same place in the menu', async () => {

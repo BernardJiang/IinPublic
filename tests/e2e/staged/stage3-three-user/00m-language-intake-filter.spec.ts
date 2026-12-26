@@ -93,7 +93,7 @@ test.describe('Incoming talk language intake filtering', () => {
     await clearGunForStage3Spec();
   });
 
-  test('allows English and Chinese, hides Spanish, then accepts Spanish after opt-in', async () => {
+  test('English only at first, then Chinese after opt-in', async () => {
     const tom = await bootstrapUser(browserTom, 'Tom', 'Tom Language Sender');
     contextTom = tom.context;
     pageTom = tom.page;
@@ -109,18 +109,17 @@ test.describe('Incoming talk language intake filtering', () => {
     await pageJerry.click('.nav-btn[data-view="settings"]');
     await afterSync();
     await openSettingsSection(pageJerry, SETTINGS_SECTION.languages);
-    await pageJerry.locator('.settings-filter-language-option[value="zh"]').check();
+    await expect(pageJerry.locator('.settings-filter-language-option')).toHaveCount(2);
     await expect(pageJerry.locator('.settings-filter-language-option[value="en"]')).toBeChecked();
-    await expect(pageJerry.locator('.settings-filter-language-option[value="zh"]')).toBeChecked();
-    await expect(pageJerry.locator('.settings-filter-language-option[value="es"]')).not.toBeChecked();
-    await expect(pageJerry.locator('#settings-filter-languages-count')).toContainText('2 active');
+    await expect(pageJerry.locator('.settings-filter-language-option[value="zh"]')).not.toBeChecked();
+    await expect(pageJerry.locator('#settings-filter-languages-count')).toContainText('1 active');
     await afterAction();
 
     await pageJerry.click('.nav-btn[data-view="settings"]');
     await afterSync();
     await openSettingsSection(pageJerry, SETTINGS_SECTION.languages);
-    await pageJerry.locator('.settings-filter-language-option[value="es"]').check();
-    await expect(pageJerry.locator('#settings-filter-languages-count')).toContainText('3 active');
+    await pageJerry.locator('.settings-filter-language-option[value="zh"]').check();
+    await expect(pageJerry.locator('#settings-filter-languages-count')).toContainText('2 active');
     await expect
       .poll(
         () =>
@@ -133,6 +132,6 @@ test.describe('Incoming talk language intake filtering', () => {
           }),
         { timeout: 20_000, intervals: [200, 500, 1000] },
       )
-      .toEqual(expect.arrayContaining(['en', 'zh', 'es']));
+      .toEqual(expect.arrayContaining(['en', 'zh']));
   });
 });

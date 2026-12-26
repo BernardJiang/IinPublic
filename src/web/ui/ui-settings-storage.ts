@@ -86,15 +86,6 @@ export function setUiLanguagePreference(language: UiLanguage): void {
   settingsStorage.setItem('iinpublic_ui_language', language);
 }
 
-export function getDefaultTalkLanguagePreference(defaultLanguage: UiLanguage = 'en'): UiLanguage {
-  const stored = String(settingsStorage.getItem('iinpublic_default_talk_language') || '').toLowerCase();
-  return stored === 'en' || stored === 'zh' ? stored : defaultLanguage;
-}
-
-export function setDefaultTalkLanguagePreference(language: UiLanguage): void {
-  settingsStorage.setItem('iinpublic_default_talk_language', language);
-}
-
 export type ColorScheme = 'goldenHour' | 'tropicalForest' | 'snowMountain' | 'beachSunset';
 export const COLOR_SCHEMES: ColorScheme[] = ['goldenHour', 'tropicalForest', 'snowMountain', 'beachSunset'];
 const DEFAULT_COLOR_SCHEME: ColorScheme = 'goldenHour';

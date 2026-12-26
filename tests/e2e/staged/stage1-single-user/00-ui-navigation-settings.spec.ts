@@ -169,16 +169,16 @@ test.describe('UI navigation and settings shell', () => {
 
     await openSettingsSection(p, SETTINGS_SECTION.languages);
     await expect(p.locator('#settings-ui-language')).toHaveValue('en');
-    await expect(p.locator('#settings-default-talk-language')).toHaveValue('en');
+    await expect(p.locator('input[name="settings-default-language"]:checked')).toHaveValue('en');
     await p.locator('#settings-ui-language').selectOption('zh');
     await expect(p.locator('.nav-btn[data-view="settings"] .nav-label')).toHaveText('设置');
     await expect(p.locator('.nav-btn[data-view="talks"] .nav-label')).toHaveText('话题');
     await expect(p.locator('#settings-content')).toContainText('界面语言');
-    await expect(p.locator('#settings-content')).toContainText('个人资料语言');
+    await expect(p.locator('#settings-content')).toContainText('我的语言');
     await expect
       .poll(async () => p.evaluate(() => localStorage.getItem('iinpublic_ui_language')))
       .toBe('zh');
-    await expect(p.locator('#settings-profile-languages')).toHaveValue('en');
+    await expect(p.locator('input[name="settings-default-language"]:checked')).toHaveValue('en');
     await backToSettingsMenu(p);
     await expect(p.locator('#settings-content')).toContainText('内容过滤');
 
@@ -187,12 +187,7 @@ test.describe('UI navigation and settings shell', () => {
     await afterNav();
     await openSettingsSection(p, SETTINGS_SECTION.languages);
     await expect(p.locator('#settings-ui-language')).toHaveValue('zh');
-    await expect(p.locator('#settings-profile-languages')).toHaveValue('en');
-    await expect(p.locator('#settings-default-talk-language')).toHaveValue('zh');
-    await p.locator('#settings-default-talk-language').selectOption('en');
-    await expect
-      .poll(async () => p.evaluate(() => localStorage.getItem('iinpublic_default_talk_language')))
-      .toBe('en');
+    await expect(p.locator('input[name="settings-default-language"]:checked')).toHaveValue('en');
     await backToSettingsMenu(p);
 
     await openSettingsSection(p, SETTINGS_SECTION.storageInspector);
@@ -530,8 +525,7 @@ test.describe('UI navigation and settings shell', () => {
     await openSettingsSection(p, SETTINGS_SECTION.profile);
     await expect(p.locator('#settings-content')).toContainText('昵称');
     await expect(p.locator('#settings-stage-name-input')).toBeVisible();
-    await expect(p.locator('#settings-content')).toContainText('每项问答的可见范围');
-    await expect(p.locator('#settings-content')).toContainText('语言: 英语');
+    await expect(p.locator('#settings-content')).toContainText('关于我');
     await backToSettingsMenu(p);
 
     await openSettingsSection(p, SETTINGS_SECTION.credit);
@@ -545,21 +539,18 @@ test.describe('UI navigation and settings shell', () => {
 
     await openSettingsSection(p, SETTINGS_SECTION.profile);
     await p.locator('#settings-edit-profile-btn').click();
-    await expect(p.locator('#edit-profile-form')).toContainText('头像');
     await expect(p.locator('#edit-profile-form')).toContainText('输入兴趣的默认分类');
-    await expect(p.locator('#edit-profile-form')).toContainText('资料项目');
-    await expect(p.locator('#profile-languages-input')).toHaveCount(0);
-    await expect(p.locator('.profile-language-option[value="en"]')).toBeChecked();
-    await expect(p.locator('.profile-language-option[value="zh"]').locator('xpath=..')).toContainText('中文');
-    await p.locator('.profile-language-option[value="zh"]').check();
+    await expect(p.locator('#edit-profile-form')).toContainText('问答');
+    // Picture and languages are set on the Settings pages only.
+    await expect(p.locator('#edit-profile-form input[type="radio"], #edit-profile-form input[type="checkbox"]')).toHaveCount(0);
     await expect(p.locator('#profile-interest-category-default option[value="community"]')).toHaveText('社区');
     await expect(p.locator('.profile-visibility-select').first().locator('option[value="public"]')).toHaveText('所有人');
     await p.locator('#add-profile-qa-btn').click();
     await expect(p.locator('.profile-question-input').last()).toHaveAttribute('placeholder', '问题');
     await expect(p.locator('.remove-profile-qa-btn').last()).toHaveText('移除');
-    await expect(p.locator('#save-profile-btn')).toHaveText('保存资料');
+    await expect(p.locator('#save-profile-btn')).toHaveText('保存');
     await p.locator('#save-profile-btn').click();
-    await expect(p.locator('#settings-content')).toContainText('语言: 英语, 中文');
+    await expect(p.locator('#edit-profile-form')).toHaveCount(0);
     await p.locator('.nav-btn[data-view="me"]').click();
     await afterNav();
     await expect(p.locator('#answers-content')).toContainText('你收到并回答的话题会显示在这里');
@@ -665,10 +656,10 @@ test.describe('UI navigation and settings shell', () => {
     await openSettingsSection(p, SETTINGS_SECTION.languages);
     await p.locator('#settings-ui-language').selectOption('en');
     await expect(p.locator('.nav-btn[data-view="settings"] .nav-label')).toHaveText('Settings');
-    await p.locator('#settings-profile-languages').selectOption('zh');
+    await p.locator('input[name="settings-default-language"][value="zh"]').check();
     await expect(p.locator('.nav-btn[data-view="settings"] .nav-label')).toHaveText('Settings');
     await expect(p.locator('#settings-ui-language')).toHaveValue('en');
-    await p.locator('#settings-profile-languages').selectOption('en');
+    await p.locator('input[name="settings-default-language"][value="en"]').check();
     await p.locator('.settings-filter-language-option[value="zh"]').check();
     await backToSettingsMenu(p);
 
@@ -1122,7 +1113,7 @@ test.describe('UI navigation and settings shell', () => {
     await expect(p.locator('body')).not.toContainText('Oops! Something went wrong');
 
     await openSettingsSection(p, SETTINGS_SECTION.languages);
-    await expect(p.locator('#settings-profile-languages')).toHaveValue('en');
+    await expect(p.locator('input[name="settings-default-language"]:checked')).toHaveValue('en');
     await expect
       .poll(() =>
         p.locator('#settings-filter-languages').evaluate((container) =>

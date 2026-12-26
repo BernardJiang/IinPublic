@@ -41,19 +41,28 @@ test.describe('Location model settings', () => {
     await openSettingsSection(page, SETTINGS_SECTION.distanceHome);
   };
 
+  const openQuiet = async () => {
+    await page.click('.nav-btn[data-view="settings"]');
+    await waitForTabActive(page, 'settings');
+    await openSettingsSection(page, SETTINGS_SECTION.quiet);
+  };
+
   test('Resident by default: area sizes only, quiet places, no distance filter', async () => {
     await openLocation();
     await expect(page.locator('[data-testid="settings-location-source-resident"]')).toBeChecked();
     const area = page.locator('#settings-nearby-privacy-mode');
     await expect(area.locator('option')).toHaveText([/Close nearby/, /Neighborhood/, /Citywide/, /Regional/]);
-    await expect(page.locator('[data-testid="settings-quiet-places"]')).toBeVisible();
     await expect(page.locator('#settings-min-distance')).toHaveCount(0);
     expect(await traveler()).toBe(false);
+    await backToSettingsMenu(page);
+    await openQuiet();
+    await expect(page.locator('[data-testid="settings-quiet-add"]')).toBeVisible();
+    await expect(page.locator('[data-testid="settings-quiet-times"]')).toBeVisible();
     await backToSettingsMenu(page);
   });
 
   test('Quiet now blurs to Regional by default, Hide me leaves Nearby, and turning it off returns', async () => {
-    await openLocation();
+    await openQuiet();
     await page.locator('[data-testid="settings-quiet-now"]').check();
     await expect.poll(effectiveMode, { timeout: 15_000 }).toBe('regional');
     await expect.poll(roomOf, { timeout: 30_000 }).toMatch(/^nearby-v3$/);
@@ -72,7 +81,9 @@ test.describe('Location model settings', () => {
     await openLocation();
     await page.locator('[data-testid="settings-location-source-traveler"]').check();
     await expect(page.locator('[data-testid="settings-encounter-location"]')).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator('[data-testid="settings-quiet-places"]')).toHaveCount(0);
+    // A Traveler has quiet times but no quiet places: their GPS is not used.
+    await expect(page.locator('[data-testid="settings-quiet-add"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="settings-quiet-times"]')).toHaveCount(1);
     // No point yet: placed at random as a Traveler (never Contacts only), and asked to pick one.
     await expect(page.locator('[data-testid="encounter-location-modal"]')).toBeVisible({ timeout: 15_000 });
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('iinpublic_encounter_location_v1') || '{}').auto))

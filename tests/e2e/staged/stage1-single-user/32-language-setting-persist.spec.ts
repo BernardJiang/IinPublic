@@ -62,7 +62,24 @@ test.describe('Settings: language selections persist across reload', () => {
     await openSettingsSection(page, SETTINGS_SECTION.languages);
 
     const uiLanguageSelect = page.locator('#settings-ui-language');
-    const profileLanguageSelect = page.locator('#settings-profile-languages');
+
+    // === My languages: Chinese as well, and as the default; the last one cannot be taken away ===
+    const mine = (code: string) => page.locator(`.settings-my-language[value="${code}"]`);
+    const byDefault = (code: string) => page.locator(`input[name="settings-default-language"][value="${code}"]`);
+    const saved = () => page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.languages);
+    await expect(mine('en')).toBeChecked();
+    await mine('en').click();
+    await expect(mine('en')).toBeChecked();
+    await byDefault('zh').check();
+    await expect.poll(saved).toEqual(['zh', 'en']);
+    await expect(mine('zh')).toBeChecked();
+    await mine('zh').uncheck();
+    await expect.poll(saved).toEqual(['en']);
+    await expect(byDefault('en')).toBeChecked();
+    await mine('zh').check();
+    await expect.poll(saved).toEqual(['en', 'zh']);
+    // Stored, not only on screen: this is what the next start reads.
+    await expect.poll(() => page.evaluate(async () => (await (window as any).__iinpublic_app.getApp().gunService.getPrivate('profile'))?.languages)).toEqual(['en', 'zh']);
 
     // === Change UI language from en to zh ===
     await expect(uiLanguageSelect).toHaveValue('en', { timeout: 5000 });
@@ -71,7 +88,7 @@ test.describe('Settings: language selections persist across reload', () => {
 
     // Verify UI language changed - check that Chinese strings appear
     // Expected Chinese labels from 00y-chinese-ui-traversal.spec.ts:
-    // 界面语言, 个人资料语言, etc.
+    // 界面语言, 我的语言, etc.
     await expect(page.locator('#settings-content')).toContainText('界面语言', { timeout: 5000 });
 
     // Verify nav labels changed to Chinese
@@ -126,6 +143,10 @@ test.describe('Settings: language selections persist across reload', () => {
 
     // Re-query selectors after second reload
     const uiLanguageSelectFinal = page.locator('#settings-ui-language');
+
+    // My languages survived both reloads.
+    await expect(mine('zh')).toBeChecked();
+    await expect(byDefault('en')).toBeChecked();
 
     // Verify UI is in English
     await expect(page.locator('.bottom-nav .nav-btn .nav-label')).toHaveText(enNavLabels, { timeout: 5000 });

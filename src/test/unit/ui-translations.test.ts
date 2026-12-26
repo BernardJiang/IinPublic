@@ -13,10 +13,9 @@ describe('UI translations', () => {
     expect(uiText('zh', 'storageSupportBootstrap')).toBe('支持引导');
     expect(uiText('zh', 'storagePurposeChatrooms')).toContain('聊天室');
     expect(uiText('zh', 'storageDisabled')).toBe('已禁用');
-    expect(uiText('zh', 'meProfileVisibilityHelp')).toContain('可见范围');
     expect(uiText('zh', 'meCreditHelp')).toContain('信誉摘要');
     expect(uiText('zh', 'meTrendNoData')).toContain('广播定向数据');
-    expect(uiText('zh', 'profileDialogAttributes')).toBe('资料项目');
+    expect(uiText('zh', 'profileDialogAttributes')).toBe('问答');
     expect(uiText('zh', 'interestCategoryCommunity')).toBe('社区');
     expect(uiText('zh', 'chatroomCreateTitle')).toBe('新建聊天室');
     expect(uiText('zh', 'chatroomRenameTitle')).toBe('重命名房间');

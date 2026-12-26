@@ -115,11 +115,11 @@ test.describe('Profile foundation', () => {
     }
     await expect(page.locator('[data-testid="user-stage-name"]')).toContainText('Tom');
     await page.selectOption('#settings-headshot-select', '😎');
-    // #settings-profile-languages lives in the Languages section's markup, not Profile's
+    // #settings-my-languages lives in the Languages section's markup, not Profile's
     // (ui-manager.ts renderSettingsView) — switch sections before touching it.
     await backToSettingsMenu(page);
     await openSettingsSection(page, SETTINGS_SECTION.languages);
-    await page.selectOption('#settings-profile-languages', 'en');
+    await page.locator('input[name="settings-default-language"][value="en"]').check();
     await page.evaluate(async () => {
       const app = (window as any).__iinpublic_app?.getApp?.();
       const user = app?.currentUser;
@@ -151,7 +151,7 @@ test.describe('Profile foundation', () => {
     await page.click('.nav-btn[data-view="settings"]');
     await afterNav();
     await openSettingsSection(page, SETTINGS_SECTION.languages);
-    await expect(page.locator('#settings-profile-languages')).toHaveValue('en');
+    await expect(page.locator('input[name="settings-default-language"]:checked')).toHaveValue('en');
     await backToSettingsMenu(page);
     await openSettingsSection(page, SETTINGS_SECTION.profile);
     const tomUserId = await page.evaluate(() => (window as any).__iinpublic_app?.getApp()?.currentUser?.id || '');

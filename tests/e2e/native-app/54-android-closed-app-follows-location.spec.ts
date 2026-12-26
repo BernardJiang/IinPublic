@@ -131,7 +131,7 @@ test.describe('A closed app follows the phone', () => {
       window.dispatchEvent(new CustomEvent('iinpublic-quiet-settings-changed'));
     }, { quiet: QUIET, track: TRACK });
     await aliceUser.window.click('.nav-btn[data-view="settings"]');
-    await openSettingsSection(aliceUser.window, SETTINGS_SECTION.distanceHome);
+    await openSettingsSection(aliceUser.window, SETTINGS_SECTION.quiet);
     await aliceUser.window.locator('[data-testid="settings-quiet-background"]').click();
     await expect(aliceUser.window.locator('#background-location-overlay')).toContainText(/even when the app is closed or not in use|即使应用已关闭或未在使用/);
     await testInfo.attach('why-all-the-time.png', { body: (await execFileAsync('adb', ['-s', alice, 'exec-out', 'screencap', '-p'], { encoding: 'buffer', maxBuffer: 32e6 })).stdout, contentType: 'image/png' });
