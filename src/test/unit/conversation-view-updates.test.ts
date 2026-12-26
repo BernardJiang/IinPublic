@@ -331,6 +331,40 @@ describe('conversation view and list update extraction', () => {
     expect(freshDeps.showNotification).toHaveBeenCalledTimes(1);
   });
 
+  it('refreshes open Contacts for real conversation changes', () => {
+    document.body.innerHTML = '<button class="nav-btn active" data-view="contacts"></button>';
+    const deps = listDeps({});
+    const direct = { conversationId: 'pair', otherUserId: 'peer', otherUserName: 'Peer', talkId: 'direct' };
+    addNewConversation(direct, deps);
+    addNewConversation(direct, deps);
+    expect(deps.displayContactsList).toHaveBeenCalledTimes(1);
+
+    const match = { ...direct, talkId: 'match' };
+    addNewConversation(match, deps);
+    addNewConversation(match, deps);
+    expect(deps.displayContactsList).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not refresh Contacts for repeated summaries or TechSupport messages', () => {
+    document.body.innerHTML = '<button class="nav-btn active" data-view="contacts"></button>';
+    const deps = listDeps({
+      pair: { conversationId: 'pair', otherUserId: 'peer' },
+      support: { conversationId: 'support', otherUserId: 'techsupport', supportChannel: true },
+    });
+    const timestamp = new Date().toISOString();
+    const messages = [{ id: 'm1', senderId: 'peer', timestamp, text: 'Hello' }];
+    syncConversationMessageSummary('pair', messages, 'me', deps);
+    syncConversationMessageSummary('pair', messages, 'me', deps);
+    expect(deps.displayContactsList).toHaveBeenCalledTimes(1);
+
+    syncConversationMessageSummary('support', messages, 'me', deps);
+    updateConversationMessage('support', 'Reply', timestamp, deps);
+    expect(deps.displayContactsList).toHaveBeenCalledTimes(1);
+
+    syncConversationMessageSummary('pair', [{ ...messages[0], text: 'Hello again' }], 'me', deps);
+    expect(deps.displayContactsList).toHaveBeenCalledTimes(2);
+  });
+
   // talks-matching/08-retraction: a re-sync after the author retracted kept 'withdrawn' but
   // dropped retractedAt, so the list lost the "match gone" time.
   it('keeps a withdrawn conversation\'s retraction time when it is re-synced', () => {
