@@ -31,13 +31,15 @@ function open(deps: BackupDialogDeps, title: UiTranslationKey, body: string, clo
   let busy = !closable;
   const close = (): void => { if (busy) return; deactivate(); modal.remove(); };
   const deactivate = activateModalAccessibility(modal, {
-    initialFocus: modal.querySelector<HTMLElement>('input, button'), restoreFocusTo: opener, onEscape: close,
+    initialFocus: modal.querySelector<HTMLElement>('input') ?? modal.querySelector<HTMLElement>('.primary-btn, #device-backup-stay'), restoreFocusTo: opener, onEscape: close,
   });
   modal.querySelector('[data-backup-cancel]')?.addEventListener('click', close);
   const status = modal.querySelector<HTMLElement>('#device-backup-status')!;
+  // Above the buttons: below them it is off a small phone's screen.
+  modal.querySelector('.modal-actions')?.before(status);
   return {
     modal,
-    say: (text: string) => { status.textContent = text; },
+    say: (text: string) => { status.textContent = text; if (text) status.scrollIntoView?.({ block: 'nearest' }); },
     lock: (on: boolean) => {
       busy = on;
       modal.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input').forEach((control) => { control.disabled = on; });
@@ -110,7 +112,7 @@ function showSavedDialog(deps: BackupDialogDeps): void {
 }
 
 function showFailedDialog(deps: BackupDialogDeps, text: string): void {
-  const dialog = open(deps, 'backupSaveTitle', `
+  const dialog = open(deps, 'backupNotSavedTitle', `
     <div class="modal-actions"><button type="button" class="btn primary-btn" id="device-backup-stay" data-testid="device-backup-stay">${escapeHtml(deps.t('backupStayAction'))}</button></div>`, false);
   dialog.say(text);
   goOn(deps, dialog, '#device-backup-stay');

@@ -64,7 +64,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-START-01 | Fresh install opens, an identity is made, app is usable | ✅ `stage0/*`, `platform-smoke/00` | ✅ every phone-path spec | ✅ `native-app/05` |
 | J-START-02 | Restart keeps the same identity | ✅ `platform-smoke/01` | ✅ `phone-path/05` | ✅ `native-app/12` |
 | J-START-05 | The app is closed while its starter Talks are made: the next start makes the rest, each once (2026-12-24) | ✅ `stage1/102-starter-talks-interrupted` | — | — |
-| J-START-06 | Moving to another install or phone with a backup file: the same person to her friend, old messages there, what was sent meanwhile arrives, both write on; also with a file older than what the friend has (2026-12-25) | — (browsers have no backup file) | ✅ `phone-path/39` | by hand on two phones |
+| J-START-06 | Moving to another install or phone with a backup file: the same person to her friend, old messages there, what was sent meanwhile arrives, both write on; also with a file older than what the friend has (2026-12-25) | — (browsers have no backup file) | ✅ `phone-path/39` | ✅ `native-app/59` |
 | J-START-03 | Location given → placed in the right Nearby room | ✅ `stage1/27` | ✅ `phone-path/02` | ✅ `native-app/30` |
 | J-START-04 | Location refused → still usable | ✅ `platform-smoke/02` (opt-in, production bundle) | ✅ `phone-path/17` | ✅ `native-app/35` (re-ask from Settings, OPEN-54) |
 | J-PROFILE-01 | Rename → the welcome and other people show the new name | ◐ `native-app/08` setup | ✅ `phone-path/06` | ✅ `native-app/44` |

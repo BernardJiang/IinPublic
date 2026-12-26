@@ -157,7 +157,7 @@ export async function mismatchJourney(alice: TestActor, bob: TestActor, options:
   if (talk && options.withdrawAfterAnswer) await unpublishStarterTalk(alice.page, talk);
 }
 
-export async function blockJourney(alice: TestActor, bob: TestActor, options: { useStarterTalks?: boolean } = {}): Promise<void> {
+export async function blockJourney(alice: TestActor, bob: TestActor, options: { useStarterTalks?: boolean; olderRelease?: boolean } = {}): Promise<void> {
   const { aliceId, bobId } = await sameRoomAndVisible(alice, bob);
 
   // Delivery works before the block (so the later silence means something).
@@ -195,7 +195,10 @@ export async function blockJourney(alice: TestActor, bob: TestActor, options: { 
   await expect(peerDetail).toBeVisible({ timeout: 10_000 });
   await bob.page.click('#peer-overflow-btn');
   await bob.page.locator('[data-testid="peer-block-user-btn"]').click();
-  await bob.page.locator('[data-testid="block-notify-skip"]').click();
+  // Releases up to 1.0.403 ask whom to tell only when there is someone to tell.
+  const skip = bob.page.locator('[data-testid="block-notify-skip"]');
+  if (!options.olderRelease) await skip.click();
+  else await skip.click({ timeout: 5_000 }).catch(() => undefined);
 
   // Bob's phone records the block.
   await expect.poll(async () => Boolean((await blockStatus(bob.page, bobId, aliceId)).blocked), {

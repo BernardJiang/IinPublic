@@ -54,7 +54,9 @@ async function post(path: string, init: RequestInit = {}): Promise<any> {
  */
 export async function saveBackup(password: string, identity: SeaPrivateIdentityMaterial, now = new Date()): Promise<boolean> {
   const { pub, priv, epub, epriv } = identity;
-  const { chosen } = await answerOf(() => shell()!.choose(`IinPublic-${now.toISOString().slice(0, 10)}.iinpublic`));
+  // The day here, not in UTC.
+  const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+  const { chosen } = await answerOf(() => shell()!.choose(`IinPublic-${day}.iinpublic`));
   if (!chosen) return false;
   // What the page still has to hand over.
   await Promise.all([myTalksView.flush(), myConversationsView.flush()]);

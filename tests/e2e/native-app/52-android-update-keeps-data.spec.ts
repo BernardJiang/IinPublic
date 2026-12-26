@@ -154,7 +154,7 @@ test.describe.serial('An update keeps the data and talks to people who have not 
     console.log(`[update] old release on all three: ${versions.join(', ')}`);
     [uma, bea] = await Promise.all([open(umaSerial, 'Uma', true), open(beaSerial, 'Bea', true)]);
     [umaId, beaId] = [await userId(uma.window), await userId(bea.window)];
-    await blockJourney({ id: 'Bea', runtime: 'android-webview', page: bea.window }, { id: 'Uma', runtime: 'android-webview', page: uma.window });
+    await blockJourney({ id: 'Bea', runtime: 'android-webview', page: bea.window }, { id: 'Uma', runtime: 'android-webview', page: uma.window }, { olderRelease: true });
     olga = await open(olgaSerial, 'Olga', true);
     olgaId = await userId(olga.window);
     await talkMatchChatJourney({ id: 'Olga', runtime: 'android-webview', page: olga.window }, { id: 'Uma', runtime: 'android-webview', page: uma.window });
