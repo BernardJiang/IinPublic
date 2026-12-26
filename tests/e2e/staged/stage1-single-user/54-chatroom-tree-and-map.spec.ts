@@ -393,10 +393,10 @@ test.describe('Nearby and Places list/map views', () => {
         { ...point, latitude: 34.05, longitude: -118.24, userId: 'la-1' }, { ...point, latitude: 34.05, longitude: -118.24, userId: 'la-2' },
         { ...point, latitude: 34.1, longitude: -118.3, userId: 'la-3' },
       ].map((dot) => ({ ...dot, traveler: false }));
-      const away = [{ ...point, latitude: 33.4, longitude: -117.6, userId: 'gone', traveler: false, away: true, stageName: 'Gone Gina' }];
+      const visited = [{ latitude: 33.4, longitude: -117.6, precisionMeters: 10_000 }];
       (window as any).__iinpublic_app.getApp().uiManager.setMapUserDotSource({
         selfPoint: point, selfTraveler: false, isCandidate: () => true,
-        listPoints: () => list, load: async () => ({ dots: [...list, ...away], density: [] }),
+        listPoints: () => list, load: async () => ({ dots: list, density: [], visited }),
       });
     });
     await map.locator('.chatroom-map-locate-self').click();
@@ -411,9 +411,9 @@ test.describe('Nearby and Places list/map views', () => {
       expect(box.y).toBeGreaterThanOrEqual(frame.y);
       expect(box.y + box.height).toBeLessThanOrEqual(frame.y + frame.height);
     }
-    // Someone who was here and is offline stays on the map, in grey, by name.
-    await expect(map.locator('[data-testid="map-user-dot-away"]')).toHaveCount(1);
-    await expect(map.locator('.chatroom-map-user-legend')).toContainText('Was here, now offline');
+    // A city someone once came to has a mark of its own, and the legend says what it is.
+    await expect(map.getByTestId('map-visited-city')).toHaveCount(1);
+    await expect(map.locator('.chatroom-map-user-legend')).toContainText('Someone has been in this city');
 
     // A tap on the crowd looks closer until its people stand apart; those at one point are listed.
     await map.locator('[data-testid="map-user-dot-room"][data-count="3"]').click();

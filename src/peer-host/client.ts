@@ -48,7 +48,7 @@ export interface NearbyRuntimePort {
   start(): void;
   stop(): void;
   diagnostics(): Record<string, unknown>;
-  hub: { stats(bounds?: NearbyStatsBounds): ReturnType<FetchNearbyV3Hub['stats']>; remembered(): ReturnType<FetchNearbyV3Hub['remembered']> };
+  hub: { stats(bounds?: NearbyStatsBounds): ReturnType<FetchNearbyV3Hub['stats']>; visited(): ReturnType<FetchNearbyV3Hub['visited']> };
   service: {
     refresh(): Promise<void>;
     refreshCounts(): Promise<void>;
@@ -209,7 +209,7 @@ export class RemotePeerHost implements PeerHostClient, DmNodePort {
       diagnostics: () => ({ host: 'node', ...(this.state.nearby?.diagnostics ?? {}) }),
       hub: {
         stats: (bounds) => call({ method: 'nearbyHubStats', args: bounds ? [bounds] : [] }),
-        remembered: () => call({ method: 'nearbyHubRemembered', args: [] }),
+        visited: () => call({ method: 'nearbyHubVisited', args: [] }),
       },
       service: {
         // The node refreshes with my current point and scope, so they go first.

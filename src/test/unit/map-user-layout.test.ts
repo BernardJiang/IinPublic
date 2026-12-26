@@ -1,5 +1,5 @@
 import { publicLocationBounds, publicLocationContains, snapPublicLocation } from '../../shared/public-location';
-import { layoutMapUsers, selfMapPosition, type UserLayoutSource } from '../../web/ui/map-user-layout';
+import { layoutMapUsers, layoutVisitedAreas, selfMapPosition, type UserLayoutSource } from '../../web/ui/map-user-layout';
 
 import { createMapUserDots } from '../../web/ui/chatroom-map-view';
 
@@ -99,12 +99,11 @@ describe('map shared-location layout', () => {
     expect(layoutMapUsers(source, [nextTown], viewport()).groups.find((candidate) => candidate.kind === 'room')!.offset).toBeUndefined();
   });
 
-  it('keeps people who are offline apart from those online, and prefers the point of someone online', () => {
-    const away = { ...dot('gone'), latitude: center.latitude + 1, away: true, stageName: 'Gone Gina' };
-    const { groups } = layoutMapUsers(source, [dot('friend'), away, { ...dot('friend'), latitude: center.latitude + 1, away: true }], viewport());
-    expect(groups.find((group) => group.kind === 'away')).toMatchObject({ count: 1, userIds: ['gone'], stageName: 'Gone Gina' });
-    expect(groups.filter((group) => group.userIds.includes('friend'))).toHaveLength(1);
-    expect(groups.find((group) => group.userIds.includes('friend'))!.kind).toBe('room');
+  it('leaves out a city mark where a person or another mark already stands', () => {
+    const { groups } = layoutMapUsers(source, [dot('friend')], viewport());
+    const at = (north: number) => ({ latitude: center.latitude + north, longitude: center.longitude });
+    const far = at(5);
+    expect(layoutVisitedAreas([at(0), far, at(5.0001)], groups, viewport())).toEqual([far]);
   });
 
   it('draws the actual public bounds, keeps me centered, and separates both colours on the edges', () => {

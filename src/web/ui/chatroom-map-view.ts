@@ -15,7 +15,8 @@ import {
 import { MapBroadcastEffects, type MapBroadcastEvent, type MapEffectAnchors } from './map-broadcast-effects';
 import { cardAnchor, clearSelection, markLinePanel, showSelection } from './map-card-room';
 import { MapTalkConnections, type MapTalkConnection } from './map-talk-connections';
-import { layoutMapUsers, selfMapPosition, type UserDotGroup } from './map-user-layout';
+import { layoutMapUsers, layoutVisitedAreas, selfMapPosition, type UserDotGroup } from './map-user-layout';
+import { VISITED_ICON, visitedCityMarkers } from './map-visited-city';
 import { zoomForMeAndPeople } from './map-fit';
 import { PEOPLE_ICON, peopleListElement, type MapPeopleSource } from './map-people';
 import { hideTransientMapHint, showTransientMapHint } from './transient-map-hint';
@@ -71,20 +72,19 @@ export type MapUserDotSource = {
   selfTraveler?: boolean;
   /** Where the people on my Nearby list are: the map fits itself to them (§3.7). */
   listPoints?: () => ReadonlyArray<{ latitude: number; longitude: number }>;
-  /** Same for the remembered people, who count only while my list is empty. */
-  awayPoints?: () => ReadonlyArray<{ latitude: number; longitude: number }>;
+  /** Same for the cities in which someone once appeared; they count only while my list is empty. */
+  visitedPoints?: () => ReadonlyArray<{ latitude: number; longitude: number }>;
   /**
    * Counted by my Nearby audience although not on my current page (OPEN-86 E3): green like the
    * people on it. Everyone else in view is yellow.
    */
   isCandidate?: (dot: MapPresenceDot) => boolean;
-  load: (bounds: MapBounds) => Promise<{ dots: MapPresenceDot[]; density: MapDensityCell[]; squares?: MapSquareCount[] }>;
+  load: (bounds: MapBounds) => Promise<LoadedPeople>;
 };
 
 type MapUserDotTextKey =
   | 'mapUserSelf' | 'mapUserRoomOne' | 'mapUserRoomMany' | 'mapUserOtherOne' | 'mapUserOtherMany'
-  | 'mapUserAwayOne' | 'mapUserAwayMany'
-  | 'mapUserLegendSelf' | 'mapUserLegendRoom' | 'mapUserLegendOther' | 'mapUserLegendAway'
+  | 'mapUserLegendSelf' | 'mapUserLegendRoom' | 'mapUserLegendOther' | 'mapVisitedCity'
   | 'mapBroadcastOutgoing' | 'mapBroadcastIncoming';
 
 /** Combine the app's source with my id, my room roster (= green) and the UI text. */
@@ -102,7 +102,7 @@ export function createMapUserDots(
     ...(!source.selfTraveler && source.selfGpsPoint ? { selfGpsPoint: source.selfGpsPoint } : {}),
     selfTraveler: source.selfTraveler === true,
     ...(source.listPoints ? { listPoints: source.listPoints } : {}),
-    ...(source.awayPoints ? { awayPoints: source.awayPoints } : {}),
+    ...(source.visitedPoints ? { visitedPoints: source.visitedPoints } : {}),
     ...(source.isCandidate ? { isCandidate: source.isCandidate } : {}),
     roomMemberIds: new Set(roomMembers.map((member) => member.userId)),
     roomTravelerIds: new Set(roomMembers.filter((member) => member.isTraveler).map((member) => member.userId)),
@@ -110,9 +110,8 @@ export function createMapUserDots(
     selfText: t('mapUserSelf'),
     roomText: count('mapUserRoomOne', 'mapUserRoomMany'),
     otherText: count('mapUserOtherOne', 'mapUserOtherMany'),
-    awayText: count('mapUserAwayOne', 'mapUserAwayMany'),
     broadcastText: { outgoing: t('mapBroadcastOutgoing'), incoming: t('mapBroadcastIncoming') },
-    legendText: { self: t('mapUserLegendSelf'), room: t('mapUserLegendRoom'), other: t('mapUserLegendOther'), away: t('mapUserLegendAway') },
+    legendText: { self: t('mapUserLegendSelf'), room: t('mapUserLegendRoom'), other: t('mapUserLegendOther'), visited: t('mapVisitedCity') },
   };
 }
 
@@ -124,19 +123,18 @@ export type MapUserDots = {
   selfGpsPoint?: ChatroomMapLocation;
   selfTraveler?: boolean;
   listPoints?: () => ReadonlyArray<{ latitude: number; longitude: number }>;
-  awayPoints?: () => ReadonlyArray<{ latitude: number; longitude: number }>;
+  visitedPoints?: () => ReadonlyArray<{ latitude: number; longitude: number }>;
   /** Current room roster: these users can exchange Talks with me. */
   roomMemberIds: ReadonlySet<string>;
   matchCounts?: ReadonlyMap<string, number>;
   talkIdsByPeer?: ReadonlyMap<string, readonly string[]>;
   roomTravelerIds?: ReadonlySet<string>;
   isCandidate?: (dot: MapPresenceDot) => boolean;
-  load: (bounds: MapBounds) => Promise<{ dots: MapPresenceDot[]; density: MapDensityCell[]; squares?: MapSquareCount[] }>;
+  load: (bounds: MapBounds) => Promise<LoadedPeople>;
   selfText: string;
   roomText: (count: number) => string;
   otherText: (count: number) => string;
-  awayText: (count: number) => string;
-  legendText: { self: string; room: string; other: string; away: string };
+  legendText: { self: string; room: string; other: string; visited: string };
   broadcastText?: { outgoing: string; incoming: string };
 };
 
@@ -156,7 +154,9 @@ type MapState = {
   userDotTimer?: ReturnType<typeof setTimeout> | undefined;
   userDotRequest: number;
   /** Last dot query, reused for the same view for USER_DOT_REUSE_MS (the list re-renders often). */
-  userDotCache?: { key: string; at: number; dots: MapPresenceDot[]; density: MapDensityCell[]; squares?: MapSquareCount[] };
+  /** City marks drawn now: the legend explains them only then. */
+  visitedCount?: number;
+  userDotCache?: { key: string; at: number } & LoadedPeople;
   /** The room has no place of its own and my position was not known yet when it was focused. */
   awaitingSelfCenter: boolean;
   /** Until then a map that opened on my last view stays there while my list and position load. */
@@ -264,15 +264,15 @@ function showPeopleList(maplibre: MapLibre, state: MapState, group: UserDotGroup
   clearSelection(state);
   const list = peopleListElement(group.userIds.map((userId) => ({
     userId,
-    stageName: personName(people, group, userId),
+    stageName: personName(people, userId),
     matchCount: state.options.userDots?.matchCounts?.get(userId) ?? 0,
     traveler: state.options.userDots?.roomTravelerIds?.has(userId) === true,
   })), (userId, name) => openPerson(state, people, userId, name));
   showCard(maplibre, state, list, group.displayPoint ?? group, group.offset);
 }
 
-function personName(people: MapPeopleSource, group: UserDotGroup, userId: string): string {
-  return people.stageName(userId) ?? (group.userIds.length === 1 ? group.stageName : undefined) ?? userId.slice(0, 8);
+function personName(people: MapPeopleSource, userId: string): string {
+  return people.stageName(userId) ?? userId.slice(0, 8);
 }
 
 function openPerson(state: MapState, people: MapPeopleSource, userId: string, name: string): void {
@@ -287,7 +287,7 @@ function tapOnPeople(maplibre: MapLibre, state: MapState, group: UserDotGroup): 
   if (!people) return undefined;
   if (group.kind === 'self') return () => { clearSelection(state); state.awaitingListFit = false; people.openMe(); };
   if (group.count === 1 && group.userIds.length === 1) {
-    return () => openPerson(state, people, group.userIds[0]!, personName(people, group, group.userIds[0]!));
+    return () => openPerson(state, people, group.userIds[0]!, personName(people, group.userIds[0]!));
   }
   return () => {
     state.awaitingListFit = false;
@@ -512,11 +512,11 @@ function updateSource(state: MapState): void {
   source.setData(data);
 }
 
-/** Whom the view must hold: my list (at most `C` people); while it is empty, the people remembered. */
+/** What the view must hold: my list (at most `C` people); while it is empty, the cities people came to. */
 function pointsToFit(state: MapState): ReadonlyArray<{ latitude: number; longitude: number }> {
   const dots = state.options.userDots;
   const list = dots?.listPoints?.() ?? [];
-  return list.length ? list : dots?.awayPoints?.() ?? [];
+  return list.length ? list : dots?.visitedPoints?.() ?? [];
 }
 
 /**
@@ -896,7 +896,7 @@ function syncTalkConnections(state: MapState): void {
     const to = anchors.peers.get(peerId);
     if (!count || !to || to.x < 0 || to.y < 0 || to.x > width || to.y > height) continue;
     if (Math.hypot(to.x - anchors.self.x, to.y - anchors.self.y) < 64) continue;
-    links.push({ peerId, count, name: personName(people, group, peerId), from: anchors.self, to });
+    links.push({ peerId, count, name: personName(people, peerId), from: anchors.self, to });
   }
   // Bound dense views; count-first order keeps the strongest exchange histories discoverable.
   links.sort((a, b) => b.count - a.count || a.peerId.localeCompare(b.peerId));
@@ -978,11 +978,10 @@ function userDotElement(source: MapUserDots, group: UserDotGroup, onTap?: () => 
   if (group.count > 1) element.dataset.crowd = group.count >= 100 ? 'l' : group.count >= 10 ? 'm' : 's';
   let label = group.kind === 'self'
     ? source.selfText
-    : group.kind === 'room' ? source.roomText(group.count)
-      : group.kind === 'away' ? source.awayText(group.count) : source.otherText(group.count);
+    : group.kind === 'room' ? source.roomText(group.count) : source.otherText(group.count);
   if (group.userIds.length === 1) element.dataset.userId = group.userIds[0]!;
   if (group.matchCount) {
-    label = people ? `${personName(people, group, group.userIds[0]!)} · ${people.text.matches(group.matchCount)}` : `♥ ${group.matchCount}`;
+    label = people ? `${personName(people, group.userIds[0]!)} · ${people.text.matches(group.matchCount)}` : `♥ ${group.matchCount}`;
     element.dataset.matchCount = String(group.matchCount);
     element.classList.add('chatroom-map-user-dot-matched');
   }
@@ -1022,20 +1021,22 @@ function userDotElement(source: MapUserDots, group: UserDotGroup, onTap?: () => 
 
 function ensureUserDotLegend(state: MapState, source: MapUserDots): void {
   let legend = state.options.container.querySelector<HTMLElement>('.chatroom-map-user-legend');
-  const away = state.userDotGroups?.some((group) => group.kind === 'away') === true;
-  const wording = [...Object.values(source.legendText), away].join('|');
+  const visited = (state.visitedCount ?? 0) > 0;
+  const wording = [...Object.values(source.legendText), visited].join('|');
   if (legend && legend.dataset.wording !== wording) { legend.remove(); legend = null; }
   if (!legend) {
     legend = document.createElement('div');
     legend.className = 'chatroom-map-user-legend';
     legend.setAttribute('data-testid', 'map-user-legend');
     legend.dataset.wording = wording;
-    for (const [kind, text] of [['self', source.legendText.self], ['room', source.legendText.room], ['other', source.legendText.other], ['away', source.legendText.away]] as const) {
-      if (kind === 'away' && !away) continue;
+    for (const [kind, text] of [['self', source.legendText.self], ['room', source.legendText.room], ['other', source.legendText.other], ['visited', source.legendText.visited]] as const) {
+      if (kind === 'visited' && !visited) continue;
       const row = document.createElement('span');
       const swatch = document.createElement('span');
-      swatch.className = `chatroom-map-user-dot chatroom-map-user-dot-${kind} chatroom-map-user-legend-swatch`;
-      swatch.textContent = kind === 'self' ? '★' : '';
+      swatch.className = kind === 'visited'
+        ? 'chatroom-map-visited-city chatroom-map-user-legend-swatch'
+        : `chatroom-map-user-dot chatroom-map-user-dot-${kind} chatroom-map-user-legend-swatch`;
+      swatch.textContent = kind === 'self' ? '★' : kind === 'visited' ? VISITED_ICON : '';
       row.append(swatch, document.createTextNode(text));
       legend.appendChild(row);
     }
@@ -1063,9 +1064,7 @@ async function refreshUserDots(maplibre: MapLibre, state: MapState): Promise<voi
   if (!source) return;
   const request = ++state.userDotRequest;
   const view = state.map.getBounds();
-  let dots: MapPresenceDot[] = [];
-  let density: MapDensityCell[] = [];
-  let squares: MapSquareCount[] | undefined;
+  let people: LoadedPeople = { dots: [], density: [] };
   const bounds = {
     west: Math.max(-180, view.getWest()),
     south: Math.max(-90, view.getSouth()),
@@ -1076,26 +1075,28 @@ async function refreshUserDots(maplibre: MapLibre, state: MapState): Promise<voi
   const cached = state.userDotCache;
   if (cached && cached.key === key && Date.now() - cached.at < USER_DOT_REUSE_MS) {
     // Same view, recent answer: redraw with the current roster without asking the hub again.
-    ({ dots, density, squares } = cached);
+    people = cached;
   } else {
     try {
-      ({ dots, density, squares } = await source.load(bounds));
-      state.userDotCache = { key, at: Date.now(), dots, density, ...(squares ? { squares } : {}) };
+      people = await source.load(bounds);
+      state.userDotCache = { ...people, key, at: Date.now() };
     } catch {
-      dots = [];
-      density = [];
+      // The hub does not answer: nobody is drawn until the next try.
     }
   }
   if (request !== state.userDotRequest || stateByContainer.get(state.options.container) !== state) return;
-  drawUserDots(maplibre, state, source, { dots, density, ...(squares ? { squares } : {}) });
-  // No one online, and the remembered people have just arrived: show where they are.
+  drawUserDots(maplibre, state, source, people);
+  // No one online, and the cities people came to have just arrived: show where they are.
   if (state.awaitingListFit && !state.movedByHand) focusCurrentRoom(state);
 }
 
-type LoadedPeople = { dots: MapPresenceDot[]; density: MapDensityCell[]; squares?: MapSquareCount[] };
+type LoadedPeople = {
+  dots: MapPresenceDot[]; density: MapDensityCell[]; squares?: MapSquareCount[];
+  /** Cities in which someone once appeared (squares, no people). */
+  visited?: PublicLocation[];
+};
 
-/** Icons for the people already known, at the scale the map now has. */
-function drawUserDots(maplibre: MapLibre, state: MapState, source: MapUserDots, { dots, density, squares }: LoadedPeople): void {
+function drawUserDots(maplibre: MapLibre, state: MapState, source: MapUserDots, { dots, density, squares, visited }: LoadedPeople): void {
   const showStrangers = state.map.getZoom() >= STRANGER_DOT_MIN_ZOOM;
   const { groups: laidOut, boundary } = layoutMapUsers(source, dots, {
     zoom: state.map.getZoom(),
@@ -1103,20 +1104,26 @@ function drawUserDots(maplibre: MapLibre, state: MapState, source: MapUserDots, 
     unproject: (point) => state.map.unproject(point),
   }, currentPlaceLocation(state), squares);
   const groups = laidOut.filter((group) => showStrangers || group.kind !== 'other' || group.displayPoint);
+  const cities = layoutVisitedAreas(visited ?? [], groups, { project: (point) => state.map.project(point) });
   state.userDotGroups = groups;
+  state.visitedCount = cities.length;
   syncTalkConnections(state);
-  const signature = JSON.stringify([groups, density, boundary]);
-  if (signature === state.userDotSignature && state.userDotMarkers.length === groups.length) {
+  const signature = JSON.stringify([groups, density, boundary, cities]);
+  if (signature === state.userDotSignature && state.userDotMarkers.length === groups.length + cities.length) {
     ensureUserDotLegend(state, source);
     syncBroadcastEffects(state);
     return;
   }
   state.userDotSignature = signature;
   state.userDotMarkers.forEach((marker) => marker.remove());
-  state.userDotMarkers = groups.map((group) =>
-    new maplibre.Marker({ element: userDotElement(source, group, tapOnPeople(maplibre, state, group), state.options.people), offset: group.offset ?? [0, 0] })
-      .setLngLat([group.displayPoint?.longitude ?? group.longitude, group.displayPoint?.latitude ?? group.latitude])
-      .addTo(state.map));
+  // The marks first: a person's icon lies over them.
+  state.userDotMarkers = [
+    ...visitedCityMarkers(maplibre, state.map, cities, source.legendText.visited),
+    ...groups.map((group) =>
+      new maplibre.Marker({ element: userDotElement(source, group, tapOnPeople(maplibre, state, group), state.options.people), offset: group.offset ?? [0, 0] })
+        .setLngLat([group.displayPoint?.longitude ?? group.longitude, group.displayPoint?.latitude ?? group.latitude])
+        .addTo(state.map)),
+  ];
   (state.map.getSource(USER_DENSITY_SOURCE_ID) as import('maplibre-gl').GeoJSONSource | undefined)
     ?.setData(densityGeoJson(density) as never);
   (state.map.getSource(USER_REGION_SOURCE_ID) as import('maplibre-gl').GeoJSONSource | undefined)?.setData(regionGeoJson(boundary));

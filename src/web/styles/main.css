@@ -1296,8 +1296,18 @@ body.keyboard-open .bottom-nav { display: none; }
   background: #facc15;
 }
 
-.chatroom-map-user-dot-away {
-  background: #cbd5e1;
+/* Someone once appeared in this city: a footprint in a dashed ring, never taken for a person. */
+.chatroom-map-visited-city {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 30px;
+  height: 30px;
+  border: 2px dashed #64748b;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 75%);
+  font: 15px/1 system-ui, sans-serif;
 }
 
 .chatroom-map-user-dot-self {
@@ -1318,6 +1328,7 @@ body.keyboard-open .bottom-nav { display: none; }
 
 /* Keep marker positioning independent of the lazy-loaded MapLibre stylesheet's order. */
 .chatroom-map-user-dot.maplibregl-marker,
+.chatroom-map-visited-city.maplibregl-marker,
 .chatroom-map-marker.maplibregl-marker {
   position: absolute;
 }
@@ -1395,6 +1406,12 @@ body.keyboard-open .bottom-nav { display: none; }
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.chatroom-map-user-legend-swatch.chatroom-map-visited-city {
+  width: 20px;
+  height: 20px;
+  font-size: 11px;
 }
 
 .chatroom-map-user-legend-swatch.chatroom-map-user-dot-self {

@@ -1099,11 +1099,13 @@ only the existing core-backed exchange and answer views.
   and lists the names when they share one point. My own marker stays inside my box when a held square's
   edge is just past my fix. The heat layer spreads a square larger than its cell evenly over the square
   (OPEN-81 walk, 2026-12-13).
-  **The first people stay:** while fewer than `C` people are online, the hub keeps the last public point
-  and stage name of the first `C` people it saw (`GET /api/nearby/v3/remembered`), and the map shows
-  those who are offline in grey, so a newcomer does not find it empty. In the hub's memory only, never
-  on disk; a restart, 30 days without a visit, or signing off on purpose (hidden, logged out) forgets
-  them. With `C` people online the hub sends none. The view is fitted to them only while my list is empty.
+  **City marks for the first days** (owner 2026-12-25): while fewer than `C` people are online, the map
+  marks the cities someone once came to with 👣 in a dashed ring, so a newcomer does not find it empty.
+  When somebody goes offline or moves on, the hub keeps the square of at least 10 km around them (50 km
+  if that is what they share) and nothing else: not who, how many or when (`GET /api/nearby/v3/visited`).
+  At most `C` squares, in memory only; a restart forgets them, a Place visit leaves none. A mark is never
+  a person: a tap brings the legend. No mark where someone is online or an icon stands. With `C` people
+  online the hub sends none. The view is fitted to the marks only while my list is empty.
   A Resident sees their
   own star at their device’s actual GPS fix; a Traveler sees their star, with a ✈ on it, at the shared center.
   The exact fix is local to the viewer’s map; everyone else still receives only the public point. Once the box spans at least 96 screen pixels per side, the people in it are arranged along

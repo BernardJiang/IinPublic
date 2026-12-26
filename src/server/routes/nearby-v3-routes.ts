@@ -185,10 +185,10 @@ export function registerNearbyV3Routes(
     res.json({ alive: hub.alivePubs(pubs, scope) });
   });
 
-  // The first people seen who are offline now, while fewer than `C` are online (map, view 1).
-  app.get('/api/nearby/v3/remembered', async (_req, res) => {
-    if (await relay(res, '/api/nearby/v3/remembered', 'GET')) return;
-    res.json({ people: hub.rememberedPeople() });
+  // Cities in which someone once appeared, while fewer than `C` people are online: squares only.
+  app.get('/api/nearby/v3/visited', async (_req, res) => {
+    if (await relay(res, '/api/nearby/v3/visited', 'GET')) return;
+    res.json({ cities: hub.visitedCities() });
   });
 
   app.get('/api/nearby/v3/stats', async (req, res) => {

@@ -9,10 +9,6 @@ import type { PublicLocation } from './public-location';
 export type MapPresenceDot = PublicLocation & {
   userId: string;
   traveler: boolean;
-  /** Not online now: one of the first people seen, kept on the map while few are online. */
-  away?: boolean;
-  /** Known only for people who are not on my list. */
-  stageName?: string;
 };
 
 /** Exact headcount of one published square (public grid point) reaching into the view. */

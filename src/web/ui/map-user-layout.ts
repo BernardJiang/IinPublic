@@ -4,7 +4,7 @@ import { publicLocationBounds, publicLocationContains, type PublicLocation } fro
 export type MapPoint = { latitude: number; longitude: number };
 type Coordinate = [number, number];
 export type UserDotGroup = MapPoint & {
-  kind: 'self' | 'room' | 'other' | 'away';
+  kind: 'self' | 'room' | 'other';
   count: number;
   travelers: number;
   userIds: string[];
@@ -14,8 +14,6 @@ export type UserDotGroup = MapPoint & {
   offset?: Coordinate;
   /** People drawn as one icon at this scale only: looking closer at this area separates them. */
   opensAt?: MapArea;
-  /** Name of someone who is not on my list. */
-  stageName?: string;
 };
 export type MapArea = { west: number; south: number; east: number; north: number };
 export type UserLayoutSource = {
@@ -59,12 +57,10 @@ function insideMyBox(box: PublicLocation, point: MapPoint): MapPoint {
 }
 
 /** Drawn first to last: whoever is on my list lies on top. */
-const DRAW_ORDER: ReadonlyArray<UserDotGroup['kind']> = ['away', 'other', 'room', 'self'];
+const DRAW_ORDER: ReadonlyArray<UserDotGroup['kind']> = ['other', 'room', 'self'];
 
-function kindOf(source: UserLayoutSource, dot: MapPresenceDot): 'room' | 'other' | 'away' {
-  if (source.roomMemberIds.has(dot.userId)) return 'room';
-  if (dot.away) return 'away';
-  return source.isCandidate?.(dot) === true ? 'room' : 'other';
+function kindOf(source: UserLayoutSource, dot: MapPresenceDot): 'room' | 'other' {
+  return source.roomMemberIds.has(dot.userId) || source.isCandidate?.(dot) === true ? 'room' : 'other';
 }
 
 /** Icons nearer to each other than this (px) become one, with the number of people. */
@@ -81,7 +77,7 @@ export function mergeCloseGroups(groups: ReadonlyArray<UserDotGroup>, viewport: 
     const { x, y } = viewport.project([group.longitude, group.latitude]);
     const near = merged.find((other) => other.group.kind === group.kind && Math.hypot(other.x - x, other.y - y) < MERGE_PX);
     if (!near) { merged.push({ group, x, y }); continue; }
-    const { matchCount: _one, stageName: _name, ...crowd } = near.group;
+    const { matchCount: _one, ...crowd } = near.group;
     near.group = {
       ...crowd,
       count: crowd.count + group.count,
@@ -115,9 +111,7 @@ export function groupUserDots(source: UserLayoutSource, dots: ReadonlyArray<MapP
       if (dot.traveler) group.travelers += 1;
     } else {
       groups.set(key, {
-        kind, latitude: dot.latitude, longitude: dot.longitude, count: 1, travelers: dot.traveler ? 1 : 0, userIds: [dot.userId],
-        ...(dot.stageName ? { stageName: dot.stageName } : {}),
-      });
+        kind, latitude: dot.latitude, longitude: dot.longitude, count: 1, travelers: dot.traveler ? 1 : 0, userIds: [dot.userId] });
     }
   }
   const ordered = [...groups.values()].sort((a, b) => DRAW_ORDER.indexOf(a.kind) - DRAW_ORDER.indexOf(b.kind));
@@ -149,7 +143,7 @@ function sharesMyArea(self: PublicLocation, dot: PublicLocation): boolean {
 }
 
 /** Where the summaries stand around my star while my square is too small to stand on. */
-const BESIDE_ME: Record<'room' | 'other' | 'away', Coordinate> = { room: [-36, 0], other: [36, 0], away: [0, 36] };
+const BESIDE_ME: Record<'room' | 'other', Coordinate> = { room: [-36, 0], other: [36, 0] };
 
 /**
  * Separate people in my public cell, or in my current Place. No offset is ever published.
@@ -242,11 +236,11 @@ export function layoutMapUsers(
     const me = here.some((square) => sameSquare(square, source.selfPoint!)) ? 1 : 0;
     return Math.max(0, total - me - drawn);
   })() : 0;
-  const byKind = (['room', 'other', 'away'] as const).map((kind) => ({
+  const byKind = (['room', 'other'] as const).map((kind) => ({
     kind,
     dots: local.filter((dot) => kindOf(source, dot) === kind),
     slots: 1,
-    unlisted: kind === 'room' ? unlisted : kind === 'other' ? uncountedHere : 0,
+    unlisted: kind === 'room' ? unlisted : uncountedHere,
   })).filter((bucket) => bucket.dots.length > 0 || bucket.unlisted > 0);
   // Reserve a summary for each colour; spend the remaining bounded slots on individual people.
   let available = slots.length - byKind.length;
@@ -270,7 +264,6 @@ export function layoutMapUsers(
         userIds: members.map((dot) => dot.userId),
         ...(members.length === 1 && !unlistedCount && source.matchCounts?.get(members[0]!.userId)
           ? { matchCount: source.matchCounts.get(members[0]!.userId)! } : {}),
-        ...(members.length === 1 && members[0]!.stageName ? { stageName: members[0]!.stageName } : {}),
         displayPoint: position ?? center,
         ...(!position ? { offset: BESIDE_ME[bucket.kind], ...(place ? {} : { opensAt: areaOf([...(joined ? [joined] : []), box]) }) } : {}),
       });
@@ -278,4 +271,21 @@ export function layoutMapUsers(
   }
   groups.push(self);
   return { groups, boundary: !place || expanded ? [...corners, corners[0]!] : [] };
+}
+
+/** Marks nearer than this (px) to a person's icon or to another mark are left out at this scale. */
+const MARK_CLEAR_PX = 36;
+
+/** The cities in which someone once appeared, where no icon stands already. */
+export function layoutVisitedAreas<T extends MapPoint>(areas: ReadonlyArray<T>, groups: ReadonlyArray<UserDotGroup>, viewport: Pick<Viewport, 'project'>): T[] {
+  const taken = groups.map((group) => {
+    const { x, y } = viewport.project([group.displayPoint?.longitude ?? group.longitude, group.displayPoint?.latitude ?? group.latitude]);
+    return { x: x + (group.offset?.[0] ?? 0), y: y + (group.offset?.[1] ?? 0) };
+  });
+  return areas.filter((area) => {
+    const at = viewport.project([area.longitude, area.latitude]);
+    if (taken.some((other) => Math.hypot(other.x - at.x, other.y - at.y) < MARK_CLEAR_PX)) return false;
+    taken.push({ x: at.x, y: at.y });
+    return true;
+  });
 }

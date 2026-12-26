@@ -1254,9 +1254,9 @@ export class PeerHostService {
       case 'nearbyHubStats':
         if (!this.nearby) throw new Error('Nearby is not running');
         return this.nearby.hub.stats(...call.args);
-      case 'nearbyHubRemembered':
+      case 'nearbyHubVisited':
         if (!this.nearby) throw new Error('Nearby is not running');
-        return this.nearby.hub.remembered();
+        return this.nearby.hub.visited();
       case 'nearbyMeetNewPeople': return (await this.nearby?.service.meetNewPeople()) ?? false;
       case 'nearbyBackToFirstGroup': await this.nearby?.service.backToFirstGroup(); return null;
       default: throw new Error(`unknown peer call ${(call as { method?: string }).method}`);

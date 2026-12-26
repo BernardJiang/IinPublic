@@ -104,31 +104,38 @@ describe('Nearby v3 hub', () => {
     expect(hub.alivePubs(['a'], 'nearby', NOW + 2 * NEARBY_V3_DEFAULTS.cardReissueMs + 1)).toEqual([]);
   });
 
-  it('keeps the first C people on the map while fewer than C are online, and none after that', () => {
+  it('marks the cities people came to while fewer than C are online: squares only, and none after that', () => {
     const hub = new NearbyV3Hub(config({ capacity: 3 }), NOW);
     const later = NOW + 3 * NEARBY_V3_DEFAULTS.cardReissueMs;
     for (const pub of ['a', 'b', 'c', 'd']) hub.ingest(card(pub, SD), NOW);
-    expect(hub.rememberedPeople(NOW)).toEqual([]);
-    // All four went offline; the first three are remembered at their public point, without any key.
+    expect(hub.visitedCities(NOW)).toEqual([]);
+    // All four went offline. One mark for their city, whoever and however many they were.
     hub.ingest(card('b', LA, later), later);
-    expect(hub.rememberedPeople(later)).toEqual([
-      { ...SD, userId: 'user-a', traveler: false }, { ...SD, userId: 'user-c', traveler: false },
-    ]);
+    const city = snapPublicLocation(SD, 10_000);
+    expect(hub.visitedCities(later)).toEqual([city]);
+    expect(Object.keys(hub.visitedCities(later)[0]!).sort()).toEqual(['latitude', 'longitude', 'precisionMeters']);
     hub.ingest(card('e', SD, later), later);
     hub.ingest(card('f', SD, later), later);
-    expect(hub.rememberedPeople(later)).toEqual([]);
-    expect(hub.rememberedPeople(later + 31 * 24 * 60 * 60 * 1000)).toEqual([]);
+    expect(hub.visitedCities(later)).toEqual([]);
   });
 
-  it('forgets someone who signs off on purpose, and never remembers a Place visit', async () => {
+  it('never marks anything finer than a city, keeps a coarser choice, and leaves no mark of a Place visit', () => {
+    const hub = new NearbyV3Hub(config({ capacity: 5 }), NOW);
+    const later = NOW + 3 * NEARBY_V3_DEFAULTS.cardReissueMs;
+    hub.ingest(card('street', snapPublicLocation({ latitude: 48.85, longitude: 2.35 }, 400)), NOW);
+    hub.ingest(card('region', snapPublicLocation({ latitude: 52.52, longitude: 13.4 }, 50_000)), NOW);
+    hub.ingest(card('visitor', LA, NOW, 'place:cafe'), NOW);
+    expect(hub.visitedCities(later).map((area) => area.precisionMeters).sort()).toEqual([10_000, 50_000]);
+  });
+
+  it('someone who moves on, or signs off on purpose, leaves the city mark and nothing else', async () => {
     const hub = new NearbyV3Hub(config({ capacity: 3 }), NOW);
     const pair = await SEA.pair() as SeaSigningPair;
     const now = new Date(NOW);
-    const signed = await createNearbyCard({ userId: 'hides', pair, point: SD, lifetimeMs: NEARBY_V3_DEFAULTS.cardLifetimeMs, now });
+    const signed = await createNearbyCard({ userId: 'leaves', pair, point: SD, lifetimeMs: NEARBY_V3_DEFAULTS.cardLifetimeMs, now });
     await hub.heartbeat(signed, now);
-    hub.ingest(card('visitor', SD, NOW, 'place:cafe'), NOW);
     await hub.leave(signed, now);
-    expect(hub.rememberedPeople(NOW + 3 * NEARBY_V3_DEFAULTS.cardReissueMs)).toEqual([]);
+    expect(JSON.stringify(hub.visitedCities(NOW))).toBe(JSON.stringify([snapPublicLocation(SD, 10_000)]));
   });
 
   it('reports the whole local crowd separately from the global online total', () => {

@@ -41,7 +41,7 @@ import { quietStateFor, type QuietState } from '../../shared/quiet-places';
 import { LOCATION_FOLLOW_MS, movedEnough, shouldFollowGps } from '../../shared/location-follow';
 import { setCachedLocation } from '../services/location-cache';
 import type { MapBounds, MapPresenceDot } from '../../shared/map-dots';
-import { RememberedPeople } from '../services/remembered-people';
+import { areasWithoutPeople, VisitedAreas } from '../services/visited-areas';
 import { freshBroadcastPoint, placePinPoint } from './public-point-sources';
 import { baselineRoomCheckpoint, manifestRoomCheckpoint } from './room-checkpoint';
 import { installPlaceAutoLeave, placeLeftNotice } from './place-auto-leave';
@@ -396,7 +396,7 @@ export class IinPublicApp {
   /** Room members marked as Travelers (for the "Residents only" Talk audience). */
   private roomTravelerIds: ReadonlySet<string> = new Set();
   private nearbyPointShownKey = '';
-  private readonly rememberedPeople = new RememberedPeople(() => this.nearbyV3?.hub.remembered());
+  private readonly visitedAreas = new VisitedAreas(() => this.nearbyV3?.hub.visited());
   private readonly whereaboutsTracking: WhereaboutsTrackingController;
   /** Serialize the local presence events so event ids and their chain are committed in order. */
   private graphPresenceWrites: Promise<void> = Promise.resolve();
@@ -2527,7 +2527,7 @@ export class IinPublicApp {
       ...(selfGpsPoint ? { selfGpsPoint } : {}),
       selfTraveler: traveler,
       listPoints: () => this.nearbyV3?.service.entries().map((entry) => entry.card.point) ?? [],
-      awayPoints: () => this.rememberedPeople.known(this.currentUser?.id),
+      visitedPoints: () => this.visitedAreas.known(),
       isCandidate: (dot) => isNearbyAudienceCandidate(this.nearbyV3?.service.audienceInfo() ?? null, dot),
       load: (bounds) => this.loadNearbyMapDots(bounds),
     });
@@ -2542,15 +2542,19 @@ export class IinPublicApp {
     dots: MapPresenceDot[];
     density: Array<{ latitude: number; longitude: number; count: number }>;
     squares?: Array<PublicLocation & { count: number }>;
+    visited?: PublicLocation[];
   }> {
     const runtime = this.nearbyV3;
     if (!runtime) return { dots: [], density: [] };
     // Everyone on my list, in view or not (map-user-layout.ts).
     const dots: MapPresenceDot[] = runtime.service.entries()
       .map((entry) => ({ ...entry.card.point, userId: entry.card.userId, traveler: entry.card.traveler }));
-    const [stats, away] = await Promise.all([runtime.hub.stats(bounds).catch(() => null), this.rememberedPeople.get(this.currentUser?.id)]);
-    // Someone online stands at their point of today; layout keeps the first dot of a person.
-    return { dots: [...dots, ...(stats?.dots ?? []), ...away], density: stats?.heat ?? [], ...(stats?.squares ? { squares: stats.squares } : {}) };
+    const [stats, visited] = await Promise.all([runtime.hub.stats(bounds).catch(() => null), this.visitedAreas.get()]);
+    dots.push(...(stats?.dots ?? []));
+    return {
+      dots, density: stats?.heat ?? [], ...(stats?.squares ? { squares: stats.squares } : {}),
+      visited: areasWithoutPeople(visited, dots, this.currentUser?.id),
+    };
   }
 
   /**
