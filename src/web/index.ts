@@ -264,7 +264,7 @@ class WebApp {
         <div class="error-container">
           <h1>Oops! Something went wrong</h1>
           <p>${message}</p>
-          <button onclick="window.location.reload()">Retry</button>
+          <button type="button" class="btn primary-btn" onclick="window.location.reload()">Retry</button>
         </div>
       `;
     }
