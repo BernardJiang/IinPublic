@@ -17,12 +17,14 @@ test.describe('Stage 0 — TechSupport single-user traversal', () => {
 
     await assertStatusChecks(page, [
       { kind: 'headerStageName', name: 'TechSupport' },
-      { kind: 'statusBarRoom', substring: 'Contacts only' },
+      { kind: 'statusBarRoom', substring: '0 users' },
     ]);
 
     await page.click('.nav-btn[data-view="chatrooms"]');
     await afterNav();
-    await expect(page.locator('#chatroom-list')).toContainText('Contacts only');
+    const places = page.locator('#chatroom-list');
+    await expect(places.getByTestId('nearby-self-row')).toContainText('TechSupport');
+    await expect(places.getByTestId('nearby-person-row')).toHaveCount(0);
     await expect(page.locator('.chatroom-item[data-chatroom-id="global"]')).toHaveCount(0);
 
     await page.click('.nav-btn[data-view="contacts"]');
