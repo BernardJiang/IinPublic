@@ -282,6 +282,7 @@ import { createDurableDeliveryAdapters } from '../services/durable-delivery-adap
 import { TalkTransportRuntime } from '../services/talk-transport-runtime';
 import { NearbyConnectivityRuntime } from '../services/nearby-connectivity-runtime';
 import { dmOutboxEntryOf, dmOutboxHooks } from '../services/dm-outbox-hooks';
+import { readCredit } from '../services/credit-reader';
 import { AppLifecycleRuntime } from './app-lifecycle-runtime';
 import { DeviceGraphRuntime } from './device-graph-runtime';
 import { DEVICE_LOCAL_CACHED_USER_PATH, StartupSessionRuntime } from './startup-session-runtime';
@@ -3088,30 +3089,19 @@ export class IinPublicApp {
     }
   }
 
+  private ownCreditReadAt = 0;
+
   private async resolveAgeVerifiedForIntake(): Promise<boolean> {
     if (this.currentUser?.reputation?.ageVerified) return true;
     if (!this.currentUser?.id) return false;
-    try {
-      const base = this.getBackendApiBase();
-      const res = await fetchWithTimeout(
-        `${base}/api/users/${encodeURIComponent(this.currentUser.id)}?viewerId=${encodeURIComponent(this.currentUser.id)}`,
-        { cache: 'no-store' },
-      );
-      if (!res.ok) return false;
-      const user = await res.json();
-      const verified = !!user.reputation?.ageVerified;
-      if (verified) {
-        if (!this.currentUser.reputation) {
-          this.currentUser.reputation = user.reputation;
-        } else {
-          this.currentUser.reputation.ageVerified = true;
-        }
-        this.writeCachedUser(this.currentUser);
-      }
-      return verified;
-    } catch {
-      return false;
-    }
+    // Only the hub knows (a phone's own copy has no votes); many Talks at once ask it once.
+    if (Date.now() - this.ownCreditReadAt < 5_000) return false;
+    this.ownCreditReadAt = Date.now();
+    const { credit } = await readCredit(this.getBackendApiBase(), this.currentUser.id, this.currentUser.id);
+    if (!credit?.ageVerified) return false;
+    this.currentUser.reputation = { ...this.currentUser.reputation, ageVerified: true };
+    this.writeCachedUser(this.currentUser);
+    return true;
   }
 
   private async shouldAcceptIncomingTalkAsync(offer: {

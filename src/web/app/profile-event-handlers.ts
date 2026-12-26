@@ -1,6 +1,7 @@
 /** Profile/contact UI event composition, kept out of the application coordinator. */
 import type { Tag, User } from '../../shared/types';
 import { createSignedFriendMark } from '../../shared/friend-mark';
+import { createSignedPersonMark, type PersonMarkAbout } from '../../shared/person-mark';
 import { hasNoHubRoster } from '../../shared/nearby-rooms';
 import type { BlockSignalEffects } from '../../core/block-signal-effects';
 import type { WebGunService } from '../services/web-gun-service';
@@ -31,6 +32,16 @@ export interface ProfileEventHandlerDeps {
 
 export function registerProfileEventHandlers(deps: ProfileEventHandlerDeps): void {
   const { ui, users, gun } = deps;
+
+  const markPerson = async (userId: string, about: PersonMarkAbout, value: number): Promise<void> => {
+    const me = deps.currentUser();
+    const pair = gun.getStoredPair();
+    const target = await users.getUser(userId);
+    if (!me || !pair?.pub || !pair?.priv || !target.pub) throw new Error('the identity keys are not available');
+    await users.setPersonMark(await createSignedPersonMark({
+      about, value, markerUserId: me.id, targetUserId: userId, targetPub: target.pub, pair,
+    }));
+  };
 
   ui.on('updateTalkFilters', async (filters: any) => {
     const user = deps.currentUser();
@@ -113,7 +124,7 @@ export function registerProfileEventHandlers(deps: ProfileEventHandlerDeps): voi
 
   ui.on('submitPeerReview', async (data: { userId: string; rating: number }) => {
     try {
-      await users.submitPeerReview(data.userId, data.rating);
+      await markPerson(data.userId, 'review', data.rating);
     } catch (error) {
       console.warn('Failed to submit peer review:', error);
     }
@@ -121,7 +132,7 @@ export function registerProfileEventHandlers(deps: ProfileEventHandlerDeps): voi
 
   ui.on('vouchAgeVerified', async (data: { userId: string }) => {
     try {
-      await users.vouchAgeVerified(data.userId);
+      await markPerson(data.userId, 'adult', 1);
       ui.showNotification(ui.formatAgeVoteSubmitted(), 'success');
     } catch (error) {
       console.warn('Failed to vouch age:', error);

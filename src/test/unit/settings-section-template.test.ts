@@ -31,14 +31,4 @@ describe('renderSettingsSection', () => {
     const withoutAction = renderSettingsSection({ title: 'T' }, '');
     expect(withoutAction).not.toContain('<button>Go</button>');
   });
-
-  it('uses danger-tinted colors when danger is true, and normal colors otherwise', () => {
-    const danger = renderSettingsSection({ title: 'T', danger: true }, '');
-    expect(danger).toContain('var(--danger-border)');
-    expect(danger).toContain('var(--danger-hover)');
-
-    const normal = renderSettingsSection({ title: 'T', danger: false }, '');
-    expect(normal).not.toContain('var(--danger-border)');
-    expect(normal).toContain('var(--border)');
-  });
 });

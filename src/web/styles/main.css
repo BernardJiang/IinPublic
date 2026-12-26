@@ -3741,9 +3741,9 @@ button.talk-icon-btn:hover {
 .walkthrough-card {
   position: relative;
   overflow-x: hidden;
-  border: 1px solid color-mix(in srgb, var(--walkthrough-accent) 24%, var(--border));
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border));
   background:
-    radial-gradient(circle at 100% 0%, var(--walkthrough-accent-soft), transparent 38%),
+    radial-gradient(circle at 100% 0%, var(--accent-soft), transparent 38%),
     var(--surface);
 }
 
@@ -3752,7 +3752,7 @@ button.talk-icon-btn:hover {
   position: absolute;
   inset: 0 0 auto;
   height: 4px;
-  background: var(--walkthrough-accent);
+  background: var(--accent);
 }
 
 .walkthrough-header {
@@ -3764,7 +3764,7 @@ button.talk-icon-btn:hover {
 }
 
 .walkthrough-progress-label {
-  color: var(--walkthrough-accent);
+  color: var(--accent);
   font-size: 0.72rem;
   font-weight: 800;
   letter-spacing: 0.1em;
@@ -3795,10 +3795,10 @@ button.talk-icon-btn:hover {
   width: 74px;
   height: 74px;
   margin: 0 auto 14px;
-  border: 1px solid color-mix(in srgb, var(--walkthrough-accent) 35%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
   border-radius: 24px;
-  background: var(--walkthrough-accent-soft);
-  box-shadow: 0 12px 28px color-mix(in srgb, var(--walkthrough-accent) 18%, transparent);
+  background: var(--accent-soft);
+  box-shadow: 0 12px 28px color-mix(in srgb, var(--accent) 18%, transparent);
   font-size: 2.35rem;
   line-height: 1;
   transform: rotate(-3deg);
@@ -3842,9 +3842,9 @@ button.talk-icon-btn:hover {
   align-items: start;
   gap: 8px;
   padding: 8px 10px;
-  border: 1px solid color-mix(in srgb, var(--walkthrough-accent) 18%, var(--border));
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--border));
   border-radius: 10px;
-  background: color-mix(in srgb, var(--walkthrough-accent-soft) 45%, var(--surface));
+  background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface));
   color: var(--text-primary);
   font-size: 0.86rem;
   font-weight: 600;
@@ -3859,7 +3859,7 @@ button.talk-icon-btn:hover {
 .walkthrough-orbit {
   position: absolute;
   border-radius: 50%;
-  background: var(--walkthrough-accent-soft);
+  background: var(--accent-soft);
   /* OPEN-39: decorative only — a few loops, then rest. A never-ending loop kept the compositor at
      ~38 % of a core on Android 7 while the walkthrough stayed open. */
   animation: walkthrough-float 3.2s ease-in-out 3;
@@ -3904,11 +3904,11 @@ button.talk-icon-btn:hover {
 
 .walkthrough-dot.active {
   width: 25px;
-  background: var(--walkthrough-accent);
+  background: var(--accent);
 }
 
 .walkthrough-dot:focus-visible {
-  outline: 3px solid var(--walkthrough-accent-soft);
+  outline: 3px solid var(--accent-soft);
   outline-offset: 3px;
 }
 
@@ -3924,8 +3924,8 @@ button.talk-icon-btn:hover {
 }
 
 .walkthrough-card .primary-btn {
-  background: var(--walkthrough-accent);
-  border-color: var(--walkthrough-accent);
+  background: var(--accent);
+  border-color: var(--accent);
 }
 
 @keyframes walkthrough-reveal {
@@ -4434,10 +4434,6 @@ button.talk-icon-btn:hover {
     max-width: 85%;
   }
 
-  .modal-content {
-    margin: 20px;
-    width: auto;
-  }
 
   /* This rule intentionally follows the generic mobile modal rule above so the
      Identity & devices takeover cannot regain margins or shrink below 100vw. */
@@ -4671,15 +4667,13 @@ button.talk-icon-btn:hover {
   font-size: 0.84em;
 }
 
-.peer-reputation-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 9px;
-  color: var(--text-secondary);
-  font-size: 0.82em;
-  font-weight: 700;
-}
+.credit-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.credit-place { grid-column: span 2; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-subtle); font-size: 0.92em; font-weight: 650; }
+.credit-place small { color: var(--text-tertiary); font-weight: 400; }
+.credit-tile { display: grid; gap: 2px; padding: 10px; border: 1px solid var(--warning-border); border-radius: 8px; background: var(--warning-soft); }
+.credit-tile small { color: var(--warning-text); font-size: 0.78em; }
+.credit-tile strong { font-size: 1.15em; }
+.credit-tile[data-testid='credit-adult'] { grid-column: span 2; }
 
 .stats-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 12px; }
 .stats-card { display: grid; gap: 2px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-subtle); }

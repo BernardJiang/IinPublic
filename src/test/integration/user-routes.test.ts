@@ -197,4 +197,26 @@ describe('user routes', () => {
     expect(response.body).toMatchObject({ ok: true, changed: true, friendsCount: 4 });
     expect(setFriendMark).toHaveBeenCalledWith('alice', 'bob', mark);
   });
+
+  it('asks the hub for credit and sends ratings there from a phone node', async () => {
+    const app = express();
+    app.use(express.json());
+    const mark = { markerUserId: 'alice', targetUserId: 'bob', about: 'review', value: 5 };
+    const setPersonMark = jest.fn().mockResolvedValue({ status: 200, body: { ok: true } });
+    const getCredit = jest.fn().mockResolvedValue({ status: 403, body: { blockedBy: true } });
+    registerUserRoutes(app, { userService: {} as any, hubRelayClient: buildHubRelayClient({ setPersonMark, getCredit }) });
+
+    await request(app).put('/api/users/alice/person-marks/bob').send(mark).expect(200);
+    expect(setPersonMark).toHaveBeenCalledWith('alice', 'bob', mark);
+    await request(app).put('/api/users/mallory/person-marks/bob').send(mark).expect(400);
+    expect((await request(app).get('/api/users/bob/credit?viewerId=alice').expect(403)).body).toEqual({ blockedBy: true });
+  });
+
+  it('shows hidden credit to its owner only', async () => {
+    const app = express();
+    const reputation = { reviewCount: 2, isHidden: true };
+    registerUserRoutes(app, { userService: { getUser: jest.fn().mockResolvedValue({ reputation }), isBlocked: jest.fn().mockResolvedValue(false) } as any });
+    expect((await request(app).get('/api/users/bob/credit?viewerId=alice').expect(200)).body).toEqual({ isHidden: true });
+    expect((await request(app).get('/api/users/bob/credit?viewerId=bob').expect(200)).body).toEqual(reputation);
+  });
 });

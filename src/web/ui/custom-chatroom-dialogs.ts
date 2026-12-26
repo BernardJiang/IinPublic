@@ -23,7 +23,7 @@ export function showCreateCustomChatroomDialog(
     const modal = document.createElement('div');
     modal.className = 'modal-overlay';
     modal.innerHTML = `
-      <div class="modal-content" style="max-width:420px;">
+      <div class="modal-content size-s">
         <div class="modal-header">
           <h2 class="modal-title">${escapeHtml(text('chatroomCreateTitle'))}</h2>
           <p style="color:#666;font-size:0.9em;">${escapeHtml(text('chatroomCreateHelp'))}</p>

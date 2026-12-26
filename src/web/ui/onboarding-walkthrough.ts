@@ -12,8 +12,6 @@ export interface WalkthroughDeps {
 
 interface WalkthroughStep {
   icon: string;
-  accent: string;
-  accentSoft: string;
   titleKey: string;
   titleFallback: string;
   taglineKey: string;
@@ -32,8 +30,6 @@ interface WalkthroughPoint {
 const STEPS: WalkthroughStep[] = [
   {
     icon: '🪞',
-    accent: '#6d5dfc',
-    accentSoft: 'rgba(109, 93, 252, 0.16)',
     titleKey: 'walkthroughWelcomeTitle',
     titleFallback: 'Welcome',
     taglineKey: 'walkthroughWelcomeTagline',
@@ -47,8 +43,6 @@ const STEPS: WalkthroughStep[] = [
   },
   {
     icon: '🌐',
-    accent: '#168aad',
-    accentSoft: 'rgba(22, 138, 173, 0.16)',
     titleKey: 'walkthroughChatroomsTitle',
     titleFallback: 'Nearby',
     taglineKey: 'walkthroughChatroomsTagline',
@@ -61,8 +55,6 @@ const STEPS: WalkthroughStep[] = [
   },
   {
     icon: '🤝',
-    accent: '#2a9d8f',
-    accentSoft: 'rgba(42, 157, 143, 0.16)',
     titleKey: 'walkthroughContactsTitle',
     titleFallback: 'Contacts',
     taglineKey: 'walkthroughContactsTagline',
@@ -72,8 +64,6 @@ const STEPS: WalkthroughStep[] = [
   },
   {
     icon: '🃏',
-    accent: '#e76f51',
-    accentSoft: 'rgba(231, 111, 81, 0.16)',
     titleKey: 'walkthroughTalksTitle',
     titleFallback: 'Talks',
     taglineKey: 'walkthroughTalksTagline',
@@ -83,8 +73,6 @@ const STEPS: WalkthroughStep[] = [
   },
   {
     icon: '🙂',
-    accent: '#d97706',
-    accentSoft: 'rgba(217, 119, 6, 0.16)',
     titleKey: 'walkthroughMeTitle',
     titleFallback: 'Me',
     taglineKey: 'walkthroughMeTagline',
@@ -98,8 +86,6 @@ const STEPS: WalkthroughStep[] = [
   },
   {
     icon: '⚙️',
-    accent: '#7c3aed',
-    accentSoft: 'rgba(124, 58, 237, 0.16)',
     titleKey: 'walkthroughSettingsTitle',
     titleFallback: 'Settings',
     taglineKey: 'walkthroughSettingsTagline',
@@ -144,7 +130,7 @@ export function showWalkthroughDialog(deps: WalkthroughDeps): void {
     const points = step.points || [];
     const describedBy = points.length > 0 ? 'walkthrough-body walkthrough-points' : 'walkthrough-body';
     modal.innerHTML = `
-      <div class="modal-content size-m walkthrough-card" role="dialog" aria-modal="true" aria-labelledby="walkthrough-title" aria-describedby="${describedBy}" data-testid="walkthrough-step-${index}" style="--walkthrough-accent:${step.accent};--walkthrough-accent-soft:${step.accentSoft};">
+      <div class="modal-content size-m walkthrough-card" role="dialog" aria-modal="true" aria-labelledby="walkthrough-title" aria-describedby="${describedBy}" data-testid="walkthrough-step-${index}">
         <div class="modal-header walkthrough-header">
           <span class="walkthrough-progress-label">${escapeHtml(progress)}</span>
           <h3 class="modal-title" id="walkthrough-title">${escapeHtml(deps.text(step.titleKey, step.titleFallback))}</h3>

@@ -11,7 +11,7 @@ export const PRIVATE_NAMESPACES = ['local', 'pairs', 'deliveryJournal', 'device-
 export const LEGACY_SHARED_NAMESPACES = [
   // Public profiles, discovery, reputation and Place presence.
   'users', 'user-public-profile', 'user-talk-filters', 'user-tags', 'user-tags-delta', 'tag-index',
-  'chatrooms', 'block-pairs', 'reputation-friend-marks', 'network-root-techsupport', 'p2p-peer-bindings', 'connectivity-bindings',
+  'chatrooms', 'block-pairs', 'reputation-friend-marks', 'reputation-person-marks', 'network-root-techsupport', 'p2p-peer-bindings', 'connectivity-bindings',
   // Existing conversation/signaling envelopes. Their metadata still needs the P2 namespace migration.
   'conversations', 'conversation-wakeups', 'p2p-signal', 'pairTalkResponses',
   // Signed identity linking and encrypted handoff protocols.

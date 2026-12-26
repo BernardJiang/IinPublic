@@ -18,7 +18,7 @@ export function showDetailsPopupFor(
   modal.id = 'item-details-popup';
   modal.className = 'modal-overlay';
   modal.innerHTML = `
-    <div class="modal-content" style="max-width:480px;">
+    <div class="modal-content size-s">
       <div class="modal-header">
         <h2 class="modal-title">${escapeHtml(title)}</h2>
         <button class="close-button" id="close-item-details-popup">&times;</button>

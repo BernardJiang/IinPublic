@@ -19,6 +19,8 @@ import { clearContactsFocus, getContactsFocus, getContactsTopic, syncFocusChip, 
 import { sharedTagCounter, sharedTagsChipHtml, similarityCounter } from './tag-graph-view';
 import { getPrunedPeerIds } from '../services/contacts-prune';
 import { settingsStorage } from '../services/core-storage';
+import { readCredit, type CreditAnswer } from '../services/credit-reader';
+import { starsText } from './credit-view';
 import { graphLatestInteractions } from '../services/graph-tab-projection';
 
 /**
@@ -201,37 +203,31 @@ async function openSupportControlsDialog(deps: ContactsViewDeps): Promise<void> 
   });
 }
 
-function relationshipModalCreditInnerHtml(deps: ContactsViewDeps, publicUser: any, blockedBy: boolean): string {
-  if (blockedBy) {
-    return `<div style="margin-top:6px;color:var(--text-muted);">${deps.text('contactProfileUnavailable')}</div>`;
-  }
-  if (!publicUser) {
-    return `<div style="margin-top:6px;color:var(--text-muted);">${deps.text('contactCreditUnavailable')}</div>`;
-  }
-  const reputation = publicUser?.reputation || null;
-  if (reputation && !reputation.isHidden) {
-    return `<div style="margin-top:6px;font-weight:700;">${Number(reputation.starRating || 0).toFixed(1)} ★</div>
+function relationshipModalCreditInnerHtml(deps: ContactsViewDeps, { credit, blockedBy }: CreditAnswer): string {
+  const note = (key: UiTranslationKey): string => `<div style="margin-top:6px;color:var(--text-muted);">${deps.text(key)}</div>`;
+  if (blockedBy) return note('contactProfileUnavailable');
+  if (!credit) return note('contactCreditUnavailable');
+  if (credit.isHidden) return note('contactCreditHidden');
+  return `<div style="margin-top:6px;font-weight:700;">${starsText(credit)} ★</div>
             <div style="font-size:0.88em;color:var(--text-secondary);margin-top:4px;">${formatText(deps, 'contactCreditSummary', {
-              reviews: reputation.reviewCount || 0,
-              friends: reputation.friendsCount || 0,
-              liked: reputation.likedCount || 0,
-              disliked: reputation.dislikedCount || 0,
+              reviews: credit.reviewCount || 0,
+              friends: credit.friendsCount || 0,
+              liked: credit.likedCount || 0,
+              disliked: credit.dislikedCount || 0,
+              blocks: credit.blockCount || 0,
             })}</div>`;
-  }
-  return `<div style="margin-top:6px;color:var(--text-muted);">${deps.text('contactCreditHidden')}</div>`;
 }
 
 function applyRelationshipModalProfileFetch(
   deps: ContactsViewDeps,
   blockedByMe: boolean,
-  publicUser: any,
-  blockedBy: boolean,
+  answer: CreditAnswer,
 ): void {
   const creditPanel = document.getElementById('contact-relationship-credit-panel');
   if (creditPanel) {
-    creditPanel.innerHTML = `<div style="font-size:0.8em;color:var(--text-tertiary);">${deps.text('contactPublicCredit')}</div>${relationshipModalCreditInnerHtml(deps, publicUser, blockedBy)}`;
+    creditPanel.innerHTML = `<div style="font-size:0.8em;color:var(--text-tertiary);">${deps.text('contactPublicCredit')}</div>${relationshipModalCreditInnerHtml(deps, answer)}`;
   }
-  document.getElementById('contact-age-vouch-btn')?.style.setProperty('display', blockedByMe || blockedBy ? 'none' : '');
+  document.getElementById('contact-age-vouch-btn')?.style.setProperty('display', blockedByMe || answer.blockedBy ? 'none' : '');
 }
 
 async function fetchContactBlockStatus(
@@ -275,7 +271,6 @@ export async function openRelationshipDialog(
   // Open at once from what this device knows; the hub's view of the block (up to ~1.2 s, more on
   // a hung network) updates the dialog when it arrives (gui-responsiveness-audit.md).
   let blockedByMe = deps.isBlockedByMe(userId);
-  let blockedBy = false;
   const blockStatusRead = fetchContactBlockStatus(deps, userId).catch(() => ({ blocked: blockedByMe, blockedBy: false }));
 
   const modal = document.createElement('div');
@@ -360,9 +355,9 @@ export async function openRelationshipDialog(
       ...(typeof rating === 'number' ? { rating } : {}),
       ...(notes ? { notes } : {}),
     });
-    if (typeof rating === 'number' && rating !== known?.rating) {
-      await deps.submitPeerReview(userId, rating);
-    }
+    // Said again at every save, in case the last time never arrived; the hub counts it once.
+    // "No rating" takes an earlier one back (0).
+    if (rating || known?.rating) await deps.submitPeerReview(userId, rating ?? 0);
     close();
   });
   modal.addEventListener('click', (event) => {
@@ -370,31 +365,11 @@ export async function openRelationshipDialog(
   });
 
   const stillOpen = (): boolean => document.getElementById('contact-relationship-modal') === modal;
-  const profileUrl = `${deps.apiBase}/api/users/${encodeURIComponent(userId)}?viewerId=${encodeURIComponent(deps.currentUserId)}`;
-  const ac = new AbortController();
-  const timeoutId = window.setTimeout(() => ac.abort(), 12_000);
-  let publicUser: any = null;
-  try {
-    const res = await fetch(profileUrl, { signal: ac.signal });
-    if (res.ok) {
-      try {
-        publicUser = await res.json();
-      } catch {
-        publicUser = null;
-      }
-    } else if (res.status === 403) {
-      blockedBy = true;
-    }
-  } catch {
-    publicUser = null;
-  } finally {
-    window.clearTimeout(timeoutId);
-  }
+  const answer = await readCredit(deps.apiBase, userId, deps.currentUserId);
   const status = await blockStatusRead;
   if (!stillOpen()) return;
   blockedByMe = blockedByMe || status.blocked;
-  blockedBy = blockedBy || status.blockedBy;
-  applyRelationshipModalProfileFetch(deps, blockedByMe, publicUser, blockedBy);
+  applyRelationshipModalProfileFetch(deps, blockedByMe, { ...answer, blockedBy: answer.blockedBy || status.blockedBy });
 }
 
 export function showContactsList(deps: ContactsViewDeps): void {

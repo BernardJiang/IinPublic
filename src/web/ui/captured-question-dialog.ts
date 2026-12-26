@@ -18,7 +18,7 @@ export function confirmCapturedQuestionDialog(
   modal.className = 'modal-overlay';
   modal.style.zIndex = '2000';
   modal.innerHTML = `
-    <div class="modal-content" style="max-width:420px;">
+    <div class="modal-content size-s">
       <div class="modal-header">
         <h2 class="modal-title">${t('captureConfirmTitle')}</h2>
         <p>${t('captureConfirmHelp')}</p>

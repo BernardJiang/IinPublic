@@ -68,8 +68,6 @@ test.describe('Cross-tab DM inbox affordance (N2)', () => {
     await afterAction();
 
     await expect(pageB.locator('#dm-inbox-modal')).toHaveCount(0);
-    await expect(pageB.locator('#peer-detail-overlay')).toBeVisible({ timeout: 10_000 });
-    await pageB.locator('[data-testid="dm-thread-entry"]').click();
     await expect(pageB.locator('#conversation-detail-overlay')).toBeVisible({ timeout: 10_000 });
     const openedConversationId = await pageB.evaluate(
       () => (window as any).__iinpublic_app?.getApp?.()?.uiManager?.currentConversationId || '',

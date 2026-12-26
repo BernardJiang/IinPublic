@@ -37,6 +37,7 @@ import { renderDownloadAppSectionBody, type AppDownloadTextDeps } from './app-do
 import { renderTechSupportFaqHelpList } from './techsupport-faq-help-view';
 import { readNativeHostInfo } from './native-host-info';
 import { avatarInnerHtml } from './profile-avatar';
+import { creditHtml } from './credit-view';
 import { languageOptionLabel, type UiLanguage, type UiTranslationKey } from './ui-translations';
 import {
   filterIncomingTalkClusters,
@@ -53,7 +54,6 @@ import {
 } from '../../shared/talk-intake-filters';
 import { CONFIG } from '../../shared/config';
 import type { CustomChatroomRow } from './chatrooms-view';
-import { roomCreationCredit } from '../../shared/room-creation-credit';
 import { CONTACTS_CAP_OPTIONS, getContactsCap } from '../services/contacts-prune';
 
 export interface SettingsViewDeps {
@@ -74,6 +74,7 @@ export interface SettingsViewDeps {
   techSupportDelegateOptedIn: boolean;
   bindSettingsControls: () => void;
   refreshStorageInspector: () => Promise<void>;
+  refreshCredit: () => Promise<void>;
   refreshDownloadAppSection: () => Promise<void>;
   renderSupportInboxSectionIfPresent: () => void;
   renderSupportDelegatesSectionIfPresent: () => void;
@@ -191,18 +192,6 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
   setTalkIntakeFilters(talkFilters);
   setTalkIntakeFiltersOwner(user.id);
   const reputation = user.reputation || ({} as typeof user.reputation);
-  const reviewCount = reputation.reviewCount ?? 0;
-  const starRating = Number(reputation.starRating ?? 0);
-  const friendsCount = reputation.friendsCount ?? 0;
-  const blockCount = reputation.blockCount ?? 0;
-  const creationCredit = roomCreationCredit(reputation, undefined, {
-    minFriendMarks: CONFIG.PLACE_CREATE_MIN_FRIEND_MARKS,
-    maxBlocksExclusive: CONFIG.PLACE_CREATE_MAX_BLOCKS_EXCLUSIVE,
-  });
-  const matchesFound = reputation.matchesFound ?? 0;
-  const likedCount = reputation.likedCount ?? 0;
-  const dislikedCount = reputation.dislikedCount ?? 0;
-  const ageVerified = reputation.ageVerified === true;
   const isCreditVisible = reputation.isHidden !== true;
   const headshot = String(user.headshot || '').trim();
   const interestNames = Array.isArray(user.interests)
@@ -431,27 +420,7 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
             `,
           },
           `
-          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;">
-            <div style="padding:10px;border-radius:8px;background:var(--warning-soft);border:1px solid var(--warning-border);"><div style="font-size:0.78em;color:var(--warning-text);">${deps.t('meReviews')}</div><div style="font-size:1.15em;font-weight:700;">${reviewCount}</div></div>
-            <div style="padding:10px;border-radius:8px;background:var(--warning-soft);border:1px solid var(--warning-border);"><div style="font-size:0.78em;color:var(--warning-text);">${deps.t('meStarRating')}</div><div style="font-size:1.15em;font-weight:700;">${starRating.toFixed(1)}</div></div>
-            <div style="padding:10px;border-radius:8px;background:var(--warning-soft);border:1px solid var(--warning-border);"><div style="font-size:0.78em;color:var(--warning-text);">${deps.t('meFriends')}</div><div style="font-size:1.15em;font-weight:700;">${friendsCount}</div></div>
-            <div style="padding:10px;border-radius:8px;background:var(--warning-soft);border:1px solid var(--warning-border);"><div style="font-size:0.78em;color:var(--warning-text);">${deps.t('meBlocks')}</div><div style="font-size:1.15em;font-weight:700;">${blockCount}</div></div>
-            <div style="padding:10px;border-radius:8px;background:var(--warning-soft);border:1px solid var(--warning-border);"><div style="font-size:0.78em;color:var(--warning-text);">${deps.t('meLiked')}</div><div style="font-size:1.15em;font-weight:700;">${likedCount}</div></div>
-            <div style="padding:10px;border-radius:8px;background:var(--warning-soft);border:1px solid var(--warning-border);"><div style="font-size:0.78em;color:var(--warning-text);">${deps.t('meDisliked')}</div><div style="font-size:1.15em;font-weight:700;">${dislikedCount}</div></div>
-            <div style="padding:10px;border-radius:8px;background:var(--warning-soft);border:1px solid var(--warning-border);"><div style="font-size:0.78em;color:var(--warning-text);">${deps.t('meMatches')}</div><div style="font-size:1.15em;font-weight:700;">${matchesFound}</div></div>
-            <div style="padding:10px;border-radius:8px;background:var(--warning-soft);border:1px solid var(--warning-border);grid-column:span 2;"><div style="font-size:0.78em;color:var(--warning-text);">${deps.t('meAgeVerified')}</div><div style="font-size:1.15em;font-weight:700;">${ageVerified ? '18+' : deps.t('unavailable')}</div></div>
-            <div data-testid="room-creation-credit" style="padding:10px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border);grid-column:span 2;">
-              <div style="font-size:0.78em;color:var(--text-tertiary);">${deps.t('meRoomCreationCredit')}</div>
-              <div style="font-size:0.92em;font-weight:650;color:var(--text-primary);">${creationCredit.eligible
-                ? deps.t('meRoomCreationUnlocked')
-                : deps.tf('meRoomCreationLocked', {
-                    requiredFriends: creationCredit.requiredFriendMarks,
-                    maximumBlocks: creationCredit.maximumAllowedBlocks,
-                    friends: creationCredit.friendMarks,
-                    blocks: creationCredit.blockCount,
-                  })}</div>
-            </div>
-          </div>
+          <div id="settings-credit-numbers" class="credit-numbers">${creditHtml(reputation, deps)}</div>
         `,
         )}
         ${renderSettingsSection(
@@ -733,6 +702,7 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
   if (deps.settingsActiveSectionId === 'settings-storage-inspector') {
     void deps.refreshStorageInspector();
   }
+  if (deps.settingsActiveSectionId === 'settings-section-credit') void deps.refreshCredit();
   if (deps.settingsActiveSectionId === 'settings-section-download-app') {
     void deps.refreshDownloadAppSection();
   }

@@ -141,6 +141,47 @@ export function registerUserRoutes(
     }
   });
 
+  // A rating or "is an adult", signed by the person who says it (shared/person-mark.ts).
+  app.put('/api/users/:id/person-marks/:targetId', async (req, res) => {
+    try {
+      const mark = req.body as { markerUserId?: unknown; targetUserId?: unknown };
+      if (mark?.markerUserId !== req.params.id || mark?.targetUserId !== req.params.targetId) {
+        res.status(400).json({ error: 'person mark route does not match its signed identities' });
+        return;
+      }
+      if (hubRelayClient?.setPersonMark) {
+        const answer = await hubRelayClient.setPersonMark(req.params.id, req.params.targetId, mark);
+        res.status(answer.status).json(answer.body);
+        return;
+      }
+      await userService.setPersonMark(mark);
+      res.json({ ok: true });
+    } catch (error) {
+      res.status(400).json({ error: (error as Error).message });
+    }
+  });
+
+  // The hub counts credit; a phone's own copy of a record does not have the numbers.
+  app.get('/api/users/:id/credit', async (req, res) => {
+    const viewerId = typeof req.query.viewerId === 'string' ? req.query.viewerId.trim() : '';
+    try {
+      const answer = await hubRelayClient?.getCredit?.(req.params.id, viewerId).catch(() => null);
+      if (answer) {
+        res.status(answer.status).json(answer.body);
+        return;
+      }
+      const isOwner = viewerId === req.params.id;
+      if (viewerId && !isOwner && await userService.isBlocked(req.params.id, viewerId)) {
+        res.status(403).json({ error: 'Profile is not available', blockedBy: true });
+        return;
+      }
+      const { reputation } = await userService.getUser(req.params.id, { viewerId: null });
+      res.json(reputation?.isHidden && !isOwner ? { isHidden: true } : reputation);
+    } catch (error) {
+      res.status(404).json({ error: (error as Error).message });
+    }
+  });
+
   app.get('/api/users/:id/room-creation-credit', async (req, res) => {
     try {
       const creatorPub = typeof req.query.creatorPub === 'string' ? req.query.creatorPub.trim() : '';

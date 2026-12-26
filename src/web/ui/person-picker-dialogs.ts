@@ -34,7 +34,7 @@ export function showChooseWhoToDmPicker(
     )
     .join('');
   modal.innerHTML = `
-    <div class="modal-content" style="max-width:380px;">
+    <div class="modal-content size-s">
       <div class="modal-header">
         <h2 class="modal-title">${deps.t('talksChoosePerson')}</h2>
         <button class="close-button" id="close-talk-dm-picker">&times;</button>
@@ -54,12 +54,12 @@ export function showChooseWhoToDmPicker(
 /**
  * TODO §N2: the "no matter which tab" affordance — reachable from every tab via #dm-inbox-btn
  * (badge-driven off the same aggregate unread count `renderMatchBadge` computes), lists senders
- * with unread messages sorted most-recent-first. Modeled on `showChooseWhoToDmPicker`'s modal
- * skeleton; picking a row navigates via the same `navigateToPerson` destination.
+ * with unread messages sorted most-recent-first. Picking a row opens that chat: the message is
+ * what one came for.
  */
 export function showDmInboxPicker(deps: {
   t: (key: UiTranslationKey) => string;
-  navigateToPerson: NavigateToPerson;
+  openChat: (conversationId: string) => void;
   getMyConversations: () => Record<string, any>;
   getPeerName: (userId: string, fallbackName?: string) => string;
 }): void {
@@ -67,7 +67,8 @@ export function showDmInboxPicker(deps: {
   const conversations = deps.getMyConversations();
   const unread = Object.entries(conversations)
     .filter(([, conv]: [string, any]) => conv?.unread && conv.supportChannel !== true && conv.otherUserId)
-    .map(([, conv]: [string, any]) => ({
+    .map(([conversationId, conv]: [string, any]) => ({
+      conversationId,
       id: String(conv.otherUserId),
       name: deps.getPeerName(conv.otherUserId, conv.otherUserName),
       unreadCount: Number(conv.unreadCount || 0) || 1,
@@ -82,7 +83,7 @@ export function showDmInboxPicker(deps: {
     ? unread
         .map(
           (person) => `
-    <div class="dm-inbox-row" data-user-id="${escapeHtml(person.id)}" data-user-name="${escapeHtml(person.name)}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;background:var(--bg-muted);border-radius:8px;margin-bottom:6px;cursor:pointer;">
+    <div class="dm-inbox-row" role="button" tabindex="0" data-conversation-id="${escapeHtml(person.conversationId)}" data-user-id="${escapeHtml(person.id)}" data-user-name="${escapeHtml(person.name)}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;background:var(--bg-muted);border-radius:8px;margin-bottom:6px;cursor:pointer;">
       <span style="font-weight:600;">${escapeHtml(person.name)}</span>
       <span class="notification-badge" style="position:static;">${person.unreadCount > 99 ? '99+' : person.unreadCount}</span>
     </div>
@@ -91,7 +92,7 @@ export function showDmInboxPicker(deps: {
         .join('')
     : `<p style="text-align:center;color:#999;padding:16px 0;">${deps.t('dmInboxEmpty')}</p>`;
   modal.innerHTML = `
-    <div class="modal-content" style="max-width:380px;">
+    <div class="modal-content size-s">
       <div class="modal-header">
         <h2 class="modal-title">${deps.t('dmInboxTitle')}</h2>
         <button class="close-button" id="close-dm-inbox-modal">&times;</button>
@@ -105,5 +106,10 @@ export function showDmInboxPicker(deps: {
   modal.addEventListener('click', (event) => {
     if (event.target === modal) close();
   });
-  bindPersonPickerRows(modal, '.dm-inbox-row', deps.navigateToPerson, close);
+  modal.querySelectorAll<HTMLElement>('.dm-inbox-row').forEach((row) => {
+    row.addEventListener('click', () => {
+      close();
+      deps.openChat(row.dataset.conversationId || '');
+    });
+  });
 }

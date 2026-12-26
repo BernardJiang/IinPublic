@@ -27,7 +27,6 @@ type PublicProfileFoundation = {
   languagesJson?: string;
   profileJson?: string;
   interestsJson?: string;
-  reputation?: { questionsAnswered?: number; matchesFound?: number; blockCount?: number; isHidden?: boolean };
 };
 
 export type UserDetailViewDeps = {
@@ -392,7 +391,7 @@ async function readPublicProfileFoundation(peerId: string, deps: UserDetailViewD
     }
   }
   if (!foundation) return null;
-  return { ...publicProfileFromFoundation(foundation), reputation: foundation.reputation };
+  return publicProfileFromFoundation(foundation);
 }
 
 /** This person's exchange counts, by direction, each Talk once (OPEN-88; `exchangeStatsFor`). */
@@ -487,14 +486,6 @@ function renderProfileHtml(publicUser: any, deps: UserDetailViewDeps, peerId: st
   const profile = Array.isArray(publicUser?.profile) ? publicUser.profile.filter((qa: any) => qa?.question && qa?.answer) : [];
   const ownKeys = new Set(interestNames(deps.getCurrentInterests?.()).map((interest) => interest.toLowerCase()));
   const sharedInterests = interests.filter((interest: string) => ownKeys.has(interest.toLowerCase()));
-  const reputation = publicUser?.reputation;
-  const reputationHtml = reputation && reputation.isHidden !== true
-    ? `<div class="peer-reputation-row" aria-label="Reputation summary">
-        <span title="Responses">↳ ${Number(reputation.questionsAnswered || 0)}</span>
-        <span title="Matches">✓ ${Number(reputation.matchesFound || 0)}</span>
-        <span title="Flags">⚑ ${Number(reputation.blockCount || 0)}</span>
-      </div>`
-    : '';
   // Friend-circle block signal (src/shared/block-signal.ts) — entirely local, distinct from
   // the public reputation.blockCount flag above: this only reflects THIS viewer's own
   // contacts, never visible to anyone else, and makes no network call.
@@ -533,7 +524,6 @@ function renderProfileHtml(publicUser: any, deps: UserDetailViewDeps, peerId: st
       <div class="contact-profile-languages">${deps.text('languagesLabel')}: ${escapeHtml(languageLabels.length > 0 ? languageLabels.join(', ') : deps.text('notListed'))}</div>
       ${interests.length > 0 ? line(deps.text('interestsLabel'), interests.join(', ')) : ''}
       ${sharedInterests.length > 0 ? `<div class="peer-shared-tags"><strong>Shared tags</strong><span>${escapeHtml(sharedInterests.join(', '))}</span></div>` : ''}
-      ${reputationHtml}
       ${contactBlockWarningHtml}
       ${buildTrustBadgeHtml}
       ${answers || `<div class="peer-profile-empty">${deps.text('noPublicProfile')}</div>`}

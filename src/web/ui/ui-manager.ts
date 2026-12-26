@@ -164,6 +164,7 @@ import { fetchDownloadManifest, renderDownloadAppSectionBody, type AppDownloadTe
 import { showSurveyStatisticsDialog } from './survey-statistics-dialog';
 import { showEditProfileDialog as openEditProfileDialog } from './edit-profile-dialog';
 import { refreshStorageInspector as renderStorageInspector } from './storage-inspector';
+import { refreshOwnCredit } from './credit-view';
 import {
   graphChatbotAnswers,
   graphPassTag,
@@ -228,7 +229,6 @@ type PublicProfileFoundationReader = (userId: string) => Promise<{
   languagesJson?: string;
   profileJson?: string;
   interestsJson?: string;
-  reputation?: { questionsAnswered?: number; matchesFound?: number; blockCount?: number; isHidden?: boolean };
 } | null>;
 
 type ContactPreRenderSync = () => Promise<void>;
@@ -1067,7 +1067,7 @@ export class UIManager extends EventEmitter {
   private showDmInboxPicker(): void {
     renderDmInboxPicker({
       t: this.t.bind(this),
-      navigateToPerson: (person) => this.navigateToGraphNode(person),
+      openChat: (conversationId) => this.showConversationDetail(conversationId),
       getMyConversations: () => this.getMyConversations(),
       getPeerName: (userId, fallbackName) => this.getPeerName(userId, fallbackName),
     });
@@ -1398,6 +1398,7 @@ export class UIManager extends EventEmitter {
       techSupportDelegateOptedIn: support.isDelegateOptedIn(),
       bindSettingsControls: () => this.bindSettingsControls(),
       refreshStorageInspector: () => this.refreshStorageInspector(),
+      refreshCredit: () => refreshOwnCredit(this.currentUser, this.apiBase, { t: this.t.bind(this), tf: this.tf.bind(this) }),
       refreshDownloadAppSection: () => this.refreshDownloadAppSection(),
       renderSupportInboxSectionIfPresent: support.renderInbox,
       renderSupportDelegatesSectionIfPresent: support.renderDelegates,
@@ -1679,6 +1680,7 @@ export class UIManager extends EventEmitter {
       onProfileChange: this.onProfileChange,
       showEditProfileDialog: (user) => this.showEditProfileDialog(user),
       refreshStorageInspector: () => this.refreshStorageInspector(),
+      refreshCredit: () => refreshOwnCredit(this.currentUser, this.apiBase, { t: this.t.bind(this), tf: this.tf.bind(this) }),
       refreshDownloadAppSection: () => this.refreshDownloadAppSection(),
     });
   }

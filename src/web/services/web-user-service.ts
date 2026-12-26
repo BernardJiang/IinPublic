@@ -15,7 +15,6 @@ import { v4 as uuidv4 } from 'uuid';
 import { generateRandomStageName, normalizeQuestionKey } from '../../shared/user-utils';
 import { getSEA } from '../sea-gun';
 import type { GunPair } from './gun-bridge';
-import { ReputationManager } from '../../shared/reputation';
 import {
   assertBlockTargetAllowed,
   assertStageNameAllowed,
@@ -35,6 +34,7 @@ import { blockPairHash } from '../../shared/block-pair';
 import { recordBlockSignal, recordSharedBlockSignal as mergeSharedBlockSignal } from '../../shared/block-signal';
 import { getDefaultTalkIntakeFilters } from '../../shared/talk-intake-filters';
 import type { SignedFriendMark } from '../../shared/friend-mark';
+import type { SignedPersonMark } from '../../shared/person-mark';
 
 const USER_TAGS_DELTA_KEY = 'user-tags-delta';
 const TAG_INDEX_KEY = 'tag-index';
@@ -1097,29 +1097,18 @@ export class WebUserService {
     });
   }
 
+  /** Only this field: the other numbers are other people's, and the hub's to count. */
   async updateReputationVisibility(userId: string, isHidden: boolean): Promise<void> {
-    const user = await this.readOwnUser(userId);
-    await this.gunService.put(`users/${userId}/reputation`, {
-      ...user.reputation,
-      isHidden,
-    });
+    await this.gunService.put(`users/${userId}/reputation`, { isHidden });
   }
 
-  async submitPeerReview(targetUserId: string, rating: number): Promise<void> {
-    const targetUser = await this.getUser(targetUserId);
-    let updated = ReputationManager.updateReputation(targetUser.reputation, 'star_rating', rating);
-    if (rating >= 4) {
-      updated = ReputationManager.updateReputation(updated, 'liked');
-    } else if (rating <= 2) {
-      updated = ReputationManager.updateReputation(updated, 'disliked');
-    }
-    await this.gunService.put(`users/${targetUserId}/reputation`, updated);
-  }
-
-  async vouchAgeVerified(targetUserId: string): Promise<void> {
-    const targetUser = await this.getUser(targetUserId);
-    const updated = ReputationManager.updateReputation(targetUser.reputation, 'age_verified', 1);
-    await this.gunService.put(`users/${targetUserId}/reputation`, updated);
+  /** A signed rating or "is an adult" about another person; the hub counts one for each person. */
+  async setPersonMark(mark: SignedPersonMark): Promise<void> {
+    const response = await fetchWithTimeout(
+      `${this.getApiBase()}/api/users/${encodeURIComponent(mark.markerUserId)}/person-marks/${encodeURIComponent(mark.targetUserId)}`,
+      { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mark) },
+    );
+    if (!response.ok) throw new Error(`person mark failed: HTTP ${response.status}`);
   }
 
   // ---------------------------------------------------------------------------

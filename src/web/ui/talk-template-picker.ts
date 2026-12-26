@@ -33,7 +33,7 @@ export function showTalkTemplatePicker(deps: TalkTemplatePickerDeps): void {
   `,
   ).join('');
   modal.innerHTML = `
-    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="talk-template-picker-title" style="max-width:440px;">
+    <div class="modal-content size-s" role="dialog" aria-modal="true" aria-labelledby="talk-template-picker-title">
       <div class="modal-header">
         <h2 id="talk-template-picker-title" class="modal-title">${t('talkTemplatePickerTitle')}</h2>
         <button type="button" class="close-button" id="close-talk-template-picker" aria-label="${escapeHtml(t('close'))}">&times;</button>

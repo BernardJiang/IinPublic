@@ -186,6 +186,8 @@ export interface EmbeddedHubRelayClientLike {
     targetUserId: string,
     mark: unknown,
   ): Promise<{ changed: boolean; friendsCount: number }>;
+  setPersonMark?(markerUserId: string, targetUserId: string, mark: unknown): Promise<{ status: number; body: unknown }>;
+  getCredit?(userId: string, viewerId: string): Promise<{ status: number; body: unknown }>;
   getRoomCreationCredit?(userId: string, creatorPub: string): Promise<RoomCreationCredit>;
 }
 
@@ -600,6 +602,16 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
       changed: body.changed === true,
       friendsCount: Math.max(0, Math.floor(Number(body.friendsCount) || 0)),
     };
+  }
+
+  setPersonMark(markerUserId: string, targetUserId: string, mark: unknown): Promise<{ status: number; body: unknown }> {
+    return this.forwardJson(
+      `/api/users/${encodeURIComponent(markerUserId)}/person-marks/${encodeURIComponent(targetUserId)}`, 'PUT', mark, ROOM_MEMBERSHIP_TIMEOUT_MS,
+    );
+  }
+
+  getCredit(userId: string, viewerId: string): Promise<{ status: number; body: unknown }> {
+    return this.forwardJson(`/api/users/${encodeURIComponent(userId)}/credit?viewerId=${encodeURIComponent(viewerId)}`, 'GET');
   }
 
   async getRoomCreationCredit(userId: string, creatorPub: string): Promise<RoomCreationCredit> {

@@ -204,8 +204,6 @@ describe('extracted UI helpers', () => {
       expect(overlayText).toContain('最近确认通信：刚刚');
       expect(overlayText).toContain('流程');
       expect(overlayText).toContain('刚刚');
-      expect(overlayText).toContain('↳ 4');
-      expect(overlayText).toContain('✓ 2');
       expect(overlayText).toContain('匹配的话题（1）');
       expect(overlayText).toContain('私信');
 

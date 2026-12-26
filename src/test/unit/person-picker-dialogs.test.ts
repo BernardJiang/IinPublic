@@ -53,7 +53,7 @@ describe('showDmInboxPicker', () => {
   const getPeerName = (userId: string, fallbackName?: string): string => fallbackName || userId;
 
   it('shows the empty state when there are no unread conversations', () => {
-    showDmInboxPicker({ t, navigateToPerson: jest.fn(), getMyConversations: () => ({}), getPeerName });
+    showDmInboxPicker({ t, openChat: jest.fn(), getMyConversations: () => ({}), getPeerName });
     expect(document.querySelectorAll('.dm-inbox-row').length).toBe(0);
     expect(document.body.textContent).toContain('dmInboxEmpty');
   });
@@ -61,7 +61,7 @@ describe('showDmInboxPicker', () => {
   it('lists only unread, non-support conversations with an otherUserId, sorted most-recent-first', () => {
     showDmInboxPicker({
       t,
-      navigateToPerson: jest.fn(),
+      openChat: jest.fn(),
       getMyConversations: () => ({
         old: { unread: true, otherUserId: 'u-old', otherUserName: 'Old', lastMessageTime: '2026-01-01T00:00:00Z' },
         recent: { unread: true, otherUserId: 'u-recent', otherUserName: 'Recent', lastMessageTime: '2026-06-01T00:00:00Z' },
@@ -78,23 +78,23 @@ describe('showDmInboxPicker', () => {
   it('shows the unread count badge, capped at "99+"', () => {
     showDmInboxPicker({
       t,
-      navigateToPerson: jest.fn(),
+      openChat: jest.fn(),
       getMyConversations: () => ({ a: { unread: true, otherUserId: 'u1', unreadCount: 150 } }),
       getPeerName,
     });
     expect(document.querySelector('.dm-inbox-row .notification-badge')?.textContent).toBe('99+');
   });
 
-  it('navigates to the clicked person and closes the modal', () => {
-    const navigateToPerson = jest.fn();
+  it('opens the chat of the tapped row and closes', () => {
+    const openChat = jest.fn();
     showDmInboxPicker({
       t,
-      navigateToPerson,
-      getMyConversations: () => ({ a: { unread: true, otherUserId: 'u1', otherUserName: 'Alice' } }),
+      openChat,
+      getMyConversations: () => ({ 'conv-1': { unread: true, otherUserId: 'u1', otherUserName: 'Alice' } }),
       getPeerName,
     });
     document.querySelector('.dm-inbox-row')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    expect(navigateToPerson).toHaveBeenCalledWith({ type: 'person', id: 'u1', name: 'Alice' });
+    expect(openChat).toHaveBeenCalledWith('conv-1');
     expect(document.getElementById('dm-inbox-modal')).toBeNull();
   });
 });

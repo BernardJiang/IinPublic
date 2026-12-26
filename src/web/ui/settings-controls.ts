@@ -70,6 +70,7 @@ export interface SettingsControlsDeps {
   onProfileChange: ((userId: string, updates: ProfileUpdates) => Promise<void>) | undefined;
   showEditProfileDialog: (user: User) => void;
   refreshStorageInspector: () => Promise<void>;
+  refreshCredit: () => Promise<void>;
   refreshDownloadAppSection: () => Promise<void>;
 }
 
@@ -92,6 +93,7 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
     if (sectionId === 'settings-storage-inspector') {
       window.setTimeout(() => { void deps.refreshStorageInspector(); }, 0);
     }
+    if (sectionId === 'settings-section-credit') void deps.refreshCredit();
     if (sectionId === 'settings-section-download-app') {
       window.setTimeout(() => { void deps.refreshDownloadAppSection(); }, 0);
     }
@@ -410,7 +412,7 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
     modal.dataset.testid = 'settings-photo-preview-modal';
     modal.className = 'modal-overlay';
     modal.innerHTML = `
-        <div class="modal-content" style="max-width:420px;">
+        <div class="modal-content size-s">
           <div class="modal-header">
             <h2 class="modal-title">${deps.t('settingsPhotoPreviewTitle')}</h2>
             <p>${deps.t('settingsPhotoPreviewHelp')}</p>
@@ -481,7 +483,7 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
     modal.id = 'settings-camera-capture-modal';
     modal.className = 'modal-overlay';
     modal.innerHTML = `
-        <div class="modal-content" style="max-width:480px;">
+        <div class="modal-content size-s">
           <div class="modal-header">
             <h2 class="modal-title">${deps.t('settingsCameraCaptureTitle')}</h2>
             <p>${deps.t('settingsCameraCaptureHelp')}</p>

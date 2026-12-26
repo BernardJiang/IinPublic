@@ -14,6 +14,9 @@ import {
   friendMarkPairHash,
   verifySignedFriendMark,
 } from '../../shared/friend-mark';
+import {
+  PERSON_MARKS_KEY, creditFromPersonMarks, personMarkPairHash, verifySignedPersonMark, type StoredPersonMark,
+} from '../../shared/person-mark';
 import { roomCreationCredit, type RoomCreationCredit } from '../../shared/room-creation-credit';
 
 const PUBLIC_TALK_FILTERS_KEY = 'user-talk-filters';
@@ -37,9 +40,11 @@ export class UserService {
     interestsJson?: string;
   }>();
   private readonly recentPublicUsers = new Map<string, User>();
-  private readonly recentReputationWrites = new Map<string, Reputation>();
+  /** The credit numbers this hub counted itself, over whatever the graph holds. */
+  private readonly recentReputationWrites = new Map<string, Partial<Reputation>>();
   private readonly recentAgeVerificationWrites = new Map<string, { votes: number; verified: boolean }>();
   private readonly recentFriendMarkStates = new Map<string, Map<string, { active: boolean; updatedAt: string }>>();
+  private readonly recentPersonMarks = new Map<string, Map<string, StoredPersonMark>>();
 
   /** Block changes per target, one at a time (see serializeBlockChange). */
   private readonly blockChangeQueue = new Map<string, Promise<unknown>>();
@@ -54,6 +59,7 @@ export class UserService {
     this.recentReputationWrites.clear();
     this.recentAgeVerificationWrites.clear();
     this.recentFriendMarkStates.clear();
+    this.recentPersonMarks.clear();
   }
 
   private parseJsonArray<T>(value: unknown, fallback: T[]): T[] {
@@ -90,9 +96,8 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
    */
   private async readReputation(userId: string): Promise<Reputation> {
     const recent = this.recentReputationWrites.get(userId);
-    if (recent) return { ...UserService.DEFAULT_REPUTATION, ...recent };
     const cached = this.recentPublicUsers.get(userId)?.reputation;
-    const fallback = { ...UserService.DEFAULT_REPUTATION, ...cached };
+    const fallback = { ...UserService.DEFAULT_REPUTATION, ...cached, ...recent };
     try {
       const data = await this.gunService.getPath([`users/${userId}`, 'reputation'], 300, 500);
       if (!data || typeof data !== 'object') return fallback;
@@ -101,28 +106,27 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
       const repCandidate = rest && typeof rest === 'object' && (rest['#'] && typeof rest['#'] === 'object')
         ? rest['#']
         : rest;
-      return { ...UserService.DEFAULT_REPUTATION, ...(repCandidate as any) } as Reputation;
+      return { ...UserService.DEFAULT_REPUTATION, ...(repCandidate as any), ...recent } as Reputation;
     } catch {
       return fallback;
     }
   }
 
   /**
-   * Write updated reputation via gun.get('users/id').get('reputation').put().
-   * Fire-and-forget (no ack wait) — Gun's in-memory put is synchronous so the
-   * next readReputation call will see the updated data immediately.
+   * Keep the credit numbers this hub counted, and nothing else: a whole record written back from an
+   * older copy wiped the ratings given in between and the owner's "hide my credit" (2026-12-25).
+   * No ack wait: Gun's in-memory put is synchronous.
    */
-  private writeReputation(userId: string, reputation: Reputation): void {
-    this.gunService.getGun().get(`users/${userId}`).get('reputation').put(reputation);
+  private setCredit(userId: string, counted: Partial<Reputation>): void {
+    this.recentReputationWrites.set(userId, { ...this.recentReputationWrites.get(userId), ...counted });
+    this.gunService.getGun().get(`users/${userId}`).get('reputation').put(counted);
   }
 
   private async applyBlockCountDelta(targetUserId: string, delta: number): Promise<void> {
-    const reputation = this.recentReputationWrites.get(targetUserId) || await this.readReputation(targetUserId);
-    const nextValue = Math.max(0, Number(reputation.blockCount || 0) + delta);
-    if (nextValue === Number(reputation.blockCount || 0)) return;
-    const nextReputation = { ...reputation, blockCount: nextValue };
-    this.recentReputationWrites.set(targetUserId, nextReputation);
-    this.writeReputation(targetUserId, nextReputation);
+    const blockCount = Number(this.recentReputationWrites.get(targetUserId)?.blockCount
+      ?? (await this.readReputation(targetUserId)).blockCount ?? 0);
+    const nextValue = Math.max(0, blockCount + delta);
+    if (nextValue !== blockCount) this.setCredit(targetUserId, { blockCount: nextValue });
   }
 
   private async countFriendMarks(targetUserId: string): Promise<number> {
@@ -180,11 +184,46 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
     targetStates.set(pairHash, state);
     this.recentFriendMarkStates.set(mark.targetUserId, targetStates);
     const friendsCount = await this.countFriendMarks(mark.targetUserId);
-    const reputation = this.recentReputationWrites.get(mark.targetUserId) || await this.readReputation(mark.targetUserId);
-    const nextReputation = { ...reputation, friendsCount };
-    this.recentReputationWrites.set(mark.targetUserId, nextReputation);
-    this.writeReputation(mark.targetUserId, nextReputation);
+    this.setCredit(mark.targetUserId, { friendsCount });
     return { changed, friendsCount };
+  }
+
+  /**
+   * One signed rating or "is an adult" (`shared/person-mark.ts`): one slot for each pair and kind,
+   * the newer word replacing the older one.
+   */
+  async setPersonMark(value: unknown): Promise<Partial<Reputation>> {
+    const verified = await verifySignedPersonMark(value);
+    if (!verified.ok) throw new Error(verified.reason);
+    const mark = verified.mark;
+    const [marker, target] = await Promise.all([this.getUser(mark.markerUserId), this.getUser(mark.targetUserId)]);
+    if (marker.pub !== mark.markerPub || target.pub !== mark.targetPub) {
+      throw new Error('person mark identity binding does not match the public user record');
+    }
+    const marks = await this.readPersonMarks(mark.targetUserId);
+    const pairHash = personMarkPairHash(mark);
+    if (!(Date.parse(marks.get(pairHash)?.updatedAt ?? '') > Date.parse(mark.updatedAt))) {
+      const stored: StoredPersonMark = { about: mark.about, value: mark.value, updatedAt: mark.updatedAt };
+      marks.set(pairHash, stored);
+      const recent = this.recentPersonMarks.get(mark.targetUserId) ?? new Map<string, StoredPersonMark>();
+      this.recentPersonMarks.set(mark.targetUserId, recent.set(pairHash, stored));
+      await this.gunService.putPath([PERSON_MARKS_KEY, mark.targetUserId, pairHash], stored);
+    }
+    const credit = creditFromPersonMarks(marks.values(), CONFIG.AGE_VERIFICATION_THRESHOLD);
+    this.setCredit(mark.targetUserId, credit);
+    if (mark.about === 'adult') {
+      const votes = { votes: credit.ageVerificationVotes!, verified: credit.ageVerified! };
+      this.recentAgeVerificationWrites.set(mark.targetUserId, votes);
+      await this.gunService.putPath([AGE_VERIF_KEY, mark.targetUserId], votes);
+    }
+    return credit;
+  }
+
+  private async readPersonMarks(targetUserId: string): Promise<Map<string, StoredPersonMark>> {
+    const stored = await this.gunService.getPath([PERSON_MARKS_KEY, targetUserId], 500, 800).catch(() => null);
+    const marks = Object.entries((stored ?? {}) as Record<string, StoredPersonMark>)
+      .filter(([pairHash, mark]) => pairHash !== '_' && typeof mark?.value === 'number' && typeof mark.updatedAt === 'string');
+    return new Map([...marks, ...this.recentPersonMarks.get(targetUserId) ?? []]);
   }
 
   /** Authoritative room-creation credit: signed incoming Friend slots plus the received block count. */
@@ -205,10 +244,11 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
     if (!user?.pub || user.pub !== creatorPub) {
       throw new Error('room creator identity does not match the signed descriptor');
     }
-    const reputation = this.recentReputationWrites.get(userId)
-      ?? cached?.reputation
-      ?? user.reputation
-      ?? await this.readReputation(userId);
+    const counted = this.recentReputationWrites.get(userId);
+    const reputation = {
+      ...(cached?.reputation ?? user.reputation ?? (counted ? {} : await this.readReputation(userId))),
+      ...counted,
+    } as Reputation;
     return roomCreationCredit(reputation, friendMarks, {
       minFriendMarks: CONFIG.PLACE_CREATE_MIN_FRIEND_MARKS,
       maxBlocksExclusive: CONFIG.PLACE_CREATE_MAX_BLOCKS_EXCLUSIVE,
@@ -411,7 +451,7 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
       // the sole writer (see its own doc comment), so no separate scan/reconciliation is needed.
       const reputation = await this.mergeAgeVerificationIntoReputation(
         userId,
-        this.recentReputationWrites.get(userId) ?? user.reputation ?? (await this.readReputation(userId)),
+        await this.reputationOf(userId, user),
         ageVerificationRead,
       );
       return {
@@ -423,12 +463,9 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
 
     // Server reputation updates are written to `users/<id>/reputation`.
     // Ensure we always resolve that sub-node into the returned object.
-    const storedReputation = this.recentReputationWrites.get(userId) ?? user.reputation;
     const reputation = await this.mergeAgeVerificationIntoReputation(
       userId,
-      storedReputation
-        ? { ...UserService.DEFAULT_REPUTATION, ...storedReputation }
-        : await this.readReputation(userId),
+      await this.reputationOf(userId, user),
       ageVerificationRead,
     );
     const { headshot: _storedHeadshot, ...userWithoutStaleHeadshot } = user;
@@ -661,6 +698,12 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
     // under an embedded node's 2.5 s relay limit. The age gate keeps its own longer read.
     return (this.gunService.getPath([AGE_VERIF_KEY, userId], 300, AGE_VERIFICATION_PUBLIC_READ_MS) as Promise<{ votes?: number; verified?: boolean } | null>)
       .catch(() => null);
+  }
+
+  /** The record's own reputation under the numbers this hub counted. */
+  private async reputationOf(userId: string, user: Pick<User, 'reputation'>): Promise<Reputation> {
+    if (!user.reputation) return this.readReputation(userId);
+    return { ...UserService.DEFAULT_REPUTATION, ...user.reputation, ...this.recentReputationWrites.get(userId) };
   }
 
   private async mergeAgeVerificationIntoReputation(

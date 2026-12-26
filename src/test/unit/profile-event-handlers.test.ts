@@ -1,3 +1,4 @@
+import SEA from 'gun/sea';
 import {
   registerProfileEventHandlers,
   type ProfileEventHandlerDeps,
@@ -33,8 +34,7 @@ const setup = () => {
     getUser: jest.fn(async () => ({ id: 'peer', stageName: 'Peer', pub: 'peer-pub' })),
     addKnownPerson: jest.fn(async () => undefined),
     setFriendMark: jest.fn(async () => undefined),
-    submitPeerReview: jest.fn(async () => undefined),
-    vouchAgeVerified: jest.fn(async () => undefined),
+    setPersonMark: jest.fn(async () => undefined),
     blockUser: jest.fn(async () => ['peer']),
     unblockUser: jest.fn(async () => []),
     updateStageName: jest.fn(async () => undefined),
@@ -81,6 +81,23 @@ describe('registerProfileEventHandlers', () => {
     ]);
     expect(ui.onStageNameChange).toEqual(expect.any(Function));
     expect(ui.onProfileChange).toEqual(expect.any(Function));
+  });
+
+  it('signs a rating and a vouch, and says "submitted" only when the hub took it', async () => {
+    const { deps, handlers, users, ui } = setup();
+    await handlers.get('vouchAgeVerified')?.({ userId: 'peer' });
+    expect(users.setPersonMark).not.toHaveBeenCalled(); // no keys yet
+    expect(ui.showNotification).not.toHaveBeenCalled();
+
+    const pair = await SEA.pair();
+    (deps.gun.getStoredPair as jest.Mock).mockReturnValue(pair);
+    await handlers.get('submitPeerReview')?.({ userId: 'peer', rating: 4 });
+    await handlers.get('vouchAgeVerified')?.({ userId: 'peer' });
+    expect(users.setPersonMark.mock.calls.map(([mark]) => mark)).toEqual([
+      expect.objectContaining({ about: 'review', value: 4, markerUserId: 'me', targetUserId: 'peer', targetPub: 'peer-pub', markerPub: pair.pub }),
+      expect.objectContaining({ about: 'adult', value: 1 }),
+    ]);
+    expect(ui.showNotification).toHaveBeenCalledWith('age vote submitted', 'success');
   });
 
   it('updates filters locally before persistence', async () => {

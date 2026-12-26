@@ -60,6 +60,7 @@ function viewDeps(overrides: Partial<SettingsViewDeps> = {}): SettingsViewDeps {
     techSupportDelegateOptedIn: false,
     bindSettingsControls: jest.fn(),
     refreshStorageInspector: jest.fn(async () => undefined),
+    refreshCredit: jest.fn(async () => undefined),
     refreshDownloadAppSection: jest.fn(async () => undefined),
     renderSupportInboxSectionIfPresent: jest.fn(),
     renderSupportDelegatesSectionIfPresent: jest.fn(),
@@ -95,6 +96,7 @@ function controlsDeps(overrides: Partial<SettingsControlsDeps> = {}): SettingsCo
     onProfileChange: undefined,
     showEditProfileDialog: jest.fn(),
     refreshStorageInspector: jest.fn(async () => undefined),
+    refreshCredit: jest.fn(async () => undefined),
     refreshDownloadAppSection: jest.fn(async () => undefined),
     ...overrides,
   };

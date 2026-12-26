@@ -2,6 +2,7 @@ import SEA from 'gun/sea';
 import type { GunService } from '../../server/services/gun-service';
 import { UserService } from '../../server/services/user-service';
 import { createSignedFriendMark } from '../../shared/friend-mark';
+import { createSignedPersonMark } from '../../shared/person-mark';
 import type { Reputation } from '../../shared/types';
 import { CONFIG } from '../../shared/config';
 import { ROOM_CREATE_MIN_FRIEND_MARKS } from '../../shared/room-creation-credit';
@@ -118,5 +119,45 @@ describe('UserService incoming Friend statistics', () => {
       friendMarks: 11,
       eligible: false,
     });
+  });
+
+  it('keeps ratings, vouches, Friend marks and blocks apart, one word for each person', async () => {
+    const service = new UserService(new MemoryUserGun() as unknown as GunService);
+    const [target, ...others] = await Promise.all(Array.from({ length: 4 }, () => SEA.pair()));
+    // The owner hides their credit; what the hub counts must not undo it.
+    await service.upsertPublicUser({ id: 'target', pub: target.pub, reputation: { ...reputation(), isHidden: true } });
+    await Promise.all(others.map((pair, i) => service.upsertPublicUser({ id: `other-${i}`, pub: pair.pub, reputation: reputation() })));
+    const say = (i: number, about: 'review' | 'adult', value: number) => createSignedPersonMark({
+      about, value, markerUserId: `other-${i}`, targetUserId: 'target', targetPub: target.pub, pair: others[i],
+    }).then((mark) => service.setPersonMark(mark));
+
+    await say(0, 'review', 5);
+    await service.setFriendMark(await createSignedFriendMark({
+      markerUserId: 'other-0', targetUserId: 'target', targetPub: target.pub, active: true, pair: others[0],
+    }));
+    await service.blockUser('other-1', 'target');
+    // One person may change their mind, and vouch as often as they like: it counts once.
+    await say(1, 'review', 5);
+    await say(1, 'review', 2);
+    for (let i = 0; i < 3; i += 1) await say(0, 'adult', 1);
+    const { reputation: credit } = await service.getUser('target', { viewerId: null });
+    expect(credit).toMatchObject({
+      reviewCount: 2, starRating: 3.5, likedCount: 1, dislikedCount: 1, friendsCount: 1, blockCount: 1,
+      ageVerificationVotes: 1, ageVerified: false, isHidden: true,
+    });
+
+    await say(1, 'adult', 1);
+    await say(2, 'adult', 1);
+    expect((await service.getUser('target', { viewerId: null })).reputation).toMatchObject({ ageVerificationVotes: 3, ageVerified: true });
+  });
+
+  it('refuses a mark made with another key than the one on record', async () => {
+    const service = new UserService(new MemoryUserGun() as unknown as GunService);
+    const [target, real, forged] = await Promise.all([SEA.pair(), SEA.pair(), SEA.pair()]);
+    await service.upsertPublicUser({ id: 'target', pub: target.pub, reputation: reputation() });
+    await service.upsertPublicUser({ id: 'other', pub: real.pub, reputation: reputation() });
+    await expect(service.setPersonMark(await createSignedPersonMark({
+      about: 'review', value: 1, markerUserId: 'other', targetUserId: 'target', targetPub: target.pub, pair: forged,
+    }))).rejects.toThrow('identity binding');
   });
 });

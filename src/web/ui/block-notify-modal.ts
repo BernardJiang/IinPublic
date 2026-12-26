@@ -53,7 +53,7 @@ export function showBlockConfirmModal(deps: BlockNotifyModalDeps): Promise<{ not
       .map((group) => `<option value="${deps.escapeHtml(group.id)}">${deps.escapeHtml(formatContactGroupLabel(group, deps.text))} (${group.memberCount})</option>`)
       .join('');
     modal.innerHTML = `
-      <div class="modal-content" style="max-width:420px;">
+      <div class="modal-content size-s">
         <div class="modal-header"><h2 class="modal-title">${deps.text('blockConfirmTitle')}</h2></div>
         <p style="font-size:0.9em;color:var(--text-secondary);margin-top:6px;">${deps.text('blockConfirmBody')}</p>
         <p style="font-size:0.82em;color:var(--text-tertiary);margin-top:6px;">${deps.text('blockNotifySafetyResourceNote')}</p>

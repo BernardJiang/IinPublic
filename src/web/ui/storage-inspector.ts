@@ -3,6 +3,7 @@ import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
 import { escapeHtml } from './ui-formatters';
 import type { UiTranslationKey } from './ui-translations';
 import { getFlatAnswerHistory } from './answer-history-storage';
+import { graphOpenAttrs } from './graph-open';
 import { getMyTalks } from './my-talks-storage';
 
 export interface StorageInspectorAppState {
@@ -314,14 +315,16 @@ function renderDataOwnershipInspector(dataOwnership: any, ttlPolicy: any, diagno
 
 /** What a person wants to know first: what this device keeps. Everything technical is folded below. */
 function renderPlainSummary(text: StorageInspectorOptions['text']): string {
-  const mine = Object.values(getMyTalks()).filter((talk: any) => talk?.role === 'created' || talk?.role === 'copied').length;
-  const card = (label: string, count: number): string => `<div><strong>${count}</strong>${escapeHtml(label)}</div>`;
+  const mine = Object.entries(getMyTalks()).filter(([, talk]: [string, any]) => talk?.role === 'created' || talk?.role === 'copied').map(([talkId]) => talkId);
+  const answered = [...new Set(Object.values(getFlatAnswerHistory()).map((record) => String(record.talkId)))];
+  const card = (label: string, talkIds: string[], to: 'talks' | 'myAnswers'): string =>
+    `<div${talkIds.length ? ` ${graphOpenAttrs({ to, label, talkIds })}` : ''}><strong>${talkIds.length}</strong>${escapeHtml(label)}</div>`;
   return `
     <div class="storage-plain" data-testid="storage-plain">
       <p>${escapeHtml(text('storagePlainNote'))}</p>
       <div class="storage-counts">
-        ${card(text('storagePlainTalks'), mine)}
-        ${card(text('storagePlainAnswers'), Object.keys(getFlatAnswerHistory()).length)}
+        ${card(text('storagePlainTalks'), mine, 'talks')}
+        ${card(text('storagePlainAnswers'), answered, 'myAnswers')}
       </div>
     </div>`;
 }
