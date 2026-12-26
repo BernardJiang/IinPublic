@@ -15,6 +15,7 @@ function deps(overrides: Partial<ConversationMediaControllerDeps> = {}): Convers
     t: (key) => uiText('en', key),
     tf: (key, values) => `${uiText('en', key)} ${Object.values(values).join(' ')}`,
     formatTalkRelativeTime: () => 'Just now',
+    notify: jest.fn(),
     ...overrides,
   };
 }

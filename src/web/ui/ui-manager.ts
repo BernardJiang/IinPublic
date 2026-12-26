@@ -2093,6 +2093,7 @@ export class UIManager extends EventEmitter {
         t: (key) => this.t(key),
         tf: (key, values) => this.tf(key, values),
         formatTalkRelativeTime: (date) => this.formatTalkRelativeTime(date),
+        notify: (message) => this.showNotification(message, 'error'),
       });
     }
     return this.conversationMediaController;

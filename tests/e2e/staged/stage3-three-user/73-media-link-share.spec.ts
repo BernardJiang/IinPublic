@@ -10,6 +10,7 @@
  * See companion 73-media-link-share.md for a plain-English description.
  */
 
+import * as fs from 'fs';
 import { chromium, Browser, BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../../helpers/fixtures';
 import { clearGunForStage3Spec } from '../../helpers/e2e-stage-pipeline';
@@ -150,6 +151,42 @@ test.describe('Multimedia link sharing (composer + talk editor)', () => {
     await expect(pageBob.locator('#conversation-messages')).not.toContainText('IPFS_SHARE:');
     // Inline chips never embed an image preview (that lives in the gallery).
     await expect(pageBob.locator('#conversation-messages img.ipfs-attachment-img')).toHaveCount(0);
+
+    // Only photos open inside IinPublic. A tap on the file warns first; Cancel stays here. (On
+    // Adam's own copy: Bob's bytes need the libp2p relay, which this suite does not start, see 75.)
+    const chip = pageAdam.locator('#conversation-messages .ipfs-attachment[data-local-ready="1"]');
+    const warning = pageAdam.locator('#leave-app-modal');
+    await chip.click();
+    await expect(warning).toContainText('You are leaving IinPublic');
+    await expect(warning).toContainText('notes.txt');
+    await warning.locator('[data-testid="leave-app-cancel"]').click();
+    await expect(warning).toHaveCount(0);
+
+    // In a browser the file is saved for its own app.
+    await pageAdam.evaluate(() => { (window as any).showSaveFilePicker = undefined; });
+    await chip.click();
+    const [download] = await Promise.all([
+      pageAdam.waitForEvent('download', { timeout: 15_000 }),
+      warning.locator('[data-testid="leave-app-open"]').click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('notes.txt');
+    expect(fs.readFileSync(await download.path(), 'utf8')).toBe('my dog notes: loves fetch');
+
+    // On a phone the page hands the bytes to the Android shell (SharedFileBridge.kt), which opens them.
+    await pageAdam.evaluate(() => {
+      const handed = { name: '', type: '', text: '', opened: 0 };
+      (window as any).__handed = handed;
+      (window as any).IinPublicFiles = {
+        begin: (name: string, type: string) => { handed.name = name; handed.type = type; return 'token'; },
+        append: (_token: string, part: string) => { handed.text += atob(part); return true; },
+        open: () => { handed.opened += 1; return true; },
+      };
+    });
+    await chip.click();
+    await expect(warning).toContainText('opens in another app on this phone');
+    await warning.locator('[data-testid="leave-app-open"]').click();
+    await expect.poll(() => pageAdam!.evaluate(() => (window as any).__handed), { timeout: 10_000 })
+      .toEqual({ name: 'notes.txt', type: 'text/plain', text: 'my dog notes: loves fetch', opened: 1 });
 
     // ── Part B: talk editor attachment → the created talk carries an ipfs cid ────
     const editorTalkId = `editor-media-e2e-${Date.now()}`;

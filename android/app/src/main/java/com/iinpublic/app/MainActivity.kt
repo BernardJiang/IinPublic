@@ -246,6 +246,7 @@ class MainActivity : AppCompatActivity() {
         backgroundAgentBridge = BackgroundAgentJavascriptBridge(webView)
         webView.addJavascriptInterface(backgroundAgentBridge, "IinPublicBackground")
         webView.addJavascriptInterface(NativeAttestationBridge(this, webView), "IinPublicAttestation")
+        webView.addJavascriptInterface(SharedFileBridge(this), "IinPublicFiles")
         // targetSdk 35+ forces edge-to-edge on Android 15+: without this the top bar sits under
         // the status bar / camera cutout and the bottom nav under the gesture bar. Pad a container
         // by the system-bar + cutout insets (and the keyboard, which adjustResize no longer

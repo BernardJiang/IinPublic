@@ -8,6 +8,7 @@ import {
   renderMediaTile,
 } from './attachment-metadata';
 import { saveObjectUrlAs } from './browser-file-save';
+import { openFileElsewhere, sharedFileBridge } from './open-file-elsewhere';
 import {
   renderCapturedQuestionMessage,
   renderIpfsAttachmentMessage,
@@ -31,6 +32,7 @@ export interface ConversationMediaControllerDeps {
   t: (key: UiTranslationKey) => string;
   tf: (key: UiTranslationKey, values: Record<string, string | number>) => string;
   formatTalkRelativeTime: (date: Date) => string;
+  notify: (message: string) => void;
 }
 
 export interface ConversationMediaController {
@@ -82,11 +84,19 @@ export function createConversationMediaController(
     box.style.display = 'flex';
   };
 
+  const openElsewhere = (url: string, name: string, mime: string) => openFileElsewhere(url, name, mime, deps);
+  /** A phone page cannot save a file by itself; its photo app can. */
+  const savePhoto = async (url: string, name: string, mime: string) => {
+    if (sharedFileBridge()) openElsewhere(url, name, mime);
+    else await saveObjectUrlAs(url, name, mime);
+  };
+
   const hydrateAttachmentImages = (container: HTMLElement) => {
     hydrateAttachmentImagesImpl(container, {
       sharedAttachmentResolver,
-      saveObjectUrlAs,
+      saveObjectUrlAs: savePhoto,
       openLightbox,
+      openElsewhere,
     });
   };
 
@@ -206,7 +216,7 @@ export function createConversationMediaController(
     document.getElementById('media-lightbox-backdrop')?.addEventListener('click', closeLightbox);
     document.getElementById('media-lightbox-download')?.addEventListener('click', () => {
       if (lightboxTarget) {
-        void saveObjectUrlAs(lightboxTarget.url, lightboxTarget.name, lightboxTarget.mime);
+        void savePhoto(lightboxTarget.url, lightboxTarget.name, lightboxTarget.mime);
       }
     });
     document.addEventListener('keydown', (event) => {

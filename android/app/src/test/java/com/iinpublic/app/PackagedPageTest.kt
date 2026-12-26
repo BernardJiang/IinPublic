@@ -13,6 +13,15 @@ class PackagedPageTest {
     }
 
     @Test
+    fun `only the page of this app stays in this window`() {
+        assertEquals(true, PackagedPage.isOwnPage("http", "127.0.0.1", 8765, 8765))
+        assertEquals(false, PackagedPage.isOwnPage("https", "example.com", -1, 8765))
+        assertEquals(false, PackagedPage.isOwnPage("http", "127.0.0.1", 9000, 8765))
+        assertEquals(false, PackagedPage.isOwnPage("http", "127.0.0.1.example.com", 8765, 8765))
+        assertEquals(false, PackagedPage.isOwnPage("javascript", null, -1, 8765))
+    }
+
+    @Test
     fun `everything the Node has to answer waits for it`() {
         for (path in listOf("/api/core", "/api/device-channel", "/gun", "/gun/x", "/../main.js", "/folder/")) {
             assertEquals(path, emptyList<String>(), PackagedPage.packagedFiles(path))

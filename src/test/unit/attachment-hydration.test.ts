@@ -7,6 +7,7 @@ function deps(overrides: Partial<AttachmentHydrationDeps> = {}): AttachmentHydra
     sharedAttachmentResolver: jest.fn().mockResolvedValue('blob:resolved-url'),
     saveObjectUrlAs: jest.fn().mockResolvedValue(undefined),
     openLightbox: jest.fn(),
+    openElsewhere: jest.fn(),
     ...overrides,
   };
 }
@@ -97,7 +98,7 @@ describe('hydrateAttachmentImages', () => {
     expect(d.saveObjectUrlAs).not.toHaveBeenCalled();
   });
 
-  it('clicking a non-image card saves it instead of opening the lightbox', async () => {
+  it('clicking a file that is not a photo leaves for its own app, with ⬇ too', async () => {
     const container = document.createElement('div');
     container.appendChild(attachmentCard({ mime: 'application/pdf', name: 'doc.pdf' }));
     const d = deps();
@@ -105,7 +106,10 @@ describe('hydrateAttachmentImages', () => {
     await flush();
     const card = container.querySelector('.ipfs-attachment') as HTMLElement;
     card.click();
-    expect(d.saveObjectUrlAs).toHaveBeenCalledWith('blob:resolved-url', 'doc.pdf', 'application/pdf');
+    (card.querySelector('a.ipfs-attachment-download') as HTMLAnchorElement).click();
+    expect(d.openElsewhere).toHaveBeenCalledTimes(2);
+    expect(d.openElsewhere).toHaveBeenCalledWith('blob:resolved-url', 'doc.pdf', 'application/pdf');
+    expect(d.saveObjectUrlAs).not.toHaveBeenCalled();
     expect(d.openLightbox).not.toHaveBeenCalled();
   });
 
