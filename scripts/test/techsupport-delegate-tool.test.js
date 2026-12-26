@@ -101,6 +101,22 @@ test('issue publishes only the signed public grant and never serializes the root
   assert.equal(requestBody.includes(pair.epriv), false);
 });
 
+test('--may-invite signs the right to invite, and a renewal keeps its beginning', async () => {
+  assert.equal(parseOptions(['approve', '--may-invite', '--label', 'x']).mayInvite, true);
+  const signed = [];
+  const delegates = {
+    signDelegateGrant: async (input) => { signed.push(input); return { ...input }; },
+    verifyDelegateGrant: async (raw) => raw ?? null,
+    mayInviteSinceFor: (current) => current?.mayInviteSince ?? 'now',
+  };
+  const options = { 'delegate-user-id': 'u', 'delegate-pub': 'p', label: 'First', dryRun: true };
+  const roster = (grants) => async () => ({ grants });
+  await issue({ ...options, mayInvite: true }, {}, delegates, 'https://x', roster([]));
+  await issue({ ...options, mayInvite: true }, {}, delegates, 'https://x', roster([{ delegatePub: 'p', mayInviteSince: 'before' }]));
+  await issue(options, {}, delegates, 'https://x', roster([]));
+  assert.deepEqual(signed.map((input) => input.mayInviteSince), ['now', 'before', undefined]);
+});
+
 test('clearPrivateFields drops both private fields from the short-lived pair object', () => {
   const pair = { pub: 'pub', epub: 'epub', priv: 'private', epriv: 'encryption-private' };
   clearPrivateFields(pair);

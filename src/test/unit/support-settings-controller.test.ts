@@ -4,6 +4,7 @@ import {
   createSupportSettingsController,
   type SupportSettingsControllerDeps,
 } from '../../web/ui/support-settings-controller';
+import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
 import { renderSupportInboxSection } from '../../web/ui/support-inbox-view';
 import { renderSupportDelegatesSection } from '../../web/ui/support-delegates-view';
 import { renderSupportDelegateOptInSection } from '../../web/ui/support-delegate-optin-view';
@@ -29,6 +30,8 @@ function makeDeps(overrides: Partial<SupportSettingsControllerDeps> = {}): Suppo
     ...overrides,
   };
 }
+
+const asRoot = { getCurrentUser: () => ({ id: TECHSUPPORT_ROOT_USER_ID }) as any };
 
 describe('support settings controller', () => {
   beforeEach(() => {
@@ -61,7 +64,7 @@ describe('support settings controller', () => {
 
   it('combines grant and activity updates in the same delegates render state', () => {
     document.body.innerHTML = '<div id="support-delegates-section"></div>';
-    const controller = createSupportSettingsController(makeDeps());
+    const controller = createSupportSettingsController(makeDeps(asRoot));
     const grant = { delegatePub: 'pub', delegateUserId: 'peer' } as any;
     const activity = { canonicalQuestion: 'Question', answeredAt: new Date(0).toISOString() } as any;
 
@@ -69,6 +72,21 @@ describe('support settings controller', () => {
     controller.updateDelegateActivity([activity]);
 
     expect(renderDelegates).toHaveBeenLastCalledWith(expect.any(Object), [grant], [activity], []);
+  });
+
+  it('shows the window to a helper only while their grant says "may invite", for their own people', () => {
+    document.body.innerHTML = '<div id="support-delegates-section">old</div>';
+    const controller = createSupportSettingsController(makeDeps({ getCurrentUser: () => ({ id: 'helper' }) as any }));
+    controller.updateDelegates([]);
+    expect(renderDelegates).not.toHaveBeenCalled();
+    expect(document.getElementById('support-delegates-section')!.textContent).toBe('');
+
+    controller.setMayInvite(true);
+    expect(renderDelegates).toHaveBeenLastCalledWith(expect.objectContaining({ manages: 'own-helpers' }), [], [], []);
+
+    document.getElementById('support-delegates-section')!.textContent = 'window';
+    controller.setMayInvite(false);
+    expect(document.getElementById('support-delegates-section')!.textContent).toBe('');
   });
 
   it('rerenders active Settings when delegate eligibility changes', () => {
@@ -153,6 +171,7 @@ describe('support settings controller', () => {
     document.body.innerHTML = '<div id="support-delegates-section"></div>';
     const onCreateInvite = jest.fn().mockReturnValue({ code: 'abc', expiresAt: 123 });
     const controller = createSupportSettingsController(makeDeps({
+      ...asRoot,
       getInviteHooks: () => ({ createInvite: onCreateInvite, submitInviteCode: async () => null }),
     }));
     const request = { requestId: 'r1', candidateUserId: 'candidate' } as any;
@@ -195,6 +214,7 @@ describe('support settings controller', () => {
     const previewInviteTarget = jest.fn().mockResolvedValue({ stageName: 'Bob', pub: 'pub-bob' });
     const sendTargetedInvite = jest.fn().mockResolvedValue('sent');
     const controller = createSupportSettingsController(makeDeps({
+      ...asRoot,
       getInviteHooks: () => ({ createInvite: () => null, submitInviteCode: async () => null, previewInviteTarget, sendTargetedInvite }),
     }));
     controller.updateInbox([

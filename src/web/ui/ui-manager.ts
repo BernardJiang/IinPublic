@@ -2795,6 +2795,11 @@ export class UIManager extends EventEmitter {
     this.supportSettings().updateDelegateActivity(entries);
   }
 
+  /** Whether my own grant lets me invite helpers: the window for it appears under Settings → Support. */
+  setTechSupportDelegateMayInvite(mayInvite: boolean): void {
+    this.supportSettings().setMayInvite(mayInvite);
+  }
+
   setTechSupportDelegateEligibility(eligible: boolean, label: string, optedIn: boolean): void {
     this.supportSettings().setDelegateEligibility(eligible, label, optedIn);
   }

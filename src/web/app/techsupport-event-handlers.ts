@@ -1,4 +1,5 @@
 import type { UIManager } from '../ui/ui-manager';
+import type { DelegateIssueInput } from '../../shared/techsupport-delegate';
 
 export interface SupportQuestionInput {
   questionKey: string;
@@ -15,7 +16,7 @@ export interface TechSupportInboxPorts {
 
 export interface TechSupportDelegatePorts {
   ui: UIManager;
-  issue(input: { delegateUserId: string; label: string; ttlDays: number }): Promise<void>;
+  issue(input: DelegateIssueInput): Promise<void>;
   revoke(delegatePub: string): Promise<void>;
   toggleOptIn(nextOptedIn: boolean): Promise<void>;
   createInvite(): { code: string; expiresAt: number } | null;
@@ -42,7 +43,7 @@ export function registerTechSupportInboxHandlers(ports: TechSupportInboxPorts): 
 export function registerTechSupportDelegateHandlers(ports: TechSupportDelegatePorts): void {
   ports.ui.on(
     'issueTechSupportDelegate',
-    async (input: { delegateUserId: string; label: string; ttlDays: number }) => {
+    async (input: DelegateIssueInput) => {
       try { await ports.issue(input); }
       catch (error) { reportFailure(ports.ui, 'Failed to issue TechSupport delegate grant:', error); }
     },

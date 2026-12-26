@@ -18,9 +18,7 @@ describe('legacy TechSupport onboarding-tip boundary', () => {
     expect(appSource).not.toContain('support_tip_');
     expect(appSource).not.toContain('techsupportOnboardingTipsBundle');
   });
-});
 
-describeWithRealTechSupportPair('techsupport-onboarding-tips (docs/TODO.md K2, extended)', (DEV_PAIR) => {
   it('the committed signed bundle verifies for every compiled locale', async () => {
     for (const locale of Object.keys(TECHSUPPORT_ONBOARDING_TIPS_TEMPLATES)) {
       const entry = (signedBundle.locales as SignedOnboardingTips[]).find((t) => t.locale === locale);
@@ -30,7 +28,9 @@ describeWithRealTechSupportPair('techsupport-onboarding-tips (docs/TODO.md K2, e
       expect(verified?.tips).toEqual((TECHSUPPORT_ONBOARDING_TIPS_TEMPLATES as Record<string, readonly string[]>)[locale]);
     }
   });
+});
 
+describeWithRealTechSupportPair('techsupport-onboarding-tips (docs/TODO.md K2, extended)', (DEV_PAIR) => {
   it('the committed bundle is signed by the current DM trust anchor', () => {
     for (const entry of signedBundle.locales) {
       expect(entry.authorPub).toBe(TECHSUPPORT_PUB);

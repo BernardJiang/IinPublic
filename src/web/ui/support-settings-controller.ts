@@ -1,4 +1,5 @@
 import type { User } from '../../shared/types';
+import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
 import type { TechSupportDelegateGrant } from '../../shared/techsupport-delegate';
 import type { TechSupportDelegateRequest } from '../../shared/techsupport-delegate-invite';
 import type { SupportFaqEntry, SupportInboxEntry } from '../../shared/techsupport-faq';
@@ -45,6 +46,7 @@ export function createSupportSettingsController(deps: SupportSettingsControllerD
   let delegateEligible = false;
   let delegateLabel = '';
   let delegateOptedIn = false;
+  let mayInvite = false;
   let recoveryAnchor: RecoveryAnchorRecord | null = null;
   let incomingTargetedInvite: { expiresAt: number } | null = null;
   // Master: user ids seen in the support inbox — offered as suggestions in the targeted-invite dialog.
@@ -61,8 +63,15 @@ export function createSupportSettingsController(deps: SupportSettingsControllerD
   };
 
   const renderDelegates = (): void => {
-    if (!document.getElementById('support-delegates-section')) return;
+    const section = document.getElementById('support-delegates-section');
+    if (!section) return;
+    const isRoot = deps.getCurrentUser()?.id === TECHSUPPORT_ROOT_USER_ID;
+    if (!isRoot && !mayInvite) {
+      section.replaceChildren();
+      return;
+    }
     renderSupportDelegatesSection({
+      manages: isRoot ? 'everyone' : 'own-helpers',
       escapeHtml,
       text: deps.t,
       tf: deps.tf,
@@ -134,6 +143,11 @@ export function createSupportSettingsController(deps: SupportSettingsControllerD
       if (currentUser && document.getElementById('settings-view')?.classList.contains('active')) {
         deps.renderSettingsView(currentUser);
       }
+    },
+    setMayInvite(next: boolean): void {
+      if (next === mayInvite) return;
+      mayInvite = next;
+      renderDelegates();
     },
     updateDelegateActivity(entries: SupportFaqEntry[]): void {
       delegateActivity = entries;

@@ -88,6 +88,7 @@ export interface EmbeddedHubRelayClientLike {
    * without one either (found via a real-hardware test: 09-android-techsupport-delegate-answers).
    */
   postDelegateRequest(request: unknown): Promise<void>;
+  getDelegateRequest?(requestId: string): Promise<unknown | null>;
   postDelegateGrant?(grant: unknown): Promise<void>;
   listDelegateGrants(): Promise<unknown[]>;
   /** Targeted (remote) delegate invites — optional like postDelegateGrant. */
@@ -379,6 +380,11 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(request),
     });
+  }
+
+  async getDelegateRequest(requestId: string): Promise<unknown | null> {
+    const response = await this.request(`/api/support/delegate-requests/${encodeURIComponent(requestId)}`);
+    return response.ok ? await response.json() : null;
   }
 
   async postDelegateGrant(grant: unknown): Promise<void> {

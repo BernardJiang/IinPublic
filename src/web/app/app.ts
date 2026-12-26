@@ -147,11 +147,13 @@ import {
   fetchRecoveryAnchorFromServer,
   readCachedRecoveryAnchor,
 } from '../services/techsupport-recovery-cache';
-import { isTrustedDmPubWithRecovery } from '../../shared/techsupport-recovery';
 import {
   signDelegateGrant,
-  verifyValidDelegateGrant,
-  isValidDelegateGrant,
+  helperGrantTerms,
+  isDelegateGrantInForce,
+  isTrustedInviter,
+  mayInviteSinceFor,
+  type DelegateIssueInput,
   delegateGrantPath,
   DELEGATE_GRANT_DEFAULT_TTL_MS,
   DELEGATE_GRANT_MAX_TTL_MS,
@@ -159,6 +161,8 @@ import {
 } from '../../shared/techsupport-delegate';
 import {
   readCachedDelegateGrant,
+  fetchGrantFromCache,
+  isCurrentDelegateGrant,
   readCachedDelegateGrants,
   subscribeToDelegateGrants,
   fetchGrantLive,
@@ -4267,7 +4271,8 @@ export class IinPublicApp {
     // the fetch populate the cache for its other readers, e.g. the master's own admin panel).
     const freshDelegateGrants = await fetchDelegateGrantsFromServer(this.getBackendApiBase()).catch(() => []);
     const now = new Date();
-    const validDelegates = freshDelegateGrants.filter((g) => isValidDelegateGrant(g, now));
+    const known = new Map(freshDelegateGrants.map((grant) => [grant.delegatePub, grant]));
+    const validDelegates = freshDelegateGrants.filter((g) => isDelegateGrantInForce(g, known.get(g.masterPub), now));
     // Diagnostic (2026-09-23, Huawei-phone fan-out investigation): the two prior fixes to this
     // function (the synchronous pre-fetch, then removing the localStorage round-trip) both looked
     // correct in isolation and both failed to fix the actual real-device symptom — the delegate
@@ -4943,7 +4948,7 @@ export class IinPublicApp {
   private handleVerifiedDelegateGrant(grant: TechSupportDelegateGrant): void {
     if (this.currentUser?.id === TECHSUPPORT_ROOT_USER_ID) {
       this.refreshDelegateAdminPanel();
-      this.maybeWarnDelegateGrantExpiringSoon(grant, false);
+      if (!grant.viaJson) this.maybeWarnDelegateGrantExpiringSoon(grant, false);
       return;
     }
     // An ordinary user's OWN grant can arrive/change mid-session (issued or revoked while
@@ -4951,7 +4956,13 @@ export class IinPublicApp {
     // reload, matching the design note's "on boot (or on a slow poll)" allowance with the
     // stronger live version this subscription already gives every other session for free.
     const ownPub = this.gunService.getStoredPair()?.pub;
-    if (ownPub && grant.delegatePub === ownPub) void this.checkOwnDelegateEligibility();
+    if (!ownPub) return;
+    // My helpers, when I may invite; and the person who invited me: their right is mine.
+    if (grant.masterPub === ownPub) {
+      this.refreshDelegateRoster();
+      this.maybeWarnDelegateGrantExpiringSoon(grant, false);
+    }
+    if (grant.delegatePub === ownPub || grant.delegatePub === this.techSupportDelegateGrant?.masterPub) void this.checkOwnDelegateEligibility();
   }
 
   /**
@@ -4969,10 +4980,10 @@ export class IinPublicApp {
     // `fetchGrantLive` returns only a signature-verified, monotonic record. A present but revoked
     // or expired record is therefore an authoritative denial and must win immediately, even if
     // the HTTP relay is unavailable. Only an absent/timed-out Gun read falls through to HTTP.
-    if (live) return isValidDelegateGrant(live) ? live : null;
+    if (live) return isCurrentDelegateGrant(live) ? live : null;
     const grants = await fetchDelegateGrantsFromServer(this.getBackendApiBase());
     const relayed = grants.find((grant) => grant.delegatePub === pub) ?? null;
-    return isValidDelegateGrant(relayed) ? relayed : null;
+    return isCurrentDelegateGrant(relayed) ? relayed : null;
   }
 
   private techSupportRelayPollTimer: ReturnType<typeof setInterval> | undefined;
@@ -5005,18 +5016,16 @@ export class IinPublicApp {
         if (Date.now() - this.techSupportTargetedInviteCheckedAt >= 30_000) {
           this.techSupportTargetedInviteCheckedAt = Date.now();
           await this.checkIncomingTargetedDelegateInvite(apiBase);
-          await this.pollTargetedDelegateInviteRequests(apiBase);
+          await this.pollDelegateInviteRequests(apiBase, [...this.targetedDelegateInvites.values()]);
         }
+        // An invite code lives 5 minutes, and a phone gets no Gun push of the answer.
+        if (this.pendingDelegateInvite) await this.pollDelegateInviteRequests(apiBase, [this.pendingDelegateInvite]);
         // docs/TODO.md OPEN-31: no whole-FAQ poll any more — an asker's answer message carries its
         // own signed record. Only operator sessions have FAQ state to refresh: hide pending rows a
         // competing delegate already answered, and (master) refresh the "Delegate activity" audit
         // list, which is a capped server listing so it runs on a slower cadence (~10s, master only).
-        if (this.currentUser && this.isTechSupportOperatorSession()) {
-          void this.refreshSupportAnsweredKeys();
-          if (this.currentUser.id === TECHSUPPORT_ROOT_USER_ID && this.techSupportAdminPanelTick++ % 2 === 0) {
-            this.refreshDelegateAdminPanel();
-          }
-        }
+        if (this.currentUser && this.isTechSupportOperatorSession()) void this.refreshSupportAnsweredKeys();
+        if (this.delegateIssuer() && this.techSupportAdminPanelTick++ % 2 === 0) this.refreshDelegateAdminPanel();
         // docs/TODO.md OPEN-29: same native-device gap, one layer up — a recovery anchor is
         // arguably the most urgent thing a stuck native client needs to learn during an incident.
         await fetchRecoveryAnchorFromServer(apiBase);
@@ -5030,7 +5039,7 @@ export class IinPublicApp {
     // Delegate grants and the recovery anchor change only during an incident (OPEN-73): an
     // ordinary session reads them every 15 s; operators, who answer and audit, every 5 s.
     this.techSupportRelayPollTimer = setInterval(throttleWhileHidden(() => void tick(), 120_000, {
-      visibleMs: () => (this.currentUser && this.isTechSupportOperatorSession() ? 0 : 15_000),
+      visibleMs: () => (this.currentUser && (this.isTechSupportOperatorSession() || this.delegateIssuer()) ? 0 : 15_000),
     }), 5_000);
   }
 
@@ -5067,7 +5076,27 @@ export class IinPublicApp {
    */
   private isTechSupportOperatorSession(): boolean {
     if (this.currentUser?.id === TECHSUPPORT_ROOT_USER_ID) return true;
-    return this.techSupportDelegateOptedIn && isValidDelegateGrant(this.techSupportDelegateGrant);
+    return this.techSupportDelegateOptedIn && isCurrentDelegateGrant(this.techSupportDelegateGrant);
+  }
+
+  /**
+   * Who may appoint helpers here: the root key's holder, or a helper whose own running grant says "may
+   * invite" (owner 2026-12-25). `own` is that grant; what they give ends with it.
+   */
+  private delegateIssuer(): { pair: { pub: string; priv: string }; own?: TechSupportDelegateGrant } | null {
+    const pair = this.gunService.getStoredPair() as import('../sea-gun').GunPair | undefined;
+    if (!this.currentUser || !pair?.priv || !pair.pub) return null;
+    if (this.currentUser.id === TECHSUPPORT_ROOT_USER_ID) return { pair };
+    const own = this.techSupportDelegateGrant;
+    return own?.mayInviteSince && isCurrentDelegateGrant(own) ? { pair, own } : null;
+  }
+
+  /** Tells the Settings page what my own grant allows. */
+  private showOwnDelegateGrant(): void {
+    const grant = this.techSupportDelegateGrant;
+    this.uiManager.setTechSupportDelegateEligibility(!!grant, grant?.label || '', this.techSupportDelegateOptedIn);
+    this.uiManager.setTechSupportDelegateMayInvite(!!this.delegateIssuer()?.own);
+    if (this.delegateIssuer()?.own) this.refreshDelegateRoster();
   }
 
   private loadDelegateOptInFromStorage(): boolean {
@@ -5106,23 +5135,23 @@ export class IinPublicApp {
       const retained = this.techSupportDelegateGrant?.delegatePub === pair.pub
         ? this.techSupportDelegateGrant
         : readCachedDelegateGrant(pair.pub);
-      if (isValidDelegateGrant(retained)) {
+      if (isCurrentDelegateGrant(retained)) {
         const validRetained = retained as TechSupportDelegateGrant;
         this.techSupportDelegateGrant = validRetained;
         this.techSupportDelegateOptedIn = this.loadDelegateOptInFromStorage();
-        this.uiManager.setTechSupportDelegateEligibility(true, validRetained.label || '', this.techSupportDelegateOptedIn);
+        this.showOwnDelegateGrant();
         if (this.techSupportDelegateOptedIn) this.subscribeToSupportInboxIfTechSupport();
       } else {
         this.techSupportDelegateGrant = null;
         this.techSupportDelegateOptedIn = false;
-        this.uiManager.setTechSupportDelegateEligibility(false, '', false);
+        this.showOwnDelegateGrant();
       }
       console.warn('[Support] Delegate grant lookup unavailable — retained last verified state', error);
       return;
     }
     this.techSupportDelegateGrant = grant;
     this.techSupportDelegateOptedIn = !!grant && this.loadDelegateOptInFromStorage();
-    this.uiManager.setTechSupportDelegateEligibility(!!grant, grant?.label || '', this.techSupportDelegateOptedIn);
+    this.showOwnDelegateGrant();
     if (grant) this.maybeWarnDelegateGrantExpiringSoon(grant, true);
     if (this.isTechSupportOperatorSession()) this.subscribeToSupportInboxIfTechSupport();
   }
@@ -5145,36 +5174,37 @@ export class IinPublicApp {
       if (!grant) {
         this.techSupportDelegateGrant = null;
         this.techSupportDelegateOptedIn = false;
-        this.uiManager.setTechSupportDelegateEligibility(false, '', false);
+        this.showOwnDelegateGrant();
         return;
       }
       this.techSupportDelegateGrant = grant;
     }
     this.techSupportDelegateOptedIn = nextOptedIn;
     this.persistDelegateOptIn(nextOptedIn);
-    this.uiManager.setTechSupportDelegateEligibility(!!this.techSupportDelegateGrant, this.techSupportDelegateGrant?.label || '', nextOptedIn);
+    this.showOwnDelegateGrant();
     if (nextOptedIn) this.subscribeToSupportInboxIfTechSupport();
   }
 
-  /** docs/TODO.md K7: master-only — issue or re-issue a grant for the given delegate pub. */
-  private async handleIssueTechSupportDelegate(input: { delegateUserId: string; label: string; ttlDays: number }): Promise<void> {
-    if (this.currentUser?.id !== TECHSUPPORT_ROOT_USER_ID) return;
-    const pair = this.gunService.getStoredPair();
+  /** docs/TODO.md K7: issue or re-issue a grant (the root key's holder, or a helper who may invite). */
+  private async handleIssueTechSupportDelegate(input: DelegateIssueInput): Promise<void> {
+    const issuer = this.delegateIssuer();
     const delegateUserId = input.delegateUserId.trim();
-    if (!pair?.priv || !delegateUserId) return;
+    if (!issuer || !delegateUserId) return;
     // Approving a pending request: its signed candidatePub is already in hand, so skip the public
     // user lookup (a network read that ran past the panel's refresh window under load).
     const delegatePub = this.delegateRequestsCache.find((r) => r.candidateUserId === delegateUserId)?.candidatePub
       || (await this.gunService.getPublicUser(delegateUserId))?.pub;
-    if (!delegatePub) {
+    if (!delegatePub || delegatePub === issuer.pair.pub) {
       console.warn('[Support] Cannot issue delegate grant — no such user id', delegateUserId);
       return;
     }
     const ttlMs = Math.min(Math.max(input.ttlDays, 1) * 24 * 60 * 60 * 1000, DELEGATE_GRANT_MAX_TTL_MS) || DELEGATE_GRANT_DEFAULT_TTL_MS;
-    const grant = await signDelegateGrant(
-      { delegatePub, delegateUserId, label: input.label, expiresAt: new Date(Date.now() + ttlMs).toISOString() },
-      pair as import('../sea-gun').GunPair & { pub: string; priv: string },
-    );
+    const expiresAt = input.expiresAt ?? new Date(Date.now() + ttlMs).toISOString();
+    const grant = await signDelegateGrant({
+      delegatePub, delegateUserId, label: input.label,
+      ...(issuer.own ? helperGrantTerms(issuer.own, expiresAt) : { expiresAt }),
+      ...(!issuer.own && input.mayInvite ? { mayInviteSince: mayInviteSinceFor(readCachedDelegateGrant(delegatePub)) } : {}),
+    }, issuer.pair);
     await this.writeDelegateGrant(grant);
     this.clearMatchingDelegateRequest(delegatePub);
   }
@@ -5186,6 +5216,9 @@ export class IinPublicApp {
     const match = this.delegateRequestsCache.find((r) => r.candidatePub === delegatePub);
     if (!match) return;
     this.delegateRequestsCache = this.delegateRequestsCache.filter((r) => r.requestId !== match.requestId);
+    // The invitation is used up: asking the hub for its answer again would bring the request back.
+    if (this.pendingDelegateInvite?.requestId === match.requestId) this.pendingDelegateInvite = null;
+    if (this.targetedDelegateInvites.delete(match.requestId)) this.persistTargetedDelegateInvites();
     this.uiManager.updateTechSupportDelegateRequests(this.delegateRequestsCache);
     try {
       let ref = this.gunService.getGun().get(delegateRequestPath(match.requestId)[0]);
@@ -5196,14 +5229,14 @@ export class IinPublicApp {
     }
   }
 
-  /** docs/TODO.md K7: master-only — revoke by republishing the same soul with `revokedAt` set. */
+  /** docs/TODO.md K7: revoke by republishing the same soul with `revokedAt` set; a helper who may invite only what they gave. */
   private async handleRevokeTechSupportDelegate(delegatePub: string): Promise<void> {
-    if (this.currentUser?.id !== TECHSUPPORT_ROOT_USER_ID) return;
-    const pair = this.gunService.getStoredPair();
-    if (!pair?.priv) return;
-    const existingRaw = await fetchGrantLive(this.gunService.getGun(), delegatePub);
-    const existing = await verifyValidDelegateGrant(existingRaw);
-    if (!existing) return;
+    const issuer = this.delegateIssuer();
+    if (!issuer) return;
+    // A phone gets no answer over Gun; its list comes from the hub.
+    const existing = (await fetchGrantLive(this.gunService.getGun(), delegatePub)) ?? readCachedDelegateGrant(delegatePub);
+    if (!existing || existing.revokedAt || Date.parse(existing.expiresAt) <= Date.now()) return;
+    if (issuer.own && existing.masterPub !== issuer.pair.pub) return;
     const grant = await signDelegateGrant(
       {
         delegatePub,
@@ -5212,8 +5245,9 @@ export class IinPublicApp {
         expiresAt: existing.expiresAt,
         issuedAt: existing.issuedAt,
         revokedAt: new Date().toISOString(),
+        ...(issuer.own ? { viaJson: existing.viaJson } : {}),
       },
-      pair as import('../sea-gun').GunPair & { pub: string; priv: string },
+      issuer.pair,
     );
     await this.writeDelegateGrant(grant);
   }
@@ -5236,14 +5270,27 @@ export class IinPublicApp {
    * (subscribeToTechSupportRecoveryAnchor) alone, which can fire before `currentUser` resolves at
    * boot and would otherwise never re-deliver the same unchanged record afterward. */
   private refreshDelegateAdminPanel(): void {
-    if (this.currentUser?.id !== TECHSUPPORT_ROOT_USER_ID) return;
-    this.uiManager.updateTechSupportDelegates(readCachedDelegateGrants());
-    this.uiManager.updateTechSupportRecoveryAnchor(readCachedRecoveryAnchor());
+    const issuer = this.delegateIssuer();
+    if (!issuer) return;
+    this.refreshDelegateRoster();
+    if (!issuer.own) this.uiManager.updateTechSupportRecoveryAnchor(readCachedRecoveryAnchor());
     const apiBase = this.getBackendApiBase();
     if (!apiBase) return;
     void fetchRecentFaqEntriesFromServer(apiBase, this.gunService.getGun(), 200).then((entries) => {
-      this.uiManager.updateDelegateActivity(entries.filter((e) => !!e.answeredByDelegate).map(faqEntryOf));
+      const mine = new Set(this.delegateRoster().map((grant) => grant.delegatePub));
+      this.uiManager.updateDelegateActivity(entries
+        .filter((e) => !!e.answeredByDelegate && (!issuer.own || mine.has(e.answeredByDelegate))).map(faqEntryOf));
     });
+  }
+
+  /** Everyone for the root key's holder; a helper who may invite sees the people they invited. */
+  private delegateRoster(): TechSupportDelegateGrant[] {
+    const own = this.delegateIssuer()?.own;
+    return readCachedDelegateGrants().filter((grant) => !own || grant.masterPub === own.delegatePub);
+  }
+
+  private refreshDelegateRoster(): void {
+    this.uiManager.updateTechSupportDelegates(this.delegateRoster());
   }
 
   private randomSecretHex(): string {
@@ -5253,14 +5300,14 @@ export class IinPublicApp {
   }
 
   /**
-   * K7 follow-on: master-only — generates a fresh 5-minute invite code/QR for the Delegates
+   * K7 follow-on: generates a fresh 5-minute invite code/QR for the Delegates
    * panel's "Invite delegate" dialog and starts (or confirms) the live subscription that will
    * surface the resulting signed request once a candidate enters it. One outstanding invite at a
    * time keeps this simple — generating a new one replaces the last (unapproved requests against
    * an old invite are still shown if already received; only future ones need a live invite).
    */
   private handleCreateTechSupportDelegateInvite(): { code: string; expiresAt: number } | null {
-    if (this.currentUser?.id !== TECHSUPPORT_ROOT_USER_ID) return null;
+    if (!this.delegateIssuer()) return null;
     const invite = createDelegateInvite(() => this.randomSecretHex());
     this.pendingDelegateInvite = invite;
     this.subscribeToTechSupportDelegateRequests();
@@ -5274,24 +5321,26 @@ export class IinPublicApp {
    * from anywhere; the request is only honored when signed by that exact pub.
    */
   private async previewTargetedDelegateInviteTarget(userId: string): Promise<{ stageName: string; pub: string } | null> {
-    if (this.currentUser?.id !== TECHSUPPORT_ROOT_USER_ID) return null;
+    if (!this.delegateIssuer()) return null;
     const id = userId.trim();
-    if (!id || id === TECHSUPPORT_ROOT_USER_ID) return null;
+    if (!id || id === TECHSUPPORT_ROOT_USER_ID || id === this.currentUser?.id) return null;
     const user = await this.gunService.getPublicUser(id).catch(() => null);
     if (!user?.pub) return null;
     return { stageName: String(user.stageName || id), pub: user.pub };
   }
 
   private async handleSendTargetedDelegateInvite(userId: string): Promise<'sent' | 'unknown-user' | 'unavailable'> {
-    if (this.currentUser?.id !== TECHSUPPORT_ROOT_USER_ID) return 'unavailable';
+    const issuer = this.delegateIssuer();
+    if (!issuer) return 'unavailable';
     const target = await this.previewTargetedDelegateInviteTarget(userId);
     if (!target) return 'unknown-user';
-    const pair = this.gunService.getStoredPair();
-    if (!pair?.priv || !pair.pub) return 'unavailable';
     try {
       const invite = await signTargetedDelegateInvite(
-        { targetPub: target.pub, targetUserId: userId.trim(), randomSecret: () => this.randomSecretHex() },
-        pair as import('../sea-gun').GunPair & { pub: string; priv: string },
+        {
+          targetPub: target.pub, targetUserId: userId.trim(), randomSecret: () => this.randomSecretHex(),
+          viaJson: issuer.own && JSON.stringify(issuer.own),
+        },
+        issuer.pair,
       );
       this.targetedDelegateInvites.set(invite.requestId, invite);
       this.persistTargetedDelegateInvites();
@@ -5333,10 +5382,10 @@ export class IinPublicApp {
     }
   }
 
-  /** Master: native devices never get the live Gun push, so poll each outstanding targeted invite's request slot. */
-  private async pollTargetedDelegateInviteRequests(apiBase: string): Promise<void> {
-    if (this.currentUser?.id !== TECHSUPPORT_ROOT_USER_ID) return;
-    for (const invite of this.targetedDelegateInvites.values()) {
+  /** Native devices never get the live Gun push, so poll each outstanding invite's request slot. */
+  private async pollDelegateInviteRequests(apiBase: string, invites: DelegateInvitePayload[]): Promise<void> {
+    if (!this.delegateIssuer()) return;
+    for (const invite of invites) {
       if (isDelegateInviteExpired(invite)) continue;
       if (this.delegateRequestsCache.some((r) => r.requestId === invite.requestId)) continue;
       try {
@@ -5369,7 +5418,7 @@ export class IinPublicApp {
   /** Candidate: look for an invite addressed to this identity (relay first — it reaches native devices too). */
   private async checkIncomingTargetedDelegateInvite(apiBase: string): Promise<void> {
     if (!this.currentUser || this.currentUser.id === TECHSUPPORT_ROOT_USER_ID) return;
-    if (isValidDelegateGrant(this.techSupportDelegateGrant)) return;
+    if (isCurrentDelegateGrant(this.techSupportDelegateGrant)) return;
     const pub = this.gunService.getStoredPair()?.pub;
     if (!pub) return;
     let raw: unknown = null;
@@ -5383,9 +5432,9 @@ export class IinPublicApp {
     const usable =
       !!invite &&
       invite.targetPub === pub &&
-      isTrustedDmPubWithRecovery(invite.masterPub, readCachedRecoveryAnchor()) &&
       !isDelegateInviteExpired(invite) &&
-      !this.readHandledDelegateInvites().includes(invite.requestId);
+      !this.readHandledDelegateInvites().includes(invite.requestId) &&
+      (await isTrustedInviter(invite, fetchGrantFromCache, readCachedRecoveryAnchor()));
     const next = usable ? invite : null;
     if (next?.requestId === this.incomingTargetedDelegateInvite?.requestId) return;
     this.incomingTargetedDelegateInvite = next;
@@ -5446,12 +5495,11 @@ export class IinPublicApp {
     }
   }
 
-  /** K7 follow-on: master-only — live roster of candidate requests, filtered down to ones that
+  /** K7 follow-on: live roster of candidate requests, filtered down to ones that
    * verify AND match this session's own outstanding invite (requestId + secretHash both bound to
    * the exact invite this session generated — a requestId collision alone is not enough). */
   private subscribeToTechSupportDelegateRequests(): void {
-    if (this.currentUser?.id !== TECHSUPPORT_ROOT_USER_ID) return;
-    if (this.techSupportDelegateRequestsUnsubscribe) return;
+    if (!this.delegateIssuer() || this.techSupportDelegateRequestsUnsubscribe) return;
     const gun = this.gunService.getGun();
     const ref = gun.get(delegateRequestPath('')[0]).map();
     ref.on((raw: unknown) => {

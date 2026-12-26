@@ -272,3 +272,19 @@ honors a request **signed by `targetPub`** (`delegateRequestMatchesTargetedInvit
 persist on the master device (localStorage) for their 7-day life. The code/QR path is unchanged.
 Tests: `techsupport-delegate-invite.test.ts`, `system-routes.test.ts`,
 `support-delegate-targeted-invite-views.test.ts`, e2e `stage2/00o`.
+
+## Addendum 2026-12-25 — a helper who may invite (UI-35 b)
+
+The owner wants the first TechSupport helper to appoint others from the app, without the key.
+
+- **The right** is two extra fields of an ordinary root-signed grant: `mayInviteSince` and `mayInviteSignature` (root signature over helper,
+  issue, end and "since"). They are outside the grant's own signature, so older apps still accept the grant.
+- **What such a helper issues** is an ordinary grant with their key as `masterPub`, plus `viaJson`: their own root-signed grant. A verifier
+  checks both. One step only: a grant with `viaJson` can never carry the right.
+- **It counts now** (`isDelegateGrantInForce`) while the inviter's newest known grant is running, still has the right, and has had it without
+  a break since before this grant was issued. So revoking the inviter, or issuing their grant again without the right, ends their people at
+  once; a renewal keeps `mayInviteSince` and with it their people.
+- **The root key stands above:** a helper's grant never replaces a running or revoked record by the root key.
+- **The hub** refuses a grant or an invitation from a helper whose record there does not allow it (403 / 400). It holds no key.
+- **Honest limits:** a client that has never seen the inviter's revocation believes the copy inside the grant until that copy expires (at most
+  90 days), as with any grant. Apps up to 1.0.460 do not know `viaJson` and ignore answers of people a helper invited.

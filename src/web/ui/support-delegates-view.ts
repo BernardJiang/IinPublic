@@ -1,4 +1,4 @@
-import type { TechSupportDelegateGrant } from '../../shared/techsupport-delegate';
+import { isDelegateGrantInForce, type DelegateIssueInput, type TechSupportDelegateGrant } from '../../shared/techsupport-delegate';
 import type { TechSupportDelegateRequest, DelegateInvitePayload } from '../../shared/techsupport-delegate-invite';
 import type { SupportFaqEntry } from '../../shared/techsupport-faq';
 import type { UiTranslationKey } from './ui-translations';
@@ -7,11 +7,10 @@ import { renderLinkCodeQr } from './link-code-qr';
 import { renderSettingsSection } from './settings-section-template';
 
 /**
- * Master-only "Delegates" admin panel (docs/TODO.md K7, design note "Assigning an agent";
- * invite-code handshake is a K7 follow-on — see `techsupport-delegate-invite.ts`). Rendered only
- * inside a session authenticated as TECHSUPPORT_ROOT_USER_ID, alongside the pending-question
- * inbox (`support-inbox-view.ts`) — the operator-facing flow for turning another account into a
- * support agent without ever sharing the master key.
+ * The "Delegates" window (docs/TODO.md K7, design note "Assigning an agent";
+ * invite-code handshake is a K7 follow-on — see `techsupport-delegate-invite.ts`). The holder of the
+ * TechSupport key sees everybody, above the pending-question inbox (`support-inbox-view.ts`); a helper
+ * whose grant says "may invite" sees the people they invited, on their own delegate page in Settings.
  *
  * Issuing a grant is driven by an invite code rather than a free-typed user id: the master
  * generates a code/QR, the candidate enters it in their own Settings (see
@@ -20,27 +19,31 @@ import { renderSettingsSection } from './settings-section-template';
  */
 
 export type SupportDelegatesViewDeps = {
+  /** 'own-helpers': a helper who may invite. Only the key's holder can pass that right on. */
+  manages?: 'everyone' | 'own-helpers';
   escapeHtml: (text: string) => string;
   text: (key: UiTranslationKey) => string;
   tf: (key: UiTranslationKey, params: Record<string, string | number>) => string;
   formatDate: (date: Date) => string;
   now?: () => number;
-  /** Generates a fresh invite code (master-only); null if not currently the master session. */
+  /** Generates a fresh invite code; null when this session may not invite. */
   onCreateInvite: () => { code: string; expiresAt: number } | null;
   /** Targeted (remote) invite: suggestions + confirm-then-send for one specific known user. */
   knownUserIds?: () => string[];
   onPreviewInviteTarget?: (userId: string) => Promise<{ stageName: string; pub: string } | null>;
   onSendTargetedInvite?: (userId: string) => Promise<'sent' | 'unknown-user' | 'unavailable'>;
   /** Approve a pending request — reuses the same issue path as a manual re-issue/renewal. */
-  onIssue: (input: { delegateUserId: string; label: string; ttlDays: number }) => void;
+  onIssue: (input: DelegateIssueInput) => void;
   onRevoke: (delegatePub: string) => void;
 };
 
 const RENEW_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
-function grantStatus(grant: TechSupportDelegateGrant, deps: SupportDelegatesViewDeps): string {
+function grantStatus(grant: TechSupportDelegateGrant, inviter: TechSupportDelegateGrant | undefined, deps: SupportDelegatesViewDeps): string {
+  const now = deps.now?.() ?? Date.now();
   if (grant.revokedAt) return deps.text('supportDelegatesStatusRevoked');
-  if (new Date(grant.expiresAt).getTime() <= (deps.now?.() ?? Date.now())) return deps.text('supportDelegatesStatusExpired');
+  if (new Date(grant.expiresAt).getTime() <= now) return deps.text('supportDelegatesStatusExpired');
+  if (!isDelegateGrantInForce(grant, inviter, new Date(now))) return deps.text('supportDelegatesStatusEnded');
   return deps.text('supportDelegatesStatusActive');
 }
 
@@ -54,17 +57,20 @@ export function renderSupportDelegatesSection(
   if (!container) return;
 
   const now = deps.now?.() ?? Date.now();
+  const everyone = deps.manages !== 'own-helpers';
+  const byPub = new Map(grants.map((grant) => [grant.delegatePub, grant]));
   const sorted = [...grants].sort((a, b) => (a.issuedAt < b.issuedAt ? 1 : -1));
   // This section is re-rendered on every roster/poll update. Keep what the operator is typing into
   // a pending request (label, duration) and their focus — otherwise a refresh landing between
   // typing a label and pressing Approve silently issues the grant under the default label.
-  const typed = new Map<string, { label: string | undefined; ttl: string | undefined }>();
+  const typed = new Map<string, { label: string | undefined; ttl: string | undefined; mayInvite: boolean }>();
   container.querySelectorAll<HTMLElement>('.support-delegate-pending-item').forEach((item) => {
     const id = item.dataset.requestId;
     if (!id) return;
     typed.set(id, {
       label: (item.querySelector('.support-delegate-pending-label') as HTMLInputElement | null)?.value,
       ttl: (item.querySelector('.support-delegate-pending-ttl') as HTMLInputElement | null)?.value,
+      mayInvite: (item.querySelector('.support-delegate-pending-may-invite') as HTMLInputElement | null)?.checked === true,
     });
   });
   const focused = document.activeElement as HTMLElement | null;
@@ -74,7 +80,7 @@ export function renderSupportDelegatesSection(
     : focused?.classList.contains('support-delegate-pending-ttl') ? 'support-delegate-pending-ttl' : '';
 
   container.innerHTML = renderSettingsSection(
-    { title: deps.text('supportDelegatesTitle'), subtitle: deps.text('supportDelegatesHelp') },
+    { title: deps.text('supportDelegatesTitle'), subtitle: deps.text(everyone ? 'supportDelegatesHelp' : 'supportDelegatesOwnHelp') },
     `
       <div style="margin-bottom:14px;">
         <button type="button" class="btn primary-btn" id="support-delegate-invite-btn" data-testid="support-delegate-invite-btn">${deps.text('supportDelegatesInvite')}</button>
@@ -102,6 +108,10 @@ export function renderSupportDelegatesSection(
                         <span>${deps.text('supportDelegatesTtlLabel')}</span>
                         <input type="number" class="form-input support-delegate-pending-ttl" data-testid="support-delegate-pending-ttl" min="1" max="90" value="30" />
                       </label>
+                      ${everyone ? `<label style="display:flex;align-items:center;gap:6px;font-size:0.85em;">
+                        <input type="checkbox" class="support-delegate-pending-may-invite" data-testid="support-delegate-pending-may-invite" />
+                        <span>${deps.text('supportDelegatesMayInvite')}</span>
+                      </label>` : ''}
                       <button type="button" class="btn primary-btn support-delegate-approve-btn" data-testid="support-delegate-approve-btn">${deps.text('supportDelegatesApprove')}</button>
                     </div>
                   `,
@@ -115,15 +125,23 @@ export function renderSupportDelegatesSection(
             ? `<div style="font-size:0.85em;color:var(--text-tertiary);">${deps.text('supportDelegatesEmpty')}</div>`
             : sorted
                 .map((grant) => {
-                  const status = grantStatus(grant, deps);
+                  const inviter = grant.viaJson ? byPub.get(grant.masterPub) : undefined;
+                  const status = grantStatus(grant, inviter, deps);
                   const expiresAtMs = new Date(grant.expiresAt).getTime();
                   const canRevoke = !grant.revokedAt && expiresAtMs > now;
-                  const canRenew = !grant.revokedAt && expiresAtMs - now < RENEW_WINDOW_MS;
+                  // Someone a helper invited is renewed by that helper: here the renewal would come from the key.
+                  const canRenew = !grant.revokedAt && expiresAtMs - now < RENEW_WINDOW_MS && !(everyone && grant.viaJson);
+                  const invitedBy = everyone && grant.viaJson
+                    ? ` · ${deps.escapeHtml(deps.tf('supportDelegatesInvitedBy', { name: inviter?.label || inviter?.delegateUserId || formatIdentityFingerprint(grant.masterPub) }))}` : '';
                   return `
                     <div class="support-delegate-item" data-delegate-pub="${deps.escapeHtml(grant.delegatePub)}" data-delegate-userid="${deps.escapeHtml(grant.delegateUserId)}" data-delegate-label="${deps.escapeHtml(grant.label)}" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg-subtle);">
                       <div style="min-width:0;">
                         <div style="font-weight:600;">${deps.escapeHtml(grant.label || grant.delegateUserId)}</div>
-                        <div style="font-size:0.76em;color:var(--text-tertiary);">${status} · ${deps.tf('supportDelegatesExpiresLabel', { date: deps.formatDate(new Date(grant.expiresAt)) })}</div>
+                        <div style="font-size:0.76em;color:var(--text-tertiary);">${status} · ${deps.tf('supportDelegatesExpiresLabel', { date: deps.formatDate(new Date(grant.expiresAt)) })}${invitedBy}</div>
+                        ${everyone && canRevoke && !grant.viaJson ? `<label style="display:flex;align-items:center;gap:6px;font-size:0.85em;margin-top:4px;">
+                          <input type="checkbox" class="support-delegate-may-invite" data-testid="support-delegate-may-invite" ${grant.mayInviteSince ? 'checked' : ''} />
+                          <span>${deps.text('supportDelegatesMayInvite')}</span>
+                        </label>` : ''}
                       </div>
                       <div style="display:flex;gap:6px;flex:none;">
                         ${canRenew ? `<button type="button" class="btn support-delegate-renew-btn" data-testid="support-delegate-renew-btn">${deps.text('supportDelegatesRenew')}</button>` : ''}
@@ -162,6 +180,8 @@ export function renderSupportDelegatesSection(
     const ttl = item.querySelector('.support-delegate-pending-ttl') as HTMLInputElement | null;
     if (label && kept.label !== undefined) label.value = kept.label;
     if (ttl && kept.ttl !== undefined) ttl.value = kept.ttl;
+    const mayInvite = item.querySelector('.support-delegate-pending-may-invite') as HTMLInputElement | null;
+    if (mayInvite) mayInvite.checked = kept.mayInvite;
     if (focusedRequestId && item.dataset.requestId === focusedRequestId && focusedClass) {
       (item.querySelector(`.${focusedClass}`) as HTMLInputElement | null)?.focus();
     }
@@ -180,7 +200,8 @@ export function renderSupportDelegatesSection(
       const label = (item.querySelector('.support-delegate-pending-label') as HTMLInputElement | null)?.value.trim() || candidateUserId;
       const ttlDays = Number((item.querySelector('.support-delegate-pending-ttl') as HTMLInputElement | null)?.value) || 30;
       if (!candidateUserId) return;
-      deps.onIssue({ delegateUserId: candidateUserId, label, ttlDays });
+      const mayInvite = (item.querySelector('.support-delegate-pending-may-invite') as HTMLInputElement | null)?.checked === true;
+      deps.onIssue({ delegateUserId: candidateUserId, label, ttlDays, ...(mayInvite ? { mayInvite } : {}) });
     });
   });
 
@@ -192,7 +213,11 @@ export function renderSupportDelegatesSection(
       if (delegatePub) deps.onRevoke(delegatePub);
     });
     item.querySelector<HTMLButtonElement>('.support-delegate-renew-btn')?.addEventListener('click', () => {
-      if (delegateUserId) deps.onIssue({ delegateUserId, label, ttlDays: 30 });
+      if (delegateUserId) deps.onIssue({ delegateUserId, label, ttlDays: 30, ...(byPub.get(delegatePub)?.mayInviteSince ? { mayInvite: true } : {}) });
+    });
+    item.querySelector<HTMLInputElement>('.support-delegate-may-invite')?.addEventListener('change', (event) => {
+      const grant = byPub.get(delegatePub);
+      if (grant) deps.onIssue({ delegateUserId, label, ttlDays: 30, mayInvite: (event.target as HTMLInputElement).checked, expiresAt: grant.expiresAt });
     });
   });
 }

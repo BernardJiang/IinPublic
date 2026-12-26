@@ -74,7 +74,7 @@ describe('TechSupport mailbox retention (OPEN-107)', () => {
     app.fetchOwnGrantLiveOrRelay = jest.fn(async () => { throw new Error('hub request aborted'); });
     app.loadDelegateOptInFromStorage = jest.fn(() => true);
     app.subscribeToSupportInboxIfTechSupport = jest.fn();
-    app.uiManager = { setTechSupportDelegateEligibility: jest.fn() };
+    app.uiManager = { setTechSupportDelegateEligibility: jest.fn(), setTechSupportDelegateMayInvite: jest.fn() };
 
     await app.checkOwnDelegateEligibility();
 
@@ -95,7 +95,7 @@ describe('TechSupport mailbox retention (OPEN-107)', () => {
     app.fetchOwnGrantLiveOrRelay = jest.fn(async () => null);
     app.loadDelegateOptInFromStorage = jest.fn(() => true);
     app.subscribeToSupportInboxIfTechSupport = jest.fn();
-    app.uiManager = { setTechSupportDelegateEligibility: jest.fn() };
+    app.uiManager = { setTechSupportDelegateEligibility: jest.fn(), setTechSupportDelegateMayInvite: jest.fn() };
 
     await app.checkOwnDelegateEligibility();
 
@@ -115,7 +115,7 @@ describe('TechSupport mailbox retention (OPEN-107)', () => {
     app.fetchOwnGrantLiveOrRelay = jest.fn(async () => { throw new Error('hub request aborted'); });
     app.loadDelegateOptInFromStorage = jest.fn(() => true);
     app.subscribeToSupportInboxIfTechSupport = jest.fn();
-    app.uiManager = { setTechSupportDelegateEligibility: jest.fn() };
+    app.uiManager = { setTechSupportDelegateEligibility: jest.fn(), setTechSupportDelegateMayInvite: jest.fn() };
 
     await app.checkOwnDelegateEligibility();
 

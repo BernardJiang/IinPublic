@@ -720,6 +720,44 @@ describe('system routes', () => {
     expect(gunService.putPath).not.toHaveBeenCalled();
   });
 
+  it('takes a grant from a helper only while their own grant says "may invite" (UI-35 b)', async () => {
+    const own = {
+      delegatePub: 'lead-pub', delegateUserId: 'lead', label: 'Lena', issuedAt: '2026-09-01T00:00:00.000Z',
+      expiresAt: new Date(Date.now() + 86_400_000).toISOString(), revokedAt: null, masterPub: 'root-pub', signature: 'by-root',
+      mayInviteSince: '2026-09-01T00:00:00.000Z', mayInviteSignature: 'right',
+    };
+    const given = {
+      delegatePub: 'helper-pub', delegateUserId: 'helper', label: 'Bob', issuedAt: '2026-09-02T00:00:00.000Z',
+      expiresAt: own.expiresAt, revokedAt: null as string | null, masterPub: 'lead-pub', signature: 'by-lead', viaJson: JSON.stringify(own),
+    };
+    let known: Record<string, unknown> = own;
+    const gunService = {
+      getPath: jest.fn(async (path: string[]) => (path[1] === 'lead-pub' ? known : null)),
+      getSet: jest.fn().mockResolvedValue([]),
+      putPath: jest.fn().mockResolvedValue(undefined),
+    };
+    const { app } = buildApp('test', undefined, { gunService, verifyTechSupportDelegateGrant: jest.fn(async (value: any) => value) });
+
+    expect((await request(app).post('/api/support/delegate-grants').send(given)).status).toBe(200);
+    expect(gunService.putPath).toHaveBeenCalledWith(['techsupport-delegates', 'helper-pub'], given);
+
+    known = { ...own, revokedAt: '2026-09-03T00:00:00.000Z' };
+    const refused = await request(app).post('/api/support/delegate-grants').send({ ...given, issuedAt: '2026-09-04T00:00:00.000Z' });
+    expect(refused.status).toBe(403);
+    // Taking one's own appointment back is always possible.
+    expect((await request(app).post('/api/support/delegate-grants').send({ ...given, revokedAt: '2026-09-04T00:00:00.000Z' })).status).toBe(200);
+  });
+
+  it('a phone reads the answer to an invitation from the hub', async () => {
+    const answer = { requestId: 'request-1', candidatePub: 'pub', signature: 's' };
+    const hubRelayClient = { getDelegateRequest: jest.fn(async (id: string) => (id === 'request-1' ? answer : Promise.reject(new Error('404')))) } as any;
+    const gunService = { getPath: jest.fn().mockResolvedValue(null), getSet: jest.fn().mockResolvedValue([]), putPath: jest.fn() };
+    const { app } = buildApp('test', hubRelayClient, { gunService });
+    const found = await request(app).get('/api/support/delegate-requests/request-1');
+    expect(found.body).toEqual(answer);
+    expect((await request(app).get('/api/support/delegate-requests/other')).status).toBe(404);
+  });
+
   it('returns the newest verified delegate state when the graph contains replay candidates (OPEN-27)', async () => {
     const active = {
       delegatePub: 'delegate-pub',

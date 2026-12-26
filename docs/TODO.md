@@ -22,7 +22,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 | Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
 | iinpublic.com | **1.0.395 since 2026-12-23** (tag `v1.0.395`), with our own-key Android file in the downloads folder |
-| Development (`dev.claude`, not pushed) | 1.0.460: every number leads to what it counts, one page per Talk, Me as question and answer pairs, "Place" for chatroom, a map that fits the people, working credit numbers, links that never open inside the app, signed 18+ marks only (1.0.454–1.0.460, not yet tried on phones). 1.0.453: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424), a faster first Talk on mobile data, links kept through a room change, messages right after a network change, Talks over a line that keeps breaking, 1,300 Talks received faster, a chat connected again about 1 s after a break. The P30, PH-1, C10 and M10 have the debug build 1.0.451, the Honor FRD 1.0.440 |
+| Development (`dev.claude`, not pushed) | 1.0.461: city marks on the map while few people are online, a TechSupport helper who may invite others. 1.0.460: every number leads to what it counts, one page per Talk, Me as question and answer pairs, "Place" for chatroom, a map that fits the people, working credit numbers, links that never open inside the app, signed 18+ marks only (1.0.454–1.0.460, not yet tried on phones). 1.0.453: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424), a faster first Talk on mobile data, links kept through a room change, messages right after a network change, Talks over a line that keeps breaking, 1,300 Talks received faster, a chat connected again about 1 s after a break. The P30, PH-1, C10 and M10 have the debug build 1.0.451, the Honor FRD 1.0.440 |
 | Release gate for 1.0.440 | Passed 2026-12-24 with zero failures: `test:all` 16.3 min, the five-phone sweep 34m51s and the mixed browsers ([record](completed.md#release-gate-1-0-440)). A change to the app needs a new run before a release |
 | Release gate for 1.0.395 | `test:all` 17m48s and the five-phone sweep (65 of 65), zero failures; [idle night](completed.md#idle-night-2026-12-23) clean |
 
@@ -120,15 +120,13 @@ UI-20 ([completed](completed.md#who-and-what-2026-12-25)), UI-21 ([completed](co
 The sheet with the owner's verdicts and comments: `assets/screenshots/views-1.0.458/IinPublic-70-views-reviewed.numbers`. View and finding
 numbers below are the numbers in that sheet.
 
-Done in 1.0.460: UI-22 to UI-33 ([completed](completed.md#view-review-2026-12-25)).
+Done in 1.0.460: UI-22 to UI-33 ([completed](completed.md#view-review-2026-12-25)); in 1.0.461: UI-35 ([completed](completed.md#view-review-answers-2026-12-25)).
 
 - [ ] **UI-34 — The same colors everywhere (view 16).** The review and ten suggestions are written
-  ([color and shape review](design/color-and-shape-review.md)); the owner chooses which to do.
-- [ ] **UI-35 — Waiting for the owner:** (a) Contacts is marked "Change" without a comment (view 2). (b) May the first TechSupport person
-  invite others (view 66)? Today only the holder of the master key can, on a computer (`npm run techsupport:delegate`); released apps never
-  show "Invite a chosen person" to anybody. Proposal: a grant that says "may invite", signed with the master key; its holder sees the
-  invitation window in the app, and what they give ends with their own grant. (c) Shall people who went offline stay on the map after a
-  restart of the hub? That needs their public point on its disk, and a sentence in the privacy text.
+  ([color and shape review](design/color-and-shape-review.md)). A task of its own, later (owner 2026-12-25).
+- [ ] **UI-37 — Sign the instant help answers again (needs the TechSupport key).** The help page says "Place" since 1.0.460; the instant
+  answers in a TechSupport chat still say "chatroom", because they come from a signed file. `npm run sign:techsupport-faq-seed`, then commit
+  `src/shared/techsupport-faq-seed.signed.json`. Until then they work with the old words.
 - [ ] **UI-36 — Better matching of blocked words (later, view 19).** Beyond capitals: spaced, repeated or replaced letters ("f.u.c.k", "fuuck",
   "sh1t"), and word forms, without hiding innocent words.
 

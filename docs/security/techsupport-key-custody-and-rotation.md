@@ -87,6 +87,9 @@ Verify the delegate public-key fingerprint with that operator over an independen
 issuing. The user id is used for encrypted mailbox routing; the public key is the signed authority.
 Both must belong to the same ordinary identity.
 
+Add `--may-invite` to let this person invite helpers of their own from the app (Settings → Support). What they give
+ends with their own grant. Issue the grant again with or without the option to give or take away the right.
+
 Revoke the current grant by public key:
 
 ```bash

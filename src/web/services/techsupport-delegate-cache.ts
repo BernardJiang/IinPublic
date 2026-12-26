@@ -1,5 +1,6 @@
 import {
   DELEGATE_REVOCATIONS_ROOT,
+  isDelegateGrantInForce,
   isDelegateGrantRollback,
   verifyDelegateGrant,
   delegateGrantPath,
@@ -17,7 +18,7 @@ const boundedFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Res
  *
  * Mirrors `techsupport-faq-cache.ts`'s pattern exactly: only a grant that `verifyDelegateGrant`
  * accepted is ever cached, so every reader here can trust the *signature* without re-checking it
- * — but expiry/revocation are time-dependent, so callers still run `isValidDelegateGrant` at the
+ * — but expiry/revocation are time-dependent, so callers still run `isCurrentDelegateGrant` at the
  * point of use rather than trusting cache freshness. Used both to let `ui-manager.ts` (which has
  * no live Gun handle) re-verify a delegate-authored message's authority at render time, and to
  * build the master's delegate roster / an ordinary user's own eligibility check.
@@ -49,6 +50,11 @@ export function readCachedDelegateGrants(): TechSupportDelegateGrant[] {
 
 export function readCachedDelegateGrant(delegatePub: string): TechSupportDelegateGrant | null {
   return readAll()[delegatePub] ?? null;
+}
+
+/** The grant counts now, as far as this installation knows (a helper's appointment ends with their own grant). */
+export function isCurrentDelegateGrant(grant: TechSupportDelegateGrant | null | undefined, now: Date = new Date()): boolean {
+  return isDelegateGrantInForce(grant, grant?.viaJson ? readCachedDelegateGrant(grant.masterPub) : null, now);
 }
 
 function writeCachedDelegateGrant(grant: TechSupportDelegateGrant): void {

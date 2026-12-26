@@ -191,12 +191,14 @@ export interface TargetedDelegateInvite {
   targetPub: string;
   targetUserId: string;
   expiresAt: number;
-  /** Master pub that signed this invite; must be a trusted TechSupport anchor. */
+  /** Who signed this invite: a trusted TechSupport anchor, or a helper who may invite. */
   masterPub: string;
   signature: string;
+  /** The inviting helper's own root-signed grant (JSON); see `isTrustedInviter`. */
+  viaJson?: string;
 }
 
-export type UnsignedTargetedDelegateInvite = Omit<TargetedDelegateInvite, 'signature'>;
+export type UnsignedTargetedDelegateInvite = Omit<TargetedDelegateInvite, 'signature' | 'viaJson'>;
 
 function targetedInviteSigningPayload(invite: UnsignedTargetedDelegateInvite): string {
   return canonicalSerialize({
@@ -211,9 +213,9 @@ function targetedInviteSigningPayload(invite: UnsignedTargetedDelegateInvite): s
   });
 }
 
-/** Master device only: build + sign an invite addressed to one known user. */
+/** Build + sign an invite addressed to one known user; a helper who may invite adds their own grant. */
 export async function signTargetedDelegateInvite(
-  input: { targetPub: string; targetUserId: string; randomSecret: () => string; now?: number },
+  input: { targetPub: string; targetUserId: string; randomSecret: () => string; now?: number; viaJson?: string | undefined },
   pair: { pub: string; priv: string; epub?: string; epriv?: string },
 ): Promise<TargetedDelegateInvite> {
   const unsigned: UnsignedTargetedDelegateInvite = {
@@ -227,12 +229,12 @@ export async function signTargetedDelegateInvite(
   };
   const signature = await SEA.sign(targetedInviteSigningPayload(unsigned), pair);
   if (!signature) throw new Error('Could not sign TechSupport targeted delegate invite');
-  return { ...unsigned, signature };
+  return { ...unsigned, signature, ...(input.viaJson ? { viaJson: input.viaJson } : {}) };
 }
 
 /**
  * Signature + shape only — never throws, fail-closed. Callers on the candidate side must
- * additionally check `masterPub` against the trusted TechSupport anchors and that `targetPub` is
+ * additionally check who sent it (`isTrustedInviter`) and that `targetPub` is
  * their own pub; expiry is checked with `isDelegateInviteExpired`.
  */
 export async function verifyTargetedDelegateInvite(value: unknown): Promise<TargetedDelegateInvite | null> {
@@ -264,7 +266,7 @@ export async function verifyTargetedDelegateInvite(value: unknown): Promise<Targ
   } catch {
     return null;
   }
-  return { ...unsigned, signature: c.signature };
+  return { ...unsigned, signature: c.signature, ...(typeof c.viaJson === 'string' && c.viaJson ? { viaJson: c.viaJson } : {}) };
 }
 
 /** Master side: the request matches only when signed by the invited user's own key. */

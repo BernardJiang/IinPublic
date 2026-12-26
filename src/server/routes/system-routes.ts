@@ -70,7 +70,9 @@ import {
   DELEGATE_GRANTS_ROOT,
   DELEGATE_REVOCATIONS_ROOT,
   delegateRevocationPath,
+  isDelegateGrantInForce,
   isDelegateGrantRollback,
+  isTrustedInviter,
   verifyDelegateGrant,
   type TechSupportDelegateGrant,
 } from '../../shared/techsupport-delegate';
@@ -79,7 +81,6 @@ import {
   targetedDelegateInvitePath,
   verifyTargetedDelegateInvite,
 } from '../../shared/techsupport-delegate-invite';
-import { isTrustedDmPubWithRecovery } from '../../shared/techsupport-recovery';
 import { NearbyV3Hub } from '../services/nearby-v3-hub';
 import { NearbyAttestor } from '../services/nearby-attestor';
 import { NearbyKnockMailbox } from '../services/nearby-knock-mailbox';
@@ -612,11 +613,15 @@ export function registerSystemRoutes(
   // short-lived, stateless process. This is that discovery path: poll for one specific,
   // already-known requestId (the CLI generated it locally before ever contacting the relay).
   app.get('/api/support/delegate-requests/:requestId', async (req, res) => {
-    if (!hasSupportStorage) {
+    if (!hasSupportStorage && !hubRelayClient?.getDelegateRequest) {
       res.status(503).json({ error: 'Delegate request storage is unavailable' });
       return;
     }
-    const raw = await getSupportPath(delegateRequestPath(req.params.requestId));
+    let raw = hasSupportStorage ? await getSupportPath(delegateRequestPath(req.params.requestId)) : null;
+    // A helper who may invite waits for the answer on their phone, whose own store never gets it.
+    if (!raw && hubRelayClient?.getDelegateRequest) {
+      raw = await hubRelayClient.getDelegateRequest(req.params.requestId).catch(() => null);
+    }
     if (!raw) {
       res.status(404).json({ error: 'No request found for that id' });
       return;
@@ -632,8 +637,8 @@ export function registerSystemRoutes(
   app.post('/api/support/delegate-invites', async (req, res) => {
     try {
       const invite = await verifyTargetedDelegateInvite(req.body);
-      if (!invite || !isTrustedDmPubWithRecovery(invite.masterPub, null)) {
-        res.status(400).json({ error: 'A valid root-signed targeted delegate invite is required' });
+      if (!invite || !(await isTrustedInviter(invite, currentDelegateGrant, null))) {
+        res.status(400).json({ error: 'A targeted delegate invite from TechSupport, or a helper who may invite, is required' });
         return;
       }
       if (hasSupportStorage) await putSupportPath(targetedDelegateInvitePath(invite.targetPub), invite);
@@ -728,6 +733,37 @@ export function registerSystemRoutes(
     });
   });
 
+  /** The newest verified record of one helper, from every place this server can read. */
+  const currentDelegateGrant = async (delegatePub: string): Promise<TechSupportDelegateGrant | null> => {
+    const candidates: unknown[] = [];
+    if (hasSupportStorage) {
+      candidates.push(
+        await getSupportPath([DELEGATE_GRANTS_ROOT, delegatePub]),
+        ...((await getSupportSet(DELEGATE_REVOCATIONS_ROOT)) ?? []),
+      );
+    } else if (hubRelayClient) {
+      candidates.push(...(await hubRelayClient.listDelegateGrants()));
+    }
+    // OPEN-32: the same transient empty read that once emptied the GET roster could make an
+    // existing grant look absent here and let an older grant overwrite it. The last verified
+    // roster can only ADD rollback protection (a cached grant never authorizes a write), so it
+    // always takes part in this check.
+    if (lastNonEmptyDelegateRoster) {
+      const cached = lastNonEmptyDelegateRoster.grants.get(delegatePub);
+      if (cached) candidates.push(cached);
+      for (const revocation of lastNonEmptyDelegateRoster.revocations.values()) {
+        if (revocation.delegatePub === delegatePub) candidates.push(revocation);
+      }
+    }
+    let current: TechSupportDelegateGrant | null = null;
+    for (const raw of candidates) {
+      const candidate = await verifyTechSupportDelegateGrant(raw);
+      if (!candidate || candidate.delegatePub !== delegatePub) continue;
+      if (!current || !isDelegateGrantRollback(current, candidate)) current = candidate;
+    }
+    return current;
+  };
+
   // OPEN-27 local-root boundary: the operator CLI signs on its own machine and submits only this
   // public credential. The relay has no root key and accepts no unsigned administrative command.
   app.post('/api/support/delegate-grants', async (req, res) => {
@@ -741,32 +777,11 @@ export function registerSystemRoutes(
         res.status(503).json({ error: 'Delegate grant storage is unavailable' });
         return;
       }
-      const currentCandidates: unknown[] = [];
-      if (hasSupportStorage) {
-        currentCandidates.push(
-          await getSupportPath([DELEGATE_GRANTS_ROOT, grant.delegatePub]),
-          ...((await getSupportSet(DELEGATE_REVOCATIONS_ROOT)) ?? []),
-        );
-      } else if (hubRelayClient) {
-        const remote = await hubRelayClient.listDelegateGrants();
-        currentCandidates.push(...remote);
-      }
-      // OPEN-32: the same transient empty read that once emptied the GET roster could make an
-      // existing grant look absent here and let an older grant overwrite it. The last verified
-      // roster can only ADD rollback protection (a cached grant never authorizes a write), so it
-      // always takes part in this check.
-      if (lastNonEmptyDelegateRoster) {
-        const cached = lastNonEmptyDelegateRoster.grants.get(grant.delegatePub);
-        if (cached) currentCandidates.push(cached);
-        for (const revocation of lastNonEmptyDelegateRoster.revocations.values()) {
-          if (revocation.delegatePub === grant.delegatePub) currentCandidates.push(revocation);
-        }
-      }
-      let current: TechSupportDelegateGrant | null = null;
-      for (const raw of currentCandidates) {
-        const candidate = await verifyTechSupportDelegateGrant(raw);
-        if (!candidate || candidate.delegatePub !== grant.delegatePub) continue;
-        if (!current || !isDelegateGrantRollback(current, candidate)) current = candidate;
+      const current = await currentDelegateGrant(grant.delegatePub);
+      // A helper who may invite appoints others only while their own grant, as this hub knows it, says so.
+      if (grant.viaJson && !grant.revokedAt && !isDelegateGrantInForce(grant, await currentDelegateGrant(grant.masterPub))) {
+        res.status(403).json({ error: 'The person who issued this grant may not invite helpers' });
+        return;
       }
       if (current && isDelegateGrantRollback(current, grant)) {
         res.status(409).json({ error: 'Refusing to replace a newer or revoked delegate grant' });

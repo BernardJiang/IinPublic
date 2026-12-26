@@ -24,6 +24,52 @@ function delegatesDeps(overrides: Partial<SupportDelegatesViewDeps> = {}): Suppo
   };
 }
 
+describe('the right to invite', () => {
+  const grant = (over: Record<string, unknown>) => ({
+    delegatePub: 'pub-lead', delegateUserId: 'lead', label: 'Lena', issuedAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 20 * 86_400_000).toISOString(), revokedAt: null, masterPub: 'root', signature: 's', ...over,
+  }) as any;
+  const request = { requestId: 'r1', candidateUserId: 'bob', candidatePub: 'pub-bob', requestedAt: new Date().toISOString() } as any;
+  const box = (id: string) => document.querySelector<HTMLInputElement>(`[data-testid="${id}"]`);
+  beforeEach(() => { document.body.innerHTML = '<div id="support-delegates-section"></div>'; });
+
+  it('the key holder gives it with an approval, or changes it later without moving the end', () => {
+    const onIssue = jest.fn();
+    const lead = grant({});
+    const draw = () => renderSupportDelegatesSection(delegatesDeps({ onIssue }), [lead], [], [request]);
+    draw();
+    box('support-delegate-pending-may-invite')!.checked = true;
+    draw();
+    expect(box('support-delegate-pending-may-invite')!.checked).toBe(true);
+    box('support-delegate-approve-btn')!.click();
+    expect(onIssue).toHaveBeenLastCalledWith({ delegateUserId: 'bob', label: 'bob', ttlDays: 30, mayInvite: true });
+
+    box('support-delegate-may-invite')!.click();
+    expect(onIssue).toHaveBeenLastCalledWith({ delegateUserId: 'lead', label: 'Lena', ttlDays: 30, mayInvite: true, expiresAt: lead.expiresAt });
+  });
+
+  it('the key holder sees who invited whom, and who ended with them', () => {
+    const own = grant({ mayInviteSince: new Date(Date.now() - 1000).toISOString() });
+    const given = grant({ delegatePub: 'pub-bob', delegateUserId: 'bob', label: 'Bob', masterPub: 'pub-lead', viaJson: JSON.stringify(own), expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
+    renderSupportDelegatesSection(delegatesDeps(), [own, given], []);
+    const row = () => document.querySelector<HTMLElement>('.support-delegate-item[data-delegate-pub="pub-bob"]')!;
+    expect(row().textContent).toContain('supportDelegatesStatusActive');
+    expect(row().textContent).toContain('supportDelegatesInvitedBy');
+    expect(row().querySelector('.support-delegate-may-invite, .support-delegate-renew-btn')).toBeNull();
+    expect(row().querySelector('.support-delegate-revoke-btn')).not.toBeNull();
+
+    renderSupportDelegatesSection(delegatesDeps(), [grant({ revokedAt: new Date().toISOString() }), given], []);
+    expect(row().textContent).toContain('supportDelegatesStatusEnded');
+  });
+
+  it('a helper cannot pass the right on', () => {
+    renderSupportDelegatesSection(delegatesDeps({ manages: 'own-helpers' }), [grant({ viaJson: '{}', masterPub: 'me' })], [], [request]);
+    expect(box('support-delegate-pending-may-invite')).toBeNull();
+    expect(box('support-delegate-may-invite')).toBeNull();
+    expect(document.getElementById('support-delegates-section')!.textContent).toContain('supportDelegatesOwnHelp');
+  });
+});
+
 describe('master: invite a user remotely', () => {
   beforeEach(() => {
     document.body.innerHTML = '<div id="support-delegates-section"></div>';

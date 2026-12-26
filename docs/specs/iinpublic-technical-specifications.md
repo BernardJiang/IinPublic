@@ -3190,6 +3190,10 @@ TechSupport is a bootstrap/system presence, not an interchangeable ordinary user
   `src/test/unit/techsupport-key-not-bundled.test.ts`). The relay holds at most the
   **announcement** key (for on-demand system announcements) and republishes a **pre-signed**
   identity record; server boot and E2E reset require **no** private SEA pair (K3).
+- **Helpers (K7) and their right to invite (2026-12-25):** the key's holder extends trust to a person's own
+  key with a signed, expiring, revocable grant. A grant with "may invite" lets that person appoint helpers of
+  their own from the app: one step only, never longer than their own grant, and ending with it. The root key
+  stands above every such appointment. Rules: `docs/design/techsupport-k7-design-note.md`.
 - **Production custody and rotation (K7, 2026-09-18):** private fields live in the versioned
   `iinpublic-techsupport-key-v1` vault (AES-256-GCM; scrypt `N=32768`, `r=8`, `p=1`; authenticated
   public metadata), read from `TECHSUPPORT_KEY_FILE` with its passphrase supplied separately.

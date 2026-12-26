@@ -50,16 +50,20 @@ Usage:
 
   npm run techsupport:delegate -- approve \\
     --api-base https://www.iinpublic.com \\
-    --request-id <id-from-invite> --label "Support phone" [--ttl-days 30] [--dry-run]
+    --request-id <id-from-invite> --label "Support phone" [--ttl-days 30] [--may-invite] [--dry-run]
 
     Re-fetches and re-verifies the specific pending request by id, then signs and
     publishes an ordinary delegate grant for its candidate — the only step here
     that touches the master key.
 
+    --may-invite (also for 'issue') lets this person invite helpers of their own from the app:
+    Settings, Support. What they give ends with their own grant. To give or take away the right
+    later, issue the grant again with or without it.
+
   npm run techsupport:delegate -- issue \\
     --api-base https://www.iinpublic.com \\
     --delegate-user-id <user-id> --delegate-pub <verified-pub> \\
-    --label "Support phone" [--ttl-days 30] [--dry-run]
+    --label "Support phone" [--ttl-days 30] [--may-invite] [--dry-run]
 
     Direct issue when you already have the candidate's own pub/userId through some
     other verified channel. Prefer 'invite'/'approve' when the candidate can act on
@@ -92,8 +96,8 @@ function parseOptions(argv) {
       continue;
     }
     const name = token.slice(2);
-    if (name === 'dry-run') {
-      options.dryRun = true;
+    if (name === 'dry-run' || name === 'may-invite') {
+      options[name === 'dry-run' ? 'dryRun' : 'mayInvite'] = true;
       continue;
     }
     const value = argv[index + 1];
@@ -235,6 +239,14 @@ async function publishGrant(apiBase, grant, request = requestJson) {
   });
 }
 
+/** A renewal keeps "since", so the people this helper invited stay; a new right starts now. */
+async function rightToInvite(options, delegatePub, delegates, apiBase, request) {
+  if (!options.mayInvite) return {};
+  const response = await request(`${apiBase}/api/support/delegate-grants`);
+  const raw = (Array.isArray(response.grants) ? response.grants : []).find((grant) => grant && grant.delegatePub === delegatePub);
+  return { mayInviteSince: delegates.mayInviteSinceFor(await delegates.verifyDelegateGrant(raw)) };
+}
+
 async function issue(options, pair, delegates, apiBase, request = requestJson) {
   const delegateUserId = boundedText(options, 'delegate-user-id', 256);
   const delegatePub = boundedText(options, 'delegate-pub', 2048);
@@ -245,6 +257,7 @@ async function issue(options, pair, delegates, apiBase, request = requestJson) {
     delegateUserId,
     label,
     expiresAt: new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000).toISOString(),
+    ...(await rightToInvite(options, delegatePub, delegates, apiBase, request)),
   }, pair);
   if (!options.dryRun) await publishGrant(apiBase, grant, request);
   return grant;
@@ -305,7 +318,7 @@ async function invite(options, inviteModule, apiBase, request = requestJsonOrNul
         console.log('\nVerify that fingerprint against the candidate over an independent channel, then run:');
         console.log(
           `  npm run techsupport:delegate -- approve --api-base ${apiBase} ` +
-          `--request-id ${payload.requestId} --label "<label>" [--ttl-days ${DEFAULT_TTL_DAYS}]`,
+          `--request-id ${payload.requestId} --label "<label>" [--ttl-days ${DEFAULT_TTL_DAYS}] [--may-invite]`,
         );
         return result;
       }
@@ -328,6 +341,7 @@ async function approve(options, pair, delegates, inviteModule, apiBase, request 
     delegateUserId: verified.candidateUserId,
     label,
     expiresAt: new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000).toISOString(),
+    ...(await rightToInvite(options, verified.candidatePub, delegates, apiBase, request)),
   }, pair);
   if (!options.dryRun) await publishGrant(apiBase, grant, request);
   return grant;

@@ -651,7 +651,7 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
         ${
           user.id === TECHSUPPORT_ROOT_USER_ID
             ? ''
-            : '<div id="settings-section-support-delegate" class="settings-section-wrapper"><div id="support-delegate-optin-section"></div></div>'
+            : '<div id="settings-section-support-delegate" class="settings-section-wrapper"><div id="support-delegate-optin-section"></div><div id="support-delegates-section"></div></div>'
         }
         ${renderSettingsSection(
           {

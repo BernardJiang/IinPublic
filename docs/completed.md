@@ -2,6 +2,23 @@
 
 Last updated 2026-12-25
 
+<a id="view-review-answers-2026-12-25"></a>
+## 2026-12-25 — The owner's answers: city marks, and helpers who may invite (UI-35, 1.0.461)
+
+- **(a) Contacts:** no change.
+- **(b) The first TechSupport helper can invite others from the app.** The holder of the key gives the right once ("May invite others" in
+  the Delegates window, or `--may-invite` in `npm run techsupport:delegate`). That helper then invites by code or by user id under Settings →
+  Support, approves, renews and revokes their own people. These cannot invite; what they got never lasts longer than their inviter's grant and
+  ends with it. A renewal keeps them, a new start after an end does not bring them back. The key's holder sees who invited whom and stands
+  above it: whom they send away, no helper can bring back. Design: [K7 note](design/techsupport-k7-design-note.md), addendum 2026-12-25.
+- **(c) Marks instead of offline people on the map.** Offline people are off the map. A city somebody once came to has a 👣 mark: a square of
+  at least 10 km, in the hub's memory only, without who, how many or when. Design: [Nearby](design/nearby-and-place-chatrooms.md).
+- An accepted invitation by user id no longer comes back as a new request half a minute after the approval.
+- Repaired from 1.0.460: the renaming to "Place" had touched a signed text, so old getting-started messages would have disappeared.
+- **Order of a release:** the hub first. Apps up to 1.0.460 do not accept answers of people a helper invited; the helper's own answers they do.
+- Checked: unit and integration suites around both, browser specs 101, 54, 00m, 00n (two), 00o and the new 00p (invite, answer, end). Not tried on a
+  real phone.
+
 <a id="view-review-2026-12-25"></a>
 ## 2026-12-25 — The owner's review of the 70 views (UI-22 to UI-33, 1.0.460)
 
