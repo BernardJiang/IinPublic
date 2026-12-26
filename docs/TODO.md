@@ -41,7 +41,9 @@ deferred items wait until the owner promotes them. Inside a category the most im
   pass on each other's signalling reads (42 a minute, each a disk read), and each connect opens a second attempt that
   is then replaced. The battery run is TEST-3.
   The relay no longer sends stored signalling frames again with every poll (1.0.451), one suspect for the ~60 MB in 15 idle
-  minutes ([measurements](testing/android-transport-measurements.md)): measure again.
+  minutes ([measurements](testing/android-transport-measurements.md#idle-1-0-472)). Measured again on 1.0.472 (2026-12-26): the traffic is
+  gone (P30 1.7 MB in 12 minutes), but the P30's app took 10 % of a core, against 5.4 % on 1.0.396. **Find out why**; part of it
+  is drawing on a screen where nothing should change.
   A phone learns of a new connection by asking the hub (0.6 to 15 s apart). The hub could wake it for each such message over
   the long poll it already has for knocks, which would replace those requests. Needs a new hub, so with a release.
 - [ ] **BUG-5 — Browser tabs.** Confirm overnight on the live site that an idle tab no longer grows (it held for 60
