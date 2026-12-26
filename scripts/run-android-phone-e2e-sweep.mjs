@@ -273,8 +273,8 @@ const firstTwo = serials.slice(0, 2);
 const capabilities = planOnly ? [] : await androidPhoneCapabilities(devices);
 const modern = planOnly ? devices.filter((device) => device.model !== 'FRD_L04') : capabilities.filter((entry) => entry.wifiDirect).map((entry) => entry.device);
 const modernSerials = modern.map((device) => device.serial);
-// The unattended-node tests close the app's window: with BACK up to Android 11, swiped away from
-// recents on newer versions (closeAndroidWindow). Newer phones go first, as most people have them.
+// The unattended-node tests swipe the app's window away from recents (closeAndroidWindow). Newer
+// phones go first, as most people have them.
 const closedActivitySerials = planOnly ? serials : capabilities.filter(({ sdk }) => sdk !== null)
   .sort((a, b) => b.sdk - a.sdk).map(({ device }) => device.serial);
 // A phone whose own clean-up stops the app while its screen is off (`testWebView`) cannot show what

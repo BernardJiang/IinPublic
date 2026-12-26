@@ -709,31 +709,51 @@ export async function dismissAndroidCompatWarning(serial: string): Promise<boole
   return true;
 }
 
-/** The app's task in Android's recents list, if it has one. */
-async function androidTaskId(serial: string): Promise<string | undefined> {
+/** The app's task in Android's recents list, if it has one, and the stack it is in. */
+async function androidTask(serial: string): Promise<{ task: string; stack: string } | undefined> {
   const { stdout } = await execFileAsync('adb', ['-s', serial, 'shell', 'am', 'stack', 'list'], { timeout: 15_000 });
-  return new RegExp(`taskId=(\\d+): ${ANDROID_PACKAGE.replace(/\./g, '\\.')}/`).exec(stdout)?.[1];
+  let stack = '';
+  for (const line of stdout.split('\n')) {
+    stack = /^(?:Root)?(?:Stack|Task) id=(\d+)/.exec(line)?.[1] ?? stack;
+    const task = new RegExp(`taskId=(\\d+): ${ANDROID_PACKAGE.replace(/\./g, '\\.')}/`).exec(line)?.[1];
+    if (task) return { task, stack };
+  }
+  return undefined;
+}
+
+/** Android 7 keeps all apps in one stack: the ✕ on the app's card in recents, as a person taps it. */
+async function dismissRecentsCard(serial: string): Promise<void> {
+  const shell = (...args: string[]) => execFileAsync('adb', ['-s', serial, 'shell', ...args], { timeout: 15_000 });
+  await shell('input', 'keyevent', 'KEYCODE_APP_SWITCH');
+  await expect.poll(async () => {
+    const { stdout } = await execFileAsync('adb', ['-s', serial, 'exec-out', 'uiautomator', 'dump', '/dev/tty'], { timeout: 15_000 }).catch(() => ({ stdout: '' }));
+    const button = (stdout.match(/<node [^>]*>/g) ?? []).find((node) => /:id\/dismiss_task"/.test(node) && /content-desc="[^"]*IinPublic/.test(node));
+    const at = button && /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(button)?.slice(1).map(Number);
+    if (!at) return false;
+    await shell('input', 'tap', String(Math.round((at[0]! + at[2]!) / 2)), String(Math.round((at[1]! + at[3]!) / 2)));
+    return true;
+  }, { timeout: 20_000, message: `${serial}: the app has no card in recents` }).toBe(true);
+  await shell('input', 'keyevent', 'KEYCODE_HOME');
 }
 
 /**
- * Close the app's window as a person does; the node must go on in the same process, whose pid is
- * returned. Up to Android 11 BACK destroys the Activity. Newer versions only move it to the back, so
- * there it is swiped away from recents: `am stack remove` is the call the recents screen makes.
+ * Close the app's window as a person does, by swiping it away from recents; the node must go on in the
+ * same process, whose pid is returned. Not with BACK: since 1.0.454 it leaves the open page first, and
+ * on a first page only puts the app in the back. `am stack remove` is the call the recents screen makes;
+ * it takes the task's id since Android 12, before that the id of its stack.
  */
 export async function closeAndroidWindow(serial: string): Promise<string> {
   const run = async (...args: string[]): Promise<string> =>
     String((await execFileAsync('adb', ['-s', serial, 'shell', ...args], { timeout: 15_000 })).stdout).trim();
   const pid = await run('pidof', ANDROID_PACKAGE);
   expect(pid, `${serial}: the app is not running`).not.toBe('');
-  if (Number(await run('getprop', 'ro.build.version.sdk')) > 30) {
-    await run('input', 'keyevent', 'KEYCODE_HOME');
-    const task = await androidTaskId(serial);
-    expect(task, `${serial}: the app has no task to swipe away`).toBeTruthy();
-    await run('am', 'stack', 'remove', task!);
-    await expect.poll(() => androidTaskId(serial), { timeout: 15_000, message: `${serial}: the app is still in recents` }).toBeUndefined();
-  } else {
-    await run('input', 'keyevent', 'KEYCODE_BACK');
-  }
+  const sdk = Number(await run('getprop', 'ro.build.version.sdk'));
+  await run('input', 'keyevent', 'KEYCODE_HOME');
+  const open = await androidTask(serial);
+  expect(open, `${serial}: the app has no task to swipe away`).toBeTruthy();
+  if (sdk < 26) await dismissRecentsCard(serial);
+  else await run('am', 'stack', 'remove', sdk > 30 ? open!.task : open!.stack);
+  await expect.poll(() => androidTask(serial), { timeout: 15_000, message: `${serial}: the app is still in recents` }).toBeUndefined();
   await expect.poll(async () => (await androidFocusedWindow(serial)).includes(ANDROID_PACKAGE), { timeout: 15_000, message: `${serial}: the app is still on screen` }).toBe(false);
   expect(await run('pidof', ANDROID_PACKAGE), `${serial}: the node must go on running`).toBe(pid);
   return pid;

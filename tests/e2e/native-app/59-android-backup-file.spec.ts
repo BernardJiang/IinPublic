@@ -15,7 +15,7 @@ import { execFile } from 'child_process';
 import * as os from 'os';
 import { promisify } from 'util';
 import { bootstrapNativeWindow } from './helpers/native-app';
-import { ANDROID_PACKAGE, androidFocusedWindow, attachAndroidProcess, closeAndroidUser, isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser } from './helpers/native-app-android';
+import { ANDROID_PACKAGE, androidFocusedWindow, attachAndroidProcess, closeAndroidUser, isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, wakeAndroidScreen, type AndroidUser } from './helpers/native-app-android';
 import { reopenConversationFromContacts, talkMatchChatJourney } from '../journeys/talk-match-chat-journey';
 import { waitForAppReady } from '../helpers/timing';
 
@@ -26,6 +26,7 @@ const SERIALS = String(process.env.NATIVE_APP_ANDROID_SERIALS || '').split(',').
 const HUB_GUN_PORT = Number(process.env.NATIVE_APP_E2E_GUN_PORT || '9078');
 const PASSWORD = 'a password for the file';
 const PICKER = /documentsui/i;
+const DOWNLOADS = /text="(downloads?|下载内容|下载)"/i;
 
 function hubGunUrl(): string {
   const lan = process.env.NATIVE_APP_ANDROID_HOST
@@ -39,11 +40,9 @@ const userId = (page: Page): Promise<string> => page.evaluate(() => String((wind
 
 /** Taps the first of these on Android's own screen, once it is there. */
 async function tapSystem(serial: string, what: string, matches: readonly RegExp[], timeout = 30_000): Promise<void> {
-  let seen = '';
   await expect.poll(async () => {
     const xml = await adb(serial, 'exec-out', 'uiautomator', 'dump', '/dev/tty').catch(() => '');
     const nodes = xml.match(/<node [^>]*>/g) ?? [];
-    seen = nodes.map((node) => /text="([^"]+)"/.exec(node)?.[1]).filter(Boolean).join(' | ');
     for (const match of matches) {
       const node = nodes.find((candidate) => match.test(candidate) && !/enabled="false"/.test(candidate));
       const at = node && /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node)?.slice(1).map(Number);
@@ -51,7 +50,7 @@ async function tapSystem(serial: string, what: string, matches: readonly RegExp[
       await adb(serial, 'shell', 'input', 'tap', String(Math.round((at[0]! + at[2]!) / 2)), String(Math.round((at[1]! + at[3]!) / 2)));
       return 'tapped';
     }
-    return `not on the screen: ${seen.slice(0, 400)}`;
+    return 'not on the screen';
   }, { timeout, intervals: [1_000], message: `${serial}: ${what}` }).toBe('tapped');
 }
 const pickerOpens = (serial: string) => expect.poll(async () => PICKER.test(await androidFocusedWindow(serial)), {
@@ -59,27 +58,40 @@ const pickerOpens = (serial: string) => expect.poll(async () => PICKER.test(awai
 }).toBe(true);
 
 /**
- * The newest file of this name in the picker. By keyboard: its list takes a finger, but not the taps adb
- * makes (Android 10), while its menus take both.
+ * The newest file of this name in the picker. A tap where the list takes one (Android 7); from
+ * Android 10 on it takes a finger but not the taps adb makes, so there by keyboard.
  */
 async function pickFile(serial: string, name: string): Promise<void> {
-  const box = (node: string) => /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node)?.slice(1).map(Number) as [number, number, number, number] | undefined;
+  const press = (key: string) => adb(serial, 'shell', 'input', 'keyevent', key);
+  const box = (node?: string) => node && /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node)?.slice(1).map(Number) as [number, number, number, number] | undefined;
+  const look = async () => {
+    const nodes = (await adb(serial, 'exec-out', 'uiautomator', 'dump', '/dev/tty').catch(() => '')).match(/<node [^>]*>/g) ?? [];
+    return { title: box(nodes.find((node) => node.includes(`text="${name}"`))), row: box(nodes.find((node) => node.includes('focused="true"') && /item_root/.test(node))) };
+  };
+  const left = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    return !PICKER.test(await androidFocusedWindow(serial));
+  };
   await expect(async () => {
-    let xml = '';
-    for (let step = 0; step < 40; step += 1) {
-      xml = await adb(serial, 'exec-out', 'uiautomator', 'dump', '/dev/tty').catch(() => '');
-      const nodes = xml.match(/<node [^>]*>/g) ?? [];
-      const title = nodes.find((node) => node.includes(`text="${name}"`));
-      const focused = nodes.find((node) => node.includes('focused="true"') && /item_root|:id\/list/.test(node));
-      const [at, row] = [title && box(title), focused && box(focused)];
+    let { title } = await look();
+    if (!title) {
+      // Android 7 opens it on Recent, which does not list the file.
+      await tapSystem(serial, 'Downloads in the picker', [DOWNLOADS], 10_000);
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      ({ title } = await look());
+    }
+    expect(Boolean(title), `${serial}: the picker lists ${name}`).toBe(true);
+    await adb(serial, 'shell', 'input', 'tap', String(Math.round((title![0] + title![2]) / 2)), String(Math.round((title![1] + title![3]) / 2)));
+    if (await left()) return;
+    for (let step = 0; step < 30; step += 1) {
+      const { title: at, row } = await look();
       if (at && row && row[0] <= at[0] && row[1] <= at[1] && row[2] >= at[2] && row[3] >= at[3]) {
-        await adb(serial, 'shell', 'input', 'keyevent', 'KEYCODE_ENTER');
+        await press('KEYCODE_ENTER');
         break;
       }
-      await adb(serial, 'shell', 'input', 'keyevent', 'KEYCODE_TAB');
+      await press('KEYCODE_TAB');
     }
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
-    expect(PICKER.test(await androidFocusedWindow(serial)), `on the screen: ${(xml.match(/text="[^"]+"/g) ?? []).join(' ').slice(0, 500)}`).toBe(false);
+    expect(await left(), `${serial}: the picker took the file`).toBe(true);
   }).toPass({ timeout: 90_000 });
 }
 
@@ -128,7 +140,12 @@ test('a person moves to a new install with the backup file and stays the same to
     await alice!.window.getByTestId('device-backup-password-again').fill(PASSWORD);
     await alice!.window.getByTestId('device-backup-submit').click();
     await pickerOpens(aliceSerial);
-    await tapSystem(aliceSerial, 'the Save button of the picker', [/text="save"/i, /resource-id="android:id\/button1"/]);
+    // Android 7 opens it on Recent, where nothing can be saved: then Downloads first.
+    await expect(async () => {
+      await tapSystem(aliceSerial, 'the Save button of the picker', [/text="(save|保存)"/i, DOWNLOADS], 10_000);
+      await alice!.window.waitForTimeout(2_000);
+      expect(PICKER.test(await androidFocusedWindow(aliceSerial))).toBe(false);
+    }).toPass({ timeout: 60_000 });
     await expect(alice!.window.getByTestId('device-backup-move')).toBeVisible({ timeout: 120_000 });
     made = (await backupFiles(aliceSerial)).filter((name) => !before.includes(name));
     expect(made, 'one new file in Downloads').toHaveLength(1);
@@ -138,7 +155,7 @@ test('a person moves to a new install with the backup file and stays the same to
 
     // Opened again by mistake: still only the next steps.
     await closeAndroidUser(alice);
-    await adb(aliceSerial, 'shell', 'input', 'keyevent', 'KEYCODE_WAKEUP');
+    await wakeAndroidScreen(aliceSerial);
     await adb(aliceSerial, 'shell', 'am', 'start', '-n', `${ANDROID_PACKAGE}/.MainActivity`, '--es', 'hub_gun_url', hubGunUrl());
     await showsNextSteps(aliceSerial);
     await say(bob!.window, 'while she was moving');
@@ -184,5 +201,5 @@ async function showsNextSteps(serial: string): Promise<void> {
   await expect.poll(async () => {
     const xml = await adb(serial, 'exec-out', 'uiautomator', 'dump', '/dev/tty').catch(() => '');
     return (xml.match(/text="([^"]+)"/g) ?? []).join(' ');
-  }, { timeout: 60_000, intervals: [1_500], message: `${serial}: the stopped copy shows its next steps` }).toMatch(/backup file/i);
+  }, { timeout: 60_000, intervals: [1_500], message: `${serial}: the stopped copy shows its next steps` }).toMatch(/backup file|备份文件/i);
 }

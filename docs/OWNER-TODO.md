@@ -115,7 +115,7 @@ records; never share private keys, passwords or passphrases in chat.
 
 ### OPEN-115 — Website APK
 
-**Changed 2026-12-25.** 1.0.462 is the last version the website offers with our own key. It can save a
+**Changed 2026-12-25.** 1.0.463 is the last version the website offers with our own key. It can save a
 [backup file](completed.md#backup-file-2026-12-25), which carries a person's data over to an app with another signer. From
 the Play release after it on, the website offers Play's own file, and both kinds of install update each other.
 

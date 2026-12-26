@@ -18,7 +18,7 @@ import * as path from 'path';
 import { promisify } from 'util';
 import { bootstrapBrowserUserOnOrigin, bootstrapNativeWindow } from './helpers/native-app';
 import {
-  ANDROID_MAIN_ACTIVITY, ANDROID_PACKAGE, androidFocusedWindow, closeAndroidUser, isAndroidDeviceReady,
+  ANDROID_MAIN_ACTIVITY, ANDROID_PACKAGE, androidFocusedWindow, closeAndroidUser, closeAndroidWindow, isAndroidDeviceReady,
   launchAndroidUserViaAdb, readAndroidDeviceMetadata, resetAndroidAppData, wakeAndroidScreen, type AndroidUser,
 } from './helpers/native-app-android';
 
@@ -253,10 +253,7 @@ test.describe('Real phones with many Talks', () => {
           await sleep(3_000);
           cold.push(await measureOpen(serial, port, hubGunUrl));
           await sleep(10_000);
-          // Back closes the page on Android 11 and older; the node keeps running.
-          await adb(serial, 'shell', 'input', 'keyevent', 'KEYCODE_BACK');
-          await adb(serial, 'shell', 'input', 'keyevent', 'KEYCODE_BACK');
-          await adb(serial, 'shell', 'input', 'keyevent', 'KEYCODE_HOME');
+          await closeAndroidWindow(serial); // the node keeps running
           await sleep(3_000);
           reopen.push(await measureOpen(serial, port, hubGunUrl));
           await sleep(5_000);

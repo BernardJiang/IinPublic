@@ -16,12 +16,14 @@ Last updated 2026-12-25
   after that and sends again what was only in its own copy.
 - **The update notice never appeared on a phone,** in no release: the app asked its own node, which has no installers. It now asks the
   website. Installs from Google Play get none. If the website's file has another signer, the notice leads to the backup file.
-- **Decided by the owner:** the file may hold the private key; Google's "Get this app from Play" check is turned off for each release. So 1.0.462 is
+- **Decided by the owner:** the file may hold the private key; Google's "Get this app from Play" check is turned off for each release. So 1.0.463 is
   the last website version with our own key, and later ones are Play's own file ([steps](OWNER-TODO.md)).
 - Found on the way: reviving a stopped device inside the same process looked alive and sent nobody anything, so the app starts again instead.
 - **The new version beside 1.0.395** (`phone-path/22`): Talks both ways, a match and a chat, and an app that updates and goes on with its chat.
 - Checked: unit tests for the format, the log, the node across restarts and the dialogs; `phone-path/39` (move, and an older file), both seen by
-  the friend.
+  the friend; `native-app/59` on real phones with Android's own file picker.
+- **From the released version on real phones** (`native-app/52`, three phones): 1.0.395 → 1.0.462 kept 11 Talks, 10 answers, people, messages and a
+  block; the updated phone and one still on 1.0.395 exchanged Talks and messages both ways.
 
 <a id="view-review-answers-2026-12-25"></a>
 ## 2026-12-25 — The owner's answers: city marks, and helpers who may invite (UI-35, 1.0.461)
