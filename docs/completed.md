@@ -15,6 +15,7 @@ Last updated 2026-12-25
   at least 10 km, in the hub's memory only, without who, how many or when. Design: [Nearby](design/nearby-and-place-chatrooms.md).
 - An accepted invitation by user id no longer comes back as a new request half a minute after the approval.
 - Repaired from 1.0.460: the renaming to "Place" had touched a signed text, so old getting-started messages would have disappeared.
+  The instant help answers in the TechSupport chat are signed again and say "Place" too (UI-37); a test now compares every signed answer.
 - **Order of a release:** the hub first. Apps up to 1.0.460 do not accept answers of people a helper invited; the helper's own answers they do.
 - Checked: unit and integration suites around both, browser specs 101, 54, 00m, 00n (two), 00o and the new 00p (invite, answer, end). Not tried on a
   real phone.

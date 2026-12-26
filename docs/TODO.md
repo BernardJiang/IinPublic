@@ -124,9 +124,6 @@ Done in 1.0.460: UI-22 to UI-33 ([completed](completed.md#view-review-2026-12-25
 
 - [ ] **UI-34 — The same colors everywhere (view 16).** The review and ten suggestions are written
   ([color and shape review](design/color-and-shape-review.md)). A task of its own, later (owner 2026-12-25).
-- [ ] **UI-37 — Sign the instant help answers again (needs the TechSupport key).** The help page says "Place" since 1.0.460; the instant
-  answers in a TechSupport chat still say "chatroom", because they come from a signed file. `npm run sign:techsupport-faq-seed`, then commit
-  `src/shared/techsupport-faq-seed.signed.json`. Until then they work with the old words.
 - [ ] **UI-36 — Better matching of blocked words (later, view 19).** Beyond capitals: spaced, repeated or replaced letters ("f.u.c.k", "fuuck",
   "sh1t"), and word forms, without hiding innocent words.
 

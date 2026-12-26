@@ -50,9 +50,9 @@ describe('techsupport-faq-seed (docs/TODO.md K5, starter FAQ content)', () => {
     const verified = await verifyFaqBundle(signedSeedBundle);
     expect(verified).not.toBeNull();
     expect(verified?.authorPub).toBe(TECHSUPPORT_PUB);
-    const expectedKeys = new Set(buildSeedFaqEntries('irrelevant-for-key').map((e) => e.questionKey));
-    const actualKeys = new Set((verified?.entries ?? []).map((e) => e.questionKey));
-    expect(actualKeys).toEqual(expectedKeys);
+    // Answers too: a text changed without `npm run sign:techsupport-faq-seed` leaves the old one in the chat.
+    const texts = (entries: ReadonlyArray<{ questionKey: string; answer: string }>) => new Map(entries.map((e) => [e.questionKey, e.answer]));
+    expect(texts(verified?.entries ?? [])).toEqual(texts(buildSeedFaqEntries('irrelevant-here')));
   });
 
   it('supportQuestionKey for a committed seed question matches the committed entry key', () => {
