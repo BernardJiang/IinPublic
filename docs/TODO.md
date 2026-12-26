@@ -14,6 +14,8 @@ do in [OWNER-TODO.md](OWNER-TODO.md), and requirements in
 [the specification](specs/iinpublic-technical-specifications.md). The website and Android come first;
 deferred items wait until the owner promotes them. Inside a category the most important item is first.
 
+**This weekend:** what can be done before the release, split so that several people can work at once: [WEEKEND-TASKS.md](WEEKEND-TASKS.md).
+
 ## Current status (2026-12-25)
 
 | Where | Status |
