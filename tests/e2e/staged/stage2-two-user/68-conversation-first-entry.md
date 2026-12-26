@@ -6,8 +6,9 @@ Person-first entry (OPEN-94, docs/design/nearby-and-place-chatrooms.md "Four tab
 views", which superseded redesign rule N2a) with two users:
 
 1. **Member entry (C3)** — clicking a chatroom member row opens the person page ⟨User⟩; the
-   conversation does not open by itself. Message is explicit: a DM sent from the person page's
-   composer, then its DM thread row opens ⟨Conv⟩ (no talk scope line).
+   conversation does not open by itself. Message is explicit: the "Direct messages"
+   row opens ⟨Conv⟩ (no talk scope line), and the message is written there. The person page has no
+   text box of its own.
 2. **Back chain** — back pops Conversation → User layout (thread list shows the DM row)
    → opener (room detail).
 3. **Contact entry (K1)** — the peer clicking the contact row lands on the same person page; the

@@ -59,20 +59,6 @@ export function registerConversationSessionHandlers(ports: ConversationSessionHa
     }
   });
 
-  ui.on('sendDirectMessage', async (data: {
-    peerId: string; peerName: string; text: string; resolve(): void; reject(error: unknown): void;
-  }) => {
-    try {
-      const user = ports.currentUser();
-      if (!user) throw new Error('Not logged in');
-      const conversationId = await ports.findOrCreate(data.peerId, data.peerName);
-      await conversations.sendMessage(conversationId, user.id, data.text, { otherUserId: data.peerId });
-      data.resolve();
-    } catch (error) {
-      ui.showNotification(ui.formatMessageSendFailed((error as Error).message), 'error');
-      data.reject(error);
-    }
-  });
   ui.on('openDirectConversation', async (data: {
     peerId: string; peerName: string; resolve(id: string): void; reject(error: unknown): void;
   }) => {

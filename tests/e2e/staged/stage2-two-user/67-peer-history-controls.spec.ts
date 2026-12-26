@@ -31,7 +31,7 @@ test.describe('Peer history controls', () => {
     await clearGunForStage2Spec();
   });
 
-  test('sort by date/outcome, filter all/sent/received, auto-mode persists', async () => {
+  test('Sent, Received, Match and Mismatch narrow the history and let go again', async () => {
     pair = await setupFastMatchedDm(browserA, browserB, 'HistA', 'HistB');
     const { pageA, userIdB, nameB } = pair;
 
@@ -54,33 +54,23 @@ test.describe('Peer history controls', () => {
     await openPeerMore(pageA);
     await expect(pageA.locator('#peer-history-controls')).toBeVisible({ timeout: 10000 });
 
-    // Sort buttons.
-    for (const sort of ['date', 'outcome']) {
-      const btn = pageA.locator(`.peer-sort-btn[data-sort="${sort}"]`);
-      if (await btn.count()) {
-        await btn.first().click();
-        await afterSync();
-        await expect(btn.first()).toHaveClass(/active/);
-      }
+    // Four toggles: what we have is one Talk I sent, matched.
+    const rows = pageA.locator('.peer-history-item');
+    const toggle = (name: string) => pageA.locator(`#peer-history-controls button[data-filter="${name}"], #peer-history-controls button[data-outcome="${name}"]`);
+    await expect(rows).toHaveCount(1);
+    for (const [name, left] of [['sent', 1], ['received', 0], ['match', 1], ['mismatch', 0]] as const) {
+      await toggle(name).click();
+      await expect(toggle(name)).toHaveAttribute('aria-pressed', 'true');
+      await expect(rows).toHaveCount(left);
+      // Tapped again it shows everything again.
+      await toggle(name).click();
+      await expect(toggle(name)).toHaveAttribute('aria-pressed', 'false');
+      await expect(rows).toHaveCount(1);
     }
-
-    // Direction filter tabs.
-    for (const filter of ['all', 'sent', 'received']) {
-      const tab = pageA.locator(`.peer-filter-tab[data-filter="${filter}"]`);
-      if (await tab.count()) {
-        await tab.first().click();
-        await afterSync();
-        await expect(tab.first()).toHaveClass(/active/);
-      }
-    }
-
-    // Auto-mode checkbox persists its toggled state within the session.
-    const auto = pageA.locator('#peer-auto-mode-checkbox');
-    if (await auto.count()) {
-      const before = await auto.isChecked();
-      await auto.setChecked(!before);
-      await afterSync();
-      await expect(auto).toBeChecked({ checked: !before });
-    }
+    // One direction at a time.
+    await toggle('sent').click();
+    await toggle('received').click();
+    await expect(toggle('sent')).toHaveAttribute('aria-pressed', 'false');
+    await expect(rows).toHaveCount(0);
   });
 });

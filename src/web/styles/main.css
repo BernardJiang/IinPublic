@@ -4663,31 +4663,6 @@ button.talk-icon-btn:hover {
   white-space: nowrap;
 }
 
-.peer-compatibility {
-  margin-top: 9px;
-}
-
-.peer-compatibility-label {
-  display: flex;
-  justify-content: space-between;
-  color: var(--text-secondary);
-  font-size: 0.8em;
-}
-
-.peer-compatibility-track {
-  height: 7px;
-  overflow: hidden;
-  margin-top: 4px;
-  border-radius: var(--radius-sm);
-  background: var(--border);
-}
-
-.peer-compatibility-track span {
-  display: block;
-  height: 100%;
-  background: var(--success);
-}
-
 .peer-shared-tags {
   display: grid;
   gap: 3px;
@@ -5574,58 +5549,64 @@ body.iinpublic-debug .conversation-health-status {
   -webkit-overflow-scrolling: touch;
 }
 
+/* Who they are to me: one row, one tap target (Relationship & Credit). */
+.person-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 72px;
+  padding: 12px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.person-head > .user-avatar { flex: 0 0 auto; width: 48px; height: 48px; margin: 0; font-size: 1.3em; }
+.person-head-lines { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.person-head-relation { font-weight: 600; }
+.person-head-alike, .person-head-note { color: var(--text-secondary); font-size: 0.86em; }
+.person-head-alike[hidden] { display: none; }
+.person-head-go { flex: 0 0 auto; color: var(--text-tertiary); font-size: 1.3em; }
+
 .peer-stats-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  padding: 16px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px 16px;
 }
 
 .peer-stat-card {
-  background: var(--bg-subtle);
-  border-radius: var(--radius-lg);
-  padding: 14px;
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  border: 1px solid var(--border);
-}
-
-.peer-stat-card.peer-stat-mutual {
-  grid-column: span 1;
-  background: var(--success-soft);
-  border-color: var(--success-border);
-}
-
-.peer-stat-icon {
-  font-size: 1.4em;
-  flex-shrink: 0;
-}
-
-.peer-stat-body {
-  flex: 1;
   min-width: 0;
-}
-
-.peer-stat-label {
-  font-size: 0.75em;
-  color: var(--text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin-bottom: 2px;
+  padding: 10px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  text-align: center;
 }
 
 .peer-stat-value {
-  font-size: 1.1em;
+  font-size: 1.2em;
   font-weight: 700;
   color: var(--text-primary);
 }
 
+.peer-stat-label,
 .peer-stat-sub {
-  font-size: 0.8em;
+  overflow: hidden;
   color: var(--text-tertiary);
-  margin-top: 2px;
+  font-size: 0.78em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+
+.peer-profile { display: grid; gap: 6px; padding: 12px 16px; color: var(--text-secondary); font-size: 0.9em; }
+.peer-profile-answer { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-subtle); }
+.peer-profile-answer span, .peer-profile-empty { color: var(--text-tertiary); font-size: 0.9em; }
+.peer-profile-answer b { color: var(--text-primary); font-weight: 600; }
 
 .peer-section-header {
   border-top: 1px solid var(--border);
@@ -5637,8 +5618,35 @@ body.iinpublic-debug .conversation-health-status {
   color: var(--text-secondary);
 }
 
+.peer-section-header > .peer-section-title { padding: 12px 16px 4px; }
+
 #peer-history-controls {
   display: flex;
+  gap: 6px;
+  padding: 6px 16px 10px;
+}
+
+.peer-filter-tab,
+.peer-outcome-tab {
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.85em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.peer-filter-tab[aria-pressed="true"],
+.peer-outcome-tab[aria-pressed="true"] {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+  color: var(--on-accent);
 }
 
 .peer-history-item {
@@ -5679,16 +5687,6 @@ body.iinpublic-debug .conversation-health-status {
   margin-bottom: 4px;
 }
 
-.peer-talk-type {
-  font-size: 0.75em;
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  padding: 1px 6px;
-  border-radius: var(--radius-sm);
-  margin-left: 4px;
-  vertical-align: middle;
-}
-
 .peer-history-meta {
   display: flex;
   gap: 8px;
@@ -5715,51 +5713,17 @@ body.iinpublic-debug .conversation-health-status {
   color: var(--text-secondary);
 }
 
-.peer-conv-list {
-  padding: 0 16px 8px;
-}
-
-.peer-conv-item {
-  background: var(--bg-subtle);
-  border-radius: var(--radius-md);
-  padding: 12px;
-  margin-bottom: 8px;
-  border: 1px solid var(--border);
-}
-
-.peer-conv-talk-title {
-  font-weight: 600;
-  font-size: 0.9em;
-  color: var(--text-primary);
-  margin-bottom: 4px;
-}
-
-.peer-conv-preview {
-  font-size: 0.85em;
-  color: var(--text-tertiary);
-  margin-bottom: 8px;
-}
-
-.peer-open-chat-btn {
-  font-size: 0.85em;
-  padding: 6px 14px;
-}
-
-.peer-send-section {
-  border-top: 1px solid var(--border);
-  padding-top: 4px;
-}
-
-.peer-auto-mode-label {
-  color: var(--text-secondary);
-}
-
-.peer-sort-btn.active,
-.peer-outcome-tab.active,
-.peer-filter-tab.active {
-  background: var(--accent-hover);
-  color: var(--on-accent);
-}
+/* Lists my Talks with Broadcast off, for one person or one group. */
+.send-picker, .group-send { display: grid; gap: 12px; max-width: 420px; }
+.send-picker-note { margin: 0; color: var(--text-secondary); font-size: 0.9em; }
+.send-picker-list { display: grid; gap: 6px; max-height: 50vh; overflow-y: auto; }
+.send-picker-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border-radius: var(--radius-md); background: var(--bg-muted); cursor: pointer; }
+.send-picker-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.send-picker-row > small { flex: 0 0 auto; color: var(--text-tertiary); }
+.send-picker-row.is-sent { color: var(--text-tertiary); cursor: default; }
+.send-picker > .btn { width: 100%; }
+.group-send label { display: grid; gap: 4px; font-size: 0.9em; }
+#broadcast-group-preview { color: var(--text-secondary); font-size: 0.88em; }
 
 /* Talk editor — compact, scroll-safe composer.
    The shell itself never scrolls: the form body does, while the header and submit bar remain
@@ -6076,10 +6040,6 @@ body.iinpublic-debug .conversation-health-status {
 .tag-graph-count { color: var(--text-tertiary); font-weight: 400; margin-left: 2px; }
 .tag-graph-peer-tags { margin: 12px 16px 0; }
 .peer-met-in { margin: 12px 16px 0; }
-.peer-relationship { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 16px 0; }
-.peer-relationship > .contact-context-summary { flex: 1; min-width: 0; margin: 0 !important; }
-.peer-relationship > .btn { flex: 0 0 auto; padding: 6px 12px; font-size: 0.85em; }
-.peer-relationship > .contact-context-summary { grid-template-columns: minmax(0, 1fr); border: 0 !important; background: none !important; padding: 0 !important; }
 .peer-thread-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .peer-thread-chips:empty { display: none; }
 .peer-thread-chip { display: inline-flex; min-height: 40px; box-sizing: border-box; max-width: 100%; margin: 0; padding: 6px 12px; border-radius: var(--radius-full); font-size: 0.92em; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -6087,7 +6047,6 @@ body.iinpublic-debug .conversation-health-status {
 .peer-more-threads[open] > .peer-thread-chip { margin: 0 6px 6px 0; }
 .peer-more { margin-top: 14px; border-top: 1px solid var(--border); }
 .peer-more > summary { padding: 14px 16px; font-weight: 700; cursor: pointer; }
-#peer-dm-input { background: var(--surface); color: var(--text-primary); }
 .peer-more-threads > summary { padding: 8px 2px; color: var(--accent-text); font-size: 0.88em; cursor: pointer; }
 /* How messages travel: for debug view only, like the same lines in the chat. */
 .peer-transport-status { display: none; }

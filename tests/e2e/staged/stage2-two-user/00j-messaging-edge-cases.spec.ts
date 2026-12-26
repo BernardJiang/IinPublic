@@ -23,6 +23,7 @@ import { waitForBlockedState } from '../../helpers/blocking-e2e-helpers';
 import { attachE2eBrowserTabLabel } from '../../helpers/e2e-tab-title';
 import { computeTalkIdFromTalkData } from '../../../../src/shared/talk-content-id';
 import { getConversationIdBetween } from '../../helpers/conversation-e2e';
+import { toggleBlockOnPersonPage } from '../../helpers/peer-more';
 import { warmDirectP2PSession, waitForDirectP2PChannel } from '../../helpers/p2p-transport-e2e';
 import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
 import { openTalkEditor } from '../../helpers/open-talk-editor';
@@ -377,7 +378,7 @@ test.describe('Messaging edge cases', () => {
     await pageTom.click('#back-from-conversation');
     await afterAction();
 
-    // Tom blocks Jerry via Contacts relationship modal.
+    // Tom blocks Jerry from the ⋯ of Jerry's page.
     await pageTom.click('.nav-btn[data-view="contacts"]');
     await afterSync();
     const jerryContact = pageTom.locator(`.contact-item[data-contact-user-id="${jerryUserId}"]`).first();
@@ -387,18 +388,11 @@ test.describe('Messaging edge cases', () => {
     // ⟨User⟩ layout (peer-detail) — no DM conversation step to back out of first.
     await expect(pageTom.locator('#peer-detail-overlay')).toBeVisible({ timeout: 15_000 });
     await expect(pageTom.locator('#peer-detail-name')).toContainText('Jerry', { timeout: 10000 });
-    await pageTom.click('#contact-edit-relationship-btn');
-    await expect(pageTom.locator('#contact-relationship-modal')).toBeVisible({ timeout: 10000 });
-    await pageTom.click('#contact-block-toggle-btn');
-    await pageTom.click('[data-testid="block-notify-skip"]'); // confirm Block
-    await expect(pageTom.locator('#contact-relationship-modal')).toHaveCount(0, { timeout: 10000 });
-    // The modal closes optimistically; wait until the server actually registers the
+    await toggleBlockOnPersonPage(pageTom, 'block');
+    // The page closes optimistically; wait until the server actually registers the
     // block before re-reading block state anywhere (races otherwise — see helper doc).
     await waitForBlockedState(pageTom, tomUserId, jerryUserId, true);
     await afterSync();
-    // Close the User layout — it covers the bottom nav.
-    await pageTom.click('#back-from-peer-detail');
-    await afterAction();
 
     // Tom unblocks Jerry again.
     await pageTom.click('.nav-btn[data-view="contacts"]');
@@ -409,11 +403,7 @@ test.describe('Messaging edge cases', () => {
     // contacts-view.ts tap-target split: the row click lands directly on the shared
     // ⟨User⟩ layout (peer-detail) — no DM conversation step to back out of first.
     await expect(pageTom.locator('#peer-detail-overlay')).toBeVisible({ timeout: 15_000 });
-    await pageTom.click('#contact-edit-relationship-btn');
-    await expect(pageTom.locator('#contact-relationship-modal')).toBeVisible({ timeout: 10000 });
-    await expect(pageTom.locator('#contact-block-toggle-btn')).toContainText('Unblock User', { timeout: 10000 });
-    await pageTom.click('#contact-block-toggle-btn');
-    await expect(pageTom.locator('#contact-relationship-modal')).toHaveCount(0, { timeout: 10000 });
+    await toggleBlockOnPersonPage(pageTom, 'unblock');
     // Same race on the way back: confirm the unblock landed server-side before messaging.
     await waitForBlockedState(pageTom, tomUserId, jerryUserId, false);
     await afterSync();

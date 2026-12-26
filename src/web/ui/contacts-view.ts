@@ -9,16 +9,14 @@ import { buildDisplayName, formatRelationshipLabel } from './person-row-data';
 import type { UiTranslationKey } from './ui-translations';
 import {
   deriveLocalPeers,
-  localTalkHistoryForPeer,
 } from '../services/local-peer-derivation';
 import { renderRowsKeyed } from './render-rows-keyed';
 import { getPinnedIds, pinnedFirst } from './list-pins';
-import { showBlockConfirmModal, type BlockNotifyResult } from './block-notify-modal';
+import type { BlockNotifyResult } from './block-notify-modal';
 import { contactsRowSelection } from './contacts-row-selection';
 import { answersToTopic } from './topic-answers';
 import { clearContactsFocus, getContactsFocus, getContactsTopic, syncFocusChip, syncTopicOptions } from './graph-focus';
 import { sharedTagCounter, sharedTagsChipHtml, similarityCounter } from './tag-graph-view';
-import { publicProfileFromFoundation } from './public-profile-foundation';
 import { getPrunedPeerIds } from '../services/contacts-prune';
 import { settingsStorage } from '../services/core-storage';
 import { graphLatestInteractions } from '../services/graph-tab-projection';
@@ -53,7 +51,8 @@ export type ContactsViewDeps = {
   getKnownPeople: () => KnownPerson[];
   getKnownPerson: (userId: string) => KnownPerson | undefined;
   isBlockedByMe: (userId: string) => boolean;
-  getPeerName: (userId: string, fallbackName?: string) => string;
+  /** Their own stage name; the nickname comes from `getKnownPeople` (`buildDisplayName`). */
+  getPeerStageName: (userId: string, fallbackName?: string) => string;
   /** Optional async lookup of the peer's CURRENT stage name (rename-fresh); used to patch
    *  rendered rows/detail whose recorded names were captured before a rename. */
   resolvePeerStageName?: (userId: string) => Promise<string | null>;
@@ -186,7 +185,6 @@ async function openSupportControlsDialog(deps: ContactsViewDeps): Promise<void> 
         </div>
       </div>
       <div style="display:flex; justify-content:flex-end; gap:10px; padding:16px 18px; border-top:1px solid var(--border);">
-        <button type="button" class="btn" id="contact-relationship-close-btn">${deps.text('contactClose')}</button>
         <button type="button" class="btn primary-btn" id="contact-support-mute-btn">${deps.text(muted ? 'contactUnmuteSupport' : 'contactMuteSupport')}</button>
       </div>
     </div>
@@ -194,7 +192,6 @@ async function openSupportControlsDialog(deps: ContactsViewDeps): Promise<void> 
   document.body.appendChild(modal);
   const close = () => closeRelationshipModal();
   (document.getElementById('close-contact-relationship-modal') as HTMLButtonElement | null)?.addEventListener('click', close);
-  (document.getElementById('contact-relationship-close-btn') as HTMLButtonElement | null)?.addEventListener('click', close);
   (document.getElementById('contact-support-mute-btn') as HTMLButtonElement | null)?.addEventListener('click', async () => {
     await deps.setSupportNotificationsMuted(!muted);
     close();
@@ -202,68 +199,6 @@ async function openSupportControlsDialog(deps: ContactsViewDeps): Promise<void> 
   modal.addEventListener('click', (event) => {
     if (event.target === modal) close();
   });
-}
-
-/** Set in showContactDetail after a successful profile fetch; cleared when opening another contact. Avoids a duplicate GET /api/users/:id when opening Relationship & Credit. */
-let contactDetailUserProfileCache: { userId: string; publicUser: any } | null = null;
-
-// publicUserHasProfileFoundation removed — no longer needed after P0 step 5 (no server profile fetch).
-
-async function readPublicProfileFoundation(deps: ContactsViewDeps, userId: string): Promise<any | null> {
-  if (!deps.getPublicProfileFoundation) return null;
-  const timeout = new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 2_500));
-  const foundation = await Promise.race([
-    deps.getPublicProfileFoundation(userId).catch(() => null),
-    timeout,
-  ]);
-  return foundation ? publicProfileFromFoundation(foundation) : null;
-}
-
-function renderPublicProfileSummary(deps: ContactsViewDeps, publicUser: any): string {
-  const headshot = String(publicUser?.headshot || '').trim();
-  const languages = Array.isArray(publicUser?.languages)
-    ? publicUser.languages.map((code: unknown) => String(code).trim().toLowerCase()).filter(Boolean)
-    : [];
-  const ownLanguages = new Set(
-    deps.getProfileLanguages().map((code) => String(code).trim().toLowerCase()).filter(Boolean),
-  );
-  const sharedLanguages = languages.filter((code: string) => ownLanguages.has(code));
-  const languageLabels = languages.map((code: string) => {
-    const language = deps.formatLanguage(code);
-    return ownLanguages.has(code) ? formatText(deps, 'contactSharedLanguage', { language }) : language;
-  });
-  const interests = Array.isArray(publicUser?.interests)
-    ? publicUser.interests.map((t: { name?: string }) => String(t?.name || '').trim()).filter(Boolean)
-    : [];
-  const profile = Array.isArray(publicUser?.profile) ? publicUser.profile.filter((qa: any) => qa?.question && qa?.answer) : [];
-  return `
-    <div style="display:flex; gap:12px; align-items:flex-start; margin-top:10px; padding:12px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
-      <div class="user-avatar" style="width:52px; height:52px; font-size:1.4em; flex-shrink:0;">${avatarInnerHtml(headshot, '?', deps.escapeHtml)}</div>
-      <div style="min-width:0; flex:1;">
-        <div style="font-size:0.82em; color:var(--text-tertiary);">${deps.text('publicProfile')}</div>
-        <div class="contact-profile-languages" style="font-size:0.88em; color:var(--text-primary); margin-top:4px;">${deps.text('languagesLabel')}: ${deps.escapeHtml(languageLabels.length > 0 ? languageLabels.join(', ') : deps.text('notListed'))}</div>
-        ${languages.length > 0 && ownLanguages.size > 0 && sharedLanguages.length === 0 ? `<div class="contact-language-hint" style="font-size:0.82em; color:var(--warning-text); margin-top:4px;">${deps.text('contactNoSharedLanguage')}</div>` : ''}
-        ${interests.length > 0 ? `<div style="font-size:0.88em; color:var(--text-primary); margin-top:4px;">${deps.text('interestsLabel')}: ${deps.escapeHtml(interests.join(', '))}</div>` : ''}
-        <div style="display:grid; gap:6px; margin-top:8px;">
-          ${
-            profile.length > 0
-              ? profile
-                  .slice(0, 3)
-                  .map(
-                    (qa: any) => `
-                      <div style="padding:8px 10px; border-radius:10px; background:var(--surface); border:1px solid var(--border);">
-                        <div style="font-size:0.75em; color:var(--text-tertiary);">${deps.escapeHtml(String(qa.question))}</div>
-                        <div style="font-size:0.9em; font-weight:600; color:var(--text-primary); margin-top:2px;">${deps.escapeHtml(String(qa.answer))}</div>
-                      </div>
-                    `,
-                  )
-                  .join('')
-              : `<div style="font-size:0.82em; color:var(--text-muted);">${deps.text('noPublicProfile')}</div>`
-          }
-        </div>
-      </div>
-    </div>
-  `;
 }
 
 function relationshipModalCreditInnerHtml(deps: ContactsViewDeps, publicUser: any, blockedBy: boolean): string {
@@ -286,60 +221,6 @@ function relationshipModalCreditInnerHtml(deps: ContactsViewDeps, publicUser: an
   return `<div style="margin-top:6px;color:var(--text-muted);">${deps.text('contactCreditHidden')}</div>`;
 }
 
-function renderContactContextSummary(
-  deps: ContactsViewDeps,
-  known: KnownPerson | undefined,
-  publicUser: any,
-  blockedByMe: boolean,
-  blockedBy: boolean,
-): string {
-  // Only what there is to say: credit once it is loaded, a block when there is one. The
-  // Relationship & Credit window always shows both.
-  const blockStatus = blockedBy
-    ? deps.text('contactBlockedBy')
-    : blockedByMe
-      ? deps.text('contactBlockedByMe')
-      : '';
-  return `
-    <div class="contact-context-summary" style="display:grid; gap:10px; margin-top:10px; padding:12px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
-      <div class="contact-context-relationship one-line" style="font-size:0.88em;color:var(--text-primary);">
-        ${known?.labels?.length ? `<span data-drop="1">${deps.text('relationship')}: </span>` : ''}${deps.escapeHtml(formatRelationshipLabel(known, deps))}
-      </div>
-      ${known?.notes ? `<div class="contact-context-notes" style="font-size:0.88em;color:var(--text-primary);">${deps.text('contactNotes')}: ${deps.escapeHtml(known.notes)}</div>` : ''}
-      ${publicUser || blockedBy ? `<div class="contact-context-credit" style="padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);">
-        <div style="font-size:0.8em;color:var(--text-tertiary);">${deps.text('contactPublicCredit')}</div>
-        ${relationshipModalCreditInnerHtml(deps, publicUser, blockedBy)}
-      </div>` : ''}
-      ${blockStatus ? `<div class="contact-context-block-status" style="padding:10px 12px;border:1px solid var(--warning-border);border-radius:10px;background:var(--warning-soft);">
-        <div style="font-size:0.8em;color:var(--text-tertiary);">${deps.text('contactBlockStatus')}</div>
-        <div style="font-size:0.88em;color:var(--text-secondary);margin-top:4px;">${blockStatus}</div>
-      </div>` : ''}
-    </div>
-  `;
-}
-
-export function renderContactContextSummaryInto(
-  detailInfo: HTMLElement | null,
-  deps: ContactsViewDeps,
-  otherUserId: string,
-  publicUser: any,
-  blockedByMe: boolean,
-  blockedBy: boolean,
-): void {
-  if (!detailInfo || otherUserId === TECHSUPPORT_ROOT_USER_ID) return;
-  detailInfo.querySelector('.contact-context-summary')?.remove();
-  const contextSummary = document.createElement('div');
-  contextSummary.innerHTML = renderContactContextSummary(
-    deps,
-    deps.getKnownPerson(otherUserId),
-    publicUser,
-    blockedByMe,
-    blockedBy,
-  );
-  const element = contextSummary.firstElementChild as HTMLElement | null;
-  if (element) detailInfo.appendChild(element);
-}
-
 function applyRelationshipModalProfileFetch(
   deps: ContactsViewDeps,
   blockedByMe: boolean,
@@ -350,38 +231,7 @@ function applyRelationshipModalProfileFetch(
   if (creditPanel) {
     creditPanel.innerHTML = `<div style="font-size:0.8em;color:var(--text-tertiary);">${deps.text('contactPublicCredit')}</div>${relationshipModalCreditInnerHtml(deps, publicUser, blockedBy)}`;
   }
-  const wrap = document.getElementById('contact-block-status-wrap');
-  const statusText = document.getElementById('contact-block-status-text');
-  if (wrap && statusText) {
-    if (blockedBy) {
-      wrap.style.borderColor = 'var(--danger-border)';
-      wrap.style.background = 'var(--danger-soft)';
-      statusText.textContent = deps.text('contactBlockedBy');
-    } else if (blockedByMe) {
-      wrap.style.borderColor = 'var(--warning-border)';
-      wrap.style.background = 'var(--warning-soft)';
-      statusText.textContent = deps.text('contactBlockedByMe');
-    } else {
-      wrap.style.borderColor = 'var(--border)';
-      wrap.style.background = 'var(--bg-subtle)';
-      statusText.textContent = deps.text('contactNoBlock');
-    }
-  }
-  if (blockedBy) {
-    document.getElementById('contact-block-toggle-btn')?.style.setProperty('display', 'none');
-    document.getElementById('contact-age-vouch-btn')?.style.setProperty('display', 'none');
-    return;
-  }
-  const blockBtn = document.getElementById('contact-block-toggle-btn') as HTMLButtonElement | null;
-  if (blockBtn) {
-    blockBtn.style.removeProperty('display');
-    blockBtn.textContent = deps.text(blockedByMe ? 'contactUnblockUser' : 'contactBlockUser');
-  }
-  const vouchBtn = document.getElementById('contact-age-vouch-btn') as HTMLButtonElement | null;
-  if (vouchBtn) {
-    if (blockedByMe) vouchBtn.style.setProperty('display', 'none');
-    else vouchBtn.style.removeProperty('display');
-  }
+  document.getElementById('contact-age-vouch-btn')?.style.setProperty('display', blockedByMe || blockedBy ? 'none' : '');
 }
 
 async function fetchContactBlockStatus(
@@ -480,17 +330,9 @@ export async function openRelationshipDialog(
           <span>${deps.text('contactNotes')}</span>
           <textarea id="contact-relationship-notes" rows="4" style="padding:10px;border:1px solid var(--border-strong);border-radius:10px;">${deps.escapeHtml(String(known?.notes || ''))}</textarea>
         </label>
-        <div id="contact-block-status-wrap" style="padding:12px; border-radius:12px; border:1px solid ${blockedByMe ? 'var(--warning-border)' : 'var(--border)'}; background:${blockedByMe ? 'var(--warning-soft)' : 'var(--bg-subtle)'};">
-          <div style="font-weight:700; color:var(--text-primary);">${deps.text('contactBlockStatus')}</div>
-          <div id="contact-block-status-text" style="font-size:0.88em; color:var(--text-secondary); margin-top:4px;">
-            ${deps.text(blockedByMe ? 'contactBlockedByMe' : 'contactNoBlock')}
-          </div>
-        </div>
       </div>
       <div class="relationship-actions">
         <button type="button" class="btn" id="contact-age-vouch-btn" title="${deps.text('contactVouchAdult')}" style="${blockedByMe ? 'display:none;' : ''}">${deps.text('contactVouchAdult')}</button>
-        <button type="button" class="btn" id="contact-block-toggle-btn">${deps.text(blockedByMe ? 'contactUnblockUser' : 'contactBlockUser')}</button>
-        <button type="button" class="btn" id="contact-relationship-close-btn">${deps.text('contactClose')}</button>
         <button type="button" class="btn primary-btn" id="contact-relationship-save-btn">${deps.text('contactSave')}</button>
       </div>
     </div>
@@ -498,18 +340,9 @@ export async function openRelationshipDialog(
   document.body.appendChild(modal);
   const close = () => closeRelationshipModal();
   (document.getElementById('close-contact-relationship-modal') as HTMLButtonElement | null)?.addEventListener('click', close);
-  (document.getElementById('contact-relationship-close-btn') as HTMLButtonElement | null)?.addEventListener('click', close);
   (document.getElementById('contact-age-vouch-btn') as HTMLButtonElement | null)?.addEventListener('click', async () => {
     await deps.vouchAgeVerified(userId);
     close();
-  });
-  (document.getElementById('contact-block-toggle-btn') as HTMLButtonElement | null)?.addEventListener('click', async () => {
-    const nextBlocked = !deps.isBlockedByMe(userId); // opt-in notify only on block, see block-notify-modal.ts
-    close();
-    const decision = nextBlocked ? await showBlockConfirmModal(deps) : {};
-    if (!decision) return;
-    await deps.setBlocked(userId, nextBlocked, decision.notify);
-    document.getElementById('broadcast-preamble-modal')?.remove();
   });
   (document.getElementById('contact-relationship-save-btn') as HTMLButtonElement | null)?.addEventListener('click', async () => {
     const labels = Array.from(
@@ -537,17 +370,6 @@ export async function openRelationshipDialog(
   });
 
   const stillOpen = (): boolean => document.getElementById('contact-relationship-modal') === modal;
-  const cached = contactDetailUserProfileCache?.userId === userId ? contactDetailUserProfileCache.publicUser : undefined;
-  if (cached !== undefined) {
-    applyRelationshipModalProfileFetch(deps, blockedByMe, cached, blockedBy);
-    const status = await blockStatusRead;
-    if (!stillOpen()) return;
-    blockedByMe = blockedByMe || status.blocked;
-    blockedBy = status.blockedBy;
-    applyRelationshipModalProfileFetch(deps, blockedByMe, cached, blockedBy);
-    return;
-  }
-
   const profileUrl = `${deps.apiBase}/api/users/${encodeURIComponent(userId)}?viewerId=${encodeURIComponent(deps.currentUserId)}`;
   const ac = new AbortController();
   const timeoutId = window.setTimeout(() => ac.abort(), 12_000);
@@ -605,10 +427,9 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
       conversations: deps.getMyConversations() || {},
       knownPeople: deps.getKnownPeople(),
     }).filter((peer) => !pruned.has(peer.peerId));
-    // Apply getPeerName for resolved stage names (may read from Gun public profiles)
     const peers: PeerSummary[] = rawPeers.map((p) => ({
       ...p,
-      stageName: deps.getPeerName(p.peerId, p.stageName),
+      stageName: deps.getPeerStageName(p.peerId, p.stageName),
     }));
     const knownMap = new Map(
       deps.getKnownPeople().map((entry) => [entry.userId, entry] as const),
@@ -666,8 +487,10 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
     const sortOrder = controls.sort?.value || 'recent';
     const supportNameMatches = !nameFilter || TECHSUPPORT_STAGE_NAME.toLowerCase().includes(nameFilter);
     const showSupportContact = deps.hasSupportContact() && relationFilter === 'all' && supportNameMatches;
+    // By the name on the row: my nickname, else the stage name.
+    const nameOf = (peer: PeerSummary): string => buildDisplayName(peer.stageName, knownMap.get(peer.peerId));
     const tieBreak = (a: PeerSummary, b: PeerSummary): number =>
-      deps.getPeerName(a.peerId, a.stageName).localeCompare(deps.getPeerName(b.peerId, b.stageName));
+      nameOf(a).localeCompare(nameOf(b));
     // OPEN-87: one graph snapshot per render, for the "Most tags in common" sort and each row.
     const sharedTags = sharedTagCounter();
     const similarity = similarityCounter();
@@ -678,10 +501,10 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
         // Never show the current user as their own contact.
         if (!peer.peerId || peer.peerId === deps.currentUserId) return false;
         const known = knownMap.get(peer.peerId);
-        const resolvedStageName = deps.getPeerName(peer.peerId, peer.stageName);
-        const displayName = buildDisplayName(resolvedStageName, known).toLowerCase();
+        // Found by either name.
+        const names = `${nameOf(peer)} ${peer.stageName}`.toLowerCase();
         const relationshipLabel = known?.labels?.length ? formatRelationshipLabel(known, deps).toLowerCase() : '';
-        if (nameFilter && !`${displayName} ${relationshipLabel}`.includes(nameFilter)) return false;
+        if (nameFilter && !`${names} ${relationshipLabel}`.includes(nameFilter)) return false;
         if (relationFilter !== 'all' && !(known?.labels || []).includes(relationFilter as KnownPerson['labels'][number])) return false;
         if (onlineOnly && !deps.isUserOnline(peer.peerId)) return false;
         if (outcomeFilter !== 'all') {
@@ -776,8 +599,8 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
       : '';
     const renderContactRow = (peer: PeerSummary): string => {
       const known = knownMap.get(peer.peerId);
-      const resolvedStageName = deps.getPeerName(peer.peerId, peer.stageName);
-      const displayName = buildDisplayName(resolvedStageName, known);
+      const resolvedStageName = peer.stageName;
+      const displayName = nameOf(peer);
       const metrics = rankingMetrics(peer, known, deps);
       const matchPercent = Math.round(metrics.matchRate * 100);
       const blockedBadge = deps.isBlockedByMe(peer.peerId)
@@ -961,121 +784,6 @@ export async function displayContactsList(deps: ContactsViewDeps): Promise<void>
     // The first-chunk render above already succeeded; leave it up rather than replacing
     // working content with an error from the enrichment-driven re-render.
   }
-}
-
-export async function showContactDetail(
-  deps: ContactsViewDeps,
-  otherUserId: string,
-  otherUserName: string,
-): Promise<void> {
-  const listContainer = document.getElementById('contacts-list-container');
-  const detailContainer = document.getElementById('contact-detail-container');
-  const detailName = document.getElementById('contact-detail-name');
-  const detailMatches = document.getElementById('contact-detail-matches');
-  const talksList = document.getElementById('contact-talks-list');
-  if (!listContainer || !detailContainer || !detailName || !detailMatches || !talksList) return;
-
-  contactDetailUserProfileCache = null;
-  listContainer.style.display = 'none';
-  detailContainer.style.display = 'block';
-  const backBtn = document.getElementById('back-to-contacts-list') as HTMLElement | null;
-  if (backBtn) backBtn.style.display = 'inline-flex';
-  // Roster-first sync resolve (getPeerName) so a live room member's current name wins
-  // immediately. Then keep polling the public record for a few seconds: under parallel-worker
-  // load every individual lookup (API overlay, gun replication, roster heartbeat) can be
-  // transiently stale, and a single-shot refresh froze whichever stale answer it happened to
-  // get. The poll stops as soon as a lookup returns something different from the initially
-  // recorded name (a rename that propagated), or after the budget expires.
-  const syncResolved = deps.getPeerName(otherUserId, otherUserName);
-  detailName.textContent = syncResolved;
-  if (deps.resolvePeerStageName) {
-    const resolveLive = deps.resolvePeerStageName;
-    void (async () => {
-      for (let attempt = 0; attempt < 8; attempt += 1) {
-        const liveName = await resolveLive(otherUserId).catch(() => null);
-        // Re-query each pass: roster updates re-render the contacts pane, replacing the
-        // node captured above — a stale reference would silently end the poll early.
-        const nameEl = document.getElementById('contact-detail-name');
-        if (!nameEl) return;
-        if (liveName && nameEl.textContent !== liveName) {
-          nameEl.textContent = liveName;
-        }
-        if (liveName && liveName !== syncResolved) return; // rename observed — done
-        await new Promise((resolveDelay) => window.setTimeout(resolveDelay, 1_000));
-      }
-    })();
-  }
-  detailMatches.textContent = deps.text('loading');
-  talksList.innerHTML = `<p style="text-align: center; padding: 20px; color: #999;">${deps.text('loading')}</p>`;
-  const detailInfo = document.getElementById('contact-detail-info');
-  document.getElementById('contact-edit-relationship-btn')?.remove();
-  if (detailInfo) {
-    detailInfo.querySelector('.contact-public-profile-summary')?.remove();
-    detailInfo.querySelector('.contact-context-summary')?.remove();
-    const button = document.createElement('button');
-    button.id = 'contact-edit-relationship-btn';
-    button.className = 'btn';
-    button.type = 'button';
-    button.textContent = deps.text(otherUserId === TECHSUPPORT_ROOT_USER_ID ? 'contactSupportControls' : 'contactRelationshipCredit');
-    button.style.cssText = 'margin-top:8px;padding:6px 12px;font-size:0.85em;';
-    button.addEventListener('click', () => {
-      void openRelationshipDialog(deps, otherUserId, otherUserName);
-    });
-    detailInfo.appendChild(button);
-  }
-  renderContactContextSummaryInto(detailInfo, deps, otherUserId, null, deps.isBlockedByMe(otherUserId), false);
-
-  // P0 step 5: history and stats rendered entirely from local stores — no server calls.
-  const renderLocalTalkHistory = (history: ReturnType<typeof localTalkHistoryForPeer>, publicUser: unknown): void => {
-    const totalTalks = history.length;
-    detailMatches.textContent = formatCountText(deps, totalTalks, 'contactsTalkCountOne', 'contactsTalkCount');
-    if (detailInfo) {
-      detailInfo.querySelector('.contact-public-profile-summary')?.remove();
-      const summary = document.createElement('div');
-      summary.className = 'contact-public-profile-summary';
-      summary.innerHTML = renderPublicProfileSummary(deps, publicUser);
-      detailInfo.appendChild(summary);
-    }
-    if (history.length === 0) {
-      talksList.innerHTML = `<p style="text-align: center; padding: 20px; color: #999;">${deps.text('contactNoTalks')}</p>`;
-      return;
-    }
-    const myTalks = deps.getMyTalks();
-    talksList.innerHTML = history
-      .map((item) => {
-        const localTalk = item.talkId ? myTalks[item.talkId] : null;
-        const title = String(localTalk?.title || localTalk?.fullTalk?.title || item.title || deps.text('contactTalkFallback')).trim();
-        return `
-          <div class="contact-talk-item" data-talk-id="${deps.escapeHtml(String(item.talkId || ''))}" style="padding: 14px 16px; margin-bottom: 8px; background: var(--bg-subtle); border-radius: 10px; border: 1px solid var(--border);">
-            <div style="font-weight: 600;">${deps.escapeHtml(title)}</div>
-            <div style="font-size: 0.85em; color: #666; margin-top: 4px;">${deps.escapeHtml(String(item.direction || ''))} · ${deps.escapeHtml(String(item.outcome || 'pending'))}</div>
-          </div>
-        `;
-      })
-      .join('');
-  };
-
-  // Derive history from local stores only
-  const history = localTalkHistoryForPeer(
-    otherUserId,
-    deps.getMyConversations() || {},
-    deps.getMyTalks(),
-    deps.text('contactTalkFallback'),
-  );
-
-  // Fetch public profile from Gun (local Gun cache — no REST endpoint)
-  const publicUser = await readPublicProfileFoundation(deps, otherUserId);
-  contactDetailUserProfileCache = { userId: otherUserId, publicUser };
-
-  renderLocalTalkHistory(history, publicUser);
-  renderContactContextSummaryInto(
-    detailInfo,
-    deps,
-    otherUserId,
-    publicUser,
-    deps.isBlockedByMe(otherUserId),
-    false,
-  );
 }
 
 /**

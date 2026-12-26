@@ -22,7 +22,8 @@ covers: SPEC-3.8, SPEC-7.9  <!-- auto-seeded; refine by hand -->
    - Notes: "coffee buddy"
    Clicks save — modal closes.
 
-5. **Verification — Contact list updates:** The contacts list now shows Jerry as "J (Jerry)" with "Friend" label.
+5. **Verification — the nickname is the name:** Jerry's page and our chat say "J" at once, with "Stage name: Jerry" below;
+   the contacts list shows "J" with the relation. The stored conversation keeps Jerry's own name.
 
 6. **Verification — Settings persist on re-open:** Clicking the updated contact, then re-editing the relationship — all fields (nickname "J", rating "4", notes "coffee buddy") are pre-filled with saved values.
 

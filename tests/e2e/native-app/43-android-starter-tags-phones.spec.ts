@@ -22,7 +22,7 @@ import { bootstrapNativeWindow } from './helpers/native-app';
 import {
   closeAndroidUser, collectAndroidDiagnostics, isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser,
 } from './helpers/native-app-android';
-import { waitForPeerDmSent } from '../helpers/conversation-e2e';
+import { messageFromPersonPage } from '../helpers/conversation-e2e';
 import {
   DEFAULT_STARTER_SEED, STARTER_TAGS, backToContactsList, captureStarterTabs, decideStarterTags, overlapOf, pickLikes, sharedTagRows,
   type SharedTagRow,
@@ -246,9 +246,7 @@ test.describe('Real phones: starter tags find the most similar person', () => {
         await page.locator('.contact-relationship-label-checkbox[value="friend"]').check();
         await page.locator('#contact-relationship-save-btn').click();
         await expect(page.locator('#contact-relationship-modal')).toBeHidden({ timeout: 15_000 });
-        await page.locator('#peer-dm-input').fill(MESSAGE);
-        await page.locator('#peer-dm-send-btn').click();
-        await waitForPeerDmSent(page, 90_000);
+        await messageFromPersonPage(page, MESSAGE, { back: true, timeoutMs: 90_000 });
         log(`${NAMES[index]} marked ${name(peerId)} a Friend and sent "${MESSAGE}"`);
         await backToContactsList(page);
         await expect(page.locator(`.contact-item[data-contact-user-id="${peerId}"] .contact-item-meta`).first())

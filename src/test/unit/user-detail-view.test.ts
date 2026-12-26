@@ -31,11 +31,8 @@ describe('openPeerDetailView — linked-identity badge (TODO §I)', () => {
           <div id="peer-linked-identity-section"></div>
           <div id="peer-stats-section"></div>
           <div id="peer-conversations-section"></div>
-          <textarea id="peer-dm-input"></textarea>
-          <button id="peer-dm-send-btn"></button>
           <div id="peer-history-controls" style="display:none;"></div>
           <div id="peer-talk-history-list"></div>
-          <input type="checkbox" id="peer-auto-mode-checkbox">
         </div>
       </div>
     `;
@@ -56,7 +53,6 @@ describe('openPeerDetailView — linked-identity badge (TODO §I)', () => {
       isSupportContact: () => false,
       isSupportNotificationsMuted: () => false,
       setSupportNotificationsMuted: async () => {},
-      sendDirectMessage: async () => {},
       openDirectConversation: () => {},
       getTransportStatus: () => ({ mode: 'direct-p2p' }),
       text: (key) => uiText('en', key),
@@ -71,24 +67,18 @@ describe('openPeerDetailView — linked-identity badge (TODO §I)', () => {
     return new Promise((resolve) => setTimeout(resolve, 0));
   }
 
-  it('keeps the peer DM draft during key lookup and after a send error', async () => {
-    let rejectSend: (error: Error) => void = () => undefined;
-    const sendDirectMessage = jest.fn(() => new Promise<void>((_resolve, reject) => {
-      rejectSend = reject;
-    }));
-    openPeerDetailView('peer-1', 'Peer One', baseDeps({ sendDirectMessage }));
-    const input = document.getElementById('peer-dm-input') as HTMLTextAreaElement;
-    const button = document.getElementById('peer-dm-send-btn') as HTMLButtonElement;
-    input.value = 'hello';
-    button.click();
-    expect(button.disabled).toBe(false);
-    expect(input.value).toBe('');
-    document.getElementById('back-from-peer-detail')?.click();
-    expect(document.getElementById('peer-detail-overlay')?.style.display).toBe('none');
-    rejectSend(new Error('Recipient has no epub published'));
-    await flush();
-    expect(button.disabled).toBe(false);
-    expect(input.value).toBe('hello');
+  it('writes nothing itself: the one way to a message is the row that opens the chat', () => {
+    const openDirectConversation = jest.fn();
+    openPeerDetailView('peer-1', 'Peer One', baseDeps({ openDirectConversation }));
+    expect(document.querySelectorAll('#peer-detail-overlay textarea, #peer-detail-overlay input')).toHaveLength(0);
+    (document.querySelector('[data-testid="dm-thread-entry"]') as HTMLElement).click();
+    expect(openDirectConversation).toHaveBeenCalledWith('peer-1', 'Peer One');
+  });
+
+  it('is headed by my nickname, with the stage name on the line below', () => {
+    openPeerDetailView('peer-1', 'Peer One', baseDeps({ knownPerson: { userId: 'peer-1', labels: ['friend'], nickname: 'Pip', addedAt: new Date(0) } }));
+    expect(document.getElementById('peer-detail-name')?.textContent).toBe('Pip');
+    expect(document.getElementById('peer-detail-subtitle')?.textContent).toContain('Peer One');
   });
 
   describe('public profile reads', () => {
@@ -187,11 +177,8 @@ describe('openPeerDetailView — scenario 2 build-trust badge (§16)', () => {
           <div id="peer-linked-identity-section"></div>
           <div id="peer-stats-section"></div>
           <div id="peer-conversations-section"></div>
-          <textarea id="peer-dm-input"></textarea>
-          <button id="peer-dm-send-btn"></button>
           <div id="peer-history-controls" style="display:none;"></div>
           <div id="peer-talk-history-list"></div>
-          <input type="checkbox" id="peer-auto-mode-checkbox">
         </div>
       </div>
     `;
@@ -212,7 +199,6 @@ describe('openPeerDetailView — scenario 2 build-trust badge (§16)', () => {
       isSupportContact: () => false,
       isSupportNotificationsMuted: () => false,
       setSupportNotificationsMuted: async () => {},
-      sendDirectMessage: async () => {},
       openDirectConversation: () => {},
       getTransportStatus: () => ({ mode: 'direct-p2p' }),
       text: (key) => uiText('en', key),
@@ -292,9 +278,11 @@ describe('openPeerDetailView — scenario 2 build-trust badge (§16)', () => {
   });
 
   it('shows the initial of a person without a photo, as everywhere else', async () => {
-    openPeerDetailView('peer-1', 'nadia', baseDeps());
+    openPeerDetailView('peer-1', 'nadia', baseDeps({
+      renderPeerContext: (container) => { container.innerHTML = '<span id="peer-avatar"></span>'; },
+    }));
     await flush();
-    expect(document.querySelector('#peer-stats-section .user-avatar')?.textContent).toBe('N');
+    expect(document.getElementById('peer-avatar')?.textContent).toBe('N');
   });
 });
 

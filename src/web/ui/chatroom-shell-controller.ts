@@ -4,6 +4,7 @@ import { roomCreationCredit, type RoomCreationCredit } from '../../shared/room-c
 import { CONFIG } from '../../shared/config';
 import { fetchWithTimeout } from '../services/fetch-with-timeout';
 import { escapeHtml } from './ui-formatters';
+import { nicknameOf } from './person-names';
 import { avatarInnerHtml } from './profile-avatar';
 import {
   renderChatroomList as renderChatrooms,
@@ -74,7 +75,7 @@ export function createChatroomShellController(deps: ChatroomShellControllerDeps)
 
   /** Where the map's people lead (map-people.ts). */
   const mapPeople = (): MapPeopleSource => ({
-    stageName: (userId) => roomMembers.find((candidate) => candidate.userId === userId)?.stageName,
+    stageName: (userId) => nicknameOf(userId) || roomMembers.find((candidate) => candidate.userId === userId)?.stageName,
     openMe: openMapMe,
     openPerson: (userId, stageName) => openMapPerson(userId, stageName, deps.openPeerProfile ?? deps.openPeerDetail),
     openTalks: (userId, name) => openPeerTalks(userId, deps.tf('mapTalksWith', { name })),

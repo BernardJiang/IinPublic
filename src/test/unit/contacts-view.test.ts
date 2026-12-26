@@ -6,7 +6,7 @@
  * are removed. These tests verify local-only derivation behavior.
  */
 
-import { displayContactsList, saveKnownPerson, setBlocked, showContactDetail } from '../../web/ui/contacts-view';
+import { displayContactsList, openRelationshipDialog, saveKnownPerson, setBlocked } from '../../web/ui/contacts-view';
 import { configureTagGraphView } from '../../web/ui/tag-graph-view';
 import { longPress } from './helpers/long-press';
 import { clearContactsFocus, openContactsTopic } from '../../web/ui/graph-focus';
@@ -108,7 +108,7 @@ describe('Contacts ranking and relationship filters', () => {
         date: `2026-05-21T00:00:0${i + 8}.000Z`,
       })),
     ]);
-    // fetch mock for block-status calls (used in showContactDetail)
+    // fetch mock for block-status calls (openRelationshipDialog)
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ blocked: false, blockedBy: false }),
@@ -168,7 +168,7 @@ describe('Contacts ranking and relationship filters', () => {
       getKnownPeople: () => knownPeople,
       getKnownPerson: (userId: string) => knownPeople.find((entry) => entry.userId === userId),
       isBlockedByMe: () => false,
-      getPeerName: (_userId: string, fallback?: string) => fallback || 'Unknown',
+      getPeerStageName: (_userId: string, fallback?: string) => fallback || 'Unknown',
       openPeerDetail: jest.fn(),
       openPeerDetailOnly: jest.fn(),
       updateStatsStrip: jest.fn(),
@@ -453,86 +453,34 @@ describe('Contacts ranking and relationship filters', () => {
     }
   });
 
-  it('localizes contact details and relationship controls independently of English labels', async () => {
-    document.body.innerHTML += `
-      <div id="contacts-list-container"></div>
-      <div id="contact-detail-container">
-        <div id="contact-detail-info"></div>
-        <div id="contact-detail-name"></div>
-        <div id="contact-detail-matches"></div>
-        <div id="contact-talks-list"></div>
-      </div>
-    `;
-    // P0 step 5: no /talk-history or /relationship calls; only block-status still
-    // fetched (existing endpoint). getPublicProfileFoundation provides profile via Gun.
-    // Clear localStorage so 'strong' has no local exchanges → 0 talks.
-    localStorage.clear();
-    const chineseDeps = {
-      ...deps(),
-      text: (key: Parameters<typeof uiText>[1]) => uiText('zh', key),
-      formatLanguage: (code: string) => languageOptionLabel('zh', code, code),
-      getPublicProfileFoundation: async (_userId: string) => ({
-        headshot: null,
-        languagesJson: JSON.stringify(['zh']),
-        profileJson: JSON.stringify([]),
-        interestsJson: JSON.stringify([]),
-      }),
-    };
-
-    await showContactDetail(chineseDeps, 'strong', 'Strong');
-
-    expect(document.getElementById('contact-edit-relationship-btn')?.textContent).toBe('关系与信用');
-    expect(document.getElementById('contact-detail-matches')?.textContent).toBe('0 个话题');
-    expect(document.getElementById('contact-talks-list')?.textContent).toContain('尚未交换话题');
-    expect(document.querySelector('.contact-profile-languages')?.textContent).toContain('中文');
-    // No shared language between 'zh' peer profile and 'en' current user
-    expect(document.querySelector('.contact-language-hint')?.textContent).toContain('没有共同的个人资料语言');
-
-    (global.fetch as jest.Mock).mockResolvedValue({
-      ok: true,
-      json: async () => ({ blocked: false, blockedBy: false }),
-    } as Response);
-    (document.getElementById('contact-edit-relationship-btn') as HTMLButtonElement).click();
-
+  it('localizes the relationship window, which has no block control (that is in ⋯)', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => ({ blocked: false, blockedBy: false }) } as Response);
+    void openRelationshipDialog({ ...deps(), text: (key: Parameters<typeof uiText>[1]) => uiText('zh', key) }, 'strong', 'Strong');
     const modal = await waitForElementById('contact-relationship-modal');
     expect(modal.textContent).toContain('关系与信用');
-    expect(modal.textContent).toContain('屏蔽状态');
-    expect(modal.textContent).toContain('当前没有屏蔽');
+    expect(modal.textContent).toContain('备注名');
+    expect(modal.textContent).not.toContain('屏蔽');
+  });
+
+  it('finds a contact by nickname and by stage name, and sorts by the name shown', async () => {
+    document.body.innerHTML += '<input id="contacts-filter-name">';
+    const filter = document.getElementById('contacts-filter-name') as HTMLInputElement;
+    const known = (deps().getKnownPeople?.() ?? []) as KnownPerson[];
+    const withNickname = { ...deps(), getKnownPeople: () => [...known.filter((p) => p.userId !== 'strong'), { userId: 'strong', labels: ['friend'], nickname: 'Zed', addedAt: new Date(0) } as KnownPerson] };
+    const names = (): string[] => Array.from(document.querySelectorAll('.contact-item-name')).map((el) => el.textContent!.trim());
+    for (const query of ['zed', 'strong']) {
+      filter.value = query;
+      await displayContactsList(withNickname);
+      expect(names()).toEqual(['Zed']);
+    }
   });
 
   it('shows local mute controls instead of ordinary relationship or block actions for TechSupport', async () => {
-    document.body.innerHTML += `
-      <div id="contacts-list-container"></div>
-      <div id="contact-detail-container">
-        <div id="contact-detail-info"></div>
-        <div id="contact-detail-name"></div>
-        <div id="contact-detail-matches"></div>
-        <div id="contact-talks-list"></div>
-      </div>
-    `;
-    // P0 step 5: no server calls for history/relationship in showContactDetail.
-    // getPublicProfileFoundation provides profile via Gun, block-status via existing fetch mock.
     const setSupportNotificationsMuted = jest.fn().mockResolvedValue(undefined);
-    const supportDeps = {
-      ...deps(),
-      hasSupportContact: () => true,
-      setSupportNotificationsMuted,
-      getPublicProfileFoundation: async (_userId: string) => ({
-        headshot: null,
-        languagesJson: JSON.stringify(['en']),
-        profileJson: JSON.stringify([]),
-        interestsJson: JSON.stringify([]),
-      }),
-    };
-
-    await showContactDetail(supportDeps, TECHSUPPORT_ROOT_USER_ID, 'TechSupport');
-    expect(document.querySelector('.contact-profile-languages')?.textContent).toContain('English (shared)');
-    (document.getElementById('contact-edit-relationship-btn') as HTMLButtonElement).click();
-
+    await openRelationshipDialog({ ...deps(), hasSupportContact: () => true, setSupportNotificationsMuted }, TECHSUPPORT_ROOT_USER_ID, 'TechSupport');
     const modal = document.getElementById('contact-relationship-modal');
     expect(modal?.textContent).toContain('Support Notifications');
     expect(modal?.textContent).toContain('Built-in support contact');
-    expect(document.getElementById('contact-block-toggle-btn')).toBeNull();
 
     (document.getElementById('contact-support-mute-btn') as HTMLButtonElement).click();
     await Promise.resolve();

@@ -2,13 +2,15 @@ import type { KnownPerson, User } from '../../shared/types';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
 import {
   openRelationshipDialog,
-  renderContactContextSummaryInto,
   saveKnownPerson as saveKnownPersonImpl,
   setBlocked as setBlockedImpl,
   type ContactsViewDeps,
 } from './contacts-view';
 import type { BlockNotifyResult } from './block-notify-modal';
 import { getPeerNameCache, rememberPeerName } from './peer-name-cache';
+import { personHeadElement } from './person-head';
+import { configurePersonNames, nicknameOf, shownName } from './person-names';
+import { formatRelationshipLabel } from './person-row-data';
 import { registerTalkForPeer } from './talk-peer-registration';
 import { openPeerDetailView, shownPeerDetailId } from './user-detail-view';
 import type { UiTranslationKey } from './ui-translations';
@@ -38,7 +40,6 @@ export interface PeerControllerDeps {
   showCreatorRepliesForTalk: (talkId: string, title: string) => void;
   displayContactsList: () => void;
   showNotification: (message: string, type: 'info') => void;
-  allowOutgoingMessage: (message: string) => boolean;
   emit: (event: string, payload: unknown) => void;
   t: (key: UiTranslationKey) => string;
   formatTalkRelativeTime: (date: Date) => string;
@@ -68,7 +69,10 @@ export interface PeerController {
   submitPeerReview(userId: string, rating: number): Promise<void>;
   vouchAgeVerified(userId: string): Promise<void>;
   setBlocked(userId: string, blocked: boolean, notify?: BlockNotifyResult): Promise<void>;
+  /** The name to show: my nickname for them, else their stage name. */
   getPeerName(userId: string, fallbackName?: string): string;
+  /** Their own name, for records and for anything sent to others; never my nickname. */
+  getPeerStageName(userId: string, fallbackName?: string): string;
   rememberPeerName(userId: string, stageName: string): void;
   resolvePeerStageNameLive(userId: string): Promise<string | null>;
   isLinkedIdentityLive(peerId: string): Promise<boolean>;
@@ -98,36 +102,20 @@ export function createPeerController(deps: PeerControllerDeps): PeerController {
     peerId: string,
     peerName: string,
   ) => {
-    container.innerHTML = '';
     const contactDeps = deps.getContactsViewDeps();
-    const button = document.createElement('button');
-    button.id = 'contact-edit-relationship-btn';
-    button.className = 'btn';
-    button.type = 'button';
-    button.setAttribute('data-testid', 'contact-edit-relationship-btn');
-    button.textContent = deps.t(
-      peerId === TECHSUPPORT_ROOT_USER_ID
-        ? 'contactSupportControls'
-        : 'contactRelationshipCredit',
-    );
-    button.addEventListener('click', () => {
-      void openRelationshipDialog(contactDeps, peerId, peerName);
-    });
-    // One line: what our relationship is, and the button that changes it.
-    const relationship = document.createElement('div');
-    relationship.className = 'peer-relationship';
-    container.appendChild(relationship);
-    renderContactContextSummaryInto(
-      relationship,
-      contactDeps,
-      peerId,
-      null,
-      controller.isBlockedByMe(peerId),
-      false,
-    );
-    relationship.appendChild(button);
+    const support = peerId === TECHSUPPORT_ROOT_USER_ID;
+    const opens = deps.t(support ? 'contactSupportControls' : 'contactRelationshipCredit');
+    const known = controller.getKnownPerson(peerId);
+    container.replaceChildren(personHeadElement({
+      name: shownName(peerId, peerName), known, opens, text: deps.t,
+      relation: support ? opens : formatRelationshipLabel(known, contactDeps),
+      blockedByMe: controller.isBlockedByMe(peerId),
+    }, () => { void openRelationshipDialog(contactDeps, peerId, peerName); }));
+  };
+
+  const renderPeerTagsSection = (container: HTMLElement, peerId: string, peerName: string): void => {
+    renderPeerTagsInto(container, peerId, shownName(peerId, peerName));
     renderPeerPlacesInto(container, peerId);
-    renderPeerTagsInto(container, peerId, peerName);
   };
 
   const openingPeers = new Set<string>();
@@ -152,7 +140,7 @@ export function createPeerController(deps: PeerControllerDeps): PeerController {
     const slowNotice = setTimeout(() => deps.showNotification(deps.t('peerOpeningConversation'), 'info'), 400);
     try {
       const conversationId = await new Promise<string>((resolve, reject) => {
-        deps.emit('openDirectConversation', { peerId, peerName, resolve, reject });
+        deps.emit('openDirectConversation', { peerId, peerName: controller.getPeerStageName(peerId, peerName), resolve, reject });
       });
       if (conversationId && screen() === askedFrom) deps.showConversationDetail(conversationId, talkId);
     } catch {
@@ -164,7 +152,8 @@ export function createPeerController(deps: PeerControllerDeps): PeerController {
     }
   };
 
-  const openPeerDetailForUser = (userId: string, stageName: string) => {
+  const openPeerDetailForUser = (userId: string, shown: string) => {
+    const stageName = shown && shown !== nicknameOf(userId) ? shown : controller.getPeerStageName(userId);
     const knownPerson = controller.getKnownPerson(userId);
     openPeerDetailView(userId, stageName, {
       currentUserId: deps.getCurrentUserId(),
@@ -213,24 +202,12 @@ export function createPeerController(deps: PeerControllerDeps): PeerController {
       ...(deps.getPublicProfileFoundationReader()
         ? { getPublicProfileFoundation: deps.getPublicProfileFoundationReader()! }
         : {}),
-      sendDirectMessage: (targetId, targetName, text) => new Promise<void>((resolve, reject) => {
-        if (!deps.allowOutgoingMessage(text)) {
-          reject(new Error('content_filter_blocked'));
-          return;
-        }
-        deps.emit('sendDirectMessage', {
-          peerId: targetId,
-          peerName: targetName,
-          text,
-          resolve,
-          reject,
-        });
-      }),
       openDirectConversation: (targetId, targetName, talkId) => {
         void openDirectConversationWithPeer(targetId, targetName, talkId);
       },
       openTalkResponses: deps.showCreatorRepliesForTalk,
       renderPeerContext: renderPeerContextSection,
+      renderPeerTags: renderPeerTagsSection,
       resolvePeerStageName: (peerId) => controller.resolvePeerStageNameLive(peerId),
       isLinkedIdentity: (peerId) => controller.isLinkedIdentityLive(peerId),
       ...(knownPerson ? { knownPerson } : {}),
@@ -285,6 +262,8 @@ export function createPeerController(deps: PeerControllerDeps): PeerController {
         emit: deps.emit,
         refreshContactsList: () => void deps.displayContactsList(),
       });
+      // Their page is behind the window: the new name and relationship show at once.
+      if (shownPeerDetailId() === userId) openPeerDetailForUser(userId, controller.getPeerStageName(userId));
     },
     async submitPeerReview(userId, rating) {
       deps.emit('submitPeerReview', { userId, rating });
@@ -302,6 +281,11 @@ export function createPeerController(deps: PeerControllerDeps): PeerController {
       }, notify);
     },
     getPeerName(userId, fallbackName) {
+      return nicknameOf(userId) || controller.getPeerStageName(userId, fallbackName);
+    },
+    getPeerStageName(userId, given) {
+      // A row that shows the nickname passes it on as the name.
+      const fallbackName = given && given === nicknameOf(userId) ? undefined : given;
       const currentMember = deps.getCurrentChatroomMembers()
         .find((member) => member.userId === userId);
       const conversation = Object.values((deps.readMyConversations ?? deps.getMyConversations)()).find(
@@ -353,6 +337,8 @@ export function createPeerController(deps: PeerControllerDeps): PeerController {
       void openDirectConversationWithPeer(userId, stageName);
     },
   };
+
+  configurePersonNames(() => controller.getKnownPeople());
 
   // OPEN-87: the person↔tag graph behind person-page tags, Contacts' tag filter and 👥 counts.
   configureTagGraphView({

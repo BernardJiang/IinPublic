@@ -375,45 +375,26 @@ export function renderAppShell(
               </div>
               <div class="peer-detail-body">
                 <div id="peer-linked-identity-section"></div>
-                <div class="peer-messaging-section" id="peer-messaging-section">
-                  <div class="peer-section-title" id="peer-messaging-title" style="font-weight:700;padding:12px 16px 4px;">Messages</div>
-                  <div id="peer-conversations-section"></div>
-                  <div class="peer-dm-compose" style="padding:8px 16px 12px;">
-                    <div id="peer-dm-label" style="font-size:0.85em;color:var(--text-tertiary);margin-bottom:4px;">Send a direct message</div>
-                    <textarea id="peer-dm-input" rows="2" placeholder="Type a message…" data-testid="peer-dm-input" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid var(--border-strong);border-radius:8px;font-size:0.9em;resize:none;"></textarea>
-                    <button class="btn primary-btn" id="peer-dm-send-btn" data-testid="peer-dm-send-btn" style="width:100%;margin-top:6px;">💬 Send Message</button>
-                  </div>
-                </div>
+                <!-- Who they are to me, then the chat, then what we share; the rest is one tap away. -->
                 <div id="peer-context-section"></div>
+                <div class="peer-messaging-section" id="peer-messaging-section">
+                  <div id="peer-conversations-section"></div>
+                </div>
+                <div id="peer-tags-place"></div>
                 <details class="peer-more" id="peer-more" data-testid="peer-more">
                 <summary id="peer-more-title">Profile and history</summary>
                 <div id="peer-stats-section"></div>
                 <div class="peer-section-header">
-                  <div class="peer-section-title" id="peer-talk-history-title" style="font-weight:700;padding:12px 16px 4px;">Talk History</div>
-                  <div id="peer-history-controls" style="display:none;padding:8px 16px;gap:8px;flex-wrap:wrap;">
-                    <div style="display:flex;gap:6px;">
-                      <button class="btn peer-sort-btn active" data-sort="date" style="padding:4px 10px;font-size:0.85em;">Date</button>
-                      <button class="btn peer-sort-btn" data-sort="outcome" style="padding:4px 10px;font-size:0.85em;">Outcome</button>
-                    </div>
-                    <div style="display:flex;gap:6px;">
-                      <button class="btn peer-filter-tab active" data-filter="all" style="padding:4px 10px;font-size:0.85em;">All</button>
-                      <button class="btn peer-filter-tab" data-filter="sent" style="padding:4px 10px;font-size:0.85em;">Sent</button>
-                      <button class="btn peer-filter-tab" data-filter="received" style="padding:4px 10px;font-size:0.85em;">Received</button>
-                    </div>
-                    <div style="display:flex;gap:6px;">
-                      <button class="btn peer-outcome-tab active" data-outcome="all" style="padding:4px 10px;font-size:0.85em;">All</button>
-                      <button class="btn peer-outcome-tab" data-outcome="match" style="padding:4px 10px;font-size:0.85em;">Match</button>
-                      <button class="btn peer-outcome-tab" data-outcome="mismatch" style="padding:4px 10px;font-size:0.85em;">Mismatch</button>
-                    </div>
+                  <div class="peer-section-title" id="peer-talk-history-title">Talk History</div>
+                  <!-- Each one narrows the list; tapped again it no longer does. -->
+                  <div id="peer-history-controls" style="display:none;">
+                    <button type="button" class="peer-filter-tab" data-filter="sent" aria-pressed="false">Sent</button>
+                    <button type="button" class="peer-filter-tab" data-filter="received" aria-pressed="false">Received</button>
+                    <button type="button" class="peer-outcome-tab" data-outcome="match" aria-pressed="false">Match</button>
+                    <button type="button" class="peer-outcome-tab" data-outcome="mismatch" aria-pressed="false">Mismatch</button>
                   </div>
                 </div>
                 <div id="peer-talk-history-list"></div>
-                <div class="peer-send-section">
-                  <label class="peer-auto-mode-label" style="display:flex;align-items:center;gap:8px;padding:12px 16px 16px;font-size:0.9em;cursor:pointer;">
-                    <input type="checkbox" id="peer-auto-mode-checkbox" checked>
-                    <span id="peer-auto-mode-text">Auto mode - send all new talks automatically</span>
-                  </label>
-                </div>
                 </details>
               </div>
             </div>

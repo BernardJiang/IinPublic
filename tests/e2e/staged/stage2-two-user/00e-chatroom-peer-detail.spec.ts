@@ -27,7 +27,7 @@ import {
   resetTalksMatchingSession,
   pinStableE2eLocation,
 } from '../../helpers/talks-matching-flow';
-import { getConversationIdBetween, openConversationViaServer, waitForPeerDmSent } from '../../helpers/conversation-e2e';
+import { getConversationIdBetween, openConversationViaServer, messageFromPersonPage } from '../../helpers/conversation-e2e';
 import { waitForMessageVisible } from '../../helpers/fast-dm-setup';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { openSettingsSection, SETTINGS_SECTION } from '../../helpers/settings-nav';
@@ -211,9 +211,7 @@ test.describe('Chatroom peer detail views', () => {
       await expect(pageTom.locator('#peer-detail-overlay')).toBeVisible({ timeout: 10_000 });
 
       const message = `Manual direct hello ${Date.now()}`;
-      await pageTom.locator('#peer-dm-input').fill(message);
-      await pageTom.locator('#peer-dm-send-btn').click();
-      await waitForPeerDmSent(pageTom, 30_000);
+      await messageFromPersonPage(pageTom, message);
 
       const tomConversationId = await getConversationIdBetween(pageTom, tomId, jerryId);
       const jerryConversationId = await getConversationIdBetween(pageJerry, jerryId, tomId);
@@ -295,10 +293,6 @@ test.describe('Chatroom peer detail views', () => {
       // Controls can stay hidden in degraded stats mode; validate sorting/filtering when visible.
       if (hasHistory && (await pageTom.locator('#peer-history-controls').isVisible().catch(() => false))) {
         await openPeerMore(pageTom);
-        await pageTom.click('.peer-sort-btn[data-sort="outcome"]');
-        await afterAction();
-        await expect(pageTom.locator('.peer-sort-btn[data-sort="outcome"]')).toHaveClass(/active/);
-
         await pageTom.click('.peer-filter-tab[data-filter="sent"]');
         await afterAction();
         const sentCount = await pageTom.locator('.peer-history-item').count();
@@ -306,9 +300,7 @@ test.describe('Chatroom peer detail views', () => {
       }
 
       const manualContinuation = `Matched talk manual continuation ${Date.now()}`;
-      await pageTom.locator('#peer-dm-input').fill(manualContinuation);
-      await pageTom.locator('#peer-dm-send-btn').click();
-      await waitForPeerDmSent(pageTom, 30_000);
+      await messageFromPersonPage(pageTom, manualContinuation, { back: true });
       const afterDirectConversationId = await getConversationIdBetween(pageTom, tomId, jerryId);
       expect(afterDirectConversationId).toBe(matchedConversationId);
       await openConversationViaServer(pageJerry, jerryId, 'TomTH', tomId);
@@ -389,10 +381,6 @@ test.describe('Chatroom peer detail views', () => {
       // OPEN-94: a person link opens the person page directly (no auto-opened DM).
       await expect(pageTom.locator('#peer-detail-overlay')).toBeVisible({ timeout: 10_000 });
 
-      // Auto mode should be checked by default
-      await openPeerMore(pageTom);
-      await expect(pageTom.locator('#peer-auto-mode-checkbox')).toBeChecked();
-
       // Click Send My Talks
       const sendBtn = pageTom.locator('#peer-send-talks-btn');
       await waitForChatroomMemberCountViaApi(pageTom, 1);
@@ -411,102 +399,13 @@ test.describe('Chatroom peer detail views', () => {
       await expect(pageJerry.locator('#talks-list')).toContainText('Send Test Talk', { timeout: 20_000 });
       await expect(pageJerry.locator('#talks-list')).not.toContainText(expiredTitle);
 
-      // Manual picker should list the expired talk as unavailable instead of hiding it.
-      await openPeerMore(pageTom);
-      const autoCheckbox = pageTom.locator('#peer-auto-mode-checkbox');
-      await autoCheckbox.click();
-      await expect(autoCheckbox).not.toBeChecked();
-      await sendBtn.click();
-      const pickerModal = pageTom.locator('#peer-send-picker-modal');
-      await expect(pickerModal).toBeVisible({ timeout: 10_000 });
-      // Send Test Talk may already be marked as sent after the auto-send action;
-      // the key assertion is that the expired talk is shown as an unavailable/omitted option.
-      const expiredRow = pickerModal
-        .locator('.peer-send-picker-omitted')
-        .filter({ hasText: expiredTitle })
-        .first();
-      await expect(expiredRow).toBeVisible();
-      await expect(expiredRow).toContainText('Talk expired');
-      await pageTom.click('#cancel-send-picker');
-
-      await pageTom.click('#back-from-peer-detail');
-    } finally {
-      await teardown(ctxTom, ctxJerry, pageTom, pageJerry);
-    }
-  });
-
-  // ---------------------------------------------------------------------------
-  // Test 5: Send My Talks — manual mode picker
-  // ---------------------------------------------------------------------------
-
-  test('Send My Talks manual mode shows picker modal', async () => {
-    const { ctxTom, pageTom, ctxJerry, pageJerry } = await setup('TomMan', 'JerryMan');
-    try {
-      // Tom creates a talk
-      await openTalkEditor(pageTom);
-      await pageTom.waitForSelector('#talk-editor-form', { timeout: 15_000 });
-      await pageTom.fill('#talk-title', 'Manual Mode Talk');
-      await selectTalkEditorType(pageTom, 'flow');
-      const q = pageTom.locator('.question-item').first();
-      await q.locator('.question-text').fill('Peer detail manual-send test: ready?');
-      await q.locator('.answer-item').nth(0).locator('.answer-text').fill('Yes');
-      await q.locator('.answer-item').nth(0).locator('.answer-next').selectOption('noticed');
-      await q.locator('.answer-item').nth(1).locator('.answer-text').fill('No');
-      await q.locator('.answer-item').nth(1).locator('.answer-next').selectOption('ignore');
-      await pageTom.click('#talk-submit-btn');
-      await afterSync();
-
-      // Both enter Global chatroom
-      await enterGlobalChatroom(pageTom);
-      await enterGlobalChatroom(pageJerry);
-
-      // Tom opens peer detail for Jerry
-      await pageTom.waitForSelector('.chatroom-member-item', { timeout: 20_000 });
-      const jerryItem = pageTom.locator('.chatroom-member-item').filter({ hasText: 'JerryMan' });
-      await expect(jerryItem).toBeVisible({ timeout: 15_000 });
-      await jerryItem.click();
-
-      await expect(pageTom.locator('#peer-detail-overlay')).toBeVisible({ timeout: 10_000 });
-
-      // Toasts from the auto-send/match would intercept AppBar clicks below.
-      await pageTom.evaluate(() => {
-        (window as any).__iinpublic_app?.getApp?.()?.uiManager?.setNotificationsSuppressedForE2e?.(true);
-      });
-
-      // Rule N2a: the member click may land on the DM conversation (it opens as
-      // soon as the DM channel resolves — including after the auto-send match).
-      // Pop back to the User layout before using its controls.
-      const convOverlay = pageTom.locator('#conversation-detail-overlay');
-      await convOverlay.waitFor({ state: 'visible', timeout: 8_000 }).catch(() => {});
-      if (await convOverlay.isVisible()) {
-        await pageTom.click('#back-from-conversation');
-        await afterAction();
-      }
-
-      // Switch to manual mode
-      await openPeerMore(pageTom);
-      const autoCheckbox = pageTom.locator('#peer-auto-mode-checkbox');
-      await expect(autoCheckbox).toBeChecked();
-      await autoCheckbox.click();
-      await expect(autoCheckbox).not.toBeChecked();
-
-      // The match can resolve the DM channel late and re-open the conversation;
-      // dismiss it again if it re-appeared before clicking the AppBar action.
-      if (await convOverlay.isVisible()) {
-        await pageTom.click('#back-from-conversation');
-        await afterAction();
-      }
-
-      // Click Send My Talks → picker modal opens
-      await pageTom.locator('#peer-send-talks-btn').click();
-      await afterAction();
-
-      const pickerModal = pageTom.locator('#peer-send-picker-modal');
-      await expect(pickerModal).toBeVisible({ timeout: 10_000 });
-
-      // Cancel button closes picker
-      await pageTom.click('#cancel-send-picker');
-      await expect(pickerModal).not.toBeVisible({ timeout: 5_000 });
+      // Held, 📤 lists my Talks with Broadcast off; one that has expired is not among them.
+      await sendBtn.click({ delay: 700 });
+      const picker = pageTom.locator('#peer-send-picker-modal');
+      await expect(picker).toBeVisible({ timeout: 10_000 });
+      await expect(picker).not.toContainText(expiredTitle);
+      await expect(picker).not.toContainText('Send Test Talk');
+      await pageTom.click('#close-send-picker');
 
       await pageTom.click('#back-from-peer-detail');
     } finally {

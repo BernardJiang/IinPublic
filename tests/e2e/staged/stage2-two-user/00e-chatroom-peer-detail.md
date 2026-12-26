@@ -3,7 +3,7 @@
 covers: SPEC-3.3, SPEC-7.9  <!-- auto-seeded; refine by hand -->
 
 **File:** 00e-chatroom-peer-detail.spec.ts
-**Features tested:** Chatroom member list, Stranger status, peer detail overlay, talk history with sort/filter, Send My Talks auto mode, Send My Talks manual mode picker, multi-browser
+**Features tested:** Chatroom member list, Stranger status, peer detail overlay, talk history with filters, Send My Talks, multi-browser
 
 This spec contains **5 sub-tests**, each with fresh database setup (`beforeEach` clears DB).
 
@@ -45,41 +45,27 @@ This spec contains **5 sub-tests**, each with fresh database setup (`beforeEach`
 
 4. **Tom enters the chatroom, clicks Jerry** to open peer detail.
 
-5. **Verification — Talk history appears:** History controls are visible. At least one peer-history-item is shown. Sort by "outcome" works (button has active class). Filter to "sent" only works (at least 1 sent item counted).
+5. **Verification — Talk history appears:** History controls are visible. At least one peer-history-item is shown. Filter to "sent" only works (at least 1 sent item counted).
 
-> **Why this matters:** Confirms that after a successful talk exchange, the peer detail view shows talk history with sort and filter functionality.
+> **Why this matters:** Confirms that after a successful talk exchange, the peer detail view shows talk history that can be narrowed.
 
 ---
 
-## Sub-test 4: Send My Talks — auto mode sends unsent talks to peer
+## Sub-test 4: Send My Talks — a tap sends the unsent talks to this person
 
 1. **Setup:** Tom (TomSend) and Jerry (JerrySend) both enter the shared Nearby room.
 
 2. **Tom creates a talk** titled "Send Test Talk" (not yet sent to Jerry — no broadcast).
 
-3. **Tom opens Jerry's peer detail.** Auto mode checkbox is checked by default.
+3. **Tom opens Jerry's peer detail.**
 
 4. **Tom clicks "Send My Talks"** — the talk is delivered to Jerry. Button text changes from "📤 Send My Talks".
 
 5. **Verification — Jerry sees the talk:** Jerry navigates to Talks tab, server confirms "Send Test Talk" is in Jerry's incoming talks, and the talks list shows it.
 
-> **Why this matters:** Verifies that "Send My Talks" in auto mode delivers unsent talks directly to a specific peer without requiring a full broadcast.
+6. **Tom holds 📤:** the list has only Talks with Broadcast off; the expired one is not in it.
 
----
-
-## Sub-test 5: Send My Talks — manual mode shows picker modal
-
-1. **Setup:** Tom (TomMan) and Jerry (JerryMan) both enter the shared Nearby room.
-
-2. **Tom creates a talk** titled "Manual Mode Talk".
-
-3. **Tom opens Jerry's peer detail**, unchecks the auto mode checkbox (switching to manual mode).
-
-4. **Tom clicks "Send My Talks"** — a picker modal opens (#peer-send-picker-modal) instead of auto-sending.
-
-5. **Tom clicks cancel** — the picker modal closes.
-
-> **Why this matters:** Verifies that switching from auto to manual mode changes the "Send My Talks" behavior to show a talk selection picker modal.
+> **Why this matters:** Verifies that "Send My Talks" delivers unsent talks directly to a specific peer without requiring a full broadcast.
 
 ---
 

@@ -86,9 +86,9 @@ export interface ResponseIngestEffectsPorts {
   showSafetyToast(): void;
   upsertConversation(view: MatchConversationView): void;
   transportMode(): unknown;
-  showFirstMatch(params: { conversationId: string; responderName: string; talkTitle: string }): void;
-  showNowMatch(params: { responderName: string; changedAt: string }): void;
-  showNoLongerMatch(params: { responderName: string; changedAt: string }): void;
+  showFirstMatch(params: { conversationId: string; responderId: string; responderName: string; talkTitle: string }): void;
+  showNowMatch(params: { responderId: string; responderName: string; changedAt: string }): void;
+  showNoLongerMatch(params: { responderId: string; responderName: string; changedAt: string }): void;
   markConversationEnded(responderId: string, talkId: string, changedAt: string): void;
   shareAttachments(params: {
     conversationId: string;
@@ -224,6 +224,7 @@ export class ResponseIngestEffects {
       const conversationId = await this.createMatch(payload, talkData, decrypted);
       this.ports.showFirstMatch({
         conversationId,
+        responderId: payload.responderId,
         responderName: decrypted.responderName,
         talkTitle: String(talkData.title || 'Talk'),
       });
@@ -231,6 +232,7 @@ export class ResponseIngestEffects {
     }
     if (decision.kind === 'now-match') {
       this.ports.showNowMatch({
+        responderId: payload.responderId,
         responderName: decrypted.responderName,
         changedAt: decision.respondedAt,
       });
@@ -239,6 +241,7 @@ export class ResponseIngestEffects {
     }
     if (decision.kind === 'no-longer-match') {
       this.ports.showNoLongerMatch({
+        responderId: payload.responderId,
         responderName: decrypted.responderName,
         changedAt: decision.respondedAt,
       });

@@ -9,7 +9,7 @@ import { selectTalkEditorType } from '../../helpers/talk-editor-e2e';
 import { editTalkFromRow, openTalkEditor } from '../../helpers/open-talk-editor';
 import { openCurrentChatroom } from '../../helpers/chatroom-nav';
 
-test('contact-group exclusions are enforced at each receiver', async () => {
+test('a group send reaches that group only, and only with a Talk whose Broadcast is off', async () => {
   test.setTimeout(300_000);
   await clearGunForStage3Spec();
   const browsers: ThreeBrowsers = await launchThreeBrowsers();
@@ -36,7 +36,7 @@ test('contact-group exclusions are enforced at each receiver', async () => {
       const ui = (window as any).__iinpublic_app?.getApp?.()?.uiManager;
       if (!ui?.saveKnownPerson) throw new Error('Missing contact editor');
       await ui.saveKnownPerson(j, { labels: ['friend'] });
-      await ui.saveKnownPerson(bId, { labels: ['friend'] });
+      await ui.saveKnownPerson(bId, { labels: ['coworker'] });
     }, { jerryId, bobId });
 
     const title = `Private group exclusion ${Date.now()}`;
@@ -54,17 +54,13 @@ test('contact-group exclusions are enforced at each receiver', async () => {
     await submitTalkEditorAndWaitForOut(tom, title);
     let currentTitle = title;
 
-    async function sendOnly(name: string, expectedOffers = 1, available = 2): Promise<void> {
+    async function sendTo(group: 'friend' | 'coworker', expectedOffers = 1): Promise<void> {
       await tom!.click('.nav-btn[data-view="contacts"]');
       await tom!.click('#contacts-broadcast-group-btn');
-      await tom!.locator('#broadcast-group-select').selectOption('friend');
+      await tom!.locator('#broadcast-group-select').selectOption(group);
       const modal = tom!.getByTestId('broadcast-group-modal');
-      await expect(modal.getByTestId('broadcast-group-recipient')).toHaveCount(available);
-      const options = modal.locator('#broadcast-group-talk-select option');
-      const talkOption = options.filter({ hasText: currentTitle });
+      const talkOption = modal.locator('#broadcast-group-talk-select option').filter({ hasText: currentTitle });
       await modal.locator('#broadcast-group-talk-select').selectOption((await talkOption.getAttribute('value'))!);
-      const excluded = modal.locator('#broadcast-group-recipients label').filter({ hasNotText: name }).locator('input');
-      if (available > 1) await excluded.uncheck();
       await modal.getByTestId('broadcast-group-confirm').click();
       await expect(modal).toHaveCount(0);
       const result = tom!.locator('.notification').filter({ hasText: `Offer queued for ${expectedOffers} of 1 selected people` });
@@ -73,17 +69,17 @@ test('contact-group exclusions are enforced at each receiver', async () => {
       await result.click();
     }
 
-    await sendOnly('Group Jerry');
+    await sendTo('friend');
     await waitForIncomingTalkClusterOnLocalGun(jerry, title, { timeout: 60_000, polling: 500 });
     // Allow the exchange to settle, then check the excluded receiver's own graph.
     await tom.waitForTimeout(4_000);
     const bobTitles = await bob.evaluate(async () => ((await (window as any).__iinpublic_app?.getApp?.()?.getLocalIncomingClustersForE2e?.()) ?? []).map((row: any) => row.title));
     expect(bobTitles).not.toContain(title);
-    await sendOnly('Group Bob');
+    await sendTo('coworker');
     await waitForIncomingTalkClusterOnLocalGun(bob, title, { timeout: 60_000, polling: 500 });
     // An explicit repeat of the same version is reported as already offered and does not
     // produce a second incoming Talk.
-    await sendOnly('Group Jerry', 0);
+    await sendTo('friend', 0);
     const jerryTitles = await jerry.evaluate(async () => ((await (window as any).__iinpublic_app?.getApp?.()?.getLocalIncomingClustersForE2e?.()) ?? []).map((row: any) => row.title));
     expect(jerryTitles.filter((value: string) => value === title)).toHaveLength(1);
 
@@ -98,7 +94,7 @@ test('contact-group exclusions are enforced at each receiver', async () => {
     await submitTalkEditorAndWaitForOut(tom, currentTitle);
     const editedIsPrivate = await tom.evaluate((editedTitle) => Object.values<any>((window as any).__iinpublic_collection?.('myTalks') ?? {}).some((entry) => entry.title === editedTitle && entry.disabled === true), currentTitle);
     expect(editedIsPrivate).toBe(true);
-    await sendOnly('Group Jerry');
+    await sendTo('friend');
     await waitForIncomingTalkClusterOnLocalGun(jerry, currentTitle, { timeout: 60_000, polling: 500 });
     const bobEditedTitles = await bob.evaluate(async () => ((await (window as any).__iinpublic_app?.getApp?.()?.getLocalIncomingClustersForE2e?.()) ?? []).map((row: any) => row.title));
     expect(bobEditedTitles).not.toContain(currentTitle);
@@ -115,14 +111,13 @@ test('contact-group exclusions are enforced at each receiver', async () => {
     await tom.locator('.question-item').first().locator('.question-text').fill('Would you like to join this activity next month?');
     await submitTalkEditorAndWaitForOut(tom, blockedTitle);
     currentTitle = blockedTitle;
-    await sendOnly('Group Jerry', 1, 1);
+    await sendTo('friend');
     await waitForIncomingTalkClusterOnLocalGun(jerry, blockedTitle, { timeout: 60_000, polling: 500 });
     await tom.waitForTimeout(4_000);
     const bobAfterBlock = await bob.evaluate(async () => ((await (window as any).__iinpublic_app?.getApp?.()?.getLocalIncomingClustersForE2e?.()) ?? []).map((row: any) => row.title));
     expect(bobAfterBlock).not.toContain(blockedTitle);
 
-    // A public Talk still participates in automatic exchange; the deliberate group action
-    // must leave that setting on and explain the already-offered version.
+    // A Talk with Broadcast on reaches people by itself, so the group window does not offer it.
     const publicTitle = `Public group ${Date.now()}`;
     await tom.click('.nav-btn[data-view="talks"]');
     await openTalkEditor(tom);
@@ -137,10 +132,10 @@ test('contact-group exclusions are enforced at each receiver', async () => {
     await expect(tom.locator('#talk-send-to-chatroom')).toBeChecked();
     await submitTalkEditorAndWaitForOut(tom, publicTitle);
     await waitForIncomingTalkClusterOnLocalGun(jerry, publicTitle, { timeout: 60_000, polling: 500 });
-    currentTitle = publicTitle;
-    await sendOnly('Group Jerry', 0, 1);
-    const publicStillOn = await tom.evaluate((name) => Object.values<any>((window as any).__iinpublic_collection?.('myTalks') ?? {}).some((entry) => entry.title === name && entry.disabled !== true), publicTitle);
-    expect(publicStillOn).toBe(true);
+    await tom.click('.nav-btn[data-view="contacts"]');
+    await tom.click('#contacts-broadcast-group-btn');
+    await expect(tom.locator('#broadcast-group-talk-select option').filter({ hasText: blockedTitle })).toHaveCount(1);
+    await expect(tom.locator('#broadcast-group-talk-select option').filter({ hasText: publicTitle })).toHaveCount(0);
   } finally {
     await finalCleanupPages({ tom, jerry, bob }, { tom: tomContext, jerry: jerryContext, bob: bobContext });
     await shutdownThreeBrowsers(browsers);

@@ -109,19 +109,11 @@ describe('extracted UI helpers', () => {
         <div id="peer-conversations-section"></div>
         <div id="peer-talk-history-title"></div>
         <div id="peer-history-controls">
-          <button class="peer-sort-btn" data-sort="date">Date</button>
-          <button class="peer-sort-btn" data-sort="outcome">Outcome</button>
-          <button class="peer-filter-tab" data-filter="all">All</button>
           <button class="peer-filter-tab" data-filter="sent">Sent</button>
           <button class="peer-filter-tab" data-filter="received">Received</button>
         </div>
         <div id="peer-talk-history-list"></div>
-        <span id="peer-auto-mode-text"></span>
-        <input id="peer-auto-mode-checkbox" type="checkbox">
         <button id="peer-send-talks-btn"></button>
-        <div id="peer-dm-label"></div>
-        <textarea id="peer-dm-input"></textarea>
-        <button id="peer-dm-send-btn"></button>
         <button id="peer-block-user-btn"></button>
       </div>
     `;
@@ -171,8 +163,8 @@ describe('extracted UI helpers', () => {
         getMyConversations: () => ({ conv1: { otherUserId: 'peer1', talkId: 'talk1', respondedByBot: true } }),
         getMyTalks: () => ({
           talk1: { role: 'created', title: 'Coffee', type: 'flow' },
-          talk2: { role: 'created', title: 'Tea' },
-          expired: { role: 'created', title: 'Past Tea', expiresAt: Date.now() - 1000 },
+          talk2: { role: 'created', title: 'Tea', disabled: true },
+          expired: { role: 'created', title: 'Past Tea', disabled: true, expiresAt: Date.now() - 1000 },
         }),
         showConversationDetail: jest.fn(),
         registerTalkForPeer: jest.fn().mockResolvedValue(undefined),
@@ -183,7 +175,6 @@ describe('extracted UI helpers', () => {
         isSupportContact: () => false,
         isSupportNotificationsMuted: () => false,
         setSupportNotificationsMuted: jest.fn().mockResolvedValue(undefined),
-        sendDirectMessage: jest.fn().mockResolvedValue(undefined),
         openDirectConversation: jest.fn(),
         getTransportStatus: () => ({
           mode: 'server-relay',
@@ -207,7 +198,6 @@ describe('extracted UI helpers', () => {
       expect(overlayText).toContain('话题历史');
       expect(overlayText).toContain('公开资料');
       expect(overlayText).toContain('语言: 中文');
-      expect(overlayText).toContain('交换的话题');
       expect(overlayText).toContain('频道传输');
       expect(overlayText).toContain('加密中继');
       expect(overlayText).toContain('回退原因：direct peer unavailable');
@@ -218,17 +208,12 @@ describe('extracted UI helpers', () => {
       expect(overlayText).toContain('✓ 2');
       expect(overlayText).toContain('匹配的话题（1）');
       expect(overlayText).toContain('私信');
-      expect(document.getElementById('peer-dm-input')?.getAttribute('placeholder')).toBe('输入消息...');
 
-      (document.getElementById('peer-auto-mode-checkbox') as HTMLInputElement).checked = false;
-      (document.getElementById('peer-send-talks-btn') as HTMLButtonElement).click();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(document.getElementById('peer-send-picker-modal')?.textContent).toContain('向 Ming 发送话题');
-      expect(document.getElementById('peer-send-picker-modal')?.textContent).toContain('发送选中话题');
-      expect(document.getElementById('peer-send-picker-modal')?.textContent).toContain('Tea');
-      expect(document.getElementById('peer-send-picker-modal')?.textContent).toContain('Past Tea');
-      expect(document.getElementById('peer-send-picker-modal')?.textContent).toContain('话题已过期');
-      expect(document.querySelector('.peer-send-picker-omitted')).not.toBeNull();
+      // Held (Android and the right mouse button both report a hold this way): the ones with Broadcast off.
+      document.getElementById('peer-send-talks-btn')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      const picker = document.getElementById('peer-send-picker-modal')!;
+      expect(picker.textContent).toContain('向 Ming 发送话题');
+      expect(Array.from(picker.querySelectorAll('.send-picker-row span')).map((row) => row.textContent)).toEqual(['Tea']);
     } finally {
       (global as any).fetch = previousFetch;
     }

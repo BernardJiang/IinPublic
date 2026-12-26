@@ -1,4 +1,5 @@
 import type { UiTranslationKey } from './ui-translations';
+import { shownName } from './person-names';
 
 export type DisplayIncomingTalkDeps = {
   showNotification: (message: string, type: 'success' | 'error' | 'info' | 'warning') => void;
@@ -45,7 +46,7 @@ export function displayIncomingTalk(
   if (!talk.isOwnTalk && !talk.silentUpdate) {
     const message = deps.tf(
       talk.autoAnsweredByChatbot ? 'talksAutoAnsweredNotification' : 'newTalkNotification',
-      { name: talk.authorName, title: talk.title },
+      { name: shownName(talk.fullTalk?.authorId, talk.authorName), title: talk.title },
     );
     deps.showNotification(message, 'info');
     // Android should interrupt the user only when their answer is still needed.

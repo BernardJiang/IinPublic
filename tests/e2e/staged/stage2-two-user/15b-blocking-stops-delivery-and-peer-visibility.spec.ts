@@ -18,7 +18,7 @@ import {
 import { createMatchTalk, enterGlobalChatroom } from '../../helpers/blocking-e2e-helpers';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { openCurrentChatroom } from '../../helpers/chatroom-nav';
-import { openPeerMore } from '../../helpers/peer-more';
+import { openPeerMore, toggleBlockOnPersonPage } from '../../helpers/peer-more';
 
 test.describe('Blocking system — block stops delivery', () => {
   let browserTom: Browser;
@@ -89,11 +89,7 @@ test.describe('Blocking system — block stops delivery', () => {
     await jerryContact.click();
     await waitForContactDetailReady(pageTom);
     await expect(pageTom.locator('#peer-detail-name')).toContainText('Jerry', { timeout: 10000 });
-    await pageTom.click('#contact-edit-relationship-btn');
-    await expect(pageTom.locator('#contact-relationship-modal')).toBeVisible({ timeout: 10000 });
-    await pageTom.click('#contact-block-toggle-btn');
-    await pageTom.click('[data-testid="block-notify-skip"]'); // confirm Block
-    await expect(pageTom.locator('#contact-relationship-modal')).toHaveCount(0, { timeout: 10000 });
+    await toggleBlockOnPersonPage(pageTom, 'block');
 
     // No GET /blocks enumeration endpoint (block-pairs storage is deliberately non-enumerable,
     // see src/shared/block-pair.ts) — poll the specific-pair block-status check instead.
@@ -110,8 +106,6 @@ test.describe('Blocking system — block stops delivery', () => {
       )
       .toBe(true);
 
-    await pageTom.click('#back-from-peer-detail');
-    await afterAction();
     await expect(pageTom.locator('#contacts-list .contact-item').filter({ hasText: 'Blocked' }).first()).toBeVisible({ timeout: 10000 });
 
     await enterGlobalChatroom(pageTom);

@@ -6,6 +6,7 @@ import type { CreatorReplyRow } from './creator-replies-view';
 import { BROADCAST_ICON, noteTalkOpened, talkDirectionHtml, talkTypeIconHtml, talkTypeRowWordHtml } from './talk-type-look';
 import { tagRowDetailsHtml } from './tag-row-details';
 import { getMyTalks, readMyTalks } from './my-talks-storage';
+import { shownName } from './person-names';
 import { uncopyIncomingTalk } from './quick-incoming-talk-actions';
 import { avatarInnerHtml } from './profile-avatar';
 import { renderRowsKeyed, type FlowRuns } from './render-rows-keyed';
@@ -558,12 +559,12 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                   .filter((c: any) => ownIds.has(String(c.talkId || '')) && c.otherUserId)
                   .map((c: any) => ({
                     id: String(c.otherUserId),
-                    name: c.respondedByBot ? `${c.otherUserName} 🤖` : String(c.otherUserName || ''),
+                    name: `${shownName(String(c.otherUserId), String(c.otherUserName || ''))}${c.respondedByBot ? ' 🤖' : ''}`,
                   }));
                 for (const exchange of readExchanges()) {
                   if (exchange.talkId !== talkId || exchange.outcome !== 'match' || exchange.direction === 'received') continue;
                   if (matchedPeople.some((p) => p.id === exchange.peerId)) continue;
-                  matchedPeople.push({ id: exchange.peerId, name: String(exchange.peerName || exchange.peerId) });
+                  matchedPeople.push({ id: exchange.peerId, name: shownName(exchange.peerId, String(exchange.peerName || exchange.peerId)) });
                 }
                 const matchedNames = matchedPeople.map((p) => p.name);
                 const metrics = outMetrics(talkId);
@@ -698,16 +699,16 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
               const senderNames = Array.from(
                 new Set(
                   Object.values(sendersObj)
-                    .map((s: any) => String(s?.senderName || '').trim())
+                    .map((s: any) => shownName(s?.senderId, String(s?.senderName || '').trim()))
                     .filter(Boolean),
                 ),
               );
               const senderList = Object.values(sendersObj) as Array<{ senderId?: string; senderName?: string; headshot?: string }>;
               const primarySender = senderList[0] || {};
-              const primarySenderName = String(primarySender.senderName || senderNames[0] || deps.t('settingsUnknown'));
+              const primarySenderName = shownName(primarySender.senderId, String(primarySender.senderName || senderNames[0] || deps.t('settingsUnknown')));
               const senderPeopleById = new Map<string, string>();
               for (const s of senderList) {
-                if (s?.senderId && s?.senderName) senderPeopleById.set(String(s.senderId), String(s.senderName));
+                if (s?.senderId && s?.senderName) senderPeopleById.set(String(s.senderId), shownName(String(s.senderId), String(s.senderName)));
               }
               const senderPeople = Array.from(senderPeopleById, ([id, name]) => ({ id, name }));
               const senderPeopleJson = escapeHtml(JSON.stringify(senderPeople));

@@ -16,6 +16,7 @@ function listDeps(
   return {
     getMyConversations: () => conversations,
     getPeerName: (_userId, fallback) => fallback || 'Unknown',
+    getPeerStageName: (_userId, fallback) => fallback || 'Unknown',
     updateMatchBadge: jest.fn(),
     syncStatusBarMatchCount: jest.fn(),
     emit: jest.fn(),

@@ -2,15 +2,16 @@ import { escapeHtml } from './ui-formatters';
 import type { PeerRelationshipStats, TalkHistoryItem } from '../../shared/peer-summary-types';
 import type { KnownPerson } from '../../shared/types';
 import { graphOpenAttrs } from './graph-open';
-import { HISTORY_RESULTS, historyResult, historyResultLabel } from './history-result';
-import { avatarInnerHtml, nameInitial } from './profile-avatar';
+import { onLongPress } from './long-press';
+import { sendMyTalksToPerson, showOffTalksPicker, showSendTalksState, type SendTalksDeps } from './send-talks-to-person';
+import { historyResult, historyResultLabel } from './history-result';
+import { fillPersonHead } from './person-head';
 import type { UiTranslationKey } from './ui-translations';
 import {
   exchangeStatsFor,
   localTalkHistoryForPeer,
 } from '../services/local-peer-derivation';
 import { matchScore } from '../../shared/talk-engine';
-import { talkOwedToPeer } from '../services/exchange-state';
 import { onExchangesChanged } from '../services/exchange-view';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
 import { renderTransportHtml } from './peer-transport-view';
@@ -55,7 +56,6 @@ export type UserDetailViewDeps = {
   isSupportContact: (userId: string) => boolean;
   isSupportNotificationsMuted: () => boolean;
   setSupportNotificationsMuted: (muted: boolean) => Promise<void>;
-  sendDirectMessage: (peerId: string, peerName: string, text: string) => Promise<void>;
   /** Opens (creating on demand) the pair's DM conversation (C4b). Optional talkId (TODO §O)
    *  scopes the newly-created conversation's active thread to that talk from the first message. */
   openDirectConversation: (peerId: string, peerName: string, talkId?: string) => void;
@@ -63,8 +63,10 @@ export type UserDetailViewDeps = {
    *  only offered for 'sent' history items, since only talks I authored have a full
    *  responder list available locally. */
   openTalkResponses?: (talkId: string, talkTitle: string) => void;
-  /** Renders the relationship/credit context block + edit button into a container (shared with Contacts). */
+  /** The page's first row: picture, relationship, how alike; opens Relationship & Credit. */
   renderPeerContext?: (container: HTMLElement, peerId: string, peerName: string) => void;
+  /** What we share: tags in common, our Talks, where we met. */
+  renderPeerTags?: (container: HTMLElement, peerId: string, peerName: string) => void;
   getTransportStatus: () => {
     mode: string;
     fallbackReason?: string | null;
@@ -89,62 +91,8 @@ export type UserDetailViewDeps = {
   knownPerson?: KnownPerson;
 };
 
-type SortMode = 'date' | 'outcome';
 type FilterMode = 'all' | 'sent' | 'received';
 type OutcomeFilterMode = 'all' | 'match' | 'mismatch';
-type PeerSendOmitReason = 'talk_expired' | 'broadcast_disabled' | 'peer_already_sent';
-
-type ClassifiedPeerTalk = {
-  talkId: string;
-  talk: any;
-  eligible: boolean;
-  omitReasons: PeerSendOmitReason[];
-};
-
-function resolveExpiresAtMs(value: unknown): number {
-  if (typeof value === 'number') return value;
-  if (typeof value === 'string' && value.trim()) return new Date(value).getTime();
-  return Number.NaN;
-}
-
-function omitReasonLabel(deps: UserDetailViewDeps, reason: PeerSendOmitReason): string {
-  const key: UiTranslationKey = reason === 'talk_expired'
-    ? 'reasonTalkExpired'
-    : reason === 'broadcast_disabled'
-      ? 'reasonBroadcastDisabled'
-      : 'peerOmitAlreadySent';
-  return deps.text(key);
-}
-
-/**
- * docs/TODO.md §W Gap 2 — the "already sent" check is the same one every send path uses (the
- * device graph's exchange index, `talkOwedToPeer`): a Talk this person already got through a room
- * broadcast is hidden here too, not just Talks sent through this button.
- */
-function classifyPeerSendTalks(
-  myTalks: Record<string, any>,
-  peerId: string,
-): { eligible: ClassifiedPeerTalk[]; omitted: ClassifiedPeerTalk[] } {
-  const eligible: ClassifiedPeerTalk[] = [];
-  const omitted: ClassifiedPeerTalk[] = [];
-  const now = Date.now();
-  for (const [talkId, talk] of Object.entries(myTalks)) {
-    if (talk?.role !== 'created') continue;
-    const omitReasons: PeerSendOmitReason[] = [];
-    if (talk?.disabled) omitReasons.push('broadcast_disabled');
-    const expiresAt = talk?.expiresAt ?? talk?.fullTalk?.expiresAt;
-    const expiresAtMs = resolveExpiresAtMs(expiresAt);
-    if (Number.isFinite(expiresAtMs) && now > expiresAtMs) omitReasons.push('talk_expired');
-    const fullTalk = talk?.fullTalk || talk;
-    if (fullTalk && !talkOwedToPeer(peerId, talkId, fullTalk)) {
-      omitReasons.push('peer_already_sent');
-    }
-    const entry: ClassifiedPeerTalk = { talkId, talk, eligible: omitReasons.length === 0, omitReasons };
-    if (entry.eligible) eligible.push(entry);
-    else omitted.push(entry);
-  }
-  return { eligible, omitted };
-}
 
 /** Module-level state for the currently-open peer detail view. */
 let currentState: {
@@ -152,7 +100,6 @@ let currentState: {
   peerName: string;
   deps: UserDetailViewDeps;
   history: TalkHistoryItem[];
-  sort: SortMode;
   filter: FilterMode;
   outcomeFilter: OutcomeFilterMode;
 } | null = null;
@@ -167,17 +114,10 @@ function format(deps: UserDetailViewDeps, key: UiTranslationKey, values: Record<
 function renderPeerShellCopy(deps: UserDetailViewDeps): void {
   const textBySelector: Array<[string, UiTranslationKey]> = [
     ['#peer-talk-history-title', 'peerTalkHistory'],
-    ['.peer-sort-btn[data-sort="date"]', 'peerDate'],
-    ['.peer-sort-btn[data-sort="outcome"]', 'peerOutcome'],
-    ['.peer-filter-tab[data-filter="all"]', 'all'],
     ['.peer-filter-tab[data-filter="sent"]', 'sent'],
     ['.peer-filter-tab[data-filter="received"]', 'received'],
-    ['.peer-outcome-tab[data-outcome="all"]', 'all'],
     ['.peer-outcome-tab[data-outcome="match"]', 'match'],
     ['.peer-outcome-tab[data-outcome="mismatch"]', 'mismatch'],
-    ['#peer-auto-mode-text', 'peerAutoMode'],
-    ['#peer-dm-label', 'peerSendDirectMessage'],
-    ['#peer-messaging-title', 'peerMessages'],
     ['#peer-more-title', 'peerMoreAbout'],
   ];
   for (const [selector, key] of textBySelector) {
@@ -193,10 +133,6 @@ function renderPeerShellCopy(deps: UserDetailViewDeps): void {
   if (sendTalks) {
     showSendTalksState(sendTalks, '📤', deps.text('peerSendMyTalks'));
   }
-  const sendMessage = document.getElementById('peer-dm-send-btn');
-  if (sendMessage) sendMessage.textContent = `💬 ${deps.text('peerSendMessage')}`;
-  const dmInput = document.getElementById('peer-dm-input') as HTMLTextAreaElement | null;
-  if (dmInput) dmInput.placeholder = deps.text('peerMessagePlaceholder');
 }
 
 export function openPeerDetailView(
@@ -204,10 +140,13 @@ export function openPeerDetailView(
   peerName: string,
   deps: UserDetailViewDeps,
 ): void {
-  currentState = { peerId, peerName, deps, history: [], sort: 'date', filter: 'all', outcomeFilter: 'all' };
+  currentState = { peerId, peerName, deps, history: [], filter: 'all', outcomeFilter: 'all' };
 
   const overlay = document.getElementById('peer-detail-overlay');
   if (!overlay) return;
+  // The same person drawn again (a new nickname) keeps what was open; another starts closed.
+  if (overlay.dataset.peerId !== peerId) document.getElementById('peer-more')?.removeAttribute('open');
+  overlay.dataset.peerId = peerId;
   renderPeerShellCopy(deps);
 
   // Set header
@@ -241,6 +180,11 @@ export function openPeerDetailView(
     contextEl.innerHTML = '';
     deps.renderPeerContext?.(contextEl, peerId, peerName);
   }
+  const tagsEl = document.getElementById('peer-tags-place');
+  if (tagsEl) {
+    tagsEl.innerHTML = '';
+    deps.renderPeerTags?.(tagsEl, peerId, peerName);
+  }
 
   // TODO §I — verified-link badge, informational only (see UserDetailViewDeps.isLinkedIdentity's
   // own doc comment). Reset first so a stale badge never survives a switch to a different peer;
@@ -264,7 +208,6 @@ export function openPeerDetailView(
     }).catch(() => { /* best effort — never block peer detail on this */ });
   }
 
-  document.getElementById('peer-more')?.removeAttribute('open');
   overlay.style.display = 'flex';
 
   // Back button
@@ -288,45 +231,7 @@ export function openPeerDetailView(
     });
   }
 
-  // Sort/filter controls
-  document.querySelectorAll('.peer-sort-btn').forEach((btn) => {
-    const fresh = btn.cloneNode(true) as HTMLElement;
-    btn.replaceWith(fresh);
-    fresh.addEventListener('click', () => {
-      document.querySelectorAll('.peer-sort-btn').forEach((b) => b.classList.remove('active'));
-      fresh.classList.add('active');
-      if (currentState) {
-        currentState.sort = (fresh.dataset.sort as SortMode) || 'date';
-        renderHistory();
-      }
-    });
-  });
-
-  document.querySelectorAll('.peer-filter-tab').forEach((tab) => {
-    const fresh = tab.cloneNode(true) as HTMLElement;
-    tab.replaceWith(fresh);
-    fresh.addEventListener('click', () => {
-      document.querySelectorAll('.peer-filter-tab').forEach((b) => b.classList.remove('active'));
-      fresh.classList.add('active');
-      if (currentState) {
-        currentState.filter = (fresh.dataset.filter as FilterMode) || 'all';
-        renderHistory();
-      }
-    });
-  });
-
-  document.querySelectorAll('.peer-outcome-tab').forEach((tab) => {
-    const fresh = tab.cloneNode(true) as HTMLElement;
-    tab.replaceWith(fresh);
-    fresh.addEventListener('click', () => {
-      document.querySelectorAll('.peer-outcome-tab').forEach((b) => b.classList.remove('active'));
-      fresh.classList.add('active');
-      if (currentState) {
-        currentState.outcomeFilter = (fresh.dataset.outcome as OutcomeFilterMode) || 'all';
-        renderHistory();
-      }
-    });
-  });
+  bindHistoryFilters();
 
   // Send-my-talks button
   const sendBtn = document.getElementById('peer-send-talks-btn');
@@ -334,7 +239,10 @@ export function openPeerDetailView(
     const fresh = sendBtn.cloneNode(true) as HTMLButtonElement;
     sendBtn.replaceWith(fresh);
     fresh.disabled = deps.isBlockedByMe(peerId);
-    fresh.addEventListener('click', () => handleSendMyTalks());
+    const send = (): SendTalksDeps => ({ ...deps, sent: () => { if (currentState?.peerId === peerId) void fetchAndRenderHistory(peerId, deps); } });
+    // Tapped: everything new with Broadcast on. Held: pick among those with Broadcast off.
+    onLongPress(fresh, () => showOffTalksPicker(peerId, currentState?.peerName || peerName, send()));
+    fresh.addEventListener('click', () => void sendMyTalksToPerson(peerId, currentState?.peerName || peerName, send(), fresh));
   }
 
   const blockBtn = document.getElementById('peer-block-user-btn');
@@ -370,30 +278,6 @@ export function openPeerDetailView(
     });
   }
 
-  // DM compose input
-  const dmInput = document.getElementById('peer-dm-input') as HTMLTextAreaElement | null;
-  if (dmInput) dmInput.value = '';
-  const dmSendBtn = document.getElementById('peer-dm-send-btn');
-  if (dmSendBtn) {
-    const fresh = dmSendBtn.cloneNode(true) as HTMLButtonElement;
-    dmSendBtn.replaceWith(fresh);
-    fresh.addEventListener('click', async () => {
-      const inp = document.getElementById('peer-dm-input') as HTMLTextAreaElement | null;
-      const text = inp?.value?.trim() ?? '';
-      // An empty Send takes the user to the composer rather than doing nothing visible.
-      if (!text) { inp?.focus(); return; }
-      // Like the conversation composer: cleared now, and the text returns only on failure.
-      if (inp) inp.value = '';
-      try {
-        await deps.sendDirectMessage(peerId, peerName, text);
-        // No visible "Sent" state any more (the text clears at once); e2e and diagnostics read this.
-        fresh.dataset.sentAt = String(Date.now());
-      } catch {
-        if (inp && !inp.value) inp.value = text;
-      }
-    });
-  }
-
   // Load data
   fetchAndRenderStats(peerId, peerName, deps);
   fetchAndRenderHistory(peerId, deps);
@@ -402,6 +286,25 @@ export function openPeerDetailView(
   stopHistoryWatch = onExchangesChanged(() => {
     if (currentState?.peerId === peerId) void fetchAndRenderHistory(peerId, deps);
   });
+}
+
+/** Sent / Received and Match / Mismatch: one of each at most; a second tap shows all again. */
+function bindHistoryFilters(): void {
+  const bind = (selector: string, read: (button: HTMLElement) => string, apply: (value: string) => void): void => {
+    document.querySelectorAll<HTMLElement>(selector).forEach((button) => {
+      const fresh = button.cloneNode(true) as HTMLElement;
+      button.replaceWith(fresh);
+      fresh.setAttribute('aria-pressed', 'false');
+      fresh.addEventListener('click', () => {
+        const on = fresh.getAttribute('aria-pressed') !== 'true';
+        document.querySelectorAll(selector).forEach((other) => other.setAttribute('aria-pressed', String(on && other === fresh)));
+        apply(on ? read(fresh) : 'all');
+        renderHistory();
+      });
+    });
+  };
+  bind('.peer-filter-tab', (button) => button.dataset.filter || 'all', (value) => { if (currentState) currentState.filter = value as FilterMode; });
+  bind('.peer-outcome-tab', (button) => button.dataset.outcome || 'all', (value) => { if (currentState) currentState.outcomeFilter = value as OutcomeFilterMode; });
 }
 
 /** Whose person page is on screen, if any. */
@@ -511,9 +414,13 @@ async function fetchAndRenderStats(peerId: string, peerName: string, deps: UserD
       const subtitleEl = document.getElementById('peer-detail-subtitle');
       if (subtitleEl) subtitleEl.textContent = buildStatsSubtitle(peerName, stats, deps);
       if (statsEl) {
-        statsEl.innerHTML = renderProfileHtml(publicUser, deps, peerId, peerName) +
+        fillPersonHead({
+          name: getPrimaryDisplayName(peerName, deps.knownPerson), text: deps.text,
+          headshot: String(publicUser?.headshot || '').trim(), alike: alikePercent(peerId, publicUser, deps),
+        });
+        statsEl.innerHTML = renderProfileHtml(publicUser, deps, peerId) +
           renderTransportHtml(deps) +
-          renderStatsHtml(peerId, peerName, stats, deps);
+          renderStatsHtml(peerId, getPrimaryDisplayName(peerName, deps.knownPerson), stats, deps);
         // A warning from my own contacts is seen without a tap.
         if (statsEl.querySelector('.peer-contact-block-warning')) document.getElementById('peer-more')?.setAttribute('open', '');
       }
@@ -547,8 +454,25 @@ async function fetchAndRenderStats(peerId: string, peerName: string, deps: UserD
 
 // renderStatsUnavailableHtml removed — P0 step 5 uses inline error handling.
 
-function renderProfileHtml(publicUser: any, deps: UserDetailViewDeps, peerId: string, peerName: string): string {
-  const headshot = String(publicUser?.headshot || '').trim();
+function interestNames(list: unknown): string[] {
+  return (Array.isArray(list) ? list : [])
+    .map((interest) => String(typeof interest === 'string' ? interest : interest?.name || '').trim()).filter(Boolean);
+}
+
+/**
+ * The same "% alike" as Contacts and Nearby (tags we both like); typed interests only when no tag
+ * is shared; no number at all when there is nothing to compare.
+ */
+function alikePercent(peerId: string, publicUser: any, deps: UserDetailViewDeps): number | null {
+  const alike = similarityCounter()(peerId);
+  if (alike.shared > 0) return Math.round(alike.score * 100);
+  const mine = interestNames(deps.getCurrentInterests?.());
+  const theirs = interestNames(publicUser?.interests);
+  if (!mine.length || !theirs.length) return null;
+  return Math.min(100, Math.round((matchScore(mine, theirs) / Math.max(mine.length, theirs.length)) * 100));
+}
+
+function renderProfileHtml(publicUser: any, deps: UserDetailViewDeps, peerId: string): string {
   const languages = Array.isArray(publicUser?.languages) ? publicUser.languages.filter(Boolean) : [];
   const ownLanguages = new Set(
     (deps.getProfileLanguages?.() || []).map((code) => String(code).trim().toLowerCase()).filter(Boolean),
@@ -559,22 +483,10 @@ function renderProfileHtml(publicUser: any, deps: UserDetailViewDeps, peerId: st
       ? format(deps, 'contactSharedLanguage', { language })
       : language;
   });
-  const interests = Array.isArray(publicUser?.interests)
-    ? publicUser.interests.map((t: { name?: string }) => String(t?.name || '').trim()).filter(Boolean)
-    : [];
+  const interests = interestNames(publicUser?.interests);
   const profile = Array.isArray(publicUser?.profile) ? publicUser.profile.filter((qa: any) => qa?.question && qa?.answer) : [];
-  const ownInterests = (deps.getCurrentInterests?.() || []).map((interest) => typeof interest === 'string' ? interest : String(interest?.name || '')).filter(Boolean);
-  const ownKeys = new Set(ownInterests.map((interest) => interest.trim().toLowerCase()));
-  const sharedInterests = interests.filter((interest: string) => ownKeys.has(interest.trim().toLowerCase()));
-  const score = matchScore(ownInterests, interests);
-  // The same "% alike" as Contacts and Nearby (tags we both like); typed interests only when no
-  // tag is shared; no number at all when there is nothing to compare.
-  const alike = similarityCounter()(peerId);
-  const compatibility = alike.shared > 0
-    ? Math.round(alike.score * 100)
-    : ownInterests.length && interests.length
-      ? Math.min(100, Math.round((score / Math.max(ownInterests.length, interests.length)) * 100))
-      : null;
+  const ownKeys = new Set(interestNames(deps.getCurrentInterests?.()).map((interest) => interest.toLowerCase()));
+  const sharedInterests = interests.filter((interest: string) => ownKeys.has(interest.toLowerCase()));
   const reputation = publicUser?.reputation;
   const reputationHtml = reputation && reputation.isHidden !== true
     ? `<div class="peer-reputation-row" aria-label="Reputation summary">
@@ -612,41 +524,19 @@ function renderProfileHtml(publicUser: any, deps: UserDetailViewDeps, peerId: st
         ))}
       </div>`
     : '';
+  const answers = profile.slice(0, 4).map((qa: any) => `
+        <div class="peer-profile-answer"><span>${escapeHtml(String(qa.question))}</span><b>${escapeHtml(String(qa.answer))}</b></div>`).join('');
+  const line = (label: string, value: string): string => `<div>${label}: ${escapeHtml(value)}</div>`;
   return `
-    <div class="peer-stat-card contact-public-profile-summary" style="margin-bottom:12px;">
-      <div style="display:flex; gap:12px; align-items:flex-start;">
-        <div class="user-avatar" style="width:56px; height:56px; font-size:1.5em; flex-shrink:0;">${avatarInnerHtml(headshot, nameInitial(peerName), escapeHtml)}</div>
-        <div style="min-width:0; flex:1;">
-          <div style="font-weight:700; color:var(--text-primary);">${deps.text('publicProfile')}</div>
-          ${compatibility === null ? '' : `<div class="peer-compatibility" aria-label="${escapeHtml(deps.text('peerCompatibility'))} ${compatibility}%">
-            <div class="peer-compatibility-label"><span>${escapeHtml(deps.text('peerCompatibility'))}</span><strong>${compatibility}%</strong></div>
-            <div class="peer-compatibility-track"><span style="width:${compatibility}%"></span></div>
-          </div>`}
-          <div class="contact-profile-languages" style="font-size:0.85em; color:var(--text-secondary); margin-top:4px;">${deps.text('languagesLabel')}: ${escapeHtml(languageLabels.length > 0 ? languageLabels.join(', ') : deps.text('notListed'))}</div>
-          ${interests.length > 0 ? `<div style="font-size:0.85em; color:var(--text-secondary); margin-top:4px;">${deps.text('interestsLabel')}: ${escapeHtml(interests.join(', '))}</div>` : ''}
-          ${sharedInterests.length > 0 ? `<div class="peer-shared-tags"><strong>Shared tags</strong><span>${escapeHtml(sharedInterests.join(', '))}</span></div>` : ''}
-          ${reputationHtml}
-          ${contactBlockWarningHtml}
-          ${buildTrustBadgeHtml}
-          <div style="display:grid; gap:8px; margin-top:10px;">
-            ${
-              profile.length > 0
-                ? profile
-                    .slice(0, 4)
-                    .map(
-                      (qa: any) => `
-                        <div style="padding:8px 10px; border-radius:10px; background:var(--bg-subtle); border:1px solid var(--border);">
-                          <div style="font-size:0.78em; color:var(--text-tertiary);">${escapeHtml(String(qa.question))}</div>
-                          <div style="font-size:0.92em; font-weight:600; color:var(--text-primary); margin-top:2px;">${escapeHtml(String(qa.answer))}</div>
-                        </div>
-                      `,
-                    )
-                    .join('')
-                : `<div style="font-size:0.85em; color:var(--text-muted);">${deps.text('noPublicProfile')}</div>`
-            }
-          </div>
-        </div>
-      </div>
+    <div class="peer-profile contact-public-profile-summary">
+      <div class="peer-section-title">${deps.text('publicProfile')}</div>
+      <div class="contact-profile-languages">${deps.text('languagesLabel')}: ${escapeHtml(languageLabels.length > 0 ? languageLabels.join(', ') : deps.text('notListed'))}</div>
+      ${interests.length > 0 ? line(deps.text('interestsLabel'), interests.join(', ')) : ''}
+      ${sharedInterests.length > 0 ? `<div class="peer-shared-tags"><strong>Shared tags</strong><span>${escapeHtml(sharedInterests.join(', '))}</span></div>` : ''}
+      ${reputationHtml}
+      ${contactBlockWarningHtml}
+      ${buildTrustBadgeHtml}
+      ${answers || `<div class="peer-profile-empty">${deps.text('noPublicProfile')}</div>`}
     </div>
   `;
 }
@@ -657,82 +547,29 @@ function renderStatsHtml(peerId: string, peerName: string, stats: PeerRelationsh
     ? ` ${graphOpenAttrs({ to: 'personTalks', id: peerId, label: [peerName, label].filter(Boolean).join(' · '), ...which })}`
     : '');
   const matched = deps.text('peerMatch');
-  const nickname = String(deps.knownPerson?.nickname || '').trim();
-  const relationship = formatRelationshipLabel(deps.knownPerson?.labels, deps);
+  const tile = (label: string, count: number, open: string, sub = ''): string => `
+      <div class="peer-stat-card"${open}>
+        <div class="peer-stat-value">${count}</div>
+        <div class="peer-stat-label">${label}</div>
+        ${sub}
+      </div>`;
+  const matchedOf = (count: number, direction: 'sent' | 'received', label: string): string => (count > 0
+    ? `<div class="peer-stat-sub"${talks(`${label} · ${matched}`, count, { direction, outcome: 'match' })}>${format(deps, 'peerMatchedCount', { count })}</div>`
+    : '');
+  // Four figures in one row; the relationship, the name and the tags are above.
   return `
     <div class="peer-stats-grid">
-      <div class="peer-stat-card"${talks('', stats.totalTalks)}>
-        <div class="peer-stat-icon">🧾</div>
-        <div class="peer-stat-body">
-          <div class="peer-stat-label">${deps.text('peerTalksExchanged')}</div>
-          <div class="peer-stat-value">${stats.totalTalks}</div>
-          <div class="peer-stat-sub">${relationship}</div>
-        </div>
-      </div>
-      <div class="peer-stat-card"${talks(deps.text('sent'), stats.sent.talks, { direction: 'sent' })}>
-        <div class="peer-stat-icon">📤</div>
-        <div class="peer-stat-body">
-          <div class="peer-stat-label">${deps.text('sent')}</div>
-          <div class="peer-stat-value">${format(deps, stats.sent.talks === 1 ? 'contactsTalkCountOne' : 'contactsTalkCount', { count: stats.sent.talks })}</div>
-          <div class="peer-stat-sub"${talks(`${deps.text('sent')} · ${matched}`, stats.sent.matches, { direction: 'sent', outcome: 'match' })}>${format(deps, 'peerMatchedCount', { count: stats.sent.matches })}</div>
-        </div>
-      </div>
-      <div class="peer-stat-card"${talks(deps.text('received'), stats.received.talks, { direction: 'received' })}>
-        <div class="peer-stat-icon">📥</div>
-        <div class="peer-stat-body">
-          <div class="peer-stat-label">${deps.text('received')}</div>
-          <div class="peer-stat-value">${format(deps, stats.received.talks === 1 ? 'contactsTalkCountOne' : 'contactsTalkCount', { count: stats.received.talks })}</div>
-          <div class="peer-stat-sub"${talks(`${deps.text('received')} · ${matched}`, stats.received.matches, { direction: 'received', outcome: 'match' })}>${format(deps, 'peerMatchedCount', { count: stats.received.matches })}</div>
-        </div>
-      </div>
-      ${nickname ? `
-      <div class="peer-stat-card peer-stat-mutual">
-        <div class="peer-stat-icon">🏷️</div>
-        <div class="peer-stat-body">
-          <div class="peer-stat-label">${deps.text('peerNickname')}</div>
-          <div class="peer-stat-value">${escapeHtml(nickname)}</div>
-        </div>
-      </div>` : ''}
-      ${stats.mutualMatchedTalks > 0 ? `
-      <div class="peer-stat-card peer-stat-mutual"${talks(matched, stats.mutualMatchedTalks, { outcome: 'match' })}>
-        <div class="peer-stat-icon">🤝</div>
-        <div class="peer-stat-body">
-          <div class="peer-stat-label">${deps.text('peerMutualMatches')}</div>
-          <div class="peer-stat-value">${stats.mutualMatchedTalks}</div>
-        </div>
-      </div>` : ''}
-      ${stats.mutualTagCount > 0 ? `
-      <div class="peer-stat-card peer-stat-mutual">
-        <div class="peer-stat-icon">🏷️</div>
-        <div class="peer-stat-body">
-          <div class="peer-stat-label">${deps.text('peerMutualTags')}</div>
-          <div class="peer-stat-value">${stats.mutualTagCount}</div>
-        </div>
-      </div>` : ''}
+      ${tile(deps.text('navTalks'), stats.totalTalks, talks('', stats.totalTalks))}
+      ${tile(deps.text('sent'), stats.sent.talks, talks(deps.text('sent'), stats.sent.talks, { direction: 'sent' }), matchedOf(stats.sent.matches, 'sent', deps.text('sent')))}
+      ${tile(deps.text('received'), stats.received.talks, talks(deps.text('received'), stats.received.talks, { direction: 'received' }), matchedOf(stats.received.matches, 'received', deps.text('received')))}
+      ${tile(deps.text('repliesMatches'), stats.mutualMatchedTalks, talks(matched, stats.mutualMatchedTalks, { outcome: 'match' }))}
     </div>
   `;
 }
 
+/** My nickname when I gave one, else the stage name; the line below the name then has the stage name. */
 function getPrimaryDisplayName(stageName: string, knownPerson?: KnownPerson): string {
-  const nickname = String(knownPerson?.nickname || '').trim();
-  const baseStageName = String(stageName || 'Unknown').trim() || 'Unknown';
-  if (!nickname) return baseStageName;
-  // Same convention as the Contacts list: "nickname (stage name)" when they differ.
-  if (nickname.toLowerCase() === baseStageName.toLowerCase()) return nickname;
-  return `${nickname} (${baseStageName})`;
-}
-
-function formatRelationshipLabel(labels: string[] | undefined, deps: UserDetailViewDeps): string {
-  if (!labels || labels.length === 0) return deps.text('contactNoRelationship');
-  const keyByLabel: Record<string, UiTranslationKey> = {
-    friend: 'friends',
-    relative: 'relatives',
-    coworker: 'coworkers',
-    acquaintance: 'acquaintances',
-    partner: 'partners',
-    custom: 'custom',
-  };
-  return labels.map((label) => (keyByLabel[label] ? deps.text(keyByLabel[label]) : label)).join(', ');
+  return String(knownPerson?.nickname || '').trim() || String(stageName || 'Unknown').trim() || 'Unknown';
 }
 
 function buildLoadingSubtitle(stageName: string, deps: UserDetailViewDeps): string {
@@ -747,12 +584,10 @@ function buildLoadingSubtitle(stageName: string, deps: UserDetailViewDeps): stri
 function buildStatsSubtitle(stageName: string, stats: PeerRelationshipStats, deps: UserDetailViewDeps): string {
   const nickname = String(deps.knownPerson?.nickname || '').trim();
   const baseStageName = String(stageName || 'Unknown').trim() || 'Unknown';
-  const relationship = deps.knownPerson?.labels?.length ? formatRelationshipLabel(deps.knownPerson.labels, deps) : null;
   const parts: string[] = [];
   if (nickname && nickname.toLowerCase() !== baseStageName.toLowerCase()) {
     parts.push(format(deps, 'peerStageName', { name: baseStageName }));
   }
-  if (relationship) parts.push(relationship);
   const stageLine = stats.totalTalks === 0
     ? deps.text('stranger')
     : format(deps, stats.totalTalks === 1 ? 'peerTalkExchangedOne' : 'peerTalksExchangedCount', { count: stats.totalTalks });
@@ -933,7 +768,7 @@ async function fetchAndRenderHistory(peerId: string, deps: UserDetailViewDeps): 
 
 function renderHistory(): void {
   if (!currentState) return;
-  const { peerId, peerName, history, sort, filter, outcomeFilter, deps } = currentState;
+  const { peerId, peerName, history, filter, outcomeFilter, deps } = currentState;
   const historyEl = document.getElementById('peer-talk-history-list');
   if (!historyEl) return;
 
@@ -947,12 +782,7 @@ function renderHistory(): void {
     items = items.filter((i) => historyResult(i) === outcomeFilter);
   }
 
-  // Sort
-  if (sort === 'outcome') {
-    items.sort((a, b) => HISTORY_RESULTS.indexOf(historyResult(a)) - HISTORY_RESULTS.indexOf(historyResult(b)) || new Date(b.date).getTime() - new Date(a.date).getTime());
-  } else {
-    items.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }
+  items.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
   if (items.length === 0) {
     historyEl.innerHTML = `<div style="padding:16px;text-align:center;color:#999;">${deps.text('peerNoHistory')}</div>`;
@@ -1016,180 +846,5 @@ function renderHistory(): void {
       const talkTitle = titleBtn.dataset.talkTitle || '';
       if (talkId) deps.openTalkResponses?.(talkId, talkTitle);
     });
-  });
-}
-
-function showSendTalksState(button: HTMLElement, icon: string, label: string): void {
-  button.innerHTML = `<span class="app-bar-btn-icon">${icon}</span><span class="app-bar-btn-label">${escapeHtml(label)}</span>`;
-  button.title = label;
-  button.setAttribute('aria-label', label);
-}
-
-async function handleSendMyTalks(): Promise<void> {
-  if (!currentState) return;
-  const { peerId, peerName, deps } = currentState;
-
-  const sendBtn = document.getElementById('peer-send-talks-btn') as HTMLButtonElement | null;
-  const autoCheckbox = document.getElementById('peer-auto-mode-checkbox') as HTMLInputElement | null;
-  const isAuto = autoCheckbox?.checked ?? true;
-
-  // The AppBar has room for an icon only: ✓ there, the words in a notification.
-  const done = (message: string): void => {
-    if (sendBtn) showSendTalksState(sendBtn, '✓', message);
-    if (isAuto) deps.showNotification?.(message, 'info');
-  };
-
-  if (sendBtn) {
-    sendBtn.disabled = true;
-    showSendTalksState(sendBtn, '⏳', deps.text('peerSending'));
-  }
-
-  try {
-    // docs/TODO.md §W Gap 2: "already sent" now reads the unified ledger — no server call,
-    // same as before, but no longer scoped to only what this exact button has sent.
-    const { eligible, omitted } = classifyPeerSendTalks(deps.getMyTalks(), peerId);
-    const candidates = eligible.map((entry) => [entry.talkId, entry.talk] as [string, any]);
-
-    if (candidates.length === 0) {
-      if (sendBtn) {
-        sendBtn.disabled = false;
-        if (omitted.length > 0) {
-          done(deps.text('peerNoEligibleTalks'));
-          if (!isAuto) {
-            showSendTalksPicker(eligible, omitted, peerId, peerName, deps, sendBtn);
-          }
-        } else {
-          done(deps.text('peerAllTalksSent'));
-        }
-      }
-      return;
-    }
-
-    if (!isAuto) {
-      showSendTalksPicker(eligible, omitted, peerId, peerName, deps, sendBtn);
-      return;
-    }
-
-    let sent = 0;
-    for (const [talkId, talk] of candidates) {
-      const talkData = talk?.fullTalk || talk;
-      try {
-        await deps.registerTalkForPeer(talkId, talkData, peerId, peerName);
-        sent++;
-      } catch {
-        // Continue with others on individual failure
-      }
-    }
-
-    if (sendBtn) {
-      sendBtn.disabled = false;
-      if (sent > 0 && omitted.length > 0) {
-        done(format(deps, 'peerSentWithOmitted', { sent, omitted: omitted.length }));
-      } else {
-        done(sent > 0
-          ? format(deps, sent === 1 ? 'peerSentTalkOne' : 'peerSentTalks', { count: sent })
-          : deps.text('peerNothingNewToSend'));
-      }
-    }
-
-    // Refresh history
-    fetchAndRenderHistory(peerId, deps);
-    setTimeout(() => {
-      if (sendBtn && !sendBtn.disabled) showSendTalksState(sendBtn, '📤', deps.text('peerSendMyTalks'));
-    }, 3000);
-  } catch (err) {
-    if (sendBtn) {
-      sendBtn.disabled = false;
-      showSendTalksState(sendBtn, '📤', deps.text('peerSendMyTalks'));
-    }
-  }
-}
-
-function showSendTalksPicker(
-  eligible: ClassifiedPeerTalk[],
-  omitted: ClassifiedPeerTalk[],
-  peerId: string,
-  peerName: string,
-  deps: UserDetailViewDeps,
-  triggerBtn: HTMLButtonElement | null,
-): void {
-  const existing = document.getElementById('peer-send-picker-modal');
-  if (existing) existing.remove();
-
-  const modal = document.createElement('div');
-  modal.id = 'peer-send-picker-modal';
-  modal.className = 'modal-overlay';
-  const eligibleRows = eligible.map((entry) => `
-    <label class="peer-send-picker-eligible" style="display:flex;align-items:center;gap:8px;padding:8px;background:var(--bg-muted);border-radius:8px;margin-bottom:6px;cursor:pointer;">
-      <input type="checkbox" class="send-picker-cb" data-talk-id="${escapeHtml(entry.talkId)}" checked>
-      <span style="font-weight:600;">${escapeHtml(entry.talk?.title || entry.talk?.fullTalk?.title || entry.talkId)}</span>
-    </label>
-  `).join('');
-  const omittedRows = omitted.map((entry) => {
-    const reasonText = entry.omitReasons.map((reason) => omitReasonLabel(deps, reason)).join(' · ');
-    return `
-      <div class="peer-send-picker-omitted" data-talk-id="${escapeHtml(entry.talkId)}" style="display:flex;flex-direction:column;gap:4px;padding:8px;background:var(--danger-soft);border:1px solid var(--danger-border);border-radius:8px;margin-bottom:6px;opacity:0.92;">
-        <span style="font-weight:600;color:var(--danger-hover);">${escapeHtml(entry.talk?.title || entry.talk?.fullTalk?.title || entry.talkId)}</span>
-        <span style="font-size:0.82em;color:var(--text-tertiary);">${escapeHtml(reasonText)}</span>
-      </div>
-    `;
-  }).join('');
-  modal.innerHTML = `
-    <div class="modal-content" style="max-width:420px;">
-      <div class="modal-header">
-        <h2 class="modal-title">${format(deps, 'peerSendTalksTo', { name: escapeHtml(peerName) })}</h2>
-        <button class="close-button" id="close-send-picker">&times;</button>
-      </div>
-      <div style="padding:16px;">
-        ${eligible.length > 0 ? `<p style="margin:0 0 12px;font-size:0.9em;color:#666;">${deps.text('peerSelectTalks')}</p>${eligibleRows}` : ''}
-        ${omitted.length > 0 ? `
-          <p style="margin:${eligible.length > 0 ? '16px' : '0'} 0 12px;font-size:0.9em;color:#666;">${deps.text('peerSendUnavailableTitle')}</p>
-          ${omittedRows}
-        ` : ''}
-        <div style="display:flex;gap:8px;margin-top:16px;">
-          <button class="btn primary-btn" id="confirm-send-picker" style="flex:1;" ${eligible.length === 0 ? 'disabled' : ''}>📤 ${deps.text('peerSendSelected')}</button>
-          <button class="btn" id="cancel-send-picker">${deps.text('editorCancel')}</button>
-        </div>
-      </div>
-    </div>
-  `;
-  document.body.appendChild(modal);
-
-  const close = () => {
-    modal.remove();
-    if (triggerBtn) {
-      triggerBtn.disabled = false;
-      triggerBtn.textContent = `📤 ${deps.text('peerSendMyTalks')}`;
-    }
-  };
-  document.getElementById('close-send-picker')?.addEventListener('click', close);
-  document.getElementById('cancel-send-picker')?.addEventListener('click', close);
-  document.getElementById('confirm-send-picker')?.addEventListener('click', async () => {
-    const selected = Array.from(modal.querySelectorAll('.send-picker-cb:checked')) as HTMLInputElement[];
-    close();
-    if (selected.length === 0) return;
-    if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = `⏳ ${deps.text('peerSending')}`; }
-    let sent = 0;
-    for (const cb of selected) {
-      const talkId = cb.dataset.talkId;
-      const entry = eligible.find((candidate) => candidate.talkId === talkId);
-      if (!talkId || !entry) continue;
-      const talkData = entry.talk?.fullTalk || entry.talk;
-      try {
-        await deps.registerTalkForPeer(talkId, talkData, peerId, peerName);
-        sent++;
-      } catch { /* continue */ }
-    }
-    if (triggerBtn) {
-      triggerBtn.disabled = false;
-      const omittedCount = omitted.length;
-      if (sent > 0 && omittedCount > 0) {
-        triggerBtn.textContent = `✓ ${format(deps, 'peerSentWithOmitted', { sent, omitted: omittedCount })}`;
-      } else {
-        triggerBtn.textContent = `✓ ${format(deps, sent === 1 ? 'peerSentTalkOne' : 'peerSentTalks', { count: sent })}`;
-      }
-      setTimeout(() => { triggerBtn.textContent = `📤 ${deps.text('peerSendMyTalks')}`; }, 3000);
-    }
-    if (currentState?.peerId === peerId) fetchAndRenderHistory(peerId, deps);
   });
 }

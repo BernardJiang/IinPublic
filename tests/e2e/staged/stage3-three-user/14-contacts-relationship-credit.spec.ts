@@ -119,6 +119,16 @@ test.describe('Contacts relationship dialog', () => {
     await pageTom.fill('#contact-relationship-notes', 'coffee buddy');
     await pageTom.click('#contact-relationship-save-btn');
     await expect(pageTom.locator('#contact-relationship-modal')).toHaveCount(0, { timeout: 10000 });
+    // The page behind the window follows at once: the nickname is the name, the stage name is below it.
+    await expect(pageTom.locator('#peer-detail-name')).toHaveText('J');
+    await expect(pageTom.locator('#peer-detail-subtitle')).toContainText('Jerry');
+    await expect(pageTom.locator('.contact-context-relationship')).toContainText('Coffee Circle');
+    // The chat says J too; the stored conversation keeps Jerry's own name.
+    await pageTom.locator('[data-testid="dm-thread-entry"]').click();
+    await expect(pageTom.locator('#conversation-user-name')).toHaveText('J', { timeout: 15_000 });
+    expect(await pageTom.evaluate(() => Object.values<any>((window as any).__iinpublic_collection?.('myConversations') ?? {})
+      .filter((conversation) => !conversation.supportChannel).map((conversation) => conversation.otherUserName))).toEqual(['Jerry']);
+    await pageTom.click('#back-from-conversation');
 
     await pageTom.click('#back-from-peer-detail');
     await afterAction();
@@ -153,7 +163,7 @@ test.describe('Contacts relationship dialog', () => {
       await finalContact.evaluate((row) => (row as HTMLElement).click());
       await expect(pageTom.locator('#peer-detail-overlay')).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 15_000 });
-    await expect(pageTom.locator('#peer-detail-name')).toContainText('Jerry');
+    await expect(pageTom.locator('#peer-detail-name')).toHaveText('J');
     await expect(pageTom.locator('.contact-context-relationship')).toContainText('Coffee Circle');
     await expect(pageTom.locator('.contact-context-notes')).toContainText('coffee buddy');
     // Nothing to say about a block or credit here; the window opened below shows both.
@@ -161,7 +171,8 @@ test.describe('Contacts relationship dialog', () => {
     await expect(pageTom.locator('#contact-edit-relationship-btn')).toBeVisible({ timeout: 15000 });
     await pageTom.click('#contact-edit-relationship-btn');
     await expect(pageTom.locator('#contact-relationship-credit-panel')).toContainText('Public credit');
-    await expect(pageTom.locator('#contact-block-status-text')).toContainText('No block is active');
+    // Block is in ⋯ only.
+    await expect(pageTom.locator('#contact-relationship-modal')).not.toContainText('Block');
     await expect(pageTom.locator('.contact-relationship-label-checkbox[value="custom"]')).toBeChecked();
     await expect(pageTom.locator('#contact-relationship-custom-label')).toHaveValue('Coffee Circle');
     await expect(pageTom.locator('#contact-relationship-nickname')).toHaveValue('J');

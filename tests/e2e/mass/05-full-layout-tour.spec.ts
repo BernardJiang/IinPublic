@@ -271,7 +271,7 @@ test.describe('M5 full-layout screenshot tour', () => {
         await relBtn.click();
         await expect(page.locator('#contact-relationship-modal')).toBeVisible({ timeout: 10_000 });
         await shot(page, 'Contacts', 'contacts-relationship-modal', 'Relationship edit modal — nickname, label, rating, notes.');
-        const closeRel = page.locator('#close-contact-relationship-modal, #contact-relationship-close-btn');
+        const closeRel = page.locator('#close-contact-relationship-modal');
         if (await closeRel.count().then((c) => c > 0)) await closeRel.first().click();
         await afterAction();
       }
@@ -295,7 +295,7 @@ test.describe('M5 full-layout screenshot tour', () => {
           await supportRelBtn.click();
           await expect(page.locator('#contact-relationship-modal')).toBeVisible({ timeout: 10_000 });
           await shot(page, 'Contacts', 'contacts-techsupport-support-controls', 'TechSupport’s relationship dialog is mute-only — no Block button rendered at all.');
-          const closeSupportRel = page.locator('#close-contact-relationship-modal, #contact-relationship-close-btn');
+          const closeSupportRel = page.locator('#close-contact-relationship-modal');
           if (await closeSupportRel.count().then((c) => c > 0)) await closeSupportRel.first().click();
           await afterAction();
         }

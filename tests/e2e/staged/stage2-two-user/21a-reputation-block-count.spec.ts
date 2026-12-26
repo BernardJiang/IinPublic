@@ -14,7 +14,7 @@ import {
 } from '../../helpers/reputation-e2e-helpers';
 import { waitForContactDetailReady } from '../../helpers/durable-ui';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
-import { openPeerMore } from '../../helpers/peer-more';
+import { openPeerMore, toggleBlockOnPersonPage } from '../../helpers/peer-more';
 
 /**
  * Unblock the way the app does it (WebUserService.unblockUser). A raw DELETE to the hub left the
@@ -97,12 +97,7 @@ test.describe('Reputation system — block count propagation', () => {
     await openPeerMore(pageTom);
     await expect(pageTom.locator('.contact-public-profile-summary')).toBeVisible({ timeout: 15000 });
 
-    await pageTom.click('#contact-edit-relationship-btn');
-    await expect(pageTom.locator('#contact-relationship-modal')).toBeVisible({ timeout: 10000 });
-
-    await pageTom.click('#contact-block-toggle-btn');
-    await pageTom.click('[data-testid="block-notify-skip"]'); // confirm Block
-    await expect(pageTom.locator('#contact-relationship-modal')).toHaveCount(0, { timeout: 10000 });
+    await toggleBlockOnPersonPage(pageTom, 'block');
     await afterSync();
 
     await expect

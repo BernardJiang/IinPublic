@@ -80,7 +80,7 @@ test.describe('TechSupport is unblockable by every available route (docs/TODO.md
       await afterAction();
       await expect(page.locator('#contact-support-mute-btn')).toBeVisible({ timeout: 5_000 });
       await expect(page.locator('#contact-block-toggle-btn')).toHaveCount(0);
-      await page.click('#close-contact-relationship-modal, #contact-relationship-close-btn');
+      await page.click('#close-contact-relationship-modal');
     }
 
     const myUserId = await page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.id || '');

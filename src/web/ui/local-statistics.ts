@@ -2,6 +2,7 @@ import { buildAllLocalTalkResponses, readLocalTalkExchanges } from '../services/
 import { aggregatePeerReputationStats, buildStatsDashboard, DEFAULT_STATS_PRIVACY_POLICY } from '../../shared/talk-stats';
 import { tagPopularity } from '../../core/tag-stats';
 import { currentTagGraph } from './graph-focus';
+import { shownName } from './person-names';
 import { renderStatisticsDashboard, type StatisticsTagRow } from './statistics-dashboard';
 import { bindGraphPageBack, graphPageHtml } from './graph-pages';
 import { escapeHtml } from './ui-formatters';
@@ -97,7 +98,7 @@ export function displayStatisticsDashboard(deps: LocalStatisticsDeps, container?
     text: deps.t,
     formatText: deps.tf,
     talkTitle: (talkId) => String(myTalks[talkId]?.title || '').trim() || titles.get(talkId) || talkId,
-    personName: (peerId) => names.get(peerId) || peerId.slice(0, 10),
+    personName: (peerId) => shownName(peerId, names.get(peerId) || peerId.slice(0, 10)),
     myAnswerCount: answered.size,
     myAnsweredTalkIds: [...answered],
     answeredTalkIds: [...responsesByTalk.keys()],

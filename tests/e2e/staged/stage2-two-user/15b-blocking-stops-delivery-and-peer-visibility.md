@@ -10,7 +10,7 @@ covers: SPEC-3.8, SPEC-7.9, SPEC-7.5  <!-- auto-seeded; refine by hand -->
 
 1. **Tom and Jerry join the shared Nearby room.**
 2. **Warm-up match:** Tom broadcasts a talk and Jerry matches, so they appear in contacts.
-3. **Tom blocks Jerry** in the Contacts relationship modal.
+3. **Tom blocks Jerry** from the ⋯ menu of Jerry's page.
 4. **Server confirmation:** Tom's block list contains Jerry.
 5. **Contacts UI confirmation:** Jerry appears with blocked status in Tom's contacts list.
 6. **Tom peer-detail checks (on Jerry):**

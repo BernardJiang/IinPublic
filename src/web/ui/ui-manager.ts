@@ -120,6 +120,7 @@ import {
   showChooseWhoToDmPicker as renderChooseWhoToDmPicker,
   showDmInboxPicker as renderDmInboxPicker,
 } from './person-picker-dialogs';
+import { shownName } from './person-names';
 import { showNotification as renderNotificationToast, type NotificationOptions } from './notification-toast';
 import { createPeerController, type PeerController } from './peer-controller';
 import {
@@ -849,7 +850,6 @@ export class UIManager extends EventEmitter {
         showCreatorRepliesForTalk: (talkId, title) => this.showCreatorRepliesForTalk(talkId, title),
         displayContactsList: () => this.displayContactsList(),
         showNotification: (message, type) => this.showNotification(message, type),
-        allowOutgoingMessage: (message) => this.allowOutgoingMessage(message),
         emit: (event, payload) => this.emit(event, payload),
         t: (key) => this.t(key),
         formatTalkRelativeTime: (date) => this.formatTalkRelativeTime(date),
@@ -872,7 +872,7 @@ export class UIManager extends EventEmitter {
         getBroadcastableTalkIds: () => this.getBroadcastableTalkIds(),
         getGroupSendableTalkIds: () => sendableTalkIds(getMyTalks(), Date.now()),
         getMyTalks: () => this.getMyTalks(),
-        getPeerName: (userId) => this.peer().getPeerName(userId),
+        getPeerStageName: (userId) => this.peer().getPeerStageName(userId),
         showNotification: (message, type) => this.showNotification(message, type),
         showTalkEditorDialog: () => this.showTalkEditorDialog(),
         emit: (event, payload) => this.emit(event, payload),
@@ -980,7 +980,7 @@ export class UIManager extends EventEmitter {
       getKnownPeople: peer.getKnownPeople,
       getKnownPerson: peer.getKnownPerson,
       isBlockedByMe: peer.isBlockedByMe,
-      getPeerName: peer.getPeerName,
+      getPeerStageName: peer.getPeerStageName,
       resolvePeerStageName: peer.resolvePeerStageNameLive,
       // People are graph nodes: both name and row open the relationship under Contacts.
       // Messaging remains an explicit action inside that page.
@@ -1299,7 +1299,8 @@ export class UIManager extends EventEmitter {
     if (!this.currentUserId) return;
     // P0 step 5: replies derived from localTalkExchanges — no server call to /api/users/:id/replies.
     // creatorReplyRows also feeds the OUT-row matched-names line in displayTalksList (line ~2313).
-    this.creatorReplyRows = deriveLocalCreatorReplies(this.currentUserId) as CreatorReplyRow[];
+    this.creatorReplyRows = (deriveLocalCreatorReplies(this.currentUserId) as CreatorReplyRow[])
+      .map((row) => ({ ...row, responderName: shownName(row.responderId, row.responderName) }));
     if (document.getElementById('talks-view')?.classList.contains('active')) {
       this.displayTalksList();
       if (document.getElementById('creator-replies-panel')?.style.display !== 'none') this.renderCreatorReplies();
@@ -2354,7 +2355,7 @@ export class UIManager extends EventEmitter {
       autoAnswerMode: getAutoAnswerPreferenceMode(),
       ...(options?.skipAutoAnswer !== undefined ? { skipAutoAnswer: options.skipAutoAnswer === true } : {}),
       ...(options?.isTalkSuperseded ? { isTalkSuperseded: true } : {}),
-      ...(options?.senderName ? { senderName: options.senderName } : {}),
+      ...(options?.senderName ? { senderName: shownName(String(talk?.authorId || ''), options.senderName) } : {}),
       ...(options?.targetQuestionId ? { targetQuestionId: options.targetQuestionId } : {}),
       escapeHtml: escapeHtml,
       showNotification: this.showNotification.bind(this),
@@ -2928,6 +2929,7 @@ export class UIManager extends EventEmitter {
     return {
       getMyConversations: () => this.getMyConversations(),
       getPeerName: (userId, fallback) => this.getPeerName(userId, fallback),
+      getPeerStageName: (userId, fallback) => this.peer().getPeerStageName(userId, fallback),
       updateMatchBadge: () => this.updateMatchBadge(),
       syncStatusBarMatchCount: () => this.syncStatusBarMatchCount(),
       emit: (event, payload) => this.emit(event, payload),

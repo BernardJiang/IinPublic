@@ -112,10 +112,17 @@ export async function openConversationViaServer(
 }
 
 /**
- * A direct message sent from a person page has gone through: the composer cleared at once (since
- * 1.0.216 there is no "Sent" label) and the send finished (`data-sent-at` on the button).
+ * Writes to the person whose page is open, the one way there is: the "Direct messages" row opens
+ * the chat, the message is sent there and shows there. Leaves the chat open unless `back`.
  */
-export async function waitForPeerDmSent(page: Page, timeoutMs = 30_000): Promise<void> {
-  await expect(page.locator('#peer-dm-input')).toHaveValue('', { timeout: 5_000 });
-  await expect(page.locator('#peer-dm-send-btn')).toHaveAttribute('data-sent-at', /\d+/, { timeout: timeoutMs });
+export async function messageFromPersonPage(page: Page, text: string, options: { back?: boolean; timeoutMs?: number } = {}): Promise<void> {
+  const timeout = options.timeoutMs ?? 30_000;
+  await page.locator('#peer-detail-overlay [data-testid="dm-thread-entry"]').click();
+  await expect(page.locator('#conversation-detail-overlay')).toBeVisible({ timeout });
+  await page.locator('#conversation-message-input').fill(text);
+  await page.locator('#send-conversation-message').click();
+  await expect(page.locator('#conversation-messages .message-text').filter({ hasText: text }).first()).toBeVisible({ timeout });
+  if (!options.back) return;
+  await page.locator('#back-from-conversation').click();
+  await expect(page.locator('#conversation-detail-overlay')).toBeHidden();
 }

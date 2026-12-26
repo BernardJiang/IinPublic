@@ -22,7 +22,7 @@ describe('final composition registrars', () => {
       findOrCreate: jest.fn(), ingestSnapshot: jest.fn(),
     });
     expect(names).toEqual([
-      'conversationAdded', 'confirmDeal', 'shareConversationMedia', 'sendDirectMessage',
+      'conversationAdded', 'confirmDeal', 'shareConversationMedia',
       'openDirectConversation', 'needConversationSync',
     ]);
   });

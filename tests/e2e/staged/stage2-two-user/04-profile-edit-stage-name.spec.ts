@@ -262,7 +262,7 @@ test.describe('Profile foundation', () => {
     await expect(peerPage.locator('#peer-stats-section')).toContainText('Usual city');
     await expect(peerPage.locator('#peer-stats-section')).toContainText('San Diego');
     await expect(peerPage.locator('#peer-stats-section')).not.toContainText('Interests: Not listed');
-    await expect(peerPage.locator('#peer-stats-section .profile-avatar-image').first()).toBeVisible();
+    await expect(peerPage.locator('#peer-avatar .profile-avatar-image')).toBeVisible();
 
     await peerPage.click('#back-from-peer-detail');
     await establishContactsTomJerry(page, peerPage, `Profile Photo Contact ${Date.now()}`);
@@ -277,7 +277,7 @@ test.describe('Profile foundation', () => {
     await expect(peerPage.locator('#peer-detail-overlay')).toBeVisible({ timeout: 15_000 });
     await expect(peerPage.locator('#peer-detail-subtitle')).toContainText('talk', { timeout: 45000 });
     await openPeerMore(peerPage);
-    await expect(peerPage.locator('#peer-stats-section .profile-avatar-image').first()).toBeVisible({ timeout: 45000 });
+    await expect(peerPage.locator('#peer-avatar .profile-avatar-image')).toBeVisible({ timeout: 45000 });
 
     await page.click('.nav-btn[data-view="settings"]');
     await afterNav();

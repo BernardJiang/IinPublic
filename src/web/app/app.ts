@@ -33,6 +33,7 @@ import { FetchNearbyV3Hub, type NearbyV3RosterMember } from '../services/nearby-
 import type { NearbyCountIdentity } from '../../shared/nearby-v3-card';
 import { nearbyV3AttestorKeysFromManifest, nearbyV3ConfigFromManifest } from '../../shared/nearby-v3-config';
 import { IncomingTalkBudget } from '../../shared/incoming-talk-budget';
+import { shownName } from '../ui/person-names';
 import { placeCatalogueDue, placesMissingFromCatalogue } from '../ui/room-list-view';
 import { ACTIVE_ROOMS_PAGE } from '../../shared/active-rooms';
 import { loadQuietSettings, QUIET_SETTINGS_EVENT } from '../services/quiet-settings-store';
@@ -1341,18 +1342,18 @@ export class IinPublicApp {
       showSafetyToast: () => this.uiManager.maybeShowMatchSafetyToast(),
       upsertConversation: (view) => this.uiManager.addNewConversation(view as any),
       transportMode: () => this.conversationService.getTransportMode(),
-      showFirstMatch: ({ conversationId, responderName, talkTitle }) =>
+      showFirstMatch: ({ conversationId, responderId, responderName, talkTitle }) =>
         this.uiManager.showNotification(
-          this.uiManager.formatTalkMatched(responderName, talkTitle),
+          this.uiManager.formatTalkMatched(shownName(responderId, responderName), talkTitle),
           'success',
           { conversationId },
         ),
-      showNowMatch: ({ responderName, changedAt }) => this.uiManager.showNotification(
-        `${responderName} changed their answer — now a match · ${new Date(changedAt).toLocaleTimeString()}`,
+      showNowMatch: ({ responderId, responderName, changedAt }) => this.uiManager.showNotification(
+        `${shownName(responderId, responderName)} changed their answer — now a match · ${new Date(changedAt).toLocaleTimeString()}`,
         'success',
       ),
-      showNoLongerMatch: ({ responderName, changedAt }) => this.uiManager.showNotification(
-        `${responderName} changed their answer — no longer a match · ${new Date(changedAt).toLocaleTimeString()}`,
+      showNoLongerMatch: ({ responderId, responderName, changedAt }) => this.uiManager.showNotification(
+        `${shownName(responderId, responderName)} changed their answer — no longer a match · ${new Date(changedAt).toLocaleTimeString()}`,
         'info',
       ),
       markConversationEnded: (responderId, talkId, changedAt) =>
@@ -5792,7 +5793,7 @@ export class IinPublicApp {
           this.uiManager.displayChatroomMessage({
             id: messageData.id,
             text: messageData.text,
-            senderName: messageData.senderName,
+            senderName: shownName(messageData.senderId, messageData.senderName),
             timestamp: messageData.timestamp,
             isOwnMessage: messageData.senderId === this.currentUser?.id,
           });

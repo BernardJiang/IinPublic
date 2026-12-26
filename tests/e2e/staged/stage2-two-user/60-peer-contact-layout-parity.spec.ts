@@ -4,7 +4,7 @@
  * shared ⟨User⟩ layout — same component, same DOM structure, same section order
  * (context → stats → messaging → talk history).
  */
-import { waitForPeerDmSent } from '../../helpers/conversation-e2e';
+import { messageFromPersonPage } from '../../helpers/conversation-e2e';
 import { chromium, Browser, BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../../helpers/fixtures';
 import { injectIdbClear, gotoWebApp } from '../../helpers/clear-database';
@@ -94,9 +94,7 @@ test.describe('Peer/contact layout parity', () => {
 
     // A person row opens the shared User layout. Create a DM explicitly so Jerry appears
     // in Contacts, then return to the same layout for the contact-entry comparison.
-    await tom.locator('#peer-dm-input').fill(`layout parity ${Date.now()}`);
-    await tom.locator('#peer-dm-send-btn').click();
-    await waitForPeerDmSent(tom, 30_000);
+    await messageFromPersonPage(tom, `layout parity ${Date.now()}`, { back: true });
     await tom.click('#back-from-peer-detail');
 
     // ── Entry 2: contact row (the DM conversation created above makes Jerry a contact) ──
@@ -116,10 +114,11 @@ test.describe('Peer/contact layout parity', () => {
     expect(fromContact.hasBar).toBe(true);
     expect(fromMember.hasBar).toBe(true);
 
-    // Messages first, then who the person is, then the history (GUI review 2026-12-23).
-    const order = fromContact.sections;
-    expect(order.indexOf('peer-messaging-section')).toBeLessThan(order.indexOf('peer-context-section'));
-    expect(order.indexOf('peer-context-section')).toBeLessThan(order.indexOf('peer-more'));
+    // Who they are to me, the chat, what we share, then the rest (owner's review 2026-12-25).
+    expect(fromContact.sections.filter((id) => id !== 'peer-linked-identity-section'))
+      .toEqual(['peer-context-section', 'peer-messaging-section', 'peer-tags-place', 'peer-more']);
+    // The first row is one tap target; no other button stands on the page.
+    await expect(tom.locator('.peer-detail-body > :not(#peer-more) button:not(.tag-graph-chip)')).toHaveCount(1);
     // The numbers and the history are one tap away, under "Profile and history" (UI-9).
     await expect(tom.locator('#peer-more #peer-stats-section')).toHaveCount(1);
     await expect(tom.locator('#peer-more #peer-talk-history-list')).toHaveCount(1);

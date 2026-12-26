@@ -8,6 +8,7 @@ jest.mock('../../web/ui/user-detail-view', () => ({
 }));
 
 import { createPeerController, type PeerControllerDeps } from '../../web/ui/peer-controller';
+import { shownName } from '../../web/ui/person-names';
 import { uiText } from '../../web/ui/ui-translations';
 
 function deps(overrides: Partial<PeerControllerDeps> = {}): PeerControllerDeps {
@@ -34,7 +35,6 @@ function deps(overrides: Partial<PeerControllerDeps> = {}): PeerControllerDeps {
     showCreatorRepliesForTalk: jest.fn(),
     displayContactsList: jest.fn(),
     showNotification: jest.fn(),
-    allowOutgoingMessage: () => true,
     emit: jest.fn(),
     t: (key) => uiText('en', key),
     formatTalkRelativeTime: () => 'Just now',
@@ -67,6 +67,27 @@ describe('peer controller', () => {
     }));
     expect(controller.getPeerName('peer', 'Fallback')).toBe('Live Name');
     expect(conversations.c1.otherUserName).toBe('Live Name');
+  });
+
+  it('shows my nickname for a person but keeps it out of records and of what others get', () => {
+    const conversations = { c1: { otherUserId: 'known', otherUserName: 'Nadia' } };
+    const me = { id: 'me', knownPeople: [{ userId: 'known', labels: ['friend'], nickname: 'Naddy' }] } as any;
+    const emit = jest.fn();
+    const controller = createPeerController(deps({ getCurrentUser: () => me, getMyConversations: () => conversations, emit }));
+    expect(controller.getPeerName('known', 'x')).toBe('Naddy');
+    expect(shownName('known', 'Nadia')).toBe('Naddy');
+    expect(shownName('someone', 'Sam')).toBe('Sam');
+    // A row that shows the nickname passes it on when tapped.
+    expect(controller.getPeerStageName('known', 'Naddy')).toBe('Nadia');
+    openPeerDetailView.mockClear();
+    controller.openPeerDetailForUser('known', 'Naddy');
+    expect(openPeerDetailView.mock.calls[0]!.slice(0, 2)).toEqual(['known', 'Nadia']);
+    void controller.openDirectConversationWithPeer('known', 'Naddy');
+    expect(emit).toHaveBeenCalledWith('openDirectConversation', expect.objectContaining({ peerId: 'known', peerName: 'Nadia' }));
+    expect(conversations.c1.otherUserName).toBe('Nadia');
+
+    delete me.knownPeople[0].nickname;
+    expect(controller.getPeerName('known')).toBe('Nadia');
   });
 
   it('patches TechSupport presence without replacing the roster', () => {

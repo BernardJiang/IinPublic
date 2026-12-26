@@ -2,6 +2,7 @@ import { chromium, Browser, BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../../helpers/fixtures';
 import { clearGunForStage2Spec } from '../../helpers/e2e-stage-pipeline';
 import { afterAction, afterSync, headless } from '../../helpers/timing';
+import { toggleBlockOnPersonPage } from '../../helpers/peer-more';
 import { gunBaseURL } from '../../helpers/ports';
 import {
   clickBroadcastUntilBulkAck,
@@ -125,11 +126,7 @@ test.describe('Blocking system — unblock resumes talk delivery', () => {
     await clickContactRow(pageTom, jerryContact);
     await waitForContactDetailReady(pageTom);
     await expect(pageTom.locator('#peer-detail-name')).toContainText('Jerry', { timeout: 10000 });
-    await pageTom.click('#contact-edit-relationship-btn');
-    await expect(pageTom.locator('#contact-relationship-modal')).toBeVisible({ timeout: 10000 });
-    await pageTom.click('#contact-block-toggle-btn'); // Block
-    await pageTom.click('[data-testid="block-notify-skip"]'); // confirm Block
-    await expect(pageTom.locator('#contact-relationship-modal')).toHaveCount(0, { timeout: 10000 });
+    await toggleBlockOnPersonPage(pageTom, 'block');
 
     // No GET /blocks enumeration endpoint (block-pairs storage is deliberately non-enumerable,
     // see src/shared/block-pair.ts) — poll the specific-pair block-status check instead.
@@ -146,8 +143,6 @@ test.describe('Blocking system — unblock resumes talk delivery', () => {
       )
       .toBe(true);
 
-    await pageTom.click('#back-from-peer-detail');
-    await afterAction();
     await enterGlobalChatroom(pageTom);
     await createMatchTalk(pageTom, 'Blocked Talk');
     await clickBroadcastUntilBulkAck(pageTom, { minSent: 0 });
@@ -167,16 +162,7 @@ test.describe('Blocking system — unblock resumes talk delivery', () => {
     await clickContactRow(pageTom, jerryContactBlocked);
     await waitForContactDetailReady(pageTom);
     await expect(pageTom.locator('#peer-detail-name')).toContainText('Jerry', { timeout: 10000 });
-    await pageTom.click('#contact-edit-relationship-btn');
-    await expect(pageTom.locator('#contact-relationship-modal')).toBeVisible({ timeout: 10000 });
-    const blockToggleText = ((await pageTom.locator('#contact-block-toggle-btn').textContent({ timeout: 10000 })) || '').trim();
-    if (/unblock/i.test(blockToggleText)) {
-      await pageTom.click('#contact-block-toggle-btn'); // Unblock
-      await expect(pageTom.locator('#contact-relationship-modal')).toHaveCount(0, { timeout: 10000 });
-    } else {
-      await setBlockViaApi(pageTom, tomUserId, jerryUserId, false);
-      await pageTom.evaluate(() => document.getElementById('contact-relationship-modal')?.remove());
-    }
+    await toggleBlockOnPersonPage(pageTom, 'unblock');
 
     await expect
       .poll(
@@ -191,8 +177,6 @@ test.describe('Blocking system — unblock resumes talk delivery', () => {
       )
       .toBe(false);
 
-    await pageTom.click('#back-from-peer-detail');
-    await afterAction();
     await enterGlobalChatroom(pageTom);
     await expect
       .poll(

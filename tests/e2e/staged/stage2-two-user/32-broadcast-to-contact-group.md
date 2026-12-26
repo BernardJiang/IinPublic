@@ -16,7 +16,8 @@ covers: SPEC-3.7, SPEC-7.9
    group.
 4. **Tom opens the Contacts tab and the "Send Talk to group…" picker:** the dialog must list
    "Tennis Buddy (1)" as a selectable group — proving `listContactGroups` correctly picked up
-   the custom label with the right member count. Selecting it updates the live preview text.
+   the custom label with the right member count. Selecting it updates the number of people. There is no list of people
+   to pick from: the group is the choice.
 5. **Tom picks the talk and confirms:** the dialog closes and the talk is delivered.
 6. **Jerry receives it** via the completely ordinary incoming-talk path, via the existing
    `getIncomingClusterTitlesForUser` helper — proving the group-broadcast handler correctly

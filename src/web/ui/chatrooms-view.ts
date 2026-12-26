@@ -1,5 +1,6 @@
 import { showMapCover } from './map-view-cover';
 import { personRowName, type PersonRowSummary } from './person-row-data';
+import { shownName } from './person-names';
 import { syncListBroadcastEffects } from './list-broadcast-effects';
 import type { MapBroadcastEvent } from './map-broadcast-effects';
 import { getEncounterLocation } from '../services/encounter-location';
@@ -705,7 +706,7 @@ function renderNearbyPersonRows(members: readonly ChatroomMember[], deps: Chatro
     return personRowHtml({
       kind: 'nearby',
       userId: member.userId,
-      displayName: personRowName(summary, member.stageName),
+      displayName: shownName(member.userId, personRowName(summary, member.stageName)),
       headshot: deps.getCachedHeadshot?.(member.userId) ?? null,
       online: deps.isUserOnline(member.userId),
       ...(summary?.relationship ? { relationship: summary.relationship } : {}),
@@ -727,6 +728,7 @@ function renderOrdinaryMemberRow(
   statsMap?: Map<string, PeerRelationshipStats>,
 ): string {
   const isMatched = deps.matchedUserIds.has(member.userId);
+  const name = shownName(member.userId, member.stageName);
   const stats = statsMap?.get(member.userId);
   const statusText = buildMemberStatusText(isMatched, stats, deps);
   const relationClass = stats
@@ -746,10 +748,10 @@ function renderOrdinaryMemberRow(
   return `
     <div class="${browserRow ? 'nearby-person-item' : 'chatroom-member-item'} ${isMatched ? 'member-matched' : ''} ${relationClass}" ${browserRow ? 'data-testid="nearby-person-row"' : ''} data-user-id="${deps.escapeHtml(member.userId)}" role="button" tabindex="0" data-broadcast-user-id="${deps.escapeHtml(member.userId)}" data-stage-name="${deps.escapeHtml(member.stageName)}" data-traveler="${member.isTraveler === true}"${isMatched ? ' data-matched="true"' : ''}>
       <div class="chatroom-member-avatar-wrap">
-        <div class="chatroom-member-avatar">${avatarInnerHtml(deps.getCachedHeadshot?.(member.userId) ?? undefined, member.stageName.charAt(0).toUpperCase(), deps.escapeHtml)}</div>${travelerBadge}
+        <div class="chatroom-member-avatar">${avatarInnerHtml(deps.getCachedHeadshot?.(member.userId) ?? undefined, name.charAt(0).toUpperCase(), deps.escapeHtml)}</div>${travelerBadge}
       </div>
       <div class="chatroom-member-info">
-        <div class="chatroom-member-name">${deps.escapeHtml(member.stageName)}${onlineIndicator}</div>
+        <div class="chatroom-member-name">${deps.escapeHtml(name)}${onlineIndicator}</div>
         <div class="chatroom-member-status">${statusText}</div>
       </div>
       <div class="chatroom-member-arrow">›</div>

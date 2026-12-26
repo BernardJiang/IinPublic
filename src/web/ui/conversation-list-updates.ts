@@ -1,5 +1,6 @@
 import type { UiTranslationKey } from './ui-translations';
 import type { NotificationOptions } from './notification-toast';
+import { shownName } from './person-names';
 import { mergeConversationRecord } from '../../core/conversation-state';
 import { setMyConversations } from './my-conversations-storage';
 import { settingsStorage } from '../services/core-storage';
@@ -10,6 +11,8 @@ const PAGE_LOADED_AT = Date.now();
 export interface ConversationListUpdatesDeps {
   getMyConversations: () => Record<string, any>;
   getPeerName: (userId: string, fallback?: string) => string;
+  /** What a record keeps: never my nickname. */
+  getPeerStageName: (userId: string, fallback?: string) => string;
   updateMatchBadge: () => void;
   syncStatusBarMatchCount: () => void;
   emit: (event: string, payload: unknown) => void;
@@ -57,7 +60,7 @@ export function addNewConversation(
   const existing = conversations[conversationData.conversationId];
   const isNew = !existing;
   // The merge is the device core's (src/core/conversation-state.ts).
-  conversations[conversationData.conversationId] = mergeConversationRecord(existing, conversationData, deps.getPeerName, new Date().toISOString());
+  conversations[conversationData.conversationId] = mergeConversationRecord(existing, conversationData, deps.getPeerStageName, new Date().toISOString());
 
   setMyConversations(conversations);
 
@@ -72,7 +75,7 @@ export function addNewConversation(
 
   // Only show toast for genuinely new matches (not when re-syncing or opening edit)
   if (isNew) {
-    const name = conversationData.otherUserName?.trim() || deps.t('conversationUnknown');
+    const name = shownName(conversationData.otherUserId, conversationData.otherUserName?.trim() || deps.t('conversationUnknown'));
     if (conversationData.supportChannel && !deps.isSupportNotificationsMuted()) {
       deps.showNotification(deps.tf('supportChannelReady', { name }), 'info');
     } else {

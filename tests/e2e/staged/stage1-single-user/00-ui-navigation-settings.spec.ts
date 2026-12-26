@@ -308,14 +308,14 @@ test.describe('UI navigation and settings shell', () => {
     await expect(p.locator('#peer-detail-overlay')).toContainText('话题历史');
     await expect(p.locator('#peer-detail-overlay')).toContainText('公开资料');
     await expect(p.locator('#peer-detail-overlay')).toContainText('语言: 中文');
-    await expect(p.locator('#peer-detail-overlay')).toContainText('交换的话题');
+    await expect(p.locator('#peer-detail-overlay')).toContainText('交换了 1 个话题');
     await expect(p.locator('#peer-detail-overlay')).toContainText('流程');
     await expect(p.locator('.peer-transport-status')).toContainText('频道传输');
     await expect(p.locator('.peer-transport-status')).toContainText('直接 P2P');
     await expect(p.locator('.peer-transport-fallback')).toContainText('尚未报告回退原因');
     await expect(p.locator('.peer-transport-health')).toContainText('尚未记录已送达的消息');
     await expect(p.locator('#peer-send-talks-btn')).toContainText('发送我的话题');
-    await expect(p.locator('#peer-dm-input')).toHaveAttribute('placeholder', '输入消息...');
+    await expect(p.locator('#peer-more-title')).toHaveText('资料与往来记录');
     await p.locator('#back-from-peer-detail').click();
     // At most two toasts are visible at once (notification-toast.ts drops the oldest), so
     // check these localized messages two at a time.

@@ -224,7 +224,7 @@ test.describe('Contacts/Talks cross-navigation: outcome filters + a talk\'s resp
     await pageTom.locator('.peer-outcome-tab[data-outcome="mismatch"]').click();
     await afterAction();
     await expect(pageTom.locator('.peer-history-item')).toHaveCount(0, { timeout: 10_000 });
-    await pageTom.locator('.peer-outcome-tab[data-outcome="all"]').click();
+    await pageTom.locator('.peer-outcome-tab[data-outcome="mismatch"]').click();
     await afterAction();
 
     // ── Peer-history title → Talks tab responses list (Book Club, direction 'sent') ──
