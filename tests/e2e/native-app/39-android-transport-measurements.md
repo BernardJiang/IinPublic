@@ -19,7 +19,10 @@ OPEN-70's per-contact connection cost.
    (the Nearby v3 delivery model), then to all at once, and records the time per contact and until
    everyone has it.
 4. **Background.** The phone with the newest Android goes to the background for a few minutes, gets
-   a Talk, and the run records whether it arrived while backgrounded or only after reopening.
+   a Talk, and the harness queries that exact Talk in the receiver’s graph through its loopback node.
+   The harness checks Android’s focused window around the measurement. It reports successful and
+   failed node reads, and records when the Talk is first seen in the foreground if the background
+   probe could not confirm it. Both timings start when the sender begins sending.
 5. **Idle window.** With Android's battery accounting reset and charging hidden, the phones idle in
    Nearby for a few minutes; the run records the app's estimated power, CPU time, network bytes
    and wakelocks, how often each phone's discovery state changed, native and commanded provider

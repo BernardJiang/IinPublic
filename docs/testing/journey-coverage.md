@@ -109,7 +109,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-TALK-10 | Someone whose storage is busy gets many Talks: each arrives, and is sent about once (2026-12-24) | — (unit `device-graph-sync`) | ✅ `phone-path/36` | ✅ `native-app/51` (1,300 Talks, time measured) |
 | J-TALK-11 | 100 Talks over a slow line that breaks every 3 seconds all arrive, and each new connection is up within 6 s (2026-12-25) | — (unit `graph-sync-bad-line`) | ✅ `phone-path/37` | — |
 | J-TALK-12 | How long a message and a Talk take between two phones: Wi-Fi, Wi-Fi Direct, mobile data, one on each (2026-12-25) | — | — | ✅ `native-app/58` (a measurement, in no gate) |
-| J-TALK-07 | Phone ↔ browser: Talk, match and DM, each side writing once; also with a browser that hides its address (2026-12-24) | — | ✅ `phone-path/24` (2026-11-29) | — |
+| J-TALK-07 | Phone ↔ browser: Talk, match and DM, each side writing once; also with a browser that hides its address (2026-12-24) | — | ✅ `phone-path/24` (2026-11-29) | ◐ `native-app/62` (first device run pending) |
 | J-ANS-01 | Answer a Talk its author had corrected before sending it (2026-12-24), then delete my answer from Me: it leaves my Me tab at once; the author's device forgets it and withdraws our conversation ("They deleted their answer") | ✅ `stage2/99-delete-answer-journey` | ✅ `phone-path/11` | ✅ `native-app/44` |
 | **Walk the graph (2026-12-25)** | | | | |
 | J-WALK-01 | Statistics, a Talk's page, its replies, a person and a chat are each left in one step, by ‹ and by the browser's Back; the tabs stay in reach under a person and a chat | ✅ `stage1/97` | — (same page code) | — (the phone's Back key: not tried yet) |

@@ -42,6 +42,7 @@ import { promisify } from 'util';
 import { bootstrapNativeWindow, enterNearbyAt, forceJoinRoom, nearbyListIds } from './helpers/native-app';
 import {
   ANDROID_MAIN_ACTIVITY,
+  androidFocusedWindow,
   clearAndroidE2ETestProjections,
   closeAndroidUser,
   collectAndroidDiagnostics,
@@ -107,7 +108,8 @@ type Evidence = {
   discovery: Record<string, Record<string, number | null>>;
   connections: Array<{ from: string; to: string; ms: number | null; error?: string; local?: string; remote?: string }>;
   broadcast: Array<{ author: string; style: 'one-at-a-time' | 'all-at-once'; sendMs: Record<string, number>; receivedMs: Record<string, number | null>; allReceivedMs: number | null }>;
-  background: { receiver: string; minutes: number; receivedWhileBackgroundMs: number | null; receivedAfterForegroundMs: number | null } | null;
+  background: { receiver: string; minutes: number; receivedWhileBackgroundMs: number | null; receivedAfterForegroundMs: number | null;
+    nodeProbeReads: number; nodeProbeErrors: number } | null;
   idle: Record<string, unknown>;
   radio: Record<string, unknown>;
   transport: Record<string, unknown>;
@@ -229,6 +231,31 @@ async function hasIncoming(phone: Phone, title: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** Query the receiver's graph over its own node, even while the WebView is suspended. */
+async function forwardTalkProbe(phone: Phone, talkId: string) {
+  const token = await phone.user.window.evaluate(() => String((window as any).IinPublicBackground?.localNodeToken?.() ?? ''));
+  expect(token.length, 'the receiver has a local node token').toBeGreaterThanOrEqual(32);
+  const serial = phone.device.serial;
+  const port = String((await execFileAsync('adb', ['-s', serial, 'forward', 'tcp:0', 'tcp:8088'], { timeout: 5_000 })).stdout).trim();
+  return {
+    async read(): Promise<{ id: string; title: string } | null> {
+      const response = await fetch(`http://127.0.0.1:${port}/api/core`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: JSON.stringify({ request: { name: 'graph.talkBody', talkId } }),
+        signal: AbortSignal.timeout(3_000),
+      });
+      if (!response.ok) throw new Error(`Receiver node returned HTTP ${response.status}`);
+      const { value } = await response.json() as { value?: { id: string; title: string } | null };
+      if (value === undefined) throw new Error('Receiver node did not return a graph result');
+      return value;
+    },
+    async close(): Promise<void> {
+      await execFileAsync('adb', ['-s', serial, 'forward', '--remove', `tcp:${port}`], { timeout: 5_000 }).catch(() => undefined);
+    },
+  };
 }
 
 /** Send one Talk to the given receivers over the mesh; returns how long the send call took. */
@@ -676,21 +703,51 @@ test.describe('Native app: transport measurements on real phones', () => {
       const receiver = [...phones].sort((a, b) => b.sdk - a.sdk)[0]!;
       const author = phones.find((p) => p !== receiver)!;
       const talk = await createTagTalk(author, `${runId}-background`);
-      await adb(receiver.device.serial, 'input', 'keyevent', 'KEYCODE_HOME');
-      console.log(`[measure] ${receiver.device.name} in the background for ${BACKGROUND_MINUTES} min`);
-      await sleep(BACKGROUND_MINUTES * 60_000);
-      const started = Date.now();
-      await sendTo(author, talk, [receiver]);
-      const whileBackground = await timeUntil(() => hasIncoming(receiver, talk.talkData.title), 60_000, 1_000);
-      let afterForeground: number | null = null;
-      if (whileBackground == null) {
-        await adb(receiver.device.serial, 'am', 'start', '-n', ANDROID_MAIN_ACTIVITY);
-        afterForeground = await timeUntil(() => hasIncoming(receiver, talk.talkData.title), 120_000, 500)
-          .then((ms) => (ms == null ? null : Date.now() - started));
-      } else {
-        await adb(receiver.device.serial, 'am', 'start', '-n', ANDROID_MAIN_ACTIVITY);
+      const serial = receiver.device.serial;
+      const probe = await forwardTalkProbe(receiver, talk.talkId);
+      const background: NonNullable<Evidence['background']> = {
+        receiver: receiver.device.name, minutes: BACKGROUND_MINUTES,
+        receivedWhileBackgroundMs: null, receivedAfterForegroundMs: null, nodeProbeReads: 0, nodeProbeErrors: 0,
+      };
+      evidence.background = background;
+      let started = 0;
+      try {
+        expect(await probe.read(), 'the fresh Talk is absent on the receiver before sending').toBeNull();
+        await adb(serial, 'input', 'keyevent', 'KEYCODE_HOME');
+        try {
+          console.log(`[measure] ${receiver.device.name} in the background for ${BACKGROUND_MINUTES} min`);
+          await sleep(BACKGROUND_MINUTES * 60_000);
+          const before = await androidFocusedWindow(serial);
+          started = Date.now();
+          await sendTo(author, talk, [receiver]);
+          const observed = await timeUntil(async () => {
+            try {
+              const saved = await probe.read();
+              background.nodeProbeReads += 1;
+              return saved?.id === talk.talkId && saved.title === talk.talkData.title;
+            } catch {
+              background.nodeProbeErrors += 1;
+              return false;
+            }
+          }, 60_000, 1_000);
+          const observedAt = Date.now();
+          const after = await androidFocusedWindow(serial);
+          if ([before, after].every((focus) => focus && !focus.includes(PACKAGE))) {
+            if (observed !== null) background.receivedWhileBackgroundMs = observedAt - started;
+          } else {
+            evidence.notes.push('Could not confirm the receiver stayed in the background.');
+          }
+          if (background.nodeProbeReads === 0) evidence.notes.push('No successful background graph reads from the receiver.');
+        } finally {
+          await adb(serial, 'am', 'start', '-n', ANDROID_MAIN_ACTIVITY);
+        }
+      } finally {
+        await probe.close();
       }
-      evidence.background = { receiver: receiver.device.name, minutes: BACKGROUND_MINUTES, receivedWhileBackgroundMs: whileBackground, receivedAfterForegroundMs: afterForeground };
+      if (background.receivedWhileBackgroundMs === null) {
+        const observed = await timeUntil(() => hasIncoming(receiver, talk.talkData.title), 120_000, 500);
+        if (observed !== null) background.receivedAfterForegroundMs = Date.now() - started;
+      }
       console.log(`[measure] background ${JSON.stringify(evidence.background)}`);
       await sleep(5_000);
     }

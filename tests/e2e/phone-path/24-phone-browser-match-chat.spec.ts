@@ -8,6 +8,7 @@
  * browser↔browser stage2/99-talk-match-chat-journey.
  */
 import { expect, test } from '@playwright/test';
+import { hideBrowserHostAddress, hiddenBrowserAddressEvidence } from '../helpers/hidden-browser-address';
 import type { TestActor } from '../helpers/test-actor';
 import { talkMatchChatJourney } from '../journeys/talk-match-chat-journey';
 import { closeUsers, openUser, resetPhonePath, userId, type JourneyUser } from './phone-path-helpers';
@@ -50,23 +51,12 @@ test.describe('Phone and browser: Talk, match and chat both ways', () => {
   test('a browser that hides its address offers; the phone answers in time', async ({ browser }) => {
     test.setTimeout(300_000);
     phone = await openUser(browser, 'Alice', 'phoneA');
-    web = await openUser(browser, 'Web', 'hub', { initScript: () => {
-      const uuid = crypto.randomUUID.bind(crypto);
-      // The lower id offers the link: the browser's starts with zeros.
-      crypto.randomUUID = () => `00000000${uuid().slice(8)}` as ReturnType<typeof uuid>;
-      const toJSON = RTCIceCandidate.prototype.toJSON;
-      RTCIceCandidate.prototype.toJSON = function hidden(this: RTCIceCandidate) {
-        const init = toJSON.call(this);
-        return { ...init, candidate: init.candidate?.replace(/^((?:\S+ ){4})\S+(.* typ host)/, `$1${uuid()}.local$2`) };
-      };
-      const info = console.info.bind(console);
-      const links: string[] = (window as any).__p2pLinks = [];
-      console.info = (...args: unknown[]) => { if (String(args[0]).startsWith('[p2p]')) links.push(String(args[0])); info(...args); };
-    } });
+    web = await openUser(browser, 'Web', 'hub', { initScript: hideBrowserHostAddress });
     expect(await userId(web.page) < await userId(phone.page), 'the browser must be the one who offers').toBe(true);
     const { timings } = await talkMatchChatJourney(actor(web), actor(phone));
-    const links = await web.page.evaluate(() => (window as any).__p2pLinks as string[]);
-    test.info().annotations.push({ type: 'timing', description: JSON.stringify({ ...timings, links }) });
+    const { maskedHostCandidates, links } = await hiddenBrowserAddressEvidence(web.page);
+    test.info().annotations.push({ type: 'timing', description: JSON.stringify({ ...timings, maskedHostCandidates, links }) });
+    expect(maskedHostCandidates, 'the browser sent masked host candidates').toBeGreaterThan(0);
     expect(links.filter((line) => line.includes('timed out')), 'the phone did not answer in time').toEqual([]);
     expect(links.some((line) => line.includes('connected (offering side)'))).toBe(true);
   });
