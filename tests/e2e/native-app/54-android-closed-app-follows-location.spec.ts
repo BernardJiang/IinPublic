@@ -251,7 +251,12 @@ test.describe('A closed app follows the phone', () => {
     await expect.poll(() => near(START), { timeout: 60_000, message: 'and Bob must go on seeing her' }).toBe(true);
     console.log(`[leaves-place] ${JSON.stringify({ track: TRACK, awayMs: AWAY_MS, leftMs })}`);
     // Her jumps of 45 km in seconds are no journey: her map shows the places without lines between them.
-    await again.window.waitForTimeout(4_000);
+    await again.window.locator('#chatroom-map-view-btn').evaluate((button) => (button as HTMLElement).click());
+    if (TRACK) {
+      await expect.poll(() => again.window.evaluate(() => Number(document.querySelector<HTMLElement>('[data-track-point-count]')?.dataset.trackPointCount ?? 0)),
+        { timeout: 30_000, message: 'her day must be on the map' }).toBeGreaterThan(1);
+    }
+    await again.window.waitForTimeout(3_000); // the map draws
     await testInfo.attach('her-day-on-the-map.png', { body: (await execFileAsync('adb', ['-s', alice, 'exec-out', 'screencap', '-p'], { encoding: 'buffer', maxBuffer: 32e6 })).stdout, contentType: 'image/png' });
     await testInfo.attach('leaves-place.json', { body: Buffer.from(JSON.stringify({ track: TRACK, leftMs }, null, 2)), contentType: 'application/json' });
   });
