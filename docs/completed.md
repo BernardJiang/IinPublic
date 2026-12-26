@@ -2,6 +2,18 @@
 
 Last updated 2026-12-26
 
+<a id="chat-without-interruptions-2026-12-26"></a>
+## 2026-12-26 — Chatting without interruptions (UI-38, UI-39, 1.0.470)
+
+- **The app asks "make a Talk?" only when a message offers a choice:** a question with at least two answers split by a semicolon ("Coffee? Yes; No").
+  It used to hold back "How are you? I'm fine", every link with a `?` in it, and a question with a wink `;)`. Owner's decision.
+- **The keyboard stays open after Send**, so the next message needs no tap on the field; Back closes it. An empty Send still opens it. Owner's decision.
+  Two things came up on the way: a WebKit repair puts the focus on every pressed button and undid the change (`modal-accessibility.ts`; a button
+  that prevents its mousedown now keeps the cursor in the field), and a small phone (Honor FRD) has 200 points of height left above its keyboard, of
+  which the bars took 157, so the message just sent was out of sight. On such screens the bars are smaller now.
+- Checked: `flow-capture`, `conversation-view-updates`, `stage2/39-mobile-conversation-messages`, `platform-smoke/00` (Chrome, Safari and
+  Firefox engines), `native-app/60` with real touches on all five phones.
+
 <a id="marks-without-text-2026-12-26"></a>
 ## 2026-12-26 — Talks and messages lost when the app is killed while it saves them (BUG-17, 1.0.469)
 
@@ -39,7 +51,7 @@ Last updated 2026-12-26
   **a withdrawn file** (J-FILE-01), **a Place opened with a finger on the map** (J-MAP-01), **a deal** (J-DEAL-01).
 - New specs `native-app/60` and `61`; `43` (starter tags), `44` (profile and gestures) and `45` (killed sender) pass too. All five are now part of the phone
   sweep. The journeys read the phone's own language: the FRD runs in Chinese.
-- Two questions for the owner came out of it: UI-38 and UI-39 in [TODO.md](TODO.md).
+- Two questions for the owner came out of it, UI-38 and UI-39: [answered and done](#chat-without-interruptions-2026-12-26).
 
 <a id="written-without-a-network-2026-12-26"></a>
 ## 2026-12-26 — A message written on a phone without a network never went out (BUG-14, 1.0.468)

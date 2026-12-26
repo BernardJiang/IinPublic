@@ -392,6 +392,11 @@ export function showConversationDetail(
       });
     };
 
+    // The cursor stays in the field, so a phone's keyboard stays open for the next message (UI-39).
+    // With nothing written the button may take it: sendMessage then puts it back, which opens the keyboard.
+    newSendBtn?.addEventListener('mousedown', (event) => {
+      if (messageInput.value.trim()) event.preventDefault();
+    });
     newSendBtn?.addEventListener('click', sendMessage);
     messageInput.addEventListener('keypress', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {

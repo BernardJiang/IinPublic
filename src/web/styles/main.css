@@ -679,6 +679,14 @@ button:focus:not(:focus-visible) {
 /* While the on-screen keyboard is open, its room goes to what is being written (soft-keyboard.ts). */
 body.keyboard-open { --bottom-nav-height: 0px; }
 body.keyboard-open .bottom-nav { display: none; }
+/* A small phone keeps about 200px above its keyboard: the bars of a chat give way to the messages (UI-39). */
+@media (max-height: 320px) {
+  body.keyboard-open .conversation-detail-header { padding: 2px 16px; }
+  body.keyboard-open .conversation-detail-status { display: none; }
+  body.keyboard-open .conversation-input-container { padding: 4px 12px; }
+  body.keyboard-open .conversation-messages { padding: 4px 16px; }
+  body.keyboard-open .conversation-messages .message:last-child { margin-bottom: 4px; }
+}
 
 .bottom-nav {
   height: var(--bottom-nav-height);

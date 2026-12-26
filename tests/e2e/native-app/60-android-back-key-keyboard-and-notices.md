@@ -5,7 +5,8 @@ Alice and Bob match and chat, each on a real phone (the steps shared with the br
 
 1. **J-DM-02:** Bob is elsewhere in the app; Alice's message shows a notice, and a tap on it opens the chat.
 2. **UI-18, on each phone:** a finger on the message field opens the keyboard; the field and Send stay in sight, the tabs make room, and
-   a finger on Send sends. The phone's Back key closes the keyboard, then the chat, a person, the statistics, a new Talk, the ⋯ menu, the people nearby and a
+   a finger on Send sends. The keyboard stays open and the message in sight, so an everyday question ("Are you there? Yes …") is typed and
+   sent without a touch on the field and without the app asking about a Talk. The phone's Back key closes the keyboard, then the chat, a person, the statistics, a new Talk, the ⋯ menu, the people nearby and a
    settings page, one at a time. On a tab's first page it leaves the app, which comes back with the same page.
 3. **BUG-9:** Bob writes with his Wi-Fi off; Alice writes later and leaves the chat. When Bob is back his older message is unread for
    her. Skipped where the phone denies `svc wifi`, or when mobile data carried the message.

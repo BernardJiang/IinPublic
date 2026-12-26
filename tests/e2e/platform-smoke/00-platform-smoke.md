@@ -5,7 +5,8 @@ covers: SPEC-12.4
 A compact, single-browser pass over the cross-platform-invariant surface: sweep
 all five tabs with no horizontal clipping, reach the create-talk action inline or
 via the ⋯ overflow, open and close a full-screen-takeover dialog (Talk Editor),
-verify a settings toggle survives a reload, and exercise HTTP, WebSocket,
+verify a settings toggle survives a reload, write two messages in the support chat
+without touching the field in between (Send leaves the cursor there), and exercise HTTP, WebSocket,
 localStorage, IndexedDB, and Gun persistence in the active browser engine.
 
 ## Projects that run this spec (@smoke)

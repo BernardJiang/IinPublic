@@ -105,6 +105,27 @@ test.describe('@smoke platform smoke set', () => {
     await expect(p.locator('#settings-grammar-filter')).toBeChecked({ checked: !was });
   });
 
+  test('a chat keeps the cursor in the field after Send, and an empty Send brings it back', async () => {
+    const p = page!;
+    await p.locator('.nav-btn[data-view="contacts"]').click({ timeout: 30_000 });
+    await p.locator('.contact-item[data-support-contact="true"] .contact-item-name').first().click({ timeout: 30_000 });
+    await p.locator('#peer-detail-overlay .peer-thread-item').first().click({ timeout: 15_000 });
+    const field = p.locator('#conversation-message-input');
+    const send = p.locator('#send-conversation-message');
+    await field.click();
+    await p.keyboard.type('hello');
+    await send.click();
+    await expect(field).toHaveValue('');
+    await expect(field).toBeFocused();
+    await p.keyboard.type("How are you? I'm fine");
+    await send.click();
+    await expect(p.locator('#conversation-messages .message-text').filter({ hasText: "How are you? I'm fine" }).first()).toBeVisible({ timeout: 15_000 });
+    await expect(field).toBeFocused();
+    await field.evaluate((element) => (element as HTMLElement).blur());
+    await send.click();
+    await expect(field).toBeFocused();
+  });
+
   test('HTTP, WebSocket, localStorage, IndexedDB, and Gun work together', async () => {
     const p = page!;
     const runId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;

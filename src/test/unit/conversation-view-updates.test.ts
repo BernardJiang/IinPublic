@@ -8,6 +8,7 @@ import {
   type ConversationListUpdatesDeps,
 } from '../../web/ui/conversation-list-updates';
 import { uiText } from '../../web/ui/ui-translations';
+import '../../web/ui/modal-accessibility'; // puts the focus on every pressed button, as in the app
 
 function listDeps(
   conversations: Record<string, any>,
@@ -195,8 +196,15 @@ describe('conversation view and list update extraction', () => {
     showConversationDetail('c1', undefined, deps);
     const input = document.getElementById('conversation-message-input') as HTMLTextAreaElement;
     const button = document.getElementById('send-conversation-message') as HTMLButtonElement;
+    // Pressing Send leaves the cursor in the field, so a phone's keyboard stays open (UI-39). With nothing
+    // written it may move: Send then puts the cursor back, and that opens a closed keyboard.
+    const press = () => button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    expect(press()).toBe(true);
     input.value = 'hello';
+    input.focus();
+    expect(press()).toBe(false);
     button.click();
+    expect(document.activeElement).toBe(input);
     expect(button.disabled).toBe(false);
     expect(button.textContent).toBe('Send');
     expect(input.value).toBe('');

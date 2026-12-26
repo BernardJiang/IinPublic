@@ -50,7 +50,9 @@ export async function dmToastJourney(alice: TestActor, bob: TestActor): Promise<
   await bob.page.locator('#close-dm-inbox-modal').click();
   await expect(inbox).toHaveCount(0);
 
-  const toast = bob.page.locator('.notification').filter({ hasText: (await translated(bob.page, 'conversationNewMessage', { name: '' })).trim() });
+  // The name comes last in English and in the middle in Chinese: look for the words around it.
+  const [before, after] = (await translated(bob.page, 'conversationNewMessage', { name: '@' })).split('@') as [string, string];
+  const toast = bob.page.locator('.notification').filter({ hasText: before.trim() }).filter({ hasText: after.trim() });
   const second = `second from ${alice.id} ${Date.now()}`;
   const sentAt = Date.now();
   await sendFromOpenConversation(alice.page, second);

@@ -2,7 +2,7 @@
  * What only a real phone shows (UI-18, TEST-2), on two phones that match and chat:
  *   J-DM-02    a message that comes while Bob is elsewhere shows a notice, and a tap on it opens the chat;
  *   UI-18      a finger on the message field brings the keyboard: the field and Send stay in sight, the tabs
- *              make room, and a finger on Send sends; the phone's Back key closes the keyboard, then leaves
+ *              make room, and a finger on Send sends and leaves the keyboard open (UI-39); the phone's Back key closes it, then leaves
  *              one page at a time, and only on a tab's first page the app, which comes back as it was;
  *   BUG-9      a message written without a network, older than what Alice read last, is still unread;
  *   J-FILE-01  a Talk turned off gives its file to nobody (journeys/withdrawn-file-journey.ts);
@@ -159,13 +159,17 @@ test.describe.serial('Two real phones: notices, keyboard, Back key, late message
       await expect.poll(() => actors[1 - index]!.page.evaluate((from) => Object.values((window as any).__iinpublic_collection('myConversations') ?? {})
         .filter((conversation: any) => conversation.otherUserId === from).map((conversation: any) => conversation.lastMessage), myId),
       { timeout: 30_000, message: 'the message did not reach the other phone' }).toContain(typed);
-      // Send takes the cursor out of the field, so the keyboard closes a moment later: a Back pressed meanwhile leaves the chat.
+      // UI-39: Send leaves the keyboard open and my message in sight, so the next one needs no touch on the field.
       await page.waitForTimeout(1_500);
-      if (!(await page.locator('body.keyboard-open').count())) {
-        await touch(serial, page, '#conversation-message-input');
-        await expect(page.locator('body')).toHaveClass(/keyboard-open/, { timeout: 15_000 });
-        await page.waitForTimeout(700); // it has stopped moving
-      }
+      await expect(page.locator('body'), 'Send closed the keyboard').toHaveClass(/keyboard-open/);
+      await expect(page.locator('#conversation-messages .message-text').filter({ hasText: typed }), 'my message is out of sight').toBeInViewport({ ratio: 0.95 });
+      // UI-38: an everyday question with its answer goes out like any message, nothing is asked first.
+      // (No "I'm" in it: the PH-1's keyboard corrects that to "In".)
+      const everyday = `Are you there? Yes ${name} ${Date.now()}`;
+      await shell(serial, 'input', 'text', everyday.replace(/ /g, '%s').replace('?', '\\?'));
+      await expect(page.locator('#conversation-message-input'), 'the keyboard does not write into the field').toHaveValue(everyday, { timeout: 15_000 });
+      await touch(serial, page, '#send-conversation-message');
+      await expect(page.locator('#conversation-messages .message-text').filter({ hasText: everyday }), 'a finger on Send did not send, or the message is out of sight').toBeInViewport({ ratio: 0.95, timeout: 15_000 });
       await back(serial);
       await expect(page.locator('body')).not.toHaveClass(/keyboard-open/, { timeout: 10_000 });
       await expect(chat, 'Back closed more than the keyboard').toBeVisible();
@@ -223,8 +227,7 @@ test.describe.serial('Two real phones: notices, keyboard, Back key, late message
     const late = `written in the tunnel ${Date.now()}`;
     await writeByFinger(serialB, bob, late);
     await alice.waitForTimeout(2_000);
-    // No "question? answer": the app would first ask whether to make a Talk of it.
-    await writeByFinger(serialA, alice, `still waiting for you ${Date.now()}`);
+    await writeByFinger(serialA, alice, `Where are you? I'm still waiting ${Date.now()}`);
     const cameWithoutWifi = await alice.locator('#conversation-messages .message-text').filter({ hasText: late }).count() > 0;
     await leaveChat(serialA, alice);
     test.skip(cameWithoutWifi, 'the message found another way (mobile data): nothing was late');

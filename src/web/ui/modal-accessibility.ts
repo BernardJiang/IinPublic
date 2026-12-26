@@ -28,8 +28,16 @@ if (typeof document !== 'undefined') {
   // actually survives through to the click handler that opens the dialog. Capture phase (not
   // bubble) so this runs before the button's own click listener, which is what reads
   // document.activeElement to decide the dialog's "opener".
-  document.addEventListener('mousedown', normalize);
-  document.addEventListener('click', normalize, true);
+  // A button that prevents its mousedown keeps the cursor where it is (Send in a chat, UI-39).
+  let cursorStays = false;
+  document.addEventListener('mousedown', (event) => {
+    cursorStays = event.defaultPrevented;
+    if (!cursorStays) normalize(event);
+  });
+  document.addEventListener('click', (event) => {
+    if (!cursorStays) normalize(event);
+    cursorStays = false;
+  }, true);
 }
 
 function focusableElements(container: HTMLElement): HTMLElement[] {

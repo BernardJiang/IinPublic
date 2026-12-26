@@ -120,5 +120,24 @@ test.describe('Mobile conversation messaging: B on 390x844', () => {
     await sendBtn.tap();
     await waitForMessageVisible(pageB, 'B-tap-send');
     await waitForMessageVisible(pageA, 'B-tap-send');
+
+    // The cursor stays in the field (a phone keeps its keyboard open), so B writes on without a tap (UI-39).
+    await expect(input).toBeFocused();
+    // An everyday question with its answer is a message like any other: nothing is asked first (UI-38).
+    await pageB.keyboard.type("How are you? I'm fine");
+    await sendBtn.tap();
+    await waitForMessageVisible(pageB, "How are you? I'm fine");
+    await waitForMessageVisible(pageA, "How are you? I'm fine");
+    await expect(pageB.locator('#capture-question-confirm-modal')).toHaveCount(0);
+
+    // A small phone with its keyboard open leaves the page 360x201 (measured on an Honor FRD): my message shows all the same.
+    await pageB.setViewportSize({ width: 360, height: 568 });
+    await pageB.setViewportSize({ width: 360, height: 201 });
+    await expect(pageB.locator('body')).toHaveClass(/keyboard-open/);
+    await pageB.keyboard.type('B-small-screen');
+    await sendBtn.tap();
+    await expect(pageB.locator('#conversation-messages .message-text').filter({ hasText: 'B-small-screen' })).toBeInViewport({ ratio: 0.95, timeout: 15_000 });
+    await expect(sendBtn).toBeInViewport({ ratio: 1 });
+    await expect(input).toBeInViewport({ ratio: 1 });
   });
 });

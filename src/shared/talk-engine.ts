@@ -1222,6 +1222,8 @@ export class FlowCapture {
   /**
    * Parses a chat line to extract question and answers
    * Format: "Question? Answer1; Answer2; ...; AnswerN."
+   * Two answers at least, split by a semicolon: "How are you? I'm fine", a link with a "?" and a
+   * wink ";)" are everyday messages (UI-38).
    */
   static parseChatLine(line: string): { question: string; answers: string[] } | null {
     const trimmed = line.trim();
@@ -1235,12 +1237,13 @@ export class FlowCapture {
     
     // Split by semicolon and clean up
     const answers = answersPart
+      .replace(/;-?\)/g, '')
       .split(';')
       .map(a => a.trim())
       .filter((a: string) => a.length > 0)
       .map((a: string) => a.endsWith('.') ? a : a + '.');
     
-    if (answers.length === 0) return null;
+    if (answers.length < 2) return null;
     
     return { question: question.trim(), answers };
   }

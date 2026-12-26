@@ -32,6 +32,8 @@ covers: SPEC-3.6, SPEC-7.6
 - The append-to-an-existing-talk-thread case (typing shorthand while already inside a specific
   talk's DM thread) — same underlying `finalizeCaptureSession` handler, different `scopeTalkId`
   branch; covered by unit tests (`flow-capture.test.ts`) rather than a second full E2E run.
+- Everyday messages that must not be asked about (one answer, a link, a wink): `flow-capture.test.ts`, and
+  "How are you? I'm fine" in `39-mobile-conversation-messages`.
 - Declining the confirmation (sends as plain text, no talk side-effects) — straightforward to
   unit-test the underlying parse/decode logic; not repeated here as a second browser flow.
 - Multi-line sessions with more than one captured question before the terminator — the merge/

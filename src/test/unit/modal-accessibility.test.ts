@@ -36,4 +36,19 @@ describe('modal accessibility', () => {
     expect(close).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(opener);
   });
+
+  it('puts the focus on a pressed button, unless that button keeps the cursor where it is', () => {
+    document.body.innerHTML = '<textarea id="field"></textarea><button id="send">Send</button><button id="other">Other</button>';
+    const [field, send, other] = ['field', 'send', 'other'].map((id) => document.getElementById(id) as HTMLElement);
+    send!.addEventListener('mousedown', (event) => event.preventDefault());
+    const press = (button: HTMLElement) => {
+      button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      button.click();
+    };
+    field!.focus();
+    press(send!);
+    expect(document.activeElement).toBe(field);
+    press(other!);
+    expect(document.activeElement).toBe(other);
+  });
 });

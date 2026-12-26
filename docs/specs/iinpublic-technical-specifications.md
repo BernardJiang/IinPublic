@@ -611,6 +611,7 @@ Rules that follow from it:
   - Present the predefined answers as selectable chips to User B.
   - On selection, record the chosen answer, discard the others, and advance to the next such line.
   - Stop the flow when a final sentence ending with `.` is reached with no further answer list.
+  - Treat a line as this shorthand only if it offers at least two answers split by `;`. "How are you? I'm fine", a link with a `?` in it and a wink `;)` are ordinary messages (owner, 2026-12-26).
   - Automatically record the resulting Q&A sequence as a **linear talk** draft for User A to reuse and broadcast later.
 - **FR-TK-8 (Editing Constraints)**: Route and survey talks MAY only be created or edited in the Talk Editor UI. Auto-captured chats produce flow talks only.
 - **FR-TK-9 (Tag)**: A tag talk SHALL contain exactly one question (a word or short phrase) and exactly two semantic answers: one `isMatch=true` (Like) and one `isIgnore=true` (Pass). The receiver UI presents these as direct icons rather than a checkbox or manual-answer form. No other answers are permitted.

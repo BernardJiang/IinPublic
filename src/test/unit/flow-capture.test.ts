@@ -30,9 +30,15 @@ describe('FlowCapture.parseChatLine', () => {
     expect(parsed?.answers).toEqual(['Yes.', 'No.']);
   });
 
-  it('allows a single answer (no alternative to ignore, but still a valid line)', () => {
-    const parsed = FlowCapture.parseChatLine('Ready? Yes.');
-    expect(parsed?.answers).toEqual(['Yes.']);
+  it.each([
+    ['one answer and no semicolon', "How are you? I'm fine"],
+    ['one answer and a stray semicolon', 'Ready? Yes;'],
+    ['a semicolon before the question only', 'I like tea; do you? Yes.'],
+    ['a link', 'https://example.com/watch?v=abc'],
+    ['a wink', 'How are you? ;)'],
+    ['a wink after an answer', "How are you? I'm fine ;-)"],
+  ])('leaves an everyday message alone: %s (UI-38)', (_what, message) => {
+    expect(FlowCapture.parseChatLine(message)).toBeNull();
   });
 
   it('drops empty answers from stray semicolons', () => {
