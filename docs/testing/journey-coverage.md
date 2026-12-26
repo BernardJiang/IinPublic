@@ -74,7 +74,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-NEARBY-02 | Each person's Talk reaches the next person in a ring | ✅ `stage4/07` | ✅ `phone-path/19` (three phones) | ✅ `native-app/30` |
 | J-NEARBY-03 | A Talk sent to a backgrounded phone is there when it comes back | — (needs the Android shell) | — | ✅ `native-app/30` |
 | J-NEARBY-04 | Three people send Talks at once; each receives the other two | ✅ `stage3/81` | — | ✅ `native-app/13` (1.0.186) |
-| J-NEARBY-05 | A Talk sent while someone is offline arrives when they return; the others carry on | ◐ `stage3/81` (browser offline may keep WebRTC up) | — | ✅ `native-app/13` (1.0.186) |
+| J-NEARBY-05 | A Talk sent while someone is offline arrives when they return; the others carry on | ✅ `browser-matrix/06` (browser process exits and reopens the same profile)<br>◐ `stage3/81` (browser offline may keep WebRTC up) | — | ✅ `native-app/13` (1.0.186) |
 | J-NEARBY-06 | "Meet new people" appears only when the hub reports another page of a crowded area or Place (OPEN-86 E1); it swaps the whole group for the next one (my Talks go to them), disappears on the last page; "Back to group 1" | ✅ `stage4/08` (area pages), `stage5/14` (area + Place pages) | — | ✅ `native-app/30` (1.0.190, P30 + C10: everyone fits on one page, no paging action) |
 | J-NEARBY-08 | Audience shapes (OPEN-86): everyone fits; sparse nearest-C with no page 2; exactly R = C; crowded area pages inside it; green/yellow map dots; travel and a larger area restart at group 1; a Place shows occupancy − me | ✅ `stage5/15`, `stage5/14` | — | ✅ `native-app/30` with `E2E_NEARBY_AREA_SIZES=neighborhood,regional`, offline Wi-Fi Direct and online (1.0.190) |
 | J-NEARBY-09 | One tag per page reaches exactly that page (5 Nearby pages, 2 Place pages, 2 pages after travel); each person likes it, the author collects exactly those likes, nobody else holds it | ✅ `stage5/14` | — | — |
@@ -134,6 +134,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-KILL-01 | Ten Talks made just before the app is killed are kept, and each arrives once (2026-12-23) | — (browsers have no node) | ✅ `phone-path/33` | ✅ `native-app/45` |
 | J-FILE-01 | A Talk turned off gives its file to nobody, turned on gives it again, deleted removes it (2026-12-22) | ◐ `talks-matching/09-ipfs-auto-share` (sharing only) | ✅ `phone-path/31` | — |
 | J-FILE-02 | The receiver's node is killed while a file arrives; restarted with the app closed, it gets the whole file (2026-12-22) | — (browsers have no node) | ✅ `phone-path/32` | ✅ `native-app/56` |
+| J-FILE-03 | A browser and a phone-like node each save the file the other sent in chat | — | ✅ `phone-path/40` | — |
 | J-TAGS-01 | Starter tags: each person likes some tags; everyone's Contacts list orders the others by tags in common, with the right counts | ✅ `stage5/starter-tags-similar-people`, `stage2/88` | ✅ `phone-path/15` (2 phones) | ✅ `native-app/43` (4 phones) |
 | J-ROW-01 | Talks row gestures: ✕ / swipe left = Pass, tap / swipe right = Like, long-press selects; same on every row | ◐ `stage1/83-incoming-talk-gesture-actions` (own screen) | ✅ `phone-path/20` (finger swipes; the author gets the match, a Pass sends nothing) | ✅ `native-app/44` (CDP touch on the WebView) |
 | J-LINK-01 | Link two devices of one person; both show the link; history moves; unlink supersedes | ✅ `stage1/71`, `stage2/73-identity-link-mutual`, `74-device-handoff-transfer`, `95-device-sync-continuous` | ✅ `phone-path/23` (two phones; unlink while one is off, 2026-11-29) | ✅ `cross-platform/x3` (website ↔ phone, in `test:android:full`) |
@@ -144,6 +145,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-PERM-01 | Permissions asked in one batch; camera / files / location each work or degrade cleanly | — (needs the Android shell) | — | ✅ `native-app/36`, `26`, `35` |
 | J-ERASE-01 | Erase this device: everything local is gone, after offering to sync first | ✅ `stage1/72`, `stage2/72-sync-before-erase` | ✅ `phone-path/23` (handoff to the other phone gates erase; erased phone gets a new identity, 2026-11-29; and lists none of the old person's Talks — the node's store was not wiped before 2026-12-03) | ✅ `native-app/18` (a Talk added before the erase is gone after, 2026-12-04) |
 | J-WEBKIT-01 | WebKit user: first start, Talk, match and chat through the UI, writing and answering | ✅ `browser-matrix/04` (with a Chromium peer, and WebKit ↔ WebKit through the hub's TURN relay with a local TURN server, 2026-12-03; `npm run test:e2e:mixed-browsers`, not in test:all) | — | — |
+| J-WEBKIT-02 | WebKit opens and local controls respond while the hub is slow | ⏳ `browser-matrix/05` (WebKit launch blocked locally) | — | — |
 
 ### Gaps worth filling next (in order; OPEN-121, 2026-11-26)
 

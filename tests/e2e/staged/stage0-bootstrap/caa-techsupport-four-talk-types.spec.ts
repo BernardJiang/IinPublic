@@ -6,6 +6,7 @@ import {
   createFlowOrSurveyTalkViaEditor,
   createRouteTalkViaEditor,
   createTagTalkViaEditor,
+  readCreatedTalkFromMyTalks,
   talkRouteQuestionsToUiSpec,
 } from '../../helpers/talk-demo-ui';
 import { afterNav, afterSync, headless } from '../../helpers/timing';
@@ -162,7 +163,8 @@ test.describe('Stage 0 — TechSupport creates four talk types', () => {
           }],
         });
       }
-      await afterSync();
+      const { talkData } = await readCreatedTalkFromMyTalks(page, talk.title);
+      expect(talkData.type).toBe(talk.type);
     }
 
     await page.click('.nav-btn[data-view="me"]');
@@ -170,12 +172,8 @@ test.describe('Stage 0 — TechSupport creates four talk types', () => {
     await expect(page.locator('#answers-content')).toBeVisible();
 
     for (const talk of talks) {
-      await expect(page.locator('#answers-content')).toContainText(talk.title);
-      // The route talk self-answers two questions, so it renders two `.answer-talk-item` rows
-      // sharing the same source-talk title — `.first()` just confirms at least one rendered;
-      // per-question content is asserted separately below via `expectedAnswerRows`.
       await expect(
-        page.locator(`#answers-content .answer-talk-item.talk-type-${talk.type}`).filter({ hasText: talk.title }).first(),
+        page.locator(`#answers-content .answer-talk-item[data-talk-title="${talk.title}"]`).first(),
       ).toBeVisible();
     }
 
@@ -184,35 +182,25 @@ test.describe('Stage 0 — TechSupport creates four talk types', () => {
     // tag?') was never reachable through the real editor.
     const tagTitle = talks.find((t) => t.type === 'tag')!.title;
     const expectedAnswerRows = [
-      [tagTitle, 'Checked'],
       ['TechSupport tennis partner?', 'Yes, tennis.'],
       ['TechSupport survey cuisine?', 'Chinese food'],
       ['TechSupport job searching?', 'Yes.'],
       ['TechSupport engineering roles?', 'Yes, engineering.'],
     ];
 
-    // TODO §M3/Me-tab-merge: per-variant detail (.answer-variant) now renders inside the
-    // hidden .answer-item-details, opened by tapping the row itself into the shared M2
-    // popup — text content (hasText/toContainText) is still readable while hidden, but
-    // visibility assertions need the popup open first.
+    // Me now shows each answer and its route context inline. A liked tag uses
+    // the tag face and carries its checked state on the row.
+    const answerRow = (question: string) => page.locator('#answers-content .answer-talk-item')
+      .filter({ has: page.locator('.qa-question').getByText(question, { exact: true }) });
+    const tagRow = page.locator('#answers-content .answer-talk-item[data-tag-state="checked"]')
+      .filter({ hasText: tagTitle });
+    await expect(tagRow).toBeVisible();
     for (const [question, answer] of expectedAnswerRows) {
-      const row = page.locator('#answers-content .answer-talk-item').filter({ hasText: question }).filter({ hasText: answer });
-      await row.first().click();
-      const popup = page.locator('#item-details-popup');
-      await expect(popup).toBeVisible({ timeout: 10_000 });
-      await expect(popup.locator('.answer-variant').filter({ hasText: answer }).first()).toBeVisible();
-      await popup.locator('#close-item-details-popup').click();
-      await expect(popup).toHaveCount(0);
+      await expect(answerRow(question).locator('.answer-text')).toContainText(answer);
     }
-    const routeChildRow = page.locator('#answers-content .answer-talk-item')
-      .filter({ hasText: 'TechSupport engineering roles?' });
-    await routeChildRow.first().click();
-    const routeChildPopup = page.locator('#item-details-popup');
-    await expect(routeChildPopup).toBeVisible({ timeout: 10_000 });
-    await expect(routeChildPopup).toContainText('Context path:');
-    await expect(routeChildPopup).toContainText('TechSupport job searching? -> Yes.');
-    await expect(routeChildPopup).not.toContainText('q_job -> a_job_yes');
-    await routeChildPopup.locator('#close-item-details-popup').click();
+    const routeContext = answerRow('TechSupport engineering roles?').locator('.answer-context');
+    await expect(routeContext).toContainText('TechSupport job searching? -> Yes.');
+    await expect(routeContext).not.toContainText('q_job -> a_job_yes');
 
     await expect
       .poll(
@@ -225,7 +213,7 @@ test.describe('Stage 0 — TechSupport creates four talk types', () => {
           }),
         { timeout: 15_000 },
       )
-      .toBe(expectedAnswerRows.length);
+      .toBe(expectedAnswerRows.length + 1);
 
     await afterSync();
     await context.close();
