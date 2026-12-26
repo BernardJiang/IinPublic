@@ -721,6 +721,20 @@ describe('DirectP2PConversationTransport (P2P-H)', () => {
       expect(state()).toBe('sent');
     });
 
+    it('shows a message it goes on trying to send as queued, at once and after the first tries, never as failed', async () => {
+      const { transport, onUndeliverable } = setUp(() => Promise.reject(new Error('no link')), false, false);
+      let giveUp: (stored: boolean) => void = () => undefined;
+      onUndeliverable.mockImplementation(() => new Promise<boolean>((resolve) => { giveUp = resolve; }));
+      const state = () => (transport as unknown as { liveMessagesByConversation: Map<string, Array<{ deliveryState?: string }>> })
+        .liveMessagesByConversation.get('conv1')?.[0]?.deliveryState;
+      await transport.sendMessage('conv1', 'alice', 'hello', { otherUserId: 'bob', messageId: wire.id });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(state()).toBe('queued');
+      giveUp(false);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(state()).toBe('queued');
+    });
+
     it('sends what is still to deliver again at start and every minute, quietly, until it is done', async () => {
       const { transport, onUndeliverable, outboxDone, listOutbox } = setUp(
         () => Promise.reject(new Error('no link')), false, false,
@@ -753,6 +767,26 @@ describe('DirectP2PConversationTransport (P2P-H)', () => {
       expect(await transport.resendOutbox()).toBe(0);
       transport.stopOutboxResend();
       expect(onUndeliverable).not.toHaveBeenCalled();
+    });
+
+    it('asked again during a delivery that then fails, it tries once more at once', async () => {
+      let fail: (error: Error) => void = () => undefined;
+      const { transport, onUndeliverable, listOutbox } = setUp(() => new Promise<undefined>((_, reject) => { fail = reject; }), true, false);
+      await transport.sendMessage('conv1', 'alice', 'hello', { otherUserId: 'bob' });
+      listOutbox.mockResolvedValue([{
+        conversationId: 'conv1', otherUserId: 'bob', senderId: 'alice', text: 'hello', channel: 'public',
+        wire, createdAt: Date.now(),
+      }]);
+      expect(await transport.resendOutbox()).toBe(0); // a link to somebody came up
+      fail(new Error('WebRTC connection timeout'));
+      await jest.advanceTimersByTimeAsync(10);
+      expect(onUndeliverable).toHaveBeenCalledTimes(1);
+      expect(listOutbox).toHaveBeenCalledTimes(2);
+      fail(new Error('WebRTC connection timeout')); // the second try fails too: now it is left to the next minute
+      await jest.advanceTimersByTimeAsync(10);
+      expect(onUndeliverable).toHaveBeenCalledTimes(2);
+      expect(listOutbox).toHaveBeenCalledTimes(2);
+      transport.stopOutboxResend();
     });
   });
 });

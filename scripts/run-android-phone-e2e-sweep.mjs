@@ -584,7 +584,19 @@ try {
       // On its own hub and without LAN or Bluetooth discovery: it wipes one of its phones halfway.
       nativeJob('backup-file', 'moving to a new install with a backup file', ['59-android-backup-file'], journeyPairs,
         { ...journey, NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY: '1', NATIVE_APP_E2E_DISABLE_BLE_PRESENCE: '1' });
-      omissions.push('extended Android starter-tag, profile/answer/gesture and DM burst/reconnect gates 43/44/45 (standalone physical specs)');
+      // The same for the next ones: they stay on their own hub and meet no other pair.
+      const alone = { ...journey, NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY: '1', NATIVE_APP_E2E_DISABLE_BLE_PRESENCE: '1' };
+      nativeJob('back-key', 'notices, keyboard, Back key, late message, withdrawn file and map', ['60-android-back-key-keyboard-and-notices'], journeyPairs, alone);
+      // Same language only, like the other chatbot jobs.
+      nativeJob('deal', 'a deal between two chatbots', ['61-android-deal-match'], sharedCatalogPairs.length ? sharedCatalogPairs : journeyPairs, alone);
+      nativeJob('profile-rows', 'signed greeting, rename, deleted answer and row gestures', ['44-android-profile-rows-delete-answer'], journeyPairs, alone);
+      nativeJob('dm-recovery', 'messages and Talks across stopped apps and lost Wi-Fi', ['45-android-dm-recovery'], journeyPairs, alone);
+      // The starter tags are another list in each language (a plan does not ask the phones for it).
+      const sameLanguage = (phones) => planOnly || phones.every((serial) => uiLanguages.get(serial) && uiLanguages.get(serial) === uiLanguages.get(phones[0]));
+      const starterChoices = [trios(serials).filter(sameLanguage), pairs.filter(sameLanguage)].find((choices) => choices.length);
+      if (starterChoices) {
+        nativeJob('starter-tags', 'starter tags find the most similar person', ['43-android-starter-tags-phones'], starterChoices, { ...alone, E2E_REAL_ANDROID_STARTER_TAGS: '1' });
+      } else omissions.push('starter-tag gate 43 (needs two phones in the same language)');
       // The Place gates use only their own hub: LAN discovery off. With it on, J-PLACE-09 never got
       // "already exists" while another pair ran on the same Wi-Fi (2026-12-18; passes 4/4 with it off).
       // Disable BLE presence as well when permitting overlap with cellular and automatic/unattended

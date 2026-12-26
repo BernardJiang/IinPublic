@@ -48,8 +48,8 @@ export async function supportGreetingJourney(person: TestActor): Promise<void> {
   }, { timeout: 60_000, message: `${person.id} should have exactly one TechSupport greeting` }).toBe(1);
   const [record] = records;
   expect(record!.senderId).toBe(TECHSUPPORT_ROOT_USER_ID);
-  expect(record!.text).toContain('Welcome to IinPublic');
-  expect(record!.text).toContain(name);
+  // In the phone's own language: a test phone may be set to Chinese.
+  expect(record!.text).toBe(TECHSUPPORT_GREETING_TEMPLATES[record!.greetingLocale].replace('{name}', name));
   // The template comes from the compiled constant, never from the stored record.
   const verified = await verifyTechSupportGreeting({
     locale: record!.greetingLocale,
@@ -65,7 +65,8 @@ export async function supportGreetingJourney(person: TestActor): Promise<void> {
 export async function renameJourney(person: TestActor, other: TestActor): Promise<string> {
   const [page, otherPage] = [person.page, other.page];
   const personId = await userId(page);
-  await expect.poll(() => welcomePreview(page), { timeout: 30_000 }).toContain('Welcome to IinPublic');
+  const oldName = await stageName(page);
+  await expect.poll(() => welcomePreview(page), { timeout: 30_000 }).toContain(oldName);
 
   const newName = `${person.id.split(' ')[0]} Renamed ${Date.now() % 100000}`;
   await page.locator('.nav-btn[data-view="settings"]').evaluate((element) => (element as HTMLButtonElement).click());

@@ -56,7 +56,7 @@ export default defineConfig({
     {
       command: process.platform === 'win32'
         ? `node scripts/e2e-gun-server.mjs ${gunPort} 0`
-        : `CHATROOM_MAX_CAPACITY=50 CHATROOM_ENABLE_FIFO=false E2E_GUN_MEMORY_ONLY=1 P2P_RATE_LIMIT_MAX_EVENTS=5000 PORT=${gunPort} node dist/server/server/index.js`,
+        : `CHATROOM_MAX_CAPACITY=50 CHATROOM_ENABLE_FIFO=false PLACE_CREATE_MIN_FRIEND_MARKS=0 E2E_GUN_MEMORY_ONLY=1 P2P_RATE_LIMIT_MAX_EVENTS=5000 PORT=${gunPort} node dist/server/server/index.js`,
       cwd: repoRoot,
       port: gunPort,
       timeout: 120_000,

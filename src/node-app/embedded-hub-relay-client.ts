@@ -10,6 +10,9 @@ export type RelayRoomMember = {
   isTraveler?: boolean;
 };
 
+/** An envelope is up to 64 KB, and the sender waits for the hub's answer: longer than for a question, shorter than the page waits (15 s). */
+const MAILBOX_POST_TIMEOUT_MS = 12_000;
+
 export class EmbeddedHubRelayRequestError extends Error {
   constructor(
     readonly status: number,
@@ -474,7 +477,7 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(envelope),
-    });
+    }, MAILBOX_POST_TIMEOUT_MS);
   }
 
   async listMailboxEnvelopes(recipientId: string): Promise<MailboxEnvelope[]> {

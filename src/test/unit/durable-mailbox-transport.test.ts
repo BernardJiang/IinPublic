@@ -54,6 +54,20 @@ describe('DurableMailboxTransport', () => {
     expect(report.states).toEqual(expect.objectContaining({ succeeded: 1 }));
   });
 
+  it('leaves no journal entry for a message its sender keeps itself (`journal: false`)', async () => {
+    // Each try of the DM outbox is encrypted anew: a phone hours without a network made one a minute.
+    const handle = createCoreHandler(memoryGraphStore());
+    const core = jest.fn((request) => handle(request)) as unknown as CoreRequester;
+    const raw = { encryptForRecipient: jest.fn(async () => '{"ct":"again"}'), postEnvelope: jest.fn(async () => ({ stored: false, error: 'offline' })) };
+    const durable = new DurableMailboxTransport({ core: () => core, transport: () => raw });
+    const service = new MailboxDeliveryService({ senderKey: () => 'key', resolveRecipientEpub: async () => 'epub', transport: () => durable });
+    const result = await service.deliver({ envelopeId: 'env-dm', recipientId: 'peer-1', payload: {}, maxAttempts: 2, journal: false });
+    expect(result.stored).toBe(false);
+    expect(raw.postEnvelope).toHaveBeenCalledTimes(2);
+    expect(raw.postEnvelope).toHaveBeenCalledWith({ id: 'env-dm', recipientId: 'peer-1', ciphertext: '{"ct":"again"}' });
+    expect(core).not.toHaveBeenCalled();
+  });
+
   it('a post that failed while the entry was written stays in the journal', async () => {
     const handle = createCoreHandler(memoryGraphStore());
     const core: CoreRequester = (request) => handle(request);

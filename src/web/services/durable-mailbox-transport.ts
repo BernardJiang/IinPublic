@@ -49,12 +49,14 @@ export class DurableMailboxTransport<SenderKey> implements MailboxDeliveryTransp
     return this.ports.transport().encryptForRecipient(recipientEpub, senderKey, payload);
   }
 
-  async postEnvelope(params: {
+  async postEnvelope({ journal, ...params }: {
     id: string;
     recipientId: string;
     ciphertext: string;
     ttlMs?: number;
+    journal?: boolean;
   }): Promise<MailboxPostResult> {
+    if (journal === false) return this.ports.transport().postEnvelope(params);
     const core = this.ports.core();
     if (!core || !(await this.supportsDomainCommands(core))) {
       return this.ports.transport().postEnvelope(params);

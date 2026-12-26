@@ -4177,13 +4177,13 @@ export class IinPublicApp {
       ...(knownEpub ? { knownRecipientEpub: knownEpub } : {}),
       maxAttempts: DM_MAILBOX_POST_ATTEMPTS,
       retryDelayMs: DM_MAILBOX_POST_RETRY_MS,
-      context: 'conversation-message',
+      context: 'conversation-message', ...(options.quiet ? { journal: false } : {}),
     });
     if (result.stored) {
       console.log('[Mailbox] DM envelope accepted:', result.observation?.state ?? 'unknown');
       return true;
     }
-    // The message exists only on this device until this works, so surface an exhausted delivery.
+    // The message exists only on this device until this works (its outbox goes on trying): say so.
     if (result.attempts > 0) {
       console.warn('[Mailbox] Gave up posting DM', wire.id, 'for', recipientUserId, result.error);
       if (!options.quiet) this.uiManager.showNotification(this.uiText('conversationDeliveryFailed'), 'error');

@@ -158,7 +158,17 @@ export function registerMailboxRoutes(
       if (hubRelayClient) {
         const relayParams: { id: string; ciphertext: string; ttlMs?: number } = { id: envelopeId, ciphertext };
         if (ttlMs != null) relayParams.ttlMs = ttlMs;
-        void hubRelayClient.postMailboxEnvelope(recipientId, relayParams).catch(() => undefined);
+        // "Stored" means that the hub has it: nobody can fetch the copy kept here. Answered before
+        // the hub had it, a message written without a network was taken off the sender's list, said
+        // "Queued for delivery" and never left the phone (BUG-14, 2026-12-26).
+        try {
+          await hubRelayClient.postMailboxEnvelope(recipientId, relayParams);
+        } catch (error) {
+          const status = Number((error as { status?: unknown })?.status);
+          res.status(status >= 400 && status < 500 ? status : 503)
+            .json({ error: `the hub does not have it yet: ${(error as Error)?.message ?? String(error)}` });
+          return;
+        }
       }
       res.status(201).json({ stored: true, envelope: stripCiphertext(result.envelope) });
     } catch (error) {

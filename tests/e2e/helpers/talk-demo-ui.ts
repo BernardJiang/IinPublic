@@ -442,7 +442,8 @@ export async function fillPairTagQuestion(
   await q.locator('.question-advanced').evaluate((el) => {
     (el as HTMLDetailsElement).open = true;
   });
-  await q.locator('.question-reciprocal-tag').setChecked(true, { force: true });
+  // Not forced: on a phone the keyboard is still opening and moves the page under a blind click.
+  await q.locator('.question-reciprocal-tag').setChecked(true);
   await q.locator('.answer-item[data-answer-index="0"] .answer-text').fill(ownWord);
   await q.locator('.answer-item[data-answer-index="0"] .answer-next').selectOption(matchNext);
   await q.locator('.answer-item[data-answer-index="1"]').evaluate((item) => {
@@ -542,7 +543,7 @@ export async function createFlowOrSurveyTalkViaEditor(
       await qItem.locator('.answer-selection-mode').selectOption('multiple');
     }
     if (qSpec.pairTag) {
-      await qItem.locator('.question-reciprocal-tag').setChecked(true, { force: true });
+      await qItem.locator('.question-reciprocal-tag').setChecked(true);
     }
     for (let aIndex = 2; aIndex < qSpec.answers.length; aIndex++) {
       await qItem.locator('.btn-add-answer').click();

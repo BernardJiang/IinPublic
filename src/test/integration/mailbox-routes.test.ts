@@ -185,6 +185,28 @@ describe('mailbox routes', () => {
       expect(get.body.envelopes[0].id).toBe('keep');
     });
 
+    // BUG-14 (2026-12-26): it said "stored" at once, and a message written without a network was
+    // taken off the sender's list although the hub never got it.
+    it('an embedded node says "stored" only when the hub has the envelope', async () => {
+      const app = express();
+      app.use(express.json());
+      const postMailboxEnvelope = jest.fn()
+        .mockRejectedValueOnce(new Error('fetch failed: ENETUNREACH'))
+        .mockRejectedValueOnce(Object.assign(new Error('failed with 429'), { status: 429 }))
+        .mockRejectedValueOnce(Object.assign(new Error('failed with 502'), { status: 502 }))
+        .mockResolvedValue(undefined);
+      registerMailboxRoutes(app, { mailboxStore: new MailboxStore(), hubRelayClient: { postMailboxEnvelope, listMailboxEnvelopes: jest.fn().mockResolvedValue([]) } as never, nodeEnv: 'test' });
+      const post = () => request(app).post('/api/mailbox/bob').send({ id: 'env_tunnel', ciphertext: FAKE_CIPHERTEXT });
+
+      const offline = await post();
+      expect(offline.status).toBe(503);
+      expect(offline.body).toEqual({ error: expect.stringContaining('ENETUNREACH') });
+      expect((await post()).status).toBe(429); // the hub's own answer, e.g. "mailbox full"
+      expect((await post()).status).toBe(503);
+      expect((await post()).status).toBe(201);
+      expect(postMailboxEnvelope).toHaveBeenLastCalledWith('bob', { id: 'env_tunnel', ciphertext: FAKE_CIPHERTEXT });
+    });
+
     it('acknowledges the matching hub envelope from an embedded node', async () => {
       const app = express();
       app.use(express.json());

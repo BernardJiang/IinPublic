@@ -53,7 +53,7 @@ The release is planned for Sunday evening 2026-12-27.
 
 ## Claude
 
-- **F — Messages out of order (BUG-9).** A new message never gets an earlier time than the last one in its chat.
+- **F — Messages out of order (BUG-9).** Done in 1.0.467.
 - **G — Merge** the branches ready on Sunday noon, one version number for all, checks of what they touch.
 - **H — Release test and release** on the owner's go: `test:all`, the phone sweep, the mixed browsers; any failure means a fix and a new run.
 

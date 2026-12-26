@@ -176,7 +176,10 @@ export class DmHost {
         if (state === 'connected' || state === 'failed') {
           this.log(`[dm] link ${session.conversationId.slice(-8)} ${state} (${Date.now() - started} ms after the session began)`);
         }
-        if (state === 'connected') this.resumeFiles(session.conversationId);
+        if (state !== 'connected') return;
+        this.resumeFiles(session.conversationId);
+        // There is a network again: what waits need not wait for its next minute.
+        void this.transport.resendOutbox().catch((error) => this.log(`[dm] outbox resend failed: ${String(error)}`));
       });
     });
     this.transport.setLiveChangeListener((conversationId, messages) => this.forward(conversationId, messages));
@@ -417,6 +420,7 @@ export class DmHost {
       maxAttempts: this.ports.mailboxAttempts ?? DM_MAILBOX_POST_ATTEMPTS,
       retryDelayMs: this.ports.mailboxRetryMs ?? DM_MAILBOX_POST_RETRY_MS,
       context: 'conversation-message',
+      ...(options.quiet ? { journal: false } : {}),
     });
     if (result.stored) {
       this.log(`[Mailbox] DM envelope accepted: ${result.observation?.state ?? 'unknown'}`);

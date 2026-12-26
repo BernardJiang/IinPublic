@@ -462,6 +462,8 @@ export class DirectP2PConversationTransport implements ConversationTransport {
 
   /** DMs being delivered now: a resend leaves them to the delivery already under way. */
   private readonly deliveriesInFlight = new Set<string>();
+  /** Of those, the ones asked for again meanwhile (a link came up): if this delivery fails, they go at once. */
+  private readonly againWhenDone = new Set<string>();
   private outboxTimer: ReturnType<typeof setInterval> | undefined;
   private outboxRun: Promise<number> | undefined;
 
@@ -486,7 +488,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
       });
       let started = 0;
       for (const record of pending) {
-        if (this.deliveriesInFlight.has(record.wire.id)) continue;
+        if (this.deliveriesInFlight.has(record.wire.id)) { this.againWhenDone.add(record.wire.id); continue; }
         started += 1;
         console.info(`[dm-outbox] sending ${record.wire.id} again (saved ${Math.round((Date.now() - record.createdAt) / 1000)} s ago, not yet delivered)`);
         this.deliver(record.wire, record.conversationId, record.senderId, record.text, record.channel, {
@@ -891,6 +893,8 @@ export class DirectP2PConversationTransport implements ConversationTransport {
       // recipient keys messages by id, so one that also arrives directly still shows once.
       let directSent = false;
       let mailbox: Promise<boolean> | null = null;
+      // Saved in the outbox it waits here and goes out by itself: never "failed".
+      const kept = Boolean(this.messageLogHooks?.listOutbox);
       const queueToMailbox = (): Promise<boolean> => {
         if (mailbox) return mailbox;
         mailbox = (async () => {
@@ -912,8 +916,9 @@ export class DirectP2PConversationTransport implements ConversationTransport {
             return false;
           }
         })();
+        if (kept && !directSent) showState('queued');
         void mailbox.then((accepted) => {
-          if (!directSent) showState(accepted ? 'queued' : 'failed');
+          if (!directSent) showState(accepted || kept ? 'queued' : 'failed');
         });
         return mailbox;
       };
@@ -961,7 +966,10 @@ export class DirectP2PConversationTransport implements ConversationTransport {
         if (grace) clearTimeout(grace);
         clearTimeout(slow);
         // A mailbox post still running keeps the message in flight until it ends.
-        void (mailbox ?? Promise.resolve(false)).finally(() => this.deliveriesInFlight.delete(wire.id));
+        void (mailbox ?? Promise.resolve(false)).finally(() => {
+          this.deliveriesInFlight.delete(wire.id);
+          if (this.againWhenDone.delete(wire.id) && !settled) void this.resendOutbox();
+        });
       }
     })();
   }

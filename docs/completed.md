@@ -1,6 +1,33 @@
 # IinPublic Completed Work
 
-Last updated 2026-12-25
+Last updated 2026-12-26
+
+<a id="shown-on-real-phones-2026-12-26"></a>
+## 2026-12-26 — Shown on real phones for the first time (TEST-2, UI-18, 1.0.468)
+
+- **Keyboard and Back key**, with real touches, on all five phones: the message field and Send stay above the keyboard, the tabs make room, and Back closes
+  the keyboard first, then one page at a time. On a tab's first page it leaves the app, which comes back as it was.
+- **A message opened from its notice** (J-DM-02), **a message written without a network** (J-CHAT-06, which found [BUG-14](#written-without-a-network-2026-12-26)),
+  **a withdrawn file** (J-FILE-01), **a Place opened with a finger on the map** (J-MAP-01), **a deal** (J-DEAL-01).
+- New specs `native-app/60` and `61`; `43` (starter tags), `44` (profile and gestures) and `45` (killed sender) pass too. All five are now part of the phone
+  sweep. The journeys read the phone's own language: the FRD runs in Chinese.
+- Two questions for the owner came out of it: UI-38 and UI-39 in [TODO.md](TODO.md).
+
+<a id="written-without-a-network-2026-12-26"></a>
+## 2026-12-26 — A message written on a phone without a network never went out (BUG-14, 1.0.468)
+
+- **What happened:** with no network and no direct connection to the other person, the message said "Queued for delivery" and stayed on the
+  phone for good. The PH-1 still had it about 100 s after its Wi-Fi was back; the P30 did the same.
+- **Cause:** the phone's own node takes the message first and passes it on to the hub. It answered "stored" at once and dropped the error when the
+  hub could not be reached, so the app took the message off its list of what is still to deliver. The line dates from 2026-09-17:
+  **the released Android versions have it too**; browsers talk to the hub themselves and are not affected.
+- **Fix:** the node says "stored" only when the hub has the message (`mailbox-routes.ts`). Until then it stays on the list and is tried again: at once
+  when a chat connection comes up, or within a minute. These tries leave no entry in the command journal, which would otherwise
+  grow by one a minute for each message on a phone that is offline for hours.
+- **What the app says:** "Queued for delivery" from the start, never "failed" for a message it goes on sending. The notice no longer asks to send it
+  again by hand, which would have sent it twice.
+- Checked: `phone-path/40` (new), `mailbox-routes`, `durable-mailbox-transport`, `direct-p2p-conversation-transport`, `node-dm-host`.
+  Found by `native-app/60` on real phones.
 
 <a id="message-order-2026-12-25"></a>
 ## 2026-12-25 — Messages in the right order, late ones marked as unread (BUG-9, 1.0.467)

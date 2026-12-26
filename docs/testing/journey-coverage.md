@@ -120,6 +120,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-CHAT-01 | A message sent appears on the other person's screen | ✅ `stage2/09` | ✅ `phone-path/02` | ✅ `native-app/37` |
 | J-CHAT-04 | Sending never makes anyone wait: own message at once, Send stays free, arrival within 2 s, even during a slow local save | ✅ `stage2/99-talk-match-chat-journey` | ✅ `phone-path/02` | ✅ `native-app/37` |
 | J-CHAT-02 | Message to someone offline arrives when they come back | ✅ `cross-platform/x6`, `talks-matching/05` | ✅ `phone-path/16` (receiver's app and node stopped, OPEN-122), `phone-path/18` (sender's burst survives a restart), `phone-path/26` (sender killed outright after a burst to a stopped receiver; each message arrives once after both restart) | ✅ `native-app/13` (receiver offline, app running); ✅ `native-app/45` (receiver force-stopped, sender killed mid-burst, Wi-Fi off; P30 + C10 on 1.0.295 with the DM outbox, 2026-12-01) |
+| J-CHAT-06 | A message written without a network goes out once there is one, and is unread for the other person although they wrote later (2026-12-26) | — (a browser asks the hub itself; `direct-p2p-conversation-transport` unit) | ✅ `phone-path/40` | ✅ `native-app/60` |
 | J-CHAT-05 | After the direct connection of a chat broke, a message sent at once arrives once, and the chat is connected again within seconds (2026-12-25) | — (the phone is the slow side) | ✅ `phone-path/38` (who dials: both ways) | — |
 | J-CHAT-03 | A sleeping phone is notified and the message is there on wake | — | — | ✅ `native-app/28` |
 | **TechSupport** | | | | |
@@ -132,14 +133,14 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-AUTO-06 | Someone matches her Talk while her app is away; she taps the phone's alert and sees that conversation, app still open behind or closed (2026-12-23); her icon then finds the same window (2026-12-24) | — (Android alert) | — | ✅ `native-app/55` |
 | J-LOC-01 | With her app closed, someone reaches a quiet place and leaves the other person's Nearby list; in the next town they are back there; their own daily track shows the way; Android's "all the time" question is answered on its real page (2026-12-23) | — (browsers have no node) | — (unit `node-peer-host`) | ✅ `native-app/54` (Android 16; Android 10 for the closed-app fix) |
 | J-KILL-01 | Ten Talks made just before the app is killed are kept, and each arrives once (2026-12-23) | — (browsers have no node) | ✅ `phone-path/33` | ✅ `native-app/45` |
-| J-FILE-01 | A Talk turned off gives its file to nobody, turned on gives it again, deleted removes it (2026-12-22) | ◐ `talks-matching/09-ipfs-auto-share` (sharing only) | ✅ `phone-path/31` | — |
+| J-FILE-01 | A Talk turned off gives its file to nobody, turned on gives it again, deleted removes it (2026-12-22) | ◐ `talks-matching/09-ipfs-auto-share` (sharing only) | ✅ `phone-path/31` | ✅ `native-app/60` (2026-12-26) |
 | J-FILE-02 | The receiver's node is killed while a file arrives; restarted with the app closed, it gets the whole file (2026-12-22) | — (browsers have no node) | ✅ `phone-path/32` | ✅ `native-app/56` |
 | J-TAGS-01 | Starter tags: each person likes some tags; everyone's Contacts list orders the others by tags in common, with the right counts | ✅ `stage5/starter-tags-similar-people`, `stage2/88` | ✅ `phone-path/15` (2 phones) | ✅ `native-app/43` (4 phones) |
 | J-ROW-01 | Talks row gestures: ✕ / swipe left = Pass, tap / swipe right = Like, long-press selects; same on every row | ◐ `stage1/83-incoming-talk-gesture-actions` (own screen) | ✅ `phone-path/20` (finger swipes; the author gets the match, a Pass sends nothing) | ✅ `native-app/44` (CDP touch on the WebView) |
 | J-LINK-01 | Link two devices of one person; both show the link; history moves; unlink supersedes | ✅ `stage1/71`, `stage2/73-identity-link-mutual`, `74-device-handoff-transfer`, `95-device-sync-continuous` | ✅ `phone-path/23` (two phones; unlink while one is off, 2026-11-29) | ✅ `cross-platform/x3` (website ↔ phone, in `test:android:full`) |
-| J-DEAL-01 | Buy/sell Talks whose prices overlap match and open a deal conversation | ✅ `stage2/87`, `89`, `stage4/04` | ✅ `phone-path/22` (2026-11-29) | — |
-| J-MAP-01 | Map tab: Places and areas at the right spot; tap opens them | ✅ `mass/06`, `stage1/54-chatroom-tree-and-map`; tap on a Place → `stage2/99-place-journey` (2026-12-03) | ✅ `phone-path/01` (Place block; a web user taps it and enters, seen by the hub and the phone user, 2026-12-03) | — |
-| J-DM-02 | A DM arriving elsewhere shows a toast that opens it; the inbox lists senders | ✅ `stage2/73-dm-arrival-toast-navigation`, `78-dm-inbox-affordance`, `stage3/79` | ✅ `phone-path/21` (2026-11-29) | ◐ `test:android:dm` (timings only) |
+| J-DEAL-01 | Buy/sell Talks whose prices overlap match and open a deal conversation | ✅ `stage2/87`, `89`, `stage4/04` | ✅ `phone-path/22` (2026-11-29) | ✅ `native-app/61` (P30 + C10, 2026-12-26) |
+| J-MAP-01 | Map tab: Places and areas at the right spot; tap opens them | ✅ `mass/06`, `stage1/54-chatroom-tree-and-map`; tap on a Place → `stage2/99-place-journey` (2026-12-03) | ✅ `phone-path/01` (Place block; a web user taps it and enters, seen by the hub and the phone user, 2026-12-03) | ✅ `native-app/60` (a finger on a Place opens it, 2026-12-26) |
+| J-DM-02 | A DM arriving elsewhere shows a toast that opens it; the inbox lists senders | ✅ `stage2/73-dm-arrival-toast-navigation`, `78-dm-inbox-affordance`, `stage3/79` | ✅ `phone-path/21` (2026-11-29) | ✅ `native-app/60` (a tap on the notice opens the chat, 2026-12-26) |
 | J-SHELL-01 | Right after launch every tab and AppBar action responds within budget | ✅ `responsiveness/*` | ✅ `phone-path/10` (hung hub) | ✅ `native-app/41` |
 | J-PERM-01 | Permissions asked in one batch; camera / files / location each work or degrade cleanly | — (needs the Android shell) | — | ✅ `native-app/36`, `26`, `35` |
 | J-ERASE-01 | Erase this device: everything local is gone, after offering to sync first | ✅ `stage1/72`, `stage2/72-sync-before-erase` | ✅ `phone-path/23` (handoff to the other phone gates erase; erased phone gets a new identity, 2026-11-29; and lists none of the old person's Talks — the node's store was not wiped before 2026-12-03) | ✅ `native-app/18` (a Talk added before the erase is gone after, 2026-12-04) |
@@ -202,7 +203,7 @@ named in `RELEASE_ANDROID_SERIALS` (env or `.env.local`) and skips phone-path (t
 Preflight stops the release at once if those phones are not on adb; `--no-android` skips the step
 with a warning.
 
-Starter tags on 2–6 phones (`native-app/43`, not part of the smoke, about 20–30 minutes):
+Starter tags on 2–6 phones (`native-app/43`, not part of the smoke; three phones 2.4 minutes on 2026-12-26):
 `E2E_REAL_ANDROID_STARTER_TAGS=1 NATIVE_APP_ANDROID_SERIALS=<a>,<b>,<c>,<d>`.
 
 ## Exploratory runs (weekly, or after a large UI change)

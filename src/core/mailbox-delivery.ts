@@ -13,6 +13,7 @@ export interface MailboxDeliveryTransport<SenderKey> {
     recipientId: string;
     ciphertext: string;
     ttlMs?: number;
+    journal?: boolean;
   }): Promise<MailboxPostResult>;
 }
 
@@ -36,6 +37,11 @@ export interface MailboxDeliveryRequest {
   maxAttempts?: number;
   retryDelayMs?: number;
   context?: string;
+  /**
+   * `false`: the caller keeps the message itself and comes back with it (the DM outbox, each minute).
+   * Every try is encrypted anew, so journaled it would add an entry a minute while there is no network.
+   */
+  journal?: boolean;
 }
 
 export type MailboxDeliveryEvent =
@@ -149,6 +155,7 @@ export class MailboxDeliveryService<SenderKey> {
           recipientId,
           ciphertext,
           ...(request.ttlMs != null ? { ttlMs: request.ttlMs } : {}),
+          ...(request.journal === false ? { journal: false } : {}),
         });
         if (!postResult.stored) {
           throw new Error(`Mailbox rejected envelope: ${postResult.error || 'unknown error'}`);

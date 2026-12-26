@@ -9,6 +9,7 @@
  */
 import { expect } from '@playwright/test';
 import type { TestActor } from '../helpers/test-actor';
+import { translated } from '../helpers/translated-ui';
 import { matchIntoConversation } from './talk-match-chat-journey';
 
 async function sendFromOpenConversation(page: TestActor['page'], text: string): Promise<void> {
@@ -49,7 +50,7 @@ export async function dmToastJourney(alice: TestActor, bob: TestActor): Promise<
   await bob.page.locator('#close-dm-inbox-modal').click();
   await expect(inbox).toHaveCount(0);
 
-  const toast = bob.page.locator('.notification').filter({ hasText: 'New message from' });
+  const toast = bob.page.locator('.notification').filter({ hasText: (await translated(bob.page, 'conversationNewMessage', { name: '' })).trim() });
   const second = `second from ${alice.id} ${Date.now()}`;
   const sentAt = Date.now();
   await sendFromOpenConversation(alice.page, second);

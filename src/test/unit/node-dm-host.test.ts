@@ -137,11 +137,15 @@ function memoryContent(tamper?: (cid: string, bytes: Uint8Array) => Uint8Array) 
 /** A mailbox that keeps what is posted to it (envelope id → recipient and payload). */
 function fakeMailbox() {
   const posts = new Map<string, { recipientId: string; payload: any }>();
+  const state = { offline: false, tries: 0 };
   return {
     posts,
+    state,
     transport: {
       encryptForRecipient: async (_epub: string, _key: unknown, payload: unknown) => JSON.stringify(payload),
       postEnvelope: async (params: { id: string; recipientId: string; ciphertext: string }) => {
+        state.tries += 1;
+        if (state.offline) return { stored: false, error: 'the hub does not have it yet' };
         posts.set(params.id, { recipientId: params.recipientId, payload: JSON.parse(params.ciphertext) });
         return { stored: true, observation: { state: 'mailbox-stored' as const } };
       },
@@ -479,6 +483,26 @@ describe('DmHost: the node owns the DM links, the window is its client', () => {
     expect(post.recipientId).toBe('bob-mbx-offline');
     expect(post.payload).toEqual(expect.objectContaining({ kind: 'conversation-message-v1', conversationId, senderId: alice.userId, senderName: alice.userId }));
     expect(post.payload.wire).toEqual(expect.objectContaining({ id: 'dm-offline-1' }));
+  });
+
+  it('a DM written without a network goes out as soon as any link is up again, not at the next minute (BUG-14)', async () => {
+    const mailbox = fakeMailbox();
+    mailbox.state.offline = true;
+    const signal = memoryPubSub();
+    const alice = await device('alice-tunnel', signal, memoryContent(), { mailbox });
+    pairs.set('bob-tunnel-offline', (await (SEA as any).pair()) as SeaPair);
+    const toBob = `conv_pair_${alice.userId}_bob-tunnel-offline`;
+    await alice.core.handle({ name: 'collection.upsert', collection: 'myConversations', entries: { [toBob]: { conversationId: toBob, otherUserId: 'bob-tunnel-offline' } } } as any);
+    await alice.transport.sendMessage(toBob, alice.userId, 'written in the tunnel', { otherUserId: 'bob-tunnel-offline', messageId: 'dm-tunnel-1' });
+    await until(() => mailbox.state.tries > 0);
+    expect(mailbox.posts.size).toBe(0);
+
+    mailbox.state.offline = false;
+    const carol = await device('carol-tunnel', signal, memoryContent());
+    const toCarol = `conv_pair_${alice.userId}_${carol.userId}`;
+    await knowEachOther(alice, carol, toCarol);
+    await carol.transport.sendMessage(toCarol, carol.userId, 'hello', { otherUserId: alice.userId, messageId: 'dm-tunnel-2' });
+    await until(() => mailbox.posts.has(mailboxEnvelopeId.conversationMessage(toBob, 'dm-tunnel-1')));
   });
 
   it('with no window, a match on my Talk gets its conversation and my Talk\'s file, once (step B)', async () => {

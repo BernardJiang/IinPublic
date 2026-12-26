@@ -8,6 +8,9 @@ export type SignalForwarder = {
   release(): void;
   /** Every connection to the hub breaks, as when a phone changes networks; new ones work at once. */
   cut(): void;
+  /** No network at all, until `online()`: open connections break and new ones are refused. */
+  offline(): void;
+  online(): void;
   /** The hub's answers about rooms take this much longer, as on mobile data. */
   slowRooms(ms: number): void;
   /** Signals the phones gave up while they were held. */
@@ -21,7 +24,9 @@ export async function signalForwarder(hubPort: number): Promise<SignalForwarder>
   let open: () => void = () => undefined;
   let gate: Promise<void> = Promise.resolve();
   let roomsMs = 0;
+  let isOffline = false;
   const server = http.createServer((req, res) => {
+    if (isOffline) { req.socket.destroy(); return; }
     const forward = () => {
       const upstream = http.request({ host: '127.0.0.1', port: hubPort, path: req.url, method: req.method, headers: req.headers }, (answer) => {
         res.writeHead(answer.statusCode ?? 502, answer.headers);
@@ -45,6 +50,8 @@ export async function signalForwarder(hubPort: number): Promise<SignalForwarder>
     hold: () => { gate = new Promise<void>((resolve) => { open = resolve; }); },
     release: () => open(),
     cut: () => server.closeAllConnections(),
+    offline: () => { isOffline = true; server.closeAllConnections(); },
+    online: () => { isOffline = false; },
     slowRooms: (ms) => { roomsMs = ms; },
     lost: () => lost,
     close: () => { open(); server.closeAllConnections(); server.close(); },

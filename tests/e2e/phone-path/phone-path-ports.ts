@@ -44,6 +44,8 @@ export const PHONE_PATH_SPEC_PORTS = {
   lateLinkPhone: 18181 + OFFSET,
   /** phone-path/39: the phone that moves to another install. */
   movingPhone: 18179 + OFFSET,
+  /** phone-path/40: a phone that writes a message while it has no network. */
+  tunnelPhone: 18178 + OFFSET,
 } as const;
 
 export type PhonePathOrigin = keyof typeof PHONE_PATH_PORTS;
