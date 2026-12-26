@@ -12,6 +12,7 @@ Last updated 2026-12-25
 - **Found on the way:** at night, Tropical Forest, Snow Mountain and Beach Sunset had always shown Golden Hour's dark colors. Check boxes were the
   browser's blue, some fields its gray.
 - Two buttons still had the browser's gray look: "Open Talks" on a map line and "Retry" when the app cannot start (1.0.464).
+- Yellow warnings were white on yellow at night, and my messages in a Place black on violet by day (1.0.465).
 - New app icon, start screen, website icon and Play picture in the same colors (`scripts/gen-app-icons.mjs`).
 - Every view looked at by day and night; the Talks list and a chat in all five backgrounds with both texts.
 - Checked: `color-tokens` (contrast in every combination, no loose color numbers), `stage1/100-phone-width-layout` (the choice shows at once and

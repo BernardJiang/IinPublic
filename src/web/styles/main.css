@@ -3297,9 +3297,10 @@ button.talk-icon-btn:hover {
 }
 
 .message.sent .message-bubble {
-  background: var(--bubble-sent); color: var(--on-bubble-sent);
-  color: var(--text-primary);
+  background: var(--bubble-sent);
+  color: var(--on-bubble-sent);
 }
+.message.sent .message-bubble :is(.message-time, .message-sender) { color: inherit; }
 
 .message-time {
   font-size: 0.7em;
@@ -3572,7 +3573,6 @@ button.talk-icon-btn:hover {
 .notification.warning {
   background: var(--warning);
   color: var(--on-incoming);
-  color: var(--text-primary);
 }
 
 @keyframes slideIn {

@@ -87,6 +87,11 @@ describe('the colors of the app', () => {
     expect([...new Set(asked)].filter((name) => !known.has(name) && !inline.includes(name) && !name.startsWith('--start-'))).toEqual([]);
   });
 
+  it('are set once in a rule: a second text color once made the yellow warning white on yellow', () => {
+    const twice = [...rules.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, , body]) => (body!.match(/(^|[;\s])color:/g) ?? []).length > 1);
+    expect(twice.map(([, selector]) => selector!.trim())).toEqual([]);
+  });
+
   it('are the same on the map, whose canvas cannot read them', () => {
     const value = tokensFor('day', 'goldenHour', 'color');
     expect(MAP_COLORS).toEqual({ me: value('--map-me'), place: value('--map-place'), paper: value('--map-paper') });
