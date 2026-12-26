@@ -214,7 +214,7 @@ export function joinSignalChannel(gun: any, sharedKey: string, handler: ChannelH
     const token = { active: true };
     live.active = token;
     channel.subscription = gun.get('p2p-signal').get(sharedKey).map().on((data: unknown, key: string) => {
-      if (!key || key.startsWith('_') || !token.active) return;
+      if (!key || key === '_' || !token.active) return;
       live.recent.delete(key);
       live.recent.set(key, { data, at: Date.now() });
       pruneRecent(live, Date.now());
@@ -325,7 +325,8 @@ export class GunPubSubSignaler implements SignalingTransport {
       this.attempt = attempt;
       this.posted = 0;
     }
-    this.fill(`${this.localPub.slice(0, 8)}-${SLOT_PROCESS}-${attempt === undefined ? 'x' : this.posted++}`, JSON.stringify(record));
+    // `f`: a public key may start with `_` (1 in 64), and readers skipped such keys as Gun's own (to 2026-12-25).
+    this.fill(`f${this.localPub.slice(0, 8)}-${SLOT_PROCESS}-${attempt === undefined ? 'x' : this.posted++}`, JSON.stringify(record));
   }
 
   connected(): void {
@@ -349,7 +350,7 @@ export class GunPubSubSignaler implements SignalingTransport {
     void this.keyReady.then(() => {
       if (stopped) return;
       handler = (data, key) => {
-        if (stopped || !key || key.startsWith('_')) return;
+        if (stopped || !key || key === '_') return;
         void this.handleFrame(data, localPub, onEnvelope, () => !stopped);
       };
       joinSignalChannel(this.gun, this.sharedKey!, handler);

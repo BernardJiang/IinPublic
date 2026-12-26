@@ -118,7 +118,7 @@ export class GunNearbyKnockChannel {
     const startedAt = Date.now();
     const ref = this.gun.get('p2p-signal').get(nearbyKnockChannel(localPub)).map();
     ref.on((data, key) => {
-      if (stopped || !key || key.startsWith('_') || !data || typeof data !== 'object') return;
+      if (stopped || !key || key === '_' || !data || typeof data !== 'object') return;
       const frame = (data as { frame?: unknown }).frame;
       if (typeof frame !== 'string') return;
       try {
@@ -140,7 +140,8 @@ export class GunNearbyKnockChannel {
 /**
  * The offline board (`nearby-v3-local.ts`): post my card while the hub is unreachable, and read the
  * cards posted in my cell and the eight around it. One node per poster (keyed by pub), so a repost
- * replaces the old card.
+ * replaces the old card. The key has a word in front: up to 1.0.395 readers skip keys that start with
+ * `_`, as 1 public key in 64 does.
  */
 export class GunNearbyLocalBoard {
   private watched = new Map<string, () => void>();
@@ -148,7 +149,7 @@ export class GunNearbyLocalBoard {
   constructor(private readonly gun: GunLike, private readonly onCard: (card: unknown) => void) {}
 
   post(card: NearbyCard): void {
-    this.gun.get('p2p-signal').get(nearbyLocalPostChannel(card.point)).get(card.pub).put({ frame: JSON.stringify(card) });
+    this.gun.get('p2p-signal').get(nearbyLocalPostChannel(card.point)).get(`card-${card.pub}`).put({ frame: JSON.stringify(card) });
   }
 
   /** Read the channels around `point`; reading moves with the point and stops for cells left. */
@@ -165,7 +166,7 @@ export class GunNearbyLocalBoard {
       let stopped = false;
       const ref = this.gun.get('p2p-signal').get(channel).map();
       ref.on((data, key) => {
-        if (stopped || !key || key.startsWith('_') || !data || typeof data !== 'object') return;
+        if (stopped || !key || key === '_' || !data || typeof data !== 'object') return;
         const frame = (data as { frame?: unknown }).frame;
         if (typeof frame !== 'string') return;
         try {

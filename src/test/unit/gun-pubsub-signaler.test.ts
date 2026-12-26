@@ -359,6 +359,23 @@ describe('GunPubSubSignaler', () => {
     stop();
   });
 
+  // 1 public key in 64 starts with `_`, which readers took for Gun's own key: nobody heard those people.
+  it('hears a person whose public key starts with an underscore', async () => {
+    const gun = new FakeGunNode();
+    const localPair = await SEA.pair();
+    let remotePair = await SEA.pair();
+    while (!remotePair.pub.startsWith('_')) remotePair = await SEA.pair();
+    const received: unknown[] = [];
+    const stop = new GunPubSubSignaler(gun, localPair.pub, remotePair.pub)
+      .startPolling('conv1', localPair.pub, (_envelope, payload) => { received.push(payload); });
+    await flush();
+    await new GunPubSubSignaler(gun, remotePair.pub, localPair.pub).post('conv1', await buildSignedBody({
+      pair: remotePair, conversationId: 'conv1', recipientPub: localPair.pub, payload: { type: 'offer', sdp: 'v=0' },
+    }));
+    await waitUntil(() => received.length === 1);
+    stop();
+  });
+
   it('ignores frames it sent itself and de-dupes repeated nonces', async () => {
     const gun = new FakeGunNode();
     const localPair = await SEA.pair();

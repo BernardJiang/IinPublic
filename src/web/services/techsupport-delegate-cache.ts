@@ -141,7 +141,7 @@ export function subscribeToDelegateGrants(
   const grantRef = gun.get(delegateGrantPath('')[0]).map();
   const revocationRef = gun.get(DELEGATE_REVOCATIONS_ROOT).map();
   const handler = async (data: unknown, recordKey: string) => {
-    if (!recordKey || recordKey.startsWith('_')) return;
+    if (!recordKey || recordKey === '_') return;
     const verified = await applyRawDelegateGrant(data);
     if (!verified) return;
     onVerified?.(verified);

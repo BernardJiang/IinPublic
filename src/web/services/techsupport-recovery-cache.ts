@@ -79,7 +79,7 @@ export function subscribeToRecoveryAnchor(
     onVerified?.(verified);
   };
   const historyHandler = async (data: unknown, recordKey: string) => {
-    if (!recordKey || recordKey.startsWith('_')) return;
+    if (!recordKey || recordKey === '_') return;
     await handler(data);
   };
   currentRef.on(handler);

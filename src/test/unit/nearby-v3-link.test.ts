@@ -10,7 +10,7 @@ import type { P2PMeshFrame } from '../../shared/p2p-mesh-protocol';
 import { PeerMeshService } from '../../web/services/peer-mesh-service';
 import type { WebGunService } from '../../web/services/web-gun-service';
 import { createNearbyKnock, verifyNearbyKnock } from '../../shared/nearby-v3-knock';
-import { NearbyKnockGate, NearbyV3MeshLink } from '../../web/services/nearby-v3-link';
+import { GunNearbyLocalBoard, NearbyKnockGate, NearbyV3MeshLink } from '../../web/services/nearby-v3-link';
 import { NearbyV3Service } from '../../core/nearby-v3-service';
 import { NEARBY_V3_DEFAULTS, type NearbyV3Config } from '../../shared/nearby-v3-config';
 import type { NearbyCard } from '../../shared/nearby-v3-card';
@@ -345,4 +345,33 @@ describe('Nearby v3 broadcast loop', () => {
     expect(delivered).toEqual(['carol']);
     for (const mesh of Object.values(meshes)) mesh.leaveRoom();
   }, 20_000);
+});
+
+/** Just enough Gun: `get` walks a path, `map().on` hands over the children there are and those to come. */
+function boardGun() {
+  type Node = { children: Map<string, Node>; value?: unknown; readers: Array<(value: unknown, key: string) => void> };
+  const node = (): Node => ({ children: new Map(), readers: [] });
+  const chain = (at: Node, key = '', parent?: Node): any => ({
+    get: (name: string) => {
+      if (!at.children.has(name)) at.children.set(name, node());
+      return chain(at.children.get(name)!, name, at);
+    },
+    put: (value: unknown) => { at.value = value; parent?.readers.forEach((read) => read(value, key)); },
+    map: () => ({ on: (read: (value: unknown, key: string) => void) => {
+      at.readers.push(read);
+      for (const [name, child] of at.children) if (child.value !== undefined) read(child.value, name);
+    } }),
+  });
+  return chain(node());
+}
+
+describe('the offline board', () => {
+  // 1 public key in 64 starts with `_`; up to 1.0.395 those people were never found without internet.
+  it.each(['Abc.def', '_bc.def', '-bc.def'])('shows the card of %s', (pub) => {
+    const gun = boardGun();
+    const seen: Array<{ pub: string }> = [];
+    new GunNearbyLocalBoard(gun, (card) => { seen.push(card as { pub: string }); }).watch(SD);
+    new GunNearbyLocalBoard(gun, () => undefined).post({ pub, point: SD } as unknown as NearbyCard);
+    expect(seen.map((card) => card.pub)).toEqual([pub]);
+  });
 });

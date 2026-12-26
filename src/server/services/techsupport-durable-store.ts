@@ -260,7 +260,7 @@ export class TechSupportDurableStore {
       for (const seg of pathSegs) ref = ref.get(seg);
       const mapRef = ref.map();
       mapRef.on((data: unknown, key: string) => {
-        if (!key || key.startsWith('_')) return;
+        if (!key || key === '_') return;
         const clean = stripGunMeta(data);
         if (clean) found.set(key, clean);
         else found.delete(key);
