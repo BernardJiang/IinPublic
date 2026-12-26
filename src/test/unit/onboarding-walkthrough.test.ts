@@ -36,7 +36,7 @@ describe('onboarding walkthrough', () => {
     expect(document.querySelector('[data-testid="walkthrough-step-1"]')?.textContent)
       .toContain('Anyone up for tennis this weekend?');
     expect(document.querySelector('[data-testid="walkthrough-step-1"]')?.textContent)
-      .toContain('Find Nearby in Chatrooms.');
+      .toContain('Open Places to see who is nearby.');
     expect(document.querySelector('[data-testid="walkthrough-back-btn"]')).not.toBeNull();
   });
 

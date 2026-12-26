@@ -101,7 +101,7 @@ test.describe('Chatroom browser layout and Nearby paging (§3.7)', () => {
     const roomRows = adam.locator('[data-testid="room-list-row"]');
     await expect(roomRows).toHaveCount(3);
     await expect(adam.locator('[data-testid="room-list-sort"]')).toBeVisible();
-    await expect(roomRows.locator('.chatroom-icon')).toHaveText(['🚪', '🚪', '🚪']);
+    await expect(roomRows.locator('.chatroom-icon')).toHaveText(['📍', '📍', '📍']);
     await expect(roomRows.locator('.chatroom-name')).toHaveText(['Coffee Room', 'Book Room', 'Music Room']);
 
     const meetAction = adam.locator('[data-testid="nearby-meet-new-people-action"]');

@@ -1343,7 +1343,7 @@ export const STAR_GUN_PATH_CLASSIFICATIONS = [
   {
     path: 'chatrooms/{chatroomId}',
     category: 'durable-public',
-    purpose: 'Automatic and custom chatroom metadata plus current membership map.',
+    purpose: 'Places and who is in them now.',
   },
   {
     path: 'talks/{talkId}',

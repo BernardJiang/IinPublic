@@ -153,11 +153,8 @@ export function flashChatroomMembersSentTo(userIds: readonly string[]): void {
   flashRows(userIds, 'broadcast-sent-to', 2500);
 }
 
-function customRoomIcon(type: string): string {
-  return type === 'business' ? '🏪' : '💬';
-}
-
-const ROOM_ICON = '🚪';
+/** One sign for every Place, wherever it is named. */
+const PLACE_ICON = '📍';
 
 /** "12 near you · 345 online": my list, then the hub's count of everyone online (§3.7). */
 export function nearbyHeadcountText(deps: Pick<ChatroomsViewDeps, 'text' | 'nearbyOnline'>, count: number): string {
@@ -280,7 +277,7 @@ export function renderChatroomList(deps: ChatroomsViewDeps): void {
     .map((c) => ({
       id: c.id,
       name: c.name,
-      icon: customRoomIcon(c.type),
+      icon: PLACE_ICON,
       level: 0,
       description: c.description || '',
       hasChildren: false as const,
@@ -291,7 +288,7 @@ export function renderChatroomList(deps: ChatroomsViewDeps): void {
     ? {
         id: deps.currentChatroom,
         name: currentCustom?.name || currentTitle.name,
-        icon: ROOM_ICON,
+        icon: PLACE_ICON,
         level: 0,
         description: currentCustom?.description || deps.text('chatroomPlaceDescriptionFallback'),
         hasChildren: false,
@@ -307,7 +304,7 @@ export function renderChatroomList(deps: ChatroomsViewDeps): void {
         t: deps.text,
         currentRoomId: deps.currentChatroom,
         currentName: currentNode?.name || '',
-        placeIcon: () => ROOM_ICON,
+        placeIcon: () => PLACE_ICON,
       }).filter((row) => row.roomId !== deps.currentChatroom && row.memberCount > 0)
     : [];
   const placedPoint = getEncounterLocation();
@@ -320,7 +317,7 @@ export function renderChatroomList(deps: ChatroomsViewDeps): void {
     // The hub's room list says who is in a Place now (rows with people are excluded above); this
     // phone's own count for a Place it left can be stale and hid the emptied Place (phone-path 01).
     memberCount: (roomId) => (deps.activeRooms ? 0 : deps.chatroomMemberCounts.get(roomId) || 0),
-    placeIcon: () => ROOM_ICON,
+    placeIcon: () => PLACE_ICON,
   });
   const sort = getRoomListSort();
   const nearbyPeople = (deps.nearbyMembers ?? [])
@@ -530,7 +527,7 @@ export function showChatroomDetail(deps: ChatroomsViewDeps, chatroomId: string):
 
   const custom = deps.customChatrooms.find((c) => c.id === chatroomId);
   const roomName = custom
-    ? `${customRoomIcon(custom.type)} ${custom.name}`
+    ? `${PLACE_ICON} ${custom.name}`
     : resolveChatroomTitle(chatroomId, deps.customChatrooms, deps.text('chatroomNearbyName'));
 
   // Room name already appears in #status-bar-text (persistent) and #current-chatroom-title
@@ -824,7 +821,7 @@ async function loadMemberStats(
 }
 
 /**
- * Resolves a chatroom id to its display title: a custom room (🏪/💬 + name), then the flat
+ * Resolves a chatroom id to its display title: a Place (📍 + name), then the flat
  * hierarchy list's icon + name, then a depth-first search of the tree (for a room present in
  * the tree but not the flat list), then a title-cased fallback derived from the id itself.
  */
@@ -859,8 +856,7 @@ export function resolveChatroomTitle(chatroomId: string, customChatrooms: readon
   if (deepTile) return deepTile;
   const custom = customChatrooms.find((c) => c.id === chatroomId);
   if (custom) {
-    const icon = custom.type === 'business' ? '🏪' : '💬';
-    return `${icon} ${custom.name}`;
+    return `${PLACE_ICON} ${custom.name}`;
   }
   const flat = getFlatChatroomList();
   const node = flat.find((n) => n.id === chatroomId);

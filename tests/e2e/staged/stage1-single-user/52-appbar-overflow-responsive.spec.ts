@@ -66,7 +66,7 @@ test.describe('AppBar overflow responsive', () => {
     // Menu items show icon + label and are the same elements (testids preserved).
     await p.locator('#app-bar-overflow-btn').click();
     await expect(p.locator('#app-bar-overflow-panel')).toBeVisible();
-    await expect(p.locator('#app-bar-overflow-panel [data-testid="create-custom-chatroom-btn"] .app-bar-btn-label')).toHaveText('New Room');
+    await expect(p.locator('#app-bar-overflow-panel [data-testid="create-custom-chatroom-btn"] .app-bar-btn-label')).toHaveText('New Place');
 
     // Invoking a menu item fires the original handler and closes the panel.
     await p.locator('#app-bar-overflow-panel #create-custom-chatroom-btn').click();

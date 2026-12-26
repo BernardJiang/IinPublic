@@ -82,7 +82,7 @@ test.describe('Place creation rules', () => {
     await afterNav();
     await p.locator('[data-testid="custom-room-name-input"]').fill(`Second ${Date.now()}`);
     await p.locator('[data-testid="custom-room-submit-btn"]').click();
-    await expect(p.locator('.notification', { hasText: /already have a room/i })).toBeVisible({ timeout: 15_000 });
+    await expect(p.locator('.notification', { hasText: /already have a Place/i })).toBeVisible({ timeout: 15_000 });
 
     // Tapping the listed empty Place enters it.
     await section.locator('[data-testid="room-list-row"]', { hasText: name }).click();

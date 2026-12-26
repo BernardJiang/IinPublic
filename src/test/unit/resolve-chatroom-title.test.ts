@@ -19,12 +19,12 @@ beforeEach(() => {
 });
 
 describe('resolveChatroomTitle', () => {
-  it('prefers a custom social room, prefixed with 💬', () => {
-    expect(resolveChatroomTitle('c1', [customRoom({ type: 'social' })])).toBe('💬 My Room');
+  it('shows a Place with the one Place sign', () => {
+    expect(resolveChatroomTitle('c1', [customRoom({ type: 'social' })])).toBe('📍 My Room');
   });
 
-  it('prefixes a custom business room with 🏪', () => {
-    expect(resolveChatroomTitle('c1', [customRoom({ type: 'business' })])).toBe('🏪 My Room');
+  it('shows a business with the same Place sign', () => {
+    expect(resolveChatroomTitle('c1', [customRoom({ type: 'business' })])).toBe('📍 My Room');
   });
 
   it('falls back to the flat hierarchy list when no custom room matches', () => {
@@ -53,7 +53,7 @@ describe('resolveChatroomTitle', () => {
 
   it('a custom room takes precedence over an identically-id\'d hierarchy entry', () => {
     hierarchy.getFlatChatroomList.mockReturnValue([{ id: 'global', name: 'Global', icon: '🌍' }]);
-    expect(resolveChatroomTitle('global', [customRoom({ id: 'global', name: 'Custom Global' })])).toBe('💬 Custom Global');
+    expect(resolveChatroomTitle('global', [customRoom({ id: 'global', name: 'Custom Global' })])).toBe('📍 Custom Global');
   });
 
   it('titles coarse coordinate cell rooms by the nearest city, not the raw id', () => {

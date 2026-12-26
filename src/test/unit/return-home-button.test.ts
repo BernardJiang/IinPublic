@@ -27,7 +27,7 @@ describe('syncReturnHomeButton', () => {
     const btn = document.getElementById('return-home-btn') as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
     expect(btn.style.display).toBe('none');
-    expect(btn.title).toBe('Already in your home room');
+    expect(btn.title).toBe('Already home');
   });
 
   it('enables the button and shows a "return to" title when away from the home room', () => {

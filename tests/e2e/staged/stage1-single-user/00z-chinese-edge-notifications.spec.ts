@@ -110,7 +110,7 @@ test.describe('Chinese UI edge surface localization (D2)', () => {
     const createModal = p.locator('#chatroom-create-modal');
     const createModalVisible = await createModal.waitFor({ state: 'visible', timeout: 8_000 }).then(() => true).catch(() => false);
     if (createModalVisible) {
-      await expect(createModal).toContainText('新建聊天室');
+      await expect(createModal).toContainText('新建地点');
       // Cancel and Create buttons
       await expect(p.locator('#chatroom-create-modal button[type="button"]:has-text("取消"), #chatroom-create-modal button:has-text("取消")')).toBeVisible();
       await expect(p.locator('#chatroom-create-modal button[type="submit"], #chatroom-create-modal button:has-text("创建")')).toBeVisible();

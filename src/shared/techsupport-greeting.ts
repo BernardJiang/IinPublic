@@ -173,7 +173,7 @@ export async function verifySupportAck(value: unknown): Promise<SignedSupportAck
 /**
  * Signed, offline-renderable "getting started" tips — a short ordered sequence of follow-up
  * messages TechSupport sends right after the K2 welcome greeting, one per app tab
- * (Chatrooms/Talks/Contacts/Me/Settings), mirroring the content of the in-app first-run
+ * (Places/Talks/Contacts/Me/Settings), mirroring the content of the in-app first-run
  * walkthrough (`onboarding-walkthrough.ts`) in TechSupport's own voice for a first-time user.
  * Same compile-once/sign-once/verify-before-substitute discipline as the K2 greeting, extended
  * to a list: the WHOLE ordered array is signed as one unit per locale, so a client can't
@@ -181,14 +181,14 @@ export async function verifySupportAck(value: unknown): Promise<SignedSupportAck
  */
 export const TECHSUPPORT_ONBOARDING_TIPS_TEMPLATES = {
   en: [
-    'Tip: Join a chatroom by location or topic in Chatrooms to meet people nearby, then broadcast your talks to everyone there.',
+    'Tip: Open Places to see who is nearby. Your Talks go to the people around you, or, once you enter a Place, only to the people in it.',
     "Tip: Create a Talk in the Talks tab — it's a question you send out. Answer the ones you receive to see if you're a match.",
     "Tip: When you and someone else answer a talk compatibly, that's a match — find them in Contacts and start chatting.",
     "Tip: Every question you've answered lives in the Me tab, so you can review or change past answers any time.",
     'Tip: Adjust filters, appearance, and privacy in Settings — you can replay the app tour any time from Settings → Help & Tour.',
   ],
   zh: [
-    '小提示：在"聊天室"里按地点或话题加入房间，认识附近的人，然后向房间里的所有人广播你的话题。',
+    '小提示：打开"地点"，看看附近有谁。你的话题会发给周围的人；进入一个地点后，只发给里面的人。',
     '小提示：在"话题"标签页创建一个话题——那是你发送出去的问题。回答你收到的话题，看看你们是否匹配。',
     '小提示：当你和另一个人对同一个话题的回答相合时，就形成了匹配——在"联系人"里找到他们并开始聊天。',
     '小提示：你回答过的每一个问题都保存在"我"标签页，随时可以查看或修改。',

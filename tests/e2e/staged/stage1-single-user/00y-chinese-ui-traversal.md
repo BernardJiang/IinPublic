@@ -17,7 +17,7 @@ Switches app UI from English to Chinese, then walks every tab verifying all loca
 4. **Contacts tab in zh:** Filter option shows "全部关系", sort shows "最近".
 5. **Talks tab in zh:** Creator replies panel header "我的话题回复", filter placeholder "昵称或话题", sort "加权表现", language filter shows "中文", talk editor modal title "创建话题", language dropdown "中文".
 6. **Me tab in zh:** Preferences button "偏好设置", answer filters "全部" and "条件".
-7. **Settings tab in zh:** Content includes "界面语言" and "个人资料语言", confirms value is `'zh'`. Grammar filter visible (unchanged — code label).
+7. **Settings tab in zh:** Content includes "界面语言" and "我的语言", confirms value is `'zh'`. Grammar filter visible (unchanged — code label).
 8. **Reload persists Chinese:** After full page reload, nav labels still show `ZH_NAV` array; localStorage still `'zh'`.
 9. **Switch back to English:** Settings → UI language → `en`. Nav labels restore to English, Talks tab language filter shows "Chinese" again.
 

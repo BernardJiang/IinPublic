@@ -41,7 +41,7 @@ test.describe('Mobile viewport navigation', () => {
     const p = page!;
 
     await expect(p.locator('.bottom-nav .nav-label')).toHaveText([
-      'Chatrooms',
+      'Places',
       'Contacts',
       'Talks',
       'Me',

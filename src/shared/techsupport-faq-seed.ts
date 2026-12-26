@@ -43,7 +43,7 @@ export const TECHSUPPORT_FAQ_SEED_TEMPLATES = {
     {
       question: 'How do I find people nearby?',
       answer:
-        'Open Chatrooms and join a room by location or topic. Chatrooms help you discover who is around — the actual conversation still happens one-to-one, in Contacts.',
+        'Open Places. The map shows the people around you, and your Talks go to them. Enter a Place to exchange Talks only with the people inside it, until you leave. The actual conversation still happens one-to-one, in Contacts.',
     },
     {
       question: 'What is a Talk?',
@@ -81,12 +81,12 @@ export const TECHSUPPORT_FAQ_SEED_TEMPLATES = {
     {
       question: 'Why do I need to verify my age?',
       answer:
-        "Some rooms and Talks are age-gated. Verifying raises your account's trust level so those aren't filtered out for you; it does not share your exact age or birthdate with anyone.",
+        "Some Talks are age-gated. Verifying raises your account's trust level so those aren't filtered out for you; it does not share your exact age or birthdate with anyone.",
     },
     {
       question: 'What is TechSupport?',
       answer:
-        "TechSupport is IinPublic's built-in help account — every chatroom includes it. Ask a question here: if it's one we've answered before you'll get an instant reply, otherwise it's queued for our support team to answer.",
+        "TechSupport is IinPublic's built-in help account — everyone has it in Contacts. Ask a question here: if it's one we've answered before you'll get an instant reply, otherwise it's queued for our support team to answer.",
     },
     {
       question: 'Can I send or receive money through IinPublic?',
@@ -112,7 +112,7 @@ export const TECHSUPPORT_FAQ_SEED_TEMPLATES = {
     },
     {
       question: '怎么找到附近的人？',
-      answer: '打开"聊天室"，按地点或话题加入一个房间。聊天室帮你发现附近有谁——真正的对话仍然发生在"联系人"里，一对一进行。',
+      answer: '打开"地点"。地图上显示你周围的人，你的话题会发给他们。进入一个地点后，你只与里面的人交换话题，直到离开。真正的对话仍然发生在"联系人"里，一对一进行。',
     },
     {
       question: '什么是话题？',
@@ -132,7 +132,7 @@ export const TECHSUPPORT_FAQ_SEED_TEMPLATES = {
     },
     {
       question: '怎么屏蔽某人？',
-      answer: '打开对方的详情页（从"联系人"或聊天室成员列表进入），使用"屏蔽"。屏蔽后对方无法再联系你，你和其他人一样拥有同等的控制权。',
+      answer: '打开对方的详情页（从"联系人"或地点的人员列表进入），使用"屏蔽"。屏蔽后对方无法再联系你，你和其他人一样拥有同等的控制权。',
     },
     {
       question: '怎么重新播放导览？',
@@ -144,11 +144,11 @@ export const TECHSUPPORT_FAQ_SEED_TEMPLATES = {
     },
     {
       question: '为什么需要年龄验证？',
-      answer: '部分房间和话题设有年龄限制。完成验证会提升你账号的信任等级，这些内容就不会被过滤掉；验证过程不会把你的具体年龄或出生日期分享给任何人。',
+      answer: '部分话题设有年龄限制。完成验证会提升你账号的信任等级，这些内容就不会被过滤掉；验证过程不会把你的具体年龄或出生日期分享给任何人。',
     },
     {
       question: '什么是 TechSupport？',
-      answer: 'TechSupport 是 IinPublic 内置的帮助账号，每个聊天室都包含它。在这里提问：如果是我们回答过的问题会立即得到答复，否则会排队等待我们的支持团队人工回复。',
+      answer: 'TechSupport 是 IinPublic 内置的帮助账号，每个人的"联系人"里都有它。在这里提问：如果是我们回答过的问题会立即得到答复，否则会排队等待我们的支持团队人工回复。',
     },
     {
       question: '可以通过 IinPublic 转账或收款吗？',

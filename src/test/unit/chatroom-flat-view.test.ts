@@ -102,7 +102,7 @@ describe('flat Nearby and Places list', () => {
     expect(document.querySelector(`.chatroom-item[data-chatroom-id="${NEARBY_ID}"]`)).toBeNull();
     const rows = Array.from(document.querySelectorAll('[data-testid="room-list-row"]'));
     expect(rows.map((row) => row.querySelector('.chatroom-name')?.textContent?.trim())).toEqual(['Bean There Café', 'Echo Park']);
-    expect(rows.every((row) => row.querySelector('.chatroom-icon')?.textContent === '🚪')).toBe(true);
+    expect(rows.every((row) => row.querySelector('.chatroom-icon')?.textContent === '📍')).toBe(true);
     expect(rows[0]?.textContent).toContain('46 people');
     expect(rows[0]?.querySelector('.chatroom-description')?.textContent).toMatch(/^Place · [\d.]+ (km|mi) SW$/);
     expect(rows.every((row) => row.getAttribute('data-room-kind') === 'place')).toBe(true);

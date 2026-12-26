@@ -80,7 +80,7 @@ test.describe('Place refusals and expiry on the phone route', () => {
     const firstId = await createPlace(alice.page, firstName);
     await returnHome(alice.page);
     await submitNewPlace(alice.page, `Second Place ${Date.now()}`);
-    await expect(notification(alice.page, /already have a room/i)).toBeVisible({ timeout: 30_000 });
+    await expect(notification(alice.page, /already have a Place/i)).toBeVisible({ timeout: 30_000 });
     await expect(notification(alice.page, new RegExp(firstName))).toBeVisible();
     expect(await currentRoomId(alice.page)).not.toMatch(/^place_/);
 

@@ -129,11 +129,6 @@ describe('startup chatroom first paint', () => {
       ['all', 'All languages'],
       ['en', 'English'],
       ['zh', 'Chinese'],
-      ['es', 'Spanish'],
-      ['fr', 'French'],
-      ['de', 'German'],
-      ['ja', 'Japanese'],
-      ['ko', 'Korean'],
     ]);
   });
 
@@ -150,7 +145,7 @@ describe('startup chatroom first paint', () => {
       Array.from(document.querySelectorAll<HTMLElement>('.bottom-nav .nav-label')).map(
         (label) => label.textContent,
       ),
-    ).toEqual(['聊天室', '联系人', '话题', '我的', '设置']);
+    ).toEqual(['地点', '联系人', '话题', '我的', '设置']);
     expect(document.querySelector('#reply-filter-language option[value="en"]')?.textContent).toBe(
       '英语',
     );

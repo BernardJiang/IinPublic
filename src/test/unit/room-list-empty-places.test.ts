@@ -13,10 +13,10 @@ describe('Places near you', () => {
       origin,
       excludeIds: new Set(['shown']),
       memberCount: (id) => (id === 'busy' ? 2 : 0),
-      placeIcon: () => '🏪',
+      placeIcon: () => '📍',
     });
     expect(rows.map((row) => row.roomId)).toEqual(['near', 'far']);
-    expect(rows[0]).toMatchObject({ kind: 'place', memberCount: 0, icon: '🏪' });
+    expect(rows[0]).toMatchObject({ kind: 'place', memberCount: 0, icon: '📍' });
     expect(rows[0].context).toMatch(/^Place · /);
   });
 

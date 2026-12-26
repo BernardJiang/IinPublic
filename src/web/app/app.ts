@@ -2984,7 +2984,7 @@ export class IinPublicApp {
     this.subscribeToIncomingTalks();
 
     // Update chatroom info
-    this.uiManager.updateChatroomInfo({ id: chatroomId, name: `Chatroom: ${chatroomId}` });
+    this.uiManager.updateChatroomInfo({ id: chatroomId, name: chatroomId });
 
     // If travel mode is active, switch once to the selected travel chatroom (single-room presence).
     if (this.travelModeActive && this.travelChatroomId && this.travelChatroomId !== chatroomId) {
@@ -3318,7 +3318,7 @@ export class IinPublicApp {
     } catch (error) {
       await activeController.pause().catch(() => undefined);
       this.uiManager.showNotification(
-        `Room exchange paused: ${error instanceof Error ? error.message : String(error)}. Update IinPublic to reconnect.`,
+        `Exchange paused: ${error instanceof Error ? error.message : String(error)}. Update IinPublic to reconnect.`,
         'warning',
       );
     }
@@ -3333,7 +3333,7 @@ export class IinPublicApp {
     } catch (error) {
       await this.activeExchangeRoomController?.pause().catch(() => undefined);
       this.uiManager.showNotification(
-        `Room exchange is unavailable: ${error instanceof Error ? error.message : String(error)}. Update IinPublic to reconnect. Settings, export, and identity recovery remain available.`,
+        `Exchange is unavailable: ${error instanceof Error ? error.message : String(error)}. Update IinPublic to reconnect. Settings, export, and identity recovery remain available.`,
         'warning',
       );
       return;

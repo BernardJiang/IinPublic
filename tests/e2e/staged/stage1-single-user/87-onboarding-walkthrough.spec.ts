@@ -57,7 +57,7 @@ test.describe('First-run introduction', () => {
     const nearby = p.getByRole('dialog', { name: 'Nearby' });
     await expect(nearby.getByTestId('walkthrough-tagline')).toHaveText('Ask the people around you.');
     await expect(nearby).toContainText('Anyone up for tennis this weekend?');
-    await expect(nearby).toContainText('Find Nearby in Chatrooms.');
+    await expect(nearby).toContainText('Open Places to see who is nearby.');
     await expect(p.locator('[data-testid="walkthrough-back-btn"]')).toBeVisible();
     await p.locator('[data-testid="walkthrough-next-btn"]').click();
     const contacts = p.getByRole('dialog', { name: 'Contacts' });

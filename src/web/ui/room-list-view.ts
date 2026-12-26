@@ -13,7 +13,7 @@ export type RoomListRow = ActiveRoomSummary & {
   displayName: string;
   /** Second line: "near San Diego" for a Nearby group, "Place · 0.6 mi W" for a Place. */
   context: string;
-  /** Places keep their type icon (🏪 / 💬); Nearby rows have none — it would carry no meaning. */
+  /** Places have the one Place sign; Nearby rows have none — it would carry no meaning. */
   icon: string;
 };
 
@@ -75,7 +75,7 @@ export function roomListRows(
       context: room.kind === 'place'
         ? [input.t('roomListPlaceTag'), relative].filter(Boolean).join(' · ')
         : city,
-      icon: room.kind === 'place' ? input.placeIcon?.(room.roomId) ?? '💬' : '',
+      icon: room.kind === 'place' ? input.placeIcon?.(room.roomId) ?? '📍' : '',
     };
   });
 }

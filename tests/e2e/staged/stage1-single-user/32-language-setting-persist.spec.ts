@@ -92,7 +92,7 @@ test.describe('Settings: language selections persist across reload', () => {
     await expect(page.locator('#settings-content')).toContainText('界面语言', { timeout: 5000 });
 
     // Verify nav labels changed to Chinese
-    const navLabels = ['聊天室', '联系人', '话题', '我的', '设置'];
+    const navLabels = ['地点', '联系人', '话题', '我的', '设置'];
     await expect(page.locator('.bottom-nav .nav-btn .nav-label')).toHaveText(navLabels, { timeout: 5000 });
 
     // === Reload and verify UI language persists ===
@@ -124,7 +124,7 @@ test.describe('Settings: language selections persist across reload', () => {
     await afterSync();
 
     // Verify UI changed back to English
-    const enNavLabels = ['Chatrooms', 'Contacts', 'Talks', 'Me', 'Settings'];
+    const enNavLabels = ['Places', 'Contacts', 'Talks', 'Me', 'Settings'];
     await expect(page.locator('.bottom-nav .nav-btn .nav-label')).toHaveText(enNavLabels, { timeout: 5000 });
     await expect(uiLanguageSelectAfterReload).toHaveValue('en', { timeout: 5000 });
 

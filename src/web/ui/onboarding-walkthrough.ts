@@ -50,7 +50,7 @@ const STEPS: WalkthroughStep[] = [
     bodyKey: 'walkthroughChatroomsBody',
     bodyFallback: '“Anyone up for tennis this weekend?” Share a question with people nearby and discover what they’re asking, too.',
     points: [
-      { icon: '📍', key: 'walkthroughChatroomsNearby', fallback: 'Find Nearby in Chatrooms.' },
+      { icon: '📍', key: 'walkthroughChatroomsNearby', fallback: 'Open Places to see who is nearby.' },
     ],
   },
   {

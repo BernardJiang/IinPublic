@@ -35,7 +35,7 @@ test.describe('UI navigation and settings shell', () => {
   test('bottom navigation exposes Chatrooms, Contacts, Talks, Me, Settings only', async () => {
     const p = page!;
     await expect(p.locator('.bottom-nav .nav-btn .nav-label')).toHaveText([
-      'Chatrooms',
+      'Places',
       'Contacts',
       'Talks',
       'Me',
@@ -55,7 +55,7 @@ test.describe('UI navigation and settings shell', () => {
     // AppBar icon buttons (redesign §2): the old #chatroom-action-bar row is gone.
     await expect(p.locator('#chatroom-action-bar')).toHaveCount(0);
     await expect(p.locator('#top-header #create-custom-chatroom-btn')).toBeVisible();
-    await expect(p.locator('#create-custom-chatroom-btn')).toHaveAttribute('title', 'New Room');
+    await expect(p.locator('#create-custom-chatroom-btn')).toHaveAttribute('title', 'New Place');
     await expect(p.locator('#top-header #return-home-btn')).toBeHidden();
     // Talk exchange is automatic (OPEN-112): there is no Broadcast button.
     await expect(p.locator('#broadcast-talk-btn')).toHaveCount(0);
@@ -205,12 +205,12 @@ test.describe('UI navigation and settings shell', () => {
     await expect(p.locator('#storage-inspector-app-state')).toContainText('接收话题语言');
     await expect(p.locator('#storage-inspector-app-state')).toContainText('新话题默认语言');
     await expect(p.locator('#storage-inspector-app-state')).toContainText('英语');
-    await expect(p.locator('#storage-inspector-room-visits')).toContainText('房间访问 / 独立访客');
+    await expect(p.locator('#storage-inspector-room-visits')).toContainText('地点访问 / 独立访客');
     await expect(p.locator('#storage-inspector-local-node')).toContainText('本地节点管理器');
     await expect(p.locator('#storage-inspector-sea-identity')).toContainText('SEA 身份保管');
     await expect(p.locator('#settings-storage-inspector')).toContainText('浏览器本地存储');
     await expect(p.locator('#settings-storage-inspector')).toContainText('服务器持久化路径');
-    await expect(p.locator('#storage-inspector-server')).toContainText('当前成员映射');
+    await expect(p.locator('#storage-inspector-server')).toContainText('地点及当前在里面的人');
     await backToSettingsMenu(p);
 
     // Settings → Help browsable FAQ (docs/TODO.md K5): same curated Q&A that seeds
@@ -257,8 +257,8 @@ test.describe('UI navigation and settings shell', () => {
     await afterNav();
     await clickAppBarActionAt(p, '#create-custom-chatroom-btn');
     const createRoomModal = p.locator('#create-custom-chatroom-form').locator('xpath=..');
-    await expect(createRoomModal).toContainText('新建聊天室');
-    await expect(createRoomModal).toContainText('创建社区或商业房间');
+    await expect(createRoomModal).toContainText('新建地点');
+    await expect(createRoomModal).toContainText('地点只属于里面的人');
     await expect(p.locator('#custom-room-type option[value="custom"]')).toHaveText('社区 / 自定义');
     await expect(p.locator('#custom-room-type option[value="business"]')).toHaveText('商业');
     // Capacity is unified for all rooms (77d25137) — no per-room capacity input anymore.
@@ -381,7 +381,7 @@ test.describe('UI navigation and settings shell', () => {
     // Two-toast visible cap (see above): show and check each localized message on its own.
     const conversationToasts: Array<[string, string | null, 'error' | 'success', string]> = [
       ['formatAnswerProcessFailed', '测试失败', 'error', '无法处理回答：测试失败'],
-      ['formatNotInChatroom', null, 'error', '当前不在聊天室中。'],
+      ['formatNotInChatroom', null, 'error', '请先开启定位或进入一个地点。'],
       ['formatMessageSent', null, 'success', '消息已发送！'],
       ['formatMessageSendFailed', '网络故障', 'error', '无法发送消息：网络故障'],
       ['formatConversationLoadFailed', '网络故障', 'error', '无法加载对话：网络故障'],
