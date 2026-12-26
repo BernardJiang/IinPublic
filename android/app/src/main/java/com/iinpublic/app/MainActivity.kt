@@ -261,7 +261,7 @@ class MainActivity : AppCompatActivity() {
         // by the system-bar + cutout insets (and the keyboard, which adjustResize no longer
         // handles edge-to-edge) so the WebView only gets the safe area.
         val root = FrameLayout(this).apply {
-            setBackgroundColor(if (isNightMode()) 0xFF121212.toInt() else 0xFFFFFFFF.toInt())
+            setBackgroundColor(if (isNightMode()) 0xFF15100E.toInt() else 0xFFFFFFFF.toInt())
             addView(webView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         val picture = View(this).apply { setBackgroundResource(R.drawable.launch_screen) }

@@ -166,7 +166,7 @@ async function openSupportControlsDialog(deps: ContactsViewDeps): Promise<void> 
   const muted = deps.isSupportNotificationsMuted();
   const modal = document.createElement('div');
   modal.id = 'contact-relationship-modal';
-  modal.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.45);display:flex;align-items:center;justify-content:center;z-index:6000;padding:20px;';
+  modal.style.cssText = 'position:fixed;inset:0;background:var(--backdrop);display:flex;align-items:center;justify-content:center;z-index:6000;padding:20px;';
   modal.innerHTML = `
     <div style="width:min(520px, 96vw); background:var(--surface); border-radius:16px; box-shadow:0 20px 60px rgba(15,23,42,0.2);">
       <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 18px; border-bottom:1px solid var(--border);">
@@ -177,7 +177,7 @@ async function openSupportControlsDialog(deps: ContactsViewDeps): Promise<void> 
         <button type="button" id="close-contact-relationship-modal" style="background:none;border:none;font-size:24px;cursor:pointer;color:var(--text-tertiary);">&times;</button>
       </div>
       <div style="padding:18px; display:grid; gap:14px;">
-        <div style="padding:12px;border-radius:12px;background:var(--accent-soft);border:1px solid var(--accent-border);color:var(--accent-text);">
+        <div style="padding:12px;border-radius:12px;background:var(--bg-subtle);border:1px solid var(--border);">
           <div style="font-weight:700;">${deps.text('contactsSupportBuiltIn')}</div>
           <div style="font-size:0.9em;margin-top:5px;">${deps.text('contactSupportDescription')}</div>
         </div>
@@ -275,7 +275,7 @@ export async function openRelationshipDialog(
 
   const modal = document.createElement('div');
   modal.id = 'contact-relationship-modal';
-  modal.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.45);display:flex;align-items:center;justify-content:center;z-index:6000;padding:20px;';
+  modal.style.cssText = 'position:fixed;inset:0;background:var(--backdrop);display:flex;align-items:center;justify-content:center;z-index:6000;padding:20px;';
   modal.innerHTML = `
     <div style="width:min(640px, 96vw); max-height:90vh; overflow:auto; background:var(--surface); border-radius:16px; box-shadow:0 20px 60px rgba(15,23,42,0.2);">
       <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 18px; border-bottom:1px solid var(--border);">
@@ -542,13 +542,13 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
 
     if (peers.length === 0 && !showSupportContact) {
       listEl.innerHTML = `
-        <p style="text-align: center; padding: 40px 20px; color: #999;">${deps.text('contactsEmpty')}</p>
+        <p style="text-align: center; padding: 40px 20px; color:var(--text-tertiary);">${deps.text('contactsEmpty')}</p>
       `;
       return;
     }
     if (visiblePeers.length === 0 && !showSupportContact) {
       listEl.innerHTML = `
-        <p style="text-align: center; padding: 40px 20px; color: #999;">${deps.text('contactsNoMatch')}</p>
+        <p style="text-align: center; padding: 40px 20px; color:var(--text-tertiary);">${deps.text('contactsNoMatch')}</p>
       `;
       return;
     }
@@ -564,11 +564,11 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
     const supportMuted = deps.isSupportNotificationsMuted();
     const supportRow = showSupportContact && !focus
       ? `
-          <div class="contact-item contact-support-item" data-support-contact="true" data-contact-user-id="${TECHSUPPORT_ROOT_USER_ID}" data-contact-name="${TECHSUPPORT_STAGE_NAME}" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px; margin-bottom: 8px; background: var(--accent-soft); border-radius: 12px; border: 1px solid var(--accent-border); cursor: pointer;">
+          <div class="contact-item contact-support-item" data-support-contact="true" data-contact-user-id="${TECHSUPPORT_ROOT_USER_ID}" data-contact-name="${TECHSUPPORT_STAGE_NAME}" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px; margin-bottom: 8px; background: var(--surface); border-radius: 12px; border: 1px solid var(--border-strong); cursor: pointer;">
             <div style="min-width:0;">
-              <div class="contact-item-name" style="font-weight:700;">${TECHSUPPORT_STAGE_NAME}<span style="display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent-hover);font-size:0.72em;font-weight:700;margin-left:8px;">${deps.text('contactsSupportPinned')}</span><span class="techsupport-presence-indicator ${supportOnline ? 'online' : 'away'}" data-techsupport-online="${supportOnline}" aria-label="${deps.text(supportOnline ? 'contactsSupportOnline' : 'contactsSupportAway')}"></span><span class="techsupport-mute-indicator" data-support-muted="${supportMuted}" aria-label="${deps.text(supportMuted ? 'contactSupportNotificationsMuted' : 'contactSupportNotificationsOn')}" style="margin-left:6px;font-size:0.85em;">${supportMuted ? '🔕' : '🔔'}</span></div>
+              <div class="contact-item-name" style="font-weight:700;">${TECHSUPPORT_STAGE_NAME}<span style="display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:var(--bg-muted);color:var(--text-secondary);font-size:0.72em;font-weight:700;margin-left:8px;">${deps.text('contactsSupportPinned')}</span><span class="techsupport-presence-indicator ${supportOnline ? 'online' : 'away'}" data-techsupport-online="${supportOnline}" aria-label="${deps.text(supportOnline ? 'contactsSupportOnline' : 'contactsSupportAway')}"></span><span class="techsupport-mute-indicator" data-support-muted="${supportMuted}" aria-label="${deps.text(supportMuted ? 'contactSupportNotificationsMuted' : 'contactSupportNotificationsOn')}" style="margin-left:6px;font-size:0.85em;">${supportMuted ? '🔕' : '🔔'}</span></div>
             </div>
-            <span style="color:var(--accent); flex-shrink:0;">›</span>
+            <span style="color:var(--text-tertiary); flex-shrink:0;">›</span>
           </div>
         `
       : '';
@@ -582,7 +582,7 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
         ? `<span style="display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:var(--warning-soft);color:var(--warning-text);font-size:0.72em;font-weight:700;margin-left:8px;">${deps.text('contactsBlocked')}</span>`
         : '';
       // Sorting by match rate or relevance adds that figure to the same line (still one line).
-      const matchRateChip = ` · <span class="contact-item-match-rate" data-match-percent="${matchPercent}" data-matched-talks="${metrics.matchedTalks}" data-total-talks="${peer.stats.totalTalks}" style="color:var(--accent);font-weight:700;">${deps.text('matchRate')} ${matchPercent}%</span>`;
+      const matchRateChip = ` · <span class="contact-item-match-rate" data-match-percent="${matchPercent}" data-matched-talks="${metrics.matchedTalks}" data-total-talks="${peer.stats.totalTalks}" style="color:var(--accent-text);font-weight:700;">${deps.text('matchRate')} ${matchPercent}%</span>`;
       const rankChip = ` · <span class="contact-item-rank" title="${deps.escapeHtml(metrics.explanation)}" style="color:var(--text-secondary);">${deps.text('relevanceScore')} ${metrics.relevance}</span>`;
       const interaction = interactions?.get(peer.peerId);
       const fullTime = interaction
@@ -735,14 +735,14 @@ export async function displayContactsList(deps: ContactsViewDeps): Promise<void>
   if (!listEl) return;
 
   if (!deps.apiBase || !deps.currentUserId) {
-    listEl.innerHTML = `<p style="text-align: center; padding: 40px 20px; color: #999;">${deps.text('contactsUnavailable')}</p>`;
+    listEl.innerHTML = `<p style="text-align: center; padding: 40px 20px; color:var(--text-tertiary);">${deps.text('contactsUnavailable')}</p>`;
     return;
   }
 
   try {
     renderContactsListCore(deps, listEl);
   } catch {
-    listEl.innerHTML = `<p style="text-align: center; padding: 40px 20px; color: #c00;">${deps.text('contactsUnavailable')}</p>`;
+    listEl.innerHTML = `<p style="text-align: center; padding: 40px 20px; color:var(--danger);">${deps.text('contactsUnavailable')}</p>`;
     return;
   }
 

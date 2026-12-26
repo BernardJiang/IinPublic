@@ -26,7 +26,7 @@ export class MapBroadcastEffects {
     host: HTMLElement = container,
     private readonly layout: 'map' | 'list' = 'map',
   ) {
-    this.svg.classList.add('chatroom-map-broadcast-effects');
+    this.svg.classList.add('chatroom-map-broadcast-effects', `is-${layout}`);
     this.svg.setAttribute('aria-hidden', 'true');
     this.svg.setAttribute('data-testid', `${layout}-broadcast-effects`);
     host.appendChild(this.svg);
@@ -93,7 +93,8 @@ export class MapBroadcastEffects {
       const group = document.createElementNS(SVG_NS, 'g');
       group.setAttribute('data-direction', event.direction);
       group.setAttribute('data-event-id', id);
-      group.setAttribute('stroke', incoming ? '#a855f7' : '#0284c7');
+      group.setAttribute('class', `map-broadcast is-${event.direction}`);
+      group.setAttribute('stroke', 'currentColor');
       group.setAttribute('fill', 'none');
       group.setAttribute('stroke-width', '2');
       group.setAttribute('opacity', String(reduced ? 0.7 : Math.min(1, (MAP_BROADCAST_DURATION_MS - elapsed) / 500)));
@@ -107,7 +108,7 @@ export class MapBroadcastEffects {
       for (const target of targets) {
         shape('line', { x1: start.x, y1: start.y, x2: target.x, y2: target.y, opacity: 0.25, 'stroke-dasharray': incoming ? '3 6' : 'none' }, group);
         const phase = reduced ? 1 : Math.min(1, (elapsed % 1_200) / 900);
-        shape('circle', { cx: start.x + (target.x - start.x) * phase, cy: start.y + (target.y - start.y) * phase, r: reduced ? 5 : 4, fill: incoming ? '#a855f7' : '#0284c7' }, group);
+        shape('circle', { cx: start.x + (target.x - start.x) * phase, cy: start.y + (target.y - start.y) * phase, r: reduced ? 5 : 4, fill: 'currentColor' }, group);
         if (this.layout === 'list') {
           // Narrow wavefronts travel along the avatar column without crossing names or Places.
           for (let wave = 0; wave < (reduced ? 1 : 3); wave++) {
@@ -132,8 +133,8 @@ export class MapBroadcastEffects {
       label.setAttribute('x', String(this.layout === 'list' ? (anchors.self?.x ?? 0) + 36 + 110 * labelRow : 12));
       label.setAttribute('y', String(this.layout === 'list' ? (anchors.self?.y ?? 0) + 18 : 24 + 22 * labelRow));
       labelRow++;
-      label.setAttribute('class', 'chatroom-map-broadcast-label');
-      label.setAttribute('fill', direction === 'outgoing' ? '#0369a1' : '#7e22ce');
+      label.setAttribute('class', `chatroom-map-broadcast-label is-${direction}`);
+      label.setAttribute('fill', 'currentColor');
       nodes.push(label);
     }
     this.svg.replaceChildren(...nodes);

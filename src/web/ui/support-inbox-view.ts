@@ -96,7 +96,7 @@ export function renderSupportInboxSection(deps: SupportInboxViewDeps, entries: r
                   <span>${deps.text('supportInboxQuestionLabel')}</span>
                   <textarea class="form-input support-inbox-question-input" rows="2">${deps.escapeHtml(entry.question)}</textarea>
                 </label>
-                <div style="font-size:0.76em;color:var(--warning-text,#8a6d00);margin-bottom:8px;">${deps.text('supportInboxPrivacyWarning')}</div>
+                <div style="font-size:0.76em;color:var(--warning-text);margin-bottom:8px;">${deps.text('supportInboxPrivacyWarning')}</div>
                 <label style="display:flex;flex-direction:column;gap:4px;font-size:0.88em;margin-bottom:8px;">
                   <span>${deps.text('supportInboxAnswerLabel')}</span>
                   <textarea class="form-input support-inbox-answer-input" rows="3"></textarea>

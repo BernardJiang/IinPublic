@@ -581,7 +581,7 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   if (groups.length === 0) {
     container.innerHTML = `
       ${identityHeaderHtml}
-      <div style="padding: 20px; text-align: center; color: #999;">
+      <div style="padding: 20px; text-align: center; color:var(--text-tertiary);">
         <p>${deps.text('meNoAnswers')}</p>
       </div>
     `;

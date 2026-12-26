@@ -86,8 +86,8 @@ export function setUiLanguagePreference(language: UiLanguage): void {
   settingsStorage.setItem('iinpublic_ui_language', language);
 }
 
-export type ColorScheme = 'goldenHour' | 'tropicalForest' | 'snowMountain' | 'beachSunset';
-export const COLOR_SCHEMES: ColorScheme[] = ['goldenHour', 'tropicalForest', 'snowMountain', 'beachSunset'];
+export type ColorScheme = 'goldenHour' | 'plainWhite' | 'tropicalForest' | 'snowMountain' | 'beachSunset';
+export const COLOR_SCHEMES: ColorScheme[] = ['goldenHour', 'plainWhite', 'tropicalForest', 'snowMountain', 'beachSunset'];
 const DEFAULT_COLOR_SCHEME: ColorScheme = 'goldenHour';
 
 export function getColorSchemePreference(): ColorScheme {
@@ -105,6 +105,20 @@ export function getColorSchemePreference(): ColorScheme {
 export function setColorSchemePreference(scheme: ColorScheme): void {
   settingsStorage.setItem('iinpublic_color_scheme', scheme);
   document.documentElement.setAttribute('data-color-scheme', scheme);
+}
+
+/** Color: titles, matches and links in color. Classic: black text, white at night (owner, 2026-12-25). */
+export type TextColor = 'color' | 'classic';
+export const TEXT_COLORS: TextColor[] = ['color', 'classic'];
+
+export function getTextColorPreference(): TextColor {
+  return settingsStorage.getItem('iinpublic_text_color') === 'classic' ? 'classic' : 'color';
+}
+
+/** Like the color scheme: this call is for now, startup-head.js for the next start. */
+export function setTextColorPreference(value: TextColor): void {
+  settingsStorage.setItem('iinpublic_text_color', value);
+  document.documentElement.setAttribute('data-text-color', value);
 }
 
 /**

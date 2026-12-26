@@ -8,3 +8,5 @@ right edge; a Settings page opens at its top and ‹ returns to the same place i
 button can be read in dark mode.
 A Flow, a Survey and a Route each have their own look and say their type in words, a pair tag looks
 different from a tag, and the Talk editor's answer boxes are wide enough and show no internal ids.
+Settings → Appearance: Classic text and another background are shown at once and are still there after a restart; a new
+user starts with colored text.

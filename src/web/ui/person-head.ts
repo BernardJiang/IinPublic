@@ -26,7 +26,7 @@ export function personHeadElement(input: PersonHeadInput, open: () => void): HTM
   row.title = input.opens;
   const notes = String(input.known?.notes || '').trim();
   row.innerHTML = `
-    <span class="user-avatar" id="peer-avatar">${avatarInnerHtml(undefined, nameInitial(input.name), escapeHtml)}</span>
+    <span class="user-avatar is-other" id="peer-avatar">${avatarInnerHtml(undefined, nameInitial(input.name), escapeHtml)}</span>
     <span class="person-head-lines">
       <span class="person-head-relation contact-context-relationship one-line">${escapeHtml(input.relation)}</span>
       <span class="person-head-alike" id="peer-alike" hidden></span>

@@ -23,7 +23,7 @@ export function setCurrentChatroomId(chatroomId: string, deps: SetCurrentChatroo
     const membersList = document.getElementById('chatroom-members-list');
     if (membersList) {
       membersList.innerHTML =
-        `<div style="padding: 20px; text-align: center; color: #999;">${escapeHtml(deps.t('chatroomLoadingOnlineUsers'))}</div>`;
+        `<div style="padding: 20px; text-align: center; color:var(--text-tertiary);">${escapeHtml(deps.t('chatroomLoadingOnlineUsers'))}</div>`;
     }
   }
   deps.syncReturnHomeButton();

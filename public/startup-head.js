@@ -15,12 +15,14 @@
     var scheme = localStorage.getItem('iinpublic_color_scheme');
     if (
       scheme === 'goldenHour' ||
+      scheme === 'plainWhite' ||
       scheme === 'tropicalForest' ||
       scheme === 'snowMountain' ||
       scheme === 'beachSunset'
     ) {
       document.documentElement.setAttribute('data-color-scheme', scheme);
     }
+    if (localStorage.getItem('iinpublic_text_color') === 'classic') document.documentElement.setAttribute('data-text-color', 'classic');
   } catch (error) {}
 
   // The picture on the first paint: my last map view, else my part of the world, where the map's own

@@ -19,12 +19,14 @@ import {
   setNearbySetting,
   setChatbotEnabled,
   setColorSchemePreference,
+  setTextColorPreference,
   setKeepOldTalkOnEdit,
   setLocationAutoMatchConsent,
   setWhereaboutsTrackingEnabled,
   setMatchCollectionEnabled,
   setUiLanguagePreference,
   type ColorScheme,
+  type TextColor,
   type AutoAnswerScope,
 } from './ui-settings-storage';
 import {
@@ -104,13 +106,11 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
   document.getElementById('settings-scheme-picker')?.addEventListener('change', (event) => {
     const radio = event.target as HTMLInputElement;
     if (!radio.classList.contains('settings-scheme-radio')) return;
-    const scheme = radio.value as ColorScheme;
-    setColorSchemePreference(scheme);
-    // Applies instantly via the [data-color-scheme] attribute (main.css tokens do the
-    // rest) — no full re-render needed, just move the selected-option border highlight.
-    document.querySelectorAll<HTMLElement>('.settings-scheme-option').forEach((label) => {
-      label.style.borderColor = label.dataset.scheme === scheme ? 'var(--accent)' : 'var(--border)';
-    });
+    // Applies at once through the attribute on <html>; main.css does the rest.
+    setColorSchemePreference(radio.value as ColorScheme);
+  });
+  document.getElementById('settings-text-color-picker')?.addEventListener('change', (event) => {
+    setTextColorPreference((event.target as HTMLInputElement).value as TextColor);
   });
 
   /**

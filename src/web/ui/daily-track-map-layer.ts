@@ -1,3 +1,4 @@
+import { MAP_COLORS } from './map-colors';
 export type MapDailyTrackPoint = {
   eventId: string;
   when: number;
@@ -73,7 +74,7 @@ export class DailyTrackMapLayer {
       source: SOURCE_ID,
       filter: ['==', ['geometry-type'], 'LineString'],
       paint: {
-        'line-color': '#7c3aed',
+        'line-color': MAP_COLORS.me,
         'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2, 14, 5],
         'line-opacity': 0.88,
       },
@@ -83,7 +84,7 @@ export class DailyTrackMapLayer {
       id: STOPS_LAYER_ID, type: 'circle', source: SOURCE_ID,
       filter: ['==', ['geometry-type'], 'Point'],
       paint: {
-        'circle-color': '#7c3aed',
+        'circle-color': MAP_COLORS.me,
         'circle-radius': ['case', ['has', 'approximate'], 9, 4],
         'circle-opacity': ['case', ['has', 'approximate'], 0.22, 0.88],
       },

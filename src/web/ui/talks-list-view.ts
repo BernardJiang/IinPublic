@@ -535,9 +535,9 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
     talksList.innerHTML = `
       <div class="empty-state" style="padding: 60px 20px; text-align: center;">
         <div style="font-size: 3em; margin-bottom: 16px;">💬</div>
-        <p style="font-size: 1.2em; color: #666; margin-bottom: 8px;">${deps.t('talksNoTalks')}</p>
-        <p style="font-size: 0.9em; color: #999;">${deps.t(focus?.peerId ? 'mapTalksEmpty' : 'talksNoTalksHelp')}</p>
-        ${hiddenReasonsText ? `<p style="font-size: 0.85em; color: #999; margin-top: 8px;">${escapeHtml(hiddenReasonsText)}</p>` : ''}
+        <p style="font-size: 1.2em; color:var(--text-secondary); margin-bottom: 8px;">${deps.t('talksNoTalks')}</p>
+        <p style="font-size: 0.9em; color:var(--text-tertiary);">${deps.t(focus?.peerId ? 'mapTalksEmpty' : 'talksNoTalksHelp')}</p>
+        ${hiddenReasonsText ? `<p style="font-size: 0.85em; color:var(--text-tertiary); margin-top: 8px;">${escapeHtml(hiddenReasonsText)}</p>` : ''}
         ${!hasTalkHistory && !focus ? `<div class="talks-starter-actions">
           <button type="button" class="btn" id="talks-starter-more" data-testid="talks-starter-more">${escapeHtml(deps.t('talksStarterMore'))}</button>
           <button type="button" class="btn" id="talks-starter-scratch" data-testid="talks-starter-scratch">${escapeHtml(deps.t('talksStarterScratch'))}</button>
@@ -733,11 +733,11 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
               const isIgnored = !!cluster?.isIgnored;
               const titleStyle = isAnswered
                 ? 'font-weight: 500; color: var(--text-muted);'
-                : 'font-weight: 700; color: var(--accent-hover);';
+                : 'font-weight: 700; color:var(--title-in);';
               const metaStyle = isAnswered ? 'color: var(--text-muted);' : 'color: var(--text-tertiary);';
               const statusBadge = isAnswered
                 ? `<span class="talk-badge" style="background:var(--bg-muted);color:var(--text-tertiary);">✅ ${deps.t('talksAnswered')}</span>`
-                : `<span class="talk-badge" style="background:var(--accent-soft);color:var(--accent-hover);font-weight:700;">🆕 ${deps.t('talksNew')}</span>`;
+                : `<span class="talk-badge" style="background:var(--incoming);color:var(--on-incoming);font-weight:700;">🆕 ${deps.t('talksNew')}</span>`;
               const incomingType = String(cluster?.type || 'flow').toLowerCase();
               const incomingLanguage = String(cluster?.language || cluster?.latestTalk?.language || 'en').toLowerCase();
               const questionCount = getIncomingQuestionCount(cluster);

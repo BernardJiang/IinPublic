@@ -1,3 +1,4 @@
+import { CROWD_COLORS, MAP_COLORS } from './map-colors';
 import { isNearbyRoomId } from '../../shared/nearby-rooms';
 import type { FlatChatroomNode } from '../../shared/chatroom-hierarchy';
 import { CONFIG } from '../../shared/config';
@@ -784,11 +785,11 @@ function createMap(maplibre: MapLibre, options: ChatroomMapOptions): MapState {
     map.addSource(USER_REGION_SOURCE_ID, { type: 'geojson', data: regionGeoJson([]) });
     map.addLayer({
       id: 'iinpublic-user-region-fill', type: 'fill', source: USER_REGION_SOURCE_ID,
-      paint: { 'fill-color': '#2563eb', 'fill-opacity': 0.05 },
+      paint: { 'fill-color': MAP_COLORS.me, 'fill-opacity': 0.05 },
     });
     map.addLayer({
       id: 'iinpublic-user-region-outline', type: 'line', source: USER_REGION_SOURCE_ID,
-      paint: { 'line-color': '#2563eb', 'line-width': 2, 'line-dasharray': [3, 2] },
+      paint: { 'line-color': MAP_COLORS.me, 'line-width': 2, 'line-dasharray': [3, 2] },
     }); state.dailyTrackLayer.install();
     // Where the crowd is: the hub's anonymous headcount per cell, drawn as heat.
     map.addSource(USER_DENSITY_SOURCE_ID, { type: 'geojson', data: densityGeoJson([]) as never });
@@ -804,11 +805,7 @@ function createMap(maplibre: MapLibre, options: ChatroomMapOptions): MapState {
         'heatmap-opacity': 0.75,
         'heatmap-color': [
           'interpolate', ['linear'], ['heatmap-density'],
-          0, 'rgba(250, 204, 21, 0)',
-          0.2, 'rgba(250, 204, 21, 0.55)',
-          0.5, 'rgba(249, 115, 22, 0.7)',
-          0.8, 'rgba(220, 38, 38, 0.8)',
-          1, 'rgba(153, 27, 27, 0.85)',
+          ...CROWD_COLORS,
         ],
       },
     });
@@ -828,9 +825,9 @@ function createMap(maplibre: MapLibre, options: ChatroomMapOptions): MapState {
       source: SOURCE_ID,
       filter: ['has', 'point_count'],
       paint: {
-        'circle-color': '#0f766e',
+        'circle-color': MAP_COLORS.place,
         'circle-radius': ['step', ['get', 'point_count'], 21, 20, 25, 100, 30],
-        'circle-stroke-color': '#ffffff',
+        'circle-stroke-color': MAP_COLORS.paper,
         'circle-stroke-width': 3,
       },
     });
@@ -840,9 +837,9 @@ function createMap(maplibre: MapLibre, options: ChatroomMapOptions): MapState {
       source: SOURCE_ID,
       filter: ['!', ['has', 'point_count']],
       paint: {
-        'circle-color': ['case', ['get', 'current'], '#16803c', '#2563eb'],
+        'circle-color': ['case', ['get', 'current'], MAP_COLORS.me, MAP_COLORS.place],
         'circle-radius': 17,
-        'circle-stroke-color': '#ffffff',
+        'circle-stroke-color': MAP_COLORS.paper,
         'circle-stroke-width': 3,
       },
     });

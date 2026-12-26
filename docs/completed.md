@@ -2,6 +2,20 @@
 
 Last updated 2026-12-25
 
+<a id="violet-and-yellow-2026-12-25"></a>
+## 2026-12-25 — Violet and yellow through the whole app (UI-34, 1.0.463)
+
+- **The owner's colors:** violet is mine and what I can tap, yellow comes from others. So an outgoing Talk is violet and an incoming one yellow:
+  strip, border, background and title; the same for chat bubbles, tags, avatars, waves on the map. Green is a match, red deletes, the rest is gray.
+- **Settings → Appearance:** five backgrounds (Plain White is new), and Text: Color or Classic (black, white at night, links underlined).
+  New users start with Golden Hour and Color.
+- **Found on the way:** at night, Tropical Forest, Snow Mountain and Beach Sunset had always shown Golden Hour's dark colors. Check boxes were the
+  browser's blue, some fields its gray.
+- New app icon, start screen, website icon and Play picture in the same colors (`scripts/gen-app-icons.mjs`).
+- Every view looked at by day and night; the Talks list and a chat in all five backgrounds with both texts.
+- Checked: `color-tokens` (contrast in every combination, no loose color numbers), `stage1/100-phone-width-layout` (the choice shows at once and
+  survives a restart). What the colors mean: [color review](design/color-and-shape-review.md).
+
 <a id="backup-file-2026-12-25"></a>
 ## 2026-12-25 — A backup file, and an update notice that appears (BUG-8, 1.0.462)
 
@@ -16,8 +30,8 @@ Last updated 2026-12-25
   after that and sends again what was only in its own copy.
 - **The update notice never appeared on a phone,** in no release: the app asked its own node, which has no installers. It now asks the
   website. Installs from Google Play get none. If the website's file has another signer, the notice leads to the backup file.
-- **Decided by the owner:** the file may hold the private key; Google's "Get this app from Play" check is turned off for each release. So 1.0.463 is
-  the last website version with our own key, and later ones are Play's own file ([steps](OWNER-TODO.md)).
+- **Decided by the owner:** the file may hold the private key; Google's "Get this app from Play" check is turned off for each release. So the
+  release planned for 2026-12-27 is the last website version with our own key, and later ones are Play's own file ([steps](OWNER-TODO.md)).
 - Found on the way: reviving a stopped device inside the same process looked alive and sent nobody anything, so the app starts again instead.
 - **The new version beside 1.0.395** (`phone-path/22`): Talks both ways, a match and a chat, and an app that updates and goes on with its chat.
 - Checked: unit tests for the format, the log, the node across restarts and the dialogs; `phone-path/39` (move, and an older file), both seen by

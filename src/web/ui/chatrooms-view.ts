@@ -554,7 +554,7 @@ export function showChatroomDetail(deps: ChatroomsViewDeps, chatroomId: string):
   const membersList = document.getElementById('chatroom-members-list');
   if (membersList) {
     membersList.innerHTML =
-      `<div style="padding: 20px; text-align: center; color: #999;">${deps.text('chatroomLoadingOnlineUsers')}</div>`;
+      `<div style="padding: 20px; text-align: center; color:var(--text-tertiary);">${deps.text('chatroomLoadingOnlineUsers')}</div>`;
     deps.emit('chatroomChanged', chatroomId);
   }
 }
@@ -602,7 +602,7 @@ export function updateChatroomMembers(
       chatroomMembersList.innerHTML = `${renderSelfRow(deps)}
         <div class="empty-state" style="padding: 40px 20px; text-align: center;">
           <p style="font-size: 1.2em; margin-bottom: 8px;">${deps.text('chatroomNoOtherUsers')}</p>
-          <p style="font-size: 0.9em; color: #999;">${deps.text('chatroomFirstHere')}</p>
+          <p style="font-size: 0.9em; color:var(--text-tertiary);">${deps.text('chatroomFirstHere')}</p>
         </div>
       `;
     } else {

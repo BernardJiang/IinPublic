@@ -52,7 +52,7 @@ export function renderAppShell(
               <button type="button" class="header-btn app-bar-action-btn chatroom-view-mode-btn" id="chatroom-list-view-btn" data-testid="chatroom-list-view-btn" data-appbar-view="chatrooms" data-appbar-priority="1" aria-pressed="true" title="${text('chatroomListView')}"><span class="app-bar-btn-icon" aria-hidden="true">☰</span><span class="app-bar-btn-label">${text('chatroomListView')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="nearby-meet-new-people-btn" data-testid="nearby-meet-new-people-action" data-appbar-view="chatrooms" data-appbar-priority="2" title="${text('nearbyMeetNewPeople')}" aria-label="${text('nearbyMeetNewPeople')}" style="display:none;"><span class="app-bar-btn-icon" aria-hidden="true">👥→</span><span class="app-bar-btn-label">${text('nearbyMeetNewPeople')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn" id="nearby-back-to-first-group-btn" data-testid="nearby-back-to-first-group-action" data-appbar-view="chatrooms" data-appbar-priority="2" title="${text('nearbyBackToFirstGroup')}" aria-label="${text('nearbyBackToFirstGroup')}" style="display:none;"><span class="app-bar-btn-icon" aria-hidden="true">↩</span><span class="app-bar-btn-label">${text('nearbyBackToFirstGroup')}</span></button>
-              <button class="header-btn app-bar-action-btn" id="create-talk-btn" data-testid="create-talk-btn" data-appbar-view="talks" data-appbar-priority="2" title="Create talk"><span class="app-bar-btn-icon">➕</span><span class="app-bar-btn-label">Create talk</span></button>
+              <button class="header-btn app-bar-action-btn" id="create-talk-btn" data-testid="create-talk-btn" data-appbar-view="talks" data-appbar-priority="2" title="Create talk"><span class="app-bar-btn-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M12 5v14M5 12h14"/></svg></span><span class="app-bar-btn-label">Create talk</span></button>
               <button type="button" class="header-btn app-bar-action-btn talks-tap-mode-btn" id="talks-tap-pass-btn" data-testid="talks-tap-pass-btn" data-appbar-view="talks" data-appbar-priority="3" disabled title="${text('talksTapModePass')}" aria-label="${text('talksTapModePass')}"><span class="app-bar-btn-icon" aria-hidden="true">✕</span><span class="app-bar-btn-label">${text('talksTagPass')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn talks-tap-mode-btn" id="talks-tap-like-btn" data-testid="talks-tap-like-btn" data-appbar-view="talks" data-appbar-priority="3" disabled title="${text('talksTapModeLike')}" aria-label="${text('talksTapModeLike')}"><span class="app-bar-btn-icon" aria-hidden="true">♡</span><span class="app-bar-btn-label">${text('talksTagLike')}</span></button>
               <button type="button" class="header-btn app-bar-action-btn talks-tap-mode-btn" id="talks-tap-pin-btn" data-testid="talks-tap-pin-btn" data-appbar-view="talks" data-appbar-priority="3" disabled title="${text('talksTapModePin')}" aria-label="${text('talksTapModePin')}"><span class="app-bar-btn-icon" aria-hidden="true">📌</span><span class="app-bar-btn-label">${text('pinItem')}</span></button>
@@ -96,7 +96,7 @@ export function renderAppShell(
             <div class="chatroom-list-container" id="chatroom-list-container">
               <div class="chatroom-map-status" id="chatroom-map-status" role="status" aria-live="polite" hidden></div>
               <div class="chatroom-list" id="chatroom-list">
-                <p style="text-align: center; padding: 20px; color: #999;">Loading…</p>
+                <p style="text-align: center; padding: 20px; color:var(--text-tertiary);">Loading…</p>
               </div>
               <div class="chatroom-map" id="chatroom-map" data-testid="chatroom-map" aria-label="${text('chatroomMapAriaLabel')}" hidden></div>
             </div>
@@ -112,7 +112,7 @@ export function renderAppShell(
               <div id="chatroom-owner-bar" style="display: none; padding: 0 16px;"></div>
               <div id="chatroom-metadata" style="display: none;"></div>
               <div class="chatroom-members-list" id="chatroom-members-list">
-                <p style="text-align: center; padding: 20px; color: #999;">Loading members...</p>
+                <p style="text-align: center; padding: 20px; color:var(--text-tertiary);">Loading members...</p>
               </div>
             </div>
           </div>
@@ -161,7 +161,7 @@ export function renderAppShell(
               </div>
               <div class="contacts-list-container" id="contacts-list-container">
                 <div class="contacts-list" id="contacts-list">
-                  <p style="text-align: center; padding: 40px 20px; color: #999;">${text('contactsEmpty')}</p>
+                  <p style="text-align: center; padding: 40px 20px; color:var(--text-tertiary);">${text('contactsEmpty')}</p>
                 </div>
               </div>
               <!-- The old contact-detail page is retired (redesign §5): contact rows land
@@ -289,8 +289,8 @@ export function renderAppShell(
               </section>
               <div class="talks-list" id="talks-list">
                 <div class="empty-state" style="padding: 60px 20px; text-align: center;">
-                  <p style="font-size: 1.2em; color: #666; margin-bottom: 8px;">${text('talksNoTalks')}</p>
-                  <p style="font-size: 0.9em; color: #999;">${text('talksNoTalksHelp')}</p>
+                  <p style="font-size: 1.2em; color:var(--text-secondary); margin-bottom: 8px;">${text('talksNoTalks')}</p>
+                  <p style="font-size: 0.9em; color:var(--text-tertiary);">${text('talksNoTalksHelp')}</p>
                 </div>
               </div>
             </div>
@@ -303,7 +303,7 @@ export function renderAppShell(
                 <button class="app-bar-back-btn" id="back-from-conversation" title="Back">‹</button>
                 <div class="conversation-detail-info" id="conversation-detail-info">
                   <div class="conversation-detail-name" id="conversation-user-name">User</div>
-                  <div class="conversation-thread-scope" id="conversation-thread-scope" style="display:none;font-size:0.82em;color:var(--accent);font-weight:600;"></div>
+                  <div class="conversation-thread-scope" id="conversation-thread-scope" style="display:none;font-size:0.82em;color:var(--accent-text);font-weight:600;"></div>
                   <div class="conversation-deal-bar" id="conversation-deal-bar" style="display:none;align-items:center;gap:8px;font-size:0.85em;">
                     <span id="conversation-deal-status"></span>
                     <button class="btn primary-btn" id="conversation-confirm-deal-btn" type="button" style="display:none;padding:4px 10px;font-size:0.85em;">Confirm Deal</button>
@@ -316,7 +316,7 @@ export function renderAppShell(
                 <button class="conversation-media-btn" id="conversation-media-btn" type="button" title="Shared media" aria-label="Shared media">🖼</button>
               </div>
               <div class="conversation-messages" id="conversation-messages">
-                <p style="text-align: center; padding: 20px; color: #999;">Start your conversation!</p>
+                <p style="text-align: center; padding: 20px; color:var(--text-tertiary);">Start your conversation!</p>
               </div>
               <div class="conversation-media-gallery" id="conversation-media-gallery" style="display:none;">
                 <div class="conversation-media-gallery-header">
@@ -445,7 +445,7 @@ export function renderAppShell(
               </div>
               <div class="answers-section">
                 <div id="answers-content">
-                  <div style="padding: 20px; text-align: center; color: #999;">
+                  <div style="padding: 20px; text-align: center; color:var(--text-tertiary);">
                     <p>Your answered questions will appear here.</p>
                   </div>
                 </div>

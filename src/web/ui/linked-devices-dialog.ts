@@ -404,7 +404,7 @@ export function showLinkedDevicesDialog(
       <div class="modal-content size-s modal-fullscreen identity-devices-page" data-testid="linked-devices-page" role="dialog" aria-modal="true" aria-labelledby="identity-devices-title" aria-describedby="identity-storage-note">
         <div class="modal-header identity-devices-header" style="display:flex;align-items:center;justify-content:space-between;">
           <h2 class="modal-title" id="identity-devices-title">${deps.text('identityDevicesTitle', 'Identity & devices')}</h2>
-          <button type="button" class="close-button" id="linked-devices-close" data-testid="linked-devices-close" aria-label="${deps.text('close', 'Close')}" style="background:none;border:none;font-size:24px;cursor:pointer;color:#666;">&times;</button>
+          <button type="button" class="close-button" id="linked-devices-close" data-testid="linked-devices-close" aria-label="${deps.text('close', 'Close')}" style="background:none;border:none;font-size:24px;cursor:pointer;color:var(--text-secondary);">&times;</button>
         </div>
         <div style="display:grid;gap:12px;">
           <section data-testid="identity-card" style="padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--surface);">

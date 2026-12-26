@@ -2236,6 +2236,11 @@ const AppLayout = {
 };
 ```
 
+**Colors (owner, 2026-12-25).** Violet is mine: outgoing Talks, my messages, buttons, links. Yellow comes from others:
+incoming Talks, their messages, new-item badges. Green is a match, red deletes or warns, gray is everything else. A Talk's
+type is a shape and a pattern, never a color. Settings → Appearance offers five backgrounds and Color or Classic (black and
+white) text; day and night follow the phone. Details: [color review](../design/color-and-shape-review.md).
+
 ### 13.2 Talk Editor Components
 
 ```javascript

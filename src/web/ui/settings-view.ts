@@ -23,6 +23,8 @@ import { hasAppPermissionsBridge, renderAppPermissionsBody } from './app-permiss
 import { loadConnectivitySettings } from './connectivity-settings';
 import {
   COLOR_SCHEMES,
+  TEXT_COLORS,
+  getTextColorPreference,
   getAutoAnswerScope,
   getChatbotEnabled,
   getColorSchemePreference,
@@ -87,15 +89,9 @@ export interface SettingsViewDeps {
 
 const TALK_TYPE_VALUES: TalkIntakeFilters['allowedTalkTypes'] = ['flow', 'survey', 'tag', 'route'];
 
-const SETTINGS_SCHEME_SWATCHES: Record<ColorScheme, string> = {
-  goldenHour: '#cc6b1c',
-  tropicalForest: '#2f7a4f',
-  snowMountain: '#1f8fc4',
-  beachSunset: '#e8637a',
-};
-
 const SETTINGS_SCHEME_LABEL_KEYS: Record<ColorScheme, UiTranslationKey> = {
   goldenHour: 'schemeGoldenHour',
+  plainWhite: 'schemePlainWhite',
   tropicalForest: 'schemeTropicalForest',
   snowMountain: 'schemeSnowMountain',
   beachSunset: 'schemeBeachSunset',
@@ -390,18 +386,21 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
             subtitle: deps.t('settingsAppearanceHelp'),
           },
           `
-          <div id="settings-scheme-picker" style="display:grid;gap:8px;">
-            ${COLOR_SCHEMES.map((scheme) => {
-              const swatch = SETTINGS_SCHEME_SWATCHES[scheme];
-              const checked = currentColorScheme === scheme;
-              return `
-                <label class="settings-scheme-option" data-scheme="${scheme}" style="display:flex;align-items:center;gap:12px;padding:10px 12px;border:1.5px solid ${checked ? 'var(--accent)' : 'var(--border)'};border-radius:10px;cursor:pointer;">
-                  <input type="radio" name="settings-color-scheme" class="settings-scheme-radio" value="${scheme}" ${checked ? 'checked' : ''}>
-                  <span style="width:26px;height:26px;border-radius:50%;flex:none;background:${swatch};border:1px solid rgba(0,0,0,0.08);"></span>
-                  <span style="font-weight:600;font-size:0.92em;">${deps.t(SETTINGS_SCHEME_LABEL_KEYS[scheme])}</span>
-                </label>
-              `;
-            }).join('')}
+          <div id="settings-scheme-picker" class="settings-choices">
+            ${COLOR_SCHEMES.map((scheme) => `
+              <label class="settings-choice settings-scheme-option" data-scheme="${scheme}">
+                <input type="radio" name="settings-color-scheme" class="settings-scheme-radio" value="${scheme}" ${currentColorScheme === scheme ? 'checked' : ''}>
+                <span class="settings-scheme-swatch" data-color-scheme="${scheme}" aria-hidden="true"></span>
+                <span>${deps.t(SETTINGS_SCHEME_LABEL_KEYS[scheme])}</span>
+              </label>`).join('')}
+          </div>
+          <div class="settings-choices-title" id="settings-text-color-title">${deps.t('settingsTextColor')}</div>
+          <div id="settings-text-color-picker" class="settings-choices" role="radiogroup" aria-labelledby="settings-text-color-title">
+            ${TEXT_COLORS.map((value) => `
+              <label class="settings-choice" data-testid="settings-text-${value}">
+                <input type="radio" name="settings-text-color" value="${value}" ${getTextColorPreference() === value ? 'checked' : ''}>
+                <span>${deps.t(value === 'color' ? 'textColorColor' : 'textColorClassic')}<small>${deps.t(value === 'color' ? 'textColorColorHelp' : 'textColorClassicHelp')}</small></span>
+              </label>`).join('')}
           </div>
           <label style="display:flex;flex-direction:column;gap:6px;font-size:0.9em;margin-top:12px;">
             <span>${deps.t('settingsDistanceUnit')}</span>

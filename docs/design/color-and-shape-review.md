@@ -1,10 +1,32 @@
 # Colors, buttons, shapes and icons: review and suggestions (UI-34)
 
 Owner, 2026-12-25, view 16 (Appearance): "I need color consistency cross all views/button/shape/icon.
-Need review on this one. Suggestions are needed."
+Need review on this one. Suggestions are needed." And later that day: violet and yellow are the base
+colors of the whole app, not only of the icon; incoming and outgoing Talks have opposite colors; classic
+black and white text must be an option.
 
-Status: **suggestions, nothing changed yet.** Counted in `src/web/styles/main.css` and the views on
-2026-12-25 (branch `feat/view-review`).
+Status: **C1 to C6 done in 1.0.463**, in the owner's colors instead of the orange of the first
+suggestions. C7 to C10 (heights, corners, text sizes, line icons) are open.
+
+## The colors since 1.0.463
+
+| Color | Means |
+|---|---|
+| Violet | Mine, going out, chosen, "tap here" |
+| Yellow | From others, coming in, something new; ✋ I decide |
+| Green | A match, liked, online, 🤖 answered for me |
+| Red | Delete, block, error |
+| Gray | Everything else: numbers, mismatch, away |
+
+- A Talk's direction is a color (strip, border, background, title), its type is a shape and a pattern.
+- The five appearances (Golden Hour, Plain White, Tropical Forest, Snow Mountain, Beach Sunset) change
+  the background only. The colors above are the same in all of them. Day and night follow the phone.
+- Text: **Color** (new users) or **Classic**, which is black, white at night; links are underlined.
+- All of it is at the top of `src/web/styles/main.css`; the map's copy, which cannot read CSS, is
+  `src/web/ui/map-colors.ts`. `src/test/unit/color-tokens.test.ts` refuses a color number anywhere else
+  and a text with less than 4.5 : 1 contrast, in every appearance, by day and night, Color and Classic.
+
+The rest of this page is the review as it was written, before the change.
 
 ## What is good already
 

@@ -222,9 +222,9 @@ function renderP2PNetworkProtocolInspector(protocol: any, text: StorageInspector
   const platforms = Array.isArray(protocol.platforms) ? protocol.platforms : [];
   const capabilities = Array.isArray(protocol.capabilities) ? protocol.capabilities : [];
   return `
-    <div id="storage-inspector-p2p-protocol" style="display:grid;gap:8px;padding:10px;border:1px solid #e9d5ff;border-radius:8px;background:#faf5ff;">
+    <div id="storage-inspector-p2p-protocol" style="display:grid;gap:8px;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-subtle);">
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-        <div style="font-weight:700;color:#581c87;">${text('storageProtocol')}</div>
+        <div style="font-weight:700;color:var(--text-primary);">${text('storageProtocol')}</div>
         ${renderStoragePill(text('storageVersion'), String(protocol.version || text('storageUnknown')))}
         ${renderStoragePill(text('storageSubstrate'), protocol.substrate || text('storageUnknown'))}
         ${renderStoragePill(text('storageDiscoveryTtl'), `${protocol.peerDiscovery?.ttlSeconds ?? text('storageUnknown')}s`)}

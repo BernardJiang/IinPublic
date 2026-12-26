@@ -22,11 +22,11 @@ describe('map broadcast effects', () => {
   });
   afterEach(() => { effects.destroy(); container.remove(); jest.useRealTimers(); });
 
-  it('sends blue waves from me to peers and distinct purple dashed pulses from the sender to me', () => {
+  it('sends waves from me to peers in my color and dashed pulses from the sender to me in theirs', () => {
     effects.sync([event('outgoing'), event('incoming')]);
     const outgoing = container.querySelector('[data-direction="outgoing"]')!;
     const incoming = container.querySelector('[data-direction="incoming"]')!;
-    expect(outgoing.getAttribute('stroke')).not.toBe(incoming.getAttribute('stroke'));
+    expect([outgoing, incoming].map((group) => group.getAttribute('class'))).toEqual(['map-broadcast is-outgoing', 'map-broadcast is-incoming']);
     expect(outgoing.querySelector('line')!.getAttribute('x1')).toBe('160');
     expect(outgoing.querySelector('line')!.getAttribute('x2')).toBe('80');
     expect(incoming.querySelector('line')!.getAttribute('x1')).toBe('80');

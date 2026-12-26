@@ -4,8 +4,9 @@ import { chromium } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const INDIGO = '#40437a';
-const AMBER = '#e5a036';
+// The app's two colors: mine and from others (main.css: --accent, --incoming).
+const VIOLET = '#7c3aed';
+const YELLOW = '#ffc52e';
 const CREAM = '#faf3ea';
 
 // Taiji on a 1000x1000 disc centred at (500,500). `a` = upper/left colour, `b` = the other.
@@ -19,9 +20,9 @@ const taiji = (a, b) => `
 const BUBBLE = 'M350 372 h300 a60 60 0 0 1 60 60 v96 a60 60 0 0 1 -60 60 h-170 l-95 75 v-75 h-35 a60 60 0 0 1 -60 -60 v-96 a60 60 0 0 1 60 -60 z';
 const disc = `
   <defs><clipPath id="b"><path d="${BUBBLE}"/></clipPath></defs>
-  ${taiji(INDIGO, AMBER)}
+  ${taiji(VIOLET, YELLOW)}
   <path d="${BUBBLE}" fill="${CREAM}" stroke="${CREAM}" stroke-width="44" stroke-linejoin="round"/>
-  <g clip-path="url(#b)">${taiji(AMBER, INDIGO)}</g>`;
+  <g clip-path="url(#b)">${taiji(YELLOW, VIOLET)}</g>`;
 
 // Layers: `scale` = disc diameter as a fraction of the canvas.
 const svg = (size, { scale, bg, radius }) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
@@ -53,5 +54,36 @@ await render(1024, { scale: 1 }, path.join(root, 'assets/icon/app-icon-1024-tran
 // doesn't crop/mask the listing icon itself, so a self-contained rounded-square treatment like
 // this one is fine, same style as app-icon-1024.png above, just Play's own exact required size).
 await render(512, { scale: 0.86, bg: CREAM, radius: 112 }, path.join(root, 'assets/icon/play-store-icon-512.png'));
+// Play Console's feature graphic.
+await page.setViewportSize({ width: 1024, height: 500 });
+await page.setContent(`<body style="margin:0;width:1024px;height:500px;background:${CREAM};display:flex;align-items:center;font-family:Helvetica,Arial,sans-serif">
+  <svg width="420" height="420" viewBox="0 0 1000 1000" style="margin:0 66px 0 46px">${disc}</svg>
+  <div><div style="font-size:80px;font-weight:700;color:${VIOLET};line-height:1">IinPublic</div>
+  <div style="font-size:34px;font-weight:700;color:#6b4a00;margin-top:20px">Build your digital you.</div>
+  <div style="font-size:24px;color:#4b4759;margin-top:14px">Answer once. Your chatbot repeats you.</div></div></body>`);
+await page.screenshot({ path: path.join(root, 'assets/icon/play-store-feature-graphic-1024x500.png') });
+
+// favicon.ico: PNG pictures in one .ico file.
+const frames = [];
+for (const size of [16, 32, 48, 256]) {
+  await page.setViewportSize({ width: size, height: size });
+  await page.setContent(`<body style="margin:0;background:transparent">${svg(size, { scale: 1 })}</body>`);
+  frames.push({ size, png: await page.screenshot({ omitBackground: true }) });
+}
+const header = Buffer.alloc(6 + 16 * frames.length);
+header.writeUInt16LE(1, 2);
+header.writeUInt16LE(frames.length, 4);
+let offset = header.length;
+frames.forEach(({ size, png }, index) => {
+  const at = 6 + 16 * index;
+  header.writeUInt8(size % 256, at);
+  header.writeUInt8(size % 256, at + 1);
+  header.writeUInt16LE(1, at + 4);
+  header.writeUInt16LE(32, at + 6);
+  header.writeUInt32LE(png.length, at + 8);
+  header.writeUInt32LE(offset, at + 12);
+  offset += png.length;
+});
+fs.writeFileSync(path.join(root, 'public/favicon.ico'), Buffer.concat([header, ...frames.map((frame) => frame.png)]));
 await browser.close();
 console.log('done');

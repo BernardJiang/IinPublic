@@ -112,7 +112,7 @@ test.describe('Windows on a 360 px wide phone', () => {
     await page.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.showTalkEditorDialog());
     const look = (type: string) => page.locator(`.talk-type-option.talk-type-${type}`).evaluate((option) => {
       const style = getComputedStyle(option);
-      return [style.borderTopStyle, style.borderTopWidth, style.borderTopRightRadius, getComputedStyle(option, '::before').backgroundImage];
+      return [style.borderTopStyle, style.borderTopWidth, style.borderTopRightRadius, getComputedStyle(option, '::after').getPropertyValue('-webkit-mask-image')];
     });
     const [tag, flow, survey, route] = await Promise.all(['tag', 'flow', 'survey', 'route'].map(look));
     expect(new Set([tag, flow, survey, route].map(([, , , strip]) => strip)).size).toBe(4);
@@ -205,13 +205,12 @@ test.describe('Windows on a 360 px wide phone', () => {
     });
     expect(text - background).toBeGreaterThan(120);
     // Every color scheme: the text colors are light in the dark ("Matched with: …" was not, 2026-12-23).
-    for (const scheme of ['goldenHour', 'tropicalForest', 'snowMountain', 'beachSunset']) {
+    for (const scheme of ['goldenHour', 'plainWhite', 'tropicalForest', 'snowMountain', 'beachSunset']) {
       const dark = await page.evaluate((name) => {
         const probe = document.createElement('div');
-        probe.dataset.theme = 'dark';
         probe.dataset.colorScheme = name;
         document.body.append(probe);
-        const light = ['--accent-text', '--success-text', '--warning-text'].filter((token) => {
+        const light = ['--accent-text', '--incoming-text', '--success-text', '--title-out', '--title-in'].filter((token) => {
           probe.style.color = `var(${token})`;
           return getComputedStyle(probe).color.match(/\d+/g)!.slice(0, 3).reduce((sum, part) => sum + Number(part), 0) / 3 < 110;
         });
@@ -220,5 +219,37 @@ test.describe('Windows on a 360 px wide phone', () => {
       }, scheme);
       expect(dark, scheme).toEqual([]);
     }
+  });
+
+  test('Appearance: the background and Classic text are shown at once and after a restart', async () => {
+    const root = page.locator('html');
+    const title = () => page.evaluate(() => {
+      const probe = document.createElement('div');
+      probe.className = 'talk-direction-out';
+      probe.innerHTML = '<span class="talk-item-title">Title</span>';
+      document.body.append(probe);
+      const [colored, plain] = [probe.firstElementChild!, document.body].map((element) => getComputedStyle(element).color);
+      probe.remove();
+      return colored === plain ? 'plain' : 'colored';
+    });
+    // A new user starts with colored text.
+    expect(await title()).toBe('colored');
+    await openSettings('appearance');
+    await expect(page.getByTestId('settings-text-color').locator('input')).toBeChecked();
+    await page.getByTestId('settings-text-classic').tap();
+    await page.locator('input[value="plainWhite"]').check();
+    await expect(root).toHaveAttribute('data-text-color', 'classic');
+    await expect(root).toHaveAttribute('data-color-scheme', 'plainWhite');
+    expect(await title()).toBe('plain');
+    await afterSync();
+    await page.reload();
+    // Set before the app itself starts, so the first picture is already right.
+    await expect(root).toHaveAttribute('data-text-color', 'classic', { timeout: 2_000 });
+    await expect(root).toHaveAttribute('data-color-scheme', 'plainWhite');
+    await expect(page.locator('.nav-btn[data-view="settings"]')).toBeVisible();
+    await openSettings('appearance');
+    await expect(page.getByTestId('settings-text-classic').locator('input')).toBeChecked();
+    await page.getByTestId('settings-text-color').tap();
+    expect(await title()).toBe('colored');
   });
 });

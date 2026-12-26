@@ -229,7 +229,7 @@ export function showConversationDetail(
   }
   const messagesContainer = document.getElementById('conversation-messages');
   if (messagesContainer) {
-    messagesContainer.innerHTML = `<p style="text-align: center; padding: 20px; color: #999;">${escapeHtml(deps.t('conversationStart'))}</p>`;
+    messagesContainer.innerHTML = `<p style="text-align: center; padding: 20px; color:var(--text-tertiary);">${escapeHtml(deps.t('conversationStart'))}</p>`;
   }
 
   // Record the read cursor for the OPENED scope only (per-thread read state,
@@ -455,7 +455,7 @@ export async function displayConversationMessages(
       ? 'conversationStart'
       : 'conversationMatchedStart';
     messagesContainer.innerHTML = `
-        <div style="text-align: center; padding: 40px 20px; color: #999;">
+        <div style="text-align: center; padding: 40px 20px; color:var(--text-tertiary);">
           <p>${escapeHtml(deps.t(emptyKey))}</p>
         </div>
       `;

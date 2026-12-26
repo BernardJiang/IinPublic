@@ -90,7 +90,7 @@ export function showDmInboxPicker(deps: {
   `,
         )
         .join('')
-    : `<p style="text-align:center;color:#999;padding:16px 0;">${deps.t('dmInboxEmpty')}</p>`;
+    : `<p style="text-align:center;color:var(--text-tertiary);padding:16px 0;">${deps.t('dmInboxEmpty')}</p>`;
   modal.innerHTML = `
     <div class="modal-content size-s">
       <div class="modal-header">

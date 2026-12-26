@@ -260,8 +260,8 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
           (cell) => `<tr${cell.masked ? '' : leadsTo(`${cell.answerAText} + ${cell.answerBText}`, { answers: [{ questionId: questionA.questionId, answerId: cell.answerAId }, { questionId: questionB.questionId, answerId: cell.answerBId }] }, cell.count)}>
           <td style="padding:6px 8px;border-top:1px solid var(--border);">${cell.masked ? '—' : escapeHtml(cell.answerAText)}</td>
           <td style="padding:6px 8px;border-top:1px solid var(--border);">${cell.masked ? '—' : escapeHtml(cell.answerBText)}</td>
-          <td style="padding:6px 8px;border-top:1px solid var(--border);text-align:right;background:rgba(15,118,110,${cell.masked ? 0 : Math.min(0.5, cell.percentage / 160)});">${cell.masked ? '—' : cell.count}</td>
-          <td style="padding:6px 8px;border-top:1px solid var(--border);text-align:right;background:rgba(15,118,110,${cell.masked ? 0 : Math.min(0.5, cell.percentage / 160)});">${cell.masked ? '—' : `${cell.percentage}%`}</td>
+          <td style="padding:6px 8px;border-top:1px solid var(--border);text-align:right;background:rgba(124,58,237,${cell.masked ? 0 : Math.min(0.5, cell.percentage / 160)});">${cell.masked ? '—' : cell.count}</td>
+          <td style="padding:6px 8px;border-top:1px solid var(--border);text-align:right;background:rgba(124,58,237,${cell.masked ? 0 : Math.min(0.5, cell.percentage / 160)});">${cell.masked ? '—' : `${cell.percentage}%`}</td>
         </tr>`,
         )
         .join('');

@@ -2241,7 +2241,7 @@ export class UIManager extends EventEmitter {
         <div class="user-avatar">${user.stageName.charAt(0).toUpperCase()}</div>
         <div>
           <div><strong>${user.stageName}</strong></div>
-          <div style="font-size: 0.8em; color: #666;">Online</div>
+          <div style="font-size: 0.8em; color:var(--text-secondary);">Online</div>
         </div>
       `;
     }

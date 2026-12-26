@@ -214,7 +214,7 @@ END=$(date +%s)
 step "released $VERSION in $(( (END-START)/60 ))m$(( (END-START)%60 ))s"
 echo "  live:  $SITE_URL  (/api/downloads reports $VERSION)"
 echo "  Play:  upload $OUT/IinPublic-$VERSION.aab in Play Console (versionCode $(sed -n 's/.*versionCode \([0-9]*\).*/\1/p' android/app/build.gradle))"
-echo "  APK:   own key (1.0.463 only): npm run release:website-apk -- --own-key $OUT/IinPublic-$VERSION-android.apk"
+echo "  APK:   own key (only the first release after 1.0.395): npm run release:website-apk -- --own-key $OUT/IinPublic-$VERSION-android.apk"
 echo "         Play's key (from the release after it): turn off protection for the release at the upload,"
 echo "         then App bundle explorer → $VERSION → Downloads → \"Signed, universal APK\" (saves as"
 echo "         ~/Downloads/<versionCode>.apk), and npm run release:website-apk   (Play's APK, OPEN-115)"

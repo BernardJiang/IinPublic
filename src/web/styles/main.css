@@ -1,204 +1,85 @@
 /* ============================================================
-   Design Tokens — single source of truth for color/shape/depth
-   Scheme system: "Golden Hour" (default) + 3 alternates, each with
-   a light and dark variant, selected via [data-color-scheme] on
-   <html> (see ui-settings-storage.ts's get/setColorSchemePreference
-   and applyStoredColorScheme, called at boot before first paint).
-   Falls through to Golden Hour when no attribute is set at all, so
-   any markup that predates the scheme system keeps working.
+   Colors (owner, 2026-12-25; docs/design/color-and-shape-review.md)
+     violet  mine: my Talks and messages, buttons, links, the open tab
+     yellow  from others: their Talks and messages, what waits for me
+     green   yes, match, answered automatically
+     red     delete, error, block
+     gray    everything else
+   An appearance (Settings) changes only the paper: page, lines and boxes. Night follows the phone.
+   No other rule has a color number of its own (color-tokens.test.ts).
    ============================================================ */
-:root,
-[data-color-scheme="goldenHour"] {
-  /* Accent (marigold) — interactive/brand */
-  --accent: #cc6b1c;
-  --accent-hover: #b25914;
-  --accent-soft: #fbeee0;
-  --accent-border: #e8c9a4;
-  --accent-text: #8a4812;
-  --bubble-sent: #fbeee0;
-
-  /* Text on a solid accent, success or danger color: white, dark on dark mode's light tones. */
+:root {
+  color-scheme: light; accent-color: var(--accent);
+  --accent: #7c3aed; --accent-hover: #6527cf; --accent-soft: #f4eeff; --accent-border: #c4adf9; --accent-rule: #e6dbfd;
   --on-accent: #ffffff;
+  --incoming: #ffc52e; --incoming-soft: #fff6d6; --incoming-border: #eebd2c; --incoming-rule: #f6e5a6;
+  --on-incoming: #2b2003;
+  --success: #2a7a33; --success-hover: #1f6327; --success-soft: #e6f4e6; --success-border: #b0d9b2;
+  --danger: #c42b2b; --danger-hover: #a32222; --danger-soft: #fce8e6; --danger-border: #f0b9b4;
+  --warning: var(--incoming); --warning-soft: var(--incoming-soft); --warning-border: var(--incoming-border);
 
-  /* Success (sage-forest) — matches, online, live status */
-  --success: #4d7a52;
-  --success-hover: #3f6543;
-  --success-soft: #e9f1e7;
-  --success-border: #bcd4bd;
-  --success-text: #2f4c32;
+  --bubble-sent: #7c3aed; --on-bubble-sent: #ffffff; --bubble-received: #fff0bf;
+  --auto-line: #2a7a33; --auto-soft: #e6f4e6; --auto-chosen: #a8dcae;
+  --manual-line: #b88a00; --manual-soft: #fff6d6; --manual-chosen: #ffdc7a; --manual-stripe: #ffc52e; --manual-stripe-2: #e6ab12;
 
-  /* Danger (brick) */
-  --danger: #b23a2e;
-  --danger-hover: #952f25;
-  --danger-soft: #f7e7e3;
-  --danger-border: #e6bcb1;
+  --text-primary: #1a1822; --text-secondary: #565263; --text-tertiary: #6a6577; --text-muted: #6a6577;
+  /* Colored words. Settings → Text → Classic makes them black (or white at night). */
+  --accent-text: #6527cf; --incoming-text: #6b4a00; --success-text: #226a2b; --warning-text: #6b4a00;
+  --title-out: #4c1d95; --title-in: #6b4a00;
 
-  /* Warning (dusty gold — distinct hue from accent) */
-  --warning: #a9791e;
-  --warning-soft: #f5eedd;
-  --warning-border: #e4cf9c;
-  --warning-text: #6b4d10;
+  /* Map and media lie on their own light or dark ground, by day and by night. */
+  --map-me: #7c3aed; --map-match: #2a7a33; --map-other: #ffc52e; --map-place: #4b4759; --map-line: #6a6577;
+  --map-ink: #1a1822; --map-paper: #ffffff; --map-paper-soft: rgb(255 255 255 / 88%);
+  --broadcast-out: #8b5cf6; --broadcast-in: #b87f00;
+  --backdrop: rgba(20, 14, 34, 0.48); --lightbox: rgba(16, 12, 26, 0.92); --on-lightbox: #ffffff;
+  --veil: rgba(255, 255, 255, 0.18); --veil-strong: rgba(255, 255, 255, 0.3);
 
-  /* Neutrals (warm ink, not slate) */
-  --text-primary: #211f1a;
-  --text-secondary: #6b6354;
-  --text-tertiary: #857c6a;
-  --text-muted: #9c9587;
-  --border: #e6e2d7;
-  --border-strong: #d8d2c2;
-  --bg-subtle: #f5f4f0;
-  --bg-muted: #ede9e0;
-  --surface: #ffffff;
-
-  /* Gradients */
-  --gradient-accent: linear-gradient(135deg, #e08a3c 0%, #cc6b1c 100%);
-  --gradient-success: linear-gradient(135deg, #6b9970 0%, #4d7a52 100%);
-  --gradient-success-hover: linear-gradient(135deg, #4d7a52 0%, #3f6543 100%);
+  /* The direction of what is shown: mine, unless a rule below says it came from somebody. */
+  --dir: var(--accent); --dir-soft: var(--accent-soft); --dir-line: var(--accent-border); --dir-rule: var(--accent-rule);
+  --on-dir: var(--on-accent); --dir-text: var(--accent-text);
+}
+:is(.talk-direction-in, .talk-tag-in, .response-tag) {
+  --dir: var(--incoming); --dir-soft: var(--incoming-soft); --dir-line: var(--incoming-border); --dir-rule: var(--incoming-rule);
+  --on-dir: var(--on-incoming); --dir-text: var(--incoming-text);
 }
 
-[data-color-scheme="tropicalForest"] {
-  --accent: #2f7a4f;
-  --accent-hover: #256440;
-  --accent-soft: #e1f0e5;
-  --accent-border: #b9d9c1;
-  --accent-text: #1c4c31;
-  --bubble-sent: #e1f0e5;
-  --success: #6b8e3d;
-  --success-hover: #587532;
-  --success-soft: #eef3e0;
-  --success-border: #cfdcae;
-  --success-text: #445a26;
-  --danger: #c1452e;
-  --danger-hover: #a13a26;
-  --danger-soft: #f8e6e0;
-  --danger-border: #e8bfae;
-  --warning: #c98a24;
-  --warning-soft: #f6ecd8;
-  --warning-border: #e6cd97;
-  --warning-text: #7c5615;
-  --text-primary: #1e2a1f;
-  --text-secondary: #54604f;
-  --text-tertiary: #6f7c68;
-  --text-muted: #8b9484;
-  --border: #dbe4d2;
-  --border-strong: #c7d3ba;
-  --bg-subtle: #eff3ea;
-  --bg-muted: #e2ead9;
-  --surface: #ffffff;
-  --gradient-accent: linear-gradient(135deg, #479166 0%, #2f7a4f 100%);
-  --gradient-success: linear-gradient(135deg, #85a95a 0%, #6b8e3d 100%);
-  --gradient-success-hover: linear-gradient(135deg, #6b8e3d 0%, #587532 100%);
-}
+/* The papers by day. */
+:root, [data-color-scheme="goldenHour"] { --bg-subtle: #fbf5ea; --bg-muted: #f3eadb; --border: #e8dcc8; --border-strong: #d6c6ac; --surface: #ffffff; }
+[data-color-scheme="plainWhite"] { --bg-subtle: #f7f6fa; --bg-muted: #eeecf4; --border: #e2dfeb; --border-strong: #cbc6d9; --surface: #ffffff; }
+[data-color-scheme="tropicalForest"] { --bg-subtle: #f0f7f0; --bg-muted: #e2ede2; --border: #d2e1d2; --border-strong: #b7ccb8; --surface: #ffffff; }
+[data-color-scheme="snowMountain"] { --bg-subtle: #f2f7fc; --bg-muted: #e4edf6; --border: #d3e0ec; --border-strong: #b7c9da; --surface: #ffffff; }
+[data-color-scheme="beachSunset"] { --bg-subtle: #fdf2f1; --bg-muted: #f7e4e2; --border: #edd3d1; --border-strong: #dbb8b5; --surface: #ffffff; }
 
-[data-color-scheme="snowMountain"] {
-  --accent: #1f8fc4;
-  --accent-hover: #1a76a3;
-  --accent-soft: #e2f2fa;
-  --accent-border: #b7dced;
-  --accent-text: #135a7c;
-  --bubble-sent: #e2f2fa;
-  --success: #3e7a4f;
-  --success-hover: #336440;
-  --success-soft: #e6f1e8;
-  --success-border: #bcd8c2;
-  --success-text: #274d31;
-  --danger: #c23b2e;
-  --danger-hover: #a23124;
-  --danger-soft: #f8e5e2;
-  --danger-border: #e8bcb0;
-  --warning: #d69a2a;
-  --warning-soft: #f7edd9;
-  --warning-border: #ecd49b;
-  --warning-text: #815e13;
-  --text-primary: #1b2733;
-  --text-secondary: #556575;
-  --text-tertiary: #6d7c8b;
-  --text-muted: #8b98a5;
-  --border: #dbe4ea;
-  --border-strong: #c5d2db;
-  --bg-subtle: #f4f7fa;
-  --bg-muted: #e6edf2;
-  --surface: #ffffff;
-  --gradient-accent: linear-gradient(135deg, #3fabdb 0%, #1f8fc4 100%);
-  --gradient-success: linear-gradient(135deg, #619871 0%, #3e7a4f 100%);
-  --gradient-success-hover: linear-gradient(135deg, #3e7a4f 0%, #336440 100%);
-}
-
-[data-color-scheme="beachSunset"] {
-  --accent: #e8637a;
-  --accent-hover: #d14964;
-  --accent-soft: #fce7ec;
-  --accent-border: #f0bfca;
-  --accent-text: #9c3149;
-  --bubble-sent: #fce7ec;
-  --success: #2e8a83;
-  --success-hover: #25716b;
-  --success-soft: #e2f1ef;
-  --success-border: #b2d9d5;
-  --success-text: #1a534e;
-  --danger: #c4453f;
-  --danger-hover: #a53933;
-  --danger-soft: #f8e5e3;
-  --danger-border: #e9bcb8;
-  --warning: #e0a431;
-  --warning-soft: #faeed6;
-  --warning-border: #efd696;
-  --warning-text: #7f5714;
-  --text-primary: #2b1e22;
-  --text-secondary: #6b545a;
-  --text-tertiary: #856b71;
-  --text-muted: #a0888d;
-  --border: #eddac4;
-  --border-strong: #e0c6a8;
-  --bg-subtle: #fbf1e4;
-  --bg-muted: #f3e2ce;
-  --surface: #ffffff;
-  --gradient-accent: linear-gradient(135deg, #ee839a 0%, #e8637a 100%);
-  --gradient-success: linear-gradient(135deg, #4fa39c 0%, #2e8a83 100%);
-  --gradient-success-hover: linear-gradient(135deg, #2e8a83 0%, #25716b 100%);
-}
-
-/* Dark variants — same 4 schemes, applied when the OS/site theme is dark. Mirrors the
-   pattern the redesign preview artifact used: same token names, deeper/brighter values. */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]),
-  [data-color-scheme="goldenHour"]:not([data-theme="light"]) {
-    --accent: #f0a93e; --accent-hover: #f5bc63; --accent-soft: #3a2a14; --accent-border: #5c451f; --accent-text: #f5bc63;
-    --success: #7fb386; --success-hover: #97c29c; --success-soft: #1c2b1e; --success-border: #35492f; --success-text: #97c29c;
-    --danger: #e2796a; --danger-hover: #e89686; --danger-soft: #3a211c; --danger-border: #5a352c;
-    --warning: #d3a94a; --warning-soft: #362b14; --warning-border: #56461f; --warning-text: #e0bc74;
-    --text-primary: #f2eee6; --text-secondary: #c4bbaa; --text-tertiary: #a89d89; --text-muted: #877d6c;
-    --border: #332c22; --border-strong: #443b2c; --bg-subtle: #17140f; --bg-muted: #1e1a14; --surface: #1e1a14;
+  :root {
+    color-scheme: dark;
+    --accent: #a78bfa; --accent-hover: #c4b0ff; --accent-soft: #251c41; --accent-border: #5f48ab; --accent-rule: #362a5c;
+    --on-accent: #1b1430;
+    --incoming-soft: #352b0e; --incoming-border: #a3821f; --incoming-rule: #4d3f16;
+    --success: #7fd07a; --success-hover: #9adf95; --success-soft: #1b311b; --success-border: #335a33;
+    --danger: #ff8a80; --danger-hover: #ffa79f; --danger-soft: #421c1a; --danger-border: #6e322e;
+    --bubble-sent: #5f3bc4; --bubble-received: #3b3115;
+    --auto-line: #4fae5e; --auto-soft: #1b311b; --auto-chosen: #2c6b38;
+    --manual-line: #e0b32a; --manual-soft: #352b0e; --manual-chosen: #77600f;
+    --text-primary: #f4f2f8; --text-secondary: #c2bdcd; --text-tertiary: #a49eb2; --text-muted: #a49eb2;
+    --accent-text: #c4b0ff; --incoming-text: #ffd970; --success-text: #7fd07a; --warning-text: #ffd970;
+    --title-out: #d3c4ff; --title-in: #ffd970;
   }
+  /* The papers by night. Golden Hour leans to red, so a yellow card does not sink into it. */
+  :root, [data-color-scheme="goldenHour"] { --bg-subtle: #15100e; --bg-muted: #1c1512; --border: #392c26; --border-strong: #4e3d35; --surface: #221a16; }
+  [data-color-scheme="plainWhite"] { --bg-subtle: #121018; --bg-muted: #181521; --border: #2f2a3d; --border-strong: #423b55; --surface: #1c1926; }
+  [data-color-scheme="tropicalForest"] { --bg-subtle: #0d150f; --bg-muted: #121c15; --border: #27382b; --border-strong: #374c3c; --surface: #16211a; }
+  [data-color-scheme="snowMountain"] { --bg-subtle: #0c131b; --bg-muted: #111b26; --border: #26364a; --border-strong: #354a63; --surface: #15202d; }
+  [data-color-scheme="beachSunset"] { --bg-subtle: #1a1012; --bg-muted: #211519; --border: #42292f; --border-strong: #5a3a42; --surface: #271a1e; }
 }
-[data-theme="dark"][data-color-scheme="goldenHour"], :root[data-theme="dark"]:not([data-color-scheme]) {
-  --accent: #f0a93e; --accent-hover: #f5bc63; --accent-soft: #3a2a14; --accent-border: #5c451f; --accent-text: #f5bc63;
-  --success: #7fb386; --success-hover: #97c29c; --success-soft: #1c2b1e; --success-border: #35492f; --success-text: #97c29c;
-  --danger: #e2796a; --danger-hover: #e89686; --danger-soft: #3a211c; --danger-border: #5a352c;
-  --warning: #d3a94a; --warning-soft: #362b14; --warning-border: #56461f; --warning-text: #e0bc74;
-  --text-primary: #f2eee6; --text-secondary: #c4bbaa; --text-tertiary: #a89d89; --text-muted: #877d6c;
-  --border: #332c22; --border-strong: #443b2c; --bg-subtle: #17140f; --bg-muted: #1e1a14; --surface: #1e1a14;
+
+/* Classic text: black, or white at night. Links are underlined instead; red stays for delete and errors. */
+:root[data-text-color="classic"] {
+  --accent-text: var(--text-primary); --incoming-text: var(--text-primary); --success-text: var(--text-primary);
+  --warning-text: var(--text-primary); --title-out: var(--text-primary); --title-in: var(--text-primary);
 }
-[data-theme="dark"][data-color-scheme="tropicalForest"] {
-  --accent-text: var(--accent-hover); --success-text: var(--success); --warning-text: var(--warning);
-  --accent: #4fcb82; --accent-hover: #6fd89a; --accent-soft: #173322; --accent-border: #2c5138;
-  --success: #a3c46a; --success-soft: #212f16; --danger: #e37b62; --danger-soft: #37201a; --warning: #e0b45c; --warning-soft: #332711;
-  --text-primary: #e7f0e4; --text-secondary: #a9bba2; --text-tertiary: #8a9c83; --text-muted: #6d8069;
-  --border: #26362b; --border-strong: #334839; --bg-subtle: #0e1912; --bg-muted: #152119; --surface: #152119;
-}
-[data-theme="dark"][data-color-scheme="snowMountain"] {
-  --accent-text: var(--accent-hover); --success-text: var(--success); --warning-text: var(--warning);
-  --accent: #4dc4ec; --accent-hover: #71d1f0; --accent-soft: #123544; --accent-border: #234f61;
-  --success: #79b98c; --success-soft: #17281c; --danger: #e08072; --danger-soft: #372019; --warning: #e0b558; --warning-soft: #332811;
-  --text-primary: #eaf2f7; --text-secondary: #aebfc9; --text-tertiary: #8ea0ac; --text-muted: #6f818e;
-  --border: #233442; --border-strong: #2f4353; --bg-subtle: #0d1720; --bg-muted: #132029; --surface: #132029;
-}
-[data-theme="dark"][data-color-scheme="beachSunset"] {
-  --accent-text: var(--accent-hover); --success-text: var(--success); --warning-text: var(--warning);
-  --accent: #f58aa0; --accent-hover: #f9a4b5; --accent-soft: #3a1f28; --accent-border: #573240;
-  --success: #5cb3ab; --success-soft: #173330; --danger: #e37b73; --danger-soft: #3a221e; --warning: #e6bc63; --warning-soft: #332811;
-  --text-primary: #f5e8e0; --text-secondary: #c9aeb5; --text-tertiary: #ab8f95; --text-muted: #8a707a;
-  --border: #3a2c40; --border-strong: #4a3a50; --bg-subtle: #1c1420; --bg-muted: #241a29; --surface: #241a29;
+:root[data-text-color="classic"] :is(.peer-stat-card[data-graph-open] .peer-stat-value, .stats-table tr[data-graph-open] td:first-child, .stats-bar-row[data-graph-open] > span, .survey-answer-bar[data-graph-open] > span, .conversation-media-link, #back-to-chatrooms) {
+  text-decoration: underline; text-underline-offset: 2px;
 }
 
 :root {
@@ -256,6 +137,16 @@ button:focus:not(:focus-visible) {
   outline: none;
 }
 
+/* Fields without colors of their own; the browser's night gray fits none of the papers. */
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), textarea, select) {
+  background-color: var(--surface);
+  color: var(--text-primary);
+}
+
+::selection { background: var(--accent-border); color: var(--text-primary); }
+/* The map library's own blue ring. */
+.maplibregl-map .maplibregl-ctrl-group button:focus:focus-visible { box-shadow: 0 0 0 2px var(--map-me); }
+
 /* Loading Screen */
 .loading {
   display: flex;
@@ -264,15 +155,15 @@ button:focus:not(:focus-visible) {
   justify-content: center;
   height: 100vh;
   height: 100dvh; /* mobile: exclude browser URL bar */
-  background: var(--gradient-accent);
-  color: white;
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .spinner {
   width: 50px;
   height: 50px;
-  border: 4px solid rgba(255, 255, 255, 0.3);
-  border-left: 4px solid white;
+  border: 4px solid var(--veil-strong);
+  border-left: 4px solid var(--on-accent);
   border-radius: 50%;
   animation: spin 1s linear infinite;
   margin-bottom: 20px;
@@ -441,6 +332,7 @@ button:focus:not(:focus-visible) {
   right: 0;
   z-index: 999;
   background: var(--surface);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   box-shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
   min-width: 190px;
@@ -556,7 +448,7 @@ button:focus:not(:focus-visible) {
   .filter-bar .focus-chip:not([hidden]) { order: -1; flex: 0 1 auto; min-width: 0; }
   .filter-bar-toggle { margin-left: auto; background: none; border-color: transparent; padding: 6px 2px 6px 8px; color: var(--text-secondary); }
   .is-filtered .filter-summary,
-  .is-filtered .filter-bar-toggle { color: var(--accent); font-weight: 600; }
+  .is-filtered .filter-bar-toggle { color: var(--accent-text); font-weight: 600; }
   .talks-action-bar .filter-bar-content.open,
   .contacts-action-bar .filter-bar-content.open {
     display: grid;
@@ -603,8 +495,8 @@ button:focus:not(:focus-visible) {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: var(--gradient-accent);
-  color: white;
+  background: var(--accent);
+  color: var(--on-accent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -853,8 +745,11 @@ body.keyboard-open .bottom-nav { display: none; }
   font-weight: 600;
 }
 
+/* Inside the button: the bar cuts off an outer ring. */
+.nav-btn:focus-visible { outline-offset: -4px; border-radius: 12px; }
+
 .nav-btn:hover {
-  background: rgba(15, 23, 42, 0.04);
+  background: var(--bg-subtle);
 }
 
 /* Remove old sidebar styles */
@@ -897,6 +792,7 @@ body.keyboard-open .bottom-nav { display: none; }
   color: var(--on-accent);
   font-weight: bold;
 }
+.user-avatar.is-other { background: var(--incoming); color: var(--on-incoming); }
 
 .profile-avatar-image {
   width: 100%;
@@ -914,7 +810,7 @@ body.keyboard-open .bottom-nav { display: none; }
   height: 16px;
   background: var(--success);
   border-radius: 50%;
-  border: 2px solid white;
+  border: 2px solid var(--surface);
 }
 
 /* Chatroom Info */
@@ -978,8 +874,8 @@ body.keyboard-open .bottom-nav { display: none; }
   align-items: center;
   gap: 10px;
   padding: 8px 14px;
-  background: var(--gradient-accent);
-  color: #fff;
+  background: var(--accent);
+  color: var(--on-accent);
   font-size: 0.85em;
 }
 
@@ -988,7 +884,7 @@ body.keyboard-open .bottom-nav { display: none; }
 }
 
 .app-download-banner-link {
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 700;
   text-decoration: underline;
   white-space: nowrap;
@@ -1006,7 +902,7 @@ body.keyboard-open .bottom-nav { display: none; }
   margin-left: auto;
   border: 0;
   background: transparent;
-  color: #fff;
+  color: var(--on-accent);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
@@ -1015,10 +911,10 @@ body.keyboard-open .bottom-nav { display: none; }
 
 /* Status Bar - Permanent chatroom status display */
 .status-bar {
-  background: var(--gradient-accent);
-  color: white;
+  background: var(--accent);
+  color: var(--on-accent);
   padding: 10px 16px;
-  border-bottom: 2px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 2px solid var(--veil);
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
   position: sticky;
   top: 0;
@@ -1050,7 +946,7 @@ body.keyboard-open .bottom-nav { display: none; }
 .status-bar-actions {
   margin-top: 10px;
   padding-top: 10px;
-  border-top: 1px solid rgba(255, 255, 255, 0.25);
+  border-top: 1px solid var(--veil);
 }
 
 @keyframes slideDown {
@@ -1100,8 +996,8 @@ body.keyboard-open .bottom-nav { display: none; }
   max-width: calc(100% - 72px);
   padding: 5px 8px;
   border-radius: var(--radius-sm);
-  background: rgb(255 255 255 / 90%);
-  color: var(--text-secondary);
+  background: var(--map-paper-soft);
+  color: var(--map-ink);
   font-size: 0.82rem;
   line-height: 1.25;
   box-shadow: var(--shadow-sm);
@@ -1149,15 +1045,15 @@ body.keyboard-open .bottom-nav { display: none; }
   width: 34px !important;
   height: 34px !important;
   margin: 0 !important;
-  border: 3px solid #fff;
+  border: 3px solid var(--map-paper);
   border-radius: 50%;
   /* Fixed (not theme-token) colors: --accent and --success can both land on
      similar greens in some color schemes (e.g. tropicalForest), which made
      "your room" vs "other rooms" unreadable on the map. Matches the
      underlying MapLibre circle layer's hardcoded #2563eb/#16803c pair
      (chatroom-map-view.ts) so both rendering layers agree. */
-  background: #2563eb;
-  color: #fff;
+  background: var(--map-place);
+  color: var(--map-paper);
   box-shadow: 0 2px 8px rgb(0 0 0 / 35%);
   font-size: 0.75rem;
   font-weight: 800;
@@ -1170,8 +1066,8 @@ body.keyboard-open .bottom-nav { display: none; }
 }
 
 .chatroom-map-marker.current-room {
-  background: #16803c;
-  box-shadow: 0 0 0 4px rgb(22 128 60 / 30%), 0 2px 8px rgb(0 0 0 / 35%);
+  background: var(--map-me);
+  box-shadow: 0 0 0 4px var(--accent-border), 0 2px 8px rgb(0 0 0 / 35%);
 }
 
 .chatroom-map-tooltip {
@@ -1183,10 +1079,10 @@ body.keyboard-open .bottom-nav { display: none; }
   min-width: max-content;
   max-width: 220px;
   padding: 7px 9px;
-  border: 1px solid rgb(0 0 0 / 12%);
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: #fff;
-  color: #111827;
+  background: var(--map-paper);
+  color: var(--map-ink);
   box-shadow: 0 3px 12px rgb(0 0 0 / 22%);
   transform: translateX(-50%);
   text-align: left;
@@ -1217,14 +1113,14 @@ body.keyboard-open .bottom-nav { display: none; }
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--text-secondary, #4b5563);
+  color: var(--text-secondary);
 }
 
 .room-list-sort select {
   padding: 4px 8px;
-  border: 1px solid var(--border-strong, #d1d5db);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
-  background: var(--surface, #fff);
+  background: var(--surface);
   color: inherit;
 }
 
@@ -1236,10 +1132,10 @@ body.keyboard-open .bottom-nav { display: none; }
   box-sizing: border-box;
   width: 14px;
   height: 14px;
-  border: 2px solid #fff;
+  border: 2px solid var(--map-paper);
   border-radius: 50%;
   box-shadow: 0 0 0 1px rgb(0 0 0 / 35%);
-  color: #111827;
+  color: var(--map-ink);
   font: 700 9px/1 system-ui, sans-serif;
 }
 
@@ -1269,13 +1165,20 @@ body.keyboard-open .bottom-nav { display: none; }
   overflow: hidden;
 }
 
+/* A Talk going out or coming in, on the map and in the list of people. */
+:is(.map-broadcast, .chatroom-map-broadcast-label).is-outgoing { color: var(--broadcast-out); }
+:is(.map-broadcast, .chatroom-map-broadcast-label).is-incoming { color: var(--broadcast-in); }
 .chatroom-map-broadcast-label {
   font: 600 12px/1.4 system-ui, sans-serif;
   paint-order: stroke;
-  stroke: #fff;
+  stroke: var(--map-paper);
   stroke-width: 4px;
   stroke-linejoin: round;
 }
+/* The map stays light at night; the list of people does not. */
+.chatroom-map-broadcast-effects.is-list .chatroom-map-broadcast-label { stroke: var(--surface); }
+.chatroom-map-broadcast-effects.is-list .chatroom-map-broadcast-label.is-outgoing { color: var(--accent-text); }
+.chatroom-map-broadcast-effects.is-list .chatroom-map-broadcast-label.is-incoming { color: var(--incoming-text); }
 
 .chatroom-map-user-dot-matched {
   width: auto;
@@ -1284,16 +1187,16 @@ body.keyboard-open .bottom-nav { display: none; }
   padding: 0 5px;
   border-radius: 13px;
   font-size: 11px;
-  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #16a34a;
+  box-shadow: 0 0 0 2px var(--map-paper), 0 0 0 4px var(--map-match);
 }
 
 .chatroom-map-user-dot-room {
-  background: #16a34a;
-  color: #fff;
+  background: var(--map-match);
+  color: var(--map-paper);
 }
 
 .chatroom-map-user-dot-other {
-  background: #facc15;
+  background: var(--map-other);
 }
 
 /* Someone once appeared in this city: a footprint in a dashed ring, never taken for a person. */
@@ -1304,9 +1207,9 @@ body.keyboard-open .bottom-nav { display: none; }
   box-sizing: border-box;
   width: 30px;
   height: 30px;
-  border: 2px dashed #64748b;
+  border: 2px dashed var(--map-line);
   border-radius: 50%;
-  background: rgb(255 255 255 / 75%);
+  background: var(--map-paper-soft);
   font: 15px/1 system-ui, sans-serif;
 }
 
@@ -1317,9 +1220,9 @@ body.keyboard-open .bottom-nav { display: none; }
   border-radius: 0;
   background: none;
   box-shadow: none;
-  color: #f59e0b;
+  color: var(--map-me);
   font-size: 28px;
-  text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 1px 3px rgb(0 0 0 / 55%);
+  text-shadow: 0 0 2px var(--map-paper), 0 0 2px var(--map-paper), 0 1px 3px rgb(0 0 0 / 55%);
 }
 
 .chatroom-map-user-dot {
@@ -1337,9 +1240,9 @@ body.keyboard-open .bottom-nav { display: none; }
   position: absolute;
   top: -9px;
   right: -10px;
-  color: #1e293b;
+  color: var(--map-ink);
   font: 700 11px/1 system-ui, sans-serif;
-  text-shadow: 0 0 2px #fff, 0 0 2px #fff;
+  text-shadow: 0 0 2px var(--map-paper), 0 0 2px var(--map-paper);
 }
 
 /* Travelling myself: the ✈ is on my star, not beside it. */
@@ -1360,8 +1263,8 @@ body.keyboard-open .bottom-nav { display: none; }
   gap: 4px;
   padding: 6px 8px;
   border-radius: 8px;
-  background: var(--surface, #fff);
-  color: var(--text-primary, #111827);
+  background: var(--surface);
+  color: var(--text-primary);
   box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
   font-size: 0.8em;
   pointer-events: none;
@@ -1380,8 +1283,8 @@ body.keyboard-open .bottom-nav { display: none; }
   z-index: 2;
   padding: 6px 8px;
   border-radius: 8px;
-  background: var(--surface, #fff);
-  color: var(--text-primary, #111827);
+  background: var(--surface);
+  color: var(--text-primary);
   box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
   font-size: 0.8em;
   pointer-events: none;
@@ -1397,8 +1300,8 @@ body.keyboard-open .bottom-nav { display: none; }
   padding: 4px 8px;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
-  background: var(--surface, #fff);
-  color: var(--text-primary, #111827);
+  background: var(--surface);
+  color: var(--text-primary);
   box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
 }
 
@@ -1428,10 +1331,10 @@ body.keyboard-open .bottom-nav { display: none; }
   max-width: 240px;
   margin-bottom: 6px;
   padding: 6px 6px 6px 10px;
-  border: 1px solid rgb(0 0 0 / 12%);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--surface, #fff);
-  color: var(--text-primary, #111827);
+  background: var(--surface);
+  color: var(--text-primary);
   box-shadow: 0 3px 12px rgb(0 0 0 / 22%);
   font-size: 0.9em;
 }
@@ -1469,9 +1372,9 @@ body.keyboard-open .bottom-nav { display: none; }
   cursor: pointer;
 }
 
-.chatroom-map-person + .chatroom-map-person { border-top: 1px solid var(--border, rgb(0 0 0 / 10%)); }
+.chatroom-map-person + .chatroom-map-person { border-top: 1px solid var(--border); }
 .chatroom-map-person > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chatroom-map-person-matches { flex: none; color: #15803d; font-weight: 700; }
+.chatroom-map-person-matches { flex: none; color: var(--success-text); font-weight: 700; }
 
 .chatroom-map-user-dot[role="button"] {
   cursor: pointer;
@@ -1496,8 +1399,8 @@ body.keyboard-open .bottom-nav { display: none; }
   padding: 4px 10px;
   border: 0;
   border-radius: 6px;
-  background: var(--accent, #2563eb);
-  color: #fff;
+  background: var(--accent);
+  color: var(--on-accent);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -1509,7 +1412,7 @@ body.keyboard-open .bottom-nav { display: none; }
 }
 
 .chatroom-map-tooltip > span {
-  color: #4b5563;
+  color: var(--map-line);
   font-size: 0.78rem;
 }
 
@@ -1519,10 +1422,10 @@ body.keyboard-open .bottom-nav { display: none; }
   min-width: 42px;
   height: 42px;
   padding: 0 8px;
-  border: 3px solid #fff;
+  border: 3px solid var(--map-paper);
   border-radius: 999px;
-  background: #0f766e;
-  color: #fff;
+  background: var(--map-place);
+  color: var(--map-paper);
   box-shadow: 0 2px 10px rgb(0 0 0 / 35%);
   font: inherit;
   font-size: 0.8rem;
@@ -1532,7 +1435,7 @@ body.keyboard-open .bottom-nav { display: none; }
 
 .chatroom-map-cluster:focus-visible,
 .chatroom-map-marker:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--accent) 45%, white);
+  outline: 3px solid var(--map-me);
   outline-offset: 2px;
 }
 
@@ -1595,8 +1498,8 @@ body.keyboard-open .bottom-nav { display: none; }
 .nearby-self-row .chatroom-member-avatar {
   margin-right: 12px;
   flex-shrink: 0;
-  color: #b45309;
-  background: #fef3c7;
+  color: var(--on-accent);
+  background: var(--accent);
 }
 
 .nearby-self-row .chatroom-member-name {
@@ -1612,7 +1515,7 @@ body.keyboard-open .bottom-nav { display: none; }
 }
 
 .nearby-self-row:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--accent);
   outline-offset: -3px;
 }
 
@@ -1729,7 +1632,7 @@ body.keyboard-open .bottom-nav { display: none; }
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(15, 23, 42, 0.48);
+  background: var(--backdrop);
 }
 
 .nearby-meet-confirm-card {
@@ -1778,7 +1681,7 @@ body.keyboard-open .bottom-nav { display: none; }
 
 .chatroom-item:hover {
   background: var(--bg-subtle);
-  border-color: var(--success);
+  border-color: var(--accent);
   transform: translateX(4px);
 }
 
@@ -1803,7 +1706,7 @@ body.keyboard-open .bottom-nav { display: none; }
 }
 
 .chatroom-expand-icon:hover {
-  color: var(--success);
+  color: var(--accent-text);
   transform: scale(1.2);
 }
 
@@ -1856,8 +1759,8 @@ body.keyboard-open .bottom-nav { display: none; }
 .chatroom-headcount {
   margin-left: 0;
   padding: 2px 8px;
-  background: var(--success-soft);
-  color: var(--success-text);
+  background: var(--bg-muted);
+  color: var(--text-secondary);
   border-radius: var(--radius-lg);
   font-size: 0.9em;
   font-weight: 500;
@@ -1867,7 +1770,7 @@ body.keyboard-open .bottom-nav { display: none; }
 .current-room-badge {
   margin-left: 8px;
   padding: 2px 8px;
-  background: var(--success);
+  background: var(--accent);
   color: var(--on-accent);
   border-radius: var(--radius-lg);
   font-size: 0.75em;
@@ -1876,9 +1779,9 @@ body.keyboard-open .bottom-nav { display: none; }
 }
 
 .chatroom-item.current-room {
-  border-color: var(--success);
+  border-color: var(--accent);
   border-width: 2px;
-  background: var(--success-soft);
+  background: var(--accent-soft);
 }
 
 /* Chatroom Detail View */
@@ -1904,7 +1807,7 @@ body.keyboard-open .bottom-nav { display: none; }
   background: none;
   border: none;
   font-size: 1.5em;
-  color: var(--success);
+  color: var(--accent-text);
   cursor: pointer;
   padding: 4px 8px;
   transition: transform 0.2s ease;
@@ -1969,7 +1872,7 @@ body.keyboard-open .bottom-nav { display: none; }
 
 .contact-item:hover {
   background: var(--bg-subtle) !important;
-  border-color: var(--success) !important;
+  border-color: var(--accent) !important;
 }
 
 .contact-detail-header {
@@ -2027,8 +1930,8 @@ body.keyboard-open .bottom-nav { display: none; }
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: var(--gradient-accent);
-  color: white;
+  background: var(--incoming);
+  color: var(--on-incoming);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2088,7 +1991,7 @@ body.keyboard-open .bottom-nav { display: none; }
 }
 
 .person-row-arrow {
-  color: #999;
+  color: var(--text-tertiary);
   flex-shrink: 0;
 }
 
@@ -2106,7 +2009,7 @@ body.keyboard-open .bottom-nav { display: none; }
 
 .chatroom-member-item:hover {
   background: var(--bg-subtle);
-  border-color: var(--success);
+  border-color: var(--accent);
 }
 
 .chatroom-member-avatar {
@@ -2114,8 +2017,8 @@ body.keyboard-open .bottom-nav { display: none; }
   height: 40px;
   overflow: hidden;
   border-radius: 50%;
-  background: var(--gradient-accent);
-  color: white;
+  background: var(--incoming);
+  color: var(--on-incoming);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2145,13 +2048,13 @@ body.keyboard-open .bottom-nav { display: none; }
 
 .chatroom-member-status {
   font-size: 0.8em;
-  color: var(--success);
+  color: var(--success-text);
 }
 
 /* Sent: highlight the people my Talks or answer just went to (automatic exchange) */
 .chatroom-member-item.broadcast-sent-to,
 .nearby-person-item.broadcast-sent-to {
-  background: var(--success-soft) !important;
+  background: var(--accent-soft) !important;
   border-radius: var(--radius-md);
   transition: background 0.3s ease;
 }
@@ -2159,7 +2062,7 @@ body.keyboard-open .bottom-nav { display: none; }
 /* Match indicator on member name (Tom sees green when Jerry/Bob match) */
 .chatroom-member-item.member-matched .chatroom-member-name,
 .nearby-person-item.member-matched .chatroom-member-name {
-  color: var(--success);
+  color: var(--success-text);
   font-weight: 700;
 }
 
@@ -2179,8 +2082,8 @@ body.keyboard-open .bottom-nav { display: none; }
    own pinned support row, contacts-view.ts). */
 .chatroom-member-support-pinned {
   padding: 8px 12px;
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
 }
 
 .chatroom-member-support-pinned .chatroom-member-name {
@@ -2194,8 +2097,8 @@ body.keyboard-open .bottom-nav { display: none; }
   align-items: center;
   padding: 2px 8px;
   border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent-hover);
+  background: var(--bg-muted);
+  color: var(--text-secondary);
   font-size: 0.72em;
   font-weight: 700;
   margin-left: 8px;
@@ -2212,7 +2115,7 @@ body.keyboard-open .bottom-nav { display: none; }
   justify-content: center;
   border-radius: 50%;
   background: var(--surface);
-  color: var(--accent-hover);
+  color: var(--text-secondary);
   border: 1px solid var(--border-strong);
   font-size: 11px;
   line-height: 1;
@@ -2221,9 +2124,9 @@ body.keyboard-open .bottom-nav { display: none; }
 
 @keyframes flashMember {
   0%, 100% { background: transparent; }
-  25% { background: rgba(5, 150, 105, 0.4); }
+  25% { background: var(--accent-border); }
   50% { background: transparent; }
-  75% { background: rgba(5, 150, 105, 0.25); }
+  75% { background: var(--accent-soft); }
 }
 
 /* TODO §Q: Talk -> Me-tab Q&A reverse edge — briefly highlights the answer row(s) scrolled to. */
@@ -2251,7 +2154,7 @@ body.keyboard-open .bottom-nav { display: none; }
 .settings-profile-avatar { width: 64px; height: 64px; font-size: 1.6em; }
 .settings-profile-name { display: grid; gap: 6px; min-width: 0; }
 .settings-profile-help { color: var(--text-tertiary); font-size: 0.88em; }
-.settings-profile-error { color: var(--danger-hover); font-size: 0.9em; }
+.settings-profile-error { color: var(--danger); font-size: 0.9em; }
 .settings-headshot-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .settings-headshot-row > .btn,
 .settings-headshot-row > .form-input { min-width: 0; width: 100%; padding: 8px 4px; font-size: 1em; justify-content: center; text-align: center; }
@@ -2380,15 +2283,15 @@ body.keyboard-open .bottom-nav { display: none; }
 .create-talk-btn {
   width: 100%;
   padding: 14px 20px;
-  background: var(--gradient-success);
-  color: white;
+  background: var(--accent);
+  color: var(--on-accent);
   border: none;
   border-radius: var(--radius-lg);
   font-size: 1em;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.2s ease;
-  box-shadow: 0 2px 8px rgba(5, 150, 105, 0.2);
+  box-shadow: 0 2px 8px var(--accent-border);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2396,14 +2299,14 @@ body.keyboard-open .bottom-nav { display: none; }
 }
 
 .create-talk-btn:hover {
-  background: var(--gradient-success-hover);
+  background: var(--accent-hover);
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(5, 150, 105, 0.3);
+  box-shadow: 0 4px 12px var(--accent-border);
 }
 
 .create-talk-btn:active {
   transform: translateY(0);
-  box-shadow: 0 2px 6px rgba(5, 150, 105, 0.2);
+  box-shadow: 0 2px 6px var(--accent-border);
 }
 
 .talks-list {
@@ -2464,7 +2367,7 @@ body.keyboard-open .bottom-nav { display: none; }
   height: 14px;
   border-radius: 50%;
   background: var(--success);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 10px;
   line-height: 14px;
   text-align: center;
@@ -2492,7 +2395,7 @@ body.keyboard-open .bottom-nav { display: none; }
 
 .talk-list-item:hover {
   background: var(--bg-subtle);
-  border-color: var(--success);
+  border-color: var(--dir);
   transform: translateX(4px);
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
 }
@@ -2575,11 +2478,11 @@ body.keyboard-open .bottom-nav { display: none; }
 }
 
 .talk-list-item.talk-gesture-hint-copy {
-  background: #dcfce7 !important;
+  background: var(--accent-soft) !important;
 }
 
 .talk-list-item.talk-gesture-hint-delete {
-  background: #fee2e2 !important;
+  background: var(--danger-soft) !important;
 }
 
 .talk-list-item.talk-gesture-hint-ignore {
@@ -2587,7 +2490,7 @@ body.keyboard-open .bottom-nav { display: none; }
 }
 
 .talk-list-item.talk-gesture-hint-like {
-  background: #dcfce7 !important;
+  background: var(--success-soft) !important;
 }
 
 .talk-list-item.talk-gesture-hint-ignore::after,
@@ -2659,7 +2562,7 @@ body.keyboard-open .bottom-nav { display: none; }
   box-shadow: 0 0 0 1.5px var(--surface);
   transform: rotate(45deg);
 }
-.talk-type-icon { justify-content: center; width: 30px; height: 28px; padding: 0; color: var(--type); cursor: inherit; }
+.talk-type-icon { justify-content: center; width: 30px; height: 28px; padding: 0; color: var(--text-secondary); cursor: inherit; }
 
 /* Me tab — merged-by-question answer rows */
 .answer-tag-item {
@@ -2673,9 +2576,15 @@ body.keyboard-open .bottom-nav { display: none; }
   flex-shrink: 0;
 }
 
-.settings-scheme-radio {
-  accent-color: var(--accent);
-}
+/* Settings → Appearance: the paper, and colored or classic text. */
+.settings-choices { display: grid; gap: 8px; }
+.settings-choices-title { margin: 16px 0 8px; font-weight: 700; }
+.settings-choice { position: relative; display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 10px 12px; border: 1.5px solid var(--border); border-radius: var(--radius-md); font-size: 0.92em; font-weight: 600; cursor: pointer; }
+.settings-choice > input { flex: none; margin: 0; accent-color: var(--accent); }
+.settings-choice > input:checked ~ span:last-child::after { content: ''; position: absolute; inset: -2px; border: 2px solid var(--accent); border-radius: var(--radius-md); pointer-events: none; }
+.settings-choice small { display: block; color: var(--text-secondary); font-weight: 400; }
+/* The scheme's own paper, by day or by night: the attribute is the one <html> carries. */
+.settings-scheme-swatch { flex: none; width: 26px; height: 26px; border: 2px solid var(--border-strong); border-radius: 50%; background: var(--bg-muted); }
 
 .answer-qa-item {
   display: flex;
@@ -2750,16 +2659,16 @@ button.contacts-broadcast-icon-btn {
   padding: 0;
   border-radius: var(--radius-sm);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   border: none;
   font-size: 1em;
   flex-shrink: 0;
 }
 
 .talk-list-item.talk-incoming-new {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-  box-shadow: inset 0 0 0 1px var(--accent-border);
+  background: var(--dir-soft);
+  border-color: var(--dir-line);
+  box-shadow: inset 0 0 0 1px var(--dir-line);
 }
 
 .talk-list-item.talk-incoming-answered,
@@ -2770,8 +2679,8 @@ button.contacts-broadcast-icon-btn {
 }
 
 .talk-list-item.talk-broadcast-enabled {
-  background: var(--success-soft);
-  border-color: var(--success-border);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
 }
 
 .talk-incoming-sender {
@@ -2786,9 +2695,9 @@ button.contacts-broadcast-icon-btn {
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  border: 1px solid var(--accent-border);
+  background: var(--incoming);
+  color: var(--on-incoming);
+  border: 1px solid var(--incoming-border);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2845,9 +2754,9 @@ button.contacts-broadcast-icon-btn {
 }
 
 .talk-expiry-green {
-  background: var(--success-soft);
-  border-color: var(--success-border);
-  color: var(--success-hover);
+  background: var(--bg-muted);
+  border-color: var(--border);
+  color: var(--text-secondary);
 }
 
 .talk-expiry-amber {
@@ -2859,7 +2768,7 @@ button.contacts-broadcast-icon-btn {
 .talk-expiry-red {
   background: var(--danger-soft);
   border-color: var(--danger-border);
-  color: var(--danger-hover);
+  color: var(--danger);
 }
 
 .talk-progress-ring {
@@ -2867,7 +2776,7 @@ button.contacts-broadcast-icon-btn {
   height: 14px;
   border-radius: 50%;
   background: conic-gradient(var(--accent) var(--progress, 0%), var(--accent-soft) 0);
-  box-shadow: inset 0 0 0 3px #fff;
+  box-shadow: inset 0 0 0 3px var(--surface);
   flex: 0 0 14px;
 }
 
@@ -2876,9 +2785,9 @@ button.contacts-broadcast-icon-btn {
   min-height: 34px;
   padding: 6px 10px;
   border-radius: var(--radius-full);
-  border: 1px solid var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent-text);
+  border: 1px solid var(--dir-line);
+  background: var(--dir-soft);
+  color: var(--dir-text);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2888,15 +2797,15 @@ button.contacts-broadcast-icon-btn {
 
 /* Incoming = an outline on the left; mine = filled, on the right ("Direction" below). */
 .talk-list-item.talk-tag-in {
-  border-color: var(--accent-border);
+  border-color: var(--incoming-border);
   background: var(--surface);
-  color: var(--accent-hover);
+  color: var(--title-in);
 }
 
 .talk-list-item.talk-tag-out {
   border-color: var(--accent);
   background: var(--accent-soft);
-  color: var(--accent-text);
+  color: var(--title-out);
 }
 
 /* One height, with or without a link in it. */
@@ -2942,7 +2851,7 @@ button.contacts-broadcast-icon-btn {
   -webkit-touch-callout: none;
 }
 .talk-group-name { min-width: 0; }
-.talk-group-waiting { flex: 0 0 auto; font-weight: 400; color: var(--accent-hover); }
+.talk-group-waiting { flex: 0 0 auto; font-weight: 400; color: var(--incoming-text); }
 .talk-group-heading + .talk-tag-chip-flow,
 .talk-list-item.in-talk-group:not(.talk-tag-chip) { margin-left: 14px; }
 .talk-group-end { height: 0; margin: 2px 0 14px 14px; border-bottom: 1px solid var(--border); }
@@ -3013,8 +2922,8 @@ button.contacts-broadcast-icon-btn {
 
 .talk-list-item.talk-tag-chip:hover {
   transform: translateX(2px);
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  border-color: var(--dir);
+  background: var(--dir-soft);
 }
 
 .talk-tag-decision-actions {
@@ -3057,8 +2966,8 @@ button.contacts-broadcast-icon-btn {
 .talk-tag-like-button:focus-visible,
 .talk-tag-like-button.is-selected {
   border-color: var(--success);
-  background: #dcfce7;
-  color: var(--success);
+  background: var(--success-soft);
+  color: var(--success-text);
 }
 
 .talk-tag-text {
@@ -3084,21 +2993,14 @@ button.contacts-broadcast-icon-btn {
   text-decoration: underline;
 }
 
-/* Talk types: shape first, color second, the type in words (`talk-type-look.ts`). */
-:root {
-  --auto-line: #2f7d3a; --auto-soft: #e4f2e5; --auto-chosen: #a8dcae; --manual-line: #b88a00; --manual-soft: #fdf1c4; --manual-chosen: #f8d65c;
-  --type-pair: #a3376b; --type-pair-soft: #fbeaf2; --type-pair-mid: #f3d0e0;
-  --type-flow: #2d6da3; --type-flow-soft: #e8f1f9;
-  --type-survey: #3f7d46; --type-survey-soft: #eaf4ea;
-  --type-route: #6a4bab; --type-route-soft: #f0ebfa;
-}
-.talk-type-flow { --type: var(--type-flow); --type-soft: var(--type-flow-soft); --type-strip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='26' viewBox='0 0 22 26'%3E%3Cpath d='M11 0v26' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='11' cy='13' r='4.5' fill='%23fff'/%3E%3C/svg%3E"); }
-.talk-type-survey { --type: var(--type-survey); --type-soft: var(--type-survey-soft); --type-strip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='26' viewBox='0 0 22 26'%3E%3Cpath d='M5 4h13M5 10.5h7M5 17h10M5 23.5h5' stroke='%23fff' stroke-width='3'/%3E%3C/svg%3E"); }
-.talk-type-route { --type: var(--type-route); --type-soft: var(--type-route-soft); --type-strip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='26' viewBox='0 0 22 26'%3E%3Cpath d='M6 0v26M6 5c0 7 10 4 10 11v3' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='16' cy='20' r='3.5' fill='%23fff'/%3E%3Ccircle cx='6' cy='5' r='3.5' fill='%23fff'/%3E%3C/svg%3E"); }
+/* Talk types: shape, pattern and the type in words (`talk-type-look.ts`); the color says whose it is. */
+.talk-type-flow { --type-strip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='26' viewBox='0 0 22 26'%3E%3Cpath d='M11 0v26' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='11' cy='13' r='4.5' fill='%23fff'/%3E%3C/svg%3E"); }
+.talk-type-survey { --type-strip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='26' viewBox='0 0 22 26'%3E%3Cpath d='M5 4h13M5 10.5h7M5 17h10M5 23.5h5' stroke='%23fff' stroke-width='3'/%3E%3C/svg%3E"); }
+.talk-type-route { --type-strip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='26' viewBox='0 0 22 26'%3E%3Cpath d='M6 0v26M6 5c0 7 10 4 10 11v3' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='16' cy='20' r='3.5' fill='%23fff'/%3E%3Ccircle cx='6' cy='5' r='3.5' fill='%23fff'/%3E%3C/svg%3E"); }
 
 :is(.talk-list-item, .talk-type-option, .talk-template-row):is(.talk-type-flow, .talk-type-survey, .talk-type-route) {
   position: relative;
-  border: 1.5px solid var(--type);
+  border: 1.5px solid var(--dir-line);
   padding-left: 34px;
 }
 :is(.talk-list-item, .talk-type-option, .talk-template-row):is(.talk-type-flow, .talk-type-survey, .talk-type-route)::before {
@@ -3109,21 +3011,32 @@ button.contacts-broadcast-icon-btn {
   border-radius: inherit;
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
-  background: var(--type) var(--type-strip) center top / 22px 26px repeat-y;
+  background: var(--dir);
 }
-.talk-list-item:is(.talk-type-flow, .talk-type-survey, .talk-type-route) { background-color: var(--surface); box-shadow: none; }
-.talk-list-item.talk-incoming-new:is(.talk-type-flow, .talk-type-survey, .talk-type-route) { background-color: var(--type-soft); }
+/* The pattern on the strip, in the color that can be read on it. (A gesture's word uses ::after too.) */
+:is(.talk-list-item, .talk-type-option, .talk-template-row):is(.talk-type-flow, .talk-type-survey, .talk-type-route):not(.talk-gesture-hint-like):not(.talk-gesture-hint-ignore)::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 22px;
+  background: var(--on-dir);
+  -webkit-mask: var(--type-strip) center top / 22px 26px repeat-y;
+  mask: var(--type-strip) center top / 22px 26px repeat-y;
+}
+.talk-list-item:is(.talk-type-flow, .talk-type-survey, .talk-type-route) { background-color: var(--dir-soft); box-shadow: none; }
+.talk-list-item.talk-broadcast-disabled:is(.talk-type-flow, .talk-type-survey, .talk-type-route) { background-color: var(--surface); }
+.talk-list-item.talk-incoming-new:is(.talk-type-flow, .talk-type-survey, .talk-type-route) { background-color: var(--dir-soft); }
 .talk-list-item.talk-incoming-answered:is(.talk-type-flow, .talk-type-survey, .talk-type-route) { background-color: var(--bg-muted); }
 /* Not sent out, or already answered: the same shape, washed out. */
 .talk-list-item:is(.talk-incoming-answered, .talk-broadcast-disabled, .talk-ignored-row)::before { opacity: 0.45; }
-.talk-list-item.talk-answered-by-chatbot { background-color: var(--chatbot-soft, #f1ecfb) !important; }
+.talk-list-item:is(.talk-incoming-answered, .talk-broadcast-disabled, .talk-ignored-row):is(.talk-type-flow, .talk-type-survey, .talk-type-route)::after { opacity: 0.45; }
 
 .talk-type-flow:is(.talk-list-item, .talk-type-option, .talk-template-row) { border-radius: var(--radius-md); }
 /* A sheet of ruled paper. */
 .talk-type-survey:is(.talk-list-item, .talk-type-option, .talk-template-row) {
   border-radius: 3px;
   border-style: dashed;
-  background-image: repeating-linear-gradient(transparent 0 15px, color-mix(in srgb, var(--type) 16%, transparent) 15px 16px);
+  background-image: repeating-linear-gradient(transparent 0 15px, var(--dir-rule) 15px 16px);
 }
 /* The largest: a Talk with many ways through it. */
 .talk-type-route:is(.talk-list-item, .talk-type-option, .talk-template-row) { border-width: 3px; border-radius: 4px 22px 4px 22px; }
@@ -3132,10 +3045,10 @@ button.contacts-broadcast-icon-btn {
 
 /* Two roles that belong together: a pill of two halves. */
 .talk-list-item.talk-tag-chip.talk-type-pair.talk-type-pair, #tag-pair-group {
-  border: 4px double var(--type-pair);
-  background: linear-gradient(90deg, var(--type-pair-soft) 50%, var(--surface) 50%);
+  border: 4px double var(--dir);
+  background: linear-gradient(90deg, var(--dir-soft) 50%, var(--surface) 50%);
 }
-.talk-list-item.talk-tag-chip.talk-type-pair.talk-type-pair { min-height: 44px; padding: 0 14px 0 12px; color: var(--type-pair); background: var(--pair-right); --pair-left: var(--type-pair-soft); --pair-right: var(--surface); }
+.talk-list-item.talk-tag-chip.talk-type-pair.talk-type-pair { min-height: 44px; padding: 0 14px 0 12px; color: var(--dir-text); background: var(--pair-right); --pair-left: var(--dir-soft); --pair-right: var(--surface); }
 /* The halves are as wide as the longer word, so the color changes exactly between the two. */
 .pair-halves { display: inline-grid; grid-template-columns: 1fr 1fr; align-items: stretch; max-width: 100%; }
 .pair-half { position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; padding: 0 8px; }
@@ -3145,7 +3058,7 @@ button.contacts-broadcast-icon-btn {
 .pair-half > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .talk-tag-chip.talk-type-pair > .talk-tag-text { align-self: stretch; display: flex; overflow: visible; }
 /* The left color also lies under the arrow before it, up to the pill's end. */
-.talk-tag-chip.talk-type-pair .pair-half.is-question::before { content: ''; position: absolute; z-index: -1; top: 0; bottom: 0; left: -29px; right: 0; background: var(--pair-left); border-right: 1px solid var(--type-pair); border-radius: 20px 0 0 20px; }
+.talk-tag-chip.talk-type-pair .pair-half.is-question::before { content: ''; position: absolute; z-index: -1; top: 0; bottom: 0; left: -29px; right: 0; background: var(--pair-left); border-right: 1px solid var(--dir); border-radius: 20px 0 0 20px; }
 .talk-tag-out.talk-type-pair .pair-half.is-question::before { border-radius: 0; }
 .talk-list-item.talk-type-pair .talk-tag-text { font-size: 1.05em; }
 
@@ -3153,6 +3066,7 @@ button.contacts-broadcast-icon-btn {
 .talk-list-item.talk-direction-in { margin-right: 8%; }
 .talk-list-item.talk-direction-out { margin-left: 8%; }
 .talk-list-item.talk-direction-out:is(.talk-type-flow, .talk-type-survey, .talk-type-route) { padding-left: 14px; padding-right: 34px; }
+.talk-list-item.talk-direction-out:is(.talk-type-flow, .talk-type-survey, .talk-type-route):not(.talk-gesture-hint-like):not(.talk-gesture-hint-ignore)::after { inset: 0 0 0 auto; }
 .talk-list-item.talk-direction-out:is(.talk-type-flow, .talk-type-survey, .talk-type-route)::before {
   inset: 0 0 0 auto;
   border-radius: inherit;
@@ -3162,7 +3076,7 @@ button.contacts-broadcast-icon-btn {
 .talk-list-item.talk-direction-out.talk-type-route { border-radius: 22px 4px 22px 4px; }
 .talk-tag-chip-flow.is-mine { justify-content: flex-end; }
 .talk-tag-chip-flow > .talk-list-item.talk-tag-chip { max-width: 94%; column-gap: 5px; }
-.talk-list-item.talk-tag-out.talk-tag-chip.talk-type-pair.talk-type-pair { --pair-left: var(--type-pair-mid); --pair-right: var(--type-pair-soft); }
+.talk-list-item.talk-tag-out.talk-tag-chip.talk-type-pair.talk-type-pair { --pair-left: var(--dir-line); --pair-right: var(--dir-soft); }
 .talk-list-item.talk-direction-out:hover { transform: translateX(-4px); }
 .talk-list-item.talk-direction-out:active { transform: translateX(-4px) scale(0.98); }
 .talk-list-item.talk-tag-chip.talk-tag-out:hover { transform: translateX(-2px); }
@@ -3171,11 +3085,11 @@ button.contacts-broadcast-icon-btn {
  * `.talk-edge` continues the row's own border and background past a side whose border is see-through,
  * incoming wide at the top and narrow at the bottom, mine the opposite (owner, 2026-12-23).
  * `clip-path` would cut the border off. */
-.talk-list-item:is(.talk-direction-in, .talk-direction-out, .talk-tag-in, .talk-tag-out) { isolation: isolate; --edge: var(--type, var(--accent-border)); --bw: 1px; --lean: 8deg; }
+.talk-list-item:is(.talk-direction-in, .talk-direction-out, .talk-tag-in, .talk-tag-out) { isolation: isolate; --edge: var(--dir-line); --bw: 1px; --lean: 8deg; }
 .talk-list-item:is(.talk-tag-in, .talk-tag-out) { --lean: 15deg; }
 .talk-list-item.talk-tag-out { --edge: var(--accent); }
 .talk-list-item.talk-type-route { --bw: 3px; }
-.talk-list-item.talk-tag-chip.talk-type-pair { --edge: var(--type-pair); --bw: 4px; }
+.talk-list-item.talk-tag-chip.talk-type-pair { --edge: var(--dir); --bw: 4px; }
 .talk-edge {
   position: absolute;
   z-index: -1;
@@ -3192,7 +3106,7 @@ button.contacts-broadcast-icon-btn {
 /* The slant goes on with the same single line, so no second line inside the border. */
 .talk-list-item.talk-tag-chip.talk-tag-in { box-shadow: none; }
 .talk-tag-in.talk-type-pair > .talk-edge { background: var(--surface); }
-.talk-tag-out.talk-type-pair > .talk-edge { background: var(--type-pair-mid); background-clip: padding-box; }
+.talk-tag-out.talk-type-pair > .talk-edge { background: var(--dir-line); background-clip: padding-box; }
 .talk-tag-chip-flow > .talk-list-item.talk-tag-chip.talk-type-pair { max-width: 97%; }
 .talk-tag-chip-flow > .talk-list-item.talk-tag-chip.talk-tag-in { margin-right: 9px; }
 .talk-tag-chip-flow > .talk-list-item.talk-tag-chip.talk-tag-out { margin-left: 9px; }
@@ -3208,13 +3122,13 @@ button.contacts-broadcast-icon-btn {
   height: 26px;
   align-items: center;
   justify-content: center;
-  color: #fff;
-  background: var(--type);
+  color: var(--on-dir);
+  background: var(--dir);
   opacity: 1;
   border-radius: inherit;
 }
 .talk-direction-out > .talk-arrow { left: auto; right: 0; }
-.talk-list-item:is(.talk-incoming-answered, .talk-broadcast-disabled, .talk-ignored-row) > .talk-arrow { background: transparent; color: var(--type); }
+.talk-list-item:is(.talk-incoming-answered, .talk-broadcast-disabled, .talk-ignored-row) > .talk-arrow { background: transparent; color: var(--dir-text); }
 .talk-type-route > .talk-arrow { height: 22px; }
 .talk-list-item:is(.talk-direction-in, .talk-tag-in) { border-right-color: transparent !important; border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .talk-list-item:is(.talk-direction-out, .talk-tag-out) { border-left-color: transparent !important; border-top-left-radius: 0; border-bottom-left-radius: 0; }
@@ -3224,18 +3138,17 @@ button.contacts-broadcast-icon-btn {
   flex: none;
   padding: 1px 6px;
   border-radius: 4px;
-  color: #fff;
-  background: var(--accent-hover);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-strong);
   font-size: 0.75em;
   font-weight: 700;
   white-space: nowrap;
 }
 .talk-item-status-line > .talk-type-word:first-child { flex: none; }
 .talk-item-status-line > .talk-type-word + .talk-item-status-summary { flex: 1 1 0; min-width: 0; }
-.talk-type-word.is-tag { border-radius: var(--radius-full); color: var(--on-accent); }
-.talk-type-word.is-flow { background: #2d6da3; }
-.talk-type-word.is-survey { background: #3f7d46; border-radius: 1px; }
-.talk-type-word.is-route { background: #6a4bab; border-radius: 1px 9px 1px 9px; }
+.talk-type-word.is-tag { border-radius: var(--radius-full); }
+.talk-type-word.is-survey { border-radius: 1px; }
+.talk-type-word.is-route { border-radius: 1px 9px 1px 9px; }
 .talk-badge-type { background: transparent; color: var(--text-secondary); }
 
 .talk-item-header {
@@ -3264,7 +3177,8 @@ button.contacts-broadcast-icon-btn {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
+.talk-direction-out .talk-item-title { color: var(--title-out); }
+.talk-direction-in .talk-item-title { color: var(--title-in); }
 
 .talk-badge {
   display: inline-block;
@@ -3288,8 +3202,8 @@ button.contacts-broadcast-icon-btn {
 }
 
 .talk-badge-answered {
-  background: var(--success-soft);
-  color: var(--success-text);
+  background: var(--incoming-soft);
+  color: var(--incoming-text);
 }
 
 .talk-badge-type {
@@ -3298,8 +3212,8 @@ button.contacts-broadcast-icon-btn {
 }
 
 .talk-badge-broadcast-enabled {
-  background: var(--success-soft);
-  color: var(--success-text);
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 
 .talk-badge-broadcast-disabled {
@@ -3383,7 +3297,7 @@ button.talk-icon-btn:hover {
 }
 
 .message.sent .message-bubble {
-  background: var(--bubble-sent);
+  background: var(--bubble-sent); color: var(--on-bubble-sent);
   color: var(--text-primary);
 }
 
@@ -3518,7 +3432,7 @@ button.talk-icon-btn:hover {
 
 .tab.active {
   border-bottom-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: bold;
 }
 
@@ -3634,7 +3548,7 @@ button.talk-icon-btn:hover {
   right: 20px;
   padding: 15px 20px;
   border-radius: var(--radius-sm);
-  color: white;
+  color: var(--on-accent);
   z-index: 10000;
   animation: slideIn 0.3s ease;
 }
@@ -3657,6 +3571,7 @@ button.talk-icon-btn:hover {
 
 .notification.warning {
   background: var(--warning);
+  color: var(--on-incoming);
   color: var(--text-primary);
 }
 
@@ -3678,7 +3593,7 @@ button.talk-icon-btn:hover {
   left: 0;
   width: 100%;
   height: 100%;
-  background: rgba(15, 23, 42, 0.45);
+  background: var(--backdrop);
   backdrop-filter: blur(2px);
   display: flex;
   align-items: center;
@@ -3731,7 +3646,7 @@ button.talk-icon-btn:hover {
   font-size: 24px;
   line-height: 1;
   cursor: pointer;
-  color: var(--text-tertiary, #666);
+  color: var(--text-tertiary);
   padding: 0;
   flex-shrink: 0;
 }
@@ -3775,7 +3690,7 @@ button.talk-icon-btn:hover {
 }
 
 .walkthrough-progress-label {
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 0.72rem;
   font-weight: 800;
   letter-spacing: 0.1em;
@@ -3830,7 +3745,7 @@ button.talk-icon-btn:hover {
   position: relative;
   max-width: 465px;
   margin: 0 auto;
-  color: var(--text-secondary, #555);
+  color: var(--text-secondary);
   font-size: 0.96rem;
   line-height: 1.55;
   text-wrap: pretty;
@@ -3966,7 +3881,7 @@ ol.device-backup-text {
 
 /* Nothing of the app is behind it: it covers the start-up screen. */
 .device-backup-moved {
-  background: var(--bg-primary, #fff);
+  background: var(--surface);
 }
 
 .walkthrough-card .primary-btn {
@@ -4350,7 +4265,7 @@ ol.device-backup-text {
 .auto-manual-half > input { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
 .auto-manual-face { display: flex; align-items: center; min-width: 54px; min-height: 44px; height: 100%; box-sizing: border-box; border: 2.5px solid var(--auto-line); }
 .is-auto > .auto-manual-face { padding-left: 6px; border-right: 0; border-radius: 26px 0 0 26px; background: linear-gradient(90deg, var(--auto-line) 38px, transparent 38px) var(--auto-soft); }
-.is-manual > .auto-manual-face { justify-content: flex-end; padding-right: 6px; border: 2.5px dashed var(--manual-line); border-left: 0; border-radius: 0 26px 26px 0; background: repeating-linear-gradient(135deg, #f5c430 0 6px, #e0a912 6px 9px) right / 38px 100% no-repeat var(--manual-soft); }
+.is-manual > .auto-manual-face { justify-content: flex-end; padding-right: 6px; border: 2.5px dashed var(--manual-line); border-left: 0; border-radius: 0 26px 26px 0; background: repeating-linear-gradient(135deg, var(--manual-stripe) 0 6px, var(--manual-stripe-2) 6px 9px) right / 38px 100% no-repeat var(--manual-soft); }
 .auto-manual-half.is-auto > input:checked + .auto-manual-face { border: 3px solid var(--text-primary); border-right: 0; background-color: var(--auto-chosen); }
 .auto-manual-half.is-manual > input:checked + .auto-manual-face { border: 3px solid var(--text-primary); border-left: 0; background-color: var(--manual-chosen); }
 /* The small one beside an answer: the chosen half in full color, the other pale. */
@@ -4358,7 +4273,7 @@ ol.device-backup-text {
 .auto-manual:not(.has-text) input:not(:checked) + .auto-manual-face { background-image: none; }
 .auto-manual:not(.has-text) input:checked + .auto-manual-face { background-size: 100% 100%; }
 .auto-manual:not(.has-text) .is-auto > input:checked + .auto-manual-face { background-image: none; background-color: var(--auto-line); }
-.auto-manual-icon { display: flex; align-items: center; justify-content: center; width: 27px; height: 27px; border-radius: 50%; background: #fff; font-size: 16px; line-height: 1; }
+.auto-manual-icon { display: flex; align-items: center; justify-content: center; width: 27px; height: 27px; border-radius: 50%; background: var(--map-paper); font-size: 16px; line-height: 1; }
 .auto-manual-text { position: relative; z-index: 1; flex: 1 1 auto; min-width: 0; padding: 8px 48px; color: var(--text-primary); font-weight: 600; text-align: center; overflow-wrap: anywhere; pointer-events: none; }
 .auto-manual-half > input:focus-visible + .auto-manual-face { outline: 3px solid var(--accent); outline-offset: 2px; }
 .auto-manual-hint { display: flex; justify-content: space-between; gap: 12px; margin: 10px 6px 0; color: var(--text-secondary); font-size: 0.86em; }
@@ -4366,10 +4281,10 @@ ol.device-backup-text {
 
 /* A tag in this window: the pill of the Talks tab, a tap likes it, its ✕ passes it. */
 .response-tag-help { margin: 0 0 12px; color: var(--text-secondary); font-size: 0.92em; }
-.response-tag { display: inline-flex; align-items: stretch; max-width: 100%; border: 1.5px solid var(--accent); border-radius: var(--radius-full); background: var(--accent-soft); overflow: hidden; }
-.response-tag.is-pair { border: 4px double var(--type-pair); background: var(--type-pair-soft); }
-.response-tag > button { min-height: 46px; border: 0; background: none; color: var(--accent-text); font: inherit; cursor: pointer; }
-.response-tag.is-pair > button { color: var(--type-pair); }
+.response-tag { display: inline-flex; align-items: stretch; max-width: 100%; border: 1.5px solid var(--dir); border-radius: var(--radius-full); background: var(--dir-soft); overflow: hidden; }
+.response-tag.is-pair { border: 4px double var(--dir); background: var(--dir-soft); }
+.response-tag > button { min-height: 46px; border: 0; background: none; color: var(--dir-text); font: inherit; cursor: pointer; }
+.response-tag.is-pair > button { color: var(--dir-text); }
 .response-tag-like { display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 0 6px 0 16px; font-size: 1.05rem !important; font-weight: 650 !important; }
 .response-tag-pass { flex: 0 0 46px; font-size: 1rem !important; }
 
@@ -4423,7 +4338,7 @@ ol.device-backup-text {
 .add-answer:hover {
   background: var(--accent-soft);
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* Survey Results */
@@ -4561,7 +4476,7 @@ ol.device-backup-text {
 
 .user-status {
   font-size: 0.85em;
-  color: var(--success);
+  color: var(--success-text);
 }
 
 .btn-send-talk {
@@ -4690,7 +4605,7 @@ ol.device-backup-text {
   padding: 2px 8px;
   border-radius: 999px;
   background: var(--accent-soft);
-  color: var(--accent-hover);
+  color: var(--accent-text);
   font-size: 0.72em;
   font-weight: 700;
   white-space: nowrap;
@@ -4914,8 +4829,8 @@ ol.device-backup-text {
   height: 18px;
   padding: 0 5px;
   border-radius: var(--radius-full);
-  background: var(--danger);
-  color: #fff;
+  background: var(--incoming);
+  color: var(--on-incoming);
   font-size: 0.72em;
   font-weight: 700;
 }
@@ -5012,14 +4927,14 @@ body.iinpublic-debug .conversation-health-status {
 }
 
 .message-own .message-content {
-  background: var(--success);
-  color: var(--on-accent);
+  background: var(--bubble-sent);
+  color: var(--on-bubble-sent);
   border-bottom-right-radius: 4px;
 }
 
 .message-other .message-content {
-  border: 1px solid var(--border);
-  background: var(--surface);
+  border: 1px solid transparent;
+  background: var(--bubble-received);
   color: var(--text-primary);
   border-bottom-left-radius: 4px;
 }
@@ -5145,7 +5060,7 @@ body.iinpublic-debug .conversation-health-status {
 .media-lightbox-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(15, 23, 42, 0.9);
+  background: var(--lightbox);
 }
 
 .media-lightbox-img {
@@ -5166,7 +5081,7 @@ body.iinpublic-debug .conversation-health-status {
   align-items: center;
   gap: 8px;
   padding: 12px 16px;
-  color: white;
+  color: var(--on-lightbox);
   z-index: 1;
 }
 
@@ -5185,14 +5100,14 @@ body.iinpublic-debug .conversation-health-status {
   height: 40px;
   border: none;
   border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.15);
-  color: white;
+  background: var(--veil);
+  color: var(--on-lightbox);
   font-size: 1.1em;
   cursor: pointer;
 }
 
 .media-lightbox-action:hover {
-  background: rgba(255, 255, 255, 0.28);
+  background: var(--veil-strong);
 }
 
 .ipfs-attachment-head {
@@ -5297,7 +5212,7 @@ body.iinpublic-debug .conversation-health-status {
 }
 
 .conversation-media-tab.active {
-  color: var(--accent);
+  color: var(--accent-text);
   border-bottom-color: var(--accent);
 }
 
@@ -5321,7 +5236,7 @@ body.iinpublic-debug .conversation-health-status {
 .conversation-media-link {
   display: block;
   font-size: 0.85em;
-  color: var(--accent);
+  color: var(--accent-text);
   word-break: break-all;
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -5402,7 +5317,7 @@ body.iinpublic-debug .conversation-health-status {
 
 .message-time {
   font-size: 0.75em;
-  color: var(--on-accent);
+  color: var(--on-bubble-sent);
   opacity: 0.8;
   margin-top: 4px;
   text-align: right;
@@ -5410,7 +5325,7 @@ body.iinpublic-debug .conversation-health-status {
 
 .message-other .message-time {
   opacity: 1;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
 }
 
 .conversation-input-container {
@@ -5462,7 +5377,7 @@ body.iinpublic-debug .conversation-health-status {
 }
 
 #conversation-message-input:focus {
-  border-color: var(--success);
+  border-color: var(--accent);
 }
 
 .send-btn {
@@ -5496,8 +5411,8 @@ body.iinpublic-debug .conversation-health-status {
   position: absolute;
   top: -8px;
   right: -8px;
-  background: var(--danger);
-  color: var(--on-accent);
+  background: var(--incoming);
+  color: var(--on-incoming);
   font-size: 0.7em;
   font-weight: bold;
   padding: 2px 6px;
@@ -5521,7 +5436,7 @@ body.iinpublic-debug .conversation-health-status {
 }
 
 .chatroom-member-item.member-known .chatroom-member-status {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* ============================================================
@@ -5687,13 +5602,6 @@ body.iinpublic-debug .conversation-health-status {
   border-bottom: 1px solid var(--bg-muted);
 }
 
-.peer-outcome-match {
-  background: var(--success-soft);
-}
-
-.peer-outcome-mismatch {
-  background: var(--danger-soft);
-}
 
 .peer-outcome-pending {
   background: var(--surface);
@@ -5730,11 +5638,11 @@ body.iinpublic-debug .conversation-health-status {
 }
 
 .peer-outcome-match .peer-history-outcome {
-  color: var(--success-hover);
+  color: var(--success-text);
 }
 
 .peer-outcome-mismatch .peer-history-outcome {
-  color: var(--danger-hover);
+  color: var(--text-secondary);
 }
 
 .peer-section-title {
@@ -5843,7 +5751,7 @@ body.iinpublic-debug .conversation-health-status {
 .talk-type-option input:checked ~ span::after { content: ''; position: absolute; inset: -4px; border: 3px solid var(--accent); border-radius: inherit; pointer-events: none; }
 .talk-type-option input:focus-visible ~ span { text-decoration: underline; text-underline-offset: 3px; }
 
-#tag-pair-group { width: -moz-fit-content; width: fit-content; margin-bottom: 10px; padding: 6px 20px 6px 14px; border: 4px double var(--type-pair); border-radius: 24px; background: linear-gradient(90deg, var(--type-pair-soft) 50%, var(--surface) 50%); }
+#tag-pair-group { width: -moz-fit-content; width: fit-content; margin-bottom: 10px; padding: 6px 20px 6px 14px; border: 4px double var(--dir); border-radius: 24px; background: linear-gradient(90deg, var(--dir-soft) 50%, var(--surface) 50%); }
 .talk-send-chatroom-label { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .talk-type-option.talk-type-tag { border-radius: var(--radius-full); }
 
@@ -5851,12 +5759,12 @@ body.iinpublic-debug .conversation-health-status {
 #talk-title-group { display: flex; align-items: center; gap: 10px; }
 #talk-title-group > .form-label { flex: 0 0 auto; margin: 0; }
 #talk-title-group > .form-input { flex: 1 1 auto; min-width: 0; }
-.talk-title-row.is-pair { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 8px; border: 4px double var(--type-pair); border-radius: 26px; background: linear-gradient(90deg, var(--type-pair-soft) 50%, var(--surface) 50%); overflow: hidden; }
+.talk-title-row.is-pair { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 8px; border: 4px double var(--dir); border-radius: 26px; background: linear-gradient(90deg, var(--dir-soft) 50%, var(--surface) 50%); overflow: hidden; }
 .talk-title-row.is-pair > .form-group { display: block !important; min-width: 0; margin: 0 !important; padding: 6px 14px; }
-.talk-title-row.is-pair > .form-group + .form-group { border-left: 1px solid var(--type-pair); }
-.talk-title-row.is-pair .form-label { margin: 0; color: var(--type-pair); font-size: 0.8rem; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.talk-title-row.is-pair .form-input { padding: 4px 0; border-color: transparent; border-bottom-color: var(--type-pair); border-radius: 0; background: transparent; box-shadow: none !important; text-align: center; }
-.talk-title-row.is-pair .form-input:focus { border-color: transparent; border-bottom: 2px solid var(--type-pair); outline: none; }
+.talk-title-row.is-pair > .form-group + .form-group { border-left: 1px solid var(--dir); }
+.talk-title-row.is-pair .form-label { margin: 0; color: var(--dir-text); font-size: 0.8rem; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.talk-title-row.is-pair .form-input { padding: 4px 0; border-color: transparent; border-bottom-color: var(--dir); border-radius: 0; background: transparent; box-shadow: none !important; text-align: center; }
+.talk-title-row.is-pair .form-input:focus { border-color: transparent; border-bottom: 2px solid var(--dir); outline: none; }
 #talk-answer-preview { margin: 0 0 10px; color: var(--text-secondary); font-size: 0.85em; }
 
 /* Questions and answers in the editor: what is typed gets the full width of the phone. */
@@ -5874,7 +5782,7 @@ body.iinpublic-debug .conversation-health-status {
 .self-answer { position: relative; flex: 0 0 40px; height: 44px; cursor: pointer; }
 .self-answer > .self-answer-radio { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
 .self-answer-face { display: grid; place-items: center; width: 36px; height: 36px; margin: 4px 2px; border: 2px dashed var(--border-strong); border-radius: 50%; box-sizing: border-box; font-size: 1.05rem; filter: grayscale(1); opacity: 0.55; }
-.self-answer > .self-answer-radio:checked + .self-answer-face { border: 2px solid var(--text-primary); background: #2f7d3a; filter: none; opacity: 1; }
+.self-answer > .self-answer-radio:checked + .self-answer-face { border: 2px solid var(--text-primary); background: var(--auto-line); filter: none; opacity: 1; }
 .self-answer > .self-answer-radio:focus-visible + .self-answer-face { outline: 2px solid var(--accent); outline-offset: 2px; }
 .question-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
 .question-advanced { flex: 0 1 auto; min-width: 0; }
@@ -6027,31 +5935,10 @@ body.iinpublic-debug .conversation-health-status {
   }
 }
 
-/* Answered automatically by the receiver's chatbot (🤖): one scheme-independent violet so the
-   record stands apart from every accent/talk-type color, in light and dark. */
-:root {
-  --chatbot-accent: #7c5cd6;
-  --chatbot-soft: #f1ecfb;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --on-accent: #1e1a14;
-    --chatbot-accent: #a58cf0;
-    --chatbot-soft: #241d36;
-    --auto-line: #4fae5e; --auto-soft: #1d3422; --auto-chosen: #2c6b38; --manual-line: #e0b32a; --manual-soft: #3b3113; --manual-chosen: #77600f; --type-pair: #e88bb5; --type-pair-soft: #3a1b2a; --type-pair-mid: #5a2740; --type-flow: #4d8dc4; --type-flow-soft: #17293a;
-    --type-survey: #5a9a61; --type-survey-soft: #1a2b1c; --type-route: #8d6fce; --type-route-soft: #271f3d;
-  }
-}
-:root[data-theme="dark"] {
-  --on-accent: #1e1a14;
-  --chatbot-accent: #a58cf0;
-  --chatbot-soft: #241d36;
-  --auto-line: #4fae5e; --auto-soft: #1d3422; --auto-chosen: #2c6b38; --manual-line: #e0b32a; --manual-soft: #3b3113; --manual-chosen: #77600f; --type-pair: #e88bb5; --type-pair-soft: #3a1b2a; --type-pair-mid: #5a2740; --type-flow: #4d8dc4; --type-flow-soft: #17293a;
-  --type-survey: #5a9a61; --type-survey-soft: #1a2b1c; --type-route: #8d6fce; --type-route-soft: #271f3d;
-}
+/* Answered automatically by the receiver's chatbot (🤖): green, like the 🤖 half of an answer. */
 .talk-badge-chatbot,
 .answer-chatbot-mark {
-  color: var(--chatbot-accent);
+  color: var(--success-text);
 }
 
 /* Person↔tag graph (OPEN-87): tag chips on person and tag pages, the tag directory. */
@@ -6095,9 +5982,9 @@ body.iinpublic-debug .peer-transport-status { display: block; }
   cursor: pointer;
 }
 .tag-graph-person-name { font-weight: 600; }
-.tag-graph-shared { font-size: 0.8em; color: var(--accent); }
+.tag-graph-shared { font-size: 0.8em; color: var(--accent-text); }
 .tag-graph-empty { color: var(--text-tertiary); text-align: center; margin: 8px 0; }
-.contact-item-shared-tags { color: var(--accent); font-weight: 700; }
+.contact-item-shared-tags { color: var(--accent-text); font-weight: 700; }
 /* Me: an answer on one line, with people, Talks and time at its end (UI-14). */
 .answer-talk-item { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .answer-talk-item .qa-question { font-weight: 600; }
@@ -6112,7 +5999,7 @@ body.iinpublic-debug .peer-transport-status { display: block; }
 .answer-end { flex: none; display: inline-flex; justify-content: flex-end; align-items: center; max-width: 100%; gap: 8px; margin-left: auto; font-weight: 400; }
 .answer-end .graph-link { margin-left: 0; }
 .answer-recent-context { font-size: 0.78em; color: var(--text-tertiary); white-space: nowrap; }
-.contact-similarity-rank { color: var(--success); }
+.contact-similarity-rank { color: var(--success-text); }
 /* A tag's popularity among the people I exchanged with (OPEN-113): plain text, not a link. */
 .tag-popularity { font-size: 0.8em; color: var(--text-secondary); margin-left: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .talk-tag-chip .tag-popularity { display: inline-flex; align-items: center; min-height: 32px; font-size: 0.875rem; }
@@ -6121,7 +6008,7 @@ body.iinpublic-debug .peer-transport-status { display: block; }
 .talk-tag-chip-flow { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
 .talk-tag-chip-flow.is-grouped { padding-left: 18px; }
 .talk-tag-chip-flow > .talk-list-item.talk-tag-chip { margin: 0; cursor: pointer; }
-.talk-tag-liked-mark { color: var(--accent); font-size: 0.9em; }
+.talk-tag-liked-mark { color: var(--accent-text); font-size: 0.9em; }
 .talk-list-item.is-selected { outline: 2px solid var(--accent); outline-offset: 2px; }
 .talk-pin-badge { font-size: 0.8em; line-height: 1; }
 /* Rows without buttons (list-row-selection.ts): a long-press selects, the AppBar acts. */
@@ -6129,7 +6016,7 @@ body.iinpublic-debug .peer-transport-status { display: block; }
 .answer-talk-item.is-selected { outline: 2px solid var(--accent); outline-offset: 2px; }
 .list-pin-badge { font-size: 0.8em; line-height: 1; flex-shrink: 0; }
 /* Me: a tag row's ♡ / ✕, and the people a row leads to (contacts-focus.ts). */
-.answer-tag-mark { color: var(--accent); font-weight: 700; width: 1.1em; text-align: center; }
+.answer-tag-mark { color: var(--accent-text); font-weight: 700; width: 1.1em; text-align: center; }
 .focus-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px 4px 10px; border-radius: 999px; background: var(--accent-soft); border: 1px solid var(--accent-border); font-size: 0.85em; font-weight: 600; }
 .focus-chip[hidden] { display: none; }
 .focus-chip-clear { background: none; border: none; font-size: 1em; cursor: pointer; color: var(--text-tertiary); }
@@ -6185,7 +6072,7 @@ body.iinpublic-debug .peer-transport-status { display: block; }
 .showing-replies .talks-action-bar,
 .showing-replies #talks-list { display: none !important; }
 .conversation-detail-info .graph-link { margin-left: 0; font-size: 1.1em; color: inherit; }
-.conversation-detail-info .conversation-thread-scope.graph-link { font-size: 0.82em; color: var(--accent); }
+.conversation-detail-info .conversation-thread-scope.graph-link { font-size: 0.82em; color: var(--accent-text); }
 .graph-place-focused > #chatroom-list-container,
 .graph-place-focused > #chatroom-detail-container { display: none !important; }
 #graph-place-panel { padding: 20px; overflow-y: auto; min-width: 0; }
@@ -6216,27 +6103,27 @@ body[data-graph-place-active] #back-to-chatrooms { display: none !important; }
 .chatroom-map-connections, .chatroom-map-connection-lines {
   position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
 }
-.chatroom-map-connection-line { stroke: #64748b; stroke-width: 1.5; opacity: .65; }
-.chatroom-map-connection-line.selected { stroke: #334155; stroke-width: 3; opacity: 1; }
+.chatroom-map-connection-line { stroke: var(--map-line); stroke-width: 1.5; opacity: .65; }
+.chatroom-map-connection-line.selected { stroke: var(--map-ink); stroke-width: 3; opacity: 1; }
 .chatroom-map-connection-line.dimmed, .chatroom-map-connection-label.dimmed { opacity: .25; }
 .chatroom-map-connection-hit { stroke: transparent; stroke-width: 24; pointer-events: stroke; cursor: pointer; }
-.chatroom-map-connection-hit:focus-visible { stroke: #64748b33; outline: none; }
+.chatroom-map-connection-hit:focus-visible { stroke: var(--accent-border); outline: none; }
 .chatroom-map-connection-label {
   position: absolute; transform: translate(-50%, -50%); pointer-events: auto; cursor: pointer;
-  border: 1px solid #94a3b8; border-radius: 12px; padding: 3px 7px; min-height: 28px;
-  background: var(--surface, white); color: var(--text-primary, #334155); font-size: 11px; white-space: nowrap;
+  border: 1px solid var(--border-strong); border-radius: 12px; padding: 3px 7px; min-height: 28px;
+  background: var(--surface); color: var(--text-primary); font-size: 11px; white-space: nowrap;
 }
 .chatroom-map-connection-label[hidden] { display: none; }
 .chatroom-map-connection-panel {
   position: absolute; bottom: 36px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px);
   display: flex; align-items: center; gap: 10px; border-radius: 10px; padding: 8px 12px;
-  background: var(--surface, white); color: var(--text-primary, #334155); box-shadow: 0 2px 12px #0003;
+  background: var(--surface); color: var(--text-primary); box-shadow: 0 2px 12px #0003;
   pointer-events: auto; font-size: 13px;
 }
 .chatroom-map-connection-panel[hidden] { display: none; }
 .chatroom-map-connection-panel button { min-width: 80px; min-height: 44px; cursor: pointer; }
 .chatroom-map-connection-label:focus-visible, .chatroom-map-connection-panel button:focus-visible {
-  outline: 2px solid var(--accent, #2563eb); outline-offset: 2px;
+  outline: 2px solid var(--accent); outline-offset: 2px;
 }
 @media (pointer: coarse) {
   .chatroom-map-connection-hit { stroke-width: 32; }

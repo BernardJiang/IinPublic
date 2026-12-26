@@ -169,9 +169,9 @@ export function openPeerDetailView(
 
   // Reset sections
   const statsEl = document.getElementById('peer-stats-section');
-  if (statsEl) statsEl.innerHTML = `<div style="padding:12px;color:#999;text-align:center;">${deps.text('peerLoadingStats')}</div>`;
+  if (statsEl) statsEl.innerHTML = `<div style="padding:12px;color:var(--text-tertiary);text-align:center;">${deps.text('peerLoadingStats')}</div>`;
   const historyEl = document.getElementById('peer-talk-history-list');
-  if (historyEl) historyEl.innerHTML = `<div style="padding:12px;color:#999;text-align:center;">${deps.text('peerLoadingHistory')}</div>`;
+  if (historyEl) historyEl.innerHTML = `<div style="padding:12px;color:var(--text-tertiary);text-align:center;">${deps.text('peerLoadingHistory')}</div>`;
   const historyControls = document.getElementById('peer-history-controls');
   if (historyControls) historyControls.style.display = 'none';
   const contextEl = document.getElementById('peer-context-section');
@@ -446,7 +446,7 @@ async function fetchAndRenderStats(peerId: string, peerName: string, deps: UserD
     const publicUser = await profileRead;
     if (publicUser) render(publicUser);
   } catch {
-    if (statsEl && stillShown()) statsEl.innerHTML = `<div style="padding:12px;color:#c00;">${deps.text('peerStatsUnavailable')}</div>`;
+    if (statsEl && stillShown()) statsEl.innerHTML = `<div style="padding:12px;color:var(--danger);">${deps.text('peerStatsUnavailable')}</div>`;
     await applySendButtonFromBlockStatus(peerId, deps);
   }
 }
@@ -679,7 +679,7 @@ function renderMatchedConversations(peerId: string, deps: UserDetailViewDeps): v
           <div class="peer-thread-title">${escapeHtml(deps.text('peerDirectMessages'))}</div>
           <div class="peer-thread-snippet">${deps.text('peerStartChatting')}</div>
         </div>
-        <div class="peer-thread-side"><span style="color:#999;">›</span></div>
+        <div class="peer-thread-side"><span style="color:var(--text-tertiary);">›</span></div>
       </div>
     `;
 
@@ -775,7 +775,7 @@ function renderHistory(): void {
   items.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
   if (items.length === 0) {
-    historyEl.innerHTML = `<div style="padding:16px;text-align:center;color:#999;">${deps.text('peerNoHistory')}</div>`;
+    historyEl.innerHTML = `<div style="padding:16px;text-align:center;color:var(--text-tertiary);">${deps.text('peerNoHistory')}</div>`;
     return;
   }
 

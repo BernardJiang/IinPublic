@@ -278,7 +278,7 @@ export function registerAppBarStyles(): void {
     display: flex;
     align-items: center;
     height: 48px;
-    background: #fff;
+    background: var(--surface);
     border-bottom: 1px solid var(--border);
     padding: 0 16px;
     gap: 8px;
@@ -301,7 +301,7 @@ export function registerAppBarStyles(): void {
     border: none;
     font-size: 1.4em;
     cursor: pointer;
-    color: #000;
+    color: var(--text-primary);
     border-radius: 6px;
 }
 .app-bar-back-btn:hover {
@@ -320,7 +320,7 @@ export function registerAppBarStyles(): void {
 .app-bar-title {
     font-size: 1.05em;
     font-weight: 600;
-    color: #000;
+    color: var(--text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -357,7 +357,7 @@ export function registerAppBarStyles(): void {
     font-size: 1.2em;
     cursor: pointer;
     border-radius: 6px;
-    color: #000;
+    color: var(--text-primary);
 }
 .app-bar-action-btn:hover,
 .app-bar-overflow-btn:hover {
@@ -380,7 +380,7 @@ export function registerAppBarStyles(): void {
     top: 100%;
     right: 0;
     z-index: 999;
-    background: #fff;
+    background: var(--surface);
     border-radius: 8px;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
     min-width: 180px;
@@ -401,7 +401,7 @@ export function registerAppBarStyles(): void {
     text-align: left;
     cursor: pointer;
     font-size: 0.95em;
-    color: #000;
+    color: var(--text-primary);
 }
 .app-bar-overflow-item:hover {
     background: var(--bg-muted);

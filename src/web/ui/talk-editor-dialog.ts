@@ -240,7 +240,7 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
           </div>
 
           <div class="form-group" id="talk-validation-group" style="display: none;">
-            <div id="talk-validation-errors" class="talk-validation-errors" style="display: none; padding: 10px; border: 1px solid var(--danger); background: var(--danger-soft); color: var(--danger-hover); border-radius: 6px; font-size: 0.9em;"></div>
+            <div id="talk-validation-errors" class="talk-validation-errors" style="display: none; padding: 10px; border: 1px solid var(--danger); background: var(--danger-soft); color:var(--danger); border-radius: 6px; font-size: 0.9em;"></div>
             <div id="talk-autofix-banner" class="talk-autofix-banner" style="display: none; margin-top: 10px; padding: 10px; border: 1px solid var(--success); background: var(--success-soft); color: var(--success-text); border-radius: 6px; font-size: 0.9em;"></div>
           </div>
 

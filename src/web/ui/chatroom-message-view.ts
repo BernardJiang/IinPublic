@@ -38,7 +38,7 @@ export function renderChatroomMessage(message: ChatroomMessageInput): void {
   messageDiv.className = `message ${message.isOwnMessage ? 'sent' : ''}`;
   messageDiv.innerHTML = `
     <div class="message-bubble">
-      ${!message.isOwnMessage ? `<div style="font-weight: bold; font-size: 0.85em; margin-bottom: 4px; color: var(--accent);">${escapeHtml(message.senderName)}</div>` : ''}
+      ${!message.isOwnMessage ? `<div style="font-weight: bold; font-size: 0.85em; margin-bottom: 4px; color:var(--accent-text);">${escapeHtml(message.senderName)}</div>` : ''}
       <div>${escapeHtml(message.text)}</div>
       <div class="message-time">${messageTime}</div>
     </div>

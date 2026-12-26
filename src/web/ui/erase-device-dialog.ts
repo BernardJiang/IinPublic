@@ -43,7 +43,7 @@ export function showEraseDeviceDialog(deps: EraseDeviceDeps): void {
 
   modal.innerHTML = `
     <div class="modal-content size-m">
-      <div class="modal-header"><h3 class="modal-title" style="color:var(--danger-hover);">${deps.text('eraseTitle', 'Erase this device')}</h3></div>
+      <div class="modal-header"><h3 class="modal-title" style="color:var(--danger);">${deps.text('eraseTitle', 'Erase this device')}</h3></div>
       <p>${deps.text(
         'eraseWarning',
         'This removes your identity and all data from this computer. Without a sync it is gone forever.',
@@ -51,7 +51,7 @@ export function showEraseDeviceDialog(deps: EraseDeviceDeps): void {
       <p>${deps.text('eraseDeviceLimits', 'Public posts and messages already delivered to other devices will remain there.')}</p>
       <label style="display:block;font-size:0.85em;margin:10px 0 4px;">${deps.text('eraseTypeToConfirm', 'Type ERASE to confirm')}</label>
       <input type="text" class="form-input" id="erase-confirm-input" data-testid="erase-confirm-input" autocomplete="off" style="width:100%;">
-      <div id="erase-device-error" role="alert" style="color:var(--danger-hover);"></div>
+      <div id="erase-device-error" role="alert" style="color:var(--danger);"></div>
       <div class="modal-actions" style="flex-direction:column;gap:8px;margin-top:14px;">
         ${syncOffer}
         <button type="button" class="btn" id="erase-cancel-btn">${deps.text('cancel', 'Cancel')}</button>
