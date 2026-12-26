@@ -2,15 +2,18 @@ import type express from 'express';
 import type { QuestionAnswer, Tag } from '../../shared/types';
 import { UserService } from '../services/user-service';
 import type { EmbeddedHubRelayClientLike } from '../../node-app/embedded-hub-relay-client';
+import { blockKey, type HubOutbox } from '../../node-app/hub-outbox';
 
 type RegisterUserRoutesDeps = {
   userService: UserService;
   hubRelayClient?: EmbeddedHubRelayClientLike;
+  /** On a phone's node, with `hubRelayClient`: what the hub must hear of even if there is no network now. */
+  hubOutbox?: HubOutbox;
 };
 
 export function registerUserRoutes(
   app: express.Application,
-  { userService, hubRelayClient }: RegisterUserRoutesDeps,
+  { userService, hubRelayClient, hubOutbox }: RegisterUserRoutesDeps,
 ): void {
   const publicResponse = <T extends { profile?: QuestionAnswer[] }>(record: T) => {
     const { knownPeople: _contacts, blockedUserIds: _blocks, receivedBlockSignals: _received,
@@ -210,7 +213,8 @@ export function registerUserRoutes(
       const remote = hubRelayClient?.getBlockStatus
         ? await hubRelayClient.getBlockStatus(req.params.id, req.params.targetId).catch(() => null)
         : null;
-      const blocked = local.blocked || remote?.blocked === true;
+      // The hub's word about my own block is old while my latest one still waits to be sent.
+      const blocked = local.blocked || (remote?.blocked === true && !hubOutbox?.isWaiting(blockKey(req.params.id, req.params.targetId)));
       const blockedBy = local.blockedBy || remote?.blockedBy === true;
       const status = { blocked, blockedBy, eitherBlocked: blocked || blockedBy };
       res.json(status);
@@ -229,7 +233,8 @@ export function registerUserRoutes(
       const result = await userService.blockUser(req.params.id, targetId);
       // A phone node holds the block in its own store only; the blocked person's device learns it
       // from the hub (phone-path 04, 2026-10-14: Alice's phone never knew Bob had blocked her).
-      if (hubRelayClient?.setBlock) void hubRelayClient.setBlock(req.params.id, targetId, true).catch(() => undefined);
+      // Without a network it waits here and goes out later (BUG-15).
+      void hubOutbox?.offer(blockKey(req.params.id, targetId), 'setBlock', req.params.id, targetId, true);
       res.json({ ok: true, ...result });
     } catch (error) {
       res.status(400).json({ error: (error as Error).message });
@@ -239,9 +244,7 @@ export function registerUserRoutes(
   app.delete('/api/users/:id/blocks/:targetId', async (req, res) => {
     try {
       const result = await userService.unblockUser(req.params.id, req.params.targetId);
-      if (hubRelayClient?.setBlock) {
-        void hubRelayClient.setBlock(req.params.id, req.params.targetId, false).catch(() => undefined);
-      }
+      void hubOutbox?.offer(blockKey(req.params.id, req.params.targetId), 'setBlock', req.params.id, req.params.targetId, false);
       res.json({ ok: true, ...result });
     } catch (error) {
       res.status(400).json({ error: (error as Error).message });

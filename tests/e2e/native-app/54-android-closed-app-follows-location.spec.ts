@@ -10,6 +10,10 @@
  * is back on his list, in the new town's square. Opening her app shows the way she went.
  * At the end Bob closes his app too: his node goes on following his phone too.
  *
+ * J-PLACE-13 (BUG-6): there Alice creates a Place and closes her app inside it; Bob does not have her on his Nearby
+ * list. She walks away: with her app still closed she is back on his list, where she is now. Before, she
+ * stayed in the Place until she opened the app. Only the five minutes of walking are shortened (to 15 s).
+ *
  * Name a phone with Android 12 or newer first (test locations over adb), any phone second. Clears
  * both phones' app data. LOCATION_JOURNEY_TRACK=0 switches the daily track off: the cheap
  * listening, with an answer every two minutes instead of every ten seconds.
@@ -22,6 +26,8 @@ import { execFile } from 'child_process';
 import * as os from 'os';
 import { promisify } from 'util';
 import { openSettingsSection, SETTINGS_SECTION } from '../helpers/settings-nav';
+import { waitForAppReady } from '../helpers/timing';
+import { createPlace, currentRoomId } from '../phone-path/phone-path-helpers';
 import { bootstrapNativeWindow } from './helpers/native-app';
 import {
   ANDROID_PACKAGE, androidFocusedWindow, attachAndroidFailureDiagnostics, closeAndroidUser, isAndroidDeviceReady,
@@ -54,6 +60,7 @@ const adb = async (serial: string, ...args: string[]): Promise<string> =>
 const providers = (serial: string, ...args: string[]) => adb(serial, 'cmd', 'location', 'providers', ...args);
 
 test.describe('A closed app follows the phone', () => {
+  test.describe.configure({ mode: 'serial' });
   test.skip(!RUN, 'Set E2E_REAL_ANDROID_JOURNEYS=1 to run the physical-device journeys.');
   test.skip(SERIALS.length < 2, 'NATIVE_APP_ANDROID_SERIALS needs two phones.');
   const users: AndroidUser[] = [];
@@ -79,19 +86,8 @@ test.describe('A closed app follows the phone', () => {
     const [x1, y1, x2, y2] = bounds!.slice(1).map(Number) as [number, number, number, number];
     await adb(serial, 'input', 'tap', String(Math.round((x1 + x2) / 2)), String(Math.round((y1 + y2) / 2)));
   }
-  test.afterAll(async () => {
-    clearInterval(repeat);
-    if (mocked) {
-      for (const provider of PROVIDERS) await providers(mocked, 'remove-test-provider', provider).catch(() => undefined);
-      await adb(mocked, 'appops', 'set', '2000', 'android:mock_location', 'default').catch(() => undefined);
-    }
-    for (const user of users) await closeAndroidUser(user);
-  });
-  test.afterEach(async ({ browserName: _browserName }, testInfo) => { await attachAndroidFailureDiagnostics(users, testInfo); });
-
-  test('hides at her quiet place and shows up in the next town, on the other phone', async ({ browserName: _browserName }, testInfo) => {
-    test.setTimeout(900_000);
-    const [alice, bob] = SERIALS as [string, string];
+  /** Two new installs, and Alice's phone says it is at `from`. */
+  async function startWalk(alice: string, bob: string, from: Point): Promise<void> {
     for (const serial of [alice, bob]) test.skip(!(await isAndroidDeviceReady(serial)), `${serial} unavailable`);
     test.skip(Number(await adb(alice, 'getprop', 'ro.build.version.sdk')) < 31, `${alice}: test locations over adb need Android 12`);
     await Promise.all([resetAndroidAppData(alice, { grantLocation: false }), resetAndroidAppData(bob)]);
@@ -102,18 +98,17 @@ test.describe('A closed app follows the phone', () => {
       await providers(alice, 'add-test-provider', provider);
       await providers(alice, 'set-test-provider-enabled', provider, 'true');
     }
-    await move(alice, START);
+    await move(alice, from);
     repeat = setInterval(() => { void move(alice, at).catch(() => undefined); }, 4_000);
-
-    const open = async (serial: string, name: string, keepNode = false): Promise<AndroidUser> => {
-      const user = await launchAndroidUserViaAdb({ hubGunUrl: `http://${lanIp()}:${HUB_GUN_PORT}/gun`, deviceSerial: serial, ...(keepNode ? { keepNode } : {}) });
-      users.push(user);
-      await bootstrapNativeWindow(user.window, name, { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
-      return user;
-    };
-    const [aliceUser, bobUser] = await Promise.all([open(alice, 'walking-alice'), open(bob, 'watching-bob')]);
-    const aliceId = await aliceUser.window.evaluate(() => (window as any).__iinpublic_app.app.currentUser.id as string);
-    /** Alice's public square on Bob's Nearby list, or null when she is not on it. */
+  }
+  const open = async (serial: string, name: string, keepNode = false): Promise<AndroidUser> => {
+    const user = await launchAndroidUserViaAdb({ hubGunUrl: `http://${lanIp()}:${HUB_GUN_PORT}/gun`, deviceSerial: serial, ...(keepNode ? { keepNode } : {}) });
+    users.push(user);
+    await bootstrapNativeWindow(user.window, name, { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
+    return user;
+  };
+  /** Alice's public square on Bob's Nearby list, or null when she is not on it. */
+  const listOf = (bobUser: AndroidUser, aliceId: string) => {
     const seenByBob = (): Promise<Point | null> => bobUser.window.evaluate((id) => {
       const entries = (window as any).__iinpublic_app.app.nearbyV3?.service.entries() ?? [];
       const card = entries.map((entry: any) => entry.card).find((item: any) => item.userId === id);
@@ -123,6 +118,28 @@ test.describe('A closed app follows the phone', () => {
       const seen = await seenByBob();
       return !!seen && Math.abs(seen.latitude - place.latitude) < 0.1 && Math.abs(seen.longitude - place.longitude) < 0.1;
     };
+    return { seenByBob, near };
+  };
+
+  test.afterAll(async () => {
+    clearInterval(repeat);
+    if (mocked) {
+      for (const provider of PROVIDERS) await providers(mocked, 'remove-test-provider', provider).catch(() => undefined);
+      await adb(mocked, 'appops', 'set', '2000', 'android:mock_location', 'default').catch(() => undefined);
+    }
+    for (const user of users) await closeAndroidUser(user);
+    // Her map would go on showing the places she never was as "where I was today".
+    if (mocked) await resetAndroidAppData(mocked, { grantLocation: false });
+  });
+  test.afterEach(async ({ browserName: _browserName }, testInfo) => { await attachAndroidFailureDiagnostics(users, testInfo); });
+
+  test('hides at her quiet place and shows up in the next town, on the other phone', async ({ browserName: _browserName }, testInfo) => {
+    test.setTimeout(900_000);
+    const [alice, bob] = SERIALS as [string, string];
+    await startWalk(alice, bob, START);
+    const [aliceUser, bobUser] = await Promise.all([open(alice, 'walking-alice'), open(bob, 'watching-bob')]);
+    const aliceId = await aliceUser.window.evaluate(() => (window as any).__iinpublic_app.app.currentUser.id as string);
+    const { seenByBob, near } = listOf(bobUser, aliceId);
     await expect.poll(() => near(START), { timeout: 120_000, message: 'Bob must first see Alice in San Diego' }).toBe(true);
 
     await aliceUser.window.evaluate(({ quiet, track }) => {
@@ -130,7 +147,12 @@ test.describe('A closed app follows the phone', () => {
       (window as any).__iinpublic_collection_edit('settings', { set: { iinpublic_quiet_settings_v1: JSON.stringify(settings), ...(track ? {} : { iinpublic_whereabouts_tracking_v1: 'false' }) } });
       window.dispatchEvent(new CustomEvent('iinpublic-quiet-settings-changed'));
     }, { quiet: QUIET, track: TRACK });
-    await aliceUser.window.click('.nav-btn[data-view="settings"]');
+    // From its second start on the app asks this by itself, whenever that start gets there: "Not now".
+    const asked = aliceUser.window.locator('#background-location-overlay');
+    await expect(async () => {
+      if (await asked.isVisible()) await asked.locator('#background-location-later').click({ timeout: 2_000 });
+      await aliceUser.window.locator('.nav-btn[data-view="settings"]').click({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
     await openSettingsSection(aliceUser.window, SETTINGS_SECTION.quiet);
     await aliceUser.window.locator('[data-testid="settings-quiet-background"]').click();
     await expect(aliceUser.window.locator('#background-location-overlay')).toContainText(/even when the app is closed or not in use|即使应用已关闭或未在使用/);
@@ -176,5 +198,61 @@ test.describe('A closed app follows the phone', () => {
     expect({ start: passed(START), quiet: passed(QUIET), town: passed(OTHER_TOWN) }, 'her own private track').toEqual({ start: true, quiet: TRACK, town: TRACK });
     console.log(`[follows-location] ${JSON.stringify({ track: TRACK, hiddenMs, backMs, points: way.points.length, bobHasFix })}`);
     await testInfo.attach('follows-location.json', { body: Buffer.from(JSON.stringify({ track: TRACK, hiddenMs, backMs }, null, 2)), contentType: 'application/json' });
+  });
+
+  test('J-PLACE-13: leaves the Place she walks away from, and is back in Nearby on the other phone', async ({ browserName: _browserName }, testInfo) => {
+    test.setTimeout(600_000);
+    const AWAY_MS = 15_000;
+    const [alice, bob] = SERIALS as [string, string];
+    const goesOn = mocked !== ''; // after the test above; on its own it starts here
+    if (!goesOn) {
+      await startWalk(alice, bob, OTHER_TOWN);
+      await adb(alice, 'pm', 'grant', ANDROID_PACKAGE, 'android.permission.ACCESS_BACKGROUND_LOCATION');
+    }
+    const [aliceUser, bobUser] = await Promise.all([open(alice, 'walking-alice', goesOn), open(bob, 'watching-bob', goesOn)]);
+    const { window } = aliceUser;
+    const aliceId = await window.evaluate(() => (globalThis as any).__iinpublic_app.app.currentUser.id as string);
+    const { seenByBob, near } = listOf(bobUser, aliceId);
+    // A new person may not create a Place yet: lift that rule on her page (the test hub already has).
+    await Promise.all([
+      window.waitForEvent('load', { timeout: 60_000 }),
+      window.evaluate(() => {
+        const url = new URL(globalThis.location.href);
+        url.searchParams.set('e2e_place_min_friends', '0');
+        globalThis.location.replace(url.toString());
+      }).catch(() => undefined),
+    ]);
+    await waitForAppReady(window, 150_000);
+    await expect.poll(() => near(OTHER_TOWN), { timeout: 120_000, message: 'Bob must first see Alice in Nearby' }).toBe(true);
+    const placeId = await createPlace(window, `Walk away ${Date.now()}`);
+    await expect.poll(seenByBob, { timeout: 90_000, message: 'in her Place Alice is not in Nearby' }).toBeNull();
+    // The page tells the node about the Place she is really at; an older app has nothing to tell.
+    await window.evaluate((awayMs) => {
+      const watch = (globalThis as any).__iinpublic_app.app.placeLeaving?.watch;
+      const walkAway = watch?.walkAway;
+      if (watch) watch.walkAway = () => { const leaving = walkAway(); return leaving && { ...leaving, awayMs }; };
+    }, AWAY_MS);
+    await window.waitForTimeout(36_000); // the page's own look at where she is (every 30 s), then its push to the node (5 s)
+    await adb(alice, 'input', 'keyevent', 'KEYCODE_HOME');
+    await expect.poll(async () => (await androidFocusedWindow(alice)).includes(ANDROID_PACKAGE), { timeout: 15_000 }).toBe(false);
+    // Her screen stays on: the C10's system stops every closed app a minute after it goes dark.
+    await bobUser.window.waitForTimeout(AWAY_MS + 5_000);
+    expect(await seenByBob(), 'closing the app inside the Place does not take her out').toBeNull();
+
+    const since = Date.now();
+    await move(alice, START);
+    await expect.poll(() => near(START), { timeout: MOVE_TIMEOUT_MS + 60_000, message: 'Alice must be back in Nearby, where she is now' }).toBe(true);
+    const leftMs = Date.now() - since;
+    expect(leftMs, 'not before she was away for a while').toBeGreaterThan(AWAY_MS);
+    expect(await androidFocusedWindow(alice), 'Alice\'s app must stay closed').not.toContain(ANDROID_PACKAGE);
+
+    const again = await open(alice, 'walking-alice', true);
+    await expect.poll(() => currentRoomId(again.window), { timeout: 60_000, message: `her app must open in Nearby, not in ${placeId}` }).toBe('nearby-v3');
+    await expect.poll(() => near(START), { timeout: 60_000, message: 'and Bob must go on seeing her' }).toBe(true);
+    console.log(`[leaves-place] ${JSON.stringify({ track: TRACK, awayMs: AWAY_MS, leftMs })}`);
+    // Her jumps of 45 km in seconds are no journey: her map shows the places without lines between them.
+    await again.window.waitForTimeout(4_000);
+    await testInfo.attach('her-day-on-the-map.png', { body: (await execFileAsync('adb', ['-s', alice, 'exec-out', 'screencap', '-p'], { encoding: 'buffer', maxBuffer: 32e6 })).stdout, contentType: 'image/png' });
+    await testInfo.attach('leaves-place.json', { body: Buffer.from(JSON.stringify({ track: TRACK, leftMs }, null, 2)), contentType: 'application/json' });
   });
 });

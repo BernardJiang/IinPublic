@@ -36,15 +36,16 @@ import { IncomingTalkBudget } from '../../shared/incoming-talk-budget';
 import { shownName } from '../ui/person-names';
 import { placeCatalogueDue, placesMissingFromCatalogue } from '../ui/room-list-view';
 import { ACTIVE_ROOMS_PAGE } from '../../shared/active-rooms';
-import { loadQuietSettings, QUIET_SETTINGS_EVENT } from '../services/quiet-settings-store';
+import { loadQuietSettings, onQuietSettingsChange } from '../services/quiet-settings-store';
 import { quietStateFor, type QuietState } from '../../shared/quiet-places';
 import { LOCATION_FOLLOW_MS, movedEnough, shouldFollowGps } from '../../shared/location-follow';
 import { setCachedLocation } from '../services/location-cache';
 import type { MapBounds, MapPresenceDot } from '../../shared/map-dots';
 import { areasWithoutPeople, VisitedAreas } from '../services/visited-areas';
 import { freshBroadcastPoint, placePinPoint } from './public-point-sources';
-import { baselineRoomCheckpoint, manifestRoomCheckpoint } from './room-checkpoint';
-import { installPlaceAutoLeave, placeLeftNotice } from './place-auto-leave';
+import { baselineRoomCheckpoint, manifestRoomCheckpoint, nearbyExchangeRoom } from './room-checkpoint';
+import { PlaceLeaving } from './place-auto-leave';
+import { isAtPlace } from '../../shared/place-leave-rules';
 import { publicLocationWithHysteresis, snapPublicLocation, publicLocationPrecisionMeters, type PublicLocation } from '../../shared/public-location';
 import { isNearbyAudienceCandidate } from '../../shared/nearby-v3-audience';
 import { getAnsweredTalkId } from '../ui/answered-talks';
@@ -225,7 +226,6 @@ import {
   roomDeliveryMatchesActiveRoom,
   type ActiveExchangeRoom,
   type RoomProtocolCheckpoint,
-  DEFAULT_ROOM_NEIGHBOR_LIMIT,
 } from '../../shared/active-exchange-room';
 import { ProtocolManifestController } from '../../shared/protocol-manifest-controller';
 import {
@@ -1661,6 +1661,7 @@ export class IinPublicApp {
     this.setMapMatchSource(exchangeMapMatchSource);
     // Kept in the device core, readable only once it has loaded.
     this.loadAttachmentShareSentIds();
+    this.userService.resumeHubBlocks();
     restoreCreatorReplyFilterState();
     const passwordStatus = await this.gunService.getIdentityPasswordProtectionStatus();
     if (passwordStatus.state === 'locked') {
@@ -2172,8 +2173,7 @@ export class IinPublicApp {
   private placeIsAtMyGps(placeId: string): boolean {
     const place = this.uiManager.getCustomChatroomMeta(placeId)?.location;
     if (!place || !this.currentLocation || !this.locationConfirmed) return false;
-    return LocationPrivacy.blurLocation(this.currentLocation).region
-      === LocationPrivacy.blurLocation({ ...this.currentLocation, ...place }).region;
+    return isAtPlace(this.currentLocation, place);
   }
 
   /** Quiet places use the device's own GPS, so they only apply to a Resident with a real fix. */
@@ -2204,22 +2204,25 @@ export class IinPublicApp {
     });
   }
 
+  private readonly placeLeaving = new PlaceLeaving({
+    currentPlaceId: () => (this.currentChatroomId && isPlaceRoomId(this.currentChatroomId) ? this.currentChatroomId : null),
+    atPlace: () => !this.appearsAsTraveler(), // a Resident there, not a visitor from afar
+    here: () => this.currentLocation,
+    place: (placeId) => this.uiManager.getCustomChatroomMeta(placeId),
+    text: (key) => this.uiText(key),
+    toNearby: (notice) => {
+      this.uiManager.showNotification(notice, 'info');
+      void this.resolveAutomaticNearbyRoom().then((roomId) => this.uiManager.emit('chatroomChanged', roomId));
+    },
+  });
+
   private startQuietWatch(): void {
     if (this.quietTimer) return;
     this.refreshQuietState();
     askForBackgroundLocationOnce((key) => this.uiText(key));
-    installPlaceAutoLeave({
-      currentPlaceId: () => (this.currentChatroomId && isPlaceRoomId(this.currentChatroomId) ? this.currentChatroomId : null),
-      atPlace: () => !this.appearsAsTraveler(), // a Resident there, not a visitor from afar
-      leave: (placeId, reason) => {
-        if (this.currentChatroomId !== placeId) return;
-        const name = this.uiManager.getCustomChatroomMeta(placeId)?.name ?? '';
-        this.uiManager.showNotification(placeLeftNotice(reason, name, (key) => this.uiText(key)), 'info');
-        void this.resolveAutomaticNearbyRoom().then((roomId) => this.uiManager.emit('chatroomChanged', roomId));
-      },
-    });
+    this.placeLeaving.start();
     this.quietTimer = setInterval(() => this.applyQuietStateIfChanged(), 60_000);
-    window.addEventListener(QUIET_SETTINGS_EVENT, () => this.applyQuietStateIfChanged());
+    onQuietSettingsChange(() => this.applyQuietStateIfChanged());
     // On the move (a car, a train) or arriving at a quiet place while the app stays open: re-read
     // GPS every 30 s, and at once when the app returns to the foreground (e.g. unlocked at home).
     this.quietGpsTimer = setInterval(() => { void this.followGps(); }, LOCATION_FOLLOW_MS);
@@ -3516,6 +3519,7 @@ export class IinPublicApp {
       record: getWhereaboutsTrackingEnabled(),
       areaMode: nearbyAreaMode(),
       square: this.lastPublicHomeLocation,
+      ...this.placeLeaving.forNode(() => nearbyExchangeRoom(this.currentRoomProtocolCheckpoint())),
     };
   }
 
@@ -3540,10 +3544,7 @@ export class IinPublicApp {
         ? { latitude: this.currentLocation.latitude, longitude: this.currentLocation.longitude } : null,
       normal: positionWhen({ active: false }),
       blurred: positionWhen({ active: true, action: 'blur', reason: 'schedule' }),
-      room: hidden || !room ? {
-        version: 1, roomId: NEARBY_V3_ROOM_ID, ...this.currentRoomProtocolCheckpoint(), enteredAt: '', transitionId: '',
-        neighborLimit: DEFAULT_ROOM_NEIGHBOR_LIMIT, exchangeState: 'active',
-      } : room,
+      room: hidden || !room ? nearbyExchangeRoom(this.currentRoomProtocolCheckpoint()) : room,
     };
   }
 
@@ -3620,6 +3621,7 @@ export class IinPublicApp {
         // Another phone's node linked with ours: ask it for the room's members now, and once more
         // after the handshake settles, instead of at the next 60 s membership heartbeat.
         trackRecorded: () => this.uiManager.refreshMapDailyTrack(),
+        placeLeft: (placeId) => this.placeLeaving.leftWhileClosed(placeId),
         localPeer: () => {
           const room = this.chatroomService.getCurrentChatroomId?.() || this.currentChatroomId;
           if (!room) return;

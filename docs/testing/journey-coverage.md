@@ -64,6 +64,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-START-01 | Fresh install opens, an identity is made, app is usable | ✅ `stage0/*`, `platform-smoke/00` | ✅ every phone-path spec | ✅ `native-app/05` |
 | J-START-02 | Restart keeps the same identity | ✅ `platform-smoke/01` | ✅ `phone-path/05` | ✅ `native-app/12` |
 | J-START-05 | The app is closed while its starter Talks are made: the next start makes the rest, each once (2026-12-24) | ✅ `stage1/102-starter-talks-interrupted` | — | — |
+| J-START-07 | A Talk and a setting survive closing the tab at once, and a killed browser one second later | ✅ `stage1/105-closed-right-after` | — | — |
 | J-START-06 | Moving to another install or phone with a backup file: the same person to her friend, old messages there, what was sent meanwhile arrives, both write on; also with a file older than what the friend has (2026-12-25) | — (browsers have no backup file) | ✅ `phone-path/39` | ✅ `native-app/59` |
 | J-START-03 | Location given → placed in the right Nearby room | ✅ `stage1/27` | ✅ `phone-path/02` | ✅ `native-app/30` |
 | J-START-04 | Location refused → still usable | ✅ `platform-smoke/02` (opt-in, production bundle) | ✅ `phone-path/17` | ✅ `native-app/35` (re-ask from Settings, OPEN-54) |
@@ -79,6 +80,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-NEARBY-08 | Audience shapes (OPEN-86): everyone fits; sparse nearest-C with no page 2; exactly R = C; crowded area pages inside it; green/yellow map dots; travel and a larger area restart at group 1; a Place shows occupancy − me | ✅ `stage5/15`, `stage5/14` | — | ✅ `native-app/30` with `E2E_NEARBY_AREA_SIZES=neighborhood,regional`, offline Wi-Fi Direct and online (1.0.190) |
 | J-NEARBY-09 | One tag per page reaches exactly that page (5 Nearby pages, 2 Place pages, 2 pages after travel); each person likes it, the author collects exactly those likes, nobody else holds it | ✅ `stage5/14` | — | — |
 | J-NEARBY-07 | Online dots (Contacts, room members) come from the hub's card heartbeats; "Online now" filter | ✅ `stage4/08` (dots), unit (filter) | — | ✅ `native-app/30` (1.0.187: query through the phone's node) |
+| J-NEARBY-10 | "Quiet now" in one window hides me through the other one too | ✅ `stage2/104-two-windows-one-quiet` | — | — |
 | J-ROOM-03 | Leaving a room updates everyone else's headcount | ✅ `stage2/01`, `stage2/42`, `43` | ✅ `phone-path/04` | ✅ `native-app/38` |
 | **Places** | | | | |
 | J-PLACE-01 | Create a Place; the creator stands in it | ✅ `stage1/54-place-creation-rules`, `stage2/99` | ✅ `phone-path/01` | ✅ `native-app/33` |
@@ -93,12 +95,14 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-PLACE-10 | Hub unreachable while creating → clear error, nothing kept locally | ◐ integration only | ✅ `phone-path/03` | ✅ `native-app/46` (hub stopped) |
 | J-PLACE-11 | A Place with no visits for 30 days disappears from lists and the map | ◐ unit only | ✅ `phone-path/03` (lists + map marker removal) | ✅ `native-app/46` (list + map of a running app; catalogue refetched every 10 min) |
 | J-PLACE-12 | The Place shows on the map as a block at the right spot | ◐ `stage1/54-chatroom-tree-and-map` | ✅ `phone-path/01` | ✅ `native-app/46` (block inside the map on both phones, anchored in the creators' cell) |
+| J-PLACE-13 | Walking away from a Place with the app closed: back in Nearby for others, and when the app opens; the Nearby tab does not re-enter it | ◐ `stage1/99-place-auto-leave` (app open, and the tab) | — | ✅ `native-app/54` |
 | **Talks** | | | | |
 | J-TALK-01 | Write and broadcast a Talk in the room | ✅ many (`talks-matching/*`, `stage2/*`) | ✅ `phone-path/02` | ✅ `native-app/07` |
 | J-TALK-02 | The other person receives it and answers | ✅ many | ✅ `phone-path/02` | ✅ `native-app/37` |
 | J-TALK-03 | Matching answer → both get a conversation | ✅ many | ✅ `phone-path/02` | ✅ `native-app/37` |
 | J-TALK-04 | Non-matching answer → no conversation for either | ✅ `stage3/11` | ✅ `phone-path/04` | ✅ `native-app/38` |
 | J-TALK-05 | Blocked person's Talks stop arriving | ✅ `stage2/15b` | ✅ `phone-path/04` | ✅ `native-app/38` |
+| J-BLOCK-02 | A block made without a network: the hub hears of it once there is one, also after the app was killed | ✅ `phone-path/42` (its browser part) | ✅ `phone-path/42` | — |
 | J-TALK-06 | A phone and a browser offer each other a Talk right after they meet; each arrives | — | ✅ `phone-path/13` | ◐ `native-app/12` setup |
 | J-TALK-08 | A Talk sent before the link to the other person is up goes out when the link opens (2026-12-24) | — (the browser sends from the page) | ✅ `phone-path/34` | ✅ `native-app/29` (time measured) |
 | J-TALK-09 | Two linked people who go to the same Place, or on to the next room, keep their link; nothing crosses between rooms (2026-12-24) | — (same code; unit tests) | ✅ `phone-path/35` | ✅ `native-app/29` (private rooms, time measured) |

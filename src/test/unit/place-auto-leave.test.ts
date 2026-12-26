@@ -5,7 +5,7 @@
  * after 30 minutes in the background; entering stays a tap, and a visitor from afar is never
  * removed for distance.
  */
-import { PlaceAutoLeave, installPlaceAutoLeave, placeLeftNotice } from '../../web/app/place-auto-leave';
+import { PlaceAutoLeave, PlaceLeaving, installPlaceAutoLeave, placeLeftNotice } from '../../web/app/place-auto-leave';
 
 const MIN = 60_000;
 
@@ -72,7 +72,7 @@ describe('Place auto-leave on the page', () => {
     let at = true;
     let scope: string | null = 'place_cafe';
     const leave = jest.fn(() => { scope = null; });
-    const stop = installPlaceAutoLeave({
+    const { stop } = installPlaceAutoLeave({
       currentPlaceId: () => scope,
       atPlace: () => at,
       leave,
@@ -90,9 +90,72 @@ describe('Place auto-leave on the page', () => {
     stop();
   });
 
+  describe('what the node saw while the app was closed (BUG-6)', () => {
+    const setup = (at = true) => {
+      const state = { scope: 'place_cafe' as string | null, at };
+      const toNearby = jest.fn();
+      const leaving = new PlaceLeaving({
+        currentPlaceId: () => state.scope, atPlace: () => state.at, here: () => ({ latitude: 32.71, longitude: -117.12, accuracy: 9 }),
+        place: () => ({ name: 'Café', location: { latitude: 32.7, longitude: -117.1 } }),
+        text: (key) => `${key} {place}`, toNearby,
+      });
+      return { state, toNearby, leaving };
+    };
+
+    it('takes the window out of that Place, also when it hears of it before it is in a room', () => {
+      const { toNearby, leaving } = setup(false);
+      leaving.leftWhileClosed('place_cafe');
+      expect(toNearby).not.toHaveBeenCalled();
+      leaving.start();
+      expect(toNearby.mock.calls).toEqual([['placeLeftAway Café']]);
+    });
+
+    it('says it once when the page was away for long too, and never for another Place', () => {
+      const { state, toNearby, leaving } = setup();
+      leaving.start();
+      setVisibility('hidden');
+      jest.setSystemTime(31 * MIN);
+      setVisibility('visible');
+      leaving.leftWhileClosed('place_cafe');
+      leaving.leftWhileClosed('place_cafe');
+      expect(toNearby.mock.calls).toEqual([['placeLeftIdle Café']]);
+      state.scope = 'place_park';
+      leaving.leftWhileClosed('place_cafe');
+      expect(toNearby).toHaveBeenCalledTimes(1);
+      leaving.leftWhileClosed('place_park');
+      expect(toNearby).toHaveBeenCalledTimes(2);
+    });
+
+    // e2e stage1/99, 2026-12-26: back in the same Place before any check had run in Nearby.
+    it('takes me out again later when I went straight back in', () => {
+      const { toNearby, leaving } = setup();
+      leaving.start();
+      leaving.leftWhileClosed('place_cafe');
+      expect(toNearby).toHaveBeenCalledTimes(1); // and I tap the same Place again at once
+      jest.advanceTimersByTime(MIN);
+      setVisibility('hidden');
+      jest.advanceTimersByTime(31 * MIN);
+      setVisibility('visible');
+      expect(toNearby.mock.calls.map(([notice]) => notice)).toEqual(['placeLeftAway Café', 'placeLeftIdle Café']);
+    });
+
+    it('tells the node the Place only when I entered it while I was there', () => {
+      const room = { roomId: 'nearby-v3' } as any;
+      const there = setup();
+      expect(there.leaving.forNode(() => room)).toEqual({});
+      there.leaving.start();
+      expect(there.leaving.forNode(() => room)).toEqual({ place: { id: 'place_cafe', latitude: 32.7, longitude: -117.1, awayMs: 5 * MIN, nearbyRoom: room, here: { latitude: 32.71, longitude: -117.12, accuracy: 9 } } });
+      there.state.scope = null;
+      expect(there.leaving.forNode(() => room)).toEqual({});
+      const visitor = setup(false);
+      visitor.leaving.start();
+      expect(visitor.leaving.forNode(() => room)).toEqual({});
+    });
+  });
+
   it('returns to Nearby when the app comes back after a long time in the background', () => {
     const leave = jest.fn();
-    const stop = installPlaceAutoLeave({
+    const { stop } = installPlaceAutoLeave({
       currentPlaceId: () => 'place_cafe',
       atPlace: () => false,
       leave,

@@ -59,6 +59,14 @@ test.describe('Places: leaving happens on its own', () => {
     await expect.poll(() => currentRoom(page), { timeout: 30_000 }).toBe('nearby-v3');
     await expect(page.locator('.notification', { hasText: 'you walked away' })).toBeVisible({ timeout: 10_000 });
 
+    // Looking at another tab and coming back leaves me there: the tab must not open the Place again.
+    await page.locator('.nav-btn[data-view="talks"]').click();
+    await expect(page.locator('#talks-view')).toHaveClass(/active/);
+    await page.locator('.nav-btn[data-view="chatrooms"]').click();
+    await expect(page.locator('#chatrooms-view')).toHaveClass(/active/);
+    await page.waitForTimeout(1_500); // on purpose: nothing may happen
+    expect(await currentRoom(page), 'the Nearby tab must not take me back into the Place').toBe('nearby-v3');
+
     // 2. From afar I enter it again on purpose: a visitor is never removed for distance.
     await page.evaluate((id) => (window as any).__iinpublic_app?.getApp?.()?.uiManager?.emit('chatroomChanged', id), placeId);
     await expect.poll(() => currentRoom(page), { timeout: 30_000 }).toBe(placeId);

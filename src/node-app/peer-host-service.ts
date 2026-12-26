@@ -15,6 +15,7 @@ import { BroadcastCatchUp } from './broadcast-catch-up';
 import { addGunPeers } from '../core/gun-peers';
 import { NEARBY_V3_ROOM_ID } from '../shared/nearby-rooms';
 import { publicLocationPrecisionMeters, publicLocationWithHysteresis, type PublicLocation } from '../shared/public-location';
+import { isAwayFromPlace, PlaceAutoLeave, PLACE_IDLE_MS } from '../shared/place-leave-rules';
 import { quietStateFor } from '../shared/quiet-places';
 import type { LocalSearchSettings } from '../shared/nearby-local-search';
 import type { LocationFollowMode, NativeRadioLink, RadioSnapshot } from './native-radio-link';
@@ -83,6 +84,9 @@ type ResumeState = {
 const WAITING_STORAGE_KEY = 'unattended_waiting';
 /** Matches made while no window was open, for the phone's "you have a match" alert. */
 const MATCHES_STORAGE_KEY = 'unattended_matches';
+
+/** The Place the node left for me while no window was open, until the window has left it too. */
+const LEFT_PLACE_STORAGE_KEY = 'left_place';
 
 /** Events kept for a GUI that is not polling (no window, or a frozen WebView). */
 const MAX_QUEUED_EVENTS = 5_000;
@@ -212,6 +216,9 @@ export class PeerHostService {
   private hadListed = false;
   /** Where the phone's service last saw it, followed while no window shows the app. */
   private fix: NonNullable<RadioSnapshot['location']> | null = null;
+  /** I walked away from this Place with the app closed: I am in Nearby again, shown in this square. */
+  private leftPlace: { id: string; point: PublicLocation | null } | null = null;
+  private placeRules: { id: string; awayMs: number; rules: PlaceAutoLeave } | null = null;
   /** The public square my card shows since the node moves it. */
   private square: PublicLocation | null = null;
   private stopFixes: (() => void) | undefined;
@@ -303,6 +310,7 @@ export class PeerHostService {
       onReadinessGap: (gap) => { if (this.attended()) this.push({ type: 'local-search-gap', gap }); },
       log: (message) => this.log(message),
     }) : null;
+    try { this.leftPlace = JSON.parse(this.storage.getItem(LEFT_PLACE_STORAGE_KEY) ?? 'null') as typeof this.leftPlace; } catch { /* damaged: the window's room stands */ }
     this.stopFixes = options.radio?.onSnapshot((snapshot) => this.takeFix(snapshot.location));
     // Checked all along (it does nothing while no host runs); unref'd, so it never keeps a process up.
     this.unattendedTimer = setInterval(() => this.checkUnattended(), UNATTENDED_CHECK_MS);
@@ -428,7 +436,7 @@ export class PeerHostService {
   private async restoreSaved(): Promise<{ room: boolean; nearby: boolean }> {
     const saved = this.readResume();
     if (!saved || !this.host || saved.pub !== this.identity?.pair.pub) return { room: false, nearby: false };
-    if (Array.isArray(saved.room) && saved.room.length) {
+    if (Array.isArray(saved.room) && saved.room.length && saved.room[0] !== this.leftPlace?.id) {
       await (this.host.mesh.joinRoom as (...args: unknown[]) => Promise<void>)(...saved.room).catch((error) => this.log(`[peer-host] could not rejoin: ${String(error)}`));
       const [roomId, members] = saved.room as Extract<PeerHostCall, { method: 'joinRoom' }>['args'];
       this.catchUp.roomJoined(roomId, members);
@@ -553,14 +561,41 @@ export class PeerHostService {
     if (quiet === 'hide') return null;
     const plan = this.settings?.location;
     const here = this.movedTo();
-    if (plan?.moves && here) {
+    const left = this.settings?.position?.scope === `place:${this.leftPlace?.id}` ? this.leftPlace : null;
+    if (plan && (plan.moves || left) && here) {
       if (publicLocationPrecisionMeters(plan.areaMode) === null) return null; // Contacts only stays that, quiet or not
       this.square = publicLocationWithHysteresis(here, quiet === 'blur' ? 'regional' : plan.areaMode, this.square ?? plan.square);
       return this.square ? { point: this.square, traveler: false } : null;
     }
     this.square = null;
+    if (left) return left.point ? { point: left.point, traveler: false } : null;
     if (quiet === null) return this.settings?.position ?? null;
     return (quiet === 'blur' ? this.settings!.quiet!.blurred : this.settings!.quiet!.normal) ?? null;
+  }
+
+  /** Walking away from a Place: the window's rule, followed here while no window shows the app (BUG-6). */
+  private leavePlaceWhenAway(): void {
+    if (!this.settings) return;
+    const { location: plan, position } = this.settings;
+    const place = plan?.place;
+    // The window has left it too, or is in another one (no position yet: it is still starting).
+    if (this.leftPlace && position && position.scope !== `place:${this.leftPlace.id}`) this.keepLeftPlace(null);
+    if (!plan || !place || this.leftPlace) { this.placeRules = null; return; }
+    if (this.placeRules?.id !== place.id || this.placeRules.awayMs !== place.awayMs) {
+      this.placeRules = { id: place.id, awayMs: place.awayMs, rules: new PlaceAutoLeave({ awayMs: place.awayMs, idleMs: PLACE_IDLE_MS }) };
+      this.placeRules.rules.observeScope(place.id, () => true); // the window says so by naming the Place
+    }
+    const here = this.attended() ? null : this.movedTo() ?? place.here;
+    if (this.placeRules.rules.observeLocation(!here || !isAwayFromPlace(here, place), Date.now()) !== 'away') return;
+    this.keepLeftPlace({ id: place.id, point: publicLocationWithHysteresis(here!, plan.areaMode, plan.square) });
+    this.log('[peer-host] walked away from the Place: back in Nearby');
+    this.push({ type: 'place-left', placeId: place.id });
+  }
+
+  private keepLeftPlace(left: typeof this.leftPlace): void {
+    this.leftPlace = left;
+    if (left) this.storage.setItem(LEFT_PLACE_STORAGE_KEY, JSON.stringify(left));
+    else this.storage.removeItem(LEFT_PLACE_STORAGE_KEY);
   }
 
   /**
@@ -572,7 +607,7 @@ export class PeerHostService {
     if (!plan || !this.host || this.networkPaused || this.retired) return '';
     if (plan.record && !plan.travelling) return 'track';
     if (this.attended() || this.options.radio?.current()?.enabled !== true) return '';
-    return plan.moves || this.settings?.quiet?.settings.places.length ? 'places' : '';
+    return plan.moves || plan.place || this.settings?.quiet?.settings.places.length ? 'places' : '';
   }
 
   /** The phone is somewhere else: quiet places, my Nearby card and the daily track follow. */
@@ -605,12 +640,15 @@ export class PeerHostService {
     const settings = this.settings?.localSearch;
     if (!settings) return null;
     const quiet = this.quietNow();
-    if (quiet === null) return settings;
-    return { ...settings, room: quiet === 'hide' ? null : this.settings!.quiet!.room };
+    if (quiet === 'hide') return { ...settings, room: null };
+    const place = this.settings!.location?.place;
+    if (place && place.id === this.leftPlace?.id) return { ...settings, room: place.nearbyRoom };
+    return quiet === null ? settings : { ...settings, room: this.settings!.quiet!.room };
   }
 
   /** Start or stop looking for people as the settings, the clock and the window say now. */
   private applySearch(): void {
+    this.leavePlaceWhenAway();
     this.options.radio?.follow(this.followMode());
     if (!this.host || this.networkPaused || this.retired) return;
     const quiet = this.quietNow();
@@ -921,7 +959,7 @@ export class PeerHostService {
       this.unattended.reset();
       this.caughtUp.clear();
       this.resetOffered();
-      if (this.readResume()?.pub !== identity.pair.pub) this.clearWaiting(); // another person's questions
+      if (this.readResume()?.pub !== identity.pair.pub) { this.clearWaiting(); this.keepLeftPlace(null); } // another person's
       this.matches.reset();
       this.shares = null;
       // A contact's pinned key, as the window keeps it, checked on every link's handshake.
@@ -930,6 +968,8 @@ export class PeerHostService {
       this.dm = this.createDm();
     }
     await this.host!.startGraphLinks();
+    // A window that starts in the Place it was closed in hears it again: the queue may be gone.
+    if (!resumed && this.leftPlace) this.push({ type: 'place-left', placeId: this.leftPlace.id });
     if (!same) {
       // A window joining a new host gets the arrivals nobody decided on (the queue they were in
       // went with a node restart); it treats them as it does any arriving Talk.

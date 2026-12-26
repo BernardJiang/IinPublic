@@ -81,6 +81,13 @@ type CommandRecord = {
   updatedAt: string;
 };
 
+/**
+ * A finished command answers a repeat of itself for a day, then it goes, a few with each look for work. They all
+ * stayed until 2026-12-26 (BUG-7), a Talk or message twice each, and every look, three a minute, read them all.
+ */
+const FINISHED_KEPT_MS = 24 * 60 * 60_000;
+const FINISHED_REMOVED_AT_ONCE = 20;
+
 const encoded = (value: string): string => encodeURIComponent(value);
 const commandPath = (commandId: string): string => `${DOMAIN_COMMANDS_PATH}/${encoded(commandId)}`;
 const intentPath = (intentId: string): string => `${DOMAIN_INTENTS_PATH}/${encoded(intentId)}`;
@@ -110,6 +117,8 @@ function fingerprint(value: string): string {
   }
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
+
+const isFinished = (state: DomainIntentState): boolean => state === 'succeeded' || state === 'abandoned';
 
 function decode<T>(node: Record<string, unknown> | null): T | null {
   if (!node || typeof node.json !== 'string') return null;
@@ -154,6 +163,9 @@ export class DomainCommandKernel {
   private readonly lanes = new Map<string, Promise<unknown>>();
   private claimLane: Promise<unknown> = Promise.resolve();
   private readonly claimCursors = new Map<string, string>();
+  /** Intents known to be finished, by storage key, and since when: a look for work does not read them again. */
+  private readonly finished = new Map<string, number>();
+  private removing: Promise<void> | null = null;
   /** Set while the device erases: queued work that has not started is refused (`close`). */
   private closed = false;
 
@@ -325,8 +337,10 @@ export class DomainCommandKernel {
     }
     for (const key of keys) {
       if (claimed.length >= limit) break;
+      if (this.finished.has(key)) continue;
       const candidate = decode<DomainIntent>(await this.store.get(`${DOMAIN_INTENTS_PATH}/${key}`));
       if (!candidate || candidate.version !== 1) continue;
+      if (isFinished(candidate.state)) { this.finished.set(key, Date.parse(candidate.updatedAt) || at); continue; }
       if (input.kinds?.length && !input.kinds.includes(candidate.kind)) continue;
       if (input.commandPrefix && !candidate.commandId.startsWith(input.commandPrefix)) continue;
       if (candidate.state !== 'pending'
@@ -358,7 +372,41 @@ export class DomainCommandKernel {
         if (!input.intentId) this.claimCursors.set(cursorKey, key);
       }
     }
+    if (!input.intentId) void this.removeFinished();
     return claimed;
+  }
+
+  /** Drops commands that finished long ago; nobody waits for it, and what fails is tried again by a later look. */
+  removeFinished(): Promise<void> {
+    this.removing ??= this.removeSomeFinished().catch(() => undefined).finally(() => { this.removing = null; });
+    return this.removing;
+  }
+
+  private async removeSomeFinished(): Promise<void> {
+    const old = [...this.finished].filter(([, since]) => this.now() - since > FINISHED_KEPT_MS).slice(0, FINISHED_REMOVED_AT_ONCE);
+    for (const [key] of old) {
+      const intentId = decodeURIComponent(key);
+      const commandId = intentId.slice(0, intentId.lastIndexOf(':'));
+      await this.inLane(`command:${commandId}`, async () => {
+        if (!this.finished.has(key)) return; // staged anew, or gone with its command
+        const command = await this.readCommand(commandId);
+        // Another effect of the same command still waits (or this record is not the command's own).
+        if (command && !(await this.completeCommandIfReady(command, this.now()))) { this.finished.set(key, this.now()); return; }
+        // The command first: an intent without one is never claimed, so a crash in between does no harm.
+        await this.remove(commandPath(commandId), '');
+        for (const id of new Set([...(command?.intentIds ?? []), intentId])) {
+          const { version, index, updatedAt } = (await this.readIntent(id)) ?? { version: 1, index: 0, updatedAt: '' };
+          // Emptied, not only unlisted: what a store no longer lists stays on the disk.
+          await this.remove(intentPath(id), JSON.stringify({ version, intentId: id, commandId, index, state: 'abandoned', updatedAt }));
+          this.finished.delete(encoded(id));
+        }
+      });
+    }
+  }
+
+  private async remove(path: string, emptied: string): Promise<void> {
+    await this.store.put(path, { json: emptied });
+    await this.store.put(path, null);
   }
 
   ack(receipt: DomainIntentReceipt): Promise<{ ok: true; commandCompleted: boolean }> {
@@ -376,7 +424,7 @@ export class DomainCommandKernel {
     if (!command || intent.intentId !== receipt.intentId || !matchesCommittedIntent(command, intent)) {
       throw new Error(`domain intent does not match its committed command: ${receipt.intentId}`);
     }
-    if (intent.state === 'succeeded' || intent.state === 'abandoned') {
+    if (isFinished(intent.state)) {
       // The intent write may have succeeded just before the final command write failed.
       // A repeated terminal receipt repairs that interrupted completion without replaying the effect.
       return { ok: true, commandCompleted: await this.completeCommandIfReady(command, this.now()) };
@@ -401,8 +449,7 @@ export class DomainCommandKernel {
 
   private async completeCommandIfReady(command: CommandRecord, at: number): Promise<boolean> {
     const intents = await Promise.all(command.intentIds.map((intentId) => this.readIntent(intentId)));
-    const completed = intents.every((intent) => intent && matchesCommittedIntent(command, intent)
-      && (intent.state === 'succeeded' || intent.state === 'abandoned'));
+    const completed = intents.every((intent) => intent && matchesCommittedIntent(command, intent) && isFinished(intent.state));
     if (completed && command.state !== 'completed') {
       await this.writeCommand({ ...command, state: 'completed', updatedAt: new Date(at).toISOString() });
     }
@@ -450,7 +497,10 @@ export class DomainCommandKernel {
     return this.store.get(intentPath(intentId)).then((node) => decode<DomainIntent>(node));
   }
 
-  private writeIntent(intent: DomainIntent): Promise<void> {
-    return this.store.put(intentPath(intent.intentId), { json: JSON.stringify(intent) });
+  private async writeIntent(intent: DomainIntent): Promise<void> {
+    const key = encoded(intent.intentId);
+    this.finished.delete(key);
+    await this.store.put(intentPath(intent.intentId), { json: JSON.stringify(intent) });
+    if (isFinished(intent.state)) this.finished.set(key, Date.parse(intent.updatedAt) || this.now());
   }
 }

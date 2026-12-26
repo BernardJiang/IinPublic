@@ -2,6 +2,54 @@
 
 Last updated 2026-12-26
 
+<a id="blocked-without-a-network-2026-12-26"></a>
+## 2026-12-26 — A block made without a network reaches the hub later (BUG-15, 1.0.472)
+
+- **What happened:** whoever blocked someone on a phone without a network was protected by the own phone, but the hub never heard of it: the phone's
+  node dropped the error. The same went for unblocking, TechSupport's helper requests, invitations and question list, the copy of a message to
+  TechSupport, and device-link records. In a browser the block was lost the same way. In all released versions.
+- **Fix:** the node writes each of these to disk first and sends it until the hub has answered (`src/node-app/hub-outbox.ts`, 2 s to 60 s apart), also after the
+  app was killed. The browser keeps a block that did not get through and sends it at the next start or when the network is back.
+- **Known limit:** what still waits does not go into a backup file; the old phone sends it as long as its app runs.
+- Checked: `phone-path/42` (J-BLOCK-02; fails on the old build), `hub-outbox`, `hub-block-outbox`.
+
+<a id="left-place-with-app-closed-2026-12-26"></a>
+## 2026-12-26 — Walking away from a Place with the app closed (BUG-6, 1.0.472)
+
+- **What happened:** whoever left a café with the app closed stayed "in the café" for everyone, and missing from Nearby, until they opened the app again.
+- **Fix:** the phone's node follows the same rule as the window (`src/shared/place-leave-rules.ts`): entered while there, then outside the area for 5 minutes.
+  It puts you back in Nearby where you are now, and tells the window when it opens. An inaccurate location does not count as "away".
+- **Found on the way: the Nearby tab took you back into the Place.** After the app had taken you out, looking at another tab and coming back entered the Place
+  again, in browsers too. The tab now opens the room you are in.
+- Checked: `native-app/54` J-PLACE-13 on C10 + Honor FRD and M10 + P30 (back in Nearby 17 to 18 s after the walk, with the 5 minutes shortened to 15 s; failed
+  before), `stage1/99-place-auto-leave` (with the tab; failed before), `node-peer-host`, `place-auto-leave`. A real walk is still to come.
+
+<a id="finished-commands-2026-12-26"></a>
+## 2026-12-26 — Saved commands: the audit is finished (BUG-7, 1.0.472)
+
+- **Finished commands piled up for good.** Every look for work, three a minute, read all of them again: 3,000 finished ones meant 6,000 records and
+  3,000 reads each time. Now finished ones are not read again and are deleted a day later, a few at a time, safe against a kill halfway.
+- **Old commands:** none to delete. 1.0.381, the first official release, already wrote today's kind.
+- **Two windows that want different things:** settings are the same for all windows and decide; pausing is each window's own. One case broke this:
+  "Quiet now – hide me" in one window left you visible through the other for up to a minute. Now all windows follow at once.
+- Checked: `domain-command-kernel` (four new tests), `stage2/104-two-windows-one-quiet` (fails on the old code), `phone-path/21-domain-recovery`, the unit files
+  on all five phones.
+
+<a id="track-jumps-2026-12-26"></a>
+## 2026-12-26 — No lines between places nobody travelled between (1.0.472)
+
+- **What happened:** the owner saw long straight lines on the maps of two tablets. The places were made up by a test (`native-app/54` moves the phone from
+  town to town), which left them on the tablets, and the map joined them as "where I was today". A real phone that reports one wrong place would have drawn the same.
+- **Fix:** the daily track draws no line where the way would have needed more than 100 m/s (a fast train); such places are dots. In a plane the track is
+  therefore dots too. The test now wipes the tablet it moved.
+- Checked: `chatroom-map-geojson` (fails on the old code), `native-app/54` with a picture of the map.
+
+<a id="closed-right-after-2026-12-26"></a>
+## 2026-12-26 — Closing a tab right after doing something loses nothing (BUG-5)
+
+- Measured: a Talk and a setting are still there after the tab was closed at once. If the whole browser is killed, only a setting changed within about 0.2 s
+  before is lost; half a second later it is safe, and a Talk is shown only once it is saved. Nothing to fix. `stage1/105-closed-right-after` keeps it so.
+
 <a id="codex-weekend-2026-12-26"></a>
 ## 2026-12-26 — Codex's weekend tasks A to D, merged (UI-36, UI-6, TEST-4, 1.0.471)
 

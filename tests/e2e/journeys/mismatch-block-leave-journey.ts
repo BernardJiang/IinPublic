@@ -27,7 +27,7 @@ import { createPlace, currentRoomId, memberItem, openCurrentRoom, openRoomList, 
 const MATCH = 'Yes match';
 const MISMATCH = 'No mismatch';
 
-async function sameRoomAndVisible(alice: TestActor, bob: TestActor): Promise<{ aliceId: string; bobId: string; roomId: string }> {
+export async function sameRoomAndVisible(alice: TestActor, bob: TestActor): Promise<{ aliceId: string; bobId: string; roomId: string }> {
   const [aliceId, bobId] = [await userId(alice.page), await userId(bob.page)];
   await expect.poll(async () => {
     const [a, b] = [await currentRoomId(alice.page), await currentRoomId(bob.page)];
@@ -157,6 +157,32 @@ export async function mismatchJourney(alice: TestActor, bob: TestActor, options:
   if (talk && options.withdrawAfterAnswer) await unpublishStarterTalk(alice.page, talk);
 }
 
+/** Open somebody from the room's member list and block them (⋯ → Block User), telling nobody else. */
+export async function blockFromRoom(page: Page, otherId: string, options: { olderRelease?: boolean } = {}): Promise<void> {
+  await openCurrentRoom(page);
+  await memberItem(page, otherId).click();
+  const conversationDetail = page.locator('#conversation-detail-overlay');
+  const peerDetail = page.locator('#peer-detail-overlay');
+  await expect.poll(async () => (
+    await conversationDetail.isVisible().catch(() => false)
+    || await peerDetail.isVisible().catch(() => false)
+  ), { timeout: 15_000, message: 'the profile did not open from the room member list' }).toBe(true);
+  await page.waitForTimeout(3_000);
+  expect(await matchCount(page), 'opening the profile made a match').toBe(0);
+  // Current room rows open the shared peer-detail layout directly. Keep the compatibility branch
+  // for builds that still route through a conversation detail before returning to the peer page.
+  if (await conversationDetail.isVisible().catch(() => false)) {
+    await page.click('#back-from-conversation');
+  }
+  await expect(peerDetail).toBeVisible({ timeout: 10_000 });
+  await page.click('#peer-overflow-btn');
+  await page.locator('[data-testid="peer-block-user-btn"]').click();
+  // Releases up to 1.0.403 ask whom to tell only when there is someone to tell.
+  const skip = page.locator('[data-testid="block-notify-skip"]');
+  if (!options.olderRelease) await skip.click();
+  else await skip.click({ timeout: 5_000 }).catch(() => undefined);
+}
+
 export async function blockJourney(alice: TestActor, bob: TestActor, options: { useStarterTalks?: boolean; olderRelease?: boolean } = {}): Promise<void> {
   const { aliceId, bobId } = await sameRoomAndVisible(alice, bob);
 
@@ -177,28 +203,7 @@ export async function blockJourney(alice: TestActor, bob: TestActor, options: { 
   expect(await matchCount(bob.page), 'Bob has a match before answering').toBe(0);
 
   // Bob opens Alice from the room's member list and blocks her (⋯ → Block User).
-  await openCurrentRoom(bob.page);
-  await memberItem(bob.page, aliceId).click();
-  const conversationDetail = bob.page.locator('#conversation-detail-overlay');
-  const peerDetail = bob.page.locator('#peer-detail-overlay');
-  await expect.poll(async () => (
-    await conversationDetail.isVisible().catch(() => false)
-    || await peerDetail.isVisible().catch(() => false)
-  ), { timeout: 15_000, message: 'Alice profile did not open from the room member list' }).toBe(true);
-  await bob.page.waitForTimeout(3_000);
-  expect(await matchCount(bob.page), 'opening Alice\'s profile made a match').toBe(0);
-  // Current room rows open the shared peer-detail layout directly. Keep the compatibility branch
-  // for builds that still route through a conversation detail before returning to the peer page.
-  if (await conversationDetail.isVisible().catch(() => false)) {
-    await bob.page.click('#back-from-conversation');
-  }
-  await expect(peerDetail).toBeVisible({ timeout: 10_000 });
-  await bob.page.click('#peer-overflow-btn');
-  await bob.page.locator('[data-testid="peer-block-user-btn"]').click();
-  // Releases up to 1.0.403 ask whom to tell only when there is someone to tell.
-  const skip = bob.page.locator('[data-testid="block-notify-skip"]');
-  if (!options.olderRelease) await skip.click();
-  else await skip.click({ timeout: 5_000 }).catch(() => undefined);
+  await blockFromRoom(bob.page, aliceId, options);
 
   // Bob's phone records the block.
   await expect.poll(async () => Boolean((await blockStatus(bob.page, bobId, aliceId)).blocked), {

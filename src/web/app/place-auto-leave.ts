@@ -1,3 +1,7 @@
+import type { ActiveExchangeRoom } from '../../shared/active-exchange-room';
+import { PLACE_AWAY_CHECK_MS, PLACE_AWAY_MS, PLACE_IDLE_MS, PlaceAutoLeave, type PlaceLeaveReason } from '../../shared/place-leave-rules';
+import type { LocationPlan } from '../../peer-host/protocol';
+
 /**
  * Leaving a Place on its own (owner decision 2026-12-13; design doc "Places in v3"). Entering stays
  * my own tap. I leave back to Nearby when:
@@ -6,79 +10,40 @@
  * - I go idle: the app was in the background for `idleMs`; it returns to Nearby when it comes back.
  */
 
-export const PLACE_AWAY_MS = 5 * 60_000;
-export const PLACE_IDLE_MS = 30 * 60_000;
-/** How often the walk-away rule re-reads where I am. */
-export const PLACE_AWAY_CHECK_MS = 30_000;
+export { PlaceAutoLeave, type PlaceLeaveReason } from '../../shared/place-leave-rules';
 
-export type PlaceLeaveReason = 'away' | 'idle';
+const SAID_ONCE_MS = 10_000;
 
-/** The rules alone, fed with times and observations, so they test without timers or a page. */
-export class PlaceAutoLeave {
-  private placeId: string | null = null;
-  private enteredAtPlace = false;
-  private awaySince: number | null = null;
-  private hiddenSince: number | null = null;
-
-  constructor(private readonly limits: { awayMs: number; idleMs: number } = { awayMs: PLACE_AWAY_MS, idleMs: PLACE_IDLE_MS }) {}
-
-  /** Where I am now: a Place id, or null for Nearby or anything else. `atPlace` is read once at entry. */
-  observeScope(placeId: string | null, atPlace: () => boolean): void {
-    if (placeId === this.placeId) return;
-    this.placeId = placeId;
-    this.enteredAtPlace = placeId ? atPlace() : false;
-    this.awaySince = null;
-  }
-
-  /** A location check while in the Place; returns 'away' once I have been away long enough. */
-  observeLocation(atPlace: boolean, now: number): PlaceLeaveReason | null {
-    if (!this.placeId || !this.enteredAtPlace) return null;
-    if (atPlace) {
-      this.awaySince = null;
-      return null;
-    }
-    this.awaySince ??= now;
-    return now - this.awaySince >= this.limits.awayMs ? 'away' : null;
-  }
-
-  /** The app went to the background or came back; returns 'idle' on a return after a long absence. */
-  observeVisibility(visible: boolean, now: number): PlaceLeaveReason | null {
-    if (!visible) {
-      this.hiddenSince ??= now;
-      return null;
-    }
-    const since = this.hiddenSince;
-    this.hiddenSince = null;
-    return this.placeId && since !== null && now - since >= this.limits.idleMs ? 'idle' : null;
-  }
-
-  /** Forget the Place once I have left it. */
-  left(): void {
-    this.placeId = null;
-    this.enteredAtPlace = false;
-    this.awaySince = null;
-  }
-}
+type PlaceWatch = {
+  stop: () => void;
+  /** Leave this Place now (the node saw me walk away while no window was open). */
+  left: (placeId: string) => void;
+  /** The Place I leave by walking away; the node follows this rule while no window shows the app. */
+  walkAway: () => { placeId: string; awayMs: number } | null;
+};
 
 /**
  * Run the rules against the page: a periodic location check and the visibility events. `leave`
- * returns me to Nearby and says why. Returns a stop function.
+ * returns me to Nearby and says why.
  */
 export function installPlaceAutoLeave(deps: {
   currentPlaceId: () => string | null;
   atPlace: (placeId: string) => boolean;
   leave: (placeId: string, reason: PlaceLeaveReason) => void;
   limits?: { awayMs: number; idleMs: number; checkMs: number };
-}): () => void {
+}): PlaceWatch {
   const limits = deps.limits ?? testLimits() ?? { awayMs: PLACE_AWAY_MS, idleMs: PLACE_IDLE_MS, checkMs: PLACE_AWAY_CHECK_MS };
   const rules = new PlaceAutoLeave(limits);
+  /** The Place I was just taken out of: the node and the page may both notice, within moments. */
+  let justLeft = { placeId: '', at: -Infinity };
   const sync = (): string | null => {
     const placeId = deps.currentPlaceId();
     rules.observeScope(placeId, () => (placeId ? deps.atPlace(placeId) : false));
     return placeId;
   };
   const act = (placeId: string | null, reason: PlaceLeaveReason | null): void => {
-    if (!placeId || !reason) return;
+    if (!placeId || !reason || (placeId === justLeft.placeId && Date.now() - justLeft.at < SAID_ONCE_MS)) return;
+    justLeft = { placeId, at: Date.now() };
     rules.left();
     deps.leave(placeId, reason);
   };
@@ -92,9 +57,16 @@ export function installPlaceAutoLeave(deps: {
   };
   document.addEventListener('visibilitychange', onVisibility);
   sync();
-  return () => {
-    clearInterval(timer);
-    document.removeEventListener('visibilitychange', onVisibility);
+  return {
+    stop: () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    },
+    left: (placeId) => { if (sync() === placeId) act(placeId, 'away'); },
+    walkAway: () => {
+      const placeId = deps.currentPlaceId();
+      return placeId && rules.leavesByWalking(placeId) ? { placeId, awayMs: limits.awayMs } : null;
+    },
   };
 }
 
@@ -109,4 +81,45 @@ function testLimits(): { awayMs: number; idleMs: number; checkMs: number } | nul
 /** The notice saying why I am back in Nearby. */
 export function placeLeftNotice(reason: PlaceLeaveReason, placeName: string, text: (key: 'placeLeftAway' | 'placeLeftIdle') => string): string {
   return text(reason === 'away' ? 'placeLeftAway' : 'placeLeftIdle').replace('{place}', placeName);
+}
+
+/** Leaving a Place without a tap, for the app: the page's own rules, and what the node saw while the app was closed. */
+export class PlaceLeaving {
+  private watch: PlaceWatch | null = null;
+  /** The node's word that came before this window was in a room. */
+  private told: string | null = null;
+
+  constructor(private readonly deps: {
+    currentPlaceId: () => string | null;
+    atPlace: (placeId: string) => boolean;
+    here: () => { latitude: number; longitude: number; accuracy?: number } | null | undefined;
+    place: (placeId: string) => { name?: string; location?: { latitude: number; longitude: number } } | undefined;
+    text: (key: 'placeLeftAway' | 'placeLeftIdle') => string;
+    toNearby: (notice: string) => void;
+  }) {}
+
+  start(): void {
+    const { currentPlaceId, atPlace, place, text, toNearby } = this.deps;
+    this.watch = installPlaceAutoLeave({
+      currentPlaceId, atPlace, leave: (placeId, reason) => toNearby(placeLeftNotice(reason, place(placeId)?.name ?? '', text)),
+    });
+    if (this.told) this.watch.left(this.told);
+    this.told = null;
+  }
+
+  leftWhileClosed(placeId: string): void {
+    if (this.watch) this.watch.left(placeId); else this.told = placeId;
+  }
+
+  /** What the node needs to follow the walk-away rule itself. */
+  forNode(nearbyRoom: () => ActiveExchangeRoom): Pick<LocationPlan, 'place'> {
+    const leaving = this.watch?.walkAway();
+    const pin = leaving ? this.deps.place(leaving.placeId)?.location : undefined;
+    if (!leaving || !pin) return {};
+    const at = this.deps.here();
+    return { place: {
+      id: leaving.placeId, latitude: pin.latitude, longitude: pin.longitude, awayMs: leaving.awayMs, nearbyRoom: nearbyRoom(),
+      here: at ? { latitude: at.latitude, longitude: at.longitude, ...(at.accuracy ? { accuracy: at.accuracy } : {}) } : null,
+    } };
+  }
 }

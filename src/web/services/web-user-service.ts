@@ -31,6 +31,7 @@ import {
   type UserTagsEnvelope,
 } from '../../shared/user-tags';
 import { blockPairHash } from '../../shared/block-pair';
+import { HubBlockOutbox, HubRefusal } from './hub-block-outbox';
 import { recordBlockSignal, recordSharedBlockSignal as mergeSharedBlockSignal } from '../../shared/block-signal';
 import { getDefaultTalkIntakeFilters } from '../../shared/talk-intake-filters';
 import type { SignedFriendMark } from '../../shared/friend-mark';
@@ -970,7 +971,10 @@ export class WebUserService {
           body: JSON.stringify({ targetId }),
         }
       : { method: 'DELETE' });
-    if (!response.ok) throw new Error(`Failed to ${blocked ? 'block' : 'unblock'} user: HTTP ${response.status}`);
+    if (!response.ok) {
+      const refused = response.status >= 400 && response.status < 500 && ![408, 425, 429].includes(response.status);
+      throw new (refused ? HubRefusal : Error)(`Failed to ${blocked ? 'block' : 'unblock'} user: HTTP ${response.status}`);
+    }
     return true;
   }
 
@@ -1004,8 +1008,10 @@ export class WebUserService {
     return this.setBlockState(userId, targetId, false);
   }
 
-  /** The latest block/unblock asked for per target, so a delayed hub retry never undoes a newer one. */
-  private readonly blockIntent = new Map<string, boolean>();
+  private readonly hubBlocks = new HubBlockOutbox((userId, targetId, blocked) => this.updateBlockAtApi(userId, targetId, blocked));
+
+  /** Blocks an earlier session could not tell the hub; call it once the app's data is loaded. */
+  resumeHubBlocks(): void { this.hubBlocks.resume(); }
 
   /**
    * The client's SEA-private `blockedUserIds` is the on-device source of truth (the server cannot
@@ -1015,7 +1021,6 @@ export class WebUserService {
    * (docs/testing/gui-responsiveness-audit.md F5).
    */
   private async setBlockState(userId: string, targetId: string, blocked: boolean): Promise<string[]> {
-    this.blockIntent.set(targetId, blocked);
     if (this.getApiBase()) {
       const ids = await this.withPrivateDataLock(async () => {
         const user = await this.readOwnUser(userId);
@@ -1025,7 +1030,7 @@ export class WebUserService {
         await this.putPrivateUserData({ ...user, blockedUserIds: next });
         return next;
       });
-      this.publishBlockToHub(userId, targetId, blocked);
+      this.hubBlocks.say(userId, targetId, blocked);
       return ids;
     }
     // No application service: the block-pair and reputation edges are written to Gun directly.
@@ -1052,18 +1057,6 @@ export class WebUserService {
         : null);
       await this.putPrivateUserData({ ...user, blockedUserIds });
       return blockedUserIds;
-    });
-  }
-
-  private publishBlockToHub(userId: string, targetId: string, blocked: boolean, attempt = 0): void {
-    void this.updateBlockAtApi(userId, targetId, blocked).catch((error) => {
-      if (attempt >= 4) {
-        console.warn(`[block] hub never confirmed ${blocked ? 'block' : 'unblock'} of ${targetId}:`, error);
-        return;
-      }
-      setTimeout(() => {
-        if (this.blockIntent.get(targetId) === blocked) this.publishBlockToHub(userId, targetId, blocked, attempt + 1);
-      }, 2_000 * 2 ** attempt);
     });
   }
 

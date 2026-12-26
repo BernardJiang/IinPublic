@@ -372,6 +372,156 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
         } finally { service.retire(); }
       });
 
+      describe('in a Place, entered while I was there (BUG-6)', () => {
+        const MIN = 60_000;
+        const far = { latitude: 33.5, longitude: -117.9 };
+        const nearbyRoom = { roomId: 'nearby-v3' } as any;
+        const place = { id: 'place_cafe', ...cafe, awayMs: 5 * MIN, nearbyRoom, here: cafe };
+        const inPlace = (name: string, more: Record<string, unknown> = {}) => {
+          jest.useFakeTimers({ now, doNotFake: ['setImmediate', 'nextTick', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+          const made = start(name, { moves: false, record: false, place, ...more });
+          made.service.settings.quiet = undefined;
+          made.service.settings.position = { point, traveler: false, scope: 'place:place_cafe' };
+          made.service.settings.localSearch = { room: { roomId: 'place_cafe' } };
+          return made;
+        };
+        const pass = (service: any, ms: number) => { jest.setSystemTime(Date.now() + ms); service.applySearch(); };
+        const leftEvents = (service: any) => service.queue.filter((item: any) => item.event.type === 'place-left').map((item: any) => item.event.placeId);
+
+        it('takes me back to Nearby once I have been away for five minutes, and tells the window', async () => {
+          const { service, report } = inPlace('place-walk-away');
+          try {
+            await report();
+            service.applySearch();
+            expect((await report()).commands).toEqual([expect.objectContaining({ name: 'followLocation', args: ['places'] })]);
+            await report(fixAt(far, 2_000));
+            pass(service, 4 * MIN);
+            expect(service.position()).toMatchObject({ scope: 'place:place_cafe' });
+            pass(service, 2 * MIN);
+            expect(service.position().scope).toBeUndefined();
+            expect(Math.abs(service.position().point.latitude - far.latitude)).toBeLessThan(0.1);
+            expect(service.localSearchSettings().room).toBe(nearbyRoom);
+            pass(service, 10 * MIN);
+            expect(leftEvents(service)).toEqual(['place_cafe']); // said once
+          } finally { service.retire(); }
+        });
+
+        it('stays while I am there, also after a few minutes outside, and leaves the decision to an open window', async () => {
+          const { service, report } = inPlace('place-stay');
+          try {
+            await report(fixAt(cafe, 2_000));
+            pass(service, 60 * MIN);
+            await report(fixAt(far, 60 * MIN));
+            pass(service, 4 * MIN);
+            await report(fixAt(cafe, 64 * MIN + 1));
+            pass(service, 4 * MIN);
+            await report(fixAt(far, 68 * MIN + 2));
+            pass(service, 4 * MIN);
+            service.setNativeForeground(true);
+            pass(service, 4 * MIN);
+            service.setNativeForeground(false);
+            pass(service, 0);
+            expect(leftEvents(service)).toEqual([]);
+            expect(service.position()).toMatchObject({ scope: 'place:place_cafe' });
+          } finally { service.retire(); }
+        });
+
+        // A page behind a closed app lives on for a while: it read the new place itself, and the phone,
+        // standing still there, reported nothing newer to the node (native-app/54, 2026-12-26).
+        it('goes by the page\'s own last look when that is the newest', async () => {
+          const { service, report } = inPlace('place-page-saw-it');
+          try {
+            await report(fixAt(far, 2_000));
+            service.settings = { ...service.settings, location: { ...service.settings.location, fixAt: now, place: { ...place, here: far } } };
+            pass(service, 0);
+            pass(service, 6 * MIN);
+            expect(leftEvents(service)).toEqual(['place_cafe']);
+            expect(Math.abs(service.position().point.latitude - far.latitude)).toBeLessThan(0.1);
+          } finally { service.retire(); }
+        });
+
+        it('is still so after the phone restarted the node', async () => {
+          const { service, report } = inPlace('place-restart');
+          await report(fixAt(far, 2_000));
+          pass(service, 0);
+          pass(service, 6 * MIN);
+          const { settings } = service;
+          const { point: shown } = service.position();
+          service.storage.flush();
+          const next = new PeerHostService({ ...service.options, radio: undefined }) as any;
+          try {
+            next.applySearch(); // nobody has told it anything yet
+            next.settings = settings;
+            next.applySearch();
+            expect(next.position()).toEqual({ point: shown, traveler: false });
+          } finally { next.retire(); service.retire(); }
+        });
+
+        it('a fix too vague to tell does not take me out', async () => {
+          const { service, report } = inPlace('place-vague');
+          const nextStreet = { latitude: cafe.latitude + 0.012, longitude: cafe.longitude }; // 1.3 km away
+          try {
+            await report({ location: { ...nextStreet, accuracy: 3_000, timeMs: now - 8_000 } });
+            pass(service, 0);
+            pass(service, 60 * MIN);
+            expect(leftEvents(service)).toEqual([]);
+            await report({ location: { ...nextStreet, accuracy: 30, timeMs: now - 7_000 } });
+            pass(service, 0);
+            pass(service, 6 * MIN);
+            expect(leftEvents(service)).toEqual(['place_cafe']);
+          } finally { service.retire(); }
+        });
+
+        it('says it again to a window that starts in that Place, and shows me nowhere when the window says so', async () => {
+          const { service, report } = inPlace('place-window-starts');
+          try {
+            await report(fixAt(far, 2_000));
+            pass(service, 0);
+            pass(service, 6 * MIN);
+            const pair = { pub: 'p', priv: 'x', epub: 'e', epriv: 'y' };
+            service.identity = { userId: 'me', stageName: 'Me', pair };
+            service.host = { startGraphLinks: async () => undefined, stop: () => undefined, isRunning: () => true, mesh: {}, graph: { isRunning: () => true } };
+            service.state = () => ({});
+            service.queue.length = 0;
+            await service.start(service.identity, { ...service.settings, position: null });
+            expect(leftEvents(service)).toEqual(['place_cafe']);
+            expect(service.position()).toBeNull(); // still starting, hidden, or Contacts only
+            service.applySearch();
+            await service.start(service.identity, { ...service.settings, position: null });
+            expect(leftEvents(service)).toEqual(['place_cafe', 'place_cafe']);
+            service.host = null;
+          } finally { service.retire(); }
+        });
+
+        it('a visitor from afar is never taken out', async () => {
+          const { service, report } = inPlace('place-visitor', { place: undefined });
+          try {
+            await report(fixAt(far, 2_000));
+            pass(service, 60 * MIN);
+            expect(service.position()).toMatchObject({ scope: 'place:place_cafe' });
+            expect(leftEvents(service)).toEqual([]);
+          } finally { service.retire(); }
+        });
+
+        it('the window that comes back leaves it too; entering the Place again later counts anew', async () => {
+          const { service, report } = inPlace('place-back');
+          try {
+            await report(fixAt(far, 2_000));
+            pass(service, 0);
+            pass(service, 6 * MIN);
+            expect(leftEvents(service)).toEqual(['place_cafe']);
+            service.setNativeForeground(true);
+            service.applySearch();
+            expect(service.position().scope).toBeUndefined(); // still Nearby while the window finds out
+            service.settings = { ...service.settings, position: { point, traveler: false }, location: { ...service.settings.location, place: undefined, moves: true } };
+            service.applySearch();
+            service.settings = { ...service.settings, position: { point, traveler: false, scope: 'place:place_cafe' }, location: { ...service.settings.location, place, moves: false } };
+            service.applySearch();
+            expect(service.position()).toMatchObject({ scope: 'place:place_cafe' });
+          } finally { service.retire(); }
+        });
+      });
+
       it('leaves it to the window while one is open', async () => {
         const { service, report, core } = start('follow-window', { record: false });
         try {
