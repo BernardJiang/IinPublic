@@ -1,3 +1,4 @@
+import { nextMessageTime } from '../../shared/message-time';
 import type { Message } from '../../shared/types';
 import type { ConversationTransportMode } from '../../shared/p2p-runtime';
 import type { ConversationTransport, SendMessageOptions } from './web-conversation-service';
@@ -28,6 +29,8 @@ export class TechSupportConversationTransport implements ConversationTransport {
   private readonly gunStore: StarGunConversationTransport;
   private readonly apiBase: string;
   private lastSentAt = 0;
+  /** The messages last shown in each chat: a new one is timed after them. */
+  private readonly shown = new Map<string, readonly Message[]>();
 
   constructor(
     gunService: WebGunService,
@@ -95,6 +98,7 @@ export class TechSupportConversationTransport implements ConversationTransport {
     const wire = await this.gunStore.buildAndPersistMessage(conversationId, senderId, text, {
       ...opts,
       transport: this.mode,
+      sentAt: nextMessageTime(this.shown.get(conversationId) ?? []),
     });
     const supportWire: SupportWire = { ...wire, supportMessage: true };
     this.lastSentAt = Date.now();
@@ -128,8 +132,9 @@ export class TechSupportConversationTransport implements ConversationTransport {
         byId.set(m.id, m);
       }
       const merged = [...byId.values()].sort(
-        (a, b) => a.timestamp.getTime() - b.timestamp.getTime(),
+        (a, b) => a.timestamp.getTime() - b.timestamp.getTime() || String(a.id).localeCompare(String(b.id)),
       );
+      this.shown.set(conversationId, merged);
       if (merged.length !== lastCount) {
         if (lastCount >= 0) lastActivityAt = Date.now();
         lastCount = merged.length;

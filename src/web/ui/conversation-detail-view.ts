@@ -243,7 +243,7 @@ export function showConversationDetail(
   if (summaries[openKey]) {
     summaries[openKey].unreadCount = 0;
     const cursorKey = 'iinpublic:conversation-read-cursors';
-    let cursors: Record<string, { timestamp: string; id?: string }> = {};
+    let cursors: Record<string, { timestamp: string; id?: string; at?: number }> = {};
     try {
       cursors = JSON.parse(settingsStorage.getItem(cursorKey) || '{}');
     } catch {
@@ -251,6 +251,7 @@ export function showConversationDetail(
     }
     cursors[openKey === 'direct' ? conversationId : `${conversationId}#${openKey}`] = {
       timestamp: summaries[openKey].lastMessageTime || new Date().toISOString(),
+      at: Date.now(),
     };
     settingsStorage.setItem(cursorKey, JSON.stringify(cursors));
   }

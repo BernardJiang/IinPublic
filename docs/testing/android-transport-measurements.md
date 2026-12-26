@@ -399,7 +399,7 @@ Talks, half in each direction. Median, with the 95th percentile in brackets; one
 - Opening the link took 8–14 s with a phone on mobile data (public hub, private room of the run).
 - The ping from the phone to the hub: P30 on mobile data 70–83 ms, PH-1 on mobile data 151–159 ms, PH-1 on Wi-Fi about 40 ms.
 - The phones' clocks were 1.4 s apart. That is corrected here (largest error 2.6 ms), but the app orders messages by the sender's
-  clock, so they can show out of order (BUG-9).
+  clock, so they could show out of order (BUG-9, fixed in 1.0.467).
 - Six more runs did not count: two "Wi-Fi Direct" runs went over the router in part, and in four the P30 had turned its Wi-Fi on
   again by itself. The test fails on both.
 

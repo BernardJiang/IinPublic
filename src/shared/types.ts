@@ -508,6 +508,8 @@ export interface Message {
   /** Sender-local transport state. `sent` means accepted by the direct channel, while `queued`
    * means durably accepted by the offline mailbox; neither claims the recipient has read it. */
   deliveryState?: 'sending' | 'sent' | 'queued' | 'failed';
+  /** When a message from the other person came to this device while the app was open; `timestamp` is their clock. */
+  receivedAt?: number;
   /**
    * Two-writer DAG link (REQ-LEDGER-08): the `id` of the last message from the
    * *other* participant that the sender had observed before composing this

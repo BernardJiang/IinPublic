@@ -330,7 +330,7 @@ export class GunMessageStore {
     conversationId: string,
     senderId: string,
     text: string,
-    opts?: SendMessageOptions & { transport?: ConversationTransportMode },
+    opts?: SendMessageOptions & { transport?: ConversationTransportMode; sentAt?: Date },
   ): Promise<ConversationMessageWire> {
     const wire = await this.buildMessage(conversationId, senderId, text, opts);
     await this.putMessageRecord(conversationId, wire, opts?.otherUserId ? { otherUserId: opts.otherUserId } : {});

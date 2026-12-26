@@ -78,4 +78,19 @@ describe('TechSupportConversationTransport.subscribeToMessages', () => {
 
     unsubscribe();
   });
+
+  it('times my message after the one it answers, whose sender\'s clock runs ahead (BUG-9)', async () => {
+    const transport = new TechSupportConversationTransport(mockGunService, 'http://api.test');
+    const persist = jest.spyOn(StarGunConversationTransport.prototype, 'buildAndPersistMessage').mockResolvedValue({
+      id: 'mine', senderId: 'me', text: 'ok', timestamp: new Date().toISOString(), channel: 'public', transport: 'star-gun',
+    });
+    const unsubscribe = transport.subscribeToMessages('conv_support_root_alice', () => undefined);
+    const theirs = Date.now() + 1_400;
+    gunCallback!([{ ...gunOnlyMessage, timestamp: new Date(theirs) }]);
+    await jest.runOnlyPendingTimersAsync();
+    await transport.sendMessage('conv_support_root_alice', 'me', 'ok');
+    expect(persist.mock.calls[0]![3]!.sentAt!.getTime()).toBeGreaterThan(theirs);
+    persist.mockRestore();
+    unsubscribe();
+  });
 });

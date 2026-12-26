@@ -2,7 +2,7 @@
 
 covers: SPEC-7.6, SPEC-19.4  <!-- auto-seeded; refine by hand -->
 
-The three cases in `29-messaging-semantics.spec.ts` share a browser launch. Each starts with a fresh matched pair.
+The four cases in `29-messaging-semantics.spec.ts` share a browser launch. Each starts with a fresh matched pair.
 
 ---
 
@@ -35,6 +35,14 @@ Fix: added a deterministic tie-breaker — when timestamps are equal, sort by me
 ---
 
 **Helpers used:** `setupFastMatchedDm`, `sendConversationMessage`, `waitForMessageVisible`, `teardownFastDmPair` (all from `tests/e2e/helpers/fast-dm-setup.ts`)
+
+---
+
+## Clocks that differ (BUG-9)
+
+A's clock is put 30 s ahead. A asks, B answers twice, A replies. Both screens show the four messages in that order. Before the
+fix each message carried only its sender's own time, so B's answers stood above A's question (seen on two phones whose clocks
+were 1.4 s apart). A new message is now timed after the last one in its chat (`src/shared/message-time.ts`).
 
 ---
 

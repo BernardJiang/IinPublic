@@ -96,6 +96,25 @@ describe('DirectP2PConversationTransport (P2P-H)', () => {
     putSpy.mockRestore();
   });
 
+  it('times an answer after the message it answers, whose sender\'s clock runs ahead (BUG-9)', async () => {
+    const transport = new DirectP2PConversationTransport(mockGun);
+    jest.spyOn(transport as unknown as { sessionFor: () => Promise<unknown> }, 'sessionFor').mockResolvedValue({
+      sendDm: jest.fn(async () => undefined), setLedgerHooks: jest.fn(), setOnRemoteDm: jest.fn(),
+    });
+    const buildSpy = jest.spyOn(GunMessageStore.prototype, 'buildMessage').mockImplementation(async (_conversation, senderId, text, opts) =>
+      ({ ...wire, id: String(opts?.messageId), senderId, text, timestamp: opts!.sentAt!.toISOString() }));
+    const theirs = new Date(Date.now() + 1_400);
+    await transport.ingestMessageWire('conv1', 'alice', 'bob', { ...wire, id: 'q', senderId: 'bob', text: 'Coming?', timestamp: theirs.toISOString() });
+    await transport.sendMessage('conv1', 'alice', 'Yes', { otherUserId: 'bob' });
+    await transport.sendMessage('conv1', 'alice', 'at six', { otherUserId: 'bob' });
+    const shown = transport.liveMessages('conv1');
+    expect(shown.map((message) => message.text)).toEqual(['Coming?', 'Yes', 'at six']);
+    expect(shown[1]!.timestamp.getTime()).toBe(theirs.getTime() + 1);
+    expect(shown[0]!.receivedAt).toEqual(expect.any(Number)); // when it came, for the unread mark
+    expect(shown[1]!.receivedAt).toBeUndefined();
+    buildSpy.mockRestore();
+  });
+
   it('passes an explicit message id to the wire codec and graph for idempotent sends', async () => {
     const buildSpy = jest
       .spyOn(GunMessageStore.prototype, 'buildMessage')

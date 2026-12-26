@@ -5,6 +5,7 @@
  * down in afterEach, so tests stay independent on the shared Gun graph.
  *
  * - Concurrent order: A and B interleave 3 sends each; both sides converge to one order.
+ * - Clocks: with one clock 30 s ahead an answer still stands below its question.
  * - Read state: unread badge appears, clears on open, stays cleared after reload.
  * - History order: 12 alternating sends render in full identical order; 50+ row deep
  *   history scrolls; order survives B reloading and re-opening the conversation.
@@ -109,6 +110,32 @@ test.describe('Messaging semantics — concurrent order, read state, history ord
 
     expect(new Set(orderA)).toEqual(new Set([...aTexts, ...bTexts]));
     expect(orderB).toEqual(orderA);
+  });
+
+  // Two real phones' clocks were 1.4 s apart (2026-12-25): a quick answer stood above its question.
+  test('an answer stands below its question although the other clock runs ahead', async () => {
+    pair = await setupFastMatchedDm(browserA, browserB, 'ClockA', 'ClockB');
+    const { pageA, pageB, conversationId, userIdA, userIdB } = pair;
+    await pageA.evaluate((ahead) => {
+      const Real = Date;
+      (window as any).Date = class extends Real {
+        constructor(...args: any[]) {
+          if (args.length) super(...(args as [number]));
+          else super(Real.now() + ahead);
+        }
+        static now() { return Real.now() + ahead; }
+      };
+    }, 30_000);
+
+    const talk = [['A', 'Are you coming?'], ['B', 'Yes'], ['B', 'at six'], ['A', 'Good']] as const;
+    for (const [who, text] of talk) {
+      await sendConversationMessage(who === 'A' ? pageA : pageB, conversationId, who === 'A' ? userIdA : userIdB, text);
+      await waitForMessageVisible(who === 'A' ? pageB : pageA, text, 20_000);
+    }
+    for (const page of [pageA, pageB]) {
+      await expect.poll(() => page.locator('#conversation-messages .message-text').allTextContents(), { timeout: 15_000 })
+        .toEqual(talk.map(([, text]) => text));
+    }
   });
 
   test('unread badge lifecycle survives a reload via persisted read cursor', async () => {

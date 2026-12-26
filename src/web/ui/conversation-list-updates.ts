@@ -143,7 +143,9 @@ export function syncConversationMessageSummary(
   conversation.lastMessageTime = new Date(latest.timestamp || Date.now()).toISOString();
 
   const cursorKey = 'iinpublic:conversation-read-cursors';
-  let cursors: Record<string, { timestamp: string; id?: string }> = {};
+  // `timestamp`: read up to the message with this time (its sender's clock). `at`: when I read it (my clock).
+  // `late`: messages that came after that but carry an earlier time, written offline or by a slower clock.
+  let cursors: Record<string, { timestamp: string; id?: string; at?: number; late?: string[] }> = {};
   try {
     cursors = JSON.parse(settingsStorage.getItem(cursorKey) || '{}');
   } catch {
@@ -179,19 +181,27 @@ export function syncConversationMessageSummary(
     { lastMessage: string; lastMessageTime: string; unreadCount: number }
   > = {};
   let totalUnread = 0;
+  let newLate = false;
   for (const [threadKey, bucket] of byThread) {
     const last = bucket[bucket.length - 1];
     const lastTime = new Date(last.timestamp || Date.now()).toISOString();
     let unreadCount = 0;
     if (openThreadKey === threadKey) {
-      cursors[cursorIdFor(threadKey)] = { timestamp: lastTime, id: String(last.id || '') };
+      cursors[cursorIdFor(threadKey)] = { timestamp: lastTime, id: String(last.id || ''), at: Date.now() };
     } else {
-      const readAt = new Date(cursors[cursorIdFor(threadKey)]?.timestamp || 0).getTime();
-      unreadCount = bucket.filter(
-        (message) =>
-          String(message.senderId || '') !== currentUserId &&
-          new Date(message.timestamp || 0).getTime() > readAt,
-      ).length;
+      const cursor = cursors[cursorIdFor(threadKey)];
+      const readUpTo = new Date(cursor?.timestamp || 0).getTime();
+      const late = new Set(cursor?.late);
+      unreadCount = bucket.filter((message) => {
+        if (String(message.senderId || '') === currentUserId) return false;
+        if (new Date(message.timestamp || 0).getTime() > readUpTo) return true;
+        if (cursor && Number(message.receivedAt || 0) > (cursor.at ?? readUpTo) && !late.has(String(message.id))) {
+          late.add(String(message.id));
+          cursor.late = [...late];
+          newLate = true;
+        }
+        return late.has(String(message.id));
+      }).length;
     }
     totalUnread += unreadCount;
     threadSummaries[threadKey] = {
@@ -224,8 +234,7 @@ export function syncConversationMessageSummary(
   // messages, and then none was announced (e2e stage2/73 with slower storage reads, 2026-11-23).
   const arrivedSinceLoad = new Date(latest.timestamp || 0).getTime() > PAGE_LOADED_AT;
   if (
-    (alreadySeen ? isDelta : arrivedSinceLoad) &&
-    isIncoming &&
+    (newLate || ((alreadySeen ? isDelta : arrivedSinceLoad) && isIncoming)) &&
     deps.getCurrentConversationId() !== conversationId &&
     !conversation.supportChannel
   ) {

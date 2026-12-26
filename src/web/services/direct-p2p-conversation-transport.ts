@@ -1,3 +1,4 @@
+import { nextMessageTime } from '../../shared/message-time';
 import type { InteractionEvent, LedgerState, Message } from '../../shared/types';
 import type { ConversationTransport, SendMessageOptions } from './web-conversation-service';
 import type { ConversationTransportMode } from '../../shared/p2p-runtime';
@@ -598,6 +599,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
       channel: (wire.channel as Message['channel']) || 'public',
       readBy: [],
       isFromChatbot: !!wire.isFromChatbot,
+      ...(wire.senderId !== localUserId ? { receivedAt: Date.now() } : {}),
       ...(wire.prevSeen !== undefined ? { prevSeen: wire.prevSeen } : {}),
       ...(wire.talkId ? { talkId: wire.talkId } : {}),
     });
@@ -782,7 +784,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
 
     // Shown at once: saving and delivery happen behind it, and a slow one must not hold the
     // sender's own message back. A failed save takes it away again and reports to the caller.
-    const sentAt = new Date();
+    const sentAt = nextMessageTime(this.liveMessagesByConversation.get(conversationId) ?? []);
     this.pushLiveMessage(conversationId, {
       id: messageId,
       senderId,

@@ -2,6 +2,18 @@
 
 Last updated 2026-12-25
 
+<a id="message-order-2026-12-25"></a>
+## 2026-12-25 — Messages in the right order, late ones marked as unread (BUG-9, 1.0.467)
+
+- **Order:** both sides sort a chat by the sender's clock, and two phones' clocks were 1.4 s apart, so a quick answer stood above its question.
+  A new message is now timed after the last one in its chat (`src/shared/message-time.ts`), for TechSupport too. A clock more than ten
+  minutes ahead is wrong and not followed. Nothing changes in what is sent.
+- **Found on the way:** a message that comes late (written offline, or by a slower clock) has an earlier time than what I read last. With the
+  chat closed it was neither counted as unread nor announced. The app now remembers when I read a chat and what came after that.
+- **Known limit:** a late message that came while the app was closed is still only judged by its time.
+- Checked: `message-time`, `direct-p2p-conversation-transport`, `techsupport-conversation-transport`, `conversation-view-updates` (they failed before);
+  `stage2/29` with one clock 30 s ahead.
+
 <a id="underscore-keys-2026-12-25"></a>
 ## 2026-12-25 — People whose key starts with "_" were not heard (BUG-13, 1.0.466)
 

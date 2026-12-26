@@ -394,6 +394,37 @@ describe('conversation view and list update extraction', () => {
     expect(deps.refreshOpenPeerThreadList).toHaveBeenCalledTimes(1);
   });
 
+  // Written offline or with a clock behind mine: its time is before my last message, and it was
+  // neither counted as unread nor announced.
+  it('a message that comes late, timed before the last one I read, is unread and announced once', () => {
+    const conversations: Record<string, any> = { c1: { conversationId: 'c1', otherUserId: 'peer', otherUserName: 'Tom' } };
+    let open: string | undefined = 'c1';
+    const deps = listDeps(conversations, { getCurrentConversationId: () => open });
+    const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const early = { id: 'm1', senderId: 'peer', text: 'hello', timestamp: minutesAgo(30), receivedAt: Date.now() - 1 };
+    const mine = { id: 'm2', senderId: 'me', text: 'are you there?', timestamp: minutesAgo(1) };
+    syncConversationMessageSummary('c1', [early, mine], 'me', deps);
+    open = undefined;
+    syncConversationMessageSummary('c1', [early, mine], 'me', deps);
+    expect(conversations.c1.unreadCount).toBe(0);
+
+    const late = { id: 'm3', senderId: 'peer', text: 'written on the train', timestamp: minutesAgo(10), receivedAt: Date.now() + 5 };
+    syncConversationMessageSummary('c1', [early, late, mine], 'me', deps);
+    expect(conversations.c1.unreadCount).toBe(1);
+    expect(deps.showNotification).toHaveBeenCalledTimes(1);
+    // After a restart the time it came is not known any more; it stays unread, and quiet.
+    const { receivedAt: _receivedAt, ...stored } = late;
+    syncConversationMessageSummary('c1', [early, stored, mine], 'me', deps);
+    expect(conversations.c1.unreadCount).toBe(1);
+    expect(deps.showNotification).toHaveBeenCalledTimes(1);
+
+    open = 'c1';
+    syncConversationMessageSummary('c1', [early, stored, mine], 'me', deps);
+    open = undefined;
+    syncConversationMessageSummary('c1', [early, stored, mine], 'me', deps);
+    expect(conversations.c1.unreadCount).toBe(0);
+  });
+
   it('a re-synced conversation record keeps its thread previews (stage2/69)', () => {
     const conversations: Record<string, any> = {
       c1: { conversationId: 'c1', otherUserId: 'peer', otherUserName: 'Peer', talkId: 'talk-a' },
