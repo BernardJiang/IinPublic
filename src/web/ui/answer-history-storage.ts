@@ -1,6 +1,6 @@
 import type { TypedAnswerValue } from '../../shared/typed-preference-store';
 import { buildFlatAnswerHistoryRecord, type FlatAnswerHistoryMap, type FlatAnswerHistoryRecord } from './answer-history-records';
-import { graphHistoryRecords, refreshGraphAnswerHistory } from './graph-answer-history';
+import { graphHistoryRecordsByTalk, refreshGraphAnswerHistory } from './graph-answer-history';
 import { myTalksView } from '../services/core-views';
 
 export { buildFlatAnswerHistoryRecord, getTalkContentKey, type FlatAnswerHistoryItem, type FlatAnswerHistoryMap, type FlatAnswerHistoryRecord } from './answer-history-records';
@@ -95,22 +95,22 @@ function flushOutgoing(): void {
 }
 
 export function getFlatAnswerHistory(): FlatAnswerHistoryMap {
-  const graph = graphHistoryRecords();
-  for (const talkId of [...removedTalks]) {
-    if (!graph.some((record) => record.talkId === talkId)) removedTalks.delete(talkId);
+  const graph = graphHistoryRecordsByTalk();
+  for (const talkId of removedTalks) {
+    if (!graph.has(talkId)) removedTalks.delete(talkId);
   }
   const out: FlatAnswerHistoryMap = {};
-  const confirmed = new Set<string>();
+  const newerLocalTalks = new Set<string>();
   for (const [id, record] of pending) {
-    const fromGraph = graph.find((r) => r.talkId === record.talkId);
+    const fromGraph = graph.get(record.talkId);
     // The graph has this answer (or a newer one): its record is shown. This page's record stays
     // behind it, for as long as the page lives, in case the graph stops listing that Talk.
     if (fromGraph && Date.parse(fromGraph.answeredAt) >= Date.parse(record.answeredAt) - 1000) continue;
-    confirmed.add(record.talkId);
+    newerLocalTalks.add(record.talkId);
     out[id] = record;
   }
-  for (const record of graph) {
-    if (removedTalks.has(record.talkId) || confirmed.has(record.talkId)) continue;
+  for (const [talkId, record] of graph) {
+    if (removedTalks.has(talkId) || newerLocalTalks.has(talkId)) continue;
     out[record.id] = record;
   }
   return JSON.parse(JSON.stringify(out)) as FlatAnswerHistoryMap;
@@ -146,13 +146,12 @@ export function setFlatAnswerHistory(history: FlatAnswerHistoryMap): void {
   send(changed);
 }
 
-export function upsertFlatAnswerHistory(record: FlatAnswerHistoryRecord): FlatAnswerHistoryMap {
+export function upsertFlatAnswerHistory(record: FlatAnswerHistoryRecord): void {
   // One record per Talk: this one stands in for whatever the page or the graph had for it.
   for (const [id, other] of pending) if (other.talkId === record.talkId && id !== record.id) pending.delete(id);
   pending.set(record.id, JSON.parse(JSON.stringify(record)) as FlatAnswerHistoryRecord);
   removedTalks.delete(record.talkId);
   send({ [record.id]: record });
-  return getFlatAnswerHistory();
 }
 
 /** Remove every Me-tab history record derived from one Talk. */

@@ -88,9 +88,9 @@ async function readGraphAnswerHistory(): Promise<boolean> {
   return true;
 }
 
-/** The graph's records, one per Talk (the Me tab's history, `answer-history-storage.ts`). */
-export function graphHistoryRecords(): FlatAnswerHistoryRecord[] {
-  return [...byTalk.values()];
+/** The graph's records keyed by Talk so local edits can be merged with direct lookups. */
+export function graphHistoryRecordsByTalk(): ReadonlyMap<string, FlatAnswerHistoryRecord> {
+  return byTalk;
 }
 
 /** The bodies of the Talks the graph says I answered, by app id, and a counter of their changes. */
