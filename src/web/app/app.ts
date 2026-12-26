@@ -1751,6 +1751,7 @@ export class IinPublicApp {
     // non-'sent' results and `waitForHandoffAck`'s timeout both throw/return false here,
     // which erase-device-dialog.ts's own doc comment treats as "show an error, never
     // silently enable Done."
+    this.uiManager.setBackupIdentity(() => this.gunService.getStoredPair?.() ?? null);
     this.uiManager.setDeviceHandoffSync(async (toPub, progress) => {
       const { buildHandoffArchive } = await import('../../shared/device-handoff');
       const pair = this.gunService.getStoredPair?.();

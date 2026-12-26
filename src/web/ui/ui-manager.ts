@@ -24,6 +24,7 @@ import {
   type LocalStatisticsDeps,
 } from './local-statistics';
 import { openEraseDeviceDialog as openEraseDeviceDialogImpl } from './erase-device-flow';
+import { showSaveBackupDialog } from './device-backup-dialog';
 import {
   getBroadcastableTalkIds as getBroadcastableTalkIdsImpl,
   getBroadcastTalkPayload as getBroadcastTalkPayloadImpl,
@@ -1540,6 +1541,11 @@ export class UIManager extends EventEmitter {
     });
   }
 
+  /** The app wires in who this device is, private key included: a backup without it would be someone else. */
+  private backupIdentity: () => import('../../shared/p2p-runtime').SeaPrivateIdentityMaterial | null = () => null;
+  setBackupIdentity(read: typeof this.backupIdentity): void { this.backupIdentity = read; }
+  private openSaveBackupDialog(): void { showSaveBackupDialog({ t: (key) => this.t(key), identity: this.backupIdentity }); }
+
   /** Optional handoff-sync hook the app wires for §11.2 (encrypted archive transfer). */
   private deviceHandoffSync?: (
     toPub: string,
@@ -1680,6 +1686,7 @@ export class UIManager extends EventEmitter {
       displayTalksList: () => this.displayTalksList(),
       openLinkedDevicesDialog: () => this.openLinkedDevicesDialog(),
       openEraseDeviceDialog: () => this.openEraseDeviceDialog(),
+      openSaveBackupDialog: () => this.openSaveBackupDialog(),
       showActionableGuide: () => this.showActionableGuide(),
       showWalkthrough: () => this.showWalkthrough(),
       onStageNameChange: this.onStageNameChange,
@@ -2666,6 +2673,7 @@ export class UIManager extends EventEmitter {
   async renderAppUpdateReminderBanner(): Promise<void> {
     await renderAppUpdateReminderBannerImpl({
       apiBase: this.apiBase,
+      saveBackup: () => this.openSaveBackupDialog(),
       t: (key) => this.t(key),
       tf: (key, values) => this.tf(key, values),
     });

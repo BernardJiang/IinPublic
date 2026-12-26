@@ -41,15 +41,18 @@ export const HUB = 'https://hub.example/gun';
 export const keys = new Map<string, { pub: string; epub: string }>();
 export const devices: any[] = [];
 
-export async function device(userId: string, deviceCrypto: GraphCrypto = crypto, syncOptions: { answerHold?: { idleMs?: number; maxMs?: number } } = {}) {
-  const pair = (await (SEA as any).pair()) as SeaPair;
+export async function device(userId: string, deviceCrypto: GraphCrypto = crypto, syncOptions: { answerHold?: { idleMs?: number; maxMs?: number }; restoredAt?: number } = {},
+  /** Restored from a backup of this device (`backupOf`): its identity and its records then. */
+  backup?: { pair: SeaPair; graph: Record<string, any>; saved: { deviceId?: string; counter?: number } }) {
+  const pair = backup?.pair ?? (await (SEA as any).pair()) as SeaPair;
   keys.set(userId, { pub: pair.pub, epub: pair.epub });
   const gun = gunFixture(Gun, { peers: [], sharingRelayPeers: [HUB], localStorage: false, radisk: false, memoryStore: true, axe: false, multicast: false });
   const hubWire: string[] = [];
   gun._.opt.peers[HUB] = { id: HUB, url: HUB, wire: { send: (raw: string) => hubWire.push(raw) } };
   const heard: string[] = [];
   const store = gunNodeStore(gun, { missWaitMs: 60, readWaitMs: 10 });
-  let saved: { deviceId?: string; counter?: number } = {};
+  let saved: { deviceId?: string; counter?: number } = { ...backup?.saved };
+  for (const [soul, { _, ...node }] of Object.entries(backup?.graph ?? {})) await store.put(soul, node);
   const ids = createEventIdSource({ state: { load: async () => saved, save: async (s: { deviceId: string; counter: number }) => { saved = { ...s }; } }, randomBytes: (n) => new Uint8Array(randomBytes(n)) });
   const graph = { talks: createTalkGraph(store, ids), arrivals: createArrivalGraph(store, ids), answers: createAnswerGraph(store, ids) };
   const events: Array<[string, string, string]> = [];
@@ -67,6 +70,8 @@ export async function device(userId: string, deviceCrypto: GraphCrypto = crypto,
   });
   const d = {
     userId, gun, store, graph, sync: createSync(), events, hubWire, heard, appliedVersions,
+    /** What a backup of this device holds now. */
+    backup: () => ({ pair, saved: { ...saved }, graph: JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(gun._.graph).filter(([soul]) => /^(local|g)\//.test(soul))))) }),
     async restartSync() {
       d.sync.dispose();
       d.sync = createSync();

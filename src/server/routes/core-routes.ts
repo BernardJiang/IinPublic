@@ -20,6 +20,7 @@ import { createHostedCore } from '../../core/host/device-core';
 import SEA from 'gun/sea';
 import Radisk from 'gun/lib/radisk';
 import { radiskJournal } from '../../node-app/radisk-write-journal';
+import { BackupError, commitRestore, deviceState, forgetRestore, movedAt, restoredAt, setMoved, stageRestore, writeBackup, type BackupIdentity } from '../../node-app/device-backup';
 import type { CoreRequest } from '../../core/protocol';
 import { soulLeavesDevice } from '../../core/sharing-policy';
 import { CORE_SETTLE_WAIT_MS, CoreRuntime, type CoreChange } from '../../core/core-runtime';
@@ -130,6 +131,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     logTimings: process.env.NODE_ENV !== 'production',
     randomBytes: (length) => new Uint8Array(crypto.randomBytes(length)),
     storageUsage: () => directoryBytes(radata),
+    restoredAt: restoredAt(dataDir),
   });
   const runtime = new CoreRuntime(makeCore(freshDataDir(dataDir)));
   // The IPFS content service goes with the peer host: attachments stay available with no window
@@ -141,11 +143,21 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   // Outlives an erase: the Android service goes on reporting to the same process.
   const radio = process.env.IINPUBLIC_PLATFORM === 'android' ? new NativeRadioLink() : null;
   let wiping: Promise<void> | undefined;
-  const makePeerHost = () => options.peerHostApiBase
+  // The device's data is in a backup file, or on its way there: this copy does nothing any more, or the
+  // person would be active twice once the file is restored. Kept over a restart (`moved.json`).
+  deviceState.stopped = movedAt(dataDir) !== undefined;
+  const appVersion = () => String(process.env.IINPUBLIC_APP_VERSION || '');
+  // The peer host asks here too: refused only at the door, its waiting `graph.pull` came back each time
+  // it was woken, and the core never settled.
+  const refuseIfClosed = (): void => {
+    if (wiping) throw new Error('device erase in progress');
+    if (deviceState.stopped) throw new Error('this device has stopped: its data is in a backup file');
+  };
+  const makePeerHost = () => options.peerHostApiBase && !deviceState.stopped
     ? new PeerHostService({
       networkInitiallyPaused: pausedGunPeers !== null,
       ...(nativeForeground === undefined ? {} : { nativeForeground }),
-      core: (request, guard) => wiping ? Promise.reject(new Error('device erase in progress')) : runtime.request(request, guard),
+      core: async (request, guard) => { refuseIfClosed(); return runtime.request(request, guard); },
       coreChanges: runtime,
       broadcastOn: process.env.IINPUBLIC_PLATFORM === 'android',
       gun, apiBase: options.peerHostApiBase, dataDir,
@@ -174,11 +186,12 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
       },
     })
     : null;
-  content?.startIfPinned();
+  if (deviceState.stopped) pausedGunPeers = pauseGunPeers(gun);
+  else content?.startIfPinned();
   let peerHost = makePeerHost();
   /** A core request, or a peer-host one; the capabilities answer names the peer host when it runs. */
   const request = async (coreRequest: DeviceRequest, asker?: { open(): boolean }): Promise<unknown> => {
-    if (wiping) throw new Error('device erase in progress');
+    refuseIfClosed();
     if (isPeerHostRequest(coreRequest)) {
       if (!peerHost) throw new Error('peer host unavailable');
       if (coreRequest.name === 'peer.nativeForeground') {
@@ -217,6 +230,8 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
       res.status(500).json({ ok: false, error: (error as Error).message });
     }
   });
+
+  registerBackupRoutes();
 
   app.post('/api/core', async (req, res) => {
     if (!authorized(req)) {
@@ -311,6 +326,67 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     return wiping;
   }
 
+  /**
+   * The backup file (BUG-8, `device-backup.ts`), for the app's own page and shell. Making one stops this
+   * device first, so the file holds a state nothing changes any more. It stays stopped until the app
+   * starts again, and after `saved` also then, until `resume`. Revived within the same process it
+   * looked alive and sent nobody anything (phone-path/39).
+   */
+  function registerBackupRoutes(): void {
+    type Handler = (req: express.Request, res: express.Response) => Promise<void>;
+    const own = (handler: Handler) => async (req: express.Request, res: express.Response): Promise<void> => {
+      if (!authorized(req)) { res.status(404).end(); return; }
+      try { await handler(req, res); } catch (error) {
+        console.warn('[backup]', (error as Error)?.message ?? error);
+        // Cut off, never ended as if it were whole.
+        if (res.headersSent) { res.destroy(); return; }
+        const code = error instanceof BackupError ? error.code : (error as NodeJS.ErrnoException)?.code === 'ENOSPC' ? 'full' : 'failed';
+        res.status(400).json({ ok: false, code, error: (error as Error)?.message ?? String(error) });
+      }
+    };
+    app.post('/api/device-backup', own(async (req, res) => {
+      const { password, identity } = (req.body ?? {}) as { password?: unknown; identity?: BackupIdentity };
+      if (typeof password !== 'string' || !password || !identity?.priv || !identity.epriv) throw new Error('password and identity are needed');
+      await halt();
+      res.setHeader('content-type', 'application/octet-stream');
+      await writeBackup({ dataDir, password, identity, app: appVersion(), out: res });
+    }));
+    app.post('/api/device-backup/saved', own(async (_req, res) => { setMoved(dataDir, Date.now()); res.json({ ok: true }); }));
+    app.post('/api/device-backup/resume', own(async (_req, res) => { setMoved(dataDir, null); res.json({ ok: true }); }));
+    app.post('/api/device-backup/restore', own(async (req, res) => {
+      // An old phone reads a large file for longer than Node gives an ordinary request.
+      const server = (req.socket as unknown as { server?: { requestTimeout: number } }).server;
+      if (server) server.requestTimeout = 0;
+      const password = Buffer.from(String(req.get('x-backup-password') ?? ''), 'base64').toString('utf8');
+      res.json({ ok: true, ...await stageRestore({ dataDir, password, source: req, app: appVersion() }) });
+    }));
+    // The page keeps the identity now. The next start of this node takes the data.
+    app.post('/api/device-backup/commit', own(async (_req, res) => { commitRestore(dataDir); res.json({ ok: true }); }));
+  }
+
+  /** Everything written so far is on the disk, and nothing writes any more. */
+  async function halt(): Promise<void> {
+    if (deviceState.stopped) return;
+    // First: the background agent takes nothing out of the mailbox any more, it would miss the file.
+    deviceState.stopped = true;
+    try { await stopCore('backup'); } catch (error) { deviceState.stopped = false; throw error; }
+    pausedGunPeers ??= pauseGunPeers(gun);
+    peerHost?.retire(true);
+    peerHost = null;
+    await content?.stop();
+    await storageWritten('backup');
+  }
+
+  async function stopCore(why: string): Promise<void> {
+    runtime.wakePull();
+    runtime.quiesce();
+    if (!await runtime.settled(CORE_SETTLE_WAIT_MS)) {
+      runtime.resume();
+      throw new Error(`device ${why} timed out waiting for core requests: ${runtime.pendingNames().join(', ')}`);
+    }
+    runtime.retire();
+  }
+
   async function erase(): Promise<void> {
     // A wiped device has nothing in storage either. Left there, the previous user's device id,
     // chain head and events were read back by the next user's core, whose chain then failed its
@@ -318,18 +394,18 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     // them: Gun's memory, radisk's write queue and parsed-file cache, and this node's radata
     // (under its data dir, which the hub's clear of radata under cwd may not reach).
     // The old core's running requests finish first, or their writes land after the wipe.
-    runtime.wakePull();
-    runtime.quiesce();
-    if (!await runtime.settled(CORE_SETTLE_WAIT_MS)) {
-      runtime.resume();
-      throw new Error(`device erase timed out waiting for core requests: ${runtime.pendingNames().join(', ')}`);
-    }
-    runtime.retire();
+    await stopCore('erase');
     try {
       peerHost?.retire();
       await content?.wipe();
       await eraseGraph();
       await options.alsoWipe?.();
+      forgetRestore(dataDir);
+      if (deviceState.stopped) {
+        deviceState.stopped = false;
+        resumeGunPeers(gun, pausedGunPeers ?? []);
+        pausedGunPeers = null;
+      }
     } finally {
       // After a disk error, resnapshot the actual store. Never report a successful
       // erase or assume the directory is empty just because the handler changed.
@@ -338,8 +414,8 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     }
   }
 
-  async function eraseGraph(): Promise<void> {
-    forgetDeviceSouls(gun);
+  /** Waits for what Gun still has to give to the disk. Returns Radisk and its journal. */
+  async function storageWritten(why: string) {
     // Writes still queued when the files go can recreate them. The embedded node batches for
     // one second by default, and a sleep of that duration alone can end before its latest batch.
     await new Promise((resolve) => setTimeout(resolve, RADISK_FLUSH_WAIT_MS));
@@ -348,7 +424,13 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     // Records Radisk is still looking up the file for are in no batch yet, and a journal left behind
     // would bring the erased ones back at the next start.
     const journal = radiskJournal(String((gun as any)?._?.opt?.file ?? 'radata'));
-    if (journal && !await journal.settled(15_000)) throw new Error('device erase timed out waiting for storage');
+    if (journal && !await journal.settled(15_000)) throw new Error(`device ${why} timed out waiting for storage`);
+    return { rad, journal };
+  }
+
+  async function eraseGraph(): Promise<void> {
+    forgetDeviceSouls(gun);
+    const { rad, journal } = await storageWritten('erase');
     await journal?.wipe();
     if (fs.existsSync(dataDir)) {
       fs.rmSync(radata, { recursive: true, force: true });

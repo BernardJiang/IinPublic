@@ -29,6 +29,7 @@ import {
   type EmbeddedNodeConfig,
 } from '../shared/embedded-node-config';
 import { compactGunChainWarnings, protectStdioFromWriteFailures } from '../server/logger';
+import { applyRestore } from './device-backup';
 
 protectStdioFromWriteFailures();
 compactGunChainWarnings();
@@ -387,6 +388,8 @@ export async function startEmbeddedNode(
     return { config };
   }
 
+  // Before anything opens the store: a backup the person chose to restore takes its place.
+  applyRestore(config.dataDir, (message) => console.warn(message));
   prepareDataDir(config);
 
   // Import lazily and AFTER env is applied so the server reads embedded config.

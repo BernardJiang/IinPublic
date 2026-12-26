@@ -1,7 +1,7 @@
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import { registerDownloadRoutes } from '../routes/downloads-routes';
+import { registerDownloadRoutes, type HubDownloads } from '../routes/downloads-routes';
 import type { Server as HttpServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import cors from 'cors';
@@ -68,7 +68,7 @@ export function createSocketServer(server: HttpServer): SocketIOServer {
   });
 }
 
-export function configureHttpMiddleware(app: express.Application): void {
+export function configureHttpMiddleware(app: express.Application, hubDownloads?: HubDownloads): void {
   const hostedHttps =
     process.env.NODE_ENV === 'production' &&
     process.env.IINPUBLIC_TLS_TERMINATED_BY_PROXY === '1';
@@ -172,7 +172,7 @@ export function configureHttpMiddleware(app: express.Application): void {
   // at an empty directory instead of the real public/downloads/, which a dev machine may have
   // populated with real release artifacts mid-deploy (those must never leak into test assertions
   // that expect a deterministic "nothing published" manifest).
-  registerDownloadRoutes(app, process.env.IINPUBLIC_DOWNLOADS_DIR || undefined);
+  registerDownloadRoutes(app, process.env.IINPUBLIC_DOWNLOADS_DIR || undefined, hubDownloads);
   app.use(staticFiles('public'));
 
   // The core worker (/core-worker.js) imports Gun directly. Mount only that dependency instead of the

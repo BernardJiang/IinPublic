@@ -22,7 +22,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 | Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
 | iinpublic.com | **1.0.395 since 2026-12-23** (tag `v1.0.395`), with our own-key Android file in the downloads folder |
-| Development (`dev.claude`, not pushed) | 1.0.461: city marks on the map while few people are online, a TechSupport helper who may invite others. 1.0.460: every number leads to what it counts, one page per Talk, Me as question and answer pairs, "Place" for chatroom, a map that fits the people, working credit numbers, links that never open inside the app, signed 18+ marks only (1.0.454–1.0.460, not yet tried on phones). 1.0.453: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424), a faster first Talk on mobile data, links kept through a room change, messages right after a network change, Talks over a line that keeps breaking, 1,300 Talks received faster, a chat connected again about 1 s after a break. The P30, PH-1, C10 and M10 have the debug build 1.0.451, the Honor FRD 1.0.440 |
+| Development (`dev.claude`, not pushed) | 1.0.462: a backup file to move to another install or phone, and an update notice for website installs. 1.0.461: city marks on the map while few people are online, a TechSupport helper who may invite others. 1.0.460: every number leads to what it counts, one page per Talk, Me as question and answer pairs, "Place" for chatroom, a map that fits the people, working credit numbers, links that never open inside the app, signed 18+ marks only (1.0.454–1.0.460, not yet tried on phones). 1.0.453: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424), a faster first Talk on mobile data, links kept through a room change, messages right after a network change, Talks over a line that keeps breaking, 1,300 Talks received faster, a chat connected again about 1 s after a break. The P30, PH-1, C10 and M10 have the debug build 1.0.451, the Honor FRD 1.0.440 |
 | Release gate for 1.0.440 | Passed 2026-12-24 with zero failures: `test:all` 16.3 min, the five-phone sweep 34m51s and the mixed browsers ([record](completed.md#release-gate-1-0-440)). A change to the app needs a new run before a release |
 | Release gate for 1.0.395 | `test:all` 17m48s and the five-phone sweep (65 of 65), zero failures; [idle night](completed.md#idle-night-2026-12-23) clean |
 
@@ -69,7 +69,8 @@ deferred items wait until the owner promotes them. Inside a category the most im
 ### Deferred
 
 - [ ] **BUG-8 — Website and Play installs cannot replace each other (OPEN-115).** They have different signers; changing over
-  needs an uninstall. The website offers our own signed file (owner, 2026-12-18).
+  needs an uninstall. The data now goes along in a [backup file](completed.md#backup-file-2026-12-25) (1.0.462). Left: from the
+  Play release after it on, the website offers Play's own file, and both are one app ([owner steps](OWNER-TODO.md)).
 - [ ] **BUG-10 — External security review of the transport (OPEN-25)** before peer forwarding on mobile data or BLE data is on by default.
 
 ## 2. Test coverage and speed

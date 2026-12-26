@@ -42,6 +42,8 @@ export const PHONE_PATH_SPEC_PORTS = {
   fileReceiverPhone: 18182 + OFFSET,
   /** phone-path/34: a phone whose link signals are held back on their way to the hub. */
   lateLinkPhone: 18181 + OFFSET,
+  /** phone-path/39: the phone that moves to another install. */
+  movingPhone: 18179 + OFFSET,
 } as const;
 
 export type PhonePathOrigin = keyof typeof PHONE_PATH_PORTS;

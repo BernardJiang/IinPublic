@@ -1,3 +1,4 @@
+import { showRestoreBackupDialog } from './device-backup-dialog';
 import { STAGE_NAME_MAX_LENGTH, STAGE_NAME_MIN_LENGTH, stageNameLength } from '../../shared/user-utils';
 import { clearEncounterLocation, getEncounterLocation, setEncounterLocation } from '../services/encounter-location';
 import { bindAppPermissionsSettings } from './app-permissions-settings';
@@ -64,6 +65,7 @@ export interface SettingsControlsDeps {
   displayTalksList: () => void;
   openLinkedDevicesDialog: () => Promise<void>;
   openEraseDeviceDialog: () => void;
+  openSaveBackupDialog: () => void;
   showActionableGuide: () => void;
   showWalkthrough: () => void;
   onStageNameChange: ((userId: string, newStageName: string) => Promise<void>) | undefined;
@@ -294,6 +296,8 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
   document
     .getElementById('settings-erase-device-btn')
     ?.addEventListener('click', () => deps.openEraseDeviceDialog());
+  document.getElementById('settings-save-backup-btn')?.addEventListener('click', () => deps.openSaveBackupDialog());
+  document.getElementById('settings-restore-backup-btn')?.addEventListener('click', () => showRestoreBackupDialog({ t: deps.t }));
   document
     .getElementById('settings-replay-walkthrough-btn')
     ?.addEventListener('click', () => deps.showWalkthrough());

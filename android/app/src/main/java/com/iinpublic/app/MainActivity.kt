@@ -121,6 +121,11 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+    // Settings → Save a backup file: where it goes.
+    private lateinit var deviceBackup: DeviceBackup
+    private val backupTargetLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { deviceBackup.chosen(it) }
+
     /** Only the app's own embedded node origin may use device capabilities. */
     private fun isTrustedOrigin(origin: Uri?): Boolean =
         origin != null && (origin.host == "127.0.0.1" || origin.host == "localhost")
@@ -247,6 +252,10 @@ class MainActivity : AppCompatActivity() {
         webView.addJavascriptInterface(backgroundAgentBridge, "IinPublicBackground")
         webView.addJavascriptInterface(NativeAttestationBridge(this, webView), "IinPublicAttestation")
         webView.addJavascriptInterface(SharedFileBridge(this), "IinPublicFiles")
+        deviceBackup = DeviceBackup(this, webView, NodeForegroundService.LOCAL_PORT) { name ->
+            try { backupTargetLauncher.launch(name) } catch (_: ActivityNotFoundException) { deviceBackup.chosen(null) }
+        }
+        webView.addJavascriptInterface(deviceBackup, "IinPublicBackup")
         // targetSdk 35+ forces edge-to-edge on Android 15+: without this the top bar sits under
         // the status bar / camera cutout and the bottom nav under the gesture bar. Pad a container
         // by the system-bar + cutout insets (and the keyboard, which adjustResize no longer
@@ -456,6 +465,7 @@ class MainActivity : AppCompatActivity() {
                 // Debug APKs use the small debug Place-creation threshold (CONFIG).
                 (if (BuildConfig.DEBUG) "&app_debug=1" else "") +
                 "&perf_process_launch_ms=$activityLaunchEpochMs" +
+                DeviceBackup.pageQuery(this) +
                 wifiDirectLinkQuery()
         )
         // The page says when its first screen is drawn; a page that cannot must not stay covered.

@@ -2,6 +2,27 @@
 
 Last updated 2026-12-25
 
+<a id="backup-file-2026-12-25"></a>
+## 2026-12-25 — A backup file, and an update notice that appears (BUG-8, 1.0.462)
+
+- **The question (owner):** can people keep their data when they change between the app from the website and the one from Google Play?
+  The two have different signers, so Android wants an uninstall first, which deletes everything.
+- **Settings → App & data → Save a backup file** (Android). One file with the identity and its private key, contacts, Talks, chats, shared files
+  and settings, locked with a password (scrypt and AES-256-GCM, [spec §31.14](specs/iinpublic-technical-specifications.md)). The new install offers
+  "I have a backup file" at its first start, also in Settings. After saving, the person says whether they move: then the old copy stops for good,
+  so that nobody is there twice.
+- **To friends the person stays the same.** An older file is safe too: the log between two people is numbered, and going on from an old copy
+  would have made their app refuse everything from then on. A restored device first asks each person how far they had read, continues
+  after that and sends again what was only in its own copy.
+- **The update notice never appeared on a phone,** in no release: the app asked its own node, which has no installers. It now asks the
+  website. Installs from Google Play get none. If the website's file has another signer, the notice leads to the backup file.
+- **Decided by the owner:** the file may hold the private key; Google's "Get this app from Play" check is turned off for each release. So 1.0.462 is
+  the last website version with our own key, and later ones are Play's own file ([steps](OWNER-TODO.md)).
+- Found on the way: reviving a stopped device inside the same process looked alive and sent nobody anything, so the app starts again instead.
+- **The new version beside 1.0.395** (`phone-path/22`): Talks both ways, a match and a chat, and an app that updates and goes on with its chat.
+- Checked: unit tests for the format, the log, the node across restarts and the dialogs; `phone-path/39` (move, and an older file), both seen by
+  the friend.
+
 <a id="view-review-answers-2026-12-25"></a>
 ## 2026-12-25 — The owner's answers: city marks, and helpers who may invite (UI-35, 1.0.461)
 

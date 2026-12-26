@@ -200,6 +200,13 @@ export function createGraphSync(options: {
   remoteReadMs?: number;
   /** The largest frame a link carries in one piece unless `open` says otherwise. */
   frameMaxChars?: number;
+  /**
+   * When this device was restored from a backup, perhaps an old one: what I wrote to people after it
+   * was made is in their logs of me and not in mine. Nothing of my log goes to a person until they have
+   * said how far they read it, and I go on from there (`takeUpLog`). Without this my next entry has a
+   * number they hold already, and they refuse my log for good ("does not follow").
+   */
+  restoredAt?: number | undefined;
   /** Tests only: the answer hold's idle gap and cap (default 1 s / 3 s). A loaded test host signs
    * four answers slower than a phone does; the gathering, not the cap, is what such a test checks. */
   answerHold?: { idleMs?: number; maxMs?: number };
@@ -249,6 +256,8 @@ export function createGraphSync(options: {
     wanted: Map<string, number>;
     /** Frames that arrive in parts, by id. */
     parts: Parts;
+    /** I was restored from a backup, and they have not said yet where my log stands with them. */
+    unsure?: boolean;
     /** While they owe me an acknowledgement: my entries are sent again after this many ms. */
     owedMs?: number | undefined; owedTimer?: ReturnType<typeof setTimeout> | undefined;
   };
@@ -481,7 +490,7 @@ export function createGraphSync(options: {
     // Pushed at once when we are linked; otherwise it waits in my log until they say hello.
     if (link) {
       link.myHead = n;
-      sendFrame(peerUserId, link, { t: 'log', from: n, e: [cipher] });
+      if (!link.unsure) sendFrame(peerUserId, link, { t: 'log', from: n, e: [cipher] });
       link.owedMs = undefined;
       resendWhileOwed(peerUserId, link);
     }
@@ -936,7 +945,9 @@ export function createGraphSync(options: {
       if (typeof frame.head === 'number') link.theirHead = Math.max(link.theirHead ?? -1, frame.head);
       // They may have lost my acknowledgement: send it again, then what they still need.
       link.ackSent = undefined;
-      await sendLog(peerUserId, link, typeof frame.next === 'number' ? frame.next : 0, frame.got);
+      // Restored from a backup: they have nothing of mine, or their acknowledgement says how far they are.
+      if (link.unsure && !frame.next) await takeUpLog(peerUserId, link, { n: -1, hash: '' });
+      if (!link.unsure) await sendLog(peerUserId, link, typeof frame.next === 'number' ? frame.next : 0, frame.got);
       void catchUp(peerUserId);
       return;
     }
@@ -1185,12 +1196,59 @@ export function createGraphSync(options: {
   }
 
   /**
+   * After a restore: they read my log up to `read` (signed by them, or nothing at all). When my own log
+   * holds that entry it simply goes on. When it does not, I wrote to them after the backup was made:
+   * their number and hash become my last entry, and what I wrote since the restore follows it.
+   */
+  async function takeUpLog(peerUserId: string, link: Link, read: { n: number; hash: string }): Promise<void> {
+    const { restoredAt } = options;
+    if (restoredAt === undefined || !Number.isSafeInteger(read.n)) return;
+    const again = await serial(`out:${peerUserId}`, async (): Promise<LogBody[]> => {
+      if (!link.unsure) return [];
+      const stateSoul = `${prefix}sync/out/${encodeURIComponent(peerUserId)}`;
+      const { n: last, hash } = await myOutState(peerUserId);
+      const mineAt = async (n: number) => {
+        const entry = await readMyEntry(link.pairTag, link.secret, n);
+        return entry ? entryHash(entry) : undefined;
+      };
+      // An entry of mine that is gone was trimmed: they had acknowledged it before the backup.
+      const same = read.n < 0 || (read.n <= last && (read.n === last ? hash : await mineAt(read.n) ?? read.hash) === read.hash);
+      const bodies: LogBody[] = [];
+      if (!same) {
+        for (let n = last; n >= 0; n -= 1) {
+          const entry = await readMyEntry(link.pairTag, link.secret, n);
+          if (!entry || entry.when < restoredAt) break;
+          bodies.unshift(...('batch' in entry.body ? entry.body.batch : [entry.body]));
+        }
+        // The checkpoint tells a reader who is behind (restored as well) to go on after the gap.
+        const cp = { n: read.n, hash: read.hash, when: now() };
+        const [head, checkpoint] = await Promise.all([
+          encryptJson({ n: read.n, hash: read.hash }, link.secret),
+          encryptJson({ ...cp, sig: await crypto.sign(canonicalJson(cp), me.pair.priv) }, link.secret),
+        ]);
+        await store.put(mine.head(link.pairTag), { head, cp: checkpoint });
+        link.myHead = read.n;
+        owed.delete(peerUserId);
+        await store.put(owedSoul, { [peerUserId]: null });
+        options.log?.(`[graph-sync] ${peerUserId} is ahead of this backup: my log goes on after entry ${read.n}, ${bodies.length} item(s) follow`);
+      }
+      await store.put(stateSoul, { okAt: restoredAt, ...(same ? {} : { n: read.n, hash: read.hash }) });
+      link.unsure = false;
+      return bodies;
+    });
+    if (again.length) await Promise.all(again.map((body) => append(peerUserId, body)));
+    else if (!owed.size) options.events?.onOwedChange?.([]);
+    await sendLog(peerUserId, link, read.n + 1);
+  }
+
+  /**
    * Their acknowledgement of my log: it counts only when its signature verifies and its hash is my
    * entry `n`'s hash. What they acknowledged they owe me nothing more for.
    */
   async function checkRead(peerUserId: string, link: Link, ack: any): Promise<void> {
     if (typeof ack?.n !== 'number' || typeof ack.hash !== 'string' || typeof ack.when !== 'number' || typeof ack.sig !== 'string') return;
     if (!(await crypto.verify(ack.sig, canonicalJson({ n: ack.n, hash: ack.hash, when: ack.when }), link.keys.pub).catch(() => false))) return;
+    if (link.unsure) await takeUpLog(peerUserId, link, { n: ack.n, hash: ack.hash });
     // The hash must commit to my own entry: read it back from my log and re-hash it.
     const entry = await readMyEntry(link.pairTag, link.secret, ack.n);
     if (!entry || entryHash(entry) !== ack.hash) return;
@@ -1246,6 +1304,9 @@ export function createGraphSync(options: {
         // Content asked for over the old connection may still come, but is asked for again now.
         for (const h of wanted.keys()) wanted.set(h, 0);
         Object.assign(link, { pending, decoded, parts, wanted });
+      }
+      if (options.restoredAt !== undefined) {
+        link.unsure = (await store.get(`${prefix}sync/out/${encodeURIComponent(peerUserId)}`))?.okAt !== options.restoredAt;
       }
       links.set(peerUserId, link);
       // Say where we stand: they send what I miss, and I send what they miss when they say theirs.

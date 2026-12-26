@@ -5,6 +5,8 @@
 import { activateModalAccessibility } from './modal-accessibility';
 
 export interface WalkthroughDeps {
+  /** Offered on the first page only, where a new install starts. */
+  onRestore?: () => void;
   text: (key: string, fallback?: string) => string;
   /** Called exactly once, however the dialog closes (Done, close, backdrop, Escape). */
   onClose: () => void;
@@ -150,6 +152,7 @@ export function showWalkthroughDialog(deps: WalkthroughDeps): void {
           ${STEPS.map((dotStep, i) => `<button type="button" class="walkthrough-dot${i === index ? ' active' : ''}" data-walkthrough-index="${i}" data-testid="walkthrough-dot-${i}" aria-label="${escapeHtml(deps.text(dotStep.titleKey, dotStep.titleFallback))}" ${i === index ? 'aria-current="step"' : ''}></button>`).join('')}
         </div>
         <div class="modal-actions walkthrough-actions">
+          ${isFirst && deps.onRestore ? `<button type="button" class="btn walkthrough-restore" id="walkthrough-restore-btn" data-testid="walkthrough-restore-btn">${escapeHtml(deps.text('backupHaveFile', 'I have a backup file'))}</button>` : ''}
           <div class="walkthrough-navigation">
             ${isFirst ? '' : `<button type="button" class="btn" id="walkthrough-back-btn" data-testid="walkthrough-back-btn">${escapeHtml(deps.text('walkthroughBack', 'Back'))}</button>`}
             <button type="button" class="btn primary-btn" id="walkthrough-next-btn" data-testid="walkthrough-next-btn">${isLast ? escapeHtml(deps.text('walkthroughDone', 'Get started')) : escapeHtml(deps.text('walkthroughNext', 'Next'))}</button>
@@ -158,6 +161,7 @@ export function showWalkthroughDialog(deps: WalkthroughDeps): void {
       </div>`;
 
     modal.querySelector('#walkthrough-close-btn')?.addEventListener('click', close);
+    modal.querySelector('#walkthrough-restore-btn')?.addEventListener('click', () => deps.onRestore?.());
     modal.querySelector('#walkthrough-back-btn')?.addEventListener('click', () => {
       if (index === 0) return;
       index -= 1;

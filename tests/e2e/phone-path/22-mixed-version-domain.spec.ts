@@ -2,7 +2,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { closeUsers, currentRoomId, openUser, resetPhonePath, startPhoneNode, userId, type JourneyUser, type SpecPhoneNode } from './phone-path-helpers';
+import type { TestActor } from '../helpers/test-actor';
+import { matchIntoConversation, reopenConversationFromContacts } from '../journeys/talk-match-chat-journey';
+import { closeUsers, currentRoomId, openUser, resetPhonePath, specDataDir, startPhoneNode, userId, type JourneyUser, type SpecPhoneNode } from './phone-path-helpers';
 import { PHONE_PATH_PORTS, PHONE_PATH_SPEC_PORTS } from './phone-path-ports';
 
 const core = (page: Page, request: object) => page.evaluate((value) => {
@@ -11,7 +13,9 @@ const core = (page: Page, request: object) => page.evaluate((value) => {
   return app.coreRequest(value);
 }, request);
 
-test('v1 intents survive a host upgrade and downgrade', async ({ browser, request }) => {
+// No way back: Android installs no older version over a newer one, and an older one does not read the
+// write journal (1.0.396).
+test('v1 intents survive a host upgrade', async ({ browser, request }) => {
   const oldRepo = process.env.E2E_LEGACY_PHONE_REPO;
   const newRepo = path.resolve(__dirname, '..', '..', '..');
   test.skip(!oldRepo, 'Requires an explicitly built legacy phone repository');
@@ -50,16 +54,6 @@ test('v1 intents survive a host upgrade and downgrade', async ({ browser, reques
       intents: [{ kind: 'content.fetch', cid: 'synthetic-new', sourceUserId: 'synthetic-peer' }],
     } });
     expect(await core(user.page, { name: 'domain.pending', consumerId: 'new-client:2', intentId: 'new-intent:0', leaseMs: 1000 })).toHaveLength(1);
-    await user.page.close();
-    await phone.stop();
-
-    phone = await startPhoneNode(PHONE_PATH_SPEC_PORTS.domainRecoveryPhone, PHONE_PATH_PORTS.hub, dataDir, oldRepo!);
-    user = await openUser(browser, 'Mixed', 'phoneA', { baseUrl: phone.url, context });
-    expect(await userId(user.page)).toBe(identity);
-    await expect.poll(async () => (await core(user!.page, { name: 'domain.pending', consumerId: 'old-client', intentId: 'new-intent:0', leaseMs: 1000 })).length,
-      { timeout: 30_000 }).toBe(1);
-    await core(user.page, { name: 'domain.ack', receipt: { intentId: 'new-intent:0', consumerId: 'old-client', outcome: 'succeeded' } });
-    expect(await core(user.page, { name: 'domain.pending', consumerId: 'audit', intentId: 'new-intent:0' })).toEqual([]);
   } finally {
     await closeUsers(user);
     await phone?.stop();
@@ -110,6 +104,55 @@ test('old and new phone hosts exchange Talks in both directions', async ({ brows
     };
     await offer(oldUser.page, newUser.page, oldId, newId, 'old-to-new');
     await offer(newUser.page, oldUser.page, newId, oldId, 'new-to-old');
+  } finally {
+    await closeUsers(oldUser, newUser);
+    await oldPhone?.stop();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+const actor = (user: JourneyUser): TestActor => ({ id: user.label, runtime: 'browser', page: user.page });
+const write = async (page: Page, text: string) => {
+  await page.locator('#conversation-message-input').fill(text);
+  await page.locator('#send-conversation-message').click();
+};
+const shows = (page: Page, text: string) =>
+  expect(page.locator('#conversation-messages').getByText(text, { exact: true })).toHaveCount(1, { timeout: 30_000 });
+
+// Google Play follows the website by some days: both versions are in use, and an update keeps the data.
+test('someone on the released version matches and chats with the new one, then updates and goes on', async ({ browser, request }) => {
+  const oldRepo = process.env.E2E_LEGACY_PHONE_REPO;
+  test.skip(!oldRepo, 'Requires an explicitly built legacy phone repository');
+  test.setTimeout(420_000);
+  await resetPhonePath(request);
+  const dataDir = specDataDir('mixed-update', PHONE_PATH_SPEC_PORTS.domainRecoveryPhone);
+  let oldPhone: SpecPhoneNode | undefined;
+  let oldUser: JourneyUser | undefined;
+  let newUser: JourneyUser | undefined;
+  try {
+    oldPhone = await startPhoneNode(PHONE_PATH_SPEC_PORTS.domainRecoveryPhone, PHONE_PATH_PORTS.hub, dataDir, oldRepo!);
+    oldUser = await openUser(browser, 'OldPeer', 'phoneA', { baseUrl: oldPhone.url, extraQuery: { skip_tour: '1' } });
+    newUser = await openUser(browser, 'NewPeer', 'phoneB');
+    const { aliceId: oldId, bobId: newId } = await matchIntoConversation(actor(oldUser), actor(newUser));
+    await write(oldUser.page, 'from the old version');
+    await shows(newUser.page, 'from the old version');
+    await write(newUser.page, 'from the new version');
+    await shows(oldUser.page, 'from the new version');
+
+    const { context } = oldUser;
+    // 1.0.395 itself loses its own message when it is closed within a second or so of sending it (2 of 3
+    // runs, updated or not); writes are safe from 1.0.396 on.
+    await new Promise((resolve) => setTimeout(resolve, Number(process.env.E2E_LEGACY_SETTLE_MS ?? 10_000)));
+    await oldUser.page.close();
+    await oldPhone.stop();
+    await write(newUser.page, 'while it updates');
+    oldPhone = await startPhoneNode(PHONE_PATH_SPEC_PORTS.domainRecoveryPhone, PHONE_PATH_PORTS.hub, dataDir);
+    oldUser = await openUser(browser, 'OldPeer', 'phoneA', { baseUrl: oldPhone.url, context, extraQuery: { skip_tour: '1' } });
+    expect(await userId(oldUser.page)).toBe(oldId);
+    await reopenConversationFromContacts(oldUser.page, newId);
+    for (const text of ['from the old version', 'from the new version', 'while it updates']) await shows(oldUser.page, text);
+    await write(oldUser.page, 'updated');
+    await shows(newUser.page, 'updated');
   } finally {
     await closeUsers(oldUser, newUser);
     await oldPhone?.stop();

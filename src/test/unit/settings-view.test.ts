@@ -90,6 +90,7 @@ function controlsDeps(overrides: Partial<SettingsControlsDeps> = {}): SettingsCo
     displayTalksList: jest.fn(),
     openLinkedDevicesDialog: jest.fn(async () => undefined),
     openEraseDeviceDialog: jest.fn(),
+    openSaveBackupDialog: jest.fn(),
     showActionableGuide: jest.fn(),
     showWalkthrough: jest.fn(),
     onStageNameChange: undefined,

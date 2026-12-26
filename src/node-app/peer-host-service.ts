@@ -95,21 +95,21 @@ const EVENTS_WAIT_MAX_MS = 25_000;
 const ANSWER_HANDOFF_MS = 1_500;
 
 /** A `Storage` kept in one JSON file (Nearby's list state, the manifest archive). */
-export function fileStorage(file: string): Storage & { retire(): void } {
+export function fileStorage(file: string): Storage & { retire(): void; flush(): void } {
   let retired = false;
   let data: Record<string, string> = {};
   try { data = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, string>; } catch { /* first start */ }
   let timer: ReturnType<typeof setTimeout> | null = null;
+  const write = () => {
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(`${file}.tmp`, JSON.stringify(data));
+      fs.renameSync(`${file}.tmp`, file);
+    } catch (error) { console.warn('[peer-host] storage write failed:', error); }
+  };
   const save = () => {
     if (timer || retired) return;
-    timer = setTimeout(() => {
-      timer = null;
-      try {
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(`${file}.tmp`, JSON.stringify(data));
-        fs.renameSync(`${file}.tmp`, file);
-      } catch (error) { console.warn('[peer-host] storage write failed:', error); }
-    }, 200);
+    timer = setTimeout(() => { timer = null; write(); }, 200);
   };
   return {
     get length() { return Object.keys(data).length; },
@@ -118,6 +118,12 @@ export function fileStorage(file: string): Storage & { retire(): void } {
     setItem: (key: string, value: string) => { data[key] = String(value); save(); },
     removeItem: (key: string) => { delete data[key]; save(); },
     clear: () => { data = {}; save(); },
+    flush(): void {
+      if (!timer) return;
+      clearTimeout(timer);
+      timer = null;
+      write();
+    },
     retire(): void {
       // The protocol trust checkpoint belongs to the installation. Nearby data
       // belongs to the erased identity. A delayed save must never put it back.
@@ -1044,8 +1050,11 @@ export class PeerHostService {
     for (const wake of this.waiters) wake();
   }
 
-  /** Permanent device erasure, distinct from pausing connections or closing the WebView. */
-  retire(): void {
+  /**
+   * Permanent device erasure, distinct from pausing connections or closing the WebView. `keep`: the
+   * device's data goes into a backup file, so what this service stores stays, written out.
+   */
+  retire(keep = false): void {
     this.retired = true;
     this.stopCoreChanges?.();
     this.localSearch?.dispose();
@@ -1063,6 +1072,7 @@ export class PeerHostService {
     this.waitingListeners.clear();
     for (const done of this.guiCalls.values()) done(undefined);
     setP2PContactIdentityResolver(null);
+    if (keep) { this.storage.flush(); return; }
     this.storage.retire();
     fs.rmSync(this.resumeFile, { force: true });
     fs.rmSync(`${this.resumeFile}.tmp`, { force: true });

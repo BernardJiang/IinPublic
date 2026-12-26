@@ -239,6 +239,13 @@ export async function eraseNodeCore(baseUrl = typeof window === 'undefined' ? ''
   return true;
 }
 
+/** Another request to the app's own node, with the shell's secret; null when this device has none. */
+export async function nodeRequest(path: string, init: RequestInit = {}): Promise<Response | null> {
+  const token = await shellToken();
+  if (!token) return null;
+  return fetch(`${window.location.origin}${path}`, { ...init, headers: { ...(init.headers as Record<string, string>), authorization: `Bearer ${token}` } });
+}
+
 /** A requester for the node's core, or null when this device has none. */
 export async function nodeCoreRequester(baseUrl?: string): Promise<CoreRequester | null> {
   return (await resolveNativeNode(baseUrl))?.core ?? null;

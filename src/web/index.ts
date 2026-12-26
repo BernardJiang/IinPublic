@@ -8,6 +8,10 @@ import { GPSCoordinate } from '../shared/types';
 import { IDENTITY_CUSTODY_DATABASE_NAME } from './services/identity-custody-store';
 import { PASSWORD_FREE_CUSTODY_DATABASE_NAME } from './services/identity-password-free-custody-store';
 import { getCachedLocation } from './services/location-cache';
+import { hasMoved, startAfterRestore } from './services/device-backup';
+import { showMovedScreen } from './ui/device-backup-dialog';
+import { getUiLanguagePreference } from './ui/ui-settings-storage';
+import { deviceUiLanguage, uiText } from './ui/ui-translations';
 
 /** How long a first-run phone waits for its GPS fix before appearing at a random Traveler point. */
 const GPS_FIX_FALLBACK_MS = 15_000;
@@ -43,6 +47,11 @@ class WebApp {
   async initialize(): Promise<void> {
     try {
       console.log('🚀 Initializing IinPublic Web App');
+      if (hasMoved()) {
+        showMovedScreen({ t: (key) => uiText(getUiLanguagePreference(deviceUiLanguage()), key) });
+        return;
+      }
+      await startAfterRestore();
       const stageSeed = resolveDevStageSeed();
       if (stageSeed) {
         console.log(`🧪 Dev stage seed: ${stageSeed}`);

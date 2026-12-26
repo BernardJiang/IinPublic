@@ -18,10 +18,17 @@ const boundedFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Res
  * the APK. Deliberately Android-only for now: the web build always serves its current version on
  * load (nothing to remind), and desktop's own in-app electron-updater (OPEN-33's other half)
  * already covers Mac/Windows without needing this banner too.
+ *
+ * A Play install is updated by Google Play: no notice. The phone's own node passes the question on to
+ * the hub (`downloads-routes.ts`); until 1.0.461 it answered for itself, so nobody ever saw this.
+ * Android updates an app only with a file of the same signer. When the website's file has another one,
+ * the notice leads to the backup file instead (BUG-8).
  */
 
 export type AppUpdateReminderDeps = {
   apiBase: string;
+  /** Settings → Save a backup file. */
+  saveBackup?: () => void;
   t: (key: UiTranslationKey) => string;
   tf: (key: UiTranslationKey, values: Record<string, string | number>) => string;
 };
@@ -62,11 +69,13 @@ function writeDismissedVersion(version: string): void {
 export async function renderAppUpdateReminderBanner(deps: AppUpdateReminderDeps): Promise<void> {
   const { version: runningVersion, platform: nativePlatform } = readNativeHostInfo();
   if (nativePlatform !== 'android') return; // desktop has its own in-app updater; web is always current
+  const query = new URLSearchParams(window.location.search);
+  if (query.get('install_source') === 'play') return;
   if (!deps.apiBase) return;
   const shell = document.querySelector('.app-container');
   if (!shell || document.getElementById('app-update-reminder-banner')) return;
 
-  let manifest: { version?: string; android?: string | null } = {};
+  let manifest: { version?: string; android?: string | null; androidSigner?: string | null } = {};
   try {
     const res = await boundedFetch(`${deps.apiBase}/api/downloads`, { cache: 'no-store' });
     if (res.ok) manifest = await res.json();
@@ -79,14 +88,19 @@ export async function renderAppUpdateReminderBanner(deps: AppUpdateReminderDeps)
   if (!downloadUrl) return; // server knows a newer version exists but hasn't published the APK yet
 
   const serverVersion = manifest.version as string;
+  const signer = query.get('app_signer');
+  const otherSigner = Boolean(deps.saveBackup && signer && manifest.androidSigner && signer !== manifest.androidSigner);
   const banner = document.createElement('div');
   banner.id = 'app-update-reminder-banner';
   banner.className = 'app-download-banner';
   banner.setAttribute('data-testid', 'app-update-reminder-banner');
   banner.innerHTML = `
-    <span class="app-download-banner-text">${escapeHtml(deps.tf('appUpdateReminderText', { version: serverVersion }))}</span>
-    <a class="app-download-banner-link" href="${escapeHtml(downloadUrl)}" download data-testid="app-update-reminder-link">${escapeHtml(deps.t('appUpdateReminderGetUpdate'))}</a>
+    <span class="app-download-banner-text">${escapeHtml(deps.tf(otherSigner ? 'appUpdateReminderMove' : 'appUpdateReminderText', { version: serverVersion }))}</span>
+    ${otherSigner
+    ? `<button type="button" class="app-download-banner-link" data-testid="app-update-reminder-backup">${escapeHtml(deps.t('backupSaveTitle'))}</button>`
+    : `<a class="app-download-banner-link" href="${escapeHtml(downloadUrl)}" data-testid="app-update-reminder-link">${escapeHtml(deps.t('appUpdateReminderGetUpdate'))}</a>`}
     <button type="button" class="app-download-banner-dismiss" aria-label="${escapeHtml(deps.t('appDownloadBannerDismiss'))}" data-testid="app-update-reminder-dismiss">×</button>`;
+  banner.querySelector('[data-testid="app-update-reminder-backup"]')?.addEventListener('click', () => deps.saveBackup?.());
   banner.querySelector('.app-download-banner-dismiss')?.addEventListener('click', () => {
     writeDismissedVersion(serverVersion);
     banner.remove();

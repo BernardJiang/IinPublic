@@ -46,6 +46,8 @@ export type DeviceGraphOptions = {
   crypto?: GraphCrypto;
   /** Bytes the store uses (1 GB limit, `storage-budget.ts`). */
   storageUsage?: () => Promise<number | undefined>;
+  /** When this device was restored from a backup file (`GraphSync` `restoredAt`). */
+  restoredAt?: number;
   /**
    * Where the device is, as the host knows it (REQ-GRAPH-42): my Talk versions and answers are
    * stamped with its blurred cell. Hosts without geolocation of their own leave it unset and the
@@ -64,6 +66,7 @@ function deviceGraphGate(options: DeviceGraphOptions | undefined, localTalk?: (a
   let appAnswers: AppAnswers | undefined;
   const host = createGraphHost({
     gun: options.gun, store: options.nodeStore, graph, crypto: options.crypto, ...(options.log ? { log: options.log } : {}),
+    ...(options.restoredAt === undefined ? {} : { restoredAt: options.restoredAt }),
     appAnswers: () => appAnswers!, appTalkId: (talkId) => ownTalks.appTalkId(talkId),
   });
   appAnswers = createAppAnswers({

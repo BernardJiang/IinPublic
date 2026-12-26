@@ -43,6 +43,11 @@ export async function eraseDeviceStorage(): Promise<void> {
   // On a phone or desktop app the person's records are in the embedded node's store, not the
   // page's. Wiped first, while the page still holds the shell's secret; a refusal fails the erase.
   await eraseNodeCore();
+  await clearPageStorage();
+}
+
+/** What the page itself keeps, without the node's store and the identity key in the OS. */
+export async function clearPageStorage(): Promise<void> {
   localStorage.clear();
   sessionStorage.clear();
   const idb = globalThis.indexedDB;

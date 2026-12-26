@@ -115,9 +115,17 @@ records; never share private keys, passwords or passphrases in chat.
 
 ### OPEN-115 — Website APK
 
-**Changed 2026-12-18.** Do not use Play's "Signed, universal APK": Play's Automatic protection makes it
-show "Get this app from Play" when it is installed from a website. The owner chose to offer our own
-signed APK instead, so ignore the release script's closing hint about `release:website-apk`.
+**Changed 2026-12-25.** 1.0.462 is the last version the website offers with our own key. It can save a
+[backup file](completed.md#backup-file-2026-12-25), which carries a person's data over to an app with another signer. From
+the Play release after it on, the website offers Play's own file, and both kinds of install update each other.
+
+- [ ] At the next Play upload: Play Console → the release → next to the app bundle, "Automatic protection" → **Turn off protection
+  for this release**. It comes back on at every upload. Left on, the file from Google refuses to run when it is installed
+  from a website and says "Get this app from Play".
+- [ ] When that release is live: App bundle explorer → the version → Downloads → "Signed, universal APK", then
+  `npm run release:website-apk`. Install the file once on a test phone from the website before announcing it.
+- [ ] That upload also needs the background location form and video
+  ([text](guides/PLAY_PRODUCTION_LISTING.md)).
 
 - [x] 1.0.395 is offered on iinpublic.com (owner checked 2026-12-23).
   A website install and a Play install have different signers and cannot update each other.

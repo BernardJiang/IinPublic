@@ -7975,6 +7975,21 @@ Nearby and Places as events.
   reads people, exchanges and conversations from the graph instead of `myConversations` and the
   deal and key maps. A collection stays only for settings and device-local state.
 
+### 31.14 Backup file (BUG-8, owner 2026-12-25)
+
+- **REQ-GRAPH-60 — contents.** Android only. The node's store, shared files, Nearby's own list state and the identity with its
+  private key. Not in it: the identity password (set again), what is only in the page, the window's resume data.
+- **REQ-GRAPH-61 — form.** One line of JSON (format version, scrypt N 32768, r 8, p 3, salt, time, app version; it names nobody), then blocks of at most
+  64 KB, AES-256-GCM. A block's nonce is its number and a last-block flag; the first line is authenticated with each block. A file that
+  is cut, changed or joined does not open. The password has at least 15 characters (NFC), is asked for each time and is never stored.
+- **REQ-GRAPH-62 — one active copy.** The device stops before the file is written and stays stopped until the app starts again. If the
+  person moves, the copy stays stopped over restarts, reads no mailbox and shows only the next steps.
+- **REQ-GRAPH-63 — all or nothing.** A restore is unpacked beside the present data and checked to its end. Only then the identity key is
+  replaced and the restore marked; the node's next start puts it in place, also after being stopped halfway. A file from a newer app version is refused.
+- **REQ-GRAPH-64 — the log goes on.** A restored device may know less than its peers do. For each peer it sends no log entry until that peer has
+  said, signed, up to which entry it has read (`hi`, `read`). If its own log does not hold that entry, it takes the peer's number and hash as its last
+  one, writes a checkpoint, and appends again what it wrote after the restore. Entries both had are not sent twice.
+
 ### 31.12 Open issues (review, 2026-11-02)
 
 Settled by the owner on 2026-11-02 and now in §31.3: the Talk key (none; the question is the key),

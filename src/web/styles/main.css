@@ -3934,6 +3934,41 @@ button.talk-icon-btn:hover {
   gap: 8px;
 }
 
+.walkthrough-restore {
+  margin-right: auto;
+}
+
+.device-backup-text {
+  margin: 0 0 10px;
+  font-size: 0.9em;
+  line-height: 1.45;
+}
+
+ol.device-backup-text {
+  padding-left: 1.4em;
+}
+
+.device-backup-text li {
+  margin-bottom: 8px;
+}
+
+.device-backup-field {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.device-backup-status {
+  min-height: 1.3em;
+  margin: 8px 0 0;
+  font-size: 0.88em;
+}
+
+/* Nothing of the app is behind it: it covers the start-up screen. */
+.device-backup-moved {
+  background: var(--bg-primary, #fff);
+}
+
 .walkthrough-card .primary-btn {
   background: var(--accent);
   border-color: var(--accent);

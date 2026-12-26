@@ -559,6 +559,7 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
     if (
       !/^\/api\/(?:active-rooms|nearby\/v3)(?:\/|\?|$)/.test(path)
       && !/^\/api\/chatrooms\/[^/?]+\/messages(?:\?|$)/.test(path)
+      && path !== '/api/downloads'
     ) {
       throw new Error(`embedded hub relay refuses path "${path}"`);
     }

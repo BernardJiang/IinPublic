@@ -11,6 +11,8 @@ type DeviceCoreOptions = {
   freshDevice: boolean;
   allowTestOverrides: boolean;
   logTimings: boolean;
+  /** When this device was restored from a backup file (`GraphSync` `restoredAt`). */
+  restoredAt?: number | undefined;
 } & (
   | { host: 'web-worker'; storeTouched: () => boolean }
   | { host: 'app-node' }
@@ -29,6 +31,7 @@ export function createHostedCore(options: DeviceCoreOptions) {
     deviceGraph: {
       gun, randomBytes, storageUsage,
       allowLocationTrack: native,
+      ...(options.restoredAt === undefined ? {} : { restoredAt: options.restoredAt }),
       nodeStore: hostDeviceGraphNodeStore(gun, { cacheInRam: true }),
       crypto: seaGraphCrypto(sea, randomBytes),
       log: (message) => console.warn(message),

@@ -89,4 +89,21 @@ describe('app download manifest', () => {
         expect(Buffer.from(response.body).toString()).toBe('current');
       });
   });
+
+  it('names the signer of the Android file, and only offers the file itself', async () => {
+    const signer = 'ab'.repeat(32);
+    fs.writeFileSync(path.join(downloadsDir, 'IinPublic-1.0.9-android.apk'), 'apk');
+    expect(buildDownloadManifest(downloadsDir, {}, '1.0.9')).not.toHaveProperty('androidSigner');
+    fs.writeFileSync(path.join(downloadsDir, 'IinPublic-1.0.9-android.apk.signer'), `${signer}\n`);
+    expect(buildDownloadManifest(downloadsDir, {}, '1.0.9')).toMatchObject({ android: '/downloads/IinPublic-1.0.9-android.apk', androidSigner: signer });
+  });
+
+  it('answers on a phone with what the hub offers', async () => {
+    const app = express();
+    const hub = { origin: 'https://www.iinpublic.com', read: jest.fn(async (): Promise<any> => ({ status: 200, body: { version: '1.0.9', android: '/downloads/a.apk', mac: null } })) };
+    registerDownloadRoutes(app, downloadsDir, hub);
+    await request(app).get('/api/downloads').expect(200, { version: '1.0.9', android: 'https://www.iinpublic.com/downloads/a.apk', mac: null });
+    hub.read.mockRejectedValue(new Error('no network'));
+    await request(app).get('/api/downloads').expect(503);
+  });
 });

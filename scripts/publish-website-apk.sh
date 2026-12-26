@@ -10,6 +10,16 @@
 #   npm run release:website-apk -- --dry-run      # checks only, nothing leaves this Mac
 #   npm run release:website-apk                   # checks, then publishes to the website
 #
+#   npm run release:website-apk -- --own-key [path]
+#
+# --own-key publishes the APK signed with our own release key instead (`npm run release` leaves it in
+# dist/release/<version>). Decided 2026-12-25 (BUG-8): one last own-key version, whose users can still take it
+# as an update and which can save a backup file; from the next release on Play's file, uploaded with
+# "Turn off protection for this release", or it refuses to run when installed from a website.
+#
+# Beside the APK goes <name>.signer, its certificate's SHA-256: an installed app compares it with its
+# own and, where Android would refuse the update, says to save a backup file first.
+#
 # With no path it takes ~/Downloads/<versionCode>.apk, the name Play gives the download
 # (1.0.286 → 1000286.apk); pass a path to use another file.
 # The Play app signing certificate is public and fixed for the app's life, so its SHA-256 is below
@@ -26,9 +36,11 @@ say()  { printf '[website-apk] %s\n' "$*"; }
 
 APK=""
 DRY=0
+OWN=0
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY=1 ;;
+    --own-key) OWN=1 ;;
     -*) die "unknown option: $arg" ;;
     *) APK="$arg" ;;
   esac
@@ -36,6 +48,9 @@ done
 VERSION="${RELEASE_VERSION:-$(node -p 'require("./package.json").version')}"
 # android/app/build.gradle: versionCode = major*1000000 + minor*1000 + patch.
 VERSION_CODE="$(awk -F. '{ printf "%d", $1 * 1000000 + $2 * 1000 + $3 }' <<<"$VERSION")"
+if [ -z "$APK" ] && [ "$OWN" = 1 ]; then
+  APK="$ROOT/dist/release/$VERSION/IinPublic-$VERSION-android.apk"
+fi
 if [ -z "$APK" ]; then
   APK="$HOME/Downloads/$VERSION_CODE.apk"
   [ -f "$APK" ] || die "no $APK: Play Console → Test and release → App bundle explorer → $VERSION → Downloads → \"Signed, universal APK\" (or pass a path)"
@@ -74,8 +89,14 @@ fi
 GOT="$(grep -v 'Source Stamp' <<<"$SIG" | sed -n 's/^.*[Ss]igner.*certificate SHA-256 digest: //p' | tr -d ': ' | tr 'A-F' 'a-f' | sort -u)"
 [ -n "$GOT" ] || die "no signer certificate found: $SIG"
 [ "$(wc -l <<<"$GOT" | tr -d ' ')" = 1 ] || die "more than one signer certificate: $GOT"
-[ "$GOT" = "$WANT" ] || die "signed by $GOT, not the Play app signing key $WANT (is this our own release APK?)"
-say "signed with the Play app signing key"
+if [ "$OWN" = 1 ]; then
+  [ "$GOT" != "$WANT" ] || die "signed with the Play app signing key; leave out --own-key"
+  grep -q "CN=IinPublic" <<<"$SIG" || die "not signed with our release key: $SIG"
+  say "signed with our own release key"
+else
+  [ "$GOT" = "$WANT" ] || die "signed by $GOT, not the Play app signing key $WANT (our own release APK needs --own-key)"
+  say "signed with the Play app signing key"
+fi
 
 # 2. The right app and version.
 BADGING="$("$AAPT" dump badging "$APK")"
@@ -95,13 +116,16 @@ if [ "$DRY" = 1 ]; then
 fi
 
 # 4. Publish and check the website offers it.
-scp -q "$APK" "$VPS_HOST:$VPS_DIR/public/downloads/$NAME"
+# The signer first: the file is offered as soon as it is there under its name.
+ssh "$VPS_HOST" "printf '%s\n' $GOT > ~/$VPS_DIR/public/downloads/$NAME.signer"
+scp -q "$APK" "$VPS_HOST:$VPS_DIR/public/downloads/$NAME.part"
+ssh "$VPS_HOST" "cd ~/$VPS_DIR/public/downloads && mv $NAME.part $NAME"
 ssh "$VPS_HOST" "cd ~/$VPS_DIR && node -e \"require('./scripts/lib/sha256sums').generateManifestForDir('public/downloads', 'SHA256SUMS')\""
 body=""
 for _ in $(seq 1 15); do
   body="$(ssh "$VPS_HOST" "curl -fsS $SITE_URL/api/downloads" 2>/dev/null || true)"
-  if echo "$body" | grep -q "\"android\":\"[^\"]*$VERSION[^\"]*\.apk\""; then
-    say "published: $SITE_URL offers $NAME (Play-signed)"
+  if echo "$body" | grep -q "\"android\":\"[^\"]*$VERSION[^\"]*\.apk\"" && grep -q "$GOT" <<<"$body"; then
+    say "published: $SITE_URL offers $NAME"
     exit 0
   fi
   sleep 4

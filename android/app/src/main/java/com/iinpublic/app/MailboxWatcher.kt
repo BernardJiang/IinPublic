@@ -257,6 +257,7 @@ internal class MailboxWatcher(
     }
 
     private fun pollOnce() {
+        if (DeviceBackup.hasMoved(context)) return
         // Graph Talks reach the node over the mesh, not the mailbox: ask it what waits for the user.
         if (!MainActivity.isInForeground) checkWaitingQuestions()
         val recipient = prefs.getString(RECIPIENT_PREF, "").orEmpty()
@@ -281,7 +282,7 @@ internal class MailboxWatcher(
     private fun waitLoop() {
         var retryMs = 0L
         while (running) {
-            val recipient = prefs.getString(RECIPIENT_PREF, "").orEmpty()
+            val recipient = if (DeviceBackup.hasMoved(context)) "" else prefs.getString(RECIPIENT_PREF, "").orEmpty()
             val result = if (recipient.isBlank()) null else waitOnce(recipient, prefs.getString(LATEST_PREF, "").orEmpty())
             if (result == null) {
                 retryMs = nextWaitRetry(retryMs)

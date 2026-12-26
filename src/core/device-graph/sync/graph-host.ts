@@ -297,6 +297,7 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
   /** The app's id for my graph Talk (`own-talks.ts`). */
   appTalkId?: (talkId: string) => Promise<string>;
   busyRetryMs?: number[];
+  restoredAt?: number;
 }) {
   const { store, graph } = options;
   let sync: ReturnType<typeof createGraphSync> | undefined;
@@ -541,6 +542,7 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
           graph.setChain(signer);
           sync = createGraphSync({
             gun: options.gun, store, me: { userId: request.userId, pair: request.pair }, crypto: options.crypto,
+            ...(options.restoredAt === undefined ? {} : { restoredAt: options.restoredAt }),
             peerKeys, graph, ids: graph.ids, chain: signer, ...(options.log ? { log: options.log } : {}),
             events: {
               onTalk: (talkId, from, context, applied) => {

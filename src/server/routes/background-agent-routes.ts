@@ -1,3 +1,4 @@
+import { deviceState } from '../../node-app/device-backup';
 import type express from 'express';
 import type { BackgroundTalkAgentConfig } from '../../shared/background-talk-agent';
 import type { BackgroundTalkAgent } from '../services/background-talk-agent';
@@ -32,6 +33,7 @@ export function registerBackgroundAgentRoutes(
   });
   app.post('/api/native/background-agent/drain', async (req, res) => {
     if (!guard(req, res)) return;
+    if (deviceState.stopped) { res.status(503).json({ error: 'device stopped' }); return; }
     try {
       const drained = await agent.drainDetailed();
       // A DM is not one of the agent's events: Android still counts it as new activity.

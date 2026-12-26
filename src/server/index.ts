@@ -127,7 +127,11 @@ class IinPublicServer {
   }
 
   private setupMiddleware(): void {
-    configureHttpMiddleware(this.app);
+    // A phone's node offers what the hub offers; it has no installers of its own.
+    const { enabled, hubRelayMode, upstreamHubBaseUrl } = resolveEmbeddedNodeConfig(process.env);
+    configureHttpMiddleware(this.app, enabled && hubRelayMode === 'explicit-http' && upstreamHubBaseUrl
+      ? { origin: upstreamHubBaseUrl, read: async () => this.hubRelayClient?.forwardHubApi('/api/downloads', 'GET') }
+      : undefined);
   }
 
   private initializeServices(): void {

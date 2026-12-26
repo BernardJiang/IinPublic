@@ -2,10 +2,15 @@
 
 This opt-in test runs a built older embedded-node checkout and the current checkout against the
 same temporary device data. It stages and leases a synthetic v1 intent on the old node, restarts
-with the current node and completes it, then stages another on the current node and completes it
-after downgrading. It checks the device identity on both transitions and that the old host
-advertises domain commands. A second case runs old and new phone hosts concurrently and verifies
-Talk arrival in both directions.
+with the current node and completes it. It checks that the device identity stays and that the old host
+advertises domain commands. There is no way back to test: Android installs no older version over a newer
+one. A second case runs old and new phone hosts concurrently and verifies Talk arrival in both directions.
+
+A third (2026-12-25) is what a release does: someone on the released version matches and chats with the new
+one, updates on the same data, finds the chat complete with what was sent meanwhile, and writes on. The old app is given
+10 s before it is closed: 1.0.395 itself loses its own message when closed within a second of sending it (seen in 2 of 3
+restarts without any update). The current version kept it in 4 of 4 (`E2E_LEGACY_PHONE_REPO` = this checkout and
+`E2E_LEGACY_SETTLE_MS=0`).
 
 The oldest supported build is 1.0.381, the first official release (tag `v1.0.381`). Failures against
 an earlier build are not bugs.

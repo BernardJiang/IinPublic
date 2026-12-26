@@ -18,6 +18,7 @@ import {
   type DiscoveryReadiness,
 } from '../../shared/nearby-discovery-policy';
 import { renderSettingsSection } from './settings-section-template';
+import { canBackUp } from '../services/device-backup';
 import { hasAppPermissionsBridge, renderAppPermissionsBody } from './app-permissions-settings';
 import { loadConnectivitySettings } from './connectivity-settings';
 import {
@@ -288,6 +289,10 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
         ...(hasAppPermissionsBridge() ? [{ icon: '🔐', label: deps.t('appPermissionsTitle'), target: 'settings-section-app-permissions' }] : []),
         { icon: '📱', label: deps.t('settingsDownloadApp'), target: 'settings-section-download-app' },
         { icon: '💾', label: deps.t('settingsStorage'), target: 'settings-storage-inspector' },
+        ...(canBackUp() ? [
+          { icon: '📦', label: deps.t('backupSaveTitle'), id: 'settings-save-backup-btn' },
+          { icon: '📥', label: deps.t('backupRestoreTitle'), id: 'settings-restore-backup-btn' },
+        ] : []),
         { icon: '🗑️', label: deps.t('settingsEraseDevice'), id: 'settings-erase-device-btn' },
       ],
     },

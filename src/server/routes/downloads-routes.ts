@@ -9,9 +9,11 @@ export interface DownloadManifest {
   linux: string | null;
   android: string | null;
   ios: string | null;
+  /** SHA-256 of the .apk's signing certificate (`<file>.signer`, written when it is published). */
+  androidSigner?: string;
 }
 
-type DownloadPlatform = Exclude<keyof DownloadManifest, 'version'>;
+type DownloadPlatform = Exclude<keyof DownloadManifest, 'version' | 'androidSigner'>;
 
 const EXTENSIONS_BY_PLATFORM: Record<DownloadPlatform, string[]> = {
   mac: ['.dmg'],
@@ -71,6 +73,12 @@ export function buildDownloadManifest(
       ),
     );
     manifest[platform] = match ? `/downloads/${encodeURIComponent(match)}` : null;
+    if (match && platform === 'android') {
+      try {
+        const signer = fs.readFileSync(path.join(downloadsDir, `${match}.signer`), 'utf8').trim().toLowerCase();
+        if (/^[0-9a-f]{64}$/.test(signer)) manifest.androidSigner = signer;
+      } catch { /* published without it */ }
+    }
   }
   return manifest;
 }
@@ -91,17 +99,31 @@ function readRootVersion(): string {
   return '__unknown_release_version__';
 }
 
-export function registerDownloadRoutes(app: express.Application, downloadsDir?: string): void {
+/** What the hub offers, with links that lead to the hub: a phone's node has no installers of its own. */
+export function hubDownloads(manifest: Record<string, unknown>, hubOrigin: string): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(manifest).map(([key, value]) =>
+    [key, typeof value === 'string' && value.startsWith('/') ? new URL(value, hubOrigin).toString() : value]));
+}
+
+export type HubDownloads = { origin: string; read: () => Promise<{ status: number; body: unknown } | undefined> };
+
+export function registerDownloadRoutes(app: express.Application, downloadsDir?: string, hub?: HubDownloads): void {
   const resolvedDir = downloadsDir || path.resolve(process.cwd(), 'public', 'downloads');
   const expectedVersion = readRootVersion();
-  app.get('/api/downloads', (_req, res) => {
+  app.get('/api/downloads', async (_req, res) => {
+    if (hub) {
+      const answer = await hub.read().catch(() => undefined);
+      if (!answer || answer.status !== 200 || !answer.body) { res.status(503).json({ error: 'hub unavailable' }); return; }
+      res.json(hubDownloads(answer.body as Record<string, unknown>, hub.origin));
+      return;
+    }
     res.json(buildDownloadManifest(resolvedDir, process.env, expectedVersion));
   });
   app.get('/downloads/:filename', (req, res) => {
     const manifest = buildDownloadManifest(resolvedDir, {}, expectedVersion);
     const requestedUrl = `/downloads/${encodeURIComponent(req.params.filename)}`;
     const isCurrentArtifact = Object.entries(manifest).some(
-      ([key, value]) => key !== 'version' && value === requestedUrl,
+      ([key, value]) => key !== 'version' && key !== 'androidSigner' && value === requestedUrl,
     );
     if (!isCurrentArtifact) {
       res.sendStatus(404);

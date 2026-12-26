@@ -246,6 +246,14 @@ with our keystore (1.0.286, 2026-11-24) cannot update to it: they move once by p
 Fetching the APK with the Play Developer API (`generatedapks`) would need a service account; not
 set up. Plans A and B remain the alternatives.
 
+**Update 2026-12-25 (BUG-8).** Between 1.0.380 and 1.0.462 the website offered our own-key file, because Play's
+Automatic protection made Google's file refuse to run outside Play. Protection can be turned off for each release, at
+the upload ([owner steps](../OWNER-TODO.md#open-115--website-apk)), so from the Play release after 1.0.462 on this section
+applies again. 1.0.462 itself goes up with `npm run release:website-apk -- --own-key`. Its users then move once with
+Settings → Save a backup file; the notice in the app tells them. Beside each file the script puts
+`<name>.signer`, the certificate the app compares with its own. A backup made by a newer version does not open in an older one:
+send Play the same version or a newer one before asking anyone to move.
+
 **Backup plan A — separate `applicationId` for the sideload build**, if
 true side-by-side coexistence on one device is ever wanted (e.g.
 `com.iinpublic.app.direct`, the common "direct download" vs. "store" variant
