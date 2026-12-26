@@ -17,33 +17,33 @@ The release is planned for Sunday evening 2026-12-27.
 
 ## Can be given to another agent
 
-### A — Blocked words that are spelled around (UI-36)
+### A — Blocked words that are spelled around (UI-36) — done by Codex, merged in 1.0.471
 
 - **Goal:** the filter also catches "f.u.c.k", "fuuck", "sh1t" and simple word forms, and never hides innocent words ("Scunthorpe", "class", "cocktail").
 - **Files:** `src/shared/talk-intake-filters.ts` (`subjectTextMatchesBlockedTerms`, `normalizeDirtyWords`), `ContentFilter` in `src/shared/reputation.ts`.
 - **Done when:** `talk-intake-filters.test.ts` has a list of words to catch and a longer one of words to leave alone, in English and Chinese. No new setting, no new text on screen.
 - **Touches nothing else.** Browser only.
 
-### B — Two start-up specs that fail (stage0 `baa`, `caa`)
+### B — Two start-up specs that fail (stage0 `baa`, `caa`) — done by Codex, merged in 1.0.471
 
 - **Goal:** both pass. They expect "Contacts only" in the top bar, which no longer stands there. They are not in `test:all`.
 - **Files:** `tests/e2e/staged/stage0-bootstrap/` only. If the app is wrong and not the test, write that down instead of changing the test.
 - **Done when:** `npm run test:e2e:staged` passes these two, three times in a row.
 
-### C — Contacts computes its list every one to four seconds (UI-6)
+### C — Contacts computes its list every one to four seconds (UI-6) — done by Codex, merged in 1.0.471
 
 - **Goal:** find out what asks for it, and ask only when something changed. It costs battery and makes scrolling uneven on old phones.
 - **Files:** `src/web/ui/conversation-list-updates.ts`, `peer-controller.ts`, `ui-manager.ts` (`displayContactsList`).
 - **Done when:** a test counts the computations over an idle minute with Contacts open (before and after), and presence, new match and new message still show at once.
 - Do not combine with D of another person: both touch chat updates.
 
-### D — Browser test gaps (TEST-4)
+### D — Browser test gaps (TEST-4) — done by Codex, merged in 1.0.471
 
 - **Goal:** new specs for a file between a browser and a phone-like node, a slow or unreachable hub on WebKit, and a browser that is really offline (J-NEARBY-05).
 - **Files:** new specs in `tests/e2e/phone-path/` and `tests/e2e/browser-matrix/`, each with its `.md`; the row in `docs/testing/journey-coverage.md`.
 - **Done when:** each passes three times. App bugs found are reported with the failing spec, not fixed on the side.
 
-### E — What real phones have not shown yet (UI-18, TEST-2)
+### E — What real phones have not shown yet (UI-18, TEST-2) — done by Claude in 1.0.468
 
 - **Needs the five phones, for one agent only; done by Sunday noon.** The app data of the phones used is cleared. Phones never use the live site (test hub only).
 - **Goal:** install the current debug build; try the Back key on every page and the room for the keyboard; then specs for map taps (J-MAP-01), opening a message
@@ -53,8 +53,9 @@ The release is planned for Sunday evening 2026-12-27.
 
 ## Claude
 
+- **E** Done in 1.0.468.
 - **F — Messages out of order (BUG-9).** Done in 1.0.467.
-- **G — Merge** the branches ready on Sunday noon, one version number for all, checks of what they touch.
+- **G — Merge.** A to D merged from `dev.codex` in 1.0.471 ([record](completed.md#codex-weekend-2026-12-26)). Anything more that is ready by Sunday noon comes on top.
 - **H — Release test and release** on the owner's go: `test:all`, the phone sweep, the mixed browsers; any failure means a fix and a new run.
 
 ## The owner

@@ -1502,6 +1502,9 @@ export class PeerMeshService {
     this.verifyingFrameIds.add(frame.msgId);
     try {
       if (!(await this.verifyOrigin(frame))) return;
+      // I may have moved on while the signature was checked (slow phones): a greeting from the last
+      // room would say that they are in this one.
+      if (frame.roomId !== this.currentRoomId) return;
       const directNeighbor = this.neighbors.get(fromUserId);
       if (frame.originUserId === fromUserId && directNeighbor && frame.originPub !== directNeighbor.pub) return;
       if (!directNeighbor && this.parked.has(fromUserId)) {
@@ -1512,9 +1515,7 @@ export class PeerMeshService {
         return;
       }
       if (frame.kind === 'room-left') {
-        // I may have moved on while the signature was checked: that room is no longer mine then.
-        if (frame.originUserId === fromUserId && frame.recipientUserId === this.opts.localUserId
-          && frame.roomId === this.currentRoomId) this.handleRoomLeft(fromUserId);
+        if (frame.originUserId === fromUserId && frame.recipientUserId === this.opts.localUserId) this.handleRoomLeft(fromUserId);
         return;
       }
       if (isProtocolManifestControlKind(frame.kind)) {

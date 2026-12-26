@@ -113,3 +113,19 @@ it('a copied Talk is one row under the app id, and a Talk the app removed stays 
   setGraphTabSnapshot({ generatedAt: 31, talks: [{ talkId: 'graph-route', versionId: 'graph-route', versionHistory: ['graph-route'], talk: { title: 'Route' } }], conversations: [], people: [], nearbyScopes: [] });
   expect(graphTalksForView({})).toEqual({});
 });
+
+it('says when the Contacts rows change: somebody new, or something passed between us, not an encounter', () => {
+  const person = (over = {}, history: Array<[string, number]> = []) => ({
+    userId: 'a', lastWhen: 1, conversationIds: [], exchanged: 1, answered: 0,
+    history: history.map(([kind, when]) => ({ eventId: `${kind}${when}`, when, kind: kind as 'message' })), ...over,
+  });
+  const show = (...people: ReturnType<typeof person>[]) =>
+    setGraphTabSnapshot({ generatedAt: Math.random(), talks: [], conversations: [], nearbyScopes: [], people });
+  expect(show()).toBe(false);
+  expect(show(person({}, [['arrival', 5]]))).toBe(true);
+  expect(show(person({}, [['arrival', 5]]))).toBe(false);
+  expect(show(person({ lastWhen: 9 }, [['encounter', 9], ['arrival', 5]]))).toBe(false);
+  expect(show(person({ lastWhen: 12 }, [['message', 12], ['arrival', 5]]))).toBe(true);
+  expect(show(person({ lastWhen: 12, answered: 1 }, [['message', 12], ['arrival', 5]]))).toBe(true);
+  expect(setGraphTabSnapshot(null)).toBe(true);
+});

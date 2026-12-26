@@ -236,9 +236,7 @@ export function createPeerController(deps: PeerControllerDeps): PeerController {
     setTechSupportOnlineStatus(online) {
       if (techSupportOnline === online) return;
       techSupportOnline = online;
-      if (document.querySelector('.nav-btn[data-view="contacts"]')?.classList.contains('active')) {
-        deps.displayContactsList();
-      }
+      // TechSupport stays pinned regardless of the ordinary presence filter.
       patchTechSupportPresenceIndicators();
     },
     isSupportNotificationsMuted() {

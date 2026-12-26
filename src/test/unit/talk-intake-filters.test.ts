@@ -1,4 +1,5 @@
-import { filterIncomingTalkClusters, talkPassesIntakeFilters } from '../../web/ui/talk-intake-filters';
+import { filterIncomingTalkClusters, intakeFilterRejectReasons, talkPassesIntakeFilters } from '../../web/ui/talk-intake-filters';
+import { normalizeDirtyWords } from '../../shared/talk-intake-filters';
 import type { TalkIntakeFilters } from '../../shared/types';
 
 describe('talk intake filters', () => {
@@ -63,6 +64,49 @@ describe('talk intake filters', () => {
       talkPassesIntakeFilters(englishDirty, { ...baseFilters, blockDirtyWords: true }, undefined),
     ).toBe(false);
     expect(talkPassesIntakeFilters(chineseClean, baseFilters, undefined)).toBe(true);
+  });
+
+  const dirtyWords = ['ＦＵＣＫ', 'shit', 'cunt', 'ass', 'cock', 'free money', '恶意推销'];
+
+  it.each([
+    'f.u.c.k', 'f u c k', 'fuuck', 'sh1t', 'scammed', 'fucking', 'asses', 'botting',
+    'free money now', '请勿发布恶.意.推.销', '别点钓 鱼 链 接', '已经被诈·骗了', '你说ｓｈ１ｔ吗',
+  ])('rejects a blocked word or phrase in an answer: %s', (text) => {
+    const talk = { title: 'Discussion', questionsJson: JSON.stringify([{ answers: [{ text }] }]) };
+    expect(intakeFilterRejectReasons(talk, { ...baseFilters, blockDirtyWords: true, dirtyWords })).toEqual(['intake_dirty_words']);
+  });
+
+  it.each([
+    'Scunthorpe', 'class', 'cocktail', 'chickens', 'passage', 'assistant', 'asset', 'robotics',
+    'botanical garden', 'boot', 'boots', 'booting', 'booted', 'a Sh1taki label', 'scampi', 'we offer carefree money management',
+    '今天的课程', '请看餐牌上的cocktail鸡尾酒', '去河边钓鱼', '垃圾分类指南', '请转发官方链接', '诚意推荐',
+  ])('keeps innocent text visible: %s', (title) => {
+    expect(intakeFilterRejectReasons({ title }, { ...baseFilters, blockDirtyWords: true, dirtyWords, customBlockedTerms: dirtyWords })).toEqual([]);
+  });
+
+  it('honors custom blocked phrases independently of the dirty-word switch', () => {
+    const filters = { ...baseFilters, customBlockedTerms: dirtyWords };
+    expect(intakeFilterRejectReasons({ title: 'sh1t' }, filters)).toEqual(['intake_custom_blocked_terms']);
+    expect(intakeFilterRejectReasons({ title: '拒绝恶 意 推 销' }, filters)).toEqual(['intake_custom_blocked_terms']);
+    expect(intakeFilterRejectReasons({ title: 'free', questions: [{ text: 'money' }] }, filters)).toEqual([]);
+    expect(intakeFilterRejectReasons({ title: 'scam' }, filters)).toEqual([]);
+  });
+
+  // Scripts without spaces between words, or with endings hung on them, and terms that mix them with Latin letters.
+  it.each([
+    ['A片', '免费A片下载'], ['加QQ', '请加QQ联系我'], ['V信', '加V信聊'], ['スパム', 'これはスパムです'], ['สแปม', 'นี่คือสแปมนะ'],
+    ['스팸', '이것은 스팸입니다'], ['.ru', 'visit site.ru now'], ['$$$', 'make $$$ fast'],
+  ])('finds a term of mine in the middle of a sentence: %s in %s', (term, title) => {
+    expect(intakeFilterRejectReasons({ title }, { ...baseFilters, customBlockedTerms: [term] })).toEqual(['intake_custom_blocked_terms']);
+    expect(intakeFilterRejectReasons({ title }, { ...baseFilters, blockDirtyWords: true, dirtyWords: [term] })).toEqual(['intake_dirty_words']);
+  });
+
+  it('keeps a mixed term whole where its Latin letters meet other Latin letters', () => {
+    expect(intakeFilterRejectReasons({ title: '加QQQ群' }, { ...baseFilters, customBlockedTerms: ['加QQ'] })).toEqual([]);
+  });
+
+  it('folds fullwidth dirty words before deduplication', () => {
+    expect(normalizeDirtyWords(['ＦＵＣＫ', ' fuck ', '　诈骗　'])).toEqual(['fuck', '诈骗']);
   });
 
   it('does not reject short survey answer labels as grammar failures', () => {

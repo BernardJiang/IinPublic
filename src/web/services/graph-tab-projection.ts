@@ -27,11 +27,20 @@ export function graphProjectionRevision(): number {
   return revision;
 }
 
-export function setGraphTabSnapshot(next: GraphTabSnapshot | null): void {
+/** What the Contacts rows are made of: who, how much passed between us, and when last. */
+const contactsKey = (): string => JSON.stringify([
+  (snapshot?.people ?? []).map((person) => [person.userId, person.conversationIds, person.exchanged, person.answered]),
+  [...(graphLatestInteractions() ?? [])].map(([userId, event]) => [userId, event.when]),
+]);
+
+/** Returns whether the Contacts rows change with it. */
+export function setGraphTabSnapshot(next: GraphTabSnapshot | null): boolean {
+  const before = contactsKey();
   snapshot = next ? JSON.parse(JSON.stringify(next)) as GraphTabSnapshot : null;
   revision++;
   const listed = new Set((snapshot?.talks ?? []).map(appIdOf));
   for (const talkId of removedTalkIds) if (!listed.has(talkId)) removedTalkIds.delete(talkId);
+  return contactsKey() !== before;
 }
 
 export function getGraphTabSnapshot(): GraphTabSnapshot | null {

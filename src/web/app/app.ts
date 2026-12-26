@@ -1223,7 +1223,7 @@ export class IinPublicApp {
     this.deviceGraphHost = new DeviceGraphHostFacade({
       onHostReset: () => { this.durableDelivery.resetCapabilities(this.nearbyRuntime); if (this.graphLinks) { this.graphLinks.stop(); void this.startGraphLinks(); } },
       applyTabSnapshot: (snapshot) => {
-        setGraphTabSnapshot(snapshot);
+        if (setGraphTabSnapshot(snapshot)) this.scheduleContactsRefresh();
         if (typeof window !== 'undefined') (window as any).__iinpublic_graph_tab_snapshot = () => snapshot;
       },
       log: (message, error) => console.warn(message, error),
@@ -6467,6 +6467,18 @@ export class IinPublicApp {
       if (document.getElementById('me-view')?.classList.contains('active')) this.uiManager.displayAnswersList();
     };
     this.statsViewsRefreshTimer = setTimeout(redraw, 600);
+  }
+
+  /** An open Contacts list follows the graph: a Talk that arrived, a message (UI-6: nothing redraws it on a timer). */
+  private contactsRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  private scheduleContactsRefresh(): void {
+    if (this.contactsRefreshTimer) return;
+    const redraw = (): void => {
+      if (isUserScrolling()) { this.contactsRefreshTimer = setTimeout(redraw, 300); return; }
+      this.contactsRefreshTimer = null;
+      if (document.querySelector('.nav-btn[data-view="contacts"].active')) this.uiManager.displayContactsList();
+    };
+    this.contactsRefreshTimer = setTimeout(redraw, 100);
   }
 
   private scheduleTalksListRefresh(): void {

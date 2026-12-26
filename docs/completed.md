@@ -2,6 +2,30 @@
 
 Last updated 2026-12-26
 
+<a id="codex-weekend-2026-12-26"></a>
+## 2026-12-26 — Codex's weekend tasks A to D, merged (UI-36, UI-6, TEST-4, 1.0.471)
+
+- **Words spelled around (UI-36):** the filter also finds "f.u.c.k", "fuuck", "sh1t" and simple word forms, and leaves "Scunthorpe", "class" and
+  "cocktail" alone. A word of your own now counts as a whole word: "crypto" no longer hides "cryptocurrency", "sale" not "wholesale".
+  Repaired while merging: in languages without spaces, and in mixed words such as "加QQ" or ".ru", a word of your own was no longer found in the middle
+  of a sentence; and checking 1,300 Talks took about 550 ms instead of 25 ms on every redraw of the list, now about 45 ms.
+- **Contacts at rest (UI-6):** the open list was computed about 25 times a minute because the support chat's presence and unchanged data asked for it; now
+  not once in an idle minute. Those redraws had hidden a gap: a person whose Talk arrives while Contacts is open would no longer have shown up.
+  The list now follows the graph when people, or what passed between us, really changed.
+- **Browser gaps (TEST-4):** a file between a browser and a phone node (`phone-path/41`), a slow hub on WebKit (`browser-matrix/05`, run on WebKit here for the
+  first time), and a browser that was really closed while a Talk was sent (`browser-matrix/06`).
+- **Start-up specs** `baa` and `caa` expect today's screens and pass again.
+
+<a id="late-greeting-2026-12-26"></a>
+## 2026-12-26 — A greeting from the last room counted in the next one (BUG-18, 1.0.471)
+
+- **What happened:** two linked people greet each other in every room. A phone that changed rooms while it was still checking the signature of a
+  greeting took it as "this person is here too": it listed them in the new room and held a link to them for some seconds. Since 1.0.441, so in no
+  released version.
+- **Fix:** the room is compared again after the check, for every message between two phones.
+- Found by the unit tests on the phones (four of five failed; the computer is too fast to show it).
+- Checked: `peer-mesh-service` with the check held back (two new tests, both fail on the old code).
+
 <a id="chat-without-interruptions-2026-12-26"></a>
 ## 2026-12-26 — Chatting without interruptions (UI-38, UI-39, 1.0.470)
 

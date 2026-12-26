@@ -1438,6 +1438,26 @@ describe('a link through a room change (BUG-2)', () => {
     t.stop();
   });
 
+  it.each([['in Nearby', true], ['among contacts', false]])('a late greeting from the last room does not count in the next one: %s', async (_name, personal) => {
+    const t = await setup();
+    const late = await (t.alice as any).buildFrame('protocol-manifest-summary', { ...(t.alice as any).protocolManifestController.summary(), peerReady: true, keepsLink: true },
+      { recipientUserId: 'bob', ttlHops: 1 });
+    const verify = (t.bob as any).verifyOrigin.bind(t.bob);
+    let checked: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { checked = resolve; });
+    (t.bob as any).verifyOrigin = async (frame: P2PMeshFrame) => { if (frame.msgId === late.msgId) await held; return verify(frame); };
+    const handling = (t.bob as any).handleRemoteFrame('alice', late); // it arrives, and Bob moves while he checks it
+    t.bob.leaveRoom({ switching: true });
+    await t.bob.joinRoom('second', [t.both[1]!], { personal, replace: true }); // Alice stayed in the first room
+    checked();
+    await handling;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(t.bob.isPinned('alice')).toBe(false);
+    expect(t.bob.roomMemberIds()).not.toContain('alice');
+    expect((t.bob as any).neighbors.has('alice')).toBe(false);
+    t.stop();
+  });
+
   it('a late "I left" from the last room does not touch the link in the next one', async () => {
     const t = await setup();
     const late = await (t.alice as any).buildFrame('room-left', { left: true }, { recipientUserId: 'bob', ttlHops: 1 });

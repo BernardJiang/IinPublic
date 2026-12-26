@@ -1,6 +1,6 @@
 # IinPublic TODO
 
-Last reviewed 2026-12-25. All open work, in five categories:
+Last reviewed 2026-12-26. All open work, in five categories:
 
 1. [Bug fixes on existing features](#1-bug-fixes-on-existing-features)
 2. [Test coverage and speed](#2-test-coverage-and-speed)
@@ -16,7 +16,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 
 **This weekend:** what can be done before the release, split so that several people can work at once: [WEEKEND-TASKS.md](WEEKEND-TASKS.md).
 
-## Current status (2026-12-25)
+## Current status (2026-12-26)
 
 | Where | Status |
 |---|---|
@@ -24,7 +24,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 | Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
 | iinpublic.com | **1.0.395 since 2026-12-23** (tag `v1.0.395`), with our own-key Android file in the downloads folder |
-| Development (`dev.claude`, pushed 2026-12-26, not released) | 1.0.470: a chat asks "make a Talk?" only for a question with two answers or more, and the keyboard stays open after Send. 1.0.469: Talks and messages survive a kill while they are being saved (BUG-17); Talks skipped while a connection was down are offered again (BUG-16). 1.0.468: a message written on a phone without a network goes out once there is one. 1.0.467: messages in the right order although two phones' clocks differ, and late messages marked as unread. 1.0.466: violet and yellow through the whole app, with Classic black and white text as a choice; people whose key starts with `_` are heard. 1.0.462: a backup file to move to another install or phone, and an update notice for website installs. 1.0.461: city marks on the map while few people are online, a TechSupport helper who may invite others. 1.0.460: every number leads to what it counts, one page per Talk, Me as question and answer pairs, "Place" for chatroom, a map that fits the people, working credit numbers, links that never open inside the app, signed 18+ marks only (1.0.454–1.0.460, not yet tried on phones). 1.0.453: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424), a faster first Talk on mobile data, links kept through a room change, messages right after a network change, Talks over a line that keeps breaking, 1,300 Talks received faster, a chat connected again about 1 s after a break. The P30, PH-1, C10 and M10 have the debug build 1.0.451, the Honor FRD 1.0.440 |
+| Development (`dev.claude`, pushed 2026-12-26, not released) | 1.0.471: the word filter also finds words spelled around, Contacts no longer computes its list when nothing changed (both from `dev.codex`), and a greeting from the last room no longer counts in the next one. 1.0.470: a chat asks "make a Talk?" only for a question with two answers or more, and the keyboard stays open after Send. 1.0.469: Talks and messages survive a kill while they are being saved (BUG-17); Talks skipped while a connection was down are offered again (BUG-16). 1.0.468: a message written on a phone without a network goes out once there is one. 1.0.467: messages in the right order although two phones' clocks differ, and late messages marked as unread. 1.0.466: violet and yellow through the whole app, with Classic black and white text as a choice; people whose key starts with `_` are heard. 1.0.462: a backup file to move to another install or phone, and an update notice for website installs. 1.0.461: city marks on the map while few people are online, a TechSupport helper who may invite others. 1.0.460: every number leads to what it counts, one page per Talk, Me as question and answer pairs, "Place" for chatroom, a map that fits the people, working credit numbers, links that never open inside the app, signed 18+ marks only (1.0.454–1.0.460, not yet tried on phones). 1.0.453: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424), a faster first Talk on mobile data, links kept through a room change, messages right after a network change, Talks over a line that keeps breaking, 1,300 Talks received faster, a chat connected again about 1 s after a break. All five phones have the debug build 1.0.471 |
 | Release gate for 1.0.440 | Passed 2026-12-24 with zero failures: `test:all` 16.3 min, the five-phone sweep 34m51s and the mixed browsers ([record](completed.md#release-gate-1-0-440)). A change to the app needs a new run before a release |
 | Release gate for 1.0.395 | `test:all` 17m48s and the five-phone sweep (65 of 65), zero failures; [idle night](completed.md#idle-night-2026-12-23) clean |
 
@@ -87,8 +87,11 @@ deferred items wait until the owner promotes them. Inside a category the most im
   - [ ] Erase while the hub is paused; keystore failure and retry on a packaged build; low storage; an interrupted index rebuild.
 - [ ] **TEST-3 — Runs that need the owner:** walk and transit (OPEN-81), at least six unplugged hours with the screen off plus one
   active hour (OPEN-76). [Steps](OWNER-TODO.md#open-81-g7--walk-and-transit-field-qualification)
-- [ ] **TEST-4 — Browser gaps.** File transfer between browsers and phones; J-NEARBY-05 (a real offline browser);
-  slow or unreachable hub on WebKit. `test:e2e:mixed-browsers` is not part of `test:all`: run it on each candidate.
+- [ ] **TEST-4 — The mixed browsers are not part of `test:all`** (`test:e2e:mixed-browsers`): run them on each candidate. The three gaps are
+  [filled](completed.md#codex-weekend-2026-12-26).
+- [ ] **TEST-8 — A unit test of the Talk exchange fails now and then on a busy computer.** "a slow receiver with a backlog is not sent the waiting
+  entries again" (`device-graph-sync.test.ts`): one entry of 16 was sent twice. Seen by Claude and by Codex on different versions; 1 of 24 runs with
+  eight at once (2026-12-26), never alone. Nothing is lost by it, but find out whether the app sends too much or the test waits too little.
 
 ### Speed
 
@@ -101,8 +104,6 @@ deferred items wait until the owner promotes them. Inside a category the most im
 
 ## 3. GUI and layout
 
-- [ ] **UI-6 — Scrolling during a burst: what is left.** Contacts (1.0.420) and Me (1.0.422) keep the rows that did not
-  change. Left: Contacts still computes its list every one to four seconds; find out what asks for it.
 - [ ] **UI-8 — Layout review: what is left** ([done so far](completed.md#one-main-thing-2026-12-24)). Look at the wide layout on the
   tablet lying on its side.
 
@@ -124,12 +125,11 @@ UI-20 ([completed](completed.md#who-and-what-2026-12-25)), UI-21 ([completed](co
 The sheet with the owner's verdicts and comments: `assets/screenshots/views-1.0.458/IinPublic-70-views-reviewed.numbers`. View and finding
 numbers below are the numbers in that sheet.
 
-Done in 1.0.460: UI-22 to UI-33 ([completed](completed.md#view-review-2026-12-25)); in 1.0.461: UI-35 ([completed](completed.md#view-review-answers-2026-12-25)).
+Done in 1.0.460: UI-22 to UI-33 ([completed](completed.md#view-review-2026-12-25)); in 1.0.461: UI-35 ([completed](completed.md#view-review-answers-2026-12-25));
+in 1.0.471: UI-36 ([completed](completed.md#codex-weekend-2026-12-26)).
 
 - [ ] **UI-34 — The same shapes everywhere (view 16).** The colors are done in 1.0.463 ([completed](completed.md#violet-and-yellow-2026-12-25)).
   Left from the [review](design/color-and-shape-review.md): button heights, corners, text sizes, and line icons instead of emoji in the top bar.
-- [ ] **UI-36 — Better matching of blocked words (later, view 19).** Beyond capitals: spaced, repeated or replaced letters ("f.u.c.k", "fuuck",
-  "sh1t"), and word forms, without hiding innocent words.
 
 ### Simpler screens — started (owner, 2026-12-23)
 
