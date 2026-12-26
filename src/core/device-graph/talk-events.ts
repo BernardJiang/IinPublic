@@ -90,8 +90,9 @@ export function createTalkGraph(store: NodeStore, ids: EventIds, options: { pref
 
   /**
    * Write a version event of a Talk. The structure is stored first, so an event never points at a
-   * missing `rev/`; the event, its indexes and the caller's state writes then go in one batch.
-   * (Two batches in all: each costs one Radisk flush, ~250 ms.)
+   * missing `rev/`; then the event, and after it its indexes and the caller's state writes. That order
+   * holds in memory only: Gun stores a node's fields in an order of its own, so a killed process can
+   * leave the marks without the text. Whoever trusts a mark looks for the text as well (own-talks.ts).
    */
   async function writeVersion(
     talk: any,
@@ -115,7 +116,8 @@ export function createTalkGraph(store: NodeStore, ids: EventIds, options: { pref
     }
     // `where` before putEvent: the chain signs the event with it (REQ-GRAPH-42).
     const whereSidecar = await maybeStampWhere(store, options, event, eventId);
-    await Promise.all([putEvent(store, souls, eventId, event, options.chain), declareBuiltIns(talk, eventId, when), ...(whereSidecar ? [whereSidecar] : []), ...alongside(eventId)]);
+    await Promise.all([putEvent(store, souls, eventId, event, options.chain), ...(whereSidecar ? [whereSidecar] : [])]);
+    await Promise.all([declareBuiltIns(talk, eventId, when), ...alongside(eventId)]);
     return eventId;
   }
 
@@ -166,14 +168,15 @@ export function createTalkGraph(store: NodeStore, ids: EventIds, options: { pref
     /**
      * I edited a Talk (D14): a new event with a new time, linked to the Talk and the version
      * before. Every edit, even of the title only, is a new version that peers are sent again.
+     * `alongside` is called with the version's id once its text is written, as in `create`.
      */
-    async edit(talkId: string, talk: any, alongside: Array<Promise<unknown>> = []): Promise<string> {
+    async edit(talkId: string, talk: any, alongside: (versionId: string) => Array<Promise<unknown>> = () => []): Promise<string> {
       const mine = await store.get(souls.mine(`talk/${talkId}`));
       const previousSoul = linkSoul(mine?.latest);
       if (!previousSoul) throw new Error(`no Talk ${talkId} on this device`);
       return writeVersion(talk, now(), { talkId, versionId: previousSoul.slice(souls.event('').length) }, (versionId) => [
         store.put(souls.mine(`talk/${talkId}`), { latest: link(souls.event(versionId)) }),
-        ...alongside,
+        ...alongside(versionId),
       ]);
     },
 

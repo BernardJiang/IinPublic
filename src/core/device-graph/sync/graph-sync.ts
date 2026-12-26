@@ -28,7 +28,7 @@ import type { EventChainSigner } from '../chain';
 import { putEvent } from '../events';
 import { addToIndex } from '../index-buckets';
 import { link, linkSoul, type GraphNode, type NodeStore } from '../node-store';
-import { GRAPH_SCHEMA_VERSION, graphSouls, readTalkStructure, talkStructureKey, talkStructureOf, talkStructureStored, type StructureQuestion, type TalkStructure } from '../talk-structure';
+import { GRAPH_SCHEMA_VERSION, graphSouls, readTalkStructure, talkStructureKey, talkStructureOf, type StructureQuestion, type TalkStructure } from '../talk-structure';
 import { personIdOf, personSoul, personWrites } from '../people-graph';
 import { parseEventId } from '../event-id';
 import { MESSAGE_CONV_MAX, MESSAGE_TEXT_MAX } from '../message-events';
@@ -635,15 +635,16 @@ export function createGraphSync(options: {
   }
 
   /**
-   * What an offer needs and I have neither as a stored structure nor as a received blob: one read
-   * of the structure's root (written last, so it stands for the whole structure).
+   * What an offer needs and I have neither as a stored structure nor as a received blob. Read in full
+   * (kept, so applying the offer does not read it again): a killed process can leave a structure's root
+   * without the rest, and an entry waiting for such a Talk held back everything after it.
    */
   async function missingContent(body: LogBody, link: Link): Promise<(ContentRef & { rev: string }) | undefined> {
     if (!('offer' in body) || !body.offer.content || !body.offer.head) return undefined;
     if (blobs.has(body.offer.content.h)) return undefined;
     const rev = typeof body.offer.head.revKey === 'string' ? body.offer.head.revKey : undefined;
     // Asked for over a connection that broke (0): it was missing then, no need to look again.
-    if (link.wanted.get(body.offer.content.h) !== 0 && rev && await talkStructureStored(store, rev, prefix).catch(() => false)) return undefined;
+    if (link.wanted.get(body.offer.content.h) !== 0 && rev && await readTalkStructure(store, rev, prefix).catch(() => undefined)) return undefined;
     return { h: body.offer.content.h, rev: rev ?? body.offer.content.h, talk: body.offer.talkId, v: body.offer.versionId };
   }
 

@@ -2,6 +2,34 @@
 
 Last updated 2026-12-26
 
+<a id="marks-without-text-2026-12-26"></a>
+## 2026-12-26 — Talks and messages lost when the app is killed while it saves them (BUG-17, 1.0.469)
+
+- **What happened:** ten new Talks, the app killed about a second later and started again. All ten stood in my list; at most two reached the other phone,
+  the rest never did (C10 to P30, four runs of four). In **all released versions** (1.0.381, 1.0.388, 1.0.395).
+- **Cause:** a Talk is saved as its text and a mark that says "saved". The text waits for its signature, one Talk after another, and Gun also stores
+  fields in an order of its own, so the marks reach the disk first. Killed in between, the mark was all there was: nothing looked left to do, and
+  offering the Talk silently came to nothing. Changing the order of the calls does not help (measured with the real storage: the mark was
+  still first for 5 to 10 of 10 Talks).
+- **Fix:** a mark is not believed until the text is seen; what is missing is written again. That also repairs Talks an older version left like this,
+  at the next start. The same for **an edit** (I saw the new text, everybody else kept the old one), **a chat message** (missing from the
+  history although delivered again) and **a received Talk** (held only in part, it also held back everything else from that person). Messages
+  that were trimmed away stay gone: whatever is older than the last signed checkpoint is not written again.
+- Checked: `device-graph-killed-between-writes`, `device-graph-own-talks`, `device-graph-sync` (every number of writes left over, from the first on and from
+  the last on; eight tests fail on the old code); the real storage killed at eight moments (old 0 to 10 of 10 Talks usable, new always 10);
+  `native-app/45` on two phones.
+- The node now says so in its log when a Talk could not be offered.
+
+<a id="skipped-batch-2026-12-26"></a>
+## 2026-12-26 — Some of my Talks never reached a person whose connection broke for a moment (BUG-16, 1.0.469)
+
+- **What is wrong:** the phone's node offers my Talks in batches of eight. When the connection to a person was down just as a batch was due, that batch was
+  skipped, the next one went out, and the person counted as served. The rest came only once one of my Talks changed, the person left my list and came
+  back, or the app started again. Since 2026-12-13, so **the released Android versions have it too**; browsers offer in another way.
+- **Fix:** whoever misses a batch stays on the list and is served as soon as the connection is back (`broadcast-catch-up.ts`).
+- Checked: `node-broadcast-catch-up` (before the fix the person got only Talks 9 and 10). Found by reading the code while looking for the Talks
+  `native-app/45` loses after a kill; it is **not** the cause of those, which is [BUG-17](#marks-without-text-2026-12-26).
+
 <a id="shown-on-real-phones-2026-12-26"></a>
 ## 2026-12-26 — Shown on real phones for the first time (TEST-2, UI-18, 1.0.468)
 

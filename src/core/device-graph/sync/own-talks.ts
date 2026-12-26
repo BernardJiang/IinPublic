@@ -10,8 +10,8 @@
  *   ix/copy/<appId>      { talk: →ev/<talkId> }
  *
  * A Talk deleted (retracted) and then turned on again is a new graph Talk too: receivers keep the
- * deleted one deleted. Only the latest version's signature is kept (`mine/talk.sig`), so the app
- * rewriting an unchanged entry writes nothing.
+ * deleted one deleted. Only the latest version's signature is kept (`mine/talk.sig`, with the version it
+ * is of: `<signature>@<versionId>`), so the app rewriting an unchanged entry writes nothing.
  */
 import { applyGrammarToTalk } from '../../../shared/grammar-filter';
 import { portableSha256Hex } from '../../../shared/portable-sha256';
@@ -20,7 +20,7 @@ import { parseEventId } from '../event-id';
 import { canonicalJson } from '../keys';
 import { link, linkSoul, type NodeStore } from '../node-store';
 import { talkMetaOf } from '../talk-events';
-import { graphSouls, talkStructureOf } from '../talk-structure';
+import { graphSouls, talkStructureOf, writeTalkStructure } from '../talk-structure';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -76,6 +76,18 @@ export function createOwnTalks(options: { store: NodeStore; graph: DeviceGraph; 
     }).catch(() => undefined);
   }
 
+  /**
+   * Talks whose text I saw in the graph since the start. The marks alone do not prove it: they can reach
+   * the disk before the text, and a process killed in between left Talks that stood in my list and were
+   * never sent (ten Talks on a C10, 2026-12-26). `sig` names its version in the same field, so that
+   * the mark of an edit cannot stand for the version before it.
+   */
+  const whole = new Set<string>();
+  const keptSignature = (value: unknown): { sig?: string; version?: string } => {
+    const [sig, version] = typeof value === 'string' ? value.split('@') : [];
+    return { ...(sig ? { sig } : {}), ...(version ? { version } : {}) };
+  };
+
   async function ensureNow(entry: any): Promise<string | undefined> {
     const appId = String(entry?.talkId ?? '');
     if (!appId || !entry?.fullTalk || !Array.isArray(entry.fullTalk.questions)) return undefined;
@@ -91,20 +103,39 @@ export function createOwnTalks(options: { store: NodeStore; graph: DeviceGraph; 
     let talkId = await liveTalkId(appId);
     if (talkId) {
       const mine = await store.get(mineSoul(talkId));
-      if (mine?.sig === sig) {
+      // Only a Talk that is on: one that is off is sent to nobody, and trimming may have taken its text.
+      let readable = !active || whole.has(talkId) || !!(await graph.talks.read(talkId));
+      if (!readable) {
+        options.log?.(`[own-talks] ${appId}: not readable in the graph, written again`);
+        await writeTalkStructure(store, talk, { perspective: 'author', prefix: graph.prefix, now: Date.now(), again: true });
+        readable = !!(await graph.talks.read(talkId));
+      }
+      const kept = keptSignature(mine?.sig);
+      // Up to 1.0.468 the signature did not say of which version it is: then the text has to do.
+      const ofLatest = !active || !kept.version || linkSoul(mine?.latest) === souls.event(kept.version);
+      if (mine && kept.sig === sig && readable && ofLatest) {
+        if (active) whole.add(talkId);
         if ((mine.active !== false) !== active) await graph.talks.setState(talkId, { active });
         return talkId;
       }
-      await graph.talks.edit(talkId, talk, [store.put(mineSoul(talkId), { sig, active })]);
+      const mineNode = mineSoul(talkId);
+      const latest = linkSoul(mine?.latest);
+      if (!readable && (!latest || latest === souls.event(talkId)) && !(await store.get(souls.event(talkId)))) {
+        // Its first event was never written: written now, under the same id.
+        await graph.talks.create(talk, { active, isTemplate: mine?.isTemplate === true }, (id) => [store.put(mineNode, { sig: `${sig}@${id}` })], talkId);
+      } else {
+        await graph.talks.edit(talkId, talk, (id) => [store.put(mineNode, { sig: `${sig}@${id}`, active })]);
+      }
       count({ versions: 1 });
     } else {
       const reserved = (await isOwnId(appId)) && !(await store.get(mineSoul(appId))) ? appId : undefined;
       talkId = await graph.talks.create(talk, { active }, (id) => [
-        store.put(mineSoul(id), { sig, ...(id === appId ? {} : { source: appId }) }),
+        store.put(mineSoul(id), { sig: `${sig}@${id}`, ...(id === appId ? {} : { source: appId }) }),
         ...(id === appId ? [] : [store.put(copySoul(appId), { talk: link(souls.event(id)) })]),
       ], reserved);
       count({ talks: 1 });
     }
+    if (active) whole.add(talkId);
     const ms = Date.now() - started;
     count({ lastMs: ms, maxMs: ms });
     return talkId;

@@ -522,6 +522,21 @@ describe('Talk exchange by Gun sync', () => {
     expect(yan.heard.some((raw: string) => raw.includes('"t":"want"'))).toBe(false);
   });
 
+  // A killed process can leave a structure's root without the rest (2026-12-26). It counted as content I
+  // hold, so it was never asked for, and the entry waiting for it held back everything after it.
+  it('a Talk whose text I hold only in part is asked for, and does not hold back the ones after it', async () => {
+    const [ora, pat] = [await device('ora-part'), await device('pat-part')];
+    void pump();
+    const [first, second] = [await ora.graph.talks.create(tennis('Half there')), await ora.graph.talks.create({ ...tennis('After it'), language: 'de' })];
+    const rev = String(((await ora.store.get(`local/ev/${first}`))!.rev as { '#': string })['#']);
+    await pat.store.put(rev, (await ora.store.get(rev))!);
+    await Promise.all([ora.sync.open('pat-part'), pat.sync.open('ora-part')]);
+    await ora.sync.offerTalk(first, ['pat-part']);
+    await ora.sync.offerTalk(second, ['pat-part']);
+    await until(async () => (await pat.graph.arrivals.read(second))?.title === 'After it', 10_000);
+    expect(await pat.graph.arrivals.read(first)).toMatchObject({ title: 'Half there' });
+  });
+
   it('the version handed to the host with a Talk reads the same as the Talk read back from storage (OPEN-114)', async () => {
     const [eli, fay] = [await device('eli-b'), await device('fay-b')];
     void pump();

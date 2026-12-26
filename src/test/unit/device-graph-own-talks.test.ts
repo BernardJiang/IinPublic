@@ -9,6 +9,7 @@ import { createDeviceGraph } from '../../core/device-graph/device-graph';
 import { createOwnTalks } from '../../core/device-graph/sync/own-talks';
 import { createCoreHandler } from '../../core/core-handler';
 import { memoryGraphStore } from '../../core/graph-store';
+import { cutsThatLose, signingGraph, type MemoryStore } from '../support/killed-between-writes';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -20,9 +21,11 @@ const tennis = (title = 'Tennis partner') => ({
   ],
 });
 
+const BYTES = { randomBytes: (n: number) => Uint8Array.from({ length: n }, (_, i) => i + 7) };
+
 function setup() {
   const store = memoryNodeStore();
-  const graph = createDeviceGraph(store, { randomBytes: (n) => Uint8Array.from({ length: n }, (_, i) => i + 7) });
+  const graph = createDeviceGraph(store, BYTES);
   const own = createOwnTalks({ store, graph });
   const entry = (talkId: string, title = 'Tennis partner', extra: Record<string, unknown> = {}) =>
     ({ talkId, title, type: 'flow', timestamp: '2026-11-04T09:00:00.000Z', role: 'created', fullTalk: { ...tennis(title), id: talkId }, ...extra });
@@ -30,6 +33,65 @@ function setup() {
 }
 
 describe('my Talks in the device graph (own-talks)', () => {
+  // A Talk's marks reached the disk before its text (2026-12-26, C10 to P30): ten new Talks, killed after a
+  // second, stood in my list for good and reached nobody, for nothing looked left to do. An edit had
+  // the same gap: I saw the new text, everybody else kept the old one.
+  it.each(['a new Talk', 'an edit'])('%s is completed at the next start, whatever a kill left of it', async (what) => {
+    const id = `1790000000000-${Array.from({ length: 16 }, (_, i) => (i + 7).toString(16).padStart(2, '0')).join('')}-1`;
+    const entryOf = (title: string) => ({ talkId: id, title, type: 'flow', role: 'created', fullTalk: { ...tennis(title), id } });
+    const save = (title: string) => async (graph: ReturnType<typeof signingGraph>, store: MemoryStore) => {
+      await graph.ids.deviceId();
+      const own = createOwnTalks({ store, graph });
+      await own.ensure(entryOf(title));
+      await own.idle();
+    };
+    const { writes, lost } = await cutsThatLose({
+      ...(what === 'an edit' ? { before: save('Before') } : {}),
+      work: save('After'),
+      next: async (graph, store) => {
+        const talkId = await createOwnTalks({ store, graph }).ensure(entryOf('After'));
+        return !!talkId && (await graph.talks.read(talkId))?.title === 'After';
+      },
+    });
+    expect(writes).toBeGreaterThan(5);
+    expect(lost).toEqual([]);
+  });
+
+  it.each(['a new Talk', 'an edited Talk'])('%s an older version left without its text is written again, once', async (what) => {
+    const store = memoryNodeStore();
+    const graph = signingGraph(store);
+    const entryOf = (id: string, title: string) => ({ talkId: id, title, type: 'flow', role: 'created', fullTalk: { ...tennis(title), id } });
+    const id = await graph.ids.next();
+    const own = createOwnTalks({ store, graph });
+    await own.ensure(entryOf(id, 'Before'));
+    if (what === 'an edited Talk') await own.ensure(entryOf(id, 'After'));
+    const title = what === 'an edited Talk' ? 'After' : 'Before';
+    // What the kill left: every mark, and no event.
+    const mine = await store.get(`local/mine/talk/${id}`);
+    const lost = String((mine!.latest as { '#': string })['#']);
+    const get = store.get;
+    let gone = true;
+    const put = store.put;
+    store.get = async (soul) => (gone && soul === lost ? null : get(soul));
+    store.put = async (soul, node) => { if (soul === lost) gone = false; return put(soul, node); };
+    expect(await graph.talks.read(id)).toBeUndefined();
+    const restarted = signingGraph(store);
+    await restarted.ids.deviceId(); // noted once per start
+    const next = createOwnTalks({ store, graph: restarted });
+    // Off, it goes to nobody: nothing to write (trimming may have taken its text on purpose).
+    await store.put(`local/mine/talk/${id}`, { active: false });
+    await own.idle();
+    const before = store.writes;
+    await next.ensure({ ...entryOf(id, title), disabled: true });
+    expect(store.writes).toBe(before);
+    expect(await next.ensure(entryOf(id, title))).toBe(id);
+    expect(await graph.talks.read(id)).toMatchObject({ id, title });
+    await next.idle();
+    const { writes } = store;
+    await next.ensure(entryOf(id, title));
+    expect(store.writes).toBe(writes);
+  });
+
   it('a Talk saved under a graph id of this device is that graph Talk; an edit is a new version of it', async () => {
     const d = setup();
     const id = await d.graph.ids.next(Date.parse('2026-11-04T09:00:00.000Z'));

@@ -249,6 +249,8 @@ export class BroadcastCatchUp {
             && allowed.has(peerId) && host.mesh.isLiveNeighbor(peerId) && host.graph.isOpen(peerId);
         };
         const recipients = ready.filter(guard);
+        // Not blocked, but the link is down or was just replaced: this batch is still owed to them.
+        for (const peerId of allowed) if (!recipients.includes(peerId)) { complete.delete(peerId); retry = true; }
         if (!recipients.length) continue;
         const at = new Date().toISOString();
         const offers = talkIds.slice(first, first + TALK_BATCH).map((talkId) => ({
@@ -256,6 +258,9 @@ export class BroadcastCatchUp {
         }));
         const request = { name: 'graph.broadcastOn', offers } as const;
         const { results } = await this.ports.core(request, guard) as CoreResponse<typeof request>;
+        // Nothing came of it although everybody was there: without this line it cannot be seen (ten Talks, 2026-12-26).
+        const unknown = results.filter((result) => 'error' in result || !result.known).length;
+        if (unknown && recipients.every(guard)) this.ports.log(`[broadcast] ${unknown} of ${offers.length} Talk(s) could not be offered (not readable in the graph)`);
         results.forEach((result, i) => {
           if ('error' in result || result.waiting.length || Object.values(result.skipped).includes('ineligible')
             || (!result.known && recipients.some((id) => !guard(id)))) {

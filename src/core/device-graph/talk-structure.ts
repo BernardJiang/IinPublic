@@ -314,28 +314,26 @@ export function structureRecords(talk: any, options: { perspective: Perspective;
  * `held`: the caller read this structure in full from `rev/<revKey>` in this store in the same step,
  * so it is stored and nothing is read or written (unless it is stored under another key: a Pair
  * tag's responder copy, `<revKey>-r`).
+ *
+ * `again`: the caller found it unreadable. The order above holds in memory only (Gun stores fields in an
+ * order of its own), so a killed process can leave a root without the rest: everything is written.
  */
 export async function writeTalkStructure(
   store: NodeStore,
   talk: any,
-  options: { perspective: Perspective; prefix?: string | undefined; now: number; held?: boolean },
+  options: { perspective: Perspective; prefix?: string | undefined; now: number; held?: boolean; again?: boolean },
 ): Promise<{ revKey: string; soulKey: string; written: number }> {
   const records = structureRecords(talk, options);
   if (options.held && records.soulKey === records.revKey) return { revKey: records.revKey, soulKey: records.soulKey, written: 0 };
   const texts = [...records.text];
   const [root, ...textNodes] = await Promise.all([store.get(records.root[0]), ...texts.map(([soul]) => store.get(soul))]);
-  if (root) return { revKey: records.revKey, soulKey: records.soulKey, written: 0 };
+  if (root && !options.again) return { revKey: records.revKey, soulKey: records.soulKey, written: 0 };
   const missingTexts = texts.filter((_, i) => !textNodes[i]);
   // Without its root the structure is absent (or a write of it was cut short): its own nodes are
   // all written again (the same values), the shared texts only where missing.
   await Promise.all([...missingTexts, ...records.nodes].map(([soul, node]) => store.put(soul, node)));
   await store.put(records.root[0], records.root[1]);
   return { revKey: records.revKey, soulKey: records.soulKey, written: missingTexts.length + records.nodes.length + 1 };
-}
-
-/** Whether this structure is stored: its root exists (written last, so the rest does too). */
-export async function talkStructureStored(store: NodeStore, revKey: string, prefix?: string): Promise<boolean> {
-  return !!(await store.get(graphSouls(prefix).rev(revKey)));
 }
 
 /**

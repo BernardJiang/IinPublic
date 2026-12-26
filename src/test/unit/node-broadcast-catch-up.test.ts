@@ -29,14 +29,16 @@ function setup() {
     return { results: request.offers.map((offer) => ({ sent: offer.recipients.filter(eligible!), waiting: [], skipped: {} })) };
   });
   const offered = jest.fn();
+  let blocked = async (peerId: string): Promise<boolean | null> => peerId === 'unknown' ? null : peerId === 'blocked';
   const catchUp = new BroadcastCatchUp({
     host: () => host, identity: () => ({ userId: 'me', stageName: 'Me' }) as PeerHostIdentity,
     allowed: () => true, settings: () => settings, core,
-    blocked: async (_me, peerId) => peerId === 'unknown' ? null : peerId === 'blocked',
+    blocked: (_me, peerId) => blocked(peerId),
     offered, log: jest.fn(),
   });
   return { catchUp, core, offered, mesh, setRoom: (room: string) => { roomId = room; },
     setLinkOpen: (open: () => Promise<boolean>) => { (host.graph.open as jest.Mock).mockImplementation(open); },
+    setBlocked: (value: typeof blocked) => { blocked = value; },
     setEntries: (value: typeof entries) => { entries = value; } };
 }
 
@@ -107,6 +109,46 @@ describe('Node-owned Broadcast On', () => {
     await jest.advanceTimersByTimeAsync(1_000);
     expect(d.offered).toHaveBeenCalledTimes(1);
     expect(d.offered).toHaveBeenCalledWith('room_private', 'talk', ['friend'], expect.any(String));
+    d.catchUp.leaveRoom();
+  });
+
+  // Eight of ten Talks never arrived on a real phone (2026-12-26): the link was replaced just as the first
+  // batch of eight was due, the second went out, and the person counted as served.
+  it('offers a batch again that was due while the link was down', async () => {
+    const d = setup();
+    d.setRoom('room_private');
+    const talks = Array.from({ length: 10 }, (_, i) => `talk-${i + 1}`);
+    const answer = d.core.getMockImplementation()!;
+    d.core.mockImplementation(async (request, guard) => request.name === 'graph.broadcastIds' ? talks as never : answer(request, guard));
+    let batches = 0;
+    let down = true;
+    // `steady` keeps its link. The one to `flaky` is gone while the first batch is checked.
+    d.mesh.isLiveNeighbor.mockImplementation(((id: string) => id !== 'flaky' || !(down && batches === 1)) as never);
+    d.setBlocked(async (peerId) => { if (peerId === 'flaky') batches += 1; return false; });
+    const got = (peer: string) => [...new Set(d.offered.mock.calls.filter(([, , peers]) => peers.includes(peer)).map(([, talkId]) => talkId))];
+    d.catchUp.roomJoined('room_private', [{ userId: 'steady' }, { userId: 'flaky' }]);
+    await jest.advanceTimersByTimeAsync(500);
+    expect(got('steady')).toHaveLength(10);
+    expect(got('flaky')).toEqual(['talk-9', 'talk-10']);
+    down = false;
+    d.catchUp.linkOpened('flaky');
+    await jest.advanceTimersByTimeAsync(500);
+    expect(got('flaky')).toHaveLength(10);
+    // Served now: nothing more goes to anybody.
+    await jest.advanceTimersByTimeAsync(20_000);
+    const calls = d.offered.mock.calls.length;
+    await jest.advanceTimersByTimeAsync(120_000);
+    expect(d.offered).toHaveBeenCalledTimes(calls);
+    d.catchUp.leaveRoom();
+  });
+
+  it('does not try again for somebody who is blocked', async () => {
+    const d = setup();
+    d.setRoom('room_private');
+    d.catchUp.roomJoined('room_private', [{ userId: 'blocked' }]);
+    await jest.advanceTimersByTimeAsync(120_000);
+    expect(d.offered).not.toHaveBeenCalled();
+    expect(d.core.mock.calls.filter(([request]) => request.name === 'graph.broadcastIds')).toHaveLength(1);
     d.catchUp.leaveRoom();
   });
 

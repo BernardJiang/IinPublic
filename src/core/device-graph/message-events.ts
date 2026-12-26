@@ -7,7 +7,8 @@
  * same message. The marker intentionally survives history trimming, just like `conv-seen`, so an
  * old transport replay cannot resurrect a trimmed message as a new event.
  */
-import type { EventChainSigner } from './chain';
+import { checkpointIndexSoul, checkpointSoul, type EventChainSigner } from './chain';
+import { parseEventId } from './event-id';
 import { putEvent } from './events';
 import { addToIndex } from './index-buckets';
 import { maybeStampWhere, type Locator } from './location-graph';
@@ -48,6 +49,23 @@ export function createMessageEventGraph(store: NodeStore, ids: EventIds, options
   const markerSoul = (conversationId: string, sourceMessageId: string) =>
     souls.index(`conv-source/${encodeURIComponent(conversationId)}/${encodeURIComponent(sourceMessageId)}`);
 
+  /** Messages whose text I saw in the graph since the start. */
+  const whole = new Set<string>();
+  /**
+   * The marker can reach the disk before its message: Gun stores fields in an order of its own, and a
+   * process killed in between left a message that counted as recorded and was in no history (2026-12-26).
+   * One that trimming took away stays gone: trimming signs a checkpoint first, so whatever is older
+   * than the last checkpoint is not written again.
+   */
+  async function neverWritten(eventId: string): Promise<boolean> {
+    if (whole.has(eventId)) return false;
+    if (await store.get(souls.event(eventId))) { whole.add(eventId); return false; }
+    const newest = await store.get(checkpointIndexSoul(souls));
+    if (!newest) return true;
+    const checkpoint = await store.get(checkpointSoul(souls, Number(newest.seq)));
+    return (parseEventId(eventId)?.when ?? 0) > Number(checkpoint?.when ?? Infinity);
+  }
+
   return {
     async importMessage(meUserId: string, input: ImportedMessage): Promise<{ eventId: string; created: boolean }> {
       const conversationId = String(input.conversationId || '');
@@ -63,15 +81,14 @@ export function createMessageEventGraph(store: NodeStore, ids: EventIds, options
 
       const marker = await store.get(markerSoul(conversationId, sourceMessageId));
       const existing = linkSoul(marker?.ev);
-      if (existing?.startsWith(souls.event(''))) {
-        return { eventId: existing.slice(souls.event('').length), created: false };
-      }
+      const recorded = existing?.startsWith(souls.event('')) ? existing.slice(souls.event('').length) : undefined;
+      if (recorded && !(await neverWritten(recorded))) return { eventId: recorded, created: false };
 
       const suppliedWhen = Number(input.when);
       const when = Number.isFinite(suppliedWhen) && suppliedWhen >= 0
         ? Math.min(Math.floor(suppliedWhen), now() + 5 * 60_000)
         : now();
-      const eventId = await ids.next(when);
+      const eventId = recorded ?? await ids.next(when);
       const convSoul = souls.mine(`conv/${encodeURIComponent(conversationId)}`);
       const knownConversation = await store.get(convSoul);
       if (knownConversation && personIdOf(prefix, linkSoul(knownConversation.with)) !== otherUserId) {

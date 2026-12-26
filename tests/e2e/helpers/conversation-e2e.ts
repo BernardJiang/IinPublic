@@ -112,6 +112,23 @@ export async function openConversationViaServer(
 }
 
 /**
+ * On a phone the field's keyboard opens and moves Send. A script presses and releases as two events, and
+ * they can hit different things while it moves (a PH-1 busy with 60 tags lost one, 2026-12-26). A finger's tap is one
+ * event (24 of 24 arrived on that phone, also while the keyboard opened).
+ */
+async function sendHasStoppedMoving(page: Page): Promise<void> {
+  if (new URL(page.url()).searchParams.get('native_platform') !== 'android') return;
+  await page.evaluate(async () => {
+    const top = () => Math.round(document.getElementById('send-conversation-message')?.getBoundingClientRect().top ?? 0);
+    const started = Date.now();
+    for (let last = top(), since = Date.now(); Date.now() - since < 500 && Date.now() - started < 5_000;) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      if (top() !== last) { last = top(); since = Date.now(); }
+    }
+  });
+}
+
+/**
  * Writes to the person whose page is open, the one way there is: the "Direct messages" row opens
  * the chat, the message is sent there and shows there. Leaves the chat open unless `back`.
  */
@@ -120,8 +137,13 @@ export async function messageFromPersonPage(page: Page, text: string, options: {
   await page.locator('#peer-detail-overlay [data-testid="dm-thread-entry"]').click();
   await expect(page.locator('#conversation-detail-overlay')).toBeVisible({ timeout });
   await page.locator('#conversation-message-input').fill(text);
+  await sendHasStoppedMoving(page);
   await page.locator('#send-conversation-message').click();
-  await expect(page.locator('#conversation-messages .message-text').filter({ hasText: text }).first()).toBeVisible({ timeout });
+  await expect(page.locator('#conversation-messages .message-text').filter({ hasText: text }).first()).toBeVisible({ timeout })
+    .catch(async (error: Error) => {
+      const left = await page.locator('#conversation-message-input').inputValue().catch(() => '(no field)');
+      throw new Error(`The message does not show; in the field stands "${left}" (if it is the message, Send was never pressed).\n${error.message}`);
+    });
   if (!options.back) return;
   await page.locator('#back-from-conversation').click();
   await expect(page.locator('#conversation-detail-overlay')).toBeHidden();

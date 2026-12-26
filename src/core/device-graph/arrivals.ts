@@ -21,7 +21,7 @@ import type { StorageBudget } from './storage-budget';
 import { personIdOf, personSoul, personWrites } from './people-graph';
 import { addToIndex, bucketOf, readIndex } from './index-buckets';
 import { link, linkSoul, type GraphNode, type NodeStore } from './node-store';
-import { GRAPH_SCHEMA_VERSION, graphSouls, talkStructureOf, writeTalkStructure } from './talk-structure';
+import { GRAPH_SCHEMA_VERSION, graphSouls, readTalkStructure, talkStructureOf, writeTalkStructure } from './talk-structure';
 import { createTalkGraph, deliveryFields, type EventIds, type GraphTalk } from './talk-events';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -109,11 +109,21 @@ export function createArrivalGraph(store: NodeStore, ids: EventIds, options: { p
       ]);
       // People, the copied version and my arrival with its indexes: one batch after the structure.
       const batch: Array<Promise<unknown>> = people.map(([soul, node]) => store.put(soul, node));
+      // A killed process can leave a structure's root without the rest (`writeTalkStructure`): a root I
+      // did not write just now is not believed until the Talk reads back.
+      const storeStructure = async (): Promise<string> => {
+        const how = { perspective: 'responder' as const, prefix: options.prefix, now: when };
+        const { soulKey, written } = await writeTalkStructure(store, incoming.talk, { ...how, held: incoming.structureHeld === true });
+        if (!written && incoming.structureHeld !== true && !(await readTalkStructure(store, soulKey, options.prefix))) {
+          await writeTalkStructure(store, incoming.talk, { ...how, again: true });
+        }
+        return soulKey;
+      };
+      if (versionStored && !ignored) await storeStructure();
       if (!versionStored) {
         const version: GraphNode = { v, when: incoming.when, device: incoming.device, by: link(person(incoming.authorId)), ...deliveryFields(incoming.talk) };
         if (!ignored) {
-          const { soulKey } = await writeTalkStructure(store, incoming.talk, { perspective: 'responder', prefix: options.prefix, now: when, held: incoming.structureHeld === true });
-          version.rev = link(souls.rev(soulKey));
+          version.rev = link(souls.rev(await storeStructure()));
         }
         if (incoming.versionId !== incoming.talkId) version.talk = link(souls.event(incoming.talkId));
         if (incoming.previousVersionId) version.re = link(souls.event(incoming.previousVersionId));
