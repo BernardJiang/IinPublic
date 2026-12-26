@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { clearSelection, markLinePanel, showSelection } from '../../web/ui/map-card-room';
+import { cardAnchor, clearSelection, markLinePanel, showSelection } from '../../web/ui/map-card-room';
 
 describe('room for a card on the map', () => {
   it('marks the map while a card or a line panel is open, so the legend gives way', () => {
@@ -20,5 +20,16 @@ describe('room for a card on the map', () => {
     expect(credits.classList.contains('maplibregl-compact-show')).toBe(false);
     markLinePanel(container, false);
     expect(container.classList.contains('map-line-open')).toBe(false);
+  });
+});
+
+describe('where a map card opens', () => {
+  const map = { width: 390, height: 640 };
+  it.each([
+    [{ x: 195, y: 500 }, 'bottom'], [{ x: 195, y: 100 }, 'top'], [{ x: 10, y: 500 }, 'bottom-left'],
+    [{ x: 380, y: 100 }, 'top-right'],
+  ])('opens towards the middle of the map from %j', (point, anchor) => {
+    expect(cardAnchor(point, map).anchor).toBe(anchor);
+    expect(Math.sign(cardAnchor(point, map).shift)).toBe(point.y > 320 ? -1 : 1);
   });
 });

@@ -172,6 +172,20 @@ export class FetchNearbyV3Hub implements NearbyV3Hub {
     return online;
   }
 
+  /** The first people seen who are offline now; the hub sends none once `C` people are online. */
+  async remembered(): Promise<MapPresenceDot[]> {
+    const response = await boundedFetch(`${this.apiBase()}/api/nearby/v3/remembered`, { cache: 'no-store' });
+    if (!response.ok) throw new Error(`remembered people failed (${response.status})`);
+    const body = await response.json() as { people?: unknown };
+    return (Array.isArray(body.people) ? body.people : [])
+      .filter((dot): dot is MapPresenceDot => isPublicLocation(dot) && typeof (dot as MapPresenceDot).userId === 'string')
+      .map((dot) => ({
+        latitude: dot.latitude, longitude: dot.longitude, precisionMeters: dot.precisionMeters,
+        userId: dot.userId, traveler: dot.traveler === true, away: true,
+        ...(typeof dot.stageName === 'string' && dot.stageName ? { stageName: dot.stageName.slice(0, 80) } : {}),
+      }));
+  }
+
   async stats(bounds?: { west: number; south: number; east: number; north: number }): Promise<{
     online: number;
     heat: Array<{ latitude: number; longitude: number; count: number }>;

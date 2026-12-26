@@ -81,6 +81,11 @@ export const MAX_MAP_DOTS = 1_000;
 /** Dots only for views at most this many degrees across: a 50 km Nearby area fits with margin. */
 export const MAP_DOT_MAX_SPAN_DEGREES = 2.5;
 const MAX_PRESENCES = 500_000;
+/** Someone not seen for this long is no longer kept on the map. */
+export const REMEMBER_PEOPLE_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Someone who was here and is not online now: the public blurred point they last showed. */
+export type NearbyRememberedPerson = NearbyMapDot & { stageName?: string };
 
 /** A stale or conflicting writer must not silently restore an old scope. */
 export class NearbyPresenceConflictError extends Error {
@@ -112,6 +117,13 @@ export class NearbyV3Hub {
   /** Pyramid cell or `place:<id>` → live count keys. */
   private readonly members = new Map<string, Set<string>>();
   private revision = 0;
+  /**
+   * The first `C` people seen, by count key (owner 2026-12-25): while fewer than `C` are online they
+   * stay on the map, online or not, so a newcomer does not find it empty. Only what their card
+   * already showed everyone; in memory only, never written to disk; forgotten when they leave on
+   * purpose (hidden, signed off) and after `REMEMBER_PEOPLE_MS`.
+   */
+  private readonly remembered = new Map<string, { person: NearbyRememberedPerson; seenAtMs: number }>();
 
   constructor(
     config: NearbyV3Config,
@@ -129,6 +141,7 @@ export class NearbyV3Hub {
   clear(_nowMs = Date.now()): void {
     this.leases.clear();
     this.members.clear();
+    this.remembered.clear();
     this.revision = 0;
   }
 
@@ -147,6 +160,7 @@ export class NearbyV3Hub {
     const card = verification.card;
     if (!await this.verifyCountIdentity(card)) throw new Error('invalid Nearby count identity proof');
     this.purgeExpired(now.getTime());
+    this.remembered.delete(card.countKey);
     const lease = this.leases.get(card.countKey);
     if (!lease) return { accepted: true, online: this.leases.size, countRevision: this.revision };
     if (card.scopeRevision !== lease.scopeRevision) {
@@ -201,6 +215,7 @@ export class NearbyV3Hub {
     lease.updatedAtMs = nowMs;
     this.touchLease(lease);
     if (card.scope !== 'nearby') this.onPlaceCard?.(card.scope.slice('place:'.length));
+    else this.remember(card, nowMs);
     this.enforcePresenceBound();
 
     const audience = this.audience({ countKey: card.countKey, pub: card.pub, point: card.point, scope: card.scope }, { countsOnly: true, ...(viewerCapacity ? { capacity: viewerCapacity } : {}) });
@@ -213,6 +228,22 @@ export class NearbyV3Hub {
       countRevision: this.revision,
       scopeRevision: lease.scopeRevision,
     };
+  }
+
+  private remember(card: NearbyCard, nowMs: number): void {
+    if (!this.remembered.has(card.countKey) && this.remembered.size >= this.config.capacity) return;
+    this.remembered.set(card.countKey, {
+      person: { ...card.point, userId: card.userId, traveler: card.traveler, ...(card.stageName ? { stageName: card.stageName } : {}) },
+      seenAtMs: nowMs,
+    });
+  }
+
+  /** The first people seen who are not online now; nobody once `C` people are online. */
+  rememberedPeople(nowMs = Date.now()): NearbyRememberedPerson[] {
+    this.purgeExpired(nowMs);
+    for (const [key, { seenAtMs }] of this.remembered) if (nowMs - seenAtMs > REMEMBER_PEOPLE_MS) this.remembered.delete(key);
+    if (this.leases.size >= this.config.capacity) return [];
+    return [...this.remembered].filter(([key]) => !this.leases.has(key)).map(([, { person }]) => person);
   }
 
   /** People online in one pyramid cell or Place scope, from the authoritative live leases. */

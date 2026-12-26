@@ -48,7 +48,7 @@ export interface NearbyRuntimePort {
   start(): void;
   stop(): void;
   diagnostics(): Record<string, unknown>;
-  hub: { stats(bounds?: NearbyStatsBounds): ReturnType<FetchNearbyV3Hub['stats']> };
+  hub: { stats(bounds?: NearbyStatsBounds): ReturnType<FetchNearbyV3Hub['stats']>; remembered(): ReturnType<FetchNearbyV3Hub['remembered']> };
   service: {
     refresh(): Promise<void>;
     refreshCounts(): Promise<void>;
@@ -207,7 +207,10 @@ export class RemotePeerHost implements PeerHostClient, DmNodePort {
       // A runtime already replaced by a newer one must not stop the node's (the newer one's).
       stop: () => { if (this.nearbyRuntime !== runtime) return; void this.inOrder(() => call({ method: 'nearbyStop', args: [] })).catch(() => undefined); },
       diagnostics: () => ({ host: 'node', ...(this.state.nearby?.diagnostics ?? {}) }),
-      hub: { stats: (bounds) => call({ method: 'nearbyHubStats', args: bounds ? [bounds] : [] }) },
+      hub: {
+        stats: (bounds) => call({ method: 'nearbyHubStats', args: bounds ? [bounds] : [] }),
+        remembered: () => call({ method: 'nearbyHubRemembered', args: [] }),
+      },
       service: {
         // The node refreshes with my current point and scope, so they go first.
         refresh: () => this.inOrder(async () => { await this.pushSettings(); await call({ method: 'nearbyRefresh', args: [] }); }),

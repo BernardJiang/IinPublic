@@ -185,6 +185,12 @@ export function registerNearbyV3Routes(
     res.json({ alive: hub.alivePubs(pubs, scope) });
   });
 
+  // The first people seen who are offline now, while fewer than `C` are online (map, view 1).
+  app.get('/api/nearby/v3/remembered', async (_req, res) => {
+    if (await relay(res, '/api/nearby/v3/remembered', 'GET')) return;
+    res.json({ people: hub.rememberedPeople() });
+  });
+
   app.get('/api/nearby/v3/stats', async (req, res) => {
     const query = req.query as Record<string, unknown>;
     const bounds = parseMapBounds(query);

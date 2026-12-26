@@ -104,6 +104,33 @@ describe('Nearby v3 hub', () => {
     expect(hub.alivePubs(['a'], 'nearby', NOW + 2 * NEARBY_V3_DEFAULTS.cardReissueMs + 1)).toEqual([]);
   });
 
+  it('keeps the first C people on the map while fewer than C are online, and none after that', () => {
+    const hub = new NearbyV3Hub(config({ capacity: 3 }), NOW);
+    const later = NOW + 3 * NEARBY_V3_DEFAULTS.cardReissueMs;
+    for (const pub of ['a', 'b', 'c', 'd']) hub.ingest(card(pub, SD), NOW);
+    expect(hub.rememberedPeople(NOW)).toEqual([]);
+    // All four went offline; the first three are remembered at their public point, without any key.
+    hub.ingest(card('b', LA, later), later);
+    expect(hub.rememberedPeople(later)).toEqual([
+      { ...SD, userId: 'user-a', traveler: false }, { ...SD, userId: 'user-c', traveler: false },
+    ]);
+    hub.ingest(card('e', SD, later), later);
+    hub.ingest(card('f', SD, later), later);
+    expect(hub.rememberedPeople(later)).toEqual([]);
+    expect(hub.rememberedPeople(later + 31 * 24 * 60 * 60 * 1000)).toEqual([]);
+  });
+
+  it('forgets someone who signs off on purpose, and never remembers a Place visit', async () => {
+    const hub = new NearbyV3Hub(config({ capacity: 3 }), NOW);
+    const pair = await SEA.pair() as SeaSigningPair;
+    const now = new Date(NOW);
+    const signed = await createNearbyCard({ userId: 'hides', pair, point: SD, lifetimeMs: NEARBY_V3_DEFAULTS.cardLifetimeMs, now });
+    await hub.heartbeat(signed, now);
+    hub.ingest(card('visitor', SD, NOW, 'place:cafe'), NOW);
+    await hub.leave(signed, now);
+    expect(hub.rememberedPeople(NOW + 3 * NEARBY_V3_DEFAULTS.cardReissueMs)).toEqual([]);
+  });
+
   it('reports the whole local crowd separately from the global online total', () => {
     const hub = new NearbyV3Hub(config({ capacity: 3 }), NOW);
     for (let index = 0; index < 14; index += 1) hub.ingest(card(`sd-${index}`, SD), NOW);

@@ -60,17 +60,51 @@ describe('map shared-location layout', () => {
     expect(groups.filter((group) => group.kind !== 'self').every((group) => group.displayPoint)).toBe(true);
   });
 
-  it('draws everyone counted as nearby on my box and everyone else at their own point', () => {
+  it('puts only the people in my square on my box; someone farther away stands at their own point', () => {
     const away = { ...snapPublicLocation({ latitude: 32.8, longitude: -117.1611 }, 1_000), traveler: false };
-    const { groups } = layoutMapUsers(source, [{ ...away, userId: 'friend' }, { ...away, userId: 'stranger' }], viewport());
+    const current = { ...source, roomMemberIds: new Set(['friend', 'neighbour']) };
+    const { groups } = layoutMapUsers(current, [dot('neighbour'), { ...away, userId: 'friend' }, { ...away, userId: 'stranger' }], viewport());
     const bounds = publicLocationBounds(center);
-    const friend = groups.find((group) => group.userIds.includes('friend'))!;
-    expect(friend.kind).toBe('room');
-    expect(friend.displayPoint!.latitude).toBeGreaterThanOrEqual(bounds.south);
-    expect(friend.displayPoint!.latitude).toBeLessThanOrEqual(bounds.north);
-    const stranger = groups.find((group) => group.userIds.includes('stranger'))!;
-    expect(stranger).toMatchObject({ kind: 'other', latitude: away.latitude });
-    expect(stranger.displayPoint).toBeUndefined();
+    const neighbour = groups.find((group) => group.userIds.includes('neighbour'))!;
+    expect(neighbour.displayPoint!.latitude).toBeGreaterThanOrEqual(bounds.south);
+    expect(neighbour.displayPoint!.latitude).toBeLessThanOrEqual(bounds.north);
+    for (const [userId, kind] of [['friend', 'room'], ['stranger', 'other']] as const) {
+      const group = groups.find((candidate) => candidate.userIds.includes(userId))!;
+      expect(group).toMatchObject({ kind, latitude: away.latitude, longitude: away.longitude });
+      expect(group.displayPoint).toBeUndefined();
+    }
+  });
+
+  it('draws people whose icons would overlap as one icon with their number, and separates them up close', () => {
+    const at = (userId: string, latitude: number) => ({ ...dot(userId), latitude, longitude: -117.5 });
+    const people = [at('a', 32.9), at('b', 32.901), at('c', 32.95)];
+    const current = { ...source, roomMemberIds: new Set(['a', 'b', 'c']) };
+    const shown = (scale: number) => layoutMapUsers(current, people, viewport(scale)).groups.filter((group) => group.kind === 'room');
+    const total = (groups: Array<{ count: number }>) => groups.reduce((sum, group) => sum + group.count, 0);
+    expect(shown(100_000).map((group) => group.count)).toEqual([1, 1, 1]);
+    const near = shown(10_000);
+    expect(near.map((group) => group.count).sort()).toEqual([1, 2]);
+    expect(near.find((group) => group.count === 2)!.opensAt).toEqual({ west: -117.5, east: -117.5, south: 32.9, north: 32.901 });
+    const [one, ...none] = shown(300);
+    expect(none).toEqual([]);
+    expect(one!.userIds.sort()).toEqual(['a', 'b', 'c']);
+    for (const scale of [100_000, 10_000, 300]) expect(total(shown(scale))).toBe(3);
+  });
+
+  it('counts someone who would lie under my star with the people around me, until the map is closer', () => {
+    const nextTown = { ...dot('friend'), latitude: center.latitude + 0.1 };
+    const [group] = layoutMapUsers(source, [nextTown], viewport(100)).groups.filter((candidate) => candidate.kind === 'room');
+    expect(group).toMatchObject({ count: 1, offset: [-36, 0] });
+    expect(group!.opensAt!.north).toBeCloseTo(nextTown.latitude);
+    expect(layoutMapUsers(source, [nextTown], viewport()).groups.find((candidate) => candidate.kind === 'room')!.offset).toBeUndefined();
+  });
+
+  it('keeps people who are offline apart from those online, and prefers the point of someone online', () => {
+    const away = { ...dot('gone'), latitude: center.latitude + 1, away: true, stageName: 'Gone Gina' };
+    const { groups } = layoutMapUsers(source, [dot('friend'), away, { ...dot('friend'), latitude: center.latitude + 1, away: true }], viewport());
+    expect(groups.find((group) => group.kind === 'away')).toMatchObject({ count: 1, userIds: ['gone'], stageName: 'Gone Gina' });
+    expect(groups.filter((group) => group.userIds.includes('friend'))).toHaveLength(1);
+    expect(groups.find((group) => group.userIds.includes('friend'))!.kind).toBe('room');
   });
 
   it('draws the actual public bounds, keeps me centered, and separates both colours on the edges', () => {

@@ -909,9 +909,7 @@ export class UIManager extends EventEmitter {
         syncReturnHomeButton: () => this.syncReturnHomeButton(),
         syncAppBarOverflow: () => this.syncAppBarOverflow(),
         openPeerDetail: (userId, stageName) => this.openUserConversationFirst(userId, stageName),
-        openMatchedContact: (userId, stageName) => this.openPeerDetailForUser(userId, stageName),
         openPeerProfile: (userId, stageName) => this.openPeerDetailForUser(userId, stageName),
-        getPublicProfileFoundation: (userId) => this.publicProfileFoundationReader?.(userId) ?? Promise.resolve(null),
         rememberPeerName: (userId, stageName) => this.rememberPeerName(userId, stageName),
         showCreateCustomChatroomDialog: () => this.showCreateCustomChatroomDialog(),
         // Custom rooms are local: anchored to the creator's blurred ~1 km cell (confirmed GPS only).

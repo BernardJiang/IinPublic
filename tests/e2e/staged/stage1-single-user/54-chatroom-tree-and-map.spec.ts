@@ -313,7 +313,8 @@ test.describe('Nearby and Places list/map views', () => {
     const peer = map.locator('[data-testid="map-user-dot-room"][data-user-id="map-eve"]');
     const before = await peer.boundingBox();
 
-    await self.dblclick();
+    // One tap on my star opens Me, one on a person their page: no card in between (owner 2026-12-25).
+    await self.click();
     await expect(page!.locator('.nav-btn[data-view="me"]')).toHaveClass(/active/);
     await page!.locator('#graph-back-btn').click();
     await expect(map).toBeVisible();
@@ -322,7 +323,7 @@ test.describe('Nearby and Places list/map views', () => {
       return box && before ? Math.abs(box.x - before.x) + Math.abs(box.y - before.y) : Infinity;
     }).toBeLessThan(3);
 
-    await peer.dblclick();
+    await peer.click();
     await expect(page!.locator('.nav-btn[data-view="contacts"]')).toHaveClass(/active/);
     await expect(page!.locator('#peer-detail-overlay')).toBeVisible();
     expect(await page!.evaluate(() => ((window as any).__iinpublic_app.getApp().currentUser?.knownPeople ?? [])
@@ -351,19 +352,15 @@ test.describe('Nearby and Places list/map views', () => {
       return box && before ? Math.abs(box.x - before.x) + Math.abs(box.y - before.y) : Infinity;
     }).toBeLessThan(3);
 
-    // Phone-style single taps expose the same actions; the yellow person is not a travel click.
+    // The same on a phone, also for someone outside my Nearby.
     await page!.setViewportSize({ width: 390, height: 844 });
     await self.tap();
-    await page!.locator('[data-testid="map-self-open"]').tap();
     await expect(page!.locator('.nav-btn[data-view="me"]')).toHaveClass(/active/);
     await page!.locator('#graph-back-btn').click();
     await map.locator('[data-user-id="map-stranger"][data-testid="map-user-dot-other"]').tap();
-    await expect(map.locator('[data-testid="map-member-travel"]')).toBeVisible();
-    await expect(map.locator('[data-testid="map-member-profile"]')).toHaveText('👤 Relationship');
-    await map.locator('[data-testid="map-member-talks"]').tap();
-    await expect(page!.locator('#talks-focus-chip')).toContainText('With map-stra');
-    await expect(page!.locator('#talks-list')).toContainText('No exchanged Talks with this person');
-    await page!.locator('#graph-back-btn').click();
+    await expect(page!.locator('#peer-detail-overlay')).toBeVisible();
+    await page!.locator('#back-from-peer-detail').click();
+    await expect(map).toBeVisible();
     const legend = map.locator('.chatroom-map-user-legend');
     await expect(legend).toBeVisible();
     await line.tap();
@@ -381,6 +378,57 @@ test.describe('Nearby and Places list/map views', () => {
     await expect(page!.locator('#talks-focus-chip')).toBeHidden();
     await expect(page!.locator('#talks-list')).toContainText('Unrelated map talk');
     await page!.setViewportSize({ width: 900, height: 1100 });
+  });
+
+  test('the map holds everyone on my list; people close together are one icon that opens as I zoom', async () => {
+    await openList();
+    await page!.locator('[data-testid="chatroom-map-view-btn"]').click();
+    const map = page!.locator('[data-testid="chatroom-map"]');
+    await expect(map).toHaveClass(/maplibregl-map/, { timeout: 20_000 });
+    await page!.evaluate(() => {
+      const point = { latitude: 32.7157, longitude: -117.1611, precisionMeters: 1000 };
+      // Two in my square; three in Los Angeles, of whom two share one point.
+      const list = [
+        { ...point, userId: 'near-1' }, { ...point, userId: 'near-2' },
+        { ...point, latitude: 34.05, longitude: -118.24, userId: 'la-1' }, { ...point, latitude: 34.05, longitude: -118.24, userId: 'la-2' },
+        { ...point, latitude: 34.1, longitude: -118.3, userId: 'la-3' },
+      ].map((dot) => ({ ...dot, traveler: false }));
+      const away = [{ ...point, latitude: 33.4, longitude: -117.6, userId: 'gone', traveler: false, away: true, stageName: 'Gone Gina' }];
+      (window as any).__iinpublic_app.getApp().uiManager.setMapUserDotSource({
+        selfPoint: point, selfTraveler: false, isCandidate: () => true,
+        listPoints: () => list, load: async () => ({ dots: [...list, ...away], density: [] }),
+      });
+    });
+    await map.locator('.chatroom-map-locate-self').click();
+    const counts = () => map.locator('[data-testid="map-user-dot-room"]').evaluateAll((dots) => dots.map((dot) => Number((dot as HTMLElement).dataset.count)).sort());
+    // Everyone fits: two beside my star, three in Los Angeles, and nobody off the screen.
+    await expect.poll(counts, { timeout: 10_000 }).toEqual([2, 3]);
+    const frame = (await map.boundingBox())!;
+    for (const dot of await map.locator('.chatroom-map-user-dot:not(.chatroom-map-user-legend-swatch)').all()) {
+      const box = (await dot.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(frame.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width);
+      expect(box.y).toBeGreaterThanOrEqual(frame.y);
+      expect(box.y + box.height).toBeLessThanOrEqual(frame.y + frame.height);
+    }
+    // Someone who was here and is offline stays on the map, in grey, by name.
+    await expect(map.locator('[data-testid="map-user-dot-away"]')).toHaveCount(1);
+    await expect(map.locator('.chatroom-map-user-legend')).toContainText('Was here, now offline');
+
+    // A tap on the crowd looks closer until its people stand apart; those at one point are listed.
+    await map.locator('[data-testid="map-user-dot-room"][data-count="3"]').click();
+    // (The two in my square now stand apart on its border, off this screen.)
+    await expect.poll(counts, { timeout: 10_000 }).toEqual([1, 1, 1, 2]);
+    await map.locator('[data-testid="map-user-dot-room"][data-count="2"]').click();
+    const names = map.locator('[data-testid="map-people-list"] [data-testid="map-person"]');
+    await expect(names).toHaveCount(2);
+    await names.first().click();
+    await expect(page!.locator('#peer-detail-overlay')).toBeVisible();
+    await page!.locator('#back-from-peer-detail').click();
+    await expect(map).toBeVisible();
+    // My position button: the whole list again.
+    await map.locator('.chatroom-map-locate-self').click();
+    await expect.poll(counts, { timeout: 10_000 }).toEqual([2, 3]);
   });
 
   test('I am at the centre of the map, with my list in view, and it follows me when I move', async () => {

@@ -1,4 +1,4 @@
-import type { Marker } from 'maplibre-gl';
+import type { Marker, PositionAnchor } from 'maplibre-gl';
 
 type CardState = { selectionMarker?: Marker | undefined; options: { container: HTMLElement } };
 
@@ -18,4 +18,15 @@ export function showSelection(state: CardState, card: Marker): void {
 export function markLinePanel(container: HTMLElement, open: boolean): void {
   container.classList.toggle('map-line-open', open);
   if (open) container.querySelector('.maplibregl-ctrl-attrib.maplibregl-compact')?.classList.remove('maplibregl-compact-show');
+}
+
+/** Half the width of a card, and room for a finger between it and its point. */
+const CARD_HALF_WIDTH = 125;
+const POINT_GAP = 16;
+
+/** Which side of a point its card opens to, on a map of this size. */
+export function cardAnchor(point: { x: number; y: number }, map: { width: number; height: number }): { anchor: PositionAnchor; shift: number } {
+  const above = point.y > map.height / 2;
+  const side = point.x < CARD_HALF_WIDTH ? '-left' : point.x > map.width - CARD_HALF_WIDTH ? '-right' : '';
+  return { anchor: `${above ? 'bottom' : 'top'}${side}`, shift: above ? -POINT_GAP : POINT_GAP };
 }

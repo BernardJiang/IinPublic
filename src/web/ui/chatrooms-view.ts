@@ -21,7 +21,7 @@ import { CONTACTS_ONLY_SCOPE_ID, isNearbyRoomId, isPersonalListScope } from '../
 import { bindGraphLinks, openMapMe, renderGraphPlaceView } from './graph-focus';
 import { getL1TileInfo, parseTileId, tileBounds, tileCenter, TILE_BOTTOM_LAYER } from '../../shared/room-tiles';
 import type { ChatroomMapLocation } from '../../shared/chatroom-map-locations';
-import { renderChatroomMap, type ChatroomMapRoom, type MapUserDots, type RoomMemberCardSource } from './chatroom-map-view';
+import { renderChatroomMap, type ChatroomMapRoom, type MapPeopleSource, type MapUserDots } from './chatroom-map-view';
 import type { MapDailyTrackSource } from './daily-track-map-layer';
 import { hideTransientMapHint, showTransientMapHint } from './transient-map-hint';
 
@@ -57,7 +57,7 @@ type ChatroomsViewDeps = {
   mapBroadcastEvents?: readonly MapBroadcastEvent[];
   mapDailyTrack?: MapDailyTrackSource;
   /** Tap a green dot: brief profile card with Message (DM) and Profile. */
-  roomMemberCard?: RoomMemberCardSource;
+  mapPeople?: MapPeopleSource;
   /** The room list: every Place with ≥ 1 person, nearest first (shared/active-rooms.ts). */
   activeRooms?: ActiveRoomsView;
   /** The hub's count of everyone online in Nearby (§3.7 headcounts), once known. */
@@ -479,7 +479,7 @@ export function renderChatroomList(deps: ChatroomsViewDeps): void {
       rooms: mapRooms,
       currentChatroom: deps.currentChatroom,
       ...(deps.mapUserDots ? { userDots: deps.mapUserDots } : {}),
-      ...(deps.roomMemberCard ? { roomMemberCard: deps.roomMemberCard } : {}),
+      ...(deps.mapPeople ? { people: deps.mapPeople } : {}),
       userLegendHintSession: mapHintSession,
       ...(deps.mapBroadcastEvents ? { broadcastEvents: deps.mapBroadcastEvents } : {}),
       ...(deps.mapDailyTrack ? { dailyTrack: deps.mapDailyTrack } : {}),

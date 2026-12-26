@@ -1085,19 +1085,28 @@ only the existing core-backed exchange and answer views.
 
 #### Map, list and headcounts
 
-- **Map:** fits itself to my candidate population. Green dots are every identity counted by Nearby,
-  including later pages; yellow dots are other Nearby-eligible identities in view; ★ is me; and the
-  heat layer represents wider or larger crowds. People inside Places are represented by a Place
-  type icon with the room headcount, not individual yellow dots.
-  In my current blurred cell, a dashed box shows the published grid bounds. Everyone on my Nearby
-  list stands on that box, wherever their own published square is (a GPS-less phone publishes a
-  10 km square centred kilometres away); anyone else whose point is in my square, or whose coarser
-  square holds mine, stands there in yellow, counted from the hub's exact per-square headcounts
-  past its 1,000-dot cap. My own marker stays inside my box when a held square's edge is just past
-  my fix. The heat layer spreads a square larger than its cell evenly over the square
-  (OPEN-81 walk, 2026-12-13). A Resident sees their
-  own star at their device’s actual GPS fix; a Traveler sees their star at the shared center.
-  The exact fix is local to the viewer’s map; everyone else still receives only the public point. Once the box spans at least 96 screen pixels per side, other people are arranged along
+- **Map (owner 2026-12-25, UI-22):** ★ me in the middle, in the smallest view that holds everyone on my
+  Nearby list (at most `C` people); the ◎ button returns to it, and it follows until I move the map by
+  hand (`map-fit.ts`). Green dots are every identity counted by Nearby, including later pages; yellow
+  dots are other Nearby-eligible identities in view; the heat layer represents wider or larger crowds.
+  People inside Places are represented by a Place type icon with the room headcount, not individual
+  yellow dots. In my current blurred cell, a dashed box shows the published grid bounds. Someone whose
+  point is in my square, or whose coarser square holds mine, stands on that box, because no exact place
+  may be shown there; everyone else stands at their own coarse point, also when they are on my list
+  (this replaces the 2026-12-13 rule that put the whole list on the box). The hub's exact per-square
+  headcounts count people past its 1,000-dot cap. Icons that would lie over each other become one
+  larger icon with the number of people, drawn again at every zoom; a tap zooms in until they separate,
+  and lists the names when they share one point. My own marker stays inside my box when a held square's
+  edge is just past my fix. The heat layer spreads a square larger than its cell evenly over the square
+  (OPEN-81 walk, 2026-12-13).
+  **The first people stay:** while fewer than `C` people are online, the hub keeps the last public point
+  and stage name of the first `C` people it saw (`GET /api/nearby/v3/remembered`), and the map shows
+  those who are offline in grey, so a newcomer does not find it empty. In the hub's memory only, never
+  on disk; a restart, 30 days without a visit, or signing off on purpose (hidden, logged out) forgets
+  them. With `C` people online the hub sends none. The view is fitted to them only while my list is empty.
+  A Resident sees their
+  own star at their device’s actual GPS fix; a Traveler sees their star, with a ✈ on it, at the shared center.
+  The exact fix is local to the viewer’s map; everyone else still receives only the public point. Once the box spans at least 96 screen pixels per side, the people in it are arranged along
   its edges, with at most 12 markers and a person/count symbol for overflow. Wider views keep
   colour-specific summaries beside my star. Inside my current Place, the same arrangement uses
   a 144 px display box from zoom 14; it describes a shared location, not the Place's footprint.
@@ -1119,12 +1128,11 @@ only the existing core-backed exchange and answer views.
   unsubscribes. The existing exchange view owns restoration and persistence; this GUI change
   adds neither. Broadcast animations are transient UI events and never replay when persisted
   exchanges hydrate.
-  **Navigation (OPEN-92):** double-click my star for Me, an individual person for their relationship
-  page under Contacts, and a Talk connection for Talks exchanged with that person. A single tap
-  opens a card with the same named actions; matched badges retain their immediate relationship
-  shortcut. Yellow individuals also open person cards, with Travel here as an explicit action.
-  Opening a relationship does not add a Contact. Crowd summaries open member cards and can be
-  double-clicked to zoom; they never have a Talk connection.
+  **Navigation (OPEN-92, simplified 2026-12-25):** one tap on my star opens Me; one tap on a person
+  opens their page, with or without a ♥, green, yellow or grey; there is no card in between. A tap on
+  an icon with a number zooms in, or lists the names when the people share one point; a name opens that
+  person's page. A Talk connection opens the Talks exchanged with that person. Travelling is a tap on
+  the open map. Opening a person does not add a Contact.
   At zoom 14+, up to 12 thin neutral lines join me to individually visible people with exchange
   history. Counts deduplicate Talk ids across both directions and include all outcomes; they are
   separate from match counts. Selecting a line emphasizes it and shows its count plus Open Talks.

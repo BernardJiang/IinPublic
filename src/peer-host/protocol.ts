@@ -145,6 +145,7 @@ export type PeerHostCall =
   /** Android debug qualification only. Pause or inspect the Node-owned manifest exchange. */
   | { method: 'testProtocolManifest'; args: [action: 'hold' | 'status' | 'release'] }
   | { method: 'nearbyHubStats'; args: [bounds?: NearbyStatsBounds] }
+  | { method: 'nearbyHubRemembered'; args: [] }
   | { method: 'nearbyMeetNewPeople'; args: [] }
   | { method: 'nearbyBackToFirstGroup'; args: [] }
   /** Direct messages: the node owns the links (owner direction 2026-12-07). */

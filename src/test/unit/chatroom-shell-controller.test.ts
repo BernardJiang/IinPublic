@@ -96,14 +96,14 @@ describe('chatroom shell controller', () => {
     } finally { jest.useRealTimers(); }
   });
 
-  it('renders supplied core match counts and routes a matched dot to contact details', () => {
+  it('renders supplied core match counts and a tap on a person opens their page', () => {
     const contact = jest.fn();
-    const controller = createChatroomShellController(makeDeps({ getChatroomBrowseMode: () => 'map', openMatchedContact: contact }));
+    const controller = createChatroomShellController(makeDeps({ getChatroomBrowseMode: () => 'map', openPeerProfile: contact }));
     controller.setMapMatchCounts(new Map([['eve', 2]]));
     controller.setMapUserDotSource({ load: async () => ({ dots: [], density: [] }) });
     const view = renderRooms.mock.calls.at(-1)![0];
     expect(view.mapUserDots?.matchCounts?.get('eve')).toBe(2);
-    view.roomMemberCard?.contact?.('eve', 'Eve');
+    view.mapPeople?.openPerson('eve', 'Eve');
     expect(contact).toHaveBeenCalledWith('eve', 'Eve');
   });
 

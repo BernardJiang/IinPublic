@@ -248,7 +248,7 @@ const webServers = Array.from({ length: NUM_WORKERS }).flatMap((_, i) => {
       // exceed it and 429s stall mesh formation. Raise it for E2E only.
       command: process.platform === 'win32'
         ? `node scripts/e2e-gun-server.mjs ${gunPort} ${E2E_P2P_NODE_ENABLED}`
-        : `${turnEnv}CHATROOM_MAX_CAPACITY=50 CHATROOM_ENABLE_FIFO=false PLACE_CREATE_MIN_FRIEND_MARKS=0 E2E_GUN_MEMORY_ONLY=1 P2P_NODE_ENABLED=${E2E_P2P_NODE_ENABLED} P2P_RATE_LIMIT_MAX_EVENTS=5000 IINPUBLIC_DOWNLOADS_DIR=__e2e_no_downloads__ NODE_OPTIONS=--max-old-space-size=8192 PORT=${gunPort} node dist/server/server/index.js`,
+        : `${turnEnv}CHATROOM_MAX_CAPACITY=50 CHATROOM_ENABLE_FIFO=false PLACE_CREATE_MIN_FRIEND_MARKS=0 E2E_GUN_MEMORY_ONLY=1 E2E_NEARBY_LEASE_CONTROL=1 P2P_NODE_ENABLED=${E2E_P2P_NODE_ENABLED} P2P_RATE_LIMIT_MAX_EVENTS=5000 IINPUBLIC_DOWNLOADS_DIR=__e2e_no_downloads__ NODE_OPTIONS=--max-old-space-size=8192 PORT=${gunPort} node dist/server/server/index.js`,
       port: gunPort,
       timeout: 120 * 1000,
       // E2E_HUB_STDOUT=1 prints the hub's console (Gun warnings, route logs) with the test output.

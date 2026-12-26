@@ -4,7 +4,7 @@ import { publicLocationBounds, publicLocationContains, type PublicLocation } fro
 export type MapPoint = { latitude: number; longitude: number };
 type Coordinate = [number, number];
 export type UserDotGroup = MapPoint & {
-  kind: 'self' | 'room' | 'other';
+  kind: 'self' | 'room' | 'other' | 'away';
   count: number;
   travelers: number;
   userIds: string[];
@@ -12,7 +12,12 @@ export type UserDotGroup = MapPoint & {
   /** Presentation only. Actions still use the public point above. */
   displayPoint?: MapPoint;
   offset?: Coordinate;
+  /** People drawn as one icon at this scale only: looking closer at this area separates them. */
+  opensAt?: MapArea;
+  /** Name of someone who is not on my list. */
+  stageName?: string;
 };
+export type MapArea = { west: number; south: number; east: number; north: number };
 export type UserLayoutSource = {
   selfUserId: string;
   selfPoint?: PublicLocation;
@@ -53,6 +58,47 @@ function insideMyBox(box: PublicLocation, point: MapPoint): MapPoint {
   return { latitude, longitude };
 }
 
+/** Drawn first to last: whoever is on my list lies on top. */
+const DRAW_ORDER: ReadonlyArray<UserDotGroup['kind']> = ['away', 'other', 'room', 'self'];
+
+function kindOf(source: UserLayoutSource, dot: MapPresenceDot): 'room' | 'other' | 'away' {
+  if (source.roomMemberIds.has(dot.userId)) return 'room';
+  if (dot.away) return 'away';
+  return source.isCandidate?.(dot) === true ? 'room' : 'other';
+}
+
+/** Icons nearer to each other than this (px) become one, with the number of people. */
+const MERGE_PX = 44;
+
+/**
+ * People at different points whose icons would lie over each other at this scale become one larger
+ * icon with their number (owner 2026-12-25). Drawn again at every zoom, so they separate up close.
+ */
+export function mergeCloseGroups(groups: ReadonlyArray<UserDotGroup>, viewport: Pick<Viewport, 'project'>): UserDotGroup[] {
+  const merged: Array<{ group: UserDotGroup; x: number; y: number }> = [];
+  const byCrowd = [...groups].sort((a, b) => b.count - a.count || a.latitude - b.latitude || a.longitude - b.longitude);
+  for (const group of byCrowd) {
+    const { x, y } = viewport.project([group.longitude, group.latitude]);
+    const near = merged.find((other) => other.group.kind === group.kind && Math.hypot(other.x - x, other.y - y) < MERGE_PX);
+    if (!near) { merged.push({ group, x, y }); continue; }
+    const { matchCount: _one, stageName: _name, ...crowd } = near.group;
+    near.group = {
+      ...crowd,
+      count: crowd.count + group.count,
+      travelers: crowd.travelers + group.travelers,
+      userIds: [...crowd.userIds, ...group.userIds],
+      opensAt: areaOf([crowd.opensAt ?? pointArea(crowd), pointArea(group)]),
+    };
+  }
+  return merged.map(({ group }) => group).sort((a, b) => DRAW_ORDER.indexOf(a.kind) - DRAW_ORDER.indexOf(b.kind));
+}
+
+const pointArea = (point: MapPoint): MapArea => ({ west: point.longitude, east: point.longitude, south: point.latitude, north: point.latitude });
+const areaOf = (areas: readonly MapArea[]): MapArea => ({
+  west: Math.min(...areas.map((area) => area.west)), east: Math.max(...areas.map((area) => area.east)),
+  south: Math.min(...areas.map((area) => area.south)), north: Math.max(...areas.map((area) => area.north)),
+});
+
 /** Users sharing one public point and one colour become a single dot with a count. */
 export function groupUserDots(source: UserLayoutSource, dots: ReadonlyArray<MapPresenceDot>): UserDotGroup[] {
   const groups = new Map<string, UserDotGroup>();
@@ -60,7 +106,7 @@ export function groupUserDots(source: UserLayoutSource, dots: ReadonlyArray<MapP
   for (const dot of dots) {
     if (seen.has(dot.userId)) continue;
     seen.add(dot.userId);
-    const kind = source.roomMemberIds.has(dot.userId) || source.isCandidate?.(dot) === true ? 'room' : 'other';
+    const kind = kindOf(source, dot);
     const key = `${kind}:${dot.latitude}:${dot.longitude}`;
     const group = groups.get(key);
     if (group) {
@@ -68,10 +114,13 @@ export function groupUserDots(source: UserLayoutSource, dots: ReadonlyArray<MapP
       group.userIds.push(dot.userId);
       if (dot.traveler) group.travelers += 1;
     } else {
-      groups.set(key, { kind, latitude: dot.latitude, longitude: dot.longitude, count: 1, travelers: dot.traveler ? 1 : 0, userIds: [dot.userId] });
+      groups.set(key, {
+        kind, latitude: dot.latitude, longitude: dot.longitude, count: 1, travelers: dot.traveler ? 1 : 0, userIds: [dot.userId],
+        ...(dot.stageName ? { stageName: dot.stageName } : {}),
+      });
     }
   }
-  const ordered = [...groups.values()].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'other' ? -1 : 1));
+  const ordered = [...groups.values()].sort((a, b) => DRAW_ORDER.indexOf(a.kind) - DRAW_ORDER.indexOf(b.kind));
   if (source.selfPoint) {
     ordered.push({
       kind: 'self', ...source.selfPoint, count: 1, travelers: source.selfTraveler ? 1 : 0, userIds: [source.selfUserId],
@@ -99,6 +148,9 @@ function sharesMyArea(self: PublicLocation, dot: PublicLocation): boolean {
   return dot.precisionMeters > self.precisionMeters && publicLocationContains(dot, self);
 }
 
+/** Where the summaries stand around my star while my square is too small to stand on. */
+const BESIDE_ME: Record<'room' | 'other' | 'away', Coordinate> = { room: [-36, 0], other: [36, 0], away: [0, 36] };
+
 /**
  * Separate people in my public cell, or in my current Place. No offset is ever published.
  * GPS uses the actual public grid bounds. A Place has no geographic extent: its dashed box
@@ -113,7 +165,7 @@ export function layoutMapUsers(
   squares?: ReadonlyArray<MapSquareCount>,
 ): { groups: UserDotGroup[]; boundary: Coordinate[] } {
   const center = place ?? source.selfPoint;
-  if (!center) return { groups: groupUserDots(source, dots), boundary: [] };
+  if (!center) return { groups: mergeCloseGroups(groupUserDots(source, dots), viewport), boundary: [] };
   const unique = new Map<string, MapPresenceDot>();
   for (const dot of dots) if (!unique.has(dot.userId)) unique.set(dot.userId, dot);
   unique.delete(source.selfUserId);
@@ -124,20 +176,6 @@ export function layoutMapUsers(
       unique.set(userId, { ...place, precisionMeters: 400, userId, traveler: source.roomTravelerIds?.has(userId) === true });
     }
   }
-  const local: MapPresenceDot[] = [];
-  const elsewhere: MapPresenceDot[] = [];
-  for (const dot of unique.values()) {
-    // The box holds exactly my "N nearby" (owner 2026-12-13), wherever their own square is, plus
-    // anyone else in my area; other people stay at their own point, in their own colour.
-    const belongs = source.roomMemberIds.has(dot.userId) || (!place && sharesMyArea(source.selfPoint!, dot));
-    (belongs ? local : elsewhere).push(dot);
-  }
-  // Give matched people individual, directly tappable markers before the overflow summary.
-  local.sort((a, b) => (source.matchCounts?.get(b.userId) ?? 0) - (source.matchCounts?.get(a.userId) ?? 0)
-    || (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0));
-  const groups = groupUserDots({ ...source, selfPoint: { ...center, precisionMeters: source.selfPoint?.precisionMeters ?? 400 } }, elsewhere);
-  const self = groups.pop()!;
-  if (!place && self.displayPoint) self.displayPoint = insideMyBox(source.selfPoint!, self.displayPoint);
   let corners: Coordinate[];
   if (place) {
     const pixel = viewport.project([place.longitude, place.latitude]);
@@ -152,6 +190,29 @@ export function layoutMapUsers(
   const pixels = corners.map((corner) => viewport.project(corner));
   const lengths = pixels.map((pixel, i) => Math.hypot(pixel.x - pixels[(i + 1) % 4]!.x, pixel.y - pixels[(i + 1) % 4]!.y));
   const expanded = place ? viewport.zoom >= 14 : Math.min(...lengths) >= 96;
+  const middle = viewport.project([center.longitude, center.latitude]);
+  const local: MapPresenceDot[] = [];
+  const elsewhere: MapPresenceDot[] = [];
+  let joined: MapArea | undefined;
+  for (const dot of unique.values()) {
+    // On the box: who is somewhere in my square, where no exact place may be shown. Everyone else
+    // stands at their own coarse point (owner 2026-12-25), also the people on my list.
+    let belongs = place ? source.roomMemberIds.has(dot.userId) : sharesMyArea(source.selfPoint!, dot);
+    if (!belongs && !place && !expanded) {
+      // So far out that they would lie under my star: counted with the people around me.
+      const pixel = viewport.project([dot.longitude, dot.latitude]);
+      belongs = Math.hypot(pixel.x - middle.x, pixel.y - middle.y) < MERGE_PX;
+      if (belongs) joined = areaOf([...(joined ? [joined] : []), pointArea(dot)]);
+    }
+    (belongs ? local : elsewhere).push(dot);
+  }
+  // Give matched people individual, directly tappable markers before the overflow summary.
+  local.sort((a, b) => (source.matchCounts?.get(b.userId) ?? 0) - (source.matchCounts?.get(a.userId) ?? 0)
+    || (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0));
+  const own = groupUserDots({ ...source, selfPoint: { ...center, precisionMeters: source.selfPoint?.precisionMeters ?? 400 } }, elsewhere);
+  const self = own.pop()!;
+  const groups = mergeCloseGroups(own, viewport);
+  if (!place && self.displayPoint) self.displayPoint = insideMyBox(source.selfPoint!, self.displayPoint);
   const slots: MapPoint[] = [];
   if (expanded) {
     corners.forEach((start, i) => {
@@ -181,11 +242,11 @@ export function layoutMapUsers(
     const me = here.some((square) => sameSquare(square, source.selfPoint!)) ? 1 : 0;
     return Math.max(0, total - me - drawn);
   })() : 0;
-  const byKind = (['room', 'other'] as const).map((kind) => ({
+  const byKind = (['room', 'other', 'away'] as const).map((kind) => ({
     kind,
-    dots: local.filter((dot) => (source.roomMemberIds.has(dot.userId) || source.isCandidate?.(dot) === true) === (kind === 'room')),
+    dots: local.filter((dot) => kindOf(source, dot) === kind),
     slots: 1,
-    unlisted: kind === 'room' ? unlisted : uncountedHere,
+    unlisted: kind === 'room' ? unlisted : kind === 'other' ? uncountedHere : 0,
   })).filter((bucket) => bucket.dots.length > 0 || bucket.unlisted > 0);
   // Reserve a summary for each colour; spend the remaining bounded slots on individual people.
   let available = slots.length - byKind.length;
@@ -195,6 +256,7 @@ export function layoutMapUsers(
     }
   }
   const total = byKind.reduce((sum, bucket) => sum + bucket.slots, 0);
+  const box: MapArea = { west: corners[0]![0], north: corners[0]![1], east: corners[1]![0], south: corners[2]![1] };
   let index = 0;
   for (const bucket of byKind) {
     for (let i = 0; i < bucket.slots; i++) {
@@ -208,8 +270,9 @@ export function layoutMapUsers(
         userIds: members.map((dot) => dot.userId),
         ...(members.length === 1 && !unlistedCount && source.matchCounts?.get(members[0]!.userId)
           ? { matchCount: source.matchCounts.get(members[0]!.userId)! } : {}),
+        ...(members.length === 1 && members[0]!.stageName ? { stageName: members[0]!.stageName } : {}),
         displayPoint: position ?? center,
-        ...(!position ? { offset: [bucket.kind === 'room' ? -36 : 36, 0] as Coordinate } : {}),
+        ...(!position ? { offset: BESIDE_ME[bucket.kind], ...(place ? {} : { opensAt: areaOf([...(joined ? [joined] : []), box]) }) } : {}),
       });
     }
   }

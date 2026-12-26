@@ -14,10 +14,8 @@ import {
 import { normalizeStringList, normalizeTalkFilterShape } from './settings-view';
 import type { CustomChatroomDraft } from './custom-chatroom-dialogs';
 
-import { createMapUserDots, type MapUserDotSource, type RoomMemberCardSource } from './chatroom-map-view';
+import { createMapUserDots, type MapPeopleSource, type MapUserDotSource } from './chatroom-map-view';
 import { invalidateDailyTrack, type MapDailyTrackSource } from './daily-track-map-layer';
-import { filterProfileAttributesForViewer } from '../../shared/profile-privacy';
-import type { QuestionAnswer } from '../../shared/types';
 import { MAP_BROADCAST_DURATION_MS, type MapBroadcastEvent } from './map-broadcast-effects';
 import { openMapMe, openMapPerson, openPeerTalks } from './graph-focus';
 import { isPersonalListScope } from '../../shared/nearby-rooms';
@@ -48,12 +46,8 @@ export type ChatroomShellControllerDeps = {
   syncReturnHomeButton: () => void;
   syncAppBarOverflow: () => void;
   openPeerDetail: (userId: string, stageName: string) => void;
-  /** Matched map dots open the contact detail page directly. */
-  openMatchedContact?: (userId: string, stageName: string) => void;
-  /** The peer's profile page (the map card's Profile button); Message uses openPeerDetail. */
+  /** The person's page, from the map and the people lists. */
   openPeerProfile?: (userId: string, stageName: string) => void;
-  /** Public profile foundation (photo, languages, profile rows) for the map member card. */
-  getPublicProfileFoundation?: (userId: string) => Promise<{ headshot?: string | null; languagesJson?: string; profileJson?: string } | null>;
   rememberPeerName: (userId: string, stageName: string) => void;
   showCreateCustomChatroomDialog: () => Promise<CustomChatroomDraft | null>;
   /** The creator's blurred ~1 km cell (`region_<lat>_<lng>`), or null without a confirmed GPS fix. */
@@ -78,61 +72,17 @@ export function createChatroomShellController(deps: ChatroomShellControllerDeps)
   let mapDailyTrackSource: MapDailyTrackSource | undefined;
   let roomMembers: ReadonlyArray<{ userId: string; stageName: string; isTraveler?: boolean }> = [];
 
-  const parseList = <T>(json: string | undefined): T[] => {
-    try {
-      const parsed = JSON.parse(json || '[]');
-      return Array.isArray(parsed) ? parsed as T[] : [];
-    } catch {
-      return [];
-    }
-  };
-
-  /** Green dot → who is it: name, presence, match, then photo/languages/public profile lines. */
-  const roomMemberCard = (): RoomMemberCardSource => ({
-    describe: (userId) => {
-      const member = roomMembers.find((candidate) => candidate.userId === userId);
-      return {
-        stageName: member?.stageName || userId.slice(0, 8),
-        online: deps.isUserOnline(userId),
-        matched: deps.getMatchedUserIds().has(userId),
-        traveler: member?.isTraveler === true,
-      };
-    },
-    loadProfile: async (userId) => {
-      const foundation = await deps.getPublicProfileFoundation?.(userId).catch(() => null);
-      const headshot = foundation?.headshot ?? (await deps.resolvePeerHeadshot?.(userId).catch(() => null)) ?? null;
-      if (!foundation && !headshot) return null;
-      // Only rows any viewer may see; contacts-only and private rows never reach the map.
-      const rows = filterProfileAttributesForViewer(parseList<QuestionAnswer>(foundation?.profileJson), { viewerIsContact: false });
-      return {
-        headshot,
-        languages: parseList<string>(foundation?.languagesJson).filter((language) => typeof language === 'string'),
-        highlights: rows
-          .filter((row) => row && typeof row.question === 'string' && typeof row.answer === 'string' && row.answer.trim())
-          .map((row) => `${row.question.trim()}: ${row.answer.trim()}`),
-      };
-    },
-    message: deps.openPeerDetail,
-    contact: (userId, stageName) => openMapPerson(userId, stageName, deps.openMatchedContact ?? deps.openPeerProfile ?? deps.openPeerDetail),
-    matchText: (count) => deps.tf('mapMemberMatchCount', { count }),
-    profile: (userId, stageName) => openMapPerson(userId, stageName, deps.openPeerProfile ?? deps.openPeerDetail),
-    navigation: {
-      me: openMapMe,
-      talks: (userId, name) => openPeerTalks(userId, deps.tf('mapTalksWith', { name })),
-      meText: deps.t('mapOpenMe'),
-      relationshipText: deps.t('mapRelationship'),
-      talksText: deps.t('mapOpenTalks'),
-      travelText: deps.t('mapTravelHere'),
-      countText: (count) => deps.tf(count === 1 ? 'mapTalkOne' : 'mapTalkCount', { count }),
-      withText: (name) => deps.tf('mapTalksWith', { name }),
-    },
+  /** Where the map's people lead (map-people.ts). */
+  const mapPeople = (): MapPeopleSource => ({
+    stageName: (userId) => roomMembers.find((candidate) => candidate.userId === userId)?.stageName,
+    openMe: openMapMe,
+    openPerson: (userId, stageName) => openMapPerson(userId, stageName, deps.openPeerProfile ?? deps.openPeerDetail),
+    openTalks: (userId, name) => openPeerTalks(userId, deps.tf('mapTalksWith', { name })),
     text: {
-      message: deps.t('mapMemberMessage'),
-      profile: deps.t('mapMemberProfile'),
-      online: deps.t('presenceOnline'),
-      away: deps.t('presenceAway'),
-      matched: deps.t('mapMemberMatched'),
-      traveler: deps.t('chatroomTraveler'),
+      matches: (count) => deps.tf('mapMemberMatchCount', { count }),
+      talks: (count) => deps.tf(count === 1 ? 'mapTalkOne' : 'mapTalkCount', { count }),
+      talksWith: (name) => deps.tf('mapTalksWith', { name }),
+      openTalks: deps.t('mapOpenTalks'),
     },
   });
   let activeRooms: ChatroomsViewDeps['activeRooms'];
@@ -163,7 +113,7 @@ export function createChatroomShellController(deps: ChatroomShellControllerDeps)
     matchedUserIds: deps.getMatchedUserIds(),
     customChatrooms: deps.getCustomChatrooms(),
     travelModeActive: deps.getTravelModeActive(),
-      ...(mapUserDots ? { mapUserDots, roomMemberCard: roomMemberCard() } : {}),
+      ...(mapUserDots ? { mapUserDots, mapPeople: mapPeople() } : {}),
       ...(mapDailyTrackSource ? { mapDailyTrack: mapDailyTrackSource } : {}),
       ...(activeRooms ? { activeRooms } : {}),
       ...(nearbyOnline !== undefined ? { nearbyOnline } : {}),
@@ -179,7 +129,7 @@ export function createChatroomShellController(deps: ChatroomShellControllerDeps)
     setCurrentChatroomMembers: deps.setCurrentChatroomMembers,
     escapeHtml,
     renderChatroomList: () => renderChatroomList(),
-    openPeerDetail: (id, name) => openMapPerson(id, name, deps.openPeerProfile ?? deps.openMatchedContact ?? deps.openPeerDetail),
+    openPeerDetail: (id, name) => openMapPerson(id, name, deps.openPeerProfile ?? deps.openPeerDetail),
     emit: deps.emit,
     currentUserId: deps.getCurrentUserId(),
     currentUserName: deps.getCurrentUser()?.stageName || '',

@@ -13,10 +13,11 @@ import {
   type ChatroomMapLocation,
 } from '../../shared/chatroom-map-locations';
 import { MapBroadcastEffects, type MapBroadcastEvent, type MapEffectAnchors } from './map-broadcast-effects';
-import { clearSelection, markLinePanel, showSelection } from './map-card-room';
+import { cardAnchor, clearSelection, markLinePanel, showSelection } from './map-card-room';
 import { MapTalkConnections, type MapTalkConnection } from './map-talk-connections';
 import { layoutMapUsers, selfMapPosition, type UserDotGroup } from './map-user-layout';
-import { memberCardElement, type RoomMemberCardSource } from './map-member-card';
+import { zoomForMeAndPeople } from './map-fit';
+import { PEOPLE_ICON, peopleListElement, type MapPeopleSource } from './map-people';
 import { hideTransientMapHint, showTransientMapHint } from './transient-map-hint';
 import { loadMapLibre } from './maplibre-loader';
 import { hasLayoutBox, pauseMapWhileHidden } from './map-frame-control';
@@ -55,12 +56,12 @@ type ChatroomMapOptions = {
   userDots?: MapUserDots;
   /** Incremented only when the person deliberately enters Map view, not on live-data refreshes. */
   userLegendHintSession?: number;
-  /** Tap a green dot (someone in my room): a brief profile card with Message and Profile. */
-  roomMemberCard?: RoomMemberCardSource;
+  /** Where a tap on my star, a person or a crowd leads. */
+  people?: MapPeopleSource;
   broadcastEvents?: readonly MapBroadcastEvent[]; dailyTrack?: MapDailyTrackSource;
 };
 
-export type { RoomMemberCardSource, RoomMemberProfile, RoomMemberSummary } from './map-member-card';
+export type { MapPeopleSource } from './map-people';
 
 /** Published points and viewport loader, plus an optional device-only fix for my own marker. */
 export type MapUserDotSource = {
@@ -70,6 +71,8 @@ export type MapUserDotSource = {
   selfTraveler?: boolean;
   /** Where the people on my Nearby list are: the map fits itself to them (§3.7). */
   listPoints?: () => ReadonlyArray<{ latitude: number; longitude: number }>;
+  /** Same for the remembered people, who count only while my list is empty. */
+  awayPoints?: () => ReadonlyArray<{ latitude: number; longitude: number }>;
   /**
    * Counted by my Nearby audience although not on my current page (OPEN-86 E3): green like the
    * people on it. Everyone else in view is yellow.
@@ -80,7 +83,8 @@ export type MapUserDotSource = {
 
 type MapUserDotTextKey =
   | 'mapUserSelf' | 'mapUserRoomOne' | 'mapUserRoomMany' | 'mapUserOtherOne' | 'mapUserOtherMany'
-  | 'mapUserLegendSelf' | 'mapUserLegendRoom' | 'mapUserLegendOther'
+  | 'mapUserAwayOne' | 'mapUserAwayMany'
+  | 'mapUserLegendSelf' | 'mapUserLegendRoom' | 'mapUserLegendOther' | 'mapUserLegendAway'
   | 'mapBroadcastOutgoing' | 'mapBroadcastIncoming';
 
 /** Combine the app's source with my id, my room roster (= green) and the UI text. */
@@ -98,6 +102,7 @@ export function createMapUserDots(
     ...(!source.selfTraveler && source.selfGpsPoint ? { selfGpsPoint: source.selfGpsPoint } : {}),
     selfTraveler: source.selfTraveler === true,
     ...(source.listPoints ? { listPoints: source.listPoints } : {}),
+    ...(source.awayPoints ? { awayPoints: source.awayPoints } : {}),
     ...(source.isCandidate ? { isCandidate: source.isCandidate } : {}),
     roomMemberIds: new Set(roomMembers.map((member) => member.userId)),
     roomTravelerIds: new Set(roomMembers.filter((member) => member.isTraveler).map((member) => member.userId)),
@@ -105,8 +110,9 @@ export function createMapUserDots(
     selfText: t('mapUserSelf'),
     roomText: count('mapUserRoomOne', 'mapUserRoomMany'),
     otherText: count('mapUserOtherOne', 'mapUserOtherMany'),
+    awayText: count('mapUserAwayOne', 'mapUserAwayMany'),
     broadcastText: { outgoing: t('mapBroadcastOutgoing'), incoming: t('mapBroadcastIncoming') },
-    legendText: { self: t('mapUserLegendSelf'), room: t('mapUserLegendRoom'), other: t('mapUserLegendOther') },
+    legendText: { self: t('mapUserLegendSelf'), room: t('mapUserLegendRoom'), other: t('mapUserLegendOther'), away: t('mapUserLegendAway') },
   };
 }
 
@@ -118,6 +124,7 @@ export type MapUserDots = {
   selfGpsPoint?: ChatroomMapLocation;
   selfTraveler?: boolean;
   listPoints?: () => ReadonlyArray<{ latitude: number; longitude: number }>;
+  awayPoints?: () => ReadonlyArray<{ latitude: number; longitude: number }>;
   /** Current room roster: these users can exchange Talks with me. */
   roomMemberIds: ReadonlySet<string>;
   matchCounts?: ReadonlyMap<string, number>;
@@ -128,7 +135,8 @@ export type MapUserDots = {
   selfText: string;
   roomText: (count: number) => string;
   otherText: (count: number) => string;
-  legendText: { self: string; room: string; other: string };
+  awayText: (count: number) => string;
+  legendText: { self: string; room: string; other: string; away: string };
   broadcastText?: { outgoing: string; incoming: string };
 };
 
@@ -242,45 +250,56 @@ function handleMapTap(maplibre: MapLibre, state: MapState, latitude: number, lon
   if (state.options.selectNearbyPoint) selectNearbyPoint(maplibre, state, { latitude, longitude });
 }
 
-/** Brief profile card for the member(s) at a green dot, with Message and Profile actions. */
-function showRoomMemberCard(maplibre: MapLibre, state: MapState, group: UserDotGroup): void {
-  const source = state.options.roomMemberCard;
-  if (!source) return;
-  state.awaitingListFit = false;
-  clearSelection(state);
-  const card = memberCardElement(source, group.userIds, {
-    matchCount: (userId) => state.options.userDots?.matchCounts?.get(userId) ?? 0,
-    close: () => clearSelection(state),
-    stopFit: () => { state.awaitingListFit = false; },
-    ...(group.kind === 'other' && state.options.selectNearbyPoint
-      ? { travel: () => handleMapTap(maplibre, state, group.latitude, group.longitude) } : {}),
-  });
-  showSelection(state, new maplibre.Marker({ element: card, anchor: 'bottom', offset: [0, -14] })
-    .setLngLat([group.displayPoint?.longitude ?? group.longitude, group.displayPoint?.latitude ?? group.latitude])
-    .addTo(state.map));
+/** A card at a point, opening towards the middle of the map so that no edge cuts it off. */
+function showCard(maplibre: MapLibre, state: MapState, element: HTMLElement, at: ChatroomMapLocation, offset: readonly [number, number] = [0, 0]): void {
+  const { x, y } = state.map.project([at.longitude, at.latitude]);
+  const { width, height } = state.map.getContainer().getBoundingClientRect();
+  const { anchor, shift } = cardAnchor({ x: x + offset[0], y: y + offset[1] }, { width, height });
+  showSelection(state, new maplibre.Marker({ element, anchor, offset: [offset[0], offset[1] + shift] })
+    .setLngLat([at.longitude, at.latitude]).addTo(state.map));
 }
 
-function showSelfCard(maplibre: MapLibre, state: MapState, group: UserDotGroup): void {
-  const navigation = state.options.roomMemberCard?.navigation;
-  if (!navigation) return;
+/** The people behind one icon who share a point, so no zoom can separate them: their names. */
+function showPeopleList(maplibre: MapLibre, state: MapState, group: UserDotGroup, people: MapPeopleSource): void {
   clearSelection(state);
-  state.talkConnections?.select();
-  const card = document.createElement('div');
-  card.className = 'chatroom-map-tile-card';
-  card.dataset.testid = 'map-self-card';
-  const open = document.createElement('button');
-  open.type = 'button';
-  open.className = 'chatroom-map-member-profile';
-  open.textContent = navigation.meText;
-  open.dataset.testid = 'map-self-open';
-  open.addEventListener('click', (event) => {
-    event.stopPropagation(); clearSelection(state); state.awaitingListFit = false; navigation.me();
-  });
-  card.addEventListener('dblclick', (event) => { event.preventDefault(); event.stopPropagation(); });
-  card.appendChild(open);
-  const point = group.displayPoint ?? group;
-  showSelection(state, new maplibre.Marker({ element: card, anchor: 'bottom', offset: [0, -20] })
-    .setLngLat([point.longitude, point.latitude]).addTo(state.map));
+  const list = peopleListElement(group.userIds.map((userId) => ({
+    userId,
+    stageName: personName(people, group, userId),
+    matchCount: state.options.userDots?.matchCounts?.get(userId) ?? 0,
+    traveler: state.options.userDots?.roomTravelerIds?.has(userId) === true,
+  })), (userId, name) => openPerson(state, people, userId, name));
+  showCard(maplibre, state, list, group.displayPoint ?? group, group.offset);
+}
+
+function personName(people: MapPeopleSource, group: UserDotGroup, userId: string): string {
+  return people.stageName(userId) ?? (group.userIds.length === 1 ? group.stageName : undefined) ?? userId.slice(0, 8);
+}
+
+function openPerson(state: MapState, people: MapPeopleSource, userId: string, name: string): void {
+  clearSelection(state);
+  state.awaitingListFit = false;
+  people.openPerson(userId, name);
+}
+
+/** What a tap on this icon does; undefined for a source without people to open. */
+function tapOnPeople(maplibre: MapLibre, state: MapState, group: UserDotGroup): (() => void) | undefined {
+  const people = state.options.people;
+  if (!people) return undefined;
+  if (group.kind === 'self') return () => { clearSelection(state); state.awaitingListFit = false; people.openMe(); };
+  if (group.count === 1 && group.userIds.length === 1) {
+    return () => openPerson(state, people, group.userIds[0]!, personName(people, group, group.userIds[0]!));
+  }
+  return () => {
+    state.awaitingListFit = false;
+    const area = group.opensAt;
+    const camera = area ? state.map.cameraForBounds([[area.west, area.south], [area.east, area.north]], { padding: 60, maxZoom: 17 }) : undefined;
+    // Closer only: people a few steps apart at the closest zoom are listed, like people at one point.
+    if (camera?.center && (camera.zoom ?? 0) > state.map.getZoom() + 0.5) {
+      clearSelection(state);
+      state.movedByHand = true;
+      state.map.easeTo({ center: camera.center, zoom: camera.zoom! });
+    } else if (group.userIds.length) showPeopleList(maplibre, state, group, people);
+  };
 }
 
 /** Preview a map point as a flat Nearby destination; no internal tile or room id is exposed. */
@@ -308,9 +327,7 @@ function selectNearbyPoint(
   });
   card.addEventListener('click', (event) => event.stopPropagation());
   card.append(name, enter);
-  showSelection(state, new maplibre.Marker({ element: card, anchor: 'bottom' })
-    .setLngLat([location.longitude, location.latitude])
-    .addTo(state.map));
+  showCard(maplibre, state, card, location);
 }
 
 function tooltipElement(options: ChatroomMapOptions, room: ChatroomMapRoom): HTMLElement {
@@ -495,42 +512,31 @@ function updateSource(state: MapState): void {
   source.setData(data);
 }
 
-/** Fit the view to me and the people on my list; false while there is no one to fit. */
+/** Whom the view must hold: my list (at most `C` people); while it is empty, the people remembered. */
+function pointsToFit(state: MapState): ReadonlyArray<{ latitude: number; longitude: number }> {
+  const dots = state.options.userDots;
+  const list = dots?.listPoints?.() ?? [];
+  return list.length ? list : dots?.awayPoints?.() ?? [];
+}
+
+/**
+ * Fit the view to me and the people on my list; false while there is no one to fit. I stand in the
+ * middle and everyone else around me, in the smallest area that holds them all (owner 2026-12-25).
+ */
 function fitToList(state: MapState): boolean {
   const dots = state.options.userDots;
-  const points = [...(dots?.listPoints?.() ?? [])];
-  if (points.length === 0) return false;
+  const people = pointsToFit(state);
+  if (people.length === 0) return false;
   const self = dots ? selfMapPosition(dots) : undefined;
-  if (self) points.push(self);
-  const centre = self ?? points[0]!;
-  state.options.container.dataset.mapFitPoints = String(points.length);
+  state.options.container.dataset.mapFitPoints = String(people.length + (self ? 1 : 0));
   state.framedList = listSignature(state);
   state.framedSelf = self ? [self.longitude, self.latitude] : state.framedSelf;
   state.framedCell = cellKey(state);
   delete state.options.container.dataset.mapWorldView;
-  const cell = dots?.selfPoint ? publicLocationBounds(dots.selfPoint) : undefined;
-  if (cell && self) {
-    // The ideal view (owner 2026-12-12): me at the centre and my public cell's box about 2/3 of the
-    // screen, so the people in my cell stand on its edges and anyone just outside it shows in the
-    // margin. If I am near an edge of my cell, zoom out until the whole box fits around me.
-    const { width, height } = state.map.getContainer().getBoundingClientRect();
-    const side = Math.min(width, height);
-    const asCell = state.map.cameraForBounds([[cell.west, cell.south], [cell.east, cell.north]], { padding: Math.max(8, side / 6) });
-    const dLat = Math.max(Math.abs(cell.north - centre.latitude), Math.abs(centre.latitude - cell.south));
-    const dLng = Math.max(Math.abs(cell.east - centre.longitude), Math.abs(centre.longitude - cell.west));
-    const aroundMe = state.map.cameraForBounds(
-      [[centre.longitude - dLng, centre.latitude - dLat], [centre.longitude + dLng, centre.latitude + dLat]],
-      { padding: Math.max(8, side / 20) },
-    );
-    const zoom = Math.min(asCell?.zoom ?? SELF_ZOOM, aroundMe?.zoom ?? SELF_ZOOM, 17);
-    state.map.jumpTo({ center: [centre.longitude, centre.latitude], zoom });
-  } else {
-    // No public cell (a Traveler's chosen point is one): the smallest view around me holding my list.
-    const dLat = Math.max(...points.map((point) => Math.abs(point.latitude - centre.latitude)));
-    const dLng = Math.max(...points.map((point) => Math.abs(point.longitude - centre.longitude)));
-    if (dLat === 0 && dLng === 0) state.map.jumpTo({ center: [centre.longitude, centre.latitude], zoom: SELF_ZOOM });
-    else state.map.fitBounds([[centre.longitude - dLng, centre.latitude - dLat], [centre.longitude + dLng, centre.latitude + dLat]], { padding: 48, maxZoom: 16, duration: 0 });
-  }
+  const { width, height } = state.map.getContainer().getBoundingClientRect();
+  const middle = self ?? people[0]!;
+  const zoom = zoomForMeAndPeople(middle, dots?.selfPoint ? publicLocationBounds(dots.selfPoint) : undefined, people, { width, height }, SELF_ZOOM);
+  state.map.jumpTo({ center: [middle.longitude, middle.latitude], zoom });
   state.roomZoom = state.map.getZoom();
   return true;
 }
@@ -549,7 +555,7 @@ function selfCenter(state: MapState): [number, number] | undefined {
 }
 
 function listSignature(state: MapState): string {
-  return JSON.stringify((state.options.userDots?.listPoints?.() ?? []).map((point) => [point.latitude.toFixed(4), point.longitude.toFixed(4)]).sort());
+  return JSON.stringify(pointsToFit(state).map((point) => [point.latitude.toFixed(4), point.longitude.toFixed(4)]).sort());
 }
 
 /** The "center on me" button: back to the default view (in Nearby: me at the centre, my whole cell). */
@@ -765,7 +771,12 @@ function createMap(maplibre: MapLibre, options: ChatroomMapOptions): MapState {
     map.on('sourcedata', (event: { sourceId?: string }) => { if (event.sourceId === SOURCE_ID) refreshMarkers(); });
     map.on('idle', refreshMarkers);
     map.on('moveend', refreshMarkers);
-    map.on('moveend', () => scheduleUserDots(maplibre, state));
+    map.on('moveend', () => {
+      // At once with the people already known: icons merge and separate with the scale. Then ask the hub.
+      const { userDots } = state.options;
+      if (userDots && state.userDotCache) drawUserDots(maplibre, state, userDots, state.userDotCache);
+      scheduleUserDots(maplibre, state);
+    });
     map.on('moveend', () => { state.options.container.dataset.mapZoom = map.getZoom().toFixed(2); });
     // A pan, pinch or zoom button by the user (fits and jumps carry no originalEvent).
     map.on('movestart', (event: { originalEvent?: unknown }) => { if (event.originalEvent) state.movedByHand = true; });
@@ -869,10 +880,9 @@ function syncBroadcastEffects(state: MapState): void {
 }
 
 function syncTalkConnections(state: MapState): void {
-  const card = state.options.roomMemberCard;
-  const nav = card?.navigation;
+  const people = state.options.people;
   const source = state.options.userDots;
-  if (!card || !nav || !source || state.map.getZoom() < 14 || !isMapOnScreen(state.options.container)) {
+  if (!people || !source || state.map.getZoom() < 14 || !isMapOnScreen(state.options.container)) {
     state.talkConnections?.clear(); return;
   }
   const anchors = mapEffectAnchors(state);
@@ -886,7 +896,7 @@ function syncTalkConnections(state: MapState): void {
     const to = anchors.peers.get(peerId);
     if (!count || !to || to.x < 0 || to.y < 0 || to.x > width || to.y > height) continue;
     if (Math.hypot(to.x - anchors.self.x, to.y - anchors.self.y) < 64) continue;
-    links.push({ peerId, count, name: card.describe(peerId).stageName, from: anchors.self, to });
+    links.push({ peerId, count, name: personName(people, group, peerId), from: anchors.self, to });
   }
   // Bound dense views; count-first order keeps the strongest exchange histories discoverable.
   links.sort((a, b) => b.count - a.count || a.peerId.localeCompare(b.peerId));
@@ -896,8 +906,8 @@ function syncTalkConnections(state: MapState): void {
     const pin = state.map.project([place.longitude, place.latitude]);
     obstacles.push({ x: pin.x, y: pin.y - 36 });
   }
-  state.talkConnections?.sync(links.slice(0, 12), { count: nav.countText, with: nav.withText, open: nav.talksText }, (id, name) => {
-    clearSelection(state); state.awaitingListFit = false; nav.talks(id, name);
+  state.talkConnections?.sync(links.slice(0, 12), { count: people.text.talks, with: people.text.talksWith, open: people.text.openTalks }, (id, name) => {
+    clearSelection(state); state.awaitingListFit = false; people.openTalks(id, name);
   }, obstacles);
 }
 
@@ -958,19 +968,21 @@ function scheduleUserDots(maplibre: MapLibre, state: MapState, delayMs = 400): v
  * green in-range members. */
 const STRANGER_DOT_MIN_ZOOM = 0.5;
 
-function userDotElement(source: MapUserDots, group: UserDotGroup, onTap?: () => void, card?: RoomMemberCardSource, onDoubleTap?: () => void): HTMLElement {
+function userDotElement(source: MapUserDots, group: UserDotGroup, onTap?: () => void, people?: MapPeopleSource): HTMLElement {
   const element = document.createElement('div');
   element.className = `chatroom-map-user-dot chatroom-map-user-dot-${group.kind}`;
   element.dataset.testid = `map-user-dot-${group.kind}`;
   element.setAttribute('data-testid', `map-user-dot-${group.kind}`);
   element.dataset.count = String(group.count);
+  // The more people, the larger the icon.
+  if (group.count > 1) element.dataset.crowd = group.count >= 100 ? 'l' : group.count >= 10 ? 'm' : 's';
   let label = group.kind === 'self'
     ? source.selfText
-    : group.kind === 'room' ? source.roomText(group.count) : source.otherText(group.count);
+    : group.kind === 'room' ? source.roomText(group.count)
+      : group.kind === 'away' ? source.awayText(group.count) : source.otherText(group.count);
   if (group.userIds.length === 1) element.dataset.userId = group.userIds[0]!;
   if (group.matchCount) {
-    const name = card?.describe(group.userIds[0]!).stageName;
-    label = [name, card?.matchText?.(group.matchCount) ?? `${group.matchCount} ${card?.text.matched ?? ''}`].filter(Boolean).join(' · ');
+    label = people ? `${personName(people, group, group.userIds[0]!)} · ${people.text.matches(group.matchCount)}` : `♥ ${group.matchCount}`;
     element.dataset.matchCount = String(group.matchCount);
     element.classList.add('chatroom-map-user-dot-matched');
   }
@@ -981,7 +993,7 @@ function userDotElement(source: MapUserDots, group: UserDotGroup, onTap?: () => 
     element.tabIndex = 0;
     element.addEventListener('pointerdown', (event) => event.stopPropagation());
     element.addEventListener('dblclick', (event) => {
-      event.preventDefault(); event.stopPropagation(); onDoubleTap?.();
+      event.preventDefault(); event.stopPropagation();
     });
     element.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') {
@@ -995,7 +1007,8 @@ function userDotElement(source: MapUserDots, group: UserDotGroup, onTap?: () => 
       onTap();
     });
   }
-  element.textContent = group.kind === 'self' ? '★' : group.matchCount ? `♥ ${group.matchCount}` : group.count > 1 ? `👥 ${group.count}` : '';
+  element.textContent = group.kind === 'self' ? '★' : group.matchCount ? `♥ ${group.matchCount}` : group.count > 1 ? String(group.count) : '';
+  if (group.kind !== 'self' && group.count > 1) element.insertAdjacentHTML('afterbegin', PEOPLE_ICON);
   // ✈ badge: everyone at this dot is a Traveler (a chosen point, not blurred GPS).
   if (group.travelers > 0 && group.travelers === group.count) {
     element.dataset.traveler = 'true';
@@ -1009,14 +1022,16 @@ function userDotElement(source: MapUserDots, group: UserDotGroup, onTap?: () => 
 
 function ensureUserDotLegend(state: MapState, source: MapUserDots): void {
   let legend = state.options.container.querySelector<HTMLElement>('.chatroom-map-user-legend');
-  const wording = Object.values(source.legendText).join('|');
+  const away = state.userDotGroups?.some((group) => group.kind === 'away') === true;
+  const wording = [...Object.values(source.legendText), away].join('|');
   if (legend && legend.dataset.wording !== wording) { legend.remove(); legend = null; }
   if (!legend) {
     legend = document.createElement('div');
     legend.className = 'chatroom-map-user-legend';
     legend.setAttribute('data-testid', 'map-user-legend');
     legend.dataset.wording = wording;
-    for (const [kind, text] of [['self', source.legendText.self], ['room', source.legendText.room], ['other', source.legendText.other]] as const) {
+    for (const [kind, text] of [['self', source.legendText.self], ['room', source.legendText.room], ['other', source.legendText.other], ['away', source.legendText.away]] as const) {
+      if (kind === 'away' && !away) continue;
       const row = document.createElement('span');
       const swatch = document.createElement('span');
       swatch.className = `chatroom-map-user-dot chatroom-map-user-dot-${kind} chatroom-map-user-legend-swatch`;
@@ -1072,6 +1087,15 @@ async function refreshUserDots(maplibre: MapLibre, state: MapState): Promise<voi
     }
   }
   if (request !== state.userDotRequest || stateByContainer.get(state.options.container) !== state) return;
+  drawUserDots(maplibre, state, source, { dots, density, ...(squares ? { squares } : {}) });
+  // No one online, and the remembered people have just arrived: show where they are.
+  if (state.awaitingListFit && !state.movedByHand) focusCurrentRoom(state);
+}
+
+type LoadedPeople = { dots: MapPresenceDot[]; density: MapDensityCell[]; squares?: MapSquareCount[] };
+
+/** Icons for the people already known, at the scale the map now has. */
+function drawUserDots(maplibre: MapLibre, state: MapState, source: MapUserDots, { dots, density, squares }: LoadedPeople): void {
   const showStrangers = state.map.getZoom() >= STRANGER_DOT_MIN_ZOOM;
   const { groups: laidOut, boundary } = layoutMapUsers(source, dots, {
     zoom: state.map.getZoom(),
@@ -1089,38 +1113,8 @@ async function refreshUserDots(maplibre: MapLibre, state: MapState): Promise<voi
   }
   state.userDotSignature = signature;
   state.userDotMarkers.forEach((marker) => marker.remove());
-  // Green dot: who is it (card). Yellow dot: they are outside my room, so it is a tap on that point.
-  const onTap = (group: UserDotGroup): (() => void) | undefined => {
-    const card = state.options.roomMemberCard;
-    if (group.kind === 'self' && card?.navigation) return () => showSelfCard(maplibre, state, group);
-    if (group.matchCount && group.userIds.length === 1 && card?.contact) return () => {
-      const userId = group.userIds[0]!;
-      clearSelection(state);
-      state.awaitingListFit = false;
-      card.contact!(userId, card.describe(userId).stageName);
-    };
-    if (group.userIds.length && card) return () => {
-      state.talkConnections?.select(group.count === 1 ? group.userIds[0] : undefined);
-      showRoomMemberCard(maplibre, state, group);
-    };
-    if (group.kind === 'other') return () => handleMapTap(maplibre, state, group.latitude, group.longitude);
-    return undefined;
-  };
-  const onDoubleTap = (group: UserDotGroup): (() => void) => () => {
-    const card = state.options.roomMemberCard;
-    clearSelection(state);
-    state.awaitingListFit = false;
-    if (group.kind === 'self') { card?.navigation?.me(); return; }
-    if (group.count === 1 && group.userIds.length === 1 && card) {
-      const id = group.userIds[0]!;
-      (card.contact ?? card.profile)(id, card.describe(id).stageName);
-      return;
-    }
-    const point = group.displayPoint ?? group;
-    state.map.easeTo({ center: [point.longitude, point.latitude], zoom: Math.min(19, state.map.getZoom() + 2) });
-  };
   state.userDotMarkers = groups.map((group) =>
-    new maplibre.Marker({ element: userDotElement(source, group, onTap(group), state.options.roomMemberCard, onDoubleTap(group)), offset: group.offset ?? [0, 0] })
+    new maplibre.Marker({ element: userDotElement(source, group, tapOnPeople(maplibre, state, group), state.options.people), offset: group.offset ?? [0, 0] })
       .setLngLat([group.displayPoint?.longitude ?? group.longitude, group.displayPoint?.latitude ?? group.latitude])
       .addTo(state.map));
   (state.map.getSource(USER_DENSITY_SOURCE_ID) as import('maplibre-gl').GeoJSONSource | undefined)
