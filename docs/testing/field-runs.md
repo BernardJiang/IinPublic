@@ -4,14 +4,15 @@ What happened when a phone was carried around with the app closed. No positions 
 
 ## 2026-12-27 — planned: the hike
 
-**Question.** Does the app live through some hours in a pocket now that it uses GPS for seconds a minute instead of steadily (1.0.476)?
+**Question.** Does the app live through some hours in a pocket now that it uses GPS for seconds a minute instead of steadily (1.0.477)?
 P30 (Huawei, the phone that stopped it three times) and PH-1 (plain Android 10, the comparison; weak battery), both with a SIM.
 
 **Set-up, each step shown on a local hub first.** Same version on both; location allowed all the time; "Quiet now" with "Hide me" set before the phone
 meets the live site. Two cold starts each: the hub's log has no announcement and no search from the phone, and the page has no Nearby point.
 
 **What to read afterwards, before anything else runs on the phones.** System log (`Force stopping`), the power manager's lines (`APwFeedback`), battery
-statistics, the node's log, the number of track points per hour and the longest gap. No positions.
+statistics, the node's log, the number of track points per hour and the longest gap,
+and what woke each GPS look (log tag `IinPublicLocation`: motion, alarm, fix or timer). No positions.
 
 ## 2026-12-26 — first walk with the daily track (P30, 1.0.472 debug, live site): not passed
 

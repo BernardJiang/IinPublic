@@ -4,6 +4,10 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorManager
+import android.hardware.TriggerEvent
+import android.hardware.TriggerEventListener
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -13,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 
@@ -22,6 +27,10 @@ import org.json.JSONObject
  * Android's network/fused fixes every two minutes, one GPS look when those do not answer, and for the
  * daily track one short look a minute while the phone is moving. Never steady GPS: Huawei counts it as
  * 70 mA, tells the user to stop the app, and stopped it by itself after nine minutes (BUG-20).
+ *
+ * What wakes a sleeping phone for a look: on battery Android gives an app not opened for a while ten alarms
+ * an hour (none are counted on a cable), so the minute alarm alone leaves gaps of up to an hour. The motion
+ * sensor has no such limit and is silent while the phone lies still. It only makes [check] run.
  */
 internal class LocationFollower(private val context: Context, private val onFix: () -> Unit) {
     companion object {
@@ -29,6 +38,7 @@ internal class LocationFollower(private val context: Context, private val onFix:
         const val PLACES = "places"
         const val TRACK = "track"
         private const val FUSED = "fused"
+        private const val TAG = "IinPublicLocation"
         private const val STEP_MS = 120_000L
         private const val PASSIVE_STEP_MS = 10_000L
         private const val TRACK_STEP_M = 25f
@@ -96,6 +106,17 @@ internal class LocationFollower(private val context: Context, private val onFix:
     private val awake = context.getSystemService(PowerManager::class.java)
         ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "IinPublic:location-look")?.apply { setReferenceCounted(false) }
 
+    private val sensors = context.getSystemService(SensorManager::class.java)
+    private val motion: Sensor? = sensors?.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION)
+    /** Wakes the phone when it is carried, once each time it is armed. */
+    private val carried = object : TriggerEventListener() {
+        override fun onTrigger(event: TriggerEvent?) {
+            if (mode != TRACK) return
+            checkNow("motion")
+            armMotion()
+        }
+    }
+
     private abstract class Listener : LocationListener {
         // Android 10 and older call these on every listener.
         @Deprecated("Deprecated in Java")
@@ -107,6 +128,7 @@ internal class LocationFollower(private val context: Context, private val onFix:
         override fun onLocationChanged(location: Location) {
             // "Passive" repeats my own GPS look too: that one is judged below.
             if (lookingSince == 0L || location.provider != LocationManager.GPS_PROVIDER) heard(location)
+            checkNow("fix") // the phone is awake for this fix: a look that is due need not wait for an alarm
         }
     }
     private val gps = object : Listener() {
@@ -117,6 +139,7 @@ internal class LocationFollower(private val context: Context, private val onFix:
                 if (rough.let { it == null || location.accuracy < it.accuracy }) rough = location
                 return
             }
+            Log.i(TAG, "look answered after ${(SystemClock.elapsedRealtime() - lookingSince) / 1000} s, ${location.accuracy.toInt()} m")
             stopGps()
             gpsMisses = 0
             heard(location)
@@ -146,11 +169,17 @@ internal class LocationFollower(private val context: Context, private val onFix:
         for (provider in listOf(FUSED, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)) {
             if (provider in providers) listen(provider, if (provider == LocationManager.PASSIVE_PROVIDER) PASSIVE_STEP_MS else STEP_MS, 0f, steady)
         }
+        if (next == TRACK) armMotion()
         handler.post(check)
+    }
+
+    private fun armMotion() {
+        motion?.let { sensor -> runCatching { sensors?.requestTriggerSensor(carried, sensor) } }
     }
 
     private fun stopListening() {
         handler.removeCallbacks(check)
+        motion?.let { sensor -> runCatching { sensors?.cancelTriggerSensor(carried, sensor) } }
         runCatching { manager?.removeUpdates(steady) }
         stopGps()
     }
@@ -158,7 +187,17 @@ internal class LocationFollower(private val context: Context, private val onFix:
     /** The service's minute alarm: a sleeping phone does not run the timer below on time. */
     fun wake() {
         NativeLocation.giveUp(context)
-        if (mode != OFF) handler.post { if (mode != OFF) check.run() }
+        handler.post { checkNow("alarm") }
+    }
+
+    /** What woke the phone for the look that may follow; for the log only. */
+    private var wokenBy = "timer"
+
+    private fun checkNow(by: String) {
+        if (mode == OFF) return
+        wokenBy = by
+        check.run()
+        wokenBy = "timer"
     }
 
     private val check = object : Runnable {
@@ -168,6 +207,7 @@ internal class LocationFollower(private val context: Context, private val onFix:
             if (lookingSince != 0L) {
                 if (now - lookingSince >= GPS_LOOK_MS) {
                     val best = rough
+                    Log.i(TAG, "look ended, ${best?.accuracy?.toInt()?.let { "$it m" } ?: "nothing found"}")
                     stopGps()
                     if (best != null) heard(best) else {
                         misses += 1
@@ -205,6 +245,7 @@ internal class LocationFollower(private val context: Context, private val onFix:
     private fun startGps(now: Long) {
         if (LocationManager.GPS_PROVIDER !in manager?.allProviders.orEmpty()) return
         awake?.acquire(GPS_LOOK_MS + 2_000L)
+        Log.i(TAG, "look by $wokenBy, ${(now - lookedAt) / 1000} s after the last")
         lookingSince = now
         lookedAt = now
         listen(LocationManager.GPS_PROVIDER, 0L, 0f, gps)
