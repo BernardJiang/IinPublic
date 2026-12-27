@@ -66,10 +66,12 @@ test.describe('AppBar overflow responsive', () => {
     // Menu items show icon + label and are the same elements (testids preserved).
     await p.locator('#app-bar-overflow-btn').click();
     await expect(p.locator('#app-bar-overflow-panel')).toBeVisible();
-    await expect(p.locator('#app-bar-overflow-panel [data-testid="create-custom-chatroom-btn"] .app-bar-btn-label')).toHaveText('New Place');
+    const newPlace = p.locator('#app-bar-overflow-panel').getByRole('button', { name: 'New Place', exact: true });
+    await expect(newPlace.locator('.app-bar-btn-label')).toHaveText('New Place');
+    await expect(newPlace.locator('svg')).toHaveAttribute('aria-hidden', 'true');
 
     // Invoking a menu item fires the original handler and closes the panel.
-    await p.locator('#app-bar-overflow-panel #create-custom-chatroom-btn').click();
+    await newPlace.click();
     await afterNav();
     await expect(p.locator('[data-testid="custom-room-name-input"]')).toBeVisible();
     await expect(p.locator('#app-bar-overflow-panel')).toBeHidden();
@@ -92,5 +94,41 @@ test.describe('AppBar overflow responsive', () => {
     await expect(p.locator('#app-bar-overflow-menu')).toBeVisible();
     const panelOrder = await p.locator('#app-bar-overflow-panel .app-bar-action-btn').evaluateAll((els) => els.map((el) => el.id));
     expect(panelOrder).toEqual(['talks-tap-pass-btn', 'talks-tap-like-btn', 'talks-tap-pin-btn', 'talks-tap-group-btn', 'talks-statistics-btn', 'icon-legend-btn']);
+  });
+
+  test('a short landscape menu scrolls and keeps its actions reachable by keyboard', async () => {
+    const p = page!;
+    await p.locator('.nav-btn[data-view="talks"]').click();
+    await p.setViewportSize({ width: 570, height: 160 });
+    const toggle = p.getByRole('button', { name: 'More options', exact: true });
+    const panel = p.locator('#app-bar-overflow-panel');
+    const statistics = panel.getByTestId('talks-statistics-btn');
+
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.press('Enter');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(panel).toBeInViewport({ ratio: 1 });
+    expect(await panel.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+    await p.keyboard.press('Tab');
+    await expect(statistics).toBeFocused();
+    await p.keyboard.press('Tab');
+    const legend = panel.getByTestId('icon-legend-btn');
+    await expect(legend).toBeFocused();
+    await expect(legend).toBeInViewport({ ratio: 1 });
+    expect(await panel.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+
+    await p.setViewportSize({ width: 620, height: 160 });
+    await expect(legend).toBeFocused();
+    await p.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toBeFocused();
+
+    await p.keyboard.press('Enter');
+    await p.keyboard.press('Tab');
+    await expect(statistics).toBeFocused();
+    await p.keyboard.press('Enter');
+    await expect(p.getByTestId('statistics-dialog')).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   });
 });

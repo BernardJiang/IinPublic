@@ -118,7 +118,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 ## 3. GUI and layout
 
 - [ ] **UI-8 — Layout review: what is left** ([done so far](completed.md#one-main-thing-2026-12-24)). Look at the wide layout on the
-  tablet lying on its side.
+  tablet lying on its side. The main app-bar menu now scrolls in a short viewport.
 
 ### Walk the graph: every number leads on (owner review, 2026-12-25)
 
@@ -139,7 +139,8 @@ Done in 1.0.460: UI-22 to UI-33 ([completed](completed.md#view-review-2026-12-25
 in 1.0.471: UI-36 ([completed](completed.md#codex-weekend-2026-12-26)).
 
 - [ ] **UI-34 — The same shapes everywhere (view 16).** The colors are done in 1.0.463 ([completed](completed.md#violet-and-yellow-2026-12-25)).
-  Left from the [review](design/color-and-shape-review.md): button heights, corners, text sizes, and line icons instead of emoji in the top bar.
+  The main app bar has line icons and a common button height. The [review](design/color-and-shape-review.md) still covers control sizing,
+  corners, type sizes, and icons in the other headers.
 
 ### Simpler screens — started (owner, 2026-12-23)
 

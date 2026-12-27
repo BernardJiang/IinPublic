@@ -15,6 +15,29 @@ import { focusContactsTopicFilter } from './graph-focus';
 /** Room for "4 new answers since yesterday" in the smallest letters. */
 const SECOND_LINE_W = 150;
 
+function fitOpenPanel(panel: HTMLElement): void {
+  // Download and update banners can sit above the toolbar and take part of the viewport.
+  panel.style.setProperty('--app-bar-overflow-top', `${Math.ceil(panel.getBoundingClientRect().top)}px`);
+}
+
+export function setAppBarOverflowOpen(panel: HTMLElement, open: boolean, restoreFocus = false): void {
+  panel.classList.toggle('open', open);
+  const toggle = panel.previousElementSibling as HTMLElement | null;
+  if (toggle?.getAttribute('aria-controls') !== panel.id) return;
+  toggle.setAttribute('aria-expanded', String(open));
+  if (open) fitOpenPanel(panel);
+  if (restoreFocus) toggle.focus({ preventScroll: true });
+}
+
+/** Leave actions in place during routine status updates so an open panel retains focus. */
+function putActionsInOrder(zone: HTMLElement, buttons: readonly HTMLElement[]): void {
+  let next: HTMLElement | null = null;
+  for (const button of buttons.slice().reverse()) {
+    if (button.parentElement !== zone || button.nextElementSibling !== next) zone.insertBefore(button, next);
+    next = button;
+  }
+}
+
 /**
  * The width an element's text needs, not what it has now: an ellipsized child (the headcount's
  * `.status-bar-meta`) keeps its full width in its own scrollWidth while its flex parent reports
@@ -45,7 +68,7 @@ export function syncAppBarOverflow(): void {
     ...Array.from(inlineZone.querySelectorAll<HTMLElement>('.app-bar-action-btn')),
     ...Array.from(panel.querySelectorAll<HTMLElement>('.app-bar-action-btn')),
   ].sort((a, b) => Number(a.dataset.appbarPriority || 0) - Number(b.dataset.appbarPriority || 0));
-  for (const btn of all) inlineZone.appendChild(btn);
+  const focusedAction = all.find((button) => button === document.activeElement);
   const shown = all.filter((btn) => !btn.classList.contains('appbar-view-hidden') && btn.style.display !== 'none');
   // Rarely used actions (ℹ️ the icon legend) always sit under ⋯, never inline (owner, 2026-11-24).
   const menuOnly = shown.filter((btn) => btn.dataset.appbarMenuOnly === '1');
@@ -56,7 +79,9 @@ export function syncAppBarOverflow(): void {
   const PADDING = 30;
   const barWidth = bar.clientWidth;
   if (!barWidth) {
-    for (const btn of menuOnly) panel.appendChild(btn);
+    putActionsInOrder(inlineZone, all.filter((button) => !menuOnly.includes(button)));
+    putActionsInOrder(panel, menuOnly);
+    setAppBarOverflowOpen(panel, false);
     menu.style.display = 'none';
     return;
   }
@@ -96,9 +121,18 @@ export function syncAppBarOverflow(): void {
   // The most important action always stays inline (Map on Nearby, ➕ on Talks).
   if (active.length > 0 && overflowing.length === active.length) overflowing.shift();
   const folded = [...overflowing, ...menuOnly];
-  for (const btn of folded) panel.appendChild(btn);
+  const foldedButtons = new Set(folded);
+  putActionsInOrder(inlineZone, all.filter((button) => !foldedButtons.has(button)));
+  putActionsInOrder(panel, folded);
   menu.style.display = folded.length > 0 ? 'flex' : 'none';
-  if (folded.length === 0) panel.classList.remove('open');
+  if (folded.length === 0) setAppBarOverflowOpen(panel, false);
+  else if (panel.classList.contains('open')) fitOpenPanel(panel);
+  if (focusedAction && document.activeElement !== focusedAction && shown.includes(focusedAction)) {
+    const focusTarget = foldedButtons.has(focusedAction) && !panel.classList.contains('open')
+      ? document.getElementById('app-bar-overflow-btn')
+      : focusedAction;
+    focusTarget?.focus({ preventScroll: true });
+  }
 }
 
 export type AppBarChromeDeps = {
@@ -117,16 +151,24 @@ export function setupAppBarChrome(deps: AppBarChromeDeps): void {
   if (overflowBtn && panel) {
     overflowBtn.addEventListener('click', (event) => {
       event.stopPropagation();
-      panel.classList.toggle('open');
+      setAppBarOverflowOpen(panel, !panel.classList.contains('open'));
     });
-    document.addEventListener('click', (event) => {
+    const closeOutside = (event: Event): void => {
       if (!panel.classList.contains('open')) return;
       const target = event.target;
       if (target instanceof Node && (panel.contains(target) || overflowBtn.contains(target))) return;
-      panel.classList.remove('open');
-    });
+      setAppBarOverflowOpen(panel, false);
+    };
+    document.addEventListener('click', closeOutside);
+    document.addEventListener('focusin', closeOutside);
+    if (typeof ResizeObserver !== 'undefined') {
+      const view = document.querySelector('.app-container > .view-container');
+      // A banner changes the view's height without resizing the window.
+      if (view) new ResizeObserver(() => { if (panel.classList.contains('open')) fitOpenPanel(panel); }).observe(view);
+    }
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') panel.classList.remove('open');
+      if (event.key !== 'Escape' || !panel.classList.contains('open') || event.defaultPrevented) return;
+      setAppBarOverflowOpen(panel, false, panel.contains(document.activeElement));
     });
     // Action buttons keep working from inside the panel (same elements, same
     // listeners); close the panel on any action click. Capture phase, because
@@ -136,7 +178,7 @@ export function setupAppBarChrome(deps: AppBarChromeDeps): void {
       (event) => {
         const target = event.target;
         if (target instanceof Element && target.closest('.app-bar-action-btn')) {
-          panel.classList.remove('open');
+          setAppBarOverflowOpen(panel, false, panel.contains(document.activeElement));
         }
       },
       true,

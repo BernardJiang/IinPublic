@@ -202,8 +202,9 @@ button:focus:not(:focus-visible) {
 
 /* Single AppBar (top header) — redesign §1 */
 .top-header {
+  --app-bar-height: 50px;
   background: var(--surface);
-  height: 50px;
+  height: var(--app-bar-height);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -361,6 +362,58 @@ button:focus:not(:focus-visible) {
   display: inline;
   white-space: nowrap;
   font-size: 0.9em;
+}
+
+.top-header .app-bar-btn-icon {
+  display: block;
+  flex-shrink: 0;
+}
+
+.top-header .app-bar-back-btn,
+.top-header .header-btn {
+  height: 44px;
+  border-radius: var(--radius-md);
+}
+
+.top-header .app-bar-back-btn:not([hidden]) {
+  display: inline-flex;
+}
+
+#app-bar-actions > .header-btn,
+#app-bar-overflow-btn,
+#dm-inbox-btn {
+  width: 38px;
+  padding: 0;
+}
+
+#dm-inbox-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#app-bar-overflow-panel {
+  max-width: calc(100vw - 64px);
+  max-height: calc(100vh - var(--app-bar-overflow-top, var(--app-bar-height)) - 8px);
+  max-height: calc(100dvh - var(--app-bar-overflow-top, var(--app-bar-height)) - 8px - env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+#app-bar-overflow-panel .app-bar-action-btn {
+  height: auto;
+  min-height: 44px;
+  flex-shrink: 0;
+  border-radius: 0;
+}
+
+#app-bar-overflow-panel .app-bar-action-btn:focus-visible {
+  outline-offset: -2px;
+}
+
+#app-bar-overflow-panel .app-bar-btn-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .appbar-view-hidden {

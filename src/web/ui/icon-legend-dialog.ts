@@ -1,3 +1,4 @@
+import { appBarIcon } from './app-bar-icons';
 import { activateModalAccessibility } from './modal-accessibility';
 import type { UiTranslationKey } from './ui-translations';
 import { BROADCAST_ICON, DIRECTION_ARROWS, TALK_TYPE_ICONS } from './talk-type-look';
@@ -5,7 +6,7 @@ import { BROADCAST_ICON, DIRECTION_ARROWS, TALK_TYPE_ICONS } from './talk-type-l
 /**
  * "What the icons mean" (OPEN-116 e): every small icon on the Nearby, Contacts, Talks and Me rows,
  * explained in one list. Phones have no hover, so a row icon's `title` alone explains nothing.
- * Opened from the AppBar (ℹ️), never from a button inside a view.
+ * Opened from More options in the app bar.
  */
 /** `html`: a drawn icon (a trusted constant); `icon` is then its plain name for tests and search. */
 export type IconLegendEntry = { icon: string; html?: string; key: UiTranslationKey };
@@ -62,9 +63,8 @@ export const ICON_LEGEND: readonly IconLegendSection[] = [
   {
     titleKey: 'iconLegendTopBar',
     entries: [
-      { icon: '✉️', key: 'iconLegendMessages' },
-      { icon: '🎚️', key: 'iconLegendPreferences' },
-      { icon: '✕ ♡ 📌', key: 'iconLegendSelection' },
+      { icon: 'inbox', html: appBarIcon('inbox'), key: 'iconLegendMessages' },
+      { icon: 'pass, like, pin', html: [appBarIcon('pass'), appBarIcon('like'), appBarIcon('pin')].join(' '), key: 'iconLegendSelection' },
     ],
   },
 ];

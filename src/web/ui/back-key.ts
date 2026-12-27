@@ -4,6 +4,8 @@
  * `__iinpublic_goBack()` (MainActivity.kt); in a browser, one history entry of our own is under the
  * page, so the browser's Back comes here first.
  */
+import { setAppBarOverflowOpen } from './app-bar-overflow';
+
 function shown(element: HTMLElement | null): element is HTMLElement {
   if (!element?.isConnected) return false;
   for (let node: HTMLElement | null = element; node; node = node.parentElement) {
@@ -38,9 +40,9 @@ const BACK_BUTTONS = [
 export function goBackOnce(): boolean {
   const dialog = Array.from(document.querySelectorAll<HTMLElement>('.modal-overlay')).filter(shown).at(-1);
   if (dialog) return closeDialog(dialog);
-  const menu = document.querySelector<HTMLElement>('.app-bar-overflow-panel.open');
+  const menu = Array.from(document.querySelectorAll<HTMLElement>('.app-bar-overflow-panel.open')).filter(shown).at(-1);
   if (menu) {
-    menu.classList.remove('open');
+    setAppBarOverflowOpen(menu, false, menu.contains(document.activeElement));
     return true;
   }
   for (const [coverId, buttonId] of BACK_BUTTONS) {

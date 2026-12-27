@@ -96,10 +96,11 @@ test.describe('AppBar layout', () => {
     await expect(p.locator('#app-bar-left #back-to-chatrooms')).toBeHidden();
 
     await openAreaRoomAt(p, AREA_PLACES.tokyo);
-    // Room detail: the back control is the single left-corner icon (‹), not a text button.
+    // Room detail shows a single back icon with an accessible name.
     const back = p.locator('#app-bar-left #back-to-chatrooms');
     await expect(back).toBeVisible();
-    await expect(back).toHaveText('‹');
+    await expect(back).toHaveAccessibleName('Back');
+    await expect(back.locator('svg')).toHaveAttribute('aria-hidden', 'true');
     await expect(back).toHaveClass(/app-bar-back-btn/);
     await expect(p.locator('#create-custom-chatroom-btn')).toBeHidden();
 
