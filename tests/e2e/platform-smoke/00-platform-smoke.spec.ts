@@ -109,7 +109,11 @@ test.describe('@smoke platform smoke set', () => {
     const p = page!;
     await p.locator('.nav-btn[data-view="contacts"]').click({ timeout: 30_000 });
     await p.locator('.contact-item[data-support-contact="true"] .contact-item-name').first().click({ timeout: 30_000 });
-    await p.locator('#peer-detail-overlay .peer-thread-item').first().click({ timeout: 15_000 });
+    // The list is redrawn between press and release, as when a message comes in: the tap must count (BUG-29).
+    await p.locator('#peer-detail-overlay .peer-thread-item').first().hover({ timeout: 15_000 });
+    await p.mouse.down();
+    await p.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.refreshOpenPeerThreadList());
+    await p.mouse.up();
     const field = p.locator('#conversation-message-input');
     const send = p.locator('#send-conversation-message');
     await field.click();

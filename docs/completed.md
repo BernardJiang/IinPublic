@@ -2,6 +2,14 @@
 
 Last updated 2026-12-27
 
+<a id="tap-lost-in-redraw-2026-12-27"></a>
+## 2026-12-27 — BUG-29: a tap on a chat was lost when a message came in at the same moment (1.0.486)
+
+- **Found by the release test** (`platform-smoke` on Firefox, 2 of 25 when repeated). On a person's page the list of chats is drawn anew with every message. When that happened between
+  press and release, the pressed row was gone and the browser sent no click, so nothing opened. A person presses longer than a test does.
+- **Now** the redraw waits until the row is released (`holdRedrawWhilePressed` in `src/web/ui/user-detail-view.ts`). A unit test, and the platform test redraws the list in the middle of
+  the tap every time.
+
 <a id="read-message-unread-again-2026-12-27"></a>
 ## 2026-12-27 — BUG-28: a message already read could show as unread after the app was opened again (1.0.485)
 
