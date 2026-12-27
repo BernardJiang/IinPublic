@@ -749,11 +749,7 @@ export class IinPublicApp {
           return null;
         }
       },
-      onAttachmentBytes: (cid: string, bytes: Uint8Array) => {
-        if (!cid || !bytes?.length) return;
-        this.fetchedAttachmentBytesByCid.set(String(cid).trim(), bytes);
-        this.uiManager.refreshOpenConversationForAttachment();
-      },
+      onAttachmentBytes: (cid: string, bytes: Uint8Array) => { void this.attachmentShareEffects.attachmentArrived(cid, bytes); },
     });
     if (!this.ledgerService) return;
     const ledger = this.ledgerService;
@@ -1043,6 +1039,10 @@ export class IinPublicApp {
           senderEpub,
           recipientPair: pair as GunPair,
         });
+      },
+      openAttachmentBytes: async (payload, senderEpub, bytes) => {
+        const pair = this.gunService.getStoredPair();
+        return pair?.priv ? this.contentNodeService.openAttachmentBytes({ enc: payload.enc, senderEpub, recipientPair: pair as GunPair }, bytes) : null;
       },
       storeFetched: (cid, bytes) => this.fetchedAttachmentBytesByCid.set(cid, bytes),
       attachmentFetched: () => this.uiManager.refreshOpenConversationForAttachment(),

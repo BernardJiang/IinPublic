@@ -68,6 +68,8 @@ export interface AttachmentShareEffectsPorts {
     cid: string;
   }): Promise<void>;
   fetchAttachmentBytes(payload: AttachmentShareMessagePayload, senderEpub: string): Promise<Uint8Array | null>;
+  /** The file inside an encrypted block. */
+  openAttachmentBytes(payload: AttachmentShareMessagePayload, senderEpub: string, bytes: Uint8Array): Promise<Uint8Array | null>;
   storeFetched(cid: string, bytes: Uint8Array): void;
   attachmentFetched(): void;
   sleep(delayMs: number): Promise<void>;
@@ -98,6 +100,8 @@ export type AttachmentFetchResult = 'fetched' | 'already-fetched' | 'blocked' | 
 export class AttachmentShareEffects {
   private readonly inFlight = new Set<string>();
   private readonly fetchesInFlight = new Set<string>();
+  /** Encrypted files I asked for: what is needed to open them when they arrive. */
+  private readonly encryptedShares = new Map<string, { payload: AttachmentShareMessagePayload; senderEpub: string }>();
 
   constructor(private readonly ports: AttachmentShareEffectsPorts) {}
 
@@ -212,6 +216,7 @@ export class AttachmentShareEffects {
         && !await this.ports.verifyKeyCiphertext(payload, senderId, senderEpub)) {
         throw new Error('Attachment share key decrypt failed');
       }
+      if (payload.enc === 'sea-pair') this.encryptedShares.set(cid, { payload, senderEpub });
 
       const recipientId = this.ports.currentUser()?.id;
       for (let attempt = 0; attempt < attempts && !this.ports.hasFetched(cid); attempt += 1) {
@@ -242,6 +247,26 @@ export class AttachmentShareEffects {
     } finally {
       this.fetchesInFlight.delete(cid);
     }
+  }
+
+  /** A file came over the link to its sender: an encrypted one is opened first, and never kept closed. */
+  async attachmentArrived(cid: string, bytes: Uint8Array): Promise<boolean> {
+    const key = String(cid || '').trim();
+    if (!key || !bytes?.length) return false;
+    const encrypted = this.encryptedShares.get(key);
+    let file: Uint8Array | null = bytes;
+    if (encrypted) {
+      try {
+        file = await this.ports.openAttachmentBytes(encrypted.payload, encrypted.senderEpub, bytes);
+      } catch {
+        file = null; // not the promised content; the running fetch asks again
+      }
+      if (this.ports.hasFetched(key)) return true;
+    }
+    if (!file?.length) return false;
+    this.ports.storeFetched(key, file);
+    this.ports.attachmentFetched();
+    return true;
   }
 
   async markSharedAttachmentLinksDead(params: RetractSharedAttachmentsParams): Promise<number> {

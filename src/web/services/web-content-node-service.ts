@@ -409,6 +409,14 @@ export class WebContentNodeService {
     if (!cidString) return null;
     const storedBytes = this.host ? await this.hostBlock(cidString, false) : await this.localBlock(cidString);
     if (!storedBytes) return null;
+    return this.openAttachmentBytes(params, storedBytes);
+  }
+
+  /** The file in a stored block: the block itself, or what is encrypted in it. */
+  async openAttachmentBytes(
+    params: { enc: 'sea-pair' | 'none'; senderEpub?: string; recipientPair?: GunPair },
+    storedBytes: Uint8Array,
+  ): Promise<Uint8Array> {
     if (params.enc === 'none') return storedBytes;
 
     const senderEpub = String(params.senderEpub || '').trim();

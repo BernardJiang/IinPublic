@@ -499,6 +499,7 @@ export class PeerHostService {
       verifyKeyCiphertext: async () => false,
       requestAttachment: async () => undefined,
       fetchAttachmentBytes: async () => unused(),
+      openAttachmentBytes: async () => unused(),
       storeFetched: () => undefined,
       attachmentFetched: () => undefined,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

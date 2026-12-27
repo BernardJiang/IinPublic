@@ -10,7 +10,11 @@ Last updated 2026-12-27
 - **Cause:** the browser connected "hand over my shared files" only after the interaction ledger had started. Test builds leave the ledger out, so the request came
   in and was ignored. In a release build the same would happen without a word whenever the ledger does not start. Older than this week: 1.0.478 did the same.
 - **Now** files are connected first, and need no ledger (`initLedgerTransportHooks` in `app.ts`).
-- **Checked:** the journey passes with both kinds of build.
+- **Encrypted files** (1.0.482): the connection now working in test builds showed the next fault. An encrypted file that came over the link was kept closed,
+  counted as fetched and was never opened. Now it is opened on arrival, or asked for again (`attachmentArrived` in `src/core/attachment-share-effects.ts`).
+  The app itself only makes unencrypted files, so no user met this. Found by `talks-matching/09` and `stage3/72`.
+- **Checked:** the journey passes with both kinds of build; the unit test for encrypted files is new.
+- **Test only:** `stage1/54` looked for the map's legend, which shows for 6 s of each visit, 5.7 to 6 s after the visit began. It now starts a new visit first.
 
 <a id="gps-screen-off-2026-12-27"></a>
 ## 2026-12-27 — BUG-24: GPS went on looking with the screen off (1.0.480)

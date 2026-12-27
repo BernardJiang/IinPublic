@@ -361,6 +361,9 @@ test.describe('Nearby and Places list/map views', () => {
     await expect(page!.locator('#peer-detail-overlay')).toBeVisible();
     await page!.locator('#back-from-peer-detail').click();
     await expect(map).toBeVisible();
+    // The legend shows for 6 s of each visit to the map: a new visit, so that it is there now.
+    await clickAppBarActionAt(page!, '#chatroom-list-view-btn');
+    await clickAppBarActionAt(page!, '#chatroom-map-view-btn');
     const legend = map.locator('.chatroom-map-user-legend');
     await expect(legend).toBeVisible();
     await line.tap();
