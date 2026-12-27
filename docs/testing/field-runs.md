@@ -21,7 +21,7 @@ statistics, the node's store.
   looked into, whether the phone moved is not known.
 - **Battery, Android's estimate:** 39 mAh for the app in 33 minutes, 28 of it GPS, 10 processor, 1 Wi-Fi: about 1.7 % of the battery an hour while
   recording. The whole phone used 12 % in 8.6 hours.
-- **"Hide me" did not hold while the app started** (BUG-19): each start joined Nearby for some seconds.
+- **"Hide me" did not hold while the app started** ([BUG-19](../completed.md#hidden-from-the-start-2026-12-26), fixed the same day): each start joined Nearby for some seconds.
 - **The debug option that keeps a phone out of Nearby (`stay_out_of_nearby`) had no effect at the first start**; not known why. The phone met a
   person on the live site and its chatbot answered 6 of their Talks.
 

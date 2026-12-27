@@ -533,8 +533,10 @@ such as home or work.
   explanation (`background-location-dialog.ts`); without it, places are noticed while the app is open.
 - **The daily track** is on by default (owner, 2026-12-23) and recorded by the node, window open or not;
   the window only draws it. It stops when switched off in Settings or without location permission.
-- **How soon others notice:** the phone hides at once. Someone who had my card keeps it for up to about
-  a minute more (43 s on phones); it shows the area I was in before, never the quiet place.
+- **How soon others notice:** the phone hides at once and tells the hub, which introduces it to nobody any more (before 1.0.474 it went on for up
+  to 6 minutes). Someone who already had my card keeps it until their next check, up to about 5 minutes; it shows the area I was in
+  before, never the quiet place.
+- **A start while hidden stays hidden** (1.0.474): the quiet settings are read before the first room is chosen.
 
 Blur is the default because hiding every evening from the same 1 km square outlines the home.
 Settings say plainly that neither action is a guarantee.

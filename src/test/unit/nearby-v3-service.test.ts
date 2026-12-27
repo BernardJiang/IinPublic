@@ -702,6 +702,37 @@ describe('leaving a Place while a swap hangs (phone-path J-PLACE-11)', () => {
   });
 });
 
+describe('hiding (BUG-21)', () => {
+  it('tells the hub at once, so that it no longer introduces me to people who arrive later', async () => {
+    const left: string[] = [];
+    let position: NearbyV3Position | null = { point: SD, traveler: false, scope: 'nearby' };
+    const service = new NearbyV3Service({
+      config: () => NEARBY_V3_DEFAULTS,
+      identity: () => ({ userId: 'user-me', pair: { pub: 'me', priv: 'x' } as SeaSigningPair }),
+      position: () => position,
+      hub: {
+        async heartbeat() { /* taken */ },
+        async leave(card) { left.push(card.pub); throw new Error('hub unreachable'); },
+        async introductions() { return []; },
+      },
+      link: { request: async () => null },
+      sign: fakeSign as never,
+      verify: async () => true,
+      now: () => START,
+      log: () => undefined,
+    });
+    await service.tick();
+    expect(service.card()?.pub).toBe('me');
+    expect(left).toEqual([]);
+
+    position = null;
+    await service.refresh();
+    expect(service.card()).toBeNull();
+    await service.tick();
+    expect(left).toEqual(['me']); // once, and a hub that cannot be reached is no error
+  });
+});
+
 describe('a page whose mesh joins Nearby only when the list pushes its roster (stage2/01)', () => {
   it('pushes the roster while waiting for the mesh, so the search is not stuck', async () => {
     let nowMs = START;

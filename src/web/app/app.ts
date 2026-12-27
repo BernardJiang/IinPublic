@@ -2185,15 +2185,13 @@ export class IinPublicApp {
     const before = JSON.stringify(this.quietState);
     this.quietState = next;
     if (JSON.stringify(next) === before) return false;
-    if (this.initialized) {
-      this.uiManager.showNotification(
-        !next.active
-          ? this.uiText('quietEnded')
-          : next.action === 'hide' ? this.uiText('quietHidden') : this.uiText('quietBlurred'),
-        'info',
-      );
-    }
+    if (this.initialized) this.sayQuietState();
     return true;
+  }
+
+  private sayQuietState(): void {
+    const now = this.quietState;
+    this.uiManager.showNotification(this.uiText(!now.active ? 'quietEnded' : now.action === 'hide' ? 'quietHidden' : 'quietBlurred'), 'info');
   }
 
   /** Re-apply rooms, the map dot and the public location when the quiet state changes. */
@@ -2218,7 +2216,8 @@ export class IinPublicApp {
 
   private startQuietWatch(): void {
     if (this.quietTimer) return;
-    this.refreshQuietState();
+    // At a start while quiet, say so once.
+    if (!this.refreshQuietState() && this.quietState.active) this.sayQuietState();
     askForBackgroundLocationOnce((key) => this.uiText(key));
     this.placeLeaving.start();
     this.quietTimer = setInterval(() => this.applyQuietStateIfChanged(), 60_000);
@@ -2890,6 +2889,8 @@ export class IinPublicApp {
 
   private async initializeChatrooms(): Promise<void> {
     if (!this.currentUser || !this.currentLocation) return;
+    // Before the first room: a hidden person joined Nearby at every start and was announced to people there (BUG-19).
+    this.refreshQuietState();
 
     // Get last chatroom from localStorage (for re-entry logic)
     const lastChatroomId = settingsStorage.getItem('iinpublic_last_chatroom') || undefined;

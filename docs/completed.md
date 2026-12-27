@@ -2,6 +2,28 @@
 
 Last updated 2026-12-26
 
+<a id="hidden-from-the-start-2026-12-26"></a>
+## 2026-12-26 — "Hide me" holds, also while the app starts (BUG-19, BUG-21, 1.0.474)
+
+- **What happened, found on the first field walk:** a phone with "Quiet now" and "Hide me" on joined Nearby at every start for some seconds and could
+  announce itself to people there. In browsers too, and in all released versions with quiet places.
+- **Cause and fix (BUG-19):** the page chose its first room before it had read the quiet settings. It reads them first now (`initializeChatrooms`).
+- **Found by the new test (BUG-21):** hiding was not told to the hub, which went on introducing the hidden person to newcomers for up to 6 minutes. The
+  phone now leaves the hub's list in the same step (`nearby-v3-service.ts`). Needs no new hub.
+- **Left as designed:** whoever already had the card keeps it until their next check, up to about 5 minutes.
+- Checked: `phone-path/43` (J-NEARBY-11: two restarts while hidden, phone and browser; failed before), `nearby-v3-service`.
+
+<a id="codex-saturday-2026-12-26"></a>
+## 2026-12-26 — Second round from Codex: Chinese shorthand, faster Me history, phone and browser (UI-40, 1.0.473)
+
+- **UI-40:** `？` and `；` make a Talk in a chat like `?` and `;`, also mixed, and Enter no longer sends while a Chinese keyboard is composing. The saved Talk
+  gets the language it is written in.
+- **FEAT-2, a part:** the Me history merges local edits by Talk instead of searching the whole list for each (test with 1,300 Talks).
+- **TEST-2, a part:** `native-app/62` (J-TALK-07): a real phone and a browser exchange Talks and messages; the index recovers from an interrupted write
+  (`device-graph-answers`); spec 39 asks the node whether a Talk arrived in the background.
+- Corrected at the merge: the capture journey still expected the English question on the receiver's side; Codex could not run it.
+- Checked: unit and integration tests, `stage2/31`, `phone-path/24`, `native-app/62` on the PH-1.
+
 <a id="blocked-without-a-network-2026-12-26"></a>
 ## 2026-12-26 — A block made without a network reaches the hub later (BUG-15, 1.0.472)
 

@@ -81,6 +81,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-NEARBY-09 | One tag per page reaches exactly that page (5 Nearby pages, 2 Place pages, 2 pages after travel); each person likes it, the author collects exactly those likes, nobody else holds it | ✅ `stage5/14` | — | — |
 | J-NEARBY-07 | Online dots (Contacts, room members) come from the hub's card heartbeats; "Online now" filter | ✅ `stage4/08` (dots), unit (filter) | — | ✅ `native-app/30` (1.0.187: query through the phone's node) |
 | J-NEARBY-10 | "Quiet now" in one window hides me through the other one too | ✅ `stage2/104-two-windows-one-quiet` | — | — |
+| J-NEARBY-11 | Hidden ("Quiet now", "Hide me"), my app is stopped and started twice: someone who came after I hid never sees me (2026-12-26) | ✅ `phone-path/43` (its browser part) | ✅ `phone-path/43` | — |
 | J-ROOM-03 | Leaving a room updates everyone else's headcount | ✅ `stage2/01`, `stage2/42`, `43` | ✅ `phone-path/04` | ✅ `native-app/38` |
 | **Places** | | | | |
 | J-PLACE-01 | Create a Place; the creator stands in it | ✅ `stage1/54-place-creation-rules`, `stage2/99` | ✅ `phone-path/01` | ✅ `native-app/33` |
@@ -109,7 +110,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-TALK-10 | Someone whose storage is busy gets many Talks: each arrives, and is sent about once (2026-12-24) | — (unit `device-graph-sync`) | ✅ `phone-path/36` | ✅ `native-app/51` (1,300 Talks, time measured) |
 | J-TALK-11 | 100 Talks over a slow line that breaks every 3 seconds all arrive, and each new connection is up within 6 s (2026-12-25) | — (unit `graph-sync-bad-line`) | ✅ `phone-path/37` | — |
 | J-TALK-12 | How long a message and a Talk take between two phones: Wi-Fi, Wi-Fi Direct, mobile data, one on each (2026-12-25) | — | — | ✅ `native-app/58` (a measurement, in no gate) |
-| J-TALK-07 | Phone ↔ browser: Talk, match and DM, each side writing once; also with a browser that hides its address (2026-12-24) | — | ✅ `phone-path/24` (2026-11-29) | ◐ `native-app/62` (first device run pending) |
+| J-TALK-07 | Phone ↔ browser: Talk, match and DM, each side writing once; also with a browser that hides its address (2026-12-24) | — | ✅ `phone-path/24` (2026-11-29) | ✅ `native-app/62` (PH-1, 2026-12-26) |
 | J-ANS-01 | Answer a Talk its author had corrected before sending it (2026-12-24), then delete my answer from Me: it leaves my Me tab at once; the author's device forgets it and withdraws our conversation ("They deleted their answer") | ✅ `stage2/99-delete-answer-journey` | ✅ `phone-path/11` | ✅ `native-app/44` |
 | **Walk the graph (2026-12-25)** | | | | |
 | J-WALK-01 | Statistics, a Talk's page, its replies, a person and a chat are each left in one step, by ‹ and by the browser's Back; the tabs stay in reach under a person and a chat | ✅ `stage1/97` | — (same page code) | — (the phone's Back key: not tried yet) |

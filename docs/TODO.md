@@ -24,7 +24,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 | Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
 | iinpublic.com | **1.0.395 since 2026-12-23** (tag `v1.0.395`), with our own-key Android file in the downloads folder |
-| Development (`dev.claude`, pushed 2026-12-26, not released) | 1.0.472: the hub hears of a block made without a network; you leave a Place you walk away from with the app closed too, and the Nearby tab no longer takes you back into it; "Quiet now" counts in all windows at once; finished commands no longer pile up. 1.0.471: the word filter also finds words spelled around, Contacts no longer computes its list when nothing changed (both from `dev.codex`), and a greeting from the last room no longer counts in the next one. 1.0.470: a chat asks "make a Talk?" only for a question with two answers or more, and the keyboard stays open after Send. 1.0.469: Talks and messages survive a kill while they are being saved (BUG-17); Talks skipped while a connection was down are offered again (BUG-16). 1.0.468: a message written on a phone without a network goes out once there is one. 1.0.467: messages in the right order although two phones' clocks differ, and late messages marked as unread. 1.0.466: violet and yellow through the whole app, with Classic black and white text as a choice; people whose key starts with `_` are heard. 1.0.462: a backup file to move to another install or phone, and an update notice for website installs. 1.0.461: city marks on the map while few people are online, a TechSupport helper who may invite others. 1.0.460: every number leads to what it counts, one page per Talk, Me as question and answer pairs, "Place" for chatroom, a map that fits the people, working credit numbers, links that never open inside the app, signed 18+ marks only (1.0.454–1.0.460, not yet tried on phones). 1.0.453: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424), a faster first Talk on mobile data, links kept through a room change, messages right after a network change, Talks over a line that keeps breaking, 1,300 Talks received faster, a chat connected again about 1 s after a break. All five phones have the debug build 1.0.472 |
+| Development (`dev.claude`, pushed 2026-12-26, not released) | 1.0.474: whoever is hidden stays hidden while the app starts, and the hub stops introducing them at once. 1.0.473 (from `dev.codex`): a chat makes a Talk from Chinese question marks and semicolons too; the Me history of someone with many answers is put together faster. 1.0.472: the hub hears of a block made without a network; you leave a Place you walk away from with the app closed too, and the Nearby tab no longer takes you back into it; "Quiet now" counts in all windows at once; finished commands no longer pile up. 1.0.471: the word filter also finds words spelled around, Contacts no longer computes its list when nothing changed (both from `dev.codex`), and a greeting from the last room no longer counts in the next one. 1.0.470: a chat asks "make a Talk?" only for a question with two answers or more, and the keyboard stays open after Send. 1.0.469: Talks and messages survive a kill while they are being saved (BUG-17); Talks skipped while a connection was down are offered again (BUG-16). 1.0.468: a message written on a phone without a network goes out once there is one. 1.0.467: messages in the right order although two phones' clocks differ, and late messages marked as unread. 1.0.466: violet and yellow through the whole app, with Classic black and white text as a choice; people whose key starts with `_` are heard. 1.0.462: a backup file to move to another install or phone, and an update notice for website installs. 1.0.461: city marks on the map while few people are online, a TechSupport helper who may invite others. 1.0.460: every number leads to what it counts, one page per Talk, Me as question and answer pairs, "Place" for chatroom, a map that fits the people, working credit numbers, links that never open inside the app, signed 18+ marks only (1.0.454–1.0.460, not yet tried on phones). 1.0.453: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424), a faster first Talk on mobile data, links kept through a room change, messages right after a network change, Talks over a line that keeps breaking, 1,300 Talks received faster, a chat connected again about 1 s after a break. All five phones have the debug build 1.0.472 |
 | Release gate for 1.0.440 | Passed 2026-12-24 with zero failures: `test:all` 16.3 min, the five-phone sweep 34m51s and the mixed browsers ([record](completed.md#release-gate-1-0-440)). A change to the app needs a new run before a release |
 | Release gate for 1.0.395 | `test:all` 17m48s and the five-phone sweep (65 of 65), zero failures; [idle night](completed.md#idle-night-2026-12-23) clean |
 
@@ -48,10 +48,6 @@ deferred items wait until the owner promotes them. Inside a category the most im
   the long poll it already has for knocks, which would replace those requests. Needs a new hub, so with a release.
 - [ ] **BUG-5 — Browser tabs.** Confirm overnight on the live site that an idle tab no longer grows (it held for 60
   minutes locally); needs the new version there. Closing a tab abruptly loses nothing ([checked](completed.md#closed-right-after-2026-12-26)).
-- [ ] **BUG-19 — "Hide me" does not hold while the app starts.** A phone with "Quiet now" and "Hide me" on joins Nearby at every start and
-  leaves it again seconds later; in between it can announce itself to people there. Seen on the P30 on the live site (2026-12-26, 1.0.472): one
-  start announced it to a person. From the code: the page picks its room (`initializeChatrooms`) before it has read the quiet settings
-  (`startQuietWatch`). Needs a fix, a unit test and a journey that restarts a hidden phone and looks from the other person's side.
 - [ ] **BUG-20 — Huawei's power manager stops the app about 9 minutes after it is left.** On battery the P30's system force-stopped it three times
   out of three (2026-12-26); nothing runs until the app is opened again: no track, no messages. Earlier runs did not show it: the phones were on
   USB. The app neither asks for a battery exemption nor tells the user about Huawei's "App launch" setting. Not tried yet: whether either helps.
@@ -83,9 +79,8 @@ deferred items wait until the owner promotes them. Inside a category the most im
 ### Coverage
 
 - [ ] **TEST-2 — Real-phone gaps** ([journey table](testing/journey-coverage.md)):
-  - [ ] J-TALK-07 phone ↔ browser Talk and DM.
-  - [ ] Spec 39 should ask the node, not the hidden page, whether a background Talk arrived.
-  - [ ] Erase while the hub is paused; keystore failure and retry on a packaged build; low storage; an interrupted index rebuild.
+  - [ ] Spec 39 now asks the node whether a background Talk arrived (Codex): run it once on the phones.
+  - [ ] Erase while the hub is paused; keystore failure and retry on a packaged build; low storage.
 - [ ] **TEST-3 — Runs that need the owner:** walk and transit (OPEN-81), at least six unplugged hours with the screen off plus one
   active hour (OPEN-76). [Steps](OWNER-TODO.md#open-81-g7--walk-and-transit-field-qualification)
 - [ ] **TEST-4 — The mixed browsers are not part of `test:all`** (`test:e2e:mixed-browsers`): run them on each candidate. The three gaps are
@@ -117,9 +112,6 @@ No new buttons inside views.
 
 Done: UI-18 and BUG-12 ([completed](completed.md#no-dead-ends-2026-12-25)), UI-19 ([completed](completed.md#numbers-lead-on-2026-12-25)),
 UI-20 ([completed](completed.md#who-and-what-2026-12-25)), UI-21 ([completed](completed.md#one-page-per-talk-2026-12-25)).
-
-- [ ] **UI-40 — The shorthand for a Talk in a chat does not know Chinese punctuation.** `？` and `；` from a Chinese keyboard are not
-  recognized, so "你喜欢咖啡吗？喜欢；不喜欢" stays an ordinary message; only `?` and `;` make a Talk. Seen in the code while doing UI-38, 2026-12-26.
 
 ### The owner's review of the 70 views (2026-12-25)
 

@@ -586,7 +586,11 @@ export class NearbyV3Service {
     const position = this.deps.position();
     const identity = this.deps.identity();
     if (!position || !identity) {
-      if (this.ownCard) this.log('left Nearby (in a Place or no point): my card is withdrawn');
+      if (this.ownCard) {
+        this.log('left Nearby (in a Place or no point): my card is withdrawn');
+        // Else the hub goes on introducing me to people who arrive after I hid (BUG-21).
+        void this.deps.hub.leave?.(this.ownCard).catch(() => undefined);
+      }
       // Not in Nearby (in a Place, or no point chosen): publish nothing. Coming back searches again
       // and announces with a newly signed card (people who found us silent take only a newer one).
       this.searchedKey = '';
