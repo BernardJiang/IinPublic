@@ -56,6 +56,11 @@ internal class LocationFollower(private val context: Context, private val onFix:
         internal fun lookDue(travelling: Boolean, sinceLookMs: Long, sinceHeardMs: Long, misses: Int, gpsMisses: Int = 0): Boolean =
             (travelling && sinceLookMs >= TRACK_LOOK_MS * (1 + gpsMisses.coerceIn(0, 4))) || sinceHeardMs >= gpsLookAfterMs(misses)
 
+        /** When to check again: at the end of a look going on, else a minute after the last one began. */
+        internal fun nextCheckMs(lookingForMs: Long?, sinceLookMs: Long): Long =
+            if (lookingForMs != null) maxOf(0L, GPS_LOOK_MS - lookingForMs)
+            else if (sinceLookMs < CHECK_MS) maxOf(1_000L, CHECK_MS - sinceLookMs) else CHECK_MS
+
         /** Far enough from where the last move ended, and not only a less exact fix of the same spot. */
         internal fun movedOn(distanceM: Float, accuracyM: Float): Boolean = distanceM >= maxOf(MOVED_M, accuracyM)
 
@@ -171,7 +176,7 @@ internal class LocationFollower(private val context: Context, private val onFix:
                     }
                 }
             } else if (lookDue(mode == TRACK && now - movedAt < STILL_MS, now - lookedAt, now - heardAt, misses, gpsMisses)) startGps(now)
-            handler.postDelayed(this, if (lookingSince != 0L) maxOf(0L, lookingSince + GPS_LOOK_MS - now) else CHECK_MS)
+            handler.postDelayed(this, nextCheckMs(if (lookingSince != 0L) now - lookingSince else null, now - lookedAt))
         }
     }
 

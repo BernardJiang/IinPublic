@@ -29,4 +29,10 @@ class LocationFollowerTest {
         assertFalse(LocationFollower.movedOn(55f, 200f))
         assertFalse(LocationFollower.movedOn(30f, 10f))
     }
+    @Test fun looksAMinuteApartHoweverLongALookTook() {
+        assertEquals(30_000L, LocationFollower.nextCheckMs(0, 0))
+        assertEquals(10_000L, LocationFollower.nextCheckMs(20_000, 20_000))
+        assertEquals(30_000L, LocationFollower.nextCheckMs(null, 30_000)) // was a minute from now: 90 s between looks
+        assertEquals(60_000L, LocationFollower.nextCheckMs(null, 3 * 60_000))
+    }
 }
