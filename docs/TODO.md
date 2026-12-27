@@ -54,7 +54,10 @@ deferred items wait until the owner promotes them. Inside a category the most im
     checks your location. Force stop to save power." On the walk GPS was on for the 9 minutes before the second and the third stop.
   - On the cable with the battery state only faked (`dumpsys battery unplug`) nothing is stopped: 16 minutes lying still, 14 minutes with GPS on all the time.
   - An app may open Huawei's Battery page (`POWER_USAGE_SUMMARY`), not "App launch" itself: Battery → IinPublic → Launch settings.
-  - Being tried on real battery: default, "Manage manually", Android's battery exemption.
+  - 2026-12-26, P30 on real battery, screen off, lying still, a test build with GPS always on: force-stopped 4 minutes after the cable was pulled
+    (`stopped=true`; battery history). It is quick to repeat, then, but only with the cable out: pulling it also ends every script started over adb. The
+    hub's log shows it from outside: the phone calls in once a minute until it is stopped.
+  - Next, in this order: 1.0.476 with Huawei's default settings, then "Manage manually", then Android's battery exemption.
   - 1.0.476 uses far less GPS ([record](completed.md#less-gps-2026-12-26)): whether that is enough shows only on a phone that is carried around.
 - [ ] **BUG-6 — Location with the app closed.** Done in 1.0.400 ([record](completed.md#closed-app-location)). Left:
   - [ ] A real walk again: the [first](testing/field-runs.md) (2026-12-26, P30) has a track only while the app was alive, 77 points in 33 minutes out of 7 hours, because of
