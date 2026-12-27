@@ -1,6 +1,6 @@
 # IinPublic TODO
 
-Last reviewed 2026-12-26. All open work, in five categories:
+Last reviewed 2026-12-27. All open work, in five categories:
 
 1. [Bug fixes on existing features](#1-bug-fixes-on-existing-features)
 2. [Test coverage and speed](#2-test-coverage-and-speed)
@@ -63,6 +63,10 @@ deferred items wait until the owner promotes them. Inside a category the most im
   - **Decision (owner, 2026-12-26):** the app does not work around Android's limits. 1.0.478 asks for no location with the app closed, unless that is
     switched on, and then a few times an hour ([record](completed.md#closed-location-optional-2026-12-26)).
   - Left: some hours carried around with 1.0.478 (hike, 2026-12-27). Only if it is stopped again: tell Huawei users about "Manage manually".
+- [ ] **BUG-23 — The Bluetooth scan is stopped far too often.** The P30's own Bluetooth record has 15 stops of our scan in 26 minutes (2026-12-26, 22:26 to 22:52,
+  screen off) and 18 from 11:40 to 11:47 on the walk; the code starts it over every 8 minutes. In the evening they began 8 seconds after the cable was pulled,
+  nine within 80 seconds; later ones fall together with the phone's 4-minute wake-ups. On the cable just before: none. Whether the phone's
+  power manager or the app stops it is not known; find out before FEAT-12 changes the scan.
 - [ ] **BUG-6 — Location with the app closed.** Done in 1.0.400 ([record](completed.md#closed-app-location)). Left:
   - [ ] Owner: offer it to everyone? Since 1.0.478 it is off until switched on, and only test builds have the switch: Google asks for its form and video as
     soon as an uploaded bundle names the permission. To offer it: move the permission to the main manifest, fill in the
@@ -167,6 +171,19 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
 - [ ] **FEAT-7 — [Starter Talks and first run without typing](FEATURE-TODO.md#feature-deferred-13) (DEFERRED-13, DRAFT-OPEN-82).**
 - [ ] **FEAT-8 — [Reviews after a coupon](FEATURE-TODO.md#feature-draft-open-84) (DRAFT-OPEN-84).** Only the survey template exists.
 - [ ] **FEAT-9 — [Moving to a new phone and two-device sync](FEATURE-TODO.md#feature-wp5) (WP5).** Left: new keys after unlink, safe erase of the old phone.
+
+### Next — after the coming release
+
+- [ ] **FEAT-12 — Every radio adapts to the moment while the app is off screen (owner, 2026-12-27).** Wi-Fi, Wi-Fi Direct, Bluetooth, mobile data and
+  GPS search more or less often by what the phone knows (charging, battery, what was found lately, a new place, people around, someone waiting), with no
+  fixed interval and always within Android's limits, so that approval stays easy. Today only GPS slows down off screen.
+  [Plan](design/nearby-and-place-chatrooms.md#how-often-the-radios-work-adaptive-within-androids-rules-owner-decision-2026-12-27-planned). Belongs with BUG-1, BUG-4 and BUG-20.
+  - [ ] Measure first: two unplugged phones that see each other, screens off, on our own hub.
+  - [ ] End what works against Android: the mail alarm every minute, the Bluetooth scan restarted every 8 minutes at medium power, several open
+    requests and timers instead of one.
+  - [ ] One function in the node decides for all radios; its signals come from the Android service. Unit tests play through whole days.
+  - [ ] The hub and other phones keep a resting phone listed until it said it will report again (today 6 minutes).
+  - [ ] Measure again on the same phones.
 
 ### New — not now (waits until the owner starts it)
 

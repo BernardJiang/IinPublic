@@ -118,7 +118,7 @@ Enabling discovery does not mean eagerly forming every possible connection. All 
 are deduplicated to the same verified peer identity and active-audience capability. The route selector
 chooses LAN, direct Internet, Wi-Fi Direct, or relay without changing eligibility. Wi-Fi Direct must
 never form an empty group and should form a group only when an eligible peer needs that route.
-Scanning and advertising never pause (product owner, 2026-12-23).
+Scanning and advertising never pause (product owner, 2026-12-23); off screen they will adapt ([planned](#how-often-the-radios-work-adaptive-within-androids-rules-owner-decision-2026-12-27-planned)).
 
 **Implemented policy (2026-10-10, `src/shared/nearby-discovery-policy.ts`).**
 - **Network-free principle (product owner, 2026-10-11).** Every provider works with whatever
@@ -161,6 +161,77 @@ Scanning and advertising never pause (product owner, 2026-12-23).
   Nearby card admissible to the receiver's personal candidate page/local board. Nearby eligibility
   may be asymmetric. Compact BLE/DNS-SD values are only prefilters bound to rotating identifiers;
   a bare token prefix never qualifies. Talk exchange still requires full signed verification.
+
+### How often the radios work: adaptive, within Android's rules (owner decision 2026-12-27, planned)
+
+Tracked as [FEAT-12](../TODO.md). Not built yet; until then the policy above applies, on and off screen.
+
+**Decision.** With the app on screen the search goes on as today. Off screen, every radio (Wi-Fi, Wi-Fi Direct,
+Bluetooth, mobile data, GPS) works **as often as the moment is worth it**: no fixed interval, and never against an Android
+limit. This replaces "never from looking less" (2026-12-23) for the time the app is off screen. The rest of that
+rule stays: search never ends by itself, all of it runs in the node, and nobody is contacted twice for nothing.
+
+**Rules.**
+
+1. **Android's allowance is the ceiling, not something to get around.** If Android slows, delays or ends something, the app
+   accepts it. No restart of a scan to escape its time limit, no wake-up by a sensor to replace a refused alarm, no request to be
+   exempt from battery saving, no new permission for this.
+2. **One place decides for all radios:** one pure function beside `decideDiscovery`, fed by the signals below. It says for each radio
+   how intensely it works now, and when the next look is worth it. No radio and no service keeps a timer of its own.
+3. **Ride along first.** When the phone is awake anyway (a message came in, the owner unlocked it, a network changed),
+   everything due soon is done then, together. Only what cannot wait asks Android for a wake-up.
+4. **The cheap wakes the costly.** The open request to the hub and Bluetooth at its lowest power are the ears. Wi-Fi Direct,
+   local Wi-Fi search and GPS start when those hear something, or when they are the only way to find anyone.
+5. **Being reachable does not slow down.** Messages and contact requests come through one open request to the hub, as soon as
+   Android lets them. Only looking for people on our own initiative adapts.
+
+**What it decides with.** All of it stays on the phone.
+
+| Signal | Known to the node today | Effect |
+|---|---|---|
+| App on screen | yes | full pace |
+| Charging | read for hosting a group, not for the pace | close to full pace; Android lifts its limits on a charger |
+| Battery level, battery saver | level only | lower: slower, first Wi-Fi Direct and GPS |
+| Android's own state: standby group of the app, deep sleep (`getAppStandbyBucket`, `isDeviceIdleMode`) | no | how many wake-ups there are to spend |
+| What the last looks found | partly | someone new: look again soon; nothing, again and again: longer each time |
+| A new place or network | network yes; place only while it is followed | look now; the same Wi-Fi for hours: rarely |
+| How many people are around, and how fast that changes | yes | a crowd that changes: more often; a stable list: less |
+| Someone is waiting (a Talk, message or file not delivered) | yes | sooner, on the route that reaches them |
+| Which connection there is | yes | none: the phone's radios matter more; mobile data: fewer, larger exchanges |
+| Quiet hours and places | yes | hidden: no search at all, as today |
+| When and where I met people before (my own graph) | not used | later step: look more at such times and places |
+
+**Android's limits it has to fit** (read 2026-12-26):
+
+- Alarms on battery: [10 an hour in the "working set" group, 2 in "frequent", 1 in "rare"](https://developer.android.com/topic/performance/power/power-details); no limit on a charger.
+- [Deep sleep](https://developer.android.com/training/monitoring-device-state/doze-standby) stops network access and Wi-Fi scans between short windows; alarms allowed in it
+  come at most every nine minutes.
+- Bluetooth: [lowest power is the default and enforced for an app that is not in front](https://developer.android.com/reference/android/bluetooth/le/ScanSettings); own [periodic scans are discouraged](https://developer.android.com/develop/connectivity/bluetooth/ble/background). Android's own way is a filtered
+  scan that it reports through a `PendingIntent`; to be tried on the test phones.
+
+**Where the app works against this today** (found 2026-12-26, version 1.0.478):
+
+- The mail check asks for an alarm every minute (`MailboxWatcher`), 60 an hour. On the P30 it came every
+  minute on the cable; unplugged, at minutes 0, 1 and 21. The allowance was used up, with nothing left for anything else.
+- The Bluetooth scan runs at medium power and is started over every 8 minutes, to escape Android's time limit (`BLE_SCAN_RENEW_MS`).
+- A visible phone keeps two requests open, one for mail (4 minutes) and one for contact requests (20 seconds), and has separate timers for
+  its card (3 minutes), the check who is still there (5 minutes) and each link's signals (15 seconds).
+- Without the internet, Wi-Fi Direct searches every 9 to 15 seconds for as long as the phone is awake.
+
+**What has to change with it.** The hub drops a phone it has not heard from for 6 minutes (two card periods), and a card is valid for at
+most 15. A resting phone must be able to say when it will report next, in coarse steps, and the hub and the other phones keep it that
+long. The price: someone who left stays listed longer. People who are on screen keep today's short times.
+
+**Order of work.** (1) Measure first: two unplugged phones that see each other, screens off, on our own hub: wake-ups, requests, who is found,
+who is still listed. (2) End the four points above. (3) The deciding function with its signals; every timer goes through it.
+(4) Longer listing on the hub. (5) Measure again.
+
+**Done when:**
+
+- an unplugged phone never uses up Android's allowance, and a message reaches it no later than before;
+- the same code looks often in a changing crowd and hardly ever on a night table, shown by unit tests that play through whole
+  days (at home, commute, crowd, hike without a network) and by a journey with one phone off screen;
+- the phones' battery records before and after are in the test notes.
 
 ### One active-audience definition across every provider
 
