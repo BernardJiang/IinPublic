@@ -428,6 +428,7 @@ internal class MailboxWatcher(
 class MailboxPollReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != MailboxWatcher.ACTION_POLL) return
+        NodeForegroundService.locationFollowerOrNull()?.wake()
         val watcher = NodeForegroundService.mailboxWatcherOrNull() ?: return
         val pending = goAsync()
         watcher.pollFromAlarm { pending.finish() }

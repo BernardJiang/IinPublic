@@ -8,7 +8,7 @@
  * stays open; everything is checked on his phone. Alice's phone then "arrives" at the quiet place
  * (Android's own test location provider): she leaves Bob's Nearby list. It moves to another town: she
  * is back on his list, in the new town's square. Opening her app shows the way she went.
- * At the end Bob closes his app too: his node goes on following his phone too.
+ * At the end Bob closes his app too: his node goes on following his phone too, and lets go of GPS (BUG-22).
  *
  * J-PLACE-13 (BUG-6): there Alice creates a Place and closes her app inside it; Bob does not have her on his Nearby
  * list. She walks away: with her app still closed she is back on his list, where she is now. Before, she
@@ -16,7 +16,7 @@
  *
  * Name a phone with Android 12 or newer first (test locations over adb), any phone second. Clears
  * both phones' app data. LOCATION_JOURNEY_TRACK=0 switches the daily track off: the cheap
- * listening, with an answer every two minutes instead of every ten seconds.
+ * listening, with an answer every two minutes instead of a GPS look every minute.
  *
  *   E2E_REAL_ANDROID_JOURNEYS=1 NATIVE_APP_ANDROID_SERIALS=<alice>,<bob> \
  *     npx playwright test --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/54-android-closed-app-follows-location.spec.ts
@@ -30,7 +30,7 @@ import { waitForAppReady } from '../helpers/timing';
 import { createPlace, currentRoomId } from '../phone-path/phone-path-helpers';
 import { bootstrapNativeWindow } from './helpers/native-app';
 import {
-  ANDROID_PACKAGE, androidFocusedWindow, attachAndroidFailureDiagnostics, closeAndroidUser, isAndroidDeviceReady,
+  ANDROID_PACKAGE, androidFocusedWindow, attachAndroidFailureDiagnostics, closeAndroidUser, closeAndroidWindow, isAndroidDeviceReady,
   launchAndroidUserViaAdb, resetAndroidAppData, sleepAndroidScreen, type AndroidUser,
 } from './helpers/native-app-android';
 
@@ -189,6 +189,14 @@ test.describe('A closed app follows the phone', () => {
       await bobUser.window.waitForTimeout(5_000);
       await expect.poll(() => adb(bob, 'dumpsys', 'location'), { timeout: 30_000, message: 'Bob\'s closed app must go on following his location' })
         .toMatch(new RegExp(`${ANDROID_PACKAGE.replace(/\./g, '\\.')}: passive: .*Currently active`));
+    }
+
+    // BUG-22: before Android 11 a question for "one fresh GPS fix" never ended by itself. Indoors, where GPS finds
+    // nothing, it kept the chip on for as long as the app ran, also closed. Swiped away: a page under test counts as visible.
+    if (Number(await adb(bob, 'getprop', 'ro.build.version.sdk')) <= 29) {
+      await closeAndroidWindow(bob);
+      await expect.poll(() => adb(bob, 'dumpsys', 'location'), { timeout: 90_000, intervals: [1_000], message: 'Bob\'s closed app must let go of GPS' })
+        .not.toMatch(new RegExp(`UpdateRecord\\[gps ${ANDROID_PACKAGE.replace(/\./g, '\\.')}`));
     }
 
     const again = await open(alice, 'walking-alice', true);

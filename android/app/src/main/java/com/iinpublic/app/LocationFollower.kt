@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
@@ -18,8 +19,9 @@ import org.json.JSONObject
 /**
  * Follows where the phone is, also while no window shows the app. The node decides when (`followLocation`,
  * `src/node-app/peer-host-service.ts`) and what a move means; this only listens, as cheaply as it can:
- * Android's network/fused fixes every two minutes, one GPS look when those do not answer, and steady
- * GPS only for the daily track and only while the phone is moving.
+ * Android's network/fused fixes every two minutes, one GPS look when those do not answer, and for the
+ * daily track one short look a minute while the phone is moving. Never steady GPS: Huawei counts it as
+ * 70 mA, tells the user to stop the app, and stopped it by itself after nine minutes (BUG-20).
  */
 internal class LocationFollower(private val context: Context, private val onFix: () -> Unit) {
     companion object {
@@ -28,10 +30,13 @@ internal class LocationFollower(private val context: Context, private val onFix:
         const val TRACK = "track"
         private const val FUSED = "fused"
         private const val STEP_MS = 120_000L
-        private const val TRACK_STEP_MS = 10_000L
+        private const val PASSIVE_STEP_MS = 10_000L
         private const val TRACK_STEP_M = 25f
         private const val GPS_LOOK_MS = 30_000L
+        private const val GOOD_FIX_M = 35f
         private const val CHECK_MS = 60_000L
+        /** The minute alarm and the timer both ask; a little under a minute lets either one through once. */
+        private const val TRACK_LOOK_MS = 50_000L
         private const val STILL_MS = 5 * 60_000L
         private const val MOVED_M = 50f
         private const val REPEAT_MS = 15 * 60_000L
@@ -43,6 +48,16 @@ internal class LocationFollower(private val context: Context, private val onFix:
 
         /** How long without a good fix before GPS looks by itself; longer each time it finds nothing. */
         internal fun gpsLookAfterMs(misses: Int): Long = 5 * 60_000L shl misses.coerceIn(0, 3)
+
+        /**
+         * Is it time to look with GPS: once a minute on the way (less often while GPS finds nothing, as in a building),
+         * else only when nothing else answers.
+         */
+        internal fun lookDue(travelling: Boolean, sinceLookMs: Long, sinceHeardMs: Long, misses: Int, gpsMisses: Int = 0): Boolean =
+            (travelling && sinceLookMs >= TRACK_LOOK_MS * (1 + gpsMisses.coerceIn(0, 4))) || sinceHeardMs >= gpsLookAfterMs(misses)
+
+        /** Far enough from where the last move ended, and not only a less exact fix of the same spot. */
+        internal fun movedOn(distanceM: Float, accuracyM: Float): Boolean = distanceM >= maxOf(MOVED_M, accuracyM)
 
         /** "All the time" exists since Android 10; before that the location permission covers it. */
         fun allowedInBackground(context: Context): Boolean = NativeLocation.granted(context) &&
@@ -62,21 +77,46 @@ internal class LocationFollower(private val context: Context, private val onFix:
     private var told: Location? = null
     private var toldAt = 0L
     private var heardAt = 0L
+    /** Where the last move ended. Not `told`: a walker is told every 25 m and would never get 50 m from it. */
+    private var restedAt: Location? = null
     private var movedAt = 0L
     private var misses = 0
-    private var gpsOn = false
+    /** Looks in a row that GPS did not answer; other fixes do not count here. */
+    private var gpsMisses = 0
+    /** When the GPS look going on began; 0 = GPS is off. */
     private var lookingSince = 0L
+    private var lookedAt = -TRACK_LOOK_MS
+    /** The best inexact fix of this look. */
+    private var rough: Location? = null
+    private val awake = context.getSystemService(PowerManager::class.java)
+        ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "IinPublic:location-look")?.apply { setReferenceCounted(false) }
 
-    private open inner class Listener : LocationListener {
-        override fun onLocationChanged(location: Location) = heard(location)
+    private abstract class Listener : LocationListener {
         // Android 10 and older call these on every listener.
         @Deprecated("Deprecated in Java")
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
         override fun onProviderEnabled(provider: String) {}
         override fun onProviderDisabled(provider: String) {}
     }
-    private val steady = Listener()
-    private val gps = Listener()
+    private val steady = object : Listener() {
+        override fun onLocationChanged(location: Location) {
+            // "Passive" repeats my own GPS look too: that one is judged below.
+            if (lookingSince == 0L || location.provider != LocationManager.GPS_PROVIDER) heard(location)
+        }
+    }
+    private val gps = object : Listener() {
+        override fun onLocationChanged(location: Location) {
+            if (lookingSince == 0L) return
+            // The first fix after a pause can be a street off; a few seconds later it is good.
+            if (location.hasAccuracy() && location.accuracy > GOOD_FIX_M) {
+                if (rough.let { it == null || location.accuracy < it.accuracy }) rough = location
+                return
+            }
+            stopGps()
+            gpsMisses = 0
+            heard(location)
+        }
+    }
 
     fun follow(wanted: String) {
         val next = if (wanted == PLACES || wanted == TRACK) wanted else OFF
@@ -92,12 +132,14 @@ internal class LocationFollower(private val context: Context, private val onFix:
         val now = SystemClock.elapsedRealtime()
         heardAt = now
         movedAt = now
+        lookedAt = now - TRACK_LOOK_MS
         misses = 0
+        gpsMisses = 0
         newestKnown()?.let(::heard)
         val providers = manager?.allProviders.orEmpty()
         // Passive costs nothing: it only repeats what other apps asked for.
         for (provider in listOf(FUSED, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)) {
-            if (provider in providers) listen(provider, if (provider == LocationManager.PASSIVE_PROVIDER) TRACK_STEP_MS else STEP_MS, 0f, steady)
+            if (provider in providers) listen(provider, if (provider == LocationManager.PASSIVE_PROVIDER) PASSIVE_STEP_MS else STEP_MS, 0f, steady)
         }
         handler.post(check)
     }
@@ -108,24 +150,28 @@ internal class LocationFollower(private val context: Context, private val onFix:
         stopGps()
     }
 
+    /** The service's minute alarm: a sleeping phone does not run the timer below on time. */
+    fun wake() {
+        NativeLocation.giveUp(context)
+        if (mode != OFF) handler.post { if (mode != OFF) check.run() }
+    }
+
     private val check = object : Runnable {
         override fun run() {
+            handler.removeCallbacks(this)
             val now = SystemClock.elapsedRealtime()
-            val travelling = mode == TRACK && now - movedAt < STILL_MS
-            when {
-                travelling -> if (!gpsOn || lookingSince != 0L) startGps(TRACK_STEP_MS, TRACK_STEP_M)
-                lookingSince != 0L -> if (now - lookingSince >= GPS_LOOK_MS) {
+            if (lookingSince != 0L) {
+                if (now - lookingSince >= GPS_LOOK_MS) {
+                    val best = rough
                     stopGps()
-                    misses += 1
-                    heardAt = now // wait anew before the next look
+                    if (best != null) heard(best) else {
+                        misses += 1
+                        gpsMisses += 1
+                        heardAt = now // wait anew before the next look
+                    }
                 }
-                gpsOn -> stopGps()
-                now - heardAt >= gpsLookAfterMs(misses) -> {
-                    startGps(0L, 0f)
-                    lookingSince = now
-                }
-            }
-            handler.postDelayed(this, if (lookingSince != 0L) GPS_LOOK_MS else CHECK_MS)
+            } else if (lookDue(mode == TRACK && now - movedAt < STILL_MS, now - lookedAt, now - heardAt, misses, gpsMisses)) startGps(now)
+            handler.postDelayed(this, if (lookingSince != 0L) maxOf(0L, lookingSince + GPS_LOOK_MS - now) else CHECK_MS)
         }
     }
 
@@ -137,9 +183,13 @@ internal class LocationFollower(private val context: Context, private val onFix:
         val now = SystemClock.elapsedRealtime()
         heardAt = now
         misses = 0
-        if (lookingSince != 0L) stopGps()
         val moved = previous?.distanceTo(location)
-        if (moved != null && moved >= maxOf(MOVED_M, location.accuracy)) movedAt = now
+        val rested = restedAt
+        if (rested == null) restedAt = location
+        else if (movedOn(rested.distanceTo(location), location.accuracy)) {
+            restedAt = location
+            movedAt = now
+        }
         if (!worthTelling(moved, now - toldAt, mode == TRACK)) return
         told = location
         toldAt = now
@@ -147,19 +197,20 @@ internal class LocationFollower(private val context: Context, private val onFix:
         onFix()
     }
 
-    private fun startGps(everyMs: Long, everyM: Float) {
-        stopGps()
-        if (LocationManager.GPS_PROVIDER in manager?.allProviders.orEmpty()) {
-            listen(LocationManager.GPS_PROVIDER, everyMs, everyM, gps)
-            gpsOn = true
-        }
+    private fun startGps(now: Long) {
+        if (LocationManager.GPS_PROVIDER !in manager?.allProviders.orEmpty()) return
+        awake?.acquire(GPS_LOOK_MS + 2_000L)
+        lookingSince = now
+        lookedAt = now
+        listen(LocationManager.GPS_PROVIDER, 0L, 0f, gps)
     }
 
     private fun stopGps() {
+        rough = null
+        if (lookingSince == 0L) return
         lookingSince = 0L
-        if (!gpsOn) return
-        gpsOn = false
         runCatching { manager?.removeUpdates(gps) }
+        if (awake?.isHeld == true) awake.release()
     }
 
     @SuppressLint("MissingPermission")

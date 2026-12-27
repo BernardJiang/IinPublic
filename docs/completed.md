@@ -2,6 +2,21 @@
 
 Last updated 2026-12-26
 
+<a id="less-gps-2026-12-26"></a>
+## 2026-12-26 — Far less GPS with the app closed (BUG-22, part of BUG-20, 1.0.475)
+
+- **Why:** Huawei's battery page says of the app "Frequently checks your location. Force stop to save power", and its power manager bills it 70 mA in
+  the background, nearly all of it GPS. On the first field walk it stopped the app three times out of three.
+- **BUG-22, in every version since 1.0.184:** the app asks Android once for a fresh GPS fix. Before Android 11 such a question has no end of its own. Where
+  GPS finds nothing (a building, a pocket) the chip stayed on for as long as the app ran, also closed. It is withdrawn after 30 seconds now (`NativeLocation.kt`).
+- **The daily track** took steady GPS while the phone moved. It takes one short look a minute now, until a good fix (35 m) or for 30 seconds at most, and
+  looks less often while GPS finds nothing (`LocationFollower.kt`). The minute alarm of the mailbox check drives it, so a sleeping phone does it too.
+- **A walker counted as lying still** after 5 minutes: a move was measured from the last recorded point, and one is recorded every 25 m. It is measured from
+  where the last move ended now. Without network location (in the hills) the track would have broken off.
+- Measured on the PH-1 indoors, where GPS finds nothing, in the first 3.5 minutes after closing: GPS on 17 % of the time, 70 % before.
+- A track point a minute is about 80 m on foot and 1.5 km on a motorway (before: every 25 m).
+- Checked: `LocationFollowerTest`, `native-app/54` on C10 + FRD and M10 + PH-1 (the watching phone's closed app lets go of GPS; fails on 1.0.474).
+
 <a id="hidden-from-the-start-2026-12-26"></a>
 ## 2026-12-26 — "Hide me" holds, also while the app starts (BUG-19, BUG-21, 1.0.474)
 

@@ -8,8 +8,11 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
+import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
 
 /**
@@ -46,6 +49,23 @@ internal object NativeLocation {
         .put("accuracy", if (fix.hasAccuracy()) fix.accuracy.toDouble() else 1000.0)
         .put("timeMs", fix.time)
 
+    private const val FRESH_MS = 30_000L
+    /** Questions no provider has answered yet, and since when (Android 10 and older). */
+    private val waiting = ConcurrentHashMap<LocationListener, Long>()
+
+    /**
+     * Withdraw what got no answer in time. Before Android 11 such a question has no end of its own: indoors, where GPS
+     * finds nothing, it kept the GPS chip on for hours, also with the app closed (BUG-22).
+     */
+    fun giveUp(context: Context) {
+        val manager = context.getSystemService(LocationManager::class.java) ?: return
+        val now = SystemClock.elapsedRealtime()
+        for ((listener, since) in waiting) if (now - since >= FRESH_MS) {
+            waiting.remove(listener)
+            runCatching { manager.removeUpdates(listener) }
+        }
+    }
+
     /** Ask the enabled GPS and network providers for one fresh fix (answered into lastFix). */
     @SuppressLint("MissingPermission")
     fun requestFresh(context: Context) {
@@ -57,14 +77,17 @@ internal object NativeLocation {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     manager.getCurrentLocation(provider, null, ContextCompat.getMainExecutor(context)) { _: Location? -> }
                 } else {
-                    @Suppress("DEPRECATION")
-                    manager.requestSingleUpdate(provider, object : LocationListener {
-                        override fun onLocationChanged(location: Location) {}
+                    val listener = object : LocationListener {
+                        override fun onLocationChanged(location: Location) { waiting.remove(this) }
                         @Deprecated("Deprecated in Java")
                         override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) {}
                         override fun onProviderEnabled(provider: String) {}
                         override fun onProviderDisabled(provider: String) {}
-                    }, Looper.getMainLooper())
+                    }
+                    waiting[listener] = SystemClock.elapsedRealtime()
+                    @Suppress("DEPRECATION")
+                    manager.requestSingleUpdate(provider, listener, Looper.getMainLooper())
+                    Handler(Looper.getMainLooper()).postDelayed({ giveUp(context) }, FRESH_MS)
                 }
             } catch (_: Exception) {
                 // Provider unavailable: the other one, or the last-known fix, answers.

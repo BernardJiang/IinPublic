@@ -164,6 +164,7 @@ class NodeForegroundService : Service() {
                 ?: JSONObject().put("version", 1).put("elapsedMs", 0)
 
         internal fun mailboxWatcherOrNull(): MailboxWatcher? = serviceInstance?.mailboxWatcher
+        internal fun locationFollowerOrNull(): LocationFollower? = serviceInstance?.takeIf { it::locationFollower.isInitialized }?.locationFollower
 
         internal fun updatePeerForeground(foreground: Boolean) {
             serviceInstance?.let { service ->

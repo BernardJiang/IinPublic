@@ -114,8 +114,9 @@ Left for the owner, in order:
 - **When:** the form appears in Play Console → App content → Sensitive app permissions → Location permissions, once an app bundle with this permission has
   been uploaded (Play still has 1.0.395 or older, without it). The release then waits as "pending publication"; Google says up to several weeks.
 - **Before it:** the live privacy page must already name location with the app closed. Ours does from the first website release after 1.0.400 on.
-- **Name one feature only.** Google rejects a form that names several, so quiet places and the daily track are not in the answer below. The
-  explanation inside the app must name all of them, and does.
+- **Name one feature only.** Google rejects a form that names several. The feature is Nearby with the app closed, and staying quiet is part of it
+  (owner, 2026-12-26: "need to locate nearby people and stay quiet when needed"). The daily track is left out here; the explanation inside the
+  app names everything, as Google asks.
 
 *What is the main purpose of your app?*
 
@@ -124,13 +125,14 @@ Left for the owner, in order:
 
 *One location-based feature that needs access in the background, and why:*
 
-> Nearby matching while the app is closed. The user answers questions once and puts the phone away; the app goes on looking for people around them
-> and shows a notification when somebody nearby matches. People meet while they are out, with the phone in a pocket, so this happens almost
-> only while the app is closed. Without background location the app would keep searching around the place where it was last open: the user would be
-> shown to, and matched with, people in a part of town they have already left, and would miss the people actually near them. Location while the
-> app is in use cannot replace this, because the user would have to keep the app open on the screen while walking. Other people only
-> see the centre of a grid square, never the exact position. The permission is asked for on its own, after an explanation in the app, and
-> the app works without it.
+> Nearby, while the app is closed. Nearby always has to know in which part of town the user is, for two sides of the same thing: to find the
+> people around them, and to stop showing them to others at a place they marked as quiet, such as their home. The user answers questions once and
+> puts the phone away; Nearby goes on in the background and shows a notification when somebody close by gave a matching answer. People meet while
+> they are out, with the phone in a pocket, so this happens almost only while the app is closed. Without background location Nearby would stay at
+> the place where the app was last open: the user would be shown to, and matched with, people in a part of town they have left, would miss the people
+> really near them, and would still be visible after coming home. Location while the app is in use cannot replace this, because the user would
+> have to keep the app open on the screen while walking. Other people only see the centre of a grid square, never the exact position.
+> The permission is asked for on its own, after an explanation in the app, and the app works without it.
 
 *Video* (YouTube link, unlisted; about 30 seconds; real phone; test location in a public place, never someone's home):
 
@@ -139,10 +141,8 @@ Left for the owner, in order:
 3. The app is closed: home screen.
 4. The phone comes to another part of town, where somebody with a matching answer is: the match notification appears. A tap opens the match.
 
-*Store listing:* Google wants it said there too. Add under HOW IT WORKS (for the owner to approve, en-US, zh-CN and zh-TW):
-
-> • Also with the app closed: if you allow location all the time, IinPublic keeps finding people near you while your phone is in your pocket. You can
->   turn this off at any time.
+*Store listing:* Google wants it said there too. The sentence "Also with the app closed" is in the texts below (en-US approved by the owner on
+2026-12-26) and in the [Chinese texts](LAUNCH_DRAFTS_2026-12.md). Paste them in Play Console with the upload that has this permission, not earlier.
 
 Update this declaration in the release that adds an automatic move-by-move event log, Talks that
 publish a precise location (for example a taxi pair-tag): those can
@@ -174,6 +174,8 @@ Alternative: "Answer once, find people nearby who think like you. No account nee
 > • Nearby: see the people nearest to you on a list and a map. While IinPublic is new, "nearest"
 >   can mean another city or country, so you can meet people anywhere from day one.
 > • Places: create or join a Place for an event, a venue or a campus and see who is there.
+> • Also with the app closed: if you allow location all the time, IinPublic keeps finding people near
+>   you while your phone is in your pocket. You can turn this off at any time.
 >
 > PRIVATE BY DESIGN
 > • No account, no email, no phone number, no password. Your identity is a key on your phone.

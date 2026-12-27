@@ -528,8 +528,8 @@ such as home or work.
   the phone while no window does (`LocationFollower.kt`) and puts the newest fix in its report to the
   node, which also moves my Nearby card (never at a travel point or in a Place) and records the daily
   track if it is on (`PeerHostService.takeFix`). It listens to Android's network/fused fixes every
-  two minutes and looks with GPS only when those stay silent; steady GPS runs only for the daily track
-  and only while the phone moves. It needs Android's "Allow all the time", asked for after our own
+  two minutes and looks with GPS only when those stay silent; for the daily track it takes one short
+  GPS look a minute (a few seconds) while the phone moves, never steady GPS (1.0.475: Huawei stopped the app for that). It needs Android's "Allow all the time", asked for after our own
   explanation (`background-location-dialog.ts`); without it, places are noticed while the app is open.
 - **The daily track** is on by default (owner, 2026-12-23) and recorded by the node, window open or not;
   the window only draws it. It stops when switched off in Settings or without location permission.
