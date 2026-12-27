@@ -5,8 +5,9 @@ Need review on this one. Suggestions are needed." And later that day: violet and
 colors of the whole app, not only of the icon; incoming and outgoing Talks have opposite colors; classic
 black and white text must be an option.
 
-Status: **C1 to C6 done in 1.0.463**, in the owner's colors instead of the orange of the first
-suggestions. C7 to C10 (heights, corners, text sizes, line icons) are open.
+Status: **C1 to C6 done in 1.0.463**. For C7, C8 and C10, the main app bar has 44 px high
+controls, shared corners and line icons. Its overflow scrolls in a short window and supports
+keyboard navigation. Other headers and view controls and the C9 type review are open.
 
 ## The colors since 1.0.463
 
