@@ -9,8 +9,10 @@ Last updated 2026-12-27
   the next window, 15 s after that one joined. If the app was out of sight at that moment (screen off, HOME), the node skipped it and never looked again:
   the question was missing from the list until the app was started anew.
 - **Now** it is given as soon as the window is in front and listening again (`undecidedOwed` in `src/node-app/peer-host-service.ts`). New unit test, fails before.
-- **The sweep's two failures themselves** (`48`, `55`) came from the P30's setting: its screen turned off after 2 minutes, left from the battery tests. The sweep now
-  keeps the screens on while it runs and restores the setting afterwards.
+- **The sweep's failure of `48`** fits the P30's setting: its screen turned off after 2 minutes, left from the battery tests, and the test reopens the app after 75 s without
+  touching the phone. The sweep now keeps the screens on while it runs and restores the setting afterwards.
+- **The failure of `55` (match alert not found in the list) was the test's:** the alert was there, but below four notifications of other apps, its title just under the edge of the
+  P30's screen. The test now scrolls the list as a person does (up and down only), and says what it saw when it finds nothing.
 
 <a id="history-lists-talk-once-2026-12-27"></a>
 ## 2026-12-27 — BUG-26: a person's history listed one Talk twice (1.0.483)

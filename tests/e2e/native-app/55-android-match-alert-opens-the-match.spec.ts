@@ -42,11 +42,33 @@ const adb = async (serial: string, ...args: string[]): Promise<string> =>
 async function tapMatchAlert(serial: string): Promise<void> {
   await adb(serial, 'shell', 'cmd', 'statusbar', 'expand-notifications');
   let bounds: RegExpMatchArray | null = null;
-  await expect.poll(async () => {
-    const xml = await adb(serial, 'exec-out', 'uiautomator', 'dump', '/dev/tty').catch(() => '');
-    bounds = xml.match(/text="(?:New match|1 个新匹配)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
-    return !!bounds;
-  }, { timeout: 45_000, message: `${serial} shows no match alert to tap` }).toBe(true);
+  // What each look saw, never the text of other apps' notifications.
+  const looks: string[] = [];
+  try {
+    await expect.poll(async () => {
+      const xml = await adb(serial, 'exec-out', 'uiautomator', 'dump', '/dev/tty').catch((error) => `failed: ${(error as Error).message.split('\n')[0]}`);
+      bounds = xml.match(/text="(?:New match|1 个新匹配)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+      if (bounds) return true;
+      const awake = /mWakefulness=(\w+)/.exec(await adb(serial, 'shell', 'dumpsys', 'power').catch(() => ''))?.[1];
+      looks.push(xml.includes('<hierarchy')
+        ? `${awake}, list ${/notification_stack_scroller/.test(xml) ? 'open' : 'not open'}, ${(xml.match(/app_name_text/g) ?? []).length} entries in view, IinPublic ${/text="IinPublic/.test(xml) ? 'in it' : 'not in it'}`
+        : `${awake}, not readable (${xml.slice(0, 80).trim() || 'empty'})`);
+      // Under four notifications of other apps its title was below the screen (P30, 2026-12-27): scroll,
+      // straight up only, a swipe to the side would dismiss somebody's notification.
+      const list = xml.match(/notification_stack_scroller"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)?.slice(1).map(Number);
+      if (list) {
+        const [x1, y1, x2, y2] = list as [number, number, number, number];
+        const at = (part: number) => String(Math.round(y1 + (y2 - y1) * part));
+        const middle = String(Math.round((x1 + x2) / 2));
+        await adb(serial, 'shell', 'input', 'swipe', middle, at(0.7), middle, at(0.35), '600');
+      }
+      // A swipe at the end of the list closes it on some phones.
+      await adb(serial, 'shell', 'cmd', 'statusbar', 'expand-notifications');
+      return false;
+    }, { timeout: 45_000, message: `${serial} shows no match alert to tap` }).toBe(true);
+  } finally {
+    if (looks.length) console.log(`[match-alert] ${serial} looks without the alert: ${looks.join(' | ')}`);
+  }
   // On its first letters: Huawei's round "clear all" button floats over the middle of the list.
   const [x1, y1, , y2] = bounds!.slice(1).map(Number) as [number, number, number, number];
   await adb(serial, 'shell', 'input', 'tap', String(x1 + 30), String(Math.round((y1 + y2) / 2)));
