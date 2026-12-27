@@ -56,7 +56,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
   out of three (2026-12-26); nothing runs until the app is opened again: no track, no messages. Earlier runs did not show it: the phones were on
   USB. The app neither asks for a battery exemption nor tells the user about Huawei's "App launch" setting. Not tried yet: whether either helps.
 - [ ] **BUG-6 — Location with the app closed.** Done in 1.0.400 ([record](completed.md#closed-app-location)). Left:
-  - [ ] A real walk again: the first (2026-12-26, P30) has a track only while the app was alive, 77 points in 33 minutes out of 7 hours, because of
+  - [ ] A real walk again: the [first](testing/field-runs.md) (2026-12-26, P30) has a track only while the app was alive, 77 points in 33 minutes out of 7 hours, because of
     BUG-20. Battery in those minutes, by Android's estimate: 39 mAh, 28 of it GPS, so about 1.7 % an hour while recording.
 
 ### Watch — not reproduced lately, act only if seen again
