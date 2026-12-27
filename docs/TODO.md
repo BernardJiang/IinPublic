@@ -49,8 +49,12 @@ deferred items wait until the owner promotes them. Inside a category the most im
 - [ ] **BUG-5 — Browser tabs.** Confirm overnight on the live site that an idle tab no longer grows (it held for 60
   minutes locally); needs the new version there. Closing a tab abruptly loses nothing ([checked](completed.md#closed-right-after-2026-12-26)).
 - [ ] **BUG-20 — Huawei's power manager stops the app about 9 minutes after it is left.** On battery the P30's system force-stopped it three times
-  out of three (2026-12-26); nothing runs until the app is opened again: no track, no messages. Earlier runs did not show it: the phones were on
-  USB. The app neither asks for a battery exemption nor tells the user about Huawei's "App launch" setting. Not tried yet: whether either helps.
+  out of three (2026-12-26); nothing runs until the app is opened again: no track, no messages. Known since that evening:
+  - Huawei bills the app 70 mA in the background, nearly all of it GPS, against a budget of 45 mAh a day. Its battery page tells the owner "Frequently
+    checks your location. Force stop to save power." On the walk GPS was on for the 9 minutes before the second and the third stop.
+  - On the cable with the battery state only faked (`dumpsys battery unplug`) nothing is stopped: 16 minutes lying still, 14 minutes with GPS on all the time.
+  - An app may open Huawei's Battery page (`POWER_USAGE_SUMMARY`), not "App launch" itself: Battery → IinPublic → Launch settings.
+  - Being tried on real battery: default, "Manage manually", Android's battery exemption. After that: GPS in short looks instead of steadily.
 - [ ] **BUG-6 — Location with the app closed.** Done in 1.0.400 ([record](completed.md#closed-app-location)). Left:
   - [ ] A real walk again: the [first](testing/field-runs.md) (2026-12-26, P30) has a track only while the app was alive, 77 points in 33 minutes out of 7 hours, because of
     BUG-20. Battery in those minutes, by Android's estimate: 39 mAh, 28 of it GPS, so about 1.7 % an hour while recording.
@@ -88,6 +92,9 @@ deferred items wait until the owner promotes them. Inside a category the most im
 - [ ] **TEST-8 — A unit test of the Talk exchange fails now and then on a busy computer.** "a slow receiver with a backlog is not sent the waiting
   entries again" (`device-graph-sync.test.ts`): one entry of 16 was sent twice. Seen by Claude and by Codex on different versions; 1 of 24 runs with
   eight at once (2026-12-26), never alone. Nothing is lost by it, but find out whether the app sends too much or the test waits too little.
+
+- [ ] **TEST-9 — A unit test of a kept link failed once on the C10.** "goes on in the next room, whoever gets there first, and is not built again"
+  (`peer-mesh-service.test.ts`): a message was accepted for somebody who had just left the room. Once on the phone's Node (2026-12-26), passed on the repeat.
 
 ### Speed
 
