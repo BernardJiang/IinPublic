@@ -10,6 +10,7 @@
  * (Android's own test location provider): she leaves Bob's Nearby list. It moves to another town: she
  * is back on his list, in the new town's square. Opening her app shows the way she went.
  * At the end Bob, who switched nothing on, closes his app too: it asks his phone for no location any more.
+ * Nor does it with the screen off and the app still in front (BUG-24).
  *
  * J-PLACE-13 (BUG-6): there Alice creates a Place and closes her app inside it; Bob does not have her on his Nearby
  * list. She walks away: with her app still closed she is back on his list, where she is now. Before, she
@@ -196,6 +197,28 @@ test.describe('A closed app follows the phone', () => {
     expect({ start: passed(START), quiet: passed(QUIET), town: passed(OTHER_TOWN) }, 'her own private track').toEqual({ start: true, quiet: TRACK, town: TRACK });
     console.log(`[follows-location] ${JSON.stringify({ track: TRACK, hiddenMs, backMs, points: way.points.length })}`);
     await testInfo.attach('follows-location.json', { body: Buffer.from(JSON.stringify({ track: TRACK, hiddenMs, backMs }, null, 2)), contentType: 'application/json' });
+  });
+
+  test('asks for no location while the screen is off with the app still in front (BUG-24)', async ({ browserName: _browserName }) => {
+    test.setTimeout(420_000);
+    const bob = SERIALS[1]!;
+    test.skip(!(await isAndroidDeviceReady(bob)), `${bob} unavailable`);
+    test.skip(Number(await adb(bob, 'getprop', 'ro.build.version.sdk')) > 29, `${bob}: only Android 10 and older list what an app is listening to`);
+    await resetAndroidAppData(bob);
+    await open(bob, 'pocket-bob');
+    const asks = async (): Promise<boolean> =>
+      new RegExp(`UpdateRecord\\[\\w+ ${ANDROID_PACKAGE.replace(/\./g, '\\.')}`).test(await adb(bob, 'dumpsys', 'location'));
+    // Open and lit, the app follows his position: this proves that the look below can see it.
+    await expect.poll(asks, { timeout: 90_000, intervals: [500], message: 'the open app must look for his position' }).toBe(true);
+    await sleepAndroidScreen(bob);
+    await new Promise((resolve) => setTimeout(resolve, 40_000)); // a question already asked ends after 30 s
+    let looks = 0;
+    const until = Date.now() + 75_000; // the page's timer comes every 30 s, at most once a minute with the screen off
+    while (Date.now() < until) {
+      if (await asks()) looks += 1;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    expect(looks, 'nobody sees the app: it must not look for his position').toBe(0);
   });
 
   test('J-PLACE-13: leaves the Place she walks away from, and is back in Nearby on the other phone', async ({ browserName: _browserName }, testInfo) => {

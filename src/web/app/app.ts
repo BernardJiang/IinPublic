@@ -38,7 +38,8 @@ import { placeCatalogueDue, placesMissingFromCatalogue } from '../ui/room-list-v
 import { ACTIVE_ROOMS_PAGE } from '../../shared/active-rooms';
 import { loadQuietSettings, onQuietSettingsChange } from '../services/quiet-settings-store';
 import { quietStateFor, type QuietState } from '../../shared/quiet-places';
-import { LOCATION_FOLLOW_MS, movedEnough, shouldFollowGps } from '../../shared/location-follow';
+import { movedEnough, shouldFollowGps } from '../../shared/location-follow';
+import { installGpsFollow } from './gps-follow';
 import { setCachedLocation } from '../services/location-cache';
 import type { MapBounds, MapPresenceDot } from '../../shared/map-dots';
 import { areasWithoutPeople, VisitedAreas } from '../services/visited-areas';
@@ -393,7 +394,7 @@ export class IinPublicApp {
   /** Quiet places / schedule / "Quiet now" (shared/quiet-places.ts), re-checked every minute. */
   private quietState: QuietState = { active: false };
   private quietTimer: ReturnType<typeof setInterval> | undefined;
-  private quietGpsTimer: ReturnType<typeof setInterval> | undefined;
+  private stopGpsFollow: (() => void) | undefined;
   private quietGpsInFlight = false;
   /** A point was set directly (a test or dev build): the GPS follow leaves it alone. */
   private locationPinned = false;
@@ -2223,10 +2224,7 @@ export class IinPublicApp {
     onQuietSettingsChange(() => this.applyQuietStateIfChanged());
     // On the move (a car, a train) or arriving at a quiet place while the app stays open: re-read
     // GPS every 30 s, and at once when the app returns to the foreground (e.g. unlocked at home).
-    this.quietGpsTimer = setInterval(() => { void this.followGps(); }, LOCATION_FOLLOW_MS);
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') void this.followGps();
-    });
+    this.stopGpsFollow = installGpsFollow(() => { void this.followGps(); });
   }
 
   /** Follow my GPS while the app is open: a move of 50 m or more updates me, my cell and the map. */
@@ -2235,7 +2233,7 @@ export class IinPublicApp {
       resident: !usesSelfDefinedEncounterLocation(),
       // Only a real phone GPS; dev/test builds keep their injected test location.
       hasRealGps: deviceHasGps(undefined, false),
-      visible: document.visibilityState === 'visible',
+      visible: !isPageHidden(),
       pinned: this.locationPinned,
     })) return;
     this.quietGpsInFlight = true;
@@ -8367,12 +8365,12 @@ export class IinPublicApp {
     if (this.activeRoomsTimer) clearInterval(this.activeRoomsTimer);
     this.activeRoomsTimer = undefined;
     if (this.quietTimer) clearInterval(this.quietTimer);
-    if (this.quietGpsTimer) clearInterval(this.quietGpsTimer);
+    this.stopGpsFollow?.();
     this.declinedRetry.stop();
     if (this.publishExchangeTimer) clearTimeout(this.publishExchangeTimer);
     this.publishExchangeTimer = undefined;
     this.quietTimer = undefined;
-    this.quietGpsTimer = undefined;
+    this.stopGpsFollow = undefined;
     if (this.incomingApiRefreshTimer) {
       clearTimeout(this.incomingApiRefreshTimer);
       this.incomingApiRefreshTimer = undefined;

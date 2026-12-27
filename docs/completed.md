@@ -2,6 +2,18 @@
 
 Last updated 2026-12-27
 
+<a id="gps-screen-off-2026-12-27"></a>
+## 2026-12-27 — BUG-24: GPS went on looking with the screen off (1.0.480)
+
+- **Found on the hike:** the P30 has "Follow my location while the app is closed" off, and still switched GPS on 133 times in 112 minutes, about once a
+  minute for 4 seconds, with 165 Wi-Fi scans beside it. Android billed them to the app.
+- **Cause:** the page looks again every 30 seconds while the app is visible (since 2026-12-12). When the screen goes off with the app still in front, Android
+  goes on calling the page visible. The app has a pause flag of its own for this (`isPageHidden`), which this timer did not ask. With 1.0.478 that broke the
+  rule "a closed app asks for no location". The PH-1's page did two rounds after the start and then none; probably its app was not left in front.
+- **Now** the timer asks for the pause flag and looks once, at once, when the app is opened again (`src/web/app/gps-follow.ts`).
+- **Checked:** a unit test, and a new test in `native-app/54`: with the app open the look must be seen, then the screen goes off with the app in front. FRD with
+  1.0.478: asking in 128 samples of 75 seconds; with 1.0.480: in none. The test before only closed the app, so it could not see this.
+
 <a id="two-test-faults-2026-12-27"></a>
 ## 2026-12-27 — TEST-9 was a fault of the app, TEST-8 one of the test (1.0.479)
 
