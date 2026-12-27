@@ -117,7 +117,8 @@ export async function resetAndroidAppData(serial: string, options: { grantLocati
   const result = await execFileAsync(
     'adb',
     ['-s', serial, 'shell', 'pm', 'clear', ANDROID_PACKAGE],
-    { timeout: 15_000 },
+    // It waits while Android recompiles another app in the background: 52 s on PH-1 (2026-12-27).
+    { timeout: 120_000 },
   );
   if (String(result.stdout).trim() !== 'Success') {
     throw new Error(

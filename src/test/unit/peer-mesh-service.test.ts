@@ -1413,6 +1413,36 @@ describe('a link through a room change (BUG-2)', () => {
     t.stop();
   });
 
+  // C10, release test of 1.0.485 (2026-12-27): signing the greeting took longer than signing "I left".
+  it('what was still being signed when they left is not sent after their goodbye (BUG-31)', async () => {
+    const t = await setup();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const build = (t.alice as any).buildFrame.bind(t.alice);
+    (t.alice as any).buildFrame = async (kind: string, ...rest: unknown[]) => {
+      const frame = await build(kind, ...rest);
+      if (kind !== 'room-left') await held;
+      return frame;
+    };
+    const greeting = (t.alice as any).sendProtocolManifestSummary((t.alice as any).neighbors.get('bob'));
+    const data = t.alice.sendGraphGun('bob', 'still being signed');
+    t.alice.leaveRoom({ switching: true });
+    await waitUntil(() => !t.bob.isLiveNeighbor('alice'), 10_000, () => 'Bob is told that Alice left');
+    release();
+    await greeting;
+    expect(await data).toBe(false); // not sent, so whoever sent it knows
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(await t.bob.sendGraphGun('alice', 'too late')).toBe(false);
+    expect(t.heard).toEqual([]);
+    // The link is still there for the next room.
+    await t.alice.joinRoom('second', [t.both[0]!]);
+    t.bob.leaveRoom({ switching: true });
+    await Promise.all([t.bob.joinRoom('second', t.both), t.alice.joinRoom('second', t.both)]);
+    await waitUntil(t.ready, 10_000, () => 'linked in the second room');
+    expect(t.network.made).toHaveLength(2);
+    t.stop();
+  });
+
   it('is there again when the one who left comes back', async () => {
     const t = await setup();
     t.alice.leaveRoom({ switching: true });

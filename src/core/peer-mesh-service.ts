@@ -1402,6 +1402,9 @@ export class PeerMeshService {
   }
 
   private async sendFrameToNeighbor(neighbor: Neighbor, frame: P2PMeshFrame): Promise<boolean> {
+    // Signing takes time, and I may have left the room meanwhile. Sent now, it would come after my
+    // `room-left`: a greeting then brought me back there, and what they sent me was lost (BUG-31).
+    if (this.neighbors.get(neighbor.userId) !== neighbor || frame.roomId !== (this.currentRoomId || 'global')) return false;
     const bytes = new TextEncoder().encode(JSON.stringify(frame)).byteLength;
     const context = this.forwardingContext(neighbor.userId);
     // Re-check immediately before every transmission; settings/battery/network may

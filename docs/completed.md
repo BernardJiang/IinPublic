@@ -2,6 +2,15 @@
 
 Last updated 2026-12-27
 
+<a id="greeting-after-goodbye-2026-12-27"></a>
+## 2026-12-27 — BUG-31: what was being signed when someone left a Place went out after their goodbye (1.0.487)
+
+- **Found by the release test** (the unit tests on the C10; the rest of [TEST-9](#late-greeting-2026-12-26)). A frame is signed and then sent. Someone who left the Place while
+  their greeting was being signed sent it after "I left": the others took them for back, and what they sent them was lost. Data being signed at that moment counted as sent and was lost too.
+- **Now** a frame goes out only if its room is still mine and the person still my neighbor there (`sendFrameToNeighbor` in `src/core/peer-mesh-service.ts`). Data that is not sent is kept and sent
+  again, as with a broken link. A unit test forces this order.
+- **Test only:** clearing the app on a phone may take two minutes instead of 15 s. Android was recompiling another app on the PH-1 and the clear had to wait for it.
+
 <a id="tap-lost-in-redraw-2026-12-27"></a>
 ## 2026-12-27 — BUG-29: a tap on a chat was lost when a message came in at the same moment (1.0.486)
 
