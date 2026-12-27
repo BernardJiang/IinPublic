@@ -326,6 +326,22 @@ describe('localTalkHistoryForPeer', () => {
     expect(history[0].title).toBe('Tennis Override');
   });
 
+  // A conversation names the id my Talk travelled under, an exchange my own id (BUG-26, 2026-12-27).
+  it('lists a Talk once when its conversation and its exchange use two ids', () => {
+    const conversations = {
+      conv1: { otherUserId: PEER_A, talkId: 'graph-1', createdAt: '2026-12-27T10:00:00.000Z' },
+      conv2: { otherUserId: PEER_A, talkId: 'graph-2', createdAt: '2026-12-27T09:00:00.000Z' },
+    };
+    const myTalks = {
+      qa_ramen: { title: 'Ramen', type: 'flow', fullTalk: { graphTalkId: 'graph-1' } },
+      qa_bike: { title: 'Used road bike', type: 'flow', fullTalk: { graphTalkId: 'graph-2' } },
+    };
+    setExchanges([{ peerId: PEER_A, talkId: 'qa_ramen', title: 'Ramen', outcome: 'match', date: '2026-12-27T10:00:01.000Z' }]);
+    const history = localTalkHistoryForPeer(PEER_A, conversations, myTalks, 'Talk');
+    // A Talk only its conversation knows stays, by its own title.
+    expect(history.map((row) => [row.talkId, row.title])).toEqual([['qa_ramen', 'Ramen'], ['graph-2', 'Used road bike']]);
+  });
+
   it('only includes history for the specified peer', () => {
     setExchanges([
       { peerId: PEER_A, talkId: 'talk1', outcome: 'match' },

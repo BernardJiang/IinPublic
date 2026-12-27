@@ -2,6 +2,16 @@
 
 Last updated 2026-12-27
 
+<a id="history-lists-talk-once-2026-12-27"></a>
+## 2026-12-27 — BUG-26: a person's history listed one Talk twice (1.0.483)
+
+- **Seen in the release test of 1.0.482** (`stage2/67`, once in five full runs): the history with a person showed the Talk under its title and again as "Talk".
+- **Cause:** ready-made and copied Talks have two ids, my own and the one they travel under. The conversation named the second, the exchange the first, and the
+  history compared them letter by letter. Talks written in the editor have one id and were never affected. The numbers above the list were right.
+- **Now** both ids count as the same Talk (`localTalkHistoryForPeer` in `src/web/services/local-peer-derivation.ts`, with `sameTalkIndex`).
+- **Checked:** the browser test waits for the conversation, so it meets the case every time: 3 of 3 failed with the old code, 6 of 6 pass now; one new unit test.
+- **Test only:** `stage1/53` expected the back arrow as a letter; since the toolbar icons it is a drawing.
+
 <a id="files-without-ledger-2026-12-27"></a>
 ## 2026-12-27 — BUG-25: files shared from a browser depended on the ledger (1.0.481)
 
