@@ -2,6 +2,16 @@
 
 Last updated 2026-12-27
 
+<a id="files-without-ledger-2026-12-27"></a>
+## 2026-12-27 — BUG-25: files shared from a browser depended on the ledger (1.0.481)
+
+- **Found by the release test of 1.0.480:** journey `phone-path/41` (a browser and a phone each receive the other's file, new since 2026-12-26) failed every time in
+  `test:all`, and passed every time with a release build. The file's message arrived, its content never did.
+- **Cause:** the browser connected "hand over my shared files" only after the interaction ledger had started. Test builds leave the ledger out, so the request came
+  in and was ignored. In a release build the same would happen without a word whenever the ledger does not start. Older than this week: 1.0.478 did the same.
+- **Now** files are connected first, and need no ledger (`initLedgerTransportHooks` in `app.ts`).
+- **Checked:** the journey passes with both kinds of build.
+
 <a id="gps-screen-off-2026-12-27"></a>
 ## 2026-12-27 — BUG-24: GPS went on looking with the screen off (1.0.480)
 

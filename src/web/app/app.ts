@@ -738,15 +738,9 @@ export class IinPublicApp {
           }));
       },
     });
-    if (!this.ledgerService) return;
-    const ledger = this.ledgerService;
-    this.conversationService.setLedgerHandshakeHooks({
-      getLedgerState: () => ledger.getState(),
-      getLedgerDelta: (state) => ledger.buildDeltaForPeer(state),
-      onRemoteLedgerEvents: (otherUserId, events) => ledger.ingestRemoteEvents(otherUserId, events),
-    });
     // P2P media (no server/gateway): serve our own shared-file bytes to a peer on request,
     // and store bytes a peer streams to us so the conversation card can render them.
+    // Before the ledger: shared files must not wait for it, or stop when it does not start.
     this.conversationService.setAttachmentHooks({
       getAttachmentBytesForCid: async (cid: string, requesterId?: string) => {
         try {
@@ -760,6 +754,13 @@ export class IinPublicApp {
         this.fetchedAttachmentBytesByCid.set(String(cid).trim(), bytes);
         this.uiManager.refreshOpenConversationForAttachment();
       },
+    });
+    if (!this.ledgerService) return;
+    const ledger = this.ledgerService;
+    this.conversationService.setLedgerHandshakeHooks({
+      getLedgerState: () => ledger.getState(),
+      getLedgerDelta: (state) => ledger.buildDeltaForPeer(state),
+      onRemoteLedgerEvents: (otherUserId, events) => ledger.ingestRemoteEvents(otherUserId, events),
     });
   }
 
