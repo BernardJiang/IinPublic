@@ -244,16 +244,22 @@ describe('Talk exchange by Gun sync', () => {
       return (receive as any)(incoming, ...rest);
     }) as typeof receive;
     await Promise.all([kim.sync.open('leo-slow'), leo.sync.open('kim-slow')]);
-    // Leo waits for Kim's acknowledgement too, so his side asks again as well.
-    droppedAcks.add('kim-slow>leo-slow');
+    // The first hellos are over before Kim writes, and Leo asks again only once all of hers are sent:
+    // a hello that crosses a new entry on the way asks for it too, and gets it a second time (TEST-8).
     await leo.sync.offerTalk(await leo.graph.talks.create(tennis('Mine')), ['kim-slow']);
-    await until(async () => (await kim.sync.status('leo-slow')).appliedUpTo === 0);
+    await until(() => !leo.sync.owed().includes('kim-slow'));
     const ids: string[] = [];
     for (let i = 0; i < 16; i += 1) {
       ids.push(await kim.graph.talks.create(tennis(`Walk ${i}`)));
       await kim.sync.offerTalk(ids[i]!, ['leo-slow']);
     }
+    // Leo waits for Kim's acknowledgement too, so his side asks again as well.
+    droppedAcks.add('kim-slow>leo-slow');
+    await leo.sync.offerTalk(await leo.graph.talks.create(tennis('Mine too')), ['kim-slow']);
+    const hellosBefore = kim.heard.filter((raw: string) => JSON.parse(raw).t === 'hi').length;
     await until(async () => (await leo.sync.status('kim-slow')).appliedUpTo > 12, 30_000);
+    // Leo did ask while entries were waiting on his side, or this test would show nothing.
+    expect(kim.heard.filter((raw: string) => JSON.parse(raw).t === 'hi').length).toBeGreaterThan(hellosBefore);
     droppedAcks.delete('kim-slow>leo-slow');
     await until(() => !kim.sync.owed().includes('leo-slow') && !leo.sync.owed().includes('kim-slow'), 30_000);
     for (const id of ids) expect(await leo.graph.arrivals.read(id)).toBeDefined();

@@ -143,6 +143,8 @@ type ParkedLink = {
   until: number;
   /** They left the room I am still in: no link to them here until they are back. */
   theyLeft: boolean;
+  /** Which frame said so (`arrivals`). */
+  leftBy?: number;
   /** Their app run, from the old room's roster; another one in the new room means they restarted. */
   epoch?: string;
 };
@@ -275,6 +277,8 @@ export class PeerMeshService {
   private readonly pinnedPeers = new Map<string, { pub: string; until: number; ownUntil: number }>();
   private readonly gossipWaiters = new Map<string, (message: Record<string, unknown>) => void>();
   private readonly parked = new Map<string, ParkedLink>();
+  /** Counts frames as they arrive: their signatures are checked side by side, so a later one can be done first. */
+  private arrivals = 0;
   private parkedTimer: ReturnType<typeof setTimeout> | null = null;
   /** Neighbors that keep a link through a room change (`keepsLink` in their manifest summary). */
   private readonly linkKeepers = new Set<string>();
@@ -974,10 +978,14 @@ export class PeerMeshService {
   }
 
   /** They left the room I am in: nothing more goes to them here. */
-  private handleRoomLeft(userId: string): void {
+  private handleRoomLeft(userId: string, arrival: number): void {
     const neighbor = this.neighbors.get(userId);
     if (!neighbor) return;
-    if (neighbor.session.moveTo) this.park(neighbor, true);
+    if (neighbor.session.moveTo) {
+      this.park(neighbor, true);
+      const parked = this.parked.get(userId);
+      if (parked) parked.leftBy = arrival;
+    }
     else this.dropNeighbor(userId);
     if (!this.isPersonal()) return;
     // As when their link fails twice: the Nearby list checks with a swap whether they are gone.
@@ -1493,6 +1501,7 @@ export class PeerMeshService {
     // During an ordered switch `leaveRoom()` deliberately creates a no-room interval. Accepting
     // a frame in that interval made a just-left room leak into the next one on real hardware.
     if (!this.currentRoomId || frame.roomId !== this.currentRoomId) return;
+    const arrival = this.arrivals += 1;
     this.transportMetrics.receivedFrames += 1;
     this.transportMetrics.receivedBytes += new TextEncoder().encode(JSON.stringify(frame)).byteLength;
     if (this.seen.has(frame.msgId) || this.verifyingFrameIds.has(frame.msgId)) {
@@ -1507,15 +1516,17 @@ export class PeerMeshService {
       if (frame.roomId !== this.currentRoomId) return;
       const directNeighbor = this.neighbors.get(fromUserId);
       if (frame.originUserId === fromUserId && directNeighbor && frame.originPub !== directNeighbor.pub) return;
-      if (!directNeighbor && this.parked.has(fromUserId)) {
-        // A link set aside carries nothing, except that a greeting in my room shows they are here.
+      const parked = directNeighbor ? undefined : this.parked.get(fromUserId);
+      if (parked) {
+        // A link set aside carries nothing, except that a greeting in my room shows they are here:
+        // not one from before they left, or what I send goes to someone who is gone (TEST-9).
         if (frame.kind !== 'protocol-manifest-summary' || frame.originUserId !== fromUserId
-          || frame.originPub !== this.parked.get(fromUserId)!.neighbor.pub) return;
-        this.greetedOverParked(this.parked.get(fromUserId)!.neighbor);
+          || frame.originPub !== parked.neighbor.pub || (parked.theyLeft && arrival < (parked.leftBy ?? 0))) return;
+        this.greetedOverParked(parked.neighbor);
         return;
       }
       if (frame.kind === 'room-left') {
-        if (frame.originUserId === fromUserId && frame.recipientUserId === this.opts.localUserId) this.handleRoomLeft(fromUserId);
+        if (frame.originUserId === fromUserId && frame.recipientUserId === this.opts.localUserId) this.handleRoomLeft(fromUserId, arrival);
         return;
       }
       if (isProtocolManifestControlKind(frame.kind)) {

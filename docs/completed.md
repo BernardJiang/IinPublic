@@ -1,6 +1,17 @@
 # IinPublic Completed Work
 
-Last updated 2026-12-26
+Last updated 2026-12-27
+
+<a id="two-test-faults-2026-12-27"></a>
+## 2026-12-27 — TEST-9 was a fault of the app, TEST-8 one of the test (1.0.479)
+
+- **TEST-9, a message accepted for somebody who had just left:** the signatures of arriving frames are checked side by side. When a greeting Alice sent before
+  her "I left" was done after it, Bob took her for back in the room and used the link again: what he sent was accepted and went nowhere, and the link
+  was not free for the next room. Seen once on the C10. Frames are now counted as they arrive, and a greeting from before the "I left" is ignored
+  (`peer-mesh-service.ts`). A unit test forces the order; it failed each time before the fix.
+- **TEST-8, one entry of 16 sent twice:** an entry goes out as soon as it is written. If the other phone's "I have everything up to 9" is on its way at that
+  moment, it asks for entry 10 as well and gets it again. One entry, once, and the receiver ignores it: the app stays as it is. The test now writes all entries
+  before the other side asks. It still fails when the old fault (all waiting entries sent again) is put back; 24 of 24 runs passed, eight at a time.
 
 <a id="bluetooth-stops-2026-12-27"></a>
 ## 2026-12-27 — BUG-23: the many Bluetooth stops on the P30 were not ours

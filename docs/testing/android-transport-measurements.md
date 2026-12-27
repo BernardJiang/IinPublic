@@ -419,6 +419,23 @@ Three phones on one Wi-Fi with a local hub, 12 idle minutes, screens on, chargin
   1.0.396. One run only, and the cause is not known. On the P30 the drawing threads (RenderThread, Viz, GPU) are among the busy
   ones although nothing on the screen should change.
 
+<a id="idle-page-2026-12-27"></a>
+## What an idle page does (1.0.478, 2026-12-27)
+
+Chromium on the Mac, two users who see each other, 30 seconds on each tab, nobody touches anything.
+
+| Tab | Scripts | All work of the page | Layouts |
+|---|---|---|---|
+| Nearby | 0.07 % | 0.24 % | 3 |
+| Contacts | 0.09 % | 0.27 % | 6 |
+| Talks | 0.11 % | 0.26 % | 6 |
+| Me | 0.07 % | 0.22 % | 6 |
+| Settings | 0.06 % | 0.14 % | 2 |
+
+- What changes is the headcount in the top bar, once or twice in 30 seconds; the buttons beside it are put in place again each time. No animation runs.
+- So the page's own code does not explain the 10 % on the P30. This is a browser without the embedded Node and without a phone's WebView: it does
+  not say what draws on the phone. Not looked at on a phone yet.
+
 ## Not measured yet
 
 - A long unplugged battery run (real drain, not the model estimate).
