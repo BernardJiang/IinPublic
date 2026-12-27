@@ -115,9 +115,9 @@ records; never share private keys, passwords or passphrases in chat.
 
 ### OPEN-115 — Website APK
 
-**Changed 2026-12-25.** The release planned for 2026-12-27 is the last one the website offers with our own key. It can save a
-[backup file](completed.md#backup-file-2026-12-25), which carries a person's data over to an app with another signer. From
-the Play release after it on, the website offers Play's own file, and both kinds of install update each other.
+**Changed by the owner, 2026-12-27: the order is** 1. iinpublic.com and the five phones, 2. Google Play, 3. the website's Android file, taken from Play.
+There is no last website version with our own key any more. Until step 3 the website goes on offering its 1.0.395 file. Who installed that one has to
+uninstall it before taking Play's file, because the signers differ, and starts anew.
 
 - [ ] At the next Play upload: Play Console → the release → next to the app bundle, "Automatic protection" → **Turn off protection
   for this release**. It comes back on at every upload. Left on, the file from Google refuses to run when it is installed

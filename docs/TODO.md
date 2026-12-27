@@ -186,6 +186,16 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
   - [ ] **Ongoing, not one-time (owner, 2026-12-27):** measure on the same phones, change one rule, compare, keep what is better. The first version need not be
     the best one.
 
+- [ ] **CLEAN-1 — Remove the logic and the data formats kept for earlier versions (owner, 2026-12-27).** Nothing has to work with an earlier version at this
+  moment. After the coming release and before the next Google Play version, so that people there go through one break and not two.
+  - Candidates: taking over an identity from older key storage (`identity-custody-store.ts`, `identity-password-custody-manager.ts`, the password-free
+    managers), `p2p-schema-migrations.ts`, the move of the data from the WebView to the node (`node-core-link.ts`, `device-graph-runtime.ts`), the repair of old
+    Gun files (`embedded-node.ts`), retired location settings (`connectivity-settings.ts`), rows and mesh answers for older releases
+    (`web-chatroom-service.ts`, `peer-mesh-service.ts`), `--own-key` of the website file, the tests beside 1.0.395 (`phone-path/22`, `native-app/52`).
+  - Look at each: the word "legacy" also stands on code in daily use. The signed manifest chain stays.
+  - An app that finds data of an earlier version must start anew cleanly, never hang or crash. Test this from 1.0.395.
+  - Do not clear the live hub's data without the owner's word.
+
 ### New — not now (waits until the owner starts it)
 
 - [ ] **FEAT-10 — [My trail: replay my day on the map](FEATURE-TODO.md#feature-open-130) (OPEN-130, owner, 2026-12-23).** Optional, like a hiking
