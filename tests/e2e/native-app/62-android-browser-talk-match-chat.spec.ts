@@ -88,8 +88,11 @@ test.describe('J-TALK-07: real Android and a browser exchange Talks and DMs', ()
         const { maskedHostCandidates, links } = await hiddenBrowserAddressEvidence(web.page);
         testInfo.annotations.push({ type: 'maskedHostCandidates', description: String(maskedHostCandidates) });
         expect(maskedHostCandidates, 'the browser sent masked host candidates').toBeGreaterThan(0);
-        expect(links.some((line) => line.includes('connected (offering side)'))).toBe(true);
-        expect(links.filter((line) => line.includes('timed out')), 'the phone answered within the connection attempt').toEqual([]);
+        // Only this phone: the hub still lists whoever an earlier test closed, and those never answer.
+        const phoneId = (await userId(phone.window)).slice(-8);
+        const toPhone = links.filter((line) => line.startsWith(`[p2p] ${phoneId} `));
+        expect(toPhone.some((line) => line.includes('connected (offering side)')), links.join('\n')).toBe(true);
+        expect(toPhone.filter((line) => line.includes('timed out')), 'the phone answered within the connection attempt').toEqual([]);
       }
     });
   }

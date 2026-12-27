@@ -107,17 +107,42 @@ Left for the owner, in order:
 > Location is optional: the permission dialog still lets the user choose "Approximate", and the
 > app works without location.
 
-**Background location (from 1.0.400; needs Google's separate review before the release):**
+**Background location (from 1.0.400).** Rules read on 2026-12-26 in Google's help:
+[background location](https://support.google.com/googleplay/android-developer/answer/9799150),
+[declaration form](https://support.google.com/googleplay/android-developer/answer/9214102).
 
-> The core feature is Quiet places. The user marks places such as home, and the app must blur or hide
-> them on arrival even though the app is closed by then; without background access they would stay
-> visible at home. The same position keeps the user's own Nearby area right while they move, and
-> continues the optional private track history. It is asked for after an in-app explanation, on its
-> own, when the user adds a quiet place, turns the track back on, or opens the app a second time. The app
-> works fully in the foreground if it is refused.
+- **When:** the form appears in Play Console → App content → Sensitive app permissions → Location permissions, once an app bundle with this permission has
+  been uploaded (Play still has 1.0.395 or older, without it). The release then waits as "pending publication"; Google says up to several weeks.
+- **Before it:** the live privacy page must already name location with the app closed. Ours does from the first website release after 1.0.400 on.
+- **Name one feature only.** Google rejects a form that names several, so quiet places and the daily track are not in the answer below. The
+  explanation inside the app must name all of them, and does.
 
-Google also asks for a short video: open Settings > Location, tap the line about quiet places, the
-explanation, Android's "Allow all the time", then the quiet place taking effect with the app closed.
+*What is the main purpose of your app?*
+
+> IinPublic helps people meet others near them who answer everyday questions the same way. The app lists the people nearest to the user, exchanges short
+> questions ("Talks") with them phone to phone, and tells the user when somebody nearby gave a matching answer.
+
+*One location-based feature that needs access in the background, and why:*
+
+> Nearby matching while the app is closed. The user answers questions once and puts the phone away; the app goes on looking for people around them
+> and shows a notification when somebody nearby matches. People meet while they are out, with the phone in a pocket, so this happens almost
+> only while the app is closed. Without background location the app would keep searching around the place where it was last open: the user would be
+> shown to, and matched with, people in a part of town they have already left, and would miss the people actually near them. Location while the
+> app is in use cannot replace this, because the user would have to keep the app open on the screen while walking. Other people only
+> see the centre of a grid square, never the exact position. The permission is asked for on its own, after an explanation in the app, and
+> the app works without it.
+
+*Video* (YouTube link, unlisted; about 30 seconds; real phone; test location in a public place, never someone's home):
+
+1. The app is opened a second time: our explanation "Allow location all the time?", long enough to read it.
+2. Continue → Android's page → "Allow all the time".
+3. The app is closed: home screen.
+4. The phone comes to another part of town, where somebody with a matching answer is: the match notification appears. A tap opens the match.
+
+*Store listing:* Google wants it said there too. Add under HOW IT WORKS (for the owner to approve, en-US, zh-CN and zh-TW):
+
+> • Also with the app closed: if you allow location all the time, IinPublic keeps finding people near you while your phone is in your pocket. You can
+>   turn this off at any time.
 
 Update this declaration in the release that adds an automatic move-by-move event log, Talks that
 publish a precise location (for example a taxi pair-tag): those can
