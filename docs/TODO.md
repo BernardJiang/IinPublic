@@ -57,7 +57,9 @@ deferred items wait until the owner promotes them. Inside a category the most im
   - 2026-12-26, P30 on real battery, screen off, lying still, a test build with GPS always on: force-stopped 4 minutes after the cable was pulled
     (`stopped=true`; battery history). It is quick to repeat, then, but only with the cable out: pulling it also ends every script started over adb. The
     hub's log shows it from outside: the phone calls in once a minute until it is stopped.
-  - Next, in this order: 1.0.476 with Huawei's default settings, then "Manage manually", then Android's battery exemption.
+  - The same evening, same phone and settings, 1.0.476 (no steady GPS): still running after 25 minutes. Lying still it takes no GPS looks at all, so
+    this does not cover a phone that is carried around; the hike on 2026-12-27 does.
+  - Only if it is stopped again: "Manage manually", then Android's battery exemption.
   - 1.0.476 uses far less GPS ([record](completed.md#less-gps-2026-12-26)): whether that is enough shows only on a phone that is carried around.
 - [ ] **BUG-6 — Location with the app closed.** Done in 1.0.400 ([record](completed.md#closed-app-location)). Left:
   - [ ] A real walk again: the [first](testing/field-runs.md) (2026-12-26, P30) has a track only while the app was alive, 77 points in 33 minutes out of 7 hours, because of
