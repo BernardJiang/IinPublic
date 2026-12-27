@@ -176,14 +176,32 @@ rule stays: search never ends by itself, all of it runs in the node, and nobody 
 1. **Android's allowance is the ceiling, not something to get around.** If Android slows, delays or ends something, the app
    accepts it. No restart of a scan to escape its time limit, no wake-up by a sensor to replace a refused alarm, no request to be
    exempt from battery saving, no new permission for this.
-2. **One place decides for all radios:** one pure function beside `decideDiscovery`, fed by the signals below. It says for each radio
-   how intensely it works now, and when the next look is worth it. No radio and no service keeps a timer of its own.
+2. **No single formula (owner, 2026-12-27).** Each radio has its own rule, because each costs, reaches and fails differently. A second set of rules says
+   how they affect each other (below). Both sit in one place beside `decideDiscovery`, as pure functions fed by the signals
+   below, so that one rule can be changed and tested without touching the rest. No radio and no service keeps a timer of its own.
 3. **Ride along first.** When the phone is awake anyway (a message came in, the owner unlocked it, a network changed),
    everything due soon is done then, together. Only what cannot wait asks Android for a wake-up.
 4. **The cheap wakes the costly.** The open request to the hub and Bluetooth at its lowest power are the ears. Wi-Fi Direct,
    local Wi-Fi search and GPS start when those hear something, or when they are the only way to find anyone.
 5. **Being reachable does not slow down.** Messages and contact requests come through one open request to the hub, as soon as
    Android lets them. Only looking for people on our own initiative adapts.
+
+**How the radios affect each other.** What is known so far; the list will grow with the measurements.
+
+| Between | Effect |
+|---|---|
+| Wi-Fi Direct search and Wi-Fi | The search takes the radio off the channel that carries the internet: not while something is being sent |
+| Bluetooth and Wi-Fi | They often share one antenna and the 2.4 GHz band; a strong scan can slow a transfer |
+| Bluetooth and Wi-Fi Direct | Bluetooth finds the phone for little, Wi-Fi Direct then carries the data. Without Bluetooth, Wi-Fi Direct has to search by itself |
+| Local Wi-Fi and Wi-Fi Direct | Someone reachable on the same Wi-Fi needs no group |
+| Internet and all local radios | With the hub, it introduces people, and local search adds only those who are offline; without it, the radios are the only way |
+| Mobile data | Each short exchange keeps the radio powered for some seconds afterwards: gather, do not trickle |
+| GPS and the networks | A new Wi-Fi or cell says "moved" for free; GPS is asked only when that is not enough |
+
+**It gets better step by step.** The first rules are a starting point, not the answer. The phone counts, for each radio, how often it
+looked, why, what it found and what that cost (on the phone only; in the diagnostics a tester can save). Each change of a rule is tried
+against the same recorded days and the same unplugged phones as the version before, and kept only if it finds as many people for less, or
+more for the same. The measurements stay in `docs/testing/`, so that later changes can be compared.
 
 **What it decides with.** All of it stays on the phone.
 
@@ -223,10 +241,11 @@ most 15. A resting phone must be able to say when it will report next, in coarse
 long. The price: someone who left stays listed longer. People who are on screen keep today's short times.
 
 **Order of work.** (1) Measure first: two unplugged phones that see each other, screens off, on our own hub: wake-ups, requests, who is found,
-who is still listed. (2) End the four points above. (3) The deciding function with its signals; every timer goes through it.
-(4) Longer listing on the hub. (5) Measure again.
+who is still listed. (2) End the four points above. (3) The counts, then the first
+rule for each radio, one radio at a time, with its signals. (4) Longer listing on the hub. (5) The rules between radios. (6) Go on: measure, change one rule,
+compare.
 
-**Done when:**
+**The first version is done when:**
 
 - an unplugged phone never uses up Android's allowance, and a message reaches it no later than before;
 - the same code looks often in a changing crowd and hardly ever on a night table, shown by unit tests that play through whole

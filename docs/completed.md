@@ -2,6 +2,19 @@
 
 Last updated 2026-12-26
 
+<a id="bluetooth-stops-2026-12-27"></a>
+## 2026-12-27 — BUG-23: the many Bluetooth stops on the P30 were not ours
+
+- The P30's Bluetooth log had 15 lines "com.iinpublic.app stopScan" in 26 minutes on battery and 18 in 7 minutes on the walk. The phone's own statistics say
+  otherwise: our last scan ended at 11:35:59, before both. The phone was on "Hide me", where the app does not scan, as the code says. The same log names
+  Settings and Huawei's system manager, which have no scan in those statistics. Whose scans ended there is not known; it was not the app's.
+- The scans that were ours look right: 480 seconds each, then started again, as written.
+- **Found on the way:** four of the 45 scans on the P30, and nine of 51 on the PH-1 (both Android 10), still count as running, one since 25 December, although
+  nothing scans. Most likely each belongs to an app process that was killed or updated while scanning. Android's battery record therefore blames the app for
+  hours of Bluetooth it did not use (10 h 33 min on the P30). The M10 (Android 16) ended its scan properly. Nothing to fix in the app, but a battery
+  measurement needs Bluetooth switched off and on first. The P30 kept 1.0.476 running for 25 minutes with these entries, so they alone do not make
+  Huawei stop it.
+
 <a id="closed-location-optional-2026-12-26"></a>
 ## 2026-12-26 — Location with the app closed is optional and off (part of BUG-20, 1.0.478)
 
