@@ -2,6 +2,16 @@
 
 Last updated 2026-12-27
 
+<a id="kept-question-after-screen-off-2026-12-27"></a>
+## 2026-12-27 — BUG-27: a kept question could stay out of the list when the screen went off right after opening (1.0.484)
+
+- **Found while reading a failure of the phone sweep on 1.0.482** (`native-app/48`). A question that arrives while the app is closed is kept by the node and given to
+  the next window, 15 s after that one joined. If the app was out of sight at that moment (screen off, HOME), the node skipped it and never looked again:
+  the question was missing from the list until the app was started anew.
+- **Now** it is given as soon as the window is in front and listening again (`undecidedOwed` in `src/node-app/peer-host-service.ts`). New unit test, fails before.
+- **The sweep's two failures themselves** (`48`, `55`) came from the P30's setting: its screen turned off after 2 minutes, left from the battery tests. The sweep now
+  keeps the screens on while it runs and restores the setting afterwards.
+
 <a id="history-lists-talk-once-2026-12-27"></a>
 ## 2026-12-27 — BUG-26: a person's history listed one Talk twice (1.0.483)
 

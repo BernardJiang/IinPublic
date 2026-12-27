@@ -667,6 +667,45 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     }
   });
 
+  // The look-up runs some seconds after the window joined. With the screen off just then it was skipped
+  // for good: a question the node had kept was missing from the list until the next start (BUG-27).
+  it('gives a window that was out of sight the undecided arrivals once it is back in front', async () => {
+    const service = new PeerHostService({
+      core: async (request) => request.name === 'graph.undecided' && !request.exclude?.length ? [{ talkId: 't1', from: 'bob', when: 1, talk: { title: 't1' } }] : undefined,
+      gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1', dataDir: path.join(DATA, 'undecided-hidden'), nativeForeground: true,
+      log: () => undefined,
+    });
+    Object.assign(service as any, { undecidedOfferMs: 20, undecidedRetryMs: 20 });
+    jest.spyOn((service as any).unattended, 'handle').mockResolvedValue('kept');
+    let ack = 0;
+    const got: string[] = [];
+    const poll = async () => {
+      const answer = await service.handle({ name: 'peer.events', ack, waitMs: 0 }) as any;
+      ack = answer.seq || ack;
+      for (const e of answer.events) if (e.type === 'graph' && e.event.type === 'talk') got.push(e.event.talkId);
+    };
+    const identity = { userId: 'alice', stageName: 'Alice', pair: await (SEA as any).pair() };
+    const start = () => service.handle({ name: 'peer.start', identity,
+      settings: { authoritativeDirectTalkDelivery: true, nearbyConfig: { ...NEARBY_V3_DEFAULTS } } });
+    try {
+      await start();
+      await until(async () => { await poll(); return got.length > 0; }, 5_000);
+      await poll(); // this window has it
+      await start(); // a new window on the running node …
+      service.setNativeForeground(false); // … and the screen goes off at once
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      await poll();
+      expect(got).toEqual(['t1']);
+      service.setNativeForeground(true);
+      await until(async () => { await poll(); return got.length > 1; }, 2_000);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      await poll();
+      expect(got).toEqual(['t1', 't1']); // once more, for this window
+    } finally {
+      service.retire();
+    }
+  });
+
   it('leaves a recovered offer from another room for the visible window to decide', async () => {
     const offer = { talkId: 'talk', from: 'bob', talk: { title: 'Question' }, context: { roomId: 'place_previous' } };
     const logged: string[] = [];

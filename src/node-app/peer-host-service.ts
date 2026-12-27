@@ -231,6 +231,8 @@ export class PeerHostService {
   private readonly undecidedOfferMs = UNDECIDED_OFFER_MS;
   private readonly undecidedRetryMs = UNDECIDED_RETRY_MS;
   private undecidedTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The look-up came due while the window was out of sight: done when it polls in front again (what it got already). */
+  private undecidedOwed: string[] | undefined;
   /** Talks (`talkId|from`) queued since the window joined: it has them, it is not given them twice. */
   private readonly offeredTalks = new Set<string>();
   /** Talks kept for the user while no window was open (`UnattendedTalks.keyOf` → when): the phone says so. */
@@ -875,9 +877,11 @@ export class PeerHostService {
 
   private offerUndecidedIn(ms: number, exclude: string[] = []): void {
     clearTimeout(this.undecidedTimer);
+    this.undecidedOwed = undefined;
     this.undecidedTimer = setTimeout(() => {
       // With no window the node takes them itself (`takeUnattended`).
       if (this.attended()) void this.offerUndecided(exclude);
+      else this.undecidedOwed = exclude;
     }, ms);
     this.undecidedTimer.unref?.();
   }
@@ -1195,6 +1199,7 @@ export class PeerHostService {
     if (typeof ack === 'number' && ack <= this.seq) while (this.queue.length && this.queue[0]!.seq <= ack) this.queue.shift();
     this.activePolls += 1;
     this.lastPollAt = Date.now();
+    if (this.undecidedOwed && this.attended()) this.offerUndecidedIn(this.undecidedOfferMs, this.undecidedOwed);
     try {
       if (!this.retired && (this.nativeForeground === false || !this.queue.length) && waitMs > 0) {
         await new Promise<void>((resolve) => {

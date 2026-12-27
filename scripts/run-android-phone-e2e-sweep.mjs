@@ -335,6 +335,23 @@ if (withCore) {
 console.log(`[android-sweep] hub ports: ${lanePorts.slice(0, Math.min(serials.length, 5)).join(', ')}; release hubs ${releaseBasePort}, ${releaseBasePort + 1}, ${releaseBasePort + 100}, ${releaseBasePort + 200}, ${releaseBasePort + 300}; X3 ${8080 + x3Offset}`);
 console.log('[android-sweep] WARNING: this sweep clears IinPublic app data and changes Wi-Fi/sleep state on test phones.');
 
+// A screen that turns itself off puts the app out of sight in the middle of a journey: on the P30, set to
+// 2 minutes after a battery test, a kept question and a match alert were missing (2026-12-27).
+const STAY_ON_USB = 2;
+const stayOnBefore = new Map();
+function adbSetting(serial, ...args) {
+  return String(spawnSync('adb', ['-s', serial, 'shell', 'settings', ...args], { encoding: 'utf8', timeout: 15_000 }).stdout || '').trim();
+}
+if (!planOnly) {
+  for (const { serial } of coreDevices) {
+    const before = adbSetting(serial, 'get', 'global', 'stay_on_while_plugged_in');
+    if (Number(before) & STAY_ON_USB) continue;
+    stayOnBefore.set(serial, /^\d+$/.test(before) ? before : '0');
+    adbSetting(serial, 'put', 'global', 'stay_on_while_plugged_in', '7');
+    console.log(`[android-sweep] the screen of ${serial} stays on while plugged in, until the end of this sweep`);
+  }
+}
+
 // An earlier sweep may have left a debug app advertising even if its APK is already current.
 // Stop those processes before the independent discovery lanes start.
 await runSteps(coreDevices.map((device) => ({
@@ -748,6 +765,8 @@ if (withCore) {
     if (!latestRestored) omissions.push('physical portable core parity (latest APK restoration failed)');
   }
 }
+
+for (const [serial, before] of stayOnBefore) adbSetting(serial, 'put', 'global', 'stay_on_while_plugged_in', before);
 
 console.log('\n[android-sweep] === summary ===');
 console.log(`[android-sweep] failures: ${failures.length ? failures.join('; ') : 'none'}`);
