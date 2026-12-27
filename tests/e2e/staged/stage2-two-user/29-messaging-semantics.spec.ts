@@ -6,7 +6,8 @@
  *
  * - Concurrent order: A and B interleave 3 sends each; both sides converge to one order.
  * - Clocks: with one clock 30 s ahead an answer still stands below its question.
- * - Read state: unread badge appears, clears on open, stays cleared after reload.
+ * - Read state: unread badge appears, clears on open, stays cleared after reload, also when the
+ *   sender's app sends a read message once more.
  * - History order: 12 alternating sends render in full identical order; 50+ row deep
  *   history scrolls; order survives B reloading and re-opening the conversation.
  */
@@ -189,6 +190,65 @@ test.describe('Messaging semantics — concurrent order, read state, history ord
     await afterAction();
     await expect(meNavB.locator('.notification-badge')).not.toBeVisible({ timeout: 15_000 });
   });
+
+  // A message whose confirmation did not reach its sender is sent once more, through the mailbox. The
+  // reader's app had read it, got the copy at its next start and showed it as unread (BUG-28, 2026-12-27).
+  for (const saved of [true, false]) {
+    test(`a read message sent again after a reload stays read (${saved ? 'saved, history slower than the mail' : 'closed before it was saved'})`, async () => {
+      pair = await setupFastMatchedDm(browserA, browserB, 'AgainA', 'AgainB');
+      const { pageA, pageB, conversationId, userIdA } = pair;
+      // B's confirmations never reach A, and B collects no mail before the restart.
+      await pageA.evaluate(() => {
+        const transport = (window as any).__iinpublic_app.getApp().conversationService.transport;
+        const sessionFor = transport.sessionFor.bind(transport);
+        transport.sessionFor = async (...args: unknown[]) => Object.assign(await sessionFor(...args), { waitForDmAck: async () => false });
+      });
+      const mail = /\/api\/mailbox\//;
+      await pageB.route(mail, (route) => (route.request().method() === 'GET' ? route.abort() : route.continue()));
+      if (!saved) {
+        await pageB.evaluate(() => {
+          (window as any).__iinpublic_app.getApp().conversationProjectionEffects.writeMessages = () => new Promise(() => undefined);
+        });
+      }
+      await sendConversationMessage(pageA, conversationId, userIdA, 'Again 1');
+      await sendConversationMessage(pageA, conversationId, userIdA, 'Again 2');
+      await waitForMessageVisible(pageB, 'Again 2', 20_000);
+      await pageB.click('#back-from-conversation');
+      const badge = pageB.locator('.nav-btn[data-view="me"] .notification-badge');
+      await expect(badge).toHaveCount(0);
+
+      await pageB.addInitScript(({ cid, slowHistory }) => {
+        // How many copies came again, counted where every arriving message passes; and a history that is
+        // read slower than the mail, as on a busy device.
+        const timer = setInterval(() => {
+          const transport = (window as any).__iinpublic_app?.getApp?.()?.conversationService?.transport;
+          if (!transport) return;
+          clearInterval(timer);
+          const publish = transport.persistAndPublishRemoteMessage.bind(transport);
+          transport.persistAndPublishRemoteMessage = async (id: string, ...rest: unknown[]) => {
+            if (id === cid) (window as any).__copies = ((window as any).__copies ?? 0) + 1;
+            return publish(id, ...rest);
+          };
+          if (!slowHistory) return;
+          const history = transport.loggedMessages.bind(transport);
+          transport.loggedMessages = async (...args: unknown[]) => {
+            await new Promise((resolve) => setTimeout(resolve, 3_000));
+            return history(...args);
+          };
+        }, 5);
+      }, { cid: conversationId, slowHistory: saved });
+      await expect.poll(() => pageA.locator('#conversation-messages').innerText(), { timeout: 20_000 }).toMatch(/Queued for delivery[\s\S]*Queued for delivery/);
+      await pageB.unroute(mail);
+      await reloadAppReady(pageB);
+      await expect.poll(() => pageB.evaluate(() => (window as any).__copies ?? 0), { timeout: 60_000, message: 'both copies came by mail' }).toBeGreaterThanOrEqual(2);
+      await afterAction();
+      await pageB.click('.nav-btn[data-view="me"]');
+      await expect(badge).toHaveCount(0);
+      // One that is new still counts.
+      await sendConversationMessage(pageA, conversationId, userIdA, 'New one');
+      await expect(badge).toHaveText('1', { timeout: 20_000 });
+    });
+  }
 
   test('alternating messages render in full and in order on both sides', async () => {
     pair = await setupFastMatchedDm(browserA, browserB, 'HistA', 'HistB');

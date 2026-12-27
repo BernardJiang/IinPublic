@@ -2,6 +2,16 @@
 
 Last updated 2026-12-27
 
+<a id="read-message-unread-again-2026-12-27"></a>
+## 2026-12-27 — BUG-28: a message already read could show as unread after the app was opened again (1.0.485)
+
+- **Found by the release test** (`stage2/29`, 1 of 407 in its group; in versions 1.0.467 to 1.0.484 only, never released). An app confirms a message once it is saved. When the reader
+  had read a message and closed the app before that, or the confirmation got lost, the sender's app sent it once more through the mailbox. At the next start this copy got a
+  new time of arrival, and since BUG-9 a message that arrives after the last look counts as unread.
+- **Now** a thread remembers the ids of the last 50 messages that came and were read (`seen` in the read position, `src/web/ui/conversation-list-updates.ts`). A copy of one of them is
+  neither unread nor announced. A message that really comes late still is.
+- **Tests:** a unit test, and two journeys in `stage2/29`: saved, with a history slower than the mail, and closed before it was saved.
+
 <a id="kept-question-after-screen-off-2026-12-27"></a>
 ## 2026-12-27 — BUG-27: a kept question could stay out of the list when the screen went off right after opening (1.0.484)
 

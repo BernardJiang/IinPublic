@@ -2,7 +2,7 @@
 
 covers: SPEC-7.6, SPEC-19.4  <!-- auto-seeded; refine by hand -->
 
-The four cases in `29-messaging-semantics.spec.ts` share a browser launch. Each starts with a fresh matched pair.
+The cases in `29-messaging-semantics.spec.ts` share a browser launch. Each starts with a fresh matched pair.
 
 ---
 
