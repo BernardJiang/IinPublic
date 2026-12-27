@@ -48,9 +48,16 @@ deferred items wait until the owner promotes them. Inside a category the most im
   the long poll it already has for knocks, which would replace those requests. Needs a new hub, so with a release.
 - [ ] **BUG-5 — Browser tabs.** Confirm overnight on the live site that an idle tab no longer grows (it held for 60
   minutes locally); needs the new version there. Closing a tab abruptly loses nothing ([checked](completed.md#closed-right-after-2026-12-26)).
+- [ ] **BUG-19 — "Hide me" does not hold while the app starts.** A phone with "Quiet now" and "Hide me" on joins Nearby at every start and
+  leaves it again seconds later; in between it can announce itself to people there. Seen on the P30 on the live site (2026-12-26, 1.0.472): one
+  start announced it to a person. From the code: the page picks its room (`initializeChatrooms`) before it has read the quiet settings
+  (`startQuietWatch`). Needs a fix, a unit test and a journey that restarts a hidden phone and looks from the other person's side.
+- [ ] **BUG-20 — Huawei's power manager stops the app about 9 minutes after it is left.** On battery the P30's system force-stopped it three times
+  out of three (2026-12-26); nothing runs until the app is opened again: no track, no messages. Earlier runs did not show it: the phones were on
+  USB. The app neither asks for a battery exemption nor tells the user about Huawei's "App launch" setting. Not tried yet: whether either helps.
 - [ ] **BUG-6 — Location with the app closed.** Done in 1.0.400 ([record](completed.md#closed-app-location)). Left:
-  - [ ] A real walk, and the battery and idle CPU cost over some hours with the daily track on, as it now is by default (so far
-    moved with Android's test locations; GPS went off after 5 minutes lying still on the PH-1).
+  - [ ] A real walk again: the first (2026-12-26, P30) has a track only while the app was alive, 77 points in 33 minutes out of 7 hours, because of
+    BUG-20. Battery in those minutes, by Android's estimate: 39 mAh, 28 of it GPS, so about 1.7 % an hour while recording.
 
 ### Watch — not reproduced lately, act only if seen again
 
