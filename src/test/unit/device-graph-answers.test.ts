@@ -217,7 +217,7 @@ describe('answers and the chatbot (D4: answered by key lookup)', () => {
 });
 
 describe('index rebuild (REQ-GRAPH-02)', () => {
-  it('puts back every index from events after a crash lost them, and a second run repairs nothing', async () => {
+  it.each(['one pass', 'an interrupted pass'] as const)('rebuilds every index from events after %s and then has nothing to repair', async (mode) => {
     const { store, arrivals, answers } = bob();
     let saved: { deviceId?: string; counter?: number } = {};
     const ids = createEventIdSource({ state: { load: async () => saved, save: async (s: { deviceId: string; counter: number }) => { saved = { ...s }; } }, randomBytes: (n) => new Uint8Array(n).fill(3) });
@@ -235,6 +235,19 @@ describe('index rebuild (REQ-GRAPH-02)', () => {
     const isIndex = (soul: string) => (soul.startsWith('local/ix/') && !soul.startsWith('local/ix/day')) || soul.startsWith('local/mine/');
     const crashed = memoryNodeStore();
     for (const soul of store.souls()) if (!isIndex(soul)) await crashed.put(soul, (await store.get(soul))!);
+    if (mode === 'an interrupted pass') {
+      const incoming = graphSouls().index('incoming');
+      // Lose the directory write while keeping the bucket and other repairs already stored.
+      await expect(rebuildIndexes({
+        get: crashed.get,
+        async put(soul, value) {
+          if (soul === incoming) throw new Error('rebuild interrupted before writing incoming directory');
+          await crashed.put(soul, value);
+        },
+      })).rejects.toThrow('rebuild interrupted before writing incoming directory');
+      expect(await crashed.get(incoming)).toBeNull();
+      expect(crashed.souls().some((soul) => soul.startsWith(`${incoming}/`))).toBe(true);
+    }
     const result = await rebuildIndexes(crashed);
     expect(result.events).toBe(7); // 2 versions of mine, Adam's version, 2 arrivals, 2 answers
     for (const soul of store.souls().filter(isIndex)) {
@@ -245,6 +258,7 @@ describe('index rebuild (REQ-GRAPH-02)', () => {
     }
     expect((await rebuildIndexes(crashed)).repaired).toBe(0);
     const rebuiltAnswers = createAnswerGraph(crashed, ids);
+    expect(await createArrivalGraph(crashed, ids).incoming()).toEqual([a.talkId]);
     expect((await rebuiltAnswers.me()).map((q) => q.text).sort()).toEqual(['Do you play tennis?', 'How often do you play?']);
     expect(await createTalkGraph(crashed, ids).list()).toEqual([mine]);
   });

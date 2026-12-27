@@ -35,8 +35,9 @@ test.describe('Auto Linear Capture from DM shorthand', () => {
   let pageTom: Page;
   let pageJerry: Page;
 
-  const CAPTURED_LINE = 'Do you like coffee? Yes; No.';
-  const TERMINATOR_LINE = "Great, let's meet tomorrow.";
+  const CAPTURED_QUESTION = '你喜欢咖啡吗？';
+  const CAPTURED_LINE = `${CAPTURED_QUESTION}喜欢；不喜欢`;
+  const TERMINATOR_LINE = '那就明天见。';
 
   test.setTimeout(300_000);
 
@@ -163,38 +164,39 @@ test.describe('Auto Linear Capture from DM shorthand', () => {
 
     const confirmModal = pageTom.locator('#capture-question-confirm-modal');
     await expect(confirmModal).toBeVisible({ timeout: 10000 });
-    await expect(confirmModal).toContainText('Do you like coffee?');
+    await expect(confirmModal).toContainText(CAPTURED_QUESTION);
     await pageTom.click('[data-testid="capture-question-confirm-accept"]');
     await afterSync();
 
     // ── Tom's own copy renders as chips, not the raw CAPTURED_QUESTION: payload ───────
     const tomCard = pageTom.locator('.captured-question-card').first();
     await expect(tomCard).toBeVisible({ timeout: 10000 });
-    await expect(tomCard).toContainText('Do you like coffee?');
+    await expect(tomCard).toContainText(CAPTURED_QUESTION);
     await expect(pageTom.locator('#conversation-messages')).not.toContainText('CAPTURED_QUESTION:');
 
     // ── Jerry sees the same chip card, not raw JSON ───────────────────────────────────
     const jerryCard = pageJerry.locator('.captured-question-card').first();
     await expect(jerryCard).toBeVisible({ timeout: 20000 });
-    await expect(jerryCard).toContainText('Do you like coffee?');
+    await expect(jerryCard).toContainText(CAPTURED_QUESTION);
     await expect(jerryCard.locator('.captured-question-answer-btn')).toHaveCount(2);
     await expect(pageJerry.locator('#conversation-messages')).not.toContainText('CAPTURED_QUESTION:');
 
-    // ── Jerry taps "Yes" — sends back as an ordinary quick-reply ──────────────────────
-    await jerryCard.locator('.captured-question-answer-btn', { hasText: 'Yes' }).click();
+    // Jerry taps the first answer chip and sends an ordinary quick reply.
+    const reply = jerryCard.getByRole('button', { name: '喜欢。', exact: true });
+    await reply.click();
     await afterSync();
     await expect(
-      pageJerry.locator('#conversation-messages .message-text').filter({ hasText: /^Yes\.?$/ }).first(),
+      pageJerry.locator('#conversation-messages .message-text').filter({ hasText: /^喜欢。$/ }).first(),
     ).toBeVisible({ timeout: 10000 });
     // Tapped chip is disabled so it can't be answered twice.
-    await expect(jerryCard.locator('.captured-question-answer-btn', { hasText: 'Yes' })).toBeDisabled();
+    await expect(reply).toBeDisabled();
 
     await expect
       .poll(
         async () =>
           pageTom
             .locator('#conversation-messages .message-text')
-            .filter({ hasText: /^Yes\.?$/ })
+            .filter({ hasText: /^喜欢。$/ })
             .first()
             .isVisible()
             .catch(() => false),
@@ -222,7 +224,7 @@ test.describe('Auto Linear Capture from DM shorthand', () => {
         async () =>
           pageTom
             .locator('.talk-list-item[data-role="created"]')
-            .filter({ hasText: 'Do you like coffee' })
+            .filter({ hasText: '你喜欢咖啡吗' })
             .first()
             .isVisible()
             .catch(() => false),

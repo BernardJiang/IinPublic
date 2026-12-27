@@ -7,6 +7,7 @@ import {
   saveFlatAnswerHistoryRecord,
   setAnswerHistoryCore,
   setFlatAnswerHistory,
+  upsertFlatAnswerHistory,
 } from '../../web/ui/answer-history-storage';
 import { refreshGraphAnswerHistory, setGraphAnswerHistorySource } from '../../web/ui/graph-answer-history';
 
@@ -303,5 +304,39 @@ describe('the Me tab history is the device graph\'s (OPEN-106)', () => {
     deleteFlatAnswerHistoryForTalk('t1');
     expect(requests).toContainEqual({ name: 'graph.forgetAnswers', talkId: 't1', senders: ['adam'] });
     expect(getFlatAnswerHistory()).toEqual({});
+  });
+
+  it('merges local edits and removals into a large graph history by Talk', async () => {
+    const when = Date.parse('2026-12-26T10:00:00Z');
+    const answers = [{ questionId: 'q', answerId: 'a', answerText: 'Yes', isMatch: true }];
+    const graphRecords = Array.from({ length: 1_300 }, (_, i) => ({
+      appTalkId: `talk-${i}`, when, mode: 'manual', mine: false, withUser: 'adam', talk, answers,
+    }));
+    setGraphAnswerHistorySource(async () => graphRecords);
+    await refreshGraphAnswerHistory();
+
+    const local = Object.values(getFlatAnswerHistory()).slice(0, 650);
+    for (const record of local) {
+      upsertFlatAnswerHistory({ ...record, senderIds: ['local'] });
+    }
+    const edited = local[600]!;
+    upsertFlatAnswerHistory({
+      ...edited, answeredAt: new Date(when + 5_000).toISOString(), senderIds: ['newer'],
+    });
+    deleteFlatAnswerHistoryForTalk('talk-1299');
+
+    let rows = Object.values(getFlatAnswerHistory());
+    expect(rows).toHaveLength(1_299);
+    expect(new Set(rows.map((record) => record.talkId)).size).toBe(1_299);
+    expect(rows.find((record) => record.talkId === edited.talkId)?.senderIds).toEqual(['newer']);
+    expect(rows.find((record) => record.talkId === 'talk-599')?.senderIds).toEqual(['adam']);
+    expect(rows.some((record) => record.talkId === 'talk-1299')).toBe(false);
+
+    const graphEdit = graphRecords[600]!;
+    graphEdit.when = when + 5_000;
+    graphEdit.withUser = 'acknowledged';
+    await refreshGraphAnswerHistory();
+    rows = Object.values(getFlatAnswerHistory());
+    expect(rows.find((record) => record.talkId === edited.talkId)?.senderIds).toEqual(['acknowledged']);
   });
 });

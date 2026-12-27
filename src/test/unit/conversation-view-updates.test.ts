@@ -256,18 +256,25 @@ describe('conversation view and list update extraction', () => {
       .map(([, data]) => data as { message: string; onPersisted: () => void; onError: () => void });
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-    input.value = 'Do you like coffee? Yes; No.';
-    button.click();
+    const capturedLine = '你喜欢咖啡吗？喜欢；不喜欢';
+    input.value = capturedLine;
+    expect(input.dispatchEvent(new KeyboardEvent('keypress', {
+      key: 'Enter', isComposing: true, bubbles: true, cancelable: true,
+    }))).toBe(true);
+    expect(sends()).toHaveLength(0);
+    expect(input.value).toBe(capturedLine);
+    input.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', bubbles: true, cancelable: true }));
     await settle();
     expect(sends()).toHaveLength(1); // its save has not landed yet
-    input.value = "Great, let's meet tomorrow.";
+    expect(sends()[0].message).toBe('CAPTURED_QUESTION:{"question":"你喜欢咖啡吗？","answers":["喜欢。","不喜欢。"]}');
+    input.value = '那就明天见。';
     button.click();
     await settle();
     sends()[1].onPersisted();
     sends()[0].onPersisted();
     const finalized = emit.mock.calls.filter(([event]) => event === 'finalizeCaptureSession');
     expect(finalized).toHaveLength(1);
-    expect(finalized[0][1]).toMatchObject({ conversationId: 'c1', lines: ['Do you like coffee? Yes; No.'] });
+    expect(finalized[0][1]).toMatchObject({ conversationId: 'c1', lines: [capturedLine] });
     expect(sessions.has('c1')).toBe(false);
 
     // A captured line whose save fails leaves no capture; a terminator that fails reopens it.

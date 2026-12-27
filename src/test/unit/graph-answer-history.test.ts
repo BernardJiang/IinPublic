@@ -1,7 +1,7 @@
 // OPEN-106: the device graph's answers as Me-tab records, one per Talk. How they combine with the
 // page's own records (newer ones, deleted Talks) is answer-history-storage.test.ts's.
 
-import { graphAnsweredBodies, graphHistoryRecords, refreshGraphAnswerHistory, setGraphAnswerHistorySource } from '../../web/ui/graph-answer-history';
+import { graphAnsweredBodies, graphHistoryRecordsByTalk, refreshGraphAnswerHistory, setGraphAnswerHistorySource } from '../../web/ui/graph-answer-history';
 
 const talk = {
   title: 'Tennis partner', type: 'flow', language: 'en',
@@ -26,7 +26,7 @@ describe('Me tab answers from the device graph', () => {
     setGraphAnswerHistorySource(async () => [graphRecord]);
     expect(await refreshGraphAnswerHistory()).toBe(true);
     expect(await refreshGraphAnswerHistory()).toBe(false);
-    const [fromGraph] = graphHistoryRecords();
+    const fromGraph = graphHistoryRecordsByTalk().get('app-1');
     expect(fromGraph).toMatchObject({ talkId: 'app-1', title: 'Tennis partner', outcome: 'match', senderIds: ['adam'], answeredAt: new Date(when).toISOString() });
     expect(fromGraph!.items.map((i) => [i.prompt, i.choice])).toEqual([['Do you play tennis?', 'Yes'], ['How often do you play?', 'Weekly']]);
   });
@@ -39,8 +39,9 @@ describe('Me tab answers from the device graph', () => {
       { ...talk.questions[0]!, text: 'New question' }, talk.questions[1]!,
     ] }, answers: [{ ...graphRecord.answers[0]!, answerText: 'Of course' }, graphRecord.answers[1]!] }];
     expect(await refreshGraphAnswerHistory()).toBe(true);
-    expect(graphHistoryRecords()[0]).toMatchObject({ title: 'New title' });
-    expect(graphHistoryRecords()[0]?.items[0]).toMatchObject({ prompt: 'New question', choice: 'Of course' });
+    const updated = graphHistoryRecordsByTalk().get('app-1');
+    expect(updated).toMatchObject({ title: 'New title' });
+    expect(updated?.items[0]).toMatchObject({ prompt: 'New question', choice: 'Of course' });
     expect(graphAnsweredBodies().bodies.get('app-1')?.title).toBe('New title');
   });
 
@@ -51,7 +52,7 @@ describe('Me tab answers from the device graph', () => {
     setGraphAnswerHistorySource(null);
     finish([graphRecord]);
     expect(await pending).toBe(false);
-    expect(graphHistoryRecords()).toEqual([]);
+    expect(graphHistoryRecordsByTalk().size).toBe(0);
     expect(graphAnsweredBodies().bodies.size).toBe(0);
   });
 

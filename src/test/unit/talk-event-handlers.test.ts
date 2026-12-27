@@ -32,13 +32,14 @@ describe('registerTalkEventHandlers', () => {
   });
 });
 
-describe('createTalk during start-up (responsiveness/04)', () => {
-  function setup(options: { waitForCurrentUser?: () => Promise<any> }) {
+describe('Talk creation commands', () => {
+  function setup(options: { currentUser?: () => any; waitForCurrentUser?: () => Promise<any> }) {
     const handlers: Record<string, (data: any) => Promise<void>> = {};
     const ui = {
       on: (name: string, fn: any) => { handlers[name] = fn; },
       showNotification: jest.fn(),
       formatTalkCreated: () => 'created',
+      formatCaptureTalkCreated: () => 'captured',
       formatTalkCreateFailed: (m: string) => `failed ${m}`,
       saveCreatedTalk: jest.fn(),
       maybeShowPreSendSafetyToast: jest.fn(),
@@ -47,7 +48,7 @@ describe('createTalk during start-up (responsiveness/04)', () => {
     registerTalkEventHandlers({
       ui: ui as any,
       talks: talks as any,
-      currentUser: () => undefined,
+      currentUser: options.currentUser ?? (() => undefined),
       ...(options.waitForCurrentUser ? { waitForCurrentUser: options.waitForCurrentUser } : {}),
       authorLocation: () => undefined,
       publishMediaFile: jest.fn(),
@@ -64,7 +65,7 @@ describe('createTalk during start-up (responsiveness/04)', () => {
       completeTalk: jest.fn(),
       syncBackgroundAgent: jest.fn(),
     });
-    return { create: handlers.createTalk!, ui, talks };
+    return { create: handlers.createTalk!, finalizeCapture: handlers.finalizeCaptureSession!, ui, talks };
   }
 
   it('waits for start-up to make the user, then saves the Talk', async () => {
@@ -85,6 +86,17 @@ describe('createTalk during start-up (responsiveness/04)', () => {
     await create({ title: 'x' });
     expect(talks.createTalk).not.toHaveBeenCalled();
     expect(ui.showNotification).toHaveBeenCalledWith('failed Current user is unavailable', 'error');
+  });
+
+  it('saves a captured Chinese question with its detected language and Broadcast Off', async () => {
+    const { finalizeCapture, ui, talks } = setup({ currentUser: () => ({ id: 'u1', stageName: 'U' }) });
+    await finalizeCapture({ conversationId: 'c1', lines: ['你喜欢咖啡吗？喜欢；不喜欢'] });
+    expect(talks.createTalk).toHaveBeenCalledWith(expect.objectContaining({
+      title: '你喜欢咖啡吗', type: 'flow', language: 'zh', authorId: 'u1',
+    }));
+    expect(ui.saveCreatedTalk).toHaveBeenCalledWith(expect.objectContaining({ language: 'zh' }), {
+      selfAnswers: [], isPublic: false,
+    });
   });
 });
 
