@@ -107,7 +107,8 @@ Left for the owner, in order:
 > Location is optional: the permission dialog still lets the user choose "Approximate", and the
 > app works without location.
 
-**Background location (from 1.0.400).** Rules read on 2026-12-26 in Google's help:
+**Background location: not needed now.** Since 1.0.478 release builds do not name the permission (owner, 2026-12-26: defer the form), so none of this
+applies until "Follow my location while the app is closed" is offered to everyone. Kept for that day. Rules read on 2026-12-26 in Google's help:
 [background location](https://support.google.com/googleplay/android-developer/answer/9799150),
 [declaration form](https://support.google.com/googleplay/android-developer/answer/9214102).
 
@@ -136,13 +137,20 @@ Left for the owner, in order:
 
 *Video* (YouTube link, unlisted; about 30 seconds; real phone; test location in a public place, never someone's home):
 
-1. The app is opened a second time: our explanation "Allow location all the time?", long enough to read it.
+1. Settings → Location → "Follow my location while the app is closed" is switched on: our explanation "Allow location all the time?", long enough to read it.
 2. Continue → Android's page → "Allow all the time".
 3. The app is closed: home screen.
 4. The phone comes to another part of town, where somebody with a matching answer is: the match notification appears. A tap opens the match.
 
-*Store listing:* Google wants it said there too. The sentence "Also with the app closed" is in the texts below (en-US approved by the owner on
-2026-12-26) and in the [Chinese texts](LAUNCH_DRAFTS_2026-12.md). Paste them in Play Console with the upload that has this permission, not earlier.
+*Store listing:* Google wants it said there too. Add these lines after "Places" with the upload that has this permission, not earlier (en-US approved by the
+owner on 2026-12-26; the Chinese ones are translations nobody has checked):
+
+> • Also with the app closed: if you allow location all the time, IinPublic keeps finding people near you while your phone is in your pocket. You can turn
+>   this off at any time.
+>
+> • 应用关闭时也可以：如果你始终允许使用位置，手机放在口袋里时，IinPublic 也会继续寻找你附近的人。你可以随时关闭。
+>
+> • 應用程式關閉時也可以：如果你一律允許使用位置，手機放在口袋裡時，IinPublic 也會繼續尋找你附近的人。你可以隨時關閉。
 
 Update this declaration in the release that adds an automatic move-by-move event log, Talks that
 publish a precise location (for example a taxi pair-tag): those can
@@ -174,8 +182,6 @@ Alternative: "Answer once, find people nearby who think like you. No account nee
 > • Nearby: see the people nearest to you on a list and a map. While IinPublic is new, "nearest"
 >   can mean another city or country, so you can meet people anywhere from day one.
 > • Places: create or join a Place for an event, a venue or a campus and see who is there.
-> • Also with the app closed: if you allow location all the time, IinPublic keeps finding people near
->   you while your phone is in your pocket. You can turn this off at any time.
 >
 > PRIVATE BY DESIGN
 > • No account, no email, no phone number, no password. Your identity is a key on your phone.

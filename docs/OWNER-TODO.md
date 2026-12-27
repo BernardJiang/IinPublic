@@ -11,7 +11,7 @@ records; never share private keys, passwords or passphrases in chat.
 
 | Category in [TODO.md](TODO.md) | Yours |
 |---|---|
-| 1. Bug fixes | Google Play's background-location form and video (BUG-6); security reviewer (OPEN-25) |
+| 1. Bug fixes | whether to offer location with the app closed to everyone (BUG-6); security reviewer (OPEN-25) |
 | 2. Tests | Walk and transit (OPEN-81), unplugged battery run (OPEN-76), free phones for the sweep |
 | 3. GUI and layout | Nothing now |
 | 4. Features | Choose which deferred features to promote |
@@ -34,9 +34,9 @@ records; never share private keys, passwords or passphrases in chat.
 
 ### Before later releases
 
-- [ ] **Background location on Google Play (1.0.400 and later).** Before such a version goes to Play, fill in the
-  background-location form and upload a short video ([text and steps](guides/PLAY_PRODUCTION_LISTING.md#location-permissions-declaration-draft)).
-  Google reviews it separately and may take longer or refuse. The website version does not need it.
+- [ ] **Background location on Google Play: deferred (2026-12-26).** Release builds do not name the permission since 1.0.478, so no form and no video are
+  needed. Only if "Follow my location while the app is closed" is to be offered to everyone:
+  [text and steps](guides/PLAY_PRODUCTION_LISTING.md#location-permissions-declaration-draft).
 - [ ] **Review location disclosures before shipping.** Check the privacy page, app settings,
   Play listing, Data safety and permission explanations together. Separate coarse matching,
   a one-time exact message and optional local history. Review the [disk test](completed.md#track-privacy)
@@ -124,8 +124,6 @@ the Play release after it on, the website offers Play's own file, and both kinds
   from a website and says "Get this app from Play".
 - [ ] When that release is live: App bundle explorer → the version → Downloads → "Signed, universal APK", then
   `npm run release:website-apk`. Install the file once on a test phone from the website before announcing it.
-- [ ] That upload also needs the background location form and video
-  ([text](guides/PLAY_PRODUCTION_LISTING.md)).
 
 - [x] 1.0.395 is offered on iinpublic.com (owner checked 2026-12-23).
   A website install and a Play install have different signers and cannot update each other.

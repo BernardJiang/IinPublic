@@ -189,7 +189,7 @@ import {
   type TechSupportDelegateRequest,
 } from '../../shared/techsupport-delegate-invite';
 import { uiLanguageFromProfile, uiText, type UiTranslationKey } from '../ui/ui-translations';
-import { getChatbotTemplates, getMatchCollectionEnabled, getNearbyBluetoothEnabled, getNearbyProviderEnabled, getNearbyWifiDirectEnabled, getUiLanguagePreference, getWhereaboutsTrackingEnabled, NEARBY_SETTINGS_EVENT, setMatchCollectionEnabled } from '../ui/ui-settings-storage';
+import { getChatbotTemplates, getClosedLocationEnabled, getMatchCollectionEnabled, getNearbyBluetoothEnabled, getNearbyProviderEnabled, getNearbyWifiDirectEnabled, getUiLanguagePreference, getWhereaboutsTrackingEnabled, NEARBY_SETTINGS_EVENT, setMatchCollectionEnabled } from '../ui/ui-settings-storage';
 import { hubDiscoveryPathAllowed, type DiscoveryNetworkPath } from '../../shared/nearby-discovery-policy';
 import { CONFIG } from '../../shared/config';
 import { assignRandomEncounterLocation, deviceHasGps, readDeviceLocation, ENCOUNTER_LOCATION_EVENT, encounterLocationCoordinate, getEncounterLocation, isGpsFixUnavailable, setEncounterLocation, setGpsFixUnavailable, usesSelfDefinedEncounterLocation, type EncounterLocation } from '../services/encounter-location';
@@ -220,7 +220,7 @@ import { AndroidWifiDirectNative, EmbeddedNodeLocalRelay, readAndroidWifiDirectB
 import { readNearbyBridge } from '../services/nearby-bridge';
 import type { LocalSearchSettings, LocalSearchState, LocalSearchView, NearbyReadinessGap, NearbyStatus } from '../../shared/nearby-local-search';
 import type { LocationPlan, QuietPlan } from '../../peer-host/protocol';
-import { askForBackgroundLocation, askForBackgroundLocationOnce } from '../ui/background-location-dialog';
+import { askForBackgroundLocation } from '../ui/background-location-dialog';
 import {
   ActiveExchangeRoomController,
   roomDeliveryMatchesActiveRoom,
@@ -2218,7 +2218,6 @@ export class IinPublicApp {
     if (this.quietTimer) return;
     // At a start while quiet, say so once.
     if (!this.refreshQuietState() && this.quietState.active) this.sayQuietState();
-    askForBackgroundLocationOnce((key) => this.uiText(key));
     this.placeLeaving.start();
     this.quietTimer = setInterval(() => this.applyQuietStateIfChanged(), 60_000);
     onQuietSettingsChange(() => this.applyQuietStateIfChanged());
@@ -3518,6 +3517,7 @@ export class IinPublicApp {
       moves: !travelling && (hidden || isNearbyRoomId(this.currentChatroomId ?? '')),
       travelling,
       record: getWhereaboutsTrackingEnabled(),
+      whileClosed: getClosedLocationEnabled(),
       areaMode: nearbyAreaMode(),
       square: this.lastPublicHomeLocation,
       ...this.placeLeaving.forNode(() => nearbyExchangeRoom(this.currentRoomProtocolCheckpoint())),
@@ -7851,7 +7851,10 @@ export class IinPublicApp {
     this.uiManager.on('whereaboutsTrackingChanged', ({ enabled }: { enabled?: boolean }) => {
       this.whereaboutsTracking.sync(enabled === true);
       void this.peerHost?.syncSettings?.();
-      if (enabled) askForBackgroundLocation((key) => this.uiText(key));
+    });
+    this.uiManager.on('closedLocationChanged', () => {
+      void this.peerHost?.syncSettings?.();
+      if (getClosedLocationEnabled()) askForBackgroundLocation((key) => this.uiText(key));
     });
     this.uiManager.on('eraseWhereaboutsPrecise', () => { void this.whereaboutsTracking.erasePrecise(); });
 

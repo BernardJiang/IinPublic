@@ -51,6 +51,8 @@ export type LocationPlan = {
   travelling: boolean;
   /** The daily track is on in Settings. */
   record: boolean;
+  /** "Follow my location while the app is closed" is on in Settings (off by default; owner, 2026-12-26). */
+  whileClosed: boolean;
   areaMode: NearbyPrivacyMode;
   /** The square I was last shown in: it stays until I am clearly out of it. */
   square: PublicLocation | null;

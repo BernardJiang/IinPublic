@@ -328,7 +328,8 @@ class MainActivity : AppCompatActivity() {
         return org.json.JSONObject()
             .put("notifications", notifications)
             .put("location", hasLocationPermission())
-            .put("backgroundLocation", LocationFollower.allowedInBackground(this))
+            // Left out where this build does not offer it: the page then shows neither the switch nor this row.
+            .apply { if (LocationFollower.offeredInBackground(this@MainActivity)) put("backgroundLocation", LocationFollower.allowedInBackground(this@MainActivity)) }
             .put("nearby", NEARBY_PERMISSIONS.all { isGranted(it) })
             .put("camera", isGranted(Manifest.permission.CAMERA))
             .toString()

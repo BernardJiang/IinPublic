@@ -1,14 +1,17 @@
-import { settingsStorage } from '../services/core-storage';
 import { readAppPermissionStatus } from './app-permissions-settings';
 import { activateModalAccessibility } from './modal-accessibility';
 import type { UiTranslationKey } from './ui-translations';
 
 type T = (key: UiTranslationKey) => string;
 type Bridge = { requestBackgroundLocation?: () => void };
-const ASKED_KEY = 'iinpublic_background_location_ask_v1';
 
 function bridge(): Bridge | undefined {
   return typeof window === 'undefined' ? undefined : (window as unknown as { IinPublicNearby?: Bridge }).IinPublicNearby;
+}
+
+/** Can this build follow the phone with the app closed? Only a phone app that names the Android permission. */
+export function closedLocationOffered(): boolean {
+  return readAppPermissionStatus()?.backgroundLocation !== undefined;
 }
 
 /** Location is allowed, but only while the app is open. */
@@ -19,11 +22,11 @@ export function backgroundLocationMissing(): boolean {
 
 /**
  * Says what "Allow all the time" is for before Android asks (Google Play requires this, with the
- * words "even when the app is closed or not in use"). Does nothing when it is already allowed.
+ * words "even when the app is closed or not in use"). Only after the switch in Settings was turned on, never
+ * by itself. Does nothing when it is already allowed.
  */
 export function askForBackgroundLocation(t: T): void {
   if (!backgroundLocationMissing() || document.getElementById('background-location-overlay')) return;
-  settingsStorage.setItem(ASKED_KEY, 'asked');
   const overlay = document.createElement('div');
   overlay.id = 'background-location-overlay';
   overlay.className = 'modal-overlay';
@@ -50,12 +53,4 @@ export function askForBackgroundLocation(t: T): void {
     restoreFocusTo: null,
     onEscape: close,
   });
-}
-
-/** Once by itself, the second time the app is opened: the first start already asks enough. */
-export function askForBackgroundLocationOnce(t: T): void {
-  if (!backgroundLocationMissing()) return;
-  const seen = settingsStorage.getItem(ASKED_KEY);
-  if (!seen) settingsStorage.setItem(ASKED_KEY, 'opened');
-  else if (seen === 'opened') askForBackgroundLocation(t);
 }

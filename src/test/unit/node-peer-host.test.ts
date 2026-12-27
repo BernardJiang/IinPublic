@@ -314,7 +314,7 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
         quietAtHome.settings.places = [{ id: 'h', name: 'Home', ...home, radiusMeters: 500, action }] as any;
         made.service.settings = {
           position: { point, traveler: false }, quiet: quietAtHome,
-          location: { fixAt: Date.now() - 9_000, moves: true, travelling: false, record: true, areaMode: 'close-nearby', square: null, ...location },
+          location: { fixAt: Date.now() - 9_000, moves: true, travelling: false, record: true, whileClosed: true, areaMode: 'close-nearby', square: null, ...location },
         };
         return { ...made, report, core };
       };
@@ -326,7 +326,7 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
         try {
           await report();
           service.applySearch();
-          expect((await report()).commands).toEqual([expect.objectContaining({ name: 'followLocation', args: ['track'] })]);
+          expect((await report()).commands).toEqual([expect.objectContaining({ name: 'followLocation', args: ['places'] })]);
           expect(made).toHaveLength(1);
           await report(fixAt(home, 2_000));
           expect(made[0]!.stopped).toBe(true);
@@ -337,6 +337,24 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
           const shown = (made[1]!.position() as any).point;
           expect(Math.abs(shown.latitude - away.latitude)).toBeLessThan(0.1);
           expect(shown).not.toMatchObject(away);
+        } finally { service.retire(); }
+      });
+
+      it('asks the phone for nothing while the app is closed, unless that is switched on', async () => {
+        const { service, report } = start('follow-closed-off', { whileClosed: false });
+        const last = async () => (await report()).commands.at(-1);
+        try {
+          await report();
+          service.applySearch();
+          expect((await report()).commands).toEqual([]);
+          service.setNativeForeground(true); // the window opens: its daily track
+          expect(await last()).toMatchObject({ name: 'followLocation', args: ['track'] });
+          await report({ following: 'track' });
+          service.setNativeForeground(false);
+          expect(await last()).toMatchObject({ name: 'followLocation', args: [''] });
+          service.settings.location.whileClosed = true;
+          service.applySearch();
+          expect(await last()).toMatchObject({ name: 'followLocation', args: ['places'] });
         } finally { service.retire(); }
       });
 

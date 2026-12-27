@@ -599,15 +599,16 @@ export class PeerHostService {
   }
 
   /**
-   * How closely the phone's service should follow where I am. The daily track is the node's own work,
-   * window or not; the rest a window that is open does itself.
+   * How closely the phone's service should follow where I am. With a window open: for the daily track, the rest the
+   * window does itself. With the app closed: not at all, unless that is switched on in Settings.
    */
   private followMode(): LocationFollowMode {
     const plan = this.settings?.location;
     if (!plan || !this.host || this.networkPaused || this.retired) return '';
-    if (plan.record && !plan.travelling) return 'track';
-    if (this.attended() || this.options.radio?.current()?.enabled !== true) return '';
-    return plan.moves || plan.place || this.settings?.quiet?.settings.places.length ? 'places' : '';
+    const record = plan.record && !plan.travelling;
+    if (this.attended()) return record ? 'track' : '';
+    if (!plan.whileClosed || this.options.radio?.current()?.enabled !== true) return '';
+    return record || plan.moves || plan.place || this.settings?.quiet?.settings.places.length ? 'places' : '';
   }
 
   /** The phone is somewhere else: quiet places, my Nearby card and the daily track follow. */

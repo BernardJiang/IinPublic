@@ -4,10 +4,6 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
-import android.hardware.Sensor
-import android.hardware.SensorManager
-import android.hardware.TriggerEvent
-import android.hardware.TriggerEventListener
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -22,15 +18,14 @@ import androidx.core.content.ContextCompat
 import org.json.JSONObject
 
 /**
- * Follows where the phone is, also while no window shows the app. The node decides when (`followLocation`,
- * `src/node-app/peer-host-service.ts`) and what a move means; this only listens, as cheaply as it can:
- * Android's network/fused fixes every two minutes, one GPS look when those do not answer, and for the
- * daily track one short look a minute while the phone is moving. Never steady GPS: Huawei counts it as
- * 70 mA, tells the user to stop the app, and stopped it by itself after nine minutes (BUG-20).
- *
- * What wakes a sleeping phone for a look: on battery Android gives an app not opened for a while ten alarms
- * an hour (none are counted on a cable), so the minute alarm alone leaves gaps of up to an hour. The motion
- * sensor has no such limit and is silent while the phone lies still. It only makes [check] run.
+ * Follows where the phone is. The node decides when (`followLocation`, `src/node-app/peer-host-service.ts`)
+ * and what a move means; this only listens. Never steady GPS: Huawei counts it as 70 mA, tells the user to
+ * stop the app, and stopped it by itself after nine minutes (BUG-20).
+ *  - [TRACK], the window is open: network/fused fixes every two minutes, and for the daily track one short GPS
+ *    look a minute while the phone is moving.
+ *  - [PLACES], the app is closed and the user switched this on in Settings: a few times an hour, as Android wants
+ *    it of apps nobody is looking at (owner, 2026-12-26: do not work around its limits). Nothing here wakes the
+ *    phone by itself: Android brings a fix, or the mailbox's alarm comes by.
  */
 internal class LocationFollower(private val context: Context, private val onFix: () -> Unit) {
     companion object {
@@ -38,9 +33,10 @@ internal class LocationFollower(private val context: Context, private val onFix:
         const val PLACES = "places"
         const val TRACK = "track"
         private const val FUSED = "fused"
-        private const val TAG = "IinPublicLocation"
-        private const val STEP_MS = 120_000L
-        private const val PASSIVE_STEP_MS = 10_000L
+        /** How often Android may bring a fix: with the window open, and with the app closed. */
+        internal fun stepMs(mode: String): Long = if (mode == TRACK) 120_000L else 10 * 60_000L
+        /** What other apps asked for anyway costs no search, but each one wakes this app. */
+        internal fun passiveStepMs(mode: String): Long = if (mode == TRACK) 10_000L else 60_000L
         private const val TRACK_STEP_M = 25f
         private const val GPS_LOOK_MS = 30_000L
         private const val GOOD_FIX_M = 35f
@@ -57,14 +53,15 @@ internal class LocationFollower(private val context: Context, private val onFix:
             movedM == null || movedM >= (if (track) TRACK_STEP_M else MOVED_M) || sinceToldMs >= REPEAT_MS
 
         /** How long without a good fix before GPS looks by itself; longer each time it finds nothing. */
-        internal fun gpsLookAfterMs(misses: Int): Long = 5 * 60_000L shl misses.coerceIn(0, 3)
+        internal fun gpsLookAfterMs(misses: Int, closed: Boolean = false): Long =
+            if (closed) 15 * 60_000L shl misses.coerceIn(0, 2) else 5 * 60_000L shl misses.coerceIn(0, 3)
 
         /**
          * Is it time to look with GPS: once a minute on the way (less often while GPS finds nothing, as in a building),
          * else only when nothing else answers.
          */
-        internal fun lookDue(travelling: Boolean, sinceLookMs: Long, sinceHeardMs: Long, misses: Int, gpsMisses: Int = 0): Boolean =
-            (travelling && sinceLookMs >= TRACK_LOOK_MS * (1 + gpsMisses.coerceIn(0, 4))) || sinceHeardMs >= gpsLookAfterMs(misses)
+        internal fun lookDue(travelling: Boolean, sinceLookMs: Long, sinceHeardMs: Long, misses: Int, gpsMisses: Int = 0, closed: Boolean = false): Boolean =
+            (travelling && sinceLookMs >= TRACK_LOOK_MS * (1 + gpsMisses.coerceIn(0, 4))) || sinceHeardMs >= gpsLookAfterMs(misses, closed)
 
         /** When to check again: at the end of a look going on, else a minute after the last one began. */
         internal fun nextCheckMs(lookingForMs: Long?, sinceLookMs: Long): Long =
@@ -73,6 +70,12 @@ internal class LocationFollower(private val context: Context, private val onFix:
 
         /** Far enough from where the last move ended, and not only a less exact fix of the same spot. */
         internal fun movedOn(distanceM: Float, accuracyM: Float): Boolean = distanceM >= maxOf(MOVED_M, accuracyM)
+
+        /** Is following with the app closed part of this build? Google Play asks for a form and a video as soon as a bundle names the permission. */
+        fun offeredInBackground(context: Context): Boolean = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions
+                ?.contains(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == true
+        }.getOrDefault(false)
 
         /** "All the time" exists since Android 10; before that the location permission covers it. */
         fun allowedInBackground(context: Context): Boolean = NativeLocation.granted(context) &&
@@ -106,17 +109,6 @@ internal class LocationFollower(private val context: Context, private val onFix:
     private val awake = context.getSystemService(PowerManager::class.java)
         ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "IinPublic:location-look")?.apply { setReferenceCounted(false) }
 
-    private val sensors = context.getSystemService(SensorManager::class.java)
-    private val motion: Sensor? = sensors?.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION)
-    /** Wakes the phone when it is carried, once each time it is armed. */
-    private val carried = object : TriggerEventListener() {
-        override fun onTrigger(event: TriggerEvent?) {
-            if (mode != TRACK) return
-            checkNow("motion")
-            armMotion()
-        }
-    }
-
     private abstract class Listener : LocationListener {
         // Android 10 and older call these on every listener.
         @Deprecated("Deprecated in Java")
@@ -128,7 +120,6 @@ internal class LocationFollower(private val context: Context, private val onFix:
         override fun onLocationChanged(location: Location) {
             // "Passive" repeats my own GPS look too: that one is judged below.
             if (lookingSince == 0L || location.provider != LocationManager.GPS_PROVIDER) heard(location)
-            checkNow("fix") // the phone is awake for this fix: a look that is due need not wait for an alarm
         }
     }
     private val gps = object : Listener() {
@@ -139,7 +130,6 @@ internal class LocationFollower(private val context: Context, private val onFix:
                 if (rough.let { it == null || location.accuracy < it.accuracy }) rough = location
                 return
             }
-            Log.i(TAG, "look answered after ${(SystemClock.elapsedRealtime() - lookingSince) / 1000} s, ${location.accuracy.toInt()} m")
             stopGps()
             gpsMisses = 0
             heard(location)
@@ -167,19 +157,13 @@ internal class LocationFollower(private val context: Context, private val onFix:
         val providers = manager?.allProviders.orEmpty()
         // Passive costs nothing: it only repeats what other apps asked for.
         for (provider in listOf(FUSED, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)) {
-            if (provider in providers) listen(provider, if (provider == LocationManager.PASSIVE_PROVIDER) PASSIVE_STEP_MS else STEP_MS, 0f, steady)
+            if (provider in providers) listen(provider, if (provider == LocationManager.PASSIVE_PROVIDER) passiveStepMs(next) else stepMs(next), 0f, steady)
         }
-        if (next == TRACK) armMotion()
         handler.post(check)
-    }
-
-    private fun armMotion() {
-        motion?.let { sensor -> runCatching { sensors?.requestTriggerSensor(carried, sensor) } }
     }
 
     private fun stopListening() {
         handler.removeCallbacks(check)
-        motion?.let { sensor -> runCatching { sensors?.cancelTriggerSensor(carried, sensor) } }
         runCatching { manager?.removeUpdates(steady) }
         stopGps()
     }
@@ -187,17 +171,7 @@ internal class LocationFollower(private val context: Context, private val onFix:
     /** The service's minute alarm: a sleeping phone does not run the timer below on time. */
     fun wake() {
         NativeLocation.giveUp(context)
-        handler.post { checkNow("alarm") }
-    }
-
-    /** What woke the phone for the look that may follow; for the log only. */
-    private var wokenBy = "timer"
-
-    private fun checkNow(by: String) {
-        if (mode == OFF) return
-        wokenBy = by
-        check.run()
-        wokenBy = "timer"
+        if (mode != OFF) handler.post { if (mode != OFF) check.run() }
     }
 
     private val check = object : Runnable {
@@ -207,7 +181,6 @@ internal class LocationFollower(private val context: Context, private val onFix:
             if (lookingSince != 0L) {
                 if (now - lookingSince >= GPS_LOOK_MS) {
                     val best = rough
-                    Log.i(TAG, "look ended, ${best?.accuracy?.toInt()?.let { "$it m" } ?: "nothing found"}")
                     stopGps()
                     if (best != null) heard(best) else {
                         misses += 1
@@ -215,7 +188,7 @@ internal class LocationFollower(private val context: Context, private val onFix:
                         heardAt = now // wait anew before the next look
                     }
                 }
-            } else if (lookDue(mode == TRACK && now - movedAt < STILL_MS, now - lookedAt, now - heardAt, misses, gpsMisses)) startGps(now)
+            } else if (lookDue(mode == TRACK && now - movedAt < STILL_MS, now - lookedAt, now - heardAt, misses, gpsMisses, mode == PLACES)) startGps(now)
             handler.postDelayed(this, nextCheckMs(if (lookingSince != 0L) now - lookingSince else null, now - lookedAt))
         }
     }
@@ -239,13 +212,14 @@ internal class LocationFollower(private val context: Context, private val onFix:
         told = location
         toldAt = now
         latest = NativeLocation.json(location)
+        Log.i("IinPublicLocation", "$mode: a fix from ${location.provider}, ${location.accuracy.toInt()} m")
         onFix()
     }
 
     private fun startGps(now: Long) {
         if (LocationManager.GPS_PROVIDER !in manager?.allProviders.orEmpty()) return
         awake?.acquire(GPS_LOOK_MS + 2_000L)
-        Log.i(TAG, "look by $wokenBy, ${(now - lookedAt) / 1000} s after the last")
+        Log.i("IinPublicLocation", "$mode: a GPS look, ${(now - heardAt) / 1000} s after the last fix")
         lookingSince = now
         lookedAt = now
         listen(LocationManager.GPS_PROVIDER, 0L, 0f, gps)

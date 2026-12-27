@@ -2,21 +2,21 @@
  * The node follows where the phone is with its app closed (owner, 2026-12-23: the app should be
  * aware of location changes, record them and act accordingly).
  *
- * Alice saves a quiet place set to "Hide me" (the daily track is on by default). Settings tells her that
- * quiet places work only while the app is open; she taps that line, reads why, and chooses "Allow all
- * the time" on Android's page. Then she closes her app. Bob's app
+ * This is off until someone switches it on (owner, 2026-12-26). Alice saves a quiet place set to "Hide me".
+ * Settings tells her that quiet places work only while the app is open; she taps that line, which switches
+ * "Follow my location while the app is closed" on, reads why, and chooses "Allow all the time" on Android's
+ * page. Then she closes her app. Bob's app
  * stays open; everything is checked on his phone. Alice's phone then "arrives" at the quiet place
  * (Android's own test location provider): she leaves Bob's Nearby list. It moves to another town: she
  * is back on his list, in the new town's square. Opening her app shows the way she went.
- * At the end Bob closes his app too: his node goes on following his phone too, and lets go of GPS (BUG-22).
+ * At the end Bob, who switched nothing on, closes his app too: it asks his phone for no location any more.
  *
  * J-PLACE-13 (BUG-6): there Alice creates a Place and closes her app inside it; Bob does not have her on his Nearby
  * list. She walks away: with her app still closed she is back on his list, where she is now. Before, she
  * stayed in the Place until she opened the app. Only the five minutes of walking are shortened (to 15 s).
  *
  * Name a phone with Android 12 or newer first (test locations over adb), any phone second. Clears
- * both phones' app data. LOCATION_JOURNEY_TRACK=0 switches the daily track off: the cheap
- * listening, with an answer every two minutes instead of a GPS look every minute.
+ * both phones' app data. LOCATION_JOURNEY_TRACK=0 switches the daily track off.
  *
  *   E2E_REAL_ANDROID_JOURNEYS=1 NATIVE_APP_ANDROID_SERIALS=<alice>,<bob> \
  *     npx playwright test --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/54-android-closed-app-follows-location.spec.ts
@@ -40,7 +40,9 @@ const RUN = process.env.E2E_REAL_ANDROID_JOURNEYS === '1';
 const SERIALS = String(process.env.NATIVE_APP_ANDROID_SERIALS || '').split(',').map((serial) => serial.trim()).filter(Boolean);
 const HUB_GUN_PORT = Number(process.env.NATIVE_APP_E2E_GUN_PORT || '9078');
 const TRACK = process.env.LOCATION_JOURNEY_TRACK !== '0';
-const MOVE_TIMEOUT_MS = TRACK ? 60_000 : 200_000;
+const MOVE_TIMEOUT_MS = 200_000; // the closed app hears what other apps ask for, once a minute at most
+/** Hiding is told to the hub at once; a phone that already had the card asks it every 5 minutes (nearby design §3.5). */
+const HIDE_TIMEOUT_MS = 360_000;
 const PROVIDERS = ['gps', 'network', 'fused'];
 const START = { latitude: 32.7157, longitude: -117.1611 }; // San Diego
 const QUIET = { latitude: 32.7767, longitude: -117.0713 }; // 10 km away
@@ -134,7 +136,7 @@ test.describe('A closed app follows the phone', () => {
   test.afterEach(async ({ browserName: _browserName }, testInfo) => { await attachAndroidFailureDiagnostics(users, testInfo); });
 
   test('hides at her quiet place and shows up in the next town, on the other phone', async ({ browserName: _browserName }, testInfo) => {
-    test.setTimeout(900_000);
+    test.setTimeout(1_200_000);
     const [alice, bob] = SERIALS as [string, string];
     await startWalk(alice, bob, START);
     const [aliceUser, bobUser] = await Promise.all([open(alice, 'walking-alice'), open(bob, 'watching-bob')]);
@@ -147,12 +149,8 @@ test.describe('A closed app follows the phone', () => {
       (window as any).__iinpublic_collection_edit('settings', { set: { iinpublic_quiet_settings_v1: JSON.stringify(settings), ...(track ? {} : { iinpublic_whereabouts_tracking_v1: 'false' }) } });
       window.dispatchEvent(new CustomEvent('iinpublic-quiet-settings-changed'));
     }, { quiet: QUIET, track: TRACK });
-    // From its second start on the app asks this by itself, whenever that start gets there: "Not now".
-    const asked = aliceUser.window.locator('#background-location-overlay');
-    await expect(async () => {
-      if (await asked.isVisible()) await asked.locator('#background-location-later').click({ timeout: 2_000 });
-      await aliceUser.window.locator('.nav-btn[data-view="settings"]').click({ timeout: 2_000 });
-    }).toPass({ timeout: 30_000 });
+    await aliceUser.window.locator('.nav-btn[data-view="settings"]').click();
+    expect(await aliceUser.window.locator('[data-testid="settings-closed-location"]').isChecked(), 'off until she switches it on').toBe(false);
     await openSettingsSection(aliceUser.window, SETTINGS_SECTION.quiet);
     await aliceUser.window.locator('[data-testid="settings-quiet-background"]').click();
     await expect(aliceUser.window.locator('#background-location-overlay')).toContainText(/even when the app is closed or not in use|即使应用已关闭或未在使用/);
@@ -165,13 +163,14 @@ test.describe('A closed app follows the phone', () => {
     await aliceUser.window.waitForTimeout(6_000); // the node has the window's last settings (pushed every 5 s)
     await adb(alice, 'input', 'keyevent', 'KEYCODE_HOME');
     await expect.poll(async () => (await androidFocusedWindow(alice)).includes(ANDROID_PACKAGE), { timeout: 15_000 }).toBe(false);
-    await sleepAndroidScreen(alice);
+    // The C10's system stops every closed app a minute after its screen goes dark.
+    if (!/C10/i.test(await adb(alice, 'getprop', 'ro.product.model'))) await sleepAndroidScreen(alice);
     await bobUser.window.waitForTimeout(5_000);
     expect(await near(START), 'closing the app changes nothing by itself').toBe(true);
 
     let since = Date.now();
     await move(alice, QUIET);
-    await expect.poll(seenByBob, { timeout: MOVE_TIMEOUT_MS, message: 'Alice must leave Bob\'s list at her quiet place' }).toBeNull();
+    await expect.poll(seenByBob, { timeout: HIDE_TIMEOUT_MS, message: 'Alice must leave Bob\'s list at her quiet place' }).toBeNull();
     const hiddenMs = Date.now() - since;
 
     since = Date.now();
@@ -181,22 +180,13 @@ test.describe('A closed app follows the phone', () => {
     expect(await seenByBob(), 'never her exact location').not.toEqual(OTHER_TOWN);
     expect(await androidFocusedWindow(alice), 'Alice\'s app must stay closed').not.toContain(ANDROID_PACKAGE);
 
-    // Bob's phone, often an older Android, with its real location when it has one: Android 11 and older
-    // list what each app is listening to. His own node goes on following after he leaves the app.
-    const bobHasFix = await bobUser.window.evaluate(() => (window as any).__iinpublic_app.app.locationPlan() !== undefined);
-    await adb(bob, 'input', 'keyevent', 'KEYCODE_HOME');
-    if (bobHasFix && Number(await adb(bob, 'getprop', 'ro.build.version.sdk')) === 29) {
-      await bobUser.window.waitForTimeout(5_000);
-      await expect.poll(() => adb(bob, 'dumpsys', 'location'), { timeout: 30_000, message: 'Bob\'s closed app must go on following his location' })
-        .toMatch(new RegExp(`${ANDROID_PACKAGE.replace(/\./g, '\\.')}: passive: .*Currently active`));
-    }
-
-    // BUG-22: before Android 11 a question for "one fresh GPS fix" never ended by itself. Indoors, where GPS finds
-    // nothing, it kept the chip on for as long as the app ran, also closed. Swiped away: a page under test counts as visible.
+    // Bob switched nothing on. Android 11 and older list what each app is listening to: his closed app to nothing, not
+    // even to GPS for "one fresh fix", which before Android 11 never ended by itself (BUG-22). Swiped away: a page under
+    // test counts as visible.
     if (Number(await adb(bob, 'getprop', 'ro.build.version.sdk')) <= 29) {
       await closeAndroidWindow(bob);
-      await expect.poll(() => adb(bob, 'dumpsys', 'location'), { timeout: 90_000, intervals: [1_000], message: 'Bob\'s closed app must let go of GPS' })
-        .not.toMatch(new RegExp(`UpdateRecord\\[gps ${ANDROID_PACKAGE.replace(/\./g, '\\.')}`));
+      await expect.poll(() => adb(bob, 'dumpsys', 'location'), { timeout: 90_000, intervals: [1_000], message: 'Bob\'s closed app must not ask for his location' })
+        .not.toMatch(new RegExp(`UpdateRecord\\[\\w+ ${ANDROID_PACKAGE.replace(/\./g, '\\.')}`));
     }
 
     const again = await open(alice, 'walking-alice', true);
@@ -204,7 +194,7 @@ test.describe('A closed app follows the phone', () => {
     const passed = (place: Point) => way.points.some((point: Point) => Math.abs(point.latitude - place.latitude) < 0.001 && Math.abs(point.longitude - place.longitude) < 0.001);
     // The start was recorded with her window open, before the switch could be turned off.
     expect({ start: passed(START), quiet: passed(QUIET), town: passed(OTHER_TOWN) }, 'her own private track').toEqual({ start: true, quiet: TRACK, town: TRACK });
-    console.log(`[follows-location] ${JSON.stringify({ track: TRACK, hiddenMs, backMs, points: way.points.length, bobHasFix })}`);
+    console.log(`[follows-location] ${JSON.stringify({ track: TRACK, hiddenMs, backMs, points: way.points.length })}`);
     await testInfo.attach('follows-location.json', { body: Buffer.from(JSON.stringify({ track: TRACK, hiddenMs, backMs }, null, 2)), contentType: 'application/json' });
   });
 
@@ -231,6 +221,7 @@ test.describe('A closed app follows the phone', () => {
       }).catch(() => undefined),
     ]);
     await waitForAppReady(window, 150_000);
+    await window.evaluate(() => (globalThis as any).__iinpublic_collection_edit('settings', { set: { iinpublic_closed_location_v1: 'true' } })); // as after the test above
     await expect.poll(() => near(OTHER_TOWN), { timeout: 120_000, message: 'Bob must first see Alice in Nearby' }).toBe(true);
     const placeId = await createPlace(window, `Walk away ${Date.now()}`);
     await expect.poll(seenByBob, { timeout: 90_000, message: 'in her Place Alice is not in Nearby' }).toBeNull();

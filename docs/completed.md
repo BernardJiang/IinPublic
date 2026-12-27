@@ -2,17 +2,32 @@
 
 Last updated 2026-12-26
 
+<a id="closed-location-optional-2026-12-26"></a>
+## 2026-12-26 — Location with the app closed is optional and off (part of BUG-20, 1.0.478)
+
+- **Owner's decision:** the app should not fight Android's policy but obey it, look and wake as rarely as possible, and leave following with the app closed
+  to those who switch it on.
+- **Off (the default):** a closed app asks for no location. Others go on seeing the area where the app was last open, quiet places are noticed and the daily
+  track is recorded while it is open. The versions people have (up to 1.0.395) never followed with the app closed either.
+- **On** (Settings → Location → "Follow my location while the app is closed"): Android may bring a fix every 10 minutes; GPS looks for 30 seconds at most, and
+  only after 15 minutes without any fix, then 30, then 60. The app wakes the phone for none of it. The motion sensor of 1.0.477 is gone again.
+- **No question by itself any more:** the app used to ask for "Allow all the time" at its second start, with the first quiet place and with the daily track. Now
+  only the switch asks, or a tap on the line that says quiet places need the open app.
+- **Release builds do not name the permission** (`src/debug/AndroidManifest.xml`), so Google Play asks for no form and no video. Being off by default would not
+  have been enough: the form comes with the permission in the bundle. Such a build shows neither the switch nor the permission.
+- Huawei's Android 7 (FRD) kept every answered "one fresh fix" question on a list of its own; the app withdraws them now (`NativeLocation.kt`).
+- Checked: P30 (nothing asked for 8 seconds after closing); `native-app/54` on M10 + PH-1 and C10 + FRD: Alice switches it on and is followed, Bob does not and his
+  closed app asks for nothing. Bob's phone dropped the hidden Alice at its next 5-minute check (305 s). Unit tests for the node, Settings and `LocationFollowerTest`.
+
 <a id="less-gps-2026-12-26"></a>
-## 2026-12-26 — Far less GPS with the app closed (BUG-22, part of BUG-20, 1.0.477)
+## 2026-12-26 — Far less GPS with the app closed (BUG-22, part of BUG-20, 1.0.475–1.0.476)
 
 - **Why:** Huawei's battery page says of the app "Frequently checks your location. Force stop to save power", and its power manager bills it 70 mA in
   the background, nearly all of it GPS. On the first field walk it stopped the app three times out of three.
 - **BUG-22, in every version since 1.0.184:** the app asks Android once for a fresh GPS fix. Before Android 11 such a question has no end of its own. Where
   GPS finds nothing (a building, a pocket) the chip stayed on for as long as the app ran, also closed. It is withdrawn after 30 seconds now (`NativeLocation.kt`).
 - **The daily track** took steady GPS while the phone moved. It takes one short look a minute now, until a good fix (35 m) or for 30 seconds at most, and
-  looks less often while GPS finds nothing (`LocationFollower.kt`).
-  A sleeping phone is woken for it by the motion sensor while it is carried (no permission needed), by any other location fix, and by the minute alarm
-  of the mailbox check. The alarm alone was not enough: on battery Android allows ten an hour (seen on the P30: a gap of 20 minutes).
+  looks less often while GPS finds nothing (`LocationFollower.kt`). Since 1.0.478 only while the app is open, see above.
 - **A walker counted as lying still** after 5 minutes: a move was measured from the last recorded point, and one is recorded every 25 m. It is measured from
   where the last move ended now. Without network location (in the hills) the track would have broken off.
 - Measured on the PH-1 indoors, where GPS finds nothing, in the first 3.5 minutes after closing: GPS on 17 % of the time, 70 % before.

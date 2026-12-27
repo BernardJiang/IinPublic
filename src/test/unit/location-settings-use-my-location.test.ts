@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 
-import { renderLocationSection } from '../../web/ui/location-settings';
+import { bindQuietPlaces, renderLocationSection, renderQuietSection } from '../../web/ui/location-settings';
+import { setClosedLocationEnabled } from '../../web/ui/ui-settings-storage';
 import { loadConnectivitySettings } from '../../web/ui/connectivity-settings';
 import { LocationPrivacy } from '../../shared/location';
 import { isLocationPermissionDenied } from '../../web/services/encounter-location';
@@ -98,5 +99,55 @@ describe('a refused location request', () => {
     expect(isLocationPermissionDenied(await failWith(3))).toBe(false);
     expect(isLocationPermissionDenied(await failWith(2))).toBe(false);
     expect(isLocationPermissionDenied(new Error('other'))).toBe(false);
+  });
+});
+
+// Owner, 2026-12-26: off until switched on, and never asked for by itself.
+describe('Settings → "Follow my location while the app is closed"', () => {
+  const phone = (status: Record<string, unknown> | null) => {
+    (window as any).IinPublicNearby = status ? { permissionStatus: () => JSON.stringify(status), requestBackgroundLocation: () => undefined } : undefined;
+    document.body.innerHTML = renderLocationSection({
+      t: (key) => key, connectivity: loadConnectivitySettings(), hasGps: true, traveler: false, whereaboutsTracking: true, encounterBlock: '',
+    }) + renderQuietSection((key) => key, false);
+    return {
+      box: document.querySelector<HTMLInputElement>('[data-testid="settings-closed-location"]'),
+      tap: document.querySelector<HTMLElement>('[data-testid="settings-quiet-background"]'),
+      note: document.querySelector('[data-testid="settings-quiet-only-open"]'),
+    };
+  };
+  afterEach(() => { setClosedLocationEnabled(false); delete (window as any).IinPublicNearby; });
+
+  it('is off at first, and quiet places say that they need the open app', () => {
+    const { box, tap } = phone({ location: true, backgroundLocation: false });
+    expect(box?.checked).toBe(false);
+    expect(tap?.textContent).toContain('quietOnlyWhileOpen');
+    const followClosed = jest.fn();
+    const rerender = jest.fn();
+    bindQuietPlaces({ t: (key) => key, followClosed, rerender });
+    tap!.click();
+    expect(followClosed).toHaveBeenCalledTimes(1);
+    expect(rerender).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays off where Android already allows location all the time', () => {
+    const { box, tap } = phone({ location: true, backgroundLocation: true });
+    expect(box?.checked).toBe(false);
+    expect(tap).not.toBeNull();
+  });
+
+  it('switched on and allowed, the note is gone', () => {
+    setClosedLocationEnabled(true);
+    const { box, tap, note } = phone({ location: true, backgroundLocation: true });
+    expect(box?.checked).toBe(true);
+    expect(tap ?? note).toBeNull();
+  });
+
+  it('is not shown in a build without the Android permission, nor in a browser', () => {
+    setClosedLocationEnabled(true); // from a build that had it
+    const released = phone({ location: true });
+    expect([released.box, released.tap]).toEqual([null, null]);
+    expect(released.note?.textContent).toBe('quietOnlyWhileOpen');
+    const browser = phone(null);
+    expect([browser.box, browser.tap, browser.note]).toEqual([null, null, null]);
   });
 });

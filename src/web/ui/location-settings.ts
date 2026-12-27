@@ -1,4 +1,5 @@
-import { askForBackgroundLocation, backgroundLocationMissing } from './background-location-dialog';
+import { backgroundLocationMissing, closedLocationOffered } from './background-location-dialog';
+import { getClosedLocationEnabled } from './ui-settings-storage';
 import type { TalkIntakeFilters } from '../../shared/types';
 import type { UiTranslationKey } from './ui-translations';
 import type { ConnectivitySettings } from './connectivity-settings';
@@ -12,6 +13,7 @@ import {
 import { loadQuietSettings, saveQuietSettings } from '../services/quiet-settings-store';
 import { showEncounterLocationPicker, type EncounterPoint } from './encounter-location-picker';
 import { formatDistance } from './distance-units';
+import { hasAppPermissionsBridge } from './app-permissions-settings';
 
 type T = (key: UiTranslationKey) => string;
 
@@ -76,10 +78,20 @@ export function renderLocationSection(input: {
       ${traveler ? '' : `<label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;">
         <input type="checkbox" id="settings-whereabouts-tracking" data-testid="settings-whereabouts-tracking" ${input.whereaboutsTracking ? 'checked' : ''}>
         <span><strong>${t('whereaboutsTrackingTitle')}</strong><br><small style="${help}">${t('whereaboutsTrackingHelp')}</small></span>
-      </label>`}
+      </label>${closedLocationOffered() ? `<label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;margin-top:12px;">
+        <input type="checkbox" id="settings-closed-location" data-testid="settings-closed-location" ${getClosedLocationEnabled() ? 'checked' : ''}>
+        <span><strong>${t('closedLocationTitle')}</strong><br><small style="${help}">${t('closedLocationHelp')}</small></span>
+      </label>` : ''}`}
       <button type="button" class="btn btn-secondary" id="settings-whereabouts-erase" data-testid="settings-whereabouts-erase" style="margin-top:10px;">${t('whereaboutsErase')}</button>
     </div>`;
   return `${useMine}${source}${traveler ? input.encounterBlock : ''}${area}${whereabouts}`;
+}
+
+/** Says that a closed app does not notice quiet places, and leads to the switch where there is one. */
+function renderOnlyWhileOpen(t: T): string {
+  if (!hasAppPermissionsBridge() || (getClosedLocationEnabled() && closedLocationOffered() && !backgroundLocationMissing())) return '';
+  if (!closedLocationOffered()) return `<div data-testid="settings-quiet-only-open" style="${help}margin-top:8px;">${t('quietOnlyWhileOpen')}</div>`;
+  return `<div role="button" tabindex="0" id="settings-quiet-background" data-testid="settings-quiet-background" style="${help}margin-top:8px;text-decoration:underline;cursor:pointer;">${t('quietOnlyWhileOpen')} ${t('quietFollowClosed')}</div>`;
 }
 
 /**
@@ -119,7 +131,7 @@ export function renderQuietSection(t: T, traveler: boolean, quiet: QuietSettings
       ${traveler ? '' : `<div style="font-size:0.88em;font-weight:600;margin:16px 0 2px;">${t('quietPlacesTitle')}</div>
       ${rows || `<div style="${help}">${t('quietPlacesEmpty')}</div>`}
       ${quiet.places.length < MAX_QUIET_PLACES ? `<button type="button" class="btn" id="settings-quiet-add" data-testid="settings-quiet-add" style="margin-top:6px;">${t('quietPlaceAdd')}</button>` : ''}
-      ${backgroundLocationMissing() ? `<div role="button" tabindex="0" id="settings-quiet-background" data-testid="settings-quiet-background" style="${help}margin-top:8px;text-decoration:underline;cursor:pointer;">${t('quietOnlyWhileOpen')}</div>` : ''}`}
+      ${renderOnlyWhileOpen(t)}`}
       <div style="${help}margin-top:12px;">${t('quietLimits')}</div>
     </div>`;
 }
@@ -141,7 +153,7 @@ export function renderTalkAudience(t: T, filters: Pick<TalkIntakeFilters, 'conta
 }
 
 /** Wire the quiet-place controls; every change saves at once (device only) and re-renders. */
-export function bindQuietPlaces(deps: { t: T; rerender: () => void; myPoint?: EncounterPoint | undefined }): void {
+export function bindQuietPlaces(deps: { t: T; rerender: () => void; followClosed: () => void; myPoint?: EncounterPoint | undefined }): void {
   const root = document.querySelector('[data-testid="settings-quiet-places"]');
   if (!root) return;
   const update = (change: (quiet: QuietSettings) => void, rerender = false) => {
@@ -186,7 +198,7 @@ export function bindQuietPlaces(deps: { t: T; rerender: () => void; myPoint?: En
       update((quiet) => { quiet.places = quiet.places.filter((place) => place.id !== id); }, true);
     });
   });
-  document.getElementById('settings-quiet-background')?.addEventListener('click', () => askForBackgroundLocation(deps.t));
+  document.getElementById('settings-quiet-background')?.addEventListener('click', () => { deps.followClosed(); deps.rerender(); });
   document.getElementById('settings-quiet-add')?.addEventListener('click', () => {
     const t = deps.t;
     const relabel: Partial<Record<UiTranslationKey, UiTranslationKey>> = {
@@ -208,7 +220,6 @@ export function bindQuietPlaces(deps: { t: T; rerender: () => void; myPoint?: En
           radiusMeters: DEFAULT_QUIET_RADIUS_METERS,
           action: quiet.quietNowAction,
         });
-        askForBackgroundLocation(t);
       }, true),
     });
   });

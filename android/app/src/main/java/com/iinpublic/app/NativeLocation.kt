@@ -78,7 +78,11 @@ internal object NativeLocation {
                     manager.getCurrentLocation(provider, null, ContextCompat.getMainExecutor(context)) { _: Location? -> }
                 } else {
                     val listener = object : LocationListener {
-                        override fun onLocationChanged(location: Location) { waiting.remove(this) }
+                        override fun onLocationChanged(location: Location) {
+                            waiting.remove(this)
+                            // Android forgets an answered question; Huawei's Android 7 keeps it on its list for a source of its own.
+                            runCatching { manager.removeUpdates(this) }
+                        }
                         @Deprecated("Deprecated in Java")
                         override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) {}
                         override fun onProviderEnabled(provider: String) {}

@@ -22,6 +22,7 @@ import {
   setTextColorPreference,
   setKeepOldTalkOnEdit,
   setLocationAutoMatchConsent,
+  setClosedLocationEnabled,
   setWhereaboutsTrackingEnabled,
   setMatchCollectionEnabled,
   setUiLanguagePreference,
@@ -146,6 +147,10 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
     const enabled = (event.currentTarget as HTMLInputElement).checked;
     setWhereaboutsTrackingEnabled(enabled);
     deps.emit('whereaboutsTrackingChanged', { enabled });
+  });
+  document.getElementById('settings-closed-location')?.addEventListener('change', (event) => {
+    setClosedLocationEnabled((event.currentTarget as HTMLInputElement).checked);
+    deps.emit('closedLocationChanged', undefined);
   });
   document.getElementById('settings-whereabouts-erase')?.addEventListener('click', () => {
     if (confirm(deps.t('whereaboutsEraseConfirm'))) deps.emit('eraseWhereaboutsPrecise', undefined);
@@ -274,7 +279,7 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
   document.querySelectorAll('.settings-filter-language-option, input[name="settings-talk-audience"]').forEach((el) => {
     el.addEventListener('change', sync);
   });
-  bindQuietPlaces({ t: deps.t, myPoint: deps.ownPoint, rerender: () => { if (deps.currentUser) deps.renderSettingsView(deps.currentUser); } });
+  bindQuietPlaces({ t: deps.t, followClosed: () => { setClosedLocationEnabled(true); deps.emit('closedLocationChanged', undefined); }, myPoint: deps.ownPoint, rerender: () => { if (deps.currentUser) deps.renderSettingsView(deps.currentUser); } });
   document.getElementById('settings-distance-unit')?.addEventListener('change', (event) => {
     setDistanceUnit((event.currentTarget as HTMLSelectElement).value === 'mi' ? 'mi' : 'km');
     if (deps.currentUser) deps.renderSettingsView(deps.currentUser);

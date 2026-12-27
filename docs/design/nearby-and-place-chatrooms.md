@@ -524,15 +524,17 @@ such as home or work.
   5 minutes, and once more when the app returns to the foreground. That is how arriving at a quiet
   place is noticed. Nobody else pays the battery cost.
 - **With the window closed** the node follows the schedule and the places itself (owner, 2026-12-23): it
-  hides or blurs when one begins and looks for people again when it ends. The Android service follows
-  the phone while no window does (`LocationFollower.kt`) and puts the newest fix in its report to the
-  node, which also moves my Nearby card (never at a travel point or in a Place) and records the daily
-  track if it is on (`PeerHostService.takeFix`). It listens to Android's network/fused fixes every
-  two minutes and looks with GPS only when those stay silent; for the daily track it takes one short
-  GPS look a minute (a few seconds) while the phone moves, never steady GPS (1.0.477: Huawei stopped the app for that). It needs Android's "Allow all the time", asked for after our own
-  explanation (`background-location-dialog.ts`); without it, places are noticed while the app is open.
-- **The daily track** is on by default (owner, 2026-12-23) and recorded by the node, window open or not;
-  the window only draws it. It stops when switched off in Settings or without location permission.
+  hides or blurs when one begins and looks for people again when it ends. Where the phone is, a closed app
+  does not ask (1.0.478, owner 2026-12-26: obey Android's limits, do not work around them): quiet places
+  are noticed while the app is open, and my card stays where the app was last open.
+- **"Follow my location while the app is closed"** (Settings → Location, off until switched on; so far only in
+  builds that name Android's permission): the Android service (`LocationFollower.kt`) takes a fix from Android
+  every 10 minutes and looks with GPS only after 15 minutes of silence. The node then hides at a quiet place,
+  moves my Nearby card (never at a travel point or in a Place) and records the daily track if it is on
+  (`PeerHostService.takeFix`). Switching it on explains and asks for "Allow all the time" (`background-location-dialog.ts`).
+- **The daily track** is on by default (owner, 2026-12-23) and recorded by the node while the app is open: one short
+  GPS look a minute (a few seconds) while the phone moves, never steady GPS. The window only draws it. It stops when
+  switched off in Settings or without location permission.
 - **How soon others notice:** the phone hides at once and tells the hub, which introduces it to nobody any more (before 1.0.474 it went on for up
   to 6 minutes). Someone who already had my card keeps it until their next check, up to about 5 minutes; it shows the area I was in
   before, never the quiet place.
