@@ -66,7 +66,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
     switched on, and then a few times an hour ([record](completed.md#closed-location-optional-2026-12-26)).
   - Left: some hours carried around with 1.0.478 (hike, 2026-12-27). Only if it is stopped again: tell Huawei users about "Manage manually".
 - [ ] **BUG-6 — Location with the app closed.** Done in 1.0.400 ([record](completed.md#closed-app-location)). Left:
-  - [ ] Owner: offer it to everyone? Since 1.0.478 it is off until switched on, and only test builds have the switch: Google asks for its form and video as
+  - [ ] Owner: offer it to everyone later? The coming release goes out without the switch (owner, 2026-12-27). Since 1.0.478 it is off until switched on, and only test builds have the switch: Google asks for its form and video as
     soon as an uploaded bundle names the permission. To offer it: move the permission to the main manifest, fill in the
     [form](guides/PLAY_PRODUCTION_LISTING.md). After an app update, or when Android restarts the node, it pauses until the app is opened once.
   - [ ] A real walk again: the [first](testing/field-runs.md) (2026-12-26, P30) has a track only while the app was alive, 55 points in 33 minutes out of 7 hours, because of
