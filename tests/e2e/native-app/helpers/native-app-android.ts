@@ -740,6 +740,12 @@ async function androidTask(serial: string): Promise<{ task: string; stack: strin
   return undefined;
 }
 
+/** What Android says the app's window is doing: RESUMED, PAUSED, STOPPED …; empty when it has none. */
+async function androidWindowState(serial: string): Promise<string> {
+  const { stdout } = await execFileAsync('adb', ['-s', serial, 'shell', `dumpsys activity activities | grep -A25 'ActivityRecord{[^}]*${ANDROID_PACKAGE}/'`], { timeout: 15_000 }).catch(() => ({ stdout: '' }));
+  return /\bstate=([A-Z_]+)/.exec(stdout)?.[1] ?? '';
+}
+
 /** Android 7 keeps all apps in one stack: the ✕ on the app's card in recents, as a person taps it. */
 async function dismissRecentsCard(serial: string): Promise<void> {
   const shell = (...args: string[]) => execFileAsync('adb', ['-s', serial, 'shell', ...args], { timeout: 15_000 });
@@ -759,7 +765,9 @@ async function dismissRecentsCard(serial: string): Promise<void> {
  * Close the app's window as a person does, by swiping it away from recents; the node must go on in the
  * same process, whose pid is returned. Not with BACK: since 1.0.454 it leaves the open page first, and
  * on a first page only puts the app in the back. `am stack remove` is the call the recents screen makes;
- * it takes the task's id since Android 12, before that the id of its stack.
+ * it takes the task's id since Android 12, before that the id of its stack. Only once Android has stopped
+ * the window: in the 0.5 s it takes to change to the home screen Android puts the removal off, and once
+ * forgot it although the window was gone (C10, 2026-12-27); nobody swipes a card away that fast.
  */
 export async function closeAndroidWindow(serial: string): Promise<string> {
   const run = async (...args: string[]): Promise<string> =>
@@ -771,7 +779,10 @@ export async function closeAndroidWindow(serial: string): Promise<string> {
   const open = await androidTask(serial);
   expect(open, `${serial}: the app has no task to swipe away`).toBeTruthy();
   if (sdk < 26) await dismissRecentsCard(serial);
-  else await run('am', 'stack', 'remove', sdk > 30 ? open!.task : open!.stack);
+  else {
+    await expect.poll(() => androidWindowState(serial), { timeout: 15_000, message: `${serial}: the home screen never took over` }).toBe('STOPPED');
+    await run('am', 'stack', 'remove', sdk > 30 ? open!.task : open!.stack);
+  }
   await expect.poll(() => androidTask(serial), { timeout: 15_000, message: `${serial}: the app is still in recents` }).toBeUndefined();
   await expect.poll(async () => (await androidFocusedWindow(serial)).includes(ANDROID_PACKAGE), { timeout: 15_000, message: `${serial}: the app is still on screen` }).toBe(false);
   expect(await run('pidof', ANDROID_PACKAGE), `${serial}: the node must go on running`).toBe(pid);

@@ -2,6 +2,16 @@
 
 Last updated 2026-12-27
 
+<a id="closed-too-fast-2026-12-27"></a>
+## 2026-12-27 — TEST-10: a phone test closed the app faster than Android can take it (test only)
+
+- **Found by the second release test of the day** (`native-app/53` on the C10: "the app is still in recents"). The app's part was right: its window was gone after 0.2 s and its node ran on. The test
+  pressed Home and removed the app's card 0.2 s later, while Android was still changing to the home screen. Android then puts the removal off until that is over, and this once it kept the empty
+  entry until the app was cleared 21 s later. A person cannot swipe a card away that fast.
+- **Now** `closeAndroidWindow` waits until Android reports the window as stopped, which it does only after the change to the home screen, and then removes the card.
+- **Checked:** 56 closes the old way on the C10 (0 to 0.34 s after Home) did not show the fault again, so it is rare; its log shows the removal put off each time. The new way: 96 of 96 closes on the
+  C10, M10, P30 and PH-1, on the C10 and M10 gone at the first look every time.
+
 <a id="join-during-search-2026-12-27"></a>
 ## 2026-12-27 — BUG-33: without internet, a phone could fail to join the others until its Wi-Fi was restarted (1.0.489)
 
