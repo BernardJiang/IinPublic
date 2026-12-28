@@ -59,22 +59,32 @@ Name one feature only; several lead to a refusal. Google's page gives no length 
 
 ## The video
 
+**Recorded 2026-12-27 with 1.0.491:** 29.7 seconds, 1920×1080, no sound. The owner has the file (`IinPublic-background-location-1.0.491.mp4`, not in the
+repository), checks it and uploads it as an unlisted YouTube video.
+
 30 seconds at most, as an unlisted YouTube link (Google Drive also works). It has to show how the feature is switched on, our whole explanation, Android's
-question, and the feature at work with the app closed. Two devices: Maya's (C10, Android 14) and Leo's. Invented names, public places only, never a home.
+question, and the feature at work with the app closed. Two devices: Maya's (M10 tablet, Android 16) and Leo's (PH-1). Invented names, public places in
+Chicago only, never a home.
 
 | Time | Picture | Caption |
 |---|---|---|
-| 0:00–0:05 | Maya: Settings → Quiet places and times → adds a quiet place on the map (a public place) | Maya adds a place where she does not want to be shown. |
-| 0:05–0:11 | Our explanation "Allow location all the time?" comes up by itself, held still so that all of it can be read | IinPublic explains what it uses location for. |
-| 0:11–0:15 | Taps "Agree"; Android's page; chooses "Allow all the time" | Maya decides on Android's own page. |
-| 0:15–0:17 | Swipes the app away; the home screen | The app is now closed. |
-| 0:17–0:23 | Leo's Nearby list with Maya in it. She arrives at her quiet place and is gone from the list | Maya arrives at a quiet place. The app hides her by itself. |
-| 0:23–0:30 | Maya's home screen: "It's a match" arrives; she taps it and the match opens | Later, in another part of town: someone near her gave a matching answer. |
+| 0:00–0:05 | Maya: Settings → Quiet places and times → adds a quiet place on the map | Maya adds a place where she does not want to be shown. |
+| 0:05–0:12 | Our explanation "Allow location all the time?" comes up by itself, enlarged and held still so that all of it can be read; she taps "Agree" | IinPublic explains what it uses location for. |
+| 0:12–0:15 | Android's page; she chooses "Allow all the time" | Maya decides on Android's own page. |
+| 0:15–0:17 | The app is closed; the home screen | The app is now closed. |
+| 0:17–0:19 | Both screens: Leo's Nearby list with Maya in it | Maya is on Leo's list of people nearby. |
+| 0:19–0:22 | Maya is gone from Leo's list | She arrives at her quiet place. The app hides her by itself. |
+| 0:22–0:24 | Maya is on Leo's list again | Later, in another part of town, she is shown again. |
+| 0:24–0:28 | Leo answers "Yes, I'm in"; Maya pulls down her notifications and taps "New match" | Someone near her gives a matching answer. Her tablet tells her. |
+| 0:28–0:30 | The match | She opens the match. |
 
-- Small line at the bottom from 0:17: "Movement simulated and waiting time cut for this video."
+- Small line at the bottom: "Waiting time cut for this video.", from 0:17 "Movement simulated and waiting time cut for this video." A label under Maya's
+  tablet names the simulated position. The real wait until Leo's phone noticed the hiding was about 4 minutes.
+- The match notice makes a sound but does not pop up over the home screen, so the video opens the list of notifications. Clear or snooze other apps'
+  notices first, and cover the name of the Wi-Fi network, which that page shows.
 - No voice is needed; the captions say everything. English, because the reviewers read English.
-- It can be recorded from the screens of the test devices on our own test server, with simulated walking (`native-app/54` already does both moves).
-- Record it with 1.0.491 or newer: the video has to show the explanation as it is in the version sent in.
+- It was recorded from the screens of the test devices on our own test server, with simulated walking (`native-app/54` makes the same moves).
+- Record it again if the explanation changes before the version is sent in: the video has to show it as it is there.
 
 ## With the same upload
 

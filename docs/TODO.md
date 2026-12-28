@@ -143,6 +143,11 @@ in 1.0.471: UI-36 ([completed](completed.md#codex-weekend-2026-12-26)).
   The main app bar has line icons and a common button height. The [review](design/color-and-shape-review.md) still covers control sizing,
   corners, type sizes, and icons in the other headers.
 
+- [ ] **UI-41 — The picture shown while the app starts still has the old colors.** `drawable-nodpi/launch_logo.png` is from before the violet and yellow
+  icon (seen 2026-12-27 on the M10 while filming; also in 1.0.490).
+- [ ] **UI-42 — A frame stays around a control nobody chose.** After a tap on a "New match" notice the match opens with a violet frame around
+  "Settings" in the bottom bar (M10, 1.0.491, filmed 2026-12-27; seen once, cause unknown).
+
 ### Simpler screens — started (owner, 2026-12-23)
 
 The app should be simple to look at and rich underneath. The graph keeps every fact; a page shows the one thing most

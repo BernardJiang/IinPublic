@@ -36,7 +36,8 @@ records; never share private keys, passwords or passphrases in chat.
 
 - [ ] **Background location on Google Play: deferred (2026-12-26).** Release builds do not name the permission since 1.0.478, so no form and no video are
   needed. Only if "Follow my location while the app is closed" is to be offered to everyone:
-  [form text and video script](guides/PLAY_BACKGROUND_LOCATION.md) (decided and built in 1.0.491). The form only appears after an upload that names the permission.
+  [form text and video script](guides/PLAY_BACKGROUND_LOCATION.md) (decided and built in 1.0.491). The video is recorded (2026-12-27): watch it, then upload it to
+  YouTube as unlisted. The form only appears after an upload that names the permission.
 - [ ] **Review location disclosures before shipping.** Check the privacy page, app settings,
   Play listing, Data safety and permission explanations together. Separate coarse matching,
   a one-time exact message and optional local history. Review the [disk test](completed.md#track-privacy)
