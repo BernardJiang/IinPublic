@@ -116,7 +116,7 @@ records; never share private keys, passwords or passphrases in chat.
 ### OPEN-115 — Website APK
 
 **Changed by the owner, 2026-12-27: the order is** 1. iinpublic.com and the five phones, 2. Google Play, 3. the website's Android file, taken from Play.
-There is no last website version with our own key any more. Until step 3 the website goes on offering its 1.0.395 file. Who installed that one has to
+There is no last website version with our own key any more. Until step 3 the website offers no Android file ("Coming soon"): it only offers files of its own version, so 1.0.395 went away with 1.0.490. Who installed that one has to
 uninstall it before taking Play's file, because the signers differ, and starts anew.
 
 - [ ] At the next Play upload: Play Console → the release → next to the app bundle, "Automatic protection" → **Turn off protection
