@@ -5,11 +5,11 @@ Last updated 2026-12-27
 <a id="release-1-0-490"></a>
 ## 2026-12-27 — 1.0.490 released to iinpublic.com and the five test phones
 
-- **Live since 22:19** (commit `9c35f863`, tag `v1.0.490`, on GitHub `main`, `dev` and `dev.claude`). Everything since 1.0.395 is in it. Not on Google Play yet; that follows after some quiet days.
+- **Live since 22:19** (commit `9c35f863`, tag `v1.0.490`, on GitHub `main`, `dev` and `dev.claude`). Everything since 1.0.395 is in it.
 - **Third run of the day.** The first stopped on a real bug ([BUG-33](#join-during-search-2026-12-27)), the second on a fault in a test ([TEST-10](#closed-too-fast-2026-12-27)). The third had zero
   failures: `test:all`, 76 of 76 steps on the five phones, and the check on two phones with the finished build.
 - **No new form for Google:** it asks for the same permissions as 1.0.395. The location permission for a closed app is in the test build only.
-- **The website offers no Android file for now** ("Coming soon"). It only offers files of its own version, and the next one comes from Google Play (OPEN-115).
+- **Sent to Google Play the same evening** (protection on). The website offers no Android file until it is live there ("Coming soon"), then our own-key file of 1.0.490 (OPEN-115).
 
 <a id="closed-too-fast-2026-12-27"></a>
 ## 2026-12-27 — TEST-10: a phone test closed the app faster than Android can take it (test only)

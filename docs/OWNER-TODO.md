@@ -115,13 +115,13 @@ records; never share private keys, passwords or passphrases in chat.
 
 ### OPEN-115 — Website APK
 
-**Changed by the owner, 2026-12-27: the order is** 1. iinpublic.com and the five phones, 2. Google Play, 3. the website's Android file, taken from Play.
-There is no last website version with our own key any more. Until step 3 the website offers no Android file ("Coming soon"): it only offers files of its own version, so 1.0.395 went away with 1.0.490. Who installed that one has to
-uninstall it before taking Play's file, because the signers differ, and starts anew.
+**1.0.490 (owner, 2026-12-27, late evening):** sent to Google Play with protection on. Once Google has it live, the website offers our own-key file of the
+same version: `npm run release:website-apk -- --own-key` (checked, not sent yet). Until then it says "Coming soon": it only offers files of its own version.
+Website and Play installs of 1.0.490 cannot update each other; to change over, save a backup file, uninstall, install, restore.
 
-- [ ] At the next Play upload: Play Console → the release → next to the app bundle, "Automatic protection" → **Turn off protection
-  for this release**. It comes back on at every upload. Left on, the file from Google refuses to run when it is installed
-  from a website and says "Get this app from Play".
+- [ ] **For a later version, if the website is to offer Google's file:** Play Console no longer has a switch for one release. Before the upload: Protected with Play →
+  Automatic protection settings → **Installer check** off (this counts for the whole app), then upload the bundle, then switch it on again. A bundle that was
+  uploaded with protection keeps it, and its universal APK refuses to run when installed from a website. Google advises against unprotected public versions.
 - [ ] When that release is live: App bundle explorer → the version → Downloads → "Signed, universal APK", then
   `npm run release:website-apk`. Install the file once on a test phone from the website before announcing it.
 

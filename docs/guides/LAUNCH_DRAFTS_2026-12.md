@@ -244,7 +244,7 @@ Please update to keep receiving messages from TechSupport.
 </zh-CN>
 ```
 
-## Play release notes for 1.0.490 (draft, 2026-12-27)
+## Play release notes for 1.0.490 (sent 2026-12-27)
 
 ```
 <en-US>
