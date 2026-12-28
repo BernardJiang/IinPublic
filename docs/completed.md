@@ -2,6 +2,15 @@
 
 Last updated 2026-12-27
 
+<a id="next-group-after-midnight-2026-12-27"></a>
+## 2026-12-27 — BUG-32: "Meet new people" could show nobody right after midnight UTC (1.0.488)
+
+- **Found by the release test** because it ran across 16:00 in San Diego, midnight UTC: "6 nearby" and an empty second group. The order of the people nearby changes each UTC day. The app
+  continued after the last person shown, but at that person's place in the new order: whoever came before them there was skipped. The same when the day's beacon arrived after the first search.
+- **Now** the next group after such a change starts at the top of the new order and leaves out the people already shown (`meetNewPeople` in `src/core/nearby-v3-service.ts`). A unit test presses
+  the button on seven phones just after midnight.
+- **As designed before:** once a new day began and the list was searched again, the groups start over at group 1. The 20-person browser test can still see that if midnight UTC falls into its 5 minutes.
+
 <a id="greeting-after-goodbye-2026-12-27"></a>
 ## 2026-12-27 — BUG-31: what was being signed when someone left a Place went out after their goodbye (1.0.487)
 

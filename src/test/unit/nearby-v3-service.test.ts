@@ -830,6 +830,25 @@ describe('meeting new people in groups (§3.7)', () => {
     expect(listOf(restarted)).toHaveLength(2);
   });
 
+  // Release test of 1.0.487, run across 16:00 in San Diego: "6 nearby", and an empty second group.
+  it('just after midnight UTC, before the next search, still brings everyone not met yet (BUG-32)', async () => {
+    const cfg = config({ capacity: 2, hubCellSample: 8 });
+    const net = network(cfg, Array.from({ length: 7 }, () => SD));
+    await settle(net);
+    net.advance(Date.parse('2026-10-20T00:00:00Z') - net.now() - 12 * cfg.gossipPeriodMs - 1_000);
+    await settle(net);
+    net.advance(2_000); // a new day: another order, and nobody has searched in it
+    for (const [pub, phone] of net.phones) {
+      const met = new Set(listOf(phone)); // on screen now; the searches of the others may have changed it
+      for (const group of [2, 3]) {
+        expect(await phone.service.meetNewPeople()).toBe(true);
+        expect(listOf(phone).filter((other) => met.has(other))).toEqual([]);
+        for (const other of listOf(phone)) met.add(other);
+        expect([pub, met.size]).toEqual([pub, group * 2]);
+      }
+    }
+  });
+
   it('entering a Place and coming back both start again at group 1 (§3.7 "Beyond C")', async () => {
     const net = network(config({ capacity: 1, hubCellSample: 8 }), Array.from({ length: 4 }, () => SD));
     const me = net.phones.get('p0')!;

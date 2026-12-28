@@ -152,7 +152,8 @@ export const NEARBY_V3_GROUPS_STORAGE_KEY = 'iinpublic_nearby_v3_groups_v1';
  */
 export type NearbyGroupInfo = { group: number; exhausted: boolean; pageable: boolean; hasMore: boolean };
 
-type NearbyGroupState = { day: string; group: number; after: NearbyRankKey; met: string[] };
+/** No `after`: the order changed since the last group was filled, so only `met` tells who is new. */
+type NearbyGroupState = { day: string; group: number; after?: NearbyRankKey; met: string[] };
 type NearbyPresenceState = { countKey: string; fingerprint: string; scopeRevision: number };
 /** The hub's attestor key, today's beacon and my own age proof (§3.7 "Ranking"). */
 export const NEARBY_V3_ATTESTATION_STORAGE_KEY = 'iinpublic_nearby_v3_attestation_v1';
@@ -200,6 +201,8 @@ export class NearbyV3Service {
   private list: NearbyList | null = null;
   private ownCard: NearbyCard | null = null;
   private searchedKey = '';
+  /** The day's order (beacon) the hub last answered in. */
+  private searchedOrder = '';
   /** When I last started a swap with each person on my list, by pub. */
   private readonly contactedAt = new Map<string, number>();
   private lastGossipAt = 0;
@@ -436,10 +439,13 @@ export class NearbyV3Service {
       ...(current?.met ?? []),
       ...list.entries().map((entry) => entry.card.pub),
     ])];
+    // A new day (or its beacon, learned late) is another order. The last person's place in it says
+    // nothing about who came before them in the old one: those were skipped (BUG-32).
+    const sameOrder = this.searchedOrder === this.beaconString();
     this.setGroupState(position, {
       day: this.beaconString(),
       group: (current?.group ?? 1) + 1,
-      after: last,
+      ...(sameOrder ? { after: last } : {}),
       met,
     });
     this.log(`meeting new people: group ${(current?.group ?? 1) + 1}`);
@@ -625,11 +631,13 @@ export class NearbyV3Service {
     let announce = false;
     // Past group 1 my partners' lists are not paged like mine, so a group short of C asks the hub
     // again once per gossip period (its rotating sample has people past my boundary).
-    const groupShort = !!list.ownerInfo.after && list.size < config.capacity
+    const laterGroup = !!list.ownerInfo.after || !!list.ownerInfo.excludedPubs?.length;
+    const groupShort = laterGroup && list.size < config.capacity
       && nowMs - this.lastGroupSearchAt >= config.gossipPeriodMs;
     const audienceRecheck = this.audienceStale && nowMs - this.lastAudienceSearchAt >= config.gossipPeriodMs;
     if (searchKey !== this.searchedKey || list.size === 0 || groupShort || audienceRecheck) {
-      if (list.ownerInfo.after) this.lastGroupSearchAt = nowMs;
+      if (laterGroup) this.lastGroupSearchAt = nowMs;
+      const order = this.beaconString();
       this.audienceStale = false;
       this.lastAudienceSearchAt = nowMs;
       try {
@@ -637,7 +645,7 @@ export class NearbyV3Service {
           point: position.point,
           scope: position.scope,
           excludePub: identity.pair.pub,
-          beacon: this.beaconString(),
+          beacon: order,
           ...(list.ownerInfo.after ? { after: list.ownerInfo.after } : {}),
         });
         this.setHubReachable(true);
@@ -650,6 +658,7 @@ export class NearbyV3Service {
         announce = searchKey !== this.searchedKey || this.searchedEmpty;
         this.searchedKey = searchKey;
         await this.ingest(cards);
+        this.searchedOrder = order;
         if (list.size > 0) {
           this.emptySearches = 0;
         } else if (++this.emptySearches === EXHAUSTED_AFTER_EMPTY_SEARCHES) {
@@ -1252,6 +1261,7 @@ export class NearbyV3Service {
     if (current.scope !== owner.scope
       || current.beacon !== owner.beacon
       || current.after !== owner.after
+      || current.excludedPubs !== owner.excludedPubs
       || current.area?.latitude !== owner.area?.latitude
       || current.area?.longitude !== owner.area?.longitude
       || current.area?.precisionMeters !== owner.area?.precisionMeters
@@ -1310,11 +1320,11 @@ export class NearbyV3Service {
       for (const [key, value] of Object.entries(saved)) {
         const row = value as Partial<NearbyGroupState> | null;
         const after = parseNearbyRankKey(row?.after);
-        if (after && typeof row?.day === 'string' && Number.isInteger(row.group) && row.group! > 1) {
-          const met = Array.isArray(row.met)
-            ? [...new Set(row.met.filter((pub): pub is string => typeof pub === 'string' && pub.length > 0))]
-            : [];
-          this.groups.set(key, { day: row.day, group: row.group!, after, met });
+        const met = Array.isArray(row?.met)
+          ? [...new Set(row.met.filter((pub): pub is string => typeof pub === 'string' && pub.length > 0))]
+          : [];
+        if ((after || met.length) && typeof row?.day === 'string' && Number.isInteger(row.group) && row.group! > 1) {
+          this.groups.set(key, { day: row.day, group: row.group!, ...(after ? { after } : {}), met });
         }
       }
     } catch {
