@@ -243,3 +243,28 @@ Please update to keep receiving messages from TechSupport.
 请更新，以便继续收到 TechSupport 的消息。
 </zh-CN>
 ```
+
+## Play release notes for 1.0.490 (draft, 2026-12-27)
+
+```
+<en-US>
+Ask once. Answer once. Never repeat yourself.
+Introvert? Shy? Let your digital you talk for you.
+
+• Fresh colors by day and by night: your Talks in violet, theirs in yellow
+• Simpler screens: tap a number to see what is behind it
+• No network? Write anyway. Your message goes out once you are back
+• Talks and files get through even on a shaky connection
+• Yours to keep: save everything in a backup file locked with your password
+</en-US>
+<zh-CN>
+问一次，答一次，再也不用重复。
+内向？害羞？让数字化的你替你开口。
+
+• 全新配色，白天夜晚都好看：你的话题是紫色，别人的是黄色
+• 页面更简洁：点一下数字，就能看到背后的内容
+• 没有网络也能写：恢复连接后，消息会自动发出
+• 网络不稳定时，话题和文件也能送达
+• 数据归你所有：可存为备份文件，用你的密码锁好
+</zh-CN>
+```

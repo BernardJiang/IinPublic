@@ -1,0 +1,83 @@
+# Google Play: location with the app closed (form and video)
+
+Draft of 2026-12-27. Needed only for a version that offers "Follow my location while the app is closed" to everyone. 1.0.490 does not: release builds
+leave the permission out. Google's rules, read on 2026-12-27: [background location](https://support.google.com/googleplay/android-developer/answer/9799150),
+[explanation inside the app](https://support.google.com/googleplay/android-developer/answer/11150561).
+
+**Where:** Play Console → App content → Sensitive app permissions → Location permissions. The form appears once a bundle with the permission has been uploaded.
+
+## To decide first
+
+1. **Where the app explains it.** Google wants the explanation in normal use, not only behind a menu or Settings. Ours appears only after the switch in
+   Settings. Proposal: show the same explanation when somebody saves a quiet place, because that is when they want it. It stays off unless they agree.
+2. **The button.** Google suggests a clear word such as "Agree". Ours says "Continue". Proposal: "Agree" beside "Not now".
+3. **One sentence in the explanation.** "Your exact location stays on this device" should go on: "unless you send it to someone yourself".
+
+**The biggest risk:** Google names "suggest nearby friends or connections" as something an app can do while it is open. Finding people alone may
+therefore be refused. Protection counts for more, so the text begins with hiding at home. Both reasons are the owner's (2026-12-26).
+
+## The form
+
+Name one feature only; several lead to a refusal. Google's page gives no length limit, so there is a long and a short answer.
+
+### What is the main purpose of your app?
+
+> IinPublic helps people meet others near them who answer everyday questions the same way. The app lists the people nearest to the user, exchanges short
+> questions ("Talks") with them phone to phone, and tells the user when somebody nearby gave a matching answer.
+
+### Why does your app need access to the location in the background? (long)
+
+> One feature: Nearby, which shows the user to people around them as an approximate area and hides them at places they choose.
+>
+> Users mark quiet places, such as their home, where they do not want to be shown to strangers. When they arrive there, the app hides them. People come
+> home with the phone in a pocket and the app closed. Without background location the app cannot notice it, and the user stays listed for others although they
+> asked to be hidden there.
+>
+> The same feature keeps the area right when the user moves to another part of town. Otherwise they would go on being shown in a place they have left,
+> would be matched with people there, and would miss the notification about a matching answer from someone who is really near them.
+>
+> Location while the app is in use cannot replace this. Arriving somewhere happens while the phone is in a pocket, and the user would have to open the app at
+> every place just to be hidden.
+>
+> It is off until the user switches it on. The app explains it first, then Android asks. It takes a few updates an hour, never continuous tracking. Other
+> people only see the centre of a grid square at least 400 meters wide, never the exact position. The location is not used for advertising and not
+> sold. The user can switch it off at any time, and the rest of the app works without it.
+
+### The same (short, under 500 characters)
+
+> Nearby shows the user to people around them as an approximate area and hides them at quiet places they choose, such as their home. People arrive there with
+> the phone in a pocket and the app closed. Without background location the app cannot notice it: the user stays listed although they asked to be hidden,
+> or is shown in a part of town they have left. Off by default, a few updates an hour, never the exact position to others, no advertising.
+
+## The video
+
+30 seconds at most, as an unlisted YouTube link (Google Drive also works). It has to show how the feature is switched on, our whole explanation, Android's
+question, and the feature at work with the app closed. Two devices: Maya's (C10, Android 14) and Leo's. Invented names, public places only, never a home.
+
+| Time | Picture | Caption |
+|---|---|---|
+| 0:00–0:05 | Maya: Settings → Location → switches on "Follow my location while the app is closed" | Maya wants to be hidden at her quiet places, even when the app is closed. |
+| 0:05–0:11 | Our explanation "Allow location all the time?", held still so that all of it can be read | IinPublic explains what it uses location for. |
+| 0:11–0:15 | Taps the button; Android's page; chooses "Allow all the time" | Maya decides on Android's own page. |
+| 0:15–0:17 | Swipes the app away; the home screen | The app is now closed. |
+| 0:17–0:23 | Leo's Nearby list with Maya in it. She arrives at her quiet place and is gone from the list | Maya arrives at a quiet place. The app hides her by itself. |
+| 0:23–0:30 | Maya's home screen: "It's a match" arrives; she taps it and the match opens | Later, in another part of town: someone near her gave a matching answer. |
+
+- Small line at the bottom from 0:17: "Movement simulated and waiting time cut for this video."
+- No voice is needed; the captions say everything. English, because the reviewers read English.
+- It can be recorded from the screens of the test devices on our own test server, with simulated walking (`native-app/54` already does both moves).
+- Record it only when the three points above are decided: the video has to show the explanation as it is in the version sent in.
+
+## With the same upload
+
+- **Store description**, after "Places" (English approved by the owner 2026-12-26; the Chinese lines are unchecked translations). Google wants it said there too:
+
+  > • Also with the app closed: if you allow location all the time, IinPublic keeps finding people near you while your phone is in your pocket. You can turn
+  >   this off at any time.
+  >
+  > • 应用关闭时也可以：如果你始终允许使用位置，手机放在口袋里时，IinPublic 也会继续寻找你附近的人。你可以随时关闭。
+  >
+  > • 應用程式關閉時也可以：如果你一律允許使用位置，手機放在口袋裡時，IinPublic 也會繼續尋找你附近的人。你可以隨時關閉。
+
+- **Privacy page:** already describes it (2026-12-25).
+- **Manifest:** move `ACCESS_BACKGROUND_LOCATION` from `src/debug` to `src/main`. Settings then shows the switch to everyone.

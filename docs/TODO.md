@@ -18,7 +18,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 
 | Where | Status |
 |---|---|
-| Google Play, Production | 1.0.388 live since 2026-12-22 in 12 countries; **1.0.395 sent for review 2026-12-23** (full rollout). Managed publishing is off, so it goes live once approved |
+| Google Play, Production | **1.0.395 live since 2026-12-23** in 12 countries (seen in Play Console 2026-12-27). 1.0.490: release draft begun 2026-12-27, not sent |
 | Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
 | iinpublic.com and the five test phones | **1.0.490 since 2026-12-27, 22:19** (tag `v1.0.490`; [record](completed.md#release-1-0-490)). Android download: "Coming soon" until Google Play's file of a new version is added (OPEN-115) |

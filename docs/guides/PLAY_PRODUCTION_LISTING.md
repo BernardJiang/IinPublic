@@ -107,50 +107,8 @@ Left for the owner, in order:
 > Location is optional: the permission dialog still lets the user choose "Approximate", and the
 > app works without location.
 
-**Background location: not needed now.** Since 1.0.478 release builds do not name the permission (owner, 2026-12-26: defer the form), so none of this
-applies until "Follow my location while the app is closed" is offered to everyone. Kept for that day. Rules read on 2026-12-26 in Google's help:
-[background location](https://support.google.com/googleplay/android-developer/answer/9799150),
-[declaration form](https://support.google.com/googleplay/android-developer/answer/9214102).
-
-- **When:** the form appears in Play Console → App content → Sensitive app permissions → Location permissions, once an app bundle with this permission has
-  been uploaded (Play still has 1.0.395 or older, without it). The release then waits as "pending publication"; Google says up to several weeks.
-- **Before it:** the live privacy page must already name location with the app closed. Ours does from the first website release after 1.0.400 on.
-- **Name one feature only.** Google rejects a form that names several. The feature is Nearby with the app closed, and staying quiet is part of it
-  (owner, 2026-12-26: "need to locate nearby people and stay quiet when needed"). The daily track is left out here; the explanation inside the
-  app names everything, as Google asks.
-
-*What is the main purpose of your app?*
-
-> IinPublic helps people meet others near them who answer everyday questions the same way. The app lists the people nearest to the user, exchanges short
-> questions ("Talks") with them phone to phone, and tells the user when somebody nearby gave a matching answer.
-
-*One location-based feature that needs access in the background, and why:*
-
-> Nearby, while the app is closed. Nearby always has to know in which part of town the user is, for two sides of the same thing: to find the
-> people around them, and to stop showing them to others at a place they marked as quiet, such as their home. The user answers questions once and
-> puts the phone away; Nearby goes on in the background and shows a notification when somebody close by gave a matching answer. People meet while
-> they are out, with the phone in a pocket, so this happens almost only while the app is closed. Without background location Nearby would stay at
-> the place where the app was last open: the user would be shown to, and matched with, people in a part of town they have left, would miss the people
-> really near them, and would still be visible after coming home. Location while the app is in use cannot replace this, because the user would
-> have to keep the app open on the screen while walking. Other people only see the centre of a grid square, never the exact position.
-> The permission is asked for on its own, after an explanation in the app, and the app works without it.
-
-*Video* (YouTube link, unlisted; about 30 seconds; real phone; test location in a public place, never someone's home):
-
-1. Settings → Location → "Follow my location while the app is closed" is switched on: our explanation "Allow location all the time?", long enough to read it.
-2. Continue → Android's page → "Allow all the time".
-3. The app is closed: home screen.
-4. The phone comes to another part of town, where somebody with a matching answer is: the match notification appears. A tap opens the match.
-
-*Store listing:* Google wants it said there too. Add these lines after "Places" with the upload that has this permission, not earlier (en-US approved by the
-owner on 2026-12-26; the Chinese ones are translations nobody has checked):
-
-> • Also with the app closed: if you allow location all the time, IinPublic keeps finding people near you while your phone is in your pocket. You can turn
->   this off at any time.
->
-> • 应用关闭时也可以：如果你始终允许使用位置，手机放在口袋里时，IinPublic 也会继续寻找你附近的人。你可以随时关闭。
->
-> • 應用程式關閉時也可以：如果你一律允許使用位置，手機放在口袋裡時，IinPublic 也會繼續尋找你附近的人。你可以隨時關閉。
+**Location with the app closed:** not in release builds, so not declared here. Form text, video script and open decisions for the day it is
+offered to everyone: [PLAY_BACKGROUND_LOCATION.md](PLAY_BACKGROUND_LOCATION.md).
 
 Update this declaration in the release that adds an automatic move-by-move event log, Talks that
 publish a precise location (for example a taxi pair-tag): those can
