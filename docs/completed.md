@@ -2,6 +2,16 @@
 
 Last updated 2026-12-27
 
+<a id="join-during-search-2026-12-27"></a>
+## 2026-12-27 — BUG-33: without internet, a phone could fail to join the others until its Wi-Fi was restarted (1.0.489)
+
+- **Found by the release test** (`native-app/30` offline: the C10 hosted, the P30 was in, the PH-1 stayed "joining" for three minutes). To join a Wi-Fi Direct group a phone looks for it with a scan
+  of its own. The app asked for the join while its own search for people was in the middle of a scan. On the PH-1 (Android 10) that scan then counted as "pending" for ever: every later search and
+  join failed, also the retries, and an app may not restart Wi-Fi. This is probably the "wedged Wi-Fi stack" noted in 1.0.89, whose cause was not known then.
+- **Now** the app stops its search first and waits 1.2 s for the last scan to end before it joins (`JoinAfterSearch.kt`). A join takes that much longer.
+- **Also:** right after Wi-Fi came back the PH-1 refuses to look on the host's channel alone ("freq 5765 is not supported for a client") and the join failed at once. The app now looks on all channels.
+- **Proof on the phones** (C10 hosts a new group each time, the PH-1 joins 0.1 to 0.2 s into a search): before the fix 2 of 16 joins got stuck, with it none of 44. With a channel the phone refuses: 5 of 5 joined. `native-app/30` offline passed twice with the C10 as host. Unit test `JoinAfterSearchTest`.
+
 <a id="next-group-after-midnight-2026-12-27"></a>
 ## 2026-12-27 — BUG-32: "Meet new people" could show nobody right after midnight UTC (1.0.488)
 
