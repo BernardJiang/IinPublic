@@ -621,7 +621,8 @@ such as home or work.
   builds that name Android's permission): the Android service (`LocationFollower.kt`) takes a fix from Android
   every 10 minutes and looks with GPS only after 15 minutes of silence. The node then hides at a quiet place,
   moves my Nearby card (never at a travel point or in a Place) and records the daily track if it is on
-  (`PeerHostService.takeFix`). Switching it on explains and asks for "Allow all the time" (`background-location-dialog.ts`).
+  (`PeerHostService.takeFix`). Switching it on, or saving a quiet
+  place while it is off, brings up what it is for; only "Agree" switches it on, then Android asks for "Allow all the time" (`background-location-dialog.ts`, 1.0.491).
 - **The daily track** is on by default (owner, 2026-12-23) and recorded by the node while the app is open: one short
   GPS look a minute (a few seconds) while the phone moves, never steady GPS. The window only draws it. It stops when
   switched off in Settings or without location permission.

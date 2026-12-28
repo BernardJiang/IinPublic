@@ -2,10 +2,10 @@
  * The node follows where the phone is with its app closed (owner, 2026-12-23: the app should be
  * aware of location changes, record them and act accordingly).
  *
- * This is off until someone switches it on (owner, 2026-12-26). Alice saves a quiet place set to "Hide me".
- * Settings tells her that quiet places work only while the app is open; she taps that line, which switches
- * "Follow my location while the app is closed" on, reads why, and chooses "Allow all the time" on Android's
- * page. Then she closes her app. Bob's app
+ * This is off until someone switches it on (owner, 2026-12-26). Alice adds a quiet place in Settings, set to "Hide me".
+ * The app then explains by itself what a closed app would use her location for (owner, 2026-12-27). "Not now" leaves it
+ * off, also when she tries the switch. She taps the line under her places, taps "Agree", and chooses "Allow all the
+ * time" on Android's page; the line is gone. Then she closes her app. Bob's app
  * stays open; everything is checked on his phone. Alice's phone then "arrives" at the quiet place
  * (Android's own test location provider): she leaves Bob's Nearby list. It moves to another town: she
  * is back on his list, in the new town's square. Opening her app shows the way she went.
@@ -145,22 +145,37 @@ test.describe('A closed app follows the phone', () => {
     const { seenByBob, near } = listOf(bobUser, aliceId);
     await expect.poll(() => near(START), { timeout: 120_000, message: 'Bob must first see Alice in San Diego' }).toBe(true);
 
-    await aliceUser.window.evaluate(({ quiet, track }) => {
-      const settings = { version: 1, places: [{ id: 'home', name: 'Home', ...quiet, radiusMeters: 500, action: 'hide' }], quietNow: false, quietNowAction: 'hide', schedule: { enabled: false, start: '22:00', end: '07:00', action: 'hide' } };
-      (window as any).__iinpublic_collection_edit('settings', { set: { iinpublic_quiet_settings_v1: JSON.stringify(settings), ...(track ? {} : { iinpublic_whereabouts_tracking_v1: 'false' }) } });
-      window.dispatchEvent(new CustomEvent('iinpublic-quiet-settings-changed'));
-    }, { quiet: QUIET, track: TRACK });
-    await aliceUser.window.locator('.nav-btn[data-view="settings"]').click();
-    expect(await aliceUser.window.locator('[data-testid="settings-closed-location"]').isChecked(), 'off until she switches it on').toBe(false);
-    await openSettingsSection(aliceUser.window, SETTINGS_SECTION.quiet);
-    await aliceUser.window.locator('[data-testid="settings-quiet-background"]').click();
+    if (!TRACK) await aliceUser.window.evaluate(() => (window as any).__iinpublic_collection_edit('settings', { set: { iinpublic_whereabouts_tracking_v1: 'false' } }));
+    const page = aliceUser.window;
+    const why = page.locator('#background-location-overlay');
+    const closedSwitch = page.locator('[data-testid="settings-closed-location"]');
+    const onlyWhileOpen = page.locator('[data-testid="settings-quiet-background"]');
+    await page.locator('.nav-btn[data-view="settings"]').click();
+    expect(await closedSwitch.isChecked(), 'off until she switches it on').toBe(false);
+    await openSettingsSection(page, SETTINGS_SECTION.quiet);
+    await page.locator('[data-testid="settings-quiet-action"]').selectOption('hide');
+    await page.locator('[data-testid="settings-quiet-add"]').click();
+    await page.locator('[data-testid="encounter-location-lat"]').fill(String(QUIET.latitude));
+    await page.locator('[data-testid="encounter-location-lng"]').fill(String(QUIET.longitude));
+    await page.locator('[data-testid="encounter-location-confirm"]').click();
+    await expect(why, 'saving a quiet place brings the explanation up').toBeVisible();
+    await page.locator('[data-testid="background-location-later"]').click();
+    await expect(page.locator('[data-testid="settings-quiet-place"]'), 'the place is saved all the same').toHaveCount(1);
+    await closedSwitch.evaluate((box) => (box as HTMLInputElement).click()); // in the section "Location"
+    await expect(why).toBeVisible();
+    await page.locator('[data-testid="background-location-later"]').click();
+    expect(await closedSwitch.isChecked(), '"Not now" leaves it off').toBe(false);
+    expect(await adb(alice, 'dumpsys', 'package', ANDROID_PACKAGE), 'and Android was not asked').not.toMatch(/ACCESS_BACKGROUND_LOCATION: granted=true/);
+    await onlyWhileOpen.click();
     await expect(aliceUser.window.locator('#background-location-overlay')).toContainText(/even when the app is closed or not in use|即使应用已关闭或未在使用/);
     await testInfo.attach('why-all-the-time.png', { body: (await execFileAsync('adb', ['-s', alice, 'exec-out', 'screencap', '-p'], { encoding: 'buffer', maxBuffer: 32e6 })).stdout, contentType: 'image/png' });
-    await aliceUser.window.locator('[data-testid="background-location-continue"]').click();
+    await page.locator('[data-testid="background-location-agree"]').click();
     await tapById(alice, 'allow_always_radio_button');
     await expect.poll(() => adb(alice, 'dumpsys', 'package', ANDROID_PACKAGE), { timeout: 10_000 }).toMatch(/ACCESS_BACKGROUND_LOCATION: granted=true/);
     await adb(alice, 'input', 'keyevent', 'KEYCODE_BACK');
-    await expect(aliceUser.window.locator('[data-testid="settings-quiet-places"]')).toBeVisible();
+    await expect(page.locator('[data-testid="settings-quiet-places"]')).toBeVisible();
+    await expect(onlyWhileOpen, 'Settings sees Android\'s yes').toHaveCount(0);
+    expect(await closedSwitch.isChecked()).toBe(true);
     await aliceUser.window.waitForTimeout(6_000); // the node has the window's last settings (pushed every 5 s)
     await adb(alice, 'input', 'keyevent', 'KEYCODE_HOME');
     await expect.poll(async () => (await androidFocusedWindow(alice)).includes(ANDROID_PACKAGE), { timeout: 15_000 }).toBe(false);

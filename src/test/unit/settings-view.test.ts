@@ -10,7 +10,7 @@ import {
 } from '../../web/ui/settings-view';
 import { uiText } from '../../web/ui/ui-translations';
 import { getEncounterLocation, setEncounterLocation } from '../../web/services/encounter-location';
-import { getAutoAnswerScope, getMatchCollectionEnabled, getNearbyBluetoothEnabled, getNearbyProviderEnabled, getNearbyWifiDirectEnabled, NEARBY_SETTINGS_EVENT } from '../../web/ui/ui-settings-storage';
+import { getAutoAnswerScope, getClosedLocationEnabled, getMatchCollectionEnabled, getNearbyBluetoothEnabled, getNearbyProviderEnabled, getNearbyWifiDirectEnabled, NEARBY_SETTINGS_EVENT } from '../../web/ui/ui-settings-storage';
 import { loadConnectivitySettings } from '../../web/ui/connectivity-settings';
 import { MATCH_COLLECTION_STORE_KEY, startMatchCollectionSession } from '../../web/services/match-collection-session';
 
@@ -596,5 +596,30 @@ describe('settings view extraction', () => {
     input.value = '林'.repeat(201);
     input.dispatchEvent(new Event('change', { bubbles: true }));
     expect(onStageNameChange).toHaveBeenCalledTimes(1);
+  });
+
+  // Owner, 2026-12-27. Before, "Not now" left the switch on.
+  it('"Follow my location while the app is closed" goes on only with "Agree", and off at once', () => {
+    (window as any).IinPublicNearby = { permissionStatus: () => JSON.stringify({ location: true, backgroundLocation: true }) };
+    document.body.innerHTML = '<input type="checkbox" id="settings-closed-location">';
+    const emit = jest.fn();
+    bindSettingsControls(controlsDeps({ emit }));
+    const box = document.querySelector<HTMLInputElement>('#settings-closed-location')!;
+    try {
+      box.click();
+      document.getElementById('background-location-later')!.click();
+      expect([box.checked, getClosedLocationEnabled()]).toEqual([false, false]);
+      expect(emit).not.toHaveBeenCalledWith('closedLocationChanged', undefined);
+      box.click();
+      document.getElementById('background-location-agree')!.click();
+      expect(getClosedLocationEnabled()).toBe(true);
+      expect(emit).toHaveBeenCalledWith('closedLocationChanged', undefined);
+      box.checked = true; // as the redraw shows it
+      box.click();
+      expect(getClosedLocationEnabled()).toBe(false);
+      expect(document.getElementById('background-location-overlay')).toBeNull();
+    } finally {
+      delete (window as any).IinPublicNearby;
+    }
   });
 });

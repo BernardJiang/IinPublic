@@ -6,12 +6,20 @@ leave the permission out. Google's rules, read on 2026-12-27: [background locati
 
 **Where:** Play Console → App content → Sensitive app permissions → Location permissions. The form appears once a bundle with the permission has been uploaded.
 
-## To decide first
+## Decided (owner, 2026-12-27) and built in 1.0.491
 
-1. **Where the app explains it.** Google wants the explanation in normal use, not only behind a menu or Settings. Ours appears only after the switch in
-   Settings. Proposal: show the same explanation when somebody saves a quiet place, because that is when they want it. It stays off unless they agree.
-2. **The button.** Google suggests a clear word such as "Agree". Ours says "Continue". Proposal: "Agree" beside "Not now".
-3. **One sentence in the explanation.** "Your exact location stays on this device" should go on: "unless you send it to someone yourself".
+1. **The explanation also comes when somebody saves a quiet place**, not only after the switch in Settings. Nothing is on until they agree: "Not now", the
+   Back key or Escape leave it off, and the place is saved either way.
+2. **The button says "Agree"**, beside "Not now".
+3. **The text**, as the video has to show it:
+
+   > **Allow location all the time?**
+   >
+   > IinPublic collects location data to keep your quiet places, the people near you and your private daily track up to date even when the app is closed or
+   > not in use.
+   >
+   > Your exact location stays on this device unless you send it to someone yourself. Otherwise, other people only see an area of the size you chose. On the
+   > next screen, choose “Allow all the time”.
 
 **The biggest risk:** Google names "suggest nearby friends or connections" as something an app can do while it is open. Finding people alone may
 therefore be refused. Protection counts for more, so the text begins with hiding at home. Both reasons are the owner's (2026-12-26).
@@ -56,9 +64,9 @@ question, and the feature at work with the app closed. Two devices: Maya's (C10,
 
 | Time | Picture | Caption |
 |---|---|---|
-| 0:00–0:05 | Maya: Settings → Location → switches on "Follow my location while the app is closed" | Maya wants to be hidden at her quiet places, even when the app is closed. |
-| 0:05–0:11 | Our explanation "Allow location all the time?", held still so that all of it can be read | IinPublic explains what it uses location for. |
-| 0:11–0:15 | Taps the button; Android's page; chooses "Allow all the time" | Maya decides on Android's own page. |
+| 0:00–0:05 | Maya: Settings → Quiet places and times → adds a quiet place on the map (a public place) | Maya adds a place where she does not want to be shown. |
+| 0:05–0:11 | Our explanation "Allow location all the time?" comes up by itself, held still so that all of it can be read | IinPublic explains what it uses location for. |
+| 0:11–0:15 | Taps "Agree"; Android's page; chooses "Allow all the time" | Maya decides on Android's own page. |
 | 0:15–0:17 | Swipes the app away; the home screen | The app is now closed. |
 | 0:17–0:23 | Leo's Nearby list with Maya in it. She arrives at her quiet place and is gone from the list | Maya arrives at a quiet place. The app hides her by itself. |
 | 0:23–0:30 | Maya's home screen: "It's a match" arrives; she taps it and the match opens | Later, in another part of town: someone near her gave a matching answer. |
@@ -66,7 +74,7 @@ question, and the feature at work with the app closed. Two devices: Maya's (C10,
 - Small line at the bottom from 0:17: "Movement simulated and waiting time cut for this video."
 - No voice is needed; the captions say everything. English, because the reviewers read English.
 - It can be recorded from the screens of the test devices on our own test server, with simulated walking (`native-app/54` already does both moves).
-- Record it only when the three points above are decided: the video has to show the explanation as it is in the version sent in.
+- Record it with 1.0.491 or newer: the video has to show the explanation as it is in the version sent in.
 
 ## With the same upload
 

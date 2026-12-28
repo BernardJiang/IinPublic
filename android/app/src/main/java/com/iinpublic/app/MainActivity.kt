@@ -91,7 +91,8 @@ class MainActivity : AppCompatActivity() {
     /** Android answers at once, without showing anything, when it was refused before. */
     private val backgroundLocationLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (!granted && android.os.SystemClock.elapsedRealtime() - backgroundLocationAskedAt < 500) openNearbySettings("app")
+            if (granted) tellPage("iinpublic-background-location-granted")
+            else if (android.os.SystemClock.elapsedRealtime() - backgroundLocationAskedAt < 500) openNearbySettings("app")
         }
 
     // ── WebView → Android permission / picker bridge ────────────────────────────────────────────
@@ -407,11 +408,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** The page may have booted while the sheet was open; its background fix was denied then. */
-    private fun notifyPageLocationGranted() {
+    private fun notifyPageLocationGranted() = tellPage("iinpublic-location-granted")
+
+    private fun tellPage(event: String) {
         if (!::webView.isInitialized) return
-        webView.post {
-            webView.evaluateJavascript("window.dispatchEvent(new Event('iinpublic-location-granted'))", null)
-        }
+        webView.post { webView.evaluateJavascript("window.dispatchEvent(new Event('$event'))", null) }
     }
 
     private fun startNodeService() {

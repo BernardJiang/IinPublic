@@ -221,7 +221,6 @@ import { AndroidWifiDirectNative, EmbeddedNodeLocalRelay, readAndroidWifiDirectB
 import { readNearbyBridge } from '../services/nearby-bridge';
 import type { LocalSearchSettings, LocalSearchState, LocalSearchView, NearbyReadinessGap, NearbyStatus } from '../../shared/nearby-local-search';
 import type { LocationPlan, QuietPlan } from '../../peer-host/protocol';
-import { askForBackgroundLocation } from '../ui/background-location-dialog';
 import {
   ActiveExchangeRoomController,
   roomDeliveryMatchesActiveRoom,
@@ -7851,10 +7850,7 @@ export class IinPublicApp {
       this.whereaboutsTracking.sync(enabled === true);
       void this.peerHost?.syncSettings?.();
     });
-    this.uiManager.on('closedLocationChanged', () => {
-      void this.peerHost?.syncSettings?.();
-      if (getClosedLocationEnabled()) askForBackgroundLocation((key) => this.uiText(key));
-    });
+    this.uiManager.on('closedLocationChanged', () => { void this.peerHost?.syncSettings?.(); });
     this.uiManager.on('eraseWhereaboutsPrecise', () => { void this.whereaboutsTracking.erasePrecise(); });
 
     registerConversationSessionHandlers({

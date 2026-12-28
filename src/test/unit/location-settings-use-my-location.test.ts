@@ -2,6 +2,8 @@
 
 import { bindQuietPlaces, renderLocationSection, renderQuietSection } from '../../web/ui/location-settings';
 import { setClosedLocationEnabled } from '../../web/ui/ui-settings-storage';
+import { loadQuietSettings, saveQuietSettings } from '../../web/services/quiet-settings-store';
+import { defaultQuietSettings } from '../../shared/quiet-places';
 import { loadConnectivitySettings } from '../../web/ui/connectivity-settings';
 import { LocationPrivacy } from '../../shared/location';
 import { isLocationPermissionDenied } from '../../web/services/encounter-location';
@@ -122,11 +124,39 @@ describe('Settings → "Follow my location while the app is closed"', () => {
     expect(box?.checked).toBe(false);
     expect(tap?.textContent).toContain('quietOnlyWhileOpen');
     const followClosed = jest.fn();
-    const rerender = jest.fn();
-    bindQuietPlaces({ t: (key) => key, followClosed, rerender });
+    bindQuietPlaces({ t: (key) => key, followClosed, rerender: jest.fn() });
     tap!.click();
     expect(followClosed).toHaveBeenCalledTimes(1);
-    expect(rerender).toHaveBeenCalledTimes(1);
+  });
+
+  // Owner, 2026-12-27: the explanation also comes when somebody saves a quiet place (Google wants it in normal use).
+  const savePlace = (status: Record<string, unknown> | null) => {
+    phone(status);
+    saveQuietSettings(defaultQuietSettings());
+    const followClosed = jest.fn();
+    bindQuietPlaces({ t: (key) => key, followClosed, rerender: jest.fn() });
+    document.getElementById('settings-quiet-add')!.click();
+    for (const [id, value] of [['lat', '32.7767'], ['lng', '-117.0713']] as const) {
+      const input = document.getElementById(`encounter-location-${id}`) as HTMLInputElement;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    }
+    document.getElementById('encounter-location-confirm')!.click();
+    expect(loadQuietSettings().places).toHaveLength(1); // saved whatever the answer will be
+    return followClosed;
+  };
+
+  it('saving a quiet place offers it, also where Android already allows it', () => {
+    expect(savePlace({ location: true, backgroundLocation: false })).toHaveBeenCalledTimes(1);
+    expect(savePlace({ location: true, backgroundLocation: true })).toHaveBeenCalledTimes(1);
+  });
+
+  it('saving a quiet place offers nothing where it is on, not part of the build, or location was refused', () => {
+    expect(savePlace({ location: true })).not.toHaveBeenCalled();
+    expect(savePlace({ location: false, backgroundLocation: false })).not.toHaveBeenCalled();
+    expect(savePlace(null)).not.toHaveBeenCalled();
+    setClosedLocationEnabled(true);
+    expect(savePlace({ location: true, backgroundLocation: true })).not.toHaveBeenCalled();
   });
 
   it('stays off where Android already allows location all the time', () => {

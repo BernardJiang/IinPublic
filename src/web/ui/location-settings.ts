@@ -1,4 +1,4 @@
-import { backgroundLocationMissing, closedLocationOffered } from './background-location-dialog';
+import { closedLocationOffered, closedLocationOn, closedLocationWorthOffering } from './background-location-dialog';
 import { getClosedLocationEnabled } from './ui-settings-storage';
 import type { TalkIntakeFilters } from '../../shared/types';
 import type { UiTranslationKey } from './ui-translations';
@@ -89,7 +89,7 @@ export function renderLocationSection(input: {
 
 /** Says that a closed app does not notice quiet places, and leads to the switch where there is one. */
 function renderOnlyWhileOpen(t: T): string {
-  if (!hasAppPermissionsBridge() || (getClosedLocationEnabled() && closedLocationOffered() && !backgroundLocationMissing())) return '';
+  if (!hasAppPermissionsBridge() || closedLocationOn()) return '';
   if (!closedLocationOffered()) return `<div data-testid="settings-quiet-only-open" style="${help}margin-top:8px;">${t('quietOnlyWhileOpen')}</div>`;
   return `<div role="button" tabindex="0" id="settings-quiet-background" data-testid="settings-quiet-background" style="${help}margin-top:8px;text-decoration:underline;cursor:pointer;">${t('quietOnlyWhileOpen')} ${t('quietFollowClosed')}</div>`;
 }
@@ -198,7 +198,7 @@ export function bindQuietPlaces(deps: { t: T; rerender: () => void; followClosed
       update((quiet) => { quiet.places = quiet.places.filter((place) => place.id !== id); }, true);
     });
   });
-  document.getElementById('settings-quiet-background')?.addEventListener('click', () => { deps.followClosed(); deps.rerender(); });
+  document.getElementById('settings-quiet-background')?.addEventListener('click', deps.followClosed);
   document.getElementById('settings-quiet-add')?.addEventListener('click', () => {
     const t = deps.t;
     const relabel: Partial<Record<UiTranslationKey, UiTranslationKey>> = {
@@ -211,16 +211,20 @@ export function bindQuietPlaces(deps: { t: T; rerender: () => void; followClosed
       t: (key) => t(relabel[key as UiTranslationKey] ?? key as UiTranslationKey),
       initial: null,
       openAt: deps.myPoint,
-      onConfirm: (point) => update((quiet) => {
-        quiet.places.push({
-          id: `quiet-${Date.now().toString(36)}`,
-          name: `${t('quietPlaceDefaultName')} ${quiet.places.length + 1}`,
-          latitude: point.latitude,
-          longitude: point.longitude,
-          radiusMeters: DEFAULT_QUIET_RADIUS_METERS,
-          action: quiet.quietNowAction,
-        });
-      }, true),
+      onConfirm: (point) => {
+        update((quiet) => {
+          quiet.places.push({
+            id: `quiet-${Date.now().toString(36)}`,
+            name: `${t('quietPlaceDefaultName')} ${quiet.places.length + 1}`,
+            latitude: point.latitude,
+            longitude: point.longitude,
+            radiusMeters: DEFAULT_QUIET_RADIUS_METERS,
+            action: quiet.quietNowAction,
+          });
+        }, true);
+        // The place is saved either way; it works with the app closed only after "Agree" (owner, 2026-12-27).
+        if (closedLocationWorthOffering()) deps.followClosed();
+      },
     });
   });
 }

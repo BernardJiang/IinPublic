@@ -2,6 +2,17 @@
 
 Last updated 2026-12-27
 
+<a id="closed-location-agree-2026-12-27"></a>
+## 2026-12-27 — Location with the app closed: the explanation as Google wants it (1.0.491)
+
+- **Owner's three decisions** for the form and the video ([guide](guides/PLAY_BACKGROUND_LOCATION.md)): the explanation also comes when somebody saves a quiet place; its button says "Agree";
+  the exact location stays on the device "unless you send it to someone yourself".
+- **On only after "Agree".** Before, the switch was already on while the explanation was showing, and "Not now" left it on. Where Android had allowed location all the time before, it began without
+  any explanation.
+- **Settings follows Android's answer:** the line "Quiet places are noticed only while the app is open" goes as soon as Android allows it; before, it stayed until Settings was opened again.
+- Still only in the test build: release builds do not name Android's permission.
+- Checked on the C10 (Android 14) with the P30: `native-app/54` goes the whole way through the real screens, "Not now" twice first (3 of 3 passed). All unit tests passed.
+
 <a id="release-1-0-490"></a>
 ## 2026-12-27 — 1.0.490 released to iinpublic.com and the five test phones
 

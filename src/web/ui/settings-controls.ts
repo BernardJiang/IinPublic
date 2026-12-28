@@ -2,6 +2,7 @@ import { showRestoreBackupDialog } from './device-backup-dialog';
 import { STAGE_NAME_MAX_LENGTH, STAGE_NAME_MIN_LENGTH, stageNameLength } from '../../shared/user-utils';
 import { clearEncounterLocation, getEncounterLocation, setEncounterLocation } from '../services/encounter-location';
 import { bindAppPermissionsSettings } from './app-permissions-settings';
+import { askForClosedLocation } from './background-location-dialog';
 import { bindQuietPlaces } from './location-settings';
 import { setDistanceUnit } from './distance-units';
 import { showEncounterLocationPicker } from './encounter-location-picker';
@@ -148,8 +149,19 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
     setWhereaboutsTrackingEnabled(enabled);
     deps.emit('whereaboutsTrackingChanged', { enabled });
   });
+  const redraw = (): void => { if (deps.currentUser && document.querySelector('[data-testid="settings-quiet-places"]')) deps.renderSettingsView(deps.currentUser); };
+  const followClosed = (): void => askForClosedLocation(deps.t, {
+    agreed: () => { setClosedLocationEnabled(true); deps.emit('closedLocationChanged', undefined); redraw(); },
+    granted: redraw,
+  });
   document.getElementById('settings-closed-location')?.addEventListener('change', (event) => {
-    setClosedLocationEnabled((event.currentTarget as HTMLInputElement).checked);
+    const box = event.currentTarget as HTMLInputElement;
+    if (box.checked) {
+      box.checked = false; // on only once the explanation was agreed to
+      followClosed();
+      return;
+    }
+    setClosedLocationEnabled(false);
     deps.emit('closedLocationChanged', undefined);
   });
   document.getElementById('settings-whereabouts-erase')?.addEventListener('click', () => {
@@ -279,7 +291,7 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
   document.querySelectorAll('.settings-filter-language-option, input[name="settings-talk-audience"]').forEach((el) => {
     el.addEventListener('change', sync);
   });
-  bindQuietPlaces({ t: deps.t, followClosed: () => { setClosedLocationEnabled(true); deps.emit('closedLocationChanged', undefined); }, myPoint: deps.ownPoint, rerender: () => { if (deps.currentUser) deps.renderSettingsView(deps.currentUser); } });
+  bindQuietPlaces({ t: deps.t, followClosed, myPoint: deps.ownPoint, rerender: () => { if (deps.currentUser) deps.renderSettingsView(deps.currentUser); } });
   document.getElementById('settings-distance-unit')?.addEventListener('change', (event) => {
     setDistanceUnit((event.currentTarget as HTMLSelectElement).value === 'mi' ? 'mi' : 'km');
     if (deps.currentUser) deps.renderSettingsView(deps.currentUser);
