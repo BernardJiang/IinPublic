@@ -29,14 +29,16 @@ if (typeof document !== 'undefined') {
   // bubble) so this runs before the button's own click listener, which is what reads
   // document.activeElement to decide the dialog's "opener".
   // A button that prevents its mousedown keeps the cursor where it is (Send in a chat, UI-39).
-  let cursorStays = false;
+  // A click the app makes itself (the last tab at a start) has no mousedown and must not move the
+  // focus: on an untouched page the browser draws the keyboard's frame around it (UI-42).
+  let pressed = false;
   document.addEventListener('mousedown', (event) => {
-    cursorStays = event.defaultPrevented;
-    if (!cursorStays) normalize(event);
+    pressed = !event.defaultPrevented;
+    if (pressed) normalize(event);
   });
   document.addEventListener('click', (event) => {
-    if (!cursorStays) normalize(event);
-    cursorStays = false;
+    if (pressed) normalize(event);
+    pressed = false;
   }, true);
 }
 

@@ -60,7 +60,7 @@ Name one feature only; several lead to a refusal. Google's page gives no length 
 ## The video
 
 **Recorded 2026-12-27 with 1.0.491:** 29.7 seconds, 1920×1080, no sound. The owner has the file (`IinPublic-background-location-1.0.491.mp4`, not in the
-repository), checks it and uploads it as an unlisted YouTube video.
+repository), uploaded it to YouTube on 2026-12-28 and has the link (not written here: this repository is public).
 
 30 seconds at most, as an unlisted YouTube link (Google Drive also works). It has to show how the feature is switched on, our whole explanation, Android's
 question, and the feature at work with the app closed. Two devices: Maya's (M10 tablet, Android 16) and Leo's (PH-1). Invented names, public places in

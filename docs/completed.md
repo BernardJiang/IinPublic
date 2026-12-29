@@ -1,6 +1,15 @@
 # IinPublic Completed Work
 
-Last updated 2026-12-27
+Last updated 2026-12-28
+
+<a id="start-look-2026-12-28"></a>
+## 2026-12-28 — UI-41, UI-42: the start of the app looks right (1.0.492)
+
+- **UI-41:** the picture shown while the app starts had the old blue and orange. It was made by hand once; now `scripts/gen-app-icons.mjs` makes it together with the other icons.
+- **UI-42:** a violet frame around a tab nobody had touched. At a start the app goes back to the last tab by clicking it itself, and a helper for Safari puts the focus on every clicked button. On a page
+  nobody has touched yet, the browser draws the keyboard's frame around it. So everyone who had closed the app on another tab than Places saw it, not only after a tap on a notice. Now only a button
+  that somebody pressed gets the focus.
+- Found while filming for Google Play. A unit test and a browser test (`100-phone-width-layout`), which fails with the old code; the tests that depend on the focus passed (18 of 18).
 
 <a id="closed-location-agree-2026-12-27"></a>
 ## 2026-12-27 — Location with the app closed: the explanation as Google wants it (1.0.491)

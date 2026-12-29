@@ -34,6 +34,16 @@ test.describe('Windows on a 360 px wide phone', () => {
     await page.locator(`.settings-jump-menu-item[data-target="settings-section-${section}"]`).tap();
   };
 
+  test('the app opens on the last tab without a frame around it (UI-42)', async () => {
+    const contacts = page.locator('.nav-btn[data-view="contacts"]');
+    await contacts.tap();
+    await expect(contacts).toHaveClass(/active/);
+    await afterSync();
+    await page.reload();
+    await expect(contacts).toHaveClass(/active/, { timeout: 20_000 });
+    await expect(page.locator(':focus-visible')).toHaveCount(0);
+  });
+
   test('a survey that cannot be saved says why on screen', async () => {
     await page.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.showTalkEditorDialog());
     await page.locator('input[name="talk-type-radio"][value="survey"]').check();

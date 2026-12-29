@@ -51,4 +51,15 @@ describe('modal accessibility', () => {
     press(other!);
     expect(document.activeElement).toBe(other);
   });
+
+  it('leaves the focus alone when the app clicks a button itself (UI-42)', () => {
+    document.body.innerHTML = '<button id="pressed">Pressed</button><button id="tab">Contacts</button>';
+    const [pressed, tab] = ['pressed', 'tab'].map((id) => document.getElementById(id) as HTMLElement);
+    tab!.click();
+    expect(document.activeElement).toBe(document.body);
+    pressed!.addEventListener('click', () => tab!.click());
+    pressed!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    pressed!.click();
+    expect(document.activeElement).toBe(pressed);
+  });
 });

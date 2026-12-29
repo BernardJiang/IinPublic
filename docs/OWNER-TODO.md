@@ -37,11 +37,11 @@ records; never share private keys, passwords or passphrases in chat.
 - [ ] **Precise location on Google Play: a new form, due 2027-01-27.** Google wants every app that names `ACCESS_FINE_LOCATION` (ours does) to say why an
   approximate position is not enough: [Google's page](https://support.google.com/googleplay/android-developer/answer/17033915). Separate from the
   background form and without a video as far as that page says. On 2026-12-28 it was not yet shown under App content; Google announced it for December 2026
-  and offers 60 more days on request. Ask the agent for the text; look under App content → Need attention.
+  and offers 60 more days on request. [The text is ready](guides/PLAY_PRECISE_LOCATION.md); look under App content → Need attention.
 - [ ] **Background location on Google Play: deferred (2026-12-26).** Release builds do not name the permission since 1.0.478, so no form and no video are
   needed. Only if "Follow my location while the app is closed" is to be offered to everyone:
-  [form text and video script](guides/PLAY_BACKGROUND_LOCATION.md) (decided and built in 1.0.491). The video is recorded (2026-12-27): watch it, then upload it to
-  YouTube as unlisted. The form only appears after an upload that names the permission.
+  [form text and video script](guides/PLAY_BACKGROUND_LOCATION.md) (decided and built in 1.0.491). The video is on YouTube (uploaded by the
+  owner, 2026-12-28). The form only appears after an upload that names the permission.
 - [ ] **Review location disclosures before shipping.** Check the privacy page, app settings,
   Play listing, Data safety and permission explanations together. Separate coarse matching,
   a one-time exact message and optional local history. Review the [disk test](completed.md#track-privacy)

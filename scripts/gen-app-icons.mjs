@@ -48,6 +48,8 @@ for (const [d, px] of Object.entries(dens)) {
   await render(px, { scale: 1, bg: CREAM, radius: px * 0.12 }, path.join(dir, 'ic_launcher.png'));
   await render(px, { scale: 1 }, path.join(dir, 'ic_launcher_round.png'));
 }
+// The picture while the app starts (drawable/launch_screen.xml).
+await render(512, { scale: 1 }, path.join(res, 'drawable-nodpi/launch_logo.png'));
 await render(1024, { scale: 0.86, bg: CREAM, radius: 224 }, path.join(root, 'assets/icon/app-icon-1024.png'));
 await render(1024, { scale: 1 }, path.join(root, 'assets/icon/app-icon-1024-transparent.png'));
 // Play Console's Store listing "App icon" slot: 512x512, full-bleed (opaque corners — Play
