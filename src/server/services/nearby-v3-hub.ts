@@ -163,6 +163,11 @@ export class NearbyV3Hub {
     if (card.scopeRevision !== lease.scopeRevision) {
       throw this.conflict('stale Nearby scope revision', lease);
     }
+    // A late goodbye for an older card: the device has announced itself again since (BUG-35).
+    const current = lease.writers.get(card.pub);
+    if (current && Date.parse(current.card.issuedAt) > Date.parse(card.issuedAt)) {
+      return { accepted: true, online: this.leases.size, countRevision: this.revision };
+    }
     lease.writers.delete(card.pub);
     if (!lease.writers.size) this.removeLease(lease);
     else {

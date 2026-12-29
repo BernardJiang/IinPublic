@@ -210,6 +210,8 @@ export class NearbyV3Service {
   private running = false;
   private runGeneration = 0;
   private ticking: Promise<void> | null = null;
+  /** I left the hub on purpose and have not started again: a pass still running must not announce me (BUG-35). */
+  private departed = false;
   private incoming = 0;
   private readonly counters = { swaps: 0, failedSwaps: 0, busy: 0, answered: 0, rumours: 0, rumoursKnown: 0, vouchChecks: 0 };
   private lastAliveCheckAt = 0;
@@ -279,6 +281,7 @@ export class NearbyV3Service {
   start(): void {
     if (this.running) return;
     this.running = true;
+    this.departed = false;
     this.runGeneration++;
     this.schedule(0);
   }
@@ -291,9 +294,9 @@ export class NearbyV3Service {
     this.running = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-    if (options.leave !== false && this.ownCard && this.deps.hub.leave) {
-      void this.deps.hub.leave(this.ownCard).catch(() => undefined);
-    }
+    if (options.leave === false) return;
+    this.departed = true;
+    if (this.ownCard && this.deps.hub.leave) void this.deps.hub.leave(this.ownCard).catch(() => undefined);
   }
 
   /** My card is for a scope or point I am no longer at (or I left Nearby and still have one). */
@@ -340,14 +343,22 @@ export class NearbyV3Service {
   async refreshCounts(): Promise<void> {
     const card = this.ownCard;
     const position = this.deps.position();
-    if (!card || !position || this.cardIsOutOfPlace() || !this.hubReachable) return;
+    if (this.departed || !card || !position || this.cardIsOutOfPlace() || !this.hubReachable) return;
     if (Date.parse(card.expiresAt) <= this.now()) return;
     try {
-      const answer = await this.deps.hub.heartbeat(card);
+      const answer = await this.announce(card);
       if (answer) this.absorbPageable(answer, position);
     } catch (error) {
       this.log(`count refresh failed: ${String(error)}`);
     }
+  }
+
+  /** Send my card to the hub. My goodbye may overtake it: then say goodbye again, or I stay listed for up to 6 minutes. */
+  private async announce(card: NearbyCard): Promise<Awaited<ReturnType<NearbyV3ServiceDeps['hub']['heartbeat']>>> {
+    const answer = await this.deps.hub.heartbeat(card);
+    if (!this.departed) return answer;
+    await this.deps.hub.leave?.(card).catch(() => undefined);
+    return undefined;
   }
 
   /**
@@ -728,7 +739,7 @@ export class NearbyV3Service {
     // I moved while it was being signed (left a Place, say): this card is already out of date and
     // must not reach the hub after the newer one.
     const current = this.deps.position();
-    if (!current || current.scope !== card.scope || current.traveler !== card.traveler
+    if (this.departed || !current || current.scope !== card.scope || current.traveler !== card.traveler
       || current.point.latitude !== card.point.latitude || current.point.longitude !== card.point.longitude) return false;
     // Linking/unlinking changes the count key. Retire this device's old writer before publishing the
     // new key so the short migration does not count one device in both identities.
@@ -737,7 +748,8 @@ export class NearbyV3Service {
     }
     this.ownCard = card;
     try {
-      const answer = await this.deps.hub.heartbeat(card);
+      const answer = await this.announce(card);
+      if (this.departed) return false;
       this.heartbeatOwed = false;
       this.setHubReachable(true);
       if (answer) {

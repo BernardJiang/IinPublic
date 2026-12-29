@@ -733,6 +733,80 @@ describe('hiding (BUG-21)', () => {
   });
 });
 
+describe('stopping while a card is on its way (BUG-35)', () => {
+  const setup = () => {
+    const sent: string[] = [];
+    let release: Record<'sign' | 'heartbeat', () => void> = { sign: () => undefined, heartbeat: () => undefined };
+    const holding = { sign: false, heartbeat: false };
+    const wait = (step: 'sign' | 'heartbeat') => (holding[step] ? new Promise<void>((resolve) => { release = { ...release, [step]: resolve }; }) : Promise.resolve());
+    const service = new NearbyV3Service({
+      config: () => NEARBY_V3_DEFAULTS,
+      identity: () => ({ userId: 'user-me', pair: { pub: 'me', priv: 'x' } as SeaSigningPair }),
+      position: () => ({ point: SD, traveler: false, scope: 'nearby' }),
+      hub: {
+        async heartbeat() { await wait('heartbeat'); sent.push('card'); },
+        async leave() { sent.push('leave'); },
+        async introductions() { return []; },
+      },
+      link: { request: async () => null },
+      sign: (async (input: never) => { await wait('sign'); return fakeSign(input); }) as never,
+      verify: async () => true,
+      now: () => START,
+      log: () => undefined,
+    });
+    return { service, sent, holding, release: (step: 'sign' | 'heartbeat') => release[step]() };
+  };
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+  it('sends no card that was still being signed', async () => {
+    const { service, sent, holding, release } = setup();
+    holding.sign = true;
+    const pass = service.tick();
+    await settle();
+    service.stop();
+    release('sign');
+    await pass;
+    expect(sent).toEqual([]);
+  });
+
+  it('takes back a card that reaches the hub after the goodbye', async () => {
+    const { service, sent, holding, release } = setup();
+    holding.heartbeat = true;
+    const pass = service.tick();
+    await settle();
+    service.stop();
+    release('heartbeat');
+    await pass;
+    expect(sent).toEqual(['leave', 'card', 'leave']);
+  });
+
+  it('does the same for a card that only asks for new counts, and sends none once it has stopped', async () => {
+    const { service, sent, holding, release } = setup();
+    await service.tick();
+    holding.heartbeat = true;
+    const asking = service.refreshCounts();
+    await settle();
+    service.stop();
+    release('heartbeat');
+    await asking;
+    await service.refreshCounts();
+    expect(sent).toEqual(['card', 'leave', 'card', 'leave']);
+  });
+
+  it('keeps the card when it was started again meanwhile', async () => {
+    const { service, sent, holding, release } = setup();
+    holding.heartbeat = true;
+    const pass = service.tick();
+    await settle();
+    service.stop();
+    service.start();
+    release('heartbeat');
+    await pass;
+    expect(sent).toEqual(['leave', 'card']);
+    service.stop({ leave: false });
+  });
+});
+
 describe('a page whose mesh joins Nearby only when the list pushes its roster (stage2/01)', () => {
   it('pushes the roster while waiting for the mesh, so the search is not stuck', async () => {
     let nowMs = START;

@@ -168,6 +168,18 @@ describe('Nearby v3 hub', () => {
     expect(hub.ingest(card('north', closeNorth), NOW + 1)).toMatchObject({ nearby: 1, online: 3 });
   });
 
+  it('a late goodbye for an older card does not remove the newer one (BUG-35)', async () => {
+    const pair = await SEA.pair() as SeaSigningPair;
+    const hub = new NearbyV3Hub(NEARBY_V3_DEFAULTS);
+    const sign = (now: Date) => createNearbyCard({ userId: 'back-again', pair, point: SD, scopeRevision: 1, lifetimeMs: NEARBY_V3_DEFAULTS.cardLifetimeMs, now });
+    const [first, second] = [new Date('2026-12-28T12:00:00Z'), new Date('2026-12-28T12:00:05Z')];
+    const [older, newer] = [await sign(first), await sign(second)];
+    await hub.heartbeat(older, first);
+    await hub.heartbeat(newer, second);
+    await expect(hub.leave(older, second)).resolves.toMatchObject({ online: 1 });
+    await expect(hub.leave(newer, second)).resolves.toMatchObject({ online: 0 });
+  });
+
   it('counts a mutually linked device pair once and keeps it live until both writers leave', async () => {
     const hub = new NearbyV3Hub(config({ capacity: 3 }), NOW);
     const first = await SEA.pair() as SeaSigningPair;
