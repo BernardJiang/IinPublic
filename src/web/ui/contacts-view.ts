@@ -6,6 +6,7 @@ import { personRowHtml, personRowText } from './person-row';
 import { shortWhen } from './short-when';
 import { syncFilterSummary } from './filter-summary';
 import { buildDisplayName, formatRelationshipLabel } from './person-row-data';
+import { avatarMarksHtml } from './avatar-marks';
 import type { UiTranslationKey } from './ui-translations';
 import {
   deriveLocalPeers,
@@ -595,6 +596,7 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
         userId: peer.peerId,
         displayName,
         headshot: deps.getCachedHeadshot?.(peer.peerId) ?? null,
+        avatarBadgeHtml: avatarMarksHtml(peer.peerId, deps.text),
         online: deps.isUserOnline(peer.peerId),
         ...(known?.labels?.length ? { relationship: formatRelationshipLabel(known, deps) } : {}),
         stats: {

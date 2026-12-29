@@ -38,7 +38,7 @@ describe('showChooseWhoToDmPicker', () => {
   it('escapes hostile person names — no script element is ever created, and the visible text is rendered inert', () => {
     showChooseWhoToDmPicker([{ id: 'u1', name: '<script>evil</script>' }], { t, navigateToPerson: jest.fn() });
     expect(document.querySelectorAll('script').length).toBe(0);
-    expect(document.querySelector('.talk-dm-picker-row span')?.textContent).toBe('<script>evil</script>');
+    expect(document.querySelector('.talk-dm-picker-name')?.textContent).toBe('<script>evil</script>');
   });
 
   it('replaces a stale modal from a previous call', () => {

@@ -590,10 +590,10 @@ export class PeerHostService {
     if (plan && (plan.moves || left) && here) {
       if (publicLocationPrecisionMeters(plan.areaMode) === null) return null; // Contacts only stays that, quiet or not
       this.square = publicLocationWithHysteresis(here, quiet === 'blur' ? 'regional' : plan.areaMode, this.square ?? plan.square);
-      return this.square ? { point: this.square, traveler: false } : null;
+      return this.square ? { point: this.square, traveler: plan.traveler } : null;
     }
     this.square = null;
-    if (left) return left.point ? { point: left.point, traveler: false } : null;
+    if (left) return left.point ? { point: left.point, traveler: plan?.traveler === true } : null;
     if (quiet === null) return this.settings?.position ?? null;
     return (quiet === 'blur' ? this.settings!.quiet!.blurred : this.settings!.quiet!.normal) ?? null;
   }
@@ -751,6 +751,8 @@ export class PeerHostService {
       if (kept.size) this.storage.setItem(storageKey, JSON.stringify([...kept]));
       else if (this.storage.getItem(storageKey) !== null) this.storage.removeItem(storageKey);
     }
+    // On disk before the phone hears of it: killed in between, the app forgot the question and alerted for it again.
+    this.storage.flush();
   }
 
   private clearWaiting(): void {

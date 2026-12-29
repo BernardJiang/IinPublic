@@ -25,10 +25,16 @@ export function privateAddress(): string | null {
 /** Runs in the page before the app: the part of Android's bridge that makes it hand the search to its node. */
 export function androidBridgeInPage(): void {
   (window as any).IinPublicNearby = {
+    hasGps: () => true,
     nearbyReadiness: () => JSON.stringify({ permission: true, wifiEnabled: true, locationEnabled: true, bluetoothEnabled: false, ble: false, wifiDirect: false }),
     networkPathState: () => JSON.stringify({ connected: true, validated: true, metered: false, transports: ['wifi'] }),
     openNearbySettings: () => undefined,
   };
+}
+
+/** The same on a tablet without a GPS receiver (runs after `androidBridgeInPage`). */
+export function noGpsInPage(): void {
+  (window as any).IinPublicNearby.hasGps = () => false;
 }
 
 export class OneWifi {

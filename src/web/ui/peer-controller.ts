@@ -107,7 +107,7 @@ export function createPeerController(deps: PeerControllerDeps): PeerController {
     const opens = deps.t(support ? 'contactSupportControls' : 'contactRelationshipCredit');
     const known = controller.getKnownPerson(peerId);
     container.replaceChildren(personHeadElement({
-      name: shownName(peerId, peerName), known, opens, text: deps.t,
+      userId: peerId, name: shownName(peerId, peerName), known, opens, text: deps.t,
       relation: support ? opens : formatRelationshipLabel(known, contactDeps),
       blockedByMe: controller.isBlockedByMe(peerId),
     }, () => { void openRelationshipDialog(contactDeps, peerId, peerName); }));

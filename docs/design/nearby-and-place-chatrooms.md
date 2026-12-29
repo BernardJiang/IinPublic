@@ -49,17 +49,24 @@ device may place the user, not a promise about physical radio range. The selecte
 the user's blurred cell; the sparse-population fallback may search beyond it for the first `C`
 people, but it must never publish a location more precise than the user's choice.
 
-Every user has exactly one public location (product decision 2026-10-11). There are two kinds:
+Every user has exactly one public location (product decision 2026-10-11). There are two kinds
+(owner rule 2026-12-28, to be tuned later):
 
-- **Resident:** the device's GPS, blurred to the selected area size. This is the default on phones.
-- **Traveler ✈:** a cyber traveler — anyone who does not appear at their own real GPS location
-  (product definition 2026-10-24). That is a point chosen on the map (the website has no GPS, so
-  web users are always Travelers), a Resident who travels to a map point, and anyone in a Place
-  whose pin is not in the same blurred area as their real GPS fix. Physical distance from home
-  does not matter: someone with a real fix who stays at it is at home wherever they are.
+- **Normal user (Resident):** the device has real GPS, switched on, and the user stays at it. The point
+  is that fix, blurred to the selected area size. This is the default on phones.
+- **Traveler ✈:** everybody else. A point chosen on the map, a Place whose pin is not in the same
+  blurred area as the real GPS fix, a phone with GPS switched off, a tablet without GPS (its place is
+  an estimate from Wi-Fi), and every user of the website or the desktop app. Physical distance from
+  home does not matter: someone with a real fix who stays at it is at home wherever they are.
 
-The Traveler marker is room-roster and map-presence metadata, and it is self-declared. A person
-row shows it only as a small ✈ on the top-right corner of the avatar, never as a "✈ Traveler" label.
+The marker says how sure the place is, not where somebody is: a device without GPS still publishes the
+square it stands in. How people were found does not matter either: a phone with GPS reached over
+Wi-Fi or Bluetooth is a normal user, a tablet without it is a Traveler.
+
+The marker is part of the person's own signed card, so it is self-declared. It is shown as a tiny ✈ on
+the top-right corner of the avatar, partly over it, never as a separate icon or a "✈ Traveler" label.
+The bottom-right corner belongs to the 🤖: that person's chatbot gave the latest answer to a Talk of
+mine (`src/web/ui/avatar-marks.ts`).
 
 The **area size** applies to either kind and defines the actual published blurred cell used for
 Nearby counting:
@@ -1239,8 +1246,8 @@ only the existing core-backed exchange and answer views.
   At most `C` squares, in memory only; a restart forgets them, a Place visit leaves none. A mark is never
   a person: a tap brings the legend. No mark where someone is online or an icon stands. With `C` people
   online the hub sends none. The view is fitted to the marks only while my list is empty.
-  A Resident sees their
-  own star at their device’s actual GPS fix; a Traveler sees their star, with a ✈ on it, at the shared center.
+  Whoever appears where their device is sees their
+  own star at the device’s actual fix (with a ✈ at its corner if the device has no GPS); at a chosen point or in a Place elsewhere the star, with the ✈, stands at the shared center.
   The exact fix is local to the viewer’s map; everyone else still receives only the public point. Once the box spans at least 96 screen pixels per side, the people in it are arranged along
   its edges, with at most 12 markers and a person/count symbol for overflow. Wider views keep
   colour-specific summaries beside my star. Inside my current Place, the same arrangement uses

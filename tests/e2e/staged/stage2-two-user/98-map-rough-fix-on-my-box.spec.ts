@@ -39,7 +39,7 @@ test.describe('Map: a rough fix next to me is on my box', () => {
     test.setTimeout(180_000);
     const { page: tom } = await bootstrapUser(browserTom, 'Tom', 'Tom Precise', undefined, undefined, HOME);
     const { page: jerry } = await bootstrapUser(browserJerry, 'Jerry', 'Jerry Rough', undefined, undefined,
-      { ...JERRY, accuracy: 2_000 });
+      { ...JERRY, accuracy: 2_000, gps: false });
     await expect(tom.locator('[data-testid="nearby-headcount"]')).toHaveAttribute('data-status-bar-base', /^1 nearby/, { timeout: 60_000 });
     // Jerry's rough fix publishes a 10 km square, as the C10 and M10 did on the walk.
     await expect.poll(() => jerry.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.nearbyV3?.service?.card?.()?.point?.precisionMeters),
@@ -94,7 +94,7 @@ test.describe('Map: a rough fix next to me is on my box', () => {
     // keeps that square (hysteresis), and Jerry's own marker must still stand inside his box.
     const square = snapPublicLocation(JERRY, 10_000);
     const box = publicLocationBounds(square);
-    await pinStableE2eLocation(jerry, { latitude: JERRY.latitude, longitude: box.east + 0.006, accuracy: 2_000 });
+    await pinStableE2eLocation(jerry, { latitude: JERRY.latitude, longitude: box.east + 0.006, accuracy: 2_000, gps: false });
     expect(await jerry.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.nearbyV3?.service?.card?.()?.point))
       .toEqual(square);
     await jerry.locator('[data-testid="chatroom-map-view-btn"]').click();

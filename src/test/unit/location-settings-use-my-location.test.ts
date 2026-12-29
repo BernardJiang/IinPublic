@@ -15,12 +15,26 @@ describe('Settings → "Use my location"', () => {
       t: (key) => key,
       connectivity: loadConnectivitySettings(),
       hasGps,
+      realGps: true,
       traveler: gpsFixUnavailable,
       gpsFixUnavailable,
       encounterBlock: '',
     });
     return document.querySelector('[data-testid="settings-use-my-location"]');
   };
+
+  it('says that a device without GPS appears where it is, as a Traveler', () => {
+    const source = (realGps: boolean) => {
+      document.body.innerHTML = renderLocationSection({
+        t: (key) => key, connectivity: loadConnectivitySettings(), hasGps: true, realGps, traveler: false, encounterBlock: '',
+      });
+      return document.querySelector('[data-testid="settings-location-source"]')!.textContent;
+    };
+    expect(source(false)).toContain('locationSourceEstimatedHelp');
+    expect(source(false)).not.toContain('locationSourceResident');
+    expect(source(true)).toContain('locationSourceResidentHelp');
+    expect(source(true)).not.toContain('locationSourceEstimated');
+  });
 
   it('is offered when a GPS device has no fix', () => {
     expect(render(true, true)).not.toBeNull();
@@ -40,7 +54,7 @@ describe('Settings → daily whereabouts', () => {
     document.body.innerHTML = renderLocationSection({
       t: (key) => key,
       connectivity: loadConnectivitySettings(),
-      hasGps: true,
+      hasGps: true, realGps: true,
       traveler: false,
       whereaboutsTracking: true,
       encounterBlock: '',
@@ -54,7 +68,7 @@ describe('Settings → daily whereabouts', () => {
     document.body.innerHTML = renderLocationSection({
       t: (key) => key,
       connectivity: loadConnectivitySettings(),
-      hasGps: true,
+      hasGps: true, realGps: true,
       traveler: true,
       whereaboutsTracking: true,
       encounterBlock: '',
@@ -67,7 +81,7 @@ describe('Settings → daily whereabouts', () => {
     document.body.innerHTML = renderLocationSection({
       t: (key) => key,
       connectivity: loadConnectivitySettings(),
-      hasGps: true,
+      hasGps: true, realGps: true,
       traveler: false,
       whereaboutsAvailable: false,
       encounterBlock: '',
@@ -109,7 +123,7 @@ describe('Settings → "Follow my location while the app is closed"', () => {
   const phone = (status: Record<string, unknown> | null) => {
     (window as any).IinPublicNearby = status ? { permissionStatus: () => JSON.stringify(status), requestBackgroundLocation: () => undefined } : undefined;
     document.body.innerHTML = renderLocationSection({
-      t: (key) => key, connectivity: loadConnectivitySettings(), hasGps: true, traveler: false, whereaboutsTracking: true, encounterBlock: '',
+      t: (key) => key, connectivity: loadConnectivitySettings(), hasGps: true, realGps: true, traveler: false, whereaboutsTracking: true, encounterBlock: '',
     }) + renderQuietSection((key) => key, false);
     return {
       box: document.querySelector<HTMLInputElement>('[data-testid="settings-closed-location"]'),

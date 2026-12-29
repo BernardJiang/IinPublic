@@ -461,6 +461,51 @@ function patchRadiskLostWrites() {
 }
 
 /**
+ * A file that outgrows its size gives its last half to a new file; one that is far too big does so several times:
+ * `!` gives [h…), then [c…h). A record is looked for in the last file whose name is not above it, so once `c` is on
+ * disk nothing from `c` on is looked for in `!` any more. `c` could be written before `h`: an app killed in between
+ * did not find the confirmed records from `h` on after its restart (1 run in 250 of the simulation in
+ * src/test/unit/gun-radisk-lost-writes.test.ts, 2026-12-28). A new half now waits for the half given away before it.
+ */
+function patchRadiskSplitOrder() {
+  const marker = 'IinPublic patch (scripts/patch-gun-radix.js): halves in order';
+  if (!fs.existsSync(RADISK_TARGET)) return;
+  let source = fs.readFileSync(RADISK_TARGET, 'utf8');
+  if (source.includes(marker)) return;
+  const find = `\t\t\t\thold.wait++;
+\t\t\t\tr.write(f.end, f.sub, function(err, ok){
+\t\t\t\t\tif(!--hold.wait){
+\t\t\t\t\t\tdelete r.hold[name];
+\t\t\t\t\t\thold.put && hold.put(function(err, ok){ for(var i = 0; i < hold.cbs.length; i++){ hold.cbs[i](err, ok) } });
+\t\t\t\t\t}
+\t\t\t\t\tf.both(err, ok);
+`;
+  if (source.split(find).length !== 2) {
+    throw new Error('[patch-gun-radix] radisk.js split anchor not found once; review the installed Gun version.');
+  }
+  source = source.replace(find, () => `\t\t\t\thold.wait++;
+\t\t\t\t// ${marker}: this half waits for the one given away before it.
+\t\t\t\tvar before = hold.half, half = hold.half = {after: []}, free = function(name, hold){
+\t\t\t\t\tif(--hold.wait){ return }
+\t\t\t\t\tdelete r.hold[name];
+\t\t\t\t\thold.put && hold.put(function(err, ok){ for(var i = 0; i < hold.cbs.length; i++){ hold.cbs[i](err, ok) } });
+\t\t\t\t};
+\t\t\t\tif(before && !before.done){
+\t\t\t\t\tvar end = f.end, mine = r.hold[end] || (r.hold[end] = {wait: 0, cbs: []});
+\t\t\t\t\tmine.wait++; mine.half = before; // what this half gives away itself waits as well
+\t\t\t\t\tbefore.after.push(function(){ free(end, mine) });
+\t\t\t\t}
+\t\t\t\tr.write(f.end, f.sub, function(err, ok){
+\t\t\t\t\thalf.done = true;
+\t\t\t\t\tfor(var i = 0; i < half.after.length; i++){ half.after[i]() }
+\t\t\t\t\tfree(name, hold);
+\t\t\t\t\tf.both(err, ok);
+`);
+  fs.writeFileSync(RADISK_TARGET, source);
+  console.log('[patch-gun-radix] storage halves in order in', RADISK_TARGET);
+}
+
+/**
  * Gun throws away a storage answer it no longer waits for (`opt.lack`, 9 s), yet the store has already
  * marked the record as read, so it is never asked for again: what was written meanwhile passes for the
  * whole record. src/core/gun-storage-reads.ts noticed, and the record stayed unreadable until the app
@@ -541,4 +586,5 @@ patchRfsSync();
 patchRfsOneForcedWrite();
 patchRadiskDirectory();
 patchRadiskLostWrites();
+patchRadiskSplitOrder();
 patchRadiskFind();

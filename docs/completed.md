@@ -2,6 +2,30 @@
 
 Last updated 2026-12-28
 
+<a id="avatar-marks-2026-12-28"></a>
+## 2026-12-28 — Who is a Traveler, and the tiny ✈ and 🤖 on the avatar (1.0.501)
+
+- **The owner's rule:** somebody with real GPS who stays at it is a normal user. Everybody else is a Traveler ✈: a chosen point, a Place somewhere else, GPS switched off, a device without GPS
+  (a tablet knows its place from Wi-Fi only) and everyone on the website or the desktop app. To be tuned later.
+- It is the mark only. The point stays where the device is, and how someone was found (internet, Wi-Fi, Bluetooth) does not matter: a phone with GPS reached over Bluetooth stays a normal user.
+- The Android app says itself whether the device has GPS and whether it is switched on (`hasGps`). The mark travels in the person's own signed card, also while the phone's node runs without a window.
+- Settings says "Estimated without GPS" there. "Residents only" for Talks now also leaves out these people.
+- **✈** is a tiny icon on the top-right corner of the avatar, half over it, on every list, the person's page and the map's list of names. My own row had it beside the name, my star on the map in its middle.
+- **🤖** sits on the bottom-right corner when that person's chatbot gave the latest answer to a Talk of mine. Until now it was a loose sign after a name or a date, and the record never said
+  who had answered (`answerMode` was always "manual"), so it could not appear on the page of replies at all. Answers recorded before this version stay without it.
+- What **my own** chatbot answered keeps its 🤖 on the Talk's row and on Me: no avatar stands there.
+- Both come from `src/web/ui/avatar-marks.ts`. Journeys `stage2/98-traveler-without-gps` and `stage2/98-chatbot-mark-on-avatar` measure that the mark lies on the avatar's rim.
+
+<a id="bug-40-41-2026-12-28"></a>
+## 2026-12-28 — BUG-40 and BUG-41: two gaps when the app is killed at the wrong moment (1.0.501)
+
+- **BUG-40**, found by the release test on 1.0.500 (`phone-path/27`): the phone was told that a question waits up to 0.2 s before that was on disk. Killed in between, the restarted node said that nothing
+  waits, and the phone alerted again later. Now it is on disk first. The unit test fails without the fix.
+- **BUG-41**, also in released versions: when many records arrive at once, a storage file splits into three or more. A lower part could reach the disk before the one above it. Killed right then, the app did
+  not find the records in between after its restart, although they were saved; they came back only once the old file was read.
+  Found because `gun-radisk-lost-writes.test.ts` failed once on a busy computer. In simulated time 6 of 1,500 runs lost records; with the fix 0 of 1,200, the same runs among them. A new test
+  splits one file into nine: 720 of 720 rounds are clean, without the fix it fails every time. The fix is in `scripts/patch-gun-radix.js` (`patchRadiskSplitOrder`).
+
 <a id="near-1-2026-12-28"></a>
 ## 2026-12-28 — NEAR-1: whoever my phone reaches over Wi-Fi or Bluetooth is on my Nearby list (1.0.500)
 

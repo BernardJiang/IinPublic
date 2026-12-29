@@ -314,7 +314,7 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
         quietAtHome.settings.places = [{ id: 'h', name: 'Home', ...home, radiusMeters: 500, action }] as any;
         made.service.settings = {
           position: { point, traveler: false }, quiet: quietAtHome,
-          location: { fixAt: Date.now() - 9_000, moves: true, travelling: false, record: true, whileClosed: true, areaMode: 'close-nearby', square: null, ...location },
+          location: { fixAt: Date.now() - 9_000, moves: true, travelling: false, traveler: false, record: true, whileClosed: true, areaMode: 'close-nearby', square: null, ...location },
         };
         return { ...made, report, core };
       };
@@ -338,6 +338,18 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
           expect(Math.abs(shown.latitude - away.latitude)).toBeLessThan(0.1);
           expect(shown).not.toMatchObject(away);
         } finally { service.retire(); }
+      });
+
+      it('a tablet without GPS stays marked as a Traveler when the node moves its card', async () => {
+        for (const traveler of [true, false]) {
+          const { service, made, report } = start(`follow-mark-${traveler}`, { traveler });
+          try {
+            await report();
+            service.applySearch();
+            await report(fixAt({ latitude: 33.5, longitude: -117.9 }, 3_000));
+            expect(made.at(-1)!.position()).toMatchObject({ traveler, point: expect.objectContaining({ precisionMeters: expect.any(Number) }) });
+          } finally { service.retire(); }
+        }
       });
 
       it('asks the phone for nothing while the app is closed, unless that is switched on', async () => {
@@ -766,8 +778,7 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     // What was looked at is not read again, so older arrivals get their turn.
     await first.check();
     expect(asked.at(-1)).toEqual(['t1|bob|1']);
-    await new Promise((resolve) => setTimeout(resolve, 350)); // the storage file is written behind
-    clearInterval(first.inner.unattendedTimer);
+    clearInterval(first.inner.unattendedTimer); // killed right after the phone heard of the question
 
     const second = open();
     expect(second.service.waiting()).toEqual(before); // at once, before anything is looked up

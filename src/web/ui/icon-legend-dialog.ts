@@ -58,6 +58,7 @@ export const ICON_LEGEND: readonly IconLegendSection[] = [
       { icon: '30%', key: 'iconLegendAlike' },
       { icon: '#1', key: 'iconLegendMostAlike' },
       { icon: '✈', key: 'iconLegendTraveler' },
+      { icon: '🤖', key: 'iconLegendTheirChatbot' },
     ],
   },
   {

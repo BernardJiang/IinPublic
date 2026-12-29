@@ -13,6 +13,7 @@ import type { UiLanguage, UiTranslationKey } from './ui-translations';
 import type { GraphNodeTarget } from './graph-navigation';
 import type { ReplyScope } from './graph-focus';
 import { graphOpenAttrs } from './graph-open';
+import { avatarMarksHtml, smallAvatarHtml } from './avatar-marks';
 import { bucketKey } from '../../shared/talk-stats';
 import { appStorage } from '../services/core-storage';
 
@@ -138,6 +139,7 @@ export interface RenderCreatorRepliesDeps {
   getMyConversations: () => Record<string, any>;
   getKnownPerson: (userId: string) => KnownPerson | undefined;
   getUiLanguage: () => UiLanguage;
+  getCachedHeadshot?: (userId: string) => string | null | undefined;
   t: (key: UiTranslationKey) => string;
   tf: (key: UiTranslationKey, values: Record<string, string | number>) => string;
   formatTalkLanguage: (code: string) => string;
@@ -334,12 +336,12 @@ export function renderCreatorReplies(deps: RenderCreatorRepliesDeps): void {
     return `${groupHeader}
       <div class="creator-reply-row" data-response-id="${escapeHtml(row.responseId)}" data-responder-id="${escapeHtml(row.responderId)}" data-responder-name="${escapeHtml(row.responderName)}" data-talk-id="${escapeHtml(row.talkId)}" ${matchConversationId ? `data-conversation-id="${escapeHtml(matchConversationId)}"` : ''} style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-subtle);cursor:pointer;" role="button" tabindex="0" title="${escapeHtml(deps.t('repliesViewContact'))}">
         <div style="display:flex;justify-content:space-between;gap:10px;">
-          <strong>${escapeHtml(row.responderName)}</strong>
+          <span class="creator-reply-person">${smallAvatarHtml(row.responderName, avatarMarksHtml(row.responderId, deps.t, { chatbot: row.answerMode === 'auto' }), deps.getCachedHeadshot?.(row.responderId))}<strong class="one-line">${escapeHtml(row.responderName)}</strong></span>
           <span>
             <span style="color:${row.outcome === 'match' ? 'var(--success-text)' : 'var(--text-tertiary)'};">${escapeHtml(row.outcome === 'match' ? deps.t('match') : row.outcome === 'mismatch' ? deps.t('mismatch') : row.outcome)}</span>${percentChip}
           </span>
         </div>
-        <div style="font-size:0.86em;color:var(--text-secondary);">${escapeHtml([oneTalk ? '' : row.title, label, new Date(row.date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })].filter(Boolean).join(' · '))}${row.answerMode === 'auto' ? ` · <span title="${escapeHtml(deps.t('talksAnsweredByChatbot'))}">🤖</span>` : ''}${escapeHtml(score)}</div>
+        <div style="font-size:0.86em;color:var(--text-secondary);">${escapeHtml([oneTalk ? '' : row.title, label, new Date(row.date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })].filter(Boolean).join(' · '))}${escapeHtml(score)}</div>
         ${answerPreview ? `<div class="creator-reply-answers" style="font-size:0.84em;color:var(--text-primary);margin-top:4px;">${deps.t('repliesAnswers')}: ${escapeHtml(answerPreview)}</div>` : ''}
       </div>
     `;

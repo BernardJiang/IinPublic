@@ -46,7 +46,7 @@ function productionBrowserGeolocation(): boolean {
     && 'geolocation' in navigator;
 }
 
-/** The injected test fix (`window.__test_location`, default San Diego) for dev/test builds. */
+/** The injected test fix (`window.__test_location`, default San Diego) for dev/test builds; `gps: false` = estimated without GPS. */
 export function testGpsLocation(): GPSCoordinate {
   const custom = (window as { __test_location?: { latitude: number; longitude: number; accuracy?: number } }).__test_location;
   return custom && typeof custom === 'object'
@@ -71,6 +71,21 @@ export function deviceHasGps(
   browserGeolocation: boolean = productionBrowserGeolocation(),
 ): boolean {
   return platform === 'android' || platform === 'ios' || simulatedGps || browserGeolocation;
+}
+
+/**
+ * A GPS receiver that is switched on (owner rule, 2026-12-28). Only somebody who stays at their own GPS location is a
+ * normal user; everyone else is marked as a Traveler ✈, also where the device knows roughly where it is: a tablet
+ * without GPS (placed by its Wi-Fi) and every website or desktop user. This decides the mark, never the point.
+ */
+export function deviceHasRealGps(
+  platform: string = readNativeHostInfo().platform,
+  simulatedGps: boolean = simulatedTestGps(),
+): boolean {
+  if (simulatedGps) return (window as { __test_location?: { gps?: boolean } }).__test_location?.gps !== false;
+  const shell = (globalThis as { IinPublicNearby?: { hasGps?: () => boolean } }).IinPublicNearby;
+  if (typeof shell?.hasGps === 'function') return shell.hasGps() === true;
+  return platform === 'android' || platform === 'ios';
 }
 
 let gpsFixUnavailable = false;

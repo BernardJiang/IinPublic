@@ -38,6 +38,8 @@ export function renderLocationSection(input: {
   t: T;
   connectivity: ConnectivitySettings;
   hasGps: boolean;
+  /** Without a GPS receiver my own location is an estimate, and I am marked as a Traveler there. */
+  realGps: boolean;
   traveler: boolean;
   whereaboutsTracking?: boolean;
   /** Precise history is owned by the packaged app's embedded Node core, never a web worker. */
@@ -58,7 +60,7 @@ export function renderLocationSection(input: {
         <legend style="font-weight:600;padding:0 4px;">${t('locationSourceTitle')}</legend>
         <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0;cursor:pointer;">
           <input type="radio" name="settings-location-source" value="resident" ${traveler ? '' : 'checked'} data-testid="settings-location-source-resident">
-          <span><strong>${t('locationSourceResident')}</strong><br><small style="${help}">${t('locationSourceResidentHelp')}</small></span>
+          <span><strong>${t(input.realGps ? 'locationSourceResident' : 'locationSourceEstimated')}</strong><br><small style="${help}">${t(input.realGps ? 'locationSourceResidentHelp' : 'locationSourceEstimatedHelp')}</small></span>
         </label>
         <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0;cursor:pointer;">
           <input type="radio" name="settings-location-source" value="traveler" ${traveler ? 'checked' : ''} data-testid="settings-location-source-traveler">

@@ -1336,6 +1336,7 @@ export class UIManager extends EventEmitter {
       getMyConversations: () => this.getMyConversations(),
       getKnownPerson: (userId) => this.getKnownPerson(userId),
       getUiLanguage: () => this.getUiLanguage(),
+      getCachedHeadshot: (userId) => this.peerHeadshots.get(userId),
       t: (key) => this.t(key),
       tf: (key, values) => this.tf(key, values),
       formatTalkLanguage: (code) => this.formatTalkLanguage(code),

@@ -32,6 +32,12 @@ internal object NativeLocation {
     fun precise(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
+    /** This device has a GPS receiver and it is switched on (not a tablet that only knows its Wi-Fi, nor Android 7's "battery saving"). */
+    fun hasGps(context: Context): Boolean =
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_LOCATION_GPS) && runCatching {
+            context.getSystemService(LocationManager::class.java)?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true
+        }.getOrDefault(false)
+
     /** `{latitude, longitude, accuracy, timeMs}` of the newest fix any provider holds, or null. */
     @SuppressLint("MissingPermission")
     fun lastFix(context: Context): JSONObject? {

@@ -9,6 +9,7 @@ import { getMyTalks, readMyTalks } from './my-talks-storage';
 import { shownName } from './person-names';
 import { uncopyIncomingTalk } from './quick-incoming-talk-actions';
 import { avatarInnerHtml } from './profile-avatar';
+import { avatarMarksHtml } from './avatar-marks';
 import { renderRowsKeyed, type FlowRuns } from './render-rows-keyed';
 import { getPinnedIds, pinnedFirst, toggleListItemPin } from './list-pins';
 import { filterIncomingTalkClusters, getTalkIntakeFilters } from './talk-intake-filters';
@@ -559,7 +560,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                   .filter((c: any) => ownIds.has(String(c.talkId || '')) && c.otherUserId)
                   .map((c: any) => ({
                     id: String(c.otherUserId),
-                    name: `${shownName(String(c.otherUserId), String(c.otherUserName || ''))}${c.respondedByBot ? ' 🤖' : ''}`,
+                    name: shownName(String(c.otherUserId), String(c.otherUserName || '')),
                   }));
                 for (const exchange of readExchanges()) {
                   if (exchange.talkId !== talkId || exchange.outcome !== 'match' || exchange.direction === 'received') continue;
@@ -848,7 +849,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           ${statusBadge}
           <span class="talk-badge talk-badge-type" title="${escapeHtml(deps.formatTalkType(String(cluster?.type || 'flow')))}">${deps.formatTalkType(String(cluster?.type || 'flow'))}</span>
           <div class="talk-incoming-sender talk-sender-people" data-sender-people="${senderPeopleJson}" style="cursor:pointer;display:flex;align-items:center;gap:6px;margin-bottom:8px;margin-top:8px;">
-            <span class="talk-incoming-avatar">${avatarInnerHtml(primarySender.headshot, senderInitial, escapeHtml)}</span>
+            <span class="chatroom-member-avatar-wrap is-small"><span class="talk-incoming-avatar">${avatarInnerHtml(primarySender.headshot, senderInitial, escapeHtml)}</span>${avatarMarksHtml(String(primarySender.senderId ?? ''), deps.t)}</span>
             <span class="talk-incoming-sender-name">${escapeHtml(primarySenderName)}</span>
             ${senderNames.length > 1 ? `<span class="talk-info-chip">${deps.tf('talksSenders', { count: senderNames.length })}</span>` : ''}
           </div>

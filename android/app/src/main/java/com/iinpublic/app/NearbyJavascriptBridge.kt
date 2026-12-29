@@ -33,6 +33,8 @@ class NearbyJavascriptBridge(
         NativeLocation.requestFresh(activity.applicationContext)
         return NativeLocation.lastFix(activity.applicationContext)?.toString() ?: ""
     }
+    /** Without real GPS the page marks its user as a Traveler, wherever Android places the device. */
+    @JavascriptInterface fun hasGps(): Boolean = NativeLocation.hasGps(activity.applicationContext)
     /** The match whose alert opened the app (`opened-match.ts`), once; "" when it was opened otherwise. */
     @JavascriptInterface fun takeOpenedMatch(): String = activity.takeOpenedMatch()
     @JavascriptInterface fun startNsd(port: Int) = withManager { it.startNsd(port.coerceIn(1, 65535)) }

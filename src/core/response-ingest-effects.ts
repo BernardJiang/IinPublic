@@ -22,6 +22,7 @@ export type ResponseExchangeMeta = {
   version: number;
   respondedAt: string;
   answers: any[];
+  byChatbot: boolean;
   collectionSessionId?: string;
 };
 
@@ -215,6 +216,7 @@ export class ResponseIngestEffects {
         version: decision.version,
         respondedAt: decision.respondedAt,
         answers: decrypted.answers,
+        byChatbot: decrypted.isChatbotResponse,
         ...(context.collectionSessionId ? { collectionSessionId: context.collectionSessionId } : {}),
       },
     });

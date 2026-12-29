@@ -81,6 +81,15 @@ describe('flat Nearby and Places list', () => {
     expect(document.querySelector('[data-testid="nearby-person-row"]')).toHaveTextContent('Alice');
   });
 
+  it('my own avatar carries the ✈ on its corner when the others see me as a Traveler', () => {
+    for (const isTraveler of [true, false]) {
+      render({ activeRooms: ROOMS, nearbyMembers: [{ userId: 'me', stageName: 'Me', isTraveler }] });
+      const row = document.querySelector('[data-testid="nearby-self-row"]')!;
+      expect(row.querySelectorAll('.chatroom-member-avatar-wrap > .chatroom-member-traveler-badge')).toHaveLength(isTraveler ? 1 : 0);
+      expect(row.querySelector('.chatroom-member-name')!.textContent).not.toContain('✈');
+    }
+  });
+
   it('shows Nearby people and custom rooms in one compact browser list', () => {
     render({
       activeRooms: ROOMS,

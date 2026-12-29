@@ -147,6 +147,9 @@ describe('renderCreatorReplies (UIManager decomposition cluster #11)', () => {
     const [manual, auto] = [...document.querySelectorAll('.creator-reply-row')].map((row) => row.textContent ?? '');
     expect(manual).not.toMatch(/flow|EN|manual|Stranger|Hiking buddy|🤖/);
     expect(auto).toContain('🤖');
+    // The robot sits on the responder's avatar, not as a loose sign behind the date (owner, 2026-12-28).
+    expect(document.querySelectorAll('.creator-reply-row .avatar-chatbot-badge')).toHaveLength(1);
+    expect(document.querySelector('.creator-reply-row .avatar-chatbot-badge')?.parentElement?.querySelector('.chatroom-member-avatar')?.textContent).toBe('A');
 
     scope = null;
     renderCreatorReplies(deps);

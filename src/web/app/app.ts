@@ -71,6 +71,7 @@ import { UIManager } from '../ui/ui-manager';
 import { registerProfileEventHandlers } from './profile-event-handlers';
 import { registerMessagingEventHandlers } from './messaging-event-handlers';
 import { registerTalkEventHandlers } from './talk-event-handlers';
+import { setTravelers } from '../ui/avatar-marks';
 import { registerRoomEventHandlers, type CustomRoomRequest } from './room-event-handlers';
 import {
   registerTechSupportDelegateHandlers,
@@ -193,7 +194,7 @@ import { uiLanguageFromProfile, uiText, type UiTranslationKey } from '../ui/ui-t
 import { getChatbotTemplates, getClosedLocationEnabled, getMatchCollectionEnabled, getNearbyBluetoothEnabled, getNearbyProviderEnabled, getNearbyWifiDirectEnabled, getUiLanguagePreference, getWhereaboutsTrackingEnabled, NEARBY_SETTINGS_EVENT, setMatchCollectionEnabled } from '../ui/ui-settings-storage';
 import { hubDiscoveryPathAllowed, type DiscoveryNetworkPath } from '../../shared/nearby-discovery-policy';
 import { CONFIG } from '../../shared/config';
-import { assignRandomEncounterLocation, deviceHasGps, readDeviceLocation, ENCOUNTER_LOCATION_EVENT, encounterLocationCoordinate, getEncounterLocation, isGpsFixUnavailable, setEncounterLocation, setGpsFixUnavailable, usesSelfDefinedEncounterLocation, type EncounterLocation } from '../services/encounter-location';
+import { assignRandomEncounterLocation, deviceHasGps, deviceHasRealGps, readDeviceLocation, ENCOUNTER_LOCATION_EVENT, encounterLocationCoordinate, getEncounterLocation, isGpsFixUnavailable, setEncounterLocation, setGpsFixUnavailable, usesSelfDefinedEncounterLocation, type EncounterLocation } from '../services/encounter-location';
 import {
   endMatchCollectionSession,
   getActiveMatchCollectionSession,
@@ -779,6 +780,7 @@ export class IinPublicApp {
   private observeNearbyRoomRoster(roomId: string, members: Array<{ userId: string; pub?: string; isTraveler?: boolean }>): void {
     if (roomId !== this.currentChatroomId) return;
     this.roomTravelerIds = new Set(members.filter((member) => member.isTraveler === true).map((member) => member.userId));
+    setTravelers(this.roomTravelerIds);
   }
 
   /**
@@ -977,8 +979,8 @@ export class IinPublicApp {
     // Travel is room-membership metadata, not a private UI decoration: peers in the room must
     // agree that a user deliberately visiting away from their saved home is a traveler.
     this.chatroomService.setMembershipTravelerResolver((chatroomId) => {
-      // A chosen-point user (every website user) is always a Traveler.
-      if (usesSelfDefinedEncounterLocation() && (isNearbyRoomId(chatroomId) || isPlaceRoomId(chatroomId))) return true;
+      // At a chosen point, or without GPS (every website user): always a Traveler.
+      if ((usesSelfDefinedEncounterLocation() || !deviceHasRealGps()) && (isNearbyRoomId(chatroomId) || isPlaceRoomId(chatroomId))) return true;
       if (isNearbyRoomId(chatroomId)) return this.pendingNearbyTravel != null || (this.travelModeActive && this.travelNearbyPoint != null);
       if (!isPlaceRoomId(chatroomId)) return false;
       return !this.placeIsAtMyGps(chatroomId);
@@ -2148,11 +2150,18 @@ export class IinPublicApp {
   /**
    * A Traveler is a cyber traveler: someone who does not appear at their own real GPS location
    * (product definition 2026-10-24). A Resident with a real fix is at home wherever that fix is —
-   * moving with the phone is not travel. Travelers are: no usable GPS or the Traveler setting
-   * (every website user), Nearby at a point picked on the map, and a Place that is not where the
-   * real GPS is.
+   * moving with the phone is not travel. Everyone else is marked: a device without GPS, also where
+   * its Wi-Fi places it (every website user), and whoever appears somewhere else.
    */
   private appearsAsTraveler(): boolean {
+    return !deviceHasRealGps() || this.appearsElsewhere();
+  }
+
+  /**
+   * I do not appear where this device is: the Traveler setting or no location at all, Nearby at a
+   * point picked on the map, or a Place that is not where I am.
+   */
+  private appearsElsewhere(): boolean {
     if (usesSelfDefinedEncounterLocation()) return true;
     const roomId = this.currentChatroomId;
     if (roomId && isPlaceRoomId(roomId)) return !this.placeIsAtMyGps(roomId);
@@ -2194,7 +2203,7 @@ export class IinPublicApp {
 
   private readonly placeLeaving = new PlaceLeaving({
     currentPlaceId: () => (this.currentChatroomId && isPlaceRoomId(this.currentChatroomId) ? this.currentChatroomId : null),
-    atPlace: () => !this.appearsAsTraveler(), // a Resident there, not a visitor from afar
+    atPlace: () => !this.appearsElsewhere(), // really there, not a visitor from afar
     here: () => this.currentLocation,
     place: (placeId) => this.uiManager.getCustomChatroomMeta(placeId),
     text: (key) => this.uiText(key),
@@ -2457,7 +2466,7 @@ export class IinPublicApp {
     this.graphPresenceWrites = this.graphPresenceWrites.then(async () => {
       await locationReady;
       const kind = isPlaceRoomId(scopeId) ? 'place'
-        : this.appearsAsTraveler() ? 'travel'
+        : this.appearsElsewhere() ? 'travel'
           : scopeId === NEARBY_V3_ROOM_ID ? 'home' : 'nearby';
       await core({
         name: 'graph.recordNearbyScope',
@@ -2509,7 +2518,7 @@ export class IinPublicApp {
     const location = this.nearbyPublicPoint();
     const traveler = this.appearsAsTraveler();
     // Only the local map receives this fix. Presence, Talks and other people's dots stay snapped.
-    const selfGpsPoint = location && !traveler && this.locationConfirmed && this.currentLocation
+    const selfGpsPoint = location && !this.appearsElsewhere() && this.locationConfirmed && this.currentLocation
       ? { latitude: this.currentLocation.latitude, longitude: this.currentLocation.longitude }
       : undefined;
     const key = JSON.stringify({ location, traveler, selfGpsPoint });
@@ -3503,6 +3512,7 @@ export class IinPublicApp {
       fixAt: Number.isFinite(fixAt) ? fixAt : 0,
       moves: !travelling && (hidden || isNearbyRoomId(this.currentChatroomId ?? '')),
       travelling,
+      traveler: !deviceHasRealGps(),
       record: getWhereaboutsTrackingEnabled(),
       whileClosed: getClosedLocationEnabled(),
       areaMode: nearbyAreaMode(),
@@ -6088,6 +6098,7 @@ export class IinPublicApp {
       respondedAt?: string;
       answers?: any[];
       direction?: 'sent' | 'received';
+      byChatbot?: boolean;
       /** Native background replies retain the exact outing that authored the delivery. */
       collectionSessionId?: string;
     },

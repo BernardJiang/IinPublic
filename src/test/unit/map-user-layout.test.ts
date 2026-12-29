@@ -147,13 +147,16 @@ describe('map shared-location layout', () => {
     expect(layoutMapUsers({ ...current, selfGpsPoint: nextGps }, [], viewport()).groups[0]!.displayPoint).toEqual(nextGps);
   });
 
-  it('uses GPS for a Resident in a Place, but always centers a Traveler even with a cached fix', () => {
+  it('shows me at my own fix where the app hands one over, also as a marked Traveler, else at the center', () => {
     const gps = { latitude: center.latitude + 0.001, longitude: center.longitude - 0.002 };
     const place = { latitude: 48.85, longitude: 2.35 };
     const resident = { ...source, selfGpsPoint: gps, selfTraveler: false };
     expect(layoutMapUsers(resident, [], viewport(), place).groups.find((group) => group.kind === 'self')!.displayPoint).toEqual(gps);
     expect(selfMapPosition(resident, place)).toEqual(gps);
-    const traveler = { ...resident, selfTraveler: true };
+    // A tablet without GPS: marked, and still where it is.
+    const tablet = layoutMapUsers({ ...resident, selfTraveler: true }, [], viewport()).groups[0]!;
+    expect(tablet).toMatchObject({ displayPoint: gps, travelers: 1 });
+    const traveler = { ...source, selfTraveler: true };
     const self = layoutMapUsers(traveler, [], viewport(), place).groups.find((group) => group.kind === 'self')!;
     expect(self.displayPoint).toBeUndefined();
     expect(self).toMatchObject(place);
@@ -162,13 +165,13 @@ describe('map shared-location layout', () => {
     expect(layoutMapUsers(traveler, [], viewport()).groups[0]!.displayPoint).toBeUndefined();
   });
 
-  it('passes the local fix only to the Resident map source, leaving public location unchanged', () => {
+  it('passes the local fix to my own map only, leaving public location unchanged', () => {
     const gps = { latitude: center.latitude + 0.001, longitude: center.longitude - 0.002 };
     const input = { selfPoint: center, selfGpsPoint: gps, load: async () => ({ dots: [], density: [] }) };
     const resident = createMapUserDots(input, 'me', [], (key) => key);
     expect(resident.selfPoint).toBe(center);
     expect(resident.selfGpsPoint).toBe(gps);
-    expect(createMapUserDots({ ...input, selfTraveler: true }, 'me', [], (key) => key).selfGpsPoint).toBeUndefined();
+    expect(createMapUserDots({ selfPoint: center, selfTraveler: true, load: input.load }, 'me', [], (key) => key).selfGpsPoint).toBeUndefined();
   });
 
   it('keeps edge markers away from my actual fix without displacing me', () => {

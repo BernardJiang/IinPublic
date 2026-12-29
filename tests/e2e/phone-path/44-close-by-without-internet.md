@@ -1,7 +1,8 @@
 # Close by without internet (J-NEARBY-12, NEAR-1)
 
 Two phones on one Wi-Fi, no internet. Alice's card says San Francisco. Bob's tablet has no GPS chip and still says Chicago. Each is on the
-other's Nearby list, Alice's Talk reaches Bob, and his reaches her. Nothing on the screen says how they were found. Then Bob turns on "Quiet
+other's Nearby list, Alice's Talk reaches Bob, and his reaches her. Bob carries the Traveler mark ✈ for having no GPS, Alice does not; nothing
+on the screen says how they were found. Then Bob turns on "Quiet
 now" with "Hide me": his phone answers no visit from the phones around it any more.
 
 The spec plays the Android service of both phones (`fake-android-radio.ts`): it reports their radios to their nodes and tells each phone what

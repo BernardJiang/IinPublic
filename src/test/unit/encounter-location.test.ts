@@ -12,6 +12,7 @@ import {
   isGpsFixUnavailable,
   setGpsFixUnavailable,
   deviceHasGps,
+  deviceHasRealGps,
   readDeviceLocation,
 } from '../../web/services/encounter-location';
 import { showEncounterLocationPicker } from '../../web/ui/encounter-location-picker';
@@ -52,6 +53,34 @@ describe('encounter location storage', () => {
     expect(deviceHasGps('electron', false, true)).toBe(true);
     expect(deviceHasGps('web', false, false)).toBe(false);
     expect(usesSelfDefinedEncounterLocation('web', 'resident', false, false)).toBe(true);
+  });
+
+  it('only a phone with GPS switched on has real GPS: tablets without it, the website and the desktop do not', () => {
+    const shell = globalThis as { IinPublicNearby?: { hasGps?: () => boolean } };
+    try {
+      shell.IinPublicNearby = { hasGps: () => true };
+      expect(deviceHasRealGps('android', false)).toBe(true);
+      shell.IinPublicNearby = { hasGps: () => false };
+      expect(deviceHasRealGps('android', false)).toBe(false);
+      // It still knows roughly where it is, so it does not have to choose a point.
+      expect(usesSelfDefinedEncounterLocation('android', 'resident', false)).toBe(false);
+    } finally {
+      delete shell.IinPublicNearby;
+    }
+    expect(deviceHasRealGps('web', false)).toBe(false);
+    expect(deviceHasRealGps('electron', false)).toBe(false);
+  });
+
+  it('a test build plays a device with GPS, or without it on request', () => {
+    const page = window as { __test_location?: unknown };
+    try {
+      page.__test_location = { latitude: 1, longitude: 2 };
+      expect(deviceHasRealGps()).toBe(true);
+      page.__test_location = { latitude: 1, longitude: 2, gps: false };
+      expect(deviceHasRealGps()).toBe(false);
+    } finally {
+      delete page.__test_location;
+    }
   });
 
   it('places a location-less device near a built-in city, marked auto until the person picks', () => {
