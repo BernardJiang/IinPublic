@@ -16,6 +16,7 @@ Last updated 2026-12-28
   A survey names nobody and has no such list. Until now the robot was a loose sign after a name or a date, and the record never said who had answered (`answerMode` was always "manual"),
   so it could not appear in these lists at all. Answers recorded before 1.0.501 stay without it.
 - What **my own** chatbot answered keeps its 🤖 on the Talk's row and on Me: no avatar stands there.
+- The full release test on 1.0.501 passed without a failure, on the computer and on all five phones (2026-12-29); 1.0.503 came after it.
 - Both come from `src/web/ui/avatar-marks.ts`. Journeys `stage2/98-traveler-without-gps` and `stage2/98-chatbot-mark-on-avatar` measure that the mark lies on the avatar's rim.
 
 <a id="bug-40-41-2026-12-28"></a>
@@ -39,7 +40,7 @@ Last updated 2026-12-28
 - A phone that can be called but not named swaps cards with mine directly (`src/node-app/nearby-close-people.ts`, `POST /api/local/card`): private addresses only, signed cards of the same scope only,
   a few visits a minute, no answer while hidden.
 - Journey `phone-path/44` (two phones, no internet, San Francisco and Chicago): on each other's list after about 2 s, each Talk there in 1.8 s. The version before did not list them in 2 minutes.
-- Not yet looked at on real phones: `native-app/13` and `30` (offline groups) run in the next release test.
+- On real phones: `native-app/13` and `30` (offline groups) passed in the release test on 1.0.501.
 - The release test on 1.0.499 passed everywhere except one count: fewer unit tests run on phones than the guard asks for (211 files instead of 214). They are the three files
   CLEAN-1 removed together with the old code they tested (`mesh-frame-policy`, `p2p-schema-boot`, `p2p-schema-migrations`); the guard's number should have been lowered then. Now 211 files, 2,091 tests.
 - Rule and limits: [design §3.7, "Close by"](design/nearby-and-place-chatrooms.md).
