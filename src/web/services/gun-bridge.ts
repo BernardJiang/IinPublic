@@ -35,7 +35,7 @@ export class GunBridge implements CoreChangeSource {
   private worker: Worker | MessagePort | null = null;
   private sharedWorker: SharedWorker | null = null;
   private closed = false;
-  private initOptions: { hubUrl?: string; peer?: boolean; isolated?: boolean } = {};
+  private initOptions: { hubUrl?: string; peer?: boolean } = {};
   private loginPair: GunPair | null = null;
   private authPair: GunPair | null = null;
   private credentialGeneration = 0;
@@ -71,9 +71,9 @@ export class GunBridge implements CoreChangeSource {
     if (typeof window !== 'undefined') window.addEventListener('pagehide', this.onPageHide);
   }
 
-  private startWorker(isolated: boolean): void {
+  private startWorker(): void {
     if (this.worker) return;
-    if (!isolated && typeof SharedWorker !== 'undefined') {
+    if (typeof SharedWorker !== 'undefined') {
       try {
         this.sharedWorker = new SharedWorker(this.workerUrl, { name: 'iinpublic-device-core-v1' });
         this.worker = this.sharedWorker.port;
@@ -87,7 +87,7 @@ export class GunBridge implements CoreChangeSource {
         this.sharedWorker = null;
       }
     }
-    const worker = new Worker(isolated ? `${this.workerUrl}${this.workerUrl.includes('?') ? '&' : '?'}isolated=1` : this.workerUrl);
+    const worker = new Worker(this.workerUrl);
     worker.onerror = (event) => this.fail(new Error(event.message || 'Core worker failed'));
     worker.onmessage = this.handleMessage.bind(this);
     this.worker = worker;
@@ -222,10 +222,10 @@ export class GunBridge implements CoreChangeSource {
    * Initialize the Gun instance inside the worker. Must be called first. With `peer`, the worker's
    * Gun joins the hub and becomes the page's only Gun (OPEN-91 P6, see `gunTransport()`).
    */
-  async init(options: { hubUrl?: string; peer?: boolean; isolated?: boolean } = {}): Promise<void> {
+  async init(options: { hubUrl?: string; peer?: boolean } = {}): Promise<void> {
     if (this.closed) throw new Error('Device core bridge is closed');
     this.initOptions = options;
-    if (!options.isolated && typeof navigator !== 'undefined' && navigator.locks && !this.clientLease) {
+    if (typeof navigator !== 'undefined' && navigator.locks && !this.clientLease) {
       this.clientLease = newClientLease();
       await registerDeviceClient(this.clientLease, (release) => {
         this.releaseLease = release;
@@ -233,7 +233,7 @@ export class GunBridge implements CoreChangeSource {
       });
       if (this.closed) throw new Error('Device core bridge is closed');
     }
-    this.startWorker(options.isolated === true);
+    this.startWorker();
     await this.send('init', { ...options, clientLease: this.clientLease });
     await this.whenReady();
   }

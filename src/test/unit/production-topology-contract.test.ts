@@ -10,7 +10,7 @@ import {
   resolveEmbeddedNodeConfig,
 } from '../../shared/embedded-node-config';
 import { resolveUpstreamHubPeers, buildAllowedOrigin } from '../../server/bootstrap/http-bootstrap';
-import { quarantineTransientSignalRadata, scrubTransientSignalRadata, stripTransientSignalKeys } from '../../node-app/embedded-node';
+import { removeLeftoverRadiskTemps } from '../../node-app/embedded-node';
 
 const repoRoot = path.resolve(__dirname, '..', '..', '..');
 
@@ -106,71 +106,17 @@ describe('production/development topology contract', () => {
     expect(nativeShim).not.toContain('dup2(log_fd, STDOUT_FILENO)');
   });
 
-  it('quarantines only transient signaling chunks before embedded Gun starts', () => {
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-radata-quarantine-'));
-    const radataDir = path.join(dataDir, 'radata');
-    fs.mkdirSync(radataDir);
-    const transient = [
-      'p2p-signal%2Fchannel%2Fnonce%1Bsignature',
-      'undefinedp2p-signal%2Flegacy%1BpayloadHash',
-    ];
-    const durable = ['users%2Falice%1BstageName', 'talks%2Ftalk-1%1Btitle', '!'];
-    for (const file of [...transient, ...durable]) {
-      fs.writeFileSync(path.join(radataDir, file), file);
-    }
-
+  it('removes the half-written files a killed node left, and nothing else', () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-leftovers-'));
     try {
-      const result = quarantineTransientSignalRadata(dataDir, 1234);
-      expect(result.movedFiles).toBe(2);
-      expect(result.quarantineDir).toContain('radata-transient-quarantine');
-      expect(fs.readdirSync(radataDir).sort()).toEqual(durable.sort());
-      expect(fs.readdirSync(result.quarantineDir!).sort()).toEqual(transient.sort());
-    } finally {
-      fs.rmSync(dataDir, { recursive: true, force: true });
-    }
-  });
-
-  it('strips signaling keys from a mixed Radisk chunk and leaves other souls intact', () => {
-    const esc = String.fromCharCode(27);
-    const leaf = (v: unknown) => ({ '': { ':': v, '>': 1 } });
-    const chunk = {
-      p: {
-        '2p-signal': { [`${esc}pairkey`]: leaf({ '#': 'p2p-signal/pairkey' }), '/pairkey/n1': { [`${esc}frame`]: leaf('SDP') } },
-        airConversations: { [`/c1${esc}x`]: leaf('keep-me') },
-      },
-      u: { ndefinedp2p: { '-signal/legacy/n9': { [`${esc}frame`]: leaf('LEGACY-SDP') } }, sers2: leaf('keep-u') },
-      users: { [`/alice${esc}stageName`]: leaf('Alice') },
-    };
-    const stripped = JSON.parse(stripTransientSignalKeys(JSON.stringify(chunk))!);
-    expect(JSON.stringify(stripped)).not.toContain('SDP');
-    expect(stripped.u).toEqual({ sers2: leaf('keep-u') });
-    expect(JSON.stringify(stripped)).not.toContain('2p-signal');
-    expect(stripped.p.airConversations).toEqual(chunk.p.airConversations);
-    expect(stripped.users).toEqual(chunk.users);
-    expect(stripTransientSignalKeys(JSON.stringify({ users: chunk.users }))).toBeNull();
-    expect(stripTransientSignalKeys('not json')).toBeNull();
-  });
-
-  it('scrubs stale Radisk temp files and signaling keys at boot, keeping originals', () => {
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-scrub-'));
-    const radataDir = path.join(dataDir, 'radata');
-    fs.mkdirSync(radataDir);
-    const esc = String.fromCharCode(27);
-    fs.writeFileSync(path.join(dataDir, 'radata-p2p-signal%2Fx-abc.tmp'), 'partial');
-    fs.writeFileSync(path.join(dataDir, 'radata-!-g1o.tmp'), 'partial');
-    fs.writeFileSync(path.join(dataDir, 'main.js'), 'keep');
-    fs.writeFileSync(path.join(radataDir, 'mixed'), JSON.stringify({ p: { '2p-signal': { [`${esc}k`]: { '': { ':': 1, '>': 1 } } } }, users: { a: { '': { ':': 'Alice', '>': 1 } } } }));
-    fs.writeFileSync(path.join(radataDir, 'clean'), JSON.stringify({ users: { b: { '': { ':': 'Bob', '>': 1 } } } }));
-    try {
-      const result = scrubTransientSignalRadata(dataDir, 99);
-      expect(result.movedFiles).toBe(3);
-      expect(fs.readdirSync(dataDir).filter((name) => name.endsWith('.tmp'))).toEqual([]);
-      expect(fs.existsSync(path.join(dataDir, 'main.js'))).toBe(true);
-      const mixed = fs.readFileSync(path.join(radataDir, 'mixed'), 'utf8');
-      expect(mixed).not.toContain('2p-signal');
-      expect(mixed).toContain('Alice');
-      expect(fs.readdirSync(result.quarantineDir!).sort()).toEqual(['mixed', 'radata-!-g1o.tmp', 'radata-p2p-signal%2Fx-abc.tmp']);
-      expect(fs.readFileSync(path.join(radataDir, 'clean'), 'utf8')).toContain('Bob');
+      expect(removeLeftoverRadiskTemps(path.join(dataDir, 'not-there'))).toBe(0);
+      fs.mkdirSync(path.join(dataDir, 'radata'));
+      for (const name of ['radata-!-g1o.tmp', 'radata-users%2Falice-abc.tmp', 'main.js', 'node-last-crash.log', 'radata/!']) {
+        fs.writeFileSync(path.join(dataDir, name), 'x');
+      }
+      expect(removeLeftoverRadiskTemps(dataDir)).toBe(2);
+      expect(fs.readdirSync(dataDir).sort()).toEqual(['main.js', 'node-last-crash.log', 'radata']);
+      expect(fs.readdirSync(path.join(dataDir, 'radata'))).toEqual(['!']);
     } finally {
       fs.rmSync(dataDir, { recursive: true, force: true });
     }

@@ -1,6 +1,6 @@
 import { BATCH_MAX_ITEMS } from '../../core/device-graph/sync/batch-limits';
 import type { CoreChangeSource } from '../../core/core-runtime';
-import { migrateWorkerCoreToNode, type CoreRequester, type NativeNode } from '../services/node-core-link';
+import type { CoreRequester, NativeNode } from '../services/node-core-link';
 import { OfferBatcher } from '../services/offer-batcher';
 import type { DeviceGraphHostFacade } from './device-graph-host-facade';
 import { DurableRecoveryRuntime } from './durable-recovery-runtime';
@@ -15,7 +15,7 @@ export type DeviceGraphConnection = {
   host: 'app-node' | 'web-worker' | 'none';
 };
 
-/** Owns device-core host arbitration, migration, replay, and core request batching. */
+/** Owns device-core host arbitration, replay, and core request batching. */
 export class DeviceGraphRuntime {
   private readonly recovery: DurableRecoveryRuntime;
   private readonly workerRequests = new Map<Promise<unknown>, string>();
@@ -62,13 +62,6 @@ export class DeviceGraphRuntime {
     } : null;
     const node = nativeNode?.core ?? null;
     this.usesWorker = Boolean(worker && !node);
-    if (node && worker) {
-      void migrateWorkerCoreToNode(worker, node).then((result) => {
-        if (result.migrated) this.ports.log(`[core] moved to the app's node: ${result.records} record(s) copied from the WebView`);
-      }).catch((error) => {
-        this.ports.log('[core] copying the WebView core to the node failed (retried next start)', error);
-      });
-    }
     const changes = node ? nativeNode?.changes ?? null : workerBridge;
     const core = node ?? worker;
     this.facade.connect(core, changes);

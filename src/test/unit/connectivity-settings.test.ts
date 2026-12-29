@@ -1,4 +1,4 @@
-import { applyConnectivityPreset, backgroundTalkAgentEnabled, connectivityDiagnosticsText, connectivityStatusText, defaultConnectivitySettings, loadConnectivitySettings, nearbyAreaMode, routePreferencesFromSettings, saveConnectivitySettings, takeLegacyPrivacyMigration } from '../../web/ui/connectivity-settings';
+import { applyConnectivityPreset, backgroundTalkAgentEnabled, connectivityDiagnosticsText, connectivityStatusText, defaultConnectivitySettings, loadConnectivitySettings, nearbyAreaMode, routePreferencesFromSettings, saveConnectivitySettings } from '../../web/ui/connectivity-settings';
 import { DEFAULT_FORWARDING_SETTINGS, MeshForwardingPolicy } from '../../shared/mesh-forwarding-policy';
 import { ConnectionManager, pathScore, type PathInfo } from '../../shared/connection-manager';
 import { publicLocationPrecisionMeters } from '../../shared/public-location';
@@ -64,7 +64,7 @@ describe('connectivity UI settings', () => {
     }));
     expect(loadConnectivitySettings().forwarding.wifiForwarding).toBe(true);
   });
-  test('migrates missing or invalid nearby privacy values to Neighborhood', () => {
+  test('reads a missing or unknown area size as Neighborhood', () => {
     localStorage.setItem('iinpublic_connectivity_settings_v1', JSON.stringify({
       ...defaultConnectivitySettings(), nearbyPrivacyMode: 'exact-home-location',
     }));
@@ -72,7 +72,7 @@ describe('connectivity UI settings', () => {
     localStorage.setItem('iinpublic_connectivity_settings_v1', JSON.stringify({ preset: 'automatic' }));
     expect(loadConnectivitySettings().nearbyPrivacyMode).toBe('neighborhood');
     localStorage.setItem('iinpublic_connectivity_settings_v1', JSON.stringify({
-      ...defaultConnectivitySettings(), nearbyPrivacyMode: 'radio-nearby',
+      ...defaultConnectivitySettings(), nearbyPrivacyMode: 'location-off',
     }));
     expect(loadConnectivitySettings().nearbyPrivacyMode).toBe('neighborhood');
   });
@@ -91,21 +91,6 @@ describe('connectivity UI settings', () => {
       saveConnectivitySettings({ ...defaultConnectivitySettings(), nearbyPrivacyMode, locationSource: 'traveler' });
       expect(loadConnectivitySettings()).toEqual(expect.objectContaining({ nearbyPrivacyMode, locationSource: 'traveler' }));
     }
-  });
-  test('migrates retired Location off to Traveler and Contacts only to the Talk audience', () => {
-    localStorage.setItem('iinpublic_connectivity_settings_v1', JSON.stringify({
-      ...defaultConnectivitySettings(), nearbyPrivacyMode: 'location-off',
-    }));
-    expect(loadConnectivitySettings()).toEqual(expect.objectContaining({ nearbyPrivacyMode: 'neighborhood', locationSource: 'traveler' }));
-    expect(takeLegacyPrivacyMigration()).toBe('location-off');
-    expect(loadConnectivitySettings().locationSource).toBe('traveler');
-    expect(takeLegacyPrivacyMigration()).toBeNull();
-
-    localStorage.setItem('iinpublic_connectivity_settings_v1', JSON.stringify({
-      ...defaultConnectivitySettings(), nearbyPrivacyMode: 'contacts-only',
-    }));
-    expect(loadConnectivitySettings()).toEqual(expect.objectContaining({ nearbyPrivacyMode: 'neighborhood', locationSource: 'resident' }));
-    expect(takeLegacyPrivacyMigration()).toBe('contacts-only');
   });
   test('formats compact active status', () => {
     expect(connectivityStatusText({ directness: 'direct', interface: 'wifi', metered: false })).toBe('direct; wifi; free');

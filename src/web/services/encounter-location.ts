@@ -1,6 +1,6 @@
 import type { GPSCoordinate } from '../../shared/types';
 import { readNativeHostInfo } from '../ui/native-host-info';
-import { loadConnectivitySettings, saveConnectivitySettings, type LocationSource } from '../ui/connectivity-settings';
+import { loadConnectivitySettings, type LocationSource } from '../ui/connectivity-settings';
 import { CHATROOM_MAP_LOCATIONS } from '../../shared/chatroom-map-locations';
 import { LocationPrivacy } from '../../shared/location';
 import { settingsStorage } from './core-storage';
@@ -164,25 +164,6 @@ export function assignRandomEncounterLocation(random: () => number = Math.random
   const latitude = Math.max(-85, Math.min(85, city.latitude + jitter()));
   const longitude = Math.max(-180, Math.min(180, city.longitude + jitter()));
   return setEncounterLocation(latitude, longitude, now, { auto: true });
-}
-
-const BROWSER_LOCATION_ASK_MIGRATION_KEY = 'iinpublic_browser_location_ask_v1';
-
-/**
- * Before the website and desktop app could ask for location, a point picked there was the person's
- * only option. Run once: keep such a deliberate point as a Traveler choice instead of re-asking. A
- * random (auto) point is not a choice, so that device is asked for its location like a new one.
- */
-export function keepEarlierBrowserEncounterChoice(platform: string = readNativeHostInfo().platform): void {
-  try {
-    if (settingsStorage.getItem(BROWSER_LOCATION_ASK_MIGRATION_KEY)) return;
-    settingsStorage.setItem(BROWSER_LOCATION_ASK_MIGRATION_KEY, '1');
-    if (platform === 'android' || platform === 'ios') return;
-    const chosen = getEncounterLocation();
-    if (!chosen || chosen.auto) return;
-    const settings = loadConnectivitySettings();
-    if (settings.locationSource !== 'traveler') saveConnectivitySettings({ ...settings, locationSource: 'traveler' });
-  } catch { /* storage blocked: nothing to migrate */ }
 }
 
 export function clearEncounterLocation(): void {

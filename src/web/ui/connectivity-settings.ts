@@ -49,20 +49,6 @@ export type ConnectivityDiagnostics = {
 };
 const KEY = 'iinpublic_connectivity_settings_v1';
 /**
- * Retired location choices. "Contacts only" is a Talk audience (Talk Behavior), not a location;
- * "Location off" became "Traveler". A saved retired value is migrated once on load.
- */
-export type LegacyPrivacyMigration = 'contacts-only' | 'location-off' | null;
-let pendingLegacyMigration: LegacyPrivacyMigration = null;
-
-/** The retired value found on the last load, cleared once the app has applied it. */
-export function takeLegacyPrivacyMigration(): LegacyPrivacyMigration {
-  const value = pendingLegacyMigration;
-  pendingLegacyMigration = null;
-  return value;
-}
-
-/**
  * Nearby Off also disables the legacy background mailbox agent. The current graph chatbot and
  * links still require their page-owned orchestration; this setting alone does not keep them alive.
  */
@@ -142,21 +128,6 @@ export function loadConnectivitySettings(): ConnectivitySettings {
     const raw = settingsStorage.getItem(KEY); if (!raw) return defaultConnectivitySettings();
     const value = JSON.parse(raw) as Partial<ConnectivitySettings>;
     const valid = ['automatic', 'data-saver', 'fastest', 'local-event', 'private', 'advanced'].includes(String(value.preset));
-    // `radio-nearby` used to be an audience mode; Bluetooth is now an independent provider.
-    const saved = String(value.nearbyPrivacyMode);
-    if (saved === 'contacts-only' || saved === 'location-off') {
-      pendingLegacyMigration = saved;
-      const migrated: ConnectivitySettings = {
-        ...defaultConnectivitySettings(),
-        ...(valid ? value : {}),
-        nearbyPrivacyMode: 'neighborhood',
-        locationSource: saved === 'location-off' ? 'traveler' : 'resident',
-        version: 2,
-      } as ConnectivitySettings;
-      try { saveConnectivitySettings(migrated); } catch { /* storage blocked: migrate again next load */ }
-      value.nearbyPrivacyMode = migrated.nearbyPrivacyMode;
-      value.locationSource = migrated.locationSource;
-    }
     const nearbyPrivacyMode: NearbyPublicMode = isNearbyPublicMode(value.nearbyPrivacyMode as never)
       ? value.nearbyPrivacyMode as NearbyPublicMode
       : 'neighborhood';

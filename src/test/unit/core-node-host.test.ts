@@ -1,4 +1,4 @@
-/** OPEN-91 P5: the device core hosted by the embedded node, and the move from the WebView's worker. */
+/** OPEN-91 P5: the device core hosted by the embedded node. */
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -9,9 +9,6 @@ import { PeerHostService } from '../../node-app/peer-host-service';
 import { CoreRuntime } from '../../core/core-runtime';
 import { NEARBY_V3_STORAGE_KEY } from '../../core/nearby-v3-service';
 import { PROTOCOL_MANIFEST_CHECKPOINT_STORAGE_KEY } from '../../shared/protocol-manifest-controller';
-import { createCoreHandler } from '../../core/core-handler';
-import { memoryGraphStore } from '../../core/graph-store';
-import { migrateWorkerCoreToNode, type CoreRequester } from '../../web/services/node-core-link';
 
 const TOKEN = 'a'.repeat(64);
 
@@ -190,25 +187,6 @@ describe('the node core route', () => {
     const waiting = waitForRadiskTestBatches({ disk: { page: { Q: queue } } }, 1000);
     queue[0]!('disk error');
     await expect(waiting).rejects.toThrow('Radisk test reset write failed: disk error');
-  });
-});
-
-describe('moving the core from the WebView worker to the node', () => {
-  const requester = (handle: ReturnType<typeof createCoreHandler>): CoreRequester => (r) => handle(r);
-
-  it('copies what the node lacks once, keeps what it has, and marks it done', async () => {
-    const worker = createCoreHandler(memoryGraphStore());
-    const node = createCoreHandler(memoryGraphStore());
-    await worker({ name: 'collection.upsert', collection: 'myTalks', entries: { t1: { title: 'old' }, t2: { title: 'two' } } });
-    await worker({ name: 'exchanges.upsert', records: [{ peerId: 'ann', talkId: 't1', direction: 'sent', outcome: 'match', date: '2026-10-26T00:00:00Z', peerName: 'Ann', title: 'x' } as never] });
-    await node({ name: 'collection.upsert', collection: 'myTalks', entries: { t1: { title: 'newer on the node' } } });
-
-    expect(await migrateWorkerCoreToNode(requester(worker), requester(node))).toEqual({ migrated: true, records: 2 });
-    expect(await node({ name: 'collection.snapshot', collection: 'myTalks' })).toEqual({ t1: { title: 'newer on the node' }, t2: { title: 'two' } });
-    expect(await node({ name: 'exchanges.snapshot' })).toHaveLength(1);
-
-    await worker({ name: 'collection.upsert', collection: 'myTalks', entries: { t3: {} } });
-    expect(await migrateWorkerCoreToNode(requester(worker), requester(node))).toEqual({ migrated: false, records: 0 });
   });
 });
 

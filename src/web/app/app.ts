@@ -60,7 +60,7 @@ import { getUnsentBroadcastTalkIdsForReceiver } from '../ui/broadcast-delivery-s
 import { DeclinedRetry } from '../../core/declined-retry';
 import { BlockSignalEffects } from '../../core/block-signal-effects';
 import { BATCH_MAX_ITEMS } from '../../core/device-graph/sync/batch-limits';
-import { loadConnectivitySettings, nearbyAreaMode, routePreferencesFromSettings, saveConnectivitySettings, takeLegacyPrivacyMigration, type ConnectivitySettings, backgroundTalkAgentEnabled } from '../ui/connectivity-settings';
+import { loadConnectivitySettings, nearbyAreaMode, routePreferencesFromSettings, saveConnectivitySettings, type ConnectivitySettings, backgroundTalkAgentEnabled } from '../ui/connectivity-settings';
 import { WebConversationService } from '../services/web-conversation-service';
 import { WebContentNodeService, type WebContentNode } from '../services/web-content-node-service';
 import { WebLedgerService } from '../services/web-ledger-service';
@@ -266,7 +266,7 @@ import type { SeaSigningPair } from '../../shared/p2p-runtime';
 import { answeredBeforeFor, isDealEligibleTalk, talkRevisionPairKey } from '../../core/talk-rules';
 import { conversationReferencesTalk, isDealMutuallyConfirmed, planRetractionReceipt } from '../../core/retraction';
 import { appStorage, settingsStorage, settingsStorageAsStorage } from '../services/core-storage';
-import { MIGRATION_MARKS, resolveNativeNode, type CoreRequester, type NativeNode } from '../services/node-core-link';
+import { resolveNativeNode, type CoreRequester, type NativeNode } from '../services/node-core-link';
 import type { OfferBatcher } from '../services/offer-batcher';
 import { filterVerifiedSupportMessages } from '../ui/verified-support-messages';
 import { GraphWaitingOffers } from '../services/graph-waiting-offers';
@@ -1648,12 +1648,9 @@ export class IinPublicApp {
     // Initialize services (stage-zero server wipe happens in index.ts before init; do not purge
     // here — clearing the graph before SEA auth breaks gun.user().auth()).
     // Native (OPEN-91 P5): the app's node holds the device's one Gun and its core; the WebView runs
-    // no Gun, and keeps its worker only until what an earlier version stored there is copied over.
+    // no Gun and no worker.
     const nativeNode = await resolveNativeNode();
-    if (nativeNode) {
-      const marks = await nativeNode.core({ name: 'collection.snapshot', collection: 'appData' }).catch(() => ({})) as Record<string, unknown>;
-      this.gunService.useNativeNode({ ...nativeNode, keepWorker: !marks[MIGRATION_MARKS.collections] || !marks[MIGRATION_MARKS.privates] });
-    }
+    if (nativeNode) this.gunService.useNativeNode(nativeNode);
     await this.gunService.initialize();
     // The exchange log lives in the device core (OPEN-91 P1): load it before the first screen reads it.
     await this.resolveCoreHost(nativeNode);
@@ -1679,7 +1676,6 @@ export class IinPublicApp {
     } else {
       await this.gunService.ensureKeypairAndAuth();
     }
-    await this.finishMoveToNativeNode();
     this.gunService.getGun().get('public').get('chatroom-hierarchy').on((raw: unknown) => {
       applyPublicChatroomHierarchy(raw);
     });
@@ -1930,13 +1926,6 @@ export class IinPublicApp {
       this.startStageZeroHeadcountWatchdog();
     }
     this.initialized = true;
-    if (takeLegacyPrivacyMigration() === 'contacts-only' && this.currentUser) {
-      // "Contacts only" moved from the location list to the Talk audience.
-      const filters = { ...getTalkIntakeFilters(), contactsOnlyTalks: true };
-      setTalkIntakeFilters(filters);
-      setTalkIntakeFiltersOwner(this.currentUser.id);
-      this.currentUser.talkFilters = filters;
-    }
     this.startQuietWatch();
     await this.startNearbyV3();
     this.refreshNearbyPoint();
@@ -6021,43 +6010,6 @@ export class IinPublicApp {
       (window as any).__iinpublic_device_graph_status = () => this.coreRequest?.({ name: 'deviceGraph.status' }) ?? null;
       // E2E fixtures that write my Talks directly take a graph id for them (OPEN-106 step 2e).
       (window as any).__iinpublic_new_talk_id = () => this.coreRequest?.({ name: 'graph.newTalkId' }) ?? null;
-    }
-  }
-
-  /**
-   * The rest of the move to the app's node (OPEN-91 P5), once the owner's keypair is known: the
-   * WebView worker's private records (re-encrypted here, stored on the node) and its device-local
-   * mirrors. When everything is across, the worker is shut down for good — the WebView then runs no
-   * Gun at all. A failure leaves the marks unset, so the next start tries again.
-   */
-  private async finishMoveToNativeNode(): Promise<void> {
-    if (!this.gunService.isNativeNode() || !this.gunService.isBridgeReady() || !this.coreRequest) return;
-    const core = this.coreRequest;
-    // Before the user loads (private records must be on the node before anything rewrites them),
-    // but each WebView-store call is bounded: one that no longer answers held start-up for 45 s per
-    // request, on every start (Honor FCP 2026-10-30). A timeout fails this attempt; the next start
-    // retries.
-    const bounded = <T>(work: Promise<T>, what: string): Promise<T> => Promise.race([
-      work,
-      new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`${what}: the WebView store did not answer in 6 s`)), 6_000)),
-    ]);
-    try {
-      const copied = await this.gunService.copyPrivateFromWorker(6_000);
-      const bridge = this.gunService.getBridge();
-      for (const path of [IinPublicApp.DEVICE_LOCAL_USER_ID_PATH, DEVICE_LOCAL_CACHED_USER_PATH]) {
-        const value = await bounded(bridge.get(path), path).catch(() => null);
-        if (!value || typeof value !== 'object' || await this.gunService.getDeviceLocal(path)) continue;
-        const { _: _meta, ...rest } = value as Record<string, unknown>;
-        await this.gunService.putDeviceLocal(path, rest);
-      }
-      await core({ name: 'collection.upsert', collection: 'appData', entries: { [MIGRATION_MARKS.privates]: new Date().toISOString() } });
-      const marks = await core({ name: 'collection.snapshot', collection: 'appData' }) as Record<string, unknown>;
-      if (marks[MIGRATION_MARKS.collections]) {
-        this.gunService.retireWorker();
-        console.log(`[core] the WebView keeps no Gun now (${copied} private record(s) moved to the app's node)`);
-      }
-    } catch (error) {
-      console.warn('[core] moving private records to the app node failed (retried next start):', error);
     }
   }
 
