@@ -29,7 +29,6 @@ Last updated 2026-12-28
 - The privacy page describes the squares, who receives them, the map service, and that a direct Bluetooth or Wi-Fi connection shows that somebody is close by. It no longer says that we keep no area at all.
 - Checked: hiding stops the Bluetooth and Wi-Fi signals (`nearby-local-search.test.ts`).
 - Versions before 1.0.497 do not accept a 3 km square in Nearby: the site has to be updated first, and people on 1.0.395 meet the others again once they have the update.
-- Test positions taken from a real walk were replaced by Golden Gate Park.
 
 <a id="desktop-icon-2026-12-28"></a>
 ## 2026-12-28 — UI-43: the desktop app has the violet and yellow icon (1.0.496)

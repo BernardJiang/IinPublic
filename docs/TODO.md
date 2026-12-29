@@ -193,8 +193,6 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
 
 - [ ] **TEST-11 — Two more failures of the release test on 1.0.497 (2026-12-28), causes not known yet.** `stage1/00` line 635: an answer given "Just once" was remembered but its row
   did not appear on Me within 20 s. `responsiveness/02` (Settings → profile): "Take" showed its first reaction after 2.4 s, the limit is 1 s. Both pass 8 of 8 alone.
-- [ ] **FEAT-13 — A new Place is looked up on the map (owner, 2026-12-28).** Found there: the Place gets the exact spot and name from the map. Not found: a 3 km square around the creator
-  instead of 1 km. The map data has names and spots of places but no postal address; no lookup at another company (that would share the user's location).
 - [ ] **REL-1 — Every release erases the old data on the test phones and the server (owner, 2026-12-28).** No backward compatibility; phones of others keep theirs. Put it into
   `scripts/release.sh`: stop the hub, empty its graph data, start; clear the app on the five phones. The hub's data includes messages people sent to TechSupport.
 - [ ] **CLEAN-2 — What is left of the old logic, each for a reason** ([CLEAN-1 is done](completed.md#clean-1-2026-12-28)).
@@ -207,6 +205,10 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
   - The hub still listens to `update_location` over the socket; no app sends it any more.
 
 ### New — not now (waits until the owner starts it)
+
+- [ ] **FEAT-13 — A new Place is looked up on the map (owner, 2026-12-28; not needed now).** Found there: the Place gets the exact spot and name from the map. Not found: a 3 km square around the creator
+  instead of 1 km. The map data has names and spots of places but no postal address; no lookup at another company (that would share the user's location).
+  Idea: "New Place" lists the named places around me; tap one, or type an own name. Leaving a Place by itself (`place-leave-rules.ts`) then needs a rule for 3 km.
 
 - [ ] **FEAT-10 — [My trail: replay my day on the map](FEATURE-TODO.md#feature-open-130) (OPEN-130, owner, 2026-12-23).** Optional, like a hiking
   or biking tracker, and only for myself: a whole day of my past track plays as an animation, with figures along the way, such as how
