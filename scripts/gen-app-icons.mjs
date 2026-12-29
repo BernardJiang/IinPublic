@@ -1,7 +1,10 @@
 // Renders the app icon (taiji with a speech bubble in its centre) to every
 // Android launcher PNG, and the desktop/web icons. Run: node scripts/gen-app-icons.mjs
+import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
+import pngToIco from 'png-to-ico';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 // The app's two colors: mine and from others (main.css: --accent, --incoming).
@@ -87,5 +90,26 @@ frames.forEach(({ size, png }, index) => {
   offset += png.length;
 });
 fs.writeFileSync(path.join(root, 'public/favicon.ico'), Buffer.concat([header, ...frames.map((frame) => frame.png)]));
+
+// The desktop app: Linux (.png), Windows (.ico), macOS (.icns; only a Mac can write that one).
+const desktop = path.join(root, 'platforms/desktop/resources');
+const tile = (size) => ({ scale: 0.86, bg: CREAM, radius: size * 0.21875 }); // as app-icon-1024.png
+await render(1024, tile(1024), path.join(desktop, 'icon.png'));
+const pictures = fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-icons-'));
+try {
+  const windows = [16, 32, 48, 64, 128, 256].map((size) => ({ size, file: path.join(pictures, `win-${size}.png`) }));
+  for (const { size, file } of windows) await render(size, tile(size), file);
+  fs.writeFileSync(path.join(desktop, 'icon.ico'), await pngToIco(windows.map(({ file }) => file)));
+  if (process.platform === 'darwin') {
+    const iconset = path.join(pictures, 'icon.iconset');
+    for (const size of [16, 32, 128, 256, 512]) {
+      await render(size, tile(size), path.join(iconset, `icon_${size}x${size}.png`));
+      await render(size * 2, tile(size * 2), path.join(iconset, `icon_${size}x${size}@2x.png`));
+    }
+    execFileSync('iconutil', ['-c', 'icns', '-o', path.join(desktop, 'icon.icns'), iconset]);
+  } else console.log('not on a Mac: platforms/desktop/resources/icon.icns is unchanged');
+} finally {
+  fs.rmSync(pictures, { recursive: true, force: true });
+}
 await browser.close();
 console.log('done');

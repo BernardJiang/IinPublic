@@ -2,6 +2,14 @@
 
 Last updated 2026-12-28
 
+<a id="desktop-icon-2026-12-28"></a>
+## 2026-12-28 — UI-43: the desktop app has the violet and yellow icon (1.0.496)
+
+- The same picture as on the phone, for Windows, macOS and Linux. `scripts/gen-app-icons.mjs` now makes these three files with all the others, so a change of colors reaches the desktop app too.
+  The Mac file can only be made on a Mac; elsewhere the script leaves it alone and says so.
+- All sizes were looked at. `iconutil -c iconset` shows a yellow line under the 16 × 16 picture: a fault of that tool when it unpacks. The file is complete, and macOS reads it correctly.
+- People see it with the next desktop build.
+
 <a id="bug-35-2026-12-28"></a>
 ## 2026-12-28 — BUG-35: who leaves stays gone, also when a card was still on its way (1.0.495)
 
