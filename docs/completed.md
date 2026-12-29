@@ -2,6 +2,17 @@
 
 Last updated 2026-12-28
 
+<a id="bug-42-2026-12-29"></a>
+## 2026-12-29 — BUG-42: somebody who had just left held a new Talk back from everybody else (1.0.504)
+
+- **What happened:** a phone that sends a Talk first tried for 5 seconds to reach everybody in a group of four, and only then gave it to those it was linked to already. Writing a
+  Talk and switching it on are two such rounds, so one person who had just walked off (or whose phone died) cost the others about 11 seconds. Android only, released versions too.
+- **Found by** the release test on 1.0.503: `native-app/55` waits 10 seconds for a Talk, and the C10 of a test beside it had left the Wi-Fi list 4 seconds before.
+- **Now** whoever is linked gets the Talk at once. Links to the others are opened beside that, four at a time, and each person is served when their own link opens
+  (`src/node-app/broadcast-catch-up.ts`).
+- **Checked:** unit test (10.2 s before, under 1 s now); `phone-path/45` with a phone that dies (12.1 s before the fix, no longer than with everybody there after it); the same steps in
+  three browsers, `stage3/86`, which never had the bug (3.7 s with or without the third person).
+
 <a id="avatar-marks-2026-12-28"></a>
 ## 2026-12-28 — Who is a Traveler, and the tiny ✈ and 🤖 on the avatar (1.0.501, 1.0.503)
 
