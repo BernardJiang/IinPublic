@@ -131,7 +131,13 @@ test.describe('Mobile conversation messaging: B on 390x844', () => {
     await expect(pageB.locator('#capture-question-confirm-modal')).toHaveCount(0);
 
     // A small phone with its keyboard open leaves the page 360x201 (measured on an Honor FRD): my message shows all the same.
+    // The page has to notice the tall size first: without a visible window both changes arrive as one, which looks like
+    // another phone and not like a keyboard.
+    const tallSizeNoticed = pageB.evaluate(() => new Promise<void>((resolve) => {
+      window.addEventListener('resize', () => { if (window.innerHeight === 568) resolve(); });
+    }));
     await pageB.setViewportSize({ width: 360, height: 568 });
+    await tallSizeNoticed;
     await pageB.setViewportSize({ width: 360, height: 201 });
     await expect(pageB.locator('body')).toHaveClass(/keyboard-open/);
     await pageB.keyboard.type('B-small-screen');

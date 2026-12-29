@@ -146,6 +146,8 @@ in 1.0.471: UI-36 ([completed](completed.md#codex-weekend-2026-12-26)).
 
 UI-41 and UI-42 are done in 1.0.492 ([completed](completed.md#start-look-2026-12-28)).
 UI-43 is done in 1.0.496 ([completed](completed.md#desktop-icon-2026-12-28)).
+- [ ] **UI-44 — Turning a phone sideways while its keyboard is open (2026-12-29, not yet seen on a phone).** The app takes a page that got shorter for an open keyboard, but only at the same width
+  (`src/web/ui/soft-keyboard.ts`). Turned with the keyboard open, width and height change at once, so the bottom tabs would stay and take room from the chat. Look at it on the FRD, then decide.
 
 ### Simpler screens — started (owner, 2026-12-23)
 
