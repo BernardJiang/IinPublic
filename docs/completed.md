@@ -2,6 +2,15 @@
 
 Last updated 2026-12-28
 
+<a id="bug-37-2026-12-28"></a>
+## 2026-12-28 — BUG-37: my languages are right from the first moment of a start (1.0.498)
+
+- Found by the release test on 1.0.497 (3 of 411 tests of the phase "light" failed, this is one of them). Also in released versions.
+- The start reads my record again in the background. When the page was closed meanwhile, or storage and hub did not answer, the record came back with a storage reference
+  in place of the lists, and that went into the start-up copy. The next start made English out of it. It corrected itself about a second later, unless something was saved before that.
+- In 37 of 40 runs the start after a quick restart had the wrong languages for that second. Now `getUser` leaves such a list out, and the start-up copy keeps what it had.
+- Journey `stage1/32` looks at the languages in the first moment: 30 of 30 with the fix, 0 of 10 without. Unit test in `web-user-service.test.ts`.
+
 <a id="area-3km-2026-12-28"></a>
 ## 2026-12-28 — The area others see is 3 km wide by default; the hub never keeps a finer one (BUG-36) (1.0.497)
 

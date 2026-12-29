@@ -38,7 +38,7 @@ records; never share private keys, passwords or passphrases in chat.
   approximate position is not enough: [Google's page](https://support.google.com/googleplay/android-developer/answer/17033915). Separate from the
   background form and without a video as far as that page says. On 2026-12-28 it was not yet shown under App content; Google announced it for December 2026
   and offers 60 more days on request. [The text is ready](guides/PLAY_PRECISE_LOCATION.md); look under App content → Need attention.
-- [ ] **Send the next version to Google Play with everything in one go** (owner, 2026-12-28): the bundle, the Data safety form with "Precise location"
+- [ ] **Waits for the talk about precise location (owner, 2026-12-28): send the next version to Google Play with everything in one go:** the bundle, the Data safety form with "Precise location"
   ([answers](guides/PLAY_STORE_SUBMISSION.md#data-safety-form)), the form for location with the app closed ([text and video](guides/PLAY_BACKGROUND_LOCATION.md);
   the video is on YouTube, "Unlisted") and the new line in the store description. The privacy page has to be live before that. Claude fills the forms in and shows the
   answers; the owner uploads the bundle and says when to send.

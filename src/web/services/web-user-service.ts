@@ -702,6 +702,11 @@ export class WebUserService {
     // Contacts are private-only: the public record's `knownPeople: []` comes back from Gun as a
     // node reference object, which must never stand in for the list when there is no private data.
     const user = { ...rest, id: userId, knownPeople: Array.isArray(rest.knownPeople) ? rest.knownPeople : [] } as User;
+    // The same reference stands in the other lists. With neither the profile nor the private data at
+    // hand (page closing, slow storage) it went into the start-up copy, and my languages became English.
+    for (const list of ['languages', 'profile', 'interests'] as const) {
+      if (!Array.isArray(user[list])) delete (user as Partial<User>)[list];
+    }
     const reputation = await this.readReputationSubNode(userId);
     const publicProfile = await this.mergePublicProfileFoundation({ ...user, reputation });
     const merged = await this.mergePrivateUserData(publicProfile.user);

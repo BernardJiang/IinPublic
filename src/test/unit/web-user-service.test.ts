@@ -42,6 +42,19 @@ describe('WebUserService', () => {
     await expect(service.getPinnedIdentityPub('peer')).rejects.toThrow('private store unavailable');
   });
 
+  it('leaves my lists out when neither the profile nor the private data answers, never a storage reference', async () => {
+    const link = (list: string) => ({ '#': `users/user-1/${list}` });
+    const gunService = {
+      get: jest.fn(async (path: string) => (path === 'users/user-1'
+        ? { stageName: 'Ann', pub: pair.pub, languages: link('languages'), profile: link('profile'), interests: link('interests') } : null)),
+      getStoredPair: () => pair,
+      getPrivate: jest.fn().mockRejectedValue(new Error('Device core bridge is closed')),
+    };
+    const user = await new WebUserService(gunService as any).getUser('user-1');
+    expect(user.stageName).toBe('Ann');
+    for (const list of ['languages', 'profile', 'interests'] as const) expect(user[list]).toBeUndefined();
+  });
+
   it('publishes only the public square and leaves room selection to the Nearby service', async () => {
     const gunService = { put: jest.fn().mockResolvedValue(undefined) };
     const service = new WebUserService(gunService as any);
