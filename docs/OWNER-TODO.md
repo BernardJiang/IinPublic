@@ -22,7 +22,7 @@ records; never share private keys, passwords or passphrases in chat.
 
 ### Now, by priority (updated 2026-12-23)
 
-1.0.395 is live on iinpublic.com and in Google's review for Play Production (sent 2026-12-23); Play still serves 1.0.388 until it is approved. See the [current status](TODO.md#current-status-2026-12-25).
+1.0.506 is live on iinpublic.com and in Google's review for Play Production (sent 2026-12-29); Play serves 1.0.395 until it is approved. See the [current status](TODO.md#current-status-2026-12-25).
 
 - [ ] **Watch Google's review of 1.0.395.** It publishes by itself once approved. Versions before 1.0.386
   cannot verify TechSupport until they update. Keep the vault passphrase separate from the vault backup.
@@ -34,14 +34,11 @@ records; never share private keys, passwords or passphrases in chat.
 
 ### Before later releases
 
-- [ ] **Precise location on Google Play: a new form, due 2027-01-27.** Google wants every app that names `ACCESS_FINE_LOCATION` (ours does) to say why an
-  approximate position is not enough: [Google's page](https://support.google.com/googleplay/android-developer/answer/17033915). Separate from the
-  background form and without a video as far as that page says. On 2026-12-28 it was not yet shown under App content; Google announced it for December 2026
-  and offers 60 more days on request. [The text is ready](guides/PLAY_PRECISE_LOCATION.md); look under App content → Need attention.
-- [ ] **Waits for the talk about precise location (owner, 2026-12-28): send the next version to Google Play with everything in one go:** the bundle, the Data safety form with "Precise location"
-  ([answers](guides/PLAY_STORE_SUBMISSION.md#data-safety-form)), the form for location with the app closed ([text and video](guides/PLAY_BACKGROUND_LOCATION.md);
-  the video is on YouTube, "Unlisted") and the new line in the store description. The privacy page has to be live before that. Claude fills the forms in and shows the
-  answers; the owner uploads the bundle and says when to send.
+- [ ] **Google's review of 1.0.506** (submitted 2026-12-29, 13:52): the bundle, Data safety with precise location and name, the form for location with the app
+  closed, the new line in the description, icon and banner. It goes live by itself. Then: the website's Android file (OPEN-115).
+- [ ] **New screenshots for the store page.** The ones there show the colors from before 1.0.463.
+- [ ] **Precise location form, due 2027-01-27:** look once under App content → Need attention after the review. Google shows either this form or the one for the
+  closed app, and for 1.0.506 it shows the second. [The text is ready](guides/PLAY_PRECISE_LOCATION.md).
 - [ ] **Schedule phones once free.** Keep devices in use by others untouched. Arrange the
   availability preflight, then OPEN-76 and OPEN-81 below. For OPEN-127, repeat the same
   short route with tracking off and on, include stops and screen lock, then check for gaps,
@@ -115,8 +112,7 @@ records; never share private keys, passwords or passphrases in chat.
 
 ### OPEN-115 — Website APK
 
-**1.0.506 (2026-12-29):** the owner uploads `IinPublic-1.0.506.aab`; the answers and the form are filled in together and shown before they are sent. Google
-refused 1.0.490, so this version takes its place. Once Google has it live, the website offers our own-key file of the same version:
+**1.0.506 (2026-12-29):** submitted to Google Play in place of 1.0.490, which Google refused. Once Google has it live, the website offers our own-key file of the same version:
 `npm run release:website-apk -- --own-key`. Until then it says "Coming soon": it only offers files of its own version.
 Website and Play installs cannot update each other; to change over, save a backup file, uninstall, install, restore.
 

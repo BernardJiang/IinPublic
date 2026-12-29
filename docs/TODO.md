@@ -18,8 +18,8 @@ deferred items wait until the owner promotes them. Inside a category the most im
 
 | Where | Status |
 |---|---|
-| Google Play, Production | **1.0.395 live since 2026-12-23** in 12 countries. **1.0.490 refused 2026-12-28**: the Data safety form did not name the precise location. 1.0.506 replaces it, with the 3 km default, location with the app closed and [new answers](guides/PLAY_STORE_SUBMISSION.md#data-safety-form), sent together (owner 2026-12-28) |
-| Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
+| Google Play, Production | **1.0.395 live since 2026-12-23** in 12 countries. **1.0.490 refused 2026-12-28**: the Data safety form did not name the precise location. **1.0.506 submitted 2026-12-29, 13:52** in its place, with the 3 km default, location with the app closed and [new answers](guides/PLAY_STORE_SUBMISSION.md#data-safety-form); it goes live by itself once Google approves it (usually within 7 days) |
+| Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted. With 1.0.506 in review: a line about the closed app, the violet and yellow icon and banner. The screenshots still show the old colors |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
 | iinpublic.com and the five test phones | **1.0.506 since 2026-12-29, 13:11** (tag `v1.0.506`; [record](completed.md#release-1-0-506)). Android download: "Coming soon" until Google Play has this version live, then our own-key file of it (OPEN-115). Until then people with 1.0.395 from Google Play and people here do not meet ([version rule](completed.md#old-versions-2026-12-29)) |
 | `dev.claude`, not released | Nothing in the app. `main`, `dev` and `dev.claude` have 1.0.506. Next: FEAT-14 |
