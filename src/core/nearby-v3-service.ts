@@ -111,6 +111,8 @@ export type NearbyV3ServiceDeps = {
     userId: string;
     pair: SeaSigningPair;
     stageName?: string;
+    /** What my card says about my app (`nearby-v3-card.ts`); this build's own version if omitted. */
+    appVersion?: string;
     /** Omitted for an unlinked device, whose count key is its own public key. */
     countIdentity?: NearbyCountIdentity;
   } | null;
@@ -764,6 +766,7 @@ export class NearbyV3Service {
       scope: position.scope,
       countIdentity,
       scopeRevision,
+      ...(identity.appVersion ? { appVersion: identity.appVersion } : {}),
       lifetimeMs: config.cardLifetimeMs,
       age: this.ownAge,
       now: new Date(nowMs),

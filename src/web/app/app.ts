@@ -290,7 +290,7 @@ import { dmOutboxEntryOf, dmOutboxHooks } from '../services/dm-outbox-hooks';
 import { readCredit } from '../services/credit-reader';
 import { AppLifecycleRuntime } from './app-lifecycle-runtime';
 import { DeviceGraphRuntime } from './device-graph-runtime';
-import { DEVICE_LOCAL_CACHED_USER_PATH, StartupSessionRuntime } from './startup-session-runtime';
+import { DEVICE_LOCAL_CACHED_USER_PATH, StartupSessionRuntime, userFields, withChangesSince } from './startup-session-runtime';
 import { TechSupportRuntime } from './tech-support-runtime';
 
 /** Private records that held Talk bodies before the device graph (erased, never read): the SEA
@@ -1614,6 +1614,7 @@ export class IinPublicApp {
     // layer already dedupes to one notification per live connection (see
     // maybeNotifyVersionMismatch in p2p-webrtc-session.ts).
     onP2PVersionMismatch((event: P2PVersionMismatchEvent) => {
+      if (event.direction === 'remote-too-old') { this.uiManager.showPeerAppTooOld(event.otherUserId); return; }
       const message = event.direction === 'local-older'
         ? this.uiManager.formatP2PVersionMismatchOlder(event.localVersion, event.remoteVersion)
         : this.uiManager.formatP2PVersionMismatchNewer(event.localVersion, event.remoteVersion);
@@ -2722,6 +2723,7 @@ export class IinPublicApp {
       }
     }
     let isNewUser = false;
+    let fromSavedCopy = false;
 
     if (existingUserId) {
       const cached = await this.startupSession.readNewestCachedUser(existingUserId);
@@ -2733,21 +2735,7 @@ export class IinPublicApp {
         // arrives like email — asynchronously, whenever it lands — never blocking this boot.
         this.currentUser = cached;
         console.log('👤 Existing user loaded from local cache (instant):', this.currentUser.stageName);
-        void this.userService.getUser(existingUserId).then(async (freshRecord) => {
-          const pair = this.gunService.getStoredPair();
-          // Merge onto the cached copy: a partial refresh (fields missing) must not erase them.
-          const fresh = mergeUserRecord(cached, freshRecord);
-          let merged = fresh;
-          if (pair && !fresh.pub) {
-            merged = { ...fresh, pub: pair.pub, epub: pair.epub };
-            await this.userService.publishIdentityKeys(fresh.id, pair).catch(() => {});
-          }
-          this.currentUser = merged;
-          this.writeCachedUser(merged);
-          this.uiManager.adoptSessionUser(merged);
-        }).catch((error) => {
-          console.warn('Background user refresh failed (non-fatal, using cached identity):', error);
-        });
+        fromSavedCopy = true;
       } else {
         try {
           this.currentUser = withUsableStageName(await this.userService.getUser(existingUserId));
@@ -2783,6 +2771,7 @@ export class IinPublicApp {
     // then paint from this identity right away instead of sitting blank for the full boot.
     this.uiManager.adoptSessionUser(this.currentUser);
     this.writeCachedUser(this.currentUser);
+    if (fromSavedCopy) this.refreshSavedUser(this.currentUser);
     this.conversationService.setLocalUser(this.currentUser.id, this.currentUser.stageName);
 
     // Phase E: re-initialize ledger now that currentUser is known (userId was not available earlier)
@@ -2807,6 +2796,27 @@ export class IinPublicApp {
       ...(pair?.epub ? { epub: pair.epub } : {}),
     }).catch((error) => {
       console.warn('Boot-time relay sync skipped (non-fatal):', error);
+    });
+  }
+
+  /** The app started from the saved copy of me: reads my full record meanwhile. */
+  private refreshSavedUser(saved: User): void {
+    const asked = userFields(saved);
+    void this.userService.getUser(saved.id).then(async (freshRecord) => {
+      const pair = this.gunService.getStoredPair();
+      // Merge onto the saved copy: a partial refresh (fields missing) must not erase them.
+      let fresh = mergeUserRecord(saved, freshRecord);
+      if (pair && !fresh.pub) {
+        fresh = { ...fresh, pub: pair.pub, epub: pair.epub };
+        await this.userService.publishIdentityKeys(fresh.id, pair).catch(() => {});
+      }
+      if (this.currentUser?.id !== saved.id) return;
+      const merged = withChangesSince(asked, this.currentUser, fresh);
+      this.currentUser = merged;
+      this.writeCachedUser(merged);
+      this.uiManager.adoptSessionUser(merged);
+    }).catch((error) => {
+      console.warn('Background user refresh failed (non-fatal, using cached identity):', error);
     });
   }
 
@@ -3614,6 +3624,7 @@ export class IinPublicApp {
         },
         // A link that opened after the neighbor connected (their keys came late): offer what waited.
         linkOpened: (userId) => this.graphWaiting.opened(userId),
+        peerTooOld: (userId) => this.uiManager.showPeerAppTooOld(userId),
         broadcastOffered: (event) => presentNodeBroadcast(event, this.currentChatroomId, (id, peer) => this.noteNearbyDelivery(id, peer), (peers) => this.uiManager.showExchangeActivity('outgoing', peers)),
         manifestCompatibility: () => { void this.syncActiveRoomProtocolCheckpoint(); },
         // Another phone's node linked with ours: ask it for the room's members now, and once more

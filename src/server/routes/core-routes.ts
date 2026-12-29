@@ -22,6 +22,7 @@ import SEA from 'gun/sea';
 import Radisk from 'gun/lib/radisk';
 import { radiskJournal } from '../../node-app/radisk-write-journal';
 import { BackupError, commitRestore, deviceState, forgetRestore, movedAt, restoredAt, setMoved, stageRestore, writeBackup, type BackupIdentity } from '../../node-app/device-backup';
+import { APP_VERSION } from '../../shared/app-version';
 import type { CoreRequest } from '../../core/protocol';
 import { soulLeavesDevice } from '../../core/sharing-policy';
 import { CORE_SETTLE_WAIT_MS, CoreRuntime, type CoreChange } from '../../core/core-runtime';
@@ -147,7 +148,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   // The device's data is in a backup file, or on its way there: this copy does nothing any more, or the
   // person would be active twice once the file is restored. Kept over a restart (`moved.json`).
   deviceState.stopped = movedAt(dataDir) !== undefined;
-  const appVersion = () => String(process.env.IINPUBLIC_APP_VERSION || '');
+  const appVersion = () => String(process.env.IINPUBLIC_APP_VERSION || APP_VERSION);
   // The peer host asks here too: refused only at the door, its waiting `graph.pull` came back each time
   // it was woken, and the core never settled.
   const refuseIfClosed = (): void => {

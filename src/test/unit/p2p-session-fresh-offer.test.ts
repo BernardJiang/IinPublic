@@ -293,11 +293,14 @@ describe('P2P session: a fresh offer from a rebuilt connection (OPEN-74)', () =>
     first.setRemoteDescription = async () => new Promise<void>((resolve) => { release = resolve; });
     const oldAnswer = alice.signal({ type: 'answer', sdp: { type: 'answer', sdp: 'bob-pc-1' }, offerId: alice.posted[0].payload.offerId });
     await settle();
+    const offers = () => alice.posted.filter((post) => post.kind === 'offer');
     void alice.session.reconnect(1_000).catch(() => undefined);
     await settle();
     release();
     await oldAnswer;
-    const offer = alice.posted.filter((post) => post.kind === 'offer').at(-1)!;
+    // Signed with real SEA: with other suites beside it the new offer came after a fixed wait (2026-12-29).
+    await settleUntil(() => offers().length > 1);
+    const offer = offers().at(-1)!;
     await alice.signal({ type: 'answer', sdp: { type: 'answer', sdp: 'bob-pc-2' }, offerId: offer.payload.offerId });
     expect(FakePeerConnection.instances.at(-1)!.boundTo).toBe('bob-pc-2');
   });

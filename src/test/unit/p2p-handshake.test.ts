@@ -1,6 +1,6 @@
+import { APP_VERSION, MIN_PEER_APP_VERSION } from '../../shared/app-version';
 import {
   APP_NAME,
-  APP_VERSION,
   SUPPORTED_PROTOCOLS,
   buildHandshakePayload,
   buildHandshakeDiagnostics,
@@ -69,6 +69,13 @@ describe('buildHandshakePayload', () => {
 });
 
 describe('negotiateProtocol', () => {
+  it('refuses a remote app that is too old, or does not say its version', () => {
+    for (const appVersion of ['1.0.499', '1.0.395', 'web']) {
+      expect(negotiateProtocol(base(), { ...base(), appVersion })).toMatchObject({ ok: false, tooOld: true });
+    }
+    expect(negotiateProtocol(base(), { ...base(), appVersion: MIN_PEER_APP_VERSION })).toMatchObject({ ok: true });
+  });
+
   it('selects the highest common protocol', () => {
     const local = base();
     const remote = base();

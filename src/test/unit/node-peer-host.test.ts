@@ -28,7 +28,8 @@ import { RemotePeerHost } from '../../peer-host/client';
 import type { PeerHostEvent } from '../../peer-host/peer-host';
 import { PEER_HOST_CAPABILITY } from '../../peer-host/protocol';
 import { NEARBY_V3_DEFAULTS } from '../../shared/nearby-v3-config';
-import { setP2PContactIdentityResolver } from '../../web/services/p2p-webrtc-session';
+import * as p2pSessions from '../../web/services/p2p-webrtc-session';
+import { setP2PContactIdentityResolver, type P2PVersionMismatchEvent } from '../../web/services/p2p-webrtc-session';
 
 jest.setTimeout(60_000);
 
@@ -146,6 +147,34 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     expect(await pending).toEqual([
       expect.objectContaining({ events: [] }), expect.objectContaining({ events: [] }),
     ]);
+  });
+
+  it('tells the window once per person that their app is too old, and nothing after it stopped', async () => {
+    const listeners: Array<(event: P2PVersionMismatchEvent) => void> = [];
+    const stopped = jest.fn();
+    const subscribe = jest.spyOn(p2pSessions, 'onP2PVersionMismatch').mockImplementation((listener) => {
+      listeners.push(listener);
+      return stopped;
+    });
+    try {
+      const service = new PeerHostService({
+        core: async () => undefined, gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1', dataDir: path.join(DATA, 'too-old'),
+      });
+      hosts.push(service);
+      const refused = (otherUserId: string, direction: P2PVersionMismatchEvent['direction']) =>
+        listeners[0]!({ conversationId: 'c', otherUserId, direction, localVersion: '1.0.505', remoteVersion: '1.0.395' });
+      refused('tom', 'remote-too-old');
+      refused('tom', 'remote-too-old');
+      refused('ann', 'local-newer');
+      refused('olga', 'remote-too-old');
+      const { events } = await service.handle({ name: 'peer.events', waitMs: 0 }) as { events: Array<{ event?: PeerHostEvent } & PeerHostEvent> };
+      expect(events.map((entry) => entry.event ?? entry).filter((event) => event.type === 'peer-too-old').map((event) => (event as { userId: string }).userId))
+        .toEqual(['tom', 'olga']);
+      service.retire();
+      expect(stopped).toHaveBeenCalledTimes(1);
+    } finally {
+      subscribe.mockRestore();
+    }
   });
 
   it('keeps a replacement host offline until the new identity permits the network', async () => {

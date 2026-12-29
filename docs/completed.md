@@ -1,6 +1,32 @@
 # IinPublic Completed Work
 
-Last updated 2026-12-28
+Last updated 2026-12-29
+
+<a id="old-versions-2026-12-29"></a>
+## 2026-12-29 — Apps older than 1.0.500 are not talked to (1.0.505)
+
+- **The owner's rule:** apps tell each other their version first, and refuse connections and exchange with anything older than 1.0.500. `MIN_PEER_APP_VERSION` in `src/shared/app-version.ts`;
+  raise it when a change makes older apps misunderstand newer ones.
+- **The version came first:** a phone's node called itself "web" instead of its version, so two phones could not tell. The version is now one constant in the shared code, written by
+  `npm version` and checked by `npm run version:check`; browser, phone node and hub say the same.
+- **Refused where?** In the signed handshake, before anything is exchanged (ours still arrives, so the old app says that there is a newer one). And on the Nearby list: the signed card says the version;
+  who has none or an old one is not listed, their knock opens no link, and their Talks do not arrive. All apps before 1.0.505 have no version on the card, so in practice they are all refused.
+- Somebody I already have a chat with and cannot reach for this reason: "Tom's app is too old to connect with yours. Ask them to update IinPublic.", said once. Strangers are not mentioned.
+- **Not changed:** the hub serves old apps among themselves until Google Play has the new version, and counts them as online. A chat message that somebody with an old app leaves at the hub still arrives:
+  dropping it would lose it without a word.
+- A backup file now says which version of the phone app made it, so a file from a newer app is refused as intended.
+- **Checked:** unit tests of the handshake, card, list and knock; `stage3/87` and `phone-path/46`: a third app that says 1.0.499 stays unlisted and unheard (before, its Talk arrived).
+
+<a id="bug-43-2026-12-29"></a>
+## 2026-12-29 — BUG-43: a new name was replaced by the old one right after opening the app (1.0.505)
+
+- **What happened:** the app opens with the saved copy of me and reads my full record meanwhile. Whoever renamed themselves before that read was done had the new name for a moment; then the record from before
+  took its place again: on this device, while the others already saw the new one. The same held for languages, blocked people and filters. Released versions too.
+- **Found by** the release test on 1.0.504 (`stage2/21c`): expected "Jerry", received "User…". It shows only when the page is opened a second time, which that test does not do. Both of its pages were restarted by
+  something else, in visible windows on the owner's screen while the owner was typing; most likely keys that landed there (not proven, never seen in six earlier full runs).
+- **Now** what I changed since the read began stays, field by field (`withChangesSince`), and Settings is not drawn again under a name that is being typed: before, half a name was saved by itself.
+- The full test (`npm run test:all`) opens no windows on the screen any more (`PW_HEADLESS=0` shows them).
+- **Checked:** unit tests; `stage1/99-startup-rename` with a read that ends after the rename (failed before with the same picture as in the release test), also at the hub, where the others read the name.
 
 <a id="bug-42-2026-12-29"></a>
 ## 2026-12-29 — BUG-42: somebody who had just left held a new Talk back from everybody else (1.0.504)

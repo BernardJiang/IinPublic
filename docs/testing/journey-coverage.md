@@ -67,6 +67,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-START-05 | The app is closed while its starter Talks are made: the next start makes the rest, each once (2026-12-24) | ✅ `stage1/102-starter-talks-interrupted` | — | — |
 | J-START-07 | A Talk and a setting survive closing the tab at once, and a killed browser one second later | ✅ `stage1/105-closed-right-after` | — | — |
 | J-START-06 | Moving to another install or phone with a backup file: the same person to her friend, old messages there, what was sent meanwhile arrives, both write on; also with a file older than what the friend has (2026-12-25) | — (browsers have no backup file) | ✅ `phone-path/39` | ✅ `native-app/59` |
+| J-START-08 | The app is opened again and I rename myself while my record is still being read: the new name stays, also for others; half a typed name is neither lost nor saved (BUG-43) | ✅ `stage1/99-startup-rename` | — | — |
 | J-START-03 | Location given → placed in the right Nearby room | ✅ `stage1/27` | ✅ `phone-path/02` | ✅ `native-app/30` |
 | J-START-04 | Location refused → still usable | ✅ `platform-smoke/02` (opt-in, production bundle) | ✅ `phone-path/17` | ✅ `native-app/35` (re-ask from Settings, OPEN-54) |
 | J-PROFILE-01 | Rename → the welcome and other people show the new name | ◐ `native-app/08` setup | ✅ `phone-path/06` | ✅ `native-app/44` |
@@ -84,6 +85,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-NEARBY-07 | Online dots (Contacts, room members) come from the hub's card heartbeats; "Online now" filter | ✅ `stage4/08` (dots), unit (filter) | — | ✅ `native-app/30` (1.0.187: query through the phone's node) |
 | J-NEARBY-10 | "Quiet now" in one window hides me through the other one too | ✅ `stage2/104-two-windows-one-quiet` | — | — |
 | J-NEARBY-11 | Hidden ("Quiet now", "Hide me"), my app is stopped and started twice: someone who came after I hid never sees me (2026-12-26) | ✅ `phone-path/43` (its browser part) | ✅ `phone-path/43` | — |
+| J-NEARBY-13 | Somebody near me has an app older than the oldest accepted version: neither listed nor heard, the others go on as usual (2026-12-29) | ✅ `stage3/87` | ✅ `phone-path/46` | — |
 | J-NEARBY-12 | Two phones on one Wi-Fi, no internet, points in different cities: each lists the other, Talks go both ways; hidden, a phone answers no visit (NEAR-1, 2026-12-28) | — (a browser has no radios) | ✅ `phone-path/44` | — |
 | J-ROOM-03 | Leaving a room updates everyone else's headcount | ✅ `stage2/01`, `stage2/42`, `43` | ✅ `phone-path/04` | ✅ `native-app/38` |
 | **Places** | | | | |

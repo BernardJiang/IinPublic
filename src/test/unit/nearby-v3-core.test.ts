@@ -2,6 +2,7 @@
  * Nearby v3 core (docs/design/nearby-and-place-chatrooms.md §3.7): manifest tunables, the pyramid,
  * signed cards, ranking, and one person's list with digests and gossip offers.
  */
+import { APP_VERSION } from '../../shared/app-version';
 import SEA from 'gun/sea';
 import type { SeaSigningPair } from '../../shared/p2p-runtime';
 import { snapPublicLocation, type PublicLocation } from '../../shared/public-location';
@@ -39,6 +40,7 @@ function card(pub: string, point: PublicLocation, issuedAtMs = NOW, scope: Nearb
     scope,
     issuedAt: new Date(issuedAtMs).toISOString(),
     expiresAt: new Date(issuedAtMs + LIFETIME).toISOString(),
+    appVersion: APP_VERSION,
     proof: { pub } as NearbyCard['proof'],
   };
 }
@@ -108,6 +110,21 @@ describe('Nearby v3 cards', () => {
   let pair: SeaSigningPair;
   beforeAll(async () => { pair = await SEA.pair() as SeaSigningPair; });
 
+  it('says which app made it, signed; a card of an older app that did not say it still verifies', async () => {
+    const now = new Date(NOW);
+    const input = { userId: 'u1', pair, point: SD, lifetimeMs: LIFETIME, now };
+    const check = { maxLifetimeMs: LIFETIME, now };
+    const signed = await createNearbyCard(input);
+    expect(signed.appVersion).toBe(APP_VERSION);
+    const old = await createNearbyCard({ ...input, appVersion: '1.0.499' });
+    expect((await verifyNearbyCard({ ...old, appVersion: APP_VERSION }, check)).ok).toBe(false);
+    // The hub goes on serving them to each other.
+    const silent = await createNearbyCard({ ...input, appVersion: '' });
+    expect(silent).not.toHaveProperty('appVersion');
+    expect((await verifyNearbyCard(silent, check)).ok).toBe(true);
+    expect((await verifyNearbyCard({ ...silent, appVersion: APP_VERSION }, check)).ok).toBe(false);
+  });
+
   it('verifies a signed card and rejects tampering, an expired card and an over-long lifetime', async () => {
     const now = new Date(NOW);
     const signed = await createNearbyCard({ userId: 'u1', pair, point: SD, lifetimeMs: LIFETIME, now });
@@ -145,6 +162,16 @@ describe('Nearby v3 list', () => {
     expect(list.size).toBe(0);
     list.merge([card('me', SD), card('x', SD, NOW, 'place:cafe')], NOW);
     expect(list.size).toBe(0);
+  });
+
+  it('leaves out people whose app is too old to be reached, also when they are close by', () => {
+    const list = new NearbyList(owner('me'), { capacity: 10 });
+    list.setClose(['old']);
+    const old = { ...card('old', SD), appVersion: '1.0.499' };
+    const { appVersion: _none, ...silent } = card('silent', SD);
+    expect(list.useful([old, silent, card('new', SD)], NOW).map((entry) => entry.pub)).toEqual(['new']);
+    list.merge([old, silent, card('new', SD)], NOW);
+    expect(list.entries().map((entry) => entry.card.pub)).toEqual(['new']);
   });
 
   it('says which incoming cards are useful: new and good enough, or fresher', () => {

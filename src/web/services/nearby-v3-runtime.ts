@@ -15,6 +15,7 @@ import {
   type NearbyV3Hub,
 } from '../../core/nearby-v3-service';
 
+import { readNativeHostInfo } from '../ui/native-host-info';
 import { fetchWithTimeout } from './fetch-with-timeout';
 
 /** Every hub call here gives up after 10 s (docs/testing/gui-responsiveness-audit.md F16). */
@@ -298,6 +299,7 @@ export class NearbyV3Runtime {
           userId: deps.userId,
           pair: local,
           stageName: deps.stageName(),
+          appVersion: readNativeHostInfo().version,
           ...(deps.countIdentity?.() ? { countIdentity: deps.countIdentity()! } : {}),
         } : null;
       },

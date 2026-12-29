@@ -44,7 +44,7 @@ import {
 import type { NearbyV3Runtime } from '../web/services/nearby-v3-runtime';
 import { UnattendedTalks } from '../peer-host/unattended-talks';
 import { DmHost, isDmCall, type DmCall, type DmContentPort, type DmHostPorts, type GuiCallMethod } from '../peer-host/dm-host';
-import { setP2PContactIdentityResolver } from '../web/services/p2p-webrtc-session';
+import { onP2PVersionMismatch, setP2PContactIdentityResolver } from '../web/services/p2p-webrtc-session';
 import { ATTACHMENT_SHARE_SENT_KEY, UnattendedMatches } from '../peer-host/unattended-matches';
 import { AttachmentShareEffects } from '../core/attachment-share-effects';
 import { attachmentShareKeyPayload, attachmentSharePayload } from '../core/attachment-share';
@@ -254,6 +254,9 @@ export class PeerHostService {
   private readonly options: PeerHostServiceOptions;
   private readonly catchUp: BroadcastCatchUp;
   private readonly stopCoreChanges: (() => void) | undefined;
+  private readonly stopVersionNotices: () => void;
+  /** People whose too old app was reported in this run. */
+  private readonly toldTooOld = new Set<string>();
   constructor(options: PeerHostServiceOptions) {
     // An async callback from a retired service must never acquire the next device's core.
     this.options = {
@@ -278,6 +281,12 @@ export class PeerHostService {
     });
     if (this.ownsBroadcastOn) this.stopCoreChanges = options.coreChanges?.onCoreChange(({ targets }) => {
       if (targets.includes('collection:myTalks')) this.catchUp.recheck();
+    });
+    this.stopVersionNotices = onP2PVersionMismatch((event) => {
+      if (event.direction !== 'remote-too-old' || this.toldTooOld.has(event.otherUserId)) return;
+      this.toldTooOld.add(event.otherUserId);
+      this.log(`[peer-host] ${event.otherUserId.slice(0, 8)} has an app too old to talk to (${event.remoteVersion})`);
+      this.push({ type: 'peer-too-old', userId: event.otherUserId });
     });
     this.unattended = new UnattendedTalks({
       core: (request) => this.options.core(request) as Promise<any>,
@@ -1127,6 +1136,7 @@ export class PeerHostService {
   retire(keep = false): void {
     this.retired = true;
     this.stopCoreChanges?.();
+    this.stopVersionNotices();
     this.localSearch?.dispose();
     this.stopFixes?.();
     this.options.radio?.follow('');

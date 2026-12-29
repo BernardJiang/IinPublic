@@ -1,3 +1,4 @@
+import { isAcceptedPeerVersion } from './app-version';
 import {
   isNearbyCardLive,
   nearbyCardIssuedAtMs,
@@ -291,7 +292,8 @@ export class NearbyList {
   }
 
   private accepts(card: NearbyCard, nowMs: number): boolean {
-    return card.pub !== this.owner.pub && card.scope === this.owner.scope && isNearbyCardLive(card, nowMs)
+    // Somebody whose app is too old to connect to cannot be reached: not shown as nearby either.
+    return isAcceptedPeerVersion(card.appVersion) && card.pub !== this.owner.pub && card.scope === this.owner.scope && isNearbyCardLive(card, nowMs)
       && !this.owner.excludedPubs?.includes(card.pub)
       && this.belongs(card);
   }

@@ -3,6 +3,7 @@
  * introductions only when the list must start over, gossip swaps over an injected link, dropping a
  * person who does not answer, the incoming limit, and the saved list across a restart.
  */
+import { APP_VERSION } from '../../shared/app-version';
 import { snapPublicLocation, type PublicLocation } from '../../shared/public-location';
 import { NEARBY_V3_DEFAULTS, type NearbyV3Config } from '../../shared/nearby-v3-config';
 import { nearbyCardShortId, type NearbyCard } from '../../shared/nearby-v3-card';
@@ -43,6 +44,7 @@ const fakeSign = async (input: {
     scope: input.scope ?? 'nearby',
     issuedAt: now.toISOString(),
     expiresAt: new Date(now.getTime() + input.lifetimeMs).toISOString(),
+    appVersion: APP_VERSION,
     proof: { pub: input.pair.pub, timestamp: now.toISOString() } as NearbyCard['proof'],
   };
 };

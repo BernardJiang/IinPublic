@@ -281,6 +281,7 @@ export class UIManager extends EventEmitter {
   private contactPreRenderSync: ContactPreRenderSync | undefined;
   private peerLocationReader: PeerLocationReader | undefined;
   private peerLocationCache = new Map<string, GPSCoordinate | null>();
+  private readonly toldTooOld = new Set<string>();
   private peerHeadshots = new PeerHeadshotCache();
   /** Incoming messages already surfaced via a "hidden by your filters" toast (dedupe, §9). */
   private hiddenMessageToastIds = new Set<string>();
@@ -2068,6 +2069,14 @@ export class UIManager extends EventEmitter {
 
   public formatP2PVersionMismatchOlder(localVersion: string, remoteVersion: string): string {
     return this.tf('p2pVersionMismatchOlderReminder', { localVersion, remoteVersion });
+  }
+
+  /** Somebody I have a chat with cannot be reached until they update: said once. Not about strangers. */
+  public showPeerAppTooOld(userId: string): void {
+    const name = Object.values(this.getMyConversations()).find((row) => row?.otherUserId === userId)?.otherUserName;
+    if (!name || this.toldTooOld.has(userId)) return;
+    this.toldTooOld.add(userId);
+    this.showNotification(this.tf('p2pPeerAppTooOld', { name }), 'warning', { peerId: userId, peerName: name });
   }
 
   public formatP2PVersionMismatchNewer(localVersion: string, remoteVersion: string): string {

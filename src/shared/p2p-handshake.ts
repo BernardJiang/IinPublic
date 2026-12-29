@@ -8,18 +8,12 @@
  * REQ-P2P-14 / REQ-P2P-15
  */
 
+import { APP_VERSION, isAcceptedPeerVersion, isComparableVersion } from './app-version';
 import { compareVersions } from './semver-compare';
 import { isWellFormedCredential, type BuildTrustLabel, type OfficialBuildCredential } from './official-build-credential';
 import type { SecureSessionOffer } from './p2p-secure-session';
 
 export const APP_NAME = 'iinpublic';
-export const APP_VERSION = '1.0.0';
-
-/** `readNativeHostInfo().version`'s literal 'web' fallback (outside any packaged build) and any
- * other non-numeric string aren't a real, comparable version — treat as 'unknown', not 'same'. */
-function isComparableVersion(version: string | null | undefined): version is string {
-  return typeof version === 'string' && /^\d+(\.\d+)*$/.test(version.trim());
-}
 
 /** Wire protocols ordered newest-first; the highest mutually-supported version wins. */
 export const SUPPORTED_PROTOCOLS = ['iinpublic-p2p-v2'] as const;
@@ -67,7 +61,7 @@ export type HandshakeFrame = {
 
 export type ProtocolNegotiationResult =
   | { ok: true; selectedProtocol: SupportedProtocol; unsupportedFeatures: HandshakeFeature[] }
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; tooOld?: true };
 
 /**
  * `local-older`/`local-newer` compares this device's appVersion against the remote peer's —
@@ -134,13 +128,17 @@ export function buildHandshakePayload(params: {
 
 /**
  * Negotiate the highest common protocol from two peers' handshakes.
- * If either peer's list is empty or there is no overlap, returns { ok: false }.
+ * If either peer's list is empty or there is no overlap, returns { ok: false }; so does a remote app
+ * older than MIN_PEER_APP_VERSION, with `tooOld`.
  * Unknown features in the remote list are silently ignored.
  */
 export function negotiateProtocol(
   local: P2PHandshakePayload,
   remote: P2PHandshakePayload,
 ): ProtocolNegotiationResult {
+  if (!isAcceptedPeerVersion(remote.appVersion)) {
+    return { ok: false, reason: `app version too old: ${String(remote.appVersion).slice(0, 32)}`, tooOld: true };
+  }
   if (!local.supportedProtocols?.length || !remote.supportedProtocols?.length) {
     return { ok: false, reason: 'empty protocol list' };
   }

@@ -241,6 +241,8 @@ export const P2P_WEBRTC_RETRY_COOLDOWN_MS = 15_000;
  * sessions stayed "connected" forever with every frame undeliverable (seen on phones 2026-10-18).
  */
 export const P2P_SECURE_HANDSHAKE_TIMEOUT_MS = 15_000;
+/** How long a connection to a too old app stays open for my handshake to arrive. */
+const TOO_OLD_GOODBYE_MS = 500;
 
 /** HTTP signaling poll interval while a connect attempt is under way. */
 export const P2P_CONNECTING_SIGNAL_POLL_MS = 600;
@@ -589,6 +591,7 @@ export class P2PConversationSession {
   private readonly servingAttachments = new Map<string, object>();
   // P2P-Q: handshake state
   private localHandshakePayload: P2PHandshakePayload | null = null;
+  private handshakeSent: Promise<void> = Promise.resolve();
   private handshakeDiagnostics: HandshakeDiagnostics | null = null;
   // Stash remote payload if it arrives before localHandshakePayload is ready
   private pendingRemoteHandshake: P2PHandshakePayload | null = null;
@@ -1439,7 +1442,8 @@ export class P2PConversationSession {
     });
     this.localHandshakePayload = payload;
     const frame: HandshakeWirePayload = { type: 'handshake', payload };
-    await this.sendSignedHandshake(frame);
+    this.handshakeSent = this.sendSignedHandshake(frame);
+    await this.handshakeSent;
     if (generation !== this.secureGeneration) return;
     if (this.pendingRemoteHandshake) {
       const remote = this.pendingRemoteHandshake;
@@ -1493,7 +1497,13 @@ export class P2PConversationSession {
       ...buildHandshakeDiagnostics(this.localHandshakePayload, remote, result),
       buildTrust: this.computeBuildTrust(remote),
     };
-    this.maybeNotifyVersionMismatch();
+    this.maybeNotifyVersionMismatch(!result.ok && result.tooOld === true);
+    if (!result.ok && result.tooOld) {
+      // Mine arrives first: from it their app sees that it is the older one and says so.
+      await this.handshakeSent.catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, TOO_OLD_GOODBYE_MS));
+      if (generation !== this.secureGeneration) return;
+    }
     if (!result.ok || result.selectedProtocol !== 'iinpublic-p2p-v2') {
       return this.failSecureHandshake(result.ok ? 'encrypted protocol required' : result.reason);
     }
@@ -1603,19 +1613,19 @@ export class P2PConversationSession {
    * handshake reveals a different app version — upgrade reminder if we're older, a feature-
    * compatibility heads-up if we're newer. Fires at most once per live session (see
    * versionMismatchNotified); listeners (app.ts) decide how/whether to surface it. */
-  private maybeNotifyVersionMismatch(): void {
+  private maybeNotifyVersionMismatch(tooOld: boolean): void {
     if (this.versionMismatchNotified) return;
     const diagnostics = this.handshakeDiagnostics;
-    if (!diagnostics) return;
-    if (diagnostics.versionMismatch !== 'local-older' && diagnostics.versionMismatch !== 'local-newer') return;
-    if (!diagnostics.remoteAppVersion) return;
+    if (!diagnostics?.remoteAppVersion) return;
+    const direction = tooOld ? 'remote-too-old' : diagnostics.versionMismatch;
+    if (direction === 'same' || direction === 'unknown') return;
     this.versionMismatchNotified = true;
     const event: P2PVersionMismatchEvent = {
       conversationId: this.config.conversationId,
       otherUserId: this.config.otherUserId,
       localVersion: diagnostics.localAppVersion,
       remoteVersion: diagnostics.remoteAppVersion,
-      direction: diagnostics.versionMismatch,
+      direction,
     };
     versionMismatchListeners.forEach((listener) => listener(event));
   }
@@ -2210,8 +2220,8 @@ export type P2PVersionMismatchEvent = {
   localVersion: string;
   remoteVersion: string;
   /** 'local-older': remind this device to upgrade. 'local-newer': remind this device that the
-   * peer may not understand newer features yet. */
-  direction: 'local-older' | 'local-newer';
+   * peer may not understand newer features yet. 'remote-too-old': the connection was refused. */
+  direction: 'local-older' | 'local-newer' | 'remote-too-old';
 };
 
 /**

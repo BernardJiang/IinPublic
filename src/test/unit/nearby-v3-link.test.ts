@@ -4,6 +4,7 @@
  * itself. Adam knocks (signed, on Eve's own channel); Eve's gate opens her side; the swap runs over
  * the mesh as `nearby-gossip` frames; the link closes when the pins expire.
  */
+import { APP_VERSION } from '../../shared/app-version';
 import SEA from 'gun/sea';
 import type { SeaSigningPair } from '../../shared/p2p-runtime';
 import type { P2PMeshFrame } from '../../shared/p2p-mesh-protocol';
@@ -65,6 +66,7 @@ const fakeSign = async (input: {
     countKey: input.countIdentity?.countKey ?? input.pair.pub,
     scopeRevision: input.scopeRevision ?? now.getTime(), point: input.point, traveler: false,
     scope: input.scope ?? 'nearby', issuedAt: now.toISOString(), expiresAt: new Date(now.getTime() + input.lifetimeMs).toISOString(),
+    appVersion: APP_VERSION,
     proof: { pub: input.pair.pub, timestamp: now.toISOString() } as NearbyCard['proof'],
   };
 };
@@ -83,6 +85,29 @@ describe('Nearby v3 knock', () => {
     const stolen = await fakeSign({ userId: 'eve', pair: eve, point: SD, lifetimeMs: 60_000, now });
     expect((await verifyNearbyKnock(await createNearbyKnock({ fromUserId: 'adam', pair: adam, toPub: eve.pub, card: stolen, now }), { localPub: eve.pub, now })).ok)
       .toBe(false);
+  });
+
+  it('does not open a link for a knock from an app that is too old', async () => {
+    const adam = await SEA.pair() as SeaSigningPair;
+    const eve = await SEA.pair() as SeaSigningPair;
+    const pinned: string[] = [];
+    const cards: string[] = [];
+    const gate = new NearbyKnockGate({
+      localPub: () => eve.pub,
+      mesh: { pinPeer: (userId: string) => { pinned.push(userId); }, isPinned: () => false } as never,
+      incomingLimit: () => 5,
+      onCard: (card) => { cards.push(card.userId); },
+    });
+    const card = await fakeSign({ userId: 'adam', pair: adam, point: SD, lifetimeMs: 60_000 });
+    const { appVersion: _own, ...silent } = card;
+    const knock = (appVersion?: string) => createNearbyKnock({
+      fromUserId: 'adam', pair: adam, toPub: eve.pub, card: appVersion ? { ...card, appVersion } : silent,
+    });
+    expect(await gate.receive(await knock('1.0.499'))).toBe('rejected');
+    expect(await gate.receive(await knock(undefined))).toBe('rejected');
+    expect([pinned, cards]).toEqual([[], []]);
+    expect(await gate.receive(await knock('1.0.500'))).toBe('accepted');
+    expect([pinned, cards]).toEqual([['adam'], ['adam']]);
   });
 
   it('opens the link for a knock, skips blocked people and stops at the incoming limit', async () => {

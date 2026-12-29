@@ -3,6 +3,27 @@ import type { User } from '../../shared/types';
 const CACHED_USER_STORAGE = 'iinpublic_cached_user_v1';
 export const DEVICE_LOCAL_CACHED_USER_PATH = 'device-local/cached-user';
 
+/** Every field of `user` as text, to see later which of them changed. */
+export function userFields(user: User): Record<string, string | undefined> {
+  return Object.fromEntries(Object.entries(user).map(([key, value]) => [key, JSON.stringify(value)]));
+}
+
+/**
+ * `read` is my record as it was asked for when the app started; `now` is me at this moment. What I
+ * changed in between stays: a new name used to be replaced by the old one when this read took longer
+ * than the rename (BUG-43).
+ */
+export function withChangesSince(asked: Record<string, string | undefined>, now: User, read: User): User {
+  const result: Record<string, unknown> = { ...read };
+  const mine = now as unknown as Record<string, unknown>;
+  for (const key of new Set([...Object.keys(asked), ...Object.keys(mine)])) {
+    if (JSON.stringify(mine[key]) === asked[key]) continue;
+    if (mine[key] === undefined) delete result[key];
+    else result[key] = mine[key];
+  }
+  return result as unknown as User;
+}
+
 type StoragePort = Pick<Storage, 'getItem' | 'setItem'>;
 
 export interface StartupSessionRuntimePorts {

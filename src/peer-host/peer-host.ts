@@ -39,6 +39,8 @@ export type PeerHostEvent =
   | { type: 'neighbor-connected'; userId: string; roomId: string; linkOpen: boolean }
   /** A graph link opened later than its connection (the neighbor's keys arrived late). */
   | { type: 'link-opened'; userId: string }
+  /** Their app is too old to talk to (`MIN_PEER_APP_VERSION`): the connection was refused. */
+  | { type: 'peer-too-old'; userId: string }
   /** The Node host committed an automatic offer to the encrypted pair logs. */
   | { type: 'broadcast-offered'; roomId: string; talkId: string; peers: string[]; at: string }
   /** The Nearby list changed: the roster of the current scope. */

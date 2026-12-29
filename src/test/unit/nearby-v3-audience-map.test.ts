@@ -3,6 +3,7 @@
  * dots for live Nearby identities (never Place members), and the client colours each green when my
  * audience counts it — including people on later pages — or yellow otherwise.
  */
+import { APP_VERSION } from '../../shared/app-version';
 import { snapPublicLocation, type PublicLocation } from '../../shared/public-location';
 import { NEARBY_V3_DEFAULTS } from '../../shared/nearby-v3-config';
 import type { NearbyCard } from '../../shared/nearby-v3-card';
@@ -28,6 +29,7 @@ function card(pub: string, point: PublicLocation, scope: NearbyCard['scope'] = '
     scope,
     issuedAt: new Date(NOW).toISOString(),
     expiresAt: new Date(NOW + NEARBY_V3_DEFAULTS.cardLifetimeMs).toISOString(),
+    appVersion: APP_VERSION,
     proof: { pub } as NearbyCard['proof'],
   };
 }

@@ -58,6 +58,7 @@ export type PeerHostGui = {
   /** A neighbor's link is up (and its graph link was asked to open first). */
   neighborConnected(userId: string, roomId: string): void;
   linkOpened(userId: string): void;
+  peerTooOld(userId: string): void;
   broadcastOffered?(event: Extract<PeerHostEvent, { type: 'broadcast-offered' }>): void;
   manifestCompatibility(): void;
   /** The node linked to another phone nearby (LAN or Wi-Fi Direct). */
@@ -78,6 +79,7 @@ export function peerHostEventHandler(gui: PeerHostGui): (event: PeerHostEvent) =
       case 'graph': gui.graphEvent(event.event); return;
       case 'neighbor-connected': gui.neighborConnected(event.userId, event.roomId); return;
       case 'link-opened': gui.linkOpened(event.userId); return;
+      case 'peer-too-old': gui.peerTooOld(event.userId); return;
       case 'broadcast-offered': gui.broadcastOffered?.(event); return;
       case 'manifest-compatibility': gui.manifestCompatibility(); return;
       case 'local-peer': gui.localPeer(); return;

@@ -1,3 +1,4 @@
+import { APP_VERSION } from './app-version';
 import { parseNearbyAgeProof, type NearbyAgeProof } from './nearby-v3-attestation';
 import type { LinkAttestation } from './identity-linking';
 import { isPublicLocation, type PublicLocation } from './public-location';
@@ -64,6 +65,8 @@ export type NearbyCard = {
    * card, so a gossiper cannot strip it; whoever ranks the card verifies it separately.
    */
   age?: NearbyAgeProof;
+  /** The app that made this card; missing on cards of apps before 1.0.505. Signed. */
+  appVersion?: string;
   proof: SignedP2PEnvelopeProof;
 };
 
@@ -91,6 +94,7 @@ function signingPayload(card: Omit<NearbyCard, 'proof'>): unknown {
     issuedAt: card.issuedAt,
     expiresAt: card.expiresAt,
     ...(card.age ? { age: card.age } : {}),
+    ...(card.appVersion ? { appVersion: card.appVersion } : {}),
   };
 }
 
@@ -105,11 +109,14 @@ export async function createNearbyCard(input: {
   age?: NearbyAgeProof | null;
   countIdentity?: NearbyCountIdentity | null;
   scopeRevision?: number;
+  /** This app's version unless given; '' makes a card like those of apps that did not say it. */
+  appVersion?: string;
   now?: Date;
 }): Promise<NearbyCard> {
   const now = input.now ?? new Date();
   const countKey = String(input.countIdentity?.countKey || input.pair.pub || '').trim();
   const scopeRevision = input.scopeRevision ?? Math.max(1, now.getTime());
+  const appVersion = input.appVersion ?? APP_VERSION;
   const unsigned: Omit<NearbyCard, 'proof'> = {
     version: 1,
     kind: 'nearby-card',
@@ -125,6 +132,7 @@ export async function createNearbyCard(input: {
     issuedAt: now.toISOString(),
     expiresAt: new Date(now.getTime() + input.lifetimeMs).toISOString(),
     ...(input.age && input.age.pub === input.pair.pub ? { age: input.age } : {}),
+    ...(appVersion ? { appVersion } : {}),
   };
   if (!unsigned.userId || !unsigned.pub) throw new Error('a Nearby card needs userId and pub');
   if (!isNearbyCountIdentity(unsigned)) throw new Error('invalid Nearby count identity');
@@ -154,6 +162,7 @@ export function parseNearbyCard(value: unknown): NearbyCard | null {
     || typeof card.issuedAt !== 'string' || !Number.isFinite(Date.parse(card.issuedAt))
     || typeof card.expiresAt !== 'string' || !Number.isFinite(Date.parse(card.expiresAt))
     || (card.age !== undefined && (!parseNearbyAgeProof(card.age) || card.age.pub !== card.pub))
+    || (card.appVersion !== undefined && (typeof card.appVersion !== 'string' || card.appVersion.length < 1 || card.appVersion.length > 32))
     || !card.proof || typeof card.proof !== 'object'
     || card.proof.pub !== card.pub
     || card.proof.timestamp !== card.issuedAt) return null;

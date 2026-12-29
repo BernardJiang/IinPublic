@@ -3,6 +3,7 @@
  * converging by gossip from the hub's introductions — the same check as the model's unit gate
  * (nearby-gossip-personal-lists.test.ts), on the real modules.
  */
+import { APP_VERSION } from '../../shared/app-version';
 import SEA from 'gun/sea';
 import { buildLinkAttestation, type LinkCrypto } from '../../shared/identity-linking';
 import type { SeaSigningPair } from '../../shared/p2p-runtime';
@@ -45,6 +46,7 @@ function card(pub: string, point: PublicLocation, issuedAtMs = NOW, scope: Nearb
     scope,
     issuedAt: new Date(issuedAtMs).toISOString(),
     expiresAt: new Date(issuedAtMs + NEARBY_V3_DEFAULTS.cardLifetimeMs).toISOString(),
+    appVersion: APP_VERSION,
     proof: { pub } as NearbyCard['proof'],
   };
 }

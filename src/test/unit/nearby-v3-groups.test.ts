@@ -2,6 +2,7 @@
  * Meeting new people in groups (docs/design/nearby-and-place-chatrooms.md §3.7): a group boundary
  * on the list, on the wire, and in what a partner offers.
  */
+import { APP_VERSION } from '../../shared/app-version';
 import { snapPublicLocation, type PublicLocation } from '../../shared/public-location';
 import { NEARBY_V3_DEFAULTS } from '../../shared/nearby-v3-config';
 import type { NearbyCard } from '../../shared/nearby-v3-card';
@@ -26,6 +27,7 @@ function card(pub: string, point: PublicLocation = SD): NearbyCard {
     scope: 'nearby',
     issuedAt: new Date(NOW).toISOString(),
     expiresAt: new Date(NOW + NEARBY_V3_DEFAULTS.cardLifetimeMs).toISOString(),
+    appVersion: APP_VERSION,
     proof: { pub, timestamp: new Date(NOW).toISOString() } as NearbyCard['proof'],
   };
 }

@@ -762,6 +762,10 @@ Rules that follow from it:
   `appName`, `appVersion`, `supportedProtocols`, `features`, `publicKey`, fresh ephemeral session
   key, session nonce, `timestamp`, `signature`) and negotiate the highest mutually supported
   encrypted protocol. Stable ids and keys SHALL match the signed outer frame and expected peer.
+- **REQ-P2P-15a:** Connection SHALL fail when the remote `appVersion` is older than `MIN_PEER_APP_VERSION`
+  (`src/shared/app-version.ts`, 1.0.500 since 2026-12-29) or is not a version number. The signed Nearby card
+  carries `appVersion`; clients SHALL NOT list a person whose card has none or an older one, nor open a link for
+  their knock. The hub SHALL go on serving older apps among themselves.
 - **REQ-P2P-15:** Connection SHALL fail when no common protocol exists; clients SHALL NOT crash on unsupported features (graceful degradation UI).
 - **REQ-P2P-16:** Stored objects SHALL carry `schemaVersion`; migrations SHALL be deterministic with no user data loss.
 - **REQ-P2P-17:** Official client upgrades SHALL verify release signature and hash before install.
@@ -3613,7 +3617,7 @@ Each peer maintains **local statistics** per remote peer (and global aggregates 
 | Wire protocol | `talk-v1`, `talk-v2`, `ledger-v1` | Yes |
 | Stored schema | Answer schema `5`, presence `version: 1` | Yes |
 
-**Compatibility goal:** Peers on different app versions communicate when they share at least one protocol id. Example: v1.5, v1.8, and v2.0 clients MAY interoperate on `talk-v2`.
+**Compatibility goal:** Peers on different app versions, none older than `MIN_PEER_APP_VERSION` (REQ-P2P-15a), communicate when they share at least one protocol id. Example: v1.5, v1.8, and v2.0 clients MAY interoperate on `talk-v2`.
 
 **Shipped today:**
 
