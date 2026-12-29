@@ -15,8 +15,6 @@ import { ROOM_MEMBERSHIP_TTL_SECONDS } from '../../shared/p2p-runtime';
 import {
   foldSlotsIntoPrunedAggregate,
   incrementVisitSlot,
-  LEGACY_VISIT_SLOT_ID,
-  legacyMigrationState,
   planVisitCounterPrune,
   prunedVisitAggregatePath,
   publishedVisitTotalsPath,
@@ -425,11 +423,7 @@ export class ChatroomManager {
       ?? await this.getPathWithRetry(['chatroomMeta', chatroomId], 6, 150);
     if (!meta || typeof meta !== 'object') return null;
     if (!this.roomMetaCache.has(chatroomId)) this.roomMetaCache.set(chatroomId, meta);
-    // Both totals come from the CRDT G-Counter (docs/TODO.md L1). The legacy visitCount/
-    // uniqueVisitorCount scalar fallback (max(new, legacy)) was retired 2026-08-01: every
-    // room's slot map is now seeded from those scalars once by migrateLegacyVisitScalar
-    // (called from recordVisit), so the G-Counter alone is always authoritative — no
-    // client or E2E fixture reads the legacy scalars directly (docs/TODO.md L1 audit).
+    // Both totals come from the CRDT G-Counter (docs/TODO.md L1).
     // TODO §L2: the pruned aggregate is folded in too, so a prune never changes what a
     // reader sees — only the per-user detail behind an old slot is gone, not the count.
     const [counterRaw, prunedRaw] = await Promise.all([
@@ -878,7 +872,6 @@ export class ChatroomManager {
    */
   private async recordVisit(chatroomId: string, userId: string): Promise<void> {
     const now = new Date().toISOString();
-    await this.migrateLegacyVisitScalar(chatroomId, now);
     const existing = readVisitSlot(
       userId,
       await this.gunService.getPath(visitCounterPath(chatroomId, userId)).catch(() => null),
@@ -921,32 +914,6 @@ export class ChatroomManager {
       // eslint-disable-next-line no-await-in-loop
       await this.gunService.putPath(visitCounterPath(chatroomId, slot.userId), null);
     }
-  }
-
-  /**
-   * One-time conversion of a pre-CRDT room (docs/TODO.md L1).
-   *
-   * Rooms that predate the G-Counter carry their whole history in the legacy `visitCount`
-   * scalar. The historical per-user split is unrecoverable, so the total is parked in a single
-   * synthetic slot — meaning `uniqueVisitorCount` reads as 1 for such a room until real
-   * visitors arrive. That is a deliberate, documented loss of fidelity, preferred over either
-   * resetting old rooms to zero or carrying the `max(new, legacy)` fallback forever.
-   *
-   * Idempotent: once the synthetic slot exists, this is a no-op.
-   */
-  private async migrateLegacyVisitScalar(chatroomId: string, now: string): Promise<void> {
-    const alreadyMigrated = await this.gunService
-      .getPath(visitCounterPath(chatroomId, LEGACY_VISIT_SLOT_ID))
-      .catch(() => null);
-    if (alreadyMigrated) return;
-
-    const legacy = await this.gunService
-      .getPath(['chatrooms', chatroomId, 'visitCount'])
-      .catch(() => 0);
-    const seeded = legacyMigrationState(legacy, now);
-    const slot = seeded[LEGACY_VISIT_SLOT_ID];
-    if (!slot) return;
-    await this.gunService.putPath(visitCounterPath(chatroomId, LEGACY_VISIT_SLOT_ID), slot);
   }
 
   /**

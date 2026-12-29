@@ -1,6 +1,5 @@
 import { filterVerifiedSupportMessages } from '../../web/ui/verified-support-messages';
 import { signGreeting, signSupportAck, signOnboardingTips } from '../../shared/techsupport-greeting';
-import { signFaqBundle } from '../../shared/techsupport-faq-bundle';
 import { signFaqEntry } from '../../shared/techsupport-faq-entry';
 import { supportQuestionKey } from '../../shared/techsupport-faq';
 import SEA from 'gun/sea';
@@ -8,7 +7,6 @@ import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
 import { describeWithRealTechSupportPair } from '../support/techsupport-real-pair';
 
 jest.mock('../../web/services/techsupport-faq-cache', () => ({
-  readCachedFaqBundle: jest.fn(),
   readSeedFaqBundle: jest.fn().mockResolvedValue(null),
 }));
 jest.mock('../../web/services/techsupport-delegate-cache', () => ({
@@ -16,7 +14,34 @@ jest.mock('../../web/services/techsupport-delegate-cache', () => ({
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { readCachedFaqBundle, readSeedFaqBundle } = require('../../web/services/techsupport-faq-cache');
+const { readSeedFaqBundle } = require('../../web/services/techsupport-faq-cache');
+
+describe('an answer from the compiled starter answers (K5)', () => {
+  const entry = { questionKey: 'q1', canonicalQuestion: 'why is the sky blue', answer: 'Rayleigh scattering.', answeredAt: '2026-01-01T00:00:00.000Z' };
+  const seed = { version: 1, entries: [entry], authorPub: 'support-pub', bundleCid: 'cid', signature: 'seed-signature' };
+  const msg = {
+    senderId: TECHSUPPORT_ROOT_USER_ID, text: entry.answer, faqQuestionKey: entry.questionKey,
+    faqAuthorPub: seed.authorPub, faqSignature: seed.signature,
+  };
+  const shown = (message: Record<string, unknown>) => filterVerifiedSupportMessages([message], 'Bob');
+  beforeEach(() => (readSeedFaqBundle as jest.Mock).mockResolvedValue(seed));
+
+  it('is kept when it is exactly the answer this build carries', async () => {
+    expect(await shown(msg)).toEqual([msg]);
+  });
+
+  it('is dropped when the starter answers do not verify, or it was signed in another list', async () => {
+    expect(await shown({ ...msg, faqSignature: 'another-list' })).toEqual([]);
+    expect(await shown({ ...msg, faqAuthorPub: 'a-stranger' })).toEqual([]);
+    (readSeedFaqBundle as jest.Mock).mockResolvedValue(null);
+    expect(await shown(msg)).toEqual([]);
+  });
+
+  it('is dropped when its text or its question is not the one in the list', async () => {
+    expect(await shown({ ...msg, text: 'a completely different answer' })).toEqual([]);
+    expect(await shown({ ...msg, faqQuestionKey: 'q2' })).toEqual([]);
+  });
+});
 
 describeWithRealTechSupportPair('filterVerifiedSupportMessages', (DEV_PAIR) => {
   beforeEach(() => {
@@ -144,67 +169,6 @@ describeWithRealTechSupportPair('filterVerifiedSupportMessages', (DEV_PAIR) => {
     });
   });
 
-  describe('FAQ auto-answer (K5, K7 delegate-aware)', () => {
-    const entry = {
-      questionKey: 'q1',
-      canonicalQuestion: 'why is the sky blue',
-      answer: 'Rayleigh scattering.',
-      answeredAt: new Date().toISOString(),
-    };
-
-    it('keeps a FAQ answer whose signature matches the currently-cached bundle', async () => {
-      const bundle = await signFaqBundle([entry], DEV_PAIR);
-      (readCachedFaqBundle as jest.Mock).mockReturnValue(bundle);
-      const msg = {
-        senderId: TECHSUPPORT_ROOT_USER_ID,
-        text: entry.answer,
-        faqQuestionKey: entry.questionKey,
-        faqAuthorPub: bundle.authorPub,
-        faqSignature: bundle.signature,
-      };
-      expect(await filterVerifiedSupportMessages([msg], 'Bob')).toEqual([msg]);
-    });
-
-    it('drops a FAQ answer when nothing is cached yet (the K7 race this extraction preserves)', async () => {
-      (readCachedFaqBundle as jest.Mock).mockReturnValue(null);
-      const bundle = await signFaqBundle([entry], DEV_PAIR);
-      const msg = {
-        senderId: TECHSUPPORT_ROOT_USER_ID,
-        text: entry.answer,
-        faqQuestionKey: entry.questionKey,
-        faqAuthorPub: bundle.authorPub,
-        faqSignature: bundle.signature,
-      };
-      expect(await filterVerifiedSupportMessages([msg], 'Bob')).toEqual([]);
-    });
-
-    it('drops a FAQ answer whose signature does not match the cached bundle (stale cache)', async () => {
-      const staleBundle = await signFaqBundle([], DEV_PAIR);
-      (readCachedFaqBundle as jest.Mock).mockReturnValue(staleBundle);
-      const freshBundle = await signFaqBundle([entry], DEV_PAIR);
-      const msg = {
-        senderId: TECHSUPPORT_ROOT_USER_ID,
-        text: entry.answer,
-        faqQuestionKey: entry.questionKey,
-        faqAuthorPub: freshBundle.authorPub,
-        faqSignature: freshBundle.signature,
-      };
-      expect(await filterVerifiedSupportMessages([msg], 'Bob')).toEqual([]);
-    });
-
-    it('drops a FAQ answer whose text does not match the entry recorded under its questionKey', async () => {
-      const bundle = await signFaqBundle([entry], DEV_PAIR);
-      (readCachedFaqBundle as jest.Mock).mockReturnValue(bundle);
-      const msg = {
-        senderId: TECHSUPPORT_ROOT_USER_ID,
-        text: 'a completely different answer',
-        faqQuestionKey: entry.questionKey,
-        faqAuthorPub: bundle.authorPub,
-        faqSignature: bundle.signature,
-      };
-      expect(await filterVerifiedSupportMessages([msg], 'Bob')).toEqual([]);
-    });
-  });
 
   describe('per-entry FAQ answer (docs/TODO.md OPEN-31) — self-verifying, no cache needed', () => {
     const base = {
@@ -227,8 +191,7 @@ describeWithRealTechSupportPair('filterVerifiedSupportMessages', (DEV_PAIR) => {
       return { signed, msg };
     };
 
-    it('keeps the answer even though NO bundle is cached', async () => {
-      (readCachedFaqBundle as jest.Mock).mockReturnValue(null);
+    it('keeps the answer with nothing cached and no starter answers', async () => {
       const { msg } = await built();
       expect(await filterVerifiedSupportMessages([msg], 'Bob')).toEqual([msg]);
     });
@@ -265,25 +228,6 @@ describeWithRealTechSupportPair('filterVerifiedSupportMessages', (DEV_PAIR) => {
     });
   });
 
-  it('keeps a seed-sourced FAQ answer (bundle signature matches the compiled seed, not the live cache)', async () => {
-    const entry = {
-      questionKey: 's1',
-      canonicalQuestion: 'seed question',
-      answer: 'Seed answer.',
-      answeredAt: '2026-01-01T00:00:00.000Z',
-    };
-    const seed = await signFaqBundle([entry], DEV_PAIR);
-    (readCachedFaqBundle as jest.Mock).mockReturnValue(null);
-    (readSeedFaqBundle as jest.Mock).mockResolvedValue(seed);
-    const msg = {
-      senderId: TECHSUPPORT_ROOT_USER_ID,
-      text: entry.answer,
-      faqQuestionKey: entry.questionKey,
-      faqAuthorPub: seed.authorPub,
-      faqSignature: seed.signature,
-    };
-    expect(await filterVerifiedSupportMessages([msg], 'Bob')).toEqual([msg]);
-  });
 
   it('preserves relative order across a mix of kept and dropped messages', async () => {
     const greeting = await signGreeting('en', DEV_PAIR);

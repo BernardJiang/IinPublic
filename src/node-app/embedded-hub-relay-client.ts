@@ -105,8 +105,6 @@ export interface EmbeddedHubRelayClientLike {
    */
   listRecoveryAnchors?(): Promise<unknown[]>;
   postRecoveryAnchor?(record: unknown): Promise<void>;
-  getFaqBundle(): Promise<unknown | null>;
-  postFaqBundle(bundle: unknown): Promise<void>;
   /**
    * docs/TODO.md OPEN-31: per-entry FAQ records, addressed by questionKey. Optional (like the
    * recovery methods) so existing EmbeddedHubRelayClientLike test doubles keep compiling.
@@ -437,20 +435,6 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
       ...(body.current ? [body.current] : []),
       ...(Array.isArray(body.history) ? body.history : []),
     ];
-  }
-
-  async getFaqBundle(): Promise<unknown | null> {
-    const response = await this.request('/api/support/faq-bundle');
-    const body = (await response.json()) as { bundle?: unknown };
-    return body.bundle ?? null;
-  }
-
-  async postFaqBundle(bundle: unknown): Promise<void> {
-    await this.request('/api/support/faq-bundle', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(bundle),
-    });
   }
 
   async getFaqEntry(questionKey: string): Promise<unknown | null> {

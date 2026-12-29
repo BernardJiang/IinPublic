@@ -18,11 +18,6 @@ import {
   type SeaPrivateIdentityMaterial,
   type SeaPublicIdentity,
 } from '../../shared/p2p-runtime';
-import {
-  migrateRecord,
-  type SchemaKind,
-  type VersionedRecord,
-} from '../../shared/p2p-schema-migrations';
 import { assertTechSupportDmPair } from '../../shared/techsupport';
 import {
   BrowserIdentityCustodyStore,
@@ -1560,20 +1555,5 @@ export class WebGunService extends EventEmitter {
     await this.persistCustodyRecord(pair, parsed.custody);
     this.seaPair = pair;
     return toPublicSeaIdentity(pair as SeaPrivateIdentityMaterial);
-  }
-
-  /**
-   * P2P-X: Run the schema migrator on a Gun-loaded record before returning it
-   * to callers.  If the record is already at the current schema version this is
-   * a cheap identity pass-through.
-   *
-   * Usage:
-   *   const record = this.migrateOnRead('presence', rawRecord);
-   */
-  migrateOnRead<T extends Record<string, unknown>>(
-    kind: SchemaKind,
-    record: T,
-  ): T & VersionedRecord {
-    return migrateRecord(kind, record);
   }
 }

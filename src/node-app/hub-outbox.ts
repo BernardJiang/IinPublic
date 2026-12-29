@@ -13,10 +13,10 @@ import * as path from 'node:path';
 import { EmbeddedHubRelayRequestError, type EmbeddedHubRelayClientLike } from './embedded-hub-relay-client';
 
 type HubCalls = Required<Pick<EmbeddedHubRelayClientLike,
-  'setBlock' | 'postSupportMessage' | 'postDelegateRequest' | 'postTargetedDelegateInvite' | 'postFaqEntry' | 'postFaqBundle' | 'putGraphBlob'>>;
+  'setBlock' | 'postSupportMessage' | 'postDelegateRequest' | 'postTargetedDelegateInvite' | 'postFaqEntry' | 'putGraphBlob'>>;
 export type HubCall = keyof HubCalls;
 const CALLS: readonly HubCall[] = [
-  'setBlock', 'postSupportMessage', 'postDelegateRequest', 'postTargetedDelegateInvite', 'postFaqEntry', 'postFaqBundle', 'putGraphBlob',
+  'setBlock', 'postSupportMessage', 'postDelegateRequest', 'postTargetedDelegateInvite', 'postFaqEntry', 'putGraphBlob',
 ];
 type Entry = { key: string; call: HubCall; args: unknown[]; seq: number };
 

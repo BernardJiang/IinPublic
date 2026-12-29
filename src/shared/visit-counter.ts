@@ -182,26 +182,6 @@ export function publishedVisitTotalsPath(chatroomId: string): string[] {
 }
 
 /**
- * Seed a slot from a legacy scalar so existing rooms do not reset to zero on upgrade.
- * The historical per-user split is unrecoverable, so the whole legacy total is parked
- * in one synthetic slot; `unique` therefore reads as 1 for rooms with no new visits yet.
- */
-export const LEGACY_VISIT_SLOT_ID = 'legacy-visit-total';
-
-export function legacyMigrationState(legacyVisitCount: unknown, now: string): VisitCounterState {
-  const count = toCount(legacyVisitCount);
-  if (count <= 0) return {};
-  return {
-    [LEGACY_VISIT_SLOT_ID]: {
-      userId: LEGACY_VISIT_SLOT_ID,
-      count,
-      firstVisitedAt: now,
-      lastVisitedAt: now,
-    },
-  };
-}
-
-/**
  * TODO §L2 (docs/TODO.md): one node per user per room, forever, is the "worst offender
  * but one node not one per visit" growth path this module's own doc comment flags.
  * Per the owner's 2026-08-01 decision: prune by time by default (oldest `lastVisitedAt`

@@ -564,8 +564,6 @@ describe('system routes', () => {
       postSupportMessage: jest.fn().mockResolvedValue(undefined),
       postDelegateRequest: jest.fn().mockResolvedValue(undefined),
       listDelegateGrants: jest.fn().mockResolvedValue([]),
-      getFaqBundle: jest.fn().mockResolvedValue(null),
-      postFaqBundle: jest.fn().mockResolvedValue(undefined),
     postMailboxEnvelope: jest.fn().mockResolvedValue(undefined),
     listMailboxEnvelopes: jest.fn().mockResolvedValue([]),
     getGraphBlob: jest.fn().mockResolvedValue(null),
@@ -1256,24 +1254,12 @@ describeWithRealTechSupportPair('per-entry FAQ routes (docs/TODO.md OPEN-31)', (
       postFaqEntry: jest.fn().mockResolvedValue(undefined),
       listFaqEntries: jest.fn().mockResolvedValue([]),
       listDelegateGrants: jest.fn().mockResolvedValue([]),
-      getFaqBundle: jest.fn().mockResolvedValue(null),
-      postFaqBundle: jest.fn(),
     } as unknown as EmbeddedHubRelayClientLike;
     const { app } = buildApp('test', hubRelayClient, { techSupportStore: fakeStore() });
     const got = await request(app).get(`/api/support/faq-entries/${signed.questionKey}`);
     expect(got.body.entry).toEqual(signed);
     expect((await request(app).post('/api/support/faq-entries').send(signed)).status).toBe(200);
     expect(hubRelayClient.postFaqEntry).toHaveBeenCalledWith(signed);
-  });
-
-  it('legacy faq-bundle routes now persist to the durable store, and still read a bundle from the old main graph', async () => {
-    const techSupportStore = fakeStore();
-    const gunService = { getPath: jest.fn().mockResolvedValue({ legacy: true, signature: 's', authorPub: 'p' }), putPath: jest.fn() };
-    const { app } = buildApp('test', undefined, { techSupportStore, gunService });
-    expect((await request(app).get('/api/support/faq-bundle')).body.bundle).toEqual({ legacy: true, signature: 's', authorPub: 'p' });
-    await request(app).post('/api/support/faq-bundle').send({ signature: 's2', authorPub: 'p2' });
-    expect(techSupportStore.putPath).toHaveBeenCalledWith(['techsupport-faq', 'bundle'], { signature: 's2', authorPub: 'p2' });
-    expect(gunService.putPath).not.toHaveBeenCalled();
   });
 });
 

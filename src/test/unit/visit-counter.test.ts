@@ -1,8 +1,6 @@
 import {
   foldSlotsIntoPrunedAggregate,
   incrementVisitSlot,
-  legacyMigrationState,
-  LEGACY_VISIT_SLOT_ID,
   mergeVisitCounters,
   mergeVisitSlot,
   planVisitCounterPrune,
@@ -175,26 +173,6 @@ describe('paths', () => {
   it('are stable and namespaced per room', () => {
     expect(visitCounterPath('global', 'u1')).toEqual(['chatrooms', 'global', 'visitCounter', 'u1']);
     expect(visitCounterMapPath('global')).toEqual(['chatrooms', 'global', 'visitCounter']);
-  });
-});
-
-describe('legacy migration', () => {
-  it('parks an existing scalar total in one synthetic slot so rooms do not reset to zero', () => {
-    const state = legacyMigrationState(4000, T0);
-    expect(visitTotals(state).visitCount).toBe(4000);
-    expect(state[LEGACY_VISIT_SLOT_ID].count).toBe(4000);
-  });
-
-  it('is a no-op for a zero/absent legacy count', () => {
-    expect(legacyMigrationState(0, T0)).toEqual({});
-    expect(legacyMigrationState(undefined, T0)).toEqual({});
-  });
-
-  it('merges with real slots without double counting on replay', () => {
-    const migrated = legacyMigrationState(10, T0);
-    const withUser = mergeVisitCounters(migrated, { u1: incrementVisitSlot(null, 'u1', T1) });
-    expect(visitTotals(withUser)).toEqual({ visitCount: 11, uniqueVisitorCount: 2 });
-    expect(visitTotals(mergeVisitCounters(withUser, migrated)).visitCount).toBe(11);
   });
 });
 

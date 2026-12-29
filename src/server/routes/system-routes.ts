@@ -1008,34 +1008,6 @@ export function registerSystemRoutes(
     }
   });
 
-  // Legacy whole-bundle routes, kept read-compatible for clients older than OPEN-31 (an already
-  // installed APK still fetches this) and now backed by the durable store like everything else on
-  // this channel. New clients neither read nor write the bundle.
-  app.get('/api/support/faq-bundle', async (_req, res) => {
-    let bundle = hasSupportStorage ? await getSupportPath(['techsupport-faq', 'bundle']) : null;
-    // A bundle published before this route moved to the durable store lives in the main graph.
-    if (!bundle && gunService) bundle = await gunService.getPath(['techsupport-faq', 'bundle']);
-    if (!bundle && hubRelayClient) {
-      bundle = await hubRelayClient.getFaqBundle().catch(() => null);
-    }
-    res.json({ bundle: bundle ?? null });
-  });
-
-  app.post('/api/support/faq-bundle', async (req, res) => {
-    try {
-      const bundle = req.body || {};
-      if (!bundle.signature || !bundle.authorPub) {
-        res.status(400).json({ error: 'signature and authorPub are required' });
-        return;
-      }
-      if (hasSupportStorage) await putSupportPath(['techsupport-faq', 'bundle'], bundle);
-      await hubOutbox?.offer('faq-bundle', 'postFaqBundle', bundle);
-      res.json({ stored: true });
-    } catch (error) {
-      res.status(400).json({ error: (error as Error).message });
-    }
-  });
-
   app.get('/api/p2p/conversation-relay/:conversationId', (req, res) => {
     pruneConversationRelay();
     const conversationId = String(req.params.conversationId || '');
