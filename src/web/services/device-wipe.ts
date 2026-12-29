@@ -15,6 +15,7 @@ import { PASSWORD_FREE_CUSTODY_DATABASE_NAME } from './identity-password-free-cu
 import { detectNativeCustodyBridge } from '../../shared/native-custody-bridge';
 import { withExclusiveErase } from './device-session-lock';
 import { eraseNodeCore } from './node-core-link';
+import { KEPT_AFTER_ERASE_DATABASE, KEPT_IN_PLACE } from './kept-after-erase';
 
 export interface EraseHooks {
   /** Best-effort signed link revocations for any linked identities, while online. */
@@ -46,9 +47,17 @@ export async function eraseDeviceStorage(): Promise<void> {
   await clearPageStorage();
 }
 
-/** What the page itself keeps, without the node's store and the identity key in the OS. */
-export async function clearPageStorage(): Promise<void> {
-  localStorage.clear();
+/**
+ * What the page itself keeps, without the node's store and the identity key in the OS. `keepIdentity`: the
+ * key stays, and the record that says who I am (`erase-keeping-id.ts`).
+ */
+export async function clearPageStorage(options: { keepIdentity?: boolean } = {}): Promise<void> {
+  const clearLocal = (): void => {
+    if (!options.keepIdentity) { localStorage.clear(); return; }
+    const stay = new Set<string>(KEPT_IN_PLACE);
+    for (const name of Object.keys(localStorage)) if (!stay.has(name)) localStorage.removeItem(name);
+  };
+  clearLocal();
   sessionStorage.clear();
   const idb = globalThis.indexedDB;
   if (idb) {
@@ -57,6 +66,9 @@ export async function clearPageStorage(): Promise<void> {
     if (typeof idb.databases === 'function') {
       for (const db of await idb.databases()) if (db.name) names.add(db.name);
     }
+    if (options.keepIdentity) {
+      for (const name of [IDENTITY_CUSTODY_DATABASE_NAME, PASSWORD_FREE_CUSTODY_DATABASE_NAME, KEPT_AFTER_ERASE_DATABASE]) names.delete(name);
+    } else names.add(KEPT_AFTER_ERASE_DATABASE);
     // A blocked deletion is pending, never proof that the user's records are gone.
     const results = await Promise.allSettled([...names].map((name) => new Promise<void>((resolve, reject) => {
       const request = idb.deleteDatabase(name);
@@ -73,7 +85,7 @@ export async function clearPageStorage(): Promise<void> {
     await Promise.all(keys.map((key) => storage.delete(key)));
   }
   // Background callbacks may have written again while the persistent store closed.
-  localStorage.clear();
+  clearLocal();
   sessionStorage.clear();
 }
 

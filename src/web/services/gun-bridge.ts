@@ -22,6 +22,7 @@ import { isSerialCoreRequest, SERIAL_CORE_REQUEST_TIMEOUT_MS, type CoreRequest, 
 import type { CoreChange, CoreChangeSource } from '../../core/core-runtime';
 import { newClientLease, registerDeviceClient } from './device-session-lock';
 import type { GunRpcTransport } from './remote-gun';
+import type { KeptLogs } from '../../core/device-graph/sync/kept-logs';
 
 export type GunPair = { pub: string; priv: string; epub: string; epriv: string };
 
@@ -244,6 +245,12 @@ export class GunBridge implements CoreChangeSource {
   core<R extends CoreRequest>(request: R): Promise<CoreResponse<R>> {
     return this.send('core', request);
   }
+
+  /** Before an erase that keeps the ID: the core stops for good and says where each log stood. */
+  stopForErase(privateKey: string): Promise<KeptLogs> { return this.send('stopForErase', { privateKey }); }
+
+  /** Into the emptied store, before the core knows whose it is. */
+  putKeptLogs(logs: KeptLogs): Promise<void> { return this.send('putKeptLogs', { logs }); }
 
   onCoreCollectionChanged(listener: (collection: string) => void): () => void {
     this.collectionListeners.add(listener);

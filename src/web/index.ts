@@ -9,6 +9,7 @@ import { IDENTITY_CUSTODY_DATABASE_NAME } from './services/identity-custody-stor
 import { PASSWORD_FREE_CUSTODY_DATABASE_NAME } from './services/identity-password-free-custody-store';
 import { getCachedLocation } from './services/location-cache';
 import { hasMoved, startAfterRestore } from './services/device-backup';
+import { startAfterErase } from './services/erase-keeping-id';
 import { showMovedScreen } from './ui/device-backup-dialog';
 import { getUiLanguagePreference } from './ui/ui-settings-storage';
 import { deviceUiLanguage, uiText } from './ui/ui-translations';
@@ -51,6 +52,7 @@ class WebApp {
         showMovedScreen({ t: (key) => uiText(getUiLanguagePreference(deviceUiLanguage()), key) });
         return;
       }
+      await startAfterErase();
       await startAfterRestore();
       const stageSeed = resolveDevStageSeed();
       if (stageSeed) {

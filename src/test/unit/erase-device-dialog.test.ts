@@ -103,3 +103,52 @@ it('blocks duplicate erases, reports an incomplete wipe and requires confirmatio
   expect(onErase).toHaveBeenCalledTimes(2);
   expect(document.querySelector('#erase-device-modal')).toBeNull();
 });
+
+describe('which erase is meant (FEAT-14)', () => {
+  afterEach(() => { document.body.innerHTML = ''; });
+  const open = (overrides: Partial<EraseDeviceDeps> = {}) => {
+    const deps = baseDeps({ onErase: jest.fn(async () => {}), onEraseKeepingId: jest.fn(async () => {}), ...overrides });
+    showEraseDeviceDialog(deps);
+    const button = document.getElementById('erase-device-btn') as HTMLButtonElement;
+    const input = document.getElementById('erase-confirm-input') as HTMLInputElement;
+    return {
+      deps, button,
+      type: (word: string) => { input.value = word; input.dispatchEvent(new Event('input')); },
+      choose: (value: string) => { document.querySelector<HTMLInputElement>(`input[value="${value}"]`)!.click(); },
+    };
+  };
+
+  it('chooses neither for the person: the word alone does not erase', () => {
+    const { button, type, choose } = open();
+    expect(document.querySelectorAll('input[name="erase-what"]:checked')).toHaveLength(0);
+    type('ERASE');
+    expect(button.disabled).toBe(true);
+    choose('keep');
+    expect(button.disabled).toBe(false);
+    type('');
+    expect(button.disabled).toBe(true);
+  });
+
+  it.each([['keep', 1, 0], ['all', 0, 1]])('does what was chosen: %s', async (value, keeping, everything) => {
+    const { deps, button, type, choose } = open();
+    choose(value as string);
+    type('ERASE');
+    button.click();
+    await Promise.resolve();
+    expect(deps.onEraseKeepingId).toHaveBeenCalledTimes(keeping as number);
+    expect(deps.onErase).toHaveBeenCalledTimes(everything as number);
+  });
+
+  it('says that links to other devices end, only to someone who has one', () => {
+    open({ hasLinkedDevice: true });
+    expect(document.body.textContent).toContain('links to your other devices are removed');
+    open({ hasLinkedDevice: false });
+    expect(document.body.textContent).not.toContain('links to your other devices are removed');
+  });
+
+  it('offers only the full erase where there is no identity to keep', () => {
+    showEraseDeviceDialog(baseDeps());
+    expect(document.querySelectorAll('input[name="erase-what"]')).toHaveLength(0);
+    expect(document.body.textContent).toContain('removes your identity');
+  });
+});

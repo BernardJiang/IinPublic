@@ -215,6 +215,7 @@ import type { GraphLinksPort, NearbyRuntimePort, PeerHostClient, PeerMeshPort, R
 import { createPeerHostClient, libp2pMeshSessions, nodePeerCapabilities, peerHostEventHandler, peerHostIdentity, pinnedIdentitiesOf, presentNodeBroadcast, windowHidden, unattendedAnswerFinisher, unattendedPolicy } from './peer-host-events';
 import { WebMailboxClient } from '../services/web-mailbox-client';
 import { eraseDevice } from '../services/device-wipe';
+import { eraseKeepingId, takeUpAfterErase } from '../services/erase-keeping-id';
 import { parseLinkFragmentPayload, clearLinkFragmentFromUrl } from '../services/identity-link-fragment';
 import { listP2PSessions, onP2PSessionCreated, onP2PVersionMismatch, setP2PContactIdentityResolver, type P2PVersionMismatchEvent } from '../services/p2p-webrtc-session';
 import { WifiDirectLinkService } from '../services/wifi-direct-link-service';
@@ -1679,6 +1680,11 @@ export class IinPublicApp {
     } else {
       await this.gunService.ensureKeypairAndAuth();
     }
+    const keepId = { gun: this.gunService, users: this.userService };
+    const erased = await takeUpAfterErase(keepId);
+    if (erased === 'reload') await new Promise(() => undefined); // the page starts again
+    if (erased === 'failed') this.uiManager.showNotification(this.uiText('eraseDeviceFailed'), 'warning');
+    this.uiManager.setEraseKeepingId((revokeLinks) => eraseKeepingId(keepId, this.currentUser!, revokeLinks));
     this.gunService.getGun().get('public').get('chatroom-hierarchy').on((raw: unknown) => {
       applyPublicChatroomHierarchy(raw);
     });
@@ -4897,11 +4903,8 @@ export class IinPublicApp {
     });
     void refreshExchangeState();
 
-    // 1. Surface the retraction (a log entry is applied once).
-    this.uiManager.showNotification(
-      `${payload.authorId} removed a talk — the match is gone · ${new Date(payload.retractedAt).toLocaleTimeString()}`,
-      'info',
-    );
+    // 1. Say so where a match goes with it; any other Talk just leaves the list (one I erased is in none).
+    if (receipt.withdraw) this.uiManager.showNotification(this.uiManager.formatTalkRemovedByPeer(payload.authorId), 'info');
     void this.contentNodeService.unpinTalkAttachments(payload.talkId);
 
     // 2. Mark any conversation involving this talkId as withdrawn — unless our own deal on it

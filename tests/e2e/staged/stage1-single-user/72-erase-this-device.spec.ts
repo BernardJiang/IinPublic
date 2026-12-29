@@ -46,12 +46,14 @@ test.describe('Erase this device', () => {
     await p.locator('.nav-btn[data-view="settings"]').click();
     await backToSettingsMenu(p);
     await p.getByTestId('settings-erase-device-btn').click();
+    await p.getByTestId('erase-choice-all').check();
     await p.getByTestId('erase-confirm-input').fill('ERASE');
     await p.getByTestId('erase-device-btn').click();
     await expect(p.getByRole('alert').filter({ hasText: 'other IinPublic tabs' })).toBeVisible({ timeout: 5000 });
     expect(await user(other)).toBe(before);
     expect(await user(p)).toBe(before);
     await other.close();
+    await p.getByTestId('erase-choice-all').check();
     await p.getByTestId('erase-confirm-input').fill('ERASE');
     await Promise.all([
       p.waitForEvent('framenavigated', { predicate: (frame) => frame === p.mainFrame(), timeout: 30_000 }),
@@ -86,8 +88,10 @@ test.describe('Erase this device', () => {
     await afterNav();
     await expect(p.locator('[data-testid="erase-device-modal"]')).toBeVisible();
     await expect(p.locator('[data-testid="erase-device-btn"]')).toBeDisabled();
+    await p.getByTestId('erase-choice-all').check();
     await p.fill('[data-testid="erase-confirm-input"]', 'WRONG');
     await expect(p.locator('[data-testid="erase-device-btn"]')).toBeDisabled();
+    await p.getByTestId('erase-choice-all').check();
     await p.fill('[data-testid="erase-confirm-input"]', 'ERASE');
     await expect(p.locator('[data-testid="erase-device-btn"]')).toBeEnabled();
 
@@ -103,6 +107,7 @@ test.describe('Erase this device', () => {
     // Confirm the wipe → storage cleared + reload to fresh boot.
     await p.locator('[data-testid="settings-erase-device-btn"]').click();
     await afterNav();
+    await p.getByTestId('erase-choice-all').check();
     await p.fill('[data-testid="erase-confirm-input"]', 'ERASE');
     // Wait for the navigation triggered by the asynchronous erase. The old
     // document is already loaded and still has a valid user until navigation.

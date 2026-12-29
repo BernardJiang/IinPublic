@@ -226,13 +226,16 @@ export async function resolveNativeNode(
  * has no node (a browser); throws when the node does not confirm, so the erase fails rather than
  * reloading onto the previous person's data.
  */
-export async function eraseNodeCore(baseUrl = typeof window === 'undefined' ? '' : window.location.origin): Promise<boolean> {
+/** `keepLogsOf`: my private key, when the ID stays (FEAT-14): the node keeps where its logs stood. */
+export async function eraseNodeCore(baseUrl = typeof window === 'undefined' ? '' : window.location.origin, keepLogsOf?: string): Promise<boolean> {
   const token = await shellToken();
   if (!token) return false;
   // A failed erase can already have changed the store. Only a fresh boot
   // may resume ordinary requests. The erase endpoint itself stays retryable.
   retireNativeDeviceSession();
-  const response = await fetch(`${baseUrl}/api/core/erase`, { method: 'POST', headers: { authorization: `Bearer ${token}` } });
+  const response = await fetch(`${baseUrl}/api/core/erase`, keepLogsOf
+    ? { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ keepLogsOf }) }
+    : { method: 'POST', headers: { authorization: `Bearer ${token}` } });
   const answer = await response.json().catch(() => null) as { ok?: boolean; error?: string } | null;
   if (!response.ok || !answer?.ok) throw new Error(answer?.error || `the device core did not erase (${response.status})`);
   return true;

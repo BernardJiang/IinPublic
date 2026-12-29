@@ -23,6 +23,10 @@ import Radisk from 'gun/lib/radisk';
 import { radiskJournal } from '../../node-app/radisk-write-journal';
 import { BackupError, commitRestore, deviceState, forgetRestore, movedAt, restoredAt, setMoved, stageRestore, writeBackup, type BackupIdentity } from '../../node-app/device-backup';
 import { APP_VERSION } from '../../shared/app-version';
+import { beginKeptErase, endKeptErase, keptEraseLogs, markKeptErased } from '../../node-app/kept-erase';
+import { gunNodeStore } from '../../core/device-graph/node-store';
+import { listSouls } from '../../core/gun-soul-list';
+import { logPositionPrefix, readLogPositions, writeKeptLogs } from '../../core/device-graph/sync/kept-logs';
 import type { CoreRequest } from '../../core/protocol';
 import { soulLeavesDevice } from '../../core/sharing-policy';
 import { CORE_SETTLE_WAIT_MS, CoreRuntime, type CoreChange } from '../../core/core-runtime';
@@ -145,6 +149,9 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   // Outlives an erase: the Android service goes on reporting to the same process.
   const radio = process.env.IINPUBLIC_PLATFORM === 'android' ? new NativeRadioLink() : null;
   let wiping: Promise<void> | undefined;
+  // The app was stopped while it erased everything but the ID: nobody is met before each log has its place back.
+  let puttingBack: Promise<void> | undefined;
+  putBackLogs();
   // The device's data is in a backup file, or on its way there: this copy does nothing any more, or the
   // person would be active twice once the file is restored. Kept over a restart (`moved.json`).
   deviceState.stopped = movedAt(dataDir) !== undefined;
@@ -159,7 +166,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     ? new PeerHostService({
       networkInitiallyPaused: pausedGunPeers !== null,
       ...(nativeForeground === undefined ? {} : { nativeForeground }),
-      core: async (request, guard) => { refuseIfClosed(); return runtime.request(request, guard); },
+      core: async (request, guard) => { refuseIfClosed(); if (puttingBack) await puttingBack; return runtime.request(request, guard); },
       coreChanges: runtime,
       broadcastOn: process.env.IINPUBLIC_PLATFORM === 'android',
       gun, apiBase: options.peerHostApiBase, dataDir,
@@ -194,6 +201,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   /** A core request, or a peer-host one; the capabilities answer names the peer host when it runs. */
   const request = async (coreRequest: DeviceRequest, asker?: { open(): boolean }): Promise<unknown> => {
     refuseIfClosed();
+    if (puttingBack) await puttingBack;
     if (isPeerHostRequest(coreRequest)) {
       if (!peerHost) throw new Error('peer host unavailable');
       if (coreRequest.name === 'peer.nativeForeground') {
@@ -226,7 +234,8 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
       return;
     }
     try {
-      await wipe();
+      const { keepLogsOf } = (req.body ?? {}) as { keepLogsOf?: unknown };
+      await wipe(typeof keepLogsOf === 'string' && keepLogsOf ? keepLogsOf : undefined);
       res.json({ ok: true });
     } catch (error) {
       res.status(500).json({ ok: false, error: (error as Error).message });
@@ -332,8 +341,9 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
 
   // A retry while erasure is in progress joins the same operation. Never replay a
   // command submitted by the previous window against a newly empty device.
-  function wipe(): Promise<void> {
-    wiping ??= Promise.resolve().then(erase).finally(() => { wiping = undefined; });
+  // `keepLogsOf`: the person's private key, when the ID stays (FEAT-14).
+  function wipe(keepLogsOf?: string): Promise<void> {
+    wiping ??= Promise.resolve().then(() => erase(keepLogsOf)).finally(() => { wiping = undefined; });
     return wiping;
   }
 
@@ -398,7 +408,34 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     runtime.retire();
   }
 
-  async function erase(): Promise<void> {
+  // A function, not a const: an unfinished erase is put back while this module is still being set up.
+  function positionStore() { return gunNodeStore(gun, { missWaitMs: 0 }); }
+  async function keepLogs(privateKey: string): Promise<void> {
+    const { rad } = await storageWritten('erase');
+    const souls = await listSouls(gun, logPositionPrefix(), rad, (Radisk as any).Radix);
+    beginKeptErase(dataDir, await readLogPositions(positionStore(), souls, privateKey));
+  }
+  /** Requests wait for it, however slow the storage is: without its place a log would start again at 0. */
+  function putBackLogs(): void {
+    if (!keptEraseLogs(dataDir)) return;
+    puttingBack = (async () => {
+      for (;;) {
+        try {
+          const logs = keptEraseLogs(dataDir);
+          if (!logs) return; // everything was erased since
+          await writeKeptLogs(positionStore(), logs);
+          await storageWritten('erase');
+          endKeptErase(dataDir);
+          return;
+        } catch (error) {
+          console.warn('[erase] could not put the logs back yet:', (error as Error)?.message ?? error);
+          await new Promise((resolve) => setTimeout(resolve, RADISK_FLUSH_WAIT_MS));
+        }
+      }
+    })().finally(() => { puttingBack = undefined; });
+  }
+
+  async function erase(keepLogsOf?: string): Promise<void> {
     // A wiped device has nothing in storage either. Left there, the previous user's device id,
     // chain head and events were read back by the next user's core, whose chain then failed its
     // signature check at seq 0 (phone-path 12 after any spec on the same phone). Three places hold
@@ -408,16 +445,22 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     await stopCore('erase');
     try {
       peerHost?.retire();
+      if (keepLogsOf) await keepLogs(keepLogsOf);
+      else endKeptErase(dataDir); // what an unfinished one kept goes as well
       await content?.wipe();
       await eraseGraph();
       await options.alsoWipe?.();
-      forgetRestore(dataDir);
+      forgetRestore(dataDir, { sameDevice: Boolean(keepLogsOf) });
+      if (keepLogsOf) markKeptErased(dataDir);
       if (deviceState.stopped) {
         deviceState.stopped = false;
         resumeGunPeers(gun, pausedGunPeers ?? []);
         pausedGunPeers = null;
       }
     } finally {
+      // Also after an error: with some of the store gone, the same ID may not start its logs again.
+      putBackLogs();
+      await puttingBack;
       // After a disk error, resnapshot the actual store. Never report a successful
       // erase or assume the directory is empty just because the handler changed.
       peerHost = makePeerHost();

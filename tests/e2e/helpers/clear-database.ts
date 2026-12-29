@@ -203,7 +203,9 @@ export async function injectIdbClear(page: Page): Promise<void> {
       // profile) now lives only in this device's local Gun, so wiping it on a reload would
       // simulate data loss no real user sees. A spec that clears localStorage gets a fresh
       // device again, IndexedDB included.
-      if (localStorage.getItem('__iinpublic_e2e_idb_cleared') === '1') throw new Error('already cleared');
+      // After "erase my data, keep my ID" the flag is gone and the person is not: the app starts then
+      // with what the erase kept, and a second clearing would take it away under the running app.
+      if (localStorage.getItem('__iinpublic_e2e_idb_cleared') === '1' || localStorage.getItem('iinpublic_user_id')) throw new Error('already cleared');
       localStorage.setItem('__iinpublic_e2e_idb_cleared', '1');
       const dbs = await indexedDB.databases?.();
       if (dbs) {

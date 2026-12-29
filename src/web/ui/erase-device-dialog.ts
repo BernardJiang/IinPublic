@@ -6,6 +6,9 @@
  * available it leads with "Save to ⟨device⟩ first", which runs the Sync-progress
  * dialog; erase stays disabled while a sync is in flight. Never surfaced in a
  * `⋯` overflow (too destructive).
+ *
+ * Where there is an identity to keep, the person says first which of the two they mean (FEAT-14):
+ * neither is chosen for them.
  */
 import { OtherDeviceTabOpen } from '../services/device-session-lock';
 import { HANDOFF_CATEGORIES, type HandoffCategory } from '../../shared/device-handoff';
@@ -18,6 +21,8 @@ export interface EraseDeviceDeps {
   linkedDeviceName?: string;
   /** Perform the wipe (revocations + storage clear + reload). */
   onErase: () => Promise<void> | void;
+  /** Perform the wipe that leaves the person who they are; without it only the full one is offered. */
+  onEraseKeepingId?: () => Promise<void> | void;
   /** Run the encrypted handoff sync; resolves when the receiver acknowledges. */
   onSyncFirst?: (progress: (category: HandoffCategory) => void) => Promise<void>;
 }
@@ -41,13 +46,23 @@ export function showEraseDeviceDialog(deps: EraseDeviceDeps): void {
         'No linked device is online — erasing without saving is permanent.',
       )}</div>`;
 
+  const warning = deps.text('eraseWarning', 'This removes your identity and all data from this device. Without a sync it is gone forever.');
+  const choice = (value: 'keep' | 'all', title: string, detail: string): string => `
+      <label style="display:flex;gap:10px;align-items:flex-start;margin:10px 0;cursor:pointer;">
+        <input type="radio" name="erase-what" value="${value}" data-testid="erase-choice-${value}" style="margin-top:4px;flex-shrink:0;min-height:0;">
+        <span><strong>${title}</strong><br><span style="font-size:0.88em;color:var(--text-secondary);">${detail}</span></span>
+      </label>`;
+  const what = deps.onEraseKeepingId
+    ? choice('keep', deps.text('eraseKeepId', 'Erase my data, keep my ID'), deps.text('eraseKeepIdDetail',
+      'Your Talks, answers, chats, contacts, groups and track are removed for good. You stay the same person: ID, stage name, picture, languages, settings, quiet places and the people you blocked.'))
+      + choice('all', deps.text('eraseAll', 'Erase everything'), warning)
+      + (deps.hasLinkedDevice ? `<p style="font-size:0.88em;">${deps.text('eraseUnlinks', 'The links to your other devices are removed either way.')}</p>` : '')
+    : `<p>${warning}</p>`;
+
   modal.innerHTML = `
     <div class="modal-content size-m">
       <div class="modal-header"><h3 class="modal-title" style="color:var(--danger);">${deps.text('eraseTitle', 'Erase this device')}</h3></div>
-      <p>${deps.text(
-        'eraseWarning',
-        'This removes your identity and all data from this computer. Without a sync it is gone forever.',
-      )}</p>
+      ${what}
       <p>${deps.text('eraseDeviceLimits', 'Public posts and messages already delivered to other devices will remain there.')}</p>
       <label style="display:block;font-size:0.85em;margin:10px 0 4px;">${deps.text('eraseTypeToConfirm', 'Type ERASE to confirm')}</label>
       <input type="text" class="form-input" id="erase-confirm-input" data-testid="erase-confirm-input" autocomplete="off" style="width:100%;">
@@ -68,28 +83,33 @@ export function showEraseDeviceDialog(deps: EraseDeviceDeps): void {
   let erasing = false;
   let syncing = false;
 
+  const choices = [...modal.querySelectorAll<HTMLInputElement>('input[name="erase-what"]')];
+  const chosen = (): string | undefined => (choices.length ? choices.find((radio) => radio.checked)?.value : 'all');
+
   const refreshEraseEnabled = (): void => {
-    const ok = input.value === CONFIRM_WORD && !syncing && !erasing;
+    const ok = input.value === CONFIRM_WORD && chosen() !== undefined && !syncing && !erasing;
     eraseBtn.disabled = !ok;
   };
   input.addEventListener('input', refreshEraseEnabled);
+  for (const radio of choices) radio.addEventListener('change', refreshEraseEnabled);
 
   const close = (): void => modal.remove();
   cancel.addEventListener('click', close);
   // Scrim closes only before the user starts typing the confirm word.
   modal.addEventListener('click', (e) => {
-    if (e.target === modal && input.value.length === 0) close();
+    if (e.target === modal && input.value.length === 0 && !erasing) close();
   });
 
   eraseBtn.addEventListener('click', async () => {
     if (eraseBtn.disabled) return;
     erasing = true;
-    cancel.disabled = input.disabled = true;
+    const keep = chosen() === 'keep';
+    for (const control of [cancel, input, ...choices]) control.disabled = true;
     if (sync) sync.disabled = true;
     refreshEraseEnabled();
     error.textContent = '';
     try {
-      await deps.onErase();
+      await (keep ? deps.onEraseKeepingId!() : deps.onErase());
       close();
     } catch (cause) {
       // Native custody or storage may already have changed. Do not claim a rollback.
@@ -97,7 +117,7 @@ export function showEraseDeviceDialog(deps: EraseDeviceDeps): void {
         ? deps.text('eraseDeviceOtherTabs', cause.message)
         : deps.text('eraseDeviceFailed', 'Erase did not finish. Some data may remain. Try again before sharing this device.');
       erasing = false;
-      cancel.disabled = input.disabled = false;
+      for (const control of [cancel, input, ...choices]) control.disabled = false;
       if (sync) sync.disabled = false;
       input.value = '';
       refreshEraseEnabled();

@@ -2,6 +2,23 @@
 
 Last updated 2026-12-29
 
+<a id="feat-14-2026-12-29"></a>
+## 2026-12-29 — FEAT-14: erase my data but keep my ID (1.0.507, not released)
+
+- **The owner's wish:** "if user id can be kept, it would be better". "Erase this device" in Settings now asks which erase is meant, and chooses neither: **"Erase my data, keep my ID"** or **"Erase everything"**.
+- **Goes:** Talks, answers, chats, contacts, groups, track, attachments, and the public answers and tags on the profile. **Stays:** key, user ID, stage name, picture, languages, settings, quiet places, Talk
+  filters and blocked people. A blocked person keeps a Contacts row, or there would be no way to unblock them. Links to other own devices end in both cases, because a linked device would send everything back.
+- **What made it more than deleting files:** the logs between two people are numbered. The same ID without its place in them would start again at 0, which the others refuse for good, and they would send all
+  that was erased. The device now keeps only these places, under names nobody else can read (`src/core/device-graph/sync/kept-logs.ts`).
+- **Stopped in the middle:** the user ID exists nowhere else, so it is on the disk before anything is deleted, and an erase the app was stopped in is finished at the next start. That is tried once: a later
+  start never erases what came after.
+- **A new stored name needs a decision:** `kept-after-erase.test.ts` fails until somebody says whether it stays or goes.
+- **Found on the way:** the erase window was in English for Chinese users. And "removed a talk, the match is gone" was shown, with the person's raw ID, for every Talk an author deleted, also without any
+  match; it now names the person and appears only when a match is lost.
+- **Limit:** what somebody had not received of mine before the erase is lost to them, as it is erased here.
+- **Checked:** `stage2/105` (two browsers) and `phone-path/47` (data in a phone's node): a friend nobody told goes on writing and sending Talks, each arrives once, nothing old comes back, and a blocked
+  person stays blocked. Unit tests on a real disk stop the node at each step of the erase. Not yet tried on a real phone (`native-app/18` has the steps).
+
 <a id="release-1-0-506"></a>
 ## 2026-12-29 — 1.0.506 released to iinpublic.com and the five test phones
 

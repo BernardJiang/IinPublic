@@ -802,6 +802,22 @@ export class WebUserService {
     return nextUser;
   }
 
+  /** After "erase my data, keep my ID" (FEAT-14): my record in the empty store, and the hub hears again whom I block. */
+  async startAgainAs(user: User): Promise<void> {
+    await this.withPrivateDataLock(() => this.putPrivateUserData(user));
+    for (const targetId of user.blockedUserIds ?? []) if (this.getApiBase()) this.hubBlocks.say(user.id, targetId, true);
+  }
+
+  /** What others see of me without the erased answers and tags. `before`: me with them, to take each tag back. */
+  async publishErased(user: User, before?: User): Promise<void> {
+    if (before) this.lastPublishedTags.set(user.id, buildUserTagsEnvelope(before.interests ?? [], new Date()));
+    const tell = async (): Promise<void> => {
+      await Promise.all([this.putPublicProfileFoundation(user), this.putUserTags(user), this.syncPublicProfileFoundationToApi(user)]);
+    };
+    if (!before && typeof navigator !== 'undefined' && navigator.onLine === false) window.addEventListener('online', () => void tell().catch(() => {}), { once: true });
+    await tell();
+  }
+
   /** Persist every reusable answer as owner-private ciphertext; Auto is behavior, not visibility. */
   async persistQuestionAnswer(_userId: string, qa: QuestionAnswer, pair: GunPair): Promise<void> {
     const SEA = getSEA();

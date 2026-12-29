@@ -1545,8 +1545,11 @@ export class UIManager extends EventEmitter {
       t: (key) => this.t(key as any),
       identityLinkUnlinker: this.identityLinkUnlinker,
       deviceHandoffSync: this.deviceHandoffSync,
+      eraseKeepingId: this.eraseKeepingId,
     });
   }
+  private eraseKeepingId?: (revokeLinks: () => Promise<void>) => Promise<void>;
+  setEraseKeepingId(erase: (revokeLinks: () => Promise<void>) => Promise<void>): void { this.eraseKeepingId = erase; }
 
   /** The app wires in who this device is, private key included: a backup without it would be someone else. */
   private backupIdentity: () => import('../../shared/p2p-runtime').SeaPrivateIdentityMaterial | null = () => null;
@@ -2009,6 +2012,9 @@ export class UIManager extends EventEmitter {
   /** "<name> deleted their answer to your Talk", with the person's name as I know it. */
   public formatAnswerDeletedByPeer(userId: string): string {
     return this.tf('answerDeletedByPeer', { name: this.getPeerName(userId) });
+  }
+  public formatTalkRemovedByPeer(userId: string): string {
+    return this.tf('talkRemovedByPeer', { name: this.getPeerName(userId) });
   }
 
   public formatTalkLoadFailed(reason: string): string {
