@@ -318,6 +318,23 @@ test.describe('Profile foundation', () => {
         { timeout: 30000, message: 'removed public photo should no longer be returned' },
       )
       .toBe('');
+    // A camera that takes long to answer: the window is there at once, and Cancel works meanwhile.
+    await page.evaluate(() => {
+      const track = { stopped: false, stop() { this.stopped = true; } };
+      (window as any).__lateCamera = { track };
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: { getUserMedia: () => new Promise((resolve) => { (window as any).__lateCamera.answer = () => resolve({ getTracks: () => [track] }); }) },
+      });
+    });
+    await page.click('#settings-take-photo-btn');
+    await expect(page.locator('#settings-camera-capture-modal')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('[data-testid="settings-camera-capture"]')).toBeDisabled();
+    await page.click('[data-testid="settings-camera-cancel"]');
+    await expect(page.locator('#settings-camera-capture-modal')).toHaveCount(0);
+    await page.evaluate(() => (window as any).__lateCamera.answer());
+    await expect.poll(() => page.evaluate(() => (window as any).__lateCamera.track.stopped)).toBe(true);
+    await expect(page.locator('#settings-camera-capture-modal')).toHaveCount(0);
     await page.evaluate(() => {
       Object.defineProperty(navigator, 'mediaDevices', {
         configurable: true,

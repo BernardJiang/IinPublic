@@ -487,18 +487,6 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
       deps.showNotification(message, 'error');
       return;
     }
-    let stream: MediaStream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user' },
-        audio: false,
-      });
-    } catch {
-      const message = deps.t('settingsCameraDenied');
-      showCameraStatus(message);
-      deps.showNotification(message, 'error');
-      return;
-    }
     document.getElementById('settings-camera-capture-modal')?.remove();
     const modal = document.createElement('div');
     modal.id = 'settings-camera-capture-modal';
@@ -521,24 +509,22 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
     const capture = modal.querySelector(
       '[data-testid="settings-camera-capture"]',
     ) as HTMLButtonElement | null;
+    // The window stands before the camera answers: asking for it can take seconds.
+    let stream: MediaStream | null = null;
     const stopAndClose = (): void => {
-      stream.getTracks().forEach((track) => track.stop());
+      stream?.getTracks().forEach((track) => track.stop());
       modal.remove();
     };
-    if (video) {
-      video.srcObject = stream;
-      video.addEventListener(
-        'loadedmetadata',
-        () => {
-          if (capture) capture.disabled = false;
-        },
-        { once: true },
-      );
-      void video.play().catch(() => undefined);
-    }
     modal
       .querySelector('[data-testid="settings-camera-cancel"]')
       ?.addEventListener('click', stopAndClose);
+    video?.addEventListener(
+      'loadedmetadata',
+      () => {
+        if (capture) capture.disabled = false;
+      },
+      { once: true },
+    );
     capture?.addEventListener('click', async () => {
       if (!video || video.videoWidth < 1 || video.videoHeight < 1) return;
       const size = Math.min(video.videoWidth, video.videoHeight);
@@ -562,6 +548,26 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
       showCameraStatus('');
       if (await confirmPhoto(dataUrl)) await saveHeadshot(dataUrl);
     });
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user' },
+        audio: false,
+      });
+    } catch {
+      if (!modal.isConnected) return;
+      modal.remove();
+      const message = deps.t('settingsCameraDenied');
+      showCameraStatus(message);
+      deps.showNotification(message, 'error');
+      return;
+    }
+    if (!modal.isConnected) { // cancelled meanwhile
+      stopAndClose();
+      return;
+    }
+    if (!video) return;
+    video.srcObject = stream;
+    void video.play().catch(() => undefined);
   };
   const photoInput = document.getElementById('settings-photo-input') as HTMLInputElement | null;
   const cameraInput = document.getElementById('settings-camera-input') as HTMLInputElement | null;

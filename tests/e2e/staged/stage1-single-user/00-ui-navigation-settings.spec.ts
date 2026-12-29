@@ -616,6 +616,10 @@ test.describe('UI navigation and settings shell', () => {
     await expect(p.locator('#answers-content')).toContainText('Coffee');
     await expect(p.locator('#answers-content .answer-talk-item[data-tag-state="checked"]').first().locator('[data-testid="answer-tag-mark"]')).toHaveCount(0);
     await expect(p.locator('#answers-content')).not.toContainText('Welcome to IinPublic');
+    // The worst order (TEST-11): for the page, no time passes between its last reading of what the
+    // chatbot remembers and the new answer, so opening Me finds that reading still fresh.
+    await p.waitForTimeout(500);
+    await p.evaluate(() => { const real = Date.now; const at = real(); (window as any).__realNow = real; Date.now = () => at; });
     // A Just once (manual) answer the chatbot remembers in the device graph (OPEN-106).
     await p.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.uiManager?.showTalkResponseDialog?.({
       id: 'localized_preference_talk', talkId: 'localized_preference_talk', title: 'Coffee', authorId: 'e2e-pref-author',
@@ -633,6 +637,7 @@ test.describe('UI navigation and settings shell', () => {
     await afterNav();
     const answered = p.locator('.answer-talk-item').filter({ hasText: 'Coffee?' });
     await expect(answered.getByTestId('answer-manual')).toHaveText('✋');
+    await p.evaluate(() => { Date.now = (window as any).__realNow; });
     // Auto's scope defaults to "whenever offered"; pin the same-context scope so this keeps
     // covering the temporary (same context and choices) contract.
     await p.evaluate(() => localStorage.setItem('iinpublic_auto_answer_scope', 'same-context'));

@@ -1,5 +1,5 @@
 import { setAutoAnswerScope } from '../../web/ui/ui-settings-storage';
-import { answerModeOf, forgetRememberedAnswers, refreshRememberedAnswers, setAnswerMode, setRememberedAnswersSource } from '../../web/ui/remembered-answers';
+import { answerModeOf, forgetRememberedAnswers, refreshRememberedAnswers, refreshRememberedAnswersAfterChange, setAnswerMode, setRememberedAnswersSource } from '../../web/ui/remembered-answers';
 
 const item = (key: string, questionText: string, answer: string, reuse: string) => ({ key, questionKey: 'q', questionText, answerTexts: [answer], choices: [], reuse, when: 1 });
 
@@ -63,5 +63,28 @@ describe('what the chatbot remembers, for the rows of Me', () => {
   it('does not read again within the given age', async () => {
     await refreshRememberedAnswers(60_000);
     expect(requests).toEqual([]);
+  });
+
+  it('an answer given right after a reading is read too, and every redraw meanwhile hears of it', async () => {
+    items = [...items, item('ctx|3', 'Tea?', 'Yes', 'once')];
+    const [first, redraw] = [refreshRememberedAnswersAfterChange(40), refreshRememberedAnswers(60_000)];
+    expect(requests).toEqual([]);
+    expect(await Promise.all([first, redraw])).toEqual([true, true]);
+    expect(answerModeOf('Tea?', 'Yes', false)).toBe('manual');
+    expect(requests).toHaveLength(1);
+  });
+
+  it('a reading that began before the answer is followed by another one', async () => {
+    let reply: (list: any[]) => void = () => undefined;
+    const old = items;
+    setRememberedAnswersSource((request) => { requests.push(request); return requests.length === 1 ? new Promise((resolve) => { reply = resolve; }) : Promise.resolve(items); });
+    const early = refreshRememberedAnswers(0);
+    items = [...items, item('ctx|3', 'Tea?', 'Yes', 'once')];
+    const after = refreshRememberedAnswersAfterChange(20);
+    reply(old);
+    expect(await early).toBe(true);
+    expect(answerModeOf('Tea?', 'Yes', false)).toBeNull();
+    expect(await after).toBe(true);
+    expect(answerModeOf('Tea?', 'Yes', false)).toBe('manual');
   });
 });

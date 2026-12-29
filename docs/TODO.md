@@ -191,10 +191,13 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
   - [ ] **Ongoing, not one-time (owner, 2026-12-27):** measure on the same phones, change one rule, compare, keep what is better. The first version need not be
     the best one.
 
-- [ ] **TEST-11 — Two more failures of the release test on 1.0.497 (2026-12-28), causes not known yet.** `stage1/00` line 635: an answer given "Just once" was remembered but its row
-  did not appear on Me within 20 s. `responsiveness/02` (Settings → profile): "Take" showed its first reaction after 2.4 s, the limit is 1 s. Both pass 8 of 8 alone.
 - [ ] **REL-1 — Every release erases the old data on the test phones and the server (owner, 2026-12-28).** No backward compatibility; phones of others keep theirs. Put it into
   `scripts/release.sh`: stop the hub, empty its graph data, start; clear the app on the five phones. The hub's data includes messages people sent to TechSupport.
+- [ ] **NEAR-1 — Whoever Wi-Fi or Bluetooth finds next to me belongs on my list (found 2026-12-28, waits for the owner's decision).** The list and its order come from the published
+  squares only; the radios are just ways to connect. A device without any location stands at a random or chosen point as a Traveler ✈. Online it is listed at that point, so far down. Without the internet
+  it is not listed at all, even on the same Wi-Fi: cards are posted per map cell of about 39 km (`src/shared/nearby-v3-local.ts`), and a phone reads only its own cell and the eight around it.
+  Proposal: who is reached directly over local Wi-Fi, Wi-Fi Direct or Bluetooth counts as "close by" on my phone only, first in the list, whatever point they publish; no position is made out of it
+  (the app declares `neverForLocation` for these radios) and nothing about it is sent to anyone.
 - [ ] **CLEAN-2 — What is left of the old logic, each for a reason** ([CLEAN-1 is done](completed.md#clean-1-2026-12-28)).
   - The start still takes in lists that lie in the browser's old storage (`importLegacy` in `exchange-view.ts` and `core-collection-view.ts`, `core-storage.ts`).
     The app writes nothing there any more, but about 50 tests put their data in that way. First give the tests another way in, then remove it.

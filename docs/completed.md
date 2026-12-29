@@ -2,6 +2,16 @@
 
 Last updated 2026-12-28
 
+<a id="bug-38-39-2026-12-28"></a>
+## 2026-12-28 — BUG-38 and BUG-39: the hand mark on Me, and "Take" for a profile photo (1.0.499)
+
+- The other two failures of the release test on 1.0.497 (TEST-11). Both were the app, not the tests.
+- **BUG-38:** an answer given "Just once" could stay without its ✋ on Me. Me reads what the chatbot remembers at most every 2 s; an answer given within that time was not
+  read, and nothing read it later. Now a change is always followed by a reading, at the end of the 2 s. A reading that began before the answer is followed by another one.
+  `stage1/00` holds the page's clock still, so the last reading always looks fresh: 3 of 3 with the fix, 0 of 2 without.
+- **BUG-39:** "Take" showed nothing until the camera answered, 2.4 s in the test. The camera window now opens at once, and Cancel works while it waits; a camera that answers after
+  that is switched off again. `stage2/04` has a camera that answers late: passes with the fix, fails without.
+
 <a id="bug-37-2026-12-28"></a>
 ## 2026-12-28 — BUG-37: my languages are right from the first moment of a start (1.0.498)
 

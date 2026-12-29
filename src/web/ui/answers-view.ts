@@ -11,7 +11,7 @@ import { syncFilterSummary } from './filter-summary';
 import { bindGraphLinks, clearMeFocus, getMeFocus, openContactsTopic, peopleForTopic, peopleLinkHtml, placeLinkHtml, placesOf, syncFocusChip, tagFaceHtml, tagText, talksLinkHtml } from './graph-focus';
 import { STARTER_TAGS_SOURCE_ID } from '../../shared/starter-tags';
 import { refreshGraphAnswerHistory } from './graph-answer-history';
-import { answerModeOf, refreshRememberedAnswers, type AnswerMode } from './remembered-answers';
+import { answerModeOf, refreshRememberedAnswers, refreshRememberedAnswersAfterChange, type AnswerMode } from './remembered-answers';
 
 /** TODO §R3: first-chunk size for the Me tab's Answers list, same precedent as R1/R2. */
 const ANSWERS_FIRST_CHUNK_SIZE = 25;
@@ -373,7 +373,7 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
     if (changed) answersChanged = true;
     if (changed && renderSeq === answersRenderSeq && document.getElementById('answers-content')) displayAnswersList(deps);
   }, () => undefined);
-  void refreshRememberedAnswers(answersChanged ? 2_000 : 30_000).then((changed) => {
+  void (answersChanged ? refreshRememberedAnswersAfterChange(2_000) : refreshRememberedAnswers(30_000)).then((changed) => {
     if (changed && renderSeq === answersRenderSeq && document.getElementById('answers-content')) displayAnswersList(deps);
   });
   answersChanged = false;
