@@ -115,9 +115,10 @@ records; never share private keys, passwords or passphrases in chat.
 
 ### OPEN-115 — Website APK
 
-**1.0.490 (owner, 2026-12-27, late evening):** sent to Google Play with protection on. Once Google has it live, the website offers our own-key file of the
-same version: `npm run release:website-apk -- --own-key` (checked, not sent yet). Until then it says "Coming soon": it only offers files of its own version.
-Website and Play installs of 1.0.490 cannot update each other; to change over, save a backup file, uninstall, install, restore.
+**1.0.506 (2026-12-29):** the owner uploads `IinPublic-1.0.506.aab`; the answers and the form are filled in together and shown before they are sent. Google
+refused 1.0.490, so this version takes its place. Once Google has it live, the website offers our own-key file of the same version:
+`npm run release:website-apk -- --own-key`. Until then it says "Coming soon": it only offers files of its own version.
+Website and Play installs cannot update each other; to change over, save a backup file, uninstall, install, restore.
 
 - [ ] **For a later version, if the website is to offer Google's file:** Play Console no longer has a switch for one release. Before the upload: Protected with Play →
   Automatic protection settings → **Installer check** off (this counts for the whole app), then upload the bundle, then switch it on again. A bundle that was

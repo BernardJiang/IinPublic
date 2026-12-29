@@ -2,6 +2,18 @@
 
 Last updated 2026-12-29
 
+<a id="release-1-0-506"></a>
+## 2026-12-29 — 1.0.506 released to iinpublic.com and the five test phones
+
+- **Live since 13:11** (commit `c21c04e3`, tag `v1.0.506`, on GitHub `main`, `dev` and `dev.claude`). Everything since 1.0.490 is in it; the site was away for about four minutes.
+- **Nothing was erased, on the server or on the phones** (owner, 2026-12-29). The owner had all old data erased by hand that morning. From this version on every update has to keep the data (REL-1).
+- **Third run on the same app code.** Zero failures: `test:all`, 76 of 76 steps on the five phones, and the check on two phones with the finished build. The first two runs stopped on faults in tests:
+  - `stage2/39`: without a visible window the browser merges two size changes that follow each other at once, and the test needed both.
+  - `native-app/36` and `34` on the C10: the tablet's own home screen froze after the screen went off and on, while our app was not running, and Android's "not responding" window covered the page the test
+    waited for. The settings page that test left open then kept the app from starting in the next one. The tests now close such a window about another app; one about ours still fails them.
+- **For Google Play:** this file is the first to name the permission for location with the app closed, so [the form with the video](guides/PLAY_BACKGROUND_LOCATION.md) comes with it, and the new
+  [Data safety answers](guides/PLAY_STORE_SUBMISSION.md#data-safety-form). The website offers no Android file until Google has this version live.
+
 <a id="old-versions-2026-12-29"></a>
 ## 2026-12-29 — Apps older than 1.0.500 are not talked to (1.0.505)
 
