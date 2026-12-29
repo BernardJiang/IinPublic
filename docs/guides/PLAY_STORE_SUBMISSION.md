@@ -127,6 +127,8 @@ By [Google's definitions](https://support.google.com/googleplay/android-develope
 - **Shared** is only what goes to a third party, "any organization other than the first party or its service providers". Other members are people, not
   organizations, and get the area because the user joined Nearby. So: not shared. The page does not mention other members of the same app.
 - **Optional** means that everyone can do without: location can be refused or replaced by a point on the map. So: optional.
+- **What the form said on 2026-12-28** (read, not changed): approximate location, user IDs, other in-app messages, photos, videos, other audio files, files, other user-generated
+  content and other actions, all collected, not shared, for app functionality, optional except user IDs. To add: **precise location** and **name**. The rest stays.
 - Bluetooth and Wi-Fi Direct are no location by this definition: the app does not work out a position from them (both are declared `neverForLocation`).
 
 | Data type | Collected? | Shared with 3rd parties? | Purpose | Optional? | User can request deletion? |
@@ -139,9 +141,11 @@ By [Google's definitions](https://support.google.com/googleplay/android-develope
 | Messages — "SMS or MMS" | **No** | No | The app never uses the device's native SMS/telephony system at all (no SMS/MMS permission anywhere in the manifest) — everything is in-app messaging over its own P2P transport | — | — |
 | Financial/payment info | No | No | Not a feature — the app has no payment or money-transfer functionality of any kind. As a safety measure it actively detects and blocks anything resembling a card number or bank account number from being sent, but does not collect this data itself | — | — |
 | User IDs | Yes | No | App functionality — a device-generated cryptographic key pair identifies your account; no email/phone/username collected | No | Deleting the app removes the local identity |
-| Name, email, phone number | No | No | Not collected — there is no sign-up | — | — |
+| Name | **Yes** | No | App functionality: the name a user picks is in the public record at the hub. Google's "Name" includes nicknames. **Missing in the form on 2026-12-28** | No (everybody has one, any name will do) | Can be changed at any time |
+| Email, phone number | No | No | Not collected — there is no sign-up | — | — |
 | Government ID | No | No | Age verification is peer-confirmed, not ID-based | — | — |
-| App activity / analytics | No | No | No analytics or crash-reporting SDK is integrated | — | — |
+| App activity — "Other user-generated content", "Other actions" | Yes | No | App functionality: public answers, languages and interests in the public record; likes | Yes | Answers can be made private or removed |
+| App activity — the rest, analytics | No | No | No analytics or crash-reporting SDK is integrated | — | — |
 | Financial info | No | No | No payments or purchases in the app | — | — |
 
 \* "Collected" here means transmitted off the device at all, not that it's
