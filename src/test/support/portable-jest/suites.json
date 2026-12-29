@@ -919,6 +919,10 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "nearby-close-people.test.ts",
+      "reason": "opens an HTTP server (node:http)"
+    },
+    {
       "file": "nearby-gossip-personal-lists.test.ts",
       "reason": "scale simulation: host-only by design"
     },

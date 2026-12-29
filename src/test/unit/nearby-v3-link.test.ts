@@ -199,6 +199,25 @@ describe('Nearby v3 knocks back', () => {
 });
 
 describe('Nearby v3 broadcast loop', () => {
+  it('opens the links to people close by before the others (NEAR-1)', async () => {
+    const pair = await SEA.pair() as SeaSigningPair;
+    const gun = { getStoredPair: () => pair, getPublicUser: async () => undefined, getPrivate: async () => null, putPrivate: async () => undefined } as unknown as WebGunService;
+    const close = new Set<string>();
+    const mesh = new PeerMeshService(gun, {
+      apiBase: 'http://127.0.0.1:1', localUserId: 'adam', localStageName: 'adam', authoritativeDirectTalkDelivery: true,
+      personalConcurrency: () => ({ initial: 2, max: 2 }), createSession: fakeNetwork().createSession as never, closeUserIds: () => close,
+    });
+    const ids = ['a', 'b', 'c', 'd', 'e'];
+    const members = ids.map((userId) => ({ userId, stageName: userId, pub: `pub-${userId}` }));
+    await mesh.joinRoom('nearby-v3', members, { replace: true, personal: true });
+    mesh.setGraphOwed(ids);
+    const next = () => (mesh as any).selectNeighbors(members, 8).map((member: { userId: string }) => member.userId);
+    expect(next()).toEqual(['a', 'b']);
+    close.add('d');
+    expect(next()).toEqual(['d', 'a']);
+    mesh.leaveRoom();
+  });
+
   it('opens a link to everyone the graph owes a Talk, a few at a time, although nobody lists the sender', async () => {
     const net = fakeNetwork();
     const names = ['adam', 'r1', 'r2', 'r3', 'r4', 'r5', 'r6'];

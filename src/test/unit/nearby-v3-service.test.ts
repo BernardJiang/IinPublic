@@ -5,7 +5,7 @@
  */
 import { snapPublicLocation, type PublicLocation } from '../../shared/public-location';
 import { NEARBY_V3_DEFAULTS, type NearbyV3Config } from '../../shared/nearby-v3-config';
-import type { NearbyCard } from '../../shared/nearby-v3-card';
+import { nearbyCardShortId, type NearbyCard } from '../../shared/nearby-v3-card';
 import type { SeaSigningPair } from '../../shared/p2p-runtime';
 import { NearbyV3Hub as HubStore } from '../../server/services/nearby-v3-hub';
 import {
@@ -47,7 +47,11 @@ const fakeSign = async (input: {
   };
 };
 
-type Phone = { service: NearbyV3Service; position: NearbyV3Position; online: boolean; storage: Map<string, string>; stageName?: string };
+type Phone = {
+  service: NearbyV3Service; position: NearbyV3Position; online: boolean; storage: Map<string, string>; stageName?: string;
+  /** Whom its radios reach directly (NEAR-1). */
+  close: string[];
+};
 
 function network(config: NearbyV3Config, points: PublicLocation[], options: { seed?: number; vouching?: boolean } = {}) {
   let nowMs = START;
@@ -60,6 +64,8 @@ function network(config: NearbyV3Config, points: PublicLocation[], options: { se
   let hubDown = false;
   let failHeartbeats = 0;
   const posted: NearbyCard[] = [];
+  /** Everything a phone told somebody: messages and answers to people, and what it asked the hub. */
+  const told: Array<{ from: string; to: string; text: string }> = [];
   /** Who started each swap. */
   const swapsFrom: string[] = [];
   /** Rumour messages sent, and whether the receiver already knew. */
@@ -76,7 +82,9 @@ function network(config: NearbyV3Config, points: PublicLocation[], options: { se
         dropNext -= 1;
         return null;
       }
+      told.push({ from, to: to.pub, text: JSON.stringify(message) });
       const answer = await phone.service.handleMessage(from, JSON.parse(JSON.stringify(message)));
+      if (answer) told.push({ from: to.pub, to: from, text: JSON.stringify(answer) });
       if ((message as { kind?: string }).kind === 'nearby-gossip-rumour') {
         rumours.push({ from, to: to.pub, known: (answer as { known?: boolean } | null)?.known ?? null });
       }
@@ -84,7 +92,7 @@ function network(config: NearbyV3Config, points: PublicLocation[], options: { se
     },
   };
   const add = (pub: string, point: PublicLocation, storage = new Map<string, string>()) => {
-    const phone = { position: { point, traveler: false, scope: 'nearby' as const }, online: true, storage } as Phone;
+    const phone = { position: { point, traveler: false, scope: 'nearby' as const }, online: true, storage, close: [] as string[] } as Phone;
     phone.service = new NearbyV3Service({
       config: () => config,
       identity: () => ({
@@ -93,6 +101,7 @@ function network(config: NearbyV3Config, points: PublicLocation[], options: { se
         ...(phone.stageName ? { stageName: phone.stageName } : {}),
       }),
       position: () => phone.position,
+      closePubs: () => phone.close,
       hub: {
         async heartbeat(card) {
           if (hubDown || !phone.online) throw new Error('hub unreachable');
@@ -105,11 +114,13 @@ function network(config: NearbyV3Config, points: PublicLocation[], options: { se
         },
         async introductions(input) {
           if (hubDown || !phone.online) throw new Error('hub unreachable');
+          told.push({ from: pub, to: 'hub', text: JSON.stringify(input) });
           return hub.introductions({ ...input, now: new Date(nowMs) });
         },
         ...(options.vouching ? {
           async alive(input: { pubs: string[]; scope: string }) {
             if (hubDown || !phone.online) throw new Error('hub unreachable');
+            told.push({ from: pub, to: 'hub', text: JSON.stringify(input) });
             return hub.alivePubs(input.pubs, input.scope, nowMs);
           },
         } : {}),
@@ -147,6 +158,7 @@ function network(config: NearbyV3Config, points: PublicLocation[], options: { se
     /** The next `count` heartbeats time out (a busy hub); other hub calls still work. */
     failHeartbeats(count: number) { failHeartbeats = count; },
     posted,
+    told,
     swapsFrom,
     rumours,
     /** The mesh is between rooms: nothing can be sent. */
@@ -959,8 +971,8 @@ describe('directional eligibility with different blurred areas (OPEN-86 E2)', ()
       expect(listOf(phone)).not.toContain('wide');
     }
 
-    // A radio sighting (offline board, LAN, Wi-Fi Direct) carries the outsider's card straight to
-    // the fine cell: it is a route, not eligibility, so neither the list nor any count changes.
+    // A card that came over the radio (the offline board) is a route, not eligibility, so neither the
+    // list nor any count changes. Only somebody this phone reaches directly is close by (below).
     const before = listOf(fine);
     await fine.service.localCard(wide.service.card());
     await fine.service.offerCard(wide.service.card()!);
@@ -969,10 +981,63 @@ describe('directional eligibility with different blurred areas (OPEN-86 E2)', ()
     expect(net.hub.ingest(wide.service.card()!, net.now())).toMatchObject({ nearby: 4, online: 5 });
   });
 
+  it('lists somebody close by from outside the crowded cell, and tells neither the hub nor anybody else (NEAR-1)', async () => {
+    const net = network(config({ capacity: 3 }), [FINE, FINE, FINE, FINE, FINE], { vouching: true });
+    const wide = net.add('wide', WIDE);
+    for (let i = 0; i < 6; i += 1) await net.round();
+    const fine = net.phones.get('p0')!;
+    expect(fine.service.audienceInfo()).toMatchObject({ mode: 'area' });
+    expect(fine.service.needsCard(undefined)).toBe(true);
+    expect(fine.service.needsCard('wide')).toBe(true);
+
+    net.told.length = 0;
+    fine.close = ['wide'];
+    await fine.service.localCard(wide.service.card());
+    expect(listOf(fine)).toHaveLength(3);
+    expect(listOf(fine)).toContain('wide');
+    expect(fine.service.closeUserIds()).toEqual(new Set(['user-wide']));
+    expect(fine.service.needsCard('wide')).toBe(true); // nobody else brings me their next card
+    expect(fine.service.needsCard(listOf(fine).find((pub) => pub !== 'wide'))).toBe(false);
+
+    // An hour of ordinary life: they stay, and nothing I say names them to anybody but themselves.
+    for (let i = 0; i < 120; i += 1) await net.round();
+    expect(listOf(fine)).toContain('wide');
+    const shortId = nearbyCardShortId('wide').slice(0, 8);
+    const fromMe = net.told.filter((entry) => entry.from === 'p0' && entry.to !== 'wide');
+    expect(fromMe.filter((entry) => entry.to === 'hub').length).toBeGreaterThan(5);
+    expect(fromMe.filter((entry) => entry.to !== 'hub').length).toBeGreaterThan(5);
+    expect(fromMe.filter((entry) => entry.text.includes('wide') || entry.text.includes(shortId))).toEqual([]);
+    for (const phone of net.phones.values()) if (phone !== fine && phone !== wide) expect(listOf(phone)).not.toContain('wide');
+    // The counts everybody sees stay the squares' counts.
+    expect(net.hub.ingest(fine.service.card()!, net.now())).toMatchObject({ nearby: 4, online: 6 });
+
+    // They walk away: off my list at once.
+    fine.close = [];
+    fine.service.closeChanged();
+    expect(listOf(fine)).not.toContain('wide');
+    // Their place is filled by the next regular swap (every 10 min online), as after any departure.
+    for (let i = 0; i < 25; i += 1) await net.round();
+    expect(listOf(fine)).toHaveLength(3);
+  });
+
+  it('somebody close by who stops answering leaves the list', async () => {
+    const net = network(config({ capacity: 3 }), [FINE, FINE, FINE, FINE, FINE], { vouching: true });
+    const wide = net.add('wide', WIDE);
+    for (let i = 0; i < 6; i += 1) await net.round();
+    const fine = net.phones.get('p0')!;
+    fine.close = ['wide'];
+    await fine.service.localCard(wide.service.card());
+    expect(listOf(fine)).toContain('wide');
+    wide.online = false;
+    for (let i = 0; i < 40; i += 1) await net.round();
+    expect(listOf(fine)).not.toContain('wide');
+  });
+
   it('never lets a radio card from Nearby join a Place list', async () => {
     const net = network(config({ capacity: 4 }), [SD, SD]);
     const [a, b] = [net.phones.get('p0')!, net.phones.get('p1')!];
     a.position = { ...a.position, scope: 'place:cafe' };
+    a.close = ['p1'];
     for (let i = 0; i < 4; i += 1) await net.round();
     await a.service.localCard(b.service.card());
     await a.service.offerCard(b.service.card()!);

@@ -241,6 +241,8 @@ export type NearbyV3RuntimeDeps = {
   /** Where my card says I am, and in which scope: Nearby, or a Place (`place:<id>`, at its pin). */
   position: () => { point: PublicLocation; traveler: boolean; scope?: NearbyCardScope } | null;
   isPaused?: () => boolean;
+  /** The people the phone's radios reach directly (`NearbyV3ServiceDeps.closePubs`). */
+  closePubs?: () => readonly string[];
   /** The list changed: it is the roster of the current scope (Nearby or the Place). */
   onRoster: (members: NearbyV3RosterMember[], entries: readonly NearbyListEntry[]) => void;
   /** Fresh hub headcounts from this identity's own heartbeat, for the scope its card was in. */
@@ -308,6 +310,7 @@ export class NearbyV3Runtime {
       localBoard: this.board,
       storage: deps.storage,
       ...(deps.isPaused ? { isPaused: deps.isPaused } : {}),
+      ...(deps.closePubs ? { closePubs: deps.closePubs } : {}),
       onChange: (entries) => {
         deps.onRoster(entries.map((entry) => ({
           userId: entry.card.userId,

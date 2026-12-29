@@ -89,6 +89,8 @@ export type PeerMeshServiceOptions = {
    * to pinned peers (a gossip partner, someone who knocked), never to a rotating K of the roster.
    */
   personalRoster?: boolean;
+  /** People on that list this phone reaches directly over its radios: their links open first. */
+  closeUserIds?: () => ReadonlySet<string>;
   /** Ask a peer to open the pair's session to us (they may not have us on their list). */
   knockPeer?: (peer: { userId: string; pub: string }) => Promise<void>;
   /**
@@ -579,12 +581,15 @@ export class PeerMeshService {
   private selectNeighbors(members: RoomMember[], K: number): RoomMember[] {
     if (this.isPersonal()) {
       // Nearby v3: only peers with a reason to talk now. Pinned peers (a swap, a knock) first, then
-      // the broadcast loop: people with queued Talks, in list order, as many as the adaptive limit.
+      // the broadcast loop: people with queued Talks, those close by and then in list order, as many as
+      // the adaptive limit.
       // Queued recipients outside the list (a contact group, a chosen audience) come after it.
       const byId = new Map(members.map((member) => [member.userId, member]));
       const pins = [...this.pinnedPeers.entries()].sort((a, b) => b[1].until - a[1].until).map(([userId]) => userId);
       const pending = this.pendingRecipients();
-      const listed = [...this.currentRoomMembers.keys()].filter((userId) => pending.has(userId));
+      const close = this.opts.closeUserIds?.();
+      const listed = [...this.currentRoomMembers.keys()].filter((userId) => pending.has(userId))
+        .sort((a, b) => (close?.size ? Number(close.has(b)) - Number(close.has(a)) : 0));
       const outside = [...pending].filter((userId) => !this.currentRoomMembers.has(userId) && userId !== this.opts.localUserId);
       const nowMs = Date.now();
       const loop = [...listed, ...outside]

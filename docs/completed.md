@@ -2,6 +2,22 @@
 
 Last updated 2026-12-28
 
+<a id="near-1-2026-12-28"></a>
+## 2026-12-28 — NEAR-1: whoever my phone reaches over Wi-Fi or Bluetooth is on my Nearby list (1.0.500)
+
+- **Before:** the list came from the published squares only; the radios were just ways to connect. A tablet without GPS on the same Wi-Fi was listed at its random or chosen point, so far down,
+  and without the internet not at all.
+- **The owner's decision:** they belong on the list whatever point they publish; internal logic only, nothing of it on the screen.
+- Whoever this phone reaches directly over the local Wi-Fi, Wi-Fi Direct or Bluetooth is on its list, also outside a crowded area or past the end of a full one, and gets Talks first.
+  On the screen they stand where their square puts them, without a mark. No position is made of it. Neither the hub nor other people are told: a unit test reads every message of a simulated hour.
+- A phone that can be called but not named swaps cards with mine directly (`src/node-app/nearby-close-people.ts`, `POST /api/local/card`): private addresses only, signed cards of the same scope only,
+  a few visits a minute, no answer while hidden.
+- Journey `phone-path/44` (two phones, no internet, San Francisco and Chicago): on each other's list after about 2 s, each Talk there in 1.8 s. The version before did not list them in 2 minutes.
+- Not yet looked at on real phones: `native-app/13` and `30` (offline groups) run in the next release test.
+- The release test on 1.0.499 passed everywhere except one count: fewer unit tests run on phones than the guard asks for (211 files instead of 214). They are the three files
+  CLEAN-1 removed together with the old code they tested (`mesh-frame-policy`, `p2p-schema-boot`, `p2p-schema-migrations`); the guard's number should have been lowered then. Now 211 files, 2,091 tests.
+- Rule and limits: [design §3.7, "Close by"](design/nearby-and-place-chatrooms.md).
+
 <a id="bug-38-39-2026-12-28"></a>
 ## 2026-12-28 — BUG-38 and BUG-39: the hand mark on Me, and "Take" for a profile photo (1.0.499)
 

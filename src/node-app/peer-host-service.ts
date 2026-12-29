@@ -18,7 +18,10 @@ import { publicLocationPrecisionMeters, publicLocationWithHysteresis, type Publi
 import { isAwayFromPlace, PlaceAutoLeave, PLACE_IDLE_MS } from '../shared/place-leave-rules';
 import { quietStateFor } from '../shared/quiet-places';
 import type { LocalSearchSettings } from '../shared/nearby-local-search';
+import type { NearbyCard } from '../shared/nearby-v3-card';
+import { NEARBY_V3_DEFAULTS } from '../shared/nearby-v3-config';
 import type { LocationFollowMode, NativeRadioLink, RadioSnapshot } from './native-radio-link';
+import { NearbyClosePeople } from './nearby-close-people';
 import { NearbyLocalSearch } from './nearby-local-search';
 import type { GraphEvent } from '../core/device-graph/sync/graph-host';
 import { localPeerHostTestHooks, PeerHost, type PeerHostEvent, type PeerHostIdentity } from '../peer-host/peer-host';
@@ -211,6 +214,7 @@ export class PeerHostService {
   private lastPollAt = 0;
   private nativeForeground: boolean | undefined;
   private readonly localSearch: NearbyLocalSearch | null;
+  private readonly closePeople: NearbyClosePeople;
   /** The window asked for Nearby (it stops it while the user is hidden). */
   private nearbyAsked = false;
   private hadListed = false;
@@ -298,6 +302,18 @@ export class PeerHostService {
       conversationAdded: () => { void this.dm?.watchConversations(); },
       log: this.options.log ?? ((message) => console.warn(message)),
     });
+    this.closePeople = new NearbyClosePeople({
+      ownCard: () => this.nearby?.service.card() ?? null,
+      maxLifetimeMs: () => (this.settings?.nearbyConfig ?? NEARBY_V3_DEFAULTS).cardLifetimeMs,
+      open: (via) => {
+        const search = this.localSearch?.running ? this.localSearchSettings() : null;
+        return (via === 'lan' ? search?.lan : search?.wifiDirect) === true;
+      },
+      needsCard: (pub) => this.nearby?.service.needsCard(pub) ?? false,
+      onCard: (card) => { void this.nearby?.service.localCard(card).catch(() => undefined); },
+      changed: () => this.nearby?.service.closeChanged(),
+      log: (message) => this.log(message),
+    });
     this.localSearch = options.radio ? new NearbyLocalSearch({
       radio: options.radio,
       apiBase: options.apiBase,
@@ -310,6 +326,7 @@ export class PeerHostService {
         if (event.type === 'lan-peer' || (event.type === 'group' && event.state === 'client')) this.push({ type: 'local-peer' });
       },
       onReadinessGap: (gap) => { if (this.attended()) this.push({ type: 'local-search-gap', gap }); },
+      onSightings: (sightings) => { if (sightings) this.closePeople.heard(sightings); else this.closePeople.clear(); },
       log: (message) => this.log(message),
     }) : null;
     try { this.leftPlace = JSON.parse(this.storage.getItem(LEFT_PLACE_STORAGE_KEY) ?? 'null') as typeof this.leftPlace; } catch { /* damaged: the window's room stands */ }
@@ -320,6 +337,11 @@ export class PeerHostService {
   }
 
   private log(message: string): void { (this.options.log ?? ((line: string) => console.warn(line)))(message); }
+
+  /** A phone next to me brought its Nearby card for mine (`NearbyClosePeople`). */
+  answerCard(body: unknown, remoteAddress: string): Promise<{ card: NearbyCard } | null> {
+    return this.retired || this.networkPaused ? Promise.resolve(null) : this.closePeople.answer(body, remoteAddress);
+  }
 
   get ownsBroadcastOn(): boolean { return this.options.broadcastOn === true; }
 
@@ -1375,6 +1397,7 @@ export class PeerHostService {
       pinnedAttestorKeys: () => this.settings?.pinnedAttestorKeys ?? [],
       // The node runs with no window; only an explicit pause from the GUI holds Nearby back.
       isPaused: () => this.settings?.paused === true,
+      closePubs: () => this.closePeople.pubs(),
     });
     if (!runtime) return false;
     this.nearby = runtime;

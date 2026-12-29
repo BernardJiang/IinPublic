@@ -6,6 +6,7 @@
  * the shell already passes in); without it the route does not exist (404).
  */
 import { pauseGunPeers, resumeGunPeers } from '../../node-app/gun-peer-pause';
+import { LOCAL_CARD_PATH } from '../../node-app/nearby-close-people';
 import { NativeRadioLink, type RadioReport } from '../../node-app/native-radio-link';
 import { PeerHostService } from '../../node-app/peer-host-service';
 import { isPeerHostRequest, PEER_HOST_CAPABILITY, NODE_BROADCAST_CAPABILITY, type PeerHostRequest } from '../../peer-host/protocol';
@@ -246,6 +247,15 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
       res.status(400).json({ ok: false, error: (error as Error).message });
     }
   });
+
+  // The one thing a phone next to me may ask this node for (NEAR-1): my signed Nearby card, for its own.
+  // Without radios (a computer) nobody is next to me, and there is nothing here.
+  if (radio) {
+    app.post(LOCAL_CARD_PATH, async (req, res) => {
+      const answer = await peerHost?.answerCard(req.body, String(req.socket.remoteAddress || '')).catch(() => null);
+      if (answer) res.json(answer); else res.status(404).end();
+    });
+  }
 
   // The phone's radios: the Android service reports what they hear and takes the node's commands.
   if (radio) {

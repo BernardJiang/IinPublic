@@ -163,6 +163,8 @@ Scanning and advertising never pause (product owner, 2026-12-23); off screen the
   Nearby card admissible to the receiver's personal candidate page/local board. Nearby eligibility
   may be asymmetric. Compact BLE/DNS-SD values are only prefilters bound to rotating identifiers;
   a bare token prefix never qualifies. Talk exchange still requires full signed verification.
+  Whoever a phone reaches directly over its radios is eligible for that phone's Nearby list from any
+  published point (§3.7 "Close by").
 
 ### How often the radios work: adaptive, within Android's rules (owner decision 2026-12-27, planned)
 
@@ -914,6 +916,38 @@ one victim. Two rules stop that:
 An attacker then has to register fake accounts before knowing where they will rank, which brings
 them back to their population share.
 
+#### Close by: whoever my phone reaches directly (NEAR-1, owner decision 2026-12-28)
+
+The squares say where people say they are. A tablet without a GPS chip, a phone with its location
+switched off or somebody with a 50 km square can stand next to me and rank far down, or outside a
+crowded area. So the people this phone reaches **directly** over the local Wi-Fi, Wi-Fi Direct or
+Bluetooth belong on its list whatever point they publish, and their links open first when Talks go
+out. In a full list they take the places of whoever ranks last.
+
+This is internal to the phone:
+
+- **Nothing on the screen.** No mark, no label, and no other place in the list: they stand where
+  their square puts them.
+- **No position is made of it.** The app declares these radios `neverForLocation`.
+- **Nobody is told.** The rank key, the group boundary and the counts do not know it. Whoever is
+  listed only for being close by (`NearbyList.onlyBecauseClose`) is left out of digests, gossip
+  offers, rumours and the hub's alive check; the phone asks them itself for their next card.
+- **"Hide me" ends it,** as it ends the search: my radios stop and my phone answers no visit.
+
+Same scope only: somebody in a Place is not close by for somebody in Nearby.
+
+A radio signal is a rotating id, which names only people whose key the phone knows already. With a
+phone it can call but not name (same Wi-Fi, or the owner of its Wi-Fi Direct group) it therefore
+swaps cards **directly, phone to phone** (`NearbyClosePeople`, `POST /api/local/card`): the same
+signed card everybody in Nearby gets, over private addresses only, never through the hub or the
+shared Gun. A node takes only cards signed by their owner, from its own scope, at most six visits a
+minute from one phone. Known people are not visited; the others again after 4 minutes, silent
+phones after 30 s and then less and less often. Somebody not heard for 6 minutes is no longer
+close by.
+
+Limits: somebody heard only over Bluetooth can be named only once their card came another way; a
+browser has no radios; one Wi-Fi can be a whole building.
+
 #### The hub: counts and introductions, not lists
 
 The hub never stores or serves anyone's nearby list. It keeps:
@@ -1005,7 +1039,9 @@ a Gun channel per level-10 map cell (about 39 km) under `p2p-signal`, which ever
 memory only. Offline its Gun is peered only with the phones it found over LAN or Wi-Fi Direct, so
 only they read it; each reads its own cell and the eight around it, merges the cards like
 introductions and swaps with anyone new at once. Back online it stops posting
-(`nearby-v3-local.ts`, `GunNearbyLocalBoard`).
+(`nearby-v3-local.ts`, `GunNearbyLocalBoard`). Phones that reach each other directly also swap their
+cards without the board, so they list each other from any distance between their points ("Close by"
+above).
 
 #### Spreading news and staying listed (OPEN-124, revised 2026-12-13)
 

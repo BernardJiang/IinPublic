@@ -30,6 +30,7 @@ import {
 } from '../shared/nearby-discovery-policy';
 import type { ActiveRoomScope } from '../shared/active-exchange-room';
 import type { NearbyOfflineEvent, NearbyReadinessGap, NearbyStatus } from '../shared/nearby-local-search';
+import type { NearbySightings } from './nearby-close-people';
 import { joinableCredentials } from '../shared/wifi-direct-link';
 import type { LocalLinkRelay } from '../web/services/wifi-direct-link-service';
 import type { WifiDirectNative, WifiDirectNativeState } from '../shared/wifi-direct-link';
@@ -90,6 +91,8 @@ export type NearbyOfflineServiceOptions = {
   blePresence?: boolean;
   onReadinessGap?: (gap: NearbyReadinessGap) => void;
   onEvent?: (event: NearbyOfflineEvent) => void;
+  /** Who the radios hear, at every check and when a phone turns up on this Wi-Fi. */
+  onSightings?: (sightings: NearbySightings) => void;
   /** Sightings from the radios, as `iinpublic-nearby-*` events. */
   events: EventTarget;
   /** Bring what the radios report (switches, permission, group) up to date before a check. */
@@ -208,7 +211,26 @@ export class NearbyOfflineService {
     this.registry.observe({ source: 'lan', discoveryId: peerId.slice(-12), seenAt: this.now(), roomVerified: false, route: url });
     this.lanUrls.add(url);
     this.peerLanPhones();
+    this.reportSightings();
   };
+
+  private reportSightings(): void {
+    if (!this.opts.onSightings) return;
+    const now = this.now();
+    const pubs: string[] = [];
+    const phones: NearbySightings['phones'] = [];
+    for (const peer of this.registry.list(now)) {
+      const onLan = this.lanAllowed && peer.onLan;
+      const onAir = peer.sources.some((source) => source !== 'lan') && now - peer.lastSeenAt <= NEARBY_RECORD_TTL_MS * 2;
+      if (peer.seaPub && (onLan || onAir)) pubs.push(peer.seaPub);
+      const url = onLan ? peer.routes.filter((route) => route.source === 'lan').sort((a, b) => b.seenAt - a.seenAt)[0]?.value : undefined;
+      if (url) phones.push({ url, ...(peer.seaPub ? { pub: peer.seaPub } : {}) });
+    }
+    // In a Wi-Fi Direct group its owner is the phone I can call; the owner gets every member's visit.
+    const ownerUrl = this.isRoomGroup(this.opts.native.getState().networkName) ? this.groupOwnerUrl() : null;
+    if (ownerUrl) phones.push({ url: ownerUrl });
+    this.opts.onSightings({ pubs, phones });
+  }
 
   /**
    * Direct Gun links to LAN phones only while the hub is unreachable. Online, every LAN phone is
@@ -482,6 +504,7 @@ export class NearbyOfflineService {
       if (this.disposed) return;
       this.hubOnline = !offline;
       this.peerLanPhones();
+      this.reportSightings();
       const now = this.now();
       // Online, the beacon runs only with an already-granted permission: no OS prompt mid-exchange.
       const bleAvailable = discoveryProviderAvailability('bluetooth', this.blePresence, env);
@@ -895,10 +918,7 @@ export class NearbyOfflineService {
    * present and otherwise probes until the node answers. Group-owner URLs only while we are a client.
    */
   private reassertGunPeers(): void {
-    const state = this.opts.native.getState();
-    const ownerUrl = state.state === 'client' && state.ownerIp
-      ? `http://${state.ownerIp}:${this.joinedRecord?.port ?? this.opts.port}/gun`
-      : null;
+    const ownerUrl = this.groupOwnerUrl();
     for (const url of this.peeredUrls) {
       if (url.includes('://192.168.49.') && url !== ownerUrl) continue;
       // LAN phones only while offline (see `peerLanPhones`); a link made offline lapses online.
@@ -909,6 +929,13 @@ export class NearbyOfflineService {
       this.peeredUrls.add(ownerUrl);
       this.opts.addGunPeer(ownerUrl);
     }
+  }
+
+  private groupOwnerUrl(): string | null {
+    const state = this.opts.native.getState();
+    return state.state === 'client' && state.ownerIp
+      ? `http://${state.ownerIp}:${this.joinedRecord?.port ?? this.opts.port}/gun`
+      : null;
   }
 
   private async refreshId(): Promise<void> {

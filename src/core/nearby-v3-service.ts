@@ -123,6 +123,11 @@ export type NearbyV3ServiceDeps = {
    * posted around my point (they come back through `localCard`).
    */
   localBoard?: { post(card: NearbyCard): void; watch(point: { latitude: number; longitude: number }): void };
+  /**
+   * The people this phone reaches directly over Wi-Fi, Bluetooth or Wi-Fi Direct now (NEAR-1): on my
+   * list whatever point they publish. Only this phone knows it; nothing I send may tell.
+   */
+  closePubs?: () => readonly string[];
   verify?: (card: unknown, maxLifetimeMs: number, now: Date) => Promise<boolean>;
   /**
    * Attestor keys a signed manifest pins (`extensions['nearby-v3'].attestorKeys`). Empty or absent:
@@ -196,9 +201,13 @@ const EMPTY_RETRY_MIN_MS = 5_000;
 /** Searches past a group boundary that found nobody before the group counts as "met everyone". */
 const EXHAUSTED_AFTER_EMPTY_SEARCHES = 2;
 const MAX_GROUP_SCOPES = 32;
+/** People listed only because they are close by, asked for a newer card in one pass. */
+const CLOSE_REFRESH_SWAPS = 3;
 
 export class NearbyV3Service {
   private list: NearbyList | null = null;
+  /** Who the list was last told is close by. */
+  private closeSignature = '';
   private ownCard: NearbyCard | null = null;
   private searchedKey = '';
   /** The day's order (beacon) the hub last answered in. */
@@ -482,13 +491,33 @@ export class NearbyV3Service {
     await this.refresh();
   }
 
+  /** Who is close by changed: the list follows now, not at the next pass. */
+  closeChanged(): void {
+    if (this.ownCard) this.ensureList();
+  }
+
+  /** The people close by, for the order in which links open. */
+  closeUserIds(): ReadonlySet<string> {
+    const list = this.list;
+    return new Set(list?.entries().filter((entry) => list.isClose(entry.card.pub)).map((entry) => entry.card.userId));
+  }
+
   /**
-   * A card from the local board (offline Nearby): merged like an introduction (not proof its owner
-   * is alive, so a tombstone stays). Someone new is asked for a swap at once, so they get my card
-   * even if only one of us is offline (and so posting).
+   * Must I get this person's card from them directly? Yes for somebody I cannot name, and for
+   * somebody the hub and gossip do not bring me (`NearbyList.onlyBecauseClose`).
+   */
+  needsCard(pub: string | undefined): boolean {
+    const entry = pub ? this.list?.get(pub) : undefined;
+    return !entry || this.list!.onlyBecauseClose(entry);
+  }
+
+  /**
+   * A card from the local board (offline Nearby) or from a phone next to me: merged like an
+   * introduction (not proof its owner is alive, so a tombstone stays). Someone new is asked for a
+   * swap at once, so they get my card even if only one of us is offline (and so posting).
    */
   async localCard(value: unknown): Promise<void> {
-    const list = this.list;
+    const list = this.ownCard ? this.ensureList() : null;
     const own = this.ownCard;
     const card = value as NearbyCard;
     if (!list || !own || !card || typeof card !== 'object' || card.pub === own.pub || card.scope !== own.scope) return;
@@ -694,13 +723,16 @@ export class NearbyV3Service {
       this.lastAliveCheckAt = nowMs;
       await this.checkAlive(list, position.scope, nowMs);
     }
+    await this.refreshOnlyClose(list, nowMs, config);
 
     if (announce || changedCard) this.stirred();
     const period = (vouching ? ONLINE_REPAIR_MS : this.gossipPeriod(config, list.size))
       * (this.deps.isPaused?.() ? PAUSED_GOSSIP_FACTOR : 1);
     if ((announce || changedCard) && list.size > 0) {
       this.lastGossipAt = nowMs;
-      const nearest = list.entries().slice(0, ANNOUNCE_SWAPS);
+      const nearest = [...list.entries()]
+        .sort((a, b) => Number(list.isClose(b.card.pub)) - Number(list.isClose(a.card.pub)))
+        .slice(0, ANNOUNCE_SWAPS);
       this.log(`announcing to ${nearest.map((entry) => entry.card.userId.slice(0, 8)).join(', ')}`);
       await Promise.all(nearest.map((entry) => this.gossipOnce(entry.card)));
     } else if (nowMs - this.lastGossipAt >= period) {
@@ -915,7 +947,10 @@ export class NearbyV3Service {
     if (result.added && this.audience && !this.audience.pageable) this.audienceStale = true;
     if (result.added || result.dropped) this.stirred();
     if (result.added || result.refreshed || result.dropped) this.changed();
-    const kept = news.filter((card) => list.get(card.pub)?.card === card);
+    const kept = news.filter((card) => {
+      const entry = list.get(card.pub);
+      return entry?.card === card && !list.onlyBecauseClose(entry);
+    });
     if (spread && kept.length) void this.spreadRumour(kept, spread.from, spread.hop);
     return valid.length;
   }
@@ -977,13 +1012,22 @@ export class NearbyV3Service {
     }
   }
 
+  /** The hub is not asked about people listed only because they are close by: they are, themselves. */
+  private async refreshOnlyClose(list: NearbyList, nowMs: number, config: NearbyV3Config): Promise<void> {
+    const due = list.entries()
+      .filter((entry) => nowMs - entry.issuedAtMs >= config.cardRefreshMs && list.onlyBecauseClose(entry))
+      .slice(0, CLOSE_REFRESH_SWAPS);
+    await Promise.all(due.map((entry) => this.gossipOnce(entry.card)));
+  }
+
   /**
    * Ask the hub which people on my list are live in my scope (§3.7 "Staying listed"): those stay
    * past their card's expiry until the next check plus a margin; the others leave now, unless
-   * their card is under a minute old.
+   * their card is under a minute old. Not asked about: who is listed only because they are close by.
    */
   private async checkAlive(list: NearbyList, scope: NearbyCardScope, nowMs: number): Promise<void> {
-    const pubs = list.entries().map((entry) => entry.card.pub);
+    const pubs = list.entries().filter((entry) => !list.onlyBecauseClose(entry)).map((entry) => entry.card.pub);
+    if (!pubs.length) return;
     let alive: string[];
     try {
       alive = await this.deps.hub.alive!({ pubs, scope });
@@ -1253,8 +1297,7 @@ export class NearbyV3Service {
     if (this.list && this.list.ownerInfo.pub === owner.pub && this.list.ownerInfo.scope !== owner.scope) {
       // A Place's members are not my Nearby list (and the other way round): one list per scope.
       this.stashedByScope.set(this.list.ownerInfo.scope, this.list.entries().map((entry) => entry.card));
-      this.list = new NearbyList(owner, { capacity });
-      this.listCapacity = capacity;
+      this.list = this.newList(owner, capacity);
       const stashed = this.stashedByScope.get(owner.scope) ?? [];
       this.stashedByScope.delete(owner.scope);
       if (stashed.length) this.list.merge(stashed, this.now());
@@ -1263,8 +1306,7 @@ export class NearbyV3Service {
     }
     if (!this.list || this.list.ownerInfo.pub !== owner.pub || this.listCapacity !== capacity) {
       const previous = this.list?.ownerInfo.pub === owner.pub ? this.list.entries().map((entry) => entry.card) : this.load(owner.pub);
-      this.list = new NearbyList(owner, { capacity });
-      this.listCapacity = capacity;
+      this.list = this.newList(owner, capacity);
       if (previous.length) this.list.merge(previous, this.now());
       this.changed();
       return this.list;
@@ -1282,9 +1324,26 @@ export class NearbyV3Service {
       this.list.setOwner(owner);
       this.changed();
     }
+    const close = this.closeNow();
+    if (close.join() !== this.closeSignature) {
+      this.closeSignature = close.join();
+      if (this.list.setClose(close)) { this.stirred(); this.changed(); }
+    }
     return this.list;
   }
 
+  private newList(owner: NearbyListOwner, capacity: number): NearbyList {
+    const list = new NearbyList(owner, { capacity });
+    this.listCapacity = capacity;
+    const close = this.closeNow();
+    this.closeSignature = close.join();
+    list.setClose(close);
+    return list;
+  }
+
+  private closeNow(): string[] {
+    return [...(this.deps.closePubs?.() ?? [])].sort();
+  }
 
   /** A crowded Nearby audience keeps only cards inside my selected area (OPEN-86 E1/E2). */
   private areaFor(position: NearbyV3Position): PublicLocation | null {

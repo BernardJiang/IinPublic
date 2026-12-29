@@ -83,6 +83,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-NEARBY-07 | Online dots (Contacts, room members) come from the hub's card heartbeats; "Online now" filter | ✅ `stage4/08` (dots), unit (filter) | — | ✅ `native-app/30` (1.0.187: query through the phone's node) |
 | J-NEARBY-10 | "Quiet now" in one window hides me through the other one too | ✅ `stage2/104-two-windows-one-quiet` | — | — |
 | J-NEARBY-11 | Hidden ("Quiet now", "Hide me"), my app is stopped and started twice: someone who came after I hid never sees me (2026-12-26) | ✅ `phone-path/43` (its browser part) | ✅ `phone-path/43` | — |
+| J-NEARBY-12 | Two phones on one Wi-Fi, no internet, points in different cities: each lists the other, Talks go both ways; hidden, a phone answers no visit (NEAR-1, 2026-12-28) | — (a browser has no radios) | ✅ `phone-path/44` | — |
 | J-ROOM-03 | Leaving a room updates everyone else's headcount | ✅ `stage2/01`, `stage2/42`, `43` | ✅ `phone-path/04` | ✅ `native-app/38` |
 | **Places** | | | | |
 | J-PLACE-01 | Create a Place; the creator stands in it | ✅ `stage1/54-place-creation-rules`, `stage2/99` | ✅ `phone-path/01` | ✅ `native-app/33` |
