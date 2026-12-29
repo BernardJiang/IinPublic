@@ -12,8 +12,8 @@ one, updates on the same data, finds the chat complete with what was sent meanwh
 restarts without any update). The current version kept it in 4 of 4 (`E2E_LEGACY_PHONE_REPO` = this checkout and
 `E2E_LEGACY_SETTLE_MS=0`).
 
-The oldest supported build is 1.0.381, the first official release (tag `v1.0.381`). Failures against
-an earlier build are not bugs.
+Use the previous release (1.0.490 at the moment): what it writes must still open. Older data may start anew, but the app
+must not hang on it. On 2026-12-28 all three cases passed from 1.0.490 and also from 1.0.395.
 
 Build each checkout's embedded output first. Set `E2E_LEGACY_PHONE_REPO` to the absolute path of
 the older built checkout and run this spec with the phone-path Playwright configuration. The two

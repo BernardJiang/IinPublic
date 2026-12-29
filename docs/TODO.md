@@ -14,7 +14,7 @@ do in [OWNER-TODO.md](OWNER-TODO.md), and requirements in
 [the specification](specs/iinpublic-technical-specifications.md). The website and Android come first;
 deferred items wait until the owner promotes them. Inside a category the most important item is first.
 
-## Current status (2026-12-27)
+## Current status (2026-12-28)
 
 | Where | Status |
 |---|---|
@@ -22,6 +22,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 | Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
 | iinpublic.com and the five test phones | **1.0.490 since 2026-12-27, 22:19** (tag `v1.0.490`; [record](completed.md#release-1-0-490)). Android download: "Coming soon" until Google Play has 1.0.490 live, then our own-key file of the same version (OPEN-115) |
+| `dev.claude`, not released | 1.0.491: a closed app follows the phone only after "Agree". 1.0.492: start picture in the current colors. 1.0.493 and 1.0.494: [the logic for earlier versions is out](completed.md#clean-1-2026-12-28), the two chatbot orders on Me sort again (BUG-34). 1.0.495: [who leaves stays gone](completed.md#bug-35-2026-12-28) (BUG-35). Related tests only so far; the release gate runs before a release. The five test phones have the 1.0.495 test build |
 | New in 1.0.490 since 1.0.395 (`main`, `dev` and `dev.claude` are level) | 1.0.489: without internet, a phone no longer gets stuck when it joins the others during a search. 1.0.488: "Meet new people" works right after midnight UTC. 1.0.487: nothing goes out after "I left" when someone leaves a Place. 1.0.486: a tap on a chat counts also while a message comes in. 1.0.485: a message already read stays read when its sender sends it once more. 1.0.484: a kept question reaches the list also when the screen went off right after opening. 1.0.483: a person's history lists each Talk once. 1.0.482: encrypted files are opened on arrival; toolbar icons from `dev.codex`. 1.0.481: files shared from a browser no longer need the ledger. 1.0.480: no more GPS looks with the screen off. 1.0.479: a message is no longer accepted for somebody who just left the room. 1.0.478: no location with the app closed unless switched on. 1.0.474: whoever is hidden stays hidden while the app starts, and the hub stops introducing them at once. 1.0.473 (from `dev.codex`): a chat makes a Talk from Chinese question marks and semicolons too; the Me history of someone with many answers is put together faster. 1.0.472: the hub hears of a block made without a network; you leave a Place you walk away from with the app closed too, and the Nearby tab no longer takes you back into it; "Quiet now" counts in all windows at once; finished commands no longer pile up. 1.0.471: the word filter also finds words spelled around, Contacts no longer computes its list when nothing changed (both from `dev.codex`), and a greeting from the last room no longer counts in the next one. 1.0.470: a chat asks "make a Talk?" only for a question with two answers or more, and the keyboard stays open after Send. 1.0.469: Talks and messages survive a kill while they are being saved (BUG-17); Talks skipped while a connection was down are offered again (BUG-16). 1.0.468: a message written on a phone without a network goes out once there is one. 1.0.467: messages in the right order although two phones' clocks differ, and late messages marked as unread. 1.0.466: violet and yellow through the whole app, with Classic black and white text as a choice; people whose key starts with `_` are heard. 1.0.462: a backup file to move to another install or phone, and an update notice for website installs. 1.0.461: city marks on the map while few people are online, a TechSupport helper who may invite others. 1.0.460: every number leads to what it counts, one page per Talk, Me as question and answer pairs, "Place" for chatroom, a map that fits the people, working credit numbers, links that never open inside the app, signed 18+ marks only (1.0.454–1.0.460, not yet tried on phones). 1.0.453: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424), a faster first Talk on mobile data, links kept through a room change, messages right after a network change, Talks over a line that keeps breaking, 1,300 Talks received faster, a chat connected again about 1 s after a break. All five phones have the debug build 1.0.472 |
 | Release gate for 1.0.490 | Passed 2026-12-27 with zero failures: `test:all`, the five-phone sweep (76 of 76 steps, 53m36s) and the check on two phones; 78m27s with build and deployment. A change to the app needs a new run before a release |
 
@@ -192,15 +193,12 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
   - [ ] **Ongoing, not one-time (owner, 2026-12-27):** measure on the same phones, change one rule, compare, keep what is better. The first version need not be
     the best one.
 
-- [ ] **CLEAN-1 — Remove the logic and the data formats kept for earlier versions (owner, 2026-12-27).** Nothing has to work with an earlier version at this
-  moment. After the coming release and before the next Google Play version, so that people there go through one break and not two.
-  - Candidates: taking over an identity from older key storage (`identity-custody-store.ts`, `identity-password-custody-manager.ts`, the password-free
-    managers), `p2p-schema-migrations.ts`, the move of the data from the WebView to the node (`node-core-link.ts`, `device-graph-runtime.ts`), the repair of old
-    Gun files (`embedded-node.ts`), retired location settings (`connectivity-settings.ts`), rows and mesh answers for older releases
-    (`web-chatroom-service.ts`, `peer-mesh-service.ts`), `--own-key` of the website file, the tests beside 1.0.395 (`phone-path/22`, `native-app/52`).
-  - Look at each: the word "legacy" also stands on code in daily use. The signed manifest chain stays.
-  - An app that finds data of an earlier version must start anew cleanly, never hang or crash. Test this from 1.0.395.
-  - Do not clear the live hub's data without the owner's word.
+- [ ] **CLEAN-2 — What is left of the old logic, each for a reason** ([CLEAN-1 is done](completed.md#clean-1-2026-12-28)).
+  - The start still takes in lists that lie in the browser's old storage (`importLegacy` in `exchange-view.ts` and `core-collection-view.ts`, `core-storage.ts`).
+    The app writes nothing there any more, but about 50 tests put their data in that way. First give the tests another way in, then remove it.
+  - `--own-key` of the website's Android file: needed once more for 1.0.490, then it can go.
+  - Emptying the old rows with exact positions when somebody enters or leaves a Place (`web-chatroom-service.ts`): stays as long as such rows can still be on the live
+    hub. Clearing the hub needs the owner's word.
 
 ### New — not now (waits until the owner starts it)
 

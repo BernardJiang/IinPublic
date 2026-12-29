@@ -2,6 +2,34 @@
 
 Last updated 2026-12-28
 
+<a id="bug-35-2026-12-28"></a>
+## 2026-12-28 — BUG-35: who leaves stays gone, also when a card was still on its way (1.0.495)
+
+- **Seen by reading the code** after `phone-path/04` (J-ROOM-03) failed once in the whole phone-route run for CLEAN-1. Leaving Nearby (hiding, signing off) sends the hub a goodbye. If the phone was
+  signing or sending its card at that moment, the card could arrive after the goodbye, and the hub listed the person for up to 6 more minutes. Released versions have this too.
+- **Fix:** after leaving, the phone sends no card any more, and says goodbye again if one was on its way (`nearby-v3-service.ts`). The hub ignores a late goodbye for an older card, so that somebody
+  who comes right back is not removed (`nearby-v3-hub.ts`). Five unit tests; of the four written before the fix, three failed without it.
+- **The failed test was something else:** it closed Alice's window before her goodbye had left it. The goodbye waits behind a swap with another phone, which may take 8 seconds, and the test gave up
+  after 5. Her node then rightly keeps her in Nearby, because a phone stays reachable with the app closed. Forcing an 8-second swap gave the same picture as the failure: gone from Bob's list, still
+  counted. The test now closes the window once the hub knows that she left.
+
+<a id="clean-1-2026-12-28"></a>
+## 2026-12-28 — CLEAN-1: the logic for earlier versions is out (1.0.493, 1.0.494)
+
+- **Rule:** what 1.0.490 writes must still open. Older data may start anew, but never hang.
+- **Out, because nobody called it any more:** the converter for record versions (all were still version 1), the choice between two ways of mesh sync, the FAQ as one signed bundle with its hub routes
+  and the tool's `migrate-faq`, the start value of the visit counter.
+- **Out, because every install has done it:** the move of the data from the app's window to its node; the retired location choices "Contacts only" and "Location off"; the one-time question about a
+  point picked before browsers could share location; the list of answers made from My Talks; the search through all data files for old connection signals.
+- **What that brings:** a new install no longer starts a second database in the window only to find it empty, and the node no longer reads every data file at each start. The half-written files of a
+  killed node are now deleted; before, they were moved to a folder that nobody ever emptied.
+- **Stays, although it says "legacy":** the identity storage without a password (browsers that cannot keep a key any other way use it daily), the signed manifest chain, the list of shared data names
+  in `sharing-policy.ts`, and what [CLEAN-2](TODO.md) names.
+- **BUG-34, found on the way:** on the Me tab the orders "Recent chatbot use" and "Most chatbot use" moved nothing since 2026-11-04, also in 1.0.490. The rows had lost the numbers when the chatbot's
+  memory moved into the device graph, and the test only checked that the order could be chosen. They work again, now tested with real rows.
+- **Updates checked from 1.0.490:** on three real phones (M10, C10, FRD: 11 Talks, 10 outcomes, 2 people, 6 messages and a block all kept, old and new version exchange Talks and messages), on the
+  phone route and on the website in one browser. The phone route and the website also open what 1.0.395 left.
+
 <a id="start-look-2026-12-28"></a>
 ## 2026-12-28 — UI-41, UI-42: the start of the app looks right (1.0.492)
 
