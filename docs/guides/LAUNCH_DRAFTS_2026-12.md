@@ -92,7 +92,7 @@ morning, US Eastern time (about 6–9 am Pacific). Don't ask friends to upvote; 
 > - The chatbot is not an LLM. A Talk is a small program written in natural language (a question
 >   graph whose answers mark "match" or "ignore", no loops, exact matching), and the chatbot replays
 >   your own choices through it.
-> - Location is blurred to the centre of a grid square (≥ 400 m) before anyone else sees it.
+> - Location is blurred to the centre of a grid square (3 km wide unless you pick another size) before anyone else sees it.
 >
 > It's early: while there are fewer than ~500 users, everyone sees everyone worldwide.
 >

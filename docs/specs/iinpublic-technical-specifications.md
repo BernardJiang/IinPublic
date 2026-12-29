@@ -302,8 +302,13 @@ the user switches to them.
 - **FR-CR-37 (Blurred area is the region)**: The selected published cell SHALL be the only
   geographic definition of the viewer's smallest Nearby region. Resident GPS and Traveler map
   points SHALL use the same selected area size; travel moves the cell but keeps its size. Close,
-  Neighborhood, Citywide and Regional SHALL publish cells of approximately 400 m, 1 km, 10 km and
-  50 km respectively. Choosing a larger area SHALL state both effects: less precise disclosure and
+  Neighborhood, Part of town, Citywide and Regional SHALL publish cells of approximately 400 m,
+  1 km, 3 km, 10 km and 50 km respectively: the size is the length of the side of a square on a
+  fixed grid, and only its centre is published (never a radius, never rounded coordinates). Part of
+  town (3 km) SHALL be the default. By the definition of Android and Google Play (an area of 3 km²
+  or more is approximate) it and the larger ones are approximate; Close and Neighborhood are
+  precise and SHALL be used only when the user picks them. Every copy of a user's public record
+  SHALL carry the cell published last. Choosing a larger area SHALL state both effects: less precise disclosure and
   a potentially larger local population. Changing point or size SHALL reset page 1.
 - **FR-CR-38 (First page and paging)**: A Nearby list SHALL show at most `C` other identities. If
   `A <= C`, it SHALL show all `A`. If `A > C` and `R <= C`, it SHALL show the nearest `C` worldwide
@@ -345,7 +350,7 @@ the user switches to them.
   cell SHALL NOT be represented as secrecy. A phone MAY offer confirmed blurred GPS as its starting
   location. A web user SHALL explicitly choose a self-defined map location before stranger
   discovery; that choice MAY be fictional. Settings SHALL distinguish Contacts-only, Location off,
-  Regional (~50 km), Citywide (~10 km), Neighborhood (~1 km), and Close nearby (~400 m), preview
+  Regional (~50 km), Citywide (~10 km), Part of town (~3 km), Neighborhood (~1 km), and Close nearby (~400 m), preview
   the approximate disclosed area, and warn about home/work exposure. Location off SHALL stop
   GPS-derived Nearby presence and stranger radio advertisements while retaining Contacts and
   deliberately selected Places. This SHALL be one automatic-Nearby disclosure setting; the app
@@ -7710,7 +7715,7 @@ outing/<id>     { label, startedAt, endedAt }                                   
 
 - `<region>` is `publicLocationRegion` (`cell_<lat>_<lng>_<precision>`), snapped by
   `snapPublicLocation` at 400 m. `parent` is the same point at the next precision
-  (1 km, 10 km, 50 km).
+  (1 km, 3 km, 10 km, 50 km).
 - An exact point is never on the event, because events never change and an exact point must be
   deletable. It sits in `gps/<eventId>` and is removed after the retention period (§31.12 #10).
 - A Traveler ✈ point is `source: 'traveler'` and is never shown as real GPS.

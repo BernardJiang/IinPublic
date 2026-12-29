@@ -593,12 +593,50 @@ describe('WebUserService', () => {
       let current: any = user;
       service.setCurrentUserProvider(() => current);
       (service as any).syncPublicUserToApiBestEffort(user);
+      await Promise.resolve(); // on its way before the rename
       current = { ...user, stageName: 'Ben Starter' };
       await service.updateStageName('user-1', 'Ben Starter');
       expect(posted).toEqual(['Userabc']); // the rename waits for the sync in flight
       releaseFirst();
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(posted).toEqual(['Userabc', 'Ben Starter']);
+    } finally {
+      global.fetch = realFetch;
+      if (hadWindow) g.window = previousWindow;
+      else delete g.window;
+    }
+  });
+
+  // BUG-36: the hub's copy of an account kept the 1 km square of its first start, whatever size was chosen since.
+  it('every copy of my record carries the square published last, never an older or finer one', async () => {
+    const realFetch = global.fetch;
+    const g = globalThis as unknown as { window?: unknown };
+    const hadWindow = 'window' in g;
+    const previousWindow = g.window;
+    g.window = { location: { protocol: 'http:', hostname: '127.0.0.1', port: '3001' } };
+    const posted: string[] = [];
+    global.fetch = jest.fn((_url: string, init?: RequestInit) => {
+      posted.push(JSON.parse(String(init?.body ?? '{}')).location.region);
+      return Promise.resolve({ ok: true } as Response);
+    }) as unknown as typeof fetch;
+    try {
+      const service = new WebUserService({ put: jest.fn().mockResolvedValue(undefined) } as any);
+      const user = { id: 'user-1', stageName: 'Userabc', knownPeople: [], location: { region: 'region_32.71_-117.17', chatrooms: [] } } as any;
+      service.setCurrentUserProvider(() => user);
+      const here = { latitude: 32.7157, longitude: -117.1611, accuracy: 10 };
+      const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+      await service.syncPublicUserForRelay(user);
+      expect(posted).toEqual(['']);
+      // The start does both at once: one record, with the square.
+      const wide = publicLocationFor(here, 'regional');
+      void service.updateUserLocation('user-1', wide);
+      await service.syncPublicUserForRelay(user);
+      expect(posted.slice(1)).toEqual([expect.stringMatching(/^cell_.*_50000$/)]);
+      // The same square again needs no request; hidden at a quiet place it is taken back.
+      await service.updateUserLocation('user-1', wide);
+      await service.updateUserLocation('user-1', null);
+      await settled();
+      expect(posted.slice(2)).toEqual(['']);
     } finally {
       global.fetch = realFetch;
       if (hadWindow) g.window = previousWindow;

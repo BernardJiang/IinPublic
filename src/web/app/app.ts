@@ -47,7 +47,7 @@ import { freshBroadcastPoint, placePinPoint } from './public-point-sources';
 import { baselineRoomCheckpoint, manifestRoomCheckpoint, nearbyExchangeRoom } from './room-checkpoint';
 import { PlaceLeaving } from './place-auto-leave';
 import { isAtPlace } from '../../shared/place-leave-rules';
-import { publicLocationWithHysteresis, snapPublicLocation, publicLocationPrecisionMeters, type PublicLocation } from '../../shared/public-location';
+import { publicLocationWithHysteresis, snapPublicLocation, publicLocationPrecisionMeters, publicLocationRegion, type PublicLocation } from '../../shared/public-location';
 import { isNearbyAudienceCandidate } from '../../shared/nearby-v3-audience';
 import { getAnsweredTalkId } from '../ui/answered-talks';
 import { setGraphChatbotSource } from '../ui/graph-chatbot';
@@ -2786,6 +2786,7 @@ export class IinPublicApp {
     // production hub may never send at all — see WebGunService.put's doc comment) used to make
     // every boot pay for a network round trip it didn't actually need to open the app.
     if (this.currentLocation && this.locationConfirmed) {
+      this.refreshQuietState(); // else someone hidden or blurred was published at their normal square at every start
       void this.userService.updateUserLocation(this.currentUser.id, this.publicHomeLocation()).catch((error) => {
         console.warn('Boot-time location publication skipped (non-fatal):', error);
       });
@@ -2834,9 +2835,8 @@ export class IinPublicApp {
     // Show user creation UI
     const userData = await this.uiManager.showUserCreationDialog();
 
-    const blurredLocation = this.locationConfirmed
-      ? LocationPrivacy.blurLocation(this.currentLocation!)
-      : { region: '', chatrooms: [] };
+    const square = this.publicHomeLocation();
+    const blurredLocation = { region: square ? publicLocationRegion(square) : '', chatrooms: [] };
     const pair = this.gunService.getStoredPair();
 
     if (options.rootTechSupport) {

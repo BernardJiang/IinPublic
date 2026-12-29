@@ -3,11 +3,11 @@
  * Resident (blurred GPS) or Traveler ✈ (chosen point), one area size, quiet places with
  * Blur me more / Hide me, the Talk audience in Talk Behavior, and one distance unit.
  */
-import { BrowserContext, Page } from '@playwright/test';
+import { BrowserContext, Page, Request } from '@playwright/test';
 import { test, expect } from '../../helpers/fixtures';
 import { injectIdbClear, gotoWebApp } from '../../helpers/clear-database';
 import { clearGunForStage1Spec } from '../../helpers/e2e-stage-pipeline';
-import { webBaseURL } from '../../helpers/ports';
+import { gunBaseURL, webBaseURL } from '../../helpers/ports';
 import { openSettingsSection, backToSettingsMenu, SETTINGS_SECTION } from '../../helpers/settings-nav';
 import { waitForTabActive } from '../../helpers/talks-matching-flow';
 
@@ -35,6 +35,12 @@ test.describe('Location model settings', () => {
   const roomOf = () => page.evaluate(() => String((window as any).__iinpublic_app?.getApp?.()?.currentChatroomId || ''));
   const effectiveMode = () => page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.effectiveNearbyMode?.());
   const traveler = () => page.evaluate(() => !!(window as any).__iinpublic_app?.getApp?.()?.appearsAsTraveler?.());
+  /** What the hub tells anyone who asks for me. */
+  const regionAtHub = async (): Promise<string | undefined> => {
+    const id = await page.evaluate(() => localStorage.getItem('iinpublic_user_id'));
+    const answer = await fetch(`${gunBaseURL()}/api/users/${id}`);
+    return answer.ok ? ((await answer.json()) as { location?: { region?: string } }).location?.region : undefined;
+  };
   const openLocation = async () => {
     await page.click('.nav-btn[data-view="settings"]');
     await waitForTabActive(page, 'settings');
@@ -51,13 +57,50 @@ test.describe('Location model settings', () => {
     await openLocation();
     await expect(page.locator('[data-testid="settings-location-source-resident"]')).toBeChecked();
     const area = page.locator('#settings-nearby-privacy-mode');
-    await expect(area.locator('option')).toHaveText([/Close nearby/, /Neighborhood/, /Citywide/, /Regional/]);
+    await expect(area.locator('option')).toHaveText([/Close nearby/, /Neighborhood/, /Part of town/, /Citywide/, /Regional/]);
+    await expect(area).toHaveValue('district');
     await expect(page.locator('#settings-min-distance')).toHaveCount(0);
     expect(await traveler()).toBe(false);
     await backToSettingsMenu(page);
     await openQuiet();
     await expect(page.locator('[data-testid="settings-quiet-add"]')).toBeVisible();
     await expect(page.locator('[data-testid="settings-quiet-times"]')).toBeVisible();
+    await backToSettingsMenu(page);
+  });
+
+  // BUG-36: a new account stood at the hub with a fixed square of about 1 km, whatever size was chosen.
+  test('the hub never holds a finer square than the one I chose, also while hidden and after a restart', async () => {
+    await expect.poll(regionAtHub, { timeout: 30_000 }).toMatch(/^cell_.*_3000$/);
+    await openLocation();
+    await page.locator('#settings-nearby-privacy-mode').selectOption('citywide');
+    await expect.poll(regionAtHub, { timeout: 30_000 }).toMatch(/^cell_.*_10000$/);
+    await page.locator('#settings-nearby-privacy-mode').selectOption('district');
+    await expect.poll(regionAtHub, { timeout: 30_000 }).toMatch(/^cell_.*_3000$/);
+    await backToSettingsMenu(page);
+
+    await openQuiet();
+    await page.locator('[data-testid="settings-quiet-action"]').selectOption('hide');
+    await page.locator('[data-testid="settings-quiet-now"]').check();
+    await expect.poll(regionAtHub, { timeout: 30_000 }).toBe('');
+    // Every record the page sends while it starts, not only what the hub shows in the end.
+    const sent: string[] = [];
+    const onRequest = (request: Request) => {
+      if (request.method() !== 'POST' || !request.url().endsWith('/api/users')) return;
+      sent.push(String((request.postDataJSON() as { location?: { region?: string } }).location?.region));
+    };
+    page.on('request', onRequest);
+    await page.reload();
+    await expect.poll(roomOf, { timeout: 60_000 }).toBe(CONTACTS_SCOPE);
+    await expect.poll(() => sent.length, { timeout: 30_000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(3_000);
+    page.off('request', onRequest);
+    expect([...new Set(sent)]).toEqual(['']);
+    expect(await regionAtHub()).toBe('');
+
+    await openQuiet();
+    await page.locator('[data-testid="settings-quiet-now"]').uncheck();
+    await page.locator('[data-testid="settings-quiet-action"]').selectOption('blur');
+    await expect.poll(regionAtHub, { timeout: 30_000 }).toMatch(/^cell_.*_3000$/);
     await backToSettingsMenu(page);
   });
 
@@ -72,7 +115,7 @@ test.describe('Location model settings', () => {
     await expect.poll(roomOf, { timeout: 30_000 }).toBe(CONTACTS_SCOPE);
 
     await page.locator('[data-testid="settings-quiet-now"]').uncheck();
-    await expect.poll(effectiveMode, { timeout: 15_000 }).toBe('neighborhood');
+    await expect.poll(effectiveMode, { timeout: 15_000 }).toBe('district');
     await expect.poll(roomOf, { timeout: 30_000 }).toMatch(/^nearby-v3$/);
     await backToSettingsMenu(page);
   });

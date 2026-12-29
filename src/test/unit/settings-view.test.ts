@@ -182,9 +182,14 @@ describe('settings view extraction', () => {
     expect(Array.from(nearbyPrivacy?.options ?? [], (option) => option.value)).toEqual([
       'close-nearby',
       'neighborhood',
+      'district',
       'citywide',
       'regional',
     ]);
+    expect(nearbyPrivacy?.value).toBe('district');
+    // What each size says is what is sent: 400 m used to say "others see 1 km" while 400 m went out.
+    expect(Array.from(nearbyPrivacy?.options ?? [], (option) => /precise/.test(option.text))).toEqual([true, true, false, false, false]);
+    expect(nearbyPrivacy?.options[0]?.text).toMatch(/^Close nearby — about (400 m|0\.2 mi) \(precise\)$/);
     expect(nearbyPrivacy?.textContent).not.toContain('Radio nearby');
     expect(document.querySelector('[data-testid="settings-location-source"]')).not.toBeNull();
     expect(document.querySelector('[data-testid="settings-quiet-places"]')).not.toBeNull();

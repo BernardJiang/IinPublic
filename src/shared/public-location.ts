@@ -11,7 +11,7 @@ import { nearbyBasePrecisionMeters, isNearbyPublicMode, type NearbyPrivacyMode }
  */
 export const PUBLIC_LOCATION_MIN_METERS = 400;
 /** Allowed public grid sizes. The selected size is also the viewer's exact Nearby area. */
-export const PUBLIC_LOCATION_PRECISIONS = [400, 1_000, 10_000, 50_000] as const;
+export const PUBLIC_LOCATION_PRECISIONS = [400, 1_000, 3_000, 10_000, 50_000] as const;
 export type PublicLocationPrecision = (typeof PUBLIC_LOCATION_PRECISIONS)[number];
 
 export type PublicLocation = {

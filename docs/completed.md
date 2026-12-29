@@ -2,6 +2,26 @@
 
 Last updated 2026-12-28
 
+<a id="area-3km-2026-12-28"></a>
+## 2026-12-28 — The area others see is 3 km wide by default; the hub never keeps a finer one (BUG-36) (1.0.497)
+
+- **Why:** Google Play refused 1.0.490 because the Data safety form did not name the precise location. For Android and Google an area under 3 km² is precise; our default was a square of 1 km.
+  The owner decided: 3 km by default (9 km², approximate), anything finer only for who picks it.
+- **One definition for the whole app:** the area is a square on a fixed grid, its size is the length of its side, and only its center is sent. No radius (its middle would be the person) and no rounded
+  coordinates (their area shrinks towards the poles: 0.02° is about 4 km² in San Diego and 2.5 km² in Oslo).
+- Settings has a new size "Part of town — about 3 km"; 400 m and 1 km are marked "(precise)". The 400 m entry used to say "others see 1 km" although the 400 m square was sent.
+- Who had 1 km saved gets 3 km once, because 1 km was saved for everybody, chosen or not. 400 m, 10 km and 50 km stay.
+- With a fix that is only good to 0.5–1.5 km, a small area now becomes 3 km instead of 10 km.
+- **BUG-36, also in 1.0.490:** the account record at the hub, which anyone can ask for, had a square of its own: a rounded one of about 1 km from the first start, whatever size was chosen, and it did
+  not follow a change or "Hide me". At every start it also got the normal square for a moment while the person was hidden. Now every copy carries the square sent last and is sent again when that changes.
+  New journey in `stage1/92`; without the start-up part of the fix it fails.
+- A new Place says that it is shown where you are, to about 1 km, whatever area you chose. That is the one exception, because people have to find it.
+- `ACCESS_BACKGROUND_LOCATION` is in every Android build now: Settings shows "Follow my location while the app is closed" to everyone, off until they agree.
+- The privacy page describes the squares, who receives them, the map service, and that a direct Bluetooth or Wi-Fi connection shows that somebody is close by. It no longer says that we keep no area at all.
+- Checked: hiding stops the Bluetooth and Wi-Fi signals (`nearby-local-search.test.ts`).
+- Versions before 1.0.497 do not accept a 3 km square in Nearby: the site has to be updated first, and people on 1.0.395 meet the others again once they have the update.
+- Test positions taken from a real walk were replaced by Golden Gate Park.
+
 <a id="desktop-icon-2026-12-28"></a>
 ## 2026-12-28 — UI-43: the desktop app has the violet and yellow icon (1.0.496)
 

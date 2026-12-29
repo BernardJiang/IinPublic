@@ -44,7 +44,7 @@ the user chooses to meet people, never as verified physical presence. BLE/LAN ob
 useful proximity evidence but do not turn the location into an identity or truth claim.
 
 Initial publication precisions are approximately 400 metres for **Close nearby**, 1 km for
-**Neighborhood**, 10 km for **Citywide**, and 50 km for **Regional**. These control how precisely a
+**Neighborhood**, 3 km for **Part of town** (the default), 10 km for **Citywide**, and 50 km for **Regional**. These control how precisely a
 device may place the user, not a promise about physical radio range. The selected precision defines
 the user's blurred cell; the sparse-population fallback may search beyond it for the first `C`
 people, but it must never publish a location more precise than the user's choice.
@@ -65,6 +65,8 @@ The **area size** applies to either kind and defines the actual published blurre
 Nearby counting:
 - **Close nearby:** about 400 m.
 - **Neighborhood:** about 1 km.
+- **Part of town:** about 3 km, the default since 1.0.497 (owner 2026-12-28): the smallest size that Android and Google Play
+  call an approximate location (3 km² or more; a 3 km square has 9 km²).
 - **Citywide:** about 10 km.
 - **Regional:** about 50 km.
 
@@ -312,7 +314,7 @@ APIs.
 
 A web user must choose **Set encounter location on map** before participating in stranger discovery.
 The selection is intentionally self-defined and may be fictional. The client previews and snaps it
-to the selected Neighborhood or Close-nearby publication precision, stores it locally, and publishes
+to the selected publication precision, stores it locally, and publishes
 only the signed blurred encounter presence. **Use my current location** may center the choice when
 browser geolocation is available, but requires confirmation. **Clear encounter location** leaves
 Nearby stranger discovery. Choosing an encounter location is distinct from entering a named Place.
@@ -574,7 +576,7 @@ The map shows people so users can see where the crowd is:
 
 **Public point.** The public point (`src/shared/public-location.ts`) is the only form in which a
 location leaves the device. It is the centre of a grid square sized by the user's setting: about
-400 m for Close nearby, 1 km for Neighborhood, 10 km for Citywide, and 50 km for Regional. A poor
+400 m for Close nearby, 1 km for Neighborhood, 3 km for Part of town, 10 km for Citywide, and 50 km for Regional. A poor
 GPS fix moves to a coarser square. Only a quiet place set to Hide me (§3.5) publishes nothing.
 
 Everyone in a square publishes the identical point, so the exact fix cannot be recovered from a

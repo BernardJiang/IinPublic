@@ -15,7 +15,7 @@ describe('connectivity UI settings', () => {
     }
   });
   test('supports all presets and safe forwarding defaults', () => {
-    expect(defaultConnectivitySettings()).toMatchObject({ nearbyPrivacyMode: 'neighborhood', meteredPermission: 'wait-for-free', forwarding: { enabled: false, wifiForwarding: true, cellularForwarding: false, lowBatteryPause: true, cellularByteBudget: 0 } });
+    expect(defaultConnectivitySettings()).toMatchObject({ nearbyPrivacyMode: 'district', meteredPermission: 'wait-for-free', forwarding: { enabled: false, wifiForwarding: true, cellularForwarding: false, lowBatteryPause: true, cellularByteBudget: 0 } });
     expect(applyConnectivityPreset('data-saver')).toMatchObject({ freeFirst: true, batteryAware: true, meteredPermission: 'wait-for-free', forwarding: { wifiForwarding: true, cellularForwarding: false, cellularByteBudget: 0 } });
     expect(applyConnectivityPreset('fastest')).toMatchObject({ freeFirst: false, directFirst: true, batteryAware: false });
     expect(applyConnectivityPreset('local-event')).toMatchObject({ nearbyPrivacyMode: 'close-nearby', wifiOnlyForwarding: true });
@@ -64,16 +64,27 @@ describe('connectivity UI settings', () => {
     }));
     expect(loadConnectivitySettings().forwarding.wifiForwarding).toBe(true);
   });
-  test('reads a missing or unknown area size as Neighborhood', () => {
+  test('reads a missing or unknown area size as the default', () => {
     localStorage.setItem('iinpublic_connectivity_settings_v1', JSON.stringify({
       ...defaultConnectivitySettings(), nearbyPrivacyMode: 'exact-home-location',
     }));
-    expect(loadConnectivitySettings().nearbyPrivacyMode).toBe('neighborhood');
+    expect(loadConnectivitySettings().nearbyPrivacyMode).toBe('district');
     localStorage.setItem('iinpublic_connectivity_settings_v1', JSON.stringify({ preset: 'automatic' }));
-    expect(loadConnectivitySettings().nearbyPrivacyMode).toBe('neighborhood');
+    expect(loadConnectivitySettings().nearbyPrivacyMode).toBe('district');
     localStorage.setItem('iinpublic_connectivity_settings_v1', JSON.stringify({
       ...defaultConnectivitySettings(), nearbyPrivacyMode: 'location-off',
     }));
+    expect(loadConnectivitySettings().nearbyPrivacyMode).toBe('district');
+  });
+  // 1.0.497: the size everyone started with was 1 km and was saved whether chosen or not.
+  test('the old default becomes the new one once; a size somebody picked stays', () => {
+    const saved = (version: number, nearbyPrivacyMode: string) => {
+      localStorage.setItem('iinpublic_connectivity_settings_v1', JSON.stringify({ ...defaultConnectivitySettings(), version, nearbyPrivacyMode }));
+      return loadConnectivitySettings().nearbyPrivacyMode;
+    };
+    expect(saved(2, 'neighborhood')).toBe('district');
+    for (const mode of ['close-nearby', 'citywide', 'regional']) expect(saved(2, mode)).toBe(mode);
+    saveConnectivitySettings({ ...loadConnectivitySettings(), nearbyPrivacyMode: 'neighborhood' });
     expect(loadConnectivitySettings().nearbyPrivacyMode).toBe('neighborhood');
   });
   // Test phones on the public hub kept matching with a real person there (2026-12-24).

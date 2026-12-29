@@ -22,6 +22,7 @@ const escape = (value: string) => value.replace(/[&<>"']/g, (char) => ({ '&': '&
 const AREA_OPTIONS: Array<{ value: ConnectivitySettings['nearbyPrivacyMode']; label: UiTranslationKey; meters: number }> = [
   { value: 'close-nearby', label: 'locationAreaClose', meters: 400 },
   { value: 'neighborhood', label: 'locationAreaNeighborhood', meters: 1_000 },
+  { value: 'district', label: 'locationAreaDistrict', meters: 3_000 },
   { value: 'citywide', label: 'locationAreaCitywide', meters: 10_000 },
   { value: 'regional', label: 'locationAreaRegional', meters: 50_000 },
 ];
@@ -69,7 +70,7 @@ export function renderLocationSection(input: {
       <label style="display:flex;flex-direction:column;gap:7px;font-size:0.9em;">
         <strong>${t('locationAreaTitle')}</strong>
         <select id="settings-nearby-privacy-mode" class="form-input" data-testid="settings-nearby-privacy-mode">
-          ${AREA_OPTIONS.map((option) => `<option value="${option.value}" ${connectivity.nearbyPrivacyMode === option.value ? 'selected' : ''}>${t(option.label).replace('{distance}', formatDistance(option.meters)).replace('{shown}', formatDistance(1_000))}</option>`).join('')}
+          ${AREA_OPTIONS.map((option) => `<option value="${option.value}" ${connectivity.nearbyPrivacyMode === option.value ? 'selected' : ''}>${t(option.label).replace('{distance}', formatDistance(option.meters))}</option>`).join('')}
         </select>
         <small style="${help}">${t('locationAreaHelp')}</small>
       </label>

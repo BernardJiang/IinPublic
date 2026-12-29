@@ -82,8 +82,8 @@ Left for the owner, in order:
 > 1. Your own position on the map and Nearby list. With approximate location only, a user's own
 >    dot was placed 1–3 km away from where they stand, so the nearest-people list and the map were
 >    wrong for them. Other users never receive the precise point: the app only publishes the
->    centre of a grid square (at least 400 meters across, larger depending on the user's
->    settings and GPS accuracy), so precise location stays on the device.
+>    centre of a grid square (3 kilometers wide unless the user picks another size, larger with
+>    a weak GPS signal), so the exact position stays on the device.
 > 2. One-time location messages. In a chat with a match, the user can choose to send their exact
 >    location once (for example to meet). They see the location before confirming; it does not
 >    update afterwards.
@@ -107,8 +107,8 @@ Left for the owner, in order:
 > Location is optional: the permission dialog still lets the user choose "Approximate", and the
 > app works without location.
 
-**Location with the app closed:** not in release builds, so not declared here. Form text, video script and open decisions for the day it is
-offered to everyone: [PLAY_BACKGROUND_LOCATION.md](PLAY_BACKGROUND_LOCATION.md).
+**Location with the app closed:** in release builds from the one after 1.0.496 on. Form text and video:
+[PLAY_BACKGROUND_LOCATION.md](PLAY_BACKGROUND_LOCATION.md).
 
 Update this declaration in the release that adds an automatic move-by-move event log, Talks that
 publish a precise location (for example a taxi pair-tag): those can
@@ -140,6 +140,8 @@ Alternative: "Answer once, find people nearby who think like you. No account nee
 > • Nearby: see the people nearest to you on a list and a map. While IinPublic is new, "nearest"
 >   can mean another city or country, so you can meet people anywhere from day one.
 > • Places: create or join a Place for an event, a venue or a campus and see who is there.
+> • Also with the app closed: if you allow location all the time, IinPublic keeps finding people
+>   near you while your phone is in your pocket. You can turn this off at any time.
 >
 > PRIVATE BY DESIGN
 > • No account, no email, no phone number, no password. Your identity is a key on your phone.

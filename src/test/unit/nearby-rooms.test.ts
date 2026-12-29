@@ -36,6 +36,7 @@ describe('Nearby scopes (§3.7)', () => {
   test('each public privacy mode snaps the public point to its own precision', () => {
     expect(nearbyBasePrecisionMeters('close-nearby')).toBe(400);
     expect(nearbyBasePrecisionMeters('neighborhood')).toBe(1_000);
+    expect(nearbyBasePrecisionMeters('district')).toBe(3_000);
     expect(nearbyBasePrecisionMeters('citywide')).toBe(10_000);
     expect(nearbyBasePrecisionMeters('regional')).toBe(50_000);
     expect(isNearbyPublicMode('contacts-only')).toBe(false);

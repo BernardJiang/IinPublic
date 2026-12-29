@@ -59,7 +59,7 @@ const OFFLINE_PHONE_COUNT = Number(process.env.E2E_NEARBY_OFFLINE_PHONE_COUNT ||
  * cells; radio is only a route, so they must still find each other and exchange Talks.
  */
 const AREA_SIZES = (process.env.E2E_NEARBY_AREA_SIZES || '').split(',').map((value) => value.trim()).filter(Boolean);
-const AREA_METERS: Record<string, number> = { 'close-nearby': 400, neighborhood: 1_000, citywide: 10_000, regional: 50_000 };
+const AREA_METERS: Record<string, number> = { 'close-nearby': 400, neighborhood: 1_000, district: 3_000, citywide: 10_000, regional: 50_000 };
 const FIXED_LOCATION = {
   latitude: 32.7157,
   longitude: -117.1611,
@@ -225,7 +225,7 @@ async function setAreaSize(peer: Omit<Peer, 'roomId'>, mode: string): Promise<vo
     const key = 'iinpublic_connectivity_settings_v1';
     // A freshly cleared app has saved nothing yet; settings without a valid preset load as the
     // defaults, so start from the default preset the way the Settings form does.
-    const settings = { preset: 'automatic', ...JSON.parse(localStorage.getItem(key) || '{}'), nearbyPrivacyMode };
+    const settings = { preset: 'automatic', ...JSON.parse(localStorage.getItem(key) || '{}'), version: 3, nearbyPrivacyMode };
     localStorage.setItem(key, JSON.stringify(settings));
     (window as any).__iinpublic_app?.getApp?.()?.uiManager?.emit('connectivitySettingsChanged', settings);
   }, mode);

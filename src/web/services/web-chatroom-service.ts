@@ -5,6 +5,7 @@ import { isPlaceRoomId } from '../../shared/place-rooms';
 import { isTechSupportId } from '../../shared/techsupport';
 import {
   CONTACTS_ONLY_SCOPE_ID,
+  DEFAULT_NEARBY_PUBLIC_MODE,
   isLocalOnlyRoomScope,
   hasNoHubRoster,
   isPersonalListScope,
@@ -244,7 +245,7 @@ export class WebChatroomService {
     userId: string,
     lastChatroomId?: string,
     locationConfirmed = true,
-    nearbyPrivacyMode: NearbyPrivacyMode = 'neighborhood',
+    nearbyPrivacyMode: NearbyPrivacyMode = DEFAULT_NEARBY_PUBLIC_MODE,
   ): Promise<string> {
     console.log(`🔍 Finding optimal chatroom for user ${userId}`);
     console.log(`  Location: ${location.latitude}, ${location.longitude}`);

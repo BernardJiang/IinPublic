@@ -1,7 +1,7 @@
 # Google Play: location with the app closed (form and video)
 
-Draft of 2026-12-27. Needed only for a version that offers "Follow my location while the app is closed" to everyone. 1.0.490 does not: release builds
-leave the permission out. Google's rules, read on 2026-12-27: [background location](https://support.google.com/googleplay/android-developer/answer/9799150),
+Text of 2026-12-27, brought up to date on 2026-12-28 for the release after 1.0.496: the owner wants the feature in it, so its bundle names the permission.
+Google's rules, read on 2026-12-27: [background location](https://support.google.com/googleplay/android-developer/answer/9799150),
 [explanation inside the app](https://support.google.com/googleplay/android-developer/answer/11150561).
 
 **Where:** Play Console → App content → Sensitive app permissions → Location permissions. The form appears once a bundle with the permission has been uploaded.
@@ -48,7 +48,7 @@ Name one feature only; several lead to a refusal. Google's page gives no length 
 > every place just to be hidden.
 >
 > It is off until the user switches it on. The app explains it first, then Android asks. It takes a few updates an hour, never continuous tracking. Other
-> people only see the centre of a grid square at least 400 meters wide, never the exact position. The location is not used for advertising and not
+> people only see the center of a square on a fixed grid, 3 kilometers wide unless the user picks another size, never the exact position. The location is not used for advertising and not
 > sold. The user can switch it off at any time, and the rest of the app works without it.
 
 ### The same (short, under 500 characters)
@@ -98,4 +98,5 @@ Chicago only, never a home.
   > • 應用程式關閉時也可以：如果你一律允許使用位置，手機放在口袋裡時，IinPublic 也會繼續尋找你附近的人。你可以隨時關閉。
 
 - **Privacy page:** already describes it (2026-12-25).
-- **Manifest:** move `ACCESS_BACKGROUND_LOCATION` from `src/debug` to `src/main`. Settings then shows the switch to everyone.
+- **Manifest:** `ACCESS_BACKGROUND_LOCATION` is in `src/main` since 1.0.497, so Settings shows the switch to everyone.
+- **Data safety:** [the answers](PLAY_STORE_SUBMISSION.md#data-safety-form), with "Precise location" ticked. Google refused 1.0.490 on 2026-12-28 because it was not.

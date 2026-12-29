@@ -38,15 +38,10 @@ records; never share private keys, passwords or passphrases in chat.
   approximate position is not enough: [Google's page](https://support.google.com/googleplay/android-developer/answer/17033915). Separate from the
   background form and without a video as far as that page says. On 2026-12-28 it was not yet shown under App content; Google announced it for December 2026
   and offers 60 more days on request. [The text is ready](guides/PLAY_PRECISE_LOCATION.md); look under App content → Need attention.
-- [ ] **Background location on Google Play: deferred (2026-12-26).** Release builds do not name the permission since 1.0.478, so no form and no video are
-  needed. Only if "Follow my location while the app is closed" is to be offered to everyone:
-  [form text and video script](guides/PLAY_BACKGROUND_LOCATION.md) (decided and built in 1.0.491). The video is on YouTube (uploaded by the
-  owner, 2026-12-28; "Unlisted", confirmed by the owner). The form only appears after an upload that names the permission.
-- [ ] **Review location disclosures before shipping.** Check the privacy page, app settings,
-  Play listing, Data safety and permission explanations together. Separate coarse matching,
-  a one-time exact message and optional local history. Review the [disk test](completed.md#track-privacy)
-  and check the [Play draft](guides/PLAY_STORE_SUBMISSION.md#data-safety-form) for the 400 m
-  and 1 km area settings. Confirm the live policy matches the candidate before submission.
+- [ ] **Send the next version to Google Play with everything in one go** (owner, 2026-12-28): the bundle, the Data safety form with "Precise location"
+  ([answers](guides/PLAY_STORE_SUBMISSION.md#data-safety-form)), the form for location with the app closed ([text and video](guides/PLAY_BACKGROUND_LOCATION.md);
+  the video is on YouTube, "Unlisted") and the new line in the store description. The privacy page has to be live before that. Claude fills the forms in and shows the
+  answers; the owner uploads the bundle and says when to send.
 - [ ] **Schedule phones once free.** Keep devices in use by others untouched. Arrange the
   availability preflight, then OPEN-76 and OPEN-81 below. For OPEN-127, repeat the same
   short route with tracking off and on, include stops and screen lock, then check for gaps,

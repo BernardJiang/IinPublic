@@ -117,17 +117,22 @@ Thanks for testing!
 
 ## Data Safety form
 
-Check the [Play Data safety definitions](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en)
-for each flow in the submitted build. Review collection and sharing separately. Google's
-precise-location category includes areas smaller than 3 km². The 400 m and 1 km Nearby squares
-fall within that definition even though the user sees a blurred point. Verify recipients,
-relay access and applicable exceptions for user-initiated transfers or end-to-end encryption.
-Local daily history is a separate on-device use. Record the findings before finalizing the form.
+**Google refused 1.0.490 on 2026-12-28:** "Data safety (Precise location not declared)". The two location rows below are the answer.
+
+By [Google's definitions](https://support.google.com/googleplay/android-developer/answer/10787469) (read 2026-12-28):
+
+- **Precise** is a location within less than 3 km², **approximate** from 3 km² on. Our area is a square on a fixed grid. The default since 1.0.497 is 3 km wide
+  (9 km²): approximate. The sizes 400 m and 1 km, which a user can pick, are precise. So is the spot of a Place somebody creates (about 1 km).
+- **Collected** is whatever leaves the device, also to the relay server: both location types are. The daily track stays on the device and is not collected.
+- **Shared** is only what goes to a third party, "any organization other than the first party or its service providers". Other members are people, not
+  organizations, and get the area because the user joined Nearby. So: not shared. The page does not mention other members of the same app.
+- **Optional** means that everyone can do without: location can be refused or replaced by a point on the map. So: optional.
+- Bluetooth and Wi-Fi Direct are no location by this definition: the app does not work out a position from them (both are declared `neverForLocation`).
 
 | Data type | Collected? | Shared with 3rd parties? | Purpose | Optional? | User can request deletion? |
 |---|---|---|---|---|---|
-| Approximate location | Yes | Review Nearby recipients | App functionality (larger Nearby areas and matching) | Yes | Check retained copies by destination |
-| Precise location | Yes for fine Nearby areas | Review automatic publication separately from confirmed messages | App functionality (small Nearby areas, one-time exact messages) | Yes | Exact track history can be erased locally. Recipients may retain messages |
+| Approximate location | **Yes** | **No** | App functionality (Nearby, the map, distances) | **Yes** | Taken back by hiding or by turning location off |
+| Precise location | **Yes** | **No** | App functionality (the two small areas, a Place's spot, one-time exact messages) | **Yes** | The same; exact track points can be erased on the device. Recipients keep messages |
 | Photos (profile photo) | Yes | No | App functionality (profile photo) | Yes | Yes — removable from profile |
 | Videos, files (talk/chat attachments) | **No** | No | Sent directly device-to-device over IPFS (a peer-to-peer file network), not through our servers | Yes | N/A — never held by us |
 | Messages — "Other in-app messages" | Yes* | No | App functionality (talks and post-match conversations) | N/A (core feature) | Local-only storage; see note below |
@@ -196,10 +201,11 @@ app declares a sensitive runtime permission. Suggested text per permission
 actually declared in `android/app/src/main/AndroidManifest.xml`:
 
 **ACCESS_FINE_LOCATION / ACCESS_COARSE_LOCATION**
-> Location access is optional. Nearby and distance matching use a grid area
-> selected by the member, at least 400 meters across. Members can confirm
-> a one-time exact location message to a contact. They can separately opt
-> into a private daily track on this device and erase its precise points.
+> Location access is optional. Nearby and distance matching use the center of
+> a square on a fixed grid, 3 kilometers wide unless the member picks another
+> size. Members can confirm a one-time exact location message to a contact.
+> A private daily track stays on this device; it can be turned off and its
+> precise points erased.
 
 **CAMERA**
 > Used only when a member chooses to take a profile photo or scan a QR code
